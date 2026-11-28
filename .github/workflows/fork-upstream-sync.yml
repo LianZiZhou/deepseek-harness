@@ -26,6 +26,8 @@ jobs:
   sync:
     if: github.repository == 'LianZiZhou/deepseek-harness' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    # Rebuilding derived files installs dependencies, runs the generators and typechecks.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -33,8 +35,14 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.FORK_SYNC_TOKEN || github.token }}
       - run: python3 -B -m unittest discover -s .github/fork-sync
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
       - id: sync
-        name: Replay fork patches onto upstream master
+        name: Replay the fork topic queue onto the upstream tip
         env:
           GH_TOKEN: ${{ github.token }}
           FORK_BRANCH: ${{ github.event.repository.default_branch }}

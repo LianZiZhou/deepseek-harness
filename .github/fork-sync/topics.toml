@@ -2,38 +2,60 @@
 # topic, to `generated`, or to `lockfile`. Topics are matched in order; the first matching
 # glob wins. `patchqueue.py classify` fails on a changed path that no topic claims.
 # Glob syntax: `*` matches within one path segment, `**/` matches any directory prefix,
-# a trailing `/**` matches everything below a directory, and `{a,b}` lists alternatives.
+# a trailing `/**` matches everything below a directory, a bare `**` matches every path, and
+# `{a,b}` lists alternatives.
 
 # Derived from sources; never carried in a topic patch. Rebuilt after the queue applies.
 [generated]
 paths = [
   "docs/{event-producer-consumer,config-catalog,persistence-catalog,module-graph,capability-seams,tool-catalog,cli-help,graph-atlas,agent-lifecycle,tool-execution-pipeline,experimental-persistence-catalog}.md",
-  "docs/{event-producer-consumer,config-catalog,persistence-catalog,module-graph,capability-seams,tool-catalog,cli-help,graph-atlas,agent-lifecycle,tool-execution-pipeline,experimental-persistence-catalog}.zh.md",
+  # Chinese pages the generators write or splice; other `.zh.md` siblings of generated pages are
+  # authored translations and stay in topics.
+  "docs/{event-producer-consumer,config-catalog,persistence-catalog,module-graph,cli-help,experimental-persistence-catalog}.zh.md",
   "docs/persistence-schema.json",
   "packages/extensions/cordis-host-runner/src/api-catalog.ts",
   "packages/extensions/cordis-client-runner/src/client/{api,slot}-catalog.ts",
   "packages/llm/llm-pi-ai/src/provider-data.generated.ts",
+  "THIRD_PARTY_NOTICES.md",
   # Bilingual pairing records hash the paired Markdown; re-recorded for every pair a topic touches.
   "**/*.i18n.yaml",
 ]
+# Path aliases first: later generators resolve workspace imports through them.
 commands = [
+  ["pnpm", "run", "gen-tsconfig-paths"],
   ["pnpm", "run", "gen-provider-data"],
+  ["pnpm", "run", "gen-cordis-catalog"],
   ["pnpm", "run", "gen-cordis-api"],
+  ["pnpm", "run", "gen-cordis-inspect-catalog"],
   ["pnpm", "run", "gen-client-catalog"],
   ["pnpm", "run", "gen-config-catalog"],
   ["pnpm", "run", "gen-persistence-catalog"],
+  ["pnpm", "run", "gen-session-format-catalog"],
+  ["pnpm", "run", "gen-dependency-catalog"],
+  ["pnpm", "run", "gen-official-bundle-catalog"],
+  ["pnpm", "run", "gen-workflow-guest"],
   ["pnpm", "run", "gen-module-graph"],
   ["pnpm", "run", "gen-doc-graphs"],
   ["pnpm", "run", "gen-tool-catalog"],
   ["pnpm", "run", "gen-cli-help"],
+  ["pnpm", "run", "gen-third-party-notices"],
 ]
-# Run once per sync with the Markdown pairs touched by any topic appended as arguments.
+# Run with every bilingual pair whose files differ from upstream appended as arguments.
 pairing = ["pnpm", "run", "verify-translation-pairing", "--write"]
 
 # Taken from upstream and re-resolved against the fork's manifests, never three-way merged.
+# Existing resolutions stay; only entries the fork's package.json files add or change resolve anew.
+# The same install provides the dependencies that the generator commands run on.
 [lockfile]
 paths = ["pnpm-lock.yaml"]
-command = ["pnpm", "install", "--lockfile-only", "--ignore-scripts"]
+commands = [["pnpm", "install", "--no-frozen-lockfile"]]
+
+# Run after regeneration; a failure stops the sync before any checkpoint is written.
+[verify]
+commands = [
+  ["pnpm", "run", "verify-translation-pairing"],
+  ["pnpm", "run", "typecheck"],
+]
 
 # --- Overlay topics: fork-owned files that upstream does not have. ---
 
@@ -74,7 +96,6 @@ paths = [
   "packages/llm/llm-pi-ai/**",
   "patches/@earendil-works__pi-ai@*.patch",
   "docs/upgrade-guide/*/pi-ai-*/**",
-  "THIRD_PARTY_NOTICES.md",
   "apps/web/tests/expected/{models-settings,onboarding-deepseek-config,onboarding-usable-provider,deepseek-messages-settings}/**",
 ]
 
@@ -208,6 +229,7 @@ paths = [
   "packages/experimental/{liveshare,timeline}/**",
   "scripts/**",
   "docs/architecture*",
+  "docs/{capability-seams,tool-catalog,graph-atlas,agent-lifecycle,tool-execution-pipeline}.zh.md",
   "docs/subsystems/README*",
   "docs/persistence-changes/historical-formats/**",
   "apps/web/tests/expected/reference-composer/**",

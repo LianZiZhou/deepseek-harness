@@ -1,6 +1,6 @@
 # Fork 半分离同步方案：主题补丁队列
 
-状态：**提案，待确认**。本文件、[`topics.toml`](topics.toml)、[`patchqueue.py`](patchqueue.py) 和 [`test_patchqueue.py`](test_patchqueue.py) 是原型，没有接入任何工作流，也不改变默认分支 `merge/upstream-0.2.2-rc.1` 的同步行为。
+状态：**已采用方案 C，checkpoint 粒度为“跳到 upstream tip”**（2026-11-28 确认）。[`catchup.py`](catchup.py) 已改用主题队列；操作说明见 [README](README.md)。本文记录设计理由与验证数据。
 
 ## 1. 问题
 
@@ -37,7 +37,7 @@
 | --- | --- | --- | --- | --- |
 | 1 | `fork-infra`：同步、发布、CI 门控 | 28 | 9 | 叠加层为主；对 upstream `ci.yml` 等只加 `if: github.repository` |
 | 2 | `provider-sign-in`：pi-ai 登录贡献、授权 seam、Z.AI GLM Coding Plan | 52 | 14 | 新包 `llm-zai-coding-plan` + `settings-controller` 小改 |
-| 3 | `pi-ai-catalog`：pi-ai 版本、依赖补丁、模型目录 | 33 | 27 | 依赖补丁与 Web 快照 |
+| 3 | `pi-ai-catalog`：pi-ai 版本、依赖补丁、模型目录 | 32 | 26 | 依赖补丁与 Web 快照 |
 | 4 | `reasoning-effort-ui`：推理等级 Auto/None/Custom | 18 | 17 | 纯 upstream 文件改动，最易与布局重构冲突 |
 | 5 | `prompt-presets`：用户自有提示词预设、`/prompt-preset` | 135 | 32 | 两个新包 + `system-prompt` finalize 覆盖 |
 | 6 | `agent-loop-hooks`：`Agent.resume()`、`agent/admit-context`、`agent/admit-messages` | 12 | 10 | 核心循环改动，与 upstream ToolStep 重写相撞 |
@@ -48,7 +48,7 @@
 | 11 | `permission-full-access`：完全访问免确认 | 9 | 7 | upstream 文件改动 |
 | 12 | `desktop-release`：fork 桌面打包、签名、更新源、Linux Office 引擎 | 57 | 45 | fork 专用脚本 + 对 upstream 打包脚本的参数化改动 |
 | 13 | `sidebar-edition`：品牌旁的版本标签 | 3 | 3 | 小改 |
-| 14 | `integration`：workspace、bundle、tsconfig、目录生成器、架构文档的注册点 | 36 | 33 | 多个主题共享的接线，故意放在最后并保持最小 |
+| 14 | `integration`：workspace、bundle、tsconfig、目录生成器、架构文档的注册点 | 37 | 34 | 多个主题共享的接线，故意放在最后并保持最小 |
 
 导出的补丁合计约 4.6 万行（含 diff 上下文），其中真正改动 upstream 已有文件的约 290 个；其余是 fork 新增的包、脚本、文档和测试（叠加层，几乎不会冲突）。
 
@@ -78,59 +78,59 @@
 4. 重新生成生成物、重建 lockfile；
 5. 以 `(上一个 fork 头, upstream 提交)` 为父提交写出 checkpoint，与现在完全相同。
 
-- 优点：零迁移成本，历史仍然追加式；冲突天然只属于一个主题；生成物和 lockfile 不再参与合并；队列本身可以作为只读视图发布（`fork/patches` 分支或发布附件），满足“在主线上看到我们完整的 patches”。
+- 优点：零迁移成本，历史仍然追加式；冲突天然只属于一个主题；生成物和 lockfile 不再参与合并；队列本身可以作为只读视图发布（`fork-sync/patches` 分支），满足“在主线上看到我们完整的 patches”。
 - 缺点：主题粒度是**文件级**，一个文件只能属于一个主题（共享接线集中到 `integration`）；需要一个 `classify` 门禁保证清单覆盖所有改动。
 
 需要说明的是：主题拆分本身不会让真正重叠的代码修改消失——单个文件仍是同样的三方合并。C 的收益来自四点：生成物与 lockfile 不再合并（见第 1 节的 59%）；冲突一次性停在 upstream tip 而不是逐提交停 33 次；冲突按主题隔离、命名并定位到具体 upstream PR；补丁面被显式统计，便于持续缩小（第 6 节）。
 
-## 4. 推荐方案的设计
+## 4. 采用方案的设计
 
 ### 4.1 分支与提交
 
 | 引用 | 写入者 | 内容 | 是否改写 |
 | --- | --- | --- | --- |
 | `merge/upstream-0.2.2-rc.1` | 开发者 PR、同步工作流 | 发布来源；checkpoint 父提交为 `(上一个 fork 头, upstream 提交)` | 否，仅快进 |
-| `fork/patches` | 同步工作流 | upstream tip + 每个主题一个提交（`Fork-Topic:` trailer） | 是，只读视图，每次同步强制更新 |
-| `fork/conflict/<topic>` | 同步工作流 | 冲突时：upstream tip + 已干净的主题 + 带冲突标记的该主题 | 是，解决后删除 |
+| `fork-sync/patches` | 同步工作流 | upstream 提交 + 每个主题一个 `fork(<topic>)` 提交（`Fork-Topic:` trailer） | 是，只读视图，与 checkpoint 原子地一起推送 |
 
-checkpoint 继续使用 `Fork-Upstream: <sha>`，新增 `Fork-Queue: <fork/patches 提交>`，`catchup.py` 的“上一个已集成 upstream”判定和祖先检查无需改动，旧 checkpoint 历史天然兼容。
+checkpoint 继续使用 `Fork-Upstream: <sha>`，新增 `Fork-Queue: <fork-sync/patches 提交>`。“上一个已集成 upstream”判定、祖先检查和发布规划读取的 first-parent 历史都不变，旧 checkpoint 历史天然兼容。
 
-### 4.2 同步流程（改造后的 `catchup.py`）
+### 4.2 同步流程（[`catchup.py`](catchup.py)）
 
-1. 取默认分支头 `F` 与它记录的 `Fork-Upstream` `U0`，取 upstream tip `U1`。
-2. `patchqueue.py classify --base U0 --head F`：有未归属路径则失败并开 `fork-topics-unowned` issue（清单维护提醒，不阻塞已有主题的诊断）。
-3. `patchqueue.py queue --base U0 --head F --onto U1 --blame`：逐主题重放。
-4. 全部干净：在 `U1` 的队列树上
-   - 用 upstream 的 `pnpm-lock.yaml` 执行 `pnpm install --lockfile-only --ignore-scripts`，再 `pnpm install --frozen-lockfile`；
-   - 执行 `topics.toml` 的 `[generated].commands`，再对所有被主题触及的双语文档执行 `verify-translation-pairing --write`；
-   - 运行快速门禁：`build:artifacts` 的 fork 包子集与 fork 主题的单测（发现 React 19、`/client` 导入这类**语义冲突**）；
-   - 写 checkpoint，快进推送，派发 nightly（与现在相同）。
-5. 有冲突：每个冲突主题一个 issue（标记 `<!-- fork-topic-conflict <topic> -->`），正文包含冲突文件、`--blame` 定位到的首个冲突 upstream 提交、`fork/conflict/<topic>` 分支链接；干净主题不受影响。已开 issue 的主题不重复开。
+1. 取默认分支头 `F` 与 upstream tip `U1`，列出 `F` 尚未集成的 upstream first-parent 提交。
+2. **停靠点**：一般只有 `U1` 一个；若待集成提交中 `apps/desktop/package.json` 的版本发生变化，每个版本的最后一个提交也各停一次。`release.py` 按“checkpoint 所集成 upstream 提交的产品版本”匹配 fork 稳定版，这样冲突积压期间跨过多个 upstream 发布时也不会漏发。
+3. 对每个停靠点 `U`：以 `merge-base(F, U)` 为 base（覆盖 fork 先于 master 合入 upstream 主题分支的情况），按 `topics.toml` 拆分并逐主题 `git merge-tree` 重放；
+   - 有未归属路径 → “Fork topics miss changed paths” issue；
+   - 有冲突主题 → 每个主题一个 “Fork topic conflict” issue，正文列出冲突路径和 `--blame` 二分得到的首个冲突 upstream 提交；
+   - 全部干净 → 在临时 worktree 中执行 `patchqueue.py finalize`：生成物与 lockfile 取 upstream 版本，`pnpm install --no-frozen-lockfile` 重新解析 lockfile 并安装依赖，运行生成命令，对与 upstream 不同的双语文档执行 `verify-translation-pairing --write`，再运行验证命令（配对检查与 `typecheck`）。失败 → “Fork sync rebuild failed” issue，附命令日志末尾；
+   - 成功 → 写 checkpoint，`git push --atomic` 同时快进默认分支并以 lease 更新 `fork-sync/patches`。
+4. 全部成功后派发 nightly（与现在相同）。
 
-**粒度从“逐 upstream 提交”改为“每次运行跳到 upstream tip”**：每次运行最多一个 checkpoint，重新生成只做一次；冲突时 `--blame` 用二分查找给出最早冲突的 upstream 提交，保留逐提交方式的定位能力。若仍需要逐提交 checkpoint，可在干净前缀上沿用现有逐提交逻辑，只在最后一次执行重新生成。
+任何 blocker issue 未关闭时，定时运行跳过；**Fork upstream catchup** 以恢复模式运行，关闭本次运行证明已修复的 issue（不再冲突的主题、已通过的重建、已补齐的清单，以及旧式按提交的冲突 issue），对仍冲突的主题更新或重开 issue。
 
 ### 4.3 冲突解决
 
+与现行流程相同，仍在默认分支上合并 issue 指出的 upstream 提交，但只需处理该主题的文件：
+
 ```sh
-git fetch origin fork/conflict/<topic> merge/upstream-0.2.2-rc.1
-git switch -c resolve/<topic> origin/fork/conflict/<topic>
-# 只需处理 Fork-Conflict trailer 列出的文件
-git commit -am "Resolve <topic> against <upstream sha>"
-python3 .github/fork-sync/patchqueue.py finalize   # 计划中：重建 lockfile、生成物、配对哈希
+git merge --no-ff --no-commit BLOCKED_SHA
+python3 .github/fork-sync/patchqueue.py finalize --upstream BLOCKED_SHA   # 自动解决生成物 / lockfile，列出剩余冲突
+# 解决并暂存列出的主题文件
+python3 .github/fork-sync/patchqueue.py finalize --upstream BLOCKED_SHA   # 重建生成物、lockfile、配对哈希并验证
+git commit && git push
 ```
 
-解决结果以“合并提交”的形式进入默认分支（父提交为当前 fork 头与 upstream tip，与现行 README 第 2 步一致），随后运行 **Fork upstream catchup**。与现在相比，维护者只碰该主题的文件，不再手工合并生成物、哈希和 lockfile。
+对单个文件而言，“主题内三方合并”与“整树合并”用的是同一个 merge base，所以本地 `git merge` 剩下的冲突正好是 issue 列出的主题文件，维护者无需理解队列结构。
 
 ### 4.4 生成文件与 lockfile
 
-- `topics.toml` 的 `[generated]` 列出整文件生成的产物与 `**/*.i18n.yaml`；重放时它们保持 upstream 内容，之后由生成命令重建。
-- 文档中的生成区域（`docs/subsystems/*.md` 的 Cordis API 区域、`historical-formats/README*` 的 `persistence-format-index` 区域、`tsconfig.base.json` 的 `gen-tsconfig-paths` 区域）暂时留在主题补丁中；第二阶段可在拆分时把区域内容还原为 base 版本，使补丁只含手写部分。
-- 录制型快照（`apps/web/tests/expected/**`、`snapshots/web/**`）在本次追赶中贡献了 4 个冲突；可作为 `recorded` 类，冲突时取 upstream 并重新录制，而不是三方合并。
-- lockfile 永远不三方合并。React 19 这类升级造成 fork 新包解析失败时，会以 `pnpm install` 错误的形式出现在“重新生成”阶段，并归入对应主题的 issue。
+- `topics.toml` 的 `[generated]` 列出整文件生成的产物与 `**/*.i18n.yaml`；重放时保持 upstream 内容，之后由 17 个生成命令重建。生成文档的中文对侧（如 `capability-seams.zh.md`）由人工维护、生成器不会重写，所以留在主题里。在当前 `HEAD` 上把队列重放回自己的 upstream 并完整重建（安装、生成、配对、`typecheck`）约 9 分钟，结果与已提交内容只差三处：`slot-catalog.ts` 与客户端 `api-catalog.ts` 在最近的人工追赶中漏了重新生成（自动重建要消除的正是这类问题），`pnpm-lock.yaml` 刷新了 npm 的弃用说明。
+- 文档中的生成区域（`docs/subsystems/*.md` 的 Cordis API 区域、`historical-formats/README*` 的 `persistence-format-index` 区域、`tsconfig.base.json` 的 `gen-tsconfig-paths` 区域）仍在主题补丁中；后续可在拆分时把区域内容还原为 base 版本，使补丁只含手写部分。
+- 录制型快照（`apps/web/tests/expected/**`、`snapshots/web/**`）仍按普通文件合并；冲突时取 upstream 并重新录制。
+- lockfile 永远不三方合并。React 19 这类升级造成 fork 新包解析或编译失败时，会在重建阶段以安装或 `typecheck` 失败的形式出现。
 
 ### 4.5 nightly 与 Desktop 发布
 
-默认分支仍只快进；`fork-desktop-release.yml` 仍由同步成功后派发，输入仍是 `sync_sha` 与 `upstream_sha`；版本对齐和标签发布（`.github/fork-release/`）读取的历史不变。`fork/patches` 与 `fork/conflict/*` 不触发任何发布。
+默认分支仍只快进；`fork-desktop-release.yml` 仍由同步成功后派发，输入仍是 `sync_sha` 与 `upstream_sha`；按版本停靠保证稳定版规划仍能找到每个 upstream 版本的 checkpoint。`fork-sync/patches` 不触发任何发布。
 
 ## 5. 原型验证
 
@@ -149,7 +149,7 @@ python3 -m unittest discover -s .github/fork-sync
 | --- | --- | --- | --- |
 | fork-infra | 28 | 0 | — |
 | provider-sign-in | 52 | 3 | #9048 llm-pi-ai deployment provider rows |
-| pi-ai-catalog | 33 | 6（4 个是录制快照） | #9048 |
+| pi-ai-catalog | 32 | 6（4 个是录制快照） | #9048 |
 | reasoning-effort-ui | 18 | 5 | #8894 models settings layout |
 | prompt-presets | 135 | 6 | #8882 scoped tool registries |
 | agent-loop-hooks | 12 | 3 | #8882 |
@@ -160,7 +160,7 @@ python3 -m unittest discover -s .github/fork-sync
 | permission-full-access | 9 | 1 | #9451 Client packages as dynamic plugins |
 | desktop-release | 57 | 5 | #9223 desktop channel convergence |
 | sidebar-edition | 3 | 0 | — |
-| integration | 39 | 9（3 个是 upstream 已吸收的 LibreOffice 脚本） | #6291 im-automation |
+| integration | 40 | 9（3 个是 upstream 已吸收的 LibreOffice 脚本） | #6291 im-automation |
 
 | 对比 | 停顿次数 | 冲突文件 |
 | --- | --- | --- |
@@ -183,16 +183,8 @@ python3 -m unittest discover -s .github/fork-sync
 4. **fork 文档独立成文**：fork 功能说明写入 fork 自有页面，upstream 文档（`architecture`、各包 README、`providers` 指南）只保留必要链接。本次 52 个冲突文件中有 22 个是 11 对中英 README / 文档。
 5. **及时删除被 upstream 吸收的改动**：例如 upstream #9303（LibreOffice kit Linux glibc engine）已覆盖 fork 的 `scripts/libreoffice-*` 改动；`--blame` 指向的提交若已实现同等功能，应删除 fork 版本而不是合并。
 
-## 7. 实施步骤（确认后执行）
+## 7. 实施状态
 
-1. **观测**：在同步工作流成功后追加不阻塞的步骤：`classify`（未归属路径时开清单维护 issue）并强制更新 `fork/patches` 视图分支。默认分支行为不变。
-2. **生成物与 lockfile 自动化**：实现 `patchqueue.py finalize`（lockfile 重建、生成命令、配对哈希），供人工解决冲突时使用；验证它重建的生成物与人工结果一致。
-3. **切换同步引擎**：`catchup.py` 改为 tip 模式 + 主题队列 + 每主题 issue + `fork/conflict/<topic>` 分支；保留 `Fork-Upstream` trailer 与 nightly 派发；同步更新 [README](README.md) 的恢复步骤。
-4. **缩小补丁面**：按第 6 节逐项推进，每完成一项更新 `topics.toml`。
-
-## 8. 待确认
-
-1. 是否接受方案 C（默认分支为事实来源、队列派生），而不是 A / B？
-2. checkpoint 粒度：每次运行一个（跳到 tip），还是保留逐 upstream 提交的 checkpoint？
-3. 主题划分是否符合你的心智模型（特别是 `integration`、`chat-ui`、`agent-loop-hooks` 三个合并型主题）？
-4. 第 6 节中哪些可以尝试提交到 upstream？
+1. **已完成**：`patchqueue.py`（`classify`、`queue --blame`、`export`、`finalize`）、`topics.toml`、按主题重放与按版本停靠的 `catchup.py`、三类 blocker issue、`fork-sync/patches` 视图分支、同步工作流的 Node / pnpm 环境，以及对应测试。
+2. **合入默认分支后首次运行前**：确认分支规则允许同步身份强制推送 `fork-sync/patches`；旧式 `fork-upstream-conflict` issue 会在恢复模式下按原规则关闭。
+3. **持续进行**：按第 6 节缩小补丁面，每完成一项更新 `topics.toml`。

@@ -74,7 +74,7 @@ class PatchQueueTest(unittest.TestCase):
                                   "generated": ["docs/catalog.md", "docs/x.i18n.yaml"],
                                   "lockfile": ["pnpm-lock.yaml"]})
         self.assertEqual(unowned, ["beta/deep/z.ts"])
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(patchqueue.Unowned):
             patchqueue.replay(self.manifest, self.base, head, self.base)
 
     def test_replay_scopes_conflicts_to_one_topic_and_keeps_upstream_derived_files(self):
@@ -92,6 +92,23 @@ class PatchQueueTest(unittest.TestCase):
         self.assertNotIn("shared/a.ts", patchqueue.git("ls-tree", "-r", "--name-only", tip).stdout)
         message = patchqueue.git("log", "-1", "--format=%B", results[0]["commit"]).stdout
         self.assertIn("Fork-Topic: alpha\nFork-Conflict: alpha/x.ts", message)
+
+    def test_finalize_resolves_derived_conflicts_and_lists_topic_conflicts(self):
+        self.fork({"alpha/x.ts": "fork\n", "docs/catalog.md": "fork catalog\n",
+                   "docs/guide.md": "en\n", "docs/guide.zh.md": "zh\n"})
+        upstream = self.commit({"alpha/x.ts": "upstream\n", "docs/catalog.md": "new catalog\n"})
+        patchqueue.git("switch", "-q", "fork")
+        merged = patchqueue.git("merge", "--no-commit", upstream, check=False)
+        self.assertEqual(merged.returncode, 1)
+        quiet = {"log": lambda _: None}
+        self.assertEqual(patchqueue.finalize(self.manifest, upstream, ".", **quiet), ["alpha/x.ts"])
+        self.assertEqual((self.repo / "docs/catalog.md").read_text(), "new catalog\n")
+        self.assertEqual(patchqueue.pair_anchors(".", ["docs/guide.zh.md", "alpha/x.ts", "docs/catalog.md"]),
+                         ["docs/guide.md"])
+        (self.repo / "alpha/x.ts").write_text("resolved\n")
+        patchqueue.git("add", "alpha/x.ts")
+        self.assertEqual(patchqueue.finalize(self.manifest, upstream, ".", **quiet), [])
+        self.assertEqual(patchqueue.git("diff", "--name-only", "--diff-filter=U").stdout, "")
 
     def test_replay_onto_its_own_base_reproduces_every_topic_path(self):
         head = self.fork({"alpha/new.ts": "n\n", "beta/y.ts": "B\n", "shared/a.ts": "S\n"})

@@ -43,7 +43,10 @@ def glob_regex(pattern):
     """Translate one brace-free glob to a regex anchored at the repository root."""
     out, i = [], 0
     while i < len(pattern):
-        if pattern.startswith("**/", i):
+        if pattern.startswith("**", i) and i + 2 == len(pattern):
+            out.append(".*")
+            i += 2
+        elif pattern.startswith("**/", i):
             out.append("(?:.*/)?")
             i += 3
         elif pattern.startswith("/**", i) and i + 3 == len(pattern):
@@ -71,13 +74,14 @@ class Matcher:
 
 
 class Manifest:
-    def __init__(self, path=MANIFEST):
-        data = tomllib.loads(Path(path).read_text())
+    def __init__(self, path=None):
+        data = tomllib.loads(Path(path or MANIFEST).read_text())
         self.generated = Matcher(data["generated"]["paths"])
         self.generated_commands = data["generated"].get("commands", [])
         self.pairing = data["generated"].get("pairing")
         self.lockfile = Matcher(data["lockfile"]["paths"])
-        self.lockfile_command = data["lockfile"].get("command")
+        self.lockfile_commands = data["lockfile"].get("commands", [])
+        self.verify_commands = data.get("verify", {}).get("commands", [])
         self.topics = [(t["id"], t["title"], Matcher(t["paths"])) for t in data["topic"]]
         ids = [t[0] for t in self.topics]
         if len(set(ids)) != len(ids):
@@ -92,6 +96,14 @@ class Manifest:
             if matcher(path):
                 return topic
         return None
+
+
+class Unowned(Exception):
+    """Changed paths that no topic, generated or lockfile glob claims."""
+
+    def __init__(self, paths):
+        self.paths = paths
+        super().__init__("Paths claimed by no topic:\n  " + "\n  ".join(paths))
 
 
 def changed_paths(base, head):
@@ -169,7 +181,7 @@ def replay(manifest, base, head, onto, blame=False):
     """Replay every topic of base..head onto `onto`; return the queue tip and per-topic results."""
     owners, unowned = classify(manifest, base, head)
     if unowned:
-        raise SystemExit("Paths claimed by no topic:\n  " + "\n  ".join(unowned))
+        raise Unowned(unowned)
     tip, results = git("rev-parse", f"{onto}^{{commit}}").stdout.strip(), []
     for topic, title, _ in manifest.topics:
         paths = owners.get(topic, [])
@@ -185,6 +197,97 @@ def replay(manifest, base, head, onto, blame=False):
             result["first_conflicting_upstream"] = first_conflict(base, onto, side)
         results.append(result)
     return tip, results, owners
+
+
+class FinalizeError(Exception):
+    """A rebuild step failed; `step` names the command and `output` holds the end of its log."""
+
+    def __init__(self, step, output):
+        self.step, self.output = step, output
+        super().__init__(f"{step} failed")
+
+
+def nul_paths(text):
+    return [p for p in text.split("\0") if p]
+
+
+def pair_anchors(cwd, paths):
+    """Return the English source of every bilingual Markdown pair among `paths`."""
+    anchors = set()
+    for path in paths:
+        if path.endswith(".zh.md"):
+            stem = path[:-len(".zh.md")]
+        elif path.endswith(".i18n.yaml"):
+            stem = path[:-len(".i18n.yaml")]
+        elif path.endswith(".md"):
+            stem = path[:-len(".md")]
+        else:
+            continue
+        if (Path(cwd) / f"{stem}.md").is_file() and (Path(cwd) / f"{stem}.zh.md").is_file():
+            anchors.add(f"{stem}.md")
+    return sorted(anchors)
+
+
+def run_step(command, cwd, log):
+    log(f"$ {' '.join(command)}")
+    result = subprocess.run(command, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if result.returncode:
+        raise FinalizeError(" ".join(command), result.stdout[-6000:])
+
+
+def finalize(manifest, upstream, cwd=".", log=print):
+    """Rebuild the derived paths of the checkout at `cwd` from `upstream`'s copies and stage the result.
+
+    Generated paths and the lockfile are first reset to `upstream`, which also resolves their merge
+    conflicts. If unmerged topic paths remain, they are returned and nothing is rebuilt; otherwise the
+    lockfile, generator, pairing and verification commands run in that order and an empty list is
+    returned. Raises FinalizeError when a command fails.
+    """
+    def run(*args, **kwargs):
+        return git("-C", str(cwd), *args, **kwargs)
+
+    unmerged = set(nul_paths(run("diff", "--name-only", "-z", "--diff-filter=U").stdout))
+    changed = set(nul_paths(run("diff", "--name-only", "-z", "--no-renames", upstream).stdout))
+    derived = sorted(p for p in changed | unmerged if manifest.owner(p) in ("generated", "lockfile"))
+    present = set(nul_paths(run("ls-tree", "-r", "-z", "--name-only", upstream, "--", *derived).stdout)) \
+        if derived else set()
+    for path in derived:
+        if path in present:
+            run("checkout", upstream, "--", path)
+        else:
+            run("rm", "-q", "-f", "--ignore-unmatch", "--", path)
+    remaining = sorted(p for p in unmerged if manifest.owner(p) not in ("generated", "lockfile"))
+    if remaining:
+        return remaining
+
+    for command in manifest.lockfile_commands + manifest.generated_commands:
+        run_step(command, cwd, log)
+    run("add", "-A")
+    if manifest.pairing:
+        anchors = pair_anchors(cwd, nul_paths(run("diff", "--cached", "--name-only", "-z",
+                                                  "--no-renames", upstream).stdout))
+        if anchors:
+            run_step(manifest.pairing + anchors, cwd, log)
+    for command in manifest.verify_commands:
+        run_step(command, cwd, log)
+    run("add", "-A")
+    return []
+
+
+def cmd_finalize(args, manifest):
+    try:
+        remaining = finalize(manifest, args.upstream, args.cwd)
+    except FinalizeError as error:
+        print(error.output, file=sys.stderr)
+        print(f"{error.step} failed", file=sys.stderr)
+        return 1
+    if remaining:
+        print("Resolve these topic paths, stage them and run finalize again:")
+        for path in remaining:
+            print(f"  {path}")
+        return 1
+    print("Derived files rebuilt and staged.")
+    return 0
 
 
 def cmd_classify(args, manifest):
@@ -204,7 +307,7 @@ def cmd_classify(args, manifest):
 def cmd_export(args, manifest):
     owners, unowned = classify(manifest, args.base, args.head)
     if unowned:
-        raise SystemExit("Paths claimed by no topic:\n  " + "\n  ".join(unowned))
+        raise Unowned(unowned)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     series = []
@@ -244,6 +347,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--manifest", default=MANIFEST)
     sub = parser.add_subparsers(dest="command", required=True)
+    finalize_parser = sub.add_parser("finalize", help="rebuild generated files, lockfile and pairing records")
+    finalize_parser.add_argument("--upstream", required=True, help="upstream commit being integrated")
+    finalize_parser.add_argument("--cwd", default=".", help="checkout to rebuild (default: current)")
     for name in ("classify", "export", "queue"):
         p = sub.add_parser(name)
         p.add_argument("--base", required=True, help="integrated upstream commit")
@@ -260,7 +366,16 @@ def main(argv=None):
                            help="name the first upstream commit each conflicting topic conflicts with")
     args = parser.parse_args(argv)
     manifest = Manifest(args.manifest)
-    return {"classify": cmd_classify, "export": cmd_export, "queue": cmd_queue}[args.command](args, manifest)
+    try:
+        return run_command(args, manifest)
+    except Unowned as error:
+        print(error, file=sys.stderr)
+        return 1
+
+
+def run_command(args, manifest):
+    commands = {"classify": cmd_classify, "export": cmd_export, "queue": cmd_queue, "finalize": cmd_finalize}
+    return commands[args.command](args, manifest)
 
 
 if __name__ == "__main__":

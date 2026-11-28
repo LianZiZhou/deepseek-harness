@@ -1,28 +1,48 @@
 # Fork upstream sync
 
-The hourly workflow follows the first-parent history of `deepseek-ai/deepseek-harness:master`. For each upstream commit, it reapplies the fork's accumulated changes to the new tree using Git's three-way merge. Each successful checkpoint has the previous fork head and the upstream commit as parents. It is pushed immediately with a normal fast-forward push. Existing fork commits, manual resolutions and upstream merge commits remain reachable.
+The hourly workflow integrates the tip of `deepseek-ai/deepseek-harness:master` in one checkpoint. It splits the fork's change, the difference between the fork head and its merge base with upstream, into the disjoint topics that [`topics.toml`](topics.toml) declares. Each topic is replayed onto the upstream tip as a separate three-way merge, so a conflict belongs to exactly one fork feature. Generated files, bilingual pairing records and `pnpm-lock.yaml` are never merged: they keep the upstream copy, then the workflow reinstalls dependencies, runs the generators, re-records the pairs that differ from upstream and runs the verification commands. The [proposal](patch-queue.md) records the design and its measurements.
 
-Enable Actions and Issues on the fork. The workflows run from the fork's default branch. For upstream changes to files under `.github/workflows/`, configure the `FORK_SYNC_TOKEN` Actions secret with Contents and Workflows write access to this repository. Branch rules must permit the sync identity to push. Issue management and release dispatch use the workflow's built-in token.
+Each checkpoint has the previous fork head and the integrated upstream commit as parents and carries `Fork-Upstream: <upstream sha>` and `Fork-Queue: <queue sha>` trailers. When the upstream Desktop product version changes within the pending commits, the last commit of each version also gets its own checkpoint, so fork stable releases still find a checkpoint at every upstream version. Checkpoints are pushed with a normal fast-forward push. The `fork-sync/patches` branch is a read-only view of the latest queue: the upstream commit followed by one `fork(<topic>)` commit per topic. It moves atomically with the checkpoint and is force-updated by every sync, so never base work on it.
 
-## Resolve a conflict
+Enable Actions and Issues on the fork. The workflows run from the fork's default branch. For upstream changes to files under `.github/workflows/`, configure the `FORK_SYNC_TOKEN` Actions secret with Contents and Workflows write access to this repository. Branch rules must permit the sync identity to push the default branch and to force-push `fork-sync/patches`. Issue management and release dispatch use the workflow's built-in token.
 
-The hourly workflow opens one issue per conflicting upstream commit. While a conflict issue is open, scheduled runs skip the upstream fetch and nightly dispatch. A network, authentication or push failure fails the run and can be retried.
+## Keep topics complete
+
+Every path that the fork changes must match a topic, the `[generated]` list or the `[lockfile]` list; the first matching topic wins. A pull request that adds fork files outside the existing globs also updates `topics.toml`. Check the assignment locally:
+
+```sh
+git fetch --no-tags https://github.com/deepseek-ai/deepseek-harness.git master
+python3 .github/fork-sync/patchqueue.py classify --base "$(git merge-base HEAD FETCH_HEAD)" --head HEAD
+```
+
+A new generator output belongs in `[generated]` together with its command. Fork features stay in feature topics; only registration points that several topics share belong in `integration`.
+
+## Resolve a blocked sync
+
+A blocked sync pushes nothing for that upstream commit and opens one issue per blocker. While any blocker issue is open, scheduled runs skip the upstream fetch and nightly dispatch. A network, authentication or push failure fails the run and can be retried.
+
+| Issue | Cause | Repair |
+| --- | --- | --- |
+| Fork topic conflict: `<topic>` | That topic's paths conflict with the upstream commit named in the issue. The issue lists the paths and the first upstream commit that conflicts. | Merge the commit as below and resolve only the listed paths. |
+| Fork sync rebuild failed | Every topic applied, but installing, generating, pairing or verification failed. The issue shows the end of the failing command's log. | Merge the commit as below and fix the reported failure, usually a fork package that no longer builds against the new upstream. |
+| Fork topics miss changed paths | `topics.toml` does not claim the listed paths. | Add them to a topic on the default branch; no merge is needed. |
 
 1. Start on the fork's current default branch and fast-forward it to `origin`.
-2. Fetch official master and merge the full commit SHA from the issue. In the commands below, replace `BLOCKED_SHA` with that SHA.
+2. Fetch official master and merge the full commit SHA from the issue without committing. In the commands below, replace `BLOCKED_SHA` with that SHA.
 
    ```sh
    git pull --ff-only
    git fetch --no-tags https://github.com/deepseek-ai/deepseek-harness.git master
-   git merge --no-ff BLOCKED_SHA
+   git merge --no-ff --no-commit BLOCKED_SHA
+   python3 .github/fork-sync/patchqueue.py finalize --upstream BLOCKED_SHA
    ```
 
-3. Resolve and test the conflicting files, commit the resolution and push it to the fork's default branch.
-4. Run **Fork upstream catchup** from Actions. It fetches the latest upstream tip, including releases published during the repair. At a new conflict the run fails after pushing the clean prefix. Repeat the repair for that issue. A fully successful recovery closes the resolved issues. The next successful hourly sync dispatches a nightly for its exact fork commit.
+   `finalize` first takes the upstream copy of every generated file and the lockfile, which also resolves their conflicts, and lists the topic paths that still conflict.
+3. Resolve and stage those paths, then run the same `finalize` command again. It reinstalls dependencies, regenerates, re-records the pairing records and runs the verification commands from `topics.toml`, then stages the result.
+4. Commit the merge and push it to the fork's default branch.
+5. Run **Fork upstream catchup** from Actions. It integrates the latest upstream tip, including releases published during the repair. A fully successful recovery closes the resolved issues; a topic that conflicts again keeps or reopens its issue. The next successful hourly sync dispatches a nightly for its exact fork commit.
 
-Run the checkpoint and recovery tests locally with `python3 -m unittest discover -s .github/fork-sync`.
-
-A proposed topic patch queue that keeps conflicts within one fork feature and rebuilds generated files and the lockfile instead of merging them is described in [patch-queue.md](patch-queue.md). It is not wired into any workflow yet.
+Run the checkpoint, queue and recovery tests locally with `python3 -m unittest discover -s .github/fork-sync`. Replay the fork onto any upstream commit without changing refs with `python3 .github/fork-sync/patchqueue.py queue --base <merge base> --head <fork commit> --onto <upstream commit> --blame`.
 
 ## Daily pi-ai updates
 
