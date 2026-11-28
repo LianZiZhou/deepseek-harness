@@ -69,6 +69,8 @@ class DesktopPackageTests(unittest.TestCase):
             root = package.MAC_BUILD / directory
             root.mkdir(parents=True)
             (root / "fixture").write_text(directory)
+        package.MAC_NATIVE.mkdir(parents=True)
+        (package.MAC_NATIVE / "fixture").write_text("native")
 
         def prepare(*args, **kwargs):
             if args[0] == "tar":
@@ -90,6 +92,8 @@ class DesktopPackageTests(unittest.TestCase):
             package.unpack_macos(archive)
             for directory in ("dsh", "runtime", "electron", "shell"):
                 self.assertEqual((package.MAC_BUILD / directory / "fixture").read_text(), directory)
+            self.assertEqual((package.MAC_NATIVE / "fixture").read_text(), "native")
+            self.assertFalse((package.MAC_BUILD / package.MAC_NATIVE.name).exists())
             self.assertEqual(json.loads((package.MAC_BUILD / "shell/checkout-alignment.json").read_text()), alignment)
 
     def test_builds_both_helpers_from_the_release_source_without_a_distribution_identity(self):

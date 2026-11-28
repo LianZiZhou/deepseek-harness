@@ -16,6 +16,8 @@ from release import CLI, DESKTOP
 
 MAC_BUILD = Path("apps/desktop/.desktop-build/targets/mac-arm64")
 MAC_INPUT = "unsigned-macos.tar.gz"
+# Desktop's texture addons and build records; electron-builder's beforePack verifies them here.
+MAC_NATIVE = Path("apps/desktop/lib/native/darwin-arm64")
 
 
 def run(*args, **kwargs):
@@ -50,7 +52,7 @@ def prepare_macos(pnpm, version, output):
         ], text=True)
         (shell / "checkout-alignment.json").write_text(alignment, encoding="utf-8")
         run("tar", "-czf", str((output / MAC_INPUT).resolve()), "-C", str(MAC_BUILD.resolve()),
-            "dsh", "runtime", "electron", "-C", directory, "shell",
+            "dsh", "runtime", "electron", "-C", str(MAC_NATIVE.parent.resolve()), MAC_NATIVE.name, "-C", directory, "shell",
             env={**os.environ, "COPYFILE_DISABLE": "1"})
 
 
@@ -58,11 +60,13 @@ def unpack_macos(archive):
     MAC_BUILD.mkdir(parents=True)
     with tarfile.open(archive, "r:gz") as source:
         source.extractall(MAC_BUILD, filter="data")
-    entries = {"dsh", "electron", "runtime", "shell"}
+    entries = {"dsh", "electron", "runtime", "shell", MAC_NATIVE.name}
     if {path.name for path in MAC_BUILD.iterdir()} != entries:
         raise ValueError("The unsigned macOS input has unexpected entries")
     if any((MAC_BUILD / name).is_symlink() or not (MAC_BUILD / name).is_dir() for name in entries):
         raise ValueError("The unsigned macOS input must contain independent directories")
+    MAC_NATIVE.parent.mkdir(parents=True, exist_ok=True)
+    (MAC_BUILD / MAC_NATIVE.name).rename(MAC_NATIVE)
 
 
 def sign_macos(pnpm, output):
