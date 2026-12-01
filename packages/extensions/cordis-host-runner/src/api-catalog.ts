@@ -10500,8 +10500,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PromptPresentation {\n    sections: AssembledSection[];\n    contexts: AssembledContext[];\n    variables: Record<string, string | undefined>;\n}',
   },
   {
+    name: 'PromptPresetAutoSelect',
+    declaration: 'export interface PromptPresetAutoSelect {\n    readonly models: readonly string[];\n    readonly scopes: readonly PromptPresetScope[];\n}',
+  },
+  {
     name: 'PromptPresetInput',
-    declaration: 'export interface PromptPresetInput {\n    readonly name: string;\n    readonly description?: string;\n    readonly rules: readonly PromptRule[];\n}',
+    declaration: 'export interface PromptPresetInput {\n    readonly name: string;\n    readonly description?: string;\n    readonly rules: readonly PromptRule[];\n    readonly autoSelect?: PromptPresetAutoSelect;\n}',
   },
   {
     name: 'PromptPresetLimits',
@@ -10521,7 +10525,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PromptPresetRow',
-    declaration: 'export interface PromptPresetRow {\n    readonly promptPreset: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly rules: readonly PromptRule[];\n    readonly source: PromptPresetSource;\n    readonly isDefault: boolean;\n}',
+    declaration: 'export interface PromptPresetRow {\n    readonly promptPreset: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly rules: readonly PromptRule[];\n    readonly autoSelect?: PromptPresetAutoSelect;\n    readonly source: PromptPresetSource;\n    readonly isDefault: boolean;\n}',
+  },
+  {
+    name: 'PromptPresetScope',
+    declaration: 'export type PromptPresetScope = \'main\' | \'subagent\';',
   },
   {
     name: 'PromptPresetSource',
