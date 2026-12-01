@@ -51,14 +51,14 @@
   en: e4c7376d4f29dbd5
   zh: 6b7a9eaf69c9ea53
 /deepseek-ai-dsh-tool-ask-user/model-experience/tool-schema/what-the-model-sees:
-  en: c1300209adfbd529
-  zh: 9f4876198a808952
+  en: 3e2a7dc674dbc268
+  zh: ab949e4adb711e00
 /deepseek-ai-dsh-tool-ask-user/model-experience/tool-schema/token-effect:
-  en: 97cce067584eadff
-  zh: c376cab39ea9df68
+  en: ff8d0eb865dde812
+  zh: ad03d4d508e7d0b3
 /deepseek-ai-dsh-tool-ask-user/model-experience/tool-schema/kv-cache-effect:
-  en: b385b04c94496e5b
-  zh: 6bd8f2bc39e6f8c0
+  en: 2ab21a7115524e6d
+  zh: 9ebda87121616292
 /deepseek-ai-dsh-tool-ask-user/model-experience/tool-call-history-and-result:
   en: 9717b983b6a857e3
   zh: 611a2dadf7c0c706

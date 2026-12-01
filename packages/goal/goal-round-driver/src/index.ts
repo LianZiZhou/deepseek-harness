@@ -52,7 +52,10 @@ interface RoundAttempt extends RoundIdentity {
   stale: boolean
 }
 
-/** A goal pause requested by a timed-out question, applied once the asking turn ends. */
+/**
+ * A goal pause requested by a timed-out question, applied once the asking turn
+ * ends unless a reply to the same call is admitted first.
+ */
 interface QuestionTimeoutPause {
   readonly goal: GoalRef
   readonly callId: ToolCallId
@@ -406,11 +409,18 @@ export function apply(ctx: Context, config: Config): void {
       if (agent === undefined || agent.session !== session) return
       const state = stateFor(agent)
       switch (event.type) {
-        case 'user/message':
+        case 'user/message': {
           if (state.attempt !== undefined && event.data.id === state.attempt.messageId) {
             state.attempt.phase = 'admitted'
           }
+          // An answer admitted before the asking turn reaches idle withdraws
+          // the pause that the same call's timeout requested.
+          const source = event.data.source
+          if (source.kind === 'user-question-reply' && state.questionTimeoutPause?.callId === source.callId) {
+            state.questionTimeoutPause = undefined
+          }
           return
+        }
         case 'turn/end':
           if (event.data.reason.kind === 'max-tokens') {
             disarm(state)

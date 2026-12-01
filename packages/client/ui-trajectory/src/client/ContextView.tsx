@@ -1,9 +1,10 @@
 /**
  * Context view: the model context the current agent loop sends — derived
  * history, request header, and next-step prompt preview — with an edit mode
- * that rewrites the Session log in place and an any-message fork. Time order,
- * type and origin filters, message, turn, and thinking folds, and tool
- * call/result links only arrange the shown rows; staged edits stay keyed by seq.
+ * that rewrites the Session log in place and an any-message fork. Model or
+ * reversed order, type and origin filters, message, turn, and thinking folds,
+ * and tool call/result links only arrange the shown rows; staged edits stay
+ * keyed by seq, and fold state is cleared when an applied rewrite renumbers them.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -25,7 +26,7 @@ import {
   type ContextBlock, type ContextDraft, type ContextRow,
 } from './context-content.ts'
 import {
-  arrangeContextRows, CONTEXT_KINDS, CONTEXT_ORIGINS, contextKind, contextOrigin, contextToolLinks, contextTurns,
+  arrangeContextRows, CONTEXT_KINDS, CONTEXT_ORIGINS, contextKind, contextToolLinks, contextTurns, currentSeqs,
   matchesContextFilter, NO_FILTER, toggled, turnOf,
   type ContextFilter, type ContextKind, type ContextOrder, type ContextOrigin, type ContextToolLink,
 } from './context-filter.ts'
@@ -77,6 +78,11 @@ const KIND_TAG = {
   tool: { label: 'kind.tool', className: ledger.toolAmber },
 } as const satisfies Record<ContextKind, { label: TrajectoryKey; className: string | undefined }>
 
+const ORDER_LABEL = {
+  model: 'context.orderModel',
+  reversed: 'context.orderReversed',
+} as const satisfies Record<ContextOrder, TrajectoryKey>
+
 const ORIGIN_LABEL = {
   main: 'context.origin.main',
   subagent: 'context.origin.subagent',
@@ -112,13 +118,13 @@ export function ContextView({
   const [pending, setPending] = useState<Pending | null>(null)
   const [acknowledged, setAcknowledged] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [order, setOrder] = useState<ContextOrder>('ascending')
+  const [order, setOrder] = useState<ContextOrder>('model')
   const [filter, setFilter] = useState<ContextFilter>(NO_FILTER)
-  const [folded, setFolded] = useState<ReadonlySet<number>>(() => new Set())
-  const [foldedTurns, setFoldedTurns] = useState<ReadonlySet<number>>(() => new Set())
+  const [foldedState, setFolded] = useState<ReadonlySet<number>>(() => new Set())
+  const [foldedTurnsState, setFoldedTurns] = useState<ReadonlySet<number>>(() => new Set())
   const [foldReasoning, setFoldReasoning] = useState(false)
   const [menu, setMenu] = useState<'filter' | 'fold' | null>(null)
-  const [highlight, setHighlight] = useState<Highlight | null>(null)
+  const [highlightState, setHighlight] = useState<Highlight | null>(null)
   const rowElements = useRef(new Map<number, HTMLLIElement>())
   const generation = useRef(0)
 
@@ -144,12 +150,18 @@ export function ContextView({
   }, [latestSeq, frozen, refresh])
 
   const rows = useMemo(() => contextRows(value?.messages ?? []), [value])
-  const sessionOrigin = value?.origin
-  const turns = useMemo(() => contextTurns(rows), [rows])
+  const seqs = useMemo(() => new Set(rows.map(row => row.message.seq)), [rows])
+  const insertedAfter = useMemo(() => new Set(draft.inserted.map(insert => insert.afterSeq)), [draft.inserted])
+  const turns = useMemo(() => contextTurns(rows, insertedAfter), [rows, insertedAfter])
   const links = useMemo(() => contextToolLinks(rows), [rows])
+  // View state addresses seqs; seqs missing from the current rows (a pruned or replaced message) drop out.
+  const folded = useMemo(() => currentSeqs(foldedState, seqs), [foldedState, seqs])
+  const foldedTurns = useMemo(() => currentSeqs(foldedTurnsState, new Set(turns.keys())), [foldedTurnsState, turns])
+  const highlight = highlightState !== null && seqs.has(highlightState.seq) ? highlightState : null
+  const ownOrigin: ContextOrigin = value?.origin === 'subagent' ? 'subagent' : 'main'
   const shown = useMemo(
-    () => arrangeContextRows(rows, turns, { order, filter, foldedTurns, sessionOrigin }),
-    [rows, turns, order, filter, foldedTurns, sessionOrigin],
+    () => arrangeContextRows(rows, turns, { order, filter, foldedTurns }),
+    [rows, turns, order, filter, foldedTurns],
   )
   const filterCount = filter.kinds.size + filter.origins.size
 
@@ -166,10 +178,10 @@ export function ContextView({
   const jumpTo = (seq: number): void => {
     const target = rows.find(row => row.message.seq === seq)
     if (target === undefined) return
-    setFolded(previous => previous.has(seq) ? toggled(previous, seq) : previous)
+    if (folded.has(seq)) setFolded(toggled(folded, seq))
     const head = turnOf(turns, seq)
-    if (head !== undefined) setFoldedTurns(previous => previous.has(head) ? toggled(previous, head) : previous)
-    if (!matchesContextFilter(target.message, filter, sessionOrigin)) setFilter(NO_FILTER)
+    if (head !== undefined && foldedTurns.has(head)) setFoldedTurns(toggled(foldedTurns, head))
+    if (!matchesContextFilter(target.message, filter)) setFilter(NO_FILTER)
     setHighlight(previous => ({ seq, nonce: (previous?.nonce ?? 0) + 1 }))
   }
 
@@ -258,6 +270,10 @@ export function ContextView({
     }
     setDraft(EMPTY_DRAFT)
     setEditing(null)
+    // An applied rewrite renumbers later events, so seq-keyed view state would land on other messages.
+    setFolded(new Set())
+    setFoldedTurns(new Set())
+    setHighlight(null)
     await refresh()
   }
 
@@ -300,12 +316,12 @@ export function ContextView({
             <button
               type="button"
               className={bar.action}
-              aria-label={t('context.sortBy', { order: order === 'ascending' ? t('context.sortAscending') : t('context.sortDescending') })}
-              title={t('context.sortLabel')}
-              onClick={() => { setOrder(order === 'ascending' ? 'descending' : 'ascending') }}
+              aria-label={t('context.orderBy', { order: t(ORDER_LABEL[order]) })}
+              title={t('context.order')}
+              onClick={() => { setOrder(order === 'model' ? 'reversed' : 'model') }}
             >
-              <span className={bar.actionIcon} aria-hidden="true">{order === 'ascending' ? '↑' : '↓'}</span>
-              {order === 'ascending' ? t('context.sortAscending') : t('context.sortDescending')}
+              <span className={bar.actionIcon} aria-hidden="true">{order === 'model' ? '↓' : '↑'}</span>
+              {t(ORDER_LABEL[order])}
             </button>
             <Menu
               open={menu === 'filter'}
@@ -433,8 +449,7 @@ export function ContextView({
                 }}
                 row={row}
                 kind={contextKind(row.message.role)}
-                origin={contextOrigin(row.message, sessionOrigin)}
-                ownOrigin={sessionOrigin === 'subagent' ? 'subagent' : 'main'}
+                ownOrigin={ownOrigin}
                 folded={folded.has(row.message.seq) && editing?.seq !== row.message.seq}
                 onToggleFold={() => { setFolded(toggled(folded, row.message.seq)) }}
                 turnSize={turns.get(row.message.seq)?.length ?? 0}
@@ -447,6 +462,7 @@ export function ContextView({
                 draftBlocks={draft.replaced.get(row.message.seq)}
                 deleted={draft.deleted.has(row.message.seq)}
                 inserted={draft.inserted.filter(insert => insert.afterSeq === row.message.seq)}
+                reversed={order === 'reversed'}
                 editMode={editMode}
                 canFork={canFork}
                 editing={editing?.seq === row.message.seq ? editing : null}
@@ -496,21 +512,20 @@ function formatMessageTime(time: number): string {
 }
 
 function ContextMessageRow({
-  elementRef, row, kind, origin, ownOrigin, folded, onToggleFold, turnSize, turnFolded, onToggleTurn,
+  elementRef, row, kind, ownOrigin, folded, onToggleFold, turnSize, turnFolded, onToggleTurn,
   foldReasoning, links, highlighted, onJump,
-  draftBlocks, deleted, inserted, editMode, canFork, editing, inserting,
+  draftBlocks, deleted, inserted, reversed, editMode, canFork, editing, inserting,
   onEdit, onEditChange, onEditSave, onEditCancel, onDelete,
   onInsert, onInsertChange, onInsertSave, onInsertCancel, onRestart, onFork, t,
 }: {
   elementRef: (element: HTMLLIElement | null) => void
   row: ContextRow
   kind: ContextKind
-  origin: ContextOrigin
-  /** Origin of messages produced in the read Session; other origins are tagged. */
+  /** Origin of messages produced in the read Session; other attributed origins are tagged. */
   ownOrigin: ContextOrigin
   folded: boolean
   onToggleFold: () => void
-  /** Messages after this user message up to the next one; zero for other rows. */
+  /** Messages in the turn this human prompt starts; zero for other rows. */
   turnSize: number
   turnFolded: boolean
   onToggleTurn: () => void
@@ -520,7 +535,10 @@ function ContextMessageRow({
   onJump: (seq: number) => void
   draftBlocks: readonly ContextBlock[] | undefined
   deleted: boolean
+  /** Staged inserts after this message, in model order. */
   inserted: readonly { readonly text: string }[]
+  /** Rows show in reversed order, so inserts after this message render above it. */
+  reversed: boolean
   editMode: boolean
   canFork: boolean
   editing: Editing | null
@@ -542,6 +560,31 @@ function ContextMessageRow({
   const deletable = message.role !== 'system'
   const tag = KIND_TAG[kind]
   const call = message.toolCallId === undefined ? undefined : links.get(message.toolCallId)?.call
+  const origin = message.origin
+  const results = blocks.flatMap((block) => {
+    if (block.kind !== 'tool-call') return []
+    const result = links.get(block.id)?.result
+    return result === undefined ? [] : [{ id: block.id, name: block.name, result }]
+  })
+  const insertedRows = (
+    <>
+      {(reversed ? [...inserted].reverse() : inserted).map((insert, index) => (
+        <div key={index} className={css.inserted}>
+          <span className={css.meta}>{t('context.insertedUser')}</span>
+          <pre className={css.text}>{insert.text}</pre>
+        </div>
+      ))}
+      {inserting !== null && (
+        <InlineEditor
+          value={inserting}
+          label={t('context.insertAfter')}
+          onChange={onInsertChange}
+          onSave={onInsertSave}
+          onCancel={onInsertCancel}
+        />
+      )}
+    </>
+  )
   return (
     <li
       ref={elementRef}
@@ -551,6 +594,7 @@ function ContextMessageRow({
       data-edited={draftBlocks !== undefined || undefined}
       data-highlighted={highlighted || undefined}
     >
+      {reversed && insertedRows}
       <div className={css.messageHeader}>
         <button
           type="button"
@@ -564,7 +608,7 @@ function ContextMessageRow({
         <span className={`${ledger.kindTag} ${tag.className}`}>{t(tag.label)}</span>
         <span className={css.meta}>{t('context.seq', { seq: String(message.seq), event: message.event })}</span>
         <time className={css.meta} dateTime={new Date(message.time).toISOString()}>{formatMessageTime(message.time)}</time>
-        {origin !== ownOrigin && <Tag tone="neutral">{t(ORIGIN_LABEL[origin])}</Tag>}
+        {origin !== undefined && origin !== ownOrigin && <Tag tone="neutral">{t(ORIGIN_LABEL[origin])}</Tag>}
         {call !== undefined && message.toolCallId !== undefined && (
           <button
             type="button"
@@ -575,6 +619,17 @@ function ContextMessageRow({
             {t('context.toCall')}
           </button>
         )}
+        {results.map(link => (
+          <button
+            key={link.id}
+            type="button"
+            className={css.link}
+            aria-label={t('context.toResultLabel', { id: link.id })}
+            onClick={() => { onJump(link.result) }}
+          >
+            {t('context.toResult', { name: link.name })}
+          </button>
+        ))}
         {turnFolded && (
           <button type="button" className={css.link} onClick={onToggleTurn}>
             {t('context.turnFolded', { count: String(turnSize) })}
@@ -613,32 +668,16 @@ function ContextMessageRow({
       {editing === null
         ? folded
           ? <p className={css.foldedPreview}>{blocksText(blocks)}</p>
-          : <ContextBlocks blocks={blocks} foldReasoning={foldReasoning} links={links} onJump={onJump} t={t} />
+          : <ContextBlocks blocks={blocks} foldReasoning={foldReasoning} t={t} />
         : <BlockEditor blocks={editing.blocks} onChange={onEditChange} onSave={onEditSave} onCancel={onEditCancel} t={t} />}
-      {inserted.map((insert, index) => (
-        <div key={index} className={css.inserted}>
-          <span className={css.meta}>{t('context.insertedUser')}</span>
-          <pre className={css.text}>{insert.text}</pre>
-        </div>
-      ))}
-      {inserting !== null && (
-        <InlineEditor
-          value={inserting}
-          label={t('context.insertAfter')}
-          onChange={onInsertChange}
-          onSave={onInsertSave}
-          onCancel={onInsertCancel}
-        />
-      )}
+      {!reversed && insertedRows}
     </li>
   )
 }
 
-function ContextBlocks({ blocks, foldReasoning, links, onJump, t }: {
+function ContextBlocks({ blocks, foldReasoning, t }: {
   blocks: readonly ContextBlock[]
   foldReasoning: boolean
-  links: ReadonlyMap<string, ContextToolLink>
-  onJump: (seq: number) => void
 } & PropsLocale<'trajectory'>) {
   return (
     <div className={css.blocks}>
@@ -649,27 +688,13 @@ function ContextBlocks({ blocks, foldReasoning, links, onJump, t }: {
           case 'reasoning':
             // The fold choice resets each block's own disclosure.
             return <ReasoningBlock key={`${String(index)}:${String(foldReasoning)}`} text={block.text} folded={foldReasoning} t={t} />
-          case 'tool-call': {
-            const result = links.get(block.id)?.result
+          case 'tool-call':
             return (
               <div key={index} className={css.toolCall}>
-                <span className={css.toolCallHeader}>
-                  <span className={css.meta}>{t('context.toolCall', { name: block.name, id: block.id })}</span>
-                  {result !== undefined && (
-                    <button
-                      type="button"
-                      className={css.link}
-                      aria-label={t('context.toResultLabel', { id: block.id })}
-                      onClick={() => { onJump(result) }}
-                    >
-                      {t('context.toResult')}
-                    </button>
-                  )}
-                </span>
+                <span className={css.meta}>{t('context.toolCall', { name: block.name, id: block.id })}</span>
                 <LongText text={block.arguments} className={css.code} t={t} />
               </div>
             )
-          }
           case 'other':
             return <ContextJson key={index} value={block.value} label={block.type} t={t} />
         }

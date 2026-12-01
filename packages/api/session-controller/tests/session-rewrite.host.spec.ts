@@ -25,6 +25,7 @@ declare module '@deepseek-ai/dsh-session/types' {
   }
 }
 
+import { readSessionContext } from '../src/context.ts'
 import { createSessionTestRemote, installSessionReadTestServices, testSessionPersistence } from './test-remote.ts'
 
 const sid = (id: string): SessionId => id as SessionId
@@ -327,8 +328,8 @@ describe('session.context', () => {
     expect(response.value.cursor).toBe(6)
     expect(response.value.origin).toBeUndefined()
     expect(response.value.messages).toEqual([
-      { seq: 1, event: 'user/message', time: events[1]?.time, role: 'user', sourceKind: 'user', content: [{ type: 'text', text: 'prompt 1' }] },
-      { seq: 4, event: 'user/message', time: events[4]?.time, role: 'user', sourceKind: 'user', content: [{ type: 'text', text: 'prompt 2' }] },
+      { seq: 1, event: 'user/message', time: events[1]?.time, role: 'user', sourceKind: 'user', origin: 'main', content: [{ type: 'text', text: 'prompt 1' }] },
+      { seq: 4, event: 'user/message', time: events[4]?.time, role: 'user', sourceKind: 'user', origin: 'main', content: [{ type: 'text', text: 'prompt 2' }] },
     ])
     expect(response.value.request).toBeUndefined()
     expect(response.value.next).toBeUndefined()
@@ -394,13 +395,62 @@ describe('session.context', () => {
     if (!response.ok) throw response.error
     expect(response.value.origin).toBe('side')
     expect(response.value.messages).toEqual([
-      { seq: 2, event: 'system/message', time: time(2), role: 'system', sourceKind: 'system-prompt', content: [{ type: 'text', text: 'be brief' }] },
-      { seq: 3, event: 'user/message', time: time(3), role: 'user', sourceKind: 'user', content: [{ type: 'text', text: 'list files' }], projected: true },
-      { seq: 5, event: 'assistant/message', time: time(5), role: 'assistant', sourceKind: 'model', content: [{ type: 'tool-call', id: call, name: 'bash', arguments: '{}' }] },
-      { seq: 6, event: 'tool/result', time: time(6), role: 'tool', sourceKind: 'tool', toolCallId: call, isError: false, content: [{ type: 'text', text: 'a.txt' }] },
+      { seq: 2, event: 'system/message', time: time(2), role: 'system', sourceKind: 'system-prompt', origin: 'main', content: [{ type: 'text', text: 'be brief' }] },
+      { seq: 3, event: 'user/message', time: time(3), role: 'user', sourceKind: 'user', origin: 'main', content: [{ type: 'text', text: 'list files' }], projected: true },
+      { seq: 5, event: 'assistant/message', time: time(5), role: 'assistant', sourceKind: 'model', origin: 'main', content: [{ type: 'tool-call', id: call, name: 'bash', arguments: '{}' }] },
+      { seq: 6, event: 'tool/result', time: time(6), role: 'tool', sourceKind: 'tool', origin: 'main', toolCallId: call, isError: false, content: [{ type: 'text', text: 'a.txt' }] },
     ])
     expect(response.value.request).toEqual({ config: { provider: 'mock', model: 'mock' } })
     expect(response.value.next).toEqual({ systemPrompt: 'next prompt', tools: [{ name: 'bash', description: 'Run', parameters: {} }] })
+    await ctx.fiber.dispose()
+  })
+
+  it('attributes relayed messages to the sending Session\'s origin, including siblings and nested subagents', async () => {
+    const { ctx, stored } = await composed()
+    const header = (id: SessionId, fields: Partial<SessionHeader> = {}): SessionHeader => ({
+      version: SESSION_FORMAT_VERSION, id, createdAt: 1, cwd: '/proj', isSeeded: false, ...fields,
+    })
+    const root = sid('tree-root')
+    const parent = sid('tree-parent')
+    const sibling = sid('tree-sibling')
+    const reader = sid('tree-reader')
+    const child = sid('tree-child')
+    storeConversation(stored, root)
+    for (const id of [parent, sibling, child]) {
+      stored.set(id, { meta: header(id, { origin: 'subagent', parentSession: root, delegationDepth: 1 }), events: [] })
+    }
+    // A subagent Session is owned by subagent routing, so the read goes through the context reader directly.
+    const session = ctx.sessions.create(reader, { meta: { cwd: '/proj', origin: 'subagent', parentSession: parent } })
+    const relay = (text: string, source: object): void => {
+      session.append('user/message', createUserMessage({
+        content: [{ type: 'text', text }],
+        // Plugin source kinds are declared by packages this suite does not compose.
+        source: source as never,
+      }), { surfaceOp: 'append' })
+    }
+    session.append('turn/start', { turn: 1 })
+    relay('task from the nested parent', { kind: 'agent-message', form: 'relay', senderSessionId: parent })
+    relay('note from a sibling', { kind: 'agent-message', form: 'relay', senderSessionId: sibling })
+    relay('steer from the root', { kind: 'agent-message', form: 'relay', senderSessionId: root })
+    relay('child settled', { kind: 'subagent-settled', form: 'notice', summary: 'done', senderSessionId: child })
+    relay('team delivery', { kind: 'team-message', teamId: 't', messageId: 'm', senderId: root, senderName: 'lead' })
+    relay('from a deleted Session', { kind: 'agent-message', form: 'relay', senderSessionId: sid('gone') })
+    relay('own words', { kind: 'user' })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    // The root is live, so its header comes from the Session registry rather than persistence.
+    stored.delete(root)
+    ctx.sessions.create(root, { meta: { cwd: '/proj' } })
+
+    const value = await readSessionContext(ctx, { session } as Agent)
+    expect(value.messages.map(message => [message.sourceKind, message.origin])).toEqual([
+      ['agent-message', 'subagent'],
+      ['agent-message', 'subagent'],
+      ['agent-message', 'main'],
+      ['subagent-settled', 'subagent'],
+      ['team-message', 'main'],
+      ['agent-message', undefined],
+      ['user', 'subagent'],
+    ])
     await ctx.fiber.dispose()
   })
 

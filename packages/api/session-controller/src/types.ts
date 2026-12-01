@@ -390,6 +390,14 @@ export interface SessionContextMessage {
    * so readers fall through kinds they do not know.
    */
   readonly sourceKind: string
+  /**
+   * Author of the message within its subagent tree: `subagent` when a subagent
+   * Session wrote it, `main` for the tree's main agent or a Session outside any
+   * tree. A message relayed from another Session (an Agent message, a settled
+   * child, a Team delivery) takes its sender's origin; absent when the sender's
+   * Session header can no longer be read.
+   */
+  readonly origin?: 'main' | 'subagent'
   /** Content blocks exactly as the model receives them. */
   readonly content: JsonValue
   /** Call answered by a tool message; absent on other roles. */
