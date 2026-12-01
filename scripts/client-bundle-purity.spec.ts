@@ -472,6 +472,7 @@ describe('client bundle purity gate', () => {
     expect(() => resolveId('@deepseek-ai/dsh-token-meter')).toThrow(/purity/)
     expect(() => resolveId('@deepseek-ai/dsh-token-meter/client/internal')).toThrow(/purity/)
     expect(resolveId('@deepseek-ai/dsh-prompt-presets/section-id')).toBeNull()
+    expect(resolveId('@deepseek-ai/dsh-prompt-presets/auto-select')).toBeNull()
     expect(() => resolveId('@deepseek-ai/dsh-prompt-presets')).toThrow(/purity/)
     expect(resolveId('@deepseek-ai/dsh-host-open-in-app/shared')).toBeNull()
     expect(resolveId('@deepseek-ai/dsh-native-command/types')).toBeNull()

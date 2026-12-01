@@ -9,12 +9,13 @@
 
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
-import { Button, IconPlusOutlineRegular, Input, Menu, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, Checkbox, IconPlusOutlineRegular, Input, Menu, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { PromptPresetRow, PromptRule, PromptRuleKind } from '@deepseek-ai/dsh-prompt-presets/types'
+import { PROMPT_PRESET_SCOPES } from '@deepseek-ai/dsh-prompt-presets/auto-select'
+import type { PromptPresetRow, PromptPresetScope, PromptRule, PromptRuleKind } from '@deepseek-ai/dsh-prompt-presets/types'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import { RULE_KINDS, draftBlocker, isShadowed } from './preset-model.ts'
+import { RULE_KINDS, autoSelectBlocker, draftBlocker, isShadowed } from './preset-model.ts'
 import { RuleCard } from './RuleCard.tsx'
 import { PromptPresetPreview } from './PromptPreview.tsx'
 import { TextArea } from './TextArea.tsx'
@@ -49,6 +50,10 @@ export interface PromptPresetSectionInjected {
   /** Editor. */
   setName: (name: string) => void
   setDescription: (description: string) => void
+  /** Replace the model-name patterns, one per line. */
+  setAutoModels: (autoModels: string) => void
+  /** Check or uncheck one agent scope of the automatic selection. */
+  setAutoScope: (scope: PromptPresetScope, checked: boolean) => void
   addRule: (kind: PromptRuleKind) => void
   removeRule: (key: string) => void
   moveRule: (key: string, direction: -1 | 1) => void
@@ -157,6 +162,7 @@ function PresetCard(props: PartProps & { row: PromptPresetRow }) {
         <span className={css.identity}>
           <span className={css.name} title={row.name}>{row.name}</span>
           {row.isDefault ? <Tag tone="solid">{t('defaultTag')}</Tag> : null}
+          {row.autoSelect === undefined ? null : <Tag tone="outline">{t('autoTag')}</Tag>}
           {row.source === 'deployment' ? <Tag tone="outline">{t('builtIn')}</Tag> : null}
         </span>
         <span className={css.cardActions}>
@@ -208,7 +214,7 @@ function PresetCard(props: PartProps & { row: PromptPresetRow }) {
 /** The open draft: metadata, rule stack, preview, actions. */
 function Editor(props: PartProps) {
   const {
-    state, setName, setDescription, addRule, removeRule, moveRule, patchRule, setRuleEnabled,
+    state, setName, setDescription, setAutoModels, setAutoScope, addRule, removeRule, moveRule, patchRule, setRuleEnabled,
     save, closeEditor, refreshPreview, hasSession, t,
   } = props
   const draft = state.draft
@@ -217,6 +223,7 @@ function Editor(props: PartProps) {
 
   const sectionNames = state.preview.baseline.map(section => section.name)
   const blocked = draftBlocker(draft, sectionNames, state.protectedSections)
+  const autoBlocked = autoSelectBlocker(draft)
 
   return (
     <div className={css.editor}>
@@ -241,6 +248,39 @@ function Editor(props: PartProps) {
             maxRows={4}
           />
         </label>
+      </div>
+
+      <div className={css.group} role="group" aria-label={t('autoSelect.heading')}>
+        <span className={css.fieldLabel}>{t('autoSelect.heading')}</span>
+        <label className={css.field}>
+          <span className={css.fieldLabel}>{t('autoSelect.models')}</span>
+          <TextArea
+            value={draft.autoModels}
+            onChange={setAutoModels}
+            ariaLabel={t('autoSelect.models')}
+            placeholder={t('autoSelect.modelsPlaceholder')}
+            rows={2}
+            maxRows={6}
+          />
+          <span className={css.muted}>{t('autoSelect.modelsHint')}</span>
+        </label>
+        <div className={css.field} role="group" aria-label={t('autoSelect.scope')}>
+          <span className={css.fieldLabel}>{t('autoSelect.scope')}</span>
+          <span className={css.scopes}>
+            {PROMPT_PRESET_SCOPES.map(scope => (
+              <Checkbox
+                key={scope}
+                checked={draft.autoScopes.includes(scope)}
+                disabled={state.saving}
+                label={t(`autoSelect.${scope}`)}
+                onChange={(checked) => { setAutoScope(scope, checked) }}
+              />
+            ))}
+          </span>
+          {autoBlocked !== undefined && (
+            <span className={css.error} role="alert">{t(autoBlocked.key)}</span>
+          )}
+        </div>
       </div>
 
       <div className={css.group}>
@@ -281,7 +321,7 @@ function Editor(props: PartProps) {
       />
 
       <div className={css.editorFoot}>
-        {blocked !== undefined && <p className={css.error} role="alert">{t('saveBlocked')}</p>}
+        {(blocked !== undefined || autoBlocked !== undefined) && <p className={css.error} role="alert">{t('saveBlocked')}</p>}
         {state.saveError !== null && (
           <p className={css.error} role="alert">{t('error', { message: state.saveError })}</p>
         )}
@@ -289,7 +329,7 @@ function Editor(props: PartProps) {
           <Button variant="outline" disabled={state.saving} onClick={closeEditor}>{t('cancel')}</Button>
           <Button
             variant="primary"
-            disabled={!draft.dirty || state.saving || blocked !== undefined}
+            disabled={!draft.dirty || state.saving || blocked !== undefined || autoBlocked !== undefined}
             onClick={() => { void save() }}
           >
             {state.saving ? t('saving') : t('save')}

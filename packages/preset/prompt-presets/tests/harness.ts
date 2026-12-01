@@ -63,10 +63,10 @@ export interface Harness {
   readonly home: string
   /** The profile patch a form write lands in. */
   readonly patchPath: string
-  /** Mint one fake agent over a fresh session. */
-  agent: (id?: string) => Agent
+  /** Mint one fake agent over a fresh session, running `model` when one is given. */
+  agent: (id?: string, model?: string) => Agent
   /** Mint one subagent child of `parent`, with the durable lineage a driver writes. */
-  child: (parent: Agent, id?: string) => Agent
+  child: (parent: Agent, id?: string, model?: string) => Agent
   /** The preset a session currently records, read through the store's projection unit. */
   presetOf: (session: Session) => string | null
   /** Release the harness's own reference to that unit before a disposal check. */
@@ -146,19 +146,24 @@ export async function harness(
   if (fiber === undefined) throw new Error('harness: the prompt-presets entry did not start')
 
   let minted = 0
-  const agent = (id?: string): Agent => {
-    const session: Session = ctx.sessions.create(SessionId(id ?? `agent-${String(++minted)}`))
-    return { id: session.id, session, options: {} } as Agent
-  }
+  // The model route a driver would resolve from the agent's options.
+  const fake = (session: Session, model: string | undefined): Agent => ({
+    id: session.id,
+    session,
+    options: {},
+    model: { current: () => model === undefined ? undefined : { provider: 'test', model } },
+  }) as Pick<Agent, 'id' | 'session' | 'options'> & { model: Pick<Agent['model'], 'current'> } as Agent
+  const agent = (id?: string, model?: string): Agent =>
+    fake(ctx.sessions.create(SessionId(id ?? `agent-${String(++minted)}`)), model)
   // The two fields a real driver records through `childSessionMeta`: coarse
   // origin and the delegating parent, which is what lets a child find the
   // preset its parent was running.
-  const child = (parent: Agent, id?: string): Agent => {
-    const session: Session = ctx.sessions.create(SessionId(id ?? `child-${String(++minted)}`), {
+  const child = (parent: Agent, id?: string, model?: string): Agent => fake(
+    ctx.sessions.create(SessionId(id ?? `child-${String(++minted)}`), {
       meta: { origin: 'subagent', parentSession: parent.session.id, delegationDepth: 1 },
-    })
-    return { id: session.id, session, options: {} } as Agent
-  }
+    }),
+    model,
+  )
   // A second reference to the store's unit, so specs read the selection the same way it does.
   const presets = await ctx.sessionProjections.register(promptPresetProjectionDefinition)
   const presetOf = (session: Session): string | null => presets.stateOf(session)

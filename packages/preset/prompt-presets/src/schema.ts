@@ -14,7 +14,7 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { errorText, SUBSTITUTE_FLAGS } from './rules.ts'
 import { sectionIdIssues } from './section-id.ts'
 import type { RuleApplyOptions } from './rules.ts'
-import type { PromptPreset, PromptRule } from './types.ts'
+import type { PromptPreset, PromptPresetAutoSelect, PromptRule } from './types.ts'
 
 /** The `[a-z0-9][a-z0-9-]*` grammar a preset id must match. */
 export const PRESET_ID = /^[a-z0-9][a-z0-9-]*$/
@@ -70,11 +70,19 @@ export const PromptRuleSchema: z<PromptRule> = z.union([
   }),
 ]) as z<PromptRule>
 
+/** Runtime schema for a preset's automatic selection. */
+export const PromptPresetAutoSelectSchema: z<PromptPresetAutoSelect> = z.object({
+  models: z.array(z.string()).required(),
+  scopes: z.array(z.union([z.const('main'), z.const('subagent')])).required(),
+}) as z<PromptPresetAutoSelect>
+
 /** Runtime schema for one stored preset. */
 export const PromptPresetSchema: z<PromptPreset> = z.object({
   name: z.string().required(),
   description: z.string(),
   rules: z.array(PromptRuleSchema).default([]),
+  // An object schema defaults to `{}`; an absent selection must stay absent.
+  autoSelect: (PromptPresetAutoSelectSchema as z<PromptPresetAutoSelect | undefined>).default(undefined),
 }) as z<PromptPreset>
 
 /** The user-settings section this package owns. */
@@ -123,6 +131,10 @@ export function presetViolation(
   if (preset.rules.length > limits.maxRules) {
     return { reason: `a preset carries at most ${limits.maxRules} rules` }
   }
+  if (preset.autoSelect !== undefined) {
+    const violation = autoSelectViolation(preset.autoSelect, limits)
+    if (violation !== undefined) return violation
+  }
   const idIssues = sectionIdIssues(preset.rules)
   for (const [index, rule] of preset.rules.entries()) {
     const violation = ruleViolation(rule, limits)
@@ -135,6 +147,20 @@ export function presetViolation(
       return { rule: index, reason }
     }
   }
+  return undefined
+}
+
+/** Judge an automatic selection; it locates no rule. */
+function autoSelectViolation(auto: PromptPresetAutoSelect, limits: PresetLimits): { reason: string } | undefined {
+  if (auto.models.length === 0) return { reason: 'automatic selection needs at least one model pattern' }
+  for (const pattern of auto.models) {
+    if (pattern.trim() === '') return { reason: 'a model pattern cannot be empty' }
+    if (pattern.length > limits.maxPatternLength) {
+      return { reason: `model pattern is ${pattern.length} characters, over the ${limits.maxPatternLength}-character limit` }
+    }
+  }
+  if (auto.scopes.length === 0) return { reason: 'automatic selection needs at least one agent scope' }
+  if (new Set(auto.scopes).size !== auto.scopes.length) return { reason: 'an agent scope is repeated' }
   return undefined
 }
 

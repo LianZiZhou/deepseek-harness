@@ -115,6 +115,8 @@ export function apply(ctx: ClientContext): void {
     createBlocker: () => section.createBlocker(),
     setName: (name) => { section.setName(name) },
     setDescription: (description) => { section.setDescription(description) },
+    setAutoModels: (autoModels) => { section.setAutoModels(autoModels) },
+    setAutoScope: (scope, checked) => { section.setAutoScope(scope, checked) },
     addRule: (kind) => { section.addRule(kind) },
     removeRule: (key) => { section.removeRule(key) },
     moveRule: (key, direction) => { section.moveRule(key, direction) },

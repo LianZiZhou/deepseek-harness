@@ -59,6 +59,10 @@ export type PromptPresetKey =
   // seat
   | 'seat.label' | 'seat.none' | 'seat.noneHint' | 'seat.hint' | 'seat.appliesNextTurn'
   | 'seat.switchFailed'
+  // automatic selection
+  | 'autoTag' | 'autoSelect.heading' | 'autoSelect.models' | 'autoSelect.modelsPlaceholder'
+  | 'autoSelect.modelsHint' | 'autoSelect.scope' | 'autoSelect.main' | 'autoSelect.subagent'
+  | 'autoSelect.error.scopeRequired'
 
 /** English copy. */
 export const en: Record<PromptPresetKey, string> = {
@@ -204,6 +208,15 @@ export const en: Record<PromptPresetKey, string> = {
   'seat.hint': 'Prompt preset applied to this task’s system prompt',
   'seat.appliesNextTurn': 'Applies from the next turn; messages already sent are unchanged.',
   'seat.switchFailed': 'Could not switch: {message}',
+  'autoTag': 'Auto',
+  'autoSelect.heading': 'Automatic selection',
+  'autoSelect.models': 'Model names',
+  'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
+  'autoSelect.modelsHint': 'One pattern per line; * matches any characters. A task running a matching model selects this preset by itself. Leave empty to select it only by hand.',
+  'autoSelect.scope': 'Applies to',
+  'autoSelect.main': 'Main agent',
+  'autoSelect.subagent': 'Subagents',
+  'autoSelect.error.scopeRequired': 'Choose at least one agent kind.',
 }
 
 /** Chinese copy. */
@@ -349,6 +362,15 @@ export const zh: Record<PromptPresetKey, string> = {
   'seat.hint': '作用于本任务系统提示词的提示词预设',
   'seat.appliesNextTurn': '自下一轮起生效，已发送的消息不受影响。',
   'seat.switchFailed': '切换失败：{message}',
+  'autoTag': '自动',
+  'autoSelect.heading': '自动选择',
+  'autoSelect.models': '模型名称',
+  'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
+  'autoSelect.modelsHint': '每行一个模式，* 匹配任意字符。运行匹配模型的任务会自动选用此预设。留空则只能手动选择。',
+  'autoSelect.scope': '作用范围',
+  'autoSelect.main': '主代理',
+  'autoSelect.subagent': '子代理',
+  'autoSelect.error.scopeRequired': '至少选择一种代理。',
 }
 
 /** Japanese copy, checked against the English keys. */
@@ -495,6 +517,15 @@ export const ja = {
   'seat.hint': 'このタスクのシステムプロンプトに適用するプロンプトプリセット',
   'seat.appliesNextTurn': '次のターンから適用されます。送信済みのメッセージは変わりません。',
   'seat.switchFailed': '切り替えられませんでした：{message}',
+  'autoTag': '自動',
+  'autoSelect.heading': '自動選択',
+  'autoSelect.models': 'モデル名',
+  'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
+  'autoSelect.modelsHint': '1 行に 1 つのパターン。* は任意の文字に一致します。一致するモデルで動くタスクはこのプリセットを自動で選びます。空欄なら手動でのみ選択できます。',
+  'autoSelect.scope': '適用対象',
+  'autoSelect.main': 'メインエージェント',
+  'autoSelect.subagent': 'サブエージェント',
+  'autoSelect.error.scopeRequired': 'エージェントの種類を 1 つ以上選んでください。',
 } satisfies Record<PromptPresetKey, string>
 
 /** Spanish copy, checked against the English keys. */
@@ -641,6 +672,15 @@ export const es = {
   'seat.hint': 'Preajuste de prompt aplicado al prompt del sistema de esta tarea',
   'seat.appliesNextTurn': 'Se aplica a partir del siguiente turno; los mensajes ya enviados no cambian.',
   'seat.switchFailed': 'No se pudo cambiar: {message}',
+  'autoTag': 'Auto',
+  'autoSelect.heading': 'Selección automática',
+  'autoSelect.models': 'Nombres de modelo',
+  'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
+  'autoSelect.modelsHint': 'Un patrón por línea; * coincide con cualquier carácter. Una tarea que use un modelo coincidente elige este preajuste por sí sola. Déjalo vacío para elegirlo solo a mano.',
+  'autoSelect.scope': 'Se aplica a',
+  'autoSelect.main': 'Agente principal',
+  'autoSelect.subagent': 'Subagentes',
+  'autoSelect.error.scopeRequired': 'Elige al menos un tipo de agente.',
 } satisfies Record<PromptPresetKey, string>
 
 /** French copy, checked against the English keys. */
@@ -787,6 +827,15 @@ export const fr = {
   'seat.hint': 'Préréglage de prompt appliqué au prompt système de cette tâche',
   'seat.appliesNextTurn': 'S’applique à partir du prochain tour ; les messages déjà envoyés restent inchangés.',
   'seat.switchFailed': 'Changement impossible : {message}',
+  'autoTag': 'Auto',
+  'autoSelect.heading': 'Sélection automatique',
+  'autoSelect.models': 'Noms de modèle',
+  'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
+  'autoSelect.modelsHint': 'Un motif par ligne ; * correspond à n’importe quels caractères. Une tâche qui utilise un modèle correspondant choisit ce préréglage d’elle-même. Laissez vide pour le choisir uniquement à la main.',
+  'autoSelect.scope': 'S’applique à',
+  'autoSelect.main': 'Agent principal',
+  'autoSelect.subagent': 'Sous-agents',
+  'autoSelect.error.scopeRequired': 'Choisissez au moins un type d’agent.',
 } satisfies Record<PromptPresetKey, string>
 
 /** German copy, checked against the English keys. */
@@ -933,6 +982,15 @@ export const de = {
   'seat.hint': 'Prompt-Voreinstellung für den Systemprompt dieser Aufgabe',
   'seat.appliesNextTurn': 'Gilt ab der nächsten Runde; bereits gesendete Nachrichten bleiben unverändert.',
   'seat.switchFailed': 'Wechsel nicht möglich: {message}',
+  'autoTag': 'Auto',
+  'autoSelect.heading': 'Automatische Auswahl',
+  'autoSelect.models': 'Modellnamen',
+  'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
+  'autoSelect.modelsHint': 'Ein Muster pro Zeile; * passt auf beliebige Zeichen. Eine Aufgabe mit passendem Modell wählt diese Vorlage selbst. Leer lassen, um sie nur manuell zu wählen.',
+  'autoSelect.scope': 'Gilt für',
+  'autoSelect.main': 'Hauptagent',
+  'autoSelect.subagent': 'Subagenten',
+  'autoSelect.error.scopeRequired': 'Wähle mindestens eine Agentenart.',
 } satisfies Record<PromptPresetKey, string>
 
 /** Russian copy, checked against the English keys. */
@@ -1079,6 +1137,15 @@ export const ru = {
   'seat.hint': 'Предустановка промпта для системного промпта этой задачи',
   'seat.appliesNextTurn': 'Действует со следующего хода; уже отправленные сообщения не меняются.',
   'seat.switchFailed': 'Не удалось переключить: {message}',
+  'autoTag': 'Авто',
+  'autoSelect.heading': 'Автоматический выбор',
+  'autoSelect.models': 'Имена моделей',
+  'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
+  'autoSelect.modelsHint': 'Один шаблон на строку; * соответствует любым символам. Задача с подходящей моделью выбирает этот пресет сама. Оставьте пустым, чтобы выбирать его только вручную.',
+  'autoSelect.scope': 'Применяется к',
+  'autoSelect.main': 'Основной агент',
+  'autoSelect.subagent': 'Субагенты',
+  'autoSelect.error.scopeRequired': 'Выберите хотя бы один тип агента.',
 } satisfies Record<PromptPresetKey, string>
 
 /** Portuguese copy, checked against the English keys. */
@@ -1225,4 +1292,13 @@ export const pt = {
   'seat.hint': 'Predefinição de prompt aplicada ao prompt do sistema desta tarefa',
   'seat.appliesNextTurn': 'Vale a partir do próximo turno; as mensagens já enviadas não mudam.',
   'seat.switchFailed': 'Não foi possível trocar: {message}',
+  'autoTag': 'Auto',
+  'autoSelect.heading': 'Seleção automática',
+  'autoSelect.models': 'Nomes de modelo',
+  'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
+  'autoSelect.modelsHint': 'Um padrão por linha; * corresponde a quaisquer caracteres. Uma tarefa com um modelo correspondente escolhe esta predefinição sozinha. Deixe vazio para escolhê-la só manualmente.',
+  'autoSelect.scope': 'Aplica-se a',
+  'autoSelect.main': 'Agente principal',
+  'autoSelect.subagent': 'Subagentes',
+  'autoSelect.error.scopeRequired': 'Escolha pelo menos um tipo de agente.',
 } satisfies Record<PromptPresetKey, string>

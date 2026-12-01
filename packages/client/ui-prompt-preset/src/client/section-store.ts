@@ -20,8 +20,9 @@ import type {
   PromptRule,
   PromptRuleKind,
 } from '@deepseek-ai/dsh-prompt-presets/types'
+import type { PromptPresetScope } from '@deepseek-ai/dsh-prompt-presets/types'
 import {
-  draftBlocker, emptyRule, idBlocker, mintRuleKey, wireRules,
+  autoSelectBlocker, draftAutoSelect, draftBlocker, emptyRule, idBlocker, mintRuleKey, wireAutoSelect, wireRules,
   type Blocker, type PresetDraft,
 } from './preset-model.ts'
 
@@ -262,6 +263,7 @@ export class PromptPresetSectionController {
         name: row.name,
         description: row.description ?? '',
         rules: row.rules.map(rule => ({ key: mintRuleKey(), rule })),
+        ...draftAutoSelect(row.autoSelect),
         revision: undefined,
         dirty: false,
       },
@@ -316,6 +318,26 @@ export class PromptPresetSectionController {
    */
   setDescription(description: string): void {
     this.patchDraft({ description }, false)
+  }
+
+  /**
+   * Replace the open preset's model-name patterns.
+   * @param autoModels - the patterns as typed, one per line.
+   */
+  setAutoModels(autoModels: string): void {
+    this.patchDraft({ autoModels }, false)
+  }
+
+  /**
+   * Include or exclude one agent scope from the automatic selection.
+   * @param scope - the scope whose checkbox changed.
+   * @param checked - whether the scope should apply.
+   */
+  setAutoScope(scope: PromptPresetScope, checked: boolean): void {
+    const draft = this.store.getSnapshot().draft
+    if (draft === null) return
+    const others = draft.autoScopes.filter(entry => entry !== scope)
+    this.patchDraft({ autoScopes: checked ? [...others, scope] : others }, false)
   }
 
   /**
@@ -391,7 +413,9 @@ export class PromptPresetSectionController {
     const draft = state.draft
     if (draft === null || !draft.dirty || state.saving) return
     if (draftBlocker(draft, state.preview.baseline.map(section => section.name), state.protectedSections) !== undefined) return
+    if (autoSelectBlocker(draft) !== undefined) return
     this.set({ saving: true, saveError: null })
+    const autoSelect = wireAutoSelect(draft)
     const result = await this.ctx.remote.promptPresets.update(
       draft.id,
       {
@@ -400,6 +424,7 @@ export class PromptPresetSectionController {
         // Sent as written: `draftBlocker` above refuses a save while any
         // enabled rule is unusable, so nothing here needs disabling.
         rules: draft.rules.map(entry => entry.rule),
+        ...autoSelect === undefined ? {} : { autoSelect },
       },
       draft.revision,
     )

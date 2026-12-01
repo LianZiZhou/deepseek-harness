@@ -9,7 +9,10 @@
 
 import { sectionIdIssues } from '@deepseek-ai/dsh-prompt-presets/section-id'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import type { PromptRule, PromptRuleKind } from '@deepseek-ai/dsh-prompt-presets/types'
+import { PROMPT_PRESET_SCOPES } from '@deepseek-ai/dsh-prompt-presets/auto-select'
+import type {
+  PromptPresetAutoSelect, PromptPresetScope, PromptRule, PromptRuleKind,
+} from '@deepseek-ai/dsh-prompt-presets/types'
 import type { PromptPresetKey } from './locales.ts'
 
 /** Flags a substitution accepts, mirroring the Host vocabulary. */
@@ -38,6 +41,10 @@ export interface PresetDraft {
   readonly name: string
   readonly description: string
   readonly rules: readonly DraftRule[]
+  /** Model-name patterns as typed, one per line; blank lines are ignored. */
+  readonly autoModels: string
+  /** Agent scopes the automatic selection applies to. */
+  readonly autoScopes: readonly PromptPresetScope[]
   /** The roster revision this draft opened at, which fences its save. */
   readonly revision: number | undefined
   /** Whether anything has been edited since the draft opened. */
@@ -216,4 +223,49 @@ export function idBlocker(id: string, taken: readonly string[]): Blocker | undef
 export function wireRules(draft: PresetDraft): PromptRule[] {
   return draft.rules.map(entry =>
     ruleBlocker(entry.rule) === undefined ? entry.rule : { ...entry.rule, enabled: false })
+}
+
+/**
+ * The automatic-selection fields a draft opens with.
+ * @param autoSelect - the stored selection, when the preset has one.
+ * @returns the typed pattern text and the checked scopes; every scope is checked for a preset without one.
+ */
+export function draftAutoSelect(
+  autoSelect: PromptPresetAutoSelect | undefined,
+): Pick<PresetDraft, 'autoModels' | 'autoScopes'> {
+  return autoSelect === undefined
+    ? { autoModels: '', autoScopes: PROMPT_PRESET_SCOPES }
+    : { autoModels: autoSelect.models.join('\n'), autoScopes: autoSelect.scopes }
+}
+
+/**
+ * The model patterns a draft's text holds.
+ * @param draft - the draft to read.
+ * @returns the trimmed, non-empty lines.
+ */
+function draftPatterns(draft: Pick<PresetDraft, 'autoModels'>): string[] {
+  return draft.autoModels.split('\n').map(line => line.trim()).filter(line => line !== '')
+}
+
+/**
+ * Judge a draft's automatic selection.
+ * @param draft - the draft to judge.
+ * @returns the complaint, or `undefined` when the selection is usable or absent.
+ */
+export function autoSelectBlocker(draft: Pick<PresetDraft, 'autoModels' | 'autoScopes'>): Blocker | undefined {
+  return draftPatterns(draft).length > 0 && draft.autoScopes.length === 0
+    ? { key: 'autoSelect.error.scopeRequired' }
+    : undefined
+}
+
+/**
+ * The automatic selection a draft sends.
+ * @param draft - the draft to send.
+ * @returns the wire selection, or `undefined` when no pattern is typed.
+ */
+export function wireAutoSelect(draft: Pick<PresetDraft, 'autoModels' | 'autoScopes'>): PromptPresetAutoSelect | undefined {
+  const models = draftPatterns(draft)
+  if (models.length === 0) return undefined
+  // Listed in the canonical order, whatever order the boxes were ticked in.
+  return { models, scopes: PROMPT_PRESET_SCOPES.filter(scope => draft.autoScopes.includes(scope)) }
 }
