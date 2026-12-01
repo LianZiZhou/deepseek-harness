@@ -29,4 +29,16 @@ describe('Python runtime executable assets', () => {
     // skill-office reads its SKILL.md files from the package's assets directory.
     expect(result.stdout).toContain('"node_modules/**/*.md"')
   })
+
+  it('omits the sherpa-onnx binding and its native platform packages from the archive', () => {
+    const result = spawnSync(process.execPath, ['--import', 'tsx/esm', script, '--skip-build', '--dry-run', '--targets=node24-linux-x64'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+
+    expect(result.status).toBe(0)
+    const patch = /\[dry-run\] patch \S+ with (\{.*\})$/m.exec(result.stdout)?.[1]
+    const ignore = (JSON.parse(patch ?? '{}') as { pkg?: { ignore?: string[] } }).pkg?.ignore
+    expect(ignore).toEqual(expect.arrayContaining(['**/node_modules/sherpa-onnx-node/**', '**/node_modules/sherpa-onnx-*/**']))
+  })
 })
