@@ -122,7 +122,9 @@ export function apply(ctx: Context): void {
       load: () => ctx.remote.session.context({ sessionId }),
       rewrite: request => ctx.remote.session.rewrite({ sessionId, ...request }),
       forkAt: (seq) => {
-        ctx.sessions.fork({ sessionId, atSeq: seq, increaseTitle: true })
+        // A context message can sit between a tool request and its results; the Host moves the
+        // cut so the child inherits no unanswered tool call.
+        ctx.sessions.fork({ sessionId, atSeq: seq, snap: 'balanced', increaseTitle: true })
           .then((childId) => { ctx.get('uiWorkspace')?.openSession(childId) })
           .catch((error: unknown) => {
             // A failed fork leaves the source view unchanged; the Session list shows no child.

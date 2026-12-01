@@ -18,6 +18,7 @@ import UserQuestionService, {
 // The fold is the projection's own reader of a recorded result, not a service method.
 import { foldUserQuestions } from '@deepseek-ai/dsh-user-questions/src/projection.ts'
 import * as toolAskUser from '@deepseek-ai/dsh-tool-ask-user'
+import { effectiveTimeout } from '@deepseek-ai/dsh-tool-ask-user/src/timed.ts'
 
 const testToolSignal = new AbortController().signal
 
@@ -72,14 +73,17 @@ interface OptionSchemaShape {
   }
 }
 
-async function setup(config: toolAskUser.Config = { mode: 'timed', timeout: -1 }) {
+async function setup(
+  config: toolAskUser.Config = { mode: 'timed', timeout: -1 },
+  settings: { timeout?: number; allowSubagentQuestions?: boolean } = {},
+) {
   const ctx = new Context()
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(UserQuestionService)
+  await ctx.plugin(UserQuestionService, settings)
   await ctx.plugin(toolAskUser, config)
   return ctx
 }
@@ -697,5 +701,236 @@ describe('ask_user_question tool', () => {
     await fiber.dispose()
 
     expect(ctx.tools.get('ask_user_question')).toBeUndefined()
+  })
+})
+
+describe('user wait setting', () => {
+  it.each([
+    [undefined, 120, undefined, 120],
+    [30, 120, undefined, 30],
+    [-1, 120, undefined, -1],
+    [undefined, 120, -1, -1],
+    [30, 120, -1, -1],
+    [undefined, 120, 300, 300],
+    [600, 120, 300, 300],
+    [-1, 120, 300, 300],
+    [60, 120, 300, 60],
+  ])('requested %s with row default %s and user setting %s waits %s', (requested, rowDefault, user, expected) => {
+    expect(effectiveTimeout(requested, rowDefault, user)).toBe(expected)
+  })
+
+  it('waits until the user answers when the user setting has no limit', async () => {
+    const ctx = await setup({ mode: 'timed', timeout: 1 }, { timeout: -1 })
+    const askTimed = vi.spyOn(ctx.userQuestions, 'askTimed')
+    const seen: AskUserQuestionRequest[] = []
+    registerQuestionAnswerer(ctx, {
+      async ask(request) {
+        seen.push(request)
+        return { answers: [{ id: 'continue', selected: ['yes'] }] }
+      },
+    })
+    const agent = stubAgent('unlimited-root')
+    ctx.agents.enter(agent)
+
+    const result = await executeToolFixture(ctx, {
+      signal: testToolSignal,
+      callId: brandString<ToolCallId>('ask-unlimited'),
+      name: 'ask_user_question',
+      arguments: { questions: [{ id: 'continue', question: 'Continue?' }], timeout: 5 },
+      agent,
+    })
+
+    expect(result).toMatchObject({ isError: false, value: { answers: [{ id: 'continue', selected: ['yes'] }] } })
+    expect(askTimed).not.toHaveBeenCalled()
+    expect(seen[0]?.wait).toEqual({ callId: 'ask-unlimited' })
+    await ctx.fiber.dispose()
+  })
+
+  it('caps the timed wait at a positive user setting', async () => {
+    const ctx = await setup({ mode: 'timed', timeout: 120 }, { timeout: 45 })
+    const askTimed = vi.spyOn(ctx.userQuestions, 'askTimed')
+      .mockResolvedValue({ answers: [{ id: 'continue', selected: ['yes'] }] })
+    const agent = stubAgent('capped-root')
+    ctx.agents.enter(agent)
+
+    for (const [callId, timeout] of [['ask-default', undefined], ['ask-long', 600], ['ask-short', 10]] as const) {
+      await executeToolFixture(ctx, {
+        signal: testToolSignal,
+        callId: brandString<ToolCallId>(callId),
+        name: 'ask_user_question',
+        arguments: { questions: [{ id: 'continue', question: 'Continue?' }], ...timeout === undefined ? {} : { timeout } },
+        agent,
+      })
+    }
+
+    expect(askTimed.mock.calls.map(call => call[2])).toEqual([45_000, 45_000, 10_000])
+    await ctx.fiber.dispose()
+  })
+})
+
+describe('subagent questions', () => {
+  function stubSubagents(names: { self: string; parent?: string }) {
+    const sendMessage = vi.fn((_sender: Agent, _target: SessionId, _content: unknown, _options: { signal: AbortSignal }) =>
+      Promise.resolve('message-1'))
+    const resolveName = vi.fn((_caller: Agent, name: string) => Promise.resolve(brandString<SessionId>(`${name}-session`)))
+    return { namesOf: vi.fn((): { self: string; parent?: string } => names), resolveName, sendMessage }
+  }
+
+  async function subagentSetup(config: toolAskUser.Config, allowSubagentQuestions: boolean) {
+    const ctx = await setup(config, { allowSubagentQuestions })
+    const subagents = stubSubagents({ self: 'lead/researcher', parent: 'lead' })
+    ctx.provide('subagents', subagents as never)
+    const seen: AskUserQuestionRequest[] = []
+    registerQuestionAnswerer(ctx, {
+      async ask(request) {
+        seen.push(request)
+        return { answers: [{ id: 'scope', selected: ['all'] }] }
+      },
+    })
+    const root = stubAgent('root', 0)
+    const child = stubAgent('child', 0, 'subagent')
+    ctx.agents.enter(root)
+    ctx.agents.enter(child)
+    return { ctx, subagents, seen, child }
+  }
+
+  const question = {
+    id: 'scope', question: 'Which modules should change?', header: 'Scope',
+    options: [{ label: 'all', description: 'Every module' }, { label: 'core' }], multi_select: false,
+  }
+
+  it.each([['legacy' as const], ['timed' as const]])('sends a %s subagent question to the delegating agent when allowed', async (mode) => {
+    const { ctx, subagents, seen, child } = await subagentSetup({ mode, timeout: 30 }, true)
+
+    const result = await executeToolFixture(ctx, {
+      signal: testToolSignal,
+      callId: brandString<ToolCallId>('ask-forwarded'),
+      name: 'ask_user_question',
+      arguments: { questions: [question] },
+      agent: child,
+    })
+
+    expect(seen).toHaveLength(0)
+    expect(subagents.resolveName).toHaveBeenCalledWith(child, 'lead', testToolSignal)
+    const [sender, target, content] = subagents.sendMessage.mock.calls[0]!
+    expect(sender).toBe(child)
+    expect(target).toBe('lead-session')
+    expect(content).toEqual([{ type: 'text', text: expect.any(String) as string }])
+    const text = (content as { text: string }[])[0]!.text
+    expect(JSON.parse(text)).toEqual({
+      kind: 'question_from_subagent',
+      from: 'lead/researcher',
+      callId: 'ask-forwarded',
+      questions: [question],
+      instructions: 'Agent "lead/researcher" needs these answers to continue its task. '
+        + 'If you can answer them yourself, send the answers to "lead/researcher" with send_message. '
+        + 'Otherwise ask the user with ask_user_question, then send the user\'s answers to "lead/researcher" with send_message. '
+        + 'If no answer is available, tell "lead/researcher" so it can continue without one.',
+    })
+    expect(result).toMatchObject({ isError: false, value: { forwarded: true, to: 'lead' } })
+    const rendered = result.content[0]
+    if (rendered?.type !== 'text') throw new Error('expected a text tool result')
+    expect(JSON.parse(rendered.text)).toEqual({
+      forwarded: true,
+      to: 'lead',
+      message: 'The user is not reachable from here, so these questions went to agent "lead", '
+        + 'which will answer them or ask the user. The answers will arrive as a message from that agent. '
+        + 'Continue independent work meanwhile; if nothing else can proceed without the answers, end your turn, '
+        + 'and that message will start a new turn. Do not treat this as permission.',
+    })
+    if (mode === 'timed') {
+      // A forwarded call is neither answerable nor answered in the subagent's own Session.
+      expect(foldUserQuestions([
+        headerEvent(0, ctx.tools.getAll().map(tool => projectToolSchema(tool, true))),
+        askedEvent(1, 'ask-forwarded', JSON.stringify({ questions: [question] })),
+        resultedEvent(2, 'ask-forwarded', rendered.text),
+      ])).toEqual({ active: [], settled: [] })
+    }
+    await ctx.fiber.dispose()
+  })
+
+  it('keeps refusing a subagent question while the setting is off', async () => {
+    const { ctx, subagents, seen, child } = await subagentSetup({ mode: 'timed', timeout: 30 }, false)
+
+    const result = await executeToolFixture(ctx, {
+      signal: testToolSignal,
+      callId: brandString<ToolCallId>('ask-refused'),
+      name: 'ask_user_question',
+      arguments: { questions: [question] },
+      agent: child,
+    })
+
+    expect(result).toMatchObject({ isError: true, error: { info: { name: 'UserQuestionError', code: 'DELEGATED_CALLER' } } })
+    expect(subagents.sendMessage).not.toHaveBeenCalled()
+    expect(seen).toHaveLength(0)
+    await ctx.fiber.dispose()
+  })
+
+  it('forwards a question that carries only its required fields', async () => {
+    const { ctx, subagents, child } = await subagentSetup({ mode: 'legacy' }, true)
+
+    await executeToolFixture(ctx, {
+      signal: testToolSignal,
+      callId: brandString<ToolCallId>('ask-minimal'),
+      name: 'ask_user_question',
+      arguments: { questions: [{ id: 'go', question: 'Proceed?' }] },
+      agent: child,
+    })
+
+    const text = (subagents.sendMessage.mock.calls[0]![2] as { text: string }[])[0]!.text
+    expect((JSON.parse(text) as { questions: unknown }).questions).toEqual([{ id: 'go', question: 'Proceed?' }])
+    await ctx.fiber.dispose()
+  })
+
+  it('refuses a subagent question when the subagent has no delegating agent name', async () => {
+    const { ctx, subagents, child } = await subagentSetup({ mode: 'legacy' }, true)
+    subagents.namesOf.mockReturnValue({ self: 'orphan' })
+
+    const result = await executeToolFixture(ctx, {
+      signal: testToolSignal,
+      callId: brandString<ToolCallId>('ask-orphan'),
+      name: 'ask_user_question',
+      arguments: { questions: [question] },
+      agent: child,
+    })
+
+    expect(result).toMatchObject({ isError: true, error: { info: { name: 'UserQuestionError', code: 'DELEGATED_CALLER' } } })
+    expect(subagents.sendMessage).not.toHaveBeenCalled()
+    await ctx.fiber.dispose()
+  })
+
+  it('refuses a subagent question when the composition has no subagent service', async () => {
+    const ctx = await setup({ mode: 'legacy' }, { allowSubagentQuestions: true })
+    const child = stubAgent('child', 0, 'subagent')
+    ctx.agents.enter(child)
+
+    const result = await executeToolFixture(ctx, {
+      signal: testToolSignal,
+      callId: brandString<ToolCallId>('ask-no-service'),
+      name: 'ask_user_question',
+      arguments: { questions: [question] },
+      agent: child,
+    })
+
+    expect(result).toMatchObject({ isError: true, error: { info: { name: 'UserQuestionError', code: 'DELEGATED_CALLER' } } })
+    await ctx.fiber.dispose()
+  })
+
+  it('asks the user directly for a root agent even when the setting is on', async () => {
+    const { ctx, subagents, seen } = await subagentSetup({ mode: 'legacy' }, true)
+    const root = ctx.agents.get(brandString<SessionId>('root'))!
+
+    const result = await executeToolFixture(ctx, {
+      signal: testToolSignal,
+      callId: brandString<ToolCallId>('ask-root'),
+      name: 'ask_user_question',
+      arguments: { questions: [question] },
+      agent: root,
+    })
+
+    expect(result).toMatchObject({ isError: false, value: { answers: [{ id: 'scope', selected: ['all'] }] } })
+    expect(seen).toHaveLength(1)
+    expect(subagents.sendMessage).not.toHaveBeenCalled()
+    await ctx.fiber.dispose()
   })
 })

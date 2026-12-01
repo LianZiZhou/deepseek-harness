@@ -87,7 +87,7 @@ The [experimental persistence catalog](../../../docs/experimental-persistence-ca
 
 ### Fork a session
 
-`ctx.sessions.fork(source, boundary?, childSessionId?)` copies an exact inclusive event prefix (default: the last event) from a live source. `buildForkSeed` in `dsh-session/fork` places an inherited marker after the copied events, adds missing error tool results only for the open step, and closes that step and turn with a `forked` reason. Closed steps and turns remain unchanged, including historical missing results. The marker and closers belong to the child; `inheritedEventCount` counts only the copied prefix.
+`ctx.sessions.fork(source, boundary?, childSessionId?)` copies an exact inclusive event prefix (default: the last event) from a live source. `buildForkSeed` in `dsh-session/fork` places an inherited marker after the copied events, adds missing error tool results only for the open step, and closes that step and turn with a `forked` reason. Closed steps and turns remain unchanged, including historical missing results. The marker and closers belong to the child; `inheritedEventCount` counts only the copied prefix. `balancedForkBoundary` moves a requested cut to the nearest one that needs no synthetic tool results: it extends through results the source records later in the same step, or else retreats before the oldest assistant message whose requests remain unanswered.
 
 A rejected fork throws `SessionForkError` with a `SessionForkErrorCode`; both are exported from the package root.
 

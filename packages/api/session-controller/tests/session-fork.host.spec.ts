@@ -8,8 +8,8 @@ import type { Agent, AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-ag
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
-import { type ToolCallId, createMessage, createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
-import SessionStore, { TOOL_OUTCOME_UNKNOWN, SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { type ToolCallId, createMessage, createToolResultMessage, createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import SessionStore, { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN, SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionPersistenceRevision, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
@@ -763,6 +763,115 @@ describe('sessions.fork', () => {
     const closer = child?.snapshotEvents().at(-1)
     expect(closer?.type === 'turn/end' && closer.data.reason).toEqual({ kind: 'forked' })
     expect(child?.deriveMessages().at(-1)).toMatchObject({ source: { kind: 'tool', callId } })
+    await ctx.fiber.dispose()
+  })
+
+  /** Append turn 2's tool step: an assistant request for `calls`, then a start and result for each `answered` call. */
+  function appendToolStep(session: Session, calls: readonly string[], answered: readonly string[]): SessionSeq {
+    session.append('step/start', { turn: 2, step: 1 })
+    const requestEvent = session.append('assistant/message', {
+      stream: [], turn: 2, step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: calls.map(callId => ({ type: 'tool-call' as const, id: brandString<ToolCallId>(callId), name: 'read', arguments: '{}' })),
+        source: { kind: 'model', provider: 'mock', model: 'mock' },
+      }),
+    }, { surfaceOp: 'append' })
+    for (const callId of answered) {
+      session.append('tool/call', { turn: 2, step: 1, callId: brandString<ToolCallId>(callId), name: 'read', arguments: '{}' })
+      session.append('tool/result', {
+        turn: 2, step: 1,
+        message: createToolResultMessage({ callId: brandString<ToolCallId>(callId), content: [{ type: 'text', text: 'ok' }], isError: false }),
+      }, { surfaceOp: 'append' })
+    }
+    return requestEvent.seq
+  }
+
+  /** Error codes of the synthetic tool results the child received after its inherited prefix. */
+  function syntheticResultCodes(child: Session): (string | undefined)[] {
+    return child.snapshotEvents().slice(child.inheritedEventCount)
+      .flatMap(event => event.type === 'tool/result' ? [event.data.error?.code] : [])
+  }
+
+  it('snaps a balanced fork at an assistant tool-call message through its recorded results', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-snap-forward', 1, 'open')
+    const requestSeq = appendToolStep(source, ['a', 'b'], ['a', 'b'])
+    source.append('step/end', { turn: 2, step: 1 })
+    source.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    const proxy = await remote(ctx)
+
+    const exact = await proxy.fork(request({ sessionId: source.id, atSeq: requestSeq }))
+    const balanced = await proxy.fork(request({ sessionId: source.id, atSeq: requestSeq, snap: 'balanced' as const }))
+
+    if (!exact.ok) throw exact.error
+    if (!balanced.ok) throw balanced.error
+    // The exact cut stays available and answers both requests with forked errors.
+    expect(syntheticResultCodes(ctx.sessions.get(exact.value.sessionId)!)).toEqual([TOOL_NOT_STARTED, TOOL_NOT_STARTED])
+    const child = ctx.sessions.get(balanced.value.sessionId)!
+    expect(syntheticResultCodes(child)).toEqual([])
+    expect(child.snapshotEvents().slice(child.inheritedEventCount).map(event => event.type))
+      .toEqual(['session/end-seed', 'step/end', 'turn/end'])
+    expect(child.deriveMessages().slice(-2)).toMatchObject([
+      { role: 'tool', toolCallId: 'a', isError: false },
+      { role: 'tool', toolCallId: 'b', isError: false },
+    ])
+    await ctx.fiber.dispose()
+  })
+
+  it('snaps a balanced fork inside a running tool batch to before its assistant message', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-snap-back', 1, 'open')
+    const requestSeq = appendToolStep(source, ['a', 'b'], ['a'])
+    source.append('tool/call', { turn: 2, step: 1, callId: brandString<ToolCallId>('b'), name: 'read', arguments: '{}' })
+
+    const response = await (await remote(ctx)).fork(request({ sessionId: source.id, atSeq: requestSeq, snap: 'balanced' as const }))
+
+    if (!response.ok) throw response.error
+    const child = ctx.sessions.get(response.value.sessionId)!
+    expect(child.inheritedEventCount).toBe(requestSeq)
+    expect(syntheticResultCodes(child)).toEqual([])
+    expect(child.deriveMessages().at(-1)).toMatchObject({ role: 'user' })
+    await ctx.fiber.dispose()
+  })
+
+  it('forks a running Turn with an in-flight tool call before that call\'s request when atSeq is omitted', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-running-tool', 1, 'open')
+    const requestSeq = appendToolStep(source, ['a'], [])
+    source.append('tool/call', { turn: 2, step: 1, callId: brandString<ToolCallId>('a'), name: 'read', arguments: '{}' })
+
+    const response = await (await remote(ctx)).fork(request({ sessionId: source.id }))
+
+    if (!response.ok) throw response.error
+    const child = ctx.sessions.get(response.value.sessionId)!
+    expect(child.inheritedEventCount).toBe(requestSeq)
+    expect(child.snapshotEvents().slice(child.inheritedEventCount).map(event => event.type))
+      .toEqual(['session/end-seed', 'step/end', 'turn/end'])
+    expect(child.snapshotEvents().at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'forked' } } })
+    await ctx.fiber.dispose()
+  })
+
+  it('rejects an unknown snap mode and a balanced fork with no cut before an unanswered request', async () => {
+    const ctx = await composed()
+    const source = ctx.sessions.create(sid('session-snap-none'), { meta: { cwd: '/proj' } })
+    const first = source.append('assistant/message', {
+      stream: [], turn: 1, step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'tool-call', id: brandString<ToolCallId>('a'), name: 'read', arguments: '{}' }],
+        source: { kind: 'model', provider: 'mock', model: 'mock' },
+      }),
+    }, { surfaceOp: 'append' })
+    await ctx.agents.register({ id: source.id, session: source, status: 'idle', ctx } as Agent)
+    const proxy = await remote(ctx)
+
+    const unknownMode = await proxy.fork({ sessionId: source.id, atSeq: first.seq, snap: 'nearest' } as never)
+    const noCut = await proxy.fork(request({ sessionId: source.id, atSeq: first.seq, snap: 'balanced' as const }))
+
+    expect(unknownMode).toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
+    expect(noCut).toMatchObject({ ok: false, error: { code: 'session/fork-unavailable', details: { sessionId: source.id } } })
+    if (!noCut.ok) expect(noCut.error.message).toMatch(/no earlier cut without unanswered tool calls/)
     await ctx.fiber.dispose()
   })
 

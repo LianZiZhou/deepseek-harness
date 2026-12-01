@@ -103,7 +103,12 @@ export function openTurnClosers(events: readonly SessionEvent[], cause: OpenTurn
  * its step closes. This state retains pending identities, not event history.
  */
 export class ToolCallRecovery {
-  private readonly pendingCalls = new Map<ToolCallId, { turn: number; step: number; callSeq?: SessionSeqType }>()
+  private readonly pendingCalls = new Map<ToolCallId, {
+    turn: number
+    step: number
+    requestSeq: SessionSeqType
+    callSeq?: SessionSeqType
+  }>()
   private last: Pick<SessionEvent, 'seq' | 'time'> | undefined
 
   /** @param cause - defaults to interrupted live/crash recovery; fork-seed construction supplies its own cause. */
@@ -124,7 +129,7 @@ export class ToolCallRecovery {
       case 'assistant/message':
         for (const block of event.data.message.content) {
           if (block.type === 'tool-call') {
-            this.pendingCalls.set(block.id, { turn: event.data.turn, step: event.data.step })
+            this.pendingCalls.set(block.id, { turn: event.data.turn, step: event.data.step, requestSeq: event.seq })
           }
         }
         break
@@ -146,6 +151,17 @@ export class ToolCallRecovery {
       default:
         break
     }
+  }
+
+  /**
+   * Locate the earliest unanswered request without changing tracked state.
+   * @returns the seq of the oldest `assistant/message` that still has an unanswered tool request, or
+   *   undefined when every observed request is answered.
+   */
+  oldestPendingRequestSeq(): SessionSeqType | undefined {
+    // Map insertion order follows assistant-message order, so the first entry is the oldest.
+    for (const { requestSeq } of this.pendingCalls.values()) return requestSeq
+    return undefined
   }
 
   /**

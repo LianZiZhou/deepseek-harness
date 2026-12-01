@@ -168,6 +168,7 @@
   gap: 6px;
   padding: 10px 12px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  transition: background-color 240ms var(--ds-ease-in-out);
 }
 
 .message[data-edited] {
@@ -341,4 +342,112 @@
   margin-top: 4px;
   padding-top: 8px;
   border-top: 0.5px dashed var(--dsw-alias-border-l3);
+}
+
+/* A row reached through a tool call/result link holds the business tint
+   briefly; focus moves to the row without the focus ring. */
+.message:focus {
+  outline: none;
+}
+
+.message[data-highlighted] {
+  background: var(--dsw-alias-state-business-tertiary);
+}
+
+/* Per-message fold: a 20px chevron button leading the header, on the row-action
+   geometry. */
+.foldToggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-tertiary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.reasoningToggle {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  height: 20px;
+  margin-left: -4px;
+  padding: 0 5px 0 4px;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-tertiary);
+  background: transparent;
+  cursor: pointer;
+  font: var(--dsw-font-xxs-12);
+}
+
+@media (hover: hover) {
+  .foldToggle:hover,
+  .reasoningToggle:hover {
+    color: var(--dsw-alias-label-primary);
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.foldToggle:focus-visible,
+.reasoningToggle:focus-visible,
+.link:focus-visible {
+  outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+
+.foldChevron {
+  flex: none;
+  transition: transform 120ms var(--ds-ease-in-out);
+}
+
+.foldToggle[aria-expanded='true'] .foldChevron,
+.reasoningToggle[aria-expanded='true'] .foldChevron {
+  transform: rotate(90deg);
+}
+
+/* A folded message keeps one line of its text. */
+.foldedPreview {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.toolCallHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Tool call/result links and the folded-turn count read as inline links. */
+.link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 20px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-state-business-primary);
+  background: transparent;
+  cursor: pointer;
+  font: var(--dsw-font-xxs-12);
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .link:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }

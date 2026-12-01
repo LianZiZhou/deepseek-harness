@@ -9,15 +9,32 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type { GoalMessageSource, GoalRef, GoalView } from '@deepseek-ai/dsh-goal'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { ContentBlock, MessageId, MessageSource } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, MessageId, MessageSource, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, UserMessage } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-subagent'
+import type {} from '@deepseek-ai/dsh-user-questions'
+import z from '@deepseek-ai/schemastery'
 import { renderGoalRoundPrompt } from './prompt.ts'
 
 export { renderGoalRoundPrompt } from './prompt.ts'
 
 export const name = 'goal-round-driver'
 export const inject = ['agents', 'goals', 'sessions']
+
+/** Goal-round driver configuration. */
+export interface Config {
+  /**
+   * Pause the current active goal when a timed `ask_user_question` call ends
+   * without an answer, so automatic rounds do not repeat the unanswered question
+   * (default `true`).
+   */
+  pauseOnQuestionTimeout?: boolean
+}
+
+/** Validate and default goal-round driver configuration. */
+export const Config: z<Config> = z.object({
+  pauseOnQuestionTimeout: z.boolean().default(true),
+})
 
 /** Identity reserved before a goal continuation enters the agent inbox. */
 interface RoundIdentity {
@@ -35,12 +52,19 @@ interface RoundAttempt extends RoundIdentity {
   stale: boolean
 }
 
+/** A goal pause requested by a timed-out question, applied once the asking turn ends. */
+interface QuestionTimeoutPause {
+  readonly goal: GoalRef
+  readonly callId: ToolCallId
+}
+
 /** Serialized process-local scheduling state for one exact Agent lifecycle. */
 interface DriverState {
   readonly agent: Agent
   attempt: RoundAttempt | undefined
   competingQueued: boolean
   needsCheckpoint: boolean
+  questionTimeoutPause: QuestionTimeoutPause | undefined
   requested: boolean
   run: Promise<void> | undefined
   stopping: boolean
@@ -73,8 +97,12 @@ function renderThrown(value: unknown): string {
   return value instanceof Error ? value.message : String(value)
 }
 
-/** Install automatic same-session continuation and its race fences. */
-export function apply(ctx: Context): void {
+/**
+ * Install automatic same-session continuation and its race fences.
+ * @param ctx - plugin context that owns every listener and driver task.
+ * @param config - validated driver configuration.
+ */
+export function apply(ctx: Context, config: Config): void {
   const states = new Map<Agent, DriverState>()
   // Releases drivers still joining subagents when the plugin unloads.
   const unloading = Promise.withResolvers<void>()
@@ -88,6 +116,7 @@ export function apply(ctx: Context): void {
       attempt: undefined,
       competingQueued: false,
       needsCheckpoint: false,
+      questionTimeoutPause: undefined,
       requested: false,
       run: undefined,
       stopping: false,
@@ -139,6 +168,26 @@ export function apply(ctx: Context): void {
       if (agent.inbox.nextStep.some(candidate => candidate.id === message.id)
         || agent.inbox.nextTurn.some(candidate => candidate.id === message.id)) continue
       agent.inbox.prepend('next-step', message)
+    }
+  }
+
+  /**
+   * Apply a pending question-timeout pause when the goal still has the exact
+   * active revision the timeout observed. Runs outside any Session append.
+   */
+  function settleQuestionTimeout(state: DriverState): void {
+    const request = state.questionTimeoutPause
+    if (request === undefined) return
+    state.questionTimeoutPause = undefined
+    const { agent } = state
+    try {
+      const goal = currentGoal(state)
+      if (goal === undefined || goal.phase !== 'active'
+        || goal.id !== request.goal.id || goal.revision !== request.goal.revision) return
+      ctx.goals.pause(agent, request.goal)
+      ctx.logger.info(`goal-round-driver: paused goal "${goal.id}" for agent "${agent.id}" after question "${request.callId}" timed out`)
+    } catch (error: unknown) {
+      ctx.logger.warn(`goal-round-driver: could not pause goal after question "${request.callId}" timed out for agent "${agent.id}": ${renderThrown(error)}`)
     }
   }
 
@@ -270,6 +319,7 @@ export function apply(ctx: Context): void {
       state.attempt = undefined
       state.competingQueued = false
       state.needsCheckpoint = false
+      state.questionTimeoutPause = undefined
     })
     ctx.on('agent/status', ({ agent, status }) => {
       const state = stateFor(agent)
@@ -296,6 +346,7 @@ export function apply(ctx: Context): void {
             disarm(state)
           }
         }
+        settleQuestionTimeout(state)
         requestDrive(state)
       }
     })
@@ -311,6 +362,21 @@ export function apply(ctx: Context): void {
       }
       requestDrive(state)
     })
+
+    if (config.pauseOnQuestionTimeout === true) {
+      // The event fires while the pending tool result's Session append is still
+      // notifying observers, where a goal change cannot be appended. Record the
+      // exact goal ref and pause once the asking turn reaches idle, before any
+      // next round is reserved.
+      ctx.on('user-questions/timed-out', (agent, callId) => {
+        if (ctx.agents.get(agent.id) !== agent) return
+        const state = stateFor(agent)
+        const goal = currentGoal(state)
+        if (goal === undefined || goal.phase !== 'active') return
+        state.questionTimeoutPause = { goal: goalRef(goal), callId }
+        if (agent.status === 'idle') queueMicrotask(() => { settleQuestionTimeout(state) })
+      })
+    }
 
     ctx.on('agent/inbox/inserted', ({ agent, message }) => {
       if (!agent.inbox.nextTurn.some(candidate => candidate.id === message.id)) return

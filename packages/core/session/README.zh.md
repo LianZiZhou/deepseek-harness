@@ -87,7 +87,7 @@ surface 事件（`system/message`、`developer/message`、`user/message`、`assi
 
 ### 派生会话的 fork
 
-`ctx.sessions.fork(source, boundary?, childSessionId?)` 从实时源会话复制包含切点的精确事件前缀（默认：最后一个事件）。`dsh-session/fork` 的 `buildForkSeed` 在复制事件之后放置继承标记，仅为开放步骤补缺失的错误工具结果，并以 `forked` 原因关闭步骤和轮次。已关闭的步骤与轮次保持原样，包括历史缺失结果。标记和结束事件属于子会话；`inheritedEventCount` 只统计复制的前缀。
+`ctx.sessions.fork(source, boundary?, childSessionId?)` 从实时源会话复制包含切点的精确事件前缀（默认：最后一个事件）。`dsh-session/fork` 的 `buildForkSeed` 在复制事件之后放置继承标记，仅为开放步骤补缺失的错误工具结果，并以 `forked` 原因关闭步骤和轮次。已关闭的步骤与轮次保持原样，包括历史缺失结果。标记和结束事件属于子会话；`inheritedEventCount` 只统计复制的前缀。`balancedForkBoundary` 将请求的切点移到最近的无需合成工具结果的切点：源会话在同一步骤中稍后记录了这些结果时延伸到最后一个结果，否则退回到请求仍未得到回答的最早 assistant 消息之前。
 
 被拒绝的 fork 抛出带 `SessionForkErrorCode` 的 `SessionForkError`；两者都从包根入口导出。
 
