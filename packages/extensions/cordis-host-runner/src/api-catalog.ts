@@ -5613,6 +5613,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: '`ctx.userQuestions`: validation plus the scoped answerer waterfall.',
     methods: [
       {
+        signature: 'waitTimeout(): number | undefined',
+        description: 'Read the user\'s current foreground wait for timed questions.',
+        parameters: [],
+        returns: 'Seconds to wait, `-1` to wait until the user answers, or `undefined` when the user left the wait to the asking tool.',
+      },
+      {
+        signature: 'subagentQuestionsAllowed(): boolean',
+        description: 'Read whether the user lets subagent questions reach the delegating agent. `ask` still refuses a subagent caller either way; the setting only lets an asking tool deliver the question to the delegating agent instead.',
+        parameters: [],
+        returns: 'The current `allowSubagentQuestions` setting.',
+      },
+      {
         signature: '@Remote answer(agent: Agent, callId: ToolCallId, answer: AskUserQuestionAnswer): boolean',
         description: 'Answer a continued question. The reply is steered into the agent as a user message whose source names the call; that message is also the record that closes the question in the projection.\n\nThe only call this method can answer is one the projection lists as `continued` on this Session, and it steers a user message into the running turn, so it speaks for the person the Session runs for. A LiveShare reader reaches it through the Session read role, which is safe only while an approval question cannot become `continued`: the projection tracks only calls made under the timed `ask_user_question` schema, and a call becomes `continued` only by returning the pending result a timed wait produces (or, for PTC, a pending dispatch) or by resume repair recording `TOOL_OUTCOME_UNKNOWN` for a call the process never finished. Plan review (`plan-review`) and the CUA approvals (`approval`) reach `ctx.userQuestions.ask` without a `wait` and without a `timeout`, so their result is a settled answer, an abort, or a failure, never a pending result, and they stay out of the projection. A future approval surface must keep asking without `wait`/`timeout`, or it must gain its own owner-only gate; giving it a timed form makes an approval answerable by a share viewer.',
         parameters: [{ name: 'agent', description: 'Live root agent for the owning Session.' }, { name: 'callId', description: 'Continued question identity.' }, { name: 'answer', description: 'Complete structured answer batch, one item per question of the call.' }],
@@ -6922,6 +6934,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Ask composed answerers for structured user input.',
     description: 'Ask composed answerers for structured user input. Return an answer to claim the request or call `next()` to delegate. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.',
     parameters: [{ name: 'request', description: 'pending user-question request.' }],
+  },
+  {
+    name: 'user-questions/timed-out',
+    mode: 'emit',
+    signature: '\'user-questions/timed-out\'(agent: Agent, callId: ToolCallId): void',
+    summary: 'A timed `ask_user_question` call\'s foreground wait ended with no answer batch, and its pending result is now durably recorded (the call is `continued`).',
+    description: 'A timed `ask_user_question` call\'s foreground wait ended with no answer batch, and its pending result is now durably recorded (the call is `continued`). Emitted once per call, at the commit point of that pending tool result, only when the owning Session\'s live Agent is known.',
+    parameters: [{ name: 'agent', description: 'live Agent whose Session recorded the pending result.' }, { name: 'callId', description: 'the continued tool call.' }],
   },
   {
     name: 'web/providers-changed',
@@ -11189,7 +11209,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionContextMessage',
-    declaration: 'export interface SessionContextMessage {\n    readonly seq: number;\n    readonly event: string;\n    readonly role: \'system\' | \'developer\' | \'user\' | \'assistant\' | \'tool\';\n    readonly content: JsonValue;\n    readonly toolCallId?: string;\n    readonly isError?: boolean;\n    readonly projected?: true;\n}',
+    declaration: 'export interface SessionContextMessage {\n    readonly seq: number;\n    readonly event: string;\n    readonly time: number;\n    readonly role: \'system\' | \'developer\' | \'user\' | \'assistant\' | \'tool\';\n    readonly sourceKind: string;\n    readonly origin?: \'main\' | \'subagent\';\n    readonly content: JsonValue;\n    readonly toolCallId?: string;\n    readonly isError?: boolean;\n    readonly projected?: true;\n}',
   },
   {
     name: 'SessionContextRequest',
@@ -11197,7 +11217,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionContextValue',
-    declaration: 'export interface SessionContextValue {\n    readonly cursor: number;\n    readonly messages: readonly SessionContextMessage[];\n    readonly request?: JsonValue;\n    readonly next?: {\n        readonly systemPrompt: string;\n        readonly tools: JsonValue;\n    };\n}',
+    declaration: 'export interface SessionContextValue {\n    readonly cursor: number;\n    readonly origin?: SessionOrigin;\n    readonly messages: readonly SessionContextMessage[];\n    readonly request?: JsonValue;\n    readonly next?: {\n        readonly systemPrompt: string;\n        readonly tools: JsonValue;\n    };\n}',
   },
   {
     name: 'SessionControlBaseline',
@@ -11337,7 +11357,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionForkRequest',
-    declaration: 'export interface SessionForkRequest {\n    readonly sessionId: SessionId;\n    readonly atSeq?: number;\n    readonly allowMigration?: boolean;\n    readonly origin?: \'side\';\n}',
+    declaration: 'export interface SessionForkRequest {\n    readonly sessionId: SessionId;\n    readonly atSeq?: number;\n    readonly allowMigration?: boolean;\n    readonly origin?: \'side\';\n    readonly snap?: \'balanced\';\n}',
   },
   {
     name: 'SessionForkSource',

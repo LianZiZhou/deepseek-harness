@@ -37,3 +37,8 @@
   config:
     mode: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'
     workspaceRoot: !!js process.cwd()
+
+# The e2e turns the pause off once to show that the driver otherwise starts a round.
+- id: goal-round-driver
+  config:
+    pauseOnQuestionTimeout: !!js process.env.GOAL_QUESTION_TIMEOUT_PAUSE !== 'off'

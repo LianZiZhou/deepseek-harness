@@ -1344,6 +1344,51 @@ describe('question timeout pause', () => {
     expect(warn).not.toHaveBeenCalled()
   })
 
+  /** One response that calls a tool the loop does not have, so the turn takes another step. */
+  function unknownToolResponse(): StreamChunk[] {
+    const id = brandString<ToolCallId>('call-unknown-tool')
+    return [
+      { type: 'block-start', index: 0, blockType: 'tool-call' },
+      { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: 'missing_tool', arguments: '{}' } },
+      { type: 'finish', reason: { kind: 'tool-calls' } },
+    ]
+  }
+
+  /** The reply message that `userQuestions.answer` steers for one continued call. */
+  function questionReply(replyCallId: ToolCallId): UserMessage {
+    return createUserMessage({
+      content: [{ type: 'text', text: 'staging' }],
+      source: { kind: 'user-question-reply', callId: replyCallId, outcome: 'answered' },
+    })
+  }
+
+  it.each([
+    // Continuation proceeds to the next round, which the one-round limit blocks.
+    ['withdraws the pause when the same call\'s reply is admitted before idle', callId, ['create', 'block']],
+    ['keeps the pause when a reply to another call is admitted before idle',
+      brandString<ToolCallId>('call-other-question'), ['create', 'pause']],
+  ] as const)('%s', async (_title, replyCallId, operations) => {
+    const test = await harness([
+      () => {
+        test.ctx.emit('user-questions/timed-out', test.agent, callId)
+        test.agent.steer(questionReply(replyCallId))
+        return unknownToolResponse()
+      },
+      textResponse('answer received'),
+    ])
+    test.ctx.goals.create(test.agent, { objective: 'ask the user once', maxGoalRounds: 1 })
+
+    await waitForGoal(test.ctx, test.agent, current => current?.phase !== 'active')
+    await test.agent.whenIdle()
+    await settle()
+
+    const replies = test.agent.session.snapshotEvents().filter(event => event.type === 'user/message'
+      && event.data.source.kind === 'user-question-reply')
+    expect(replies).toHaveLength(1)
+    expect(test.adapter.requests).toHaveLength(2)
+    expect(goalOperations(test.agent)).toEqual(operations)
+  })
+
   it('pauses an active goal after the current append when the agent is already idle', async () => {
     const test = await quietGoal()
 
@@ -1423,7 +1468,7 @@ describe('question timeout pause', () => {
     vi.spyOn(test.ctx.goals, 'pause').mockImplementation(() => { throw new Error('stale goal revision') })
     const warn = vi.spyOn(test.ctx.logger, 'warn')
 
-    expect(() => test.ctx.emit('user-questions/timed-out', test.agent, callId)).not.toThrow()
+    expect(() => { test.ctx.emit('user-questions/timed-out', test.agent, callId) }).not.toThrow()
     await settle()
 
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('stale goal revision'))

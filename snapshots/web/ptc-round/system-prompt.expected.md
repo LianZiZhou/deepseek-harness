@@ -378,6 +378,13 @@ interface ToolOutputMap {
       selected: string[];
       custom?: string;
     }[];
+  } | {
+    /** True when the questions went to the agent that delegated you instead of the user. */
+    forwarded: true;
+    /** Name of the agent that received the questions. */
+    to: string;
+    /** How the answers arrive and how to continue meanwhile. */
+    message: string;
   };
   bash: {
     kind: "background";

@@ -74,7 +74,7 @@ Fork 将 `atSeq` 选定的含边界事件前缀（包括开放轮次内的截点
 
 `session.rewrite` 在同一 id 下覆盖一个 Session 日志。除非设置 `interrupt`，它以 `session/agent-busy` 拒绝正在运行的 Agent；以 `session/rewrite-unavailable` 拒绝不是由本控制器启动的活跃 Agent；以 `session/rewrite-conflict` 拒绝最后 seq 与 `expectedCursor` 不同的日志。随后它停止 Agent，保留 `throughSeq` 及之前的事件，应用编辑，把未结束的尾部轮次以 `interrupted` 关闭，校验结果，通过 `SessionPersistence.replace` 替换已存储日志，删除投影缓存记录，发出 `api-session/rewritten`，并恢复该 Session；`resume: true` 还会启动一个轮次。编辑内容只能包含文本、思考、工具调用，以及指向被编辑消息中块的 `keep` 引用，因此附件只能来自现有日志。无效编辑返回 `session/rewrite-invalid`，并带有拒绝代码与 seq。收到该通知后，该 Session 的 follower 结束，客户端重新加载其投影与历史（[决策](../../../.agents/notes/implemented/architecture/2026-10-17-in-place-session-rewrite.zh.md)）。
 
-`session.context` 像 prompt 一样解析 Session，按请求顺序返回推导出的模型历史，每条消息都与产生它的事件的 seq、类型、时间及其来源 kind 配对，被插件投影修改的消息会带标记，同时返回 Session 头部的 origin 与最新记录的请求头。组合了系统提示服务时，`next` 预览下一步组装的系统提示与工具，不记录任何内容。提供方适配器仍会把这个逻辑请求映射为各自的请求格式。
+`session.context` 像 prompt 一样解析 Session，按请求顺序返回推导出的模型历史，每条消息都与产生它的事件的 seq、类型、时间、其来源 kind 及作者 origin 配对，被插件投影修改的消息会带标记，同时返回 Session 头部的 origin 与最新记录的请求头。作者 origin 在消息由子智能体 Session 写入时为 `subagent`，否则为 `main`；从其他 Session 转来的消息（例如 Agent 消息、子智能体结束通知或 Team 投递）取发送方 Session 头部的 origin，从活动注册表或持久化读取，两者都已没有该头部时省略。组合了系统提示服务时，`next` 预览下一步组装的系统提示与工具，不记录任何内容。提供方适配器仍会把这个逻辑请求映射为各自的请求格式。
 
 `loadThrough(seq)` 在共享目标被覆盖或加载结束前私下保留较早页面，随后把成功取得的页面按顺序作为一次前插发布。历史加载期间实时事件仍然可见。后续页面失败时保留已成功取得的部分；历史窗口被替换时丢弃被替换窗口的暂存页面。普通 `loadOlder()` 准备并消费 Host 选取的一页；传入 `{ deferConsumption: true }` 时保留这一页，直到 `consumeOlder()` 同步发布。暂存页阻止重复普通请求，但不阻止实时事件。`historyLoadStatus` 区分 `idle`、`loading`、`pendingConsumption` 和 `error`；`loadingOlder` 从 `loading` 派生，包含 Turn 跳转。失败和无进展页面允许明确重试，不伪装成历史耗尽。`historyWasPartial` 在客户端 Session 生命周期内记住可见窗口曾不完整，重连保留，但不持久化呈现状态。
 

@@ -423,13 +423,6 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.toolCallHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
 /* Tool call/result links and the folded-turn count read as inline links. */
 .link {
   display: inline-flex;

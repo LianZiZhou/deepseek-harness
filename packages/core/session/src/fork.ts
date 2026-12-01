@@ -3,7 +3,7 @@
  * @module @deepseek-ai/dsh-session/fork
  */
 
-import { ToolCallRecovery, openTurnClosers } from './repair.ts'
+import { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN, ToolCallRecovery, openTurnClosers } from './repair.ts'
 import { SessionSeq } from './types.ts'
 import type { SessionEvent, SessionSeq as SessionSeqType } from './types.ts'
 
@@ -35,7 +35,10 @@ export function buildForkSeed(events: readonly SessionEvent[], boundary: Session
  * unanswered request is returned unchanged. When the source records every pending result later in the
  * same step, the cut extends through the last of those results; otherwise it retreats to the event
  * before the oldest assistant message whose requests stay unanswered, so a still-running or
- * interrupted call and the message that requested it stay out of the child.
+ * interrupted call and the message that requested it stay out of the child. Extension never crosses a
+ * `session/end-seed` marker or a recovery result coded {@link TOOL_NOT_STARTED} or
+ * {@link TOOL_OUTCOME_UNKNOWN}, because those results were written by a fork seed or crash recovery,
+ * not by the tool.
  * The caller validates that `requested` is an existing contiguous event seq.
  *
  * @param events - source log with contiguous seqs from zero.
@@ -51,6 +54,7 @@ export function balancedForkBoundary(
   for (const event of events.slice(requested + 1)) {
     // A step or turn boundary ends the window in which the pending requests can be answered.
     if (event.type === 'step/end' || event.type === 'turn/end' || event.type === 'turn/start') break
+    if (event.type === 'session/end-seed' || isRecoveryResult(event)) break
     recovery.observe(event)
     if (recovery.oldestPendingRequestSeq() === undefined) return event.seq
   }
@@ -63,6 +67,13 @@ export function balancedForkBoundary(
     pendingRequest = replayRecovery(events, candidate).oldestPendingRequestSeq()
   }
   return candidate
+}
+
+/** Whether `event` is a synthetic tool result that a fork seed or crash recovery appended. */
+function isRecoveryResult(event: SessionEvent): boolean {
+  if (event.type !== 'tool/result') return false
+  const code = event.data.error?.code
+  return code === TOOL_NOT_STARTED || code === TOOL_OUTCOME_UNKNOWN
 }
 
 /** Observe the inclusive prefix through `boundary` in a fresh tracker. */

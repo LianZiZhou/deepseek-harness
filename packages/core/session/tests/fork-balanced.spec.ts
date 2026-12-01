@@ -127,6 +127,32 @@ describe('balancedForkBoundary', () => {
     expect(balancedForkBoundary(twoRequests, SessionSeq(5))).toBe(2)
   })
 
+  it('retreats instead of extending through the synthetic results of a fork seed', () => {
+    const exact = SessionSeq(3)
+    const seed = buildForkSeed(completedBatch, exact)
+    expect(syntheticErrorCodes(seed, exact)).toEqual([TOOL_NOT_STARTED, TOOL_NOT_STARTED])
+
+    const balanced = balancedForkBoundary(seed, exact)
+
+    expect(balanced).toBe(2)
+    const copied = buildForkSeed(seed, balanced!).slice(0, balanced! + 1)
+    expect(copied.filter(event => event.type === 'tool/result')).toEqual([])
+    expect(syntheticErrorCodes(seed, balanced!)).toEqual([])
+  })
+
+  it('retreats instead of extending through a crash-recovery result', () => {
+    const recovered = log([
+      { kind: 'turn/start' }, { kind: 'step/start' }, { kind: 'user' },
+      { kind: 'assistant', calls: ['a'] },
+      { kind: 'call', callId: 'a' }, { kind: 'result', callId: 'a' },
+    ])
+    const result = recovered[5]!
+    if (result.type !== 'tool/result') throw new Error('expected the recovery result at seq 5')
+    recovered[5] = { ...result, data: { ...result.data, error: { name: 'ToolOutcomeUnknownError', code: TOOL_OUTCOME_UNKNOWN } } }
+
+    expect(balancedForkBoundary(recovered, SessionSeq(4))).toBe(2)
+  })
+
   it('reports no balanced cut when the unanswered request is the first event', () => {
     const [request] = log([{ kind: 'turn/start' }, { kind: 'step/start' }, { kind: 'assistant', calls: ['a'] }]).slice(2)
     expect(balancedForkBoundary([{ ...request!, seq: SessionSeq(0) }], SessionSeq(0))).toBeUndefined()

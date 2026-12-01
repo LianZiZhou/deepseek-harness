@@ -136,15 +136,15 @@ Legacy 调用和 `timeout: -1` 调用会等待回答或取消；没有 answerer 
 
 #### 模型看到的内容
 
-随附 preset 会公开原有的阻塞式 [`ask_user_question` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-ask-user)。自定义 Cordis 行设置 `mode: timed` 后，会切换到包含问题 id、提示语、标题、选项、多选标志、`timeout` 与待处理结果的异步 schema；模型只会看到被选中的定义。在 PTC 下，两种定义生成的结果类型都包含 forwarded 变体。
+随附 preset 会公开原有的阻塞式 [`ask_user_question` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-ask-user)。自定义 Cordis 行设置 `mode: timed` 后，会切换到包含问题 id、提示语、标题、选项、多选标志、`timeout` 与待处理结果的异步 schema；模型只会看到被选中的定义。在 PTC 下，无论是否允许子智能体提问，每个 PTC 系统提示中两种定义生成的 `ToolOutputMap` 结果类型都包含 forwarded 变体（`forwarded`、`to`、`message`）。
 
 #### Token 影响
 
-工具可见时，每个请求都会产生固定的 schema token 开销。
+工具可见时，每个请求都会产生固定的 schema token 开销。在 PTC 下，forwarded 变体为系统提示增加一个固定的七行联合成员。
 
 #### KV Cache 影响
 
-只要定义和可见性保持不变，前缀即可稳定复用。插件生命周期变化或作用域限制可能会使从此 schema 起的缓存复用失效。
+只要定义和可见性保持不变，前缀即可稳定复用。forwarded 变体位于每个会话的 PTC 系统提示前缀中，因此切换 `allowSubagentQuestions` 不会改变前缀。插件生命周期变化或作用域限制可能会使从此 schema 起的缓存复用失效。
 
 ### 工具调用历史与结果
 

@@ -136,15 +136,15 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-The shipped presets expose the original blocking [`ask_user_question` schema](../../../docs/tool-catalog.md#deepseek-aidsh-tool-ask-user). A custom Cordis row with `mode: timed` switches to the alternate schema, including question ids, prompts, headings, options, multi-select flags, `timeout`, and the pending result; the model sees only the selected definition. Under PTC, the generated result types of both definitions include the forwarded variant.
+The shipped presets expose the original blocking [`ask_user_question` schema](../../../docs/tool-catalog.md#deepseek-aidsh-tool-ask-user). A custom Cordis row with `mode: timed` switches to the alternate schema, including question ids, prompts, headings, options, multi-select flags, `timeout`, and the pending result; the model sees only the selected definition. Under PTC, the generated `ToolOutputMap` result type of both definitions includes the forwarded variant (`forwarded`, `to`, `message`) in every PTC system prompt, whether or not subagent questions are allowed.
 
 #### Token effect
 
-Fixed schema cost on every request where the tool is visible.
+Fixed schema cost on every request where the tool is visible. Under PTC, the forwarded variant adds a fixed seven-line union member to the system prompt.
 
 #### KV Cache effect
 
-Prefix-stable while the definition and visibility are unchanged. Plugin lifecycle or scoped restrictions may invalidate reuse from this schema.
+Prefix-stable while the definition and visibility are unchanged. The forwarded variant sits in the PTC system prompt prefix of every session, so toggling `allowSubagentQuestions` does not change the prefix. Plugin lifecycle or scoped restrictions may invalidate reuse from this schema.
 
 ### Tool-call history and result
 
