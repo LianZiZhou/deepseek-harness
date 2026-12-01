@@ -210,6 +210,30 @@ id = "sidebar-edition"
 title = "Fork edition label beside the brand"
 paths = ["packages/client/ui-sidebar/**"]
 
+[[topic]]
+id = "ask-user-settings"
+title = "Question wait setting, forwarded subagent questions and the goal pause on question timeout"
+paths = [
+  "packages/interaction/user-questions/**",
+  "packages/interaction/tool-ask-user/**",
+  "packages/goal/goal-round-driver/**",
+  "docs/subsystems/user-questions*",
+  "snapshots/session/subagent-child-question-forwarded/**",
+  "snapshots/sdk/desktop-ptc-context/**",
+  "snapshots/sdk/desktop-ptc-context-scoped/**",
+]
+
+[[topic]]
+id = "python-runtime-size"
+title = "Python runtime wheel under the PyPI single-file limit: no SenseVoice binding, Brotli quality 10"
+paths = [
+  "packages/experimental/speech-to-text-sensevoice/**",
+  "patches/@yao-pkg__pkg@*.patch",
+  "python/sdk-runtime/README*",
+  ".github/workflows/build-exe-for-python-sdk.yml",
+  ".agents/notes/implemented/architecture/2026-07-10-*",
+]
+
 # --- Shared wiring: registration points several topics touch. Kept last and small. ---
 
 [[topic]]
