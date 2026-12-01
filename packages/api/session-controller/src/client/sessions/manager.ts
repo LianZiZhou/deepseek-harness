@@ -532,11 +532,11 @@ export class SessionManager {
    * preserve it or lower it after an exact cut before the first `turn/start`;
    * only a `side` child records its source, as `parentSessionId`. A child published before Workspace
    * attachment fails is also reconciled into the list.
-   * @param opts - source session, optional exact inclusive boundary seq, permission to start migration, and child origin.
+   * @param opts - source session, optional inclusive boundary seq and its snapping mode, permission to start migration, and child origin.
    * @returns the fork result (the child session id).
    */
   async fork(
-    opts: { sessionId: SessionId; atSeq?: SessionSeq; allowMigration?: boolean; origin?: 'side' },
+    opts: { sessionId: SessionId; atSeq?: SessionSeq; allowMigration?: boolean; origin?: 'side'; snap?: 'balanced' },
   ): Promise<RemoteResult<{ sessionId: SessionId }>> {
     const source = this.summaries.find(s => s.sessionId === opts.sessionId)
     const result = await this.remote.session.fork({
@@ -544,6 +544,7 @@ export class SessionManager {
       ...opts.atSeq === undefined ? {} : { atSeq: opts.atSeq },
       ...opts.allowMigration === undefined ? {} : { allowMigration: opts.allowMigration },
       ...opts.origin === undefined ? {} : { origin: opts.origin },
+      ...opts.snap === undefined ? {} : { snap: opts.snap },
     })
     const childId = result.ok
       ? result.value.sessionId

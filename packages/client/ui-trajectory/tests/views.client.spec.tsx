@@ -579,6 +579,18 @@ describe('tab switching in ConversationRoot', () => {
     expect(screen.queryByTestId('chat-body')).toBeNull()
   })
 
+  it('forks from a context message with a balanced boundary request', async () => {
+    const b = await bench()
+    const fork = vi.spyOn(b.runtime.sessions, 'fork').mockResolvedValue('child' as SessionId)
+    const entry = b.slots.entries('conversation.view').find(e => e.options.id === 'trajectory-context-editor')
+    const injectContext = entry?.inject as ((sessionId: SessionId) => { forkAt(seq: number): void }) | undefined
+    if (injectContext === undefined) throw new Error('context editor registered no inject')
+
+    injectContext(SID).forkAt(4)
+
+    expect(fork).toHaveBeenCalledExactlyOnceWith({ sessionId: SID, atSeq: 4, snap: 'balanced', increaseTitle: true })
+  })
+
   it('labels the built-in views in the active locale', async () => {
     const b = await bench()
     const locale = b.ctx.get('locale') as { setLocale(id: string): void }

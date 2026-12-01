@@ -34,6 +34,21 @@ kind: "package-reference"
 
 工具调用开放期间，唯一的回答路径就是这条请求；重新连接的浏览器会再次收到它，仍可完成。调用返回 pending 之后，或拥有它的进程结束之后，问题进入 `continued`：`answer` Remote 方法把回复作为 `user-question-reply` 消息 steer 给 agent。没有任何 Remote 方法会放弃问题——Client 收起面板时不发送任何内容，因此该调用在收到回答前一直可回答。回答已关闭的会话时先恢复其根 agent。两条路径都不会为已结束的工具调用伪造结果。
 
+<a id="settings"></a>
+### 设置与超时事件
+
+`user-questions` 条目有两个可由设置实时编辑的字段；Web 在“通用设置 → 交互与快捷键”中显示它们。`timeout`（秒，`-1` 表示无限制，默认未设置）通过 `waitTimeout()` 读取，用于限制或替换提问工具选择的前台等待时长。`allowSubagentQuestions`（默认 `false`）通过 `subagentQuestionsAllowed()` 读取，允许提问工具把子智能体的问题转交给委派方 agent。无论取值如何，`ask()` 与 `askTimed()` 仍以 `DELEGATED_CALLER` 拒绝子智能体调用方。
+
+```yaml
+- id: user-questions
+  name: '@deepseek-ai/dsh-user-questions'
+  config:
+    timeout: 300
+    allowSubagentQuestions: true
+```
+
+当已提交的 pending 结果（原生或 PTC）使 timed 调用变为 `continued`，且该 Session 的 Agent 存活时，会发出一次 `user-questions/timed-out(agent, callId)`。恢复修复（`TOOL_OUTCOME_UNKNOWN`）和回复不会发出它。监听器抛出的错误会被记录，不影响已记录的结果。监听器可以借此停止会再次提出同一问题的工作，例如进行中的目标。
+
 <a id="role"></a>
 ## 职责
 

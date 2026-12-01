@@ -1,7 +1,9 @@
 /**
  * Context view: the model context the current agent loop sends — derived
  * history, request header, and next-step prompt preview — with an edit mode
- * that rewrites the Session log in place and an any-message fork.
+ * that rewrites the Session log in place and an any-message fork. Time order,
+ * type and origin filters, message, turn, and thinking folds, and tool
+ * call/result links only arrange the shown rows; staged edits stay keyed by seq.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -11,8 +13,9 @@ import type {
 import type { ConvViewProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
-  Button, IconBranchOutlineRegular, IconChevronRightOutlineRegular, IconRefreshOutlineRegular,
-  InlineEditor, JsonTree, RiskConfirmation, Tag,
+  Button, IconBranchOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular,
+  IconRefreshOutlineRegular, IconSlidersTwoOutlineRegular, InlineEditor, JsonTree, Menu, RiskConfirmation, Tag,
+  type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { jsonTreeLabels } from './TrajectoryTable.tsx'
@@ -21,6 +24,11 @@ import {
   blocksText, contextRows, draftEdits, draftIsEmpty, draftThrough, EMPTY_DRAFT, previewText,
   type ContextBlock, type ContextDraft, type ContextRow,
 } from './context-content.ts'
+import {
+  arrangeContextRows, CONTEXT_KINDS, CONTEXT_ORIGINS, contextKind, contextOrigin, contextToolLinks, contextTurns,
+  matchesContextFilter, NO_FILTER, toggled, turnOf,
+  type ContextFilter, type ContextKind, type ContextOrder, type ContextOrigin, type ContextToolLink,
+} from './context-filter.ts'
 import type { TrajectoryKey } from './locales.ts'
 import bar from './TrajectoryToolbar.module.css'
 import ledger from './TrajectoryTable.module.css'
@@ -28,6 +36,8 @@ import css from './context-view.module.css'
 
 /** Delay before refetching after the log grows, so a streaming turn refetches at most this often. */
 const REFRESH_DELAY_MS = 500
+/** How long a row reached through a tool call/result link stays highlighted. */
+const HIGHLIGHT_MS = 1600
 
 /** Rewrite request fields the view supplies; the Session id is bound by the registration. */
 export interface ContextRewrite {
@@ -58,14 +68,33 @@ interface Editing {
   readonly blocks: readonly ContextBlock[]
 }
 
-/** Each role wears the Trajectory ledger's tag for the same kind of row. */
-const ROLE_TAG = {
+/** Each message type wears the Trajectory ledger's tag for the same kind of row. */
+const KIND_TAG = {
   system: { label: 'kind.system', className: ledger.systemNeutral },
-  developer: { label: 'kind.context', className: ledger.contextGreen },
+  context: { label: 'kind.context', className: ledger.contextGreen },
   user: { label: 'kind.user', className: ledger.user },
   assistant: { label: 'kind.assistant', className: ledger.assistantVioletBright },
   tool: { label: 'kind.tool', className: ledger.toolAmber },
-} as const satisfies Record<string, { label: TrajectoryKey; className: string | undefined }>
+} as const satisfies Record<ContextKind, { label: TrajectoryKey; className: string | undefined }>
+
+const ORIGIN_LABEL = {
+  main: 'context.origin.main',
+  subagent: 'context.origin.subagent',
+} as const satisfies Record<ContextOrigin, TrajectoryKey>
+
+/** Menu row ids of the filter and fold menus. */
+const kindId = (kind: ContextKind): string => `kind:${kind}`
+const originId = (origin: ContextOrigin): string => `origin:${origin}`
+const FOLD_ALL = 'fold:all'
+const UNFOLD_ALL = 'fold:none'
+const FOLD_REASONING = 'fold:reasoning'
+const CLEAR_FILTER = 'filter:clear'
+
+/** A link jump: the target seq and a nonce, so jumping to the same row again re-highlights it. */
+interface Highlight {
+  readonly seq: number
+  readonly nonce: number
+}
 
 export function ContextView({
   useSession, useAccess, useTrajectory, load, rewrite, forkAt, t,
@@ -83,6 +112,14 @@ export function ContextView({
   const [pending, setPending] = useState<Pending | null>(null)
   const [acknowledged, setAcknowledged] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [order, setOrder] = useState<ContextOrder>('ascending')
+  const [filter, setFilter] = useState<ContextFilter>(NO_FILTER)
+  const [folded, setFolded] = useState<ReadonlySet<number>>(() => new Set())
+  const [foldedTurns, setFoldedTurns] = useState<ReadonlySet<number>>(() => new Set())
+  const [foldReasoning, setFoldReasoning] = useState(false)
+  const [menu, setMenu] = useState<'filter' | 'fold' | null>(null)
+  const [highlight, setHighlight] = useState<Highlight | null>(null)
+  const rowElements = useRef(new Map<number, HTMLLIElement>())
   const generation = useRef(0)
 
   const refresh = useCallback(async (): Promise<void> => {
@@ -107,6 +144,95 @@ export function ContextView({
   }, [latestSeq, frozen, refresh])
 
   const rows = useMemo(() => contextRows(value?.messages ?? []), [value])
+  const sessionOrigin = value?.origin
+  const turns = useMemo(() => contextTurns(rows), [rows])
+  const links = useMemo(() => contextToolLinks(rows), [rows])
+  const shown = useMemo(
+    () => arrangeContextRows(rows, turns, { order, filter, foldedTurns, sessionOrigin }),
+    [rows, turns, order, filter, foldedTurns, sessionOrigin],
+  )
+  const filterCount = filter.kinds.size + filter.origins.size
+
+  useEffect(() => {
+    if (highlight === null) return
+    const element = rowElements.current.get(highlight.seq)
+    element?.scrollIntoView({ block: 'center' })
+    element?.focus({ preventScroll: true })
+    const timer = setTimeout(() => { setHighlight(null) }, HIGHLIGHT_MS)
+    return () => { clearTimeout(timer) }
+  }, [highlight])
+
+  /** Unfold, unfilter, and highlight the row a tool call/result link names. */
+  const jumpTo = (seq: number): void => {
+    const target = rows.find(row => row.message.seq === seq)
+    if (target === undefined) return
+    setFolded(previous => previous.has(seq) ? toggled(previous, seq) : previous)
+    const head = turnOf(turns, seq)
+    if (head !== undefined) setFoldedTurns(previous => previous.has(head) ? toggled(previous, head) : previous)
+    if (!matchesContextFilter(target.message, filter, sessionOrigin)) setFilter(NO_FILTER)
+    setHighlight(previous => ({ seq, nonce: (previous?.nonce ?? 0) + 1 }))
+  }
+
+  const seqsOfKind = (kind: ContextKind): number[] =>
+    rows.filter(row => contextKind(row.message.role) === kind).map(row => row.message.seq)
+  const kindFolded = (kind: ContextKind): boolean => {
+    const seqs = seqsOfKind(kind)
+    return seqs.length > 0 && seqs.every(seq => folded.has(seq))
+  }
+
+  const filterItems: MenuEntry[] = [
+    { type: 'label', id: 'label:kinds', text: t('context.filterKinds') },
+    ...CONTEXT_KINDS.map(kind => ({ id: kindId(kind), label: t(KIND_TAG[kind].label) })),
+    { type: 'separator', id: 'separator:origins' },
+    { type: 'label', id: 'label:origins', text: t('context.filterOrigins') },
+    ...CONTEXT_ORIGINS.map(origin => ({ id: originId(origin), label: t(ORIGIN_LABEL[origin]) })),
+  ]
+  const selectFilter = (id: string): void => {
+    if (id === CLEAR_FILTER) {
+      setFilter(NO_FILTER)
+      return
+    }
+    const kind = CONTEXT_KINDS.find(candidate => kindId(candidate) === id)
+    if (kind !== undefined) {
+      setFilter({ ...filter, kinds: toggled(filter.kinds, kind) })
+      return
+    }
+    const origin = CONTEXT_ORIGINS.find(candidate => originId(candidate) === id)
+    if (origin !== undefined) setFilter({ ...filter, origins: toggled(filter.origins, origin) })
+  }
+
+  const foldItems: MenuEntry[] = [
+    { id: FOLD_ALL, label: t('context.foldAll') },
+    { id: UNFOLD_ALL, label: t('context.unfoldAll') },
+    { type: 'separator', id: 'separator:kinds' },
+    { type: 'label', id: 'label:fold-kinds', text: t('context.foldByKind') },
+    ...CONTEXT_KINDS.map(kind => ({ id: kindId(kind), label: t(KIND_TAG[kind].label) })),
+    { type: 'separator', id: 'separator:reasoning' },
+    { id: FOLD_REASONING, label: t('context.foldReasoning') },
+  ]
+  const selectFold = (id: string): void => {
+    if (id === FOLD_ALL) {
+      setFolded(new Set(rows.map(row => row.message.seq)))
+      return
+    }
+    if (id === UNFOLD_ALL) {
+      setFolded(new Set())
+      setFoldedTurns(new Set())
+      setFoldReasoning(false)
+      return
+    }
+    if (id === FOLD_REASONING) {
+      setFoldReasoning(!foldReasoning)
+      return
+    }
+    const kind = CONTEXT_KINDS.find(candidate => kindId(candidate) === id)
+    if (kind === undefined) return
+    const seqs = seqsOfKind(kind)
+    const next = new Set(folded)
+    if (kindFolded(kind)) for (const seq of seqs) next.delete(seq)
+    else for (const seq of seqs) next.add(seq)
+    setFolded(next)
+  }
   const systemNow = rows.find(row => row.message.role === 'system')
   const nextPrompt = value?.next?.systemPrompt
   const promptChanges = nextPrompt !== undefined && nextPrompt !== (systemNow === undefined ? '' : blocksText(systemNow.blocks))
@@ -171,6 +297,67 @@ export function ContextView({
               {t('context.refresh')}
             </button>
             {value !== null && <span className={css.cursor}>{t('context.cursor', { seq: String(value.cursor) })}</span>}
+            <button
+              type="button"
+              className={bar.action}
+              aria-label={t('context.sortBy', { order: order === 'ascending' ? t('context.sortAscending') : t('context.sortDescending') })}
+              title={t('context.sortLabel')}
+              onClick={() => { setOrder(order === 'ascending' ? 'descending' : 'ascending') }}
+            >
+              <span className={bar.actionIcon} aria-hidden="true">{order === 'ascending' ? '↑' : '↓'}</span>
+              {order === 'ascending' ? t('context.sortAscending') : t('context.sortDescending')}
+            </button>
+            <Menu
+              open={menu === 'filter'}
+              onClose={() => { setMenu(null) }}
+              portal
+              autoFocus
+              selectedIds={[
+                ...[...filter.kinds].map(kindId),
+                ...[...filter.origins].map(originId),
+              ]}
+              items={filterItems}
+              {...filterCount > 0 ? { footer: [{ id: CLEAR_FILTER, label: t('context.filterClear') }] } : {}}
+              onSelect={selectFilter}
+              anchor={(
+                <button
+                  type="button"
+                  className={bar.action}
+                  aria-haspopup="menu"
+                  aria-expanded={menu === 'filter'}
+                  aria-pressed={filterCount > 0}
+                  onClick={() => { setMenu(menu === 'filter' ? null : 'filter') }}
+                >
+                  <IconSlidersTwoOutlineRegular size={12} />
+                  {filterCount === 0 ? t('context.filter') : t('context.filterCount', { count: String(filterCount) })}
+                </button>
+              )}
+            />
+            <Menu
+              open={menu === 'fold'}
+              onClose={() => { setMenu(null) }}
+              portal
+              autoFocus
+              selectedIds={[
+                ...CONTEXT_KINDS.filter(kindFolded).map(kindId),
+                ...foldReasoning ? [FOLD_REASONING] : [],
+              ]}
+              items={foldItems}
+              onSelect={selectFold}
+              anchor={(
+                <button
+                  type="button"
+                  className={bar.action}
+                  aria-haspopup="menu"
+                  aria-expanded={menu === 'fold'}
+                  onClick={() => { setMenu(menu === 'fold' ? null : 'fold') }}
+                >
+                  <span className={bar.actionIcon} aria-hidden="true">⊟</span>
+                  {t('context.fold')}
+                  <IconChevronDownOutlineRegular size={12} />
+                </button>
+              )}
+            />
           </div>
           <span className={css.spacer} />
           {editMode && !draftIsEmpty(draft) && (
@@ -235,11 +422,28 @@ export function ContextView({
               </div>
             </details>
           )}
+          {shown.length === 0 && rows.length > 0 && <p className={css.status}>{t('context.noMatches')}</p>}
           <ol className={css.messages} aria-label={t('context.messages')}>
-            {rows.map(row => (
+            {shown.map(row => (
               <ContextMessageRow
                 key={row.message.seq}
+                elementRef={(element) => {
+                  if (element === null) rowElements.current.delete(row.message.seq)
+                  else rowElements.current.set(row.message.seq, element)
+                }}
                 row={row}
+                kind={contextKind(row.message.role)}
+                origin={contextOrigin(row.message, sessionOrigin)}
+                ownOrigin={sessionOrigin === 'subagent' ? 'subagent' : 'main'}
+                folded={folded.has(row.message.seq) && editing?.seq !== row.message.seq}
+                onToggleFold={() => { setFolded(toggled(folded, row.message.seq)) }}
+                turnSize={turns.get(row.message.seq)?.length ?? 0}
+                turnFolded={foldedTurns.has(row.message.seq)}
+                onToggleTurn={() => { setFoldedTurns(toggled(foldedTurns, row.message.seq)) }}
+                foldReasoning={foldReasoning}
+                links={links}
+                highlighted={highlight?.seq === row.message.seq}
+                onJump={jumpTo}
                 draftBlocks={draft.replaced.get(row.message.seq)}
                 deleted={draft.deleted.has(row.message.seq)}
                 inserted={draft.inserted.filter(insert => insert.afterSeq === row.message.seq)}
@@ -287,12 +491,33 @@ export function ContextView({
   )
 }
 
+function formatMessageTime(time: number): string {
+  return new Date(time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
+
 function ContextMessageRow({
-  row, draftBlocks, deleted, inserted, editMode, canFork, editing, inserting,
+  elementRef, row, kind, origin, ownOrigin, folded, onToggleFold, turnSize, turnFolded, onToggleTurn,
+  foldReasoning, links, highlighted, onJump,
+  draftBlocks, deleted, inserted, editMode, canFork, editing, inserting,
   onEdit, onEditChange, onEditSave, onEditCancel, onDelete,
   onInsert, onInsertChange, onInsertSave, onInsertCancel, onRestart, onFork, t,
 }: {
+  elementRef: (element: HTMLLIElement | null) => void
   row: ContextRow
+  kind: ContextKind
+  origin: ContextOrigin
+  /** Origin of messages produced in the read Session; other origins are tagged. */
+  ownOrigin: ContextOrigin
+  folded: boolean
+  onToggleFold: () => void
+  /** Messages after this user message up to the next one; zero for other rows. */
+  turnSize: number
+  turnFolded: boolean
+  onToggleTurn: () => void
+  foldReasoning: boolean
+  links: ReadonlyMap<string, ContextToolLink>
+  highlighted: boolean
+  onJump: (seq: number) => void
   draftBlocks: readonly ContextBlock[] | undefined
   deleted: boolean
   inserted: readonly { readonly text: string }[]
@@ -315,17 +540,56 @@ function ContextMessageRow({
   const { message } = row
   const blocks = draftBlocks ?? row.blocks
   const deletable = message.role !== 'system'
-  const role = ROLE_TAG[message.role]
+  const tag = KIND_TAG[kind]
+  const call = message.toolCallId === undefined ? undefined : links.get(message.toolCallId)?.call
   return (
-    <li className={css.message} data-deleted={deleted || undefined} data-edited={draftBlocks !== undefined || undefined}>
+    <li
+      ref={elementRef}
+      tabIndex={-1}
+      className={css.message}
+      data-deleted={deleted || undefined}
+      data-edited={draftBlocks !== undefined || undefined}
+      data-highlighted={highlighted || undefined}
+    >
       <div className={css.messageHeader}>
-        <span className={`${ledger.kindTag} ${role.className}`}>{t(role.label)}</span>
+        <button
+          type="button"
+          className={css.foldToggle}
+          aria-expanded={!folded}
+          aria-label={folded ? t('context.unfoldMessage') : t('context.foldMessage')}
+          onClick={onToggleFold}
+        >
+          <IconChevronRightOutlineRegular size={12} className={css.foldChevron} />
+        </button>
+        <span className={`${ledger.kindTag} ${tag.className}`}>{t(tag.label)}</span>
         <span className={css.meta}>{t('context.seq', { seq: String(message.seq), event: message.event })}</span>
+        <time className={css.meta} dateTime={new Date(message.time).toISOString()}>{formatMessageTime(message.time)}</time>
+        {origin !== ownOrigin && <Tag tone="neutral">{t(ORIGIN_LABEL[origin])}</Tag>}
+        {call !== undefined && message.toolCallId !== undefined && (
+          <button
+            type="button"
+            className={css.link}
+            aria-label={t('context.toCallLabel', { id: message.toolCallId })}
+            onClick={() => { onJump(call) }}
+          >
+            {t('context.toCall')}
+          </button>
+        )}
+        {turnFolded && (
+          <button type="button" className={css.link} onClick={onToggleTurn}>
+            {t('context.turnFolded', { count: String(turnSize) })}
+          </button>
+        )}
         {message.projected === true && <Tag tone="info">{t('context.projected')}</Tag>}
         {message.isError === true && <Tag tone="danger">{t('context.toolError')}</Tag>}
         {draftBlocks !== undefined && <Tag tone="warning">{t('context.edited')}</Tag>}
         {deleted && <Tag tone="danger">{t('context.deleted')}</Tag>}
         <span className={css.rowActions}>
+          {turnSize > 0 && (
+            <button type="button" className={css.rowAction} aria-pressed={turnFolded} onClick={onToggleTurn}>
+              {turnFolded ? t('context.unfoldTurn') : t('context.foldTurn')}
+            </button>
+          )}
           {canFork && (
             <button type="button" className={css.rowAction} onClick={onFork}>
               <IconBranchOutlineRegular size={12} />
@@ -347,7 +611,9 @@ function ContextMessageRow({
         </span>
       </div>
       {editing === null
-        ? <ContextBlocks blocks={blocks} t={t} />
+        ? folded
+          ? <p className={css.foldedPreview}>{blocksText(blocks)}</p>
+          : <ContextBlocks blocks={blocks} foldReasoning={foldReasoning} links={links} onJump={onJump} t={t} />
         : <BlockEditor blocks={editing.blocks} onChange={onEditChange} onSave={onEditSave} onCancel={onEditCancel} t={t} />}
       {inserted.map((insert, index) => (
         <div key={index} className={css.inserted}>
@@ -368,7 +634,12 @@ function ContextMessageRow({
   )
 }
 
-function ContextBlocks({ blocks, t }: { blocks: readonly ContextBlock[] } & PropsLocale<'trajectory'>) {
+function ContextBlocks({ blocks, foldReasoning, links, onJump, t }: {
+  blocks: readonly ContextBlock[]
+  foldReasoning: boolean
+  links: ReadonlyMap<string, ContextToolLink>
+  onJump: (seq: number) => void
+} & PropsLocale<'trajectory'>) {
   return (
     <div className={css.blocks}>
       {blocks.map((block, index) => {
@@ -376,14 +647,29 @@ function ContextBlocks({ blocks, t }: { blocks: readonly ContextBlock[] } & Prop
           case 'text':
             return <LongText key={index} text={block.text} className={css.text} t={t} />
           case 'reasoning':
-            return <LongText key={index} text={block.text} className={css.reasoning} label={t('context.reasoning')} t={t} />
-          case 'tool-call':
+            // The fold choice resets each block's own disclosure.
+            return <ReasoningBlock key={`${String(index)}:${String(foldReasoning)}`} text={block.text} folded={foldReasoning} t={t} />
+          case 'tool-call': {
+            const result = links.get(block.id)?.result
             return (
               <div key={index} className={css.toolCall}>
-                <span className={css.meta}>{t('context.toolCall', { name: block.name, id: block.id })}</span>
+                <span className={css.toolCallHeader}>
+                  <span className={css.meta}>{t('context.toolCall', { name: block.name, id: block.id })}</span>
+                  {result !== undefined && (
+                    <button
+                      type="button"
+                      className={css.link}
+                      aria-label={t('context.toResultLabel', { id: block.id })}
+                      onClick={() => { onJump(result) }}
+                    >
+                      {t('context.toResult')}
+                    </button>
+                  )}
+                </span>
                 <LongText text={block.arguments} className={css.code} t={t} />
               </div>
             )
+          }
           case 'other':
             return <ContextJson key={index} value={block.value} label={block.type} t={t} />
         }
@@ -436,6 +722,20 @@ function BlockEditor({ blocks, onChange, onSave, onCancel, t }: {
         <Button size="sm" variant="outline" onClick={onCancel}>{t('context.cancel')}</Button>
         <Button size="sm" variant="primary" onClick={onSave}>{t('context.stage')}</Button>
       </div>
+    </div>
+  )
+}
+
+/** One reasoning block; folded thinking shows only a disclosure until opened. */
+function ReasoningBlock({ text, folded, t }: { text: string; folded: boolean } & PropsLocale<'trajectory'>) {
+  const [open, setOpen] = useState(!folded)
+  return (
+    <div className={css.toolCall}>
+      <button type="button" className={css.reasoningToggle} aria-expanded={open} onClick={() => { setOpen(!open) }}>
+        <IconChevronRightOutlineRegular size={12} className={css.foldChevron} />
+        {t('context.reasoning')}
+      </button>
+      {open && <LongText text={text} className={css.reasoning} label={t('context.reasoning')} t={t} />}
     </div>
   )
 }

@@ -311,6 +311,8 @@ export interface SessionForkRequest {
   readonly allowMigration?: boolean
   /** Durable classification of the child; omission creates an ordinary Session. */
   readonly origin?: 'side'
+  /** `balanced` moves `atSeq` to the nearest cut without unanswered tool calls; omission keeps it exact. */
+  readonly snap?: 'balanced'
 }
 
 /** Identity of a newly forked Session. */
@@ -379,7 +381,15 @@ export interface SessionContextMessage {
   readonly seq: number
   /** Type of the producing event. */
   readonly event: string
+  /** Append time of the producing event, in Unix epoch milliseconds. */
+  readonly time: number
   readonly role: 'system' | 'developer' | 'user' | 'assistant' | 'tool'
+  /**
+   * `kind` of the message's producer source, such as `user`, `model`, `tool`,
+   * or a plugin kind like `subagent-settled`. The kind set is merge-extensible,
+   * so readers fall through kinds they do not know.
+   */
+  readonly sourceKind: string
   /** Content blocks exactly as the model receives them. */
   readonly content: JsonValue
   /** Call answered by a tool message; absent on other roles. */
@@ -399,6 +409,8 @@ export interface SessionContextMessage {
 export interface SessionContextValue {
   /** Last seq of the log this snapshot reads; pass it as a rewrite's `expectedCursor`. */
   readonly cursor: number
+  /** Product classification of the read Session from its header; absent for an ordinary Session. */
+  readonly origin?: SessionOrigin
   readonly messages: readonly SessionContextMessage[]
   /** Latest logged request header: call configuration, adapter defaults, and tool schemas. */
   readonly request?: JsonValue

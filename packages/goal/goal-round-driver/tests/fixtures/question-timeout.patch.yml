@@ -1,0 +1,39 @@
+# Test-only patch over the shipped headless profile. The real base bundle
+# supplies the goal domain, the round driver, user questions, and the agent runtime.
+- id: headless-startup
+  disabled: true
+
+- id: headless-runner
+  disabled: true
+
+- id: agent-loop
+  config:
+    agents:
+      - id: main
+        provider: question-mock
+        model: question-mock
+        cwd: !!js process.cwd()
+
+- id: session-persistence-jsonl
+  config:
+    root: './.sessions'
+    compression: none
+
+- insert:
+    - id: tool-ask-user
+      name: '@deepseek-ai/dsh-tool-ask-user'
+      config:
+        mode: timed
+        timeout: 1
+
+    - id: question-mock-llm
+      name: './question-mock-llm.ts'
+
+    - id: seed-armed-goal
+      name: './seed-armed-goal.ts'
+
+- id: sandbox-policy
+  inject: []
+  config:
+    mode: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'
+    workspaceRoot: !!js process.cwd()

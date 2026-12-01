@@ -3,10 +3,12 @@
  * Context view behavior: it lists the model context the Session's next
  * request sends, forks after any message, and in edit mode stages content
  * edits, deletions, and inserted user messages that it commits as one
- * in-place rewrite, optionally restarting from a chosen message.
+ * in-place rewrite, optionally restarting from a chosen message. Sorting,
+ * filtering, folding, and tool call/result links arrange the shown rows
+ * without changing what edit mode stages.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import type { SessionContextValue } from '@deepseek-ai/dsh-api-session-controller/types'
 import { ContextView } from '../src/client/ContextView.tsx'
@@ -15,8 +17,16 @@ import {
 } from '../src/client/context-content.ts'
 import { t } from './locale.client.ts'
 
+const scrollIntoView = vi.fn()
+
+beforeEach(() => {
+  // jsdom lays nothing out, so it has no scrollIntoView.
+  Element.prototype.scrollIntoView = scrollIntoView
+})
+
 afterEach(() => {
   cleanup()
+  scrollIntoView.mockReset()
 })
 
 const CONTEXT: SessionContextValue = {
@@ -24,15 +34,24 @@ const CONTEXT: SessionContextValue = {
   request: { config: { provider: 'mock', model: 'mock' } },
   next: { systemPrompt: 'You are helpful.', tools: [{ name: 'bash' }] },
   messages: [
-    { seq: 0, event: 'system/message', role: 'system', content: [{ type: 'text', text: 'You are helpful.' }] },
-    { seq: 2, event: 'user/message', role: 'user', content: [{ type: 'text', text: 'list files' }] },
+    { seq: 0, event: 'system/message', time: 1000, role: 'system', sourceKind: 'system-prompt', content: [{ type: 'text', text: 'You are helpful.' }] },
+    { seq: 2, event: 'user/message', time: 2000, role: 'user', sourceKind: 'user', content: [{ type: 'text', text: 'list files' }] },
     {
-      seq: 4, event: 'assistant/message', role: 'assistant', content: [
+      seq: 4, event: 'assistant/message', time: 3000, role: 'assistant', sourceKind: 'model', content: [
         { type: 'reasoning', text: 'use ls' },
         { type: 'tool-call', id: 'call-1', name: 'bash', arguments: '{"cmd":"ls"}' },
       ],
     },
-    { seq: 6, event: 'tool/result', role: 'tool', toolCallId: 'call-1', isError: true, content: [{ type: 'text', text: 'a.txt' }] },
+    { seq: 6, event: 'tool/result', time: 4000, role: 'tool', sourceKind: 'tool', toolCallId: 'call-1', isError: true, content: [{ type: 'text', text: 'a.txt' }] },
+  ],
+}
+
+/** CONTEXT plus a settled-subagent notice that opens a second turn. */
+const WITH_SUBAGENT: SessionContextValue = {
+  ...CONTEXT,
+  messages: [
+    ...CONTEXT.messages,
+    { seq: 8, event: 'user/message', time: 5000, role: 'user', sourceKind: 'subagent-settled', content: [{ type: 'text', text: 'child done' }] },
   ],
 }
 
@@ -51,6 +70,15 @@ function setup(options: { running?: boolean; access?: boolean; load?: ComponentP
   } as never as ComponentProps<typeof ContextView>
   render(<ContextView {...props} />)
   return { load, rewrite, forkAt }
+}
+
+function shownSeqs(): number[] {
+  return screen.getAllByRole('listitem').map(item => Number(/#(\d+) ·/u.exec(item.textContent ?? '')?.[1]))
+}
+
+function chooseMenuItem(anchor: string | RegExp, item: string): void {
+  if (screen.queryByRole('menu') === null) fireEvent.click(screen.getByRole('button', { name: anchor }))
+  fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: item }))
 }
 
 function row(seq: number): HTMLElement {
@@ -157,7 +185,7 @@ describe('ContextView', () => {
     setup({
       load: () => Promise.resolve({
         ok: true as const,
-        value: { ...CONTEXT, messages: [{ seq: 2, event: 'user/message', role: 'user', content: [{ type: 'text', text: long }] }] },
+        value: { ...CONTEXT, messages: [{ seq: 2, event: 'user/message', time: 2000, role: 'user', sourceKind: 'user', content: [{ type: 'text', text: long }] }] },
       }),
     })
     const more = await screen.findByRole('button', { name: t('context.showMore') })
@@ -178,6 +206,132 @@ describe('ContextView', () => {
     fireEvent.click(toggle)
     expect(screen.queryByRole('button', { name: t('context.apply') })).toBeNull()
     expect(screen.queryByText(t('context.deleted'))).toBeNull()
+  })
+})
+
+describe('ContextView arrangement', () => {
+  const loadWith = (value: SessionContextValue) => () => Promise.resolve({ ok: true as const, value })
+
+  it('sorts messages by time in either direction', async () => {
+    setup()
+    await screen.findByText('list files')
+    expect(shownSeqs()).toEqual([0, 2, 4, 6])
+    fireEvent.click(screen.getByRole('button', { name: t('context.sortBy', { order: t('context.sortAscending') }) }))
+    expect(shownSeqs()).toEqual([6, 4, 2, 0])
+    expect(screen.getByRole('button', { name: t('context.sortBy', { order: t('context.sortDescending') }) })).toBeTruthy()
+  })
+
+  it('filters by any selection of message types and origins, and clears the filter', async () => {
+    setup({ load: loadWith(WITH_SUBAGENT) })
+    await screen.findByText('list files')
+    expect(within(row(8)).getByText(t('context.origin.subagent'))).toBeTruthy()
+    expect(within(row(2)).queryByText(t('context.origin.subagent'))).toBeNull()
+    chooseMenuItem(t('context.filter'), t('kind.tool'))
+    expect(shownSeqs()).toEqual([6])
+    chooseMenuItem(t('context.filter'), t('kind.user'))
+    expect(shownSeqs()).toEqual([2, 6, 8])
+    chooseMenuItem(t('context.filter'), t('context.origin.subagent'))
+    expect(shownSeqs()).toEqual([8])
+    expect(screen.getByRole('button', { name: t('context.filterCount', { count: '3' }) })).toBeTruthy()
+    chooseMenuItem(t('context.filter'), t('kind.user'))
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0)
+    expect(screen.getByText(t('context.noMatches'))).toBeTruthy()
+    chooseMenuItem(t('context.filter'), t('context.filterClear'))
+    expect(shownSeqs()).toEqual([0, 2, 4, 6, 8])
+  })
+
+  it('folds one message to a one-line preview and unfolds it', async () => {
+    setup()
+    await screen.findByText('list files')
+    fireEvent.click(within(row(4)).getByRole('button', { name: t('context.foldMessage') }))
+    expect(within(row(4)).queryByText('{"cmd":"ls"}')).toBeNull()
+    expect(within(row(4)).getByText(/bash\(\{"cmd":"ls"\}\)/u)).toBeTruthy()
+    fireEvent.click(within(row(4)).getByRole('button', { name: t('context.unfoldMessage') }))
+    expect(within(row(4)).getByText('{"cmd":"ls"}')).toBeTruthy()
+  })
+
+  it('folds every message, every message of a type, or only thinking', async () => {
+    setup()
+    await screen.findByText('list files')
+    chooseMenuItem(t('context.fold'), t('context.foldAll'))
+    expect(screen.getAllByRole('button', { name: t('context.unfoldMessage') })).toHaveLength(4)
+    chooseMenuItem(t('context.fold'), t('context.unfoldAll'))
+    expect(screen.queryByRole('button', { name: t('context.unfoldMessage') })).toBeNull()
+    chooseMenuItem(t('context.fold'), t('kind.assistant'))
+    expect(within(row(4)).getByRole('button', { name: t('context.unfoldMessage') })).toBeTruthy()
+    expect(within(row(2)).getByRole('button', { name: t('context.foldMessage') })).toBeTruthy()
+    chooseMenuItem(t('context.fold'), t('kind.assistant'))
+    expect(within(row(4)).getByRole('button', { name: t('context.foldMessage') })).toBeTruthy()
+    chooseMenuItem(t('context.fold'), t('context.foldReasoning'))
+    expect(within(row(4)).queryByText('use ls')).toBeNull()
+    expect(within(row(4)).getByText('{"cmd":"ls"}')).toBeTruthy()
+    fireEvent.click(within(row(4)).getByRole('button', { name: t('context.reasoning') }))
+    expect(within(row(4)).getByText('use ls')).toBeTruthy()
+    chooseMenuItem(t('context.fold'), t('context.foldReasoning'))
+    expect(within(row(4)).getByText('use ls')).toBeTruthy()
+  })
+
+  it('folds a turn from its user message up to the next user message', async () => {
+    setup({ load: loadWith(WITH_SUBAGENT) })
+    await screen.findByText('list files')
+    fireEvent.click(within(row(2)).getByRole('button', { name: t('context.foldTurn') }))
+    expect(shownSeqs()).toEqual([0, 2, 8])
+    fireEvent.click(within(row(2)).getByRole('button', { name: t('context.turnFolded', { count: '2' }) }))
+    expect(shownSeqs()).toEqual([0, 2, 4, 6, 8])
+    expect(within(row(8)).queryByRole('button', { name: t('context.foldTurn') })).toBeNull()
+  })
+
+  it('links a tool call to its result and back, revealing a folded or filtered target', async () => {
+    setup()
+    await screen.findByText('list files')
+    fireEvent.click(within(row(2)).getByRole('button', { name: t('context.foldTurn') }))
+    fireEvent.click(within(row(2)).getByRole('button', { name: t('context.unfoldTurn') }))
+    chooseMenuItem(t('context.filter'), t('kind.assistant'))
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    fireEvent.click(within(row(4)).getByRole('button', { name: t('context.toResultLabel', { id: 'call-1' }) }))
+    expect(row(6).hasAttribute('data-highlighted')).toBe(true)
+    expect(document.activeElement).toBe(row(6))
+    expect(scrollIntoView).toHaveBeenCalledOnce()
+    fireEvent.click(within(row(4)).getByRole('button', { name: t('context.foldMessage') }))
+    fireEvent.click(within(row(6)).getByRole('button', { name: t('context.toCallLabel', { id: 'call-1' }) }))
+    expect(row(4).hasAttribute('data-highlighted')).toBe(true)
+    expect(within(row(4)).getByText('{"cmd":"ls"}')).toBeTruthy()
+  })
+
+  it('clears a link highlight after a moment', async () => {
+    setup()
+    await screen.findByText('list files')
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(within(row(4)).getByRole('button', { name: t('context.toResultLabel', { id: 'call-1' }) }))
+      expect(row(6).hasAttribute('data-highlighted')).toBe(true)
+      act(() => { vi.advanceTimersByTime(2000) })
+      expect(row(6).hasAttribute('data-highlighted')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stages edits on hidden rows and applies them unchanged', async () => {
+    const { rewrite } = setup()
+    await screen.findByText('list files')
+    fireEvent.click(screen.getByRole('switch', { name: t('context.editMode') }))
+    fireEvent.click(within(row(6)).getByRole('button', { name: t('context.delete') }))
+    chooseMenuItem(t('context.filter'), t('kind.user'))
+    expect(shownSeqs()).toEqual([2])
+    fireEvent.click(within(row(2)).getByRole('button', { name: t('context.foldMessage') }))
+    fireEvent.click(within(row(2)).getByRole('button', { name: t('context.edit') }))
+    fireEvent.change(within(row(2)).getByRole('textbox', { name: t('context.editText') }), { target: { value: 'list all' } })
+    fireEvent.click(within(row(2)).getByRole('button', { name: t('context.stage') }))
+    fireEvent.click(screen.getByRole('button', { name: t('context.apply') }))
+    await confirm()
+    await waitFor(() => { expect(rewrite).toHaveBeenCalledOnce() })
+    expect(rewrite).toHaveBeenCalledWith(expect.objectContaining({
+      edits: [
+        { kind: 'replace-content', seq: 2, content: [{ type: 'text', text: 'list all' }] },
+        { kind: 'delete', seq: 6 },
+      ],
+    }))
   })
 })
 

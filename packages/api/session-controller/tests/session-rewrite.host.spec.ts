@@ -88,7 +88,14 @@ async function composed(options: { status?: 'idle' | 'running'; persistence?: fa
       const fiber = await ctx.plugin({
         inject: ['sessions', 'agents'],
         apply: async (inner: Context) => {
-          session = inner.sessions.create(id, { seed: [...seed], meta: { cwd: meta.cwd ?? '/proj' } })
+          session = inner.sessions.create(id, {
+            seed: [...seed],
+            meta: {
+              cwd: meta.cwd ?? '/proj',
+              ...meta.origin === undefined ? {} : { origin: meta.origin },
+              ...meta.parentSession === undefined ? {} : { parentSession: meta.parentSession },
+            },
+          })
           const agent = {} as Agent
           Object.assign(agent, {
             id, session, status: options.status ?? 'idle', ctx: inner, resume, cancel, whenIdle: () => Promise.resolve(),
@@ -314,13 +321,14 @@ describe('session.context', () => {
   it('pairs each derived message with its producing event seq at the current cursor', async () => {
     const { ctx, stored } = await composed()
     const id = sid('context')
-    storeConversation(stored, id)
+    const events = storeConversation(stored, id)
     const response = await (await remote(ctx)).context({ sessionId: id })
     if (!response.ok) throw response.error
     expect(response.value.cursor).toBe(6)
+    expect(response.value.origin).toBeUndefined()
     expect(response.value.messages).toEqual([
-      { seq: 1, event: 'user/message', role: 'user', content: [{ type: 'text', text: 'prompt 1' }] },
-      { seq: 4, event: 'user/message', role: 'user', content: [{ type: 'text', text: 'prompt 2' }] },
+      { seq: 1, event: 'user/message', time: events[1]?.time, role: 'user', sourceKind: 'user', content: [{ type: 'text', text: 'prompt 1' }] },
+      { seq: 4, event: 'user/message', time: events[4]?.time, role: 'user', sourceKind: 'user', content: [{ type: 'text', text: 'prompt 2' }] },
     ])
     expect(response.value.request).toBeUndefined()
     expect(response.value.next).toBeUndefined()
@@ -377,17 +385,19 @@ describe('session.context', () => {
     session.append('step/end', { turn: 1, step: 2 })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     stored.set(id, {
-      meta: { version: SESSION_FORMAT_VERSION, id, createdAt: 1, cwd: '/proj', isSeeded: false, delegationDepth: 0 },
+      meta: { version: SESSION_FORMAT_VERSION, id, createdAt: 1, cwd: '/proj', isSeeded: false, delegationDepth: 0, origin: 'side', parentSession: sid('context-parent') },
       events: [...session.snapshotEvents()],
     })
+    const time = (seq: number): number | undefined => session.snapshotEvents()[seq]?.time
 
     const response = await (await remote(ctx)).context({ sessionId: id })
     if (!response.ok) throw response.error
+    expect(response.value.origin).toBe('side')
     expect(response.value.messages).toEqual([
-      { seq: 2, event: 'system/message', role: 'system', content: [{ type: 'text', text: 'be brief' }] },
-      { seq: 3, event: 'user/message', role: 'user', content: [{ type: 'text', text: 'list files' }], projected: true },
-      { seq: 5, event: 'assistant/message', role: 'assistant', content: [{ type: 'tool-call', id: call, name: 'bash', arguments: '{}' }] },
-      { seq: 6, event: 'tool/result', role: 'tool', toolCallId: call, isError: false, content: [{ type: 'text', text: 'a.txt' }] },
+      { seq: 2, event: 'system/message', time: time(2), role: 'system', sourceKind: 'system-prompt', content: [{ type: 'text', text: 'be brief' }] },
+      { seq: 3, event: 'user/message', time: time(3), role: 'user', sourceKind: 'user', content: [{ type: 'text', text: 'list files' }], projected: true },
+      { seq: 5, event: 'assistant/message', time: time(5), role: 'assistant', sourceKind: 'model', content: [{ type: 'tool-call', id: call, name: 'bash', arguments: '{}' }] },
+      { seq: 6, event: 'tool/result', time: time(6), role: 'tool', sourceKind: 'tool', toolCallId: call, isError: false, content: [{ type: 'text', text: 'a.txt' }] },
     ])
     expect(response.value.request).toEqual({ config: { provider: 'mock', model: 'mock' } })
     expect(response.value.next).toEqual({ systemPrompt: 'next prompt', tools: [{ name: 'bash', description: 'Run', parameters: {} }] })

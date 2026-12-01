@@ -1018,10 +1018,10 @@ describe('fork', () => {
     })
 
     await expect(b.svc.fork({
-      sessionId: sid('source'), atSeq: 7, increaseTitle: true,
+      sessionId: sid('source'), atSeq: 7, snap: 'balanced', increaseTitle: true,
     })).resolves.toBe('child')
 
-    expect(b.mock.remote.session.fork).toHaveBeenCalledExactlyOnceWith({ sessionId: 'source', atSeq: 7 })
+    expect(b.mock.remote.session.fork).toHaveBeenCalledExactlyOnceWith({ sessionId: 'source', atSeq: 7, snap: 'balanced' })
     expect(b.mock.remote.session.rename).toHaveBeenCalledExactlyOnceWith({ sessionId: 'child', title: childTitle })
     expect(b.mock.log.requests(FOLLOW)).toHaveLength(0)
     expect(b.svc.binding(sid('child'))).toBeUndefined()

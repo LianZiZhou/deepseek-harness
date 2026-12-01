@@ -68,13 +68,13 @@ Session 对象还承载本地提交回显：`session.beginSubmission` 在调用�
 
 面向用户调用的 `skills/list` 元数据包含胜出提供方可选的指令文件 `path`。输入框可据此预览文件，无需加载每个 skill 的正文或激活冷态 Agent。
 
-Fork 将 `atSeq` 选定的含边界事件前缀（包括开放轮次内的截点）复制到独立 Session；只有 `side` 子会话把源会话记录为 `parentSession`，其客户端占位项带有对应的 `parentSessionId`。列表缩进仅适用于 subagent 来源的行，side 子会话和保留父 ID 的历史普通 fork 都不缩进。工作区绑定及可选标题递增使用本次操作选定的源会话；递增时会跳过其他由 Host 列出的标题已使用的编号。子会话在合成的 fork 结果和结束事件之前记录继承标记。省略 `atSeq` 时选择最近已结束轮次及其独立尾部，在下一轮次或排队输入之前停止；若此后已开启新轮次（正在运行或从未结束），则改为截取该轮次的实时尾部并留下尾部排队输入，因此会话随时可以 fork。完全没有轮次的会话或不存在的事件会被拒绝。聊天操作选择任一已结束轮次的 turn/end。
+Fork 将 `atSeq` 选定的含边界事件前缀（包括开放轮次内的截点）复制到独立 Session；只有 `side` 子会话把源会话记录为 `parentSession`，其客户端占位项带有对应的 `parentSessionId`。列表缩进仅适用于 subagent 来源的行，side 子会话和保留父 ID 的历史普通 fork 都不缩进。工作区绑定及可选标题递增使用本次操作选定的源会话；递增时会跳过其他由 Host 列出的标题已使用的编号。子会话在合成的 fork 结果和结束事件之前记录继承标记。省略 `atSeq` 时选择最近已结束轮次及其独立尾部，在下一轮次或排队输入之前停止；若此后已开启新轮次（正在运行或从未结束），则改为截取该轮次的实时尾部并留下尾部排队输入，因此会话随时可以 fork。该实时尾部会退回到工具请求尚无记录结果的 assistant 消息之前，因此子会话不会收到合成的工具结果。带 `snap: 'balanced'` 的请求对显式 `atSeq` 应用相同规则，并且会延伸到同一步骤中稍后记录的结果；省略 `snap` 时保持精确截点。完全没有轮次的会话、不存在的事件，或没有更早平衡截点的平衡请求会被拒绝。聊天操作选择任一已结束轮次的 turn/end；上下文编辑器以 `snap: 'balanced'` 发送所点击消息的 seq。
 
 恢复会话时若已有写句柄占用，返回 `session/writer-held`，并携带会话 id；其他恢复失败仍返回 `gateway/internal`。
 
 `session.rewrite` 在同一 id 下覆盖一个 Session 日志。除非设置 `interrupt`，它以 `session/agent-busy` 拒绝正在运行的 Agent；以 `session/rewrite-unavailable` 拒绝不是由本控制器启动的活跃 Agent；以 `session/rewrite-conflict` 拒绝最后 seq 与 `expectedCursor` 不同的日志。随后它停止 Agent，保留 `throughSeq` 及之前的事件，应用编辑，把未结束的尾部轮次以 `interrupted` 关闭，校验结果，通过 `SessionPersistence.replace` 替换已存储日志，删除投影缓存记录，发出 `api-session/rewritten`，并恢复该 Session；`resume: true` 还会启动一个轮次。编辑内容只能包含文本、思考、工具调用，以及指向被编辑消息中块的 `keep` 引用，因此附件只能来自现有日志。无效编辑返回 `session/rewrite-invalid`，并带有拒绝代码与 seq。收到该通知后，该 Session 的 follower 结束，客户端重新加载其投影与历史（[决策](../../../.agents/notes/implemented/architecture/2026-10-17-in-place-session-rewrite.zh.md)）。
 
-`session.context` 像 prompt 一样解析 Session，按请求顺序返回推导出的模型历史，每条消息都与产生它的事件 seq 配对，被插件投影修改的消息会带标记，同时返回最新记录的请求头。组合了系统提示服务时，`next` 预览下一步组装的系统提示与工具，不记录任何内容。提供方适配器仍会把这个逻辑请求映射为各自的请求格式。
+`session.context` 像 prompt 一样解析 Session，按请求顺序返回推导出的模型历史，每条消息都与产生它的事件的 seq、类型、时间及其来源 kind 配对，被插件投影修改的消息会带标记，同时返回 Session 头部的 origin 与最新记录的请求头。组合了系统提示服务时，`next` 预览下一步组装的系统提示与工具，不记录任何内容。提供方适配器仍会把这个逻辑请求映射为各自的请求格式。
 
 `loadThrough(seq)` 在共享目标被覆盖或加载结束前私下保留较早页面，随后把成功取得的页面按顺序作为一次前插发布。历史加载期间实时事件仍然可见。后续页面失败时保留已成功取得的部分；历史窗口被替换时丢弃被替换窗口的暂存页面。普通 `loadOlder()` 准备并消费 Host 选取的一页；传入 `{ deferConsumption: true }` 时保留这一页，直到 `consumeOlder()` 同步发布。暂存页阻止重复普通请求，但不阻止实时事件。`historyLoadStatus` 区分 `idle`、`loading`、`pendingConsumption` 和 `error`；`loadingOlder` 从 `loading` 派生，包含 Turn 跳转。失败和无进展页面允许明确重试，不伪装成历史耗尽。`historyWasPartial` 在客户端 Session 生命周期内记住可见窗口曾不完整，重连保留，但不持久化呈现状态。
 

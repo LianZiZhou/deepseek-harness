@@ -34,6 +34,21 @@ When a request carries an agent, `ask()` authenticates its exact identity throug
 
 While the tool call is open, the only answer path is that request; a browser that reconnects receives it again and can still complete it. Once the call has returned pending, or the process that owned it ended, the question is `continued`: the `answer` Remote method steers the reply into the agent as a `user-question-reply` message. No Remote method abandons a question — a Client that puts its panel away sends nothing, so the call stays answerable until an answer arrives. Answering a closed Session resumes its root agent first. Neither path fabricates a result for the finished tool call.
 
+<a id="settings"></a>
+### Settings and the timed-out event
+
+The `user-questions` entry has two fields that Settings edits live; Web shows them under General settings → Interaction and shortcuts. `timeout` (seconds, `-1` for no limit, unset by default) is read with `waitTimeout()` and caps or replaces the foreground wait an asking tool chooses. `allowSubagentQuestions` (default `false`) is read with `subagentQuestionsAllowed()`; it lets an asking tool route a subagent's question to the delegating agent. `ask()` and `askTimed()` still refuse a subagent caller with `DELEGATED_CALLER` either way.
+
+```yaml
+- id: user-questions
+  name: '@deepseek-ai/dsh-user-questions'
+  config:
+    timeout: 300
+    allowSubagentQuestions: true
+```
+
+`user-questions/timed-out(agent, callId)` is emitted once when a committed pending result, native or PTC, makes a timed call `continued` and the Session's Agent is live. Resume repair (`TOOL_OUTCOME_UNKNOWN`) and replies do not emit it. A throwing listener is logged and does not affect the recorded result. A listener can use it to stop work that would ask the same question again, such as an active goal.
+
 <a id="role"></a>
 ## Role
 

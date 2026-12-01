@@ -9,32 +9,35 @@
   en: 2a561a70c4a900d7
   zh: 3d12372992cf2634
 /deepseek-ai-dsh-tool-ask-user/summary:
-  en: 1a9a38698a6cb1f3
-  zh: 35540765df5648e7
+  en: e8606aa0bfe92e96
+  zh: fcfe02d3e6172332
 /deepseek-ai-dsh-tool-ask-user/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-tool-ask-user/use-this-package:
-  en: 547a3ea61708bc3e
-  zh: 5e251ea392940c1a
+  en: 871c5cec543a9d21
+  zh: 8ac893d7b5623042
+/deepseek-ai-dsh-tool-ask-user/use-this-package/user-settings:
+  en: adce6ac2dfe3ac6c
+  zh: beafabff4171ad11
 /deepseek-ai-dsh-tool-ask-user/use-this-package/when-to-call-the-tool:
   en: 7c70d43d4cd9aa19
   zh: 7597e972067ec5fe
 /deepseek-ai-dsh-tool-ask-user/use-this-package/what-the-model-gets-back:
-  en: 3e4bc86d1d86eaab
-  zh: 3c4c41666135f55d
+  en: b5b48e1dc099ac9f
+  zh: d966eb4801f7fdd8
 /deepseek-ai-dsh-tool-ask-user/use-this-package/when-the-call-fails:
-  en: 26053a73c0b2fa94
-  zh: ee796e92c9dad9d0
+  en: 269d71db10a7d17b
+  zh: 7e8db3876e8adf09
 /deepseek-ai-dsh-tool-ask-user/understand-the-implementation:
   en: e9b9d46be0b45ca2
   zh: c02403486473cd80
 /deepseek-ai-dsh-tool-ask-user/understand-the-implementation/source-map:
-  en: e7babda77aaa0bd8
-  zh: ba068b0670451efe
+  en: 7ca07f1eea73dae9
+  zh: 9559de36b3202bea
 /deepseek-ai-dsh-tool-ask-user/understand-the-implementation/consumer-role:
-  en: 7de88d25287b969f
-  zh: be36dc5a39aeac3b
+  en: d82d56c3ac8f563b
+  zh: e86fdc214413a9d0
 /deepseek-ai-dsh-tool-ask-user/understand-the-implementation/result-rendering:
   en: 686176b2703dfa08
   zh: 4ea4dab0da7f79f9
@@ -48,8 +51,8 @@
   en: e4c7376d4f29dbd5
   zh: 6b7a9eaf69c9ea53
 /deepseek-ai-dsh-tool-ask-user/model-experience/tool-schema/what-the-model-sees:
-  en: 577c8609a8bb915d
-  zh: 8607e0d39be0e492
+  en: c1300209adfbd529
+  zh: 9f4876198a808952
 /deepseek-ai-dsh-tool-ask-user/model-experience/tool-schema/token-effect:
   en: 97cce067584eadff
   zh: c376cab39ea9df68
@@ -60,8 +63,8 @@
   en: 9717b983b6a857e3
   zh: 611a2dadf7c0c706
 /deepseek-ai-dsh-tool-ask-user/model-experience/tool-call-history-and-result/what-the-model-sees:
-  en: c2ceed515656e10b
-  zh: 4e9b6768e4914718
+  en: 0110684934818182
+  zh: 6ab10aff9f85f391
 /deepseek-ai-dsh-tool-ask-user/model-experience/tool-call-history-and-result/token-effect:
   en: 3092d4afd4ba8678
   zh: cb7a7bbefdbc3a1e
@@ -69,8 +72,8 @@
   en: f5d5f97a153f7c70
   zh: 4db81881ebdcfcc4
 /deepseek-ai-dsh-tool-ask-user/known-limitations-and-deferred-work:
-  en: c8df1368c2959465
-  zh: b14fb07a60e75ebf
+  en: f2e0eb205a27222f
+  zh: 039fe5d43e480f08
 /deepseek-ai-dsh-tool-ask-user/known-limitations-and-deferred-work/dev-note:
   en: 0b06d843322610c1
   zh: a1e7cadd4f03c384

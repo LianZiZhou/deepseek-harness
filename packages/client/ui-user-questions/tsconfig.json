@@ -61,6 +61,9 @@
     },
     {
       "path": "../../core/tool-registry-ptc"
+    },
+    {
+      "path": "../ui-settings/tsconfig.client.json"
     }
   ]
 }

@@ -6,6 +6,7 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { GoalId } from '@deepseek-ai/dsh-goal/types'
+import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import GoalService from '@deepseek-ai/dsh-goal'
 import type { GoalView } from '@deepseek-ai/dsh-goal'
 import { createUserMessage, LlmAdapter, LlmError  } from '@deepseek-ai/dsh-llm'
@@ -95,12 +96,12 @@ afterEach(async () => {
 })
 
 /** Mount a real loop with only its model scripted. */
-async function harness(script: ScriptEntry[]): Promise<Harness> {
+async function harness(script: ScriptEntry[], config?: goalSession.Config): Promise<Harness> {
   const ctx = new Context()
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(GoalService)
-  const driver = await ctx.plugin(goalSession)
+  const driver = await ctx.plugin(goalSession, config)
   await ctx.plugin(AgentLoop, { agents: [] })
   const adapter = new ScriptedAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
@@ -1297,5 +1298,145 @@ describe('same-session goal driving', () => {
     await handle.dispose()
 
     expect(test.ctx.agents.get(handle.agent.id)).toBeUndefined()
+  })
+})
+
+describe('question timeout pause', () => {
+  const callId = brandString<ToolCallId>('call-question-timeout')
+
+  /** Mount the driver over one active goal that no automatic round will drive. */
+  async function quietGoal(config?: goalSession.Config): Promise<Harness & { readonly goal: GoalView }> {
+    const test = await harness([], config)
+    test.ctx.goals.create(test.agent, { objective: 'wait for the user' })
+    const goal = test.ctx.goals.disarm(test.agent)
+    if (goal === undefined) throw new Error('missing goal after disarm')
+    return { ...test, goal }
+  }
+
+  /** Let queued microtasks and timers settle. */
+  async function settle(): Promise<void> {
+    await new Promise<void>((resolve) => { setImmediate(resolve) })
+  }
+
+  it('pauses after the asking turn when the timeout fires inside a Session append', async () => {
+    const test = await harness([textResponse('question is pending')])
+    const warn = vi.spyOn(test.ctx.logger, 'warn')
+    // The real emitter announces from a session/event observer of the pending
+    // tool result, while that append still blocks reentrant appends.
+    test.ctx.on('session/event', (session, event) => {
+      if (session === test.agent.session && event.type === 'assistant/message') {
+        test.ctx.emit('user-questions/timed-out', test.agent, callId)
+      }
+    })
+
+    test.ctx.goals.create(test.agent, { objective: 'ask the user once', maxGoalRounds: 3 })
+
+    const goal = await waitForGoal(test.ctx, test.agent, current => current?.phase === 'paused')
+    await test.agent.whenIdle()
+    await settle()
+
+    expect(goal).toMatchObject({ phase: 'paused', activation: 'disarmed', roundsStarted: 1 })
+    expect(test.adapter.requests).toHaveLength(1)
+    const turnEndKinds = test.agent.session.snapshotEvents().flatMap(event =>
+      event.type === 'turn/end' ? [event.data.reason.kind] : [])
+    expect(turnEndKinds).toEqual(['completed'])
+    expect(goalOperations(test.agent)).toEqual(['create', 'pause'])
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('pauses an active goal after the current append when the agent is already idle', async () => {
+    const test = await quietGoal()
+
+    test.ctx.emit('user-questions/timed-out', test.agent, callId)
+    expect(test.ctx.goals.get(test.agent)).toEqual(test.goal)
+    await settle()
+
+    expect(test.ctx.goals.get(test.agent)).toMatchObject({
+      id: test.goal.id,
+      phase: 'paused',
+      revision: test.goal.revision + 1,
+    })
+  })
+
+  it('skips the pause when the goal revision changed before it applies', async () => {
+    const test = await quietGoal()
+
+    test.ctx.emit('user-questions/timed-out', test.agent, callId)
+    const paused = test.ctx.goals.pause(test.agent, test.goal)
+    test.ctx.goals.resume(test.agent, paused)
+    // Keep automatic rounds from driving the resumed goal during the assertion.
+    test.ctx.goals.disarm(test.agent)
+    await settle()
+
+    expect(test.ctx.goals.get(test.agent)).toMatchObject({ id: test.goal.id, phase: 'active' })
+    expect(goalOperations(test.agent).filter(operation => operation === 'pause')).toHaveLength(1)
+  })
+
+  it.each([
+    ['paused', (ctx: Context, agent: Agent, goal: GoalView) => ctx.goals.pause(agent, goal)],
+    ['blocked', (ctx: Context, agent: Agent, goal: GoalView) =>
+      ctx.goals.block(agent, goal, { code: 'needs-human', message: 'waiting' })],
+    ['complete', (ctx: Context, agent: Agent, goal: GoalView) => ctx.goals.complete(agent, goal)],
+  ] as const)('leaves a %s goal untouched', async (phase, settle) => {
+    const test = await quietGoal()
+    const settled = settle(test.ctx, test.agent, test.goal)
+    const warn = vi.spyOn(test.ctx.logger, 'warn')
+
+    test.ctx.emit('user-questions/timed-out', test.agent, callId)
+
+    expect(test.ctx.goals.get(test.agent)).toEqual(settled)
+    expect(settled.phase).toBe(phase)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when there is no goal or the agent is no longer live', async () => {
+    const test = await harness([])
+    test.ctx.emit('user-questions/timed-out', test.agent, callId)
+    expect(test.ctx.goals.get(test.agent)).toBeUndefined()
+
+    const handle = await test.ctx.agents.create({
+      sessionId: brandString<SessionId>('goal-session-timeout-retired'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
+    test.ctx.goals.create(handle.agent, { objective: 'retired' })
+    test.ctx.goals.disarm(handle.agent)
+    await handle.dispose()
+    const pause = vi.spyOn(test.ctx.goals, 'pause')
+
+    test.ctx.emit('user-questions/timed-out', handle.agent, callId)
+    await settle()
+
+    expect(pause).not.toHaveBeenCalled()
+  })
+
+  it('leaves the goal active when the pause is configured off', async () => {
+    const test = await quietGoal({ pauseOnQuestionTimeout: false })
+
+    test.ctx.emit('user-questions/timed-out', test.agent, callId)
+    await settle()
+
+    expect(test.ctx.goals.get(test.agent)).toEqual(test.goal)
+  })
+
+  it('contains and logs a pause failure without throwing into the emitter', async () => {
+    const test = await quietGoal()
+    vi.spyOn(test.ctx.goals, 'pause').mockImplementation(() => { throw new Error('stale goal revision') })
+    const warn = vi.spyOn(test.ctx.logger, 'warn')
+
+    expect(() => test.ctx.emit('user-questions/timed-out', test.agent, callId)).not.toThrow()
+    await settle()
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('stale goal revision'))
+    expect(test.ctx.goals.get(test.agent)).toEqual(test.goal)
+  })
+
+  it('removes the timeout listener when the driver fiber is disposed', async () => {
+    const test = await quietGoal()
+
+    await test.driver.dispose()
+    test.ctx.emit('user-questions/timed-out', test.agent, callId)
+    await settle()
+
+    expect(test.ctx.goals.get(test.agent)).toEqual(test.goal)
   })
 })

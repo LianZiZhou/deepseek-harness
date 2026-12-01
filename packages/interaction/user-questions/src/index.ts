@@ -7,16 +7,16 @@
  * @module @deepseek-ai/dsh-user-questions
  */
 
-import { Context, Service } from '@deepseek-ai/cordis'
+import { Context, Service, type Volatile } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import { createUserMessage, HarnessError, type MessageId, type ToolCallId, type UserMessage } from '@deepseek-ai/dsh-llm'
-import type { Session } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import z from '@deepseek-ai/schemastery'
-import { userQuestionProjectionDefinition, type UserQuestionProjectionState } from './projection.ts'
+import { isPendingResult, userQuestionProjectionDefinition, type UserQuestionProjectionState } from './projection.ts'
 import { TimedQuestionWait } from './timed-wait.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -75,14 +75,32 @@ function restoreUserQuestionError(reason: unknown): unknown {
 
 type QueuedReply = { messageId: MessageId; claimedTurn?: number }
 
+/** User preferences for asking questions, editable from Settings while the service runs. */
+export interface UserQuestionConfig {
+  /**
+   * Foreground wait in seconds for a timed question: `-1` waits until the user
+   * answers; unset leaves the wait to the asking tool's own default.
+   */
+  timeout: Volatile<number | undefined>
+  /**
+   * Whether an asking tool may route a subagent's question to the agent that
+   * delegated it instead of refusing the call. Defaults to `false`.
+   */
+  allowSubagentQuestions: Volatile<boolean>
+}
+
 /** `ctx.userQuestions`: validation plus the scoped answerer waterfall. */
 export class UserQuestionService extends TypertRemoteService {
-  static Config = z.object({})
+  // Inline schema call: the config catalog walks `static Config` statically.
+  static Config = z.object({
+    timeout: z.union([-1, z.number().step(1).min(1).max(2_147_483)]).volatile(),
+    allowSubagentQuestions: z.boolean().default(false).volatile(),
+  })
   private userQuestionProjectionHandle: ProjectionHandle<UserQuestionProjectionState> | undefined
   private readonly waits = new Map<Agent, Map<ToolCallId, TimedQuestionWait>>()
   private readonly queuedReplies = new WeakMap<Session, Map<ToolCallId, QueuedReply>>()
 
-  constructor(ctx: Context) {
+  constructor(ctx: Context, private readonly config: UserQuestionConfig) {
     super(ctx, 'userQuestions')
     ctx.effect(() => () => {
       for (const calls of this.waits.values()) {
@@ -116,8 +134,64 @@ export class UserQuestionService extends TypertRemoteService {
         for (const [callId, reply] of calls) {
           if (reply.claimedTurn === event.data.turn) calls.delete(callId)
         }
+      } else if (event.type === 'tool/result' || event.type === 'tool/ptc-dispatch') {
+        this.announceTimedOut(session, event)
       }
     }, { global: true })
+  }
+
+  /**
+   * Read the user's current foreground wait for timed questions.
+   * @returns Seconds to wait, `-1` to wait until the user answers, or
+   *   `undefined` when the user left the wait to the asking tool.
+   */
+  waitTimeout(): number | undefined {
+    return this.config.timeout.get()
+  }
+
+  /**
+   * Read whether the user lets subagent questions reach the delegating agent.
+   * `ask` still refuses a subagent caller either way; the setting only lets an
+   * asking tool deliver the question to the delegating agent instead.
+   * @returns The current `allowSubagentQuestions` setting.
+   */
+  subagentQuestionsAllowed(): boolean {
+    return this.config.allowSubagentQuestions.get()
+  }
+
+  /**
+   * Emit `user-questions/timed-out` once a committed pending result made a
+   * tracked timed call `continued`. Resume repair records an error instead of
+   * the pending payload, so it never reaches the emit.
+   * @param session - Session that committed the event.
+   * @param event - Committed tool result or PTC dispatch.
+   */
+  private announceTimedOut(
+    session: Session,
+    event: Extract<SessionEvent, { type: 'tool/result' | 'tool/ptc-dispatch' }>,
+  ): void {
+    const handle = this.userQuestionProjectionHandle
+    if (handle === undefined) return
+    let callId: ToolCallId
+    if (event.type === 'tool/result') {
+      if (event.data.error !== undefined || !isPendingResult(event.data.message.content)) return
+      callId = event.data.message.toolCallId
+    } else {
+      if (event.data.isError || !isPendingResult(event.data.content)) return
+      callId = event.data.subCallId
+    }
+    const continued = handle.stateOf(session).questions.active
+      .some(question => question.callId === callId && question.state === 'continued')
+    if (!continued) return
+    const agent = this.ctx.get('agents')?.get(session.header.id)
+    if (agent === undefined) return
+    try {
+      this.ctx.emit('user-questions/timed-out', agent, callId)
+    } catch (error: unknown) {
+      // The pending result is already committed; a failing listener cannot undo it.
+      this.ctx.logger.warn('user-questions/timed-out listener failed for %s: %s', callId,
+        error instanceof Error ? error.message : String(error))
+    }
   }
 
   private releaseReply(session: Session, callId: ToolCallId, messageId: MessageId): void {

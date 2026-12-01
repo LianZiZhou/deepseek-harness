@@ -19,7 +19,7 @@ import {
   type ReasoningEffortId, createUserMessage, freezeMessage,
 } from '@deepseek-ai/dsh-llm'
 import type { MessageId, MessageSource } from '@deepseek-ai/dsh-llm'
-import { buildForkSeed } from '@deepseek-ai/dsh-session/fork'
+import { balancedForkBoundary, buildForkSeed } from '@deepseek-ai/dsh-session/fork'
 import { buildRewriteLog } from '@deepseek-ai/dsh-session/rewrite'
 import { rewriteFailure, toEditOp } from './rewrite-edits.ts'
 import { Session, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
@@ -94,16 +94,19 @@ function latestCompletedPrefixBoundary(events: readonly SessionEvent[]): Session
 /**
  * Resolve the omitted-`atSeq` default: the latest completed-turn prefix while
  * no later Turn has opened, otherwise the live tail of the open Turn — a
- * running or never-finished Turn forks as it stands, and the child receives
- * the same synthetic closers a crash would. Trailing splices that only queue
- * input are left behind, so input still waiting to be claimed is not
- * delivered twice; a trailing removal stays, so nothing claimed reappears.
+ * running or never-finished Turn forks as it stands, retreating before an
+ * assistant message whose tool requests have no recorded results, and the
+ * child receives the turn and step closers a crash would. Trailing splices
+ * that only queue input are left behind, so input still waiting to be claimed
+ * is not delivered twice; a trailing removal stays, so nothing claimed reappears.
  */
 function defaultForkBoundary(events: readonly SessionEvent[]): SessionSeq | undefined {
   const completed = latestCompletedPrefixBoundary(events)
   const opened = events.findLast(event => event.type === 'turn/start')
   if (opened === undefined || (completed !== undefined && opened.seq < completed)) return completed
-  return events.findLast(event => !isQueuedInput(event))?.seq
+  // oxlint-disable-next-line typescript/no-non-null-assertion -- the open Turn's turn/start is a non-queued event.
+  const tail = events.findLast(event => !isQueuedInput(event))!
+  return balancedForkBoundary(events, tail.seq)
 }
 
 /** A splice that only queues input nobody has claimed yet. */
@@ -249,11 +252,12 @@ export class SessionCommandController {
 
   /**
    * Create a new ordinary Session from an exact event prefix. An explicit
-   * `atSeq` is the inclusive cut; an omitted value selects the latest
-   * completed-turn prefix, or the live tail of a Turn opened after it. An
-   * open cut receives synthetic fork closers.
+   * `atSeq` is the inclusive cut, or with `snap: 'balanced'` the nearest cut
+   * that leaves no tool request unanswered; an omitted value selects the latest
+   * completed-turn prefix, or the balanced live tail of a Turn opened after it.
+   * An open cut receives synthetic fork closers.
    * A `side` child records the source Session as its `parentSession`.
-   * @param request - source Session, optional exact event boundary, and optional child origin.
+   * @param request - source Session, optional event boundary and its snapping mode, and optional child origin.
    * @returns the new Session identity.
    */
   async fork(request: SessionForkRequest): Promise<SessionForkValue> {
@@ -267,6 +271,10 @@ export class SessionCommandController {
     const origin: string | undefined = request.origin
     if (origin !== undefined && origin !== 'side') {
       throw new RemoteError('gateway/bad-request', 'origin must be "side"', {})
+    }
+    const snap: string | undefined = request.snap
+    if (snap !== undefined && snap !== 'balanced') {
+      throw new RemoteError('gateway/bad-request', 'snap must be "balanced"', {})
     }
     if (request.allowMigration === false && this.ctx.sessions.get(request.sessionId) === undefined) {
       const stored = await this.ctx.get('sessionPersistence')?.stat(request.sessionId)
@@ -297,13 +305,23 @@ export class SessionCommandController {
     if (request.origin === 'side' && source.header.origin === 'subagent') {
       throw new RemoteError('gateway/bad-request', 'a subagent Session cannot be the source of a side conversation', {})
     }
-    const boundary = atSeq ?? defaultForkBoundary(source.events)
-    if (boundary === undefined || source.events[boundary]?.seq !== boundary) {
+    const requested = atSeq ?? defaultForkBoundary(source.events)
+    if (requested === undefined || source.events[requested]?.seq !== requested) {
       throw new RemoteError(
         'session/fork-unavailable',
         request.atSeq === undefined
           ? `session "${request.sessionId}" has no turn to fork from`
           : `event ${String(request.atSeq)} does not exist in session "${request.sessionId}" (last seq: ${String(source.events.at(-1)?.seq ?? 'none')})`,
+        { sessionId: request.sessionId },
+      )
+    }
+    const boundary = atSeq !== undefined && snap === 'balanced'
+      ? balancedForkBoundary(source.events, requested)
+      : requested
+    if (boundary === undefined) {
+      throw new RemoteError(
+        'session/fork-unavailable',
+        `event ${String(requested)} in session "${request.sessionId}" has no earlier cut without unanswered tool calls`,
         { sessionId: request.sessionId },
       )
     }

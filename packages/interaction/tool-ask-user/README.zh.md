@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`ask_user_question` 向用户请求确认、选择或缺失的信息。默认情况下，它会等待回答。设置 `mode: timed` 后，期限到达时模型可以继续独立工作，而问题仍可回答；`timeout: -1` 则无限期等待。存活的子 agent 不能调用此工具。调用方需提供回答界面。
+`ask_user_question` 向用户请求确认、选择或缺失的信息。默认情况下，它会等待回答。设置 `mode: timed` 后，期限到达时模型可以继续独立工作，而问题仍可回答；`timeout: -1` 则无限期等待。用户可以在通用设置中设定 timed 等待时长。用户允许子智能体提问时，存活的子 agent 会把问题交给委派它的 agent，否则调用被拒绝。调用方需提供回答界面。
 
 ## 目录
 
@@ -39,6 +39,18 @@ kind: "package-reference"
 
 以上片段是插件条目，不是顶层 `--patch` 条目。在 Web profile 中，请修改 `preset-standard` 的插件列表，或使用 Agent Preset 编辑器。`mode: legacy` 或省略配置会保留阻塞式 schema。条目中的 `timeout` 默认适用于每次 timed 调用；设为 `-1` 时会无限期等待，除非模型传入正数期限。模型传入的 `-1` 只适用于该次调用，包括其中的所有问题。
 
+<a id="user-settings"></a>
+### 用户设置
+
+`user-questions` 条目带有两项实时设置，Web 客户端在“通用设置 → 交互与快捷键”中编辑它们。两者都从下一次调用起生效，无需重启 agent。
+
+| 设置 | 效果 |
+|---|---|
+| `timeout` | 未设置（默认）时沿用条目默认值与模型的 `timeout` 参数。`-1`（无限制）让每次 timed 调用都等到用户回答。正数是 timed 等待的上限；模型传入更小的正数时仍会缩短等待。阻塞式 legacy 工具始终等待，因此此设置不影响它。 |
+| `allowSubagentQuestions` | `false`（默认）时以 `DELEGATED_CALLER` 拒绝存活的子智能体。`true` 时把子智能体的问题以与 `send_message` 相同的消息形式发给委派它的 agent，调用随即返回。 |
+
+允许子智能体提问时，委派方 agent 收到一条 JSON 消息：`kind: "question_from_subagent"`，`from` 为提问 agent 的名称，另含 `callId`、以本工具参数字段表示的问题以及说明：能回答时用 `send_message` 回答；否则用 `ask_user_question` 询问用户，再用 `send_message` 把用户的回答发回。委派方本身也是子智能体时，会在同一设置下继续向上转交。子智能体以普通 agent 消息收到回答，而不是工具结果。
+
 ### 何时调用该工具
 
 发送一个或多个问题，每个问题的 `id` 在本次调用内必须唯一；回答会带回这些 id。推荐选项放在首位，并在标签末尾追加 `(Recommended)`。可选的单次调用 `timeout` 以秒为单位；如果没有回答就无法安全继续，请使用 `-1`。超时绝不表示批准。在 Web 卡片中，开始编辑或选择“慢慢回答”也会让该 Client 的等待持续到提交或取消。
@@ -65,13 +77,15 @@ kind: "package-reference"
 
 对于有限时长的 timed 调用，`{ "pending": true, "callId": "…" }` 表示前台等待结束时仍没有回答。问题仍可回答，模型可以继续独立工作。之后的回答以用户消息送达，由 `kind`、`tool` 和 `callId` 标识。Web 对话会配对展示问题与回答；其他消费方收到紧凑 JSON 文本。
 
+对于问题已交给委派方的子智能体，`{ "forwarded": true, "to": "<agent name>", "message": "…" }` 表示尚无回答；回答之后会以该 agent 的消息送达。此结果既不是 pending 也不是已回答，因此问题不会进入 `userQuestions` 投影。
+
 ```json
 { "answers": [{ "id": "cleanup", "selected": ["Yes, delete them (Recommended)"] }] }
 ```
 
 ### 调用何时失败
 
-Legacy 调用和 `timeout: -1` 调用会等待回答或取消；没有 answerer 接受时返回错误。有限时长的 timed 调用若没有 answerer，则在到期后返回 pending。取消调用，或调用方不是确切的存活运行时根时，也会返回错误。timed 调用以 `ToolArgsError` `INVALID_ARGS` 拒绝超出范围的 `timeout` 与重复的问题 id，以 `ToolContextUnavailableError` 拒绝缺少调用方 agent 的调用。存活的子 agent 会以 `DELEGATED_CALLER` 被拒绝，必须在最终结果中包含尚未解决的决定。
+Legacy 调用和 `timeout: -1` 调用会等待回答或取消；没有 answerer 接受时返回错误。有限时长的 timed 调用若没有 answerer，则在到期后返回 pending。取消调用，或调用方不是确切的存活运行时根时，也会返回错误。timed 调用以 `ToolArgsError` `INVALID_ARGS` 拒绝超出范围的 `timeout` 与重复的问题 id，以 `ToolContextUnavailableError` 拒绝缺少调用方 agent 的调用。未允许子智能体提问时，存活的子 agent 会以 `DELEGATED_CALLER` 被拒绝，必须在最终结果中包含尚未解决的决定；组合中没有 subagent 服务时同样如此。允许时，若无法解析或送达委派方 agent，则返回相应的 subagent 错误。
 
 -----
 
@@ -88,11 +102,12 @@ Legacy 调用和 `timeout: -1` 调用会等待回答或取消；没有 answerer 
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 默认阻塞式工具定义与模式选择 |
-| [`src/timed.ts`](src/timed.ts) | 显式启用的计时工具定义与结果渲染 |
+| [`src/timed.ts`](src/timed.ts) | 显式启用的计时工具定义、用户等待时长合成与结果渲染 |
+| [`src/forward.ts`](src/forward.ts) | 把子智能体问题送达委派方 agent，以及共享的 forwarded 结果 schema |
 
 ### 消费方角色
 
-插件只注册一个工具定义。Legacy 模式调用 `ask()`；timed 模式对正数期限调用 `askTimed()`，对 `-1` 调用 `ask()`。两者都向 `ctx.userQuestions` 传递调用方 agent 和轮次信号。Timed 请求在 `wait` 中包含工具调用 id，Client 因此可以重新打开对应卡片。投影从记录的工具 schema 的 `timeout` 字段识别 timed 原生调用，即使某次调用省略该参数也一样。
+插件只注册一个工具定义。子智能体调用先检查 `ctx.userQuestions.subagentQuestionsAllowed()`；开启且组合了可选的 `subagents` 服务时，通过 `ctx.subagents.namesOf()` 与 `resolveName()` 解析委派方 agent，并经 `ctx.subagents.sendMessage()` 送达，与 `send_message` 走同一路径。否则 Legacy 模式调用 `ask()`；timed 模式把模型参数与 `ctx.userQuestions.waitTimeout()` 合成，对正数等待调用 `askTimed()`，对 `-1` 调用 `ask()`。两者都向 `ctx.userQuestions` 传递调用方 agent 和轮次信号。Timed 请求在 `wait` 中包含工具调用 id，Client 因此可以重新打开对应卡片。投影从记录的工具 schema 的 `timeout` 字段识别 timed 原生调用，即使某次调用省略该参数也一样。
 
 ### 结果渲染
 
@@ -121,7 +136,7 @@ Legacy 调用和 `timeout: -1` 调用会等待回答或取消；没有 answerer 
 
 #### 模型看到的内容
 
-随附 preset 会公开原有的阻塞式 [`ask_user_question` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-ask-user)。自定义 Cordis 行设置 `mode: timed` 后，会切换到包含问题 id、提示语、标题、选项、多选标志、`timeout` 与待处理结果的异步 schema；模型只会看到被选中的定义。
+随附 preset 会公开原有的阻塞式 [`ask_user_question` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-ask-user)。自定义 Cordis 行设置 `mode: timed` 后，会切换到包含问题 id、提示语、标题、选项、多选标志、`timeout` 与待处理结果的异步 schema；模型只会看到被选中的定义。在 PTC 下，两种定义生成的结果类型都包含 forwarded 变体。
 
 #### Token 影响
 
@@ -135,7 +150,7 @@ Legacy 调用和 `timeout: -1` 调用会等待回答或取消；没有 answerer 
 
 #### 模型看到的内容
 
-assistant 工具调用保留问题。等待期间收到的回答会在下一步显示为紧凑的 `{"answers":[{"id":"<id>","selected":["<label>"],"custom":"<text>"}]}` JSON；未使用的 `custom` 会省略。计时到期的调用返回 `{"pending":true,"callId":"<pending-call-id>","message":"<instruction>"}`。之后的回答以用户消息送达，包含 `kind: "answer_to_pending_question"`、`tool: "ask_user_question"`、调用 id、原问题和答案。提交之前的 UI 活动不属于模型上下文。
+assistant 工具调用保留问题。等待期间收到的回答会在下一步显示为紧凑的 `{"answers":[{"id":"<id>","selected":["<label>"],"custom":"<text>"}]}` JSON；未使用的 `custom` 会省略。计时到期的调用返回 `{"pending":true,"callId":"<pending-call-id>","message":"<instruction>"}`。之后的回答以用户消息送达，包含 `kind: "answer_to_pending_question"`、`tool: "ask_user_question"`、调用 id、原问题和答案。转交给委派方的子智能体调用返回 `{"forwarded":true,"to":"<agent>","message":"<instruction>"}`，委派方 agent 收到[用户设置](#user-settings)中描述的 `question_from_subagent` 消息。提交之前的 UI 活动不属于模型上下文。
 
 #### Token 影响
 
@@ -154,7 +169,9 @@ assistant 工具调用保留问题。等待期间收到的回答会在下一步�
 
 - **Legacy 工具不会报告 pending**：它只返回回答或错误。原生 legacy 调用不进入 `userQuestions` 投影；中断的调用不能接受迟到回答。
 - **中断的 PTC 等待可能丢失问题**：若 `run_code` 进程在 `ask_user_question` 子调用记录 `tool/ptc-dispatch` 结果前结束，投影无法重建该子调用以接受迟到回答。
-- **运行时中归属于其他 agent 的 subagent 不能向用户提问**：`ask_user_question` 会以 `DELEGATED_CALLER` 拒绝归属于另一个 agent 的存活子级；该子级必须在最终结果中包含尚未解决的问题或决定。持久谱系不能决定这一边界，因此带有谱系的会话恢复为运行时根后可以正常提问。
+- **运行时中归属于其他 agent 的 subagent 不能直接向用户提问**：默认情况下 `ask_user_question` 会以 `DELEGATED_CALLER` 拒绝归属于另一个 agent 的存活子级；该子级必须在最终结果中包含尚未解决的问题或决定。开启 `allowSubagentQuestions` 后，问题交给委派方 agent，由它决定是否询问用户；回答以 agent 消息返回，因此在对话记录中不会与子智能体的工具调用配对。持久谱系不能决定这一边界，因此带有谱系的会话恢复为运行时根后可以正常提问。
+- **timed schema 写明的是条目默认值**：`timeout` 参数描述在注册时固定写入条目的默认等待时长；用户的 `timeout` 设置会改变实际等待，但不改变这段文字。
+- **等待时长设置不影响随附的阻塞式工具**：随附 preset 使用 legacy 模式，始终等待回答；通用设置中的等待时长只在条目选择 `mode: timed` 时生效。
 - **Native 回答渲染为 JSON 文本**：规范值仍为结构化数据，但模型侧结果使用紧凑 JSON，而非更丰富的内容块词汇。
 
 <a id="dev-note"></a>
