@@ -150,7 +150,7 @@ Prefix-stable while the definition and visibility are unchanged. The forwarded v
 
 #### What the model sees
 
-The assistant tool call retains the questions. An answer during the wait appears in the next step as compact `{"answers":[{"id":"<id>","selected":["<label>"],"custom":"<text>"}]}` JSON; unused `custom` is omitted. A timed-out call returns `{"pending":true,"callId":"<pending-call-id>","message":"<instruction>"}`. A later answer arrives as a user message with `kind: "answer_to_pending_question"`, `tool: "ask_user_question"`, the call id, the original questions, and the answers. A forwarded subagent call returns `{"forwarded":true,"to":"<agent>","message":"<instruction>"}`, and its delegating agent receives the `question_from_subagent` message described in [User settings](#user-settings). UI activity before submission is not model context.
+The assistant tool call retains the questions. An answer during the wait appears in the next step as compact `{"answers":[{"id":"<id>","selected":["<label>"],"custom":"<text>"}]}` JSON; unused `custom` is omitted. A timed-out call returns `{"pending":true,"callId":"<pending-call-id>","message":"<instruction>"}`. A later answer arrives as a user message with `kind: "answer_to_pending_question"`, `tool: "ask_user_question"`, the call id, the original questions, and the answers. A forwarded subagent call returns `{"forwarded":true,"to":"<agent>","message":"<instruction>"}`, and its delegating agent receives the `question_from_subagent` message described under User settings. UI activity before submission is not model context.
 
 #### Token effect
 
