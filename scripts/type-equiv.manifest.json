@@ -2456,6 +2456,16 @@
     },
     {
       "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptPresetAutoSelect",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptPresetScope",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
       "symbol": "PromptRule",
       "source": "packages/preset/prompt-presets/src/types.ts"
     },

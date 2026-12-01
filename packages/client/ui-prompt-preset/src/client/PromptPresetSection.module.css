@@ -219,6 +219,12 @@
   gap: 8px;
 }
 
+.scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
 .rules {
   display: flex;
   flex-direction: column;

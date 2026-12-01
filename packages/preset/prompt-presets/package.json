@@ -26,6 +26,10 @@
       "types": "./lib/types/section-id.d.ts",
       "default": "./lib/types/section-id.js"
     },
+    "./auto-select": {
+      "types": "./lib/types/auto-select.d.ts",
+      "default": "./lib/types/auto-select.js"
+    },
     "./typert": {
       "types": "./lib/typert.host.d.ts",
       "default": "./lib/typert.host.js"

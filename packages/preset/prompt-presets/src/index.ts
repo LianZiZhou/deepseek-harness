@@ -23,6 +23,7 @@ import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { assembleContextFor, type Agent } from '@deepseek-ai/dsh-agent'
 import type { SystemMessage } from '@deepseek-ai/dsh-llm'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { renderPrompt, renderPromptSection } from '@deepseek-ai/dsh-system-prompt'
 import type { AssembleContext, AssembledSection, PromptAssembly, PromptDraft, PromptVariableSpan } from '@deepseek-ai/dsh-system-prompt'
 import { SettingsConflictError } from '@deepseek-ai/dsh-settings'
@@ -35,7 +36,8 @@ import type {} from '@deepseek-ai/dsh-commands'
 // Type-only: the Loader's Fiber.entry and `loader/volatile-update` merges.
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { applyRules, errorText } from './rules.ts'
-import type { PromptPreset, PromptRule } from './types.ts'
+import { autoSelectedPreset } from './auto-select.ts'
+import type { PromptPreset, PromptPresetScope, PromptRule } from './types.ts'
 import type { RuleObserver } from './rules.ts'
 import {
   PRESET_ID,
@@ -64,6 +66,7 @@ import type {
 } from './types.ts'
 
 export * from './rules.ts'
+export * from './auto-select.ts'
 export * from './types.ts'
 export { PRESET_ID, PromptPresetSchema } from './schema.ts'
 export { promptPresetProjectionDefinition } from './session.ts'
@@ -241,6 +244,10 @@ export default class PromptPresetStore extends TypertRemoteService {
         this.checkCommitted(session.id, event.data.message)
         return
       }
+      if (event.type === 'model/selection') {
+        this.followModel(session, event.data.model)
+        return
+      }
       if (event.type !== 'prompt-preset/selected') return
       ctx.emit('prompt-preset/selected', session.id, event.data.promptPreset)
     })
@@ -353,8 +360,8 @@ export default class PromptPresetStore extends TypertRemoteService {
 
   /**
    * Stamp a session that has produced nothing with the preset it should run:
-   * its delegating parent's for a subagent child, the deployment's default
-   * otherwise.
+   * the preset its model and agent scope select automatically, else its
+   * delegating parent's for a subagent child, else the deployment's default.
    *
    * Applied and logged are the same operation here: the preset reaches the
    * model only through a recorded selection, so a resumed session rebuilds it
@@ -370,7 +377,11 @@ export default class PromptPresetStore extends TypertRemoteService {
       const boundary = this.selfCtx.get('agents')?.turnBoundaryOf(agent.session)
       if (boundary !== undefined && (boundary.openTurnStartSeq !== null || boundary.lastTurn > 0)) return
       const stored = this.stored()
-      const wanted = this.inheritedPreset(agent) ?? stored.default
+      const model = agent.model.current()?.model
+      const automatic = model === undefined
+        ? undefined
+        : autoSelectedPreset(stored.presets, model, scopeOf(agent.session))
+      const wanted = automatic ?? this.inheritedPreset(agent) ?? stored.default
       if (wanted === '' || !(wanted in stored.presets)) return
       agent.session.append('prompt-preset/selected', { promptPreset: wanted })
     } catch (error) {
@@ -378,6 +389,42 @@ export default class PromptPresetStore extends TypertRemoteService {
       // cannot start is a worse outcome than one that starts with no override.
       this.selfCtx.logger.warn(`prompt-presets: could not stamp the initial preset: ${errorText(error)}`)
     }
+  }
+
+  /**
+   * Re-select a session's preset after its model selection changes.
+   *
+   * Only a selection automatic resolution could have produced is replaced:
+   * none, the deployment default, or a preset that carries `autoSelect`. A
+   * preset chosen by hand without `autoSelect` stays. The new value is the
+   * preset the new model selects automatically; with no match, a session on an
+   * automatic preset falls back to the default or to none, and any other
+   * session keeps its selection.
+   *
+   * The append is deferred to a microtask because a Session refuses an append
+   * while it is publishing another event; it joins the session's switch queue
+   * so it cannot interleave with a concurrent {@link select}.
+   * @param session - the session whose model selection was committed.
+   * @param model - the newly selected model id.
+   */
+  private followModel(session: Session, model: string): void {
+    const key = String(session.id)
+    const queued = this.switches.get(key) ?? Promise.resolve()
+    const turn = queued.then(() => {
+      const stored = this.stored()
+      const current = this.presetProjection.stateOf(session)
+      const currentPreset = current === null || current === '' ? undefined : stored.presets[current]
+      const isAutomatic = currentPreset?.autoSelect !== undefined
+      if (currentPreset !== undefined && !isAutomatic && current !== stored.default) return
+      const fallback = isAutomatic ? (stored.default === '' ? null : stored.default) : current
+      const wanted = autoSelectedPreset(stored.presets, model, scopeOf(session)) ?? fallback
+      if (wanted === current) return
+      session.append('prompt-preset/selected', { promptPreset: wanted })
+    }).catch((error: unknown) => {
+      this.selfCtx.logger.warn(`prompt-presets: could not follow the model change: ${errorText(error)}`)
+    })
+    this.switches.set(key, turn)
+    void turn.finally(() => { if (this.switches.get(key) === turn) this.switches.delete(key) })
   }
 
   /**
@@ -440,6 +487,7 @@ export default class PromptPresetStore extends TypertRemoteService {
       name: preset.name,
       ...preset.description === undefined ? {} : { description: preset.description },
       rules: preset.rules,
+      ...preset.autoSelect === undefined ? {} : { autoSelect: preset.autoSelect },
       source: deployment.has(id) ? 'deployment' : 'user',
       isDefault: defaultId === id,
     }
@@ -798,6 +846,7 @@ export default class PromptPresetStore extends TypertRemoteService {
       name: document.name,
       ...document.description === undefined ? {} : { description: document.description },
       rules: document.rules,
+      ...document.autoSelect === undefined ? {} : { autoSelect: document.autoSelect },
     }
     const violation = presetViolation(stored, this.limits)
     if (violation === undefined) return stored
@@ -864,6 +913,15 @@ export default class PromptPresetStore extends TypertRemoteService {
 /** The refusal for a `/prompt-preset` line its grammar does not accept. */
 function usage(): CommandResult {
   return { kind: 'error', text: 'usage: [<preset> | off | default <preset|off>]' }
+}
+
+/**
+ * The agent scope an automatic selection is judged under.
+ * @param session - the agent's session.
+ * @returns `subagent` for a subagent child, `main` for every other session.
+ */
+function scopeOf(session: Session): PromptPresetScope {
+  return session.header.origin === 'subagent' ? 'subagent' : 'main'
 }
 
 /** Deployment rows sort ahead of the user's own. */

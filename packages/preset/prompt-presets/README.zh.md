@@ -80,7 +80,7 @@ kind: "package-reference"
 
 `select(agent, id)` 把该选择记录进会话日志，下一个组装出的步骤即在其之下渲染；`select(agent, null)` 回到未变换的提示词。与 agent 预设不同，这里没有空白会话锁——会话中途更换工具会让已记录的工具调用无所依托，而系统提示词只是下一步会重新渲染的 surface 节点。切换绝不会改写模型已经看到的内容；它自下一轮起生效。
 
-自身没有做过选择的空白会话，会在其 agent 创建时被盖上部署的 `default`，形式是一次普通的已记录选择，因此恢复或分叉后的会话重建的是它实际运行过的预设，而不是之后碰巧是什么的默认值。
+自身没有做过选择的空白会话，会在其 agent 创建时被盖章，形式是一次普通的已记录选择：优先使用其模型自动选中的预设；子代理子会话其次采用委派父会话的预设；否则使用部署的 `default`。因此恢复或分叉后的会话重建的是它实际运行过的预设，而不是之后名册碰巧给出的结果。
 
 任何分发命令注册表的前门——Web 输入框与终端前门都一样——在组合了 [`dsh-commands`](../../interaction/commands/README.zh.md) 时也会得到 `/prompt-preset`：
 
@@ -93,6 +93,33 @@ kind: "package-reference"
 会补全命令参数的终端前门可以 Tab 补全这些词——带描述的预设 id、`off` 与 `default`——由 [`src/completion.ts`](src/completion.ts) 提供：它在 dsh-TUI 的可选 `tuiCommandTrees` 服务存在时向其注册，并在每次请求时读取实时名册。
 
 `off` 与 `default` 是关键字，因此以这两个 id 存储的预设只能通过 Remote API 选择。命令名不是 `/preset`，因为终端前门已用该名字表示 agent 预设，而注册表命令会遮蔽它们的同名命令。
+
+<a id="select-by-model-automatically"></a>
+
+### 按模型自动选择
+
+预设可以携带 `autoSelect`，指明无需手动选择即可选中它的模型 id 与代理作用范围：
+
+```yaml
+presets:
+  reasoner:
+    name: Reasoner
+    rules:
+      - kind: append
+        text: Think step by step before answering.
+    autoSelect:
+      models: ['deepseek-reasoner*']
+      scopes: [main, subagent]
+```
+
+| 字段 | 含义 |
+|---|---|
+| `models` | 与完整模型 id 做大小写不敏感比较的模式。`*` 匹配任意长度的字符，其他字符均按字面匹配。至少一个非空模式，每个不超过 `maxPatternLength` 个字符 |
+| `scopes` | `main` 表示所有非子代理子会话，`subagent` 表示 `origin: 'subagent'` 的会话；两者都列出即作用于全部代理。至少一个，且不可重复 |
+
+多个预设同时匹配时，字面字符最多的匹配模式胜出，平局时取排序靠前的预设 id。提交 `model/selection` 后，若会话当前没有选择、选择的是默认值、或选择的是携带 `autoSelect` 的预设，则重新解析；手动选择且不带 `autoSelect` 的预设保持不变。切换后若无匹配，处于自动预设上的会话回落到默认值或无预设。重新选择记录为普通的 `prompt-preset/selected` 事件，自下一步起生效。
+
+设置编辑器按每行一个的形式显示模型模式，为每个作用范围提供一个复选框，并在卡片上为自动选择的预设加标签。
 
 ### 提交前先预览
 
@@ -123,6 +150,7 @@ kind: "package-reference"
 | [`src/index.ts`](src/index.ts) | 服务入口：带两个 volatile 字段的 `Config`、最终覆盖、空白会话盖章、`@Remote` 面、`/prompt-preset` 命令 |
 | [`src/completion.ts`](src/completion.ts) | 面向终端前门的 `/prompt-preset` 参数补全，按结构对接 dsh-TUI 的 `tuiCommandTrees` |
 | [`src/rules.ts`](src/rules.ts) | 规则词汇与 `applyRules`——对组装后小节的纯变换 |
+| [`src/auto-select.ts`](src/auto-select.ts) | 模型模式匹配与预设间的自动选择，与编辑器共用 |
 | [`src/schema.ts`](src/schema.ts) | 运行时 schema，以及 schema 表达不了的边界与保护 |
 | [`src/session.ts`](src/session.ts) | `prompt-preset/selected` 事件与 `promptPreset` projection |
 | [`src/types.ts`](src/types.ts) | 客户端安全的 wire 载荷、失败码与声明合并 |
@@ -177,7 +205,7 @@ kind: "package-reference"
 
 #### KV Cache 影响
 
-只要选择与所选预设的存储规则都不动，前缀就保持稳定：渲染未变时系统节点保持不动。选择变更、对所选预设的编辑、以及清除选择，都会重写渲染后的提示词，agent loop（智能体循环）将其作为 `system/message` 替换提交——从第一个变化的 token 起使复用失效，并开启一个新的请求序列。由于预设可以重写开头的小节，它的变更比只做追加的贡献更可能移动最靠前的 token。
+只要选择与所选预设的存储规则都不动，前缀就保持稳定：渲染未变时系统节点保持不动。选择变更、对所选预设的编辑、以及清除选择，都会重写渲染后的提示词，agent loop（智能体循环）将其作为 `system/message` 替换提交——从第一个变化的 token 起使复用失效，并开启一个新的请求序列。由于预设可以重写开头的小节，它的变更比只做追加的贡献更可能移动最靠前的 token。切换模型时若重新解析出不同的自动选择，提示词会在模型变化的同一步被重写。
 
 ## 已知限制与延期工作
 

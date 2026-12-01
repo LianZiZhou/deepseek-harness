@@ -80,7 +80,7 @@ Rule text is literal by default. Set `interpolate: true` on a text rule to resol
 
 `select(agent, id)` records the choice in the session log and the next assembled step renders under it; `select(agent, null)` goes back to the untransformed prompt. Unlike an agent preset there is no blank-session lock — swapping tools mid-conversation would strand logged tool calls, while the system prompt is a surface node the next step re-renders. A switch never rewrites what the model already saw; it applies from the next turn.
 
-A blank session with no choice of its own is stamped with the deployment `default` when its agent is created, as an ordinary recorded selection, so a resumed or forked session rebuilds the preset it actually ran rather than whatever the default happens to be later.
+A blank session with no choice of its own is stamped when its agent is created, as an ordinary recorded selection: with the preset its model selects automatically, else with its delegating parent's preset for a subagent child, else with the deployment `default`. A resumed or forked session therefore rebuilds the preset it actually ran rather than whatever the roster happens to say later.
 
 Any front door that dispatches the command registry — the Web composer and terminal front doors alike — also gets `/prompt-preset` when [`dsh-commands`](../../interaction/commands/README.md) is composed:
 
@@ -93,6 +93,31 @@ Any front door that dispatches the command registry — the Web composer and ter
 Terminal front doors that complete command arguments get Tab completion of these words — preset ids with their descriptions, `off`, and `default` — from [`src/completion.ts`](src/completion.ts), which registers with dsh-TUI's optional `tuiCommandTrees` service when one is mounted and reads the live roster on every request.
 
 `off` and `default` are keywords, so a preset stored under either id is reachable only through the Remote API. The command is not `/preset`, because terminal front doors already use that name for agent presets and a registry command would shadow theirs.
+
+### Select by model automatically
+
+A preset may carry `autoSelect`, which names the model ids and the agent scopes that select it without a manual choice:
+
+```yaml
+presets:
+  reasoner:
+    name: Reasoner
+    rules:
+      - kind: append
+        text: Think step by step before answering.
+    autoSelect:
+      models: ['deepseek-reasoner*']
+      scopes: [main, subagent]
+```
+
+| Field | Meaning |
+|---|---|
+| `models` | Patterns compared case-insensitively against the whole model id. `*` matches any run of characters; every other character is literal. At least one non-empty pattern, each at most `maxPatternLength` characters |
+| `scopes` | `main` for every session that is not a subagent child, `subagent` for a session with `origin: 'subagent'`; list both for every agent. At least one, without repeats |
+
+When several presets match, the matching pattern with the most literal characters wins, and a tie goes to the preset id that sorts first. A committed `model/selection` re-resolves a session whose selection is none, the default, or a preset that carries `autoSelect`; a preset chosen by hand without `autoSelect` stays. With no match after the switch, a session on an automatic preset falls back to the default or to none. The re-selection is recorded as an ordinary `prompt-preset/selected` event and applies from the next step.
+
+The settings editor shows the model patterns one per line and a checkbox for each scope, and tags an automatically selected preset on its card.
 
 ### Preview before committing
 
@@ -123,6 +148,7 @@ One registration covers every session: the override is global and unscoped, and 
 | [`src/index.ts`](src/index.ts) | Service entry: `Config` with its two volatile fields, the final override, blank-session stamping, the `@Remote` face, the `/prompt-preset` command |
 | [`src/completion.ts`](src/completion.ts) | `/prompt-preset` argument completion for terminal front doors, typed structurally against dsh-TUI's `tuiCommandTrees` |
 | [`src/rules.ts`](src/rules.ts) | The rule vocabulary and `applyRules`, a pure transform over assembled sections |
+| [`src/auto-select.ts`](src/auto-select.ts) | Model-pattern matching and the automatic choice among presets, shared with the editor |
 | [`src/schema.ts`](src/schema.ts) | Runtime schemas plus the bounds and protections a schema cannot express |
 | [`src/session.ts`](src/session.ts) | The `prompt-preset/selected` event and the `promptPreset` projection |
 | [`src/types.ts`](src/types.ts) | Client-safe wire payloads, failure codes, and declaration merges |
@@ -175,7 +201,7 @@ Replaced rather than added: a preset decides the whole prompt, so the cost is it
 
 #### KV Cache effect
 
-Prefix-stable while the selection and the preset's stored rules both stay put: an unchanged rendering leaves the system node untouched. A selection change, an edit to the selected preset, and a cleared selection each rewrite the rendered prompt, which the loop commits as a `system/message` replacement — invalidating reuse from the first changed token, and starting a new request series. Because a preset can rewrite the opening section, a change is more likely to move the earliest tokens than a contribution that only appends.
+Prefix-stable while the selection and the preset's stored rules both stay put: an unchanged rendering leaves the system node untouched. A selection change, an edit to the selected preset, and a cleared selection each rewrite the rendered prompt, which the loop commits as a `system/message` replacement — invalidating reuse from the first changed token, and starting a new request series. Because a preset can rewrite the opening section, a change is more likely to move the earliest tokens than a contribution that only appends. A model switch that re-resolves an automatic selection rewrites the prompt at the same step the model changes.
 
 ## Known Limitations and Deferred Work
 

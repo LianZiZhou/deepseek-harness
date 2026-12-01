@@ -19,6 +19,8 @@ interface PromptPreset {
   readonly description?: string
   /** Applied in array order, each over the previous rule's result. */
   readonly rules: readonly PromptRule[]
+  /** Model patterns and agent scopes that select this preset automatically; absent selects it only by hand. */
+  readonly autoSelect?: PromptPresetAutoSelect
 }
 ```
 
@@ -32,6 +34,39 @@ type PromptRule =
   | PromptRuleRewrite
   | PromptRuleRemove
   | PromptRuleSubstitute
+```
+
+## Automatic selection
+
+A preset with `autoSelect` is chosen without a manual selection. A blank session records the best match for its model id and agent scope when its agent is created, ahead of an inherited parent preset and the deployment default; a committed model switch re-resolves a session whose selection is none, the default, or an automatic preset. The [README](../../packages/preset/prompt-presets/README.md#select-by-model-automatically) documents matching and precedence.
+
+```ts type-equiv
+/**
+ * When a session selects this preset by itself, from the model it runs.
+ *
+ * A blank session records the matching preset when its agent is created, and
+ * a session whose selection is automatic, the default, or none records it again
+ * when its model selection changes. An empty `models` list never matches.
+ */
+interface PromptPresetAutoSelect {
+  /**
+   * Model-id patterns compared case-insensitively against the whole model id.
+   * `*` matches any run of characters, including none; every other character
+   * is literal.
+   */
+  readonly models: readonly string[]
+  /** Agents the selection applies to; both members mean every agent. */
+  readonly scopes: readonly PromptPresetScope[]
+}
+```
+
+```ts type-equiv
+/** Which agents an automatic selection applies to. */
+type PromptPresetScope =
+  /** An agent whose Session is not a subagent child, including forks and side conversations. */
+  | 'main'
+  /** An agent whose Session has `origin: 'subagent'`. */
+  | 'subagent'
 ```
 
 ## Warnings
@@ -93,6 +128,8 @@ interface PromptPresetRow {
   readonly description?: string
   /** The transforms, in application order. */
   readonly rules: readonly PromptRule[]
+  /** Automatic selection by model and agent scope, when the preset has one. */
+  readonly autoSelect?: PromptPresetAutoSelect
   /** Where the preset came from; a `deployment` row cannot be deleted. */
   readonly source: PromptPresetSource
   /** Whether a session naming no preset uses this one. */
@@ -109,6 +146,8 @@ interface PromptPresetInput {
   readonly description?: string
   /** The transforms, in application order. */
   readonly rules: readonly PromptRule[]
+  /** Automatic selection by model and agent scope; absent removes it. */
+  readonly autoSelect?: PromptPresetAutoSelect
 }
 ```
 

@@ -8,6 +8,9 @@
 /prompt-presets/rules:
   en: 9b67399948f50f3d
   zh: 07bb18f40830a989
+/prompt-presets/automatic-selection:
+  en: 48b1b5e09a92491d
+  zh: 94184c3a8716fc07
 /prompt-presets/warnings:
   en: 97f48b9f6dbbb631
   zh: 26bcc64f69f72353

@@ -3826,7 +3826,7 @@ export interface Config {
 
 - `inject`: `systemPrompt` · `sessionProjections` · `sessions`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/preset/prompt-presets/src/index.ts:108`](../packages/preset/prompt-presets/src/index.ts)
+- `source`: [`packages/preset/prompt-presets/src/index.ts:111`](../packages/preset/prompt-presets/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -3865,6 +3865,8 @@ export interface PromptPreset {
   readonly description?: string
   /** Applied in array order, each over the previous rule's result. */
   readonly rules: readonly PromptRule[]
+  /** Model patterns and agent scopes that select this preset automatically; absent selects it only by hand. */
+  readonly autoSelect?: PromptPresetAutoSelect
 }
 
 /** One transform in a preset's ordered stack. */
@@ -3876,6 +3878,24 @@ export type PromptRule =
   | PromptRuleRewrite
   | PromptRuleRemove
   | PromptRuleSubstitute
+
+/**
+ * When a session selects this preset by itself, from the model it runs.
+ *
+ * A blank session records the matching preset when its agent is created, and
+ * a session whose selection is automatic, the default, or none records it again
+ * when its model selection changes. An empty `models` list never matches.
+ */
+export interface PromptPresetAutoSelect {
+  /**
+   * Model-id patterns compared case-insensitively against the whole model id.
+   * `*` matches any run of characters, including none; every other character
+   * is literal.
+   */
+  readonly models: readonly string[]
+  /** Agents the selection applies to; both members mean every agent. */
+  readonly scopes: readonly PromptPresetScope[]
+}
 
 /** Put text ahead of every section the assembly produced. */
 export interface PromptRulePrepend extends PromptRuleCommon {
@@ -3969,6 +3989,13 @@ export interface PromptRuleSubstitute extends PromptRuleCommon {
    */
   readonly sections?: readonly string[]
 }
+
+/** Which agents an automatic selection applies to. */
+export type PromptPresetScope =
+  /** An agent whose Session is not a subagent child, including forks and side conversations. */
+  | 'main'
+  /** An agent whose Session has `origin: 'subagent'`. */
+  | 'subagent'
 
 /** Fields every rule carries. */
 interface PromptRuleCommon {

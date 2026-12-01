@@ -224,7 +224,7 @@ describe('a delegated child', () => {
     const orphan = bench.ctx.sessions.create(SessionId('orphan'), {
       meta: { origin: 'subagent', parentSession: SessionId('gone'), delegationDepth: 1 },
     })
-    const child = { id: orphan.id, session: orphan, options: {} } as Agent
+    const child = { id: orphan.id, session: orphan, options: {}, model: { current: () => undefined } } as Agent
 
     await bench.ctx.parallel('agent/created', { agent: child, source: 'startup' })
 

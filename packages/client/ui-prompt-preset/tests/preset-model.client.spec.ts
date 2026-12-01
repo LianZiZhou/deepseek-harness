@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { PromptRule } from '@deepseek-ai/dsh-prompt-presets/types'
 import {
-  RULE_KINDS, draftBlocker, emptyRule, idBlocker, isShadowed, mintRuleKey,
-  ruleBlocker, wireRules,
+  RULE_KINDS, autoSelectBlocker, draftAutoSelect, draftBlocker, emptyRule, idBlocker, isShadowed, mintRuleKey,
+  ruleBlocker, wireAutoSelect, wireRules,
 } from '../src/client/preset-model.ts'
 import type { DraftRule, PresetDraft } from '../src/client/preset-model.ts'
 
@@ -13,6 +13,8 @@ function draft(...rules: PromptRule[]): PresetDraft {
     name: 'Mine',
     description: '',
     rules: rules.map((rule): DraftRule => ({ key: mintRuleKey(), rule })),
+    autoModels: '',
+    autoScopes: ['main', 'subagent'],
     revision: undefined,
     dirty: true,
   }
@@ -192,5 +194,25 @@ describe('wireRules()', () => {
 describe('mintRuleKey()', () => {
   it('never repeats a key', () => {
     expect(mintRuleKey()).not.toBe(mintRuleKey())
+  })
+})
+
+describe('automatic selection fields', () => {
+  it('open with every scope checked for a preset without one, and as stored otherwise', () => {
+    expect(draftAutoSelect(undefined)).toEqual({ autoModels: '', autoScopes: ['main', 'subagent'] })
+    expect(draftAutoSelect({ models: ['a*', 'b'], scopes: ['subagent'] }))
+      .toEqual({ autoModels: 'a*\nb', autoScopes: ['subagent'] })
+  })
+
+  it('send trimmed non-empty lines in canonical scope order, and nothing without a pattern', () => {
+    expect(wireAutoSelect({ autoModels: ' a* \n\n b ', autoScopes: ['subagent', 'main'] }))
+      .toEqual({ models: ['a*', 'b'], scopes: ['main', 'subagent'] })
+    expect(wireAutoSelect({ autoModels: '  \n', autoScopes: ['main'] })).toBeUndefined()
+  })
+
+  it('refuse patterns with no scope checked, and accept no patterns at all', () => {
+    expect(autoSelectBlocker({ autoModels: 'a', autoScopes: [] })).toEqual({ key: 'autoSelect.error.scopeRequired' })
+    expect(autoSelectBlocker({ autoModels: '', autoScopes: [] })).toBeUndefined()
+    expect(autoSelectBlocker({ autoModels: 'a', autoScopes: ['main'] })).toBeUndefined()
   })
 })

@@ -31,6 +31,7 @@ const SHOUT = {
 function bench(options: { failList?: 'unavailable' | 'error' } = {}) {
   const ctx = new Context()
   const calls: string[] = []
+  const documents: PromptPresetInput[] = []
   let rows: PromptPresetRoster['presets'] = [SHOUT]
   const promptPresets = {
     list: () => {
@@ -53,6 +54,7 @@ function bench(options: { failList?: 'unavailable' | 'error' } = {}) {
     },
     update: (id: string, document: PromptPresetInput) => {
       calls.push(`update:${id}:${String(document.rules.length)}`)
+      documents.push(document)
       rows = rows.map(row => row.promptPreset === id
         ? { ...row, name: document.name, rules: [...document.rules] }
         : row)
@@ -86,7 +88,7 @@ function bench(options: { failList?: 'unavailable' | 'error' } = {}) {
   const remote = new TestRemote(ctx, {})
   ctx.provide('remote.promptPresets', promptPresets as never)
   Object.assign(remote, { promptPresets })
-  return { ctx, calls, controller: new PromptPresetSectionController(ctx) }
+  return { ctx, calls, documents, controller: new PromptPresetSectionController(ctx) }
 }
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -358,5 +360,43 @@ describe('roster writes', () => {
     await controller.load()
     await controller.setDefault('shout')
     expect(calls).toContain('default:shout')
+  })
+})
+
+describe('automatic selection', () => {
+  it('stages patterns and scopes, and sends them on save', async () => {
+    const { controller, documents } = bench()
+    await controller.load()
+    controller.select('shout')
+    expect(controller.store.getSnapshot().draft).toMatchObject({ autoModels: '', autoScopes: ['main', 'subagent'] })
+
+    controller.setAutoModels('deepseek-*')
+    controller.setAutoScope('main', false)
+    controller.setAutoScope('subagent', true)
+    expect(controller.store.getSnapshot().draft).toMatchObject({ autoScopes: ['subagent'], dirty: true })
+
+    await controller.save()
+    expect(documents.at(-1)?.autoSelect).toEqual({ models: ['deepseek-*'], scopes: ['subagent'] })
+  })
+
+  it('refuses to save patterns with no scope, and sends none without patterns', async () => {
+    const { controller, calls, documents } = bench()
+    await controller.load()
+    controller.select('shout')
+    controller.setAutoModels('deepseek-*')
+    controller.setAutoScope('main', false)
+    controller.setAutoScope('subagent', false)
+    await controller.save()
+    expect(calls.filter(call => call.startsWith('update'))).toEqual([])
+
+    controller.setAutoModels('')
+    await controller.save()
+    expect(documents.at(-1)).not.toHaveProperty('autoSelect')
+  })
+
+  it('ignores a scope change while no draft is open', () => {
+    const { controller } = bench()
+    controller.setAutoScope('main', false)
+    expect(controller.store.getSnapshot().draft).toBeNull()
   })
 })

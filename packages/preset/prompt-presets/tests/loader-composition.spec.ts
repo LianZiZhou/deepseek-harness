@@ -91,7 +91,7 @@ describe('real Loader composition', () => {
       '            text: Answer in at most three sentences.',
     ])
     const session = ctx.sessions.create(SessionId('loader'))
-    const agent = { id: session.id, session, options: {} } as Agent
+    const agent = { id: session.id, session, options: {}, model: { current: () => undefined } } as Agent
 
     expect(await committedPrompt(ctx, agent))
       .toBe('You are an AI agent powered by DeepSeek Harness.')
@@ -124,7 +124,7 @@ describe('real Loader composition', () => {
       '            text: You are a calculator.',
     ])
     const session = ctx.sessions.create(SessionId('loader-complete'))
-    const agent = { id: session.id, session, options: {} } as Agent
+    const agent = { id: session.id, session, options: {}, model: { current: () => undefined } } as Agent
     // The deployment persona is the whole prompt until a preset says otherwise.
     expect(await committedPrompt(ctx, agent)).toBe('You are the deployment assistant.')
 

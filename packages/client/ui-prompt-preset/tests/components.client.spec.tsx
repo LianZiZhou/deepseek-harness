@@ -85,6 +85,8 @@ function draftOf(...rules: PromptPresetSectionState['rows'][number]['rules']): P
     name: 'Shout',
     description: '',
     rules: rules.map(rule => ({ key: mintRuleKey(), rule })),
+    autoModels: '',
+    autoScopes: ['main', 'subagent'],
     revision: undefined,
     dirty: true,
   }
@@ -123,6 +125,8 @@ function renderSection(state: Partial<PromptPresetSectionState> = {}, overrides:
     createBlocker: () => undefined,
     setName: vi.fn(),
     setDescription: vi.fn(),
+    setAutoModels: vi.fn(),
+    setAutoScope: vi.fn(),
     addRule: vi.fn(),
     removeRule: vi.fn(),
     moveRule: vi.fn(),
@@ -917,5 +921,32 @@ describe('picking sections', () => {
     fireEvent.change(field, { target: { value: '' } })
     expect(actions.patchRule.mock.lastCall?.[1]).toEqual({ kind: 'append', text: 'x' })
     expect(screen.getByRole('button', { name: en.save }).hasAttribute('disabled')).toBe(false)
+  })
+})
+
+describe('automatic selection in the editor', () => {
+  it('tags an automatically selected preset on its card', () => {
+    renderSection({
+      rows: [{ ...SECTION_READY.rows[1]!, autoSelect: { models: ['deepseek-*'], scopes: ['main'] } }],
+    })
+    expect(screen.getByText(en.autoTag)).toBeTruthy()
+  })
+
+  it('edits patterns and offers one checkbox per agent scope', () => {
+    const actions = renderSection({ selectedId: 'shout', draft: { ...draftOf()!, autoScopes: ['main'] } })
+    fireEvent.change(screen.getByRole('textbox', { name: en['autoSelect.models'] }), { target: { value: 'deepseek-*' } })
+    expect(actions.setAutoModels).toHaveBeenCalledWith('deepseek-*')
+
+    const main = screen.getByRole('checkbox', { name: en['autoSelect.main'] }) as HTMLInputElement
+    const subagent = screen.getByRole('checkbox', { name: en['autoSelect.subagent'] }) as HTMLInputElement
+    expect([main.checked, subagent.checked]).toEqual([true, false])
+    fireEvent.click(subagent)
+    expect(actions.setAutoScope).toHaveBeenCalledWith('subagent', true)
+  })
+
+  it('blocks saving patterns that apply to no agent', () => {
+    renderSection({ selectedId: 'shout', draft: { ...draftOf()!, autoModels: 'deepseek-*', autoScopes: [] } })
+    expect(screen.getByText(en['autoSelect.error.scopeRequired'])).toBeTruthy()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.save }).disabled).toBe(true)
   })
 })
