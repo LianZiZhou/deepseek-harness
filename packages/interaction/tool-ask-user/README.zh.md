@@ -150,7 +150,7 @@ Legacy 调用和 `timeout: -1` 调用会等待回答或取消；没有 answerer 
 
 #### 模型看到的内容
 
-assistant 工具调用保留问题。等待期间收到的回答会在下一步显示为紧凑的 `{"answers":[{"id":"<id>","selected":["<label>"],"custom":"<text>"}]}` JSON；未使用的 `custom` 会省略。计时到期的调用返回 `{"pending":true,"callId":"<pending-call-id>","message":"<instruction>"}`。之后的回答以用户消息送达，包含 `kind: "answer_to_pending_question"`、`tool: "ask_user_question"`、调用 id、原问题和答案。转交给委派方的子智能体调用返回 `{"forwarded":true,"to":"<agent>","message":"<instruction>"}`，委派方 agent 收到[用户设置](#user-settings)中描述的 `question_from_subagent` 消息。提交之前的 UI 活动不属于模型上下文。
+assistant 工具调用保留问题。等待期间收到的回答会在下一步显示为紧凑的 `{"answers":[{"id":"<id>","selected":["<label>"],"custom":"<text>"}]}` JSON；未使用的 `custom` 会省略。计时到期的调用返回 `{"pending":true,"callId":"<pending-call-id>","message":"<instruction>"}`。之后的回答以用户消息送达，包含 `kind: "answer_to_pending_question"`、`tool: "ask_user_question"`、调用 id、原问题和答案。转交给委派方的子智能体调用返回 `{"forwarded":true,"to":"<agent>","message":"<instruction>"}`，委派方 agent 收到用户设置一节中描述的 `question_from_subagent` 消息。提交之前的 UI 活动不属于模型上下文。
 
 #### Token 影响
 
