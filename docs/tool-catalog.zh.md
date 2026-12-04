@@ -2482,15 +2482,23 @@ subagent_oar 工具在为外部提供方配置的别名之间选择。本目录�
 
 ### `list_subagent_models`
 
-查询允许为 subagent 显式选择的路由。无参数：提供方；`provider`：允许的模型；`provider` + `model`：该模型及其推理强度。
+查询允许为 subagent 显式选择的路由。每个模型行的格式为 `provider/model — name`。不知道模型属于哪个提供方时，不带 `provider` 传入 `query`，即可在所有已授权提供方中搜索。无参数：提供方；`all_providers: true`：所有提供方的全部已授权模型；`provider`：该提供方允许的模型；`provider` + `model`：该模型及其推理强度。
 
 ```json
 {
   "type": "object",
   "properties": {
+    "query": {
+      "type": "string",
+      "description": "Words matched against provider and model ids and names, ignoring case, spaces, and punctuation; every word must match. Searches all providers unless `provider` is set."
+    },
+    "all_providers": {
+      "type": "boolean",
+      "description": "List or search models of every authorized provider; cannot be combined with `provider`."
+    },
     "provider": {
       "type": "string",
-      "description": "Provider id from the no-argument listing."
+      "description": "Provider id from the no-argument listing; limits the listing or `query` to that provider."
     },
     "model": {
       "type": "string",
