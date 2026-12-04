@@ -214,7 +214,7 @@ export function apply(ctx: Context, config: Config): void {
     assertSubagentProviderConfiguration(subagentProvider)
     const wording = providerWording(subagentProvider.inheritsParentContext)
     const providerRouteDefaults = subagentProvider.agentRouteDefaults
-    const providerSource = config.modelDiscovery === true ? ' Use a provider id listed by `list_subagent_models`.' : ''
+    const providerSource = config.modelDiscovery === true ? ' Find provider and model ids with `list_subagent_models`; its `query` searches every provider.' : ''
     const definition = defineTool({
       name: toolName,
       guidance: {

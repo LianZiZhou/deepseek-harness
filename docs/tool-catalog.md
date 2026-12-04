@@ -2476,15 +2476,23 @@ The subagent_oar tool selects among configured aliases for external providers. T
 
 ### `list_subagent_models`
 
-Inspect the routes available for explicit subagent model selection. No arguments: authorized providers. `provider`: that provider's authorized models. `provider` + `model`: that model and its reasoning efforts.
+Inspect the routes available for explicit subagent model selection. Each model line is `provider/model — name`. To find a model when you do not know its provider, pass `query` without `provider`: it searches every authorized provider. No arguments: authorized providers. `all_providers: true`: every authorized model of every provider. `provider`: that provider's authorized models. `provider` + `model`: that model and its reasoning efforts.
 
 ```json
 {
   "type": "object",
   "properties": {
+    "query": {
+      "type": "string",
+      "description": "Words matched against provider and model ids and names, ignoring case, spaces, and punctuation; every word must match. Searches all providers unless `provider` is set."
+    },
+    "all_providers": {
+      "type": "boolean",
+      "description": "List or search models of every authorized provider; cannot be combined with `provider`."
+    },
     "provider": {
       "type": "string",
-      "description": "Provider id from the no-argument listing."
+      "description": "Provider id from the no-argument listing; limits the listing or `query` to that provider."
     },
     "model": {
       "type": "string",
