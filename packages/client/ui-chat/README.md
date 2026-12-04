@@ -25,6 +25,7 @@ File-mention providers receive the viewed Session ID with the closing-turn owner
 - [Turn Process Folding](#turn-process-folding)
 - [Grouped rendering](#grouped-rendering)
 - [Scroll ownership](#scroll-ownership)
+- [Inline edit mode](#inline-edit-mode)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
@@ -215,6 +216,19 @@ The Chat view detects selection and context-menu gestures on business nodes mark
 `ctx.uiConversation.interactions` dispatches eligible gestures to plugin registrations and supplies their component to the Chat view. The action surface is absolutely positioned inside the existing Chat column, above the composer seat and its dock. Its wrapper preserves the component's outer stroke and shadow; components own internal scrolling. Scrolling the selection outside that visible region temporarily hides the surface; returning restores it. Chat owns viewport visibility, placement, outside pointer presses, Escape, new selections, source invalidation, and disposal; explicit dismissal preserves browser selection and layout changes do not reopen the surface. [Message quotes](../../session/message-quotes/README.md) owns quotation eligibility and insertion.
 
 Markdown files, links, images, reference chips, and tool-file controls forward explicit right-click targets to [ui-context-menu](../ui-context-menu/README.md). File targets retain their working directory and line; ordinary link clicks retain the configured opening preference.
+
+-----
+
+<a id="inline-edit-mode"></a>
+## Inline edit mode
+
+When the viewer may rewrite the Session (`session/rewrite` access), Chat shows an **Edit conversation** control at the top end of the transcript. Edit mode loads the model context through `session.context` and adds an action bar to each row that presents a model-history message: user, steering, injected context, assistant, and tool rows. System prompts, notices, commands, and Turn chrome stay read-only.
+
+- **Edit** opens one text area per block in place of the row: text, reasoning, and tool-call arguments. A tool row edits only its own call's arguments plus the answering result; other blocks, such as images, are kept unchanged. Blocks of one message can be reordered inside the editor.
+- **Move up** and **Move down** move a whole message among the other messages. An assistant message or tool result stays inside its own step; a user or context message may cross Turns.
+- **Delete** removes a message. Deleting a message with tool calls also deletes their results; deleting a tool row removes its call from the assistant message and its result, and deletes the assistant message when nothing else remains.
+
+Changes are staged in the Chat store and shown as tags until **Apply**, which asks for an explicit acknowledgement and then sends one `session.rewrite` request with `expectedCursor` and `throughSeq` set to the loaded context's cursor. The Host overwrites the Session log in place, keeps a backup, and rejects a stale cursor or an invalid result; Chat keeps the staged changes and shows the error. While no change is staged, Chat reloads the context 500ms after the visible row order changes.
 
 <a id="model-experience"></a>
 ## Model Experience

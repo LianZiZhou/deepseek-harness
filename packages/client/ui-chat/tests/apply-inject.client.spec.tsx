@@ -96,7 +96,9 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
       type: 'compaction/summary', seq: throughSeq ?? 42, time: 0, data: { summary: [{ type: 'text', text: '# Summary' }] },
     } }] },
   }))
-  runtime.remote.provideNamespaces({ session: { openWorkspacePath, events } })
+  const context = vi.fn<ClientRemote['session']['context']>(() => Promise.resolve({ ok: true, value: { cursor: 0, messages: [] } }))
+  const rewrite = vi.fn<ClientRemote['session']['rewrite']>(({ sessionId }) => Promise.resolve({ ok: true, value: { sessionId, cursor: 1 } }))
+  runtime.remote.provideNamespaces({ session: { openWorkspacePath, events, context, rewrite } })
   const openSession = vi.fn<(id: SessionId) => void>()
   runtime.ctx.provide('uiWorkspace', {
     openWorkspace: vi.fn(async (_workspaceId: WorkspaceId, beforeOpen: (id: SessionId) => void) => {
@@ -159,7 +161,7 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
       const preference: object = row.inject!()
       return preference as LinkOpeningRowInjected
     },
-    events, runtime, chat, chatSettings, browserAvailable,
+    events, context, rewrite, runtime, chat, chatSettings, browserAvailable,
     layout, openWorkspacePath, sidebarRight, sidebarRightTabs, session, chatViewApi, chatFlowApi, rootReference, openSession,
   }
 }
@@ -281,6 +283,11 @@ describe('Chat inject API', () => {
 
     injected.resume()
     expect(b.session.resume).toHaveBeenCalledOnce()
+
+    await expect(injected.inlineEdit.load()).resolves.toEqual({ ok: true, value: { cursor: 0, messages: [] } })
+    expect(b.context).toHaveBeenCalledExactlyOnceWith({ sessionId: ROOT })
+    await injected.inlineEdit.rewrite({ expectedCursor: 0, throughSeq: 0, edits: [{ kind: 'delete', seq: 0 }] })
+    expect(b.rewrite).toHaveBeenCalledExactlyOnceWith({ sessionId: ROOT, expectedCursor: 0, throughSeq: 0, edits: [{ kind: 'delete', seq: 0 }] })
 
     void injected.loadThrough(SessionSeq(42))
     expect(b.session.loadThrough).toHaveBeenCalledWith(42)

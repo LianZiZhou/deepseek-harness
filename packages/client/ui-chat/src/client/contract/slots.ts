@@ -16,6 +16,7 @@ import type {
   PropsRenderFactories, PropsStore, SlotHookFactory, SnapshotSelectorHook,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import type { InlineEditRemote } from './inline-edit.ts'
 import type { ConnectionStateSource } from '@deepseek-ai/dsh-client-connection/client'
 import type { FileDragActions, MarkdownDelegateFenceInfo, MarkdownFileMentions, MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ContextMenuTriggerProps } from '@deepseek-ai/dsh-client-ui-context-menu/client'
@@ -371,6 +372,8 @@ export interface ChatViewInjected {
   forkAt: (seq: number) => void
   /** Resume the Session's unfinished last Turn without a new message. */
   resume: () => void
+  /** Session-bound context read and log rewrite behind the inline editor. */
+  inlineEdit: InlineEditRemote
 }
 
 /** Session-owned node sources shared with the view, plus the flow's connection state. */
