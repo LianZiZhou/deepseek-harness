@@ -11249,7 +11249,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionEdit',
-    declaration: 'export type SessionEdit = {\n    readonly kind: \'replace-content\';\n    readonly seq: number;\n    readonly content: readonly SessionEditBlock[];\n    readonly isError?: boolean;\n} | {\n    readonly kind: \'delete\';\n    readonly seq: number;\n} | {\n    readonly kind: \'insert-user\';\n    readonly afterSeq: number;\n    readonly content: readonly SessionEditBlock[];\n};',
+    declaration: 'export type SessionEdit = {\n    readonly kind: \'replace-content\';\n    readonly seq: number;\n    readonly content: readonly SessionEditBlock[];\n    readonly isError?: boolean;\n} | {\n    readonly kind: \'delete\';\n    readonly seq: number;\n} | {\n    readonly kind: \'insert-user\';\n    readonly afterSeq: number;\n    readonly content: readonly SessionEditBlock[];\n} | {\n    readonly kind: \'move\';\n    readonly seq: number;\n    readonly targetSeq: number;\n    readonly placement: \'before\' | \'after\';\n};',
   },
   {
     name: 'SessionEditBlock',

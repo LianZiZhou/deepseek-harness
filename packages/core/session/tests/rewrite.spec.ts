@@ -293,12 +293,45 @@ describe('buildRewriteLog moves', () => {
     expect(() => Session.create(SessionId('copy'), result.events)).not.toThrow()
   })
 
+  it('reorders tool results within their step', () => {
+    const first = ToolCallId('first'), second = ToolCallId('second')
+    const session = Session.create(SessionId('parallel'))
+    session.append('turn/start', { turn: 1 })
+    session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+    session.append('step/start', { turn: 1, step: 1 })
+    session.append('assistant/message', {
+      turn: 1, step: 1, stream: [],
+      message: createMessage({
+        role: 'assistant',
+        content: [first, second].map(id => ({ type: 'tool-call' as const, id, name: 'bash', arguments: '{}' })),
+        source: { kind: 'model', provider: 'mock', model: 'mock' },
+      }),
+    }, { surfaceOp: 'append' })
+    for (const id of [first, second]) session.append('tool/call', { turn: 1, step: 1, callId: id, name: 'bash', arguments: '{}' })
+    for (const [id, call] of [[first, 4], [second, 5]] as const) {
+      session.append('tool/result', {
+        turn: 1, step: 1,
+        message: createMessage({ role: 'tool', toolCallId: id, source: { kind: 'tool', callId: id }, content: [{ type: 'text', text: id }] }),
+      }, { surfaceOp: 'append', sourceEventSeqs: [SessionSeq(call)] })
+    }
+    session.append('step/end', { turn: 1, step: 1 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    const log = events(session)
+    const result = rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'move', seq: SessionSeq(7), targetSeq: SessionSeq(6), placement: 'before' }] })
+    expect(result.events.slice(6, 8)).toMatchObject([
+      { type: 'tool/result', data: { message: { toolCallId: second } }, sourceEventSeqs: [5] },
+      { type: 'tool/result', data: { message: { toolCallId: first } }, sourceEventSeqs: [4] },
+    ])
+    expect(() => Session.create(SessionId('copy'), result.events)).not.toThrow()
+  })
+
   it('keeps assistant messages and tool results inside their own step', () => {
     const log = events(toolTurn())
     expect(() => rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'move', seq: SessionSeq(8), targetSeq: SessionSeq(5), placement: 'after' }] }))
       .toThrow(expect.objectContaining({ code: 'INVALID_RESULT', seq: 8 }))
-    expect(() => rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'move', seq: SessionSeq(5), targetSeq: SessionSeq(3), placement: 'before' }] }))
-      .toThrow(expect.objectContaining({ code: 'INVALID_RESULT', message: expect.stringContaining('no earlier assistant message') }))
+    const crossStep = (): unknown => rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'move', seq: SessionSeq(5), targetSeq: SessionSeq(3), placement: 'before' }] })
+    expect(crossStep).toThrow(expect.objectContaining({ code: 'INVALID_RESULT' }))
+    expect(crossStep).toThrow('no earlier assistant message')
   })
 
   it('rejects moving a non-message or next to a non-message or itself', () => {
