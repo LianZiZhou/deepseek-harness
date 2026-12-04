@@ -62,7 +62,9 @@ export type PromptPresetKey =
   // automatic selection
   | 'autoTag' | 'autoSelect.heading' | 'autoSelect.models' | 'autoSelect.modelsPlaceholder'
   | 'autoSelect.modelsHint' | 'autoSelect.scope' | 'autoSelect.main' | 'autoSelect.subagent'
-  | 'autoSelect.error.scopeRequired'
+  | 'autoSelect.error.scopeRequired' | 'autoSelect.catalog' | 'autoSelect.catalogRefresh'
+  | 'autoSelect.catalogLoading' | 'autoSelect.catalogFailed' | 'autoSelect.catalogPartial'
+  | 'autoSelect.catalogEmpty' | 'autoSelect.catalogAllModels' | 'autoSelect.catalogMatched'
 
 /** English copy. */
 export const en: Record<PromptPresetKey, string> = {
@@ -212,11 +214,19 @@ export const en: Record<PromptPresetKey, string> = {
   'autoSelect.heading': 'Automatic selection',
   'autoSelect.models': 'Model names',
   'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
-  'autoSelect.modelsHint': 'One pattern per line; * matches any characters. A task running a matching model selects this preset by itself. Leave empty to select it only by hand.',
+  'autoSelect.modelsHint': 'One pattern per line; * matches any characters. A pattern matches the model ID or the provider/model ID, so provider/* covers one provider. A task running a matching model selects this preset by itself. Leave empty to select it only by hand.',
   'autoSelect.scope': 'Applies to',
   'autoSelect.main': 'Main agent',
   'autoSelect.subagent': 'Subagents',
   'autoSelect.error.scopeRequired': 'Choose at least one agent kind.',
+  'autoSelect.catalog': 'Choose from models',
+  'autoSelect.catalogRefresh': 'Refresh models',
+  'autoSelect.catalogLoading': 'Loading models…',
+  'autoSelect.catalogFailed': 'Could not load the model list.',
+  'autoSelect.catalogPartial': 'Some providers could not list their models.',
+  'autoSelect.catalogEmpty': 'No models are available.',
+  'autoSelect.catalogAllModels': 'All models of this provider',
+  'autoSelect.catalogMatched': 'Matched',
 }
 
 /** Chinese copy. */
@@ -366,11 +376,19 @@ export const zh: Record<PromptPresetKey, string> = {
   'autoSelect.heading': '自动选择',
   'autoSelect.models': '模型名称',
   'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
-  'autoSelect.modelsHint': '每行一个模式，* 匹配任意字符。运行匹配模型的任务会自动选用此预设。留空则只能手动选择。',
+  'autoSelect.modelsHint': '每行一个模式，* 匹配任意字符。模式与模型 ID 或“提供方/模型 ID”比较，因此 provider/* 匹配某个提供方的全部模型。运行匹配模型的任务会自动选用此预设。留空则只能手动选择。',
   'autoSelect.scope': '作用范围',
   'autoSelect.main': '主代理',
   'autoSelect.subagent': '子代理',
   'autoSelect.error.scopeRequired': '至少选择一种代理。',
+  'autoSelect.catalog': '从模型列表选择',
+  'autoSelect.catalogRefresh': '刷新模型列表',
+  'autoSelect.catalogLoading': '正在加载模型…',
+  'autoSelect.catalogFailed': '无法加载模型列表。',
+  'autoSelect.catalogPartial': '部分提供方未能列出模型。',
+  'autoSelect.catalogEmpty': '没有可用的模型。',
+  'autoSelect.catalogAllModels': '该提供方的全部模型',
+  'autoSelect.catalogMatched': '已匹配',
 }
 
 /** Japanese copy, checked against the English keys. */
@@ -521,11 +539,19 @@ export const ja = {
   'autoSelect.heading': '自動選択',
   'autoSelect.models': 'モデル名',
   'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
-  'autoSelect.modelsHint': '1 行に 1 つのパターン。* は任意の文字に一致します。一致するモデルで動くタスクはこのプリセットを自動で選びます。空欄なら手動でのみ選択できます。',
+  'autoSelect.modelsHint': '1 行に 1 つのパターン。* は任意の文字に一致します。パターンはモデル ID または「プロバイダー/モデル ID」と比較されるため、provider/* は 1 つのプロバイダーのすべてのモデルに一致します。一致するモデルで動くタスクはこのプリセットを自動で選びます。空欄なら手動でのみ選択できます。',
   'autoSelect.scope': '適用対象',
   'autoSelect.main': 'メインエージェント',
   'autoSelect.subagent': 'サブエージェント',
   'autoSelect.error.scopeRequired': 'エージェントの種類を 1 つ以上選んでください。',
+  'autoSelect.catalog': 'モデルから選択',
+  'autoSelect.catalogRefresh': 'モデル一覧を更新',
+  'autoSelect.catalogLoading': 'モデルを読み込み中…',
+  'autoSelect.catalogFailed': 'モデル一覧を読み込めませんでした。',
+  'autoSelect.catalogPartial': '一部のプロバイダーはモデルを一覧できませんでした。',
+  'autoSelect.catalogEmpty': '利用できるモデルはありません。',
+  'autoSelect.catalogAllModels': 'このプロバイダーのすべてのモデル',
+  'autoSelect.catalogMatched': '一致済み',
 } satisfies Record<PromptPresetKey, string>
 
 /** Spanish copy, checked against the English keys. */
@@ -676,11 +702,19 @@ export const es = {
   'autoSelect.heading': 'Selección automática',
   'autoSelect.models': 'Nombres de modelo',
   'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
-  'autoSelect.modelsHint': 'Un patrón por línea; * coincide con cualquier carácter. Una tarea que use un modelo coincidente elige este preajuste por sí sola. Déjalo vacío para elegirlo solo a mano.',
+  'autoSelect.modelsHint': 'Un patrón por línea; * coincide con cualquier carácter. Un patrón se compara con el ID del modelo o con proveedor/ID del modelo, así que proveedor/* abarca un proveedor. Una tarea que use un modelo coincidente elige este preajuste por sí sola. Déjalo vacío para elegirlo solo a mano.',
   'autoSelect.scope': 'Se aplica a',
   'autoSelect.main': 'Agente principal',
   'autoSelect.subagent': 'Subagentes',
   'autoSelect.error.scopeRequired': 'Elige al menos un tipo de agente.',
+  'autoSelect.catalog': 'Elegir entre modelos',
+  'autoSelect.catalogRefresh': 'Actualizar modelos',
+  'autoSelect.catalogLoading': 'Cargando modelos…',
+  'autoSelect.catalogFailed': 'No se pudo cargar la lista de modelos.',
+  'autoSelect.catalogPartial': 'Algunos proveedores no pudieron listar sus modelos.',
+  'autoSelect.catalogEmpty': 'No hay modelos disponibles.',
+  'autoSelect.catalogAllModels': 'Todos los modelos de este proveedor',
+  'autoSelect.catalogMatched': 'Coincide',
 } satisfies Record<PromptPresetKey, string>
 
 /** French copy, checked against the English keys. */
@@ -831,11 +865,19 @@ export const fr = {
   'autoSelect.heading': 'Sélection automatique',
   'autoSelect.models': 'Noms de modèle',
   'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
-  'autoSelect.modelsHint': 'Un motif par ligne ; * correspond à n’importe quels caractères. Une tâche qui utilise un modèle correspondant choisit ce préréglage d’elle-même. Laissez vide pour le choisir uniquement à la main.',
+  'autoSelect.modelsHint': 'Un motif par ligne ; * correspond à n’importe quels caractères. Un motif est comparé à l’ID du modèle ou à fournisseur/ID du modèle, donc fournisseur/* couvre un fournisseur. Une tâche qui utilise un modèle correspondant choisit ce préréglage d’elle-même. Laissez vide pour le choisir uniquement à la main.',
   'autoSelect.scope': 'S’applique à',
   'autoSelect.main': 'Agent principal',
   'autoSelect.subagent': 'Sous-agents',
   'autoSelect.error.scopeRequired': 'Choisissez au moins un type d’agent.',
+  'autoSelect.catalog': 'Choisir parmi les modèles',
+  'autoSelect.catalogRefresh': 'Actualiser les modèles',
+  'autoSelect.catalogLoading': 'Chargement des modèles…',
+  'autoSelect.catalogFailed': 'Impossible de charger la liste des modèles.',
+  'autoSelect.catalogPartial': 'Certains fournisseurs n’ont pas pu lister leurs modèles.',
+  'autoSelect.catalogEmpty': 'Aucun modèle disponible.',
+  'autoSelect.catalogAllModels': 'Tous les modèles de ce fournisseur',
+  'autoSelect.catalogMatched': 'Correspond',
 } satisfies Record<PromptPresetKey, string>
 
 /** German copy, checked against the English keys. */
@@ -986,11 +1028,19 @@ export const de = {
   'autoSelect.heading': 'Automatische Auswahl',
   'autoSelect.models': 'Modellnamen',
   'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
-  'autoSelect.modelsHint': 'Ein Muster pro Zeile; * passt auf beliebige Zeichen. Eine Aufgabe mit passendem Modell wählt diese Vorlage selbst. Leer lassen, um sie nur manuell zu wählen.',
+  'autoSelect.modelsHint': 'Ein Muster pro Zeile; * passt auf beliebige Zeichen. Ein Muster wird mit der Modell-ID oder mit Anbieter/Modell-ID verglichen, also deckt anbieter/* einen Anbieter ab. Eine Aufgabe mit passendem Modell wählt diese Vorlage selbst. Leer lassen, um sie nur manuell zu wählen.',
   'autoSelect.scope': 'Gilt für',
   'autoSelect.main': 'Hauptagent',
   'autoSelect.subagent': 'Subagenten',
   'autoSelect.error.scopeRequired': 'Wähle mindestens eine Agentenart.',
+  'autoSelect.catalog': 'Aus Modellen wählen',
+  'autoSelect.catalogRefresh': 'Modelle aktualisieren',
+  'autoSelect.catalogLoading': 'Modelle werden geladen…',
+  'autoSelect.catalogFailed': 'Die Modellliste konnte nicht geladen werden.',
+  'autoSelect.catalogPartial': 'Einige Anbieter konnten ihre Modelle nicht auflisten.',
+  'autoSelect.catalogEmpty': 'Keine Modelle verfügbar.',
+  'autoSelect.catalogAllModels': 'Alle Modelle dieses Anbieters',
+  'autoSelect.catalogMatched': 'Passt',
 } satisfies Record<PromptPresetKey, string>
 
 /** Russian copy, checked against the English keys. */
@@ -1141,11 +1191,19 @@ export const ru = {
   'autoSelect.heading': 'Автоматический выбор',
   'autoSelect.models': 'Имена моделей',
   'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
-  'autoSelect.modelsHint': 'Один шаблон на строку; * соответствует любым символам. Задача с подходящей моделью выбирает этот пресет сама. Оставьте пустым, чтобы выбирать его только вручную.',
+  'autoSelect.modelsHint': 'Один шаблон на строку; * соответствует любым символам. Шаблон сравнивается с ID модели или с «провайдер/ID модели», поэтому provider/* охватывает одного провайдера. Задача с подходящей моделью выбирает этот пресет сама. Оставьте пустым, чтобы выбирать его только вручную.',
   'autoSelect.scope': 'Применяется к',
   'autoSelect.main': 'Основной агент',
   'autoSelect.subagent': 'Субагенты',
   'autoSelect.error.scopeRequired': 'Выберите хотя бы один тип агента.',
+  'autoSelect.catalog': 'Выбрать из моделей',
+  'autoSelect.catalogRefresh': 'Обновить модели',
+  'autoSelect.catalogLoading': 'Загрузка моделей…',
+  'autoSelect.catalogFailed': 'Не удалось загрузить список моделей.',
+  'autoSelect.catalogPartial': 'Некоторые провайдеры не смогли перечислить свои модели.',
+  'autoSelect.catalogEmpty': 'Нет доступных моделей.',
+  'autoSelect.catalogAllModels': 'Все модели этого провайдера',
+  'autoSelect.catalogMatched': 'Совпадает',
 } satisfies Record<PromptPresetKey, string>
 
 /** Portuguese copy, checked against the English keys. */
@@ -1296,9 +1354,17 @@ export const pt = {
   'autoSelect.heading': 'Seleção automática',
   'autoSelect.models': 'Nomes de modelo',
   'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
-  'autoSelect.modelsHint': 'Um padrão por linha; * corresponde a quaisquer caracteres. Uma tarefa com um modelo correspondente escolhe esta predefinição sozinha. Deixe vazio para escolhê-la só manualmente.',
+  'autoSelect.modelsHint': 'Um padrão por linha; * corresponde a quaisquer caracteres. Um padrão é comparado ao ID do modelo ou a provedor/ID do modelo, então provedor/* cobre um provedor. Uma tarefa com um modelo correspondente escolhe esta predefinição sozinha. Deixe vazio para escolhê-la só manualmente.',
   'autoSelect.scope': 'Aplica-se a',
   'autoSelect.main': 'Agente principal',
   'autoSelect.subagent': 'Subagentes',
   'autoSelect.error.scopeRequired': 'Escolha pelo menos um tipo de agente.',
+  'autoSelect.catalog': 'Escolher entre modelos',
+  'autoSelect.catalogRefresh': 'Atualizar modelos',
+  'autoSelect.catalogLoading': 'Carregando modelos…',
+  'autoSelect.catalogFailed': 'Não foi possível carregar a lista de modelos.',
+  'autoSelect.catalogPartial': 'Alguns provedores não conseguiram listar seus modelos.',
+  'autoSelect.catalogEmpty': 'Nenhum modelo disponível.',
+  'autoSelect.catalogAllModels': 'Todos os modelos deste provedor',
+  'autoSelect.catalogMatched': 'Corresponde',
 } satisfies Record<PromptPresetKey, string>

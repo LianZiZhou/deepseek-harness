@@ -27,6 +27,7 @@ import { PromptPresetSeat } from './PromptPresetSeat.tsx'
 import type { PromptPresetSeatInjected } from './PromptPresetSeat.tsx'
 import { PromptPresetSectionController } from './section-store.ts'
 import { PromptPresetSeatController } from './seat-store.ts'
+import { PromptPresetModelCatalogController } from './model-catalog-store.ts'
 import { de, en, es, fr, ja, pt, ru, zh, type PromptPresetKey } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -43,11 +44,12 @@ export type { PromptPresetSectionInjected, PromptPresetSectionProps } from './Pr
 export type { PromptPresetSeatInjected, PromptPresetSeatProps } from './PromptPresetSeat.tsx'
 export type { PromptPresetSectionState, PreviewState, CreateDraft } from './section-store.ts'
 export type { PromptPresetSeatState, PresetOption } from './seat-store.ts'
+export type { ModelCatalogState } from './model-catalog-store.ts'
 export type { Blocker, DraftRule, PresetDraft } from './preset-model.ts'
 
 /** Required services (cordis fiber inject). */
 export const inject = [
-  'slots', 'sessions', 'locale', 'remote', 'remote.promptPresets',
+  'slots', 'sessions', 'locale', 'remote', 'remote.promptPresets', 'remote.session',
 ]
 
 /**
@@ -60,6 +62,8 @@ export function apply(ctx: ClientContext): void {
     for (const seat of seats.values) void seat.load()
   })
   ctx.effect(() => () => { section.dispose() }, 'ui-prompt-preset: preview debounce')
+  const catalog = new PromptPresetModelCatalogController(ctx)
+  ctx.effect(() => () => { catalog.dispose() }, 'ui-prompt-preset: model catalog')
 
   const seatFor = (scope: ClientContext, binding: SessionBinding): PromptPresetSeatController => {
     let seat = seats.get(binding)
@@ -89,7 +93,11 @@ export function apply(ctx: ClientContext): void {
         refresh()
       }),
       ctx.remote.$on('prompt-preset/changed', () => { refresh() }),
-      ctx.on('connection/reset', () => { refresh() }),
+      ctx.on('connection/reset', () => {
+        catalog.reset()
+        refresh()
+      }),
+      ctx.remote.$on('llm/adapters-updated', () => { catalog.invalidate() }),
     ]
     return () => { for (const dispose of disposers) dispose() }
   }, 'ui-prompt-preset: roster refresh')
@@ -103,7 +111,9 @@ export function apply(ctx: ClientContext): void {
   }
 
   const sectionInjected = (): PromptPresetSectionInjected => ({
-    hooks: { promptPresetSection: section.store },
+    hooks: { promptPresetSection: section.store, promptPresetModelCatalog: catalog.store },
+    ensureModelCatalog: () => { catalog.ensure() },
+    refreshModelCatalog: () => { void catalog.refresh() },
     load: () => section.load(),
     select: (id: string) => { section.select(id) },
     confirmSwitch: () => { section.confirmSwitch() },

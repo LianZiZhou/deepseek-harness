@@ -20,6 +20,8 @@ import { RuleCard } from './RuleCard.tsx'
 import { PromptPresetPreview } from './PromptPreview.tsx'
 import { TextArea } from './TextArea.tsx'
 import type { PromptPresetSectionState } from './section-store.ts'
+import type { ModelCatalogState } from './model-catalog-store.ts'
+import { AutoModelCatalog } from './AutoModelCatalog.tsx'
 import css from './PromptPresetSection.module.css'
 
 /** Registration-side business face for the settings section. */
@@ -27,6 +29,8 @@ export interface PromptPresetSectionInjected {
   hooks: {
     /** Section state bound by the renderer as usePromptPresetSection. */
     promptPresetSection: SnapshotStore<PromptPresetSectionState>
+    /** Model catalog bound by the renderer as usePromptPresetModelCatalog. */
+    promptPresetModelCatalog: SnapshotStore<ModelCatalogState>
   }
   /** Read the roster. */
   load: () => Promise<void>
@@ -52,6 +56,10 @@ export interface PromptPresetSectionInjected {
   setDescription: (description: string) => void
   /** Replace the model-name patterns, one per line. */
   setAutoModels: (autoModels: string) => void
+  /** Read the model catalog once, when it has not been read yet. */
+  ensureModelCatalog: () => void
+  /** Read the model catalog again now. */
+  refreshModelCatalog: () => void
   /** Check or uncheck one agent scope of the automatic selection. */
   setAutoScope: (scope: PromptPresetScope, checked: boolean) => void
   addRule: (kind: PromptRuleKind) => void
@@ -216,7 +224,9 @@ function Editor(props: PartProps) {
   const {
     state, setName, setDescription, setAutoModels, setAutoScope, addRule, removeRule, moveRule, patchRule, setRuleEnabled,
     save, closeEditor, refreshPreview, hasSession, t,
+    usePromptPresetModelCatalog, ensureModelCatalog, refreshModelCatalog,
   } = props
+  const catalog = usePromptPresetModelCatalog(value => value)
   const draft = state.draft
   /* v8 ignore next -- PresetCard renders the editor only while a draft is open. */
   if (draft === null) return null
@@ -264,6 +274,15 @@ function Editor(props: PartProps) {
           />
           <span className={css.muted}>{t('autoSelect.modelsHint')}</span>
         </label>
+        <AutoModelCatalog
+          autoModels={draft.autoModels}
+          onChange={setAutoModels}
+          catalog={catalog}
+          ensure={ensureModelCatalog}
+          refresh={refreshModelCatalog}
+          disabled={state.saving}
+          t={t}
+        />
         <div className={css.field} role="group" aria-label={t('autoSelect.scope')}>
           <span className={css.fieldLabel}>{t('autoSelect.scope')}</span>
           <span className={css.scopes}>

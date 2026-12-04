@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { autoSelectedPreset, modelPatternMatches } from '@deepseek-ai/dsh-prompt-presets'
+import { autoSelectedPreset, modelPatternMatches, modelRouteMatches } from '@deepseek-ai/dsh-prompt-presets'
 import type { PromptPreset } from '@deepseek-ai/dsh-prompt-presets'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { cleanup, harness } from './harness.ts'
@@ -55,9 +55,25 @@ describe('model patterns', () => {
       c: { name: 'C', rules: [], autoSelect: { models: ['x', 'deepseek-chat'], scopes: ['main'] } },
       d: { name: 'D', rules: [], autoSelect: { models: ['*', 'deepseek-*'], scopes: ['main'] } },
     }
-    expect(autoSelectedPreset(presets, 'deepseek-chat', 'main')).toBe('c')
-    expect(autoSelectedPreset(presets, 'deepseek-coder', 'main')).toBe('a')
-    expect(autoSelectedPreset(presets, 'deepseek-coder', 'subagent')).toBeUndefined()
+    const route = (model: string) => ({ provider: 'test', model })
+    expect(autoSelectedPreset(presets, route('deepseek-chat'), 'main')).toBe('c')
+    expect(autoSelectedPreset(presets, route('deepseek-coder'), 'main')).toBe('a')
+    expect(autoSelectedPreset(presets, route('deepseek-coder'), 'subagent')).toBeUndefined()
+  })
+
+  it('match the bare model id or the provider-qualified id', () => {
+    const presets: Record<string, PromptPreset> = {
+      provider: { name: 'Provider', rules: [], autoSelect: { models: ['magpie/*'], scopes: ['main'] } },
+      exact: { name: 'Exact', rules: [], autoSelect: { models: ['magpie/kimi/k3.1-pro'], scopes: ['main'] } },
+      family: { name: 'Family', rules: [], autoSelect: { models: ['kimi/*'], scopes: ['main'] } },
+    }
+    expect(modelRouteMatches('magpie/*', { provider: 'magpie', model: 'kimi/k3.1-pro' })).toBe(true)
+    expect(modelRouteMatches('kimi/*', { provider: 'magpie', model: 'kimi/k3.1-pro' })).toBe(true)
+    expect(modelRouteMatches('magpie/*', { provider: 'deepseek-account', model: 'deepseek-flash' })).toBe(false)
+    expect(autoSelectedPreset(presets, { provider: 'magpie', model: 'kimi/k3.1-pro' }, 'main')).toBe('exact')
+    expect(autoSelectedPreset(presets, { provider: 'other', model: 'kimi/k3' }, 'main')).toBe('family')
+    expect(autoSelectedPreset(presets, { provider: 'magpie', model: 'deepseek-flash' }, 'main')).toBe('provider')
+    expect(autoSelectedPreset(presets, { provider: 'other', model: 'deepseek-flash' }, 'main')).toBeUndefined()
   })
 })
 
