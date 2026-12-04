@@ -269,3 +269,41 @@ export function wireAutoSelect(draft: Pick<PresetDraft, 'autoModels' | 'autoScop
   // Listed in the canonical order, whatever order the boxes were ticked in.
   return { models, scopes: PROMPT_PRESET_SCOPES.filter(scope => draft.autoScopes.includes(scope)) }
 }
+
+/**
+ * The pattern a catalog checkbox stands for: every model of a provider, or one
+ * exact provider-qualified model.
+ * @param provider - the provider route.
+ * @param model - the provider-owned model id, or undefined for the whole provider.
+ * @returns `<provider>/*` or `<provider>/<model>`.
+ */
+export function catalogPattern(provider: string, model?: string): string {
+  return `${provider}/${model ?? '*'}`
+}
+
+/**
+ * Whether a draft's text already lists one pattern, compared case-insensitively
+ * after trimming, as the Host compares it.
+ * @param autoModels - the draft's pattern text.
+ * @param pattern - the pattern to look for.
+ * @returns whether some line equals it.
+ */
+export function listsPattern(autoModels: string, pattern: string): boolean {
+  const wanted = pattern.toLowerCase()
+  return draftPatterns({ autoModels }).some(line => line.toLowerCase() === wanted)
+}
+
+/**
+ * Add one pattern to a draft's text, or remove every line equal to it.
+ * @param autoModels - the draft's pattern text.
+ * @param pattern - the pattern a checkbox toggled.
+ * @returns the new text; other lines keep their order and spelling.
+ */
+export function togglePattern(autoModels: string, pattern: string): string {
+  const wanted = pattern.toLowerCase()
+  if (listsPattern(autoModels, pattern)) {
+    return autoModels.split('\n').filter(line => line.trim().toLowerCase() !== wanted).join('\n')
+  }
+  const kept = autoModels.replace(/\s+$/u, '')
+  return kept === '' ? pattern : `${kept}\n${pattern}`
+}

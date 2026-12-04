@@ -112,12 +112,12 @@ presets:
 
 | Field | Meaning |
 |---|---|
-| `models` | Patterns compared case-insensitively against the whole model id. `*` matches any run of characters; every other character is literal. At least one non-empty pattern, each at most `maxPatternLength` characters |
+| `models` | Patterns compared case-insensitively against the whole model id and against the provider-qualified id `<provider>/<model>`; matching either form selects, so `magpie/*` names every model of one provider and `magpie/kimi/k3.1-pro` one exact route. `*` matches any run of characters; every other character is literal. At least one non-empty pattern, each at most `maxPatternLength` characters |
 | `scopes` | `main` for every session that is not a subagent child, `subagent` for a session with `origin: 'subagent'`; list both for every agent. At least one, without repeats |
 
 When several presets match, the matching pattern with the most literal characters wins, and a tie goes to the preset id that sorts first. A committed `model/selection` re-resolves a session whose selection is none, the default, or a preset that carries `autoSelect`; a preset chosen by hand without `autoSelect` stays. With no match after the switch, a session on an automatic preset falls back to the default or to none. The re-selection is recorded as an ordinary `prompt-preset/selected` event and applies from the next step.
 
-The settings editor shows the model patterns one per line and a checkbox for each scope, and tags an automatically selected preset on its card.
+The settings editor shows the model patterns one per line, offers the Host model catalog grouped by provider with a refresh action, where a provider checkbox toggles `<provider>/*` and a model checkbox toggles `<provider>/<model>`, shows a checkbox for each scope, and tags an automatically selected preset on its card.
 
 ### Preview before committing
 

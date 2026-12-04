@@ -16,7 +16,7 @@ import { PromptPresetSection } from '../src/client/PromptPresetSection.tsx'
 import type { PromptPresetSectionProps } from '../src/client/PromptPresetSection.tsx'
 import { PromptPresetPreview } from '../src/client/PromptPreview.tsx'
 import { TextArea } from '../src/client/TextArea.tsx'
-import type { PromptPresetSeatState, PromptPresetSectionState } from '../src/client/index.ts'
+import type { ModelCatalogState, PromptPresetSeatState, PromptPresetSectionState } from '../src/client/index.ts'
 import { mintRuleKey } from '../src/client/preset-model.ts'
 import { en } from '../src/client/locales.ts'
 
@@ -111,8 +111,22 @@ function renderSeat(state: Partial<PromptPresetSeatState> = {}, overrides: Parti
   return { select, props }
 }
 
-function renderSection(state: Partial<PromptPresetSectionState> = {}, overrides: Record<string, unknown> = {}) {
+const CATALOG_READY: ModelCatalogState = {
+  status: 'ready',
+  partial: false,
+  groups: [
+    { id: 'deepseek-account', name: 'DeepSeek Account', models: [{ id: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash' }] },
+    { id: 'magpie', name: 'Magpie', models: [{ id: 'kimi/k3.1-pro', name: 'K3.1 Pro' }] },
+  ],
+}
+
+function renderSection(
+  state: Partial<PromptPresetSectionState> = {},
+  overrides: Record<string, unknown> = {},
+  catalog: Partial<ModelCatalogState> = {},
+) {
   const store = createSnapshotStore<PromptPresetSectionState>({ ...SECTION_READY, ...state })
+  const catalogStore = createSnapshotStore<ModelCatalogState>({ ...CATALOG_READY, ...catalog })
   const actions = {
     load: () => Promise.resolve(),
     select: vi.fn(),
@@ -127,6 +141,8 @@ function renderSection(state: Partial<PromptPresetSectionState> = {}, overrides:
     setDescription: vi.fn(),
     setAutoModels: vi.fn(),
     setAutoScope: vi.fn(),
+    ensureModelCatalog: vi.fn(),
+    refreshModelCatalog: vi.fn(),
     addRule: vi.fn(),
     removeRule: vi.fn(),
     moveRule: vi.fn(),
@@ -149,6 +165,7 @@ function renderSection(state: Partial<PromptPresetSectionState> = {}, overrides:
     // The settings shell's own close, which the page must not take for its editor's.
     close: vi.fn(),
     usePromptPresetSection: bindSnapshotSelector(store),
+    usePromptPresetModelCatalog: bindSnapshotSelector(catalogStore),
     t: translate,
     ...actions,
   } as PromptPresetSectionProps
@@ -942,6 +959,45 @@ describe('automatic selection in the editor', () => {
     expect([main.checked, subagent.checked]).toEqual([true, false])
     fireEvent.click(subagent)
     expect(actions.setAutoScope).toHaveBeenCalledWith('subagent', true)
+  })
+
+  it('offers catalog models by provider and toggles their patterns into the text', () => {
+    const actions = renderSection({ selectedId: 'shout', draft: { ...draftOf()!, autoModels: 'kimi/*\nmagpie/kimi/k3.1-pro' } })
+    expect(actions.ensureModelCatalog).toHaveBeenCalled()
+    const list = screen.getByRole('group', { name: en['autoSelect.catalog'] })
+    expect(within(list).getByText('DeepSeek Account')).toBeTruthy()
+
+    const providers = within(list).getAllByRole('checkbox', { name: new RegExp(en['autoSelect.catalogAllModels']) })
+    fireEvent.click(providers[1]!)
+    expect(actions.setAutoModels).toHaveBeenLastCalledWith('kimi/*\nmagpie/kimi/k3.1-pro\nmagpie/*')
+
+    const exact = within(list).getByRole<HTMLInputElement>('checkbox', { name: /K3\.1 Pro/ })
+    expect(exact.checked).toBe(true)
+    fireEvent.click(exact)
+    expect(actions.setAutoModels).toHaveBeenLastCalledWith('kimi/*')
+
+    fireEvent.click(screen.getByRole('button', { name: en['autoSelect.catalogRefresh'] }))
+    expect(actions.refreshModelCatalog).toHaveBeenCalled()
+  })
+
+  it('marks a model a typed wildcard already matches', () => {
+    renderSection({ selectedId: 'shout', draft: { ...draftOf()!, autoModels: 'kimi/*' } })
+    const exact = screen.getByRole<HTMLInputElement>('checkbox', { name: /K3\.1 Pro/ })
+    expect(exact.checked).toBe(false)
+    expect(screen.getByText(en['autoSelect.catalogMatched'])).toBeTruthy()
+  })
+
+  it('reports catalog loading, failure, partial, and empty answers', () => {
+    renderSection({ selectedId: 'shout', draft: draftOf()! }, {}, { status: 'loading', groups: [] })
+    expect(screen.getByText(en['autoSelect.catalogLoading'])).toBeTruthy()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en['autoSelect.catalogRefresh'] }).disabled).toBe(true)
+    cleanup()
+    renderSection({ selectedId: 'shout', draft: draftOf()! }, {}, { status: 'error', partial: true })
+    expect(screen.getByText(en['autoSelect.catalogFailed'])).toBeTruthy()
+    expect(screen.getByText(en['autoSelect.catalogPartial'])).toBeTruthy()
+    cleanup()
+    renderSection({ selectedId: 'shout', draft: draftOf()! }, {}, { groups: [] })
+    expect(screen.getByText(en['autoSelect.catalogEmpty'])).toBeTruthy()
   })
 
   it('blocks saving patterns that apply to no agent', () => {

@@ -82,9 +82,19 @@ async function bench() {
       })
     },
   }
+  const session = {
+    modelCatalog: () => {
+      calls.push('modelCatalog')
+      return Promise.resolve({
+        ok: true as const,
+        value: { default: { provider: 'p', model: 'm' }, routableProviders: [], groups: [], failures: [] },
+      })
+    },
+  }
   const remote = new TestRemote(ctx, {})
   ctx.provide('remote.promptPresets', promptPresets as never)
-  Object.assign(remote, { promptPresets })
+  ctx.provide('remote.session', session as never)
+  Object.assign(remote, { promptPresets, session })
   return { ctx, slots: ctx.get('slots') as SlotRegistry, calls, remote }
 }
 
@@ -185,7 +195,7 @@ describe('the plugin halves', () => {
   })
 
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'sessions', 'locale', 'remote', 'remote.promptPresets'])
+    expect(inject).toEqual(['slots', 'sessions', 'locale', 'remote', 'remote.promptPresets', 'remote.session'])
   })
 })
 
@@ -424,6 +434,25 @@ describe('roster refresh', () => {
 
     ctx.emit('connection/reset')
     await vi.waitFor(() => { expect(calls.length).toBe(edited + 2) })
+  })
+
+  it('reads the model catalog on demand, again on refresh and adapter changes, and anew after a reconnect', async () => {
+    const { ctx, slots, calls, remote } = await mounted()
+    const section = sectionFace(slots)
+    remote.emit('llm/adapters-updated', [])
+    expect(calls).toEqual([])
+
+    section.ensureModelCatalog()
+    section.ensureModelCatalog()
+    await vi.waitFor(() => { expect(section.hooks.promptPresetModelCatalog.getSnapshot().status).toBe('ready') })
+    expect(calls).toEqual(['modelCatalog'])
+
+    section.refreshModelCatalog()
+    remote.emit('llm/adapters-updated', [])
+    expect(calls).toEqual(['modelCatalog', 'modelCatalog', 'modelCatalog'])
+
+    ctx.emit('connection/reset')
+    expect(section.hooks.promptPresetModelCatalog.getSnapshot().status).toBe('idle')
   })
 
   it('re-reads a bound switcher after the section writes the roster', async () => {

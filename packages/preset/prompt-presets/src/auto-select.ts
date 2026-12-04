@@ -56,20 +56,45 @@ function literalLength(pattern: string): number {
   return pattern.replaceAll('*', '').length
 }
 
+/** The provider route and provider-owned model id a session runs. */
+export interface AutoSelectModelRoute {
+  /** Registered provider route, such as `deepseek-account`. */
+  readonly provider: string
+  /** Provider-owned model id, such as `deepseek-v4-pro`. */
+  readonly model: string
+}
+
 /**
- * Choose the preset a session with this model and scope selects automatically.
+ * Whether one pattern selects a model route.
+ *
+ * A pattern matches when it matches either the bare model id or the
+ * provider-qualified id `<provider>/<model>`, so `deepseek-*` names models of
+ * any provider, `magpie/*` names every model of one provider, and
+ * `magpie/kimi/k3.1-pro` names one exact route.
+ * @param pattern - the stored pattern.
+ * @param route - the provider and model the session runs.
+ * @returns whether either id form matches.
+ */
+export function modelRouteMatches(pattern: string, route: AutoSelectModelRoute): boolean {
+  return modelPatternMatches(pattern, route.model)
+    || modelPatternMatches(pattern, `${route.provider}/${route.model}`)
+}
+
+/**
+ * Choose the preset a session with this model route and scope selects automatically.
  *
  * Among presets whose scope includes `scope` and whose pattern matches
- * `model`, the one whose matching pattern has the most literal characters wins;
- * a tie goes to the preset id that sorts first.
+ * `route` (see {@link modelRouteMatches}), the one whose matching pattern has
+ * the most literal characters wins; a tie goes to the preset id that sorts
+ * first.
  * @param presets - every stored preset, keyed by id.
- * @param model - the model id the session runs.
+ * @param route - the provider and model id the session runs.
  * @param scope - the agent scope of the session.
  * @returns the winning preset id, or undefined when no preset matches.
  */
 export function autoSelectedPreset(
   presets: Readonly<Record<string, PromptPreset>>,
-  model: string,
+  route: AutoSelectModelRoute,
   scope: PromptPresetScope,
 ): string | undefined {
   let best: { id: string; rank: number } | undefined
@@ -77,7 +102,7 @@ export function autoSelectedPreset(
     const auto = preset.autoSelect
     if (auto === undefined || !auto.scopes.includes(scope)) continue
     for (const pattern of auto.models) {
-      if (!modelPatternMatches(pattern, model)) continue
+      if (!modelRouteMatches(pattern, route)) continue
       const rank = literalLength(pattern)
       if (best === undefined || rank > best.rank || (rank === best.rank && id < best.id)) best = { id, rank }
     }

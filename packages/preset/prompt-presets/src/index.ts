@@ -36,7 +36,7 @@ import type {} from '@deepseek-ai/dsh-commands'
 // Type-only: the Loader's Fiber.entry and `loader/volatile-update` merges.
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { applyRules, errorText } from './rules.ts'
-import { autoSelectedPreset } from './auto-select.ts'
+import { autoSelectedPreset, type AutoSelectModelRoute } from './auto-select.ts'
 import type { PromptPreset, PromptPresetScope, PromptRule } from './types.ts'
 import type { RuleObserver } from './rules.ts'
 import {
@@ -245,7 +245,7 @@ export default class PromptPresetStore extends TypertRemoteService {
         return
       }
       if (event.type === 'model/selection') {
-        this.followModel(session, event.data.model)
+        this.followModel(session, event.data)
         return
       }
       if (event.type !== 'prompt-preset/selected') return
@@ -377,10 +377,10 @@ export default class PromptPresetStore extends TypertRemoteService {
       const boundary = this.selfCtx.get('agents')?.turnBoundaryOf(agent.session)
       if (boundary !== undefined && (boundary.openTurnStartSeq !== null || boundary.lastTurn > 0)) return
       const stored = this.stored()
-      const model = agent.model.current()?.model
-      const automatic = model === undefined
+      const route = agent.model.current()
+      const automatic = route === undefined
         ? undefined
-        : autoSelectedPreset(stored.presets, model, scopeOf(agent.session))
+        : autoSelectedPreset(stored.presets, route, scopeOf(agent.session))
       const wanted = automatic ?? this.inheritedPreset(agent) ?? stored.default
       if (wanted === '' || !(wanted in stored.presets)) return
       agent.session.append('prompt-preset/selected', { promptPreset: wanted })
@@ -405,9 +405,9 @@ export default class PromptPresetStore extends TypertRemoteService {
    * while it is publishing another event; it joins the session's switch queue
    * so it cannot interleave with a concurrent {@link select}.
    * @param session - the session whose model selection was committed.
-   * @param model - the newly selected model id.
+   * @param route - the newly selected provider and model id.
    */
-  private followModel(session: Session, model: string): void {
+  private followModel(session: Session, route: AutoSelectModelRoute): void {
     const key = String(session.id)
     const queued = this.switches.get(key) ?? Promise.resolve()
     const turn = queued.then(() => {
@@ -417,7 +417,7 @@ export default class PromptPresetStore extends TypertRemoteService {
       const isAutomatic = currentPreset?.autoSelect !== undefined
       if (currentPreset !== undefined && !isAutomatic && current !== stored.default) return
       const fallback = isAutomatic ? (stored.default === '' ? null : stored.default) : current
-      const wanted = autoSelectedPreset(stored.presets, model, scopeOf(session)) ?? fallback
+      const wanted = autoSelectedPreset(stored.presets, route, scopeOf(session)) ?? fallback
       if (wanted === current) return
       session.append('prompt-preset/selected', { promptPreset: wanted })
     }).catch((error: unknown) => {

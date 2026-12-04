@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { PromptRule } from '@deepseek-ai/dsh-prompt-presets/types'
 import {
-  RULE_KINDS, autoSelectBlocker, draftAutoSelect, draftBlocker, emptyRule, idBlocker, isShadowed, mintRuleKey,
+  RULE_KINDS, autoSelectBlocker, catalogPattern, draftAutoSelect, draftBlocker, emptyRule, idBlocker, isShadowed,
+  listsPattern, mintRuleKey, togglePattern,
   ruleBlocker, wireAutoSelect, wireRules,
 } from '../src/client/preset-model.ts'
 import type { DraftRule, PresetDraft } from '../src/client/preset-model.ts'
@@ -214,5 +215,20 @@ describe('automatic selection fields', () => {
     expect(autoSelectBlocker({ autoModels: 'a', autoScopes: [] })).toEqual({ key: 'autoSelect.error.scopeRequired' })
     expect(autoSelectBlocker({ autoModels: '', autoScopes: [] })).toBeUndefined()
     expect(autoSelectBlocker({ autoModels: 'a', autoScopes: ['main'] })).toBeUndefined()
+  })
+})
+
+describe('catalog patterns', () => {
+  it('name a whole provider or one exact route', () => {
+    expect(catalogPattern('magpie')).toBe('magpie/*')
+    expect(catalogPattern('magpie', 'kimi/k3.1-pro')).toBe('magpie/kimi/k3.1-pro')
+  })
+
+  it('toggle one line and keep the hand-typed ones', () => {
+    expect(togglePattern('', 'magpie/*')).toBe('magpie/*')
+    expect(togglePattern('kimi/*\n\n', 'magpie/*')).toBe('kimi/*\nmagpie/*')
+    expect(listsPattern('kimi/*\n  Magpie/*  ', 'magpie/*')).toBe(true)
+    expect(togglePattern('kimi/*\n  Magpie/*  \ndeepseek-*', 'magpie/*')).toBe('kimi/*\ndeepseek-*')
+    expect(listsPattern('kimi/*', 'magpie/*')).toBe(false)
   })
 })
