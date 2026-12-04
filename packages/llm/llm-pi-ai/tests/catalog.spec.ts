@@ -801,8 +801,13 @@ describe('reasoning borrowed by model name', () => {
 
   it('breaks a tie without a maker by the route\'s protocol, then by route id', () => {
     const id = 'openai/gpt-oss-120b'
+    // Which gateways ship this spelling changes between pi-ai releases; the tie is among those on the protocol.
+    const tied = getBuiltinProviders().filter(provider => (getBuiltinModels(provider) as Model<Api>[])
+      .some(model => model.id === id && model.api === 'openai-completions' && model.reasoning))
+      .sort((a, b) => a.localeCompare(b, 'en'))
+    expect(tied.length).toBeGreaterThan(1)
     expect(catalogReasoningFor(id, 'anthropic-messages')?.provider).toBe('vercel-ai-gateway')
-    expect(catalogReasoningFor(id, 'openai-completions')?.provider).toBe('baseten')
+    expect(catalogReasoningFor(id, 'openai-completions')?.provider).toBe(tied[0])
   })
 
   it('borrows a reasoning model that spells no level map', () => {
