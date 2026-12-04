@@ -390,17 +390,11 @@ describe('inline-edit toolbar', () => {
 
   function toolbar(state: InlineEditState) {
     const handlers = {
-      onEnable: vi.fn(), onExit: vi.fn(), onDiscard: vi.fn(), onConfirming: vi.fn(), onApply: vi.fn(),
+      onExit: vi.fn(), onDiscard: vi.fn(), onConfirming: vi.fn(), onApply: vi.fn(),
     }
     const view = render(<InlineEditToolbar state={state} {...handlers} t={t} />)
     return { ...handlers, view }
   }
-
-  it('offers edit mode while it is off', () => {
-    const h = toolbar(INLINE_EDIT_OFF)
-    fireEvent.click(screen.getByRole('button', { name: 'Edit conversation' }))
-    expect(h.onEnable).toHaveBeenCalledOnce()
-  })
 
   it('shows loading, the mode, and Host errors, and exits', () => {
     const h = toolbar({ ...INLINE_EDIT_OFF, enabled: true })

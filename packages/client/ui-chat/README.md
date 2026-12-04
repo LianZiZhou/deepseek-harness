@@ -222,13 +222,13 @@ Markdown files, links, images, reference chips, and tool-file controls forward e
 <a id="inline-edit-mode"></a>
 ## Inline edit mode
 
-When the viewer may rewrite the Session (`session/rewrite` access), Chat shows an **Edit conversation** control at the top end of the transcript. Edit mode loads the model context through `session.context` and adds an action bar to each row that presents a model-history message: user, steering, injected context, assistant, and tool rows. System prompts, notices, commands, and Turn chrome stay read-only.
+When the viewer may rewrite the Session (`session/rewrite` access), the Session header **More** menu offers **Edit conversation**; it is enabled only while the Chat View is active. Edit mode loads the model context through `session.context` and adds an action bar to each row that presents a model-history message: user, steering, injected context, assistant, and tool rows. System prompts, notices, commands, and Turn chrome stay read-only.
 
 - **Edit** opens one text area per block in place of the row: text, reasoning, and tool-call arguments. A tool row edits only its own call's arguments plus the answering result; other blocks, such as images, are kept unchanged. Blocks of one message can be reordered inside the editor.
 - **Move up** and **Move down** move a whole message among the other messages. An assistant message or tool result stays inside its own step; a user or context message may cross Turns.
 - **Delete** removes a message. Deleting a message with tool calls also deletes their results; deleting a tool row removes its call from the assistant message and its result, and deletes the assistant message when nothing else remains.
 
-Changes are staged in the Chat store and shown as tags until **Apply**, which asks for an explicit acknowledgement and then sends one `session.rewrite` request with `expectedCursor` and `throughSeq` set to the loaded context's cursor. The Host overwrites the Session log in place, keeps a backup, and rejects a stale cursor or an invalid result; Chat keeps the staged changes and shows the error. While no change is staged, Chat reloads the context 500ms after the visible row order changes.
+While edit mode is on, a bar pinned above the composer, at the start edge of the transcript column, stays in view as the transcript scrolls; it shows the staged-change count, **Discard**, **Apply**, and **Exit editing**. Changes are staged in the Chat store and shown as tags until **Apply**, which asks for an explicit acknowledgement and then sends one `session.rewrite` request with `expectedCursor` and `throughSeq` set to the loaded context's cursor. The Host overwrites the Session log in place, keeps a backup, and rejects a stale cursor or an invalid result; Chat keeps the staged changes and shows the error. While no change is staged, Chat reloads the context 500ms after the visible row order changes.
 
 <a id="model-experience"></a>
 ## Model Experience

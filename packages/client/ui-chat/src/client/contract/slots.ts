@@ -344,6 +344,8 @@ export interface ChatViewInjected {
     interactionIds: ObservableSnapshot<readonly string[]>
     /** Live presentation policy derived from the accepted work-details mode. */
     presentation: ObservableSnapshot<ChatPresentationPolicy>
+    /** Count of Session header requests to enter edit mode; each change after mount enters it. */
+    inlineEditRequest: ObservableSnapshot<number>
   }
   keyedHooks: {
     /** Resolve the stable source for one Chat Node key. */

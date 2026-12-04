@@ -71,7 +71,7 @@ export function ChatView({
   useSession, useChat, useConversation, useSessions, renderSlot,
   sessionId, openFile, openExternalLink, resolveFilePath, useContextMenu,
   loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt, resume,
-  usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag, useAccess, inlineEdit,
+  usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag, useAccess, inlineEdit, useInlineEditRequest,
   useStore, actions,
 }: ChatViewSlotProps) {
   const canRewrite = useAccess('session/rewrite')
@@ -144,6 +144,14 @@ export function ChatView({
   }, [running, deferCompletedTurns])
   const inlineEditState = useStore(state => state.inlineEdit)
   const inlineLoad = useRef(0)
+  // The Session header menu enters edit mode; a request made before this view mounted is not replayed.
+  const inlineEditRequest = useInlineEditRequest(count => count)
+  const seenInlineEditRequest = useRef(inlineEditRequest)
+  useEffect(() => {
+    if (inlineEditRequest === seenInlineEditRequest.current) return
+    seenInlineEditRequest.current = inlineEditRequest
+    if (canRewrite && !inlineEditState.enabled) actions.setInlineEditEnabled(true)
+  }, [inlineEditRequest, canRewrite, inlineEditState.enabled, actions])
   const loadInlineContext = useCallback(async (): Promise<void> => {
     const current = ++inlineLoad.current
     const result = await inlineEdit.load()
@@ -339,10 +347,9 @@ export function ChatView({
           <div className={css.turnSpacer} data-chat-turn-spacer aria-hidden="true" />
         </div>
       </div>
-      {canRewrite && (
+      {canRewrite && inlineEditState.enabled && (
         <InlineEditToolbar
           state={inlineEditState}
-          onEnable={() => { actions.setInlineEditEnabled(true) }}
           onExit={() => {
             inlineLoad.current++
             actions.setInlineEditEnabled(false)

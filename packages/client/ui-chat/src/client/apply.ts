@@ -9,6 +9,7 @@ import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/cli
 import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type { GroupKey } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import { IconEditOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
@@ -158,6 +159,23 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-chat: dictionaries')
   const t = ctx.locale.bind(NS)
   const chatStore = createChatStore()
+  // Each Session header request bumps its Session's count; a mounted Chat view enters edit mode on a change.
+  const inlineEditRequests = createSnapshotStore<Record<string, number>>({})
+  ctx.inject(['contextMenus', 'remoteAccess'], (scope) => {
+    scope.slots.inject('contextMenu.icon', () => scope.slots.register({ name: 'contextMenu.icon', key: 'chat.inline-edit' }, IconEditOutlineRegular))
+    scope.effect(() => scope.contextMenus.register({
+      id: 'chat.inline-edit', target: 'sessionHeader', order: 50,
+      observe: ({ sessionId }) => [scope.locale, scope.remoteAccess.source('session', sessionId, 'session/rewrite')],
+      resolve: ({ sessionId, view }) => scope.remoteAccess.source('session', sessionId, 'session/rewrite').getSnapshot() ? [{
+        id: 'inline-edit', label: t('inlineEdit.toggle'), icon: { key: 'chat.inline-edit' },
+        // Edit mode lives in the Chat view, so other Views offer the entry disabled.
+        disabled: view !== 'chat',
+        run: () => {
+          inlineEditRequests.update((draft) => { draft[sessionId] = (draft[sessionId] ?? 0) + 1 })
+        },
+      }] : [],
+    }), 'ui-chat: Session header edit entry')
+  })
   const chatScrollPositions = new Map<SessionId, ChatScrollPosition>()
   const chatSettings = ctx.configForms.get<ChatSettings>(CHAT_SETTINGS_NAMESPACE)
   const linkOpening = createSnapshotStore(chatSettings.getSnapshot().value?.linkOpening ?? DEFAULT_LINK_OPENING)
@@ -274,7 +292,13 @@ export function apply(ctx: Context): void {
         return {
           ...nodeSources(binding),
           fileDrag: ctx.fileDrag.actions,
-          hooks: { presentation, interactionIds: ctx.uiConversation.interactions },
+          hooks: {
+            presentation, interactionIds: ctx.uiConversation.interactions,
+            inlineEditRequest: {
+              getSnapshot: () => inlineEditRequests.getSnapshot()[sessionId] ?? 0,
+              subscribe: listener => inlineEditRequests.subscribe(listener),
+            },
+          },
           dispatchInteraction: gesture => ctx.uiConversation.interactions.dispatch(sessionId, gesture),
           // Files open in the right Sidebar, not in a desktop application: the
           // content stays in the product, beside the conversation that produced
