@@ -98,6 +98,12 @@ export interface ToolDefinition extends ToolSchema {
    */
   timeoutMs?: number
   /**
+   * Declares that the body waits for a person to respond, such as a question to the user. An
+   * enclosing program run excludes the time such a nested call is in flight from its elapsed budget,
+   * so the person's own wait setting governs how long the call lasts. Never model-visible.
+   */
+  readonly awaitsUser?: true
+  /**
    * Existing system prompt guidance that `ctx.tools.register()` shows only
    * while the viewing scope's registrations resolve this definition; not for
    * new tools, which describe themselves in their schema. Registries other

@@ -43,6 +43,12 @@ interface PtcRunRequest {
    * null requests no deadline. Providers validate and cap numeric budgets or reject unsupported choices.
    */
   timeoutMs?: number | null
+  /**
+   * Caller-owned pauses of the elapsed budget. While {@link PtcDeadlineHold.held} is true, the
+   * deadline does not advance; it resumes with its remaining budget once the hold is released.
+   * Omission counts all elapsed time. Ignored when the resolved budget is null.
+   */
+  deadlineHold?: PtcDeadlineHold
   /** Resolved authority for this execution. Providers without confinement reject an explicit policy. */
   sandboxPolicy?: SandboxExecutionPolicy
   /**
