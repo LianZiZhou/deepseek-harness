@@ -40,6 +40,9 @@ import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { createChatStore } from '../src/client/stores.ts'
+import type { InlineEditRemote } from '../src/client/contract/inline-edit.ts'
+import type { SessionContextValue } from '@deepseek-ai/dsh-api-session-controller/types'
+import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { derivePresentationPolicy, type CollapseTiming, type FoldedReplies } from '../src/client/presentation-policy.ts'
 import { CHAT_FLOW_INJECT, CHAT_NODE_INJECT } from '../src/client/apply.ts'
 import { ChatView } from '../src/client/chat/ChatView.tsx'
@@ -456,6 +459,8 @@ function makeHarness(
     read: () => savedScroll,
   }
   const forkAt = vi.fn()
+  const inlineLoad = vi.fn<InlineEditRemote['load']>(() => new Promise(() => {}))
+  const inlineRewrite = vi.fn<InlineEditRemote['rewrite']>(() => new Promise(() => {}))
   const resume = vi.fn()
   const openCompaction = vi.fn<(seq: number, signal: AbortSignal) => Promise<string | null>>(async () => null)
   const compactionPreview = createSnapshotStore(true)
@@ -595,6 +600,7 @@ function makeHarness(
     chatScroll,
     forkAt,
     resume,
+    inlineEdit: { load: inlineLoad, rewrite: inlineRewrite },
     // Absent-service default; mention tests override with a real resolver.
     fileMentions: () => undefined,
     t,
@@ -622,7 +628,7 @@ function makeHarness(
     setConnection: (state: ConnectionState) => { connection.set(state) },
     openFile, openUserFile, loadOlder, consumeOlder, prepareOlder, loadThrough, openView,
     setOutline: (value: unknown) => { outlineValue = value },
-    chatScroll, forkAt, resume, openCompaction, toolOwners, fenceCalls, asideRenders,
+    chatScroll, forkAt, resume, openCompaction, toolOwners, fenceCalls, asideRenders, inlineLoad, inlineRewrite,
     setCompactionPreview: (available: boolean) => { compactionPreview.set(available) },
     setPerformanceUsage: (mode: 'compact' | 'detailed') => { performanceUsage.set(mode) },
     setGrouped: (value: ConversationGroupedView<ProcessGroupData> | undefined) => {
@@ -5035,6 +5041,82 @@ describe('ChatView', () => {
     expect(h.openCompaction).toHaveBeenCalledExactlyOnceWith(11, expect.any(AbortSignal))
   })
 
+  describe('inline edit mode', () => {
+    const CONTEXT = {
+      cursor: 3,
+      messages: [
+        { seq: 1, event: 'user/message', time: 1, role: 'user', sourceKind: 'user', content: [{ type: 'text', text: 'question' }] },
+        { seq: 2, event: 'assistant/message', time: 2, role: 'assistant', sourceKind: 'model', content: [{ type: 'text', text: 'answer' }] },
+      ],
+    } satisfies SessionContextValue
+
+    async function enterEditMode(h: ReturnType<typeof makeHarness>) {
+      vi.useFakeTimers()
+      const view = render(<h.ChatView {...h.props} />)
+      fireEvent.click(view.getByRole('button', { name: '编辑对话' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      return view
+    }
+
+    it('loads the model context, stages a deletion on a Chat row, and applies it as one rewrite', async () => {
+      const h = makeHarness({ nodes: [user(1, 'question'), assistant(2, 'answer')] })
+      h.inlineLoad.mockResolvedValue({ ok: true, value: CONTEXT })
+      h.inlineRewrite.mockResolvedValue({ ok: true, value: { sessionId: SID, cursor: 4 } })
+      const view = await enterEditMode(h)
+      expect(h.inlineLoad).toHaveBeenCalledOnce()
+      const bars = view.getAllByRole('toolbar', { name: '消息编辑操作' })
+      expect(bars).toHaveLength(2)
+      fireEvent.click(within(bars[0]!).getByRole('button', { name: '删除' }))
+      const control = view.getByRole('toolbar', { name: '编辑模式' })
+      expect(within(control).getByText('1 处改动')).toBeTruthy()
+      // Staged changes freeze the snapshot: a transcript change rereads nothing.
+      act(() => { h.set({ nodes: [user(1, 'question'), assistant(2, 'answer'), user(3, 'more')] }) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      expect(h.inlineLoad).toHaveBeenCalledOnce()
+      fireEvent.click(within(control).getByRole('button', { name: '应用' }))
+      const dialog = view.getByRole('dialog')
+      fireEvent.click(within(dialog).getByRole('checkbox'))
+      await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '应用' })) })
+      expect(h.inlineRewrite).toHaveBeenCalledExactlyOnceWith({ expectedCursor: 3, throughSeq: 3, edits: [{ kind: 'delete', seq: 1 }], interrupt: false })
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      expect(h.inlineLoad).toHaveBeenCalledTimes(2)
+      expect(within(control).getByText('编辑模式')).toBeTruthy()
+    })
+
+    it('reports load and rewrite refusals and ignores a load that finishes after leaving edit mode', async () => {
+      const h = makeHarness({ nodes: [user(1, 'question')] })
+      h.inlineLoad.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'offline', {}) })
+      const view = await enterEditMode(h)
+      expect(view.getByRole('alert').textContent).toBe('编辑失败：offline')
+
+      h.inlineLoad.mockResolvedValueOnce({ ok: true, value: CONTEXT })
+      act(() => { h.set({ nodes: [user(1, 'question'), user(3, 'again')] }) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      h.inlineRewrite.mockResolvedValueOnce({ ok: false, error: new RemoteError('session/rewrite-conflict', 'log moved', { sessionId: SID, expectedCursor: 3, cursor: 5 }) })
+      fireEvent.click(view.getAllByRole('button', { name: '删除' })[0]!)
+      fireEvent.click(view.getByRole('button', { name: '应用' }))
+      fireEvent.click(within(view.getByRole('dialog')).getByRole('checkbox'))
+      await act(async () => { fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: '应用' })) })
+      expect(view.getByRole('alert').textContent).toBe('编辑失败：log moved')
+
+      let finish!: (value: Awaited<ReturnType<InlineEditRemote['load']>>) => void
+      h.inlineLoad.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      fireEvent.click(view.getByRole('button', { name: '放弃' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      fireEvent.click(view.getByRole('button', { name: '退出编辑' }))
+      await act(async () => { finish({ ok: true, value: CONTEXT }) })
+      expect(view.queryByRole('toolbar', { name: '消息编辑操作' })).toBeNull()
+      expect(view.getByRole('button', { name: '编辑对话' })).toBeTruthy()
+    })
+
+    it('hides edit mode without session/rewrite access', () => {
+      const h = makeHarness({ nodes: [user(1, 'question')] })
+      Object.assign(h.props, { useAccess: (endpoint: string) => endpoint !== 'session/rewrite' })
+      const view = render(<h.ChatView {...h.props} />)
+      expect(view.queryByRole('button', { name: '编辑对话' })).toBeNull()
+    })
+  })
+
   it('keeps /compact no-history and error settlements on the generic command row', () => {
     const noHistory = makeHarness({
       nodes: [command({
@@ -5044,7 +5126,8 @@ describe('ChatView', () => {
     })
     const noHistoryView = render(<noHistory.ChatView {...noHistory.props} />)
     expect(noHistoryView.getByText('No compactable history yet.')).toBeTruthy()
-    expect(noHistoryView.queryByRole('button')).toBeNull()
+    const flow = noHistoryView.container.querySelector<HTMLElement>('[data-chat-flow]')!
+    expect(within(flow).queryByRole('button')).toBeNull()
 
     const failed = makeHarness({
       nodes: [command({

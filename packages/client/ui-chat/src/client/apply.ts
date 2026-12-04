@@ -322,6 +322,10 @@ export function apply(ctx: Context): void {
             // A refusal lands in the Session's promptError strip.
             void session.resume()
           },
+          inlineEdit: {
+            load: () => ctx.remote.session.context({ sessionId }),
+            rewrite: request => ctx.remote.session.rewrite({ sessionId, ...request }),
+          },
           forkAt: (seq) => {
             const turn = [...chat.getSnapshot().timeline.turns.values()].find(turn => turn.end?.seq === seq)
             const messageId = turn?.data.get('turn-tail')?.closing?.finalNode.messageId

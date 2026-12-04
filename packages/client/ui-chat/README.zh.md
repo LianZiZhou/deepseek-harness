@@ -25,6 +25,7 @@ kind: "package-reference"
 - [轮次过程折叠](#turn-process-folding)
 - [分组渲染](#grouped-rendering)
 - [滚动归属](#scroll-ownership)
+- [内联编辑模式](#inline-edit-mode)
 - [模型体验](#model-experience)
 - [已知限制与暂缓事项](#known-limitations-and-deferred-work)
 - [开发备注](#dev-note)
@@ -215,6 +216,19 @@ Chat view 在标记了 `data-text-interaction-source` 的业务节点上检测�
 `ctx.uiConversation.interactions` 将有效手势分发给插件注册项，并把对应组件交给 Chat view。操作展示位置在已有 Chat 列内绝对定位，限制在 composer seat 及其 dock 上方。外层容器保留组件的外描边与阴影，内部滚动由组件负责。选区滚出该可见范围时暂时隐藏操作，滚回后恢复。Chat 负责视口可见性、定位、外部指针按下、Escape、新选区、来源失效与卸载清理；主动关闭保留浏览器选区，布局变化不会重新打开操作。[Message quotes](../../session/message-quotes/README.zh.md) 负责引用的接管条件和插入。
 
 Markdown 文件、链接、图片、引用 chip 和工具文件控件将明确的右键目标转发给 [ui-context-menu](../ui-context-menu/README.zh.md)。文件目标保留工作目录和行号；普通链接点击仍遵循配置的打开偏好。
+
+-----
+
+<a id="inline-edit-mode"></a>
+## 内联编辑模式
+
+当查看者有权改写 Session（`session/rewrite` 访问）时，Chat 在对话记录顶部末端显示 **编辑对话** 控件。编辑模式通过 `session.context` 加载模型上下文，并为每个呈现模型历史消息的行添加操作栏：用户、插话、注入上下文、助手与工具行。系统提示、通知、指令与轮次装饰保持只读。
+
+- **编辑** 在行的位置为每个内容块打开一个文本框：文本、推理与工具调用参数。工具行只编辑本次调用的参数及其应答结果；图片等其他内容块保持不变。同一消息的内容块可在编辑器内重排。
+- **上移** 与 **下移** 在其他消息之间移动整条消息。助手消息与工具结果只能留在所属步骤内；用户或上下文消息可以跨轮次移动。
+- **删除** 移除一条消息。删除带工具调用的消息会一并删除其结果；删除工具行会从助手消息中移除该调用及其结果，助手消息不再有其他内容时整条删除。
+
+修改暂存在 Chat store 中并以标签显示，直到 **应用**：它要求明确确认，然后发送一次 `session.rewrite` 请求，其 `expectedCursor` 与 `throughSeq` 取已加载上下文的游标。Host 原地覆写 Session 日志并保留备份，拒绝过期游标或无效结果；Chat 保留暂存修改并显示错误。没有暂存修改时，可见行顺序变化 500ms 后 Chat 会重新加载上下文。
 
 <a id="model-experience"></a>
 ## 模型体验
