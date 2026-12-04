@@ -1,28 +1,47 @@
 /* Chat inline editor: the floating edit-mode bar, per-row action bars, the
    block editor, and staged-change previews. */
 
-.toolbar {
+/* A zero-height layer on the transcript floor, like the back-to-bottom slot:
+   the bar stays above the composer while the transcript scrolls, at the start
+   edge of the content column so the back-to-bottom control keeps the end. */
+.toolbarSlot {
   position: absolute;
-  top: 8px;
-  right: 16px;
-  z-index: 2;
+  right: 0;
+  bottom: 16px;
+  left: 0;
+  /* Same layer as the back-to-bottom control: above sticky transcript chrome,
+     below the composer seat. */
+  z-index: 8;
+  display: flex;
+  align-items: flex-end;
+  height: 0;
+  padding-inline: max(
+    calc(var(--dsh-composer-side-clearance) + 16px),
+    calc((100% - var(--dsh-chat-content-width)) / 2)
+  );
+  pointer-events: none;
+}
+
+.toolbarSlot:is(:global([data-conversation-scroll]) *) {
+  position: sticky;
+  bottom: calc(var(--dsh-composer-height, 152px) + 16px);
+}
+
+.toolbar {
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: calc(100% - 32px);
+  /* Leaves the 34px back-to-bottom control and a 16px gap at the end edge. */
+  max-width: calc(100% - 50px);
+  pointer-events: auto;
   padding: 4px 6px 4px 10px;
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
-  border-radius: 100px;
-  corner-shape: round;
+  flex-wrap: wrap;
+  border-radius: var(--dsw-radius-lg);
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-button-floating-fill);
   box-shadow: var(--dsw-elevation-panel);
   font: var(--dsw-font-xs-13);
-}
-
-.toolbar[data-enabled] {
-  flex-wrap: wrap;
-  border-radius: var(--dsw-radius-lg);
 }
 
 .toolbarLabel {

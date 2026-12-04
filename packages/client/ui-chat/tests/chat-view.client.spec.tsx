@@ -461,6 +461,8 @@ function makeHarness(
   const forkAt = vi.fn()
   const inlineLoad = vi.fn<InlineEditRemote['load']>(() => new Promise(() => {}))
   const inlineRewrite = vi.fn<InlineEditRemote['rewrite']>(() => new Promise(() => {}))
+  const inlineEditRequest = createSnapshotStore(0)
+  const requestInlineEdit = (): void => { act(() => { inlineEditRequest.set(inlineEditRequest.getSnapshot() + 1) }) }
   const resume = vi.fn()
   const openCompaction = vi.fn<(seq: number, signal: AbortSignal) => Promise<string | null>>(async () => null)
   const compactionPreview = createSnapshotStore(true)
@@ -581,6 +583,7 @@ function makeHarness(
     useStore: bindSnapshotSelector(chat),
     actions: chat.actions,
     useInteractionIds: bindSnapshotSelector(createSnapshotStore<readonly string[]>([])),
+    useInlineEditRequest: bindSnapshotSelector(inlineEditRequest),
     dispatchInteraction: () => null,
     usePresentation: bindSnapshotSelector(derivePresentationPolicy(transcriptView, collapseTiming, foldedReplies)),
     // The fixture implements the concrete flow dispatch behind the generic slot signature.
@@ -628,7 +631,7 @@ function makeHarness(
     setConnection: (state: ConnectionState) => { connection.set(state) },
     openFile, openUserFile, loadOlder, consumeOlder, prepareOlder, loadThrough, openView,
     setOutline: (value: unknown) => { outlineValue = value },
-    chatScroll, forkAt, resume, openCompaction, toolOwners, fenceCalls, asideRenders, inlineLoad, inlineRewrite,
+    chatScroll, forkAt, resume, openCompaction, toolOwners, fenceCalls, asideRenders, inlineLoad, inlineRewrite, requestInlineEdit,
     setCompactionPreview: (available: boolean) => { compactionPreview.set(available) },
     setPerformanceUsage: (mode: 'compact' | 'detailed') => { performanceUsage.set(mode) },
     setGrouped: (value: ConversationGroupedView<ProcessGroupData> | undefined) => {
@@ -5053,7 +5056,8 @@ describe('ChatView', () => {
     async function enterEditMode(h: ReturnType<typeof makeHarness>) {
       vi.useFakeTimers()
       const view = render(<h.ChatView {...h.props} />)
-      fireEvent.click(view.getByRole('button', { name: '编辑对话' }))
+      expect(view.queryByRole('toolbar', { name: '编辑模式' })).toBeNull()
+      h.requestInlineEdit()
       await act(async () => { await vi.advanceTimersByTimeAsync(500) })
       return view
     }
@@ -5106,14 +5110,24 @@ describe('ChatView', () => {
       fireEvent.click(view.getByRole('button', { name: '退出编辑' }))
       await act(async () => { finish({ ok: true, value: CONTEXT }) })
       expect(view.queryByRole('toolbar', { name: '消息编辑操作' })).toBeNull()
-      expect(view.getByRole('button', { name: '编辑对话' })).toBeTruthy()
+      expect(view.queryByRole('toolbar', { name: '编辑模式' })).toBeNull()
     })
 
-    it('hides edit mode without session/rewrite access', () => {
+    it('ignores a header request made before mounting, a repeated request, and requests without session/rewrite access', async () => {
       const h = makeHarness({ nodes: [user(1, 'question')] })
-      Object.assign(h.props, { useAccess: (endpoint: string) => endpoint !== 'session/rewrite' })
-      const view = render(<h.ChatView {...h.props} />)
-      expect(view.queryByRole('button', { name: '编辑对话' })).toBeNull()
+      h.requestInlineEdit()
+      const view = await enterEditMode(h)
+      expect(h.inlineLoad).toHaveBeenCalledOnce()
+      h.requestInlineEdit()
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      expect(h.inlineLoad).toHaveBeenCalledOnce()
+      view.unmount()
+
+      const denied = makeHarness({ nodes: [user(1, 'question')] })
+      Object.assign(denied.props, { useAccess: (endpoint: string) => endpoint !== 'session/rewrite' })
+      const deniedView = render(<denied.ChatView {...denied.props} />)
+      denied.requestInlineEdit()
+      expect(deniedView.queryByRole('toolbar', { name: '编辑模式' })).toBeNull()
     })
   })
 

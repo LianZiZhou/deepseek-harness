@@ -28,7 +28,8 @@ import type { UserTextDocumentInput, UserTextEvaluator, UserTextId, UserTextNode
 declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
   interface ContextMenuTargetMap {
     /** Session Header More menu, independent of Session-row and title context actions. */
-    sessionHeader: { readonly sessionId: SessionId }
+    /** The Session header menu; `view` is the active Conversation View, absent when none is registered. */
+    sessionHeader: { readonly sessionId: SessionId; readonly view: string | undefined }
   }
 }
 
