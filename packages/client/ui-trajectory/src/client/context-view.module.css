@@ -1,6 +1,8 @@
 /* Model-context inspector. The toolbar and role tags reuse the Trajectory
    view's own classes; this sheet owns the ledger rows, their editors and the
-   staged-change chrome. */
+   staged-change chrome. Like the Trajectory view, the root elects the
+   Conversation composer overlay: the ledger scrolls in `.body`, full-bleed,
+   and the Chat width handles are hidden. */
 .root {
   --dsh-trajectory-toolbar-height: 32px;
 
@@ -443,20 +445,4 @@
   .link:hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
-}
-
-/* The ledger reads on the Chat column: toolbar actions, notes and rows take
-   the shared --dsh-chat-content-width, centered, so ConversationRoot's width
-   handles sit in the free gutters beside them and resize this view as they
-   resize the transcript. The scroller and the toolbar background stay
-   full-bleed. Last in the sheet so these margins win over each element's own. */
-.column,
-.note,
-.status,
-.error,
-.body > * {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: var(--dsh-chat-content-width, none);
-  margin-inline: auto;
 }
