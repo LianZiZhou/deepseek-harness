@@ -259,3 +259,56 @@ describe('buildRewriteLog edge cases', () => {
     expect(() => Session.create(SessionId('copy'), result.events)).not.toThrow()
   })
 })
+
+describe('buildRewriteLog moves', () => {
+  /** `toolTurn` followed by a second turn holding two user messages (seqs 12 and 13). */
+  function twoPromptTurn(): readonly SessionEvent[] {
+    const session = toolTurn()
+    session.append('turn/start', { turn: 2 })
+    for (const text of ['first', 'second']) {
+      session.append('user/message', createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+    }
+    session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    return events(session)
+  }
+
+  const userTexts = (log: readonly SessionEvent[]): string[] => log.flatMap(event => event.type === 'user/message'
+    ? event.data.content.flatMap(block => block.type === 'text' ? [block.text] : [])
+    : [])
+
+  it('reorders user messages before or after another message and renumbers the log', () => {
+    const log = twoPromptTurn()
+    const before = rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'move', seq: SessionSeq(13), targetSeq: SessionSeq(12), placement: 'before' }] })
+    expect(userTexts(before.events)).toEqual(['list files', 'second', 'first'])
+    const after = rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'move', seq: SessionSeq(12), targetSeq: SessionSeq(13), placement: 'after' }] })
+    expect(after.events).toEqual(before.events)
+    expect(() => Session.create(SessionId('copy'), before.events)).not.toThrow()
+  })
+
+  it('moves a user message into an earlier turn and remaps the moved tool result citation', () => {
+    const log = twoPromptTurn()
+    const result = rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'move', seq: SessionSeq(12), targetSeq: SessionSeq(1), placement: 'after' }] })
+    expect(result.events[2]).toMatchObject({ type: 'user/message', data: { content: [{ type: 'text', text: 'first' }] } })
+    expect(result.events[6]).toMatchObject({ type: 'tool/result', sourceEventSeqs: [5] })
+    expect(() => Session.create(SessionId('copy'), result.events)).not.toThrow()
+  })
+
+  it('keeps assistant messages and tool results inside their own step', () => {
+    const log = events(toolTurn())
+    expect(() => rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'move', seq: SessionSeq(8), targetSeq: SessionSeq(5), placement: 'after' }] }))
+      .toThrow(expect.objectContaining({ code: 'INVALID_RESULT', seq: 8 }))
+    expect(() => rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'move', seq: SessionSeq(5), targetSeq: SessionSeq(3), placement: 'before' }] }))
+      .toThrow(expect.objectContaining({ code: 'INVALID_RESULT', message: expect.stringContaining('no earlier assistant message') }))
+  })
+
+  it('rejects moving a non-message or next to a non-message or itself', () => {
+    const log = events(toolTurn())
+    const move = (seq: number, targetSeq: number) => () => rewrite(log, {
+      throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'move', seq: SessionSeq(seq), targetSeq: SessionSeq(targetSeq), placement: 'after' }],
+    })
+    expect(move(4, 1)).toThrow(expect.objectContaining({ code: 'NOT_A_MESSAGE', seq: 4 }))
+    expect(move(1, 2)).toThrow(expect.objectContaining({ code: 'NOT_A_MESSAGE', seq: 2 }))
+    expect(move(1, 1)).toThrow(expect.objectContaining({ code: 'NOT_A_MESSAGE', seq: 1 }))
+    expect(move(1, log.length)).toThrow(expect.objectContaining({ code: 'INVALID_BOUNDARY' }))
+  })
+})

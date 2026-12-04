@@ -68,6 +68,8 @@ export function toEditOp(edit: SessionEdit, events: readonly SessionEvent[]): Se
       const afterSeq = seqOf(edit.afterSeq)
       return { kind: 'insert-user', afterSeq, content: edit.content.map(block => toContentBlock(block, [], afterSeq)) }
     }
+    case 'move':
+      return { kind: 'move', seq: seqOf(edit.seq), targetSeq: seqOf(edit.targetSeq), placement: edit.placement }
     /* v8 ignore next 2 -- closed wire-validated union */
     default:
       return assertNever(edit)
