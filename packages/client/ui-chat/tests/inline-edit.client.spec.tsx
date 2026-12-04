@@ -310,7 +310,7 @@ describe('inline-edit row chrome', () => {
     expect(screen.getByText('Moved up 1')).toBeTruthy()
     fireEvent.click(within(bar()).getByRole('button', { name: 'Move down' }))
     expect(screen.queryByText(/Moved/)).toBeNull()
-    expect(within(bar()).getByRole('button', { name: 'Move down' }).disabled).toBe(true)
+    expect(within(bar()).getByRole('button', { name: 'Move down' })).toHaveProperty('disabled', true)
     fireEvent.click(within(bar()).getByRole('button', { name: 'Delete' }))
     expect(screen.getByText('Deleted')).toBeTruthy()
     expect(within(bar()).queryByRole('button', { name: 'Edit' })).toBeNull()
@@ -433,9 +433,9 @@ describe('inline-edit toolbar', () => {
 
   it('disables Apply when staged changes produce no edit or a rewrite is running', () => {
     toolbar({ ...loaded, draft: draft({ moved: { 9: 1 } }) })
-    expect(screen.getByRole('button', { name: 'Apply' }).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Apply' })).toHaveProperty('disabled', true)
     cleanup()
     toolbar({ ...loaded, busy: true, draft: draft({ deleted: [11] }) })
-    expect(screen.getByRole('button', { name: 'Apply' }).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Apply' })).toHaveProperty('disabled', true)
   })
 })
