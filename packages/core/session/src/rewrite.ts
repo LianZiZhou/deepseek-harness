@@ -24,6 +24,10 @@ import type {
  *   A system edit drops the original section attribution and its markers.
  * - `delete`: remove one message-producing event other than the system head.
  * - `insert-user`: add a user message immediately after `afterSeq`.
+ * - `move`: place one deletable message immediately before or after another
+ *   message. User and developer messages may move anywhere; an assistant
+ *   message or tool result stays within its own turn and step, so its target
+ *   must be an assistant message or tool result of that step.
  */
 export type SessionEditOp =
   | {
@@ -34,6 +38,12 @@ export type SessionEditOp =
   }
   | { readonly kind: 'delete'; readonly seq: SessionSeqType }
   | { readonly kind: 'insert-user'; readonly afterSeq: SessionSeqType; readonly content: readonly ContentBlock[] }
+  | {
+    readonly kind: 'move'
+    readonly seq: SessionSeqType
+    readonly targetSeq: SessionSeqType
+    readonly placement: 'before' | 'after'
+  }
 
 /** A rewrite request: keep `events[0..throughSeq]`, then apply `edits` in order. */
 export interface SessionRewritePlan {
@@ -122,14 +132,18 @@ export function buildRewriteLog(
   const slots: Slot[] = events.slice(0, throughSeq + 1).map(event => ({ original: event.seq, event }))
   let earliestChange: number = throughSeq + 1
   let renumbered = false
-  for (const edit of plan.edits) {
-    const target = edit.kind === 'insert-user' ? edit.afterSeq : edit.seq
+  const locate = (target: SessionSeqType): number => {
     if (target > throughSeq) {
       throw new SessionRewriteError(`edit seq ${String(target)} is outside the kept range 0..${throughSeq}`, 'INVALID_BOUNDARY', target)
     }
     const index = slots.findIndex(slot => slot.original === target)
     if (index < 0) throw new SessionRewriteError(`edit seq ${target} was already deleted`, 'INVALID_BOUNDARY', target)
     earliestChange = Math.min(earliestChange, target)
+    return index
+  }
+  for (const edit of plan.edits) {
+    const target = edit.kind === 'insert-user' ? edit.afterSeq : edit.seq
+    const index = locate(target)
     switch (edit.kind) {
       case 'replace-content':
         applyReplace(slots, index, edit, target)
@@ -165,6 +179,10 @@ export function buildRewriteLog(
         renumbered = true
         break
       }
+      case 'move':
+        applyMove(slots, index, locate(edit.targetSeq), edit)
+        renumbered = true
+        break
     }
   }
   if (renumbered) assertRenumberable(slots)
@@ -181,6 +199,28 @@ export function buildRewriteLog(
     inheritedEventCount: keepsInherited ? inheritedEventCount : SessionLogOffset(0),
     isSeeded: keepsInherited,
   }
+}
+
+function applyMove(
+  slots: Slot[], index: number, targetIndex: number, edit: Extract<SessionEditOp, { kind: 'move' }>,
+): void {
+  // oxlint-disable-next-line typescript/no-non-null-assertion -- both indexes came from findIndex.
+  const moved = slots[index]!.event, target = slots[targetIndex]!.event
+  if (!SURFACE_TYPES.has(moved.type) || moved.type === 'system/message') {
+    throw new SessionRewriteError(`event ${edit.seq} (${moved.type}) cannot be moved; only user, developer, assistant, and tool-result messages can`, 'NOT_A_MESSAGE', edit.seq)
+  }
+  if (!SURFACE_TYPES.has(target.type) || index === targetIndex) {
+    throw new SessionRewriteError(`event ${edit.targetSeq} (${target.type}) is not another message to move event ${edit.seq} next to`, 'NOT_A_MESSAGE', edit.targetSeq)
+  }
+  const stepOf = (event: SessionEvent): string | null =>
+    event.type === 'assistant/message' || event.type === 'tool/result' ? `${event.data.turn}:${event.data.step}` : null
+  const step = stepOf(moved)
+  if (step !== null && stepOf(target) !== step) {
+    throw new SessionRewriteError(`event ${edit.seq} (${moved.type}) can only move next to an assistant message or tool result of its own step`, 'INVALID_RESULT', edit.seq)
+  }
+  const slot = slots.splice(index, 1)
+  const at = targetIndex > index ? targetIndex - 1 : targetIndex
+  slots.splice(edit.placement === 'before' ? at : at + 1, 0, ...slot)
 }
 
 function applyReplace(
@@ -253,7 +293,7 @@ function assertRenumberable(slots: readonly Slot[]): void {
     // Inserted slots (no original seq) are user messages, which always renumber.
     if (shifted && slot.original !== null && !RENUMBERABLE_TYPES.has(slot.event.type)) {
       throw new SessionRewriteError(
-        `deleting or inserting before event ${slot.original} (${slot.event.type}) would move an event whose data may cite other events; edit content instead, or cut the log before it`,
+        `deleting, inserting, or moving messages before event ${slot.original} (${slot.event.type}) would move an event whose data may cite other events; edit content instead, or cut the log before it`,
         'UNMAPPABLE_REFERENCE',
         slot.original,
       )

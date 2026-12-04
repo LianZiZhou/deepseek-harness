@@ -345,6 +345,12 @@ export type SessionEdit =
   | { readonly kind: 'delete'; readonly seq: number }
   /** Add a user message after `afterSeq`; `keep` blocks are not accepted here. */
   | { readonly kind: 'insert-user'; readonly afterSeq: number; readonly content: readonly SessionEditBlock[] }
+  /**
+   * Place one user, developer, assistant, or tool-result message immediately
+   * before or after another message; an assistant message or tool result stays
+   * next to a message of its own step.
+   */
+  | { readonly kind: 'move'; readonly seq: number; readonly targetSeq: number; readonly placement: 'before' | 'after' }
 
 /**
  * Destructive in-place rewrite of one Session log: events after `throughSeq`

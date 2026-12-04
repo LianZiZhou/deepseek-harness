@@ -59,6 +59,13 @@ describe('toEditOp', () => {
       .toThrow(SessionRewriteError)
   })
 
+  it('converts a message move', () => {
+    expect(toEditOp({ kind: 'move', seq: 3, targetSeq: 1, placement: 'before' }, log()))
+      .toEqual({ kind: 'move', seq: 3, targetSeq: 1, placement: 'before' })
+    expect(() => toEditOp({ kind: 'move', seq: 3, targetSeq: -1, placement: 'after' }, log()))
+      .toThrow(expect.objectContaining({ code: 'INVALID_BOUNDARY' }))
+  })
+
   it('refuses a seq that is not a non-negative safe integer', () => {
     expect(() => toEditOp({ kind: 'delete', seq: -1 }, log()))
       .toThrow(expect.objectContaining({ code: 'INVALID_BOUNDARY' }))
