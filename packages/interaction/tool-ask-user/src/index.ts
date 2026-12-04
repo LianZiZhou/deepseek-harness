@@ -102,6 +102,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       },
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
     },
+    awaitsUser: true,
     async execute(args, exec) {
       const forwarded = await forwardToDelegator(ctx, args.questions, exec)
       if (forwarded !== undefined) return forwarded

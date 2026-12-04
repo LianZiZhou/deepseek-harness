@@ -202,6 +202,7 @@ export function registerTimedAskUser(ctx: Context, timeout = 120): void {
       },
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
     },
+    awaitsUser: true,
     async execute(args, exec) {
       const requested = args.timeout === undefined ? undefined : validateTimeout(args.timeout)
       validateQuestionIds(args.questions)

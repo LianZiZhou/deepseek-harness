@@ -17,7 +17,7 @@ export interface Config {
    * omitted, it is `SCOPED_REPL_BY_DEFAULT` from configuration.ts, currently true, with persistent-in-memory and false otherwise.
    */
   replScoped?: boolean
-  /** Default elapsed deadline, including nested tool and approval waits. */
+  /** Default elapsed deadline, including nested tool and approval waits but not caller-held user waits. */
   timeoutMs?: number
   /** Maximum numeric elapsed budget accepted by resolve. */
   maxTimeoutMs?: number

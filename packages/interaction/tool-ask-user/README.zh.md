@@ -107,7 +107,7 @@ Legacy 调用和 `timeout: -1` 调用会等待回答或取消；没有 answerer 
 
 ### 消费方角色
 
-插件只注册一个工具定义。子智能体调用先检查 `ctx.userQuestions.subagentQuestionsAllowed()`；开启且组合了可选的 `subagents` 服务时，通过 `ctx.subagents.namesOf()` 与 `resolveName()` 解析委派方 agent，并经 `ctx.subagents.sendMessage()` 送达，与 `send_message` 走同一路径。否则 Legacy 模式调用 `ask()`；timed 模式把模型参数与 `ctx.userQuestions.waitTimeout()` 合成，对正数等待调用 `askTimed()`，对 `-1` 调用 `ask()`。两者都向 `ctx.userQuestions` 传递调用方 agent 和轮次信号。Timed 请求在 `wait` 中包含工具调用 id，Client 因此可以重新打开对应卡片。投影从记录的工具 schema 的 `timeout` 字段识别 timed 原生调用，即使某次调用省略该参数也一样。
+插件只注册一个工具定义。子智能体调用先检查 `ctx.userQuestions.subagentQuestionsAllowed()`；开启且组合了可选的 `subagents` 服务时，通过 `ctx.subagents.namesOf()` 与 `resolveName()` 解析委派方 agent，并经 `ctx.subagents.sendMessage()` 送达，与 `send_message` 走同一路径。否则 Legacy 模式调用 `ask()`；timed 模式把模型参数与 `ctx.userQuestions.waitTimeout()` 合成，对正数等待调用 `askTimed()`，对 `-1` 调用 `ask()`。两者都向 `ctx.userQuestions` 传递调用方 agent 和轮次信号。Timed 请求在 `wait` 中包含工具调用 id，Client 因此可以重新打开对应卡片。投影从记录的工具 schema 的 `timeout` 字段识别 timed 原生调用，即使某次调用省略该参数也一样。两个定义都声明 `awaitsUser`，因此 `run_code` 程序在问题等待期间暂停经过时间截止，程序等待多久由用户的等待设置（包括无限制）决定。
 
 ### 结果渲染
 

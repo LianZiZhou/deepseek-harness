@@ -101,6 +101,12 @@ export interface PtcRunRequest {
    * null requests no deadline. Providers validate and cap numeric budgets or reject unsupported choices.
    */
   timeoutMs?: number | null
+  /**
+   * Caller-owned pauses of the elapsed budget. While {@link PtcDeadlineHold.held} is true, the
+   * deadline does not advance; it resumes with its remaining budget once the hold is released.
+   * Omission counts all elapsed time. Ignored when the resolved budget is null.
+   */
+  deadlineHold?: PtcDeadlineHold
   /** Resolved authority for this execution. Providers without confinement reject an explicit policy. */
   sandboxPolicy?: SandboxExecutionPolicy
   /**
@@ -109,6 +115,18 @@ export interface PtcRunRequest {
    * binding calls are the CALLER's to settle — the runtime only stops asking.
    */
   signal?: AbortSignal
+}
+
+/** Caller-owned pause state for one run's elapsed budget, such as a nested call waiting for a person. */
+export interface PtcDeadlineHold {
+  /** Whether the elapsed budget is paused now. */
+  readonly held: boolean
+  /**
+   * Observe changes of {@link held}. The runtime subscribes while the run is active and disposes the subscription when it settles.
+   * @param listener - Called synchronously after each change of {@link held}; it may also be called without a change.
+   * @returns Disposer that removes the listener.
+   */
+  onChange(listener: () => void): () => void
 }
 
 /** Fully resolved execution inputs; run never supplies a missing directory or deadline choice. */
