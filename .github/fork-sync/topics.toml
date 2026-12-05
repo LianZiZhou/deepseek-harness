@@ -171,6 +171,9 @@ paths = [
   "packages/client/ui-user-questions/**",
   "packages/client/ui-workflow-run/**",
   "packages/fs/tool-fs/**",
+  "packages/client/ui-open-in-app/src/client/session-open-with.ts",
+  "packages/client/ui-open-in-app/tests/session-open-with.client.spec.ts",
+  "packages/session-query/session-log-export/tests/{client-apply,root-overlay}.client.spec.tsx",
 ]
 
 [[topic]]
@@ -212,10 +215,18 @@ paths = ["packages/client/ui-sidebar/**"]
 
 [[topic]]
 id = "ask-user-settings"
-title = "Question wait setting, forwarded subagent questions and the goal pause on question timeout"
+title = "Question wait setting, forwarded subagent questions, the goal pause on question timeout and the run_code deadline pause while a question waits"
 paths = [
   "packages/interaction/user-questions/**",
   "packages/interaction/tool-ask-user/**",
+  "packages/core/tool-registry-ptc/**",
+  "packages/core/tools/src/{contracts,schema}.ts",
+  "packages/ptc-runtime/**",
+  "docs/subsystems/{ptc-runtime,tools}*",
+  "snapshots/sdk/{cua-run-code,tool-error-details,tool-error-details-scoped}/tool-schemas.expected.json",
+  "snapshots/session/{advanced-toolchain,advanced-toolchain-scoped,computer-use-cua-driver-mcp-ptc,cua-run-code,cua-run-code-scoped,office-progressive-ptc}/tool-schemas.expected.json",
+  "snapshots/session/ptc-*/tool-schemas.expected.json",
+  "snapshots/session/cua-run-code-ptc*/system-prompt.expected.md",
   "packages/goal/goal-round-driver/**",
   "docs/subsystems/user-questions*",
   "snapshots/session/subagent-child-question-forwarded/**",
@@ -232,6 +243,14 @@ paths = [
   "python/sdk-runtime/README*",
   ".github/workflows/build-exe-for-python-sdk.yml",
   ".agents/notes/implemented/architecture/2026-07-10-*",
+]
+
+[[topic]]
+id = "subagent-model-search"
+title = "list_subagent_models searches models across all providers"
+paths = [
+  "packages/subagent/tool-subagent/**",
+  "snapshots/sdk/subagent-dsh-sdk-dynamic-route/**",
 ]
 
 # --- Shared wiring: registration points several topics touch. Kept last and small. ---
