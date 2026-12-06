@@ -106,7 +106,7 @@ function compare(before: Source, after: Source): ReactNode {
     if ('equal' in hunk) {
       oldEnd += hunk.equal.length
       newEnd += hunk.equal.length
-      oldText(hunk.equal.length, true)
+      void oldText(hunk.equal.length, true)
       parts.push(<Fragment key={key}>{newText(hunk.equal.length)}</Fragment>)
       return
     }

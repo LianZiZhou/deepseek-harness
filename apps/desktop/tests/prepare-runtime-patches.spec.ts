@@ -63,6 +63,16 @@ it('classifies the current workspace and shares only runtime patch bytes', () =>
   }))
   expect(() => { verifyRuntimePatches(project, plan) })
     .toThrow('workspace-only dependency entered the runtime: @botiverse/oar@0.67.0')
+  expect(plan.workspaceOnly).not.toContain('@earendil-works/pi-ai')
+  writeFileSync(join(project, 'pnpm-lock.yaml'), yaml.dump({
+    patchedDependencies: Object.fromEntries(plan.patches.map(entry => [entry.spec, entry.hash])),
+    packages: {
+      ...Object.fromEntries(plan.patches.map(entry => [entry.spec, {}])),
+      '@earendil-works/pi-ai@1.3.0': {},
+    },
+  }))
+  expect(() => { verifyRuntimePatches(project, plan) })
+    .toThrow('@earendil-works/pi-ai@1.3.0 has no matching patch')
 })
 
 it('admits only the shared version of a package whose other version is workspace-only', () => {

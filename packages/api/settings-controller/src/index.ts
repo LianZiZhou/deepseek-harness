@@ -1,10 +1,7 @@
 /**
  * Host Remote owner for the configuration surfaces over the settings-domain
- * seams. Three namespaces: `settings`, the redacted reads and writes of
- * `ctx.settings`, owned by the class below; and `credentials` and
- * `authorization` — the two halves of obtaining a credential, one stored from a
- * form and one obtained by talking to the human — each mounted from here as its
- * own plugin.
+ * services. Settings owns redacted reads and writes. Its sibling controllers
+ * expose credentials, sign-in authorization, and the model catalog.
  *
  * @module @deepseek-ai/dsh-api-settings-controller
  */
@@ -22,10 +19,12 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { AuthorizationController } from './authorization.ts'
 import { CredentialsController } from './credentials.ts'
+import { ModelController } from './models.ts'
 import type { SettingsDocumentOpenValue } from './types.ts'
 
 export { AuthorizationController } from './authorization.ts'
 export { CredentialsController } from './credentials.ts'
+export { ModelController } from './models.ts'
 export type * from './types.ts'
 
 const settingsNamespaceRequestSchema = z.object({ ns: z.string().min(1) })
@@ -81,10 +80,12 @@ export class SettingsController extends TypertRemoteService {
   private readonly openTextFile: (path: string, signal: AbortSignal) => Promise<void>
 
   /**
-   * Register the settings namespace and mount the credential-obtaining
-   * namespaces beside it. Every namespace stays registered when its provider is
-   * absent so calls can return the configuration API's actionable
-   * missing-provider diagnostic.
+   * Register the settings namespace and mount the credentials, authorization,
+   * and models namespaces beside it. Settings, credentials, and authorization
+   * stay registered when a provider is absent so calls can return the
+   * configuration API's actionable missing-provider diagnostic; models is
+   * registered only while the LLM registry and the Agent default-model service
+   * are present.
    * @param ctx - Host context where settings, credential, and authorization providers may be mounted.
    */
   constructor(ctx: Context, internals: SettingsControllerInternals = {}) {
@@ -92,6 +93,7 @@ export class SettingsController extends TypertRemoteService {
     this.openTextFile = internals.openTextFile ?? openNativeTextFile
     ctx.plugin(CredentialsController)
     ctx.plugin(AuthorizationController)
+    ctx.plugin(ModelController)
   }
 
   /**

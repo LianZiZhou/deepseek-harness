@@ -8,7 +8,9 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { TurnEndReason } from '@deepseek-ai/dsh-session'
 import * as commandContinue from '@deepseek-ai/dsh-command-continue'
 
@@ -16,9 +18,10 @@ import * as commandContinue from '@deepseek-ai/dsh-command-continue'
 async function bench(ending: TurnEndReason | undefined, agentShape: { resume?: false; status?: 'running' } = {}) {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(CommandRuntime)
   const fiber = await ctx.plugin(commandContinue)
-  const session = ctx.sessions.create(SessionId('continue-target'))
+  const session = await createLiveSession(ctx, { id: SessionId('continue-target') })
   if (ending !== undefined) {
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({

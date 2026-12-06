@@ -9,9 +9,9 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionId, TurnEndReason } from '@deepseek-ai/dsh-session'
-import { createSessionTestRemote, installSessionReadTestServices } from './test-remote.ts'
+import { createServiceBackedSession, createSessionTestRemote, installSessionReadTestServices } from './test-remote.ts'
 
 const sid = (id: string): SessionId => id as SessionId
 
@@ -31,7 +31,7 @@ async function agentEndingWith(
   ending: TurnEndReason | undefined,
   options: { status?: 'idle' | 'running'; resume?: false | (() => void) } = {},
 ) {
-  const session = ctx.sessions.create(sid(id), { meta: { cwd: '/proj' } })
+  const session = await createServiceBackedSession(ctx, sid(id), { cwd: '/proj' })
   if (ending !== undefined) {
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({

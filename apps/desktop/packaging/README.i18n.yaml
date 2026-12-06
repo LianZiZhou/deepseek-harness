@@ -18,8 +18,8 @@
   en: e9225263dea908f8
   zh: f38b713eb6adc948
 /desktop-packaging/release-versions:
-  en: 12dcd94e8d332b08
-  zh: ba304a623902c9be
+  en: bd8a3a8dbb8dc607
+  zh: 8ab206905804ee93
 /desktop-packaging/configuration-and-local-builds:
   en: bbfe42f4d6e1d520
   zh: 360d5d4bea647d53
@@ -30,8 +30,8 @@
   en: b7c6668f451d2e16
   zh: d3125c2bb6cf8e7b
 /desktop-packaging/unsigned-windows-test-installer:
-  en: 7fdfdfcd5b538fa4
-  zh: 85fcd9cc0066d081
+  en: f4e1e1b4c0776835
+  zh: 195b1d427ad4e00d
 /desktop-packaging/local-macos-dmg-without-release-signing:
   en: 528bf63107787a7c
   zh: 2138f2d67236ee47

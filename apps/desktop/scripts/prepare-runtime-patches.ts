@@ -18,6 +18,10 @@ export interface PreparedRuntimePatch {
 /** Selected bytes and dependencies excluded from the Desktop runtime. */
 export interface PreparedRuntimePatches {
   patches: PreparedRuntimePatch[]
+  /**
+   * Package names that must not enter the runtime at any version. A package
+   * also selected at another version is held to that version instead.
+   */
   workspaceOnly: string[]
 }
 

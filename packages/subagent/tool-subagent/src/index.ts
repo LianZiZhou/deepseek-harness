@@ -217,6 +217,7 @@ export function apply(ctx: Context, config: Config): void {
     const providerSource = config.modelDiscovery === true ? ' Find provider and model ids with `list_subagent_models`; its `query` searches every provider.' : ''
     const definition = defineTool({
       name: toolName,
+      environment: 'independent',
       guidance: {
         section: DELEGATION_SECTION,
         order: 'TOOL_SUBAGENT',

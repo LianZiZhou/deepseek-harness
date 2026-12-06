@@ -11,9 +11,10 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle, ResumeAgentOptions } from '@deepseek-ai/dsh-agent'
 import { createMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Message } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
-import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionMessageProjection } from '@deepseek-ai/dsh-session/surface'
+import { buildSessionHeader, checkSessionLog, SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, SessionHeader, SessionHeaderMeta, SessionId, SessionMessageProjection } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import SessionStore, { Session as StoreSession } from '@deepseek-ai/dsh-session-store'
 import { SessionPersistenceRevision, type SessionInspection } from '@deepseek-ai/dsh-session-persistence'
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
@@ -29,6 +30,33 @@ import { readSessionContext } from '../src/context.ts'
 import { createSessionTestRemote, installSessionReadTestServices, testSessionPersistence } from './test-remote.ts'
 
 const sid = (id: string): SessionId => id as SessionId
+
+/**
+ * Detached writable Session over in-memory data, for building logs to store.
+ * @param id - Session identity.
+ * @param projections - message interpreters the log needs.
+ * @returns the unpublished Session.
+ */
+function detached(id: SessionId, projections?: readonly SessionMessageProjection[]): StoreSession {
+  const data = new ArraySessionData(checkSessionLog(id, undefined, undefined, undefined, 'snapshot'))
+  return StoreSession.fromData(data, { mode: 'create', ...projections === undefined ? {} : { projections } })
+}
+
+/**
+ * Enter and announce a Session over in-memory data in the store of `ctx`,
+ * detached when `ctx` is disposed.
+ * @param ctx - Context with a mounted Session Store.
+ * @param id - Session identity.
+ * @param options - seed events and header fields.
+ * @returns the live Session.
+ */
+function mint(ctx: Context, id: SessionId, options: { seed?: readonly SessionEvent[]; meta?: SessionHeaderMeta } = {}): Session {
+  const data = new ArraySessionData(checkSessionLog(id, buildSessionHeader(id, options.meta), options.seed, undefined, 'snapshot'))
+  const session = ctx.sessions.prepare(data, { mode: 'create' })
+  ctx.effect(() => ctx.sessions.enter(session))
+  ctx.sessions.announce(session)
+  return session
+}
 
 interface Stored {
   meta: SessionHeader
@@ -89,7 +117,7 @@ async function composed(options: { status?: 'idle' | 'running'; persistence?: fa
       const fiber = await ctx.plugin({
         inject: ['sessions', 'agents'],
         apply: async (inner: Context) => {
-          session = inner.sessions.create(id, {
+          session = mint(inner, id, {
             seed: [...seed],
             meta: {
               cwd: meta.cwd ?? '/proj',
@@ -116,6 +144,7 @@ async function composed(options: { status?: 'idle' | 'running'; persistence?: fa
   })
   ctx.agents.setFactory({
     createAgent: () => Promise.reject(new Error('rewrite tests resume stored sessions')),
+    createFromData: () => Promise.reject(new Error('rewrite tests resume stored sessions')),
     resume: (_owner: Context, request: ResumeAgentOptions) => {
       const entry = stored.get(request.resumeSessionId)
       if (entry === undefined || failures.resume.delete(request.resumeSessionId)) return Promise.reject(new Error('not stored'))
@@ -127,7 +156,7 @@ async function composed(options: { status?: 'idle' | 'running'; persistence?: fa
 
 /** Store one closed two-turn conversation for `id`. */
 function storeConversation(stored: Map<SessionId, Stored>, id: SessionId): SessionEvent[] {
-  const session = Session.create(id)
+  const session = detached(id)
   for (const turn of [1, 2]) {
     session.append('turn/start', { turn })
     session.append('user/message', createUserMessage({
@@ -253,7 +282,7 @@ describe('session.rewrite', () => {
     expect(await (await remote(ctx)).rewrite({ sessionId: id, expectedCursor: 5, throughSeq: -1, edits: [] }))
       .toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
     const child = sid('subagent-child')
-    const session = ctx.sessions.create(child, { meta: { cwd: '/proj', origin: 'subagent' } })
+    const session = mint(ctx, child, { meta: { cwd: '/proj', origin: 'subagent' } })
     await ctx.agents.register({ id: child, session, status: 'idle', ctx } as Agent)
     expect(await (await remote(ctx)).rewrite({ sessionId: child, expectedCursor: 0, throughSeq: 0, edits: [] }))
       .toMatchObject({ ok: false, error: { code: 'session/agent-busy' } })
@@ -310,7 +339,7 @@ describe('session.rewrite', () => {
     const { ctx, stored } = await composed()
     const id = sid('foreign')
     storeConversation(stored, id)
-    const session = ctx.sessions.create(id, { meta: { cwd: '/proj' } })
+    const session = mint(ctx, id, { meta: { cwd: '/proj' } })
     await ctx.agents.register({ id, session, status: 'idle', ctx } as Agent)
     const response = await (await remote(ctx)).rewrite({ sessionId: id, expectedCursor: 5, throughSeq: 1, edits: [] })
     expect(response).toMatchObject({ ok: false, error: { code: 'session/rewrite-unavailable', details: { reason: 'foreign-owner' } } })
@@ -355,7 +384,7 @@ describe('session.context', () => {
       }),
     } as never)
     const id = sid('rich-context')
-    const session = Session.create(id, undefined, undefined, undefined, [retext])
+    const session = detached(id, [retext])
     const call = ToolCallId('call-1')
     session.append('turn/start', { turn: 1 })
     session.append('step/start', { turn: 1, step: 1 })
@@ -420,7 +449,7 @@ describe('session.context', () => {
       stored.set(id, { meta: header(id, { origin: 'subagent', parentSession: root, delegationDepth: 1 }), events: [] })
     }
     // A subagent Session is owned by subagent routing, so the read goes through the context reader directly.
-    const session = ctx.sessions.create(reader, { meta: { cwd: '/proj', origin: 'subagent', parentSession: parent } })
+    const session = mint(ctx, reader, { meta: { cwd: '/proj', origin: 'subagent', parentSession: parent } })
     const relay = (text: string, source: object): void => {
       session.append('user/message', createUserMessage({
         content: [{ type: 'text', text }],
@@ -439,7 +468,7 @@ describe('session.context', () => {
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     // The root is live, so its header comes from the Session registry rather than persistence.
     stored.delete(root)
-    ctx.sessions.create(root, { meta: { cwd: '/proj' } })
+    mint(ctx, root, { meta: { cwd: '/proj' } })
 
     const value = await readSessionContext(ctx, { session } as Agent)
     expect(value.messages.map(message => [message.sourceKind, message.origin])).toEqual([

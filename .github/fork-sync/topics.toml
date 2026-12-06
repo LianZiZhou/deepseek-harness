@@ -182,6 +182,7 @@ title = "In-place Session rewrite, session.context and the trajectory Context ta
 paths = [
   "packages/api/session-controller/**",
   "packages/core/session/**",
+  "packages/core/session-store/tests/rewrite.spec.ts",
   "packages/session/**",
   "packages/client/ui-trajectory/**",
   "packages/test-support/client-runtime/**",

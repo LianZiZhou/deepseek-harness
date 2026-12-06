@@ -1,7 +1,9 @@
 /** Wire edits resolve against the addressed log, and rewrite failures map to stable Remote errors. */
 import { describe, expect, it } from 'vitest'
 import { createMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { checkSessionLog, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { SessionRewriteError } from '@deepseek-ai/dsh-session/rewrite'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
@@ -11,7 +13,7 @@ import { rewriteFailure, toEditOp } from '../src/rewrite-edits.ts'
 const id = SessionId('edits')
 
 function log(): readonly SessionEvent[] {
-  const session = Session.create(id)
+  const session = Session.fromData(new ArraySessionData(checkSessionLog(id, undefined, undefined, undefined, 'snapshot')), { mode: 'create' })
   session.append('turn/start', { turn: 1 })
   session.append('user/message', createUserMessage({
     content: [{ type: 'text', text: 'see image' }, { type: 'image', attachment: { id: 'att' } as never }],

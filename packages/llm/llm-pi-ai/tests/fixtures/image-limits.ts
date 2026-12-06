@@ -24,7 +24,7 @@ export function apply(ctx: Context): void {
       for (const [provider, model] of [['anthropic', 'claude-sonnet-4-6'], ['image-override', 'vision']] as const) {
         const target = ctx.llm.imageRequestTarget(provider, model, source)
         const encoded = await ctx.attachments.readImageRequest(source, target)
-        results.push({ provider, target, encoded: {
+        results.push({ provider, model, target, encoded: {
           width: encoded.width, height: encoded.height, withinLimit: encoded.bytes <= target.maxImageBytes,
         } })
       }

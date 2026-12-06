@@ -16,8 +16,10 @@ import { boot, initProfile, readProfilePatches, type ProfileContext } from '@dee
 import ConfigEditor from '@deepseek-ai/dsh-config-editor'
 import Settings from '@deepseek-ai/dsh-settings'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
-import type { Session } from '@deepseek-ai/dsh-session'
+import { SessionId, buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
+import type { Session, SessionHeaderMeta } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { turnBoundaryProjectionDefinition } from '@deepseek-ai/dsh-agent/src/projection.ts'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -30,6 +32,22 @@ import type { PromptPreset } from '@deepseek-ai/dsh-prompt-presets'
 const homes: string[] = []
 /** Roots this file booted, disposed by {@link cleanup}. */
 const roots: Context[] = []
+
+/**
+ * Enter and announce an empty Session in the store, the way an Agent's Session
+ * is published, without a running loop.
+ * @param ctx - Context with a mounted Session Store.
+ * @param id - Session identity.
+ * @param meta - header fields for the new Session.
+ * @returns the live Session.
+ */
+export function mintSession(ctx: Context, id: SessionId, meta?: SessionHeaderMeta): Session {
+  const data = new ArraySessionData(checkSessionLog(id, buildSessionHeader(id, meta), undefined, undefined, 'snapshot'))
+  const session = ctx.sessions.prepare(data, { mode: 'create' })
+  ctx.sessions.enter(session)
+  ctx.sessions.announce(session)
+  return session
+}
 
 /** Dispose every root and remove every temp home a suite created. */
 export async function cleanup(): Promise<void> {
@@ -154,13 +172,13 @@ export async function harness(
     model: { current: () => model === undefined ? undefined : { provider: 'test', model } },
   }) as Pick<Agent, 'id' | 'session' | 'options'> & { model: Pick<Agent['model'], 'current'> } as Agent
   const agent = (id?: string, model?: string): Agent =>
-    fake(ctx.sessions.create(SessionId(id ?? `agent-${String(++minted)}`)), model)
+    fake(mintSession(ctx, SessionId(id ?? `agent-${String(++minted)}`)), model)
   // The two fields a real driver records through `childSessionMeta`: coarse
   // origin and the delegating parent, which is what lets a child find the
   // preset its parent was running.
   const child = (parent: Agent, id?: string, model?: string): Agent => fake(
-    ctx.sessions.create(SessionId(id ?? `child-${String(++minted)}`), {
-      meta: { origin: 'subagent', parentSession: parent.session.id, delegationDepth: 1 },
+    mintSession(ctx, SessionId(id ?? `child-${String(++minted)}`), {
+      origin: 'subagent', parentSession: parent.session.id, delegationDepth: 1,
     }),
     model,
   )
