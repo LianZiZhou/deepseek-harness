@@ -15,7 +15,7 @@ permissions:
 jobs:
   helper:
     if: github.repository == 'LianZiZhou/deepseek-harness'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
