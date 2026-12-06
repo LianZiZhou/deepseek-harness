@@ -50,9 +50,10 @@ A preset with `autoSelect` is chosen without a manual selection. A blank session
  */
 interface PromptPresetAutoSelect {
   /**
-   * Model-id patterns compared case-insensitively against the whole model id.
-   * `*` matches any run of characters, including none; every other character
-   * is literal.
+   * Model patterns compared case-insensitively against the whole model id and
+   * against the provider-qualified id `<provider>/<model>`; a pattern that
+   * matches either form selects. `*` matches any run of characters, including
+   * none; every other character is literal.
    */
   readonly models: readonly string[]
   /** Agents the selection applies to; both members mean every agent. */

@@ -4,7 +4,7 @@
  * control.
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -49,6 +49,13 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
     setOpen(false)
   }, [state.status, state.writable])
 
+  const closeMenu = useCallback(() => { setOpen(false) }, [])
+  const selectPreset = useCallback((id: string): void => {
+    setOpen(false)
+    if (id === state.currentValue) return
+    void select(id)
+  }, [select, state.currentValue])
+
   if (state.status === 'unavailable') return null
   const selected = state.options.find(option => option.id === state.currentValue)
   const busy = state.status === 'loading' || state.status === 'saving'
@@ -65,14 +72,10 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
       </div>
       <Menu
         open={open}
-        onClose={() => { setOpen(false) }}
+        onClose={closeMenu}
         items={state.options.map(option => ({ id: option.id, label: optionLabel(option) }))}
         selectedId={state.currentValue}
-        onSelect={(id) => {
-          setOpen(false)
-          if (id === state.currentValue) return
-          void select(id)
-        }}
+        onSelect={selectPreset}
         align="end"
         portal
         anchor={(

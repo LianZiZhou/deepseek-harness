@@ -7,7 +7,7 @@
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 
 /** What the editor renders for the model catalog. */
@@ -22,7 +22,7 @@ export interface ModelCatalogState {
 
 const INITIAL: ModelCatalogState = { status: 'idle', groups: [], partial: false }
 
-/** Reads `session/modelCatalog` for the prompt-preset editor. */
+/** Reads `models/catalog` for the prompt-preset editor. */
 export class PromptPresetModelCatalogController {
   /** Catalog snapshot, bound by the renderer as `usePromptPresetModelCatalog`. */
   readonly store: SnapshotStore<ModelCatalogState> = createSnapshotStore(INITIAL)
@@ -30,7 +30,7 @@ export class PromptPresetModelCatalogController {
   private generation = 0
   private disposed = false
 
-  /** @param ctx - the plugin context whose `remote.session` answers the catalog. */
+  /** @param ctx - the plugin context whose `remote.models` answers the catalog. */
   constructor(private readonly ctx: ClientContext) {}
 
   /** Read the catalog once, unless a read already ran or is running. */
@@ -52,7 +52,7 @@ export class PromptPresetModelCatalogController {
     if (this.disposed) return
     const generation = ++this.generation
     this.store.set({ ...this.store.getSnapshot(), status: 'loading' })
-    const response = await this.ctx.remote.session.modelCatalog()
+    const response = await this.ctx.remote.models.catalog()
     if (generation !== this.generation) return
     this.store.set(response.ok
       ? { status: 'ready', groups: response.value.groups, partial: response.value.failures.length > 0 }

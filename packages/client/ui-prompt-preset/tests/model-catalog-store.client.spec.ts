@@ -11,11 +11,11 @@ type Answer = { ok: true; value: unknown } | { ok: false; error: RemoteError }
 function bench() {
   const ctx = new Context()
   const pending: ((answer: Answer) => void)[] = []
-  const session = {
-    modelCatalog: () => new Promise<Answer>((resolve) => { pending.push(resolve) }),
+  const models = {
+    catalog: () => new Promise<Answer>((resolve) => { pending.push(resolve) }),
   }
   const remote = new TestRemote(ctx, {})
-  Object.assign(remote, { session })
+  Object.assign(remote, { models })
   const catalog = (failures: unknown[] = []): Answer => ({
     ok: true, value: { default: { provider: 'magpie', model: 'x' }, routableProviders: [], groups: [GROUP], failures },
   })

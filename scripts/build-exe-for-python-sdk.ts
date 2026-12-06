@@ -80,6 +80,16 @@ const PUBLISHED_PAYLOAD_IGNORES = [
   '**/node_modules/@deepseek-ai/dsh/docs/**',
 ]
 
+/**
+ * Builds of `@google/genai` that Node never loads: its `node` export condition selects `dist/node`, and
+ * these files hold the same code for browsers and for runtimes without that condition.
+ */
+const UNLOADED_BUNDLE_IGNORES = [
+  '**/node_modules/@google/genai/dist/web/**',
+  '**/node_modules/@google/genai/dist/index.cjs',
+  '**/node_modules/@google/genai/dist/index.mjs',
+]
+
 const PLATFORMS = ['linux', 'macos', 'win'] as const
 const ARCHES = ['x64', 'arm64'] as const
 type Platform = (typeof PLATFORMS)[number]
@@ -190,6 +200,8 @@ class BuildCli {
     readonly skipBuild: boolean,
     /** Build through `pnpm run build:artifacts`, which omits the aggregate test and script typechecks. */
     readonly buildArtifacts: boolean,
+    /** Limit the workspace build to one gate at a time. */
+    readonly serialBuild: boolean,
     /** pkg archive compression; Brotli is the smallest and by far the slowest. */
     readonly compress: CompressType,
     /** Print every command and config patch instead of executing. */
@@ -218,6 +230,9 @@ class BuildCli {
     if (values['skip-build'] && values['build-artifacts']) {
       throw new Error('build-exe-for-python-sdk: --skip-build and --build-artifacts cannot be combined.')
     }
+    if (values['skip-build'] && values['serial-build']) {
+      throw new Error('build-exe-for-python-sdk: --skip-build and --serial-build cannot be combined.')
+    }
     const targets = values.targets === undefined
       ? [Target.host()]
       : values.targets.split(',').map(part => part.trim()).filter(part => part !== '').map(spec => Target.parse(spec))
@@ -234,7 +249,14 @@ class BuildCli {
     if (!isCompressType(compress)) {
       throw new Error(`build-exe-for-python-sdk: --compress must be one of ${COMPRESS_TYPES.join(' | ')}, got ${JSON.stringify(compress)}.`)
     }
-    return new BuildCli(targets, values['skip-build'], values['build-artifacts'], compress, values['dry-run'])
+    return new BuildCli(
+      targets,
+      values['skip-build'],
+      values['build-artifacts'],
+      values['serial-build'],
+      compress,
+      values['dry-run'],
+    )
   }
 
   private static parseRaw(argv: string[]) {
@@ -244,6 +266,7 @@ class BuildCli {
         'targets': { type: 'string' },
         'skip-build': { type: 'boolean', default: false },
         'build-artifacts': { type: 'boolean', default: false },
+        'serial-build': { type: 'boolean', default: false },
         'compress': { type: 'string' },
         'dry-run': { type: 'boolean', default: false },
         'help': { type: 'boolean', default: false },
@@ -259,6 +282,7 @@ class BuildCli {
       `                         Default: the host platform only. Every executable embeds Node ${NODE_VERSION}.`,
       '  --skip-build           skip `pnpm run build` (lib/ artifacts must already exist).',
       '  --build-artifacts      run `pnpm run build:artifacts` instead, omitting the aggregate test and script typechecks.',
+      '  --serial-build         pass --serial to the workspace build.',
       '  --compress=<type>      pkg archive compression: None | GZip | Brotli | Zstd. Default: Brotli (smallest, slowest).',
       '  --dry-run              print every command and config patch without executing.',
       '  --help                 print this help.',
@@ -304,6 +328,7 @@ class SingleExeBuild {
       return
     }
     const args = this.cli.buildArtifacts ? ['run', 'build:artifacts'] : ['run', 'build']
+    if (this.cli.serialBuild) args.push('--serial')
     await this.runPnpm('build', args)
   }
 
@@ -356,6 +381,7 @@ class SingleExeBuild {
       ...OFFICE_ASSET_IGNORES,
       ...SHERPA_ONNX_ASSET_IGNORES,
       ...PUBLISHED_PAYLOAD_IGNORES,
+      ...UNLOADED_BUNDLE_IGNORES,
       `${sourceModules}/**`, `${sourceModules}/.pnpm/**`,
       ...['packages', 'apps', 'vendor', 'native', 'scripts'].map(directory => `${join(root, directory).replaceAll('\\', '/')}/**`),
       `${root.replaceAll('\\', '/')}/tsconfig*.json`,

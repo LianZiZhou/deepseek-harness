@@ -3,7 +3,7 @@ import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { assembleContextFor } from '@deepseek-ai/dsh-agent'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { cleanup, harness, startTurn } from './harness.ts'
+import { cleanup, harness, mintSession, startTurn } from './harness.ts'
 import type { Harness } from './harness.ts'
 
 afterEach(cleanup)
@@ -221,8 +221,8 @@ describe('a delegated child', () => {
 
   it('ignores a parent the runtime no longer holds', async () => {
     const bench = await harness({ presets: PRESETS, default: 'shout' })
-    const orphan = bench.ctx.sessions.create(SessionId('orphan'), {
-      meta: { origin: 'subagent', parentSession: SessionId('gone'), delegationDepth: 1 },
+    const orphan = mintSession(bench.ctx, SessionId('orphan'), {
+      origin: 'subagent', parentSession: SessionId('gone'), delegationDepth: 1,
     })
     const child = { id: orphan.id, session: orphan, options: {}, model: { current: () => undefined } } as Agent
 

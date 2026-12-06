@@ -19,11 +19,13 @@ import {
   type ReasoningEffortId, createUserMessage, freezeMessage,
 } from '@deepseek-ai/dsh-llm'
 import type { MessageId, MessageSource } from '@deepseek-ai/dsh-llm'
-import { balancedForkBoundary, buildForkSeed } from '@deepseek-ai/dsh-session/fork'
+import { balancedForkBoundary } from '@deepseek-ai/dsh-session/fork'
 import { buildRewriteLog } from '@deepseek-ai/dsh-session/rewrite'
 import { rewriteFailure, toEditOp } from './rewrite-edits.ts'
-import { Session, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { SessionEvent, SessionHeader, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
+import { SessionLogOffset, SessionSeq, checkSessionLog } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, SessionHeader, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { Session as StoreSession } from '@deepseek-ai/dsh-session-store'
 import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-session-query'
 import { SessionTitleInvalidError } from '@deepseek-ai/dsh-session-title'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -305,6 +307,10 @@ export class SessionCommandController {
     if (request.origin === 'side' && source.header.origin === 'subagent') {
       throw new RemoteError('gateway/bad-request', 'a subagent Session cannot be the source of a side conversation', {})
     }
+    // Side conversations do not nest: every side conversation's source is the main conversation that lists it.
+    if (request.origin === 'side' && source.header.origin === 'side') {
+      throw new RemoteError('gateway/bad-request', 'a side conversation cannot be the source of another side conversation', {})
+    }
     const requested = atSeq ?? defaultForkBoundary(source.events)
     if (requested === undefined || source.events[requested]?.seq !== requested) {
       throw new RemoteError(
@@ -325,8 +331,6 @@ export class SessionCommandController {
         { sessionId: request.sessionId },
       )
     }
-    const seed = buildForkSeed(source.events, boundary)
-    const endSeq = SessionLogOffset(Math.min(boundary + 1, source.persistedEventCount ?? boundary + 1))
     let workspace: Workspace | undefined
     try {
       workspace = await this.forkWorkspace(source.header)
@@ -341,20 +345,19 @@ export class SessionCommandController {
     const composition = await this.agents.composeAgent(this.agents.presetForObservation(source))
     try {
       const { provider, model } = this.ctx.agentDefaultModel.currentSelection()
-      this.agents.adopt(await this.ctx.agents.create({
-        sessionId: childId,
-        seed,
-        parentSource: { sessionId: request.sessionId, endSeq },
-        inheritedEventCount: SessionLogOffset(boundary + 1),
+      const agents = this.ctx.agents
+      const child = await source.data.fork(childId, {
+        at: boundary,
         meta: {
-          ...(source.header.cwd === undefined ? {} : { cwd: source.header.cwd }),
-          isSeeded: true,
           // A side conversation records its source so the source can list its side conversations.
           ...(request.origin === 'side' ? { origin: request.origin, parentSession: request.sessionId } : {}),
           ...(composition.agentPreset === undefined
             ? {}
             : { agentPreset: composition.agentPreset }),
         },
+      })
+      this.agents.adopt(await agents.createFromData(child, {
+        mode: 'create',
         agentOptions: { provider, model },
         setup: composition.setup,
       }))
@@ -456,7 +459,10 @@ export class SessionCommandController {
         })
         const meta = { ...stored.meta, isSeeded: result.isSeeded }
         // Refuse a log the Session itself would refuse before the stored copy changes.
-        Session.create(sessionId, result.events, meta, result.inheritedEventCount, this.ctx.sessions.messageProjections)
+        StoreSession.fromData(
+          new ArraySessionData(checkSessionLog(sessionId, meta, result.events, result.inheritedEventCount, 'snapshot')),
+          { mode: 'restore', projections: this.ctx.sessions.messageProjections },
+        )
         await persistence.replace({ meta, inheritedEventCount: result.inheritedEventCount, events: result.events })
         await this.ctx.get('sessionProjectionCache')?.invalidate(sessionId)
         cursor = result.events.length - 1

@@ -12,12 +12,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { assembleContextFor } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import PromptPresetStore from '@deepseek-ai/dsh-prompt-presets'
+import { mintSession } from './harness.ts'
 
 let root: string | undefined
 let context: Context | undefined
@@ -30,7 +32,7 @@ afterEach(async () => {
 })
 
 const MODULES = new Map<string, unknown>([
-  ['@deepseek-ai/dsh-session', SessionStore],
+  ['@deepseek-ai/dsh-session-store', SessionStore],
   ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
   ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
   ['@deepseek-ai/dsh-prompt-presets', PromptPresetStore],
@@ -69,7 +71,7 @@ async function committedPrompt(ctx: Context, agent: Agent): Promise<string> {
 // No settings service: presets are this entry's own Config now, so reading
 // and applying them needs none, and these cases never write.
 const ROWS = [
-  "- name: '@deepseek-ai/dsh-session'",
+  "- name: '@deepseek-ai/dsh-session-store'",
   "- name: '@deepseek-ai/dsh-session-projection'",
 ]
 
@@ -90,7 +92,7 @@ describe('real Loader composition', () => {
       '          - kind: append',
       '            text: Answer in at most three sentences.',
     ])
-    const session = ctx.sessions.create(SessionId('loader'))
+    const session = mintSession(ctx, SessionId('loader'))
     const agent = { id: session.id, session, options: {}, model: { current: () => undefined } } as Agent
 
     expect(await committedPrompt(ctx, agent))
@@ -123,7 +125,7 @@ describe('real Loader composition', () => {
       '          - kind: replace',
       '            text: You are a calculator.',
     ])
-    const session = ctx.sessions.create(SessionId('loader-complete'))
+    const session = mintSession(ctx, SessionId('loader-complete'))
     const agent = { id: session.id, session, options: {}, model: { current: () => undefined } } as Agent
     // The deployment persona is the whole prompt until a preset says otherwise.
     expect(await committedPrompt(ctx, agent)).toBe('You are the deployment assistant.')

@@ -189,8 +189,11 @@ export class UserQuestionService extends TypertRemoteService {
       this.ctx.emit('user-questions/timed-out', agent, callId)
     } catch (error: unknown) {
       // The pending result is already committed; a failing listener cannot undo it.
-      this.ctx.logger.warn('user-questions/timed-out listener failed for %s: %s', callId,
-        error instanceof Error ? error.message : String(error))
+      // `emit()` runs every listener and throws only an AggregateError of their failures.
+      for (const failure of (error as AggregateError).errors as readonly unknown[]) {
+        this.ctx.logger.warn('user-questions/timed-out listener failed for %s: %s', callId,
+          failure instanceof Error ? failure.message : String(failure))
+      }
     }
   }
 
