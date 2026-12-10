@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { updateSettings, verifyPatch, verifyResolution } from './update-pi-ai.mjs'
+import { sharedElsewhere, updateSettings, verifyPatch, verifyResolution } from './update-pi-ai.mjs'
 
 const cli = fileURLToPath(new URL('./update-pi-ai.mjs', import.meta.url))
 const pkg = '@earendil-works/pi-ai'
@@ -132,4 +132,48 @@ test('rejects a moved second importer, changed shared transitive or unrelated lo
     change(candidate)
     assert.throws(() => verify(candidate), expected)
   }
+})
+
+test('keeps the current release-age exclusions, patch and a workspace-only Desktop decision for another consumer', () => {
+  const patch = 'patches/@earendil-works__pi-ai@1.5.0.patch'
+  const names = [pkg, '@earendil-works/pi-schema', '@earendil-works/pi-telemetry']
+  const workspace = `minimumReleaseAgeExclude:\n${names.map(name => `  - '${name}@1.5.0'\n`).join('')}`
+    + `patchedDependencies:\n  '${pkg}@1.5.0': ${patch}\n`
+  const policy = `  '${pkg}@1.5.0': { scope: 'shared', reason: 'Replay.' },\n  '${pkg}@^1.5.0': '1.5.0',\n`
+  const carried = updateSettings(workspace, policy, { current: '1.5.0', target: '1.6.0', patch, retain: true })
+  for (const name of names) {
+    assert.ok(carried.workspace.includes(`  - '${name}@1.5.0'\n  - '${name}@1.6.0'\n`))
+  }
+  assert.ok(carried.workspace.includes(`  '${pkg}@1.5.0': ${patch}\n  '${pkg}@1.6.0': ${patch}\n`))
+  assert.match(carried.policy, new RegExp(`'${pkg}@1\\.5\\.0': \\{ scope: 'workspace-only'`, 'u'))
+  assert.ok(carried.policy.includes(`  '${pkg}@1.6.0': { scope: 'shared', reason: 'Replay.' },\n`))
+  assert.ok(carried.policy.includes(`'${pkg}@^1.6.0': '1.6.0'`))
+})
+
+function sharedLock(version) {
+  const candidate = lock(version, 'carry')
+  const oarRef = '1.5.0(patch_hash=carry)(shared@1.0.0)'
+  candidate.patchedDependencies[`${pkg}@1.5.0`] = 'carry'
+  candidate.importers[oar].dependencies[pkg] = { specifier: '^1.5.0', version: oarRef }
+  candidate.packages[`${pkg}@1.5.0`] = { resolution: { integrity: '1.5.0' } }
+  candidate.packages['private-sdk@1.5.0'] = {}
+  candidate.snapshots[`${pkg}@${oarRef}`] = { dependencies: { 'private-sdk': '1.5.0' }, optionalDependencies: { shared: '1.0.0' } }
+  candidate.snapshots['private-sdk@1.5.0'] = {}
+  return candidate
+}
+
+test('detects another consumer of the patched current release', () => {
+  assert.equal(sharedElsewhere(lock('1.5.0', 'carry'), '1.5.0', 'carry'), false)
+  assert.equal(sharedElsewhere(sharedLock('1.5.0'), '1.5.0', 'carry'), true)
+  const transitive = lock('1.5.0', 'carry')
+  transitive.snapshots['agent-core@1.0.0'] = { dependencies: { [pkg]: '1.5.0(patch_hash=carry)(shared@1.0.0)' } }
+  assert.equal(sharedElsewhere(transitive, '1.5.0', 'carry'), true)
+})
+
+test('allows the update when another consumer keeps the patched current release', () => {
+  const options = { current: '1.5.0', target: '1.6.0', hash: 'carry', integrity: '1.6.0' }
+  verifyResolution(sharedLock('1.5.0'), sharedLock('1.6.0'), { ...options, retain: true })
+  const unpatched = sharedLock('1.6.0')
+  delete unpatched.patchedDependencies[`${pkg}@1.5.0`]
+  assert.throws(() => verifyResolution(sharedLock('1.5.0'), unpatched, { ...options, retain: true }), /patchedDependencies/u)
 })

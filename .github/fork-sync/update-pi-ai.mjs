@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from 'node:util'
 
 const pkg = '@earendil-works/pi-ai'
 const companions = ['@earendil-works/pi-schema', '@earendil-works/pi-telemetry']
+const retainedReason = 'Another workspace package pins this release and embeds its patched copy in that bundle.'
 const adapter = 'packages/llm/llm-pi-ai'
 const manifestPath = `${adapter}/package.json`
 const workspacePath = 'pnpm-workspace.yaml'
@@ -51,19 +52,47 @@ export function verifyPatch(directory, patch) {
   if (!forward || reverse) throw new Error(`Patch drift in ${patch}. Review the hunks against the published release.`)
 }
 
-/** Update only the adapter's exact release-age exclusions, patch registration and Desktop override. */
-export function updateSettings(workspace, policy, { current, target, patch }) {
+/**
+ * Update only the adapter's exact release-age exclusions, patch registration and Desktop override.
+ * With `retain`, another workspace consumer still resolves the current release, so its exclusions and
+ * patch registration stay and its Desktop decision becomes workspace-only.
+ */
+export function updateSettings(workspace, policy, { current, target, patch, retain = false }) {
   const oldSpec = `${pkg}@${current}`
   const newSpec = `${pkg}@${target}`
   for (const name of [pkg, ...companions]) {
-    workspace = replaceOnce(workspace, `  - '${name}@${current}'\n`, `  - '${name}@${target}'\n`)
+    const line = `  - '${name}@${current}'\n`
+    workspace = replaceOnce(workspace, line, `${retain ? line : ''}  - '${name}@${target}'\n`)
   }
-  workspace = replaceOnce(workspace, `  '${oldSpec}': ${patch}\n`, `  '${newSpec}': ${patch}\n`)
-  policy = replaceOnce(policy, `  '${oldSpec}': { scope: 'shared',`, `  '${newSpec}': { scope: 'shared',`)
+  const registration = `  '${oldSpec}': ${patch}\n`
+  workspace = replaceOnce(workspace, registration, `${retain ? registration : ''}  '${newSpec}': ${patch}\n`)
+  const retained = retain ? `  '${oldSpec}': { scope: 'workspace-only', reason: '${retainedReason}' },\n` : ''
+  policy = replaceOnce(policy, `  '${oldSpec}': { scope: 'shared',`, `${retained}  '${newSpec}': { scope: 'shared',`)
   policy = replaceOnce(policy, `'${pkg}@^${current}': '${current}'`, `'${pkg}@^${target}': '${target}'`)
   policy = policy.replace(`// The provider declares ^${current}; its patch is qualified against ${current}.`,
     '// Pin Desktop to the workspace adapter\'s reviewed pi-ai release.')
   return { workspace, policy }
+}
+
+/**
+ * Report whether a lock entry other than the adapter's own edge resolves the patched current release.
+ * @param lock Parsed lockfile before the update.
+ * @param version Current adapter release.
+ * @param hash Workspace patch hash of the current release.
+ * @returns True when the current patch registration must stay for another consumer, such as OAR.
+ */
+export function sharedElsewhere(lock, version, hash) {
+  const prefix = `${version}(patch_hash=${hash})`
+  const refs = []
+  for (const [path, importer] of Object.entries(lock.importers)) {
+    for (const deps of [importer.dependencies, importer.devDependencies, importer.optionalDependencies]) {
+      if (deps?.[pkg] && !(path === adapter && deps === importer.dependencies)) refs.push(deps[pkg].version)
+    }
+  }
+  for (const node of Object.values(lock.snapshots)) {
+    for (const deps of [node.dependencies, node.optionalDependencies]) if (deps?.[pkg]) refs.push(deps[pkg])
+  }
+  return refs.some(ref => ref.startsWith(prefix))
 }
 
 function packageSnapshot(lock, version, hash) {
@@ -91,10 +120,10 @@ function closure(lock, roots) {
 }
 
 /** Keep every lock entry except packages reached exclusively through the adapter's pi-ai edge. */
-function independentPins(lock, version, hash) {
+function independentPins(lock, version, hash, keepRegistration) {
   const id = packageSnapshot(lock, version, hash)
   delete lock.importers[adapter].dependencies[pkg]
-  delete lock.patchedDependencies[`${pkg}@${version}`]
+  if (!keepRegistration) delete lock.patchedDependencies[`${pkg}@${version}`]
   const roots = []
   for (const importer of Object.values(lock.importers)) {
     for (const [name, entry] of Object.entries({ ...importer.dependencies, ...importer.devDependencies, ...importer.optionalDependencies })) {
@@ -112,11 +141,11 @@ function independentPins(lock, version, hash) {
 }
 
 /** Consume two parsed lockfiles and reject changes outside the upgraded package's dependencies. */
-export function verifyResolution(before, after, { current, target, hash, integrity }) {
+export function verifyResolution(before, after, { current, target, hash, integrity, retain = false }) {
   const release = after.packages[`${pkg}@${target}`]
   if (release?.resolution?.integrity !== integrity) throw new Error(`Resolved tarball differs from npm pack for ${pkg}@${target}`)
-  independentPins(before, current, hash)
-  independentPins(after, target, hash)
+  independentPins(before, current, hash, retain)
+  independentPins(after, target, hash, false)
   for (const section of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (isDeepStrictEqual(before[section], after[section])) continue
     const changed = [...new Set([...Object.keys(before[section] ?? {}), ...Object.keys(after[section] ?? {})])]
@@ -163,8 +192,13 @@ function update(target) {
     if (!patch) throw new Error(`Missing workspace patch for ${pkg}@${current}. Review its Desktop patch policy.`)
     verifyPatch(unpacked, patch)
     const hash = createHash('sha256').update(readFileSync(patch)).digest('hex')
+    // Parsing the lockfile needs the workspace's js-yaml.
+    runPnpm('install', '--frozen-lockfile')
+    const yaml = createRequire(resolve('package.json'))('js-yaml')
+    const retain = sharedElsewhere(yaml.load(files.get(lockPath)), current, hash)
+    if (retain) console.log(`Keeping the ${pkg}@${current} patch for the other workspace consumers that pin it.`)
     const { workspace, policy } = updateSettings(files.get(workspacePath), files.get(policyPath), {
-      current, target, patch: relative(process.cwd(), patch),
+      current, target, patch: relative(process.cwd(), patch), retain,
     })
     const nextManifest = replaceOnce(manifest, `"${pkg}": "^${current}"`, `"${pkg}": "^${target}"`)
     console.log(`Updating ${pkg} from ${current} to ${target} with ${relative(process.cwd(), patch)}.`)
@@ -174,8 +208,7 @@ function update(target) {
     writeFileSync(policyPath, policy)
     runPnpm('--filter', `./${adapter}`, 'install', '--lockfile-only', '--no-frozen-lockfile', '--config.resolution-mode=lowest-direct')
     runPnpm('install', '--frozen-lockfile')
-    const yaml = createRequire(resolve('package.json'))('js-yaml')
-    verifyResolution(yaml.load(files.get(lockPath)), yaml.load(readFileSync(lockPath, 'utf8')), { current, target, hash, integrity })
+    verifyResolution(yaml.load(files.get(lockPath)), yaml.load(readFileSync(lockPath, 'utf8')), { current, target, hash, integrity, retain })
     if (readFileSync(workspacePath, 'utf8') !== workspace || readFileSync(manifestPath, 'utf8') !== nextManifest) {
       throw new Error('pnpm changed additional workspace settings or adapter requirements')
     }
