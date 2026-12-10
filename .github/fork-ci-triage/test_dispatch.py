@@ -99,6 +99,12 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(closed["state"], "closed")
         self.assertIn(dispatch.HUMAN_LABEL, closed["labels"])
 
+    def test_api_errors_report_their_type_and_message(self):
+        body = b'{"type": "error", "error": {"type": "invalid_request_error", "message": "Routine is paused"}}'
+        self.assertEqual(dispatch.error_message(body), "invalid_request_error: Routine is paused")
+        self.assertEqual(dispatch.error_message(b"<html>Bad</html>"), "<html>Bad</html>")
+        self.assertEqual(dispatch.error_message(b""), "empty response body")
+
 
 if __name__ == "__main__":
     unittest.main()
