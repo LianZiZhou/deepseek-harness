@@ -26,6 +26,10 @@ const SUPPLEMENTS: Readonly<Record<string, { baseURLEnv: readonly string[] }>> =
   'google-vertex': { baseURLEnv: ['GOOGLE_CLOUD_PROJECT', 'GCLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION'] },
 }
 
+// BuiltinProvider ids that builtinProviders() leaves out because the provider
+// needs an application-supplied client; the adapter does not serve them.
+const APP_CLIENT_PROVIDERS: readonly string[] = ['google-ai-ultra']
+
 /** Insert newly discovered names after their predecessor in the resolver. */
 function merge(into: string[], sequence: readonly string[]): void {
   for (const [index, name] of sequence.entries()) {
@@ -92,6 +96,7 @@ export async function resolverEnv(provider: Provider): Promise<string[]> {
 export async function generateProviderData(providers: readonly Provider[] = builtinProviders()): Promise<Record<string, ProviderData>> {
   const data: Record<string, ProviderData> = {}
   for (const provider of providers) {
+    if (APP_CLIENT_PROVIDERS.includes(provider.id)) throw new Error(`${provider.id}: builtinProviders() now constructs it; remove it from APP_CLIENT_PROVIDERS`)
     let env: readonly string[]
     try { env = await resolverEnv(provider) }
     catch (error) {
@@ -130,7 +135,8 @@ export async function syncProviderData(check: boolean, cached = false): Promise<
     + "import type { LlmConfigurableProvider } from '@deepseek-ai/dsh-llm'\n\n"
     + "type ProviderData = Pick<LlmConfigurableProvider, 'defaultBaseURL' | 'baseURLEnv'> & { env: readonly string[] }\n\n"
     + '/** Catalog endpoints and environment names; no credentials are evaluated at runtime. */\n'
-    + 'export const PROVIDER_DATA: Record<BuiltinProvider, ProviderData> & Partial<Record<string, ProviderData>> = {\n'
+    + `export const PROVIDER_DATA: Record<Exclude<BuiltinProvider, ${APP_CLIENT_PROVIDERS.map(quote).join(' | ')}>, ProviderData>`
+    + ' & Partial<Record<string, ProviderData>> = {\n'
     + Object.entries(await generateProviderData()).map(([id, data]) => {
       const fields = [`env: [${data.env.map(quote).join(', ')}]`,
         ...data.defaultBaseURL === undefined ? [] : [`defaultBaseURL: ${quote(data.defaultBaseURL)}`],
