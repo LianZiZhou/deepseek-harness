@@ -8,7 +8,7 @@
 
 1. An open issue labelled `ci-triage` is the lock. While one is open, the failure is added to it as a comment and no session starts.
 2. Each workflow may start at most `CI_TRIAGE_DAILY_LIMIT` sessions (default 2) in 24 hours. A failure over the limit goes to an open `needs-human` issue for that workflow instead.
-3. Otherwise it opens a `ci-triage` lock issue and calls the scheduled task's API trigger. The fire payload is JSON with `repository`, `lock_issue`, `run_id`, `run_attempt`, `workflow` and `summary`. If the call fails, the lock issue is closed with `needs-human` and the dispatch job fails.
+3. Otherwise it opens a `ci-triage` lock issue and calls the scheduled task's API trigger. The fire payload is JSON with `repository`, `lock_issue`, `run_id`, `run_attempt`, `workflow` and `summary`. If the call fails, the lock issue gets a comment with the HTTP status and the API error type and message, is closed with `needs-human`, and the dispatch job fails.
 
 Configure two Actions secrets: `CI_TRIAGE_FIRE_URL`, the API trigger's fire URL, and `CI_TRIAGE_FIRE_TOKEN`, its token. A missing secret fails the dispatch job before any issue opens. Run the tests with `python3 -B -m unittest discover -s .github/fork-ci-triage`.
 

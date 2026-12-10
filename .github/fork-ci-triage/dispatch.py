@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
 LOCK_LABEL = "ci-triage"
@@ -75,8 +76,20 @@ def fire(url, token, text):
         "anthropic-beta": "experimental-cc-routine-2026-04-01",
         "Content-Type": "application/json",
     })
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return json.loads(response.read())
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"HTTP {error.code}: {error_message(error.read())}") from error
+
+
+def error_message(body):
+    """Return the API error's type and message, or the first 500 bytes of a body without one."""
+    try:
+        detail = json.loads(body)["error"]
+        return f"{detail['type']}: {detail['message']}"
+    except (ValueError, KeyError, TypeError):
+        return body[:500].decode(errors="replace") or "empty response body"
 
 
 def dispatch(repo, run, jobs, limit, fire_url, fire_token, now, api=gh, post=fire):
