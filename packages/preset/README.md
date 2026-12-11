@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This group declares Agent capabilities through ordinary Cordis configuration and manages selection and runtime revisions. The Host shares the Agent loop; each Agent sees the tools, prompts and skills of its selected revision.
+This group declares Agent capabilities through ordinary Cordis configuration and manages selection and runtime revisions. The Host shares the Agent loop; each Agent sees the tools, prompts and skills of its selected revision. `prompt-presets` adds the user's own ordered transforms over the assembled system prompt, chosen per session and switchable at any time.
 
 ## Table of Contents
 
@@ -25,12 +25,14 @@ This group declares Agent capabilities through ordinary Cordis configuration and
 | [agent-preset-registry](agent-preset-registry/README.md) | Selection, revision retention and profile editing | `ctx.agentPresets` |
 | [agent-preset](agent-preset/README.md) | Declarative child plugins and metadata | — |
 | [persona](persona/README.md) | Composable Agent persona | — |
+| [prompt-presets](prompt-presets/README.md) | User-owned system-prompt transforms, per session | `ctx.promptPresets` |
 
 <a id="related-documentation"></a>
 ## Related documentation
 
 - [Scope](../../docs/subsystems/scope.md)
 - [Cordis](../../docs/cordis-primer.md)
+- [Prompt presets](../../docs/subsystems/prompt-presets.md)
 - [Agent preset](../../.agents/notes/implemented/architecture/2026-09-18-declarative-agent-presets.md)
 
 <a id="dev-note"></a>

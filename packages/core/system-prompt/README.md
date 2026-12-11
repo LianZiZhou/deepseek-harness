@@ -73,7 +73,7 @@ ctx.systemPrompt.section({
 
 A tool section that must disappear while its tool is unavailable is the tool definition's `guidance`, which `ctx.tools.register()` registers with the tool and renders only while the viewing scope's registrations resolve the definition ([tools](../tools/README.md#register-a-tool)); a section registered with `section()` stays when its tool is restricted. Adding new tool guidance is discouraged: describe a tool in its schema ([rationale](../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.md)). A provider that adds a tool to individual Agents chooses the section's per-Agent text from its own registry.
 
-Set `interpolate: false` on a section or dynamic context to preserve its text literally, including `{{…}}` groups in generated tool documentation or directory names. Other contributions interpolate variables by default.
+Set `interpolate: false` on a section or dynamic context to preserve its text literally, including `{{…}}` groups in generated tool documentation or directory names. Other contributions interpolate variables by default. `renderPromptSection(section, variables, onVariable)` uses the same renderer. Its optional callback reports the UTF-16 range and original placeholder for each non-empty expansion, never for a matching literal.
 
 `refreshContext(assembly, context)` refreshes registered runtime facts after pre-step and route preparation. It preserves accepted sections, tools, variables, and contexts contributed only by the assembly waterfall, applies current optional-context suppression, and restores missing required entries. Put changing facts in context providers; registered context text is read again before admission.
 
@@ -108,6 +108,19 @@ Tool-schema providers are evaluated per assembly and contribute the model-visibl
 
 `suppressRuntimeContext()` removes optional dynamic context for the calling scope without disabling the owning services. Contributions marked `required` remain visible. Multiple suppressors compose; optional context returns when none remains.
 
+### Take the last word
+
+`finalize()` runs after the assembly waterfall, complete-section restoration, and runtime-context suppression. It receives a `PromptDraft`. The registry derives system updates from the returned presentation. Return a new sections array to publish a complete replacement in that array’s order. Register at most one finalizer per layer. A scoped finalizer shadows the global one.
+
+Reserve it for a deployment-authored override that must have the last word, such as a user-controlled prompt override. Ordinary contributions register a section, which composes with every other section instead of replacing the result of all of them. A finalizer owns preserving `tools`, `contexts`, and `variables`, and owns the validity of the sections it emits: the invariant companion validates the waterfall's result, which the finalizer runs after.
+
+```text
+ctx.systemPrompt.finalize(assembly => ({
+  ...assembly,
+  sections: assembly.sections.filter(section => section.name !== 'tool:bash'),
+}))
+```
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -120,7 +133,7 @@ This section explains how the package realizes the behavior above; the observabl
 
 ### Design concept
 
-The package is a registry plus a cooperative assembly pipeline. One `assemble()` call merges the global layer with the requested scope's layer, detaches tool parameters, canonicalizes section order by number and then name, runs the scope-filtered `system-prompt/assemble` waterfall, restores an effective complete section as the sole prompt section, and applies any active runtime-context suppressor. Sections and dynamic contexts are separate inputs: sections become prompt text, while contexts become sourced user-role snapshots in model history under the loop. Tool schemas are part of the assembly by design — "what the model is told it can do" is one coherent thing, even though adapters transmit schemas as a separate wire field.
+The package is a registry plus a cooperative assembly pipeline. One `assemble()` call merges the global layer with the requested scope's layer, detaches tool parameters, canonicalizes section order by number and then name, runs the scope-filtered `system-prompt/assemble` waterfall, restores an effective complete section as the sole prompt section, applies any active runtime-context suppressor, and hands the result to the resolved final override when one is registered. Sections and dynamic contexts are separate inputs: sections become prompt text, while contexts become sourced user-role snapshots in model history under the loop. Tool schemas are part of the assembly by design — "what the model is told it can do" is one coherent thing, even though adapters transmit schemas as a separate wire field.
 
 ### Source map
 
@@ -158,6 +171,7 @@ The package-level contract is enough for most consumers; read these when you nee
 - [System-prompt subsystem](../../../docs/subsystems/system-prompt.md) — the exact cross-package types and generated service API.
 - [tools package](../tools/README.md) — the tool registry whose schemas flow into assembly.
 - [Prompt variables Agent Note](../../../.agents/notes/implemented/architecture/2026-07-05-prompt-variables-and-tool-guidance-ownership.md) — who owns which prompt facts.
+- [Final override Agent Note](../../../.agents/notes/implemented/architecture/2026-09-18-prompt-final-override.md) — why one contribution may have the last word, and why it is single-owner.
 - [First-party prompt order Agent Note](../../../.agents/notes/archived/architecture/2026-08-25-sparse-first-party-prompt-section-orders.md) — the sparse named order allocation.
 - [Core group map](../README.md) — how the core packages compose.
 
@@ -170,7 +184,7 @@ The package-level contract is enough for most consumers; read these when you nee
 
 #### What the model sees
 
-The first accepted assembly commits an initial `system/message` before user messages, including when every section is empty. Nonempty sections supply its text; an empty head remains in the log and surface but contributes no model-request message. Rejected assemblies and cancellation before commitment write no system head. Later admissions append changed text or order, with an optional `replacement` notice before new text. Omitting the notice names the replaced section; an empty notice suppresses that prefix. An explicitly empty text update uses its replacement notice, or a default retraction if none is supplied. A source sends its retirement notice only after every visible registration is disposed and only if previously committed in that Session, then leaves the committed projection. At the next accepted request after compaction, assembly evaluates active sources again and commits their current instructions at the head, including changes since the last ordinary admission. Runtime context remains a separate sourced user-role snapshot.
+The first accepted assembly commits an initial `system/message` before user messages, including when every section is empty. Nonempty sections supply its text; an empty head remains in the log and surface but contributes no model-request message. Rejected assemblies and cancellation before commitment write no system head. Later admissions append changed text or order, with an optional `replacement` notice before new text. Omitting the notice names the replaced section; an empty notice suppresses that prefix. An explicitly empty text update uses its replacement notice, or a default retraction if none is supplied. A source sends its retirement notice only after every visible registration is disposed and only if previously committed in that Session, then leaves the committed projection. At the next accepted request after compaction, assembly evaluates active sources again and commits their current instructions at the head, including changes since the last ordinary admission. Runtime context remains a separate sourced user-role snapshot. A finalizer that returns a new sections array publishes a complete replacement in that array’s order. Later changes retain every section in the replacement, and ending the override restores the currently registered sections.
 
 ##### Harness identity
 

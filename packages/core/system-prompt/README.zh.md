@@ -73,7 +73,7 @@ ctx.systemPrompt.section({
 
 在工具不可用时必须消失的工具段就是工具定义中的 `guidance`，`ctx.tools.register()` 把它与工具一起注册，并且只有当查看方作用域的注册项解析出该定义时才渲染它（[tools](../tools/README.zh.md#register-a-tool)）；通过 `section()` 注册的段在其工具受限时仍会保留。新增工具使用指引不被鼓励：在工具自身的 schema 中描述它（[理由](../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.zh.md)）。为单个 Agent 添加工具的提供方依据自己的注册表，为该段选择按 Agent 区分的文本。
 
-在段或动态上下文上设置 `interpolate: false` 可原样保留文本，包括生成的工具文档或目录名中的 `{{…}}` 组。其他贡献默认执行变量插值。
+在段或动态上下文上设置 `interpolate: false` 可原样保留文本，包括生成的工具文档或目录名中的 `{{…}}` 组。其他贡献默认执行变量插值。`renderPromptSection(section, variables, onVariable)` 使用相同的渲染器；可选回调报告实际展开的非空值在结果中的 UTF-16 起止偏移和原始占位符，不会将相同的字面文本标为变量。
 
 `refreshContext(assembly, context)` 在 pre-step 与路由准备之后刷新已注册的运行时事实。它保留已接纳的段、工具、变量及仅由组装 waterfall 添加的上下文，应用当前的可选上下文抑制，并恢复缺失的必需条目。将变化的事实放在上下文 provider 中；已注册上下文的文本会在准入前再次读取。
 
@@ -108,6 +108,19 @@ ctx.systemPrompt.variable('response_language', () => 'English')
 
 `suppressRuntimeContext()` 移除调用作用域的可选动态上下文，但不禁用拥有这些事实的服务。标记为 `required` 的贡献仍然可见。多个抑制器独立组合；不再存在抑制器时，可选上下文恢复。
 
+### 取得最终决定权
+
+`finalize()` 在组装 waterfall（瀑布流）、完整段落恢复和运行时上下文抑制之后运行。它接收 `PromptDraft`。注册表根据返回的呈现内容生成系统更新。返回新的段落数组，以数组顺序提交完整替换。每层最多注册一个最终覆盖方。作用域内的覆盖方会遮蔽全局覆盖方。
+
+它面向必须拥有最终决定权的部署方自有覆盖，例如用户可控的提示词覆盖；普通贡献应注册段落，与其余一切组合，而不是替换掉全部结果。finalizer（最终覆盖方）负责保留 `tools`、`contexts` 与 `variables`，并对自己产出的段落的有效性负责：invariant（不变式）伴生包校验的是 waterfall 的结果，而 finalizer 在其之后运行。
+
+```text
+ctx.systemPrompt.finalize(assembly => ({
+  ...assembly,
+  sections: assembly.sections.filter(section => section.name !== 'tool:bash'),
+}))
+```
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -120,7 +133,7 @@ ctx.systemPrompt.variable('response_language', () => 'English')
 
 ### 设计理念
 
-该包是一个注册表加一条协作式组装流水线。一次 `assemble()` 调用把全局层与所请求作用域的层合并，分离工具参数，先按数值再按名称规范化段顺序，运行按作用域筛选的 `system-prompt/assemble` waterfall，把有效的 complete 段恢复为唯一的提示词段，并实施任何当前生效的运行时上下文抑制器。段与动态上下文是独立的输入：段成为提示词文本，而上下文在循环下成为模型历史中带来源的 user 角色快照。工具 schema 按设计属于组装结果——「模型获知自己能做什么」是一个连贯整体，尽管适配器把 schema 作为独立 wire 字段传输。
+该包是一个注册表加一条协作式组装流水线。一次 `assemble()` 调用把全局层与所请求作用域的层合并，分离工具参数，先按数值再按名称规范化段顺序，运行按作用域筛选的 `system-prompt/assemble` waterfall，把有效的 complete 段恢复为唯一的提示词段，实施任何当前生效的运行时上下文抑制器，并在注册了最终覆盖时把结果交给解析出的那一个。段与动态上下文是独立的输入：段成为提示词文本，而上下文在循环下成为模型历史中带来源的 user 角色快照。工具 schema 按设计属于组装结果——「模型获知自己能做什么」是一个连贯整体，尽管适配器把 schema 作为独立 wire 字段传输。
 
 ### 源码地图
 
@@ -158,6 +171,7 @@ ctx.systemPrompt.variable('response_language', () => 'English')
 - [系统提示词子系统](../../../docs/subsystems/system-prompt.zh.md)——确切的跨包类型与生成的服务 API。
 - [tools 包](../tools/README.zh.md)——其 schema 流入组装的工具注册表。
 - [提示词变量 Agent Note](../../../.agents/notes/implemented/architecture/2026-07-05-prompt-variables-and-tool-guidance-ownership.zh.md)——哪些提示词事实归谁所有。
+- [最终覆盖 Agent Note](../../../.agents/notes/implemented/architecture/2026-09-18-prompt-final-override.zh.md)——为什么允许一份贡献拥有最终决定权，以及为什么它是单一所有者。
 - [第一方提示词顺序 Agent Note](../../../.agents/notes/archived/architecture/2026-08-25-sparse-first-party-prompt-section-orders.md)——稀疏具名顺序分配。
 - [core 分组地图](../README.zh.md)——core 各包如何组合。
 
@@ -170,7 +184,7 @@ ctx.systemPrompt.variable('response_language', () => 'English')
 
 #### 模型看到什么
 
-首次接受的组装会在用户消息之前提交初始 `system/message`，即使所有段都为空。非空段提供其文本；空头节点保留在日志和表层中，但不产生模型请求消息。被拒绝的组装或提交前取消都不会写入系统头节点。后续准入追加文本或顺序变化的段，可在新文本前附上 `replacement` 通知。省略通知时会指出被替换的段；空通知省略此前缀。显式空文本更新使用其替换通知；未提供时使用默认撤回通知。只有所有可见注册均已释放，且此前已向该 Session 提交过来源时，才会发送退役通知，随后移出已提交投影。压缩后的下一次请求被接受时，组装重新求值活跃来源，在头节点提交当前指令，包括上次普通准入后的变更。运行时上下文仍是独立的带来源用户角色快照。
+首次接受的组装会在用户消息之前提交初始 `system/message`，即使所有段都为空。非空段提供其文本；空头节点保留在日志和表层中，但不产生模型请求消息。被拒绝的组装或提交前取消都不会写入系统头节点。后续准入追加文本或顺序变化的段，可在新文本前附上 `replacement` 通知。省略通知时会指出被替换的段；空通知省略此前缀。显式空文本更新使用其替换通知；未提供时使用默认撤回通知。只有所有可见注册均已释放，且此前已向该 Session 提交过来源时，才会发送退役通知，随后移出已提交投影。压缩后的下一次请求被接受时，组装重新求值活跃来源，在头节点提交当前指令，包括上次普通准入后的变更。运行时上下文仍是独立的带来源用户角色快照。 最终覆盖方返回新的段落数组时，系统按数组顺序提交完整替换。之后的变更保留替换中的全部段落。覆盖结束时，系统恢复当前注册的段落。
 
 ##### harness 身份
 

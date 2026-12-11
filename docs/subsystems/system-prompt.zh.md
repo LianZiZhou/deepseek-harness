@@ -8,7 +8,7 @@
 
 ## 组装上下文
 
-`AssembleContext` 标识一次组装的作用域及可选接收 Session。传入 Session 时，组装结果的 `systemUpdates()` 在调用时将捕获的段与该 Session 的已提交状态比较；未传入时，它不返回写入。该上下文可合并扩展：`dsh-agent` 添加可选字段 `agent` 和 `modelSelection`。`assembleContextFor(agent, signal)` 提供 agent、Session、作用域与信号；循环添加重试期间保留的模型选择，省略推理强度时使用适配器默认值。
+`AssembleContext` 标识一次组装的作用域及可选接收 Session。传入 Session 时，组装结果的 `systemUpdates()` 在调用时将捕获的段与该 Session 的已提交状态比较；未传入时，它不返回写入。该上下文可合并扩展：`dsh-agent` 添加可选字段 `agent` 和 `modelSelection`。`assembleContextFor(agent, signal)` 提供 agent、Session、作用域与信号；循环添加重试期间保留的模型选择，省略推理强度时使用适配器默认值。 预览渲染相同的输入，不返回系统消息写入。
 
 ```ts type-equiv
 /** Merge-extensible context for one prompt assembly. */
@@ -22,6 +22,14 @@ interface AssembleContext {
   scope?: ScopeKey
   /** Explicit control signal for the turn that requested this assembly, when any. */
   signal?: AbortSignal
+  /**
+   * Marks a what-if assembly that no live request will use. Listeners that
+   * record per-agent state from their `system-prompt/assemble` position skip
+   * that write when it is true, so previewing cannot disturb a concurrent
+   * step; they still return their normal transformed assembly, so the preview
+   * sees the same sections, tools, and variables a real step would.
+   */
+  preview?: boolean
 }
 ```
 
@@ -45,7 +53,7 @@ interface ToolProviderResult {
 
 导出的 `PERSONA_PREFIX_SECTION`（`deployment:persona-prefix`）与 `PERSONA_SUFFIX_SECTION`（`deployment:persona-suffix`）为普通段命名，其部署默认值由系统服务注册。插件通过 `section()` 覆盖任一名称；前缀注册可携带完整模式。它们对应的 `PromptSectionOrderName` 项为 `DEPLOYMENT_PERSONA_PREFIX` 与 `DEPLOYMENT_PERSONA_SUFFIX`；[包 README](../../packages/core/system-prompt/README.zh.md#configure-the-prompt) 规定位置与模板配置。
 
-`PromptSection` 注册文本以及可选的替换和退役通知。同名来源由最近作用域覆盖；同一作用域内，最后一个活跃注册生效。`AssembledSection` 在已求值文本之外保留 `name` 与 `order`；`PromptAssembly` 在 waterfall 的 `PromptPresentation` 上添加提供方拥有的工具和 `systemUpdates()`。返回的每个 `SystemUpdate` 包含一条系统消息及其 surface 意图：普通增量为追加，重建则先清空后续系统节点，再以一份完整提示词替换头节点。比较使用捕获的来源状态与调用时该 Session 的已提交文本。Cordis 清理移除一个注册；组装只为已提交且不再有可见注册的名称选择退役。提交退役后，该名称从最新投影移除。压缩后，下一次模型尝试根据捕获的来源提交完整重置，作为后续比较的基线。[包 README](../../packages/core/system-prompt/README.zh.md) 规定时序、纯段内容块元数据与重建语义。
+`PromptSection` 注册文本以及可选的替换和退役通知。同名来源由最近作用域覆盖；同一作用域内，最后一个活跃注册生效。`AssembledSection` 在已求值文本之外保留 `name` 与 `order`；`PromptAssembly` 在 waterfall 的 `PromptPresentation` 上添加提供方拥有的工具和 `systemUpdates()`。返回的每个 `SystemUpdate` 包含一条系统消息及其 surface 意图：普通增量为追加，重建则先清空后续系统节点，再以一份完整提示词替换头节点。比较使用捕获的来源状态与调用时该 Session 的已提交文本。Cordis 清理移除一个注册；组装只为已提交且不再有可见注册的名称选择退役。提交退役后，该名称从最新投影移除。压缩后，下一次模型尝试根据捕获的来源提交完整重置，作为后续比较的基线。[包 README](../../packages/core/system-prompt/README.zh.md) 规定时序、纯段内容块元数据与重建语义。 已注册的最终覆盖方可以按选定的段落顺序提供完整替换。
 
 ```ts type-equiv
 /** One contributed section of the system prompt (registry input). */
@@ -119,6 +127,33 @@ interface AssembledContext {
   /** Whether to interpolate prompt variables. Defaults to true; false preserves literal text. */
   interpolate?: boolean
 }
+```
+
+<a id="final-override"></a>
+
+## 最终覆盖
+
+`PromptFinalizer` 在组装 waterfall、完整段落恢复和运行时上下文抑制之后接收 `PromptDraft`。注册表根据返回的呈现内容生成系统消息写入。返回新的段落数组，以数组顺序替换此前的指令。每层最多注册一个最终覆盖方。作用域内的覆盖方会遮蔽全局覆盖方。除非覆盖方负责修改相关数据，否则保留 `tools`、`contexts` 和 `variables`。
+
+```ts type-equiv
+/**
+ * The last word on one assembly's content.
+ *
+ * It receives the assembly every other input has already produced — the
+ * waterfall's result with any complete section restored and any runtime-context
+ * suppression applied — and what it returns is what {@link SystemPrompt.assemble}
+ * returns. Preserving `tools`, `contexts`, and `variables` is the provider's
+ * obligation. To replace the prompt, return a new sections array in the intended
+ * order. The service admits it as a complete prompt so omitted instructions are
+ * superseded in the Session.
+ * @param assembly - the presentation and ordered tool declarations.
+ * @param context - the context for this assembly.
+ * @returns the final presentation and tool declarations.
+ */
+type PromptFinalizer = (
+  assembly: PromptDraft,
+  context: AssembleContext,
+) => PromptDraft | Promise<PromptDraft>
 ```
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
@@ -195,6 +230,22 @@ tools(provider: (context: AssembleContext) => ToolProviderResult): () => void
 variable(name: string, provider: (context: AssembleContext) => string | undefined): () => void
 
 /**
+ * Register the final override for the calling context's scope. It runs last,
+ * after the assembly waterfall, after an effective complete section has been
+ * restored, and after runtime-context suppression. {@link assemble} derives
+ * system writes from its returned presentation. A scoped override shadows a global one, and a
+ * second registration in the same layer throws. Registration and disposal
+ * emit `system-prompt/change`.
+ *
+ * Reserve it for a deployment-authored override that must have the last word.
+ * Ordinary contributions register a {@link section}, which composes with
+ * every other section instead of replacing the result of all of them.
+ * @param finalizer - evaluated for each assembly of a participating scope.
+ * @returns the exact Cordis effect disposer.
+ */
+finalize(finalizer: PromptFinalizer): () => void
+
+/**
  * Refresh accepted registered runtime facts for request admission. Contexts
  * added only by the assembly waterfall retain their accepted values. Current
  * suppression removes optional contexts, and missing required registrations
@@ -209,15 +260,23 @@ refreshContext(assembly: PromptAssembly, context: AssembleContext = {}): PromptA
 /**
  * Assemble global and scoped providers, detach tool parameters, apply
  * canonical ordering, then run the presentation waterfall. Scoped variables
- * shadow globals; section IDs have one effective owner. The waterfall's text is authoritative except
- * that an effective complete section is restored afterwards as the sole
- * prompt section; tool declarations stay provider-owned. Section text and
- * lifecycle are fixed here; `systemUpdates()` compares them with committed state later.
+ * shadow globals. The method restores an effective complete section after the
+ * waterfall and applies the registered {@link finalize} override.
+ * `systemUpdates()` compares the captured result with committed sections.
  * @param context - the optional scope, model step, and plugin-defined assembly fields.
- * @returns the post-waterfall presentation and the system updates for the supplied Session.
+ * @returns the finalized presentation, tool declarations, and system updates.
  */
 async assemble(context: AssembleContext = {}): Promise<PromptAssembly>
+
+/**
+ * Invalidate a Session's frozen system-prompt snapshot so the next step
+ * re-admits current prompt sections before re-freezing.
+ * @param session - Session whose frozen system prompt should refresh.
+ */
+invalidateSnapshot(session: Session): void
 ```
+
+Types: [Session](session.zh.md)
 
 Source: [`packages/core/system-prompt/src/index.ts`](../../packages/core/system-prompt/src/index.ts)
 
@@ -229,7 +288,7 @@ Source: [`packages/core/system-prompt/src/index.ts`](../../packages/core/system-
 
 #### `system-prompt/assemble` — waterfall
 
-Presentation waterfall over assembled sections, contexts, and variables. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): scoped listeners receive only that scope's assemblies. Returned section text determines updates; omitting a previously admitted section leaves its instructions unchanged. Empty text withdraws its instructions; registration disposal retires it. Tool declarations remain provider-owned. A supplied signal controls only this explicit assembly request and must not be retained to control later turns. A registered complete section is restored after this waterfall, so listeners cannot add to or replace that scope's system prompt.
+Presentation waterfall over assembled sections, contexts, and variables. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): scoped listeners receive only that scope's assemblies. Returned section text determines updates; omitting a previously admitted section leaves its instructions unchanged. Empty text withdraws its instructions; registration disposal retires it. Tool declarations remain provider-owned. A supplied signal controls only this explicit assembly request and must not be retained to control later turns. A registered complete section is restored after this waterfall, so listeners cannot add to or replace that scope's system prompt; only the final override registered through SystemPrompt.finalize runs later than that restoration.
 
 ```ts cordis-catalog
 /**
@@ -242,7 +301,8 @@ Presentation waterfall over assembled sections, contexts, and variables. Scope-f
  * A supplied signal controls only this explicit assembly request and must not
  * be retained to control later turns. A registered complete section is
  * restored after this waterfall, so listeners cannot add to or replace
- * that scope's system prompt.
+ * that scope's system prompt; only the final override registered through
+ * {@link SystemPrompt.finalize} runs later than that restoration.
  * @param assembly - the mutable assembly built from registered providers.
  * @param context - the caller's per-assembly context.
  * @mode waterfall

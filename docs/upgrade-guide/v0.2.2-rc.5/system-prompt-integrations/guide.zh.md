@@ -22,4 +22,5 @@ description: "系统消息消费方必须累计章节更新，并识别各来源
 1. 保持章节名称稳定，为独立指令使用不同名称。仅在覆盖场景中复用名称。指令适用期间保持注册活跃；清理注册以撤回来源。可选地提供字面量 `retirement` 文本和 `replacement` 通知；空 replacement 会省略该通知。在两次准入之间清理并重新注册且不改变生效文本时，不会产生多余更新。
 2. 更新自定义 transcript、SDK、适配器和查看器消费方，以累计章节，并使用上述索引区分实际文本和通知。保留章节内部有意义的空白；不要用纯空白章节充当分隔符。适配器在格式化请求时选择分隔符。已有日志文本不变；此前未裁剪的文本可能收到一次规范化更新。
 3. 自定义组合必须在使用 `system-prompt` 前加载 `session-projection`。自定义循环不再消费 `systemMessages`，而是在每次模型尝试前（包括溢出重试）调用 `PromptAssembly.systemUpdates(retry)`，并按顺序、不让出执行地将返回的每个 `{ message, intent }` 追加为 `system/message` 事件。首次尝试传入 `false`，之后的尝试传入 `true`；之后的尝试只会得到压缩所要求的重建。重试复用已有组装。详见[循环准入](../../../../packages/core/agent-loop/README.zh.md#understand-the-implementation)。
-4. 验证未变化的章节不发送消息，变化的章节发送更新，且最后一个可见注册被清理后发送一次退役通知。移除 persona 覆盖后，确认父级 persona 生效。
+4. 在 `systemPrompt.finalize()` 回调中使用 `PromptDraft` 类型。替换提示词时，按所需顺序返回新的段落数组。从最终的 `PromptAssembly` 读取 `systemUpdates()`。
+5. 验证未变化的章节不发送消息，变化的章节发送更新，且最后一个可见注册被清理后发送一次退役通知。移除 persona 覆盖后，确认父级 persona 生效。

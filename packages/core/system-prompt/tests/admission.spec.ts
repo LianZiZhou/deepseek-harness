@@ -113,6 +113,40 @@ function compact(session: Session, start: SessionSeq, end: SessionSeq, snapshot:
 }
 
 describe('section admission', () => {
+  it('publishes every finalized section on replacement and restores the registry after disposal', async () => {
+    const { ctx, session, commit } = await harness()
+    ctx.systemPrompt.section({ name: 'registry', order: 100, text: 'Registry instructions.' })
+    await commit()
+
+    let text = 'Preset instructions.'
+    const dispose = ctx.systemPrompt.finalize(assembly => ({
+      ...assembly,
+      sections: [
+        { name: 'preset:instructions', order: 0, text },
+        { name: 'preset:tail', order: 0, text: 'Keep this companion.' },
+      ],
+    }))
+    const [initial] = admittedMessages(await ctx.systemPrompt.assemble({ session }))
+    expect(initial?.source).toMatchObject({ reset: true, complete: true })
+    expect(canonical(initial!)).toEqual([
+      { name: 'preset:instructions', order: 0, text },
+      { name: 'preset:tail', order: 1, text: 'Keep this companion.' },
+    ])
+    await commit()
+
+    text = 'Edited preset instructions.'
+    expect(await commit()).toEqual([
+      'From this point onward, the following complete system prompt replaces all earlier system-prompt sections.\n\nEdited preset instructions.\n\nKeep this companion.',
+    ])
+    expect(await commit()).toEqual([])
+
+    dispose()
+    expect(await commit()).toEqual([
+      'From this point onward, the following system-prompt sections replace all earlier system-prompt sections.\n\nRegistry instructions.',
+    ])
+    expect(await commit()).toEqual([])
+  })
+
   it('keeps an empty initial head for instructions admitted and compacted later', async () => {
     const h = await harness()
     const discarded = await h.ctx.systemPrompt.assemble({ session: h.session })

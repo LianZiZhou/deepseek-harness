@@ -7,7 +7,7 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { AnonymousEntries, NamedEntries, ScopedLayers, scopeTarget } from '@deepseek-ai/dsh-scope'
+import { AnonymousEntries, NamedEntries, ScopedLayers, SoleEntry, scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { ScopeKey, ScopeLayer, Scoped } from '@deepseek-ai/dsh-scope'
 import { createMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextSnapshotSection, SystemMessage, ToolSchema } from '@deepseek-ai/dsh-llm'
@@ -34,7 +34,8 @@ declare module '@deepseek-ai/cordis' {
      * A supplied signal controls only this explicit assembly request and must not
      * be retained to control later turns. A registered complete section is
      * restored after this waterfall, so listeners cannot add to or replace
-     * that scope's system prompt.
+     * that scope's system prompt; only the final override registered through
+     * {@link SystemPrompt.finalize} runs later than that restoration.
      * @param assembly - the mutable assembly built from registered providers.
      * @param context - the caller's per-assembly context.
      * @mode waterfall
@@ -60,6 +61,20 @@ export interface AssembleContext {
   scope?: ScopeKey
   /** Explicit control signal for the turn that requested this assembly, when any. */
   signal?: AbortSignal
+  /**
+   * Marks a what-if assembly that no live request will use. Listeners that
+   * record per-agent state from their `system-prompt/assemble` position skip
+   * that write when it is true, so previewing cannot disturb a concurrent
+   * step; they still return their normal transformed assembly, so the preview
+   * sees the same sections, tools, and variables a real step would.
+   */
+  preview?: boolean
+  /**
+   * Freeze the first committed system prompt for subsequent steps and resumes
+   * until compaction or {@link SystemPrompt.invalidateSnapshot} requests a fresh render.
+   * Overrides the service-level {@link Config.snapshot} default when set.
+   */
+  snapshot?: boolean
 }
 
 /** One contributed section of the system prompt (registry input). */
@@ -177,8 +192,13 @@ export interface SystemUpdate {
   readonly intent: SurfaceIntent<'system/message'>
 }
 
-/** Completed model inputs: the presentation plus tool declarations in canonical order. */
-export interface PromptAssembly extends PromptPresentation {
+/** Prompt presentation and the tool declarations available to a finalizer. */
+export interface PromptDraft extends PromptPresentation {
+  tools: ToolSchema[]
+}
+
+/** Completed prompt inputs and the writes that admit the captured sections. */
+export interface PromptAssembly extends PromptDraft {
   /**
    * Compare the captured sections with the Session's committed state at the time of the call.
    * Append the returned writes in order, without yielding, before each model attempt.
@@ -186,7 +206,6 @@ export interface PromptAssembly extends PromptPresentation {
    * @param retry - whether an earlier attempt of the step already committed this assembly.
    */
   systemUpdates: (retry: boolean) => readonly SystemUpdate[]
-  tools: ToolSchema[]
 }
 
 const SECTION_ORDERS = {
@@ -340,6 +359,11 @@ export interface Config {
    * is absent from its order. Omitted means lexicographic order.
    */
   toolOrder?: string[]
+  /**
+   * Freeze the first committed system prompt per Session across later steps and
+   * resumes until compaction or {@link SystemPrompt.invalidateSnapshot} (default false).
+   */
+  snapshot?: boolean
 }
 
 /**
@@ -351,12 +375,36 @@ export interface Config {
  * @param assembly - the assembly whose sections and variables to render.
  * @returns the rendered prompt, or `''` when all sections are empty.
  */
-export function renderPrompt(assembly: PromptAssembly): string {
+export function renderPrompt(assembly: PromptDraft): string {
   return assembly.sections.filter(section => !section.retire)
-    .map(section => section.interpolate === false ? section.text : interpolate(section, assembly.variables, 'section'))
-    .map(text => text.trim())
+    .map(section => renderPromptSection(section, assembly.variables).trim())
     .filter(text => text.length > 0)
     .join('\n\n')
+}
+
+/** A non-empty variable expansion in a rendered section, in UTF-16 code units. */
+export interface PromptVariableSpan {
+  /** Inclusive offset in the rendered text. */
+  readonly start: number
+  /** Exclusive offset in the rendered text. */
+  readonly end: number
+  /** Exact reference from the template, including its double braces. */
+  readonly token: string
+}
+
+/**
+ * Render one section with the same interpolation rules as the complete prompt.
+ * @param section - section text and interpolation policy.
+ * @param variables - resolved variables for this assembly.
+ * @param onVariable - receives each non-empty expansion in output order, never literal text.
+ * @returns the exact text contributed by this section, including whitespace.
+ */
+export function renderPromptSection(
+  section: AssembledSection,
+  variables: PromptAssembly['variables'],
+  onVariable?: (span: PromptVariableSpan) => void,
+): string {
+  return section.interpolate === false ? section.text : interpolate(section, variables, 'section', onVariable)
 }
 
 /**
@@ -406,6 +454,7 @@ function interpolate(
   input: AssembledSection | AssembledContext,
   variables: Record<string, string | undefined>,
   kind: 'section' | 'context',
+  onVariable?: (span: PromptVariableSpan) => void,
 ): string {
   const text = input.text
   let result = ''
@@ -435,7 +484,9 @@ function interpolate(
     if (value === undefined) {
       throw new Error(`prompt variable "{{${name}}}" has no value for this assembly (${kind} "${input.name}")`)
     }
-    result += text.slice(last, open) + value
+    result += text.slice(last, open)
+    if (value.length > 0) onVariable?.({ start: result.length, end: result.length + value.length, token: group[0] })
+    result += value
     last = open + group[0].length
   }
   return result + text.slice(last)
@@ -456,6 +507,25 @@ type ToolProvider = (context: AssembleContext) => ToolProviderResult
 /** One prompt-variable provider stored in a prompt layer. */
 type VariableProvider = (context: AssembleContext) => string | undefined
 
+/**
+ * The last word on one assembly's content.
+ *
+ * It receives the assembly every other input has already produced — the
+ * waterfall's result with any complete section restored and any runtime-context
+ * suppression applied — and what it returns is what {@link SystemPrompt.assemble}
+ * returns. Preserving `tools`, `contexts`, and `variables` is the provider's
+ * obligation. To replace the prompt, return a new sections array in the intended
+ * order. The service admits it as a complete prompt so omitted instructions are
+ * superseded in the Session.
+ * @param assembly - the presentation and ordered tool declarations.
+ * @param context - the context for this assembly.
+ * @returns the final presentation and tool declarations.
+ */
+export type PromptFinalizer = (
+  assembly: PromptDraft,
+  context: AssembleContext,
+) => PromptDraft | Promise<PromptDraft>
+
 /** All prompt registrations owned by one global or scoped layer. */
 class PromptLayer implements ScopeLayer {
   /** Same-name registrations in insertion order; disposal removes the exact entry. */
@@ -464,6 +534,7 @@ class PromptLayer implements ScopeLayer {
   readonly runtimeContextSuppressors = new AnonymousEntries<true>()
   readonly toolProviders = new AnonymousEntries<ToolProvider>()
   readonly variables: NamedEntries<VariableProvider>
+  readonly finalizer: SoleEntry<PromptFinalizer>
 
   /**
    * Create one prompt layer with diagnostics specific to its ownership scope.
@@ -476,6 +547,9 @@ class PromptLayer implements ScopeLayer {
     this.variables = new NamedEntries(name => new Error(scope === undefined
       ? `prompt variable "${name}" is already registered (for a per-agent value, register through that agent's \`agent.ctx\` instead)`
       : `prompt variable "${name}" is already registered in this scope`))
+    this.finalizer = new SoleEntry(() => new Error(scope === undefined
+      ? 'a global prompt finalizer is already registered (only one contribution can have the last word; for a per-agent override, register through that agent context, `agent.ctx`, instead)'
+      : 'a prompt finalizer is already registered in this scope'))
   }
 
   /** @returns whether this layer owns no prompt registrations. */
@@ -485,6 +559,7 @@ class PromptLayer implements ScopeLayer {
       && this.runtimeContextSuppressors.isEmpty()
       && this.toolProviders.isEmpty()
       && this.variables.isEmpty()
+      && this.finalizer.isEmpty()
   }
 }
 
@@ -498,6 +573,7 @@ export class SystemPrompt extends Service {
     personaSuffix: z.string().default('').volatile(),
     // Preserve omission because an explicit empty order lacks the rest marker.
     toolOrder: z.array(z.string()).default(undefined as unknown as string[]),
+    snapshot: z.boolean().default(false),
   })
 
   private readonly layers = new ScopedLayers(
@@ -505,16 +581,20 @@ export class SystemPrompt extends Service {
     () => { this.ctx.emit('system-prompt/change') },
   )
   private readonly toolOrder: string[] | undefined
+  private readonly snapshotDefault: boolean
   /** Orders disposals without retaining dead registrations in the shared registry. */
   private readonly retirementOrder = { next: 0 }
   /** Visible owners captured per Session, including disposed definitions awaiting admission. */
   private readonly sessionSources = new WeakMap<Session, Map<string, SectionRegistration[]>>()
+  /** Explicit snapshot invalidation marks per Session (session.length at invalidation time). */
+  private readonly renderPoints = new WeakMap<Session, number>()
   /** Initialized before dependent plugins activate. */
   private admission!: ProjectionHandle<SectionAdmissions>
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'systemPrompt')
     this.toolOrder = validateToolOrder(config.toolOrder)
+    this.snapshotDefault = config.snapshot ?? false
     // Keep harness-owned openers independent of the selected loop plugin.
     if (config.includeHarnessIdentity ?? true) {
       this.section({
@@ -652,6 +732,28 @@ export class SystemPrompt extends Service {
   }
 
   /**
+   * Register the final override for the calling context's scope. It runs last,
+   * after the assembly waterfall, after an effective complete section has been
+   * restored, and after runtime-context suppression. {@link assemble} derives
+   * system writes from its returned presentation. A scoped override shadows a global one, and a
+   * second registration in the same layer throws. Registration and disposal
+   * emit `system-prompt/change`.
+   *
+   * Reserve it for a deployment-authored override that must have the last word.
+   * Ordinary contributions register a {@link section}, which composes with
+   * every other section instead of replacing the result of all of them.
+   * @param finalizer - evaluated for each assembly of a participating scope.
+   * @returns the exact Cordis effect disposer.
+   */
+  finalize(finalizer: PromptFinalizer): () => void {
+    return this.layers.effect(
+      this.ctx,
+      layer => layer.finalizer.set(finalizer),
+      { label: 'systemPrompt.finalize()' },
+    )
+  }
+
+  /**
    * Refresh accepted registered runtime facts for request admission. Contexts
    * added only by the assembly waterfall retain their accepted values. Current
    * suppression removes optional contexts, and missing required registrations
@@ -686,23 +788,22 @@ export class SystemPrompt extends Service {
   /**
    * Assemble global and scoped providers, detach tool parameters, apply
    * canonical ordering, then run the presentation waterfall. Scoped variables
-   * shadow globals; section IDs have one effective owner. The waterfall's text is authoritative except
-   * that an effective complete section is restored afterwards as the sole
-   * prompt section; tool declarations stay provider-owned. Section text and
-   * lifecycle are fixed here; `systemUpdates()` compares them with committed state later.
+   * shadow globals. The method restores an effective complete section after the
+   * waterfall and applies the registered {@link finalize} override.
+   * `systemUpdates()` compares the captured result with committed sections.
    * @param context - the optional scope, model step, and plugin-defined assembly fields.
-   * @returns the post-waterfall presentation and the system updates for the supplied Session.
+   * @returns the finalized presentation, tool declarations, and system updates.
    */
   async assemble(context: AssembleContext = {}): Promise<PromptAssembly> {
     const scope = context.scope
 
     // Committed names and provider values are captured before the waterfall can yield.
-    const session = context.session
+    const session = context.preview === true ? undefined : context.session
     const committed = session === undefined ? undefined : this.admission.stateOf(session)
-    const retained = context.session === undefined
+    const retained = session === undefined
       ? new Map<string, SectionRegistration[]>()
-      : this.sessionSources.get(context.session) ?? new Map<string, SectionRegistration[]>()
-    if (context.session !== undefined) this.sessionSources.set(context.session, retained)
+      : this.sessionSources.get(session) ?? new Map<string, SectionRegistration[]>()
+    if (session !== undefined) this.sessionSources.set(session, retained)
 
     // Outer scopes are visited first; later registrations replace the effective definition.
     const scopeLayers = this.layers.chainLayers(scope)
@@ -803,48 +904,90 @@ export class SystemPrompt extends Service {
       scopeTarget(this, scope), 'system-prompt/assemble', assembly, context,
       () => Promise.resolve(assembly),
     )
-
-    const presentation: PromptPresentation = {
+    const presentation: PromptDraft = {
       ...transformed,
-      sections: [...transformed.sections].sort(comparePromptSections),
-    }
-    if (completeSection !== undefined) {
-      // A registered complete prompt cannot be altered or supplemented by middleware.
-      presentation.sections = [completeSection]
+      sections: completeSection === undefined ? [...transformed.sections].sort(comparePromptSections) : [completeSection],
+      tools,
     }
     if (runtimeContextSuppressed) {
       const requiredNames = new Set([...contextByName.values()].filter(entry => entry.required === true).map(entry => entry.name))
       presentation.contexts = transformed.contexts.filter(entry => requiredNames.has(entry.name))
     }
 
-    if (session === undefined) {
-      return { ...presentation, tools, systemUpdates: () => [] }
+    let finalizer = this.layers.global.finalizer.get()
+    for (const layer of scopeLayers) {
+      const scoped = layer.finalizer.get()
+      if (scoped !== undefined) finalizer = scoped
     }
-    const renderedSections = presentation.sections.map((section): RenderedSection => {
-      const text = section.interpolate === false ? section.text : interpolate(section, presentation.variables, 'section')
+    const sectionsBeforeFinalizer = presentation.sections
+    const resolved = finalizer === undefined ? presentation : await finalizer(presentation, context)
+
+    if (session === undefined) return { ...resolved, systemUpdates: () => [] }
+    const completeOverride = resolved.sections !== sectionsBeforeFinalizer
+    const renderedSections = resolved.sections.map((section, index): RenderedSection => {
+      const text = renderPromptSection(section, resolved.variables).trim()
+      const order = completeOverride ? index : section.order
       if (section.retire) {
-        return { kind: 'retired', name: section.name, order: section.order, notice: text.trim(), complete: section.complete === true }
+        return { kind: 'retired', name: section.name, order, notice: text, complete: section.complete === true }
       }
       return {
-        kind: 'active', name: section.name, order: section.order, text: text.trim(),
+        kind: 'active', name: section.name, order, text,
         replacement: section.replacement?.trim(), complete: section.complete === true,
       }
     })
     assertDistinctSections(renderedSections)
-    return { ...presentation, tools, systemUpdates: retry => this.systemUpdates(session, renderedSections, retry) }
+    const snapshot = context.snapshot ?? this.snapshotDefault
+    return { ...resolved, systemUpdates: retry => this.systemUpdates(session, renderedSections, retry, completeOverride, snapshot) }
+  }
+
+  /**
+   * Invalidate a Session's frozen system-prompt snapshot so the next step
+   * re-admits current prompt sections before re-freezing.
+   * @param session - Session whose frozen system prompt should refresh.
+   */
+  invalidateSnapshot(session: Session): void {
+    const lastSystemSeq = session.surface.systemNodes.at(-1)?.seq ?? -1
+    this.renderPoints.set(session, lastSystemSeq)
+  }
+
+  /** Whether an explicit render point has not yet been satisfied by a newer system node. */
+  private isRenderPointPending(session: Session): boolean {
+    const mark = this.renderPoints.get(session)
+    if (mark === undefined) return false
+    const latestSeq = session.surface.systemNodes.at(-1)?.seq ?? -1
+    if (latestSeq > mark) {
+      this.renderPoints.delete(session)
+      return false
+    }
+    return true
   }
 
   /** Writes that bring a Session's committed sections to one assembly's captured sections. */
-  private systemUpdates(session: Session, sections: readonly RenderedSection[], retry: boolean): SystemUpdate[] {
+  private systemUpdates(
+    session: Session,
+    sections: readonly RenderedSection[],
+    retry: boolean,
+    completeOverride: boolean,
+    snapshot: boolean,
+  ): SystemUpdate[] {
     const state = this.admission.stateOf(session)
     // System changes that another writer logs between attempts wait for the next assembly.
     if (retry && !state.needsRebuild) return []
-    const admission = assembleSystemAdmission(state, sections)
+    const renderPointPending = this.isRenderPointPending(session)
+    // Snapshot mode freezes the first committed system prompt across later steps
+    // and resumes until compaction (needsRebuild) or an explicit render point.
+    if (snapshot && !state.needsRebuild && !renderPointPending && session.surface.systemNodes.length > 0) {
+      return []
+    }
+    const admission = assembleSystemAdmission(state, sections, completeOverride)
     if (admission.kind === 'append') {
       // The first commitment reserves a system head even without instructions.
       const messages = admission.messages.length === 0 && session.surface.nodes.length === 0
         ? [createMessage({ role: 'system', content: [], source: { kind: 'system-prompt', sections: [] } })]
         : admission.messages
+      if (renderPointPending && !retry && messages.length === 0) {
+        this.renderPoints.delete(session)
+      }
       return messages.map(message => ({ message, intent: { surfaceOp: 'append' } }))
     }
 

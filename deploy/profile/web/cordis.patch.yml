@@ -1,0 +1,928 @@
+- id: model-capability
+  disabled: true
+- id: model-switch
+  disabled: true
+- id: model-switch-subagent-runtime
+  disabled: true
+- id: ui-settings-general
+  name: "@deepseek-ai/dsh-client-ui-settings-general"
+  config:
+    welcomeNoticeVersion: 2026-08-13.1
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      openai:
+        baseURL: http://127.0.0.1:8787/v1
+        models:
+          - id: gpt-5.6-sol
+            name: GPT-5.6 Sol
+          - id: claude-opus-5
+          - id: claude-opus-4-8
+        apiKeyEnv: OPENAI_API_KEY
+      zai:
+        models:
+          - id: glm-4.7
+            name: GLM-4.7
+            contextWindow: 204800
+            maxTokens: 131072
+          - id: glm-5-turbo
+            name: GLM-5-Turbo
+            contextWindow: 200000
+            maxTokens: 131072
+          - id: glm-5.2
+            name: GLM-5.2
+            contextWindow: 1000000
+            maxTokens: 131072
+          - id: glm-5.2-highspeed
+            name: GLM-5.2 Highspeed
+            contextWindow: 1000000
+            maxTokens: 131072
+          - id: glm-5.3
+            name: GLM-5.3
+            contextWindow: 1000000
+            maxTokens: 131072
+          - id: glm-5.3-flash
+            name: GLM-5.3 Flash
+            contextWindow: 1000000
+            maxTokens: 131072
+      bai:
+        apiKeyEnv: BAI_API_KEY
+        api: openai-completions
+        baseURL: https://api.b.ai/v1
+        models:
+          - id: minimax-m3
+          - id: minimax-m2.7
+          - id: glm-5.1
+          - id: glm-5.2
+          - id: gpt-5.6-sol
+          - id: gpt-5.6-terra
+          - id: gpt-5.6-luna
+          - id: gpt-5.5
+          - id: gpt-5.5-instant
+          - id: gpt-5.4
+          - id: gpt-5.2
+          - id: gpt-5.4-pro
+          - id: gpt-5.4-mini
+          - id: gpt-5-mini
+          - id: gpt-5.4-nano
+          - id: gpt-5-nano
+          - id: claude-fable-5.1
+          - id: claude-fable-5
+          - id: claude-opus-5
+          - id: claude-opus-4.8
+          - id: claude-opus-4.7
+          - id: claude-opus-4.6
+          - id: claude-opus-4.5
+          - id: claude-sonnet-5
+          - id: claude-sonnet-4.6
+          - id: claude-sonnet-4.5
+          - id: claude-haiku-4.5
+          - id: gemini-3.1-pro
+          - id: gemini-3-flash
+          - id: gemini-3.5-flash-lite
+          - id: gemini-3.6-flash
+          - id: hy3
+          - id: mimo-v2.5
+          - id: glm-5.3-flash
+          - id: kimi-k2.6
+          - id: glm-5.3
+            contextWindow: 1000000
+            maxTokens: 128000
+          - id: mimo-v2.5-pro
+          - id: hy4-preview
+          - id: kimi-k3
+          - id: qwen3.8-flash
+          - id: qwen3.8-max
+          - id: qwen3.8-27b
+          - id: gpt-6-astra
+          - id: gemini-3.8-flash
+          - id: deepseek-v4-pro
+          - id: gemini-3.5-flash
+          - id: deepseek-v4.1-flash
+            contextWindow: 1000000
+            maxTokens: 128000
+      moonshotai-cn:
+        models:
+          - id: kimi-k2-0711-preview
+            name: Kimi K2 0711
+            contextWindow: 131072
+            maxTokens: 16384
+          - id: kimi-k2-0905-preview
+            name: Kimi K2 0905
+            contextWindow: 262144
+            maxTokens: 262144
+          - id: kimi-k2-thinking
+            name: Kimi K2 Thinking
+            contextWindow: 262144
+            maxTokens: 262144
+          - id: kimi-k2-thinking-turbo
+            name: Kimi K2 Thinking Turbo
+            contextWindow: 262144
+            maxTokens: 262144
+          - id: kimi-k2-turbo-preview
+            name: Kimi K2 Turbo
+            contextWindow: 262144
+            maxTokens: 262144
+          - id: kimi-k2.5
+            name: Kimi K2.5
+            contextWindow: 262144
+            maxTokens: 262144
+          - id: kimi-k2.6
+            name: Kimi K2.6
+            contextWindow: 262144
+            maxTokens: 262144
+          - id: kimi-k2.7-code
+            name: Kimi K2.7 Code
+            contextWindow: 262144
+            maxTokens: 262144
+          - id: kimi-k2.7-code-highspeed
+            name: Kimi K2.7 Code HighSpeed
+            contextWindow: 262144
+            maxTokens: 262144
+          - id: kimi-k3
+            name: Kimi K3
+            contextWindow: 1048576
+            maxTokens: 131072
+      kimi-coding: {}
+      cursor:
+        apiKeyEnv: CURSOR_API_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:8787/v1
+        models:
+          - id: auto-smart
+            name: auto-smart
+          - id: default
+            name: default
+          - id: grok-4.6
+            name: grok-4.6
+          - id: cursor-grok-4.6-low
+            name: cursor-grok-4.6-low
+          - id: cursor-grok-4.6-low-fast
+            name: cursor-grok-4.6-low-fast
+          - id: cursor-grok-4.6-medium
+            name: cursor-grok-4.6-medium
+          - id: cursor-grok-4.6-medium-fast
+            name: cursor-grok-4.6-medium-fast
+          - id: cursor-grok-4.6-high
+            name: cursor-grok-4.6-high
+          - id: cursor-grok-4.6-high-fast
+            name: cursor-grok-4.6-high-fast
+          - id: cursor-grok-4.6-xhigh
+            name: cursor-grok-4.6-xhigh
+          - id: cursor-grok-4.6-xhigh-fast
+            name: cursor-grok-4.6-xhigh-fast
+          - id: composer-2.5
+            name: composer-2.5
+          - id: composer-2.5-fast
+            name: composer-2.5-fast
+          - id: composer-latest
+            name: composer-latest
+          - id: composer
+            name: composer
+          - id: composer-2-5
+            name: composer-2-5
+          - id: claude-opus-5
+            name: claude-opus-5
+          - id: claude-opus-5-low
+            name: claude-opus-5-low
+          - id: claude-opus-5-low-fast
+            name: claude-opus-5-low-fast
+          - id: claude-opus-5-medium
+            name: claude-opus-5-medium
+          - id: claude-opus-5-medium-fast
+            name: claude-opus-5-medium-fast
+          - id: claude-opus-5-high
+            name: claude-opus-5-high
+          - id: claude-opus-5-high-fast
+            name: claude-opus-5-high-fast
+          - id: claude-opus-5-thinking-low
+            name: claude-opus-5-thinking-low
+          - id: claude-opus-5-thinking-low-fast
+            name: claude-opus-5-thinking-low-fast
+          - id: claude-opus-5-thinking-medium
+            name: claude-opus-5-thinking-medium
+          - id: claude-opus-5-thinking-medium-fast
+            name: claude-opus-5-thinking-medium-fast
+          - id: claude-opus-5-thinking-high
+            name: claude-opus-5-thinking-high
+          - id: claude-opus-5-thinking-high-fast
+            name: claude-opus-5-thinking-high-fast
+          - id: claude-opus-5-thinking-xhigh
+            name: claude-opus-5-thinking-xhigh
+          - id: claude-opus-5-thinking-xhigh-fast
+            name: claude-opus-5-thinking-xhigh-fast
+          - id: claude-opus-5-thinking-max
+            name: claude-opus-5-thinking-max
+          - id: claude-opus-5-thinking-max-fast
+            name: claude-opus-5-thinking-max-fast
+          - id: opus-latest
+            name: opus-latest
+          - id: opus
+            name: opus
+          - id: opus-5
+            name: opus-5
+          - id: claude-opus-4-8
+            name: claude-opus-4-8
+          - id: claude-opus-4-8-low
+            name: claude-opus-4-8-low
+          - id: claude-opus-4-8-low-fast
+            name: claude-opus-4-8-low-fast
+          - id: claude-opus-4-8-medium
+            name: claude-opus-4-8-medium
+          - id: claude-opus-4-8-medium-fast
+            name: claude-opus-4-8-medium-fast
+          - id: claude-opus-4-8-high
+            name: claude-opus-4-8-high
+          - id: claude-opus-4-8-high-fast
+            name: claude-opus-4-8-high-fast
+          - id: claude-opus-4-8-xhigh
+            name: claude-opus-4-8-xhigh
+          - id: claude-opus-4-8-xhigh-fast
+            name: claude-opus-4-8-xhigh-fast
+          - id: claude-opus-4-8-max
+            name: claude-opus-4-8-max
+          - id: claude-opus-4-8-max-fast
+            name: claude-opus-4-8-max-fast
+          - id: claude-opus-4-8-thinking-low
+            name: claude-opus-4-8-thinking-low
+          - id: claude-opus-4-8-thinking-low-fast
+            name: claude-opus-4-8-thinking-low-fast
+          - id: claude-opus-4-8-thinking-medium
+            name: claude-opus-4-8-thinking-medium
+          - id: claude-opus-4-8-thinking-medium-fast
+            name: claude-opus-4-8-thinking-medium-fast
+          - id: claude-opus-4-8-thinking-high
+            name: claude-opus-4-8-thinking-high
+          - id: claude-opus-4-8-thinking-high-fast
+            name: claude-opus-4-8-thinking-high-fast
+          - id: claude-opus-4-8-thinking-xhigh
+            name: claude-opus-4-8-thinking-xhigh
+          - id: claude-opus-4-8-thinking-xhigh-fast
+            name: claude-opus-4-8-thinking-xhigh-fast
+          - id: claude-opus-4-8-thinking-max
+            name: claude-opus-4-8-thinking-max
+          - id: claude-opus-4-8-thinking-max-fast
+            name: claude-opus-4-8-thinking-max-fast
+          - id: opus-4.8
+            name: opus-4.8
+          - id: opus-4-8
+            name: opus-4-8
+          - id: gpt-5.6-sol
+            name: gpt-5.6-sol
+          - id: gpt-5.6-sol-none
+            name: gpt-5.6-sol-none
+          - id: gpt-5.6-sol-none-fast
+            name: gpt-5.6-sol-none-fast
+          - id: gpt-5.6-sol-low
+            name: gpt-5.6-sol-low
+          - id: gpt-5.6-sol-low-fast
+            name: gpt-5.6-sol-low-fast
+          - id: gpt-5.6-sol-medium
+            name: gpt-5.6-sol-medium
+          - id: gpt-5.6-sol-medium-fast
+            name: gpt-5.6-sol-medium-fast
+          - id: gpt-5.6-sol-high
+            name: gpt-5.6-sol-high
+          - id: gpt-5.6-sol-high-fast
+            name: gpt-5.6-sol-high-fast
+          - id: gpt-5.6-sol-xhigh
+            name: gpt-5.6-sol-xhigh
+          - id: gpt-5.6-sol-xhigh-fast
+            name: gpt-5.6-sol-xhigh-fast
+          - id: gpt-5.6-sol-max
+            name: gpt-5.6-sol-max
+          - id: gpt-5.6-sol-max-fast
+            name: gpt-5.6-sol-max-fast
+          - id: gpt-latest
+            name: gpt-latest
+          - id: gpt
+            name: gpt
+          - id: gpt-5-6-sol
+            name: gpt-5-6-sol
+          - id: gpt-5.6
+            name: gpt-5.6
+          - id: gpt-5.5
+            name: gpt-5.5
+          - id: gpt-5.5-none
+            name: gpt-5.5-none
+          - id: gpt-5.5-none-fast
+            name: gpt-5.5-none-fast
+          - id: gpt-5.5-low
+            name: gpt-5.5-low
+          - id: gpt-5.5-low-fast
+            name: gpt-5.5-low-fast
+          - id: gpt-5.5-medium
+            name: gpt-5.5-medium
+          - id: gpt-5.5-medium-fast
+            name: gpt-5.5-medium-fast
+          - id: gpt-5.5-high
+            name: gpt-5.5-high
+          - id: gpt-5.5-high-fast
+            name: gpt-5.5-high-fast
+          - id: gpt-5.5-extra-high
+            name: gpt-5.5-extra-high
+          - id: gpt-5.5-extra-high-fast
+            name: gpt-5.5-extra-high-fast
+          - id: gpt-5-5
+            name: gpt-5-5
+          - id: claude-fable-5-1
+            name: claude-fable-5-1
+          - id: claude-fable-5-1-low
+            name: claude-fable-5-1-low
+          - id: claude-fable-5-1-medium
+            name: claude-fable-5-1-medium
+          - id: claude-fable-5-1-high
+            name: claude-fable-5-1-high
+          - id: claude-fable-5-1-xhigh
+            name: claude-fable-5-1-xhigh
+          - id: claude-fable-5-1-max
+            name: claude-fable-5-1-max
+          - id: claude-fable-5-1-thinking-low
+            name: claude-fable-5-1-thinking-low
+          - id: claude-fable-5-1-thinking-medium
+            name: claude-fable-5-1-thinking-medium
+          - id: claude-fable-5-1-thinking-high
+            name: claude-fable-5-1-thinking-high
+          - id: claude-fable-5-1-thinking-xhigh
+            name: claude-fable-5-1-thinking-xhigh
+          - id: claude-fable-5-1-thinking-max
+            name: claude-fable-5-1-thinking-max
+          - id: fable-5-1
+            name: fable-5-1
+          - id: claude-fable-5
+            name: claude-fable-5
+          - id: claude-fable-5-low
+            name: claude-fable-5-low
+          - id: claude-fable-5-medium
+            name: claude-fable-5-medium
+          - id: claude-fable-5-high
+            name: claude-fable-5-high
+          - id: claude-fable-5-xhigh
+            name: claude-fable-5-xhigh
+          - id: claude-fable-5-max
+            name: claude-fable-5-max
+          - id: claude-fable-5-thinking-low
+            name: claude-fable-5-thinking-low
+          - id: claude-fable-5-thinking-medium
+            name: claude-fable-5-thinking-medium
+          - id: claude-fable-5-thinking-high
+            name: claude-fable-5-thinking-high
+          - id: claude-fable-5-thinking-xhigh
+            name: claude-fable-5-thinking-xhigh
+          - id: claude-fable-5-thinking-max
+            name: claude-fable-5-thinking-max
+          - id: fable
+            name: fable
+          - id: fable-5
+            name: fable-5
+          - id: grok-4.5
+            name: grok-4.5
+          - id: cursor-grok-4.5-low
+            name: cursor-grok-4.5-low
+          - id: cursor-grok-4.5-low-fast
+            name: cursor-grok-4.5-low-fast
+          - id: cursor-grok-4.5-medium
+            name: cursor-grok-4.5-medium
+          - id: cursor-grok-4.5-medium-fast
+            name: cursor-grok-4.5-medium-fast
+          - id: cursor-grok-4.5-high
+            name: cursor-grok-4.5-high
+          - id: cursor-grok-4.5-high-fast
+            name: cursor-grok-4.5-high-fast
+          - id: grok-4.5-medium
+            name: grok-4.5-medium
+          - id: grok-4.5-fast-medium
+            name: grok-4.5-fast-medium
+          - id: grok-4.5-high
+            name: grok-4.5-high
+          - id: grok-4.5-fast-high
+            name: grok-4.5-fast-high
+          - id: grok-4.5-xhigh
+            name: grok-4.5-xhigh
+          - id: grok-4.5-fast-xhigh
+            name: grok-4.5-fast-xhigh
+          - id: gemini-3.8-flash
+            name: gemini-3.8-flash
+          - id: gemini-3.8-flash-low
+            name: gemini-3.8-flash-low
+          - id: gemini-3.8-flash-medium
+            name: gemini-3.8-flash-medium
+          - id: gemini-3.8-flash-high
+            name: gemini-3.8-flash-high
+          - id: gemini-3.7-flash
+            name: gemini-3.7-flash
+          - id: gemini-3.7-flash-low
+            name: gemini-3.7-flash-low
+          - id: gemini-3.7-flash-medium
+            name: gemini-3.7-flash-medium
+          - id: gemini-3.7-flash-high
+            name: gemini-3.7-flash-high
+          - id: gemini-flash-latest
+            name: gemini-flash-latest
+          - id: gemini-flash
+            name: gemini-flash
+          - id: muse-spark-1.3
+            name: muse-spark-1.3
+          - id: muse-spark-1.3-minimal
+            name: muse-spark-1.3-minimal
+          - id: muse-spark-1.3-low
+            name: muse-spark-1.3-low
+          - id: muse-spark-1.3-medium
+            name: muse-spark-1.3-medium
+          - id: muse-spark-1.3-high
+            name: muse-spark-1.3-high
+          - id: muse-spark-1.3-xhigh
+            name: muse-spark-1.3-xhigh
+          - id: muse-spark-1.3-max
+            name: muse-spark-1.3-max
+          - id: muse-spark
+            name: muse-spark
+          - id: muse
+            name: muse
+          - id: gpt-5.6-terra
+            name: gpt-5.6-terra
+          - id: gpt-5.6-terra-none
+            name: gpt-5.6-terra-none
+          - id: gpt-5.6-terra-none-fast
+            name: gpt-5.6-terra-none-fast
+          - id: gpt-5.6-terra-low
+            name: gpt-5.6-terra-low
+          - id: gpt-5.6-terra-low-fast
+            name: gpt-5.6-terra-low-fast
+          - id: gpt-5.6-terra-medium
+            name: gpt-5.6-terra-medium
+          - id: gpt-5.6-terra-medium-fast
+            name: gpt-5.6-terra-medium-fast
+          - id: gpt-5.6-terra-high
+            name: gpt-5.6-terra-high
+          - id: gpt-5.6-terra-high-fast
+            name: gpt-5.6-terra-high-fast
+          - id: gpt-5.6-terra-xhigh
+            name: gpt-5.6-terra-xhigh
+          - id: gpt-5.6-terra-xhigh-fast
+            name: gpt-5.6-terra-xhigh-fast
+          - id: gpt-5.6-terra-max
+            name: gpt-5.6-terra-max
+          - id: gpt-5.6-terra-max-fast
+            name: gpt-5.6-terra-max-fast
+          - id: gpt-5-6-terra
+            name: gpt-5-6-terra
+          - id: claude-sonnet-5
+            name: claude-sonnet-5
+          - id: claude-sonnet-5-low
+            name: claude-sonnet-5-low
+          - id: claude-sonnet-5-medium
+            name: claude-sonnet-5-medium
+          - id: claude-sonnet-5-high
+            name: claude-sonnet-5-high
+          - id: claude-sonnet-5-xhigh
+            name: claude-sonnet-5-xhigh
+          - id: claude-sonnet-5-max
+            name: claude-sonnet-5-max
+          - id: claude-sonnet-5-thinking-low
+            name: claude-sonnet-5-thinking-low
+          - id: claude-sonnet-5-thinking-medium
+            name: claude-sonnet-5-thinking-medium
+          - id: claude-sonnet-5-thinking-high
+            name: claude-sonnet-5-thinking-high
+          - id: claude-sonnet-5-thinking-xhigh
+            name: claude-sonnet-5-thinking-xhigh
+          - id: claude-sonnet-5-thinking-max
+            name: claude-sonnet-5-thinking-max
+          - id: sonnet-latest
+            name: sonnet-latest
+          - id: sonnet-5
+            name: sonnet-5
+          - id: claude-sonnet-4-6
+            name: claude-sonnet-4-6
+          - id: claude-4.6-sonnet-low
+            name: claude-4.6-sonnet-low
+          - id: claude-4.6-sonnet-medium
+            name: claude-4.6-sonnet-medium
+          - id: claude-4.6-sonnet-high
+            name: claude-4.6-sonnet-high
+          - id: claude-4.6-sonnet-max
+            name: claude-4.6-sonnet-max
+          - id: claude-4.6-sonnet-low-thinking
+            name: claude-4.6-sonnet-low-thinking
+          - id: claude-4.6-sonnet-medium-thinking
+            name: claude-4.6-sonnet-medium-thinking
+          - id: claude-4.6-sonnet-high-thinking
+            name: claude-4.6-sonnet-high-thinking
+          - id: claude-4.6-sonnet-max-thinking
+            name: claude-4.6-sonnet-max-thinking
+          - id: sonnet
+            name: sonnet
+          - id: sonnet-4.6
+            name: sonnet-4.6
+          - id: sonnet-4-6
+            name: sonnet-4-6
+          - id: gpt-5.3-codex
+            name: gpt-5.3-codex
+          - id: gpt-5.3-codex-low
+            name: gpt-5.3-codex-low
+          - id: gpt-5.3-codex-low-fast
+            name: gpt-5.3-codex-low-fast
+          - id: gpt-5.3-codex-fast
+            name: gpt-5.3-codex-fast
+          - id: gpt-5.3-codex-high
+            name: gpt-5.3-codex-high
+          - id: gpt-5.3-codex-high-fast
+            name: gpt-5.3-codex-high-fast
+          - id: gpt-5.3-codex-xhigh
+            name: gpt-5.3-codex-xhigh
+          - id: gpt-5.3-codex-xhigh-fast
+            name: gpt-5.3-codex-xhigh-fast
+          - id: codex-latest
+            name: codex-latest
+          - id: codex
+            name: codex
+          - id: codex-5.3
+            name: codex-5.3
+          - id: claude-opus-4-7
+            name: claude-opus-4-7
+          - id: claude-opus-4-7-low
+            name: claude-opus-4-7-low
+          - id: claude-opus-4-7-low-fast
+            name: claude-opus-4-7-low-fast
+          - id: claude-opus-4-7-medium
+            name: claude-opus-4-7-medium
+          - id: claude-opus-4-7-medium-fast
+            name: claude-opus-4-7-medium-fast
+          - id: claude-opus-4-7-high
+            name: claude-opus-4-7-high
+          - id: claude-opus-4-7-high-fast
+            name: claude-opus-4-7-high-fast
+          - id: claude-opus-4-7-xhigh
+            name: claude-opus-4-7-xhigh
+          - id: claude-opus-4-7-xhigh-fast
+            name: claude-opus-4-7-xhigh-fast
+          - id: claude-opus-4-7-max
+            name: claude-opus-4-7-max
+          - id: claude-opus-4-7-max-fast
+            name: claude-opus-4-7-max-fast
+          - id: claude-opus-4-7-thinking-low
+            name: claude-opus-4-7-thinking-low
+          - id: claude-opus-4-7-thinking-low-fast
+            name: claude-opus-4-7-thinking-low-fast
+          - id: claude-opus-4-7-thinking-medium
+            name: claude-opus-4-7-thinking-medium
+          - id: claude-opus-4-7-thinking-medium-fast
+            name: claude-opus-4-7-thinking-medium-fast
+          - id: claude-opus-4-7-thinking-high
+            name: claude-opus-4-7-thinking-high
+          - id: claude-opus-4-7-thinking-high-fast
+            name: claude-opus-4-7-thinking-high-fast
+          - id: claude-opus-4-7-thinking-xhigh
+            name: claude-opus-4-7-thinking-xhigh
+          - id: claude-opus-4-7-thinking-xhigh-fast
+            name: claude-opus-4-7-thinking-xhigh-fast
+          - id: claude-opus-4-7-thinking-max
+            name: claude-opus-4-7-thinking-max
+          - id: claude-opus-4-7-thinking-max-fast
+            name: claude-opus-4-7-thinking-max-fast
+          - id: opus-4.7
+            name: opus-4.7
+          - id: opus-4-7
+            name: opus-4-7
+          - id: gpt-5.4
+            name: gpt-5.4
+          - id: gpt-5.4-none
+            name: gpt-5.4-none
+          - id: gpt-5.4-none-fast
+            name: gpt-5.4-none-fast
+          - id: gpt-5.4-low
+            name: gpt-5.4-low
+          - id: gpt-5.4-low-fast
+            name: gpt-5.4-low-fast
+          - id: gpt-5.4-medium
+            name: gpt-5.4-medium
+          - id: gpt-5.4-medium-fast
+            name: gpt-5.4-medium-fast
+          - id: gpt-5.4-high
+            name: gpt-5.4-high
+          - id: gpt-5.4-high-fast
+            name: gpt-5.4-high-fast
+          - id: gpt-5.4-xhigh
+            name: gpt-5.4-xhigh
+          - id: gpt-5.4-xhigh-fast
+            name: gpt-5.4-xhigh-fast
+          - id: claude-opus-4-6
+            name: claude-opus-4-6
+          - id: claude-4.6-opus-low
+            name: claude-4.6-opus-low
+          - id: claude-4.6-opus-medium
+            name: claude-4.6-opus-medium
+          - id: claude-4.6-opus-high
+            name: claude-4.6-opus-high
+          - id: claude-4.6-opus-max
+            name: claude-4.6-opus-max
+          - id: claude-4.6-opus-low-thinking
+            name: claude-4.6-opus-low-thinking
+          - id: claude-4.6-opus-medium-thinking
+            name: claude-4.6-opus-medium-thinking
+          - id: claude-4.6-opus-high-thinking
+            name: claude-4.6-opus-high-thinking
+          - id: claude-4.6-opus-max-thinking
+            name: claude-4.6-opus-max-thinking
+          - id: opus-4.6
+            name: opus-4.6
+          - id: opus-4-6
+            name: opus-4-6
+          - id: claude-opus-4-5
+            name: claude-opus-4-5
+          - id: claude-4.5-opus-high
+            name: claude-4.5-opus-high
+          - id: claude-4.5-opus-high-thinking
+            name: claude-4.5-opus-high-thinking
+          - id: opus-4.5
+            name: opus-4.5
+          - id: opus-4-5
+            name: opus-4-5
+          - id: gpt-5.2
+            name: gpt-5.2
+          - id: gpt-5.2-low
+            name: gpt-5.2-low
+          - id: gpt-5.2-low-fast
+            name: gpt-5.2-low-fast
+          - id: gpt-5.2-fast
+            name: gpt-5.2-fast
+          - id: gpt-5.2-high
+            name: gpt-5.2-high
+          - id: gpt-5.2-high-fast
+            name: gpt-5.2-high-fast
+          - id: gpt-5.2-xhigh
+            name: gpt-5.2-xhigh
+          - id: gpt-5.2-xhigh-fast
+            name: gpt-5.2-xhigh-fast
+          - id: gpt-5.6-luna
+            name: gpt-5.6-luna
+          - id: gpt-5.6-luna-none
+            name: gpt-5.6-luna-none
+          - id: gpt-5.6-luna-none-fast
+            name: gpt-5.6-luna-none-fast
+          - id: gpt-5.6-luna-low
+            name: gpt-5.6-luna-low
+          - id: gpt-5.6-luna-low-fast
+            name: gpt-5.6-luna-low-fast
+          - id: gpt-5.6-luna-medium
+            name: gpt-5.6-luna-medium
+          - id: gpt-5.6-luna-medium-fast
+            name: gpt-5.6-luna-medium-fast
+          - id: gpt-5.6-luna-high
+            name: gpt-5.6-luna-high
+          - id: gpt-5.6-luna-high-fast
+            name: gpt-5.6-luna-high-fast
+          - id: gpt-5.6-luna-xhigh
+            name: gpt-5.6-luna-xhigh
+          - id: gpt-5.6-luna-xhigh-fast
+            name: gpt-5.6-luna-xhigh-fast
+          - id: gpt-5.6-luna-max
+            name: gpt-5.6-luna-max
+          - id: gpt-5.6-luna-max-fast
+            name: gpt-5.6-luna-max-fast
+          - id: gpt-5-6-luna
+            name: gpt-5-6-luna
+          - id: gemini-3.6-flash
+            name: gemini-3.6-flash
+          - id: gemini-3.6-flash-minimal
+            name: gemini-3.6-flash-minimal
+          - id: gemini-3.6-flash-low
+            name: gemini-3.6-flash-low
+          - id: gemini-3.6-flash-medium
+            name: gemini-3.6-flash-medium
+          - id: gemini-3.6-flash-high
+            name: gemini-3.6-flash-high
+          - id: gemini-3.1-pro
+            name: gemini-3.1-pro
+          - id: gemini-latest
+            name: gemini-latest
+          - id: gemini-pro-latest
+            name: gemini-pro-latest
+          - id: gemini
+            name: gemini
+          - id: gemini-pro
+            name: gemini-pro
+          - id: gpt-5.4-mini
+            name: gpt-5.4-mini
+          - id: gpt-5.4-mini-none
+            name: gpt-5.4-mini-none
+          - id: gpt-5.4-mini-low
+            name: gpt-5.4-mini-low
+          - id: gpt-5.4-mini-medium
+            name: gpt-5.4-mini-medium
+          - id: gpt-5.4-mini-high
+            name: gpt-5.4-mini-high
+          - id: gpt-5.4-mini-xhigh
+            name: gpt-5.4-mini-xhigh
+          - id: gpt-mini-latest
+            name: gpt-mini-latest
+          - id: gpt-mini
+            name: gpt-mini
+          - id: gpt-5.4-nano
+            name: gpt-5.4-nano
+          - id: gpt-5.4-nano-none
+            name: gpt-5.4-nano-none
+          - id: gpt-5.4-nano-low
+            name: gpt-5.4-nano-low
+          - id: gpt-5.4-nano-medium
+            name: gpt-5.4-nano-medium
+          - id: gpt-5.4-nano-high
+            name: gpt-5.4-nano-high
+          - id: gpt-5.4-nano-xhigh
+            name: gpt-5.4-nano-xhigh
+          - id: gpt-nano-latest
+            name: gpt-nano-latest
+          - id: gpt-nano
+            name: gpt-nano
+          - id: claude-haiku-4-5
+            name: claude-haiku-4-5
+          - id: claude-4.5-haiku
+            name: claude-4.5-haiku
+          - id: claude-4.5-haiku-thinking
+            name: claude-4.5-haiku-thinking
+          - id: haiku-latest
+            name: haiku-latest
+          - id: haiku
+            name: haiku
+          - id: haiku-4.5
+            name: haiku-4.5
+          - id: haiku-4-5
+            name: haiku-4-5
+          - id: claude-sonnet-4-5
+            name: claude-sonnet-4-5
+          - id: claude-4.5-sonnet
+            name: claude-4.5-sonnet
+          - id: claude-4.5-sonnet-thinking
+            name: claude-4.5-sonnet-thinking
+          - id: sonnet-4.5
+            name: sonnet-4.5
+          - id: sonnet-4-5
+            name: sonnet-4-5
+          - id: gpt-5.1
+            name: gpt-5.1
+          - id: gpt-5.1-low
+            name: gpt-5.1-low
+          - id: gpt-5.1-high
+            name: gpt-5.1-high
+          - id: gemini-3-flash
+            name: gemini-3-flash
+          - id: gemini-3.5-flash
+            name: gemini-3.5-flash
+          - id: claude-sonnet-4
+            name: claude-sonnet-4
+          - id: claude-4-sonnet
+            name: claude-4-sonnet
+          - id: claude-4-sonnet-thinking
+            name: claude-4-sonnet-thinking
+          - id: sonnet-4
+            name: sonnet-4
+          - id: gpt-5-mini
+            name: gpt-5-mini
+          - id: gemini-2.5-flash
+            name: gemini-2.5-flash
+          - id: kimi-k3
+            name: kimi-k3
+            contextWindow: 1000000
+            maxTokens: 128000
+          - id: kimi-k3-low
+            name: kimi-k3-low
+            contextWindow: 1000000
+            maxTokens: 128000
+          - id: kimi-k3-high
+            name: kimi-k3-high
+            contextWindow: 1000000
+            maxTokens: 128000
+          - id: kimi-k3-max
+            name: kimi-k3-max
+            contextWindow: 1000000
+            maxTokens: 128000
+          - id: kimi-k2.7-code
+            name: kimi-k2.7-code
+          - id: kimi-latest
+            name: kimi-latest
+          - id: kimi
+            name: kimi
+          - id: glm-5.2
+            name: glm-5.2
+          - id: glm-5.2-high
+            name: glm-5.2-high
+          - id: glm-5.2-max
+            name: glm-5.2-max
+      grokbot:
+        apiKeyEnv: GROKBOT_API_KEY
+        api: anthropic-messages
+        baseURL: http://127.0.0.1:8789
+        models:
+          - id: auto-smart
+            name: auto-smart
+          - id: default
+            name: default
+          - id: grok-4.6
+            name: grok-4.6
+          - id: cursor-grok-4.6-low
+            name: cursor-grok-4.6-low
+          - id: cursor-grok-4.6-low-fast
+            name: cursor-grok-4.6-low-fast
+          - id: cursor-grok-4.6-medium
+            name: cursor-grok-4.6-medium
+          - id: cursor-grok-4.6-medium-fast
+            name: cursor-grok-4.6-medium-fast
+          - id: cursor-grok-4.6-high
+            name: cursor-grok-4.6-high
+          - id: cursor-grok-4.6-high-fast
+            name: cursor-grok-4.6-high-fast
+          - id: cursor-grok-4.6-xhigh
+            name: cursor-grok-4.6-xhigh
+          - id: cursor-grok-4.6-xhigh-fast
+            name: cursor-grok-4.6-xhigh-fast
+          - id: claude-opus-5
+            name: claude-opus-5
+      grok2api:
+        apiKeyEnv: GROK2API_API_KEY
+        api: openai-completions
+        baseURL: http://192.168.6.221:8000/v1
+        models:
+          - id: grok-4.5
+            name: grok-4.5
+            contextWindow: 500000
+            maxTokens: 128000
+            input:
+              - text
+              - image
+          - id: grok-4.6
+            name: grok-4.6
+            input:
+              - text
+              - image
+            contextWindow: 500000
+            maxTokens: 128000
+          - id: grok-4.7
+            name: grok-4.7
+            contextWindow: 500000
+            maxTokens: 128000
+            input:
+              - text
+              - image
+          - id: grok-4.7-build-fast
+            name: grok-4.7-build-fast
+            contextWindow: 500000
+            maxTokens: 128000
+            input:
+              - text
+              - image
+          - id: grok-composer-2.5-fast
+            name: grok-composer-2.5-fast
+          - id: grok-imagine-video-1.5
+            name: grok-imagine-video-1.5
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: grok2api
+    model: grok-4.7-build-fast
+- id: ui-theme
+  name: "@deepseek-ai/dsh-client-ui-theme"
+  config:
+    preference: dark
+- id: agent-loop
+  name: "@deepseek-ai/dsh-agent-loop"
+  config:
+    agents: []
+    maxParallelToolCalls: 32
+- id: locale
+  name: "@deepseek-ai/dsh-client-locale"
+  config:
+    preference: zh
+- id: llm-deepseek
+  name: "@deepseek-ai/dsh-llm-deepseek-api-key"
+  config:
+    models:
+      - id: deepseek-v4-flash
+        name: DeepSeek-V4-Flash
+        description: Fast, efficient, and economical; suited to focused, routine, or parallel tasks.
+        contextWindow: 1000000
+        inputModalities:
+          - text
+      - id: deepseek-v4-pro
+        name: DeepSeek-V4-Pro
+        description: Stronger agentic coding, knowledge, and difficult reasoning; suited to complex or quality-critical tasks at higher cost.
+        contextWindow: 1000000
+        inputModalities:
+          - text
+      - id: deepseek-v4-flash-vision-exp
+        name: DeepSeek-V4-Flash-Vision-Exp
+        contextWindow: 1000000
+        inputModalities:
+          - text
+          - image
+        imagePixelBudget: 640000
+        imageMaxBytes: 1048576
+      - id: deepseek-v4.1-flash-expires-on-0910
+        name: DeepSeek-V4.1-Flash
+        contextWindow: 1000000
+- id: better-sidebar
+  name: dsh-better-sidebar
+  config:
+    titleBarCompat: false
+    titleBarScheme: auto
