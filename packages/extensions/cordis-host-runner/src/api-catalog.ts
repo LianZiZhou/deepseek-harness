@@ -3135,6 +3135,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'name', description: 'diagnostic label; duplicate names remain independent.' }],
         returns: 'disposer that detaches this controller.',
       },
+      {
+        signature: 'requestBackground(id: JobId, caller?: SessionId, reason: JobBackgroundReason = \'user\'): \'requested\' | \'already-finished\'',
+        description: 'Request that any foreground waiter (such as `bash`) stop waiting on a live job and promote it to the background without cancelling or killing the underlying process. Throws for an unknown or foreign job.',
+        parameters: [{ name: 'id', description: 'live job to detach into the background.' }, { name: 'caller', description: 'requesting session checked against the owner.' }, { name: 'reason', description: 'why the foreground wait is detaching (`\'user\'` or `\'turn_abort\'`).' }],
+        returns: '`\'requested\'` if the job is still live, otherwise `\'already-finished\'`.',
+      },
+      {
+        signature: 'onBackgroundRequested(id: JobId, listener: (reason: JobBackgroundReason) => void): () => void',
+        description: 'Subscribe to foreground-to-background detachment requests for one job. Waiters should dispose the returned handle once they stop waiting.',
+        parameters: [{ name: 'id', description: 'job id being waited on in the foreground.' }, { name: 'listener', description: 'invoked when {@link requestBackground} fires for `id`.' }],
+        returns: 'disposer removing this listener.',
+      },
     ],
   },
   {
@@ -4006,6 +4018,52 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'What one candidate preset would produce for one live session.\n\nIt runs the real assembly for that agent\'s own scope, so the preview shows the same sections, tool guidance, and resolved variables a step would, and marks the assembly `preview` so no listener records a route from it. The candidate is a document rather than a stored id, so an editor previews the draft in front of the person instead of making them save first.',
         parameters: [{ name: 'agent', description: 'the session whose composition to preview against.' }, { name: 'document', description: 'the candidate, or `null` for the untransformed prompt.' }, { name: 'signal', description: 'cancels assembly or stops before applying the candidate.' }],
         returns: 'the rendered sections, the final prompt, and the baseline to compare.',
+      },
+    ],
+  },
+  {
+    key: 'promptSuggestion',
+    summary: 'Single-turn cache-reusing prompt suggestion service.',
+    description: 'Single-turn cache-reusing prompt suggestion service.',
+    methods: [
+      {
+        signature: 'setUnattended(session: Session, unattended: boolean): void',
+        description: 'Mark a session as unattended (e.g. headless/background daemon), suppressing suggestions.',
+        parameters: [{ name: 'session', description: 'the Session to mark.' }, { name: 'unattended', description: 'whether suggestions are suppressed; `true` also clears the armed suggestion.' }],
+      },
+      {
+        signature: 'current(session: Session): PromptSuggestion | null',
+        description: 'Return the currently armed suggestion for a Session.',
+        parameters: [{ name: 'session', description: 'the Session to read.' }],
+        returns: 'the armed suggestion, or `null`.',
+      },
+      {
+        signature: 'stats(session: Session): { readonly unusedStreak: number; readonly backoffRemaining: number }',
+        description: 'Inspect backoff/unused-streak telemetry for a Session.',
+        parameters: [{ name: 'session', description: 'the Session to read.' }],
+        returns: 'the unused suggestion streak and the remaining backoff turns.',
+      },
+      {
+        signature: 'accept(session: Session): PromptSuggestion | null',
+        description: 'Accept the current suggestion: consumes it and resets the unused streak & backoff.',
+        parameters: [{ name: 'session', description: 'the Session whose suggestion is accepted.' }],
+        returns: 'the consumed suggestion, or `null` when none was armed.',
+      },
+      {
+        signature: 'dismiss(session: Session): void',
+        description: 'Dismiss the current suggestion explicitly and advance the unused streak.',
+        parameters: [{ name: 'session', description: 'the Session whose suggestion is dismissed.' }],
+      },
+      {
+        signature: 'async drain(): Promise<void>',
+        description: 'Await all in-flight suggestion generation calls (useful for tests/shutdown).',
+        parameters: [],
+      },
+      {
+        signature: 'armAfterTurn(session: Session, turn: number): boolean',
+        description: 'Check eligibility gates (unattended, backoff, warm-cache) and launch generation.',
+        parameters: [{ name: 'session', description: 'the Session whose turn ended.' }, { name: 'turn', description: 'the turn that ended.' }],
+        returns: 'whether generation started.',
       },
     ],
   },
@@ -5658,6 +5716,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'context', description: 'the optional scope, model step, and plugin-defined assembly fields.' }],
         returns: 'the finalized presentation, tool declarations, and system updates.',
       },
+      {
+        signature: 'invalidateSnapshot(session: Session): void',
+        description: 'Invalidate a Session\'s frozen system-prompt snapshot so the next step re-admits current prompt sections before re-freezing.',
+        parameters: [{ name: 'session', description: 'Session whose frozen system prompt should refresh.' }],
+      },
     ],
   },
   {
@@ -5951,6 +6014,23 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
+        signature: 'withdrawToolResult(sessionId: SessionId, callId: ToolCallId): void',
+        description: 'Record a tool call ID whose output was explicitly withdrawn (`withdrawn_by_tool`).',
+        parameters: [{ name: 'sessionId', description: 'the Session that owns the tool call.' }, { name: 'callId', description: 'the withdrawn tool call.' }],
+      },
+      {
+        signature: 'projectWireMessages( sessionId: SessionId, messages: readonly RequestMessage[], options: WireToolResultCutConfig & { now?: number; idleSeconds?: number } = {}, ): WireCutProjection',
+        description: 'Project wire-time request messages non-destructively using the session\'s observed idle duration and withdrawn tool calls (#15).',
+        parameters: [{ name: 'sessionId', description: 'the Session whose idle time and withdrawn calls apply.' }, { name: 'messages', description: 'the request messages to project; they are not mutated.' }, { name: 'options', description: 'cut thresholds plus optional `now` and `idleSeconds` overrides.' }],
+        returns: 'the projected messages with cut counts and cause.',
+      },
+      {
+        signature: 'installWireCut( config: WireToolResultCutConfig & { now?: () => number } = {}, ): () => void',
+        description: 'Install an `llm/stream` wire-time middleware on `ctx` that applies non-destructive old tool-result cuts before main conversation requests hit the adapter, without mutating the durable `Session` log.',
+        parameters: [{ name: 'config', description: 'cut thresholds plus an optional clock.' }],
+        returns: 'a disposer removing the middleware.',
+      },
+      {
         signature: 'measureContent(blocks: readonly ContentBlock[]): number',
         description: 'Measure text content in Unicode code points; non-text blocks cost zero.',
         parameters: [{ name: 'blocks', description: 'tool-result content to measure.' }],
@@ -6033,6 +6113,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['ToolRegistryUnavailableError when the Agent\'s selected root is missing or unloaded.'],
       },
       {
+        signature: 'startStreamingBatch(options: StreamingToolBatchOptions): StreamingToolBatch',
+        description: 'Open a streaming tool batch while the assistant response is still streaming, overlapping concurrency-safe tool execution with remaining model output while deferring durable log commits until `assistant/message` settles.',
+        parameters: [{ name: 'options', description: 'batch ownership, model step, concurrency cap, and turn signal.' }],
+        returns: 'a {@link StreamingToolBatch} controller for `addTool`, `finish`, and `discard`.',
+      },
+      {
+        signature: 'async refresh(agent: Agent | undefined, signal: AbortSignal): Promise<boolean>',
+        description: 'Dispatch serial `tools/refresh` hooks so dynamic providers (such as MCP clients or late-loaded plugins) can synchronize newly available tools before the next step captures its declarations. Skips when `agent.options.freezeTools` is true, contains listener errors, and returns whether the visible tool set changed.',
+        parameters: [{ name: 'agent', description: 'the agent whose tool view is refreshing, or undefined for the unscoped view.' }, { name: 'signal', description: 'cancellation signal bounding any asynchronous refresh work.' }],
+        returns: 'true if the visible tool definitions changed during refresh.',
+      },
+      {
         signature: 'guard(guard: ToolGuard): () => void',
         description: 'Register a monotonic denial in the calling scope.',
         parameters: [{ name: 'guard', description: 'evaluated after extensible pre-execute policy by the shared pipeline.' }],
@@ -6043,6 +6135,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Check global and inherited guards after pre-execute policy and approval resolve.',
         parameters: [{ name: 'exec', description: 'invocation whose guards are checked before dispatch.' }],
         returns: 'the first denial with its optional structured identity, or undefined when no guard denies.',
+      },
+    ],
+  },
+  {
+    key: 'toolUseSummary',
+    summary: 'Non-blocking per-batch tool-use summary service.',
+    description: 'Non-blocking per-batch tool-use summary service.',
+    methods: [
+      {
+        signature: 'async list(session: Session): Promise<readonly ToolUseSummaryRecord[]>',
+        description: 'Read all persisted tool-use batch summaries for a Session.',
+        parameters: [{ name: 'session', description: 'the Session to read.' }],
+        returns: 'the summaries in log order.',
+      },
+      {
+        signature: 'async drain(): Promise<void>',
+        description: 'Await all currently in-flight background summary tasks (useful for tests/shutdown).',
+        parameters: [],
       },
     ],
   },
@@ -6068,6 +6178,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Translate one resolved specification; the selected provider receives its text.',
         parameters: [{ name: 'spec', description: 'complete routing and language choices from `resolve()`.' }, { name: 'signal', description: 'optional caller cancellation, combined with service disposal.' }],
         returns: 'translated plain text, durably retained before return when a Session is supplied. An uncached supplied Session must be active; otherwise rejects with `TRANSLATION_SESSION_INACTIVE` before dispatch. Rejects provider/storage/limit failures and preserves cancellation reasons.',
+      },
+    ],
+  },
+  {
+    key: 'turnSummary',
+    summary: 'Post-turn structured summary service with supersede race guard.',
+    description: 'Post-turn structured summary service with supersede race guard.',
+    methods: [
+      {
+        signature: 'async current(session: Session): Promise<TurnSummaryRecord | null>',
+        description: 'Read the latest persisted post-turn summary for a Session.',
+        parameters: [{ name: 'session', description: 'the Session to read.' }],
+        returns: 'the latest summary, or `null` before the first one.',
+      },
+      {
+        signature: 'async drain(): Promise<void>',
+        description: 'Await all currently running background summary tasks (useful for tests/shutdown).',
+        parameters: [],
       },
     ],
   },
@@ -6701,6 +6829,30 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'sessionId', description: 'the session whose composition changed.' }, { name: 'agentPreset', description: 'the preset recorded by the committed selection.' }],
   },
   {
+    name: 'agent-team/task-completed',
+    mode: 'waterfall',
+    signature: '\'agent-team/task-completed\'( this: TeamService, payload: TeamTaskCompletedPayload, next: () => Promise<TeamGateDecision>, ): Promise<TeamGateDecision>',
+    summary: 'Blocking gate fired at `agent/turn-stopping` when a Team member still owns `in_progress` tasks (#13).',
+    description: 'Blocking gate fired at `agent/turn-stopping` when a Team member still owns `in_progress` tasks (#13). Returning `{ kind: \'block\', reason }` steers the member with corrective feedback (up to TEAM_STOP_HOOK_BLOCK_CAP times).',
+    parameters: [{ name: 'payload', description: 'the Team, root and stopping agents, the member\'s in-progress tasks, and the bounce count and limit.' }],
+  },
+  {
+    name: 'agent-team/task-completing',
+    mode: 'waterfall',
+    signature: '\'agent-team/task-completing\'( this: TeamService, payload: TeamTaskCompletingPayload, next: () => Promise<TeamGateDecision>, ): Promise<TeamGateDecision>',
+    summary: 'Blocking gate fired right before a shared task transitions from `in_progress` to `completed` (#13).',
+    description: 'Blocking gate fired right before a shared task transitions from `in_progress` to `completed` (#13). Returning `{ kind: \'block\', reason }` rejects the mutation with `TEAM_TASK_COMPLETION_BLOCKED` so the task remains `in_progress`.',
+    parameters: [{ name: 'payload', description: 'the Team, root and calling agents, and the task about to complete.' }],
+  },
+  {
+    name: 'agent-team/teammate-idle',
+    mode: 'waterfall',
+    signature: '\'agent-team/teammate-idle\'( this: TeamService, payload: TeamTeammateIdlePayload, next: () => Promise<TeamGateDecision>, ): Promise<TeamGateDecision>',
+    summary: 'Blocking gate fired at `agent/turn-stopping` when a non-root teammate is about to go idle (#13).',
+    description: 'Blocking gate fired at `agent/turn-stopping` when a non-root teammate is about to go idle (#13). Returning `{ kind: \'block\', reason }` steers the teammate back to work (up to TEAM_STOP_HOOK_BLOCK_CAP times).',
+    parameters: [{ name: 'payload', description: 'the Team, root agent and idling teammate, and the bounce count and limit.' }],
+  },
+  {
     name: 'agent/admit-context',
     mode: 'waterfall',
     signature: '\'agent/admit-context\'(this: Scoped<Agent>, payload: { agent: Agent; sections: readonly ContextSnapshotSection[]; turn: number; step: number; signal: AbortSignal }, next: () => Promise<readonly ContextSnapshotSection[]>): Promise<readonly ContextSnapshotSection[]>',
@@ -6771,6 +6923,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'One message entered the live inbox.',
     description: 'One message entered the live inbox.',
     parameters: [{ name: 'payload', description: '.message - the inserted message. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.' }],
+  },
+  {
+    name: 'agent/max-tokens',
+    mode: 'waterfall',
+    signature: '\'agent/max-tokens\'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; attempt: number; maxAttempts: number; toolCallCut: boolean; signal: AbortSignal }, next: () => Promise<MaxTokensDecision>): Promise<MaxTokensDecision>',
+    summary: 'Decide whether to automatically continue a step that hit the model\'s output-token ceiling (`max-tokens`).',
+    description: 'Decide whether to automatically continue a step that hit the model\'s output-token ceiling (`max-tokens`). Returning `{ kind: \'continue\', nudge }` injects the continuation prompt and runs the next step without locking the turn to `max-tokens`; returning `{ kind: \'stop\' }` finishes with `max-tokens`.',
+    parameters: [{ name: 'payload', description: '.signal - the turn abort signal. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.' }],
   },
   {
     name: 'agent/pre-step',
@@ -7333,6 +7493,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'sessionId', description: 'the session whose prompt override changed.' }, { name: 'promptPreset', description: 'the preset recorded by the committed selection, or null.' }],
   },
   {
+    name: 'prompt-suggestion/updated',
+    mode: 'emit',
+    signature: '\'prompt-suggestion/updated\'(payload: { sessionId: SessionId; suggestion: PromptSuggestion | null }): void',
+    summary: 'Emitted whenever a session\'s armed suggestion changes (or clears to `null`).',
+    description: 'Emitted whenever a session\'s armed suggestion changes (or clears to `null`).',
+    parameters: [{ name: 'payload', description: '.suggestion - the armed suggestion, or `null` when cleared.' }],
+  },
+  {
     name: 'ptc-runtime/state-lost',
     mode: 'emit',
     signature: '\'ptc-runtime/state-lost\'(loss: { runtime: PtcRuntime; owner: object }): void',
@@ -7413,6 +7581,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'subagent/before-settle',
+    mode: 'waterfall',
+    signature: '\'subagent/before-settle\'( this: Scoped<SubagentRuntime>, payload: SubagentBeforeSettlePayload, next: () => Promise<SubagentSettleDecision>, ): Promise<SubagentSettleDecision>',
+    summary: 'Blocking completion gate invoked after a local subagent\'s Session log has been flushed and before settlement closes the activation (#13).',
+    description: 'Blocking completion gate invoked after a local subagent\'s Session log has been flushed and before settlement closes the activation (#13). Listeners returning `{ kind: \'block\', feedback }` bounce the child back into a follow-up turn up to MAX_SUBAGENT_SETTLE_BOUNCES times. Scope-filtered dispatch keys the carrier by the subagent tree root.',
+    parameters: [{ name: 'payload', description: 'run info, live child agent, candidate result, bounce counters, and signal.' }],
+  },
+  {
     name: 'subagent/end',
     mode: 'emit',
     signature: '\'subagent/end\'(this: Scoped<SubagentRuntime>, info: SubagentRunEndInfo): void',
@@ -7477,6 +7653,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'session', description: 'the session that owns the task.' }],
   },
   {
+    name: 'tool-use-summary/ready',
+    mode: 'emit',
+    signature: '\'tool-use-summary/ready\'(payload: { sessionId: SessionId; record: ToolUseSummaryRecord }): void',
+    summary: 'Emitted after a tool batch summary is generated and persisted.',
+    description: 'Emitted after a tool batch summary is generated and persisted.',
+    parameters: [{ name: 'payload', description: '.record - the persisted summary record.' }],
+  },
+  {
     name: 'tools/change',
     mode: 'emit',
     signature: '\'tools/change\'(): void',
@@ -7493,6 +7677,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'exec', description: 'the allowed call about to dispatch (name, parsed arguments, caller agent, signal).' }],
   },
   {
+    name: 'tools/post-batch',
+    mode: 'waterfall',
+    signature: '\'tools/post-batch\'(this: Scoped<ToolsService>, batch: PostToolBatchContext, next: () => Promise<PostToolBatchDecision>): Promise<PostToolBatchDecision>',
+    summary: 'Inspect an entire settled tool batch once before the next model request.',
+    description: 'Inspect an entire settled tool batch once before the next model request. Listeners may attach context, stop turn continuation, or block with corrective feedback for the next step. When a tool in the batch already concluded the turn, observation still runs while `block` is discarded. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent\'s batches.',
+    parameters: [{ name: 'batch', description: 'the ordered settled entries, turn/step metadata, and signal.' }],
+  },
+  {
     name: 'tools/post-execute',
     mode: 'waterfall',
     signature: '\'tools/post-execute\'(this: Scoped<ToolsService>, exec: ToolExecution, result: Readonly<ToolExecutionResult>, next: () => Promise<PostToolDecision>): Promise<PostToolDecision>',
@@ -7505,8 +7697,16 @@ export const EVENT_API: readonly EventApiEntry[] = [
     mode: 'waterfall',
     signature: '\'tools/pre-execute\'(this: Scoped<ToolsService>, exec: ToolExecution, next: () => Promise<PreToolDecision>): Promise<PreToolDecision>',
     summary: 'Allow, deny, cancel, or ask before dispatch.',
-    description: 'Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow; `cancel` selects the canonical pre-dispatch cancellation result, and missing approval support turns `ask` into denial. Async gates must observe `exec.signal`; the registry rechecks cancellation after they settle but never abandons their promise. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent\'s calls.',
+    description: 'Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow; `cancel` selects the canonical pre-dispatch cancellation result, and missing approval support turns `ask` into denial. Listeners returning `allow` or `ask` may include `updatedInput`, which is schema-validated, reserved-key-checked, and re-evaluated against approval and monotonic guards before dispatch. Async gates must observe `exec.signal`; the registry rechecks cancellation after they settle but never abandons their promise. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent\'s calls.',
     parameters: [{ name: 'exec', description: 'the pending call (name, parsed arguments, caller agent).' }],
+  },
+  {
+    name: 'tools/prefetch',
+    mode: 'emit',
+    signature: '\'tools/prefetch\'(this: Scoped<ToolsService>, payload: ToolsPrefetchPayload): void',
+    summary: 'Announce queued follow-up calls in the current batch while an exclusive call is executing, enabling read-only speculative pre-classification (e.g.',
+    description: 'Announce queued follow-up calls in the current batch while an exclusive call is executing, enabling read-only speculative pre-classification (e.g. auto-review). Listeners must remain read-only, respect `payload.signal`, and never mutate session state. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent\'s batches.',
+    parameters: [{ name: 'payload', description: 'the upcoming calls, agent, and batch cancellation signal.' }],
   },
   {
     name: 'tools/ptc-dispatch-log',
@@ -7517,12 +7717,28 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'dispatch', description: 'the parent execution, sub-call identity, and the settled content to log.' }],
   },
   {
+    name: 'tools/refresh',
+    mode: 'serial',
+    signature: '\'tools/refresh\'(this: Scoped<ToolsService>, payload: ToolsRefreshPayload): Promise<void> | void',
+    summary: 'Refresh dynamic tool providers (such as MCP connections or late-loaded plugins) after a tool batch completes and before the next step captures its declarations.',
+    description: 'Refresh dynamic tool providers (such as MCP connections or late-loaded plugins) after a tool batch completes and before the next step captures its declarations. Listeners should respect `payload.signal` and avoid throwing fatal turn errors. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent\'s refreshes.',
+    parameters: [{ name: 'payload', description: 'the agent and cancellation signal for the refresh boundary.' }],
+  },
+  {
     name: 'tools/result',
     mode: 'emit',
     signature: '\'tools/result\'(this: Scoped<ToolsService>, exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): undefined',
     summary: 'Observe the frozen, lossless-JSON final outcome.',
     description: 'Observe the frozen, lossless-JSON final outcome. Listener failures are contained. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): keyed by `exec.agent`.',
     parameters: [{ name: 'exec', description: 'the execution object that traversed the pipeline.' }, { name: 'result', description: 'a deep-frozen snapshot of the final returned result.' }],
+  },
+  {
+    name: 'turn-summary/updated',
+    mode: 'emit',
+    signature: '\'turn-summary/updated\'(payload: { sessionId: SessionId; summary: TurnSummaryRecord }): void',
+    summary: 'Emitted when a session\'s post-turn summary updates.',
+    description: 'Emitted when a session\'s post-turn summary updates.',
+    parameters: [{ name: 'payload', description: '.summary - the updated summary record.' }],
   },
   {
     name: 'user-questions/request',
@@ -7814,7 +8030,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AgentOptions',
-    declaration: 'export interface AgentOptions {\n    provider?: string;\n    model?: string;\n    reasoningEffort?: ReasoningEffortId | undefined;\n    maxTokens?: number;\n}',
+    declaration: 'export interface AgentOptions {\n    provider?: string;\n    model?: string;\n    reasoningEffort?: ReasoningEffortId | undefined;\n    maxTokens?: number;\n    systemPromptSnapshot?: boolean;\n    freezeTools?: boolean;\n    maxOutputTokensRecoveryAttempts?: number;\n    enableStreamingToolExecution?: boolean;\n}',
   },
   {
     name: 'AgentPreset',
@@ -7962,7 +8178,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AssembleContext',
-    declaration: 'export interface AssembleContext {\n    session?: Session;\n    scope?: ScopeKey;\n    signal?: AbortSignal;\n    preview?: boolean;\n}',
+    declaration: 'export interface AssembleContext {\n    session?: Session;\n    scope?: ScopeKey;\n    signal?: AbortSignal;\n    preview?: boolean;\n    snapshot?: boolean;\n}',
   },
   {
     name: 'AssembledContext',
@@ -10369,6 +10585,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface JobAppendOptions {\n    channel?: JobChannel;\n    gapBefore?: true;\n}',
   },
   {
+    name: 'JobBackgroundReason',
+    declaration: 'export type JobBackgroundReason = \'user\' | \'turn_abort\';',
+  },
+  {
     name: 'JobChannel',
     declaration: 'export type JobChannel = \'stdout\' | \'stderr\' | \'log\';',
   },
@@ -10759,6 +10979,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'MatcherValue',
     declaration: 'export type MatcherValue = string | number | boolean | null | RegExp | readonly (string | number | boolean | null)[];',
+  },
+  {
+    name: 'MaxTokensDecision',
+    declaration: 'export type MaxTokensDecision = {\n    kind: \'continue\';\n    nudge: UserMessage;\n} | {\n    kind: \'stop\';\n};',
   },
   {
     name: 'McpAccountCopy',
@@ -11413,6 +11637,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PluginVersionList = {\n    readonly status: \'listed\';\n    readonly installed: string;\n    readonly registry: Registry;\n    readonly attempts: readonly RegistryAttempt[];\n    readonly versions: readonly PluginVersion[];\n    readonly omitted: number;\n} | {\n    readonly status: \'refused\';\n    readonly problem: \'not-updatable\' | \'not-found\' | \'network\' | \'unknown\';\n    readonly reason: string;\n    readonly attempts: readonly RegistryAttempt[];\n};',
   },
   {
+    name: 'PostToolBatchContext',
+    declaration: 'export interface PostToolBatchContext {\n    readonly agent?: Agent;\n    readonly turn?: number;\n    readonly step?: number;\n    readonly entries: readonly PostToolBatchEntry[];\n    readonly concluded: boolean;\n    readonly signal: AbortSignal;\n}',
+  },
+  {
+    name: 'PostToolBatchDecision',
+    declaration: 'export type PostToolBatchDecision = {\n    kind: \'continue\';\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'stop\';\n    reason?: string;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'block\';\n    feedback: UserMessage[];\n    additionalContexts?: UserMessage[];\n};',
+  },
+  {
+    name: 'PostToolBatchEntry',
+    declaration: 'export interface PostToolBatchEntry {\n    readonly exec: Readonly<ToolExecution>;\n    readonly result: Readonly<ToolExecutionResult>;\n}',
+  },
+  {
     name: 'PostToolDecision',
     declaration: 'export type PostToolDecision = {\n    kind: \'accept\';\n    content?: ContentBlock[];\n    value?: never;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'accept\';\n    value: JsonValue;\n    content?: never;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'block\';\n    feedback: ContentBlock[];\n    info?: ToolErrorInfo;\n    additionalContexts?: UserMessage[];\n};',
   },
@@ -11454,7 +11690,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PreToolDecision',
-    declaration: 'export type PreToolDecision = {\n    kind: \'allow\';\n} | {\n    kind: \'deny\';\n    reason: string;\n    info?: ToolErrorInfo;\n} | {\n    kind: \'cancel\';\n} | {\n    kind: \'ask\';\n    reason?: string;\n    displayReason?: {\n        readonly en: string;\n        readonly [locale: string]: string;\n    };\n};',
+    declaration: 'export type PreToolDecision = {\n    kind: \'allow\';\n    updatedInput?: JsonValue;\n    rewriteSource?: string;\n} | {\n    kind: \'deny\';\n    reason: string;\n    info?: ToolErrorInfo;\n} | {\n    kind: \'cancel\';\n} | {\n    kind: \'ask\';\n    reason?: string;\n    displayReason?: {\n        readonly en: string;\n        readonly [locale: string]: string;\n    };\n    updatedInput?: JsonValue;\n    rewriteSource?: string;\n};',
   },
   {
     name: 'Principal',
@@ -11643,6 +11879,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PromptSubmitResult',
     declaration: 'export type PromptSubmitResult = {\n    text: string;\n    context?: readonly string[];\n    drop?: undefined;\n} | {\n    drop: string;\n    text?: undefined;\n    context?: undefined;\n};',
+  },
+  {
+    name: 'PromptSuggestion',
+    declaration: 'export interface PromptSuggestion {\n    readonly turn: number;\n    readonly text: string;\n    readonly createdAt: number;\n}',
   },
   {
     name: 'ProviderRequestId',
@@ -12111,6 +12351,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ScheduleDeliveryRecord',
     declaration: 'export interface ScheduleDeliveryRecord extends ScheduleDeliveryReceipt {\n    readonly prompt?: string;\n}',
+  },
+  {
+    name: 'ScheduledToolDispatch',
+    declaration: 'export type ScheduledToolDispatch = {\n    kind: \'post-result\';\n    result: ToolExecutionResult;\n} | {\n    kind: \'final-result\';\n    result: ToolExecutionResult;\n};',
+  },
+  {
+    name: 'ScheduledToolPreparation',
+    declaration: 'export type ScheduledToolPreparation = {\n    kind: \'dispatch\';\n    exec: ToolRunContext;\n} | ({\n    exec: ToolRunContext;\n} & ScheduledToolDispatch);',
   },
   {
     name: 'ScheduleEditRequest',
@@ -13409,12 +13657,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type StreamChunk = {\n    type: \'block-start\';\n    index: number;\n    blockType: ContentBlockType;\n} | {\n    type: \'text-delta\';\n    index: number;\n    text: string;\n} | {\n    type: \'reasoning-delta\';\n    index: number;\n    text: string;\n} | {\n    type: \'tool-call-delta\';\n    index: number;\n    id: ToolCallId;\n    name?: string;\n    argumentsDelta: string;\n} | {\n    type: \'block-end\';\n    index: number;\n    block: ContentBlock;\n} | {\n    type: \'usage\';\n    usage: TokenUsage;\n} | {\n    type: \'finish\';\n    reason: FinishReason;\n    replayState?: ReplayEnvelope;\n};',
   },
   {
+    name: 'StreamingToolBatch',
+    declaration: 'export class StreamingToolBatch {\n    constructor(private readonly options: StreamingToolBatchOptions, private readonly pipeline: ToolExecutionPipeline);\n    get speculativeCount(): number;\n    addTool(block: ToolCallBlock): void;\n    async discard(): Promise<void>;\n    async finish(finalCalls: readonly ToolCallBlock[]): Promise<ToolBatchResult>;\n}',
+  },
+  {
+    name: 'StreamingToolBatchOptions',
+    declaration: 'export type StreamingToolBatchOptions = Omit<ToolBatchInput, \'calls\'>;',
+  },
+  {
     name: 'SubagentActivation',
     declaration: 'export interface SubagentActivation {\n    readonly childId: SessionId;\n    readonly name: string;\n    readonly messageId?: MessageId;\n    readonly result: Promise<SubagentResult>;\n    dispose(): Promise<void>;\n}',
   },
   {
     name: 'SubagentActivationSpec',
     declaration: 'export interface SubagentActivationSpec extends Omit<SubagentStartRequest, \'label\' | \'signal\'> {\n    readonly provider: string;\n    readonly label: string;\n    readonly name?: string;\n    readonly childId?: SessionId;\n    readonly signal: AbortSignal;\n    readonly delivery: \'parent\' | \'caller\';\n}',
+  },
+  {
+    name: 'SubagentBeforeSettlePayload',
+    declaration: 'export interface SubagentBeforeSettlePayload extends SubagentRunInfo {\n    readonly child: Agent;\n    readonly result: SubagentResult;\n    readonly bounceCount: number;\n    readonly maxBounces: number;\n    readonly signal: AbortSignal;\n}',
   },
   {
     name: 'SubagentCapabilities',
@@ -13503,6 +13763,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SubagentSendMessageOptions',
     declaration: 'export interface SubagentSendMessageOptions {\n    readonly signal: AbortSignal;\n}',
+  },
+  {
+    name: 'SubagentSettleDecision',
+    declaration: 'export type SubagentSettleDecision = {\n    readonly kind: \'allow\';\n} | {\n    readonly kind: \'block\';\n    readonly feedback: string;\n};',
   },
   {
     name: 'SubagentStartRequest',
@@ -13674,7 +13938,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SystemPrompt',
-    declaration: 'export class SystemPrompt extends Service {\n    static inject;\n    static Config;\n    constructor(ctx: Context, config: Config);\n    section(section: PromptSection): () => void;\n    getSectionOrder(name: PromptSectionOrderName): number;\n    getContextOrder(name: PromptContextOrderName): number;\n    context(context: PromptContext): () => void;\n    suppressRuntimeContext(): () => void;\n    tools(provider: (context: AssembleContext) => ToolProviderResult): () => void;\n    variable(name: string, provider: (context: AssembleContext) => string | undefined): () => void;\n    finalize(finalizer: PromptFinalizer): () => void;\n    refreshContext(assembly: PromptAssembly, context: AssembleContext = {}): PromptAssembly;\n    async assemble(context: AssembleContext = {}): Promise<PromptAssembly>;\n}',
+    declaration: 'export class SystemPrompt extends Service {\n    static inject;\n    static Config;\n    constructor(ctx: Context, config: Config);\n    section(section: PromptSection): () => void;\n    getSectionOrder(name: PromptSectionOrderName): number;\n    getContextOrder(name: PromptContextOrderName): number;\n    context(context: PromptContext): () => void;\n    suppressRuntimeContext(): () => void;\n    tools(provider: (context: AssembleContext) => ToolProviderResult): () => void;\n    variable(name: string, provider: (context: AssembleContext) => string | undefined): () => void;\n    finalize(finalizer: PromptFinalizer): () => void;\n    refreshContext(assembly: PromptAssembly, context: AssembleContext = {}): PromptAssembly;\n    async assemble(context: AssembleContext = {}): Promise<PromptAssembly>;\n    invalidateSnapshot(session: Session): void;\n}',
   },
   {
     name: 'SystemPromptMessageSource',
@@ -13705,8 +13969,28 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type TableValueOf<S extends DomainSpec, N extends keyof S[\'tables\']> = S[\'tables\'][N] extends DomainTableSpec<string, infer V> ? V : never;',
   },
   {
+    name: 'TeamGateDecision',
+    declaration: 'export type TeamGateDecision = {\n    readonly kind: \'allow\';\n} | {\n    readonly kind: \'block\';\n    readonly reason: string;\n};',
+  },
+  {
+    name: 'TeamId',
+    declaration: 'export type TeamId = Branded<\'TeamId\'>;',
+  },
+  {
+    name: 'TeamService',
+    declaration: 'export class TeamService extends TypertRemoteService {\n    static inject;\n    static Config: z<Config>;\n    constructor(ctx: Context, config: Config = {});\n    isEnabled(caller: Agent): boolean;\n    @Remote\n    async setEnabled(agent: Agent, enabled: boolean, signal?: AbortSignal): Promise<void>;\n    async createTask(caller: Agent, request: CreateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>;\n    getTask(caller: Agent, id: TeamTaskId): TeamTaskView;\n    listTasks(caller: Agent): TeamTaskView[];\n    async updateTask(caller: Agent, request: UpdateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>;\n}',
+  },
+  {
     name: 'TeamTaskAction',
     declaration: 'export type TeamTaskAction = \'claim\' | \'release\' | \'edit\' | \'set_dependencies\' | \'complete\' | \'reopen\' | \'reassign\' | \'delete\';',
+  },
+  {
+    name: 'TeamTaskCompletedPayload',
+    declaration: 'export interface TeamTaskCompletedPayload {\n    readonly teamId: TeamId;\n    readonly root: Agent;\n    readonly agent: Agent;\n    readonly turn: number;\n    readonly tasks: readonly TeamTaskView[];\n    readonly bounceCount: number;\n    readonly maxBounces: number;\n    readonly signal: AbortSignal;\n}',
+  },
+  {
+    name: 'TeamTaskCompletingPayload',
+    declaration: 'export interface TeamTaskCompletingPayload {\n    readonly teamId: TeamId;\n    readonly root: Agent;\n    readonly caller: Agent;\n    readonly task: TeamTaskView;\n    readonly signal?: AbortSignal;\n}',
   },
   {
     name: 'TeamTaskId',
@@ -13719,6 +14003,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TeamTaskView',
     declaration: 'export interface TeamTaskView {\n    readonly id: TeamTaskId;\n    readonly revision: number;\n    readonly subject: string;\n    readonly description: string;\n    readonly status: TeamTaskStatus;\n    readonly blockedBy: TeamTaskId[];\n    readonly writeScopes: string[];\n    readonly ownerId?: SessionId;\n    readonly ownerName?: string;\n    readonly ready: boolean;\n    readonly writeScopeWarnings: string[];\n}',
+  },
+  {
+    name: 'TeamTeammateIdlePayload',
+    declaration: 'export interface TeamTeammateIdlePayload {\n    readonly teamId: TeamId;\n    readonly root: Agent;\n    readonly teammate: Agent;\n    readonly turn: number;\n    readonly bounceCount: number;\n    readonly maxBounces: number;\n    readonly signal: AbortSignal;\n}',
   },
   {
     name: 'TerminalBackend',
@@ -13905,6 +14193,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ToolBatchResult {\n    readonly results: readonly ToolCallResult[];\n    readonly additionalContexts: readonly UserMessage[];\n    readonly concluded: boolean;\n}',
   },
   {
+    name: 'ToolBatchSiblingContext',
+    declaration: 'export interface ToolBatchSiblingContext {\n    readonly precedingCalls: readonly {\n        readonly callId: ToolCallId;\n        readonly name: string;\n        readonly arguments: unknown;\n    }[];\n    readonly erroredCallIds: ReadonlySet<ToolCallId>;\n    readonly batchSize: number;\n    readonly indexInBatch: number;\n}',
+  },
+  {
     name: 'ToolCallBlock',
     declaration: 'export interface ToolCallBlock {\n    type: \'tool-call\';\n    id: ToolCallId;\n    name: string;\n    arguments: string;\n}',
   },
@@ -13930,7 +14222,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolDefinition',
-    declaration: 'export interface ToolDefinition extends ToolSchema {\n    readonly output: ToolOutputDefinition;\n    execute(args: unknown, exec: ToolRunContext): Promise<unknown>;\n    projectContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    finalizeContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    timeoutMs?: number;\n    readonly awaitsUser?: true;\n    readonly guidance?: ToolGuidance;\n    readonly host?: ToolHostMode;\n    readonly origin?: ToolDefinition;\n    resolveHost?(args: unknown, exec: Readonly<ToolExecutionInput>): ToolHostTarget | undefined;\n    isConcurrencySafe?(args: unknown): boolean;\n    presentCall?(args: unknown): ToolCallView | undefined;\n    presentResult?(args: unknown, result: ToolResult): ToolResultView | undefined;\n}',
+    declaration: 'export interface ToolDefinition extends ToolSchema {\n    readonly output: ToolOutputDefinition;\n    execute(args: unknown, exec: ToolRunContext): Promise<unknown>;\n    projectContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    finalizeContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    timeoutMs?: number;\n    readonly awaitsUser?: true;\n    readonly guidance?: ToolGuidance;\n    readonly host?: ToolHostMode;\n    readonly origin?: ToolDefinition;\n    resolveHost?(args: unknown, exec: Readonly<ToolExecutionInput>): ToolHostTarget | undefined;\n    isConcurrencySafe?(args: unknown): boolean;\n    readonly allowInputRewrite?: boolean;\n    presentCall?(args: unknown): ToolCallView | undefined;\n    presentResult?(args: unknown, result: ToolResult): ToolResultView | undefined;\n}',
   },
   {
     name: 'ToolDispatchExecution',
@@ -13950,7 +14242,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolExecution',
-    declaration: 'export interface ToolExecution extends ToolExecutionInput {\n    readonly rootCallId: ToolCallId;\n    readonly token: ToolExecutionToken;\n    readonly definition?: ToolDefinition;\n    readonly host?: ToolHostTarget;\n}',
+    declaration: 'export interface ToolExecution extends ToolExecutionInput {\n    readonly rootCallId: ToolCallId;\n    readonly token: ToolExecutionToken;\n    readonly definition?: ToolDefinition;\n    readonly host?: ToolHostTarget;\n    readonly originalArguments?: unknown;\n    readonly rewriteSource?: string;\n    readonly siblingContext?: ToolBatchSiblingContext;\n}',
   },
   {
     name: 'ToolExecutionFailure',
@@ -13958,11 +14250,23 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolExecutionInput',
-    declaration: 'export interface ToolExecutionInput {\n    readonly callId: ToolCallId;\n    readonly rootCallId?: ToolCallId;\n    readonly name: string;\n    readonly schema?: ToolSchema;\n    readonly arguments: unknown;\n    readonly agent?: Agent;\n    readonly toolStep?: ToolStep;\n    readonly parent?: ToolCallParent;\n    readonly signal: AbortSignal;\n}',
+    declaration: 'export interface ToolExecutionInput {\n    readonly callId: ToolCallId;\n    readonly rootCallId?: ToolCallId;\n    readonly name: string;\n    readonly schema?: ToolSchema;\n    readonly arguments: unknown;\n    readonly agent?: Agent;\n    readonly toolStep?: ToolStep;\n    readonly parent?: ToolCallParent;\n    readonly signal: AbortSignal;\n    readonly siblingContext?: ToolBatchSiblingContext;\n}',
+  },
+  {
+    name: 'ToolExecutionMode',
+    declaration: 'export type ToolExecutionMode = {\n    kind: \'parallel\';\n} | {\n    kind: \'exclusive\';\n};',
+  },
+  {
+    name: 'ToolExecutionPipeline',
+    declaration: 'export class ToolExecutionPipeline {\n    constructor(private readonly ctx: Context, private readonly source: ToolExecutionSource);\n    executionMode(exec: ToolExecutionInput): ToolExecutionMode;\n    async prepare(input: ToolExecutionInput): Promise<ScheduledToolPreparation>;\n    async prepareSpeculative(input: ToolExecutionInput): Promise<{\n        kind: \'dispatch\';\n        exec: ToolRunContext;\n    } | {\n        kind: \'defer\';\n    }>;\n    async postBatch(batch: PostToolBatchContext): Promise<PostToolBatchDecision>;\n    emitPrefetch(payload: ToolsPrefetchPayload): void;\n    async dispatch(exec: ToolRunContext): Promise<ScheduledToolDispatch>;\n    async complete(exec: ToolRunContext, outcome: ScheduledToolDispatch): Promise<ToolExecutionResult>;\n}',
   },
   {
     name: 'ToolExecutionResult',
     declaration: 'export type ToolExecutionResult = ToolExecutionSuccess | ToolExecutionFailure;',
+  },
+  {
+    name: 'ToolExecutionSource',
+    declaration: 'export interface ToolExecutionSource {\n    get(name: string, scope: ScopeKey | undefined, toolStep: ToolStep | undefined): ToolDefinition | undefined;\n    reject?(exec: ToolExecutionInput): Error | undefined;\n}',
   },
   {
     name: 'ToolExecutionSuccess',
@@ -14017,6 +14321,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ToolOutputDefinition {\n    readonly schema: JsonSchemaNode;\n    render(args: unknown, value: JsonValue): ContentBlock[];\n    presentationMeta?(args: unknown, value: JsonValue): JsonValue;\n}',
   },
   {
+    name: 'ToolPrefetchCall',
+    declaration: 'export interface ToolPrefetchCall {\n    readonly callId: ToolCallId;\n    readonly name: string;\n    readonly arguments: unknown;\n    readonly rawArguments: string;\n    readonly siblingContext: ToolBatchSiblingContext;\n}',
+  },
+  {
     name: 'ToolProviderResult',
     declaration: 'export interface ToolProviderResult {\n    readonly schemas: readonly ToolSchema[];\n    readonly knownNames?: readonly string[];\n}',
   },
@@ -14057,8 +14365,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ToolSpec {\n    name: string;\n    description: string;\n    inputSchema?: Record<string, unknown>;\n}',
   },
   {
+    name: 'ToolsPrefetchPayload',
+    declaration: 'export interface ToolsPrefetchPayload {\n    readonly agent?: Agent;\n    readonly calls: readonly ToolPrefetchCall[];\n    readonly signal: AbortSignal;\n}',
+  },
+  {
+    name: 'ToolsRefreshPayload',
+    declaration: 'export interface ToolsRefreshPayload {\n    readonly agent?: Agent;\n    readonly signal: AbortSignal;\n}',
+  },
+  {
     name: 'ToolsService',
-    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    setHosts(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
+    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    setHosts(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    startStreamingBatch(options: StreamingToolBatchOptions): StreamingToolBatch;\n    async refresh(agent: Agent | undefined, signal: AbortSignal): Promise<boolean>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
   },
   {
     name: 'ToolStep',
@@ -14071,6 +14387,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ToolUseSummary',
     declaration: 'export interface ToolUseSummary {\n    tool_use_id: string;\n    tool: string;\n    input: Record<string, unknown>;\n}',
+  },
+  {
+    name: 'ToolUseSummaryRecord',
+    declaration: 'export interface ToolUseSummaryRecord {\n    readonly turn: number;\n    readonly step: number;\n    readonly summary: string;\n    readonly callIds: readonly ToolCallId[];\n    readonly toolNames: readonly string[];\n    readonly errorCount: number;\n    readonly source: \'heuristic\' | \'llm\';\n    readonly createdAt: number;\n}',
   },
   {
     name: 'Transcript',
@@ -14127,6 +14447,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TurnStartResult',
     declaration: 'export interface TurnStartResult {\n    turnId: string;\n}',
+  },
+  {
+    name: 'TurnStatusCategory',
+    declaration: 'export type TurnStatusCategory = \'working\' | \'completed\' | \'needs-action\' | \'error\' | \'aborted\';',
+  },
+  {
+    name: 'TurnSummaryRecord',
+    declaration: 'export interface TurnSummaryRecord {\n    readonly turn: number;\n    readonly statusCategory: TurnStatusCategory;\n    readonly statusDetail: string;\n    readonly needsAction: boolean;\n    readonly recentAction: string;\n    readonly source: \'heuristic\' | \'llm\';\n    readonly createdAt: number;\n}',
   },
   {
     name: 'TurnUsage',
@@ -14503,6 +14831,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WeeklyScheduleRecord',
     declaration: 'export interface WeeklyScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'weekly\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly time: string;\n    readonly timeZone: string;\n    readonly weekdays: number[];\n    readonly scheduledAt: string;\n}',
+  },
+  {
+    name: 'WireCutCause',
+    declaration: 'export type WireCutCause = \'none\' | \'idle_ttl\' | \'withdrawn_by_tool\' | \'idle_ttl_and_withdrawn\';',
+  },
+  {
+    name: 'WireCutProjection',
+    declaration: 'export interface WireCutProjection {\n    readonly messages: readonly RequestMessage[];\n    readonly cutCount: number;\n    readonly savedTokens: number;\n    readonly cause: WireCutCause;\n    readonly cutCallIds: readonly ToolCallId[];\n}',
+  },
+  {
+    name: 'WireToolResultCutConfig',
+    declaration: 'export interface WireToolResultCutConfig {\n    readonly minIdleSeconds?: number;\n    readonly keepRecentToolResults?: number;\n    readonly minCuttableTokens?: number;\n}',
   },
   {
     name: 'WorkflowAgentEndInfo',

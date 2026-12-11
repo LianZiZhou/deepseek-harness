@@ -58,7 +58,12 @@ declare module '@deepseek-ai/cordis' {
     toolUseSummary: ToolUseSummaryService
   }
   interface Events {
-    /** Emitted after a tool batch summary is generated and persisted. @mode emit */
+    /**
+     * Emitted after a tool batch summary is generated and persisted.
+     * @param payload.sessionId - the Session that ran the tool batch.
+     * @param payload.record - the persisted summary record.
+     * @mode emit
+     */
     'tool-use-summary/ready'(payload: { sessionId: SessionId; record: ToolUseSummaryRecord }): void
   }
 }
@@ -209,7 +214,11 @@ export class ToolUseSummaryService extends Service {
     await this.projection
   }
 
-  /** Read all persisted tool-use batch summaries for a Session. */
+  /**
+   * Read all persisted tool-use batch summaries for a Session.
+   * @param session - the Session to read.
+   * @returns the summaries in log order.
+   */
   async list(session: Session): Promise<readonly ToolUseSummaryRecord[]> {
     return (await this.projection).stateOf(session)
   }

@@ -667,6 +667,29 @@ Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/suba
 
 ### `subagent/*` events
 
+<a id="subagentbefore-settle--waterfall"></a>
+
+#### `subagent/before-settle` — waterfall
+
+Blocking completion gate invoked after a local subagent's Session log has been flushed and before settlement closes the activation (#13). Listeners returning `{ kind: 'block', feedback }` bounce the child back into a follow-up turn up to MAX_SUBAGENT_SETTLE_BOUNCES times. Scope-filtered dispatch keys the carrier by the subagent tree root.
+
+```ts cordis-catalog
+/**
+ * Blocking completion gate invoked after a local subagent's Session log has
+ * been flushed and before settlement closes the activation (#13). Listeners
+ * returning `{ kind: 'block', feedback }` bounce the child back into a
+ * follow-up turn up to {@link MAX_SUBAGENT_SETTLE_BOUNCES} times.
+ * Scope-filtered dispatch keys the carrier by the subagent tree root.
+ * @param payload - run info, live child agent, candidate result, bounce counters, and signal.
+ * @mode waterfall
+ */
+'subagent/before-settle'( this: Scoped<SubagentRuntime>, payload: SubagentBeforeSettlePayload, next: () => Promise<SubagentSettleDecision>, ): Promise<SubagentSettleDecision>
+```
+
+Types: [Scoped](scope.zh.md)
+
+Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/subagent/src/index.ts)
+
 <a id="subagentend--emit"></a>
 
 #### `subagent/end` — emit

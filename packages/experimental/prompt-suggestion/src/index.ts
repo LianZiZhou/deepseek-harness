@@ -46,7 +46,12 @@ declare module '@deepseek-ai/cordis' {
     promptSuggestion: PromptSuggestionService
   }
   interface Events {
-    /** Emitted whenever a session's armed suggestion changes (or clears to `null`). @mode emit */
+    /**
+     * Emitted whenever a session's armed suggestion changes (or clears to `null`).
+     * @param payload.sessionId - the Session whose suggestion changed.
+     * @param payload.suggestion - the armed suggestion, or `null` when cleared.
+     * @mode emit
+     */
     'prompt-suggestion/updated'(payload: { sessionId: SessionId; suggestion: PromptSuggestion | null }): void
   }
 }
@@ -161,25 +166,41 @@ export class PromptSuggestionService extends Service {
     return state
   }
 
-  /** Mark a session as unattended (e.g. headless/background daemon), suppressing suggestions. */
+  /**
+   * Mark a session as unattended (e.g. headless/background daemon), suppressing suggestions.
+   * @param session - the Session to mark.
+   * @param unattended - whether suggestions are suppressed; `true` also clears the armed suggestion.
+   */
   setUnattended(session: Session, unattended: boolean): void {
     const state = this.getState(session)
     state.unattended = unattended
     if (unattended) this.clearAndAbort(session)
   }
 
-  /** Return the currently armed suggestion for a Session, or `null`. */
+  /**
+   * Return the currently armed suggestion for a Session.
+   * @param session - the Session to read.
+   * @returns the armed suggestion, or `null`.
+   */
   current(session: Session): PromptSuggestion | null {
     return this.getState(session).current
   }
 
-  /** Inspect backoff/unused-streak telemetry for a Session. */
+  /**
+   * Inspect backoff/unused-streak telemetry for a Session.
+   * @param session - the Session to read.
+   * @returns the unused suggestion streak and the remaining backoff turns.
+   */
   stats(session: Session): { readonly unusedStreak: number; readonly backoffRemaining: number } {
     const state = this.getState(session)
     return { unusedStreak: state.unusedStreak, backoffRemaining: state.backoffRemaining }
   }
 
-  /** Accept the current suggestion: consumes it and resets the unused streak & backoff. */
+  /**
+   * Accept the current suggestion: consumes it and resets the unused streak & backoff.
+   * @param session - the Session whose suggestion is accepted.
+   * @returns the consumed suggestion, or `null` when none was armed.
+   */
   accept(session: Session): PromptSuggestion | null {
     const state = this.getState(session)
     const taken = state.current
@@ -192,7 +213,10 @@ export class PromptSuggestionService extends Service {
     return taken
   }
 
-  /** Dismiss the current suggestion explicitly and advance the unused streak. */
+  /**
+   * Dismiss the current suggestion explicitly and advance the unused streak.
+   * @param session - the Session whose suggestion is dismissed.
+   */
   dismiss(session: Session): void {
     const state = this.getState(session)
     if (state.current !== null) {
@@ -228,7 +252,12 @@ export class PromptSuggestionService extends Service {
     return state.sequence
   }
 
-  /** Check eligibility gates (unattended, backoff, warm-cache) and launch generation. */
+  /**
+   * Check eligibility gates (unattended, backoff, warm-cache) and launch generation.
+   * @param session - the Session whose turn ended.
+   * @param turn - the turn that ended.
+   * @returns whether generation started.
+   */
   armAfterTurn(session: Session, turn: number): boolean {
     const state = this.getState(session)
     if (state.unattended) return false

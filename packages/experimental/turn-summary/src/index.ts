@@ -64,7 +64,12 @@ declare module '@deepseek-ai/cordis' {
     turnSummary: TurnSummaryService
   }
   interface Events {
-    /** Emitted when a session's post-turn summary updates. @mode emit */
+    /**
+     * Emitted when a session's post-turn summary updates.
+     * @param payload.sessionId - the Session whose summary updated.
+     * @param payload.summary - the updated summary record.
+     * @mode emit
+     */
     'turn-summary/updated'(payload: { sessionId: SessionId; summary: TurnSummaryRecord }): void
   }
 }
@@ -321,7 +326,11 @@ export class TurnSummaryService extends Service {
     await this.projection
   }
 
-  /** Read the latest persisted post-turn summary for a Session. */
+  /**
+   * Read the latest persisted post-turn summary for a Session.
+   * @param session - the Session to read.
+   * @returns the latest summary, or `null` before the first one.
+   */
   async current(session: Session): Promise<TurnSummaryRecord | null> {
     return (await this.projection).stateOf(session)
   }

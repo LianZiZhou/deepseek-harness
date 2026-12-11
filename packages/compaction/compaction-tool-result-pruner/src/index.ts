@@ -79,7 +79,11 @@ export class ToolResultPruner extends Service {
     })
   }
 
-  /** Record a tool call ID whose output was explicitly withdrawn (`withdrawn_by_tool`). */
+  /**
+   * Record a tool call ID whose output was explicitly withdrawn (`withdrawn_by_tool`).
+   * @param sessionId - the Session that owns the tool call.
+   * @param callId - the withdrawn tool call.
+   */
   withdrawToolResult(sessionId: SessionId, callId: ToolCallId): void {
     let set = this.withdrawnCalls.get(sessionId)
     if (set === undefined) {
@@ -92,6 +96,10 @@ export class ToolResultPruner extends Service {
   /**
    * Project wire-time request messages non-destructively using the session's
    * observed idle duration and withdrawn tool calls (#15).
+   * @param sessionId - the Session whose idle time and withdrawn calls apply.
+   * @param messages - the request messages to project; they are not mutated.
+   * @param options - cut thresholds plus optional `now` and `idleSeconds` overrides.
+   * @returns the projected messages with cut counts and cause.
    */
   projectWireMessages(
     sessionId: SessionId,
@@ -114,6 +122,7 @@ export class ToolResultPruner extends Service {
    * Install an `llm/stream` wire-time middleware on `ctx` that applies
    * non-destructive old tool-result cuts before main conversation requests hit
    * the adapter, without mutating the durable `Session` log.
+   * @param config - cut thresholds plus an optional clock.
    * @returns a disposer removing the middleware.
    */
   installWireCut(

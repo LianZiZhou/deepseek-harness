@@ -37,6 +37,7 @@ declare module '@deepseek-ai/cordis' {
      * Blocking gate fired right before a shared task transitions from `in_progress`
      * to `completed` (#13). Returning `{ kind: 'block', reason }` rejects the
      * mutation with `TEAM_TASK_COMPLETION_BLOCKED` so the task remains `in_progress`.
+     * @param payload - the Team, root and calling agents, and the task about to complete.
      * @mode waterfall
      */
     'agent-team/task-completing'(
@@ -48,6 +49,7 @@ declare module '@deepseek-ai/cordis' {
      * Blocking gate fired at `agent/turn-stopping` when a Team member still owns
      * `in_progress` tasks (#13). Returning `{ kind: 'block', reason }` steers the
      * member with corrective feedback (up to {@link TEAM_STOP_HOOK_BLOCK_CAP} times).
+     * @param payload - the Team, root and stopping agents, the member's in-progress tasks, and the bounce count and limit.
      * @mode waterfall
      */
     'agent-team/task-completed'(
@@ -59,6 +61,7 @@ declare module '@deepseek-ai/cordis' {
      * Blocking gate fired at `agent/turn-stopping` when a non-root teammate is
      * about to go idle (#13). Returning `{ kind: 'block', reason }` steers the
      * teammate back to work (up to {@link TEAM_STOP_HOOK_BLOCK_CAP} times).
+     * @param payload - the Team, root agent and idling teammate, and the bounce count and limit.
      * @mode waterfall
      */
     'agent-team/teammate-idle'(

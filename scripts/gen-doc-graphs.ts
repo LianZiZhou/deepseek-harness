@@ -819,6 +819,27 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns the deterministic fallback, latest-title fold, and sole optional asynchronous provider registration.',
   },
   {
+    key: 'promptSuggestion',
+    pkg: 'prompt-suggestion',
+    title: 'Experimental next-prompt suggestions',
+    mode: 'service',
+    note: 'Arms one suggested next user prompt after a turn while the prompt cache is warm, with unattended, backoff and unused-streak gates.',
+  },
+  {
+    key: 'toolUseSummary',
+    pkg: 'tool-use-summary',
+    title: 'Experimental tool batch summaries',
+    mode: 'service',
+    note: 'Generates and persists a short summary after each tool batch and folds the records per Session.',
+  },
+  {
+    key: 'turnSummary',
+    pkg: 'turn-summary',
+    title: 'Experimental post-turn summaries',
+    mode: 'service',
+    note: 'Generates and persists a latest-wins summary after each turn.',
+  },
+  {
     key: 'systemPrompt',
     pkg: 'system-prompt',
     title: 'System prompt assembly registry',

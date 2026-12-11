@@ -477,6 +477,13 @@ declare module '@deepseek-ai/cordis' {
      * output-token ceiling (`max-tokens`). Returning `{ kind: 'continue', nudge }`
      * injects the continuation prompt and runs the next step without locking
      * the turn to `max-tokens`; returning `{ kind: 'stop' }` finishes with `max-tokens`.
+     * @param payload.agent - the agent whose step hit the ceiling.
+     * @param payload.turn - the current turn number.
+     * @param payload.step - the step that ended with `max-tokens`.
+     * @param payload.attempt - the 1-based continuation attempt this decision would start.
+     * @param payload.maxAttempts - the configured continuation attempt limit.
+     * @param payload.toolCallCut - whether the ceiling cut off a tool call.
+     * @param payload.signal - the turn abort signal.
      * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
      * @mode waterfall
      */
