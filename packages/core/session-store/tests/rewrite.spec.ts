@@ -6,6 +6,8 @@ import { checkSessionLog, SessionId, SessionLogOffset, SessionSeq } from '@deeps
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import { Session } from '@deepseek-ai/dsh-session-store'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
@@ -15,9 +17,13 @@ declare module '@deepseek-ai/dsh-session/types' {
 
 const CALL = ToolCallId('call-1')
 
+/** A context whose Memory `sessionData` service binds detached test data. */
+const detachedContext = new Context()
+new MemorySessionDataService(detachedContext)
+
 /** A detached writable Session over an in-memory copy of `seed`, validated as Session construction validates it. */
 function sessionOf(id: string, seed?: readonly SessionEvent[]): Session {
-  return Session.fromData(new ArraySessionData(checkSessionLog(SessionId(id), undefined, seed, undefined, 'snapshot')), { mode: 'create' })
+  return Session.fromData(new ArraySessionData(checkSessionLog(SessionId(id), undefined, seed, undefined, 'snapshot'), detachedContext.sessionData), { mode: 'create' })
 }
 
 /** One closed turn with a tool round trip, then a closed second step. */

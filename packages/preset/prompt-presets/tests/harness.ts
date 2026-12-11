@@ -19,6 +19,7 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SessionId, buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
 import type { Session, SessionHeaderMeta } from '@deepseek-ai/dsh-session'
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { turnBoundaryProjectionDefinition } from '@deepseek-ai/dsh-agent/src/projection.ts'
@@ -42,7 +43,7 @@ const roots: Context[] = []
  * @returns the live Session.
  */
 export function mintSession(ctx: Context, id: SessionId, meta?: SessionHeaderMeta): Session {
-  const data = new ArraySessionData(checkSessionLog(id, buildSessionHeader(id, meta), undefined, undefined, 'snapshot'))
+  const data = new ArraySessionData(checkSessionLog(id, buildSessionHeader(id, meta), undefined, undefined, 'snapshot'), ctx.sessionData)
   const session = ctx.sessions.prepare(data, { mode: 'create' })
   ctx.sessions.enter(session)
   ctx.sessions.announce(session)
@@ -101,13 +102,14 @@ export const ENTRY = 'prompt-presets'
  * @param options - `settings: false` composes no settings service, the read-only deployment;
  *   `legacy` seeds the removed `$DSH_HOME/settings.yaml` that the first boot imports;
  *   `commands` composes the slash-command registry the `/prompt-preset` command joins;
- *   `homePatch` seeds `$DSH_HOME/cordis.patch.yml`, the layer that outranks the profile's own.
+ *   `homePatch` seeds `$DSH_HOME/cordis.patch.yml`, the layer that outranks the profile's own;
+ *   `overlayPatch` seeds a command-line `--patch` overlay, which outranks both.
  * @returns the composed harness.
  */
 export async function harness(
   config: RawConfig = {},
   sections: readonly { name: string; order: number; text: string; complete?: boolean }[] = [],
-  options: { settings?: boolean; legacy?: string; commands?: boolean; homePatch?: string } = {},
+  options: { settings?: boolean; legacy?: string; commands?: boolean; homePatch?: string; overlayPatch?: string } = {},
 ): Promise<Harness> {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-prompt-presets-')))
   homes.push(home)
@@ -120,6 +122,7 @@ export async function harness(
     name: 'test-bundle', version: '1.0.0', dsh: { bundle: { patch: 'cordis.patch.yml' } },
   }))
   writeFileSync(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: [
+    { id: 'session-data', name: 'cordis:sessionData' },
     { id: 'session', name: 'cordis:sessions' },
     { id: 'session-projection', name: 'cordis:projections' },
     { id: 'system-prompt', name: 'cordis:prompt', config: { includeHarnessIdentity: true } },
@@ -133,15 +136,18 @@ export async function harness(
   writeFileSync(join(dir, 'cordis.yml'), '[]\n')
   if (options.legacy !== undefined) writeFileSync(join(home, 'settings.yaml'), options.legacy)
   if (options.homePatch !== undefined) writeFileSync(join(home, 'cordis.patch.yml'), options.homePatch)
+  const overlayPaths = options.overlayPatch === undefined ? [] : [join(home, 'overlay.patch.yml')]
+  if (options.overlayPatch !== undefined) writeFileSync(overlayPaths[0]!, options.overlayPatch)
   const profile: ProfileContext = {
     name: 'test', startedBundles: ['test-bundle'], dir, patchPath: join(dir, 'cordis.patch.yml'),
-    installAnchor: join(home, 'package.json'), cwd: home, home, overlayPaths: [], telemetryDisabledEnv: undefined,
+    installAnchor: join(home, 'package.json'), cwd: home, home, overlayPaths, telemetryDisabledEnv: undefined,
   }
 
   const ctx = await boot('test', join(dir, 'cordis.yml'), readProfilePatches('test', profile), (root) => {
     root.provide('profileContext', profile)
     root.provide('appReady', { onReady: (listener: () => void) => { listener(); return () => {} } })
     Object.assign(root.loader.builtins, {
+      sessionData: PersistedSessionDataService,
       sessions: SessionStore,
       projections: SessionProjectionRegistry,
       prompt: SystemPrompt,

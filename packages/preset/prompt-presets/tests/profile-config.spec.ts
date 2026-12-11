@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import PromptPresetStore, { SETTINGS_NAMESPACE } from '@deepseek-ai/dsh-prompt-presets'
 import { cleanup, ENTRY, harness } from './harness.ts'
@@ -52,6 +53,7 @@ describe('a stored document edited past the editor', () => {
 describe('mounted without a Loader', () => {
   it('addresses the entry the shipped bundles use', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})

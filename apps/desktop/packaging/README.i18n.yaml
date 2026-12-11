@@ -3,35 +3,41 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write apps/desktop/packaging/README.md
 /:
-  en: 9bc7767fc1bced33
-  zh: 4f6198337a573cf4
+  en: 3d86b7fda0dde566
+  zh: 14a637f797e22505
 /desktop-packaging:
   en: b35e10c88ade04fe
   zh: a2d09add03407b91
 /desktop-packaging/summary:
-  en: e98e516b9e1bd0f4
-  zh: 1a2abd7d89ef78a1
+  en: e14684546258a021
+  zh: 45d3ad907ac991e5
 /desktop-packaging/table-of-contents:
-  en: 91cb319ecdbf829e
-  zh: 9e002cd630ef619b
+  en: fde47fcb5f9b7fc4
+  zh: 3f00aaab77ef21fa
 /desktop-packaging/choose-a-build-path:
-  en: e9225263dea908f8
-  zh: f38b713eb6adc948
+  en: 9d1431b822e37bef
+  zh: b12f804765ef7030
 /desktop-packaging/release-versions:
   en: bd8a3a8dbb8dc607
   zh: 8ab206905804ee93
 /desktop-packaging/configuration-and-local-builds:
-  en: bbfe42f4d6e1d520
-  zh: 360d5d4bea647d53
+  en: a19da7cba3c28872
+  zh: b0fe5798284192b6
+/desktop-packaging/linux-runner-vm-operations:
+  en: 7e46eb98e5a1a8a6
+  zh: 5db278b0e061a739
 /desktop-packaging/windows-actions-packaging:
-  en: b39449c2f945cab9
-  zh: a742ba9efa282be8
+  en: e8969b7a33e8723d
+  zh: 68c20b6fc3ad5997
+/desktop-packaging/linux-packaging-vm-recovery:
+  en: bbe78ea4637658da
+  zh: f30d263b000749c5
 /desktop-packaging/macos-self-hosted-packaging:
   en: b7c6668f451d2e16
   zh: d3125c2bb6cf8e7b
 /desktop-packaging/unsigned-windows-test-installer:
-  en: f4e1e1b4c0776835
-  zh: 195b1d427ad4e00d
+  en: b3fdbedf1f937557
+  zh: f37752e22435792a
 /desktop-packaging/local-macos-dmg-without-release-signing:
   en: 528bf63107787a7c
   zh: 2138f2d67236ee47
@@ -51,8 +57,8 @@
   en: 268cb7868641cf6e
   zh: ff9a2abcd0370628
 /desktop-packaging/desktop-runtime-preparation:
-  en: 84be38ab3136fff7
-  zh: bb4ed12ee0e1dfa0
+  en: 71366d3d4e452028
+  zh: b7162dc3efc74b70
 /desktop-packaging/installation-and-release-verification:
   en: 641d23eb85707224
   zh: 361c3732a0421c74
