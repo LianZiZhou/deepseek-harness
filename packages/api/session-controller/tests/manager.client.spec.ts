@@ -864,6 +864,26 @@ describe('subagent catalogs', () => {
     expect(mock.log.requests('session/page')).toEqual([])
   })
 
+  it('discards projections and reloads them and the open history after an in-place rewrite', async ({ mock, remote, start }) => {
+    remote.session.list.mockImplementation(() => Promise.resolve(ok({ items: [summary(S1)] as never[] })))
+    remote.session.projections
+      .mockImplementationOnce(() => Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 9, values: { title: 'Before' } })))
+      .mockImplementationOnce(() => Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 2, values: { title: 'After' } })))
+    mock.load(sessionWorld)
+    const client = await start()
+    const manager = new SessionManager(client.ctx.remote)
+    onTestFinished(() => manager.dispose())
+    await manager.refreshList()
+    await manager.refreshProjections(S1)
+    expect(manager.projectionValues(S1)?.title).toBe('Before')
+    const resync = vi.spyOn(manager.get(S1), 'resync').mockResolvedValue()
+
+    manager.handleSessionRewritten(S1)
+
+    await vi.waitFor(() => { expect(manager.projectionValues(S1)?.title).toBe('After') })
+    expect(resync).toHaveBeenCalledOnce()
+  })
+
   it('keeps a catalog-discovered child address across identity resolution and status frames', async ({ mock, remote, start }) => {
     remote.session.list.mockImplementation(() => Promise.resolve(ok({ items: [
       summary(S1),
@@ -1260,6 +1280,17 @@ describe('remaining branches', () => {
     expect(result).toMatchObject({ ok: false, error: { code: 'session/workspace-attach-failed' } })
     expect(manager.getListSnapshot().items).toEqual([expect.objectContaining({ sessionId: S1 })])
     expect(manager.getListSnapshot().items[0]).not.toHaveProperty('cwd')
+  })
+
+  it.for([undefined, 'balanced'] as const)('forwards fork snap mode %s to the Remote request', async (snap, { mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    remote.session.fork.mockResolvedValueOnce(ok({ sessionId: S2 }))
+    const mode = snap === undefined ? {} : { snap }
+
+    await expect(manager.fork({ sessionId: S1, atSeq: SessionSeq(7), ...mode })).resolves.toEqual(ok({ sessionId: S2 }))
+
+    expect(remote.session.fork).toHaveBeenCalledExactlyOnceWith({ sessionId: S1, atSeq: 7, ...mode })
   })
 
   it.for([undefined, false, true])('forwards fork migration permission %s to the Remote request', async (allowMigration, { mock, remote }) => {

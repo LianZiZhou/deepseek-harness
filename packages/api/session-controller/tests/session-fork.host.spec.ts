@@ -15,8 +15,8 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle, CreateAgentFromDataOptions, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
-import { type ToolCallId, createMessage, createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
-import { TOOL_OUTCOME_UNKNOWN, SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq, buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
+import { type ToolCallId, createMessage, createToolResultMessage, createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN, SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq, buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import { appendInheritedSeedMarker } from '@deepseek-ai/dsh-session-data'
 import type { SessionData, SessionDataCreateOptions } from '@deepseek-ai/dsh-session-data'
@@ -559,19 +559,19 @@ describe('sessions.fork', () => {
     await ctx.fiber.dispose()
   })
 
-  it('uses the latest completed prefix only when atSeq is omitted', async () => {
+  it('forks a Turn opened after the last completed one as it stands when atSeq is omitted', async () => {
     const ctx = await composed()
     const source = await liveAgent(ctx, 'session-tail', 2, 'open')
     const proxy = await remote(ctx)
     const omitted = await proxy.fork(request({ sessionId: source.id }))
     expect(omitted.ok).toBe(true)
     if (omitted.ok) {
-      expect(ctx.sessions.get(omitted.value.sessionId)?.snapshotEvents().map(event => event.type))
-        .toEqual([
-          'turn/start', 'user/message', 'turn/end',
-          'turn/start', 'user/message', 'turn/end',
-          'session/end-seed',
-        ])
+      const child = ctx.sessions.get(omitted.value.sessionId)!
+      expect(child.inheritedEventCount).toBe(source.snapshotEvents().length)
+      // The running Turn is copied and then closed in the child as forked.
+      expect(child.snapshotEvents().slice(child.inheritedEventCount).map(event => event.type))
+        .toEqual(['session/end-seed', 'turn/end'])
+      expect(child.snapshotEvents().at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'forked' } } })
     }
     const pastEnd = await proxy.fork(request({ sessionId: source.id, atSeq: 999 }))
     expect(pastEnd).toMatchObject({
@@ -582,16 +582,46 @@ describe('sessions.fork', () => {
     await ctx.fiber.dispose()
   })
 
-  it('rejects an omitted boundary when no turn has completed', async () => {
+  it('forks a first Turn that never finished when atSeq is omitted', async () => {
     const ctx = await composed()
     const source = await liveAgent(ctx, 'session-never-completed', 0, 'open')
+    const response = await (await remote(ctx)).fork(request({ sessionId: source.id }))
+    if (!response.ok) throw response.error
+    const child = ctx.sessions.get(response.value.sessionId)!
+    expect(child.snapshotEvents().at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'forked' } } })
+    await ctx.fiber.dispose()
+  })
+
+  it('rejects an omitted boundary when the Session has no Turn at all', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-blank', 0)
     const response = await (await remote(ctx)).fork(request({ sessionId: source.id }))
     expect(response).toMatchObject({
       ok: false,
       error: { code: 'session/fork-unavailable', details: { sessionId: source.id } },
     })
-    if (!response.ok) expect(response.error.message).toMatch(/no completed turn/)
+    if (!response.ok) expect(response.error.message).toMatch(/no turn to fork from/)
     await ctx.fiber.dispose()
+  })
+
+  it('leaves input queued at the tail of an open Turn behind, but keeps a trailing removal', async () => {
+    const ctx = await composed()
+    try {
+      const source = await liveAgent(ctx, 'session-queued', 0, 'open')
+      const inherited = source.snapshotEvents()
+      const queued = createUserMessage({ content: [{ type: 'text', text: 'later' }], source: { kind: 'user' } })
+      source.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [queued] })
+      const queuedOnly = await (await remote(ctx)).fork({ sessionId: source.id })
+      if (!queuedOnly.ok) throw queuedOnly.error
+      expect(ctx.sessions.get(queuedOnly.value.sessionId)!.inheritedEventCount).toBe(inherited.length)
+
+      source.append('agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' })
+      const withRemoval = await (await remote(ctx)).fork({ sessionId: source.id })
+      if (!withRemoval.ok) throw withRemoval.error
+      expect(ctx.sessions.get(withRemoval.value.sessionId)!.inheritedEventCount).toBe(source.snapshotEvents().length)
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 
   it.each([false, true])('inherits standalone tail events with the next turn open: %s', async (openNextTurn) => {
@@ -599,8 +629,8 @@ describe('sessions.fork', () => {
     try {
       const source = await liveAgent(ctx, 'session-standalone-tail', 1)
       source.append('session/title', { title: 'After the turn', messageSeqs: [], source: { kind: 'user' } })
-      const inherited = source.snapshotEvents()
       if (openNextTurn) source.append('turn/start', { turn: 2 })
+      const inherited = source.snapshotEvents()
 
       const response = await (await remote(ctx)).fork({ sessionId: source.id })
 
@@ -608,8 +638,9 @@ describe('sessions.fork', () => {
       const child = ctx.sessions.get(response.value.sessionId)!
       expect(child.inheritedEventCount).toBe(inherited.length)
       expect(child.snapshotEvents().slice(0, child.inheritedEventCount)).toEqual(inherited)
+      // An opened next Turn forks as it stands and is closed in the child.
       expect(child.snapshotEvents().slice(child.inheritedEventCount).map(event => event.type))
-        .toEqual(['session/end-seed'])
+        .toEqual(openNextTurn ? ['session/end-seed', 'turn/end'] : ['session/end-seed'])
     } finally {
       await ctx.fiber.dispose()
     }
@@ -783,6 +814,115 @@ describe('sessions.fork', () => {
     const closer = child?.snapshotEvents().at(-1)
     expect(closer?.type === 'turn/end' && closer.data.reason).toEqual({ kind: 'forked' })
     expect(child?.deriveMessages().at(-1)).toMatchObject({ source: { kind: 'tool', callId } })
+    await ctx.fiber.dispose()
+  })
+
+  /** Append turn 2's tool step: an assistant request for `calls`, then a start and result for each `answered` call. */
+  function appendToolStep(session: Session, calls: readonly string[], answered: readonly string[]): SessionSeq {
+    session.append('step/start', { turn: 2, step: 1 })
+    const requestEvent = session.append('assistant/message', {
+      stream: [], turn: 2, step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: calls.map(callId => ({ type: 'tool-call' as const, id: brandString<ToolCallId>(callId), name: 'read', arguments: '{}' })),
+        source: { kind: 'model', provider: 'mock', model: 'mock' },
+      }),
+    }, { surfaceOp: 'append' })
+    for (const callId of answered) {
+      session.append('tool/call', { turn: 2, step: 1, callId: brandString<ToolCallId>(callId), name: 'read', arguments: '{}' })
+      session.append('tool/result', {
+        turn: 2, step: 1,
+        message: createToolResultMessage({ callId: brandString<ToolCallId>(callId), content: [{ type: 'text', text: 'ok' }], isError: false }),
+      }, { surfaceOp: 'append' })
+    }
+    return requestEvent.seq
+  }
+
+  /** Error codes of the synthetic tool results the child received after its inherited prefix. */
+  function syntheticResultCodes(child: Session): (string | undefined)[] {
+    return child.snapshotEvents().slice(child.inheritedEventCount)
+      .flatMap(event => event.type === 'tool/result' ? [event.data.error?.code] : [])
+  }
+
+  it('snaps a balanced fork at an assistant tool-call message through its recorded results', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-snap-forward', 1, 'open')
+    const requestSeq = appendToolStep(source, ['a', 'b'], ['a', 'b'])
+    source.append('step/end', { turn: 2, step: 1 })
+    source.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    const proxy = await remote(ctx)
+
+    const exact = await proxy.fork(request({ sessionId: source.id, atSeq: requestSeq }))
+    const balanced = await proxy.fork(request({ sessionId: source.id, atSeq: requestSeq, snap: 'balanced' as const }))
+
+    if (!exact.ok) throw exact.error
+    if (!balanced.ok) throw balanced.error
+    // The exact cut stays available and answers both requests with forked errors.
+    expect(syntheticResultCodes(ctx.sessions.get(exact.value.sessionId)!)).toEqual([TOOL_NOT_STARTED, TOOL_NOT_STARTED])
+    const child = ctx.sessions.get(balanced.value.sessionId)!
+    expect(syntheticResultCodes(child)).toEqual([])
+    expect(child.snapshotEvents().slice(child.inheritedEventCount).map(event => event.type))
+      .toEqual(['session/end-seed', 'step/end', 'turn/end'])
+    expect(child.deriveMessages().slice(-2)).toMatchObject([
+      { role: 'tool', toolCallId: 'a', isError: false },
+      { role: 'tool', toolCallId: 'b', isError: false },
+    ])
+    await ctx.fiber.dispose()
+  })
+
+  it('snaps a balanced fork inside a running tool batch to before its assistant message', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-snap-back', 1, 'open')
+    const requestSeq = appendToolStep(source, ['a', 'b'], ['a'])
+    source.append('tool/call', { turn: 2, step: 1, callId: brandString<ToolCallId>('b'), name: 'read', arguments: '{}' })
+
+    const response = await (await remote(ctx)).fork(request({ sessionId: source.id, atSeq: requestSeq, snap: 'balanced' as const }))
+
+    if (!response.ok) throw response.error
+    const child = ctx.sessions.get(response.value.sessionId)!
+    expect(child.inheritedEventCount).toBe(requestSeq)
+    expect(syntheticResultCodes(child)).toEqual([])
+    expect(child.deriveMessages().at(-1)).toMatchObject({ role: 'user' })
+    await ctx.fiber.dispose()
+  })
+
+  it('forks a running Turn with an in-flight tool call before that call\'s request when atSeq is omitted', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-running-tool', 1, 'open')
+    const requestSeq = appendToolStep(source, ['a'], [])
+    source.append('tool/call', { turn: 2, step: 1, callId: brandString<ToolCallId>('a'), name: 'read', arguments: '{}' })
+
+    const response = await (await remote(ctx)).fork(request({ sessionId: source.id }))
+
+    if (!response.ok) throw response.error
+    const child = ctx.sessions.get(response.value.sessionId)!
+    expect(child.inheritedEventCount).toBe(requestSeq)
+    expect(child.snapshotEvents().slice(child.inheritedEventCount).map(event => event.type))
+      .toEqual(['session/end-seed', 'step/end', 'turn/end'])
+    expect(child.snapshotEvents().at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'forked' } } })
+    await ctx.fiber.dispose()
+  })
+
+  it('rejects an unknown snap mode and a balanced fork with no cut before an unanswered request', async () => {
+    const ctx = await composed()
+    const source = await createServiceBackedSession(ctx, sid('session-snap-none'), { cwd: '/proj' })
+    const first = source.append('assistant/message', {
+      stream: [], turn: 1, step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'tool-call', id: brandString<ToolCallId>('a'), name: 'read', arguments: '{}' }],
+        source: { kind: 'model', provider: 'mock', model: 'mock' },
+      }),
+    }, { surfaceOp: 'append' })
+    await ctx.agents.register({ id: source.id, session: source, status: 'idle', ctx } as Agent)
+    const proxy = await remote(ctx)
+
+    const unknownMode = await proxy.fork({ sessionId: source.id, atSeq: first.seq, snap: 'nearest' } as never)
+    const noCut = await proxy.fork(request({ sessionId: source.id, atSeq: first.seq, snap: 'balanced' as const }))
+
+    expect(unknownMode).toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
+    expect(noCut).toMatchObject({ ok: false, error: { code: 'session/fork-unavailable', details: { sessionId: source.id } } })
+    if (!noCut.ok) expect(noCut.error.message).toMatch(/no earlier cut without unanswered tool calls/)
     await ctx.fiber.dispose()
   })
 

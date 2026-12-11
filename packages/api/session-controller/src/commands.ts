@@ -7,6 +7,7 @@ import { modelAvailable } from './catalog.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { resumeDecision } from '@deepseek-ai/dsh-agent'
 import type { Agent, ModelSelection as AgentModelSelection } from '@deepseek-ai/dsh-agent'
 import { AttachmentError } from '@deepseek-ai/dsh-attachment'
 import type {
@@ -18,8 +19,13 @@ import {
   type ReasoningEffortId, createUserMessage, freezeMessage,
 } from '@deepseek-ai/dsh-llm'
 import type { MessageId, MessageSource } from '@deepseek-ai/dsh-llm'
-import { SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { balancedForkBoundary } from '@deepseek-ai/dsh-session/fork'
+import { buildRewriteLog } from '@deepseek-ai/dsh-session/rewrite'
+import { rewriteFailure, toEditOp } from './rewrite-edits.ts'
+import { SessionLogOffset, SessionSeq, checkSessionLog } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { Session as StoreSession } from '@deepseek-ai/dsh-session-store'
 import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-session-query'
 import { SessionTitleInvalidError } from '@deepseek-ai/dsh-session-title'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -39,6 +45,8 @@ import type {
   SessionAttachmentValue,
   SessionCancelRequest,
   SessionCancelValue,
+  SessionResumeRequest,
+  SessionResumeValue,
   SessionCreateRequest,
   SessionCreateValue,
   SessionForkRequest,
@@ -47,6 +55,8 @@ import type {
   SessionPromptValue,
   SessionRenameRequest,
   SessionRenameValue,
+  SessionRewriteRequest,
+  SessionRewriteValue,
   SessionSelectModelRequest,
   SessionSelectModelValue,
   SessionUpdateQueueRequest,
@@ -81,6 +91,29 @@ function latestCompletedPrefixBoundary(events: readonly SessionEvent[]): Session
     boundary = next.seq
   }
   return boundary
+}
+
+/**
+ * Resolve the omitted-`atSeq` default: the latest completed-turn prefix while
+ * no later Turn has opened, otherwise the live tail of the open Turn — a
+ * running or never-finished Turn forks as it stands, retreating before an
+ * assistant message whose tool requests have no recorded results, and the
+ * child receives the turn and step closers a crash would. Trailing splices
+ * that only queue input are left behind, so input still waiting to be claimed
+ * is not delivered twice; a trailing removal stays, so nothing claimed reappears.
+ */
+function defaultForkBoundary(events: readonly SessionEvent[]): SessionSeq | undefined {
+  const completed = latestCompletedPrefixBoundary(events)
+  const opened = events.findLast(event => event.type === 'turn/start')
+  if (opened === undefined || (completed !== undefined && opened.seq < completed)) return completed
+  // oxlint-disable-next-line typescript/no-non-null-assertion -- the open Turn's turn/start is a non-queued event.
+  const tail = events.findLast(event => !isQueuedInput(event))!
+  return balancedForkBoundary(events, tail.seq)
+}
+
+/** A splice that only queues input nobody has claimed yet. */
+function isQueuedInput(event: SessionEvent): boolean {
+  return event.type === 'agent/inbox/spliced' && event.data.removedCount === undefined
 }
 
 /** Implements Session business commands delegated by the Session Controller Remote service. */
@@ -221,10 +254,12 @@ export class SessionCommandController {
 
   /**
    * Create a new ordinary Session from an exact event prefix. An explicit
-   * `atSeq` is the inclusive cut; an omitted value selects the latest
-   * completed-turn prefix. An open cut receives synthetic fork closers. A
-   * `side` child records the source Session as its `parentSession`.
-   * @param request - source Session, optional exact event boundary, and optional child origin.
+   * `atSeq` is the inclusive cut, or with `snap: 'balanced'` the nearest cut
+   * that leaves no tool request unanswered; an omitted value selects the latest
+   * completed-turn prefix, or the balanced live tail of a Turn opened after it.
+   * An open cut receives synthetic fork closers.
+   * A `side` child records the source Session as its `parentSession`.
+   * @param request - source Session, optional event boundary and its snapping mode, and optional child origin.
    * @returns the new Session identity.
    */
   async fork(request: SessionForkRequest): Promise<SessionForkValue> {
@@ -238,6 +273,10 @@ export class SessionCommandController {
     const origin: string | undefined = request.origin
     if (origin !== undefined && origin !== 'side') {
       throw new RemoteError('gateway/bad-request', 'origin must be "side"', {})
+    }
+    const snap: string | undefined = request.snap
+    if (snap !== undefined && snap !== 'balanced') {
+      throw new RemoteError('gateway/bad-request', 'snap must be "balanced"', {})
     }
     if (request.allowMigration === false && this.ctx.sessions.get(request.sessionId) === undefined) {
       const stored = await this.ctx.get('sessionPersistence')?.stat(request.sessionId)
@@ -273,15 +312,26 @@ export class SessionCommandController {
       throw new RemoteError('gateway/bad-request', 'a side conversation cannot be the source of another side conversation', {})
     }
     // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    const boundary = atSeq ?? latestCompletedPrefixBoundary(source.events)
+    const requested = atSeq ?? defaultForkBoundary(source.events)
     // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    if (boundary === undefined || source.events[boundary]?.seq !== boundary) {
+    if (requested === undefined || source.events[requested]?.seq !== requested) {
       throw new RemoteError(
         'session/fork-unavailable',
         request.atSeq === undefined
-          ? `session "${request.sessionId}" has no completed turn to fork from`
+          ? `session "${request.sessionId}" has no turn to fork from`
           // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
           : `event ${String(request.atSeq)} does not exist in session "${request.sessionId}" (last seq: ${String(source.events.at(-1)?.seq ?? 'none')})`,
+        { sessionId: request.sessionId },
+      )
+    }
+    const boundary = atSeq !== undefined && snap === 'balanced'
+      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
+      ? balancedForkBoundary(source.events, requested)
+      : requested
+    if (boundary === undefined) {
+      throw new RemoteError(
+        'session/fork-unavailable',
+        `event ${String(requested)} in session "${request.sessionId}" has no earlier cut without unanswered tool calls`,
         { sessionId: request.sessionId },
       )
     }
@@ -310,11 +360,11 @@ export class SessionCommandController {
             : { agentPreset: composition.agentPreset }),
         },
       })
-      await agents.createFromData(child, {
+      this.agents.adopt(await agents.createFromData(child, {
         mode: 'create',
         agentOptions: { provider, model },
         setup: composition.setup,
-      })
+      }))
     } catch (error) {
       throw new RemoteError(
         'gateway/internal',
@@ -334,6 +384,105 @@ export class SessionCommandController {
       }
     }
     return { sessionId: childId }
+  }
+
+  /**
+   * Copy one stored Session log without activating an Agent.
+   * @param sessionId - ordinary Session identity.
+   * @returns the header, inherited prefix length, and every stored event.
+   * @throws RemoteError `session/not-found` when no ordinary Session is stored under the id.
+   */
+  private async readStoredLog(sessionId: SessionId): Promise<{
+    meta: SessionHeader
+    inheritedEventCount: SessionLogOffset
+    events: SessionEvent[]
+  }> {
+    const notFound = (): RemoteError => new RemoteError('session/not-found', `session "${sessionId}" not found`, { sessionId })
+    let observed: SessionObservation
+    try {
+      observed = await this.ctx.sessionQuery.observeSession(sessionId, { projectionMode: 'none' })
+    } catch (error: unknown) {
+      if (error instanceof SessionQueryError && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND') throw notFound()
+      throw error
+    }
+    using observation = observed
+    if (observation.header.cwd === undefined) throw notFound()
+    return {
+      meta: observation.header,
+      inheritedEventCount: observation.inheritedEventCount,
+      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
+      events: [...observation.events],
+    }
+  }
+
+  /**
+   * Destructively rewrite one Session log under its own id: stop the live
+   * Agent, discard events after `throughSeq`, apply `edits` to the kept
+   * prefix, close an open tail turn as `interrupted`, replace the stored log,
+   * and resume the Session. The previous stored log is kept by the
+   * persistence backend only as a recovery copy; clients must reload.
+   * @param request - Session, the client's cursor, cut point, edits, and interrupt/resume choices.
+   * @returns the Session identity and the last seq of the rewritten log.
+   */
+  async rewrite(request: SessionRewriteRequest): Promise<SessionRewriteValue> {
+    const { sessionId } = request
+    let throughSeq: SessionSeq
+    try {
+      throughSeq = SessionSeq(request.throughSeq)
+    } catch {
+      throw new RemoteError('gateway/bad-request', 'throughSeq must be a non-negative safe integer', {})
+    }
+    const live = this.ctx.agents.get(sessionId)
+    if (live !== undefined) {
+      if (hasApiSessionSubagentOwner(live.session)) throw apiSessionSubagentOwnershipError(sessionId)
+      if (live.status !== 'idle') {
+        if (request.interrupt !== true) {
+          throw new RemoteError('session/agent-busy', 'the session is running; interrupt it to rewrite', { reason: 'running' })
+        }
+        live.cancel({ kind: 'user' }, { keepInbox: true })
+        await live.whenIdle()
+      }
+    }
+    const persistence = this.ctx.get('sessionPersistence')
+    if (persistence === undefined) {
+      throw new RemoteError('session/rewrite-unavailable', 'no session persistence is composed', { sessionId, reason: 'no-persistence' })
+    }
+    const sessionData = this.ctx.get('sessionData')
+    if (sessionData === undefined) {
+      throw new RemoteError('session/rewrite-unavailable', 'no session data service is composed', { sessionId, reason: 'no-session-data' })
+    }
+    let cursor = -1
+    let agent: Agent
+    try {
+      agent = await this.agents.replaceStopped(sessionId, async () => {
+        const stored = await this.readStoredLog(sessionId)
+        const last = stored.events.length - 1
+        if (last !== request.expectedCursor) {
+          throw new RemoteError('session/rewrite-conflict', `session "${sessionId}" changed since it was read (last seq ${last}, expected ${request.expectedCursor})`, {
+            sessionId, expectedCursor: request.expectedCursor, cursor: last,
+          })
+        }
+        const result = buildRewriteLog(stored.events, stored.inheritedEventCount, {
+          throughSeq,
+          edits: request.edits.map(edit => toEditOp(edit, stored.events)),
+        })
+        const meta = { ...stored.meta, isSeeded: result.isSeeded }
+        // Refuse a log the Session itself would refuse before the stored copy changes.
+        StoreSession.fromData(
+          new ArraySessionData(checkSessionLog(sessionId, meta, result.events, result.inheritedEventCount, 'snapshot'), sessionData),
+          { mode: 'restore', projections: this.ctx.sessions.messageProjections },
+        )
+        await persistence.replace({ meta, inheritedEventCount: result.inheritedEventCount, events: result.events })
+        await this.ctx.get('sessionProjectionCache')?.invalidate(sessionId)
+        cursor = result.events.length - 1
+        // Before the resume, so no follower splices the resumed log onto its old cursor.
+        this.ctx.emit('api-session/rewritten', sessionId)
+      })
+    } catch (error: unknown) {
+      throw rewriteFailure(sessionId, error)
+    }
+    if (request.resume === true && agent.resume !== undefined && agent.status === 'idle') agent.resume()
+    return { sessionId, cursor }
   }
 
   /**
@@ -564,6 +713,32 @@ export class SessionCommandController {
       throw apiSessionSubagentOwnershipError(request.sessionId)
     }
     agent.cancel({ kind: 'user' }, { keepInbox: true })
+    return { accepted: true }
+  }
+
+  /**
+   * Resume the work one Session's last turn left unfinished, without a new
+   * message. Only a turn that ended short of a reply is resumable: an error,
+   * a stop, a crash, the output cap, or a fork cut inside it. A cold Session
+   * is resumed first, and its crash repair is what closes a turn the process
+   * died inside as `interrupted`.
+   * @param request - Session whose unfinished turn resumes.
+   * @returns acknowledgement that the resumed turn was admitted.
+   */
+  async resume(request: SessionResumeRequest): Promise<SessionResumeValue> {
+    // Resolution refuses a Session its subagent parent owns, as prompt does.
+    const agent = await this.resolveAgent(request.sessionId)
+    const decision = resumeDecision(agent)
+    if (decision.kind === 'unavailable') {
+      throw new RemoteError('session/resume-unavailable', decision.reason, {
+        sessionId: request.sessionId, reason: decision.reason,
+      })
+    }
+    try {
+      decision.resume()
+    } catch (error) {
+      throw new RemoteError('session/agent-busy', 'resume rejected', { reason: String(error) })
+    }
     return { accepted: true }
   }
 

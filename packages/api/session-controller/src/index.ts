@@ -6,6 +6,7 @@ import z from '@deepseek-ai/schemastery'
 import { errorChain, type MessageSource } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-client-file-upload'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
 import { Remote, RemoteError, TypertRemoteService, principalOf } from '@deepseek-ai/dsh-typert-protocol'
 import { canonicalClientTimeZone } from '@deepseek-ai/dsh-util-time'
@@ -30,6 +31,8 @@ import type {
   SessionAttachmentValue,
   SessionCancelRequest,
   SessionCancelValue,
+  SessionResumeRequest,
+  SessionResumeValue,
   SessionControlFrame,
   SessionCreateRequest,
   SessionCreateValue,
@@ -53,7 +56,12 @@ import type {
   SessionProjectionsValue,
   SessionUpdateQueueRequest,
   SessionUpdateQueueValue,
+  SessionRewriteRequest,
+  SessionRewriteValue,
+  SessionContextRequest,
+  SessionContextValue,
 } from './types.ts'
+import { readSessionContext } from './context.ts'
 
 export type * from './types.ts'
 export { ApiSessionNotFound } from './agent.ts'
@@ -262,14 +270,40 @@ export class SessionController extends TypertRemoteService {
 
   /**
    * Fork one cold-readable exact event prefix into a new Session. An omitted
-   * boundary selects the latest completed-turn prefix; an open cut receives
-   * synthetic fork closers.
+   * boundary selects the latest completed-turn prefix, or the live tail of a
+   * Turn opened after it; an open cut receives synthetic fork closers.
    * @param request - source Session, optional exact inclusive event boundary, migration preflight choice, and child origin.
    * @returns the new Session identity.
    */
   @Remote('fork')
   fork(request: SessionForkRequest): Promise<SessionForkValue> {
     return this.commands.fork(request)
+  }
+
+  /**
+   * Read the model context the next request of one Session sends, resuming a
+   * cold Session first.
+   * @param request - Session whose context is read.
+   * @returns derived history paired with event seqs, the logged request header, and the next-step prompt preview.
+   */
+  @Remote('context')
+  async context(request: SessionContextRequest): Promise<SessionContextValue> {
+    const found = await this.agents.resolveAgent(request.sessionId)
+    if ('error' in found) throw found.error
+    return readSessionContext(this.ctx, found.agent)
+  }
+
+  /**
+   * Destructively rewrite one Session log under its own id: discard events
+   * after `throughSeq`, apply content edits to the kept prefix, and resume the
+   * Session from the result. Clients holding the Session receive
+   * `api-session/rewritten` and must reload it.
+   * @param request - Session, the caller's last read seq, cut point, edits, and interrupt/resume choices.
+   * @returns the Session identity and the last seq of the rewritten log.
+   */
+  @Remote('rewrite')
+  rewrite(request: SessionRewriteRequest): Promise<SessionRewriteValue> {
+    return this.commands.rewrite(request)
   }
 
   /**
@@ -333,6 +367,18 @@ export class SessionController extends TypertRemoteService {
   @Remote('cancel')
   cancel(request: SessionCancelRequest): SessionCancelValue {
     return this.commands.cancel(request)
+  }
+
+  /**
+   * Resume the work the last turn left unfinished — after an error, a stop,
+   * a crash, the output cap, or a mid-turn fork — without a new message: the
+   * model is asked again from the logged history as it stands.
+   * @param request - Session whose unfinished turn resumes.
+   * @returns acknowledgement that the resumed turn was admitted.
+   */
+  @Remote('resume')
+  resume(request: SessionResumeRequest): Promise<SessionResumeValue> {
+    return this.commands.resume(request)
   }
 
   /**

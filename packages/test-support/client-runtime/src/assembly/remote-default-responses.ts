@@ -31,6 +31,15 @@ export const remoteDefaultResponses: RemoteTable = {
     }),
     // ui-agent-preset hero chip and header label on first mount.
     'agentPresets/list': ok({ presets: [] }),
+    // ui-prompt-preset hero switcher on first mount; an empty roster renders no control.
+    'promptPresets/list': ok({
+      presets: [],
+      default: '',
+      revision: 0,
+      writable: true,
+      limits: { maxPresets: 64, maxRules: 32, maxPatternLength: 512, maxTextBytes: 16384 },
+      protectedSections: [],
+    }),
     // cordis-client-runner `ClientCordisInspectRegistry.sync` at apply and on `connection/reset`.
     'dynamicCordisRunner/syncInspectManifest': ok(null),
     // ui-cordis inventory at apply and on `connection/reset`.

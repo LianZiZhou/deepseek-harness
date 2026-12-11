@@ -1,7 +1,4 @@
-/**
- * Browser trajectory plugin contributing one entry to the conversation view
- * slot without defining a service.
- */
+/** Conversation views for the trajectory ledger and model context editor. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -14,6 +11,10 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+// Type-only: the `remote.session` namespace and the optional Workspace navigation service.
+import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
+import { ContextView, type ContextViewInjected } from './ContextView.tsx'
 import { createToolResultWatcher } from './watch-tool-result.ts'
 import { createTrajectoryDurationStore } from './duration-store.ts'
 import { createTrajectoryStringWrappingStore } from './string-wrapping-store.ts'
@@ -38,12 +39,11 @@ export type {
   UseTrajectory,
 } from './trajectory-contract.ts'
 
-/** Required services: the conversation slot, registries, ordinary Session paging, and the locale service. */
-export const inject = ['slots', 'sessions', 'uiSession', 'uiConversation', 'locale', 'remote', 'remote.toolResults']
+/** Required services: conversation slot, registries, Session paging, the Session and tool-result Remotes, and locale. */
+export const inject = ['slots', 'sessions', 'uiSession', 'uiConversation', 'locale', 'remote', 'remote.session', 'remote.toolResults']
 
 /**
- * Client plugin body: register the trajectory view tab. The registration
- * rides the slot service's effect wrapper, so plugin unload removes the tab.
+ * Registers the trajectory ledger and context editor for the plugin's lifetime.
  * @param ctx - client root context.
  */
 export function apply(ctx: Context): void {
@@ -112,4 +112,25 @@ export function apply(ctx: Context): void {
       }
     },
   }, TrajectoryView))
+  ctx.slots.inject('conversation.view', () => ctx.slots.register({
+    name: 'conversation.view',
+    id: 'trajectory-context-editor',
+    order: 20,
+    locale: NS,
+    label: () => t('view.context'),
+    inject: (sessionId: SessionId): ContextViewInjected => ({
+      load: () => ctx.remote.session.context({ sessionId }),
+      rewrite: request => ctx.remote.session.rewrite({ sessionId, ...request }),
+      forkAt: (seq) => {
+        // A context message can sit between a tool request and its results; the Host moves the
+        // cut so the child inherits no unanswered tool call.
+        ctx.sessions.fork({ sessionId, atSeq: seq, snap: 'balanced', increaseTitle: true })
+          .then((childId) => { ctx.get('uiWorkspace')?.openSession(childId) })
+          .catch((error: unknown) => {
+            // A failed fork leaves the source view unchanged; the Session list shows no child.
+            console.error('[ui-trajectory] fork failed:', error)
+          })
+      },
+    }),
+  }, ContextView))
 }

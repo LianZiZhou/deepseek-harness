@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-fs'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
-import type { Agent, AgentOptions, AgentSetup } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentHandle, AgentOptions, AgentSetup } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
@@ -52,6 +52,14 @@ export class ApiSessionPresetConflict extends Error {
 
 /** A blank Session chosen for reuse started a turn before this Host acquired its writer. */
 class ApiSessionStartedSinceObserved extends Error {}
+
+/** A live Agent this controller did not start, so it cannot stop it to replace its log. */
+export class ApiSessionForeignOwner extends Error {
+  /** @param sessionId - Session whose live Agent belongs to another owner. */
+  constructor(readonly sessionId: SessionId) {
+    super(`session "${sessionId}" is running under an owner other than the Session controller`)
+  }
+}
 
 /** Placement and Agent preset for one Session created for a new conversation. */
 export interface ApiSessionCreateRequest {
@@ -116,6 +124,8 @@ export function apiSessionSubagentOwnershipError(sessionId: SessionId): ApiSessi
 /** Owns every operation that may create, resume, or configure a Web Agent. */
 export class ApiSessionAgentController {
   private readonly resumes = new Map<SessionId, Promise<Agent>>()
+  /** Handles of the Agents this controller created or resumed; the only Agents it may stop. */
+  private readonly handles = new WeakMap<Agent, AgentHandle>()
   private readonly claims = new Map<SessionId, Promise<void>>()
   private readonly imageAdmissionChains = new WeakMap<Agent, Promise<void>>()
 
@@ -208,6 +218,53 @@ export class ApiSessionAgentController {
         ),
       }
     }
+  }
+
+  /**
+   * Record the handle of an Agent this controller started, so a later log
+   * replacement can stop it.
+   * @param handle - handle returned by `ctx.agents.create` or `ctx.agents.resume`.
+   * @returns the handle's Agent.
+   */
+  adopt(handle: AgentHandle): Agent {
+    this.handles.set(handle.agent, handle)
+    return handle.agent
+  }
+
+  /**
+   * Stop the Session's live Agent, run `replace` while no Agent holds the
+   * log, and resume the Session. Concurrent resolutions of the same identity
+   * wait for the resumed Agent instead of reopening the log mid-replacement.
+   * The Session is resumed even when `replace` rejects, so a failed
+   * replacement leaves the previous log live again.
+   * @param sessionId - ordinary Session identity.
+   * @param replace - replacement work that runs while the Session has no live Agent.
+   * @returns the Agent resumed on the replaced log.
+   * @throws ApiSessionForeignOwner when a live Agent was not started by this controller.
+   */
+  async replaceStopped(sessionId: SessionId, replace: () => Promise<void>): Promise<Agent> {
+    await this.resumes.get(sessionId)?.catch((resumeError: unknown) => {
+      // That resume's own caller reports its failure; this replacement only waits for it to settle.
+      void resumeError
+    })
+    const live = this.ctx.agents.get(sessionId)
+    const handle = live === undefined ? undefined : this.handles.get(live)
+    if (live !== undefined && handle === undefined) throw new ApiSessionForeignOwner(sessionId)
+    const task = (async (): Promise<Agent> => {
+      await handle?.dispose()
+      try {
+        await replace()
+      } catch (error: unknown) {
+        await this.resume(sessionId).catch((resumeError: unknown) => {
+          // The replacement failure is the caller's actionable report; the next resolution retries the resume.
+          void resumeError
+        })
+        throw error
+      }
+      return this.resume(sessionId)
+    })().finally(() => { this.resumes.delete(sessionId) })
+    this.resumes.set(sessionId, task)
+    return task
   }
 
   /**
@@ -312,11 +369,11 @@ export class ApiSessionAgentController {
     if (published !== undefined && hasApiSessionSubagentOwner(published)) {
       throw new ApiSessionSubagentOwnership(sessionId)
     }
-    return (await this.ctx.agents.resume({
+    return this.adopt(await this.ctx.agents.resume({
       resumeSessionId: sessionId,
       agentOptions: this.agentOptions(),
       setup: composition.setup,
-    })).agent
+    }))
   }
 
   private async inOrder<Value>(sessionId: SessionId, operation: () => Promise<Value>): Promise<Value> {
@@ -367,11 +424,11 @@ export class ApiSessionAgentController {
     if (!reusable) return this.createMinted(request.cwd, composition)
     this.assertPresetApplicable(sessionId, request.agentPreset)
     try {
-      return (await this.ctx.agents.resume({
+      return this.adopt(await this.ctx.agents.resume({
         resumeSessionId: sessionId,
         agentOptions: this.agentOptions(),
         setup: this.reuseSetup(composition),
-      })).agent
+      }))
     } catch (error: unknown) {
       if (error instanceof ApiSessionStartedSinceObserved) return this.createMinted(request.cwd, composition)
       if (!(error instanceof Error) || error.name !== 'SessionAlreadyOwnedError') throw error
@@ -442,7 +499,7 @@ export class ApiSessionAgentController {
     } catch (error: unknown) {
       throw new Error(`failed to ensure project directory "${cwd}": ${String(error)}`, { cause: error })
     }
-    return (await this.ctx.agents.create({
+    return this.adopt(await this.ctx.agents.create({
       sessionId,
       agentOptions: this.agentOptions(),
       meta: {
@@ -450,7 +507,7 @@ export class ApiSessionAgentController {
         ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
       },
       setup: composition.setup,
-    })).agent
+    }))
   }
 
   /** The canonical spelling of a project directory, which new headers record; see SessionHeader.cwd. */

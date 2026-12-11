@@ -988,7 +988,7 @@ interface SessionStateDefinition<K extends string, S> {
 }
 ```
 
-`fork(childId, { at, meta })` 通过创建该数据的 `sessionData` 服务创建可写子数据，以本数据为父来源，以事件 `[0..at]` 为继承前缀。对只读数据，当 `persistedEventCount` 小于 `at + 1` 时，共享的父前缀止于 `persistedEventCount`，因此内存中的结束事件不会被共享。`at` 不是该数据的事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝；核心数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝它未实现的 fork，服务支撑的数据在绑定的服务已随其插件过期时以同一错误码拒绝，且不写入存储。`ctx.agents.createFromData(data, { mode })` 在子数据上构建 agent。
+`fork(childId, { at, meta })` 通过创建该数据的 `sessionData` 服务创建可写子数据，以本数据为父来源，以事件 `[0..at]` 为继承前缀。对只读数据，当 `persistedEventCount` 小于 `at + 1` 时，共享的父前缀止于 `persistedEventCount`，因此内存中的结束事件不会被共享。`at` 不是该数据的事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝；核心数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝它未实现的 fork，服务支撑的数据在绑定的服务已随其插件过期时以同一错误码拒绝，且不写入存储。`ctx.agents.createFromData(data, { mode })` 在子数据上构建 agent。位于开放轮次内的 boundary 会在子会话中以与崩溃修复相同的合成结束事件收尾，最后是 `turn/end { kind: 'forked' }`。
 
 <a id="why-a-turn-ended-turnendreasonmap"></a>
 
@@ -1251,12 +1251,30 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 
 /**
  * Fork one cold-readable exact event prefix into a new Session. An omitted
- * boundary selects the latest completed-turn prefix; an open cut receives
- * synthetic fork closers.
+ * boundary selects the latest completed-turn prefix, or the live tail of a
+ * Turn opened after it; an open cut receives synthetic fork closers.
  * @param request - source Session, optional exact inclusive event boundary, migration preflight choice, and child origin.
  * @returns the new Session identity.
  */
 @Remote('fork') fork(request: SessionForkRequest): Promise<SessionForkValue>
+
+/**
+ * Read the model context the next request of one Session sends, resuming a
+ * cold Session first.
+ * @param request - Session whose context is read.
+ * @returns derived history paired with event seqs, the logged request header, and the next-step prompt preview.
+ */
+@Remote('context') async context(request: SessionContextRequest): Promise<SessionContextValue>
+
+/**
+ * Destructively rewrite one Session log under its own id: discard events
+ * after `throughSeq`, apply content edits to the kept prefix, and resume the
+ * Session from the result. Clients holding the Session receive
+ * `api-session/rewritten` and must reload it.
+ * @param request - Session, the caller's last read seq, cut point, edits, and interrupt/resume choices.
+ * @returns the Session identity and the last seq of the rewritten log.
+ */
+@Remote('rewrite') rewrite(request: SessionRewriteRequest): Promise<SessionRewriteValue>
 
 /**
  * Admit one prompt after explicitly resuming its Session.
@@ -1286,6 +1304,15 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
  * @returns acknowledgement that cancellation was requested.
  */
 @Remote('cancel') cancel(request: SessionCancelRequest): SessionCancelValue
+
+/**
+ * Resume the work the last turn left unfinished — after an error, a stop,
+ * a crash, the output cap, or a mid-turn fork — without a new message: the
+ * model is asked again from the logged history as it stands.
+ * @param request - Session whose unfinished turn resumes.
+ * @returns acknowledgement that the resumed turn was admitted.
+ */
+@Remote('resume') resume(request: SessionResumeRequest): Promise<SessionResumeValue>
 
 /**
  * Read one cold-safe, message-aligned Session history page.
@@ -1682,6 +1709,25 @@ A Session left the live Host registry.
  * @param sessionId - removed Session identity.
  */
 'api-session/removed'(sessionId: SessionId): void
+```
+
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/session-controller/src/types.ts)
+
+<a id="api-sessionrewritten--emit"></a>
+
+#### `api-session/rewritten` — emit
+
+A Session log was replaced in place; every held event, cursor, and projection value for it is stale.
+
+```ts cordis-catalog
+/**
+ * A Session log was replaced in place; every held event, cursor, and projection value for it is stale.
+ * @mode emit
+ * @param sessionId - rewritten Session identity.
+ */
+'api-session/rewritten'(sessionId: SessionId): void
 ```
 
 Types: [SessionId](core.zh.md)

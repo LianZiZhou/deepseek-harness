@@ -24,10 +24,10 @@ export class EventListener implements Disposable {
    * @param ctx - context owning the event registrations.
    * @param sessionId - Session whose notifications are emitted.
    * @param signal - cancellation that wakes consumers.
-   * @param queue - optional caller-owned buffer; only an internally created buffer is disposed here.
+   * @param queue - optional caller-owned buffer; it is disposed here only when the Session log is rewritten.
    */
   constructor(ctx: Context, sessionId: SessionId, signal: AbortSignal,
-    queue?: Pick<ListenerBuffer<SessionEventEntry>, 'createInput' | 'capture'>) {
+    queue?: Pick<ListenerBuffer<SessionEventEntry>, 'createInput' | 'capture' | typeof Symbol.dispose>) {
     signal.throwIfAborted()
     const buffer = queue ?? new ListenerBuffer(ctx, signal)
     this.buffer = queue === undefined ? buffer as ListenerBuffer<SessionEventEntry> : undefined
@@ -48,6 +48,11 @@ export class EventListener implements Disposable {
           input.prepend({ type: 'created', session, end: session.seq })
         })
       }, { global: true }))
+      // A replaced log invalidates the stream's cursor; ending the shared buffer
+      // keeps it from splicing the new log onto the old one.
+      this.disposes.push(ctx.on('api-session/rewritten', (rewritten) => {
+        if (rewritten === target) buffer[Symbol.dispose]()
+      }))
       this.buffer?.own(() => { this[Symbol.dispose]() })
     } catch (error: unknown) {
       this[Symbol.dispose]()

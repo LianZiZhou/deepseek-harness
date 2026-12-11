@@ -135,6 +135,10 @@ surface 事件（`system/message`、`developer/message`、`user/message`、`assi
 
 `buildForkSeed(events, boundary)` 在复制事件之后放置继承标记，仅为开放步骤补缺失的错误工具结果，并以 `forked` 原因关闭步骤和轮次。已关闭的步骤与轮次保持原样，包括历史缺失结果。该函数不检查 `boundary`：调用方传入的是一条从零开始连续的日志中某个已有事件的序列号。返回的数组先是源事件对象本身，然后是新的标记与结束事件。`SessionData.fork(childId, { at, meta? })` 通过 `buildForkCreation` 与已挂载的 `sessionData` provider 构建子数据。
 
+`dsh-session/fork` 的 `balancedForkBoundary` 将请求的切点移到最近的无需合成工具结果的切点：源会话在同一步骤中稍后记录了这些结果时延伸到最后一个结果，否则退回到请求仍未得到回答的最早 assistant 消息之前。
+
+`dsh-session/rewrite` 的 `buildRewriteLog(events, inheritedEventCount, plan)` 为原地改写构建替换日志。它保留 `events[0..throughSeq]`，应用按原始 seq 寻址的内容替换、对用户/开发者/助手/工具结果消息的删除、插入的用户消息以及消息移动，重映射信封中的 seq 引用与 `headerSeq`，并以 `interrupted` 关闭未结束的尾部轮次。被编辑的助手消息会丢弃 stream、用量与回放状态；在继承前缀内的编辑或截断会返回非 seeded 的日志。对越界 seq、非消息目标、跨越数据可能引用 seq 的事件重新编号、破坏工具调用配对或把助手消息/工具结果移出其所属步骤，它抛出 `SessionRewriteError`；调用方在存储前用 `checkSessionLog` 与 Session Store 的 `Session.fromData` 重放校验结果（[决策](../../../.agents/notes/implemented/architecture/2026-10-17-in-place-session-rewrite.zh.md)）。 替换系统消息内容时会清除段落归属，因为原有内容块索引已不再适用。
+
 <a id="close-an-interrupted-turn"></a>
 
 ### 关闭被中断的轮次

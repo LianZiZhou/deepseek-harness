@@ -46,6 +46,12 @@ import type {
   SessionAttachmentValue,
   SessionCancelRequest,
   SessionCancelValue,
+  SessionResumeRequest,
+  SessionRewriteRequest,
+  SessionRewriteValue,
+  SessionContextRequest,
+  SessionContextValue,
+  SessionResumeValue,
   SessionControlFrame,
   SessionCreateRequest,
   SessionCreateValue,
@@ -83,6 +89,9 @@ export interface TestSessionRemote {
   attachment(request: SessionAttachmentRequest): Promise<RemoteResult<SessionAttachmentValue>>
   updateQueue(request: SessionUpdateQueueRequest): Promise<RemoteResult<SessionUpdateQueueValue>>
   cancel(request: SessionCancelRequest): Promise<RemoteResult<SessionCancelValue>>
+  resume(request: SessionResumeRequest): Promise<RemoteResult<SessionResumeValue>>
+  rewrite(request: SessionRewriteRequest): Promise<RemoteResult<SessionRewriteValue>>
+  context(request: SessionContextRequest): Promise<RemoteResult<SessionContextValue>>
   page(request: SessionPageRequest, signal?: AbortSignal): Promise<RemoteResult<SessionEventsPage>>
   projections(request: SessionProjectionsRequest, signal?: AbortSignal): Promise<RemoteResult<SessionProjectionsValue>>
   follow(request: SessionFollowRequest, signal?: AbortSignal): AsyncIterable<SessionFollowFrame>
@@ -460,6 +469,9 @@ export async function createSessionTestRemote(
     attachment: request => remoteResult(() => direct.attachment(request)),
     updateQueue: request => remoteResult(() => direct.updateQueue(request)),
     cancel: request => remoteResult(() => direct.cancel(request)),
+    resume: request => remoteResult(() => direct.resume(request)),
+    rewrite: request => remoteResult(() => direct.rewrite(request)),
+    context: request => remoteResult(() => direct.context(request)),
     page: (request, signal = new AbortController().signal) => remoteResult(
       // oxlint-disable-next-line typescript/no-deprecated -- Test face keeps the legacy page entry covered.
       () => direct.page(request, signal),
