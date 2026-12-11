@@ -14,15 +14,17 @@ import type {
   ModelSelection,
   ModelSelectionProjectionState,
   InboxTarget,
+  MaxTokensDecision,
   PreStepDecision,
   RequestErrorAction,
 } from '@deepseek-ai/dsh-agent'
 import { AgentModel, agentEvents, assembleContextFor } from '@deepseek-ai/dsh-agent'
-import type { GenerateOptions, LlmCallConfig, Message, PreparedLlmCall } from '@deepseek-ai/dsh-llm'
+import type { ContextSnapshotSection, GenerateOptions, LlmCallConfig, Message, PreparedLlmCall } from '@deepseek-ai/dsh-llm'
 import {
   LlmError,
   createAssistantMessage,
   createDeveloperMessage,
+  createUserMessage,
   errorChain,
   markAgentLoopRequest,
 } from '@deepseek-ai/dsh-llm'
@@ -34,7 +36,7 @@ import { ToolCallRecovery } from '@deepseek-ai/dsh-session'
 import { canonicalHeader, headerEquals } from '@deepseek-ai/dsh-session-store'
 import { renderContextSections } from '@deepseek-ai/dsh-system-prompt'
 import type { PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
-import { ToolBatchExecutionError } from '@deepseek-ai/dsh-tools'
+import { ToolBatchExecutionError, type StreamingToolBatch } from '@deepseek-ai/dsh-tools'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import type { Context } from '@deepseek-ai/cordis'
 import { ReactLoopInbox, type InboxProjectionState } from './inbox.ts'
@@ -59,7 +61,7 @@ type Phase =
   }
   | { kind: 'running'; abort: AbortController; turn: number; step: number; wakeRequested: boolean }
 
-type StepEndReason = Extract<TurnEndReason, { kind: 'completed' | 'max-tokens' }>
+type StepOutcome = Extract<TurnEndReason, { kind: 'completed' | 'max-tokens' }> | { kind: 'max-tokens-recovered' } | null
 
 type PreparedStep =
   | { kind: 'reject' }
@@ -72,6 +74,27 @@ type PreparedStep =
     /** Entries the step declared; its tool batch and program calls execute only these. */
     toolStep: ToolStep
   }
+
+/** Build a context-aware continuation prompt when output hits `max-tokens`. */
+function buildTruncationRecoveryNudge(
+  attempt: number,
+  maxAttempts: number,
+  toolCallCut: boolean,
+  isSubagent: boolean,
+): UserMessage {
+  let text: string
+  if (toolCallCut) {
+    text = 'Your previous response hit the output token limit while emitting a tool call, so the truncated call was dropped. Emit the complete tool call cleanly (or break the work into smaller steps) and continue.'
+  } else if (isSubagent && attempt === maxAttempts) {
+    text = 'Your previous response hit the output token limit. Provide a concise, complete final summary of your findings and remaining work without repeating earlier output.'
+  } else {
+    text = 'Your previous response hit the output token limit. Continue seamlessly from where you stopped without repeating prior text.'
+  }
+  return createUserMessage({
+    content: [{ type: 'text', text }],
+    source: { kind: 'truncation-recovery', attempt },
+  })
+}
 
 /** Remove adapter-derived values before plugins propose the next request config. */
 function requestProposal(header: EpochHeader): LlmCallConfig {
@@ -131,6 +154,9 @@ export class ReactLoopAgent implements Agent {
   private assistantAttemptCounter = 0
   /** Identities fully frozen by this loop; weak references do not retain replaced history. */
   private readonly frozenMessages = new WeakSet<Message>()
+
+  /** One-shot from {@link resume}: the next turn's first step may admit no new message. */
+  private resumeRequested = false
 
   constructor(
     private loopCtx: Context,
@@ -193,9 +219,18 @@ export class ReactLoopAgent implements Agent {
       // Queue persistence must not prevent cancellation of admitted work.
       if (this.phase.kind !== 'idle') {
         if (!options.keepInbox) this.phase.wakeRequested = false
-        this.phase.abort.abort(cause)
+        const abortReason = options.backgroundRunningTools === true && cause.kind !== 'disposed'
+          ? { ...cause, backgroundRunningTools: true as const }
+          : cause
+        this.phase.abort.abort(abortReason)
       }
     }
+  }
+
+  resume(): void {
+    if (this.phase.kind !== 'idle') throw new Error(`agent "${this.id}" already has active work`)
+    this.resumeRequested = true
+    this.wakeDriver()
   }
 
   runMaintenance<T>(job: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -297,18 +332,36 @@ export class ReactLoopAgent implements Agent {
     signal.throwIfAborted()
     const decision = await this.dispatch.waterfall(
       'agent/pre-step', { messages: claimed, ...position, signal, modelSelection: selection },
-      (): Promise<PreStepDecision> => {
-        const sections = renderContextSections(assembly)
+      async (): Promise<PreStepDecision> => {
+        const sections = await this.admitContext(renderContextSections(assembly), position, signal)
         const context = this.runtimeContext.project(sections)
-        return Promise.resolve<PreStepDecision>({
+        return {
           kind: 'enter',
           messages: context === undefined ? claimed : [...claimed, context],
-        })
+        }
       },
     )
     signal.throwIfAborted()
     if (decision.kind === 'reject') return decision
-    return { ...decision, assembly, selection, toolStep }
+    const entered = decision.messages
+    const admitted = await this.dispatch.waterfall(
+      'agent/admit-messages', { messages: entered, ...position, signal },
+      () => Promise.resolve(entered),
+    )
+    signal.throwIfAborted()
+    return { ...decision, messages: [...admitted], assembly, selection, toolStep }
+  }
+
+  /**
+   * Let `agent/admit-context` listeners rewrite or drop freshly rendered
+   * runtime-context sections; both projection sites admit through here.
+   */
+  private admitContext(
+    sections: readonly ContextSnapshotSection[],
+    position: { turn: number; step: number },
+    signal: AbortSignal,
+  ): Promise<readonly ContextSnapshotSection[]> {
+    return this.dispatch.waterfall('agent/admit-context', { sections, ...position, signal }, () => Promise.resolve(sections))
   }
 
   /** Open one turn before claiming its first proposed step. */
@@ -318,6 +371,8 @@ export class ReactLoopAgent implements Agent {
     }
     const phase = this.phase
     const { signal } = phase.abort
+    const resuming = this.resumeRequested
+    this.resumeRequested = false
     signal.throwIfAborted()
     const turn = phase.turn + 1
     try {
@@ -328,6 +383,7 @@ export class ReactLoopAgent implements Agent {
     phase.turn = turn
     let turnEnds: TurnEndReason | null = null
     let target: InboxTarget = 'next-turn'
+    let maxTokensRecoveryCount = 0
     try {
       while (true) {
         signal.throwIfAborted()
@@ -339,8 +395,10 @@ export class ReactLoopAgent implements Agent {
         }
         if (turnEnds && decision.messages.length === 0) break
         // A removed waking message or an enter decision rewritten to empty
-        // still owns the initial turn boundary, but it spends no model call.
-        if (phase.step === 0 && decision.messages.length === 0) {
+        // still owns the initial turn boundary, but it spends no model call —
+        // unless the turn resumes unfinished work, whose request is the
+        // logged history itself.
+        if (phase.step === 0 && decision.messages.length === 0 && !resuming) {
           turnEnds = { kind: 'completed' }
           return false
         }
@@ -352,12 +410,18 @@ export class ReactLoopAgent implements Agent {
           if (session === this.session) toolRecovery.observe(event)
         })
         try {
-          // max-tokens is sticky: once any step hits the ceiling, later steps
-          // that complete normally must not downgrade the turn outcome.
-          const stepEnd = await this.step(decision)
-          // max-tokens stays sticky: a later completed step must not
-          // downgrade the turn outcome.
-          if (turnEnds === null || turnEnds.kind !== 'max-tokens') turnEnds = stepEnd
+          // max-tokens is sticky once unrecovered: a later step that completes
+          // normally must not downgrade an unrecovered max-tokens outcome.
+          const stepEnd = await this.step(decision, maxTokensRecoveryCount)
+          if (stepEnd?.kind === 'max-tokens-recovered') {
+            maxTokensRecoveryCount++
+            turnEnds = null
+          } else {
+            if (stepEnd === null || stepEnd.kind === 'completed') {
+              maxTokensRecoveryCount = 0
+            }
+            if (turnEnds === null || turnEnds.kind !== 'max-tokens') turnEnds = stepEnd
+          }
         } catch (error: unknown) {
           try {
             for (const event of toolRecovery.results()) {
@@ -420,7 +484,10 @@ export class ReactLoopAgent implements Agent {
     return true
   }
 
-  private async step(decision: Extract<PreparedStep, { kind: 'enter' }>): Promise<StepEndReason | null> {
+  private async step(
+    decision: Extract<PreparedStep, { kind: 'enter' }>,
+    maxTokensRecoveryCount: number,
+  ): Promise<StepOutcome> {
     /* v8 ignore next -- private callers establish the running phase before executing a step */
     if (this.phase.kind !== 'running') throw new Error(`agent "${this.id}": step outside running phase`)
     const { turn, step, abort: { signal } } = this.phase
@@ -433,7 +500,7 @@ export class ReactLoopAgent implements Agent {
       const currentContext = this.loopCtx.systemPrompt.refreshContext(assembly, {
         ...assembleContextFor(this, signal), modelSelection: decision.selection,
       })
-      const sections = renderContextSections(currentContext)
+      const sections = await this.admitContext(renderContextSections(currentContext), { turn, step }, signal)
       const context = this.runtimeContext.project(sections)
       signal.throwIfAborted()
       const startsRequestSeries = firstAttempt && decision.startsRequestSeries === true
@@ -467,6 +534,19 @@ export class ReactLoopAgent implements Agent {
         step,
         (frame) => { this.dispatch.emit('agent/assistant-stream', { frame }) },
       )
+      const maxParallelToolCalls = this.loopCtx.agentLoop.config.maxParallelToolCalls.get()
+      const streamingEnabled = this.options.enableStreamingToolExecution
+        ?? this.loopCtx.agentLoop.config.enableStreamingToolExecution.get()
+      const streamingBatch: StreamingToolBatch | undefined = streamingEnabled
+        ? this.loopCtx.tools.startStreamingBatch({
+          signal,
+          agent: this,
+          log: { turn, step },
+          maxParallelToolCalls,
+          toolStep: decision.toolStep,
+        })
+        : undefined
+      let sawToolCallChunk = false
       let started = false
       try {
         const stream = preparedCall?.stream(request) ?? this.loopCtx.llm.stream(request)
@@ -475,10 +555,21 @@ export class ReactLoopAgent implements Agent {
         started = true
         for await (const chunk of stream) {
           signal.throwIfAborted()
+          if (
+            chunk.type === 'tool-call-delta'
+            || (chunk.type === 'block-start' && chunk.blockType === 'tool-call')
+            || (chunk.type === 'block-end' && chunk.block.type === 'tool-call')
+          ) {
+            sawToolCallChunk = true
+          }
           live.push(chunk)
+          if (chunk.type === 'block-end' && chunk.block.type === 'tool-call') {
+            streamingBatch?.addTool(chunk.block)
+          }
         }
         signal.throwIfAborted()
       } catch (error: unknown) {
+        await streamingBatch?.discard()
         if (!started) throw error
         try {
           if (signal.aborted) {
@@ -523,6 +614,7 @@ export class ReactLoopAgent implements Agent {
       try {
         const finish = live.finish
         if (finish.kind === 'error' || finish.kind === 'aborted') {
+          await streamingBatch?.discard()
           live.settle(
             'assistant/attempt',
             () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
@@ -563,18 +655,61 @@ export class ReactLoopAgent implements Agent {
             stream: live.stream,
           }, { surfaceOp: 'append' }).seq,
         )
-        if (finish.kind === 'max-tokens') return { kind: 'max-tokens' }
+        if (finish.kind === 'max-tokens') {
+          await streamingBatch?.discard()
+          const maxAttempts = this.options.maxOutputTokensRecoveryAttempts
+            ?? this.loopCtx.agentLoop.config.maxOutputTokensRecoveryAttempts.get()
+          const attempt = maxTokensRecoveryCount + 1
+          const recovery = await this.dispatch.waterfall(
+            'agent/max-tokens',
+            {
+              turn,
+              step,
+              attempt,
+              maxAttempts,
+              toolCallCut: sawToolCallChunk,
+              signal,
+            },
+            () => {
+              if (attempt <= maxAttempts) {
+                return Promise.resolve<MaxTokensDecision>({
+                  kind: 'continue',
+                  nudge: buildTruncationRecoveryNudge(
+                    attempt,
+                    maxAttempts,
+                    sawToolCallChunk,
+                    this.session.header.origin === 'subagent',
+                  ),
+                })
+              }
+              return Promise.resolve<MaxTokensDecision>({ kind: 'stop' })
+            },
+          )
+          signal.throwIfAborted()
+          if (recovery.kind === 'continue') {
+            this.inbox.splice('next-step', 0, 0, [recovery.nudge])
+            return { kind: 'max-tokens-recovered' }
+          }
+          return { kind: 'max-tokens' }
+        }
 
         const toolCalls = message.content.filter(block => block.type === 'tool-call')
-        if (toolCalls.length === 0) return { kind: 'completed' }
-        const maxParallelToolCalls = this.loopCtx.agentLoop.config.maxParallelToolCalls.get()
+        if (toolCalls.length === 0) {
+          await streamingBatch?.discard()
+          return { kind: 'completed' }
+        }
         try {
-          const result = await this.loopCtx.tools.execute({
-            calls: toolCalls, signal, agent: this, log: { turn, step },
-            maxParallelToolCalls, toolStep: decision.toolStep,
-          })
+          const result = streamingBatch !== undefined
+            ? await streamingBatch.finish(toolCalls)
+            : await this.loopCtx.tools.execute({
+              calls: toolCalls, signal, agent: this, log: { turn, step },
+              maxParallelToolCalls, toolStep: decision.toolStep,
+            })
           for (const context of result.additionalContexts) {
             this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [context])
+          }
+          if (!result.concluded && !signal.aborted) {
+            await this.loopCtx.tools.refresh(this, signal)
           }
           return result.concluded ? { kind: 'completed' } : null
         } catch (error: unknown) {
@@ -585,6 +720,7 @@ export class ReactLoopAgent implements Agent {
           throw error.cause
         }
       } catch (error: unknown) {
+        await streamingBatch?.discard()
         if (!live.ended) live.abandon()
         throw error
       }

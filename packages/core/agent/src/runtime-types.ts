@@ -8,7 +8,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type {
-  LlmAttemptId, LlmCallConfig, LlmFailure, MessageId, ReasoningEffortId, ResolvedRetryPolicy, StreamChunk,
+  ContextSnapshotSection, LlmAttemptId, LlmCallConfig, LlmFailure, MessageId, ReasoningEffortId, ResolvedRetryPolicy, StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import type { AgentCancelCause, Session, SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
 export type { AgentCancelCause } from '@deepseek-ai/dsh-session'
@@ -21,6 +21,13 @@ declare module '@deepseek-ai/dsh-system-prompt' {
     agent?: Agent
     /** Captured step selection, retained across retries; omitted effort uses adapter defaults. Absent outside agent steps. */
     modelSelection?: Readonly<ModelSelection>
+  }
+}
+
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    /** Continuation prompt injected by bounded max-output-tokens recovery (#7). */
+    'truncation-recovery': { kind: 'truncation-recovery'; attempt: number }
   }
 }
 
@@ -38,6 +45,26 @@ export interface AgentOptions {
   reasoningEffort?: ReasoningEffortId | undefined
   /** Maximum output tokens for each conversation-model request. */
   maxTokens?: number
+  /**
+   * Freeze the first committed system prompt across subsequent steps and resumes
+   * until compaction or an explicit render-point invalidation.
+   */
+  systemPromptSnapshot?: boolean
+  /**
+   * Skip mid-turn `tools/refresh` hooks for this agent (used by pinned/restricted
+   * subagents so dynamic global MCP reloads cannot widen their tool catalog).
+   */
+  freezeTools?: boolean
+  /**
+   * Maximum automatic continuation attempts when a step finishes with `max-tokens` (#7).
+   * Overrides `AgentLoop.Config.maxOutputTokensRecoveryAttempts`; 0 disables automatic recovery.
+   */
+  maxOutputTokensRecoveryAttempts?: number
+  /**
+   * Overlap concurrency-safe tool execution with an open model stream (#1).
+   * Overrides `AgentLoop.Config.enableStreamingToolExecution`.
+   */
+  enableStreamingToolExecution?: boolean
 }
 
 /** Options for {@link Agent.cancel}. */
@@ -48,6 +75,12 @@ export interface CancelOptions {
    * later turn and no canceled inbox splice is logged.
    */
   keepInbox?: boolean | undefined
+  /**
+   * Preserve running foreground tools (such as `bash`) as background jobs
+   * instead of killing their subprocesses when the turn is cancelled (#10).
+   * Ignored for `disposed` cancellations so teardown still cleans up cleanly.
+   */
+  backgroundRunningTools?: boolean | undefined
 }
 
 /** Agent-owned access to the model choice for future steps. */
@@ -148,6 +181,11 @@ export type PreStepDecision =
 /** Action returned by a listener that owns model-request recovery. */
 export type RequestErrorAction = { kind: 'retry' } | undefined
 
+/** Decision returned by `agent/max-tokens` when a step hits the output-token ceiling (#7). */
+export type MaxTokensDecision =
+  | { kind: 'continue'; nudge: UserMessage }
+  | { kind: 'stop' }
+
 /** Why a session lifecycle began; seeded creates are `startup`, while persisted loads are `resume`. */
 export type SessionStartSource = 'startup' | 'resume' | 'clear' | 'compact'
 
@@ -230,6 +268,18 @@ declare module './types.ts' {
    * @returns the task promise.
    */
     runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>
+
+    /**
+   * Resume work an earlier turn left unfinished without new input: open one
+   * turn whose first step may admit no message, so the model is asked again
+   * from the logged history as it stands — after the last tool results, or
+   * from a reply cut short. The pre-step waterfall still runs, so listeners
+   * may reject or extend that step; pending input is claimed as usual. Which
+   * earlier endings are worth resuming is the caller's decision. Optional:
+   * an Agent implementation without a turn driver of its own omits it.
+   * @throws synchronously when turn-driving or maintenance already owns the agent.
+   */
+    resume?(): void
 
     /**
    * Route identified input to an inbox boundary and optionally wake the driver.
@@ -350,6 +400,40 @@ declare module '@deepseek-ai/cordis' {
      */
     'agent/pre-step'(this: Scoped<Agent>, payload: { agent: Agent; messages: UserMessage[]; turn: number; step: number; signal: AbortSignal; modelSelection: Readonly<ModelSelection> }, next: () => Promise<PreStepDecision>): Promise<PreStepDecision>
     /**
+     * Rewrite or drop the messages an entered step admits, after
+     * `agent/pre-step` has settled and before any of them is committed. Every
+     * listener sees the complete batch whatever order `agent/pre-step`
+     * listeners registered in, so a policy over injected context belongs here.
+     * Calling `next()` keeps the batch. The loop's own `runtime-context`
+     * message only marks where the runtime-context snapshot is admitted; its
+     * text comes from `agent/admit-context`. A first step emptied here closes
+     * its turn without a model call.
+     * @param payload.agent - the agent admitting the step.
+     * @param payload.messages - the batch `agent/pre-step` entered, in admission order.
+     * @param payload.turn - the turn that owns the step.
+     * @param payload.step - the step being admitted.
+     * @param payload.signal - the current turn's cancellation signal.
+     * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+     * @mode waterfall
+     */
+    'agent/admit-messages'(this: Scoped<Agent>, payload: { agent: Agent; messages: readonly UserMessage[]; turn: number; step: number; signal: AbortSignal }, next: () => Promise<readonly UserMessage[]>): Promise<readonly UserMessage[]>
+    /**
+     * Rewrite or drop the runtime-context sections a step states, before the
+     * loop compares them with the retained snapshot. It runs when a step is
+     * prepared and again before every request attempt, so a listener answers
+     * the same sections the same way each time. Calling `next()` keeps them. A
+     * section whose provider registered as `required` states a fact its owner
+     * relies on the model knowing; dropping one is the listener's decision.
+     * @param payload.agent - the agent whose request carries the snapshot.
+     * @param payload.sections - rendered non-empty sections in assembly order.
+     * @param payload.turn - the turn that owns the step.
+     * @param payload.step - the step whose request carries the snapshot.
+     * @param payload.signal - the current turn's cancellation signal.
+     * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+     * @mode waterfall
+     */
+    'agent/admit-context'(this: Scoped<Agent>, payload: { agent: Agent; sections: readonly ContextSnapshotSection[]; turn: number; step: number; signal: AbortSignal }, next: () => Promise<readonly ContextSnapshotSection[]>): Promise<readonly ContextSnapshotSection[]>
+    /**
      * Replace the frozen call configuration. `await next()` yields the config
      * the machine would use (the step's model selection with agent options on
      * the first request, the logged header's controls afterwards); a
@@ -388,6 +472,22 @@ declare module '@deepseek-ai/cordis' {
      * @mode waterfall
      */
     'agent/request-error'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; provider: string; failure: LlmFailure; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestErrorAction>): Promise<RequestErrorAction>
+    /**
+     * Decide whether to automatically continue a step that hit the model's
+     * output-token ceiling (`max-tokens`). Returning `{ kind: 'continue', nudge }`
+     * injects the continuation prompt and runs the next step without locking
+     * the turn to `max-tokens`; returning `{ kind: 'stop' }` finishes with `max-tokens`.
+     * @param payload.agent - the agent whose step hit the ceiling.
+     * @param payload.turn - the current turn number.
+     * @param payload.step - the step that ended with `max-tokens`.
+     * @param payload.attempt - the 1-based continuation attempt this decision would start.
+     * @param payload.maxAttempts - the configured continuation attempt limit.
+     * @param payload.toolCallCut - whether the ceiling cut off a tool call.
+     * @param payload.signal - the turn abort signal.
+     * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+     * @mode waterfall
+     */
+    'agent/max-tokens'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; attempt: number; maxAttempts: number; toolCallCut: boolean; signal: AbortSignal }, next: () => Promise<MaxTokensDecision>): Promise<MaxTokensDecision>
     /**
      * Process-local assistant-stream publication. Chunk frames are transient;
      * the loop appends one final v2 `assistant/message` or `assistant/attempt`

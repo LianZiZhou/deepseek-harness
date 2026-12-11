@@ -25,6 +25,7 @@ export { AgentModel, modelSelectionProjectionDefinition, installModelSelection }
 export type { ModelSelectionProjectionState } from './model-selection.ts'
 export type * from './projection.ts'
 export * from './consumed-work.ts'
+export * from './resume.ts'
 export { agentCarrier, agentEvents, assembleContextFor, emitAgentEvent } from './dispatch.ts'
 export type { AgentEventDispatch, AgentSubjectEvent } from './dispatch.ts'
 
@@ -289,6 +290,13 @@ interface FactorySlot {
  */
 export class AgentRegistry extends Service {
   static inject = ['sessionProjections']
+
+  /** Whether an AbortSignal reason requests preserving live foreground tools as background jobs (#10). */
+  static isBackgroundPreservingAbort(reason: unknown): boolean {
+    if (typeof reason !== 'object' || reason === null) return false
+    const candidate = reason as { readonly kind?: unknown; readonly backgroundRunningTools?: unknown }
+    return candidate.backgroundRunningTools === true && candidate.kind !== 'disposed'
+  }
 
   private turnBoundaryProjectionHandle!: ProjectionHandle<TurnBoundaryProjection>
   private store = new Map<SessionId, AgentEntry>()

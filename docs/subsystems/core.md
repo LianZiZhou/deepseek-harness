@@ -103,6 +103,18 @@ interface Agent {
   runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>
 
   /**
+   * Resume work an earlier turn left unfinished without new input: open one
+   * turn whose first step may admit no message, so the model is asked again
+   * from the logged history as it stands — after the last tool results, or
+   * from a reply cut short. The pre-step waterfall still runs, so listeners
+   * may reject or extend that step; pending input is claimed as usual. Which
+   * earlier endings are worth resuming is the caller's decision. Optional:
+   * an Agent implementation without a turn driver of its own omits it.
+   * @throws synchronously when turn-driving or maintenance already owns the agent.
+   */
+  resume?(): void
+
+  /**
    * Route identified input to an inbox boundary and optionally wake the driver.
    * Waking input submitted after active cancellation is queued for the next
    * turn and runs when the aborted activity converges to idle; a `disposed`
@@ -850,6 +862,66 @@ Source: [`packages/core/agent/src/index.ts`](../../packages/core/agent/src/index
 
 ### `agent/*` events
 
+<a id="agentadmit-context--waterfall"></a>
+
+#### `agent/admit-context` — waterfall
+
+Rewrite or drop the runtime-context sections a step states, before the loop compares them with the retained snapshot. It runs when a step is prepared and again before every request attempt, so a listener answers the same sections the same way each time. Calling `next()` keeps them. A section whose provider registered as `required` states a fact its owner relies on the model knowing; dropping one is the listener's decision.
+
+```ts cordis-catalog
+/**
+ * Rewrite or drop the runtime-context sections a step states, before the
+ * loop compares them with the retained snapshot. It runs when a step is
+ * prepared and again before every request attempt, so a listener answers
+ * the same sections the same way each time. Calling `next()` keeps them. A
+ * section whose provider registered as `required` states a fact its owner
+ * relies on the model knowing; dropping one is the listener's decision.
+ * @param payload.agent - the agent whose request carries the snapshot.
+ * @param payload.sections - rendered non-empty sections in assembly order.
+ * @param payload.turn - the turn that owns the step.
+ * @param payload.step - the step whose request carries the snapshot.
+ * @param payload.signal - the current turn's cancellation signal.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+ * @mode waterfall
+ */
+'agent/admit-context'(this: Scoped<Agent>, payload: { agent: Agent; sections: readonly ContextSnapshotSection[]; turn: number; step: number; signal: AbortSignal }, next: () => Promise<readonly ContextSnapshotSection[]>): Promise<readonly ContextSnapshotSection[]>
+```
+
+Types: [ContextSnapshotSection](llm-streaming.md) · [Scoped](scope.md)
+
+Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
+
+<a id="agentadmit-messages--waterfall"></a>
+
+#### `agent/admit-messages` — waterfall
+
+Rewrite or drop the messages an entered step admits, after `agent/pre-step` has settled and before any of them is committed. Every listener sees the complete batch whatever order `agent/pre-step` listeners registered in, so a policy over injected context belongs here. Calling `next()` keeps the batch. The loop's own `runtime-context` message only marks where the runtime-context snapshot is admitted; its text comes from `agent/admit-context`. A first step emptied here closes its turn without a model call.
+
+```ts cordis-catalog
+/**
+ * Rewrite or drop the messages an entered step admits, after
+ * `agent/pre-step` has settled and before any of them is committed. Every
+ * listener sees the complete batch whatever order `agent/pre-step`
+ * listeners registered in, so a policy over injected context belongs here.
+ * Calling `next()` keeps the batch. The loop's own `runtime-context`
+ * message only marks where the runtime-context snapshot is admitted; its
+ * text comes from `agent/admit-context`. A first step emptied here closes
+ * its turn without a model call.
+ * @param payload.agent - the agent admitting the step.
+ * @param payload.messages - the batch `agent/pre-step` entered, in admission order.
+ * @param payload.turn - the turn that owns the step.
+ * @param payload.step - the step being admitted.
+ * @param payload.signal - the current turn's cancellation signal.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+ * @mode waterfall
+ */
+'agent/admit-messages'(this: Scoped<Agent>, payload: { agent: Agent; messages: readonly UserMessage[]; turn: number; step: number; signal: AbortSignal }, next: () => Promise<readonly UserMessage[]>): Promise<readonly UserMessage[]>
+```
+
+Types: [Scoped](scope.md) · [UserMessage](session.md)
+
+Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
+
 <a id="agentassistant-stream--emit"></a>
 
 #### `agent/assistant-stream` — emit
@@ -1009,6 +1081,35 @@ One message entered the live inbox.
 ```
 
 Types: [Scoped](scope.md) · [UserMessage](session.md)
+
+Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
+
+<a id="agentmax-tokens--waterfall"></a>
+
+#### `agent/max-tokens` — waterfall
+
+Decide whether to automatically continue a step that hit the model's output-token ceiling (`max-tokens`). Returning `{ kind: 'continue', nudge }` injects the continuation prompt and runs the next step without locking the turn to `max-tokens`; returning `{ kind: 'stop' }` finishes with `max-tokens`.
+
+```ts cordis-catalog
+/**
+ * Decide whether to automatically continue a step that hit the model's
+ * output-token ceiling (`max-tokens`). Returning `{ kind: 'continue', nudge }`
+ * injects the continuation prompt and runs the next step without locking
+ * the turn to `max-tokens`; returning `{ kind: 'stop' }` finishes with `max-tokens`.
+ * @param payload.agent - the agent whose step hit the ceiling.
+ * @param payload.turn - the current turn number.
+ * @param payload.step - the step that ended with `max-tokens`.
+ * @param payload.attempt - the 1-based continuation attempt this decision would start.
+ * @param payload.maxAttempts - the configured continuation attempt limit.
+ * @param payload.toolCallCut - whether the ceiling cut off a tool call.
+ * @param payload.signal - the turn abort signal.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+ * @mode waterfall
+ */
+'agent/max-tokens'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; attempt: number; maxAttempts: number; toolCallCut: boolean; signal: AbortSignal }, next: () => Promise<MaxTokensDecision>): Promise<MaxTokensDecision>
+```
+
+Types: [Scoped](scope.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
 

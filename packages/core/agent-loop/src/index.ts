@@ -170,15 +170,29 @@ export interface Config {
    * @deprecated Create and resume Agents through `ctx.agents`.
    */
   agents?: never
+  /** Start concurrency-safe tool calls while the model stream is still open (default false). */
+  enableStreamingToolExecution: Volatile<boolean>
+  /**
+   * Maximum automatic continuation attempts when a step finishes with `max-tokens`
+   * (default 0 to preserve strict stop-on-truncation unless enabled).
+   */
+  maxOutputTokensRecoveryAttempts: Volatile<number>
 }
 
 /** Concrete agent driver service that registers its creation factory on `ctx.agents`. */
 export class AgentLoop extends Service {
   static inject = ['agents', 'sessions', 'llm', 'tools', 'systemPrompt', 'sessionProjections', 'sessionData']
 
-  /** Runtime schema for the loop's parallel-call budget. */
-  static Config: z<{ maxParallelToolCalls?: number; agents?: never }, Config> = z.object({
+  /** Runtime schema for the loop's parallel-call budget, streaming tool execution, and truncation recovery. */
+  static Config: z<{
+    maxParallelToolCalls?: number
+    enableStreamingToolExecution?: boolean
+    maxOutputTokensRecoveryAttempts?: number
+    agents?: never
+  }, Config> = z.object({
     maxParallelToolCalls: z.number().step(1).min(1).default(DEFAULT_MAX_PARALLEL_TOOL_CALLS).volatile(),
+    enableStreamingToolExecution: z.boolean().default(false).volatile(),
+    maxOutputTokensRecoveryAttempts: z.number().step(1).min(0).max(10).default(0).volatile(),
     agents: z.never().description('Removed. Create and resume Agents through ctx.agents.'),
   })
 
@@ -199,7 +213,11 @@ export class AgentLoop extends Service {
   constructor(ctx: Context, config: Config) {
     super(ctx, 'agentLoop')
 
-    this.config = { maxParallelToolCalls: config.maxParallelToolCalls }
+    this.config = {
+      maxParallelToolCalls: config.maxParallelToolCalls,
+      enableStreamingToolExecution: config.enableStreamingToolExecution,
+      maxOutputTokensRecoveryAttempts: config.maxOutputTokensRecoveryAttempts,
+    }
     this.ownership = new FactoryOwnership(ctx.fiber)
     this.runtime = { ctx }
   }
