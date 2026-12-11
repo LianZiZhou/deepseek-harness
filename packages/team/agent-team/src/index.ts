@@ -3,29 +3,69 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-subagent'
 import { TeamError } from './error.ts'
 import { TeamJournal } from './journal.ts'
 import { teamProjectionDefinition, type TeamProjectionState } from './projection.ts'
 import { TeamTaskBoard } from './task-board.ts'
-import type { TeamTaskId } from './types.ts'
+import type { TeamTaskCompletedPayload, TeamTaskCompletingPayload, TeamTeammateIdlePayload } from './gate-payloads.ts'
+import { TEAM_STOP_HOOK_BLOCK_CAP, TeamId, type TeamTaskId } from './types.ts'
 import type {
   Config,
   CreateTeamTaskRequest,
+  TeamGateDecision,
   TeamTaskView,
   UpdateTeamTaskRequest,
 } from './types.ts'
 
 export type * from './types.ts'
+export type * from './gate-payloads.ts'
 export { TeamId, TeamMessageId, TeamTaskId } from './types.ts'
 export { TeamError } from './error.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
     agentTeams: TeamService
+  }
+  interface Events {
+    /**
+     * Blocking gate fired right before a shared task transitions from `in_progress`
+     * to `completed` (#13). Returning `{ kind: 'block', reason }` rejects the
+     * mutation with `TEAM_TASK_COMPLETION_BLOCKED` so the task remains `in_progress`.
+     * @mode waterfall
+     */
+    'agent-team/task-completing'(
+      this: TeamService,
+      payload: TeamTaskCompletingPayload,
+      next: () => Promise<TeamGateDecision>,
+    ): Promise<TeamGateDecision>
+    /**
+     * Blocking gate fired at `agent/turn-stopping` when a Team member still owns
+     * `in_progress` tasks (#13). Returning `{ kind: 'block', reason }` steers the
+     * member with corrective feedback (up to {@link TEAM_STOP_HOOK_BLOCK_CAP} times).
+     * @mode waterfall
+     */
+    'agent-team/task-completed'(
+      this: TeamService,
+      payload: TeamTaskCompletedPayload,
+      next: () => Promise<TeamGateDecision>,
+    ): Promise<TeamGateDecision>
+    /**
+     * Blocking gate fired at `agent/turn-stopping` when a non-root teammate is
+     * about to go idle (#13). Returning `{ kind: 'block', reason }` steers the
+     * teammate back to work (up to {@link TEAM_STOP_HOOK_BLOCK_CAP} times).
+     * @mode waterfall
+     */
+    'agent-team/teammate-idle'(
+      this: TeamService,
+      payload: TeamTeammateIdlePayload,
+      next: () => Promise<TeamGateDecision>,
+    ): Promise<TeamGateDecision>
   }
 }
 
@@ -54,6 +94,7 @@ export class TeamService extends TypertRemoteService {
   private projection!: ProjectionHandle<TeamProjectionState>
   private readonly maxTasks: number
   private readonly defaultEnabled: boolean
+  private readonly stopHookBounces = new WeakMap<Session, number>()
   private journal!: TeamJournal
   private tasks!: TeamTaskBoard
 
@@ -75,7 +116,100 @@ export class TeamService extends TypertRemoteService {
     const ctx = this.ctx
     this.projection = await ctx.sessionProjections.register(teamProjectionDefinition)
     this.journal = new TeamJournal(ctx, this.projection)
-    this.tasks = new TeamTaskBoard(ctx, this.journal, this.maxTasks)
+    this.tasks = new TeamTaskBoard(ctx, this.journal, this.maxTasks, async (caller, root, task, signal) => {
+      return await ctx.waterfall(
+        this,
+        'agent-team/task-completing',
+        { teamId: TeamId(root.id), root, caller, task, ...signal === undefined ? {} : { signal } },
+        () => Promise.resolve<TeamGateDecision>({ kind: 'allow' }),
+      )
+    })
+
+    // Reset consecutive turn-stopping gate bounces whenever the agent performs tool work.
+    ctx.on('session/event', (session, event) => {
+      if (event.type === 'tool/result') {
+        this.stopHookBounces.delete(session)
+      }
+    })
+
+    // Enforce blocking TaskCompleted and TeammateIdle gates at turn-stopping boundary (#13).
+    ctx.on('agent/turn-stopping', async ({ agent, turn, signal }) => {
+      if (signal.aborted) return
+      let root: Agent
+      try {
+        root = ctx.subagents.rootOf(agent)
+      } catch {
+        return
+      }
+      if (this.projection.stateOf(root.session).enabled !== true) return
+
+      const bounceCount = this.stopHookBounces.get(agent.session) ?? 0
+      if (bounceCount >= TEAM_STOP_HOOK_BLOCK_CAP) return
+
+      const ownedInProgress = this.tasks.list(root)
+        .filter(task => task.status === 'in_progress' && task.ownerId === agent.id)
+      const isTeammate = agent !== root
+      if (ownedInProgress.length === 0 && !isTeammate) return
+
+      await ctx.sessions.flush(agent.session)
+      signal.throwIfAborted()
+
+      const teamId = TeamId(root.id)
+      if (ownedInProgress.length > 0) {
+        const decision = await ctx.waterfall(
+          this,
+          'agent-team/task-completed',
+          {
+            teamId,
+            root,
+            agent,
+            turn,
+            tasks: ownedInProgress,
+            bounceCount,
+            maxBounces: TEAM_STOP_HOOK_BLOCK_CAP,
+            signal,
+          },
+          () => Promise.resolve<TeamGateDecision>({ kind: 'allow' }),
+        )
+        signal.throwIfAborted()
+        if (decision.kind === 'block') {
+          const nextBounce = bounceCount + 1
+          this.stopHookBounces.set(agent.session, nextBounce)
+          agent.steer(createUserMessage({
+            content: [{ type: 'text', text: decision.reason }],
+            source: { kind: 'team-gate-feedback', gate: 'task-completed', bounce: nextBounce },
+          }))
+          return
+        }
+      }
+
+      if (isTeammate) {
+        const decision = await ctx.waterfall(
+          this,
+          'agent-team/teammate-idle',
+          {
+            teamId,
+            root,
+            teammate: agent,
+            turn,
+            bounceCount,
+            maxBounces: TEAM_STOP_HOOK_BLOCK_CAP,
+            signal,
+          },
+          () => Promise.resolve<TeamGateDecision>({ kind: 'allow' }),
+        )
+        signal.throwIfAborted()
+        if (decision.kind === 'block') {
+          const nextBounce = bounceCount + 1
+          this.stopHookBounces.set(agent.session, nextBounce)
+          agent.steer(createUserMessage({
+            content: [{ type: 'text', text: decision.reason }],
+            source: { kind: 'team-gate-feedback', gate: 'teammate-idle', bounce: nextBounce },
+          }))
+        }
+      }
+    })
+
     if (this.defaultEnabled) {
       ctx.on('agent/created', async ({ agent, source, signal }) => {
         // Child activation ownership is registered after agent/created settles.

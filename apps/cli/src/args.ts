@@ -57,6 +57,35 @@ interface PluginInvocation {
   args: string[]
 }
 
+/** Manage or launch background sessions via `@deepseek-ai/dsh-bg-supervisor`. */
+export type BgSubcommand = 'agents' | 'attach' | 'logs' | 'stop' | 'kill' | 'respawn' | 'rm' | '_bg-daemon'
+
+type BgInvocation =
+  | {
+    mode: 'bg'
+    subcommand: 'spawn'
+    profile: string
+    fromDefaultProfile?: string | undefined
+    patches: string[]
+    args: string[]
+  }
+  | {
+    mode: 'bg'
+    subcommand: BgSubcommand
+    args: string[]
+  }
+
+const BG_SUBCOMMANDS: ReadonlySet<string> = new Set<BgSubcommand>([
+  'agents',
+  'attach',
+  'logs',
+  'stop',
+  'kill',
+  'respawn',
+  'rm',
+  '_bg-daemon',
+])
+
 /**
  * {@link parseDshArgs} has already printed help, the version, or usage
  * diagnostics. The caller sets `process.exitCode` and returns so Node drains
@@ -68,11 +97,18 @@ interface ExitInvocation {
 }
 
 /** The resolved `dsh` invocation. */
-export type DshInvocation = ProfileInvocation | DumpConfigInvocation | DumpConfigSchemaInvocation | PluginInvocation | ExitInvocation
+export type DshInvocation =
+  | ProfileInvocation
+  | DumpConfigInvocation
+  | DumpConfigSchemaInvocation
+  | PluginInvocation
+  | BgInvocation
+  | ExitInvocation
 
 /** Launcher flags for profile boot and configuration dumps. */
 interface BootOptions {
   patch?: string[]
+  bg?: boolean
   dumpConfig?: boolean
   dumpDefaultConfig?: boolean
   dumpConfigSchema?: boolean
@@ -103,6 +139,9 @@ Examples:
   dsh rescue --from-default-profile web
                                             recreate rescue from the shipped web template, then boot it
   dsh headless "run the tests"              answer one task, print the result, and exit
+  dsh headless --bg "run the tests"         launch a profile as a managed background session
+  dsh agents                                list managed background sessions
+  dsh attach <id>                           attach to a running background session (Ctrl+] to detach)
   dsh tui --patch ./extra.yml               boot a custom profile with one extra overlay
   dsh tui --resume <session>                arguments after the launcher flags reach the app
   dsh web --help                            the web app's own flags and help
@@ -123,6 +162,12 @@ function resolveBoot(program: Command, profile: string, options: BootOptions, ar
   if (patches.includes('')) program.error('error: --patch needs a path')
   if (options.fromDefaultProfile === '') program.error('error: --from-default-profile needs a name')
   const dumps = [options.dumpConfig, options.dumpDefaultConfig, options.dumpConfigSchema].filter(Boolean)
+  if (options.bg === true) {
+    if (dumps.length > 0) {
+      program.error('error: --bg cannot be combined with config dump flags')
+    }
+    return { mode: 'bg', subcommand: 'spawn', profile, fromDefaultProfile: options.fromDefaultProfile, patches, args }
+  }
   if (dumps.length === 0) {
     return { mode: 'profile', profile, fromDefaultProfile: options.fromDefaultProfile, patches, args }
   }
@@ -155,6 +200,9 @@ function resolveBoot(program: Command, profile: string, options: BootOptions, ar
  */
 export function parseDshArgs(argv: readonly string[], version: string, manageDesktopProfile = false): DshInvocation {
   const first = argv[0]
+  if (first !== undefined && BG_SUBCOMMANDS.has(first)) {
+    return { mode: 'bg', subcommand: first as BgSubcommand, args: argv.slice(1) }
+  }
   let resolved: DshInvocation | undefined
   // Annotated, not inferred: the actions below call back into `program`, and an
   // inferred type would be circular through its own chain.
@@ -178,6 +226,7 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
     .option('--profile <name>', 'the profile under $DSH_HOME/profiles to boot', selectProfile)
     .option('--from-default-profile <name>', 'replace a custom profile with a fresh copy of a shipped profile template')
     .option('--patch <path>', 'extra patch-list overlay applied after the profile layer (repeatable)', collect)
+    .option('--bg', 'launch the profile as a managed background session via the supervisor daemon')
     .option('--dump-config', 'print the composed profile tree and exit')
     .option('--dump-config-schema', 'print JSON Schema for profile entries and patches without mounting')
     .option('--dump-default-config', 'print the profile tree without its user layer or --patch overlays and exit')

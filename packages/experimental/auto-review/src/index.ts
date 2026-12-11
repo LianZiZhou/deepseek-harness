@@ -38,8 +38,10 @@ import {
   RUN_CODE_NAME,
   type PreToolDecision,
   type ToolExecution,
+  type ToolPrefetchCall,
 } from '@deepseek-ai/dsh-tools'
 import { deniedDisplayReason } from './locales.ts'
+import { ReviewReadAheadCache, type ReadAheadResult } from './read-ahead.ts'
 
 /** Structured error name persisted for every final reviewer denial. */
 const AUTO_REVIEW_DENIED_ERROR_NAME = 'AutoReviewDeniedError'
@@ -115,7 +117,23 @@ interface HistoricalToolSchema {
   readonly parameters: Record<string, unknown>
 }
 
-type HistoricalEntry = HistoricalUserMessage | HistoricalToolCall | HistoricalToolSchema
+interface HistoricalSiblingContext {
+  readonly kind: 'sibling-context'
+  readonly role: 'fact'
+  readonly batchSize: number
+  readonly indexInBatch: number
+  readonly precedingSiblings: readonly {
+    readonly callId: string
+    readonly name: string
+    readonly errored: boolean
+  }[]
+}
+
+type HistoricalEntry =
+  | HistoricalUserMessage
+  | HistoricalToolCall
+  | HistoricalToolSchema
+  | HistoricalSiblingContext
 
 /**
  * Schemas earlier reviews of one Session showed, by mode-qualified scoped call
@@ -357,17 +375,25 @@ function nativeAction(
   logged: Extract<SessionEvent, { type: 'tool/call' }>,
 ): HistoricalToolSchema {
   if (logged.data.name !== exec.name
-    || !sameJson(parseLoggedArguments(logged.data.arguments), exec.arguments)) {
+    || !sameJson(parseLoggedArguments(logged.data.arguments), exec.originalArguments ?? exec.arguments)) {
     throw new Error('auto-review: the pending native call disagrees with its logged action')
   }
+  return resolveNativeSchema(exec.name, headerTools)
+}
+
+/** Resolve one native tool schema from the latest request header. */
+function resolveNativeSchema(
+  name: string,
+  headerTools: readonly ToolSchema[] | undefined,
+): HistoricalToolSchema {
   const candidates: readonly unknown[] = Array.isArray(headerTools) ? headerTools : []
   const schemas = candidates.filter((schema): schema is Record<string, unknown> =>
-    isRecord(schema) && schema['name'] === exec.name)
+    isRecord(schema) && schema['name'] === name)
   const [candidate] = schemas
   if (candidate === undefined || schemas.length !== 1) {
     throw new Error('auto-review: the pending native tool schema is missing or ambiguous')
   }
-  return toolSchemaEntry('native', loggedSchema(candidate, exec.name, 'native'))
+  return toolSchemaEntry('native', loggedSchema(candidate, name, 'native'))
 }
 
 /** Resolve a PTC inner action's schema from its binding and logged identity. */
@@ -555,13 +581,30 @@ function snapshotAutoReview(
     throw new Error('auto-review: the pending root call is missing from the current surface')
   }
 
+  if (exec.siblingContext !== undefined && exec.siblingContext.precedingCalls.length > 0) {
+    history.push({
+      kind: 'sibling-context',
+      role: 'fact',
+      batchSize: exec.siblingContext.batchSize,
+      indexInBatch: exec.siblingContext.indexInBatch,
+      precedingSiblings: exec.siblingContext.precedingCalls.map(sibling => ({
+        callId: sibling.callId,
+        name: sibling.name,
+        errored: exec.siblingContext?.erroredCallIds.has(sibling.callId) ?? false,
+      })),
+    })
+  }
+
   let pending: ReviewSnapshot['pending']
   if (currentPtcStart === undefined) {
     pending = {
       key: shownSchemaKey('native', scopedCallKey(currentStep, exec.rootCallId)),
       schema: nativeAction(exec, header.tools, currentRootCall),
     }
-    pushCall('native', pending.key, exec.name, currentRootCall.data.arguments, pending.schema)
+    const pendingArgs = exec.originalArguments !== undefined
+      ? json(exec.arguments)
+      : currentRootCall.data.arguments
+    pushCall('native', pending.key, exec.name, pendingArgs, pending.schema)
   } else {
     pending = {
       key: shownSchemaKey('ptc-inner', scopedCallKey(currentStep, exec.callId)),
@@ -569,6 +612,148 @@ function snapshotAutoReview(
     }
     pushCall('ptc-inner', pending.key, exec.name, json(currentPtcStart.event.data.arguments), pending.schema)
   }
+  return deepFreeze({
+    provider: header.config.provider,
+    model: header.config.model,
+    cwd,
+    history,
+    pending,
+  })
+}
+
+/**
+ * Freeze a speculative reviewer snapshot for a queued follow-up native call
+ * announced via `tools/prefetch` before its `tool/call` event is logged (#3).
+ * Does not mutate `shown`.
+ */
+function snapshotSpeculativeAutoReview(
+  agent: Agent,
+  prefetchCall: ToolPrefetchCall,
+  cwd: string,
+  shown: ReadonlyMap<string, HistoricalToolSchema>,
+): ReviewSnapshot {
+  const { session } = agent
+  // oxlint-disable-next-line typescript/no-deprecated -- Reviewer needs the whole action history; no projection or paged reader exists yet.
+  const events = session.snapshotEvents()
+  const nodes = [...session.surface.nodes]
+  const header = session.requestHeader()
+  if (header === undefined || header.config.provider.length === 0 || header.config.model.length === 0) {
+    throw new Error('auto-review: no complete request-header route is available')
+  }
+
+  const nativeCalls = events.filter((event): event is NativeCallEvent => event.type === 'tool/call')
+  const { starts, openStep: currentStep } = scopePtcStarts(events)
+  if (currentStep === undefined) {
+    throw new Error('auto-review: no open step available for speculative review')
+  }
+  const prompts = creationPrompts(agent, events)
+  const nativeByScopedId = new Map<string, NativeCallEvent[]>()
+  for (const event of nativeCalls) {
+    const key = scopedCallKey(stepIdentity(event.data), event.data.callId)
+    const bucket = nativeByScopedId.get(key)
+    if (bucket === undefined) nativeByScopedId.set(key, [event])
+    else bucket.push(event)
+  }
+  const startsByParent = new Map<string, ScopedPtcStart[]>()
+  for (const start of starts) {
+    const parentKey = scopedCallKey(start.step, start.event.data.parentCallId)
+    const bucket = startsByParent.get(parentKey)
+    if (bucket === undefined) startsByParent.set(parentKey, [start])
+    else bucket.push(start)
+  }
+
+  const history: HistoricalEntry[] = []
+  const emittedSchemas = new Set<string>()
+  const pushCall = (
+    mode: CallMode,
+    key: string,
+    name: string,
+    rawArguments: string,
+    pendingSchema?: HistoricalToolSchema,
+  ): void => {
+    const schema = pendingSchema ?? shown.get(key)
+    if (schema !== undefined) {
+      const schemaFingerprint = json(schema)
+      if (!emittedSchemas.has(schemaFingerprint)) {
+        emittedSchemas.add(schemaFingerprint)
+        history.push(schema)
+      }
+    }
+    history.push({ kind: 'tool-call', role: 'fact', mode, name, arguments: rawArguments })
+  }
+
+  let foundTarget = false
+  for (const seq of nodes) {
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- Surface nodes are event indexes from this Session's validated fold.
+    const event = events[seq]!
+    if (event.type === 'user/message') {
+      if (event.data.source.kind === 'tool') continue
+      if (isProjectInstruction(event.data.source)) {
+        const content = event.data.content
+        if (content.length > 0) {
+          history.push({
+            kind: 'user-message',
+            role: 'constraint',
+            source: event.data.source,
+            content,
+          })
+        }
+      } else {
+        history.push(...filteredUserEntries(event.seq, event.data.source, event.data.content, prompts, session))
+      }
+      continue
+    }
+    if (event.type !== 'assistant/message') continue
+    const messageStep = stepIdentity(event.data)
+    const isCurrentMessage = sameStep(messageStep, currentStep)
+    for (const block of event.data.message.content) {
+      if (block.type !== 'tool-call') continue
+      const key = scopedCallKey(messageStep, block.id)
+      if (isCurrentMessage && block.id === prefetchCall.callId) {
+        if (block.name !== prefetchCall.name || block.arguments !== prefetchCall.rawArguments) {
+          throw new Error('auto-review: prefetched call disagrees with assistant surface block')
+        }
+        foundTarget = true
+        break
+      }
+      const logged = nativeByScopedId.get(key)?.[0]
+      if (logged !== undefined) {
+        pushCall('native', shownSchemaKey('native', key), logged.data.name, logged.data.arguments)
+      } else if (isCurrentMessage) {
+        // Preceding sibling in the same batch that will start before `prefetchCall`.
+        pushCall('native', shownSchemaKey('native', key), block.name, block.arguments)
+      }
+      for (const start of startsByParent.get(key) ?? []) {
+        const subCallKey = scopedCallKey(start.step, start.event.data.subCallId)
+        pushCall('ptc-inner', shownSchemaKey('ptc-inner', subCallKey), start.event.data.name, json(start.event.data.arguments))
+      }
+    }
+    if (foundTarget) break
+  }
+
+  if (!foundTarget) {
+    throw new Error('auto-review: prefetched call is missing from the current assistant surface')
+  }
+
+  if (prefetchCall.siblingContext.precedingCalls.length > 0) {
+    history.push({
+      kind: 'sibling-context',
+      role: 'fact',
+      batchSize: prefetchCall.siblingContext.batchSize,
+      indexInBatch: prefetchCall.siblingContext.indexInBatch,
+      precedingSiblings: prefetchCall.siblingContext.precedingCalls.map(sibling => ({
+        callId: sibling.callId,
+        name: sibling.name,
+        errored: prefetchCall.siblingContext.erroredCallIds.has(sibling.callId),
+      })),
+    })
+  }
+
+  const pending: ReviewSnapshot['pending'] = {
+    key: shownSchemaKey('native', scopedCallKey(currentStep, prefetchCall.callId)),
+    schema: resolveNativeSchema(prefetchCall.name, header.tools),
+  }
+  pushCall('native', pending.key, prefetchCall.name, prefetchCall.rawArguments, pending.schema)
   return deepFreeze({
     provider: header.config.provider,
     model: header.config.model,
@@ -696,6 +881,34 @@ async function classifyRisk(
   return readDecision(ctx.llm.stream(options))
 }
 
+/** Speculatively classify a queued follow-up call without mutating `shown`. */
+async function classifyRiskSpeculative(
+  ctx: Context,
+  agent: Agent,
+  prefetchCall: ToolPrefetchCall,
+  signal: AbortSignal,
+  shown: ReadonlyMap<string, HistoricalToolSchema>,
+): Promise<ReadAheadResult<AutoReviewDecision, HistoricalToolSchema>> {
+  const cwd = await ctx.workingDirectory.ensure(agent, signal)
+  const snapshot = snapshotSpeculativeAutoReview(agent, prefetchCall, cwd, shown)
+  const options: GenerateOptions = deepFreeze({
+    provider: snapshot.provider,
+    model: snapshot.model,
+    system: REVIEW_POLICY,
+    messages: reviewMessages(snapshot),
+    temperature: 0,
+    sessionId: agent.session.id,
+    purpose: 'auto-review',
+    signal,
+  })
+  const decision = await readDecision(ctx.llm.stream(options))
+  return {
+    decision,
+    pendingKey: snapshot.pending.key,
+    pendingSchema: snapshot.pending.schema,
+  }
+}
+
 /** Materialize the fixed model-facing final Auto denial plus optional UI detail. */
 function denied(exec: ToolExecution, reason?: string): PreToolDecision {
   return {
@@ -739,9 +952,38 @@ export function apply(ctx: Context): void {
   let accepting = true
   const active = new Set<Promise<void>>()
   const shownBySession = new WeakMap<Session, ShownSchemas>()
+  const readAhead = new ReviewReadAheadCache<AutoReviewDecision, HistoricalToolSchema>()
   const lifecycle = new AbortController()
 
   ctx.effect(function* () {
+    const stopPrefetch = ctx.on('tools/prefetch', ({ agent, calls, signal }) => {
+      if (agent === undefined || !accepting || lifecycle.signal.aborted || signal.aborted) return
+      if (permissionPresets.current(agent.session) !== AUTO_PRESET) return
+      const shownSnapshot = new Map(shownBySession.get(agent.session) ?? [])
+      for (const call of calls) {
+        if (call.name === RUN_CODE_NAME) continue
+        const scheduled = readAhead.schedule(
+          agent.session,
+          {
+            callId: call.callId,
+            name: call.name,
+            arguments: call.arguments,
+            erroredSiblingCount: call.siblingContext.erroredCallIds.size,
+          },
+          signal,
+          lifecycle.signal,
+          entrySignal => classifyRiskSpeculative(ctx, agent, call, entrySignal, shownSnapshot),
+        )
+        if (!scheduled) break
+      }
+    })
+    yield stopPrefetch
+
+    const stopDisposed = ctx.on('agent/disposed', ({ agent }) => {
+      readAhead.abortSession(agent.session, 'auto-review: agent disposed')
+    })
+    yield stopDisposed
+
     const stopListener = ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
       const agent = exec.agent
       if (agent === undefined || (exec.parent === undefined && exec.name === RUN_CODE_NAME)) {
@@ -763,20 +1005,44 @@ export function apply(ctx: Context): void {
           shown = new Map()
           shownBySession.set(agent.session, shown)
         }
-        const review = await classifyRisk(ctx, agent, exec, signal, shown).then(
-          decision => ({ ok: true as const, decision }),
-          (error: unknown) => ({ ok: false as const, error }),
-        )
+        let review: { ok: true; decision: AutoReviewDecision } | { ok: false; error: unknown } | undefined
+        if (exec.parent === undefined) {
+          const prefetched = readAhead.take(agent.session, exec)
+          if (prefetched !== undefined) {
+            const settled = await prefetched
+            if (isAborted(lifecycle.signal)) return { kind: 'cancel' }
+            if (settled.ok) {
+              shown.set(settled.value.pendingKey, settled.value.pendingSchema)
+              review = { ok: true, decision: settled.value.decision }
+            }
+          }
+        }
+        if (review === undefined) {
+          review = await classifyRisk(ctx, agent, exec, signal, shown).then(
+            decision => ({ ok: true as const, decision }),
+            (error: unknown) => ({ ok: false as const, error }),
+          )
+        }
         if (isAborted(lifecycle.signal)) return { kind: 'cancel' }
-        if (!review.ok) return failed(exec, review.error)
+        if (!review.ok) {
+          readAhead.abortSession(agent.session, 'auto-review: preceding review failed')
+          return failed(exec, review.error)
+        }
         const { decision } = review
         // The permission owner pins an approval policy into every published Session.
         if (decision.decision === 'deny' && ctx.approval.overrideOf(agent.session) === 'never') {
+          readAhead.abortSession(agent.session, 'auto-review: preceding call denied')
           return denied(exec, decision.reason)
         }
         const downstream = await next()
         if (isAborted(lifecycle.signal)) return { kind: 'cancel' }
-        if (decision.decision === 'allow' || downstream.kind !== 'allow') return downstream
+        if (decision.decision === 'allow' || downstream.kind !== 'allow') {
+          if (downstream.kind !== 'allow') {
+            readAhead.abortSession(agent.session, 'auto-review: downstream pre-execute did not allow')
+          }
+          return downstream
+        }
+        readAhead.abortSession(agent.session, 'auto-review: interactive approval required')
         return askUser(exec, decision.reason)
       } finally {
         active.delete(completed.promise)
@@ -790,6 +1056,7 @@ export function apply(ctx: Context): void {
     yield stopContribution
     yield async () => {
       accepting = false
+      readAhead.abortAll('auto-review integration disposed')
       try {
         // Root unload begins before child cleanup; only live plugin removal changes Session policy.
         if (ctx[Context.root].fiber.state === FiberState.ACTIVE) {

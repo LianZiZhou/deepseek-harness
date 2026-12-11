@@ -38,11 +38,12 @@ import type { LifecycleEmitter } from './lifecycle.ts'
 import { ROOT_AGENT_NAME, SiblingNameReservations, agentAddress, joinAgentPath, parentAgentPath } from './names.ts'
 import type { SiblingNameReservation } from './names.ts'
 import type { SubagentCatalogEntry, SubagentIdentityProjection } from './projection-types.ts'
-import type { SubagentRunId } from './types.ts'
+import { MAX_SUBAGENT_SETTLE_BOUNCES, type SubagentRunId } from './types.ts'
 import type {
   SubagentInterruptAuthority, SubagentCapacity, SubagentProvider,
   SubagentActivationSpec, SubagentActivation, SubagentMemberNames, SubagentStartRequest, SubagentRun,
   SubagentSendMessageOptions, SubagentResult, SubagentRunInfo, ResolvedSubagentStartRequest,
+  SubagentBeforeSettlePayload, SubagentSettleDecision,
 } from './types.ts'
 import { attachStructuredRuntime } from './structured.ts'
 import type { StructuredAttachment } from './structured.ts'
@@ -70,6 +71,10 @@ interface SubagentHost {
   catalogOf(session: Session): readonly SubagentCatalogEntry[]
   /** Publish lifecycle events through the owning service's scoped dispatcher. */
   readonly emitLifecycle: LifecycleEmitter
+  /** Whether any `subagent/before-settle` listener matches `root`. */
+  hasBeforeSettleListeners(root: Agent): boolean
+  /** Run blocking `subagent/before-settle` completion gates before a local child settles (#13). */
+  beforeSettle(payload: SubagentBeforeSettlePayload, root: Agent): Promise<SubagentSettleDecision>
 }
 
 /** Inputs shared by fresh and resumed Activation materialization. */
@@ -1171,6 +1176,7 @@ export class SubagentManager {
   /** Follow one Activation to natural settlement. */
   private watchLocalSettlement(activation: LocalActivation): void {
     void (async () => {
+      let bounceCount = 0
       while (true) {
         const idleObservation = activation.poke
         await activation.handle.agent.whenIdle()
@@ -1187,6 +1193,43 @@ export class SubagentManager {
 
         const finalSeq = activation.handle.agent.session.seq
         await this.flushFinalState(activation)
+        if (activation.closing !== undefined) return
+
+        // Blocking completion gate (#13): only on clean non-maintenance completions below bounce cap.
+        if (
+          !activation.maintenance
+          && activation.failureAt === undefined
+          && bounceCount < MAX_SUBAGENT_SETTLE_BOUNCES
+          && this.host.hasBeforeSettleListeners(activation.root)
+        ) {
+          let candidateResult: ReturnType<typeof captureLocalResult> | undefined
+          try {
+            candidateResult = captureLocalResult(activation)
+          } catch (_captureErr: unknown) {
+            // Defer terminal capture errors to finishDisposal so the Activation rejects and releases cleanly.
+          }
+          if (candidateResult !== undefined && candidateResult.stopReason === 'completed') {
+            const gateSignal = new AbortController().signal
+            const gate = await this.host.beforeSettle({
+              ...this.runInfo(activation),
+              child: activation.handle.agent,
+              result: candidateResult,
+              bounceCount,
+              maxBounces: MAX_SUBAGENT_SETTLE_BOUNCES,
+              signal: gateSignal,
+            }, activation.root)
+            if (activation.closing !== undefined) return
+            if (gate.kind === 'block') {
+              bounceCount += 1
+              activation.handle.agent.followup(createUserMessage({
+                content: [{ type: 'text', text: gate.feedback }],
+                source: { kind: 'subagent-settle-gate', bounce: bounceCount },
+              }))
+              continue
+            }
+          }
+        }
+
         const attempt = await this.locks.run<SettlementAttempt>(activation.childId, () => {
           const state = this.settlementState(activation, idleObservation)
           if (state !== 'ready') return Promise.resolve(state)

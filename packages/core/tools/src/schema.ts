@@ -508,6 +508,11 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, O extends Valu
   /** Existing prompt guidance; see {@link ToolDefinition.guidance}. */
   readonly guidance?: ToolGuidance
   /**
+   * Whether `tools/pre-execute` hooks may rewrite this tool's input arguments (#4).
+   * Defaults to `true`. Set to `false` for security-sensitive tools.
+   */
+  allowInputRewrite?: boolean
+  /**
    * Pure classifier for sibling overlap.
    * @param args - typed validated arguments.
    * @returns Whether the call may join a parallel group.
@@ -604,6 +609,7 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     ...(options.awaitsUser === true ? { awaitsUser: true } : {}),
     ...(options.guidance !== undefined ? { guidance: options.guidance } : {}),
     ...(options.host !== undefined ? { host: options.host } : {}),
+    ...(options.allowInputRewrite !== undefined ? { allowInputRewrite: options.allowInputRewrite } : {}),
     async execute(args: unknown, exec: ToolRunContext): Promise<JsonValue> {
       const violations = validate(args)
       if (violations.length > 0) throw new ToolArgsError(violations)

@@ -494,6 +494,27 @@ export function startConnection(
 
   settling = Promise.resolve().then(connectGeneration)
 
+  // Flush any in-flight tool synchronization or reconnect before the next model step captures its ToolStep.
+  const stopRefreshListener = ctx.on('tools/refresh', async ({ signal }) => {
+    if (disposed || signal.aborted) return
+    const wait = Promise.allSettled([syncChain])
+    const aborted = Promise.withResolvers<void>()
+    const onAbort = (): void => { aborted.resolve() }
+    signal.addEventListener('abort', onAbort, { once: true })
+    try {
+      await Promise.race([
+        wait,
+        aborted.promise,
+        new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 2_000)
+          timer.unref()
+        }),
+      ])
+    } finally {
+      signal.removeEventListener('abort', onAbort)
+    }
+  })
+
   return {
     ready: readiness.promise,
     instructions: () => serverInstructions,
@@ -535,6 +556,7 @@ export function startConnection(
     },
     async dispose(): Promise<void> {
       disposed = true
+      stopRefreshListener()
       readiness.resolve({ error: new Error('MCP client disposed') })
       lifetime.abort(new Error('MCP client disposed'))
       stopTimers()

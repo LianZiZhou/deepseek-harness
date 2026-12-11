@@ -13,9 +13,12 @@ const CLAUDE_EVENTS = [
   'UserPromptSubmit',
   'PreToolUse',
   'PostToolUse',
+  'PostToolBatch',
   'Stop',
   'SubagentStart',
   'SubagentStop',
+  'TaskCompleted',
+  'TeammateIdle',
 ] as const
 
 /** A parsed CC config: event name → its matcher groups (command hooks only). */
@@ -106,9 +109,15 @@ export function parseClaudeCodeConfig(raw: unknown, vars: SubstitutionVars = {})
         })
       }
       if (commands.length === 0) continue
-      const matcher = event === 'UserPromptSubmit' || event === 'Stop'
-        ? undefined
-        : typeof group.matcher === 'string' ? group.matcher : undefined
+      const isMatcherless = event === 'UserPromptSubmit'
+        || event === 'Stop'
+        || event === 'PostToolBatch'
+        || event === 'TaskCompleted'
+        || event === 'TeammateIdle'
+      let matcher: string | undefined
+      if (!isMatcherless && typeof group.matcher === 'string') {
+        matcher = group.matcher
+      }
       const diagnostic = matcherDiagnostic(matcher, 'claude-code')
       if (diagnostic !== undefined) throw new SyntaxError(`${diagnostic} on event ${JSON.stringify(event)}`)
       groups.push({

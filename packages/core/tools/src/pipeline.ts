@@ -1,5 +1,6 @@
 /** Shared tool invocation policy, cancellation, and result settlement. @module */
 import type { Context } from '@deepseek-ai/cordis'
+import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
@@ -7,13 +8,20 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-user-approval'
-import { assertNever, deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
+import { assertNever, deepEqualJson, deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { HostUnsupportedError, TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolCompositionError, ToolNotFoundError, ToolOutputError } from './contracts.ts'
-import { APPROVAL_CANCELLED, APPROVAL_ERROR_NAME, APPROVAL_REJECTED, APPROVAL_UNAVAILABLE, type ApprovalErrorCode } from './error-codes.ts'
+import {
+  APPROVAL_CANCELLED, APPROVAL_ERROR_NAME, APPROVAL_REJECTED, APPROVAL_UNAVAILABLE, type ApprovalErrorCode,
+  INPUT_REWRITE_ERROR_NAME, INPUT_REWRITE_FORBIDDEN, INVALID_REWRITTEN_INPUT, RESERVED_INPUT_KEY,
+} from './error-codes.ts'
 import { validateJsonSchemaValue } from './json-schema.ts'
 import type { ToolsService } from './index.ts'
 import type { ToolStep } from './step.ts'
-import type { ToolDefinition, ToolHostTarget, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision } from './contracts.ts'
+import type {
+  ToolDefinition, ToolHostTarget, ToolExecutionInput, ToolExecutionMode, ToolExecution,
+  ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken,
+  PreToolDecision, PostToolDecision, PostToolBatchContext, PostToolBatchDecision, ToolsPrefetchPayload,
+} from './contracts.ts'
 
 /** Registry-owned lookup and refusals for the calls one pipeline runs. */
 export interface ToolExecutionSource {
@@ -60,7 +68,13 @@ export type ScheduledToolDispatch =
   | { kind: 'final-result'; result: ToolExecutionResult }
 
 /** Registry-owned live execution object; public pipeline views stay readonly. */
-type MutableToolRunContext = Omit<ToolRunContext, 'signal'> & { signal: AbortSignal }
+type MutableToolRunContext = Omit<ToolRunContext, 'signal' | 'arguments' | 'originalArguments' | 'rewriteSource' | 'host'> & {
+  signal: AbortSignal
+  arguments: unknown
+  originalArguments?: unknown
+  rewriteSource?: string
+  host?: ToolHostTarget
+}
 
 /** Approval decision plus whether the approval channel reported cancellation. */
 interface ToolAskResolution {
@@ -243,6 +257,7 @@ export class ToolExecutionPipeline {
       ...parent !== undefined ? { parent } : {},
       ...exec.schema !== undefined ? { schema: exec.schema } : {},
       ...host !== undefined ? { host } : {},
+      ...exec.siblingContext !== undefined ? { siblingContext: exec.siblingContext } : {},
       deferContext(context: UserMessage): void {
         deferredContexts.push(context)
       },
@@ -294,6 +309,66 @@ export class ToolExecutionPipeline {
   }
 
   /**
+   * Validate and install a `tools/pre-execute` `updatedInput` rewrite before
+   * approval and monotonic guards run. Rejects tools that forbid rewrites,
+   * non-JSON values, added/mutated `__dsh_*` reserved keys, and schema violations.
+   */
+  private applyUpdatedInput(
+    exec: MutableToolRunContext,
+    updatedInput: JsonValue,
+    rewriteSource?: string,
+  ): { ok: true } | { ok: false; reason: string; info: ToolErrorInfo } {
+    if (exec.definition?.allowInputRewrite === false) {
+      return {
+        ok: false,
+        reason: `tool "${exec.name}" does not permit pre-execute input rewriting`,
+        info: { name: INPUT_REWRITE_ERROR_NAME, code: INPUT_REWRITE_FORBIDDEN },
+      }
+    }
+    const detached = snapshotJsonValue(updatedInput)
+    if (detached === undefined) {
+      return {
+        ok: false,
+        reason: `rewritten input for tool "${exec.name}" must be losslessly JSON-serializable`,
+        info: { name: INPUT_REWRITE_ERROR_NAME, code: INVALID_REWRITTEN_INPUT },
+      }
+    }
+    const reservedKey = findMutatedReservedKey(exec.arguments, detached)
+    if (reservedKey !== undefined) {
+      return {
+        ok: false,
+        reason: `pre-execute input rewrite for tool "${exec.name}" cannot add or alter reserved key "${reservedKey}"`,
+        info: { name: INPUT_REWRITE_ERROR_NAME, code: RESERVED_INPUT_KEY },
+      }
+    }
+    if (exec.definition !== undefined) {
+      const violations = validateJsonSchemaValue(exec.definition.parameters, detached, 'arguments')
+      if (violations.length > 0) {
+        return {
+          ok: false,
+          reason: `pre-execute input rewrite for tool "${exec.name}" failed schema validation: ${violations.join('; ')}`,
+          info: { name: INPUT_REWRITE_ERROR_NAME, code: INVALID_REWRITTEN_INPUT },
+        }
+      }
+      try {
+        const nextHost = this.resolveCallHost({ ...exec, arguments: detached }, exec.definition)
+        if (nextHost === undefined) delete exec.host
+        else exec.host = nextHost
+      } catch (error: unknown) {
+        return {
+          ok: false,
+          reason: errorMessage(error),
+          info: { name: INPUT_REWRITE_ERROR_NAME, code: INVALID_REWRITTEN_INPUT },
+        }
+      }
+    }
+    exec.originalArguments ??= exec.arguments
+    exec.arguments = deepFreeze(detached)
+    if (rewriteSource !== undefined) exec.rewriteSource = rewriteSource
+    return { ok: true }
+  }
+
+  /**
    * Snapshot input, assign its correlation token, settle a call the source
    * refuses, and run ordered pre-execute policy and guards for the others.
    * A refused call reaches no policy, approval, guard, or execution wrapper.
@@ -315,6 +390,20 @@ export class ToolExecutionPipeline {
         carrier, 'tools/pre-execute', exec,
         () => Promise.resolve<PreToolDecision>({ kind: 'allow' }),
       )
+      if ((gate.kind === 'allow' || gate.kind === 'ask') && gate.updatedInput !== undefined) {
+        const applied = this.applyUpdatedInput(exec, gate.updatedInput, gate.rewriteSource)
+        if (!applied.ok) {
+          return {
+            kind: 'post-result',
+            exec,
+            result: this.materializeFinalResult({
+              content: [{ type: 'text', text: `Error: ${applied.reason}` }],
+              isError: true,
+              error: { message: applied.reason, info: applied.info },
+            }),
+          }
+        }
+      }
       const askResolution = gate.kind === 'ask'
         ? await this.serviceAsk(exec, gate)
         : { decision: gate, approvalCancelled: false }
@@ -347,12 +436,91 @@ export class ToolExecutionPipeline {
     }
   }
 
+  /**
+   * Speculative variant of {@link prepare} for streaming tool execution (#1).
+   * Runs `tools/pre-execute`, input rewrite validation, and guards, but never
+   * invokes interactive `serviceAsk` while the model stream is still open; any
+   * `ask`, denial, cancellation, or refusal returns `{ kind: 'defer' }` so
+   * ordered post-stream execution handles it with full committed log context.
+   */
+  async prepareSpeculative(
+    input: ToolExecutionInput,
+  ): Promise<{ kind: 'dispatch'; exec: ToolRunContext } | { kind: 'defer' }> {
+    const created = this.createExecution(input)
+    if (created.kind !== 'ready') return { kind: 'defer' }
+    const exec = created.exec
+    if (this.callerCancelled(exec)) return { kind: 'defer' }
+    try {
+      const carrier = scopeTarget(this.tools, exec.agent)
+      const gate = await this.ctx.waterfall(
+        carrier, 'tools/pre-execute', exec,
+        () => Promise.resolve<PreToolDecision>({ kind: 'allow' }),
+      )
+      if (gate.kind !== 'allow') return { kind: 'defer' }
+      if (gate.updatedInput !== undefined) {
+        const applied = this.applyUpdatedInput(exec, gate.updatedInput, gate.rewriteSource)
+        if (!applied.ok) return { kind: 'defer' }
+      }
+      if (this.tools.checkGuards(exec) !== undefined) return { kind: 'defer' }
+      if (this.callerCancelled(exec)) return { kind: 'defer' }
+      return { kind: 'dispatch', exec }
+    } catch {
+      return { kind: 'defer' }
+    }
+  }
+
+  /**
+   * Run the `tools/post-batch` waterfall once after every call in a step batch
+   * has settled. Cancellation or listener errors degrade cleanly to `continue`
+   * unless caller cancellation is active.
+   */
+  async postBatch(batch: PostToolBatchContext): Promise<PostToolBatchDecision> {
+    if (batch.signal.aborted || batch.entries.length === 0) return { kind: 'continue' }
+    try {
+      const carrier = scopeTarget(this.tools, batch.agent)
+      return await this.ctx.waterfall(
+        carrier, 'tools/post-batch', batch,
+        () => Promise.resolve<PostToolBatchDecision>({ kind: 'continue' }),
+      )
+    } catch (error: unknown) {
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- The signal can abort while the waterfall awaits.
+      if (batch.signal.aborted) return { kind: 'continue' }
+      this.ctx.logger.warn(`tools/post-batch listener failed: ${errorMessage(error)}`)
+      return { kind: 'continue' }
+    }
+  }
+
+  /**
+   * Announce upcoming batch calls for read-only speculative pre-classification (#3).
+   * Listener errors are contained so speculative listeners never disrupt execution.
+   */
+  emitPrefetch(payload: ToolsPrefetchPayload): void {
+    if (payload.signal.aborted || payload.calls.length === 0) return
+    try {
+      const carrier = scopeTarget(this.tools, payload.agent)
+      this.ctx.emit(carrier, 'tools/prefetch', payload)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`tools/prefetch listener failed: ${errorMessage(error)}`)
+    }
+  }
+
   /** Whether the original caller signal is currently aborted. */
   private callerCancelled(exec: ToolRunContext): boolean {
     const state = this.cancellationStates.get(exec)
     /* v8 ignore next -- only registry-minted executions reach the staged scheduler methods */
     if (state === undefined) throw new Error('tool registry scheduler invariant violated: missing cancellation state')
     return state.callerSignal.aborted
+  }
+
+  /**
+   * Whether the caller cancelled with `backgroundRunningTools: true`,
+   * allowing a running tool body that promoted its work to the background to
+   * record its successful promoted result instead of `TOOL_ABORTED`.
+   */
+  private preservesBackgroundOnAbort(exec: ToolRunContext): boolean {
+    const state = this.cancellationStates.get(exec)
+    if (state === undefined || !state.bodyInvoked || !state.callerSignal.aborted) return false
+    return AgentRegistry.isBackgroundPreservingAbort(state.callerSignal.reason)
   }
 
   /** Canonical cancellation outcome selected by whether the tool body started. */
@@ -393,7 +561,7 @@ export class ToolExecutionPipeline {
       state.bodyInvoked = true
       const returned = await tool.execute(exec.arguments, exec)
       const result = this.createSuccessResult(exec, tool, returned)
-      return isAborted(signal)
+      return isAborted(signal) && !AgentRegistry.isBackgroundPreservingAbort(signal.reason)
         ? toolAbortedResult(result)
         : result
     } catch (error: unknown) {
@@ -441,7 +609,7 @@ export class ToolExecutionPipeline {
         })
       return {
         kind: 'post-result',
-        result: this.callerCancelled(exec) && !resultWithDeferredContexts.isError
+        result: this.callerCancelled(exec) && !resultWithDeferredContexts.isError && !this.preservesBackgroundOnAbort(exec)
           ? this.cancellationResult(exec, resultWithDeferredContexts)
           : resultWithDeferredContexts,
       }
@@ -489,7 +657,7 @@ export class ToolExecutionPipeline {
       const postResult = await this.postExecute(exec, projected)
       return this.finish(
         exec,
-        this.callerCancelled(exec) && !postResult.isError
+        this.callerCancelled(exec) && !postResult.isError && !this.preservesBackgroundOnAbort(exec)
           ? this.cancellationResult(exec, postResult)
           : postResult,
       )
@@ -910,6 +1078,41 @@ function toolAbortedBeforeDispatchResult(prior?: ToolExecutionResult): ToolExecu
     },
     ...additionalContexts.length > 0 ? { additionalContexts } : {},
   }
+}
+
+/** Reserved prefix that pre-execute input rewrites may neither add nor alter. */
+const RESERVED_INPUT_KEY_PREFIX = '__dsh_'
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * Return the first reserved `__dsh_*` key (case-insensitive) added or altered
+ * in `next` compared to `prev`, or `undefined` when none was tampered with.
+ */
+function findMutatedReservedKey(prev: unknown, next: unknown, prefix = ''): string | undefined {
+  if (Array.isArray(next)) {
+    const prevArr = Array.isArray(prev) ? prev : undefined
+    for (let i = 0; i < next.length; i++) {
+      const found = findMutatedReservedKey(prevArr?.[i], next[i], `${prefix}[${i}]`)
+      if (found !== undefined) return found
+    }
+    return undefined
+  }
+  if (!isPlainRecord(next)) return undefined
+  const prevObj = isPlainRecord(prev) ? prev : undefined
+  for (const key of Object.keys(next)) {
+    const path = prefix.length === 0 ? key : `${prefix}.${key}`
+    if (key.toLowerCase().startsWith(RESERVED_INPUT_KEY_PREFIX)) {
+      if (prevObj === undefined || !Object.hasOwn(prevObj, key) || !deepEqualJson(prevObj[key], next[key])) {
+        return path
+      }
+    }
+    const found = findMutatedReservedKey(prevObj?.[key], next[key], path)
+    if (found !== undefined) return found
+  }
+  return undefined
 }
 
 export { DEFAULT_MAX_PARALLEL_TOOL_CALLS, executeToolBatch } from './batch.ts'
