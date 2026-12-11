@@ -301,6 +301,7 @@ describe('historical tool availability on the wire', () => {
         { role: 'developer', content: 'Instruction one.\n\nInstruction two.' },
       ],
     })
+    expect(requests[0]).toHaveProperty('input.2.content', expect.stringContaining('incremental tools update'))
   })
 
   it('retains removed declarations and reactivates them through Anthropic history', async () => {
