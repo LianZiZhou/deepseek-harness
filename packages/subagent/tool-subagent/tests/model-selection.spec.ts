@@ -348,11 +348,13 @@ describe('dsh-tool-subagent model selection', () => {
     const owner = await setup({ provider: 'mock', withModelSelection: true })
     expect(routeDescriptions(owner, 'subagent')).toEqual({
       tool: expect.not.stringContaining('reasoning_effort') as string,
-      provider: providerHint + ' Use a provider id listed by `list_subagent_models`.',
+      provider: providerHint + ' Find provider and model ids with `list_subagent_models`; its `query` searches every provider.',
       effort: 'Reasoning effort id; requires `provider` and `model`. Omit to use that model\'s default effort.',
     })
     expect(owner.tools.get('list_subagent_models', modelSelectionSetupAgent(owner))?.description).toBe(
-      'Inspect the routes available for explicit subagent model selection. No arguments: authorized providers. '
+      'Inspect the routes available for explicit subagent model selection. Each model line is `provider/model — name`. '
+      + 'To find a model when you do not know its provider, pass `query` without `provider`: it searches every authorized provider. '
+      + 'No arguments: authorized providers. `all_providers: true`: every authorized model of every provider. '
       + '`provider`: that provider\'s authorized models. `provider` + `model`: that model and its reasoning efforts.',
     )
 
