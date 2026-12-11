@@ -53,18 +53,21 @@ import type {
   SubagentSelectModelReceipt,
   SubagentSelectModelRequest,
 } from './control-types.ts'
-import type {
-  SubagentCapabilities,
-  SubagentCapacity,
-  SubagentActivation,
-  SubagentActivationSpec,
-  SubagentInterruptAuthority,
-  SubagentMemberNames,
-  SubagentProvider,
-  SubagentRunEndInfo,
-  SubagentRunInfo,
-  SubagentSendMessageOptions,
-  SubagentStartRequest,
+import {
+  MAX_SUBAGENT_SETTLE_BOUNCES,
+  type SubagentBeforeSettlePayload,
+  type SubagentCapabilities,
+  type SubagentCapacity,
+  type SubagentActivation,
+  type SubagentActivationSpec,
+  type SubagentInterruptAuthority,
+  type SubagentMemberNames,
+  type SubagentProvider,
+  type SubagentRunEndInfo,
+  type SubagentRunInfo,
+  type SubagentSendMessageOptions,
+  type SubagentSettleDecision,
+  type SubagentStartRequest,
 } from './types.ts'
 import { SubagentError } from './error.ts'
 import { assertSubagentMaxDepth } from './depth.ts'
@@ -129,8 +132,20 @@ export type { ChildComposition, DelegatedPolicyOverrides } from './child-agent.t
 export type { AgentMessageSource, SubagentSettledMessageSource } from './continuation-messages.ts'
 export type * from './control-types.ts'
 export type { SubagentDescendantListEntry } from './list-children.ts'
-export type { SubagentRunEndInfo, SubagentRunInfo } from './types.ts'
+export type {
+  SubagentBeforeSettlePayload,
+  SubagentRunEndInfo,
+  SubagentRunInfo,
+  SubagentSettleDecision,
+} from './types.ts'
 export type { SubagentCatalogEntry, SubagentIdentityProjection, SubagentTimingProjection } from './projection-types.ts'
+
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    /** Feedback injected when `subagent/before-settle` blocks a local subagent from settling (#13). */
+    'subagent-settle-gate': { kind: 'subagent-settle-gate'; bounce: number }
+  }
+}
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -160,6 +175,20 @@ declare module '@deepseek-ai/cordis' {
      * @mode emit
      */
     'subagent/start'(this: Scoped<SubagentRuntime>, info: SubagentRunInfo): void
+    /**
+     * Blocking completion gate invoked after a local subagent's Session log has
+     * been flushed and before settlement closes the activation (#13). Listeners
+     * returning `{ kind: 'block', feedback }` bounce the child back into a
+     * follow-up turn up to {@link MAX_SUBAGENT_SETTLE_BOUNCES} times.
+     * Scope-filtered dispatch keys the carrier by the subagent tree root.
+     * @param payload - run info, live child agent, candidate result, bounce counters, and signal.
+     * @mode waterfall
+     */
+    'subagent/before-settle'(
+      this: Scoped<SubagentRuntime>,
+      payload: SubagentBeforeSettlePayload,
+      next: () => Promise<SubagentSettleDecision>,
+    ): Promise<SubagentSettleDecision>
     /**
      * A published child settled. Scope-filtered dispatch uses the same subagent tree-root
      * carrier as `subagent/start`, so the lifecycle pair reaches the
@@ -226,6 +255,24 @@ export class SubagentRuntime extends TypertRemoteService {
         identityOf: session => identityProjection.stateOf(session).identity,
         catalogOf: session => subagentCatalogProjectionDefinition.wire.view(catalogProjection.stateOf(session)),
         emitLifecycle: this.emitLifecycle,
+        hasBeforeSettleListeners: root => this.ctx.events.dispatch('waterfall', [scopeTarget(this, root), 'subagent/before-settle']).length > 0,
+        beforeSettle: async (payload, root) => {
+          if (payload.signal.aborted || payload.bounceCount >= MAX_SUBAGENT_SETTLE_BOUNCES) {
+            return { kind: 'allow' }
+          }
+          try {
+            return await this.ctx.waterfall(
+              scopeTarget(this, root),
+              'subagent/before-settle',
+              payload,
+              () => Promise.resolve<SubagentSettleDecision>({ kind: 'allow' }),
+            )
+          } catch (error: unknown) {
+            if (payload.signal.aborted) return { kind: 'allow' }
+            this.ctx.logger.warn(`subagent/before-settle listener failed: ${error instanceof Error ? error.message : String(error)}`)
+            return { kind: 'allow' }
+          }
+        },
       }, () => this.maxActiveSubagents)
       this.manager = manager
       childCtx.effect(() => () => {

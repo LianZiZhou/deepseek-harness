@@ -68,6 +68,12 @@ export interface AssembleContext {
    * sees the same sections, tools, and variables a real step would.
    */
   preview?: boolean
+  /**
+   * Freeze the first committed system prompt for subsequent steps and resumes
+   * until compaction or {@link SystemPrompt.invalidateSnapshot} requests a fresh render.
+   * Overrides the service-level {@link Config.snapshot} default when set.
+   */
+  snapshot?: boolean
 }
 
 /** One contributed section of the system prompt (registry input). */
@@ -349,6 +355,11 @@ export interface Config {
    * is absent from its order. Omitted means lexicographic order.
    */
   toolOrder?: string[]
+  /**
+   * Freeze the first committed system prompt per Session across later steps and
+   * resumes until compaction or {@link SystemPrompt.invalidateSnapshot} (default false).
+   */
+  snapshot?: boolean
 }
 
 /**
@@ -558,6 +569,7 @@ export class SystemPrompt extends Service {
     personaSuffix: z.string().default(''),
     // Preserve omission because an explicit empty order lacks the rest marker.
     toolOrder: z.array(z.string()).default(undefined as unknown as string[]),
+    snapshot: z.boolean().default(false),
   })
 
   private readonly layers = new ScopedLayers(
@@ -565,16 +577,20 @@ export class SystemPrompt extends Service {
     () => { this.ctx.emit('system-prompt/change') },
   )
   private readonly toolOrder: string[] | undefined
+  private readonly snapshotDefault: boolean
   /** Orders disposals without retaining dead registrations in the shared registry. */
   private readonly retirementOrder = { next: 0 }
   /** Visible owners captured per Session, including disposed definitions awaiting admission. */
   private readonly sessionSources = new WeakMap<Session, Map<string, SectionRegistration[]>>()
+  /** Explicit snapshot invalidation marks per Session (session.length at invalidation time). */
+  private readonly renderPoints = new WeakMap<Session, number>()
   /** Initialized before dependent plugins activate. */
   private admission!: ProjectionHandle<SectionAdmissions>
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'systemPrompt')
     this.toolOrder = validateToolOrder(config.toolOrder)
+    this.snapshotDefault = config.snapshot ?? false
     // Keep harness-owned openers independent of the selected loop plugin.
     if (config.includeHarnessIdentity ?? true) {
       this.section({
@@ -917,20 +933,58 @@ export class SystemPrompt extends Service {
       }
     })
     assertDistinctSections(renderedSections)
-    return { ...resolved, systemUpdates: retry => this.systemUpdates(session, renderedSections, retry, completeOverride) }
+    const snapshot = context.snapshot ?? this.snapshotDefault
+    return { ...resolved, systemUpdates: retry => this.systemUpdates(session, renderedSections, retry, completeOverride, snapshot) }
+  }
+
+  /**
+   * Invalidate a Session's frozen system-prompt snapshot so the next step
+   * re-admits current prompt sections before re-freezing.
+   * @param session - Session whose frozen system prompt should refresh.
+   */
+  invalidateSnapshot(session: Session): void {
+    const lastSystemSeq = session.surface.systemNodes.at(-1)?.seq ?? -1
+    this.renderPoints.set(session, lastSystemSeq)
+  }
+
+  /** Whether an explicit render point has not yet been satisfied by a newer system node. */
+  private isRenderPointPending(session: Session): boolean {
+    const mark = this.renderPoints.get(session)
+    if (mark === undefined) return false
+    const latestSeq = session.surface.systemNodes.at(-1)?.seq ?? -1
+    if (latestSeq > mark) {
+      this.renderPoints.delete(session)
+      return false
+    }
+    return true
   }
 
   /** Writes that bring a Session's committed sections to one assembly's captured sections. */
-  private systemUpdates(session: Session, sections: readonly RenderedSection[], retry: boolean, completeOverride: boolean): SystemUpdate[] {
+  private systemUpdates(
+    session: Session,
+    sections: readonly RenderedSection[],
+    retry: boolean,
+    completeOverride: boolean,
+    snapshot: boolean,
+  ): SystemUpdate[] {
     const state = this.admission.stateOf(session)
     // System changes that another writer logs between attempts wait for the next assembly.
     if (retry && !state.needsRebuild) return []
+    const renderPointPending = this.isRenderPointPending(session)
+    // Snapshot mode freezes the first committed system prompt across later steps
+    // and resumes until compaction (needsRebuild) or an explicit render point.
+    if (snapshot && !state.needsRebuild && !renderPointPending && session.surface.systemNodes.length > 0) {
+      return []
+    }
     const admission = assembleSystemAdmission(state, sections, completeOverride)
     if (admission.kind === 'append') {
       // The first commitment reserves a system head even without instructions.
       const messages = admission.messages.length === 0 && session.surface.nodes.length === 0
         ? [createMessage({ role: 'system', content: [], source: { kind: 'system-prompt', sections: [] } })]
         : admission.messages
+      if (renderPointPending && !retry && messages.length === 0) {
+        this.renderPoints.delete(session)
+      }
       return messages.map(message => ({ message, intent: { surfaceOp: 'append' } }))
     }
 

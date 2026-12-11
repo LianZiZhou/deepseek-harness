@@ -13,6 +13,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { TeamTaskId } from './types.ts'
 import type {
   CreateTeamTaskRequest,
+  TeamGateDecision,
   TeamTaskSnapshot,
   TeamTaskView,
   UpdateTeamTaskRequest,
@@ -26,17 +27,27 @@ const TASK_GRAPH_ERROR_CODES: Record<TeamTaskGraphViolation, string> = {
   cycle: 'TEAM_TASK_DEPENDENCY_CYCLE',
 }
 
+/** Callback invoked right before a task transitions from `in_progress` to `completed`. */
+export type BeforeTaskCompleteHook = (
+  caller: Agent,
+  root: Agent,
+  task: TeamTaskView,
+  signal?: AbortSignal,
+) => Promise<TeamGateDecision>
+
 /** Owns Team task limits, authorization, transitions, and derived views. */
 export class TeamTaskBoard {
   /**
    * @param ctx - subagent discovery for task assignees.
    * @param journal - authoritative Lead-log transaction owner.
    * @param maxTasks - maximum non-deleted tasks retained by one Team.
+   * @param beforeTaskComplete - optional blocking gate before committing `complete`.
    */
   constructor(
     private readonly ctx: Context,
     private readonly journal: TeamJournal,
     private readonly maxTasks: number,
+    private readonly beforeTaskComplete?: BeforeTaskCompleteHook,
   ) {}
 
   private state(root: Agent) {
@@ -179,11 +190,21 @@ export class TeamTaskBoard {
           if (request.blockedBy === undefined) throw new TeamError('set_dependencies requires blocked_by', 'TEAM_INVALID_ARGUMENT')
           next = { ...current, blockedBy: this.dependencies(request.blockedBy, state, current.id) }
           break
-        case 'complete':
+        case 'complete': {
           authorizeOwner()
           if (current.status !== 'in_progress') throw new TeamError('only an in-progress task can complete', 'TEAM_TASK_INVALID_TRANSITION')
+          if (this.beforeTaskComplete !== undefined) {
+            await this.ctx.sessions.flush(caller.session)
+            signal?.throwIfAborted()
+            const decision = await this.beforeTaskComplete(caller, root, projectTaskView(state, current), signal)
+            signal?.throwIfAborted()
+            if (decision.kind === 'block') {
+              throw new TeamError(decision.reason, 'TEAM_TASK_COMPLETION_BLOCKED')
+            }
+          }
           next = { ...current, status: 'completed' }
           break
+        }
         case 'reopen':
           authorizeOwner()
           if (current.status !== 'completed') throw new TeamError('only a completed task can reopen', 'TEAM_TASK_INVALID_TRANSITION')
