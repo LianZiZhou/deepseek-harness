@@ -195,7 +195,7 @@ async function listSubagentModels(
 export function registerListSubagentModels(ctx: Context): void {
   ctx.tools.register(defineTool({
     name: 'list_subagent_models',
-    environment: 'independent',
+    host: 'independent',
     description:
       'Inspect the routes available for explicit subagent model selection. Each model line is `provider/model — name`. '
       + 'To find a model when you do not know its provider, pass `query` without `provider`: it searches every authorized provider. '

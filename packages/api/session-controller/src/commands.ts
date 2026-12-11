@@ -311,17 +311,21 @@ export class SessionCommandController {
     if (request.origin === 'side' && source.header.origin === 'side') {
       throw new RemoteError('gateway/bad-request', 'a side conversation cannot be the source of another side conversation', {})
     }
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     const requested = atSeq ?? defaultForkBoundary(source.events)
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     if (requested === undefined || source.events[requested]?.seq !== requested) {
       throw new RemoteError(
         'session/fork-unavailable',
         request.atSeq === undefined
           ? `session "${request.sessionId}" has no turn to fork from`
+          // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
           : `event ${String(request.atSeq)} does not exist in session "${request.sessionId}" (last seq: ${String(source.events.at(-1)?.seq ?? 'none')})`,
         { sessionId: request.sessionId },
       )
     }
     const boundary = atSeq !== undefined && snap === 'balanced'
+      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
       ? balancedForkBoundary(source.events, requested)
       : requested
     if (boundary === undefined) {
@@ -406,6 +410,7 @@ export class SessionCommandController {
     return {
       meta: observation.header,
       inheritedEventCount: observation.inheritedEventCount,
+      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
       events: [...observation.events],
     }
   }
@@ -442,6 +447,10 @@ export class SessionCommandController {
     if (persistence === undefined) {
       throw new RemoteError('session/rewrite-unavailable', 'no session persistence is composed', { sessionId, reason: 'no-persistence' })
     }
+    const sessionData = this.ctx.get('sessionData')
+    if (sessionData === undefined) {
+      throw new RemoteError('session/rewrite-unavailable', 'no session data service is composed', { sessionId, reason: 'no-session-data' })
+    }
     let cursor = -1
     let agent: Agent
     try {
@@ -460,7 +469,7 @@ export class SessionCommandController {
         const meta = { ...stored.meta, isSeeded: result.isSeeded }
         // Refuse a log the Session itself would refuse before the stored copy changes.
         StoreSession.fromData(
-          new ArraySessionData(checkSessionLog(sessionId, meta, result.events, result.inheritedEventCount, 'snapshot')),
+          new ArraySessionData(checkSessionLog(sessionId, meta, result.events, result.inheritedEventCount, 'snapshot'), sessionData),
           { mode: 'restore', projections: this.ctx.sessions.messageProjections },
         )
         await persistence.replace({ meta, inheritedEventCount: result.inheritedEventCount, events: result.events })
@@ -639,9 +648,10 @@ export class SessionCommandController {
       agent = found.agent
     }
     if (hasApiSessionSubagentOwner(agent.session)) {
-      const identity = this.ctx.sessionProjections
-        .snapshot(agent.session, ['subagent'])
-        .values.subagent
+      const snapshot = this.ctx.sessionProjections.getProjections(agent.session, ['subagent'])
+      // A stopped subagent unit fails the ownership check as its own fold did.
+      if ('error' in snapshot) throw snapshot.error
+      const identity = snapshot.values.subagent
       if (identity?.mode !== 'continuable'
         || !agent.session.isOwnSeq(identity.seq)) {
         throw apiSessionSubagentOwnershipError(request.sessionId)

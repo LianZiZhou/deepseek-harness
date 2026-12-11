@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import { createMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { checkSessionLog, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import { Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
@@ -12,8 +14,12 @@ import { rewriteFailure, toEditOp } from '../src/rewrite-edits.ts'
 
 const id = SessionId('edits')
 
+/** A context whose Memory `sessionData` service binds detached test data. */
+const detachedContext = new Context()
+new MemorySessionDataService(detachedContext)
+
 function log(): readonly SessionEvent[] {
-  const session = Session.fromData(new ArraySessionData(checkSessionLog(id, undefined, undefined, undefined, 'snapshot')), { mode: 'create' })
+  const session = Session.fromData(new ArraySessionData(checkSessionLog(id, undefined, undefined, undefined, 'snapshot'), detachedContext.sessionData), { mode: 'create' })
   session.append('turn/start', { turn: 1 })
   session.append('user/message', createUserMessage({
     content: [{ type: 'text', text: 'see image' }, { type: 'image', attachment: { id: 'att' } as never }],

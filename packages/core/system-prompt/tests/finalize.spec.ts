@@ -3,11 +3,13 @@ import { Context } from '@deepseek-ai/cordis'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import type { Scope, ScopeKey } from '@deepseek-ai/dsh-scope'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import type { Config, PromptDraft } from '@deepseek-ai/dsh-system-prompt'
+import type { PromptDraft } from '@deepseek-ai/dsh-system-prompt'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 
-async function mount(config: Config = {}): Promise<Context> {
+async function mount(config: NonNullable<Parameters<typeof SystemPrompt.Config>[0]> = {}): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, config)
   return ctx

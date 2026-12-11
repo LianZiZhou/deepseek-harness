@@ -1,0 +1,14 @@
+diff --git a/lib/index.js b/lib/index.js
+index 44c12568c60092ef8d02aede346169b0bd2c9467..0bbc528e94a87b86e504f078aa8e01cb4b0cd375 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -1566,7 +1566,8 @@ const ENGINE_PREFIX = "@deepseek-ai/libreoffice-kit";
+ * @returns true when at least one resolution directory holds the package.
+ */
+ function installedPackageExists(name) {
+-	return (require.resolve.paths(name) ?? []).some((directory) => lstatSync(join(directory, name), { throwIfNoEntry: false }) !== void 0);
++	// Electron's asar fs reports a missing entry as null rather than undefined.
++	return (require.resolve.paths(name) ?? []).some((directory) => lstatSync(join(directory, name), { throwIfNoEntry: false }) != null);
+ }
+ /**
+ * Return the optional package target for the current process ABI.

@@ -38,6 +38,7 @@ import type { SettingsSchemaOperations } from './schema-operations.ts'
 import { ProviderEditor, type ProviderEditorProps } from './ProviderEditor.tsx'
 import { SignInSection } from './SignInSection.tsx'
 import type { SignInStore } from './sign-in-store.ts'
+import { ModelsGuideLink } from './ModelsGuideLink.tsx'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
 
@@ -497,7 +498,12 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
           if (namespace === undefined) return null
           const error = row.entry.error === undefined
             ? null
-            : <p role="alert" className={styles['error']}>{row.entry.error}</p>
+            : (
+              <div className={styles['failure']}>
+                <p role="alert" className={styles['error']}>{row.entry.error}</p>
+                <ModelsGuideLink t={t} />
+              </div>
+            )
           if (needsSetup(row, anyUsable) && !dismissedSetup.has(row.entry.provider)) {
             // First-run posture: the provider exists but has no key — the
             // setup card IS its presence on the page, until the user closes it.

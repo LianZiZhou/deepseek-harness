@@ -277,6 +277,17 @@ export function ChatView({
     loadedTurns: turnNavigationItems,
     transcriptView,
   })
+  const { listRef } = scroll
+  const focusTranscript = useCallback(() => { listRef.current?.focus({ preventScroll: true }) }, [listRef])
+  const exitInlineEdit = useCallback(() => {
+    inlineLoad.current++
+    actions.setInlineEditEnabled(false)
+  }, [actions])
+  const discardInlineEdits = useCallback(() => { actions.discardInlineEdits() }, [actions])
+  const confirmInlineEdits = useCallback((confirming: boolean) => { actions.setInlineEditConfirming(confirming) }, [actions])
+  const applyCurrentInlineEdits = useCallback(() => {
+    void applyInlineEdits(inlineEditState, running)
+  }, [applyInlineEdits, inlineEditState, running])
   const interactionSurfaceRef = useRef<HTMLDivElement>(null)
   const interactionIds = useInteractionIds(ids => ids)
   const textInteraction = useTextInteraction(scroll.columnRef, interactionSurfaceRef, dispatchInteraction, interactionIds)
@@ -290,13 +301,14 @@ export function ChatView({
           activeTurn={scroll.activeTurn}
           busyTurn={scroll.busyTurn}
           onNavigate={scroll.navigateToTurn}
+          onHiddenBlur={focusTranscript}
           t={t}
         />
       )}
       <ChatAside renderSlot={renderSlot} />
       <div className={css.root} data-chat-following-tail={scroll.followingTail ? '' : undefined}
         data-conversation-overscroll="none" data-conversation-scroll-anchor={scroll.followingTail ? 'none' : undefined}>
-        <div ref={scroll.listRef} className={css.scroll}>
+        <div ref={listRef} className={css.scroll} tabIndex={-1}>
           <div ref={scroll.columnRef} className={css.column} data-chat-flow=""
             data-chat-motion={deferCompletedTurns && scroll.initialized
               && (running || motionTail || pendingInputs.length > 0) ? '' : undefined}>
@@ -357,13 +369,10 @@ export function ChatView({
       {canRewrite && inlineEditState.enabled && (
         <InlineEditToolbar
           state={inlineEditState}
-          onExit={() => {
-            inlineLoad.current++
-            actions.setInlineEditEnabled(false)
-          }}
-          onDiscard={() => { actions.discardInlineEdits() }}
-          onConfirming={(confirming) => { actions.setInlineEditConfirming(confirming) }}
-          onApply={() => { void applyInlineEdits(inlineEditState, running) }}
+          onExit={exitInlineEdit}
+          onDiscard={discardInlineEdits}
+          onConfirming={confirmInlineEdits}
+          onApply={applyCurrentInlineEdits}
           t={t}
         />
       )}

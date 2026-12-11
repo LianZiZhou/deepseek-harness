@@ -13,19 +13,18 @@ import { TeamError } from './error.ts'
 import { TeamJournal } from './journal.ts'
 import { teamProjectionDefinition, type TeamProjectionState } from './projection.ts'
 import { TeamTaskBoard } from './task-board.ts'
+import type { TeamTaskCompletedPayload, TeamTaskCompletingPayload, TeamTeammateIdlePayload } from './gate-payloads.ts'
 import { TEAM_STOP_HOOK_BLOCK_CAP, TeamId, type TeamTaskId } from './types.ts'
 import type {
   Config,
   CreateTeamTaskRequest,
   TeamGateDecision,
-  TeamTaskCompletedPayload,
-  TeamTaskCompletingPayload,
   TeamTaskView,
-  TeamTeammateIdlePayload,
   UpdateTeamTaskRequest,
 } from './types.ts'
 
 export type * from './types.ts'
+export type * from './gate-payloads.ts'
 export { TeamId, TeamMessageId, TeamTaskId } from './types.ts'
 export { TeamError } from './error.ts'
 

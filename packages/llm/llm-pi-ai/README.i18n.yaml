@@ -36,8 +36,8 @@
   en: 376f83206858b601
   zh: 38bb6993609c96a6
 /deepseek-ai-dsh-llm-pi-ai/use-this-package/run-with-reasoning-and-wire-compatibility:
-  en: 521c05310a4ed5b0
-  zh: 08f5aac03da3487f
+  en: 30add5d4ded546ce
+  zh: 222f57dcf0086e60
 /deepseek-ai-dsh-llm-pi-ai/use-this-package/change-configuration-at-runtime:
   en: 841bbf7d06489b57
   zh: 93e6bfa1dcb694a6
@@ -78,11 +78,11 @@
   en: e7348db3f7115960
   zh: 5fd5fb09d7d09982
 /deepseek-ai-dsh-llm-pi-ai/model-experience/provider-request-through-pi-ai/what-the-model-sees:
-  en: 6b7184c18a610142
-  zh: 4ed682c8c1c7fbb1
+  en: 795cdafb5be86534
+  zh: ec6b2aa8a8659d8f
 /deepseek-ai-dsh-llm-pi-ai/model-experience/provider-request-through-pi-ai/token-effect:
-  en: 31e2b0046541471f
-  zh: e23f88e6e6cb549e
+  en: 72daf05b3616b38a
+  zh: a8ec79b19befd7b6
 /deepseek-ai-dsh-llm-pi-ai/model-experience/provider-request-through-pi-ai/kv-cache-effect:
   en: c0fd11162e393727
   zh: c4ebcdf7049ae677
@@ -99,8 +99,8 @@
   en: b6bd570c0159ba08
   zh: 7d2d91eea6a8d830
 /deepseek-ai-dsh-llm-pi-ai/known-limitations-and-deferred-work:
-  en: e087ebdc28b0c3f7
-  zh: 7fe71c84c3c89556
+  en: 9ef828f0586a9b71
+  zh: 76ab9c09b1c13fe0
 /deepseek-ai-dsh-llm-pi-ai/known-limitations-and-deferred-work/dev-note:
   en: 3678dd0f6642c2a5
   zh: 75cbdd064cc64282

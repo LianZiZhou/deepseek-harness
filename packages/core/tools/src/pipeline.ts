@@ -9,16 +9,16 @@ import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { assertNever, deepEqualJson, deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
-import { EnvironmentUnsupportedError, TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolCompositionError, ToolNotFoundError, ToolOutputError } from './contracts.ts'
+import { HostUnsupportedError, TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolCompositionError, ToolNotFoundError, ToolOutputError } from './contracts.ts'
 import {
   APPROVAL_CANCELLED, APPROVAL_ERROR_NAME, APPROVAL_REJECTED, APPROVAL_UNAVAILABLE, type ApprovalErrorCode,
   INPUT_REWRITE_ERROR_NAME, INPUT_REWRITE_FORBIDDEN, INVALID_REWRITTEN_INPUT, RESERVED_INPUT_KEY,
 } from './error-codes.ts'
-import { validateJsonSchemaValue, type JsonSchemaNode } from './json-schema.ts'
+import { validateJsonSchemaValue } from './json-schema.ts'
 import type { ToolsService } from './index.ts'
 import type { ToolStep } from './step.ts'
 import type {
-  ToolDefinition, ToolEnvironmentTarget, ToolExecutionInput, ToolExecutionMode, ToolExecution,
+  ToolDefinition, ToolHostTarget, ToolExecutionInput, ToolExecutionMode, ToolExecution,
   ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken,
   PreToolDecision, PostToolDecision, PostToolBatchContext, PostToolBatchDecision, ToolsPrefetchPayload,
 } from './contracts.ts'
@@ -68,12 +68,12 @@ export type ScheduledToolDispatch =
   | { kind: 'final-result'; result: ToolExecutionResult }
 
 /** Registry-owned live execution object; public pipeline views stay readonly. */
-type MutableToolRunContext = Omit<ToolRunContext, 'signal' | 'arguments' | 'originalArguments' | 'rewriteSource' | 'environment'> & {
+type MutableToolRunContext = Omit<ToolRunContext, 'signal' | 'arguments' | 'originalArguments' | 'rewriteSource' | 'host'> & {
   signal: AbortSignal
   arguments: unknown
   originalArguments?: unknown
   rewriteSource?: string
-  environment?: ToolEnvironmentTarget
+  host?: ToolHostTarget
 }
 
 /** Approval decision plus whether the approval channel reported cancellation. */
@@ -229,10 +229,10 @@ export class ToolExecutionPipeline {
     } catch (error: unknown) {
       args = { error }
     }
-    let environment: ToolEnvironmentTarget | undefined
+    let host: ToolHostTarget | undefined
     if (visible !== undefined && 'value' in args) {
       try {
-        environment = this.resolveCallEnvironment({
+        host = this.resolveCallHost({
           callId, rootCallId, name, signal, arguments: args.value,
           ...agent !== undefined ? { agent } : {},
           ...exec.toolStep !== undefined ? { toolStep: exec.toolStep } : {},
@@ -256,7 +256,7 @@ export class ToolExecutionPipeline {
       ...visible !== undefined ? { definition: visible } : {},
       ...parent !== undefined ? { parent } : {},
       ...exec.schema !== undefined ? { schema: exec.schema } : {},
-      ...environment !== undefined ? { environment } : {},
+      ...host !== undefined ? { host } : {},
       ...exec.siblingContext !== undefined ? { siblingContext: exec.siblingContext } : {},
       deferContext(context: UserMessage): void {
         deferredContexts.push(context)
@@ -286,26 +286,26 @@ export class ToolExecutionPipeline {
   }
 
   /**
-   * The target one call runs in: none for an `'explicit'` or `'independent'`
+   * The target one call runs on: none for an `'explicit'` or `'independent'`
    * tool; otherwise a program call inherits the target its enclosing execution
    * was prepared with, and a root call asks its definition. The definition must
    * support it.
    * @param exec - the call with its snapshotted arguments.
    * @param definition - the definition the call resolved.
-   * @returns the target, or undefined for the local environment.
-   * @throws EnvironmentUnsupportedError when the definition does not support the environment.
+   * @returns the target, or undefined for the local host.
+   * @throws HostUnsupportedError when the definition does not support the host.
    */
-  private resolveCallEnvironment(exec: ToolExecutionInput, definition: ToolDefinition): ToolEnvironmentTarget | undefined {
-    if (definition.environment === 'explicit' || definition.environment === 'independent') return undefined
+  private resolveCallHost(exec: ToolExecutionInput, definition: ToolDefinition): ToolHostTarget | undefined {
+    if (definition.host === 'explicit' || definition.host === 'independent') return undefined
     // A program call runs where its enclosing execution runs; that target travels in the input, so a pipeline that
     // never saw the enclosing execution still inherits it.
-    const environment = exec.parent === undefined
-      ? definition.resolveEnvironment?.(exec.arguments, exec)
-      : exec.parent.environment
-    if (environment !== undefined && definition.environment !== 'bound') {
-      throw new EnvironmentUnsupportedError(definition.name, environment.id)
+    const host = exec.parent === undefined
+      ? definition.resolveHost?.(exec.arguments, exec)
+      : exec.parent.host
+    if (host !== undefined && definition.host !== 'bound') {
+      throw new HostUnsupportedError(definition.name, host.id)
     }
-    return environment
+    return host
   }
 
   /**
@@ -342,7 +342,7 @@ export class ToolExecutionPipeline {
       }
     }
     if (exec.definition !== undefined) {
-      const violations = validateJsonSchemaValue(exec.definition.parameters as JsonSchemaNode, detached, 'arguments')
+      const violations = validateJsonSchemaValue(exec.definition.parameters, detached, 'arguments')
       if (violations.length > 0) {
         return {
           ok: false,
@@ -351,9 +351,9 @@ export class ToolExecutionPipeline {
         }
       }
       try {
-        const nextEnv = this.resolveCallEnvironment({ ...exec, arguments: detached }, exec.definition)
-        if (nextEnv === undefined) delete exec.environment
-        else exec.environment = nextEnv
+        const nextHost = this.resolveCallHost({ ...exec, arguments: detached }, exec.definition)
+        if (nextHost === undefined) delete exec.host
+        else exec.host = nextHost
       } catch (error: unknown) {
         return {
           ok: false,
@@ -483,6 +483,7 @@ export class ToolExecutionPipeline {
         () => Promise.resolve<PostToolBatchDecision>({ kind: 'continue' }),
       )
     } catch (error: unknown) {
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- The signal can abort while the waterfall awaits.
       if (batch.signal.aborted) return { kind: 'continue' }
       this.ctx.logger.warn(`tools/post-batch listener failed: ${errorMessage(error)}`)
       return { kind: 'continue' }

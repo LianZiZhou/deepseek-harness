@@ -46,7 +46,7 @@ async function createHarness(
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [], ...loopConfig })
+  await ctx.plugin(AgentLoop, { ...loopConfig })
   ctx.llm.registerAdapter(['mock'], adapter)
   onTestFinished(() => ctx.fiber.dispose())
   return ctx

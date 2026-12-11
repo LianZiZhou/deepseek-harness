@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import { desktopTargetBuildPaths } from '../scripts/desktop-build-paths.mjs'
-import { localMacOSPackageEnvironment, validateDesktopPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
+import { localUnsignedPackageEnvironment, validateDesktopPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
 import { createElectronBuilderConfig } from '../scripts/electron-builder-config.mjs'
 import { createForkMacOSBuilderConfig, validateForkMacOSCheckoutAlignment } from '../scripts/sign-fork-macos.ts'
 import { runtimeFixture } from './runtime-fixture.ts'
@@ -42,7 +42,7 @@ it('packages signed macOS updates from the fork by default', () => {
 
 it.each(['win32', 'linux'] as const)('packages an explicitly selected unsigned fork release for %s', (platform) => {
   const release = { ...appId, DSH_DESKTOP_UNSIGNED: '1', DSH_DESKTOP_AUTO_UPDATE_ENV: 'fork', DSH_DESKTOP_UPDATE_CHANNEL: 'stable' }
-  const env = platform === 'linux' ? localMacOSPackageEnvironment(release) : release
+  const env = platform === 'linux' ? localUnsignedPackageEnvironment(release) : release
   validateDesktopPackageEnvironment(env, { platform, arch: 'x64' }, { unsigned: true })
   const config = createElectronBuilderConfig(env, platform, 'x64')
   if (platform === 'linux') expect(config.appId).toBe('com.deepseek.dsh')
@@ -64,7 +64,7 @@ it.each([
   const shell = join(root, 'shell')
   const paths = { ...desktopTargetBuildPaths('mac-arm64'), dsh: join(shell, 'dsh') }
   const runtime = runtimeFixture(paths.dsh, '1.2.3-rc.1')
-  const unsigned = localMacOSPackageEnvironment({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'fork', DSH_DESKTOP_UPDATE_CHANNEL: channel })
+  const unsigned = localUnsignedPackageEnvironment({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'fork', DSH_DESKTOP_UPDATE_CHANNEL: channel })
   expect(createElectronBuilderConfig(unsigned, 'darwin', 'arm64').publish).toBeNull()
   const signed = createForkMacOSBuilderConfig(paths, runtime, version, '44.0.0',
     { ...unsigned, ...macSigning, DSH_DESKTOP_UNSIGNED: '0' })

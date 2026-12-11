@@ -15,6 +15,7 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { assembleContextFor } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -32,6 +33,7 @@ afterEach(async () => {
 })
 
 const MODULES = new Map<string, unknown>([
+  ['@deepseek-ai/dsh-session-data-persisted', PersistedSessionDataService],
   ['@deepseek-ai/dsh-session-store', SessionStore],
   ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
   ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
@@ -71,6 +73,7 @@ async function committedPrompt(ctx: Context, agent: Agent): Promise<string> {
 // No settings service: presets are this entry's own Config now, so reading
 // and applying them needs none, and these cases never write.
 const ROWS = [
+  "- name: '@deepseek-ai/dsh-session-data-persisted'",
   "- name: '@deepseek-ai/dsh-session-store'",
   "- name: '@deepseek-ai/dsh-session-projection'",
 ]

@@ -142,38 +142,6 @@ export type TeamGateDecision =
   | { readonly kind: 'allow' }
   | { readonly kind: 'block'; readonly reason: string }
 
-/** Payload handed to `agent-team/task-completing` before a task transitions to `completed`. */
-export interface TeamTaskCompletingPayload {
-  readonly teamId: TeamId
-  readonly root: import('@deepseek-ai/dsh-agent').Agent
-  readonly caller: import('@deepseek-ai/dsh-agent').Agent
-  readonly task: TeamTaskView
-  readonly signal?: AbortSignal
-}
-
-/** Payload handed to `agent-team/task-completed` when a member with in-progress tasks stops. */
-export interface TeamTaskCompletedPayload {
-  readonly teamId: TeamId
-  readonly root: import('@deepseek-ai/dsh-agent').Agent
-  readonly agent: import('@deepseek-ai/dsh-agent').Agent
-  readonly turn: number
-  readonly tasks: readonly TeamTaskView[]
-  readonly bounceCount: number
-  readonly maxBounces: number
-  readonly signal: AbortSignal
-}
-
-/** Payload handed to `agent-team/teammate-idle` when a non-root teammate is about to go idle. */
-export interface TeamTeammateIdlePayload {
-  readonly teamId: TeamId
-  readonly root: import('@deepseek-ai/dsh-agent').Agent
-  readonly teammate: import('@deepseek-ai/dsh-agent').Agent
-  readonly turn: number
-  readonly bounceCount: number
-  readonly maxBounces: number
-  readonly signal: AbortSignal
-}
-
 /** Team-service defaults and deployment limits. */
 export interface Config {
   /** Enable new roots without a saved selection before their first step; defaults to false. Resumes retain saved mode. */

@@ -14,6 +14,7 @@ import type { Message } from '@deepseek-ai/dsh-llm'
 import { buildSessionHeader, checkSessionLog, SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionHeaderMeta, SessionId, SessionMessageProjection } from '@deepseek-ai/dsh-session'
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionStore, { Session as StoreSession } from '@deepseek-ai/dsh-session-store'
 import { SessionPersistenceRevision, type SessionInspection } from '@deepseek-ai/dsh-session-persistence'
 declare module '@deepseek-ai/dsh-session/types' {
@@ -31,6 +32,10 @@ import { createSessionTestRemote, installSessionReadTestServices, testSessionPer
 
 const sid = (id: string): SessionId => id as SessionId
 
+/** A context whose Memory `sessionData` service binds detached test data. */
+const detachedContext = new Context()
+new MemorySessionDataService(detachedContext)
+
 /**
  * Detached writable Session over in-memory data, for building logs to store.
  * @param id - Session identity.
@@ -38,7 +43,7 @@ const sid = (id: string): SessionId => id as SessionId
  * @returns the unpublished Session.
  */
 function detached(id: SessionId, projections?: readonly SessionMessageProjection[]): StoreSession {
-  const data = new ArraySessionData(checkSessionLog(id, undefined, undefined, undefined, 'snapshot'))
+  const data = new ArraySessionData(checkSessionLog(id, undefined, undefined, undefined, 'snapshot'), detachedContext.sessionData)
   return StoreSession.fromData(data, { mode: 'create', ...projections === undefined ? {} : { projections } })
 }
 
@@ -51,7 +56,7 @@ function detached(id: SessionId, projections?: readonly SessionMessageProjection
  * @returns the live Session.
  */
 function mint(ctx: Context, id: SessionId, options: { seed?: readonly SessionEvent[]; meta?: SessionHeaderMeta } = {}): Session {
-  const data = new ArraySessionData(checkSessionLog(id, buildSessionHeader(id, options.meta), options.seed, undefined, 'snapshot'))
+  const data = new ArraySessionData(checkSessionLog(id, buildSessionHeader(id, options.meta), options.seed, undefined, 'snapshot'), ctx.sessionData)
   const session = ctx.sessions.prepare(data, { mode: 'create' })
   ctx.effect(() => ctx.sessions.enter(session))
   ctx.sessions.announce(session)
@@ -82,13 +87,7 @@ async function composed(options: { status?: 'idle' | 'running'; persistence?: fa
     write(storage.meta.id, { meta: storage.meta, events: [...storage.events] })
   })
   const invalidate = vi.fn(async (_id: SessionId) => {})
-  ctx.provide('sessionProjectionCache', {
-    invalidate,
-    hydratePrepared: (session: Session, events: readonly SessionEvent[]) =>
-      ctx.sessionProjections.hydrate(session, {}, events, SessionLogOffset(0)),
-    coldSnapshot: (meta: SessionHeader, inherited: SessionLogOffset, events: readonly SessionEvent[]) =>
-      ctx.sessionProjections.restore({}, events, SessionLogOffset(0), meta, inherited).snapshot,
-  } as never)
+  ctx.provide('sessionProjectionCache', { invalidate, checkpointRowsFor: () => undefined, checkpointRowsForHeader: () => undefined } as never)
   if (options.persistence !== false) ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
     list: () => Promise.resolve([...stored.values()].map(entry => entry.meta)),
     stat: (id: SessionId) => {

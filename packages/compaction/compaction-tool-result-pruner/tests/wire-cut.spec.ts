@@ -11,6 +11,7 @@ import LlmRuntime, {
   type ToolCallId,
 } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import ToolResultPruner from '../src/index.ts'
@@ -26,6 +27,12 @@ function makeToolMsg(id: string, chars: number, isError = false): RequestMessage
     content: [{ type: 'text', text: 'x'.repeat(chars) }],
     isError,
   })
+}
+
+function firstToolText(msg: RequestMessage | undefined): string | undefined {
+  if (msg?.role !== 'tool') return undefined
+  const block = msg.content[0]
+  return block?.type === 'text' ? block.text : undefined
 }
 
 describe('Phase 3B (#15): wire-time non-destructive tool-result cut', () => {
@@ -62,11 +69,6 @@ describe('Phase 3B (#15): wire-time non-destructive tool-result cut', () => {
 
     const result = projectWireToolResultsCut(msgs, { idleSeconds: 3901 })
     expect(result.cause).toBe('idle_ttl')
-    function firstText(msg: RequestMessage | undefined): string {
-      if (msg === undefined || !('content' in msg) || !Array.isArray(msg.content)) return ''
-      const block = msg.content[0]
-      return block !== undefined && block.type === 'text' ? block.text : ''
-    }
 
     expect(result.cutCount).toBe(2)
     expect(result.cutCallIds).toEqual([
@@ -76,13 +78,13 @@ describe('Phase 3B (#15): wire-time non-destructive tool-result cut', () => {
     expect(result.savedTokens).toBeGreaterThan(20_000)
 
     // Non-destructive: original messages untouched
-    expect(firstText(msgs[1]).length).toBe(50_000)
+    expect(firstToolText(msgs[1])?.length).toBe(50_000)
 
     // Projected messages clear old-ok-1 and old-ok-2, spare old-err and recent 12
-    expect(firstText(result.messages[1])).toBe(IDLE_CUT_PLACEHOLDER)
-    expect(firstText(result.messages[2]).length).toBe(50_000)
-    expect(firstText(result.messages[3])).toBe(IDLE_CUT_PLACEHOLDER)
-    expect(firstText(result.messages[4]).length).toBe(200)
+    expect(firstToolText(result.messages[1])).toBe(IDLE_CUT_PLACEHOLDER)
+    expect(firstToolText(result.messages[2])?.length).toBe(50_000)
+    expect(firstToolText(result.messages[3])).toBe(IDLE_CUT_PLACEHOLDER)
+    expect(firstToolText(result.messages[4])?.length).toBe(200)
   })
 
   it('supports withdrawn_by_tool immediately regardless of idle time or error status', () => {
@@ -94,10 +96,7 @@ describe('Phase 3B (#15): wire-time non-destructive tool-result cut', () => {
     })
     expect(result.cause).toBe('withdrawn_by_tool')
     expect(result.cutCount).toBe(1)
-    const block = result.messages[0] && 'content' in result.messages[0] && Array.isArray(result.messages[0].content)
-      ? result.messages[0].content[0]
-      : undefined
-    expect(block?.type === 'text' ? block.text : '').toBe(WITHDRAWN_PLACEHOLDER)
+    expect(firstToolText(result.messages[0])).toBe(WITHDRAWN_PLACEHOLDER)
   })
 
   it('installWireCut projects wire messages through llm/stream without mutating original request or looping', async () => {
@@ -113,6 +112,7 @@ describe('Phase 3B (#15): wire-time non-destructive tool-result cut', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin((await import('@deepseek-ai/dsh-session-projection')).default)
     await ctx.plugin(TokenMeter)
     await ctx.plugin(ToolResultPruner)
@@ -136,12 +136,8 @@ describe('Phase 3B (#15): wire-time non-destructive tool-result cut', () => {
     }
 
     expect(seen).toHaveLength(1)
-    const seenMsg = seen[0]!.messages[0]
-    const seenBlock = seenMsg && 'content' in seenMsg && Array.isArray(seenMsg.content) ? seenMsg.content[0] : undefined
-    expect(seenBlock?.type === 'text' ? seenBlock.text : '').toBe(WITHDRAWN_PLACEHOLDER)
+    expect(firstToolText(seen[0]!.messages[0])).toBe(WITHDRAWN_PLACEHOLDER)
     // Original message stayed intact
-    const origMsg = originalMessages[0]
-    const origBlock = origMsg && 'content' in origMsg && Array.isArray(origMsg.content) ? origMsg.content[0] : undefined
-    expect(origBlock?.type === 'text' ? origBlock.text.length : 0).toBe(2000)
+    expect(firstToolText(originalMessages[0])?.length).toBe(2000)
   })
 })
