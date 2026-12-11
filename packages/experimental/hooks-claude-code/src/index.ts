@@ -22,6 +22,7 @@ declare module '@deepseek-ai/dsh-llm' {
   }
 }
 
+import type {} from '@deepseek-ai/dsh-agent-team'
 import type { ContentBlock, MessageSource } from '@deepseek-ai/dsh-llm'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import type { PostToolDecision, PreToolDecision, ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
@@ -181,8 +182,8 @@ export function apply(ctx: Context, config: Config): void {
           expectedEventName: point,
         }, () => performance.now())
         outputs.push(output)
-        if (output.updatedInput !== undefined) {
-          ctx.logger.warn(`hooks-claude-code: ${point} hook requested updatedInput, which is not yet honored (ignored)`)
+        if (output.updatedInput !== undefined && point !== 'PreToolUse') {
+          ctx.logger.warn(`hooks-claude-code: ${point} hook requested updatedInput, which is only honored on PreToolUse (ignored)`)
         }
         if (output.systemMessage !== undefined) {
           ctx.logger.warn(`hooks-claude-code: ${point} hook emitted a systemMessage, which is not yet surfaced (ignored)`)
@@ -248,7 +249,19 @@ export function apply(ctx: Context, config: Config): void {
     const turn = lastTurn(ctx, exec.agent)
     const merged = await runPoint('PreToolUse', exec.name, preToolPayload(exec), { ...exec.agent ? { agent: exec.agent } : {}, turn, signal: exec.signal })
     if (merged.decision === 'deny') return { kind: 'deny', reason: merged.reason ?? 'blocked by PreToolUse hook', info: { name: HOOK_ERROR_NAME, code: HOOK_DENIED } }
-    if (merged.decision === 'ask') return { kind: 'ask', ...merged.reason !== undefined ? { reason: merged.reason } : {} }
+    const rewrite = merged.updatedInput === undefined
+      ? {}
+      : { updatedInput: merged.updatedInput as import('@deepseek-ai/dsh-util-values').JsonValue, rewriteSource: 'hooks-claude-code' }
+    if (merged.decision === 'ask') {
+      return { kind: 'ask', ...merged.reason !== undefined ? { reason: merged.reason } : {}, ...rewrite }
+    }
+    if (merged.updatedInput !== undefined) {
+      const downstream = await next()
+      if (downstream.kind === 'allow' || downstream.kind === 'ask') {
+        return { ...downstream, ...rewrite }
+      }
+      return downstream
+    }
     return next()
   })
 
@@ -278,16 +291,104 @@ export function apply(ctx: Context, config: Config): void {
     }
   })
 
-  // A blocking Stop hook steers at the stopping boundary, which makes the
-  // machine observe pending input and run another step.
-  // TODO(stop-loop-guard): cap consecutive forced continuations; hooks must self-limit meanwhile.
-  ctx.on('agent/turn-stopping', async ({ agent, turn, signal }): Promise<void> => {
-    const merged = await runPoint('Stop', '', stopPayload(agent), { agent, turn, signal })
+  // --- PostToolBatch → PostToolBatchDecision. Fires once after a step's entire tool batch settles. ---
+  ctx.on('tools/post-batch', async (batch, next) => {
+    const turn = batch.turn ?? lastTurn(ctx, batch.agent)
+    const payload: Record<string, unknown> = {
+      ...base(batch.agent, 'PostToolBatch'),
+      tool_calls: batch.entries.map(({ exec, result }) => ({
+        tool_name: exec.name,
+        tool_input: exec.arguments,
+        tool_use_id: exec.callId,
+        tool_response: result.content,
+      })),
+    }
+    const merged = await runPoint('PostToolBatch', '', payload, {
+      ...batch.agent ? { agent: batch.agent } : {},
+      turn,
+      signal: batch.signal,
+    })
+    const context = contextFrom(merged)
+    if (merged.stop) {
+      return {
+        kind: 'stop',
+        ...merged.stopReason !== undefined ? { reason: merged.stopReason } : {},
+        ...context ? { additionalContexts: [context] } : {},
+      }
+    }
     if (merged.decision === 'deny') {
+      const text = merged.reason ?? 'blocked by PostToolBatch hook'
+      return {
+        kind: 'block',
+        feedback: [createUserMessage({ content: [{ type: 'text', text }], source: CONTEXT_SOURCE })],
+        ...context ? { additionalContexts: [context] } : {},
+      }
+    }
+    const downstream = await next()
+    if (!context) return downstream
+    return {
+      ...downstream,
+      additionalContexts: prependContext(context, downstream.additionalContexts),
+    }
+  })
+
+  // A blocking Stop hook steers at the stopping boundary, which makes the
+  // machine observe pending input and run another step. Bounded by a cap of 8
+  // consecutive forced continuations (reset whenever a tool runs).
+  const MAX_STOP_BOUNCES = 8
+  const stopBounces = new WeakMap<Agent['session'], number>()
+  ctx.on('session/event', (session, event) => {
+    if (event.type === 'tool/result') stopBounces.delete(session)
+  })
+  ctx.on('agent/turn-stopping', async ({ agent, turn, signal }): Promise<void> => {
+    const count = stopBounces.get(agent.session) ?? 0
+    if (count >= MAX_STOP_BOUNCES) return
+    const merged = await runPoint('Stop', '', { ...stopPayload(agent), stop_hook_active: count > 0 }, { agent, turn, signal })
+    if (merged.decision === 'deny') {
+      stopBounces.set(agent.session, count + 1)
       // A blocking Stop hook forces continuation.
       const text = merged.reason ?? 'continue: blocked by Stop hook'
       agent.steer(createUserMessage({ content: [{ type: 'text', text }], source: CONTEXT_SOURCE }))
     }
+  })
+
+  // Blocking Team completion gates (#13): TaskCompleted & TeammateIdle.
+  ctx.on('agent-team/task-completing', async (payload, next) => {
+    const merged = await runPoint('TaskCompleted', '', {
+      ...base(payload.caller, 'TaskCompleted'),
+      team_id: payload.teamId,
+      task_id: payload.task.id,
+      task_subject: payload.task.subject,
+      task_description: payload.task.description,
+    }, { agent: payload.caller, signal: payload.signal ?? new AbortController().signal })
+    if (merged.decision === 'deny') {
+      return { kind: 'block', reason: merged.reason ?? 'blocked by TaskCompleted hook' }
+    }
+    return next()
+  })
+
+  ctx.on('agent-team/task-completed', async (payload, next) => {
+    const merged = await runPoint('TaskCompleted', '', {
+      ...base(payload.agent, 'TaskCompleted'),
+      team_id: payload.teamId,
+      tasks: payload.tasks.map(t => ({ id: t.id, subject: t.subject, description: t.description })),
+    }, { agent: payload.agent, turn: payload.turn, signal: payload.signal })
+    if (merged.decision === 'deny') {
+      return { kind: 'block', reason: merged.reason ?? 'blocked by TaskCompleted hook' }
+    }
+    return next()
+  })
+
+  ctx.on('agent-team/teammate-idle', async (payload, next) => {
+    const merged = await runPoint('TeammateIdle', '', {
+      ...base(payload.teammate, 'TeammateIdle'),
+      team_id: payload.teamId,
+      teammate_id: payload.teammate.id,
+    }, { agent: payload.teammate, turn: payload.turn, signal: payload.signal })
+    if (merged.decision === 'deny') {
+      return { kind: 'block', reason: merged.reason ?? 'blocked by TeammateIdle hook' }
+    }
+    return next()
   })
 
   // SubagentStart may inject child context; SubagentStop only observes. Both

@@ -341,6 +341,13 @@ describe('compact configuration and defaults', () => {
       maxOverflowRetries: 1,
       modelPolicies: [],
       auto: true,
+      maxConsecutiveFailures: 3,
+      rapidRefillTurnWindow: 3,
+      maxRapidRefills: 3,
+      enablePrecompute: false,
+      precomputeThresholdRatio: 0.7,
+      idlePrecomputeDelayMs: 30_000,
+      cacheExpiryPrecomputeMs: 300_000,
     })
     expect(Object.isFrozen(resolved)).toBe(true)
   })

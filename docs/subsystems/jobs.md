@@ -557,6 +557,26 @@ abstract remove(id: JobId, caller?: SessionId): void
  * @returns disposer that detaches this controller.
  */
 abstract attachController(name: string): () => void
+
+/**
+ * Request that any foreground waiter (such as `bash`) stop waiting on a live
+ * job and promote it to the background without cancelling or killing the
+ * underlying process. Throws for an unknown or foreign job.
+ * @param id - live job to detach into the background.
+ * @param caller - requesting session checked against the owner.
+ * @param reason - why the foreground wait is detaching (`'user'` or `'turn_abort'`).
+ * @returns `'requested'` if the job is still live, otherwise `'already-finished'`.
+ */
+requestBackground(id: JobId, caller?: SessionId, reason: JobBackgroundReason = 'user'): 'requested' | 'already-finished'
+
+/**
+ * Subscribe to foreground-to-background detachment requests for one job.
+ * Waiters should dispose the returned handle once they stop waiting.
+ * @param id - job id being waited on in the foreground.
+ * @param listener - invoked when {@link requestBackground} fires for `id`.
+ * @returns disposer removing this listener.
+ */
+onBackgroundRequested(id: JobId, listener: (reason: JobBackgroundReason) => void): () => void
 ```
 
 Types: [SessionId](core.md)

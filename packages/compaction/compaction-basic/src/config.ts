@@ -40,6 +40,13 @@ const BASIC_COMPACT_CONFIG_KEYS: ReadonlySet<string> = new Set([
   ...POLICY_CONFIG_KEYS,
   'modelPolicies',
   'auto',
+  'maxConsecutiveFailures',
+  'rapidRefillTurnWindow',
+  'maxRapidRefills',
+  'enablePrecompute',
+  'precomputeThresholdRatio',
+  'idlePrecomputeDelayMs',
+  'cacheExpiryPrecomputeMs',
 ])
 
 /** Complete exact-target override key set. */
@@ -70,6 +77,33 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
   validatePolicy(config, 'BasicCompactionConfig')
   if (config.auto !== undefined && typeof config.auto !== 'boolean') {
     throw new Error('BasicCompactionConfig: auto must be a boolean')
+  }
+  if (config.enablePrecompute !== undefined && typeof config.enablePrecompute !== 'boolean') {
+    throw new Error('BasicCompactionConfig: enablePrecompute must be a boolean')
+  }
+  const maxConsecutiveFailures = config.maxConsecutiveFailures ?? 3
+  const rapidRefillTurnWindow = config.rapidRefillTurnWindow ?? 3
+  const maxRapidRefills = config.maxRapidRefills ?? 3
+  const precomputeThresholdRatio = config.precomputeThresholdRatio ?? 0.7
+  const idlePrecomputeDelayMs = config.idlePrecomputeDelayMs ?? 30_000
+  const cacheExpiryPrecomputeMs = config.cacheExpiryPrecomputeMs ?? 300_000
+  if (!Number.isInteger(maxConsecutiveFailures) || maxConsecutiveFailures < 0) {
+    throw new Error('BasicCompactionConfig.maxConsecutiveFailures must be a non-negative integer')
+  }
+  if (!Number.isInteger(rapidRefillTurnWindow) || rapidRefillTurnWindow < 1) {
+    throw new Error('BasicCompactionConfig.rapidRefillTurnWindow must be a positive integer')
+  }
+  if (!Number.isInteger(maxRapidRefills) || maxRapidRefills < 0) {
+    throw new Error('BasicCompactionConfig.maxRapidRefills must be a non-negative integer')
+  }
+  if (!Number.isFinite(precomputeThresholdRatio) || precomputeThresholdRatio <= 0 || precomputeThresholdRatio >= 1) {
+    throw new Error('BasicCompactionConfig.precomputeThresholdRatio must be in (0, 1)')
+  }
+  if (!Number.isInteger(idlePrecomputeDelayMs) || idlePrecomputeDelayMs < 0) {
+    throw new Error('BasicCompactionConfig.idlePrecomputeDelayMs must be a non-negative integer')
+  }
+  if (!Number.isInteger(cacheExpiryPrecomputeMs) || cacheExpiryPrecomputeMs < 0) {
+    throw new Error('BasicCompactionConfig.cacheExpiryPrecomputeMs must be a non-negative integer')
   }
 
   const headroomTokens = config.headroomTokens ?? 65_536
@@ -106,6 +140,13 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
     maxOverflowRetries: config.maxOverflowRetries ?? 1,
     modelPolicies,
     auto: config.auto ?? true,
+    maxConsecutiveFailures,
+    rapidRefillTurnWindow,
+    maxRapidRefills,
+    enablePrecompute: config.enablePrecompute ?? false,
+    precomputeThresholdRatio,
+    idlePrecomputeDelayMs,
+    cacheExpiryPrecomputeMs,
   })
 }
 

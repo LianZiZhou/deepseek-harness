@@ -194,6 +194,59 @@ export abstract class JobRegistry extends Service {
    * @returns disposer that detaches this controller.
    */
   abstract attachController(name: string): () => void
+
+  /** Active foreground-to-background promotion listeners keyed by job id. */
+  private readonly backgroundListeners = new Map<JobId, Set<(reason: JobBackgroundReason) => void>>()
+
+  /**
+   * Request that any foreground waiter (such as `bash`) stop waiting on a live
+   * job and promote it to the background without cancelling or killing the
+   * underlying process. Throws for an unknown or foreign job.
+   * @param id - live job to detach into the background.
+   * @param caller - requesting session checked against the owner.
+   * @param reason - why the foreground wait is detaching (`'user'` or `'turn_abort'`).
+   * @returns `'requested'` if the job is still live, otherwise `'already-finished'`.
+   */
+  requestBackground(id: JobId, caller?: SessionId, reason: JobBackgroundReason = 'user'): 'requested' | 'already-finished' {
+    const view = this.get(id, caller)
+    if (view.status !== 'running' && view.status !== 'stopping') return 'already-finished'
+    const listeners = this.backgroundListeners.get(id)
+    if (listeners !== undefined) {
+      for (const listener of [...listeners]) {
+        try {
+          listener(reason)
+        } catch (_listenerErr: unknown) {
+          // A misbehaving listener must not block other waiters from detaching.
+        }
+      }
+    }
+    return 'requested'
+  }
+
+  /**
+   * Subscribe to foreground-to-background detachment requests for one job.
+   * Waiters should dispose the returned handle once they stop waiting.
+   * @param id - job id being waited on in the foreground.
+   * @param listener - invoked when {@link requestBackground} fires for `id`.
+   * @returns disposer removing this listener.
+   */
+  onBackgroundRequested(id: JobId, listener: (reason: JobBackgroundReason) => void): () => void {
+    let set = this.backgroundListeners.get(id)
+    if (set === undefined) {
+      set = new Set()
+      this.backgroundListeners.set(id, set)
+    }
+    set.add(listener)
+    return () => {
+      const current = this.backgroundListeners.get(id)
+      if (current === undefined) return
+      current.delete(listener)
+      if (current.size === 0) this.backgroundListeners.delete(id)
+    }
+  }
 }
+
+/** Reason a foreground job waiter was asked to detach and keep the job running in the background. */
+export type JobBackgroundReason = 'user' | 'turn_abort'
 
 export default JobRegistry

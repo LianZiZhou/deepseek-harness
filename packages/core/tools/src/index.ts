@@ -2,8 +2,10 @@
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { AnonymousEntries, NamedEntries, ScopedLayers, scopeOf, scopeChainOf } from '@deepseek-ai/dsh-scope'
+import { AnonymousEntries, NamedEntries, ScopedLayers, scopeOf, scopeChainOf, scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { ScopeKey, ScopeLayer } from '@deepseek-ai/dsh-scope'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 import { ToolRegistryUnavailableError } from './registry.ts'
 import type { ToolRegistry, ToolBatchInput, ToolBatchResult } from './registry.ts'
@@ -16,6 +18,7 @@ import type { ToolCandidate, ToolSource } from './entries.ts'
 import type { ToolStep } from './step.ts'
 import { ToolExecutionPipeline } from './pipeline.ts'
 import { executeToolBatch } from './batch.ts'
+import { StreamingToolBatch, type StreamingToolBatchOptions } from './streaming-batch.ts'
 
 declare module '@deepseek-ai/dsh-system-prompt' {
   interface AssembleContext {
@@ -533,6 +536,28 @@ export class ToolsService extends Service implements ToolRegistry {
     }.bind(this), 'tools.setHosts()')
   }
 
+  /** Build the execution pipeline bound to the Agent's selected tool root. */
+  private pipelineFor(agent: Agent | undefined): ToolExecutionPipeline {
+    const root = this.selectRoot(agent)
+    return new ToolExecutionPipeline(this.ctx, {
+      get: (name, scope, toolStep) => {
+        const entry = this.callRoot(() => root.get(name, scope))
+        return entry !== undefined && (toolStep?.declares(entry) ?? true) ? entry : undefined
+      },
+      reject: (exec) => {
+        // Only a registered tool the root does not offer directly, such as a program binding, is refused.
+        if (this.callRoot(() => root.get(exec.name, exec.agent)) !== undefined) return undefined
+        if (this.registered(exec.name, exec.agent) === undefined) return undefined
+        // A step's declarations count only while the batch's root still offers them,
+        // so a root replaced during the step cannot name the refused tool.
+        const callable = exec.toolStep === undefined
+          ? this.callRoot(() => root.getAll(exec.agent))
+          : exec.toolStep.declarations.filter(entry => this.callRoot(() => root.get(entry.name, exec.agent)) === entry)
+        return new ToolNotFoundError(exec.name, [...new Set(callable.map(entry => entry.name))])
+      },
+    })
+  }
+
   /**
    * Execute a complete batch of calls to the entries of the root the Agent
    * selects, or the unscoped context's root for a standalone call. Each call runs the entry the root
@@ -554,25 +579,54 @@ export class ToolsService extends Service implements ToolRegistry {
    * @throws ToolRegistryUnavailableError when the Agent's selected root is missing or unloaded.
    */
   async execute(input: ToolBatchInput): Promise<ToolBatchResult> {
-    const root = this.selectRoot(input.agent)
-    const pipeline = new ToolExecutionPipeline(this.ctx, {
-      get: (name, scope, toolStep) => {
-        const entry = this.callRoot(() => root.get(name, scope))
-        return entry !== undefined && (toolStep?.declares(entry) ?? true) ? entry : undefined
-      },
-      reject: (exec) => {
-        // Only a registered tool the root does not offer directly, such as a program binding, is refused.
-        if (this.callRoot(() => root.get(exec.name, exec.agent)) !== undefined) return undefined
-        if (this.registered(exec.name, exec.agent) === undefined) return undefined
-        // A step's declarations count only while the batch's root still offers them,
-        // so a root replaced during the step cannot name the refused tool.
-        const callable = exec.toolStep === undefined
-          ? this.callRoot(() => root.getAll(exec.agent))
-          : exec.toolStep.declarations.filter(entry => this.callRoot(() => root.get(entry.name, exec.agent)) === entry)
-        return new ToolNotFoundError(exec.name, [...new Set(callable.map(entry => entry.name))])
-      },
-    })
-    return executeToolBatch(input, pipeline)
+    return executeToolBatch(input, this.pipelineFor(input.agent))
+  }
+
+  /**
+   * Open a streaming tool batch while the assistant response is still streaming,
+   * overlapping concurrency-safe tool execution with remaining model output while
+   * deferring durable log commits until `assistant/message` settles.
+   * @param options - batch ownership, model step, concurrency cap, and turn signal.
+   * @returns a {@link StreamingToolBatch} controller for `addTool`, `finish`, and `discard`.
+   */
+  startStreamingBatch(options: StreamingToolBatchOptions): StreamingToolBatch {
+    return new StreamingToolBatch(options, this.pipelineFor(options.agent))
+  }
+
+  /**
+   * Dispatch serial `tools/refresh` hooks so dynamic providers (such as MCP
+   * clients or late-loaded plugins) can synchronize newly available tools
+   * before the next step captures its declarations. Skips when `agent.options.freezeTools`
+   * is true, contains listener errors, and returns whether the visible tool set changed.
+   * @param agent - the agent whose tool view is refreshing, or undefined for the unscoped view.
+   * @param signal - cancellation signal bounding any asynchronous refresh work.
+   * @returns true if the visible tool definitions changed during refresh.
+   */
+  async refresh(agent: Agent | undefined, signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted || agent?.options.freezeTools === true) return false
+    const snapshot = (): readonly ToolDefinition[] | undefined => {
+      try {
+        return this.getAll(agent)
+      } catch {
+        return undefined
+      }
+    }
+    const before = snapshot()
+    const payload = { ...agent === undefined ? {} : { agent }, signal }
+    try {
+      await this.ctx.serial(scopeTarget(this, agent), 'tools/refresh', payload)
+    } catch (error: unknown) {
+      if (!signal.aborted) {
+        this.ctx.logger.warn(`tools/refresh listener failed: ${errorMessage(error)}`)
+      }
+    }
+    const after = snapshot()
+    if (before === undefined || after === undefined) return before !== after
+    if (before.length !== after.length) return true
+    for (let i = 0; i < before.length; i++) {
+      if (before[i] !== after[i]) return true
+    }
+    return false
   }
 
   /**
@@ -612,6 +666,7 @@ export * from './registry.ts'
 export * from './schema.ts'
 export * from './json-schema.ts'
 export * from './presentation.ts'
+export type { StreamingToolBatch, StreamingToolBatchOptions } from './streaming-batch.ts'
 export type { ToolStep } from './step.ts'
 export type { AgentToolRegistry } from './agent-tools.ts'
 export type { NativeToolRegistry } from './native-registry.ts'

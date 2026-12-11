@@ -28,3 +28,15 @@ export const HOST_UNSUPPORTED = 'HOST_UNSUPPORTED'
 
 /** Code of `HostUnavailableError`. */
 export const HOST_UNAVAILABLE = 'HOST_UNAVAILABLE'
+
+/** Error name recorded when a `tools/pre-execute` hook attempts an invalid or forbidden input rewrite. */
+export const INPUT_REWRITE_ERROR_NAME = 'ToolInputRewriteError'
+
+/** Code recorded when a tool forbids hook input rewriting (`allowInputRewrite: false`). */
+export const INPUT_REWRITE_FORBIDDEN = 'INPUT_REWRITE_FORBIDDEN'
+
+/** Code recorded when a hook rewrites tool input to a value violating JSON or tool schema constraints. */
+export const INVALID_REWRITTEN_INPUT = 'INVALID_REWRITTEN_INPUT'
+
+/** Code recorded when a hook adds or alters a reserved `__dsh_` input key. */
+export const RESERVED_INPUT_KEY = 'RESERVED_INPUT_KEY'

@@ -7,8 +7,8 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { freezeMessage } from '@deepseek-ai/dsh-llm'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import type { Session, SessionEvent, SessionSeq, ToolResultMessage } from '@deepseek-ai/dsh-session'
+import type { ContentBlock, GenerateOptions, RequestMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { Session, SessionEvent, SessionId, SessionSeq, ToolResultMessage } from '@deepseek-ai/dsh-session'
 // Type-only: the `compaction/*` SessionEventMap merges (the shadow-price event).
 import type {} from '@deepseek-ai/dsh-compaction'
 // Type-only: the `ctx.tokenMeter` Context merge for the declared injection.
@@ -20,6 +20,11 @@ import type {
   ResolvedConfig,
   ToolResultPruneConfig,
 } from './types.ts'
+import {
+  projectWireToolResultsCut,
+  type WireCutProjection,
+  type WireToolResultCutConfig,
+} from './wire-cut.ts'
 
 export { codePointLength, DEFAULTS, PRUNE_MARKER, resolveConfig } from './config.ts'
 export type {
@@ -28,6 +33,12 @@ export type {
   ResolvedConfig,
   ToolResultPruneConfig,
 } from './types.ts'
+export type {
+  WireCutCause,
+  WireCutOptions,
+  WireCutProjection,
+  WireToolResultCutConfig,
+} from './wire-cut.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -55,9 +66,85 @@ export class ToolResultPruner extends Service {
   /** Resolved and immutable character budgets. */
   readonly config: ResolvedConfig
 
+  private readonly lastAssistantAt = new Map<SessionId, number>()
+  private readonly withdrawnCalls = new Map<SessionId, Set<ToolCallId>>()
+
   constructor(ctx: Context, config: ToolResultPruneConfig = {}) {
     super(ctx, 'toolResultPruner')
     this.config = resolveConfig(config)
+    ctx.on('session/event', (session, event) => {
+      if (event.type === 'assistant/message') {
+        this.lastAssistantAt.set(session.id, Date.now())
+      }
+    })
+  }
+
+  /**
+   * Record a tool call ID whose output was explicitly withdrawn (`withdrawn_by_tool`).
+   * @param sessionId - the Session that owns the tool call.
+   * @param callId - the withdrawn tool call.
+   */
+  withdrawToolResult(sessionId: SessionId, callId: ToolCallId): void {
+    let set = this.withdrawnCalls.get(sessionId)
+    if (set === undefined) {
+      set = new Set()
+      this.withdrawnCalls.set(sessionId, set)
+    }
+    set.add(callId)
+  }
+
+  /**
+   * Project wire-time request messages non-destructively using the session's
+   * observed idle duration and withdrawn tool calls (#15).
+   * @param sessionId - the Session whose idle time and withdrawn calls apply.
+   * @param messages - the request messages to project; they are not mutated.
+   * @param options - cut thresholds plus optional `now` and `idleSeconds` overrides.
+   * @returns the projected messages with cut counts and cause.
+   */
+  projectWireMessages(
+    sessionId: SessionId,
+    messages: readonly RequestMessage[],
+    options: WireToolResultCutConfig & { now?: number; idleSeconds?: number } = {},
+  ): WireCutProjection {
+    const now = options.now ?? Date.now()
+    const last = this.lastAssistantAt.get(sessionId)
+    const idleSeconds = options.idleSeconds ?? (last === undefined ? 0 : Math.max(0, (now - last) / 1000))
+    const withdrawn = this.withdrawnCalls.get(sessionId)
+    return projectWireToolResultsCut(messages, {
+      ...options,
+      idleSeconds,
+      ...withdrawn === undefined ? {} : { withdrawnCallIds: withdrawn },
+      estimateTokens: msg => this.ctx.tokenMeter.estimateMessage(msg),
+    })
+  }
+
+  /**
+   * Install an `llm/stream` wire-time middleware on `ctx` that applies
+   * non-destructive old tool-result cuts before main conversation requests hit
+   * the adapter, without mutating the durable `Session` log.
+   * @param config - cut thresholds plus an optional clock.
+   * @returns a disposer removing the middleware.
+   */
+  installWireCut(
+    config: WireToolResultCutConfig & { now?: () => number } = {},
+  ): () => void {
+    const { now: getNow, ...wireConfig } = config
+    const rewritten = new WeakSet<GenerateOptions>()
+    return this.ctx.on('llm/stream', (options, next) => {
+      if (rewritten.has(options) || options.sessionId === undefined || options.purpose !== undefined) {
+        return next()
+      }
+      const projection = this.projectWireMessages(options.sessionId, options.messages, {
+        ...wireConfig,
+        ...getNow === undefined ? {} : { now: getNow() },
+      })
+      if (projection.cutCount === 0) return next()
+      const llm = this.ctx.get('llm')
+      if (llm === undefined) return next()
+      const nextOptions: GenerateOptions = { ...options, messages: [...projection.messages] }
+      rewritten.add(nextOptions)
+      return llm.stream(nextOptions)
+    })
   }
 
   /**

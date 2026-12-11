@@ -14,9 +14,9 @@
 import { ToolBatchExecutionError } from './registry.ts'
 import { TOOL_ABORTED_BEFORE_DISPATCH } from './contracts.ts'
 import type { ToolBatchInput, ToolBatchResult, ToolCallResult } from './registry.ts'
-import { createToolResultMessage, type ToolCallBlock } from '@deepseek-ai/dsh-llm'
+import { createToolResultMessage, type ToolCallBlock, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
-import type { ToolExecutionInput, ToolExecutionMode, ToolExecutionResult, ToolRunContext } from './contracts.ts'
+import type { PostToolBatchEntry, ToolExecution, ToolExecutionInput, ToolExecutionMode, ToolExecutionResult, ToolRunContext } from './contracts.ts'
 import type { ScheduledToolDispatch, ToolExecutionPipeline } from './pipeline.ts'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 
@@ -27,6 +27,7 @@ export const DEFAULT_MAX_PARALLEL_TOOL_CALLS = 10
 interface PlannedCall {
   block: ToolCallBlock
   exec: ToolExecutionInput
+  batchIndex: number
 }
 
 /** Settled dispatch awaiting model-order finalization. */
@@ -59,8 +60,9 @@ export async function executeToolBatch(input: ToolBatchInput, pipeline: ToolExec
   const settlement = new BatchSettlement(input)
   try {
     // Inputs are distinct because tools/execute wrappers may replace `exec.signal`.
-    const planned: PlannedCall[] = toolCalls.map(block => ({
+    const planned: PlannedCall[] = toolCalls.map((block, batchIndex) => ({
       block,
+      batchIndex,
       exec: {
         callId: block.id,
         name: block.name,
@@ -80,13 +82,32 @@ export async function executeToolBatch(input: ToolBatchInput, pipeline: ToolExec
       const mode = pipeline.executionMode(first.exec).kind
       const group = mode === 'parallel' ? planned.slice(next) : [first]
       const outcome = await runGroup(
-        pipeline, settlement, maxParallelToolCalls ?? DEFAULT_MAX_PARALLEL_TOOL_CALLS, group, mode, signal,
+        pipeline, settlement, planned, maxParallelToolCalls ?? DEFAULT_MAX_PARALLEL_TOOL_CALLS, group, mode, signal,
       )
       next += outcome.consumed
       concluded ||= outcome.concluded
       if (outcome.aborted) {
         for (const call of planned.slice(next)) settlement.skip(call.block)
         return settlement.result(concluded)
+      }
+    }
+
+    const entries = settlement.entries()
+    if (entries.length > 0 && !signal.aborted) {
+      const batchDecision = await pipeline.postBatch({
+        ...agent === undefined ? {} : { agent },
+        ...input.log === undefined ? {} : { turn: input.log.turn, step: input.log.step },
+        entries,
+        concluded,
+        signal,
+      })
+      if (batchDecision.additionalContexts !== undefined && batchDecision.additionalContexts.length > 0) {
+        settlement.addContexts(batchDecision.additionalContexts)
+      }
+      if (batchDecision.kind === 'stop') {
+        concluded = true
+      } else if (batchDecision.kind === 'block' && !concluded) {
+        settlement.addContexts(batchDecision.feedback)
       }
     }
     return settlement.result(concluded)
@@ -117,6 +138,7 @@ function parseArguments(raw: string): unknown {
 async function runGroup(
   pipeline: ToolExecutionPipeline,
   settlement: BatchSettlement,
+  allPlanned: readonly PlannedCall[],
   maxParallelToolCalls: number,
   group: PlannedCall[],
   mode: ToolExecutionMode['kind'],
@@ -143,7 +165,7 @@ async function runGroup(
       const call = group[committed]
       const result = await pipeline.complete(slot.exec, slot)
       // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded index
-      settlement.commit(call!.block, result, callSeqs[committed])
+      settlement.commit(call!.block, result, callSeqs[committed], slot.exec)
       concluded ||= result.concludesTurn === true
       committed++
     }
@@ -156,7 +178,20 @@ async function runGroup(
     const call = group[index]!
     callSeqs[index] = settlement.start(call.block)
     started++
-    const prepared = await pipeline.prepare(call.exec)
+    const execWithSiblings: ToolExecutionInput = {
+      ...call.exec,
+      siblingContext: {
+        precedingCalls: allPlanned.slice(0, call.batchIndex).map(prev => ({
+          callId: prev.exec.callId,
+          name: prev.exec.name,
+          arguments: prev.exec.arguments,
+        })),
+        erroredCallIds: settlement.erroredCallIds(),
+        batchSize: allPlanned.length,
+        indexInBatch: call.batchIndex,
+      },
+    }
+    const prepared = await pipeline.prepare(execWithSiblings)
     throwSchedulerFailure()
     switch (prepared.kind) {
       case 'dispatch': {
@@ -171,6 +206,30 @@ async function runGroup(
           },
         )
         inFlight.set(index, promise)
+        if (mode === 'exclusive' && call.batchIndex + 1 < allPlanned.length && !signal.aborted) {
+          const erroredNow = settlement.erroredCallIds()
+          const upcoming = allPlanned.slice(call.batchIndex + 1).map(nextCall => ({
+            callId: nextCall.exec.callId,
+            name: nextCall.exec.name,
+            arguments: nextCall.exec.arguments,
+            rawArguments: nextCall.block.arguments,
+            siblingContext: {
+              precedingCalls: allPlanned.slice(0, nextCall.batchIndex).map(prev => ({
+                callId: prev.exec.callId,
+                name: prev.exec.name,
+                arguments: prev.exec.arguments,
+              })),
+              erroredCallIds: erroredNow,
+              batchSize: allPlanned.length,
+              indexInBatch: nextCall.batchIndex,
+            },
+          }))
+          pipeline.emitPrefetch({
+            ...call.exec.agent === undefined ? {} : { agent: call.exec.agent },
+            calls: upcoming,
+            signal,
+          })
+        }
         break
       }
       case 'post-result':
@@ -237,6 +296,8 @@ async function runGroup(
 class BatchSettlement {
   private readonly results: ToolCallResult[] = []
   private readonly contexts: UserMessage[] = []
+  private readonly batchEntries: PostToolBatchEntry[] = []
+  private readonly erroredIds = new Set<ToolCallId>()
 
   constructor(private readonly input: ToolBatchInput) {}
 
@@ -249,7 +310,7 @@ class BatchSettlement {
     }).seq
   }
 
-  commit(block: ToolCallBlock, result: ToolExecutionResult, callSeq: SessionSeq | undefined): void {
+  commit(block: ToolCallBlock, result: ToolExecutionResult, callSeq: SessionSeq | undefined, exec?: Readonly<ToolExecution>): void {
     if (this.input.log !== undefined) {
       const { agent, log: { turn, step } } = this.input
       // oxlint-disable-next-line typescript/no-non-null-assertion -- ToolBatchInput requires agent whenever log is provided
@@ -265,6 +326,8 @@ class BatchSettlement {
       })
     }
     this.results.push({ callId: block.id, result })
+    if (result.isError) this.erroredIds.add(block.id)
+    if (exec !== undefined) this.batchEntries.push({ exec, result })
     this.contexts.push(...result.additionalContexts ?? [])
   }
 
@@ -277,6 +340,18 @@ class BatchSettlement {
         info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH },
       },
     }, this.start(block))
+  }
+
+  addContexts(contexts: readonly UserMessage[]): void {
+    this.contexts.push(...contexts)
+  }
+
+  entries(): readonly PostToolBatchEntry[] {
+    return this.batchEntries
+  }
+
+  erroredCallIds(): ReadonlySet<ToolCallId> {
+    return new Set(this.erroredIds)
   }
 
   result(concluded = this.results.some(({ result }) => result.concludesTurn === true)): ToolBatchResult {
