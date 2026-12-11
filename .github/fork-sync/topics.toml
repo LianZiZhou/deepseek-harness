@@ -271,6 +271,7 @@ paths = [
   "packages/shell/tool-bash/{src,tests}/**",
   "packages/subagent/subagent/src/{index,manager,types}.ts",
   "packages/team/agent-team/{src,tests}/**",
+  "docs/subsystems/{agent-team,compaction,jobs,subagent}*",
 ]
 
 # --- Shared wiring: registration points several topics touch. Kept last and small. ---
