@@ -16,11 +16,12 @@
  * row unfolded and the keyboard moved to the first one, and nothing is
  * written; only a failure no field owns, such as a refused write, is reported
  * beside the actions.
- * Reasoning effort is deliberately absent: it is a per-MODEL capability, and
- * the models under one provider disagree about it, so a provider-scoped
- * control can only be set to a value some of them reject. The composer's
- * model picker offers each model its own levels; `cordis.patch.yml` keeps the
- * profile field for a deployment that knows its route. Everything else stays
+ * A provider-scoped reasoning effort is deliberately absent: it is a per-MODEL
+ * capability, and the models under one provider disagree about it, so a
+ * provider-wide value is one some of them reject. Each pi-ai model row's
+ * options declare that model's levels instead, and the composer's model picker
+ * offers them; `cordis.patch.yml` keeps the route's default-level field for a
+ * deployment that knows its route. Everything else stays
  * owned by `cordis.patch.yml`. Profile edits land as minimal `settings.mutate`
  * path ops against the stored section — the card names only the fields it can
  * see instead of rebuilding the whole subtree from a partial descriptor.
@@ -275,9 +276,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
 
   // The model list is validated by the same per-row checker for both families,
   // so a bad row is named by its position rather than by a blanket message.
-  // Every pi-ai route's rows edit reasoning levels, catalog and hand-declared
-  // alike: the adapter resolves a row's `reasoningEfforts` the same way on
-  // both, so the levels are read and the declarations checked for both.
+  // Every pi-ai route's rows edit reasoning levels: a catalog route's row may
+  // override the levels its installed entry lists, and a row left Automatic
+  // keeps them. DeepSeek's models keep the adapter's own levels.
   const schemaReasoningLevels = useMemo(
     () => layout === 'pi-ai' ? reasoningLevelChoices(namespace, settingsPath, schema) : [],
     [layout, namespace, settingsPath, schema],

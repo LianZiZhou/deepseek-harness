@@ -337,9 +337,9 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(await custom.getByLabel('最大输出 token 数 1').getAttribute('placeholder')).toBe('128K')
     expect(await custom.getByRole('group', { name: '输入类型 1' }).getByRole('checkbox', { name: '图片' }).isChecked()).toBe(false)
     await custom.getByRole('group', { name: '输入类型 1' }).getByRole('checkbox', { name: '图片' }).check()
-    // The switch seeds low, medium, and high rows; this route serves no medium.
+    // Custom seeds low, medium, and high rows; this route serves no medium.
     const reasoning = custom.getByRole('group', { name: '推理等级 1' })
-    await reasoning.getByRole('switch', { name: '推理等级 1' }).click()
+    await reasoning.getByRole('tab', { name: '自定义' }).click()
     await reasoning.getByRole('button', { name: '删除档位 medium', exact: true }).click()
     await custom.getByRole('button', { name: '创建提供商', exact: true }).click()
 
@@ -512,6 +512,10 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       const image = types.getByRole('checkbox', { name: '图片', exact: true })
       await expect.poll(() => image.isChecked()).toBe(true)
       expect(await types.getByRole('checkbox', { name: '文本', exact: true }).isChecked()).toBe(true)
+      // A catalog route's rows edit reasoning levels too; Automatic keeps the
+      // installed entry's levels, so saving below writes nothing.
+      const reasoning = dialog.getByRole('group', { name: '推理等级 1' })
+      expect(await reasoning.getByRole('tab', { name: '自动' }).getAttribute('aria-selected')).toBe('true')
       const before = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
       await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'catalog-inputs.expected.md'),
         await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), MODE)
@@ -555,37 +559,42 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('replaces an installed catalog model\'s reasoning levels and returns to them when switched off', async () => {
+  it('switches a catalog model between Custom, None, and Automatic reasoning', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-catalog-reasoning'))
     await scaffold.ctx.settings.mutate('llm-pi-ai', [{
       op: 'set', path: ['providers', 'openai'], value: { models: [{ id: 'gpt-6-astra', name: 'GPT-6 Astra' }] },
     }])
     const dialog = page.getByRole('dialog', { name: '设置' })
     const edit = dialog.getByRole('button', { name: '编辑 openai', exact: true })
-    const toggle = dialog.getByRole('switch', { name: '推理等级 1' })
+    const reasoning = dialog.getByRole('group', { name: '推理等级 1' })
     const efforts = async (): Promise<string[]> =>
       (await scaffold.ctx.llm.resolveModelInfo('openai', 'gpt-6-astra')).reasoning?.efforts.map(effort => String(effort.id)) ?? []
     const openModelOptions = async (): Promise<void> => {
       await edit.click()
       await dialog.getByRole('button', { name: '模型选项 1' }).click()
     }
+    const saveMode = async (name: string): Promise<void> => {
+      await reasoning.getByRole('tab', { name, exact: true }).click()
+      await dialog.getByRole('button', { name: '保存', exact: true }).click()
+      await reasoning.waitFor({ state: 'detached' })
+      await dialog.getByText('已保存 openai。', { exact: true }).waitFor({ timeout: 10_000 })
+    }
     try {
       const inherited = await efforts()
       expect(inherited).toContain('max')
       await openModelOptions()
-      expect(await toggle.getAttribute('aria-checked')).toBe('false')
-      await toggle.click()
-      await dialog.getByRole('button', { name: '保存', exact: true }).click()
-      await toggle.waitFor({ state: 'detached' })
+      await reasoning.getByRole('tab', { name: '自动', selected: true }).waitFor()
+      await saveMode('自定义')
       expect(await efforts()).toEqual(['low', 'medium', 'high'])
-      // The saved notice confirms the browser directory refresh, so the reopened draft holds the stored levels.
-      await dialog.getByText('已保存 openai。', { exact: true }).waitFor({ timeout: 10_000 })
 
       await openModelOptions()
-      await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('true')
-      await toggle.click()
-      await dialog.getByRole('button', { name: '保存', exact: true }).click()
-      await toggle.waitFor({ state: 'detached' })
+      await reasoning.getByRole('tab', { name: '自定义', selected: true }).waitFor()
+      await saveMode('不推理')
+      expect(await efforts()).toEqual([])
+
+      await openModelOptions()
+      await reasoning.getByRole('tab', { name: '不推理', selected: true }).waitFor()
+      await saveMode('自动')
       expect(await efforts()).toEqual(inherited)
     } finally {
       await scaffold.ctx.settings.mutate('llm-pi-ai', [{ op: 'unset', path: ['providers', 'openai'] }])
