@@ -55,6 +55,9 @@ function turnLocation(context: ConversationNodeContext<TurnTailState>): TurnLoca
   return location?.kind === 'turn' || location?.kind === 'step' ? location.turn : undefined
 }
 
+/** Turn endings the Host resumes without a new message; mirrors `session.resume`. */
+const RESUMABLE_ENDINGS: ReadonlySet<string> = new Set(['error', 'aborted', 'interrupted', 'max-tokens', 'forked'])
+
 function hasText(data: AssistantChatData): data is FinalAssistantChatData {
   return data.finalNode !== undefined
     && data.blocks.some(block => block.kind === 'text' && block.text.trim() !== '')
@@ -74,19 +77,6 @@ function tailData(context: ConversationNodeContext<TurnTailState>): TurnTailChat
     .filter((candidate): candidate is Readonly<FinalAssistantChatData> => candidate.finalNode !== undefined)
     .sort((left, right) => left.finalNode.seq - right.finalNode.seq)
   const closing = finalized.findLast(hasText) ?? null
-  let latestTranscriptSeq = finalized.at(-1)?.finalNode.seq
-  for (const match of context.matches) {
-    const event = match.event
-    const candidate = event.type === 'tool/call'
-      || (event.type === 'tool/result' && event.surfaceOp === 'append')
-      || (event.type === 'turn/end' && event.data.reason.kind === 'error')
-      || event.type === 'llm/retry'
-      ? event.seq
-      : undefined
-    if (candidate !== undefined && (latestTranscriptSeq === undefined || candidate > latestTranscriptSeq)) {
-      latestTranscriptSeq = candidate
-    }
-  }
   const tokenUsage = context.start?.event.type === 'turn/start'
     ? deriveTurnTokenUsage(context.matches.map(match => match.event).filter(isSessionEvent))
     : undefined
@@ -95,7 +85,10 @@ function tailData(context: ConversationNodeContext<TurnTailState>): TurnTailChat
     seq: end.event.seq,
     time: end.event.time,
     closing,
-    branchUnavailable: closing === null || latestTranscriptSeq !== closing.finalNode.seq,
+    // Any closed Turn branches: the action sends this Turn's own turn/end seq,
+    // and the Host cuts exactly there whatever came later in the Session.
+    branchUnavailable: closing === null,
+    resumable: RESUMABLE_ENDINGS.has(end.event.data.reason.kind),
     ...tokenUsage === undefined ? {} : { tokenUsage },
   }
 }

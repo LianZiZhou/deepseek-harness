@@ -181,6 +181,15 @@ const timed = (): QuestionRequest => ({
 })
 
 describe('apply', () => {
+  it('registers the question settings rows only once Settings is composed', async () => {
+    const b = await bench()
+    const whileServed = vi.fn((_namespaces: readonly string[], _register: () => () => void) => () => {})
+    b.ctx.provide('configForms', { get: vi.fn(), whileServed } as never)
+    await vi.waitFor(() => { expect(whileServed).toHaveBeenCalledOnce() })
+    expect(whileServed.mock.calls[0]![0]).toEqual(['user-questions'])
+    await b.ctx.fiber.dispose()
+  })
+
   it('delegates an expired foreground wait and releases its claim stream', async () => {
     const b = await bench()
     const dispose = vi.fn()

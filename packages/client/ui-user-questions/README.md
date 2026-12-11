@@ -1,5 +1,5 @@
 ---
-description: "Web ask_user_question feature for the dsh web client: the attached question card, timed wait, drafts, late replies, and the plan-review approval card."
+description: "Web ask_user_question feature for the dsh web client: the attached question card, timed wait, drafts, late replies, the plan-review approval card, and the question settings rows."
 kind: "package-reference"
 ---
 
@@ -42,6 +42,10 @@ A question that already settled opens as a read-only card: the same pager over t
 ### The plan-review card
 
 A `plan-review` intent — set by `dsh-plan-mode` on the `exit_plan_mode` review — renders a compact approval card: a `Plan review` strip with a `View full plan` link, the plan title and a two-line plain-text summary, and `Request changes` / `Approve` actions. The strip uses the shared warning dot and changes it to the ongoing loader while either action settles. The complete plan opens in the sidebar through the link or its permanent Chat card. Approve answers with the asker's approval label; `Request changes` rejects the wait as `ASK_CANCELLED`, returning the composer for the user's feedback without submitting an approval. The card has no separate refusal button.
+
+### Question settings
+
+When the Host serves the `user-questions` settings namespace, General settings → Interaction and shortcuts shows two rows. **Question wait time** offers Default, 1, 2, 5, 10, or 30 minutes, and No limit; Default clears the user value so the tool's own default applies, No limit makes timed questions wait until answered, and a value written elsewhere appears as its own choice. **Allow Subagents to ask questions** sends a Subagent's question to the agent that delegated it instead of refusing it. Both rows show the Host-accepted value, are disabled while a write is in flight or the settings document is read-only, and report a refused or failed write in place. The wait applies only to the timed tool; the blocking tool in shipped presets always waits. Without Settings in the composition, the question card works and no rows appear.
 
 ### Failure and recovery
 

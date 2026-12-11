@@ -16,6 +16,7 @@ import type {
   PropsRenderFactories, PropsStore, SlotHookFactory, SnapshotSelectorHook,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import type { InlineEditRemote } from './inline-edit.ts'
 import type { ConnectionStateSource } from '@deepseek-ai/dsh-client-connection/client'
 import type { FileDragActions, MarkdownDelegateFenceInfo, MarkdownFileMentions, MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ContextMenuTriggerProps } from '@deepseek-ai/dsh-client-ui-context-menu/client'
@@ -253,6 +254,8 @@ export interface ChatNodeOwnerProps {
   /** Open one model request's inspector record; absent without an inspection target. */
   inspectRequest: ((turn: number, step: number) => void) | undefined
   forkAt: (seq: number) => void
+  /** Resume the Session's unfinished last Turn without a new message. */
+  resume: () => void
   /** Session-authorized image loader supplied by the Chat view. */
   loadImage: MessageImageLoader
   /** Turn-process state when this Node belongs to a projected Turn. */
@@ -342,6 +345,8 @@ export interface ChatViewInjected {
     interactionIds: ObservableSnapshot<readonly string[]>
     /** Live presentation policy derived from the accepted work-details mode. */
     presentation: ObservableSnapshot<ChatPresentationPolicy>
+    /** Count of Session header requests to enter edit mode; each change after mount enters it. */
+    inlineEditRequest: ObservableSnapshot<number>
   }
   keyedHooks: {
     /** Resolve the stable source for one Chat Node key. */
@@ -368,6 +373,10 @@ export interface ChatViewInjected {
     read: () => ChatScrollPosition | null
   }
   forkAt: (seq: number) => void
+  /** Resume the Session's unfinished last Turn without a new message. */
+  resume: () => void
+  /** Session-bound context read and log rewrite behind the inline editor. */
+  inlineEdit: InlineEditRemote
 }
 
 /** Session-owned node sources shared with the view, plus the flow's connection state. */
@@ -380,7 +389,7 @@ export type ChatFlowDataInjected = Pick<ChatViewInjected, 'keyedHooks'> & {
 
 /** Ordered rows and reconciled local echoes rendered inside one Chat viewport. */
 export interface ChatFlowOwnerProps extends Pick<ChatNodeOwnerProps,
-  'cwd' | 'openFile' | 'inspectCall' | 'inspectRequest' | 'forkAt' | 'loadImage'> {
+  'cwd' | 'openFile' | 'inspectCall' | 'inspectRequest' | 'forkAt' | 'resume' | 'loadImage'> {
   readonly entries: readonly RenderEntry[]
   readonly pendingInputs: readonly (PendingSubmission | InboxState['next-step'][number])[]
   readonly lastInputTurn: number | undefined

@@ -312,6 +312,8 @@ export function chatSnapshotFixture(input: {
   readonly turnEndReasons?: ReadonlyMap<number, TurnEndReason>
   /** Per-turn usage buckets; production derives these from session events. */
   readonly turnUsages?: ReadonlyMap<number, TurnTokenUsage> | undefined
+  /** Turns whose ending the tail reports as resumable. */
+  readonly resumableTurns?: ReadonlySet<number> | undefined
 } = {}, previous?: ChatSnapshot): ChatSnapshot {
   const legacy: LegacyConversationSlice = {
     nodes: input.nodes ?? EMPTY,
@@ -494,20 +496,14 @@ export function chatSnapshotFixture(input: {
         && candidate.blocks.some(block => block.kind === 'text' && block.text.trim() !== ''))
       .map(assistantData)
       .at(-1) ?? null
-    const preceding = nodes.findLast((candidate) => {
-      const location = candidate.location
-      return (location.kind === 'turn' || location.kind === 'step')
-        && location.turn.turn === turnNumber
-    })
     const tokenUsage = input.turnUsages?.get(turnNumber)
     const tailData = {
       turn: turnNumber,
       seq: endSeq,
       time: turn.end?.time ?? 0,
       closing,
-      branchUnavailable: closing === null
-        || preceding?.kind !== 'assistant-step'
-        || (preceding.data as ReturnType<typeof assistantData>).finalNode.seq !== closing.finalNode.seq,
+      branchUnavailable: closing === null,
+      resumable: input.resumableTurns?.has(turnNumber) ?? false,
       ...tokenUsage === undefined ? {} : { tokenUsage },
     }
     dataStore.set('turn-tail', tailData)

@@ -33,6 +33,15 @@ export const zh = {
   'plan.approve': '同意执行',
   'plan.decline': '拒绝',
   'plan.discuss': '要求修改',
+  'settings.wait.title': '问题等待时长',
+  'settings.wait.description': '智能体等待你回答的时长，到时后继续其他工作，之后仍可回答。始终等待回答的问题不受影响。',
+  'settings.wait.default': '默认',
+  'settings.wait.unlimited': '无限制',
+  'settings.wait.minutes': '{minutes} 分钟',
+  'settings.wait.seconds': '{seconds} 秒',
+  'settings.subagents.title': '允许子智能体提问',
+  'settings.subagents.description': '子智能体的问题会交给委派它的智能体：能回答时直接回答，否则向你提问，再把你的回答转交回去。',
+  'settings.error': '设置未能保存。',
 } satisfies Record<string, string>
 
 /** The question namespace key union. */
@@ -71,6 +80,15 @@ export const en = {
   'plan.approve': 'Approve',
   'plan.decline': 'Refuse',
   'plan.discuss': 'Request changes',
+  'settings.wait.title': 'Question wait time',
+  'settings.wait.description': 'How long the agent waits for your answer before continuing other work; you can still answer later. Questions that always wait for an answer are not affected.',
+  'settings.wait.default': 'Default',
+  'settings.wait.unlimited': 'No limit',
+  'settings.wait.minutes': '{minutes} min',
+  'settings.wait.seconds': '{seconds} s',
+  'settings.subagents.title': 'Allow Subagents to ask questions',
+  'settings.subagents.description': 'A Subagent\'s question goes to the agent that delegated it, which answers it directly or asks you and passes your answer back.',
+  'settings.error': 'The setting could not be saved.',
 } satisfies Record<QuestionKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -106,6 +124,15 @@ export const ja = {
   'plan.approve': '承認',
   'plan.decline': '拒否',
   'plan.discuss': '変更を依頼',
+  'settings.wait.title': '質問の待機時間',
+  'settings.wait.description': 'エージェントが回答を待つ時間です。経過すると他の作業を続けますが、後から回答できます。常に回答を待つ質問には影響しません。',
+  'settings.wait.default': 'デフォルト',
+  'settings.wait.unlimited': '無制限',
+  'settings.wait.minutes': '{minutes} 分',
+  'settings.wait.seconds': '{seconds} 秒',
+  'settings.subagents.title': 'サブエージェントによる質問を許可',
+  'settings.subagents.description': 'サブエージェントの質問は委任元のエージェントに届きます。委任元が直接回答するか、あなたに質問して回答を返します。',
+  'settings.error': '設定を保存できませんでした。',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -141,6 +168,15 @@ export const es = {
   'plan.approve': 'Aprobar',
   'plan.decline': 'Rechazar',
   'plan.discuss': 'Solicitar cambios',
+  'settings.wait.title': 'Tiempo de espera de las preguntas',
+  'settings.wait.description': 'Cuánto espera el agente tu respuesta antes de seguir con otro trabajo; aún podrás responder después. No afecta a las preguntas que siempre esperan una respuesta.',
+  'settings.wait.default': 'Predeterminado',
+  'settings.wait.unlimited': 'Sin límite',
+  'settings.wait.minutes': '{minutes} min',
+  'settings.wait.seconds': '{seconds} s',
+  'settings.subagents.title': 'Permitir que los Subagentes hagan preguntas',
+  'settings.subagents.description': 'La pregunta de un Subagente llega al agente que lo delegó, que la responde directamente o te la hace a ti y le devuelve tu respuesta.',
+  'settings.error': 'No se pudo guardar el ajuste.',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -176,6 +212,15 @@ export const fr = {
   'plan.approve': 'Approuver',
   'plan.decline': 'Refuser',
   'plan.discuss': 'Demander des modifications',
+  'settings.wait.title': 'Délai d\'attente des questions',
+  'settings.wait.description': 'Durée pendant laquelle l\'agent attend votre réponse avant de poursuivre d\'autres tâches ; vous pourrez toujours répondre ensuite. Les questions qui attendent toujours une réponse ne sont pas concernées.',
+  'settings.wait.default': 'Par défaut',
+  'settings.wait.unlimited': 'Sans limite',
+  'settings.wait.minutes': '{minutes} min',
+  'settings.wait.seconds': '{seconds} s',
+  'settings.subagents.title': 'Autoriser les sous-agents à poser des questions',
+  'settings.subagents.description': 'La question d\'un sous-agent est transmise à l\'agent qui l\'a délégué, qui y répond directement ou vous la pose puis lui renvoie votre réponse.',
+  'settings.error': 'Le paramètre n\'a pas pu être enregistré.',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -211,6 +256,15 @@ export const de = {
   'plan.approve': 'Genehmigen',
   'plan.decline': 'Ablehnen',
   'plan.discuss': 'Fordern Sie Änderungen an',
+  'settings.wait.title': 'Wartezeit für Fragen',
+  'settings.wait.description': 'Wie lange der Agent auf Ihre Antwort wartet, bevor er mit anderer Arbeit fortfährt; Sie können danach weiterhin antworten. Fragen, die immer auf eine Antwort warten, sind nicht betroffen.',
+  'settings.wait.default': 'Standard',
+  'settings.wait.unlimited': 'Kein Limit',
+  'settings.wait.minutes': '{minutes} Min.',
+  'settings.wait.seconds': '{seconds} Sek.',
+  'settings.subagents.title': 'Subagenten Fragen erlauben',
+  'settings.subagents.description': 'Die Frage eines Subagenten geht an den Agenten, der ihn delegiert hat. Dieser beantwortet sie selbst oder fragt Sie und gibt Ihre Antwort zurück.',
+  'settings.error': 'Die Einstellung konnte nicht gespeichert werden.',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -246,6 +300,15 @@ export const ru = {
   'plan.approve': 'Утвердить',
   'plan.decline': 'Отказаться',
   'plan.discuss': 'Запросить изменения',
+  'settings.wait.title': 'Время ожидания ответа на вопросы',
+  'settings.wait.description': 'Сколько агент ждёт вашего ответа, прежде чем продолжить другую работу; ответить можно и позже. Не влияет на вопросы, которые всегда ждут ответа.',
+  'settings.wait.default': 'По умолчанию',
+  'settings.wait.unlimited': 'Без ограничения',
+  'settings.wait.minutes': '{minutes} мин',
+  'settings.wait.seconds': '{seconds} с',
+  'settings.subagents.title': 'Разрешить субагентам задавать вопросы',
+  'settings.subagents.description': 'Вопрос субагента передаётся агенту, который его делегировал: тот отвечает сам или спрашивает вас и пересылает ваш ответ обратно.',
+  'settings.error': 'Не удалось сохранить настройку.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -281,4 +344,13 @@ export const pt = {
   'plan.approve': 'Aprovar',
   'plan.decline': 'Recusar',
   'plan.discuss': 'Solicitar alterações',
+  'settings.wait.title': 'Tempo de espera das perguntas',
+  'settings.wait.description': 'Quanto tempo o agente espera sua resposta antes de continuar outro trabalho; você ainda pode responder depois. Perguntas que sempre aguardam uma resposta não são afetadas.',
+  'settings.wait.default': 'Padrão',
+  'settings.wait.unlimited': 'Sem limite',
+  'settings.wait.minutes': '{minutes} min',
+  'settings.wait.seconds': '{seconds} s',
+  'settings.subagents.title': 'Permitir que Subagentes façam perguntas',
+  'settings.subagents.description': 'A pergunta de um Subagente vai para o agente que o delegou, que a responde diretamente ou pergunta a você e devolve sua resposta.',
+  'settings.error': 'Não foi possível salvar a configuração.',
 } satisfies Record<keyof typeof en, string>

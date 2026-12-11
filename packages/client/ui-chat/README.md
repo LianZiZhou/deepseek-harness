@@ -25,6 +25,7 @@ File-mention providers receive the viewed Session ID with the closing-turn owner
 - [Turn Process Folding](#turn-process-folding)
 - [Grouped rendering](#grouped-rendering)
 - [Scroll ownership](#scroll-ownership)
+- [Inline edit mode](#inline-edit-mode)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
@@ -52,7 +53,7 @@ The session-scoped `conversation.chat.user.content` Factory renders only the use
 
 The official user and steering renderer declares the session-scoped `conversation.chat.user.before` chain slot at its `user` registration and renders it directly above the bubble with `renderSlotChain`; the `steering` registration shares the renderer without owning the seat. Owner props carry the durable message `source` and row `kind`; each entry’s `select` matches its own sources, and the first non-null result reaches the elected component as `matched`. No match displays no content. Entries own their markup and copy; Chat does not interpret message sources. The same `user` registration declares the session-scoped `conversation.chat.user-actions` list slot and renders it in the message's action row, after copy, for a durable user message; a steering message or a synthetic projection without a `messageId` renders none. Owner props carry the message id, so an entry acts on the message by identity.
 
-Standalone Markdown images show contained previews and open the shared image lightbox; after settlement, an absolute local path loads as written and a relative one resolves against the Session’s current working directory, as a relative file link does. Image file links keep their sidebar activation and show a thumbnail after hover dwell or keyboard focus. Escape dismisses the thumbnail. Failed images retain a localized status and their description; no duplicate-image filtering is applied.
+Standalone Markdown images show contained previews and open the shared image lightbox; after settlement, image previews and drag actions use absolute local paths as written and resolve relative paths against the Session’s current working directory, as relative file links do. Image file links keep their sidebar activation and show a thumbnail after hover dwell or keyboard focus. Escape dismisses the thumbnail. Failed images retain a localized status and their description; no duplicate-image filtering is applied.
 
 Settings → General → Open chat links in selects the destination for ordinary clicks on Chat HTTP(S) links: In-App Sidebar (default) opens a new right-Sidebar Browser tab, while Default Browser opens an external tab. The setting precedes Keyboard shortcuts and is shown only while the Sidebar Browser is available. If the Sidebar Browser is not registered, both choices use the external browser; modified clicks retain native behavior. The `ui-chat.linkOpening` preference persists on the Host for authenticated browsers and stays process-local when settings cannot persist writes. Sent file references and skills confirmed by the message’s logged invocation also open in the right Sidebar. File paths use the viewed Session; skill names resolve through its current input-trigger source. Both use the prose file-link dotted underline on hover or focus. Sessions, directories, and command labels remain non-navigating references.
 
@@ -217,6 +218,19 @@ The Chat view detects selection and context-menu gestures on business nodes mark
 `ctx.uiConversation.interactions` dispatches eligible gestures to plugin registrations and supplies their component to the Chat view. The action surface is absolutely positioned inside the existing Chat column, above the composer seat and its dock. For a selection split by inline formatting on one line, the action centers on that line's selected fragments. The wrapper preserves the component's outer stroke and shadow; components own internal scrolling. Scrolling the selection outside that visible region temporarily hides the surface; returning restores it. Chat owns viewport visibility, placement, outside pointer presses, Escape, new selections, source invalidation, and disposal; explicit dismissal preserves browser selection and layout changes do not reopen the surface. [Message quotes](../../session/message-quotes/README.md) owns quotation eligibility and insertion.
 
 Markdown files, links, images, reference chips, and tool-file controls forward explicit right-click targets to [ui-context-menu](../ui-context-menu/README.md). File targets retain their working directory and line; ordinary link clicks retain the configured opening preference.
+
+-----
+
+<a id="inline-edit-mode"></a>
+## Inline edit mode
+
+When the viewer may rewrite the Session (`session/rewrite` access), the Session header **More** menu offers **Edit conversation**; it is enabled only while the Chat View is active. Edit mode loads the model context through `session.context` and adds an action bar to each row that presents a model-history message: user, steering, injected context, assistant, and tool rows. System prompts, notices, commands, and Turn chrome stay read-only.
+
+- **Edit** opens one text area per block in place of the row: text, reasoning, and tool-call arguments. A tool row edits only its own call's arguments plus the answering result; other blocks, such as images, are kept unchanged. Blocks of one message can be reordered inside the editor.
+- **Move up** and **Move down** move a whole message among the other messages. An assistant message or tool result stays inside its own step; a user or context message may cross Turns.
+- **Delete** removes a message. Deleting a message with tool calls also deletes their results; deleting a tool row removes its call from the assistant message and its result, and deletes the assistant message when nothing else remains.
+
+While edit mode is on, a bar pinned above the composer, at the start edge of the transcript column, stays in view as the transcript scrolls; it shows the staged-change count, **Discard**, **Apply**, and **Exit editing**. Changes are staged in the Chat store and shown as tags until **Apply**, which asks for an explicit acknowledgement and then sends one `session.rewrite` request with `expectedCursor` and `throughSeq` set to the loaded context's cursor. The Host overwrites the Session log in place, keeps a backup, and rejects a stale cursor or an invalid result; Chat keeps the staged changes and shows the error. While no change is staged, Chat reloads the context 500ms after the visible row order changes.
 
 <a id="model-experience"></a>
 ## Model Experience

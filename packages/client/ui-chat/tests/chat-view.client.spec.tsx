@@ -27,6 +27,7 @@ import type {
   ConversationSnapshot, ConversationViewSnapshotStore, GroupKey, GroupSnapshot,
   MessageImagesOwnerProps, NodeKey, TurnLocation,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { ProjectionValueStore } from '@deepseek-ai/dsh-api-session-controller/src/client/sessions/projection-store.ts'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
@@ -39,6 +40,9 @@ import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { createChatStore } from '../src/client/stores.ts'
+import type { InlineEditRemote } from '../src/client/contract/inline-edit.ts'
+import type { SessionContextValue } from '@deepseek-ai/dsh-api-session-controller/types'
+import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { derivePresentationPolicy, type CollapseTiming, type FoldedReplies } from '../src/client/presentation-policy.ts'
 import { CHAT_FLOW_INJECT, CHAT_NODE_INJECT } from '../src/client/apply.ts'
 import { ChatView } from '../src/client/chat/ChatView.tsx'
@@ -142,6 +146,7 @@ function makeSessionSource(init: Partial<TestSessionSnapshot> = {}) {
 
 type ChatSlice = Partial<LegacyConversationSlice> & {
   readonly turnUsages?: NonNullable<Parameters<typeof chatSnapshotFixture>[0]>['turnUsages']
+  readonly resumableTurns?: NonNullable<Parameters<typeof chatSnapshotFixture>[0]>['resumableTurns']
 }
 type HarnessUpdate = ChatSlice & Partial<TestSessionSnapshot> & { readonly chat?: ChatSnapshot }
 
@@ -394,7 +399,7 @@ function makeHarness(
   listed: SessionListState['byId'] = {},
 ) {
   const {
-    chat: initialChat, nodes, partial, runningCalls, turnTimings, turnEnds, turnUsages,
+    chat: initialChat, nodes, partial, runningCalls, turnTimings, turnEnds, turnUsages, resumableTurns,
     ...sessionInit
   } = init
   const chatSlice: ChatSlice = {
@@ -404,6 +409,7 @@ function makeHarness(
     ...(turnTimings === undefined ? {} : { turnTimings }),
     ...(turnEnds === undefined ? {} : { turnEnds }),
     ...(turnUsages === undefined ? {} : { turnUsages }),
+    ...(resumableTurns === undefined ? {} : { resumableTurns }),
   }
   const session = makeSessionSource({ ...sessionInit, ...sessionOverrides })
   const useTestSession = bindSnapshotSelector(session.source)
@@ -456,6 +462,11 @@ function makeHarness(
     read: () => savedScroll,
   }
   const forkAt = vi.fn()
+  const inlineLoad = vi.fn<InlineEditRemote['load']>(() => new Promise(() => {}))
+  const inlineRewrite = vi.fn<InlineEditRemote['rewrite']>(() => new Promise(() => {}))
+  const inlineEditRequest = createSnapshotStore(0)
+  const requestInlineEdit = (): void => { act(() => { inlineEditRequest.set(inlineEditRequest.getSnapshot() + 1) }) }
+  const resume = vi.fn()
   const openCompaction = vi.fn<(seq: number, signal: AbortSignal) => Promise<string | null>>(async () => null)
   const compactionPreview = createSnapshotStore(true)
   const compaction = { openCompaction, useCompactionPreview: bindSnapshotSelector(compactionPreview) }
@@ -583,6 +594,7 @@ function makeHarness(
     useStore: bindSnapshotSelector(chat),
     actions: chat.actions,
     useInteractionIds: bindSnapshotSelector(createSnapshotStore<readonly string[]>([])),
+    useInlineEditRequest: bindSnapshotSelector(inlineEditRequest),
     dispatchInteraction: () => null,
     usePresentation: bindSnapshotSelector(derivePresentationPolicy(transcriptView, collapseTiming, foldedReplies)),
     // The fixture implements the concrete flow dispatch behind the generic slot signature.
@@ -601,6 +613,8 @@ function makeHarness(
     loadImage: vi.fn(() => Promise.reject(new Error('not used'))),
     chatScroll,
     forkAt,
+    resume,
+    inlineEdit: { load: inlineLoad, rewrite: inlineRewrite },
     // Absent-service default; mention tests override with a real resolver.
     fileMentions: () => undefined,
     t,
@@ -628,7 +642,8 @@ function makeHarness(
     setConnection: (state: ConnectionState) => { connection.set(state) },
     openFile, openUserFile, loadOlder, consumeOlder, prepareOlder, loadThrough, openView,
     setOutline: (value: unknown) => { outlineValue = value },
-    chatScroll, forkAt, openCompaction, toolOwners, fenceCalls, asideRenders, userActionOwners,
+    chatScroll, forkAt, resume, openCompaction, toolOwners, fenceCalls, asideRenders, userActionOwners,
+    inlineLoad, inlineRewrite, requestInlineEdit,
     setCompactionPreview: (available: boolean) => { compactionPreview.set(available) },
     setPerformanceUsage: (mode: 'compact' | 'detailed') => { performanceUsage.set(mode) },
     setGrouped: (value: ConversationGroupedView<ProcessGroupData> | undefined) => {
@@ -3849,6 +3864,38 @@ describe('ChatView', () => {
     expect(h.forkAt.mock.calls).toEqual([[3]])
   })
 
+  it('offers Continue on the latest Turn that ended short of a reply, and only there', () => {
+    const h = makeHarness({
+      nodes: [user(1, 'first'), assistant(2, 'answer'), user(4, 'second'), assistant(5, 'cut sh')],
+      turnEnds: new Map([[1, 3], [2, 6]]),
+      resumableTurns: new Set([1, 2]),
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    const buttons = view.getAllByRole('button', { name: '继续生成' })
+    // Turn 1 is resumable too, but only the latest Turn may resume.
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]!.getAttribute('title')).toBe('从中断处继续，不发送新消息')
+    fireEvent.click(buttons[0]!)
+    expect(h.resume).toHaveBeenCalledOnce()
+  })
+
+  it('offers Continue on an errored Turn that produced no reply', () => {
+    const h = makeHarness({
+      nodes: [user(1, 'question')],
+      turnEnds: new Map([[1, 2]]),
+      resumableTurns: new Set([1]),
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    fireEvent.click(view.getByRole('button', { name: '继续生成' }))
+    expect(h.resume).toHaveBeenCalledOnce()
+  })
+
+  it('does not offer Continue on a Turn that completed', () => {
+    const h = makeHarness({ nodes: [user(1, 'question'), assistant(2, 'answer')], turnEnds: new Map([[1, 3]]) })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.queryByRole('button', { name: '继续生成' })).toBeNull()
+  })
+
   it('separates inherited history from the forked Session\'s own messages', () => {
     const base = chatSnapshotFixture({ nodes: [user(1, 'inherited question'), user(3, 'own question')] })
     const divider: ChatNode<'inherited-history'> = {
@@ -3906,7 +3953,7 @@ describe('ChatView', () => {
     expect(h.loadOlder).not.toHaveBeenCalled()
   })
 
-  it('disables fork when the indexed Turn has a later steering Node', () => {
+  it('branches at the Turn end even when a later steering Node follows the reply', () => {
     const base = chatSnapshotFixture({
       nodes: [user(1, 'question'), assistant(2, 'answer')],
       turnEnds: new Map([[1, 4]]),
@@ -3924,14 +3971,9 @@ describe('ChatView', () => {
     expect(view.getByText('change direction')).toBeTruthy()
     expect(chat.locations.getTurn(1)).toContain(later.key)
     const branch = view.getByRole('button', { name: '在新对话中分支' })
-    expect(branch.getAttribute('aria-disabled')).toBe('true')
-    fireEvent.pointerDown(branch, { pointerType: 'touch' })
+    expect(branch.getAttribute('aria-disabled')).toBeNull()
     fireEvent.click(branch)
-    expect(h.forkAt).not.toHaveBeenCalled()
-    expect(view.getByRole('tooltip', { hidden: true }).textContent).toBe(h.props.t('message.branchUnavailable'))
-    fireEvent.pointerDown(branch, { pointerType: 'touch' })
-    fireEvent.click(branch)
-    expect(view.queryByRole('tooltip', { hidden: true })).toBeNull()
+    expect(h.forkAt).toHaveBeenCalledExactlyOnceWith(4)
   })
 
   it('offers user-message actions to each durable user message with its id, and none to steering or synthetic rows', () => {
@@ -3969,7 +4011,7 @@ describe('ChatView', () => {
     expect(none.userActionOwners).toEqual([])
   })
 
-  it('keeps final content actions but disables branch when Tool and interrupted Think follow it', () => {
+  it('keeps final content actions and branches at the Turn end when Tool and interrupted Think follow it', () => {
     const interruptedThink: AssistantMessageNode = {
       kind: 'assistant', seq: 4.1, time: 4_100, turn: 1, step: 2,
       blocks: [{ kind: 'reasoning', text: 'bad path' }], interrupted: true,
@@ -3982,9 +4024,9 @@ describe('ChatView', () => {
     expect(view.getAllByRole('button', { name: '复制' })).toHaveLength(2)
     const buttons = view.getAllByRole('button', { name: '在新对话中分支' })
     expect(buttons).toHaveLength(1)
-    expect(buttons[0]!.getAttribute('aria-disabled')).toBe('true')
+    expect(buttons[0]!.getAttribute('aria-disabled')).toBeNull()
     fireEvent.click(buttons[0]!)
-    expect(h.forkAt).not.toHaveBeenCalled()
+    expect(h.forkAt).toHaveBeenCalledExactlyOnceWith(5)
   })
 
   it('omits the Turn Tail branch action when the Session access snapshot excludes session/fork', () => {
@@ -3996,6 +4038,34 @@ describe('ChatView', () => {
     expect(view.getAllByRole('button', { name: '复制' }).length).toBeGreaterThan(0)
     expect(view.queryByRole('button', { name: '在新对话中分支' })).toBeNull()
     expect(useAccess).toHaveBeenCalledWith('session/fork')
+  })
+
+  it('updates the preview and drag address of a relative Markdown image when the Session moves', () => {
+    const h = makeHarness({ nodes: [assistant(1, '![Diagram](assets/diagram.png)')] })
+    const sessions = createSnapshotStore<SessionListState>({
+      ids: [SID], byId: { [SID]: { id: SID, displayTitle: 'Chat', cwd: '/project',
+        running: false, retainedBy: {}, blank: false, updatedAt: 0 } },
+      phase: 'ready', projectionsBySession: {},
+    })
+    const view = render(<ChatView {...h.props} useSessions={bindSnapshotSelector(sessions)} />)
+    const image = () => view.getByRole('img', { name: 'Diagram' })
+    const previewUrl = (element: HTMLElement) => new URL(element.getAttribute('src')!, document.baseURI)
+    expect(previewUrl(image()).searchParams.get('path')).toBe('/project/assets/diagram.png')
+
+    const projections = new ProjectionValueStore()
+    projections.apply('workingDirectory', '/worktrees/feature', SessionSeq(2))
+    act(() => {
+      sessions.set({ ...sessions.getSnapshot(), projectionsBySession: {
+        [SID]: { state: 'ready', error: null, values: projections.values() },
+      } })
+    })
+    const moved = image()
+    const url = previewUrl(moved)
+    expect(url.searchParams.get('path')).toBe('/worktrees/feature/assets/diagram.png')
+    fireEvent.dragStart(moved)
+    expect(fileDrag.prepare).toHaveBeenLastCalledWith(expect.objectContaining({
+      url: url.href, resourceAddress: 'dsh-resource://file/session/s1//worktrees/feature/assets/diagram.png',
+    }), expect.any(AbortSignal))
   })
 
   it('renders assistant Markdown across history, streaming, final, and interrupted states while user text stays literal', () => {
@@ -5081,6 +5151,93 @@ describe('ChatView', () => {
     expect(h.openCompaction).toHaveBeenCalledExactlyOnceWith(11, expect.any(AbortSignal))
   })
 
+  describe('inline edit mode', () => {
+    const CONTEXT = {
+      cursor: 3,
+      messages: [
+        { seq: 1, event: 'user/message', time: 1, role: 'user', sourceKind: 'user', content: [{ type: 'text', text: 'question' }] },
+        { seq: 2, event: 'assistant/message', time: 2, role: 'assistant', sourceKind: 'model', content: [{ type: 'text', text: 'answer' }] },
+      ],
+    } satisfies SessionContextValue
+
+    async function enterEditMode(h: ReturnType<typeof makeHarness>) {
+      vi.useFakeTimers()
+      const view = render(<h.ChatView {...h.props} />)
+      expect(view.queryByRole('toolbar', { name: '编辑模式' })).toBeNull()
+      h.requestInlineEdit()
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      return view
+    }
+
+    it('loads the model context, stages a deletion on a Chat row, and applies it as one rewrite', async () => {
+      const h = makeHarness({ nodes: [user(1, 'question'), assistant(2, 'answer')] })
+      h.inlineLoad.mockResolvedValue({ ok: true, value: CONTEXT })
+      h.inlineRewrite.mockResolvedValue({ ok: true, value: { sessionId: SID, cursor: 4 } })
+      const view = await enterEditMode(h)
+      expect(h.inlineLoad).toHaveBeenCalledOnce()
+      const bars = view.getAllByRole('toolbar', { name: '消息编辑操作' })
+      expect(bars).toHaveLength(2)
+      fireEvent.click(within(bars[0]!).getByRole('button', { name: '删除' }))
+      const control = view.getByRole('toolbar', { name: '编辑模式' })
+      expect(within(control).getByText('1 处改动')).toBeTruthy()
+      // Staged changes freeze the snapshot: a transcript change rereads nothing.
+      act(() => { h.set({ nodes: [user(1, 'question'), assistant(2, 'answer'), user(3, 'more')] }) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      expect(h.inlineLoad).toHaveBeenCalledOnce()
+      fireEvent.click(within(control).getByRole('button', { name: '应用' }))
+      const dialog = view.getByRole('dialog')
+      fireEvent.click(within(dialog).getByRole('checkbox'))
+      await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '应用' })) })
+      expect(h.inlineRewrite).toHaveBeenCalledExactlyOnceWith({ expectedCursor: 3, throughSeq: 3, edits: [{ kind: 'delete', seq: 1 }], interrupt: false })
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      expect(h.inlineLoad).toHaveBeenCalledTimes(2)
+      expect(within(control).getByText('编辑模式')).toBeTruthy()
+    })
+
+    it('reports load and rewrite refusals and ignores a load that finishes after leaving edit mode', async () => {
+      const h = makeHarness({ nodes: [user(1, 'question')] })
+      h.inlineLoad.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'offline', {}) })
+      const view = await enterEditMode(h)
+      expect(view.getByRole('alert').textContent).toBe('编辑失败：offline')
+
+      h.inlineLoad.mockResolvedValueOnce({ ok: true, value: CONTEXT })
+      act(() => { h.set({ nodes: [user(1, 'question'), user(3, 'again')] }) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      h.inlineRewrite.mockResolvedValueOnce({ ok: false, error: new RemoteError('session/rewrite-conflict', 'log moved', { sessionId: SID, expectedCursor: 3, cursor: 5 }) })
+      fireEvent.click(view.getAllByRole('button', { name: '删除' })[0]!)
+      fireEvent.click(view.getByRole('button', { name: '应用' }))
+      fireEvent.click(within(view.getByRole('dialog')).getByRole('checkbox'))
+      await act(async () => { fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: '应用' })) })
+      expect(view.getByRole('alert').textContent).toBe('编辑失败：log moved')
+
+      let finish!: (value: Awaited<ReturnType<InlineEditRemote['load']>>) => void
+      h.inlineLoad.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      fireEvent.click(view.getByRole('button', { name: '放弃' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      fireEvent.click(view.getByRole('button', { name: '退出编辑' }))
+      await act(async () => { finish({ ok: true, value: CONTEXT }) })
+      expect(view.queryByRole('toolbar', { name: '消息编辑操作' })).toBeNull()
+      expect(view.queryByRole('toolbar', { name: '编辑模式' })).toBeNull()
+    })
+
+    it('ignores a header request made before mounting, a repeated request, and requests without session/rewrite access', async () => {
+      const h = makeHarness({ nodes: [user(1, 'question')] })
+      h.requestInlineEdit()
+      const view = await enterEditMode(h)
+      expect(h.inlineLoad).toHaveBeenCalledOnce()
+      h.requestInlineEdit()
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      expect(h.inlineLoad).toHaveBeenCalledOnce()
+      view.unmount()
+
+      const denied = makeHarness({ nodes: [user(1, 'question')] })
+      Object.assign(denied.props, { useAccess: (endpoint: string) => endpoint !== 'session/rewrite' })
+      const deniedView = render(<denied.ChatView {...denied.props} />)
+      denied.requestInlineEdit()
+      expect(deniedView.queryByRole('toolbar', { name: '编辑模式' })).toBeNull()
+    })
+  })
+
   it('keeps /compact no-history and error settlements on the generic command row', () => {
     const noHistory = makeHarness({
       nodes: [command({
@@ -5090,7 +5247,8 @@ describe('ChatView', () => {
     })
     const noHistoryView = render(<noHistory.ChatView {...noHistory.props} />)
     expect(noHistoryView.getByText('No compactable history yet.')).toBeTruthy()
-    expect(noHistoryView.queryByRole('button')).toBeNull()
+    const flow = noHistoryView.container.querySelector<HTMLElement>('[data-chat-flow]')!
+    expect(within(flow).queryByRole('button')).toBeNull()
 
     const failed = makeHarness({
       nodes: [command({

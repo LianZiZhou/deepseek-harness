@@ -30,6 +30,7 @@ import { createQuestionDraftStore } from './draft-store.ts'
 import { QuestionComposer } from './QuestionComposer.tsx'
 import { answeredQuestionDefinition, questionReplyDefinition } from './question-reply.ts'
 import { QuestionReplyView } from './QuestionReplyView.tsx'
+import { registerQuestionSettings } from './settings.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type QuestionKey } from './locales.ts'
 
 export type {
@@ -362,7 +363,8 @@ function publishContinuedQuestions(ctx: ClientContext, cards: QuestionCards): ()
 
 /**
  * Client plugin body: register the `question` dictionaries, the question
- * composer into the composer chain, and the late-reply conversation node.
+ * composer into the composer chain, the late-reply conversation node, and,
+ * when Settings is composed, the question preference rows in General settings.
  * Zero business face — data and verbs live on the matched carrier; t rides
  * the standard locale seat.
  * @param ctx - client root context.
@@ -410,4 +412,6 @@ export function apply(ctx: ClientContext): void {
   ctx.remote.$on('user-questions/request', function (request, next) {
     return answerQuestion(ctx, this, request, next, cards)
   })
+  // Optional: a composition without Settings still answers questions.
+  ctx.inject(['configForms'], (scope) => { registerQuestionSettings(scope, NS) })
 }

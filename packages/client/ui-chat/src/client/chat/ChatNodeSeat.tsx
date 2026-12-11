@@ -10,6 +10,7 @@ import { isAtOrOutside } from '../contract/group-tree.ts'
 import { turnProcessAlwaysOpen } from '../contract/turn-process.ts'
 import { turnProcessOpen } from '../stores.ts'
 import { hiddenOrCollapsing } from './flow-motion.ts'
+import { InlineEditFrame } from './InlineEditFrame.tsx'
 import { stepRunsGrouped } from './step-process.ts'
 import css from './ChatView.module.css'
 
@@ -50,7 +51,7 @@ function turnOf(node: ChatNode | undefined): number | undefined {
  */
 export const ChatNodeSeat = memo(function ChatNodeSeat({
   nodeKey, groupPart, useChatNode, useChatNodeProcess, usePresentation,
-  cwd, openFile, inspectCall, inspectRequest, forkAt,
+  cwd, openFile, inspectCall, inspectRequest, forkAt, resume,
   loadImage, useStore, actions, renderSlot, t, useChatNodeBottom, deferCollapse, useGroupAction,
 }: ChatNodeSeatProps) {
   const bottom = useChatNodeBottom(nodeKey)
@@ -146,11 +147,12 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       inspectCall,
       inspectRequest,
       forkAt,
+      resume,
       loadImage,
       turnProcess,
       stepRunsGrouped: stepRunsGroupedHere,
     }, [
-    node, groupPart, cwd, openFile, inspectCall, inspectRequest, forkAt,
+    node, groupPart, cwd, openFile, inspectCall, inspectRequest, forkAt, resume,
     loadImage, turnProcess, stepRunsGroupedHere,
   ])
   if (routedNode === undefined || owner === null) return null
@@ -173,17 +175,19 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       data-turn-process-member={processMember || undefined}
       data-turn-process-hidden={processHidden || undefined}
     >
-      {renderSlot('conversation.chat.node', routedOwner, {
-        entryKey: routedNode.kind,
-        hookContext,
-        fallback: (
-          <JsonBlock
-            label={t('message.unknownSurface', { type: routedNode.kind })}
-            payload={routedNode.data}
-            truncatedLabel={truncatedLabel}
-          />
-        ),
-      })}
+      <InlineEditFrame node={routedNode} flowKey={flowKey} groupPart={groupPart} useStore={useStore} actions={actions} t={t}>
+        {renderSlot('conversation.chat.node', routedOwner, {
+          entryKey: routedNode.kind,
+          hookContext,
+          fallback: (
+            <JsonBlock
+              label={t('message.unknownSurface', { type: routedNode.kind })}
+              payload={routedNode.data}
+              truncatedLabel={truncatedLabel}
+            />
+          ),
+        })}
+      </InlineEditFrame>
     </div>
   )
 })
