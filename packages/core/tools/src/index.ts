@@ -536,26 +536,7 @@ export class ToolsService extends Service implements ToolRegistry {
     }.bind(this), 'tools.setHosts()')
   }
 
-  /**
-   * Execute a complete batch of calls to the entries of the root the Agent
-   * selects, or the unscoped context's root for a standalone call. Each call runs the entry the root
-   * resolves for the Agent; with a model step, only the exact entry the step
-   * declared, and any other call fails as `UNKNOWN_TOOL`. A call naming a
-   * tool the Agent can reach only from the root's entries, such as a program
-   * binding, fails as `UNKNOWN_TOOL` before `tools/pre-execute`, approval,
-   * guards, and execution wrappers, and its message names the entries the
-   * Agent can call directly. An accepted batch settles through the root it
-   * started with even if that root unloads. With log, root call/result events are committed to
-   * the Agent's Session; without log, they are omitted. One outcome is
-   * returned per input call in input order, including skipped calls on abort,
-   * and the batch never settles while started work is still running.
-   * Internal failures reject with ToolBatchExecutionError after draining,
-   * preserving committed outcomes and context; callers must stop dependent
-   * work and repair missing log results.
-   * @param input - original calls, cancellation, optional concurrency override, Agent, model step, and logging step.
-   * @returns settled results, deferred context, and whether a success concludes the turn.
-   * @throws ToolRegistryUnavailableError when the Agent's selected root is missing or unloaded.
-   */
+  /** Build the execution pipeline bound to the Agent's selected tool root. */
   private pipelineFor(agent: Agent | undefined): ToolExecutionPipeline {
     const root = this.selectRoot(agent)
     return new ToolExecutionPipeline(this.ctx, {
@@ -577,6 +558,26 @@ export class ToolsService extends Service implements ToolRegistry {
     })
   }
 
+  /**
+   * Execute a complete batch of calls to the entries of the root the Agent
+   * selects, or the unscoped context's root for a standalone call. Each call runs the entry the root
+   * resolves for the Agent; with a model step, only the exact entry the step
+   * declared, and any other call fails as `UNKNOWN_TOOL`. A call naming a
+   * tool the Agent can reach only from the root's entries, such as a program
+   * binding, fails as `UNKNOWN_TOOL` before `tools/pre-execute`, approval,
+   * guards, and execution wrappers, and its message names the entries the
+   * Agent can call directly. An accepted batch settles through the root it
+   * started with even if that root unloads. With log, root call/result events are committed to
+   * the Agent's Session; without log, they are omitted. One outcome is
+   * returned per input call in input order, including skipped calls on abort,
+   * and the batch never settles while started work is still running.
+   * Internal failures reject with ToolBatchExecutionError after draining,
+   * preserving committed outcomes and context; callers must stop dependent
+   * work and repair missing log results.
+   * @param input - original calls, cancellation, optional concurrency override, Agent, model step, and logging step.
+   * @returns settled results, deferred context, and whether a success concludes the turn.
+   * @throws ToolRegistryUnavailableError when the Agent's selected root is missing or unloaded.
+   */
   async execute(input: ToolBatchInput): Promise<ToolBatchResult> {
     return executeToolBatch(input, this.pipelineFor(input.agent))
   }

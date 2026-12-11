@@ -133,6 +133,13 @@ export interface Config {
    * @deprecated Create and resume Agents through `ctx.agents`.
    */
   agents?: never
+  /** Start concurrency-safe tool calls while the model stream is still open (default false). */
+  enableStreamingToolExecution: Volatile<boolean>
+  /**
+   * Maximum automatic continuation attempts when a step finishes with `max-tokens`
+   * (default 0 to preserve strict stop-on-truncation unless enabled).
+   */
+  maxOutputTokensRecoveryAttempts: Volatile<number>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-agent-loop -->
@@ -178,7 +185,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-agent-team`
 
 - `inject`: `agents` · `sessions` · `sessionPersistence` · `sessionProjections` · `subagents`
-- `source`: [`packages/team/agent-team/src/types.ts:136`](../packages/team/agent-team/src/types.ts)
+- `source`: [`packages/team/agent-team/src/types.ts:146`](../packages/team/agent-team/src/types.ts)
 
 ```ts config-catalog
 /** Team-service defaults and deployment limits. */
@@ -268,7 +275,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-api-session-controller`
 
 - `inject`: `agentDefaultModel` · `agents` · `attachments` · `fileUploads` · `llm` · `remoteAccess` · `sessions` · `sessionProjections` · `sessionQuery` · `typert` · `typertGateway` · `workspaceRegistry`
-- `source`: [`packages/api/session-controller/src/index.ts:77`](../packages/api/session-controller/src/index.ts)
+- `source`: [`packages/api/session-controller/src/index.ts:78`](../packages/api/session-controller/src/index.ts)
 
 ```ts config-catalog
 /** Session Controller deployment policy. */
@@ -1016,6 +1023,20 @@ export interface BasicCompactionConfig extends CompactionPolicyConfig {
   modelPolicies?: ModelCompactPolicyConfig[]
   /** Enable automatic step-boundary pressure and overflow-recovery listeners. Defaults to `true`. */
   auto?: boolean
+  /** Max consecutive automatic compaction failures before tripping the breaker (`0` disables). Defaults to `3`. */
+  maxConsecutiveFailures?: number
+  /** Turn gap below which back-to-back compactions count as rapid refills. Defaults to `3`. */
+  rapidRefillTurnWindow?: number
+  /** Max consecutive rapid refills before tripping the thrash breaker (`0` disables). Defaults to `3`. */
+  maxRapidRefills?: number
+  /** Enable background multi-trigger summary precomputation ahead of blocking threshold. Defaults to `false`. */
+  enablePrecompute?: boolean
+  /** Context window fraction at which background precomputation triggers. Defaults to `0.7`. */
+  precomputeThresholdRatio?: number
+  /** Idle delay (ms) before triggering idle precomputation. Defaults to `30000`. */
+  idlePrecomputeDelayMs?: number
+  /** Delay (ms) before triggering prompt-cache-expiry precomputation. Defaults to `300000`. */
+  cacheExpiryPrecomputeMs?: number
 }
 
 /** Policy fields shared by the default policy and exact model overrides. */
@@ -2562,7 +2583,7 @@ export interface HmrConfig extends ChokidarOptions {
 ## `@deepseek-ai/dsh-hooks-claude-code`
 
 - `inject`: `shell` · `agents` · `workingDirectory`
-- `source`: [`packages/experimental/hooks-claude-code/src/index.ts:54`](../packages/experimental/hooks-claude-code/src/index.ts)
+- `source`: [`packages/experimental/hooks-claude-code/src/index.ts:55`](../packages/experimental/hooks-claude-code/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: where the CC hook config lives + substitution roots. */
@@ -4292,6 +4313,31 @@ interface PromptRuleCommon {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-prompt-presets -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-prompt-suggestion -->
+<a id="deepseek-aidsh-prompt-suggestion"></a>
+
+## `@deepseek-ai/dsh-prompt-suggestion`
+
+- `inject`: `llm`
+- `source`: [`packages/experimental/prompt-suggestion/src/index.ts:60`](../packages/experimental/prompt-suggestion/src/index.ts)
+
+```ts config-catalog
+/** Configuration for {@link PromptSuggestionService}. */
+export interface PromptSuggestionConfig {
+  /** Enable automatic post-turn suggestion arming. Defaults to `true`. */
+  enabled?: boolean
+  /** Maximum idle duration (ms) for warm-cache eligibility. Defaults to `300000` (5 min). */
+  warmCacheWindowMs?: number
+  /** Consecutive ignored suggestions before entering cooldown backoff. Defaults to `3`. */
+  maxUnusedStreak?: number
+  /** Number of completed turns to skip while backed off after hitting `maxUnusedStreak`. Defaults to `3`. */
+  backoffTurns?: number
+  /** Maximum output tokens for the suggestion call. Defaults to `48`. */
+  maxTokens?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-prompt-suggestion -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-ptc-runtime-node -->
 <a id="deepseek-aidsh-ptc-runtime-node"></a>
 
@@ -5320,7 +5366,7 @@ export type JournalMode = 'wal' | 'delete' | 'truncate' | 'persist'
 
 - `inject`: `workingDirectory` · `sessionProjections`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/subagent/subagent/src/index.ts:189`](../packages/subagent/subagent/src/index.ts)
+- `source`: [`packages/subagent/subagent/src/index.ts:218`](../packages/subagent/subagent/src/index.ts)
 
 ```ts config-catalog
 /** Host configuration for continuable subagent capacity. */
@@ -5538,7 +5584,7 @@ export interface Config {
 
 - `inject`: `sessionProjections`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/core/system-prompt/src/index.ts:330`](../packages/core/system-prompt/src/index.ts)
+- `source`: [`packages/core/system-prompt/src/index.ts:336`](../packages/core/system-prompt/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the deployment-authored fragment of the system prompt (see {@link Config.personaPrefix} for its contract). */
@@ -5568,6 +5614,11 @@ export interface Config {
    * is absent from its order. Omitted means lexicographic order.
    */
   toolOrder?: string[]
+  /**
+   * Freeze the first committed system prompt per Session across later steps and
+   * resumes until compaction or {@link SystemPrompt.invalidateSnapshot} (default false).
+   */
+  snapshot?: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-system-prompt -->
@@ -5931,7 +5982,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-tool-bash`
 
 - `inject`: `tools` · `shell` · `systemPrompt` · `shellEnv` · `workingDirectory`
-- `source`: [`packages/shell/tool-bash/src/index.ts:45`](../packages/shell/tool-bash/src/index.ts)
+- `source`: [`packages/shell/tool-bash/src/index.ts:46`](../packages/shell/tool-bash/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the bash tool. */
@@ -6489,6 +6540,31 @@ export interface ReminderConfig {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-todo -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-use-summary -->
+<a id="deepseek-aidsh-tool-use-summary"></a>
+
+## `@deepseek-ai/dsh-tool-use-summary`
+
+- `inject`: `sessionProjections`
+- `source`: [`packages/experimental/tool-use-summary/src/index.ts:72`](../packages/experimental/tool-use-summary/src/index.ts)
+
+```ts config-catalog
+/** Configuration for {@link ToolUseSummaryService}. */
+export interface ToolUseSummaryConfig {
+  /** Use an async helper LLM call to synthesize natural-language batch labels. Defaults to `false` (heuristic). */
+  useLlm?: boolean
+  /** Optional explicit provider for helper summarization; defaults to session route. */
+  provider?: string
+  /** Optional explicit model for helper summarization; defaults to session route. */
+  model?: string
+  /** Maximum output tokens for the helper summary call. Defaults to `60`. */
+  maxTokens?: number
+  /** Maximum characters kept for the one-line summary label. Defaults to `96`. */
+  maxSummaryChars?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-use-summary -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-web -->
 <a id="deepseek-aidsh-tool-web"></a>
 
@@ -6569,6 +6645,29 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-workspace-dependencies -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-turn-summary -->
+<a id="deepseek-aidsh-turn-summary"></a>
+
+## `@deepseek-ai/dsh-turn-summary`
+
+- `inject`: `sessionProjections`
+- `source`: [`packages/experimental/turn-summary/src/index.ts:78`](../packages/experimental/turn-summary/src/index.ts)
+
+```ts config-catalog
+/** Configuration for {@link TurnSummaryService}. */
+export interface TurnSummaryConfig {
+  /** Use LLM structured JSON synthesis for ambiguous completed turns. Defaults to `false` (heuristic only). */
+  useLlmFallback?: boolean
+  /** Optional explicit provider for LLM fallback; defaults to session request header. */
+  provider?: string
+  /** Optional explicit model for LLM fallback; defaults to session request header. */
+  model?: string
+  /** Maximum output tokens for the LLM fallback. Defaults to `180`. */
+  maxTokens?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-turn-summary -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-typert-loader -->
 <a id="deepseek-aidsh-typert-loader"></a>
@@ -7154,6 +7253,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@deepseek-ai/dsh-app-boot` | — | [`packages/boot/app-boot/src/index.ts`](../packages/boot/app-boot/src/index.ts) |
 | `@deepseek-ai/dsh-atomic-write` | — | [`packages/util/atomic-write/src/index.ts`](../packages/util/atomic-write/src/index.ts) |
 | `@deepseek-ai/dsh-base` | — | [`packages/bundle/base/src/index.ts`](../packages/bundle/base/src/index.ts) |
+| `@deepseek-ai/dsh-bg-supervisor` | — | [`packages/jobs/bg-supervisor/src/index.ts`](../packages/jobs/bg-supervisor/src/index.ts) |
 | `@deepseek-ai/dsh-brand` | — | [`packages/util/brand/src/index.ts`](../packages/util/brand/src/index.ts) |
 | `@deepseek-ai/dsh-chunked-list` | — | [`packages/util/chunked-list/src/index.ts`](../packages/util/chunked-list/src/index.ts) |
 | `@deepseek-ai/dsh-client-store` | — | [`packages/client/store/src/index.ts`](../packages/client/store/src/index.ts) |

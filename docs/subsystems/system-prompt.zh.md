@@ -267,7 +267,16 @@ refreshContext(assembly: PromptAssembly, context: AssembleContext = {}): PromptA
  * @returns the finalized presentation, tool declarations, and system updates.
  */
 async assemble(context: AssembleContext = {}): Promise<PromptAssembly>
+
+/**
+ * Invalidate a Session's frozen system-prompt snapshot so the next step
+ * re-admits current prompt sections before re-freezing.
+ * @param session - Session whose frozen system prompt should refresh.
+ */
+invalidateSnapshot(session: Session): void
 ```
+
+Types: [Session](session.zh.md)
 
 Source: [`packages/core/system-prompt/src/index.ts`](../../packages/core/system-prompt/src/index.ts)
 

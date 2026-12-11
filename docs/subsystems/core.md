@@ -1084,6 +1084,35 @@ Types: [Scoped](scope.md) · [UserMessage](session.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
 
+<a id="agentmax-tokens--waterfall"></a>
+
+#### `agent/max-tokens` — waterfall
+
+Decide whether to automatically continue a step that hit the model's output-token ceiling (`max-tokens`). Returning `{ kind: 'continue', nudge }` injects the continuation prompt and runs the next step without locking the turn to `max-tokens`; returning `{ kind: 'stop' }` finishes with `max-tokens`.
+
+```ts cordis-catalog
+/**
+ * Decide whether to automatically continue a step that hit the model's
+ * output-token ceiling (`max-tokens`). Returning `{ kind: 'continue', nudge }`
+ * injects the continuation prompt and runs the next step without locking
+ * the turn to `max-tokens`; returning `{ kind: 'stop' }` finishes with `max-tokens`.
+ * @param payload.agent - the agent whose step hit the ceiling.
+ * @param payload.turn - the current turn number.
+ * @param payload.step - the step that ended with `max-tokens`.
+ * @param payload.attempt - the 1-based continuation attempt this decision would start.
+ * @param payload.maxAttempts - the configured continuation attempt limit.
+ * @param payload.toolCallCut - whether the ceiling cut off a tool call.
+ * @param payload.signal - the turn abort signal.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+ * @mode waterfall
+ */
+'agent/max-tokens'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; attempt: number; maxAttempts: number; toolCallCut: boolean; signal: AbortSignal }, next: () => Promise<MaxTokensDecision>): Promise<MaxTokensDecision>
+```
+
+Types: [Scoped](scope.md)
+
+Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
+
 <a id="agentpre-step--waterfall"></a>
 
 #### `agent/pre-step` — waterfall

@@ -43,6 +43,8 @@ Options:
                                  shipped profile template
   --patch <path>                 extra patch-list overlay applied after the
                                  profile layer (repeatable)
+  --bg                           launch the profile as a managed background
+                                 session via the supervisor daemon
   --dump-config                  print the composed profile tree and exit
   --dump-config-schema           print JSON Schema for profile entries and
                                  patches without mounting
@@ -54,6 +56,9 @@ Examples:
   dsh rescue --from-default-profile web
                                             recreate rescue from the shipped web template, then boot it
   dsh headless "run the tests"              answer one task, print the result, and exit
+  dsh headless --bg "run the tests"         launch a profile as a managed background session
+  dsh agents                                list managed background sessions
+  dsh attach <id>                           attach to a running background session (Ctrl+] to detach)
   dsh tui --patch ./extra.yml               boot a custom profile with one extra overlay
   dsh tui --resume <session>                arguments after the launcher flags reach the app
   dsh web --help                            the web app's own flags and help
