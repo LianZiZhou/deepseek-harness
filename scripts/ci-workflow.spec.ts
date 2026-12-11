@@ -643,7 +643,8 @@ describe('CI workflow', () => {
       expect(job['runs-on']).toContain(hosted)
       expect(evaluateRunsOn(job['runs-on'], { vars: { DSH_CI_FAILOVER_WINDOWS: 'blacksmith' } }))
         .toBe(`blacksmith-${cores}vcpu-windows-2025`)
-      expect(job.if).toBe("github.event_name == 'pull_request'")
+      // Forks have no access to the upstream organization's Windows pools.
+      expect(job.if).toBe("github.event_name == 'pull_request' && github.repository == 'deepseek-harness/deepseek-harness'")
     }
 
     // windows-build runs the blocking build/site pair.
@@ -829,6 +830,7 @@ describe('CI workflow', () => {
       expect(job['runs-on'], `${jobName} runs-on must use the Linux failover switch`).toContain('DSH_CI_FAILOVER_LINUX')
       expect(job['runs-on'], `${jobName} runs-on must not use the Windows failover switch`).not.toContain('DSH_CI_FAILOVER_WINDOWS')
       expect(job['runs-on']).toContain('vm-backup')
+      expect(job.if, `${jobName} runs only where the upstream pools exist`).toBe("github.event_name == 'pull_request' && github.repository == 'deepseek-harness/deepseek-harness'")
       expect(evaluateRunsOn(job['runs-on'], { vars: { DSH_CI_FAILOVER_LINUX: 'blacksmith' } }))
         .toBe(`blacksmith-${jobName === 'node-24' ? 8 : 16}vcpu-ubuntu-2404`)
     }
@@ -836,6 +838,11 @@ describe('CI workflow', () => {
     expect(aggregate['runs-on']).not.toContain('DSH_CI_FAILOVER_WINDOWS')
     expect(aggregate['runs-on']).toContain('vm-backup')
     expect(aggregate['runs-on']).toContain('blacksmith-4vcpu-ubuntu-2404')
+    // Upstream treats a skipped required job as a failure; forks skip the pool-pinned jobs.
+    if (!Array.isArray(aggregate.steps)) throw new TypeError('all-checks-passed must define steps')
+    const verdict = aggregate.steps.filter(isRecord).find(step => step.name === 'Fail if any needed job did not succeed')
+    expect(verdict?.if).toContain("github.repository == 'deepseek-harness/deepseek-harness' && contains(needs.*.result, 'skipped')")
+    expect(verdict?.if).toContain("contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')")
 
     // Evaluating the full selector, not just substring containment, proves the
     // blacksmith branch is standalone: it must not fall through to the
@@ -1366,6 +1373,19 @@ describe('CI workflow', () => {
 
     expect(config).toContain('const laneTestBudget = coverageTestTimeoutOptions(process.env[COVERAGE_TEST_TIMEOUT_ENV])')
     expect(config.match(/^ {10}\.\.\.laneTestBudget,$/gm)).toHaveLength(2)
+  })
+})
+
+describe('Fork CI runners', () => {
+  it('limits shared builds and coverage to the repository with the runner pool', () => {
+    const workflow = loadWorkflow('.github/workflows/ci.yml')
+    const condition = "github.event_name == 'pull_request' && github.repository == 'deepseek-harness/deepseek-harness'"
+    expect(workflowJob(workflow, 'node-24-build').if).toBe(condition)
+    for (const job of ['node-24-consumers', 'node-24-web-snapshot']) {
+      expect(workflowJob(workflow, job)).toMatchObject({ if: condition, needs: 'node-24-build' })
+    }
+    expect(workflowJob(workflow, 'node-24-coverage').if).toBe(condition)
+    expect(workflowJob(workflow, 'node-24-coverage-report')).toMatchObject({ if: condition, needs: 'node-24-coverage' })
   })
 })
 
@@ -2496,6 +2516,7 @@ describe('Issue lifecycle workflow', () => {
 
     expect(lifecycle.on).toHaveProperty('pull_request')
     expect(lifecycle.on).toHaveProperty('pull_request_review')
+    expect(lifecycleJob.if).toContain("github.repository == 'deepseek-harness/deepseek-harness' &&")
     expect(lifecycleJob.if).toContain("github.event.review.state == 'changes_requested'")
     expect(lifecycleJob.if).toContain('github.event.changes.body != null')
     // Keep the subscription-type gates: issue-lifecycle does not re-subscribe
@@ -2538,7 +2559,8 @@ describe('Issue lifecycle workflow', () => {
     expect(preflightStep?.run).toContain('if [ -f .github/issue-management/selective-preflight.json ]; then')
     expect(preflightStep?.run).toContain('node .github/issue-management/policy.mjs pr-preflight')
     expect(preflightStep?.if).toBeUndefined()
-    expect(policyJob.if).toBeUndefined()
+    // Only the upstream repository has the Project and labels the policy reads.
+    expect(policyJob.if).toBe("${{ github.repository == 'deepseek-harness/deepseek-harness' }}")
     expect(validateStep?.if).toBe("${{ steps.preflight.outputs.legacy-automated != 'true' }}")
 
     expect(tokenStep).toMatchObject({

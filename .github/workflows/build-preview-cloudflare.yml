@@ -37,6 +37,8 @@ env:
 
 jobs:
   preview:
+    # Deploys to the upstream Cloudflare Pages project; forks have no Cloudflare credentials.
+    if: ${{ github.repository == 'deepseek-harness/deepseek-harness' }}
     # The required outcome is the build, which runs four TypeScript programs
     # (Host and Client package compilation, then each face's aggregate test and
     # script check) after the Typert pass. Publishing is best effort: transport,
