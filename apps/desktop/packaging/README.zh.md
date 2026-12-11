@@ -21,6 +21,7 @@ description: "在本地或 Windows、macOS 或 Linux 的 GitHub Actions 工作�
 - [macOS 自托管打包](#macos-actions)
 - [未签名 Windows 测试安装包](#unsigned-windows-test-installer)
 - [无发布签名的本地 macOS DMG](#local-macos-dmg-without-release-signing)
+- [Linux AppImage](#linux-appimage)
 - [macOS 发布签名与诊断](#macos-release-signing)
 - [目录构建与准备](#directory-and-preparation)
 - [用回环 registry 安装本地 Official 包](#local-official-bundles-from-a-loopback-registry)
@@ -32,7 +33,7 @@ description: "在本地或 Windows、macOS 或 Linux 的 GitHub Actions 工作�
 
 ## 选择打包方式
 
-安装锁定依赖后，从仓库根目录运行本地命令。本地构建使用平台命令，已注册的自托管 runner 使用对应平台的 Actions。test/production 部署与 signed/unsigned 模式分别选择。任何 Windows 签名构建或共享 runner 使用前，先阅读 [Windows 签名与 runner 运维](../windows-signing/README.zh.md#trust-and-isolation)。安装与打包分开进行；[发布](../publishing/README.zh.md)还需要单独的显式操作。
+安装锁定依赖后，从仓库根目录运行本地命令。本地构建使用平台命令，已注册的自托管 runner 使用对应平台的 Actions。选择 fork、test 或 production 部署及签名模式。任何 Windows 签名构建或共享 runner 使用前，先阅读 [Windows 签名与 runner 运维](../windows-signing/README.zh.md#trust-and-isolation)。安装与打包分开进行；[发布](../publishing/README.zh.md)还需要单独的显式操作。
 
 在 Ubuntu x64 上，将 [Linux preset 样例](../config/linux-packaging/) 复制到配置目录的 `presets/test.env` 或 `presets/production.env` 并填写部署参数。运行 `DSH_PACKAGING_CONFIG_DIR="$HOME/.config/dsh-packaging" DSH_PACKAGING_PRESET=test DSH_DESKTOP_UPDATE_CHANNEL=nightly pnpm run package:desktop:linux:x64` 构建官方品牌 AppImage。未指定 preset 时，按同一样例配置 `apps/desktop/.env.linux`。x64 feed 文件名为 `<channel>-linux.yml`。Linux 留存与发布仅支持 test 环境的 nightly 渠道。Linux 无需签名或公证，运行时冒烟检查通过后会在目标的 `artifacts/` 目录中将 `linux-x64-release.json` 写在 AppImage 旁。追加 `--dir` 可生成解包应用，使用 `package:desktop:linux:x64:local`（等同于 `--unsigned`）可在 `unsigned-artifacts/` 中构建本地实验包。使用普通桌面用户启动 AppImage。如果 `unshare -Ur true` 探测用户命名空间失败，AppRun 会自动关闭 Chromium 进程沙箱。Linux Host 和安装后的 CLI 以 Electron Node 模式加载 `app.asar/dsh`。Linux x64 准备阶段校验 [sharp-electron 0.35.4-electron.1](https://github.com/janhapke/sharp-electron) 的 npm 归档包名、版本和 SHA-512，原生 addon 与 libvips 物理解包。该构建隔离了与 Linux Electron 加载的系统库冲突的 GLib 符号（[上游问题](https://github.com/electron/electron/issues/46323)）。待官方 sharp 构建在 Linux 成品 Electron 中通过 PNG 逐像素往返、图片附件及 Office 冒烟后，可移除 Linux 专用替换。
 
@@ -75,7 +76,11 @@ production 发布使用产品版本本身，不传 `--build-version`。其上传
 
 ## 配置与本地构建
 
-macOS 和 Windows 未签名安装包使用与本地 Web 构建相同的本地化 **DSH 本地构建** 标签及版本/commit 徽标。签名安装包保留官方品牌，包括 test 部署和跳过公证的 macOS 构建。原生应用及安装器名称不变。
+Fork 更新源为 `https://github.com/LianZiZhou/deepseek-harness/releases/download/fork-feed/`。打包模板选择 `DSH_DESKTOP_AUTO_UPDATE_ENV=fork`。显式选择 `test` 或 `production` 会保留相应托管更新源。未指定部署名称时，已配置的测试源站或发布 ID 仍会选择测试部署。Windows 和 Linux 未签名安装包须显式选择 `fork` 才启用更新。采用 ad-hoc 签名的 macOS 构建通过 DMG 手动安装。
+
+`fork-feed` 发布提供各已发布渠道的元数据。Windows x64 使用 `<channel>.yml`，Linux x64 使用 `<channel>-linux.yml`，已签名的 macOS 使用 `<channel>-mac.yml`。每份清单包含相应 NSIS EXE、AppImage 或已签名应用的 macOS ZIP 的不可变发布 URL、字节数和 base64 编码的 SHA-512 摘要。将生成的 `.blockmap` 文件与对应安装包一同发布。清单版本必须与安装包版本一致，且按 SemVer 高于已安装版本，客户端才会提供更新。
+
+macOS 和 Windows 未签名安装包使用与本地 Web 构建相同的本地化 **DSH 本地构建** 标签及版本/commit 徽标。签名安装包保留官方品牌，包括 test 部署和跳过公证的 macOS 构建。未签名构建同时传入 `--official-branding` 时改为构建并打包官方客户端 profile；不带 `--unsigned` 时该参数会被拒绝。原生应用及安装器名称不变。
 
 本地 Windows 命令通过 `DSH_PACKAGING_CONFIG_DIR` 指定机器配置绝对目录，通过 `DSH_PACKAGING_PRESET` 选择 `test` 或 `production`。加载器读取 `presets/<preset>.env`；签名命令另读 `secrets/windows-signing.env`。相对证书和 SignTool 路径以声明它们的文件所在目录为基准。公开 preset 拒绝凭据，签名文件不能覆盖公开配置。配置缺失立即失败，不回退到 `.env.windows`；不选择 preset 的命令保留原 dotenv 行为。未签名和仅准备 preset 不读取签名文件。缓存维护也只读取公开 preset 配置。签名测试包还需现有下载 origin 和 release ID，但无需上传凭据。本地 preset 命令使用 `--build-version auto` 时仅按本地产物编号；Actions 使用运行编号和重试次数。
 
@@ -83,7 +88,7 @@ macOS 和 Windows 未签名安装包使用与本地 Web 构建相同的本地化
 
 不选择机器 preset 时，打包、上传以及手动 macOS 签名检查（本地 macOS 未签名构建除外）使用 `apps/desktop/.env.windows` 或 `.env.macos`，由目标平台选择。复制对应的 [Windows 模板](../.env.windows.example) 或 [macOS 模板](../.env.macos.example)，填写本机配置；Git 忽略这两个本地文件，安装产物也不包含它们。发布字段只从选定的配置文件读取，不回退到系统或 shell 中的同名变量；`PATH`、代理和构建工具环境仍保留。发布版本是命令参数而非发布字段，上传从打包写下的完成记录中读取它。文件使用 UTF-8，支持 BOM；相对证书、SignTool、Apple API Key 和钥匙串路径以 `apps/desktop` 为基准，变量值不做 shell 展开，包含 `#` 或空格的密码需要引号。Windows CI 读取相同的机器 preset。
 
-每条打包命令在构建与下载前检查应用 ID 以及该模式需要的更新与签名配置，随后探测本次运行要用的外部工具：归档读取工具，以及 Windows 目标的安装器编译器。macOS 检查身份、Team ID、一套完整公证凭据、`CSC_LINK` 指定的可读本地 p12 文件、显式配置的 `CSC_KEY_PASSWORD`，以及引用的 API Key 和钥匙串文件；Windows 检查公开代码签名证书、SignTool 文件、容器名称和 PIN 格式。仅准备 Windows 资源以及两个平台上的显式未签名打包均不要求签名凭据。配置检查不验证 PIN 是否正确、Token 是否登录、钥匙串是否解锁或 Apple 是否接受凭据；实际签名与公证负责这些检查。未选择机器 preset 时，`--build-version auto` 会访问目标 bucket，`--check` 下同样如此。单独运行相同检查：
+每条打包命令在构建与下载前检查应用 ID 以及该模式需要的更新与签名配置，随后探测本次运行要用的外部工具：归档读取工具，以及 Windows 目标的安装器编译器。macOS 检查身份、Team ID、一套完整公证凭据、`CSC_LINK` 指定的可读本地 p12 文件、显式配置的 `CSC_KEY_PASSWORD`，以及引用的 API Key 和钥匙串文件；Windows 检查公开代码签名证书、SignTool 文件、容器名称和 PIN 格式。仅准备 Windows 资源以及两个平台上的显式未签名打包均不要求签名凭据。配置检查不验证 PIN 是否正确、Token 是否登录、钥匙串是否解锁或 Apple 是否接受凭据；实际签名与公证负责这些检查。托管部署未选择机器 preset 时，`--build-version auto` 会访问目标 bucket，`--check` 下同样如此。Fork 构建根据本地产物编号。单独运行相同检查：
 
 ```sh
 pnpm --dir apps/desktop run check:package
@@ -195,7 +200,7 @@ bash apps/desktop/scripts/macos-runner-service.sh status "$HOME/dsh-ci/runner"
 pnpm run package:desktop:win:x64:unsigned
 ```
 
-该命令读取 `.env.windows`，要求设置 `DSH_DESKTOP_APP_ID` 和[强制更新策略配置](../README.zh.md#mandatory-update-policy)，包括真实的 HTTPS 服务 origin。本机验收和 CI 使用 Node 24；其他工具为根 `packageManager` 固定版本的 pnpm、Git、PowerShell 7（`pwsh`）、tar、Python、Visual C++ Build Tools、Windows SDK 和 .NET SDK。本机 SDK 缺失或不兼容时，打包会在构建 helper 时失败。Windows 打包在 `windows:cua-helper` 阶段构建 Computer Use helper，将整个发布目录放入 `app.asar.unpacked`，以便 exe 从同一目录加载配套文件。随后的 `windows:app-cast-helper` 阶段在目标架构的 MSVC 开发者环境中构建 [app-cast](../../../packages/experimental/app-cast/README.zh.md) 的采集 helper，运行时准备阶段再将打包进去的 helper 与其构建记录、目标 CPU 以及运行时中的 LibreOffice Kit 版本核对。Python 不在 `PATH` 中时设置 `PYTHON`。命令将安装包写入 `.desktop-build/targets/win-x64/unsigned-artifacts/`，省略普通自动更新配置，清除签名凭据，且不生成发布完成记录。无需 EV 或上传凭据。签名打包和上传仍遵循正式发布要求。
+该命令读取 `.env.windows`，要求设置 `DSH_DESKTOP_APP_ID`；托管部署还要求[强制更新策略配置](../README.zh.md#mandatory-update-policy)。本机验收和 CI 使用 Node 24；其他工具为根 `packageManager` 固定版本的 pnpm、Git、PowerShell 7（`pwsh`）、tar、Python、Visual C++ Build Tools、Windows SDK 和 .NET SDK。本机 SDK 缺失或不兼容时，打包会在构建 helper 时失败。Windows 打包在 `windows:cua-helper` 阶段构建 Computer Use helper，将整个发布目录放入 `app.asar.unpacked`，以便 exe 从同一目录加载配套文件。随后的 `windows:app-cast-helper` 阶段在目标架构的 MSVC 开发者环境中构建 [app-cast](../../../packages/experimental/app-cast/README.zh.md) 的采集 helper，运行时准备阶段再将打包进去的 helper 与其构建记录、目标 CPU 以及运行时中的 LibreOffice Kit 版本核对。Python 不在 `PATH` 中时设置 `PYTHON`。命令将安装包写入 `.desktop-build/targets/win-x64/unsigned-artifacts/`，仅在显式选择 fork 部署时启用常规更新，清除签名凭据，且不生成发布完成记录。无需 EV 或上传凭据。签名打包和上传仍遵循正式发布要求。
 
 先运行 `pnpm install --frozen-lockfile`，再运行 `pnpm run package:desktop:win:x64:unsigned --check` 校验配置和工具，最后执行上面的完整命令。打包自行执行完整构建和隔离的运行时 smoke，不调用在线模型。阶段日志保留在 `.desktop-build/packaging-runs/`；仅构建成功不代表安装包验证通过。依赖安装和运行时准备需要访问 npm、GitHub release 资源和 nodejs.org；网络需要时使用现有 registry 和代理配置。缓存与工具位置属于构建机器配置，不在跟踪文件中固定个人路径。
 
@@ -213,6 +218,18 @@ pnpm run package:desktop:mac:x64:unsigned
 添加 `--check` 仅验证本地配置和工具而不构建，或添加 `--dir` 只生成解包应用。DMG 路径为 `apps/desktop/.desktop-build/targets/<target>/unsigned-artifacts/deepseek-harness-<version>-mac-<arch>-unsigned.dmg`。所有检查通过后，命令打印 `DMG:` 及其绝对路径。打开后将应用复制到本地测试目录。
 
 这些命令忽略 `.env.macos` 和继承的发布配置，使用 `com.deepseek.harness` 作为应用 ID，并省略自动更新和强制更新配置。构建工具、标准网络代理与 `DSH_DESKTOP_NPM_REGISTRY` 仍可从 shell 提供。它们跳过 Developer ID 签名、Apple 公证、临时签名钥匙串和公证代理修改。Electron 使用无需证书的本地 ad-hoc 签名，以便修改后的可执行文件能够运行；DMG 不签名。准备阶段和组装后的应用仍执行运行时完整性与冒烟检查。本地构建不生成更新源、ZIP 或发布完成记录，上传命令无法发布这些产物。macOS 可能要求在“系统设置 → 隐私与安全性”中批准打开未经公证的应用。这类构建不放入 Computer Use helper，Computer Use 准备时会报告 helper 缺失。
+
+<a id="linux-appimage"></a>
+
+## Linux AppImage
+
+在 Linux x64 主机上执行 `pnpm install` 后，在仓库根目录运行一条命令：
+
+```sh
+pnpm run package:desktop:linux:x64:unsigned
+```
+
+AppImage 路径为 `apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/deepseek-harness-<version>-linux-<arch>-unsigned.AppImage`；`--dir` 只生成解包后的 `linux-unpacked/` 应用。在构建环境中设置 `DSH_DESKTOP_AUTO_UPDATE_ENV=fork` 即可内置 fork 更新源。Linux 要求 `--unsigned`，没有 COS 发布记录或上传命令。与本地 macOS DMG 一样，它忽略 dotenv 发布配置，使用 `com.deepseek.harness` 作为应用 ID，准备阶段和组装后的应用执行相同的运行时完整性与冒烟检查。应用可执行文件为 `deepseek-harness`，内置的 `dsh` 启动器运行它。目标系统运行 AppImage 需要 FUSE 2。
 
 <a id="macos-release-signing"></a>
 

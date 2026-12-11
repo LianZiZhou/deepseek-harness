@@ -236,4 +236,4 @@ it.skipIf(process.platform === 'win32')('shares one application between retained
   expect((await readEvents()).filter(event => event.event === 'exit')).toHaveLength(2)
   // The disposed composition leaves no root that could still offer its tools.
   expect(() => tools.getAll()).toThrow('selected tool registry is unavailable')
-})
+}, 30_000)

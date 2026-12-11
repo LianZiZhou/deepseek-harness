@@ -313,6 +313,20 @@ it('discards a check result that belongs to the previous channel', async () => {
   expect(f.coordinator.state).toMatchObject({ phase: 'available', version: '1.2.0' })
 })
 
+it.each(['available', 'failure'])('keeps a configuration error when a pending check settles with %s', async (result) => {
+  const f = fixture()
+  const started = Promise.withResolvers<undefined>()
+  const checked = Promise.withResolvers<Awaited<ReturnType<typeof f.checkForUpdates>>>()
+  f.checkForUpdates.mockImplementationOnce(() => { started.resolve(undefined); return checked.promise })
+  const checking = f.coordinator.check(true)
+  await started.promise
+  f.coordinator.suspendConfiguration('settings save outcome is unknown')
+  if (result === 'available') checked.resolve({ isUpdateAvailable: true, updateInfo: { version: '1.2.0' } })
+  else checked.reject(new Error('feed unavailable'))
+  expect(await checking).toMatchObject({ phase: 'error', failedOperation: 'configuration' })
+  expect(f.coordinator.state.failedOperation).toBe('configuration')
+})
+
 it('does not check or install while startup channel configuration is invalid', async () => {
   const f = fixture()
   f.coordinator.suspendConfiguration('/settings.json')
