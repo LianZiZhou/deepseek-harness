@@ -12,11 +12,6 @@ export const zh = {
   'preset.readOnly': '仅可查看',
   'preset.workspaceWrite': '工作区内修改',
   'preset.fullAccess': '完全权限',
-  'confirm.title': '确认启用完全权限？',
-  'confirm.description': '启用完全权限后，新会话将减少确认步骤，并且可以直接执行更多操作，包括敏感操作、文件修改或外部命令。仅建议在你信任后续任务时使用。',
-  'confirm.acknowledge': '我已了解风险，并愿意继续',
-  'confirm.cancel': '取消',
-  'confirm.enable': '启用完全权限',
 } satisfies Record<string, string>
 
 /** The settings.permission namespace key union. */
@@ -31,11 +26,6 @@ export const en = {
   'preset.readOnly': 'Read Only',
   'preset.workspaceWrite': 'Workspace Write',
   'preset.fullAccess': 'Full access',
-  'confirm.title': 'Enable Full access?',
-  'confirm.description': 'Full access lets new sessions reduce confirmation steps and perform more actions directly, including sensitive operations, file changes, or external commands. Only use it when you trust subsequent tasks.',
-  'confirm.acknowledge': 'I understand the risks and want to continue',
-  'confirm.cancel': 'Cancel',
-  'confirm.enable': 'Enable Full access',
 } satisfies Record<PermissionSettingsKey, string>
 
 /** Simplified Chinese dictionary for the current-session popup gate. */
@@ -45,11 +35,7 @@ export const accessZh = {
   'preset.readOnly': '仅可查看',
   'preset.workspaceWrite': '工作区内修改',
   'preset.fullAccess': '完全权限',
-  'confirm.title': '确认启用完全权限？',
-  'confirm.description': '启用完全权限后，智能体将减少确认步骤，并且可以直接执行更多操作，包括敏感操作、文件修改或外部命令。仅建议在你信任当前任务时使用。',
-  'confirm.acknowledge': '我已了解风险，并愿意继续',
   'confirm.cancel': '取消',
-  'confirm.enable': '启用完全权限',
   'auto.label': '自动审查',
   'auto.badge': 'EXP',
   'auto.description': '无沙箱运行；每次原生工具调用和 PTC 内层调用前由同一模型进行实验性审查。',
@@ -69,11 +55,7 @@ export const accessEn = {
   'preset.readOnly': 'Read Only',
   'preset.workspaceWrite': 'Workspace Write',
   'preset.fullAccess': 'Full access',
-  'confirm.title': 'Enable Full access?',
-  'confirm.description': 'Full access reduces confirmation steps and lets the agent perform more actions directly, including sensitive operations, file changes, or external commands. Only use it when you trust the current task.',
-  'confirm.acknowledge': 'I understand the risks and want to continue',
   'confirm.cancel': 'Cancel',
-  'confirm.enable': 'Enable Full access',
   'auto.label': 'Auto review',
   'auto.badge': 'EXP',
   'auto.description': 'Run without a sandbox after an experimental same-model review of every native tool call and PTC inner call.',
@@ -92,11 +74,6 @@ export const ja = {
   'preset.readOnly': '読み取り専用',
   'preset.workspaceWrite': 'ワークスペース書き込み',
   'preset.fullAccess': 'フルアクセス',
-  'confirm.title': 'フルアクセスを有効にしますか？',
-  'confirm.description': 'フルアクセスでは、新しいセッションで確認ステップが減り、機密操作・ファイル変更・外部コマンドなど多くの操作を直接実行できるようになります。以降のタスクを信頼できる場合にのみ使用してください。',
-  'confirm.acknowledge': 'リスクを理解し、続行します',
-  'confirm.cancel': 'キャンセル',
-  'confirm.enable': 'フルアクセスを有効にする',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -108,11 +85,6 @@ export const es = {
   'preset.readOnly': 'Sólo lectura',
   'preset.workspaceWrite': 'Escritura en el espacio de trabajo',
   'preset.fullAccess': 'Acceso completo',
-  'confirm.title': '¿Habilitar acceso completo?',
-  'confirm.description': 'El acceso completo permite que las nuevas sesiones reduzcan los pasos de confirmación y realicen más acciones directamente, incluidas operaciones confidenciales, cambios de archivos o comandos externos. Úselo sólo cuando confíe en las tareas posteriores.',
-  'confirm.acknowledge': 'Entiendo los riesgos y quiero continuar.',
-  'confirm.cancel': 'Cancelar',
-  'confirm.enable': 'Habilitar acceso completo',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -124,11 +96,6 @@ export const fr = {
   'preset.readOnly': 'Lecture seule',
   'preset.workspaceWrite': "Écriture dans l'espace de travail",
   'preset.fullAccess': 'Accès complet',
-  'confirm.title': "Activer l'accès complet ?",
-  'confirm.description': "L'accès complet permet aux nouvelles sessions de réduire les étapes de confirmation et d'effectuer directement davantage d'actions, notamment des opérations sensibles, des modifications de fichiers ou des commandes externes. Utilisez-le uniquement lorsque vous faites confiance aux tâches suivantes.",
-  'confirm.acknowledge': 'Je comprends les risques et je veux continuer',
-  'confirm.cancel': 'Annuler',
-  'confirm.enable': "Activer l'accès complet",
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -140,11 +107,6 @@ export const de = {
   'preset.readOnly': 'Nur lesen',
   'preset.workspaceWrite': 'Arbeitsbereich schreiben',
   'preset.fullAccess': 'Voller Zugriff',
-  'confirm.title': 'Vollzugriff aktivieren?',
-  'confirm.description': 'Durch den vollständigen Zugriff können neue Sitzungen die Bestätigungsschritte reduzieren und mehr Aktionen direkt ausführen, einschließlich vertraulicher Vorgänge, Dateiänderungen oder externer Befehle. Verwenden Sie es nur, wenn Sie nachfolgenden Aufgaben vertrauen.',
-  'confirm.acknowledge': 'Ich verstehe die Risiken und möchte weitermachen',
-  'confirm.cancel': 'Abbrechen',
-  'confirm.enable': 'Aktivieren Sie Vollzugriff',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -156,11 +118,6 @@ export const ru = {
   'preset.readOnly': 'Только чтение',
   'preset.workspaceWrite': 'Запись в рабочей области',
   'preset.fullAccess': 'Полный доступ',
-  'confirm.title': 'Включить полный доступ?',
-  'confirm.description': 'Полный доступ позволяет новым сеансам сократить количество шагов подтверждения и напрямую выполнять больше действий, включая конфиденциальные операции, изменение файлов или внешние команды. Используйте его только в том случае, если вы доверяете последующим задачам.',
-  'confirm.acknowledge': 'Я понимаю риски и хочу продолжить',
-  'confirm.cancel': 'Отмена',
-  'confirm.enable': 'Включить полный доступ',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -172,11 +129,6 @@ export const pt = {
   'preset.readOnly': 'Somente leitura',
   'preset.workspaceWrite': 'Gravação no espaço de trabalho',
   'preset.fullAccess': 'Acesso total',
-  'confirm.title': 'Ativar acesso total?',
-  'confirm.description': 'O acesso total permite que novas sessões reduzam as etapas de confirmação e executem mais ações diretamente, incluindo operações confidenciais, alterações de arquivos ou comandos externos. Use-o apenas quando confiar nas tarefas subsequentes.',
-  'confirm.acknowledge': 'Entendo os riscos e quero continuar',
-  'confirm.cancel': 'Cancelar',
-  'confirm.enable': 'Ativar acesso total',
 } satisfies Record<keyof typeof en, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -186,11 +138,7 @@ export const accessJa = {
   'preset.readOnly': '読み取り専用',
   'preset.workspaceWrite': 'ワークスペース書き込み',
   'preset.fullAccess': 'フルアクセス',
-  'confirm.title': 'フルアクセスを有効にしますか？',
-  'confirm.description': 'フルアクセスでは確認ステップが減り、エージェントが機密操作・ファイル変更・外部コマンドなど多くの操作を直接実行できるようになります。現在のタスクを信頼できる場合にのみ使用してください。',
-  'confirm.acknowledge': 'リスクを理解し、続行します',
   'confirm.cancel': 'キャンセル',
-  'confirm.enable': 'フルアクセスを有効にする',
   'auto.label': '自動認可レビュー',
   'auto.badge': 'EXP',
   'auto.description': 'すべてのネイティブツール呼び出しと PTC 内部呼び出しを実験的な同一モデルでレビューしたうえで、サンドボックスなしで実行します。',
@@ -207,11 +155,7 @@ export const accessEs = {
   'preset.readOnly': 'Sólo lectura',
   'preset.workspaceWrite': 'Escritura en el espacio de trabajo',
   'preset.fullAccess': 'Acceso completo',
-  'confirm.title': '¿Habilitar acceso completo?',
-  'confirm.description': 'El acceso completo reduce los pasos de confirmación y permite al agente realizar más acciones directamente, incluidas operaciones confidenciales, cambios de archivos o comandos externos. Úselo solo cuando confíe en la tarea actual.',
-  'confirm.acknowledge': 'Entiendo los riesgos y quiero continuar.',
   'confirm.cancel': 'Cancelar',
-  'confirm.enable': 'Habilitar acceso completo',
   'auto.label': 'Auto review',
   'auto.badge': 'EXP',
   'auto.description': 'Ejecute sin una zona de pruebas después de una revisión experimental del mismo modelo de cada llamada de herramienta nativa y llamada interna PTC.',
@@ -228,11 +172,7 @@ export const accessFr = {
   'preset.readOnly': 'Lecture seule',
   'preset.workspaceWrite': "Écriture dans l'espace de travail",
   'preset.fullAccess': 'Accès complet',
-  'confirm.title': "Activer l'accès complet ?",
-  'confirm.description': "L'accès complet réduit les étapes de confirmation et permet à l'agent d'effectuer directement davantage d'actions, notamment des opérations sensibles, des modifications de fichiers ou des commandes externes. Utilisez-le uniquement lorsque vous faites confiance à la tâche en cours.",
-  'confirm.acknowledge': 'Je comprends les risques et je veux continuer',
   'confirm.cancel': 'Annuler',
-  'confirm.enable': "Activer l'accès complet",
   'auto.label': 'Auto review',
   'auto.badge': 'EXP',
   'auto.description': "Exécutez sans bac à sable après un examen expérimental sur le même modèle de chaque appel d'outil natif et appel interne PTC.",
@@ -249,11 +189,7 @@ export const accessDe = {
   'preset.readOnly': 'Nur lesen',
   'preset.workspaceWrite': 'Arbeitsbereich schreiben',
   'preset.fullAccess': 'Voller Zugriff',
-  'confirm.title': 'Vollzugriff aktivieren?',
-  'confirm.description': 'Durch den Vollzugriff werden Bestätigungsschritte reduziert und der Agent kann mehr Aktionen direkt ausführen, einschließlich vertraulicher Vorgänge, Dateiänderungen oder externer Befehle. Verwenden Sie es nur, wenn Sie der aktuellen Aufgabe vertrauen.',
-  'confirm.acknowledge': 'Ich verstehe die Risiken und möchte weitermachen',
   'confirm.cancel': 'Abbrechen',
-  'confirm.enable': 'Aktivieren Sie Vollzugriff',
   'auto.label': 'Auto review',
   'auto.badge': 'EXP',
   'auto.description': 'Ausführung ohne Sandbox nach einer experimentellen, modellgleichen Überprüfung jedes nativen Toolaufrufs und PTC-Innenaufrufs.',
@@ -270,11 +206,7 @@ export const accessRu = {
   'preset.readOnly': 'Только чтение',
   'preset.workspaceWrite': 'Запись в рабочей области',
   'preset.fullAccess': 'Полный доступ',
-  'confirm.title': 'Включить полный доступ?',
-  'confirm.description': 'Полный доступ сокращает количество шагов подтверждения и позволяет агенту напрямую выполнять больше действий, включая конфиденциальные операции, изменения файлов или внешние команды. Используйте его только в том случае, если вы доверяете текущей задаче.',
-  'confirm.acknowledge': 'Я понимаю риски и хочу продолжить',
   'confirm.cancel': 'Отмена',
-  'confirm.enable': 'Включить полный доступ',
   'auto.label': 'Auto review',
   'auto.badge': 'EXP',
   'auto.description': 'Запуск без песочницы после экспериментальной проверки одной и той же модели каждого вызова встроенного инструмента и внутреннего вызова PTC.',
@@ -291,11 +223,7 @@ export const accessPt = {
   'preset.readOnly': 'Somente leitura',
   'preset.workspaceWrite': 'Gravação no espaço de trabalho',
   'preset.fullAccess': 'Acesso total',
-  'confirm.title': 'Ativar acesso total?',
-  'confirm.description': 'O acesso total reduz as etapas de confirmação e permite que o agente execute mais ações diretamente, incluindo operações confidenciais, alterações de arquivos ou comandos externos. Use-o apenas quando confiar na tarefa atual.',
-  'confirm.acknowledge': 'Entendo os riscos e quero continuar',
   'confirm.cancel': 'Cancelar',
-  'confirm.enable': 'Ativar acesso total',
   'auto.label': 'Auto review',
   'auto.badge': 'EXP',
   'auto.description': 'Execute sem um sandbox após uma revisão experimental do mesmo modelo de cada chamada de ferramenta nativa e PTC chamada interna.',
