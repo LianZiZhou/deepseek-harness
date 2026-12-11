@@ -131,6 +131,28 @@ export interface SubagentRunEndInfo extends SubagentRunInfo {
   readonly lastAssistantMessage?: readonly ContentBlock[]
 }
 
+/** Maximum consecutive times `subagent/before-settle` may bounce a local child back to work (#13). */
+export const MAX_SUBAGENT_SETTLE_BOUNCES = 8
+
+/** Decision returned by `subagent/before-settle` listeners before a local subagent settles. */
+export type SubagentSettleDecision =
+  | { readonly kind: 'allow' }
+  | { readonly kind: 'block'; readonly feedback: string }
+
+/** Payload handed to `subagent/before-settle` waterfall listeners before a local subagent closes. */
+export interface SubagentBeforeSettlePayload extends SubagentRunInfo {
+  /** The live local child agent whose Session log has already been flushed. */
+  readonly child: Agent
+  /** Candidate terminal result captured before settlement. */
+  readonly result: SubagentResult
+  /** Number of times this activation has already been bounced back by completion gates. */
+  readonly bounceCount: number
+  /** Maximum bounces permitted before settlement proceeds unconditionally. */
+  readonly maxBounces: number
+  /** Activation cancellation signal. */
+  readonly signal: AbortSignal
+}
+
 /**
  * Start-time options supported by a registered backend. The manager checks
  * every requested option before preparing a local child or starting an external

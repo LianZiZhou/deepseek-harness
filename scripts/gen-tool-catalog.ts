@@ -859,11 +859,11 @@ export type ToolCatalog = CatalogPackage[]
  * `scanRoot` defaults to the repo root; a test may point it at a fixture tree.
  */
 export function assertManifestComplete(packages: ToolPackage[] = TOOL_PACKAGES, scanRoot: string = root): void {
-  // Native execution owns no tool definitions; PTC contributes run_code.
+  // Native execution and post-batch summary own no tool definitions; PTC contributes run_code.
   const onDisk = globSync('packages/*/tool-*', { cwd: scanRoot })
     .filter(path => basename(dirname(path)) !== 'test-support')
     .map(p => basename(p))
-    .filter(dir => dir !== 'tool-registry-native').sort()
+    .filter(dir => dir !== 'tool-registry-native' && dir !== 'tool-use-summary').sort()
   const listed = new Set(packages.map(p => p.dir))
   const missing = onDisk.filter(dir => !listed.has(dir))
   if (missing.length > 0) {

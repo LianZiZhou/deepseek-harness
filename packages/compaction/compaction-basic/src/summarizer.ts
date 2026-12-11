@@ -5,12 +5,18 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { contentHasImage, BlockAssembler, LlmError } from '@deepseek-ai/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, contentHasImage, BlockAssembler, LlmError } from '@deepseek-ai/dsh-llm'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type {
   ContentBlock, FinishReason, GenerateOptions, Message, RequestMessage, TokenUsage, ToolSchema,
 } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+
+/** Maximum progressive head-trimming retries when the summarizer itself hits prompt-too-long (#14). */
+export const MAX_PTL_RETRIES = 3
+
+/** Fraction of oldest non-system message groups dropped on each PTL retry. */
+export const PTL_TRIM_RATIO = 0.2
 
 interface SummaryConfig {
   readonly summarizationProvider: string
@@ -89,9 +95,58 @@ export type SummaryResult = {
 )
 
 /**
+ * Drop the oldest `ratio` fraction of non-system message groups while keeping
+ * leading system messages intact and never splitting an assistant tool-call
+ * message from its following tool-result messages.
+ * @returns the trimmed message sequence, or `null` when fewer than 2 non-system groups remain.
+ */
+export function trimOldestMessageGroups(
+  messages: readonly Message[],
+  ratio = PTL_TRIM_RATIO,
+): Message[] | null {
+  const systemPrefix: Message[] = []
+  let index = 0
+  while (index < messages.length && messages[index]?.role === 'system') {
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded index
+    systemPrefix.push(messages[index]!)
+    index += 1
+  }
+
+  const groups: Message[][] = []
+  while (index < messages.length) {
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded index
+    const current = messages[index]!
+    const group: Message[] = [current]
+    index += 1
+    if (
+      current.role === 'assistant'
+      && current.content.some(block => block.type === 'tool-call')
+    ) {
+      while (index < messages.length && messages[index]?.role === 'tool') {
+        // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded index
+        group.push(messages[index]!)
+        index += 1
+      }
+    }
+    groups.push(group)
+  }
+
+  if (groups.length <= 1) return null
+  const dropCount = Math.min(groups.length - 1, Math.max(1, Math.ceil(groups.length * ratio)))
+  return [...systemPrefix, ...groups.slice(dropCount).flat()]
+}
+
+function isContextWindowError(error: unknown): boolean {
+  return error instanceof LlmError && error.code === CONTEXT_WINDOW_EXCEEDED_CODE
+}
+
+/**
  * Run the default cache-reusing `ctx.llm.stream()` summarization call: replay
  * the conversation prefix, then append the compaction instruction as the final
- * user message so the provider's warm prefix cache is reused.
+ * user message so the provider's warm prefix cache is reused. If the
+ * summarization request itself hits `CONTEXT_WINDOW_EXCEEDED`, progressively
+ * trims the oldest 20% of non-system message groups (up to {@link MAX_PTL_RETRIES}
+ * retries) while preserving tool-call/result pairing.
  * @param ctx - context providing the LLM service.
  * @param config - resolved backend configuration.
  * @param input - replayed conversation prefix (system, tools, and leading messages) to condense.
@@ -118,43 +173,63 @@ export async function summarizeWithLlm(
     )
   }
 
-  const assembler = new BlockAssembler()
-  const messages: RequestMessage[] = [
-    ...input.messages,
-    deepFreeze({
-      role: 'user',
-      content: [{ type: 'text', text: COMPACTION_INSTRUCTION }],
-    }),
-  ]
-  const options: GenerateOptions = {
-    provider: target.provider,
-    model: target.model,
-    messages,
-    toolHistory: agent.session.toolHistory(),
-    ...input.tools === undefined ? {} : { tools: [...input.tools] },
-    maxTokens: config.maxTokens,
-    sessionId: agent.session.id,
-    purpose: 'compaction',
-    ...signal === undefined ? {} : { signal },
-  }
-  for await (const chunk of ctx.llm.stream(options)) assembler.push(chunk)
-  const error = finishError(assembler.finish)
-  if (error !== undefined) throw error
+  let currentMessages: readonly Message[] = input.messages
+  for (let ptlAttempt = 0; ptlAttempt <= MAX_PTL_RETRIES; ptlAttempt += 1) {
+    const assembler = new BlockAssembler()
+    const messages: RequestMessage[] = [
+      ...currentMessages,
+      deepFreeze({
+        role: 'user',
+        content: [{ type: 'text', text: COMPACTION_INSTRUCTION }],
+      }),
+    ]
+    const options: GenerateOptions = {
+      provider: target.provider,
+      model: target.model,
+      messages,
+      toolHistory: agent.session.toolHistory(),
+      ...input.tools === undefined ? {} : { tools: [...input.tools] },
+      maxTokens: config.maxTokens,
+      sessionId: agent.session.id,
+      purpose: 'compaction',
+      ...signal === undefined ? {} : { signal },
+    }
+    try {
+      for await (const chunk of ctx.llm.stream(options)) assembler.push(chunk)
+      const error = finishError(assembler.finish)
+      if (error !== undefined) throw error
+    } catch (error: unknown) {
+      if (signal?.aborted !== true && isContextWindowError(error) && ptlAttempt < MAX_PTL_RETRIES) {
+        const trimmed = trimOldestMessageGroups(currentMessages, PTL_TRIM_RATIO)
+        if (trimmed !== null) {
+          ctx.logger.warn(
+            `compaction summarization hit context window limit (attempt ${ptlAttempt + 1}/${MAX_PTL_RETRIES}); `
+            + `trimming oldest message groups (${currentMessages.length} -> ${trimmed.length} messages)`,
+          )
+          currentMessages = trimmed
+          continue
+        }
+      }
+      throw error
+    }
 
-  const rawOutput = assembler.blocks()
-  const summary = summaryText(rawOutput)
-  if (!summary.some(block => block.text.trim().length > 0)) {
-    throw new Error('summarization produced no text summary content')
+    const rawOutput = assembler.blocks()
+    const summary = summaryText(rawOutput)
+    if (!summary.some(block => block.text.trim().length > 0)) {
+      throw new Error('summarization produced no text summary content')
+    }
+    return {
+      summary,
+      rawOutput,
+      llmStreamCall: true,
+      provider: options.provider,
+      model: options.model,
+      maxTokens: config.maxTokens,
+      ...(assembler.usage === undefined ? {} : { usage: assembler.usage }),
+    }
   }
-  return {
-    summary,
-    rawOutput,
-    llmStreamCall: true,
-    provider: options.provider,
-    model: options.model,
-    maxTokens: config.maxTokens,
-    ...(assembler.usage === undefined ? {} : { usage: assembler.usage }),
-  }
+  /* v8 ignore next -- loop always returns or throws */
+  throw new Error('compaction summarization exceeded PTL retry limit')
 }
 
 /**

@@ -23,6 +23,7 @@ import z from '@deepseek-ai/schemastery'
 import { isAbsolute, sep } from 'node:path'
 import { defineTool, TOOL_ABORTED, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import type { GenericCallView, TerminalCallView, ToolDefinition, ToolEnvironmentTarget, ToolExecution, ToolResult, ToolResultView } from '@deepseek-ai/dsh-tools'
+import AgentRegistry from '@deepseek-ai/dsh-agent'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { JobId, JobRegistry, JobSpec, JobView } from '@deepseek-ai/dsh-jobs'
 import type {} from '@deepseek-ai/dsh-user-approval'
@@ -428,14 +429,38 @@ export function apply(ctx: Context, config: Config = {}): void {
         return settled
       }
       let view: JobView
+      const bgAbort = new AbortController()
+      let bgReason: 'user' | 'turn_abort' | undefined
+      const offBg = registry.onBackgroundRequested(attached.id, (reason) => {
+        bgReason = reason
+        bgAbort.abort(new Error(`background requested: ${reason}`))
+      })
+      const waitSignal = AbortSignal.any([exec.signal, bgAbort.signal])
       try {
-        view = await registry.wait(attached.id, timeoutMs, owner, exec.signal)
+        view = await registry.wait(attached.id, timeoutMs, owner, waitSignal)
       } catch {
+        const preserveBackground = bgReason !== undefined
+          || (exec.signal.aborted && AgentRegistry.isBackgroundPreservingAbort(exec.signal.reason))
+        if (preserveBackground && attached.process() !== undefined) {
+          const read = registry.read(attached.id, owner)
+          return {
+            kind: 'promoted' as const,
+            promotionReason: bgReason ?? ('turn_abort' as const),
+            cwd: spec.workdir,
+            jobId: attached.id,
+            timeoutMs,
+            output: renderJobRead(
+              ringDelta(read.chunks), read.lossy, read.job.output.spillPaths ?? [], attached.process()?.sandbox, escalationModes,
+            ),
+          }
+        }
         // A wait on the caller's own live job rejects only for the caller's
         // abort: the model's call is over, so the command goes with it, as
         // under the deadline kill.
         await stop('tool call aborted')
         throw toolAborted()
+      } finally {
+        offBg()
       }
       if ((view.status === 'running' || view.status === 'stopping') && attached.process() === undefined) {
         // The wait expired while preparation still ran: nothing is running
@@ -534,6 +559,7 @@ export function apply(ctx: Context, config: Config = {}): void {
               additionalProperties: false,
               properties: {
                 kind: { type: 'string', required: true, const: 'promoted' },
+                promotionReason: { type: 'string', enum: ['timeout', 'turn_abort', 'user'] },
                 cwd: { type: 'string', required: true },
                 jobId: { type: 'string', required: true },
                 timeoutMs: { type: 'number', required: true },

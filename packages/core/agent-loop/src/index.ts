@@ -249,6 +249,13 @@ export interface Config {
    * omission defaults to {@link DEFAULT_MAX_PARALLEL_TOOL_CALLS}.
    */
   maxParallelToolCalls: Volatile<number>
+  /** Start concurrency-safe tool calls while the model stream is still open (default true). */
+  enableStreamingToolExecution: Volatile<boolean>
+  /**
+   * Maximum automatic continuation attempts when a step finishes with `max-tokens`
+   * (default 0 to preserve strict stop-on-truncation unless enabled).
+   */
+  maxOutputTokensRecoveryAttempts: Volatile<number>
   /** Agents created or resumed at plugin startup; a resumed agent records its configured route as the Session's model selection. */
   agents: (AgentOptions & {
     /** Stable config label used in logs and as the fresh combined-id prefix. */
@@ -285,8 +292,15 @@ export class AgentLoop extends Service implements AgentFactory {
   static inject = ['agents', 'sessions', 'llm', 'tools', 'systemPrompt', 'sessionProjections', 'sessionData']
 
   /** Runtime schema for declarative agents. */
-  static Config: z<{ agents?: Config['agents']; maxParallelToolCalls?: number }, Config> = z.object({
+  static Config: z<{
+    agents?: Config['agents']
+    maxParallelToolCalls?: number
+    enableStreamingToolExecution?: boolean
+    maxOutputTokensRecoveryAttempts?: number
+  }, Config> = z.object({
     maxParallelToolCalls: z.number().step(1).min(1).default(DEFAULT_MAX_PARALLEL_TOOL_CALLS).volatile(),
+    enableStreamingToolExecution: z.boolean().default(false).volatile(),
+    maxOutputTokensRecoveryAttempts: z.number().step(1).min(0).max(10).default(0).volatile(),
     agents: z.array(z.object({
       id: z.string().required(),
       sessionId: z.string().min(1),
@@ -296,8 +310,17 @@ export class AgentLoop extends Service implements AgentFactory {
       maxTokens: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER),
       cwd: z.string(),
       resumeSessionId: z.string(),
+      systemPromptSnapshot: z.boolean(),
+      freezeTools: z.boolean(),
+      maxOutputTokensRecoveryAttempts: z.number().step(1).min(0).max(10),
+      enableStreamingToolExecution: z.boolean(),
     })).default([]),
-  }) as z<{ agents?: Config['agents']; maxParallelToolCalls?: number }, Config>
+  }) as z<{
+    agents?: Config['agents']
+    maxParallelToolCalls?: number
+    enableStreamingToolExecution?: boolean
+    maxOutputTokensRecoveryAttempts?: number
+  }, Config>
 
   /** Validated configuration owned by the agent-loop service. */
   readonly config: Config
@@ -313,6 +336,8 @@ export class AgentLoop extends Service implements AgentFactory {
     this.config = {
       agents: applyLauncherIdentities(config.agents, ctx.get(CONFIGURED_AGENT_IDENTITIES_KEY)),
       maxParallelToolCalls: config.maxParallelToolCalls,
+      enableStreamingToolExecution: config.enableStreamingToolExecution,
+      maxOutputTokensRecoveryAttempts: config.maxOutputTokensRecoveryAttempts,
     }
     validateConfiguredAgents(this.config.agents)
     this.ownership = new FactoryOwnership(ctx.fiber)
