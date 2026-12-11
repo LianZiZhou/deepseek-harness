@@ -254,6 +254,25 @@ paths = [
   "snapshots/sdk/subagent-dsh-sdk-dynamic-route/**",
 ]
 
+[[topic]]
+id = "claude-code-parity"
+title = "Claude Code parity: streaming tool execution, compaction breakers, Team gates, hooks and background supervisor"
+paths = [
+  "packages/compaction/compaction-basic/{src,tests}/**",
+  "packages/compaction/compaction-tool-result-pruner/{src,tests}/**",
+  "packages/core/tools/src/{batch,error-codes,events,index,pipeline,streaming-batch}.ts",
+  "packages/core/tools/tests/phase1-pipeline-enhancements.spec.ts",
+  "packages/experimental/auto-review/{src,tests}/**",
+  "packages/experimental/hook-protocol/src/merge.ts",
+  "packages/experimental/{hooks-claude-code,prompt-suggestion,tool-use-summary,turn-summary}/**",
+  "packages/jobs/bg-supervisor/**",
+  "packages/jobs/jobs/src/index.ts",
+  "packages/mcp/mcp-client/src/connection.ts",
+  "packages/shell/tool-bash/{src,tests}/**",
+  "packages/subagent/subagent/src/{index,manager,types}.ts",
+  "packages/team/agent-team/{src,tests}/**",
+]
+
 # --- Shared wiring: registration points several topics touch. Kept last and small. ---
 
 [[topic]]
