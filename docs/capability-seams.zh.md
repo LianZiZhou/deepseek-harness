@@ -177,6 +177,7 @@ flowchart LR
   svc_jobController["ctx.jobController<br/>Host job Remote controller"]
   pkg_api_settings_controller["api-settings-controller"]
   svc_credentialsController["ctx.credentialsController<br/>Host credential-surface Remote controller"]
+  svc_authorizationController["ctx.authorizationController<br/>Host sign-in Remote controller"]
   svc_modelController["ctx.modelController<br/>Host model catalog and default"]
   svc_settingsController["ctx.settingsController<br/>Host settings-surface Remote controller"]
   svc_workspaceFiles["ctx.workspaceFiles<br/>Host workspace file Remote service"]
@@ -251,6 +252,12 @@ flowchart LR
   svc_sessionTitle["ctx.sessionTitle<br/>Log-backed session titles"]
   pkg_session_title_first_prompt_llm["session-title-first-prompt-llm"]
   pkg_session_title_all_prompts_llm["session-title-all-prompts-llm"]
+  pkg_prompt_suggestion["prompt-suggestion"]
+  svc_promptSuggestion["ctx.promptSuggestion<br/>Experimental next-prompt suggestions"]
+  pkg_tool_use_summary["tool-use-summary"]
+  svc_toolUseSummary["ctx.toolUseSummary<br/>Experimental tool batch summaries"]
+  pkg_turn_summary["turn-summary"]
+  svc_turnSummary["ctx.turnSummary<br/>Experimental post-turn summaries"]
   pkg_system_prompt["system-prompt"]
   svc_systemPrompt["ctx.systemPrompt<br/>System prompt assembly registry"]
   pkg_tools["tools"]
@@ -266,6 +273,8 @@ flowchart LR
   svc_planMode["ctx.planMode<br/>Plan collaboration state"]
   pkg_agent_preset_registry["agent-preset-registry"]
   svc_agentPresets["ctx.agentPresets<br/>Per-session agent composition"]
+  pkg_prompt_presets["prompt-presets"]
+  svc_promptPresets["ctx.promptPresets<br/>User-owned system-prompt overrides"]
   pkg_commands["commands"]
   svc_commands["ctx.commands<br/>Human command registry"]
   svc_sessionProjections["ctx.sessionProjections<br/>Session projection units"]
@@ -402,6 +411,7 @@ flowchart LR
   pkg_api_remote_access --> svc_remoteAccess
   pkg_api_session_controller --> svc_sessionController
   pkg_api_session_controller --> svc_sessionSkillCatalog
+  pkg_api_settings_controller --> svc_authorizationController
   pkg_api_settings_controller --> svc_credentialsController
   pkg_api_settings_controller --> svc_modelController
   pkg_api_settings_controller --> svc_settingsController
@@ -518,6 +528,8 @@ flowchart LR
   pkg_plugin_market --> svc_pluginMarket
   pkg_plugin_package_inventory_deepseek --> svc_deepseekLlmApiExtensions
   pkg_plugin_recommendations --> svc_pluginRecommendations
+  pkg_prompt_presets --> svc_promptPresets
+  pkg_prompt_suggestion --> svc_promptSuggestion
   pkg_ptc_runtime --> svc_ptcRuntime
   pkg_ptc_runtime_node --> svc_ptcRuntime
   pkg_pwsh_local --> svc_shell
@@ -581,7 +593,9 @@ flowchart LR
   pkg_token_meter --> svc_tokenMeter
   pkg_tool_exec_host --> svc_toolExecHosts
   pkg_tool_subagent --> svc_subagentModelSelection
+  pkg_tool_use_summary --> svc_toolUseSummary
   pkg_tools --> svc_tools
+  pkg_turn_summary --> svc_turnSummary
   pkg_typert_registry --> svc_typert
   pkg_upstream_skills --> svc_upstreamSkills
   pkg_user_approval --> svc_approval
@@ -868,6 +882,7 @@ flowchart LR
 | `ctx.sessionSkillCatalog` | `core` | [`api-session-controller`](../packages/api/session-controller) | - | - | - | 在不激活冷 Agent 的前提下列出 Session 组合中允许用户调用的 skill。 |
 | `ctx.jobController` | `core` | [`api-job-controller`](../packages/api/job-controller) | - | - | - | 经生成的 Remote namespace 流式发送一个后台任务的观测 record；名册仍在会话控制流上。 |
 | `ctx.credentialsController` | `core` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | 把凭据引用 seam 投影到生成的 Remote namespace：批量扇出、视图投影与拒绝映射都在这里，而不在 seam Definition 上。 |
+| `ctx.authorizationController` | `core` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | 把授权 seam 投影到生成的 Remote namespace：一次调用横跨整段对话，无状态页面所需的 attempt 与 prompt 标识也在这里，而不在 seam Definition 上。 |
 | `ctx.modelController` | `service` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | 列出可用模型，并在登录后初始化账号默认模型。 |
 | `ctx.settingsController` | `core` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | 把用户设置 seam 投影到生成的 Remote namespace：读取一律脱敏，所有拒绝在这里分类，而不在 seam Definition 上。 |
 | `ctx.workspaceFiles` | `core` | [`api-workspace-files`](../packages/api/workspace-files) | - | - | - | 为会话工作区根内的文件提供 stat、分页文本、字节窗口、目录列举与变更流，经 lstat、包含关系与 stat 重检限定。 |
@@ -900,11 +915,15 @@ flowchart LR
 | `ctx.fileReferences` | `seam` | [`file-reference`](../packages/context/file-reference) | [`file-reference-local`](../packages/context/file-reference-local) | - | - | 该接口返回 Agent cwd 内仅含路径的补全候选，并自己持有 `fileReferences` Remote 命名空间；提供方因此只需负责命名空间访问与排序，既不读取文件内容，也不必额外添加传输适配器。 |
 | `ctx.sessionReferenceResolver` | `core` | [`session-reference`](../packages/context/session-reference) | - | - | - | 将当前表层中有界的对话快照投影为持久但不可信的消息上下文；Host 适配器负责提及语法。 |
 | `ctx.sessionTitle` | `seam` | [`session-title`](../packages/session/session-title) | [`session-title-first-prompt-llm`](../packages/session/session-title-first-prompt-llm), [`session-title-all-prompts-llm`](../packages/experimental/session-title-all-prompts-llm) | - | - | 负责确定性回退、最新标题折叠区，以及唯一的可选异步提供方注册。 |
+| `ctx.promptSuggestion` | `service` | [`prompt-suggestion`](../packages/experimental/prompt-suggestion) | - | - | - | 在提示缓存仍然有效时，于一轮结束后准备一条建议的下一条用户提示，受无人值守、退避和连续未使用次数限制。 |
+| `ctx.toolUseSummary` | `service` | [`tool-use-summary`](../packages/experimental/tool-use-summary) | - | - | - | 每批工具调用后生成并持久化简短摘要，并按 Session 汇总记录。 |
+| `ctx.turnSummary` | `service` | [`turn-summary`](../packages/experimental/turn-summary) | - | - | - | 每轮结束后生成并持久化一份以最新为准的摘要。 |
 | `ctx.systemPrompt` | `core` | [`system-prompt`](../packages/core/system-prompt) | - | [`agent-loop`](../packages/core/agent-loop), [`tools`](../packages/core/tools), [`tool-fs`](../packages/fs/tool-fs), [`tool-terminal`](../packages/experimental/tool-terminal), [`tool-web`](../packages/web/tool-web) | - | 为每个步骤收集提示词各部分和面向模型的工具 schema。 |
 | `ctx.tools` | `core` | [`tools`](../packages/core/tools) | - | [`agent-loop`](../packages/core/agent-loop), [`tool-ask-user`](../packages/interaction/tool-ask-user), [`tool-bash`](../packages/shell/tool-bash), [`tool-cordis`](../packages/extensions/tool-cordis), [`tool-fs`](../packages/fs/tool-fs), [`tool-terminal`](../packages/experimental/tool-terminal), [`tool-skill`](../packages/skill/tool-skill), [`tool-subagent`](../packages/subagent/tool-subagent), [`tool-todo`](../packages/todo/tool-todo), [`tool-web`](../packages/web/tool-web) | - | 注册能力，并把每个作用域看到的注册项交给该作用域选中的根注册表。原生与 PTC 根注册表提供面向模型的条目；`ctx.tools.execute()` 通过处理工具策略和分发的共享流水线运行原始调用批次。 |
 | `ctx.userQuestions` | `seam` | [`user-questions`](../packages/interaction/user-questions) | - | [`tool-ask-user`](../packages/interaction/tool-ask-user) | - | UI 前端提供当前生效的人工回答提供方；tool-ask-user 在提供方无关的 ask() promise 上暂停工具调用。 |
 | `ctx.planMode` | `core` | [`plan-mode`](../packages/plan/plan-mode) | - | - | - | 折叠已记录的计划／模式状态，在轮次边界刷新用户选择，渲染由部署方拥有的指导信息，注册 /plan，并在状态转换期间保持计划退出 schema 稳定。 |
 | `ctx.agentPresets` | `core` | [`agent-preset-registry`](../packages/preset/agent-preset-registry) | - | - | - | 立即挂载 YAML 声明的 preset 版本，把 Agent 和冷读取绑定到作用域内的贡献，并保留已替换的版本，直到最后一个使用者释放它。 |
+| `ctx.promptPresets` | `core` | [`prompt-presets`](../packages/preset/prompt-presets) | - | - | - | 以条目自身的 volatile Config 保存具名规则栈，并安装提示词注册表唯一的最终覆盖，因此会话所选的预设在所有其他贡献之后、在 complete 小节恢复之后决定提示词。 |
 | `ctx.commands` | `core` | [`commands`](../packages/interaction/commands) | - | - | - | 插件注册直接面向人的命令，而不会把调用发送给模型。 |
 | `ctx.sessionProjections` | `core` | [`session-projection`](../packages/session/session-projection) | - | [`api-session-controller`](../packages/api/session-controller), [`tool-todo`](../packages/todo/tool-todo), [`session-title`](../packages/session/session-title) | - | 领域注册状态驱动的折叠单元，其状态在 sessionData 上；视图阶段把状态映射为客户端视图，Session 控制器提供基线并推送变化的值。 |
 | `ctx.sessionProjectionCache` | `core` | [`session-projection-cache`](../packages/session/session-projection-cache) | - | [`session-data-persisted`](../packages/session/session-data-persisted) | - | 按 Session 持久化已注册状态的 checkpoint（节流 + turn/end/detach 强制点），并提供经身份校验的行供读打开恢复、零 I/O 读取解码。 |

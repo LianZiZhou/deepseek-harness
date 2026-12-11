@@ -89,14 +89,16 @@ A **step** is one model request plus the tools it calls. A **turn** is zero or m
 ```text
 turn/start
   claim next-step input plus one queued message
-  snapshot model selection; capture ToolStep; assemble sections + ToolStep schemas
-  -> agent/pre-step; project runtime context at fallback
-                                     reject | enter(messages, startsRequestSeries?)
-     reject, or a first enter rewritten empty -> close the turn with no step
+  snapshot Session model selection; capture ToolStep; assemble sections + ToolStep schemas
+  -> agent/pre-step (fallback projects runtime context after agent/admit-context)
+     reject -> close turn
+     enter(messages, startsRequestSeries?) -> agent/admit-messages
+     empty first batch -> close turn unless resume() opened it
      step/start
      agent/request -> prepareCall (cancellation commits neither system nor users)
-     commit system/message updates; rebuild the system head after compaction
-     append entered messages as user/message; reconcile retained runtime context
+     refresh runtime context -> agent/admit-context -> project reminder
+     commit system/message updates, rebuilding the head after compaction
+     append admitted user/message batch once, reconcile retained runtime context
      log request/header and request/context as needed
      derive and freeze model history from the log
      stream the bound prepared call -> llm/stream -> agent/assistant-stream start
@@ -115,11 +117,11 @@ Creation, resume, and fork go through `ctx.agents`, which delegates to the loop'
 
 Injected context waits for a wake. The `inbox` projection tracks queues and [claims for unopened steps](../packages/core/agent-loop/README.md#returned-input) across Agent lifetimes.
 
-Before assembly, the loop captures Session model selection and the Agent's [`ToolStep`](subsystems/tools.md#tool-registries-roots-and-model-steps); retries retain both; omitted reasoning effort uses adapter defaults. System assembly captures live source values and lifecycle with committed Session admissions, fixing whether to append updates or rebuild the full prompt. `agent/pre-step` listeners accept, rewrite, or reject claimed messages; a rejected or empty first claim closes a durable turn without a step. An enter decision may set `startsRequestSeries`: the loop logs a fresh `request/header` (reason `series`, or `change` with `startsSeries: true` when the envelope also changed). Wrapping listeners preserve it with `{ ...decision, messages }`.
+Before assembly, the loop captures Session model selection in `AssembleContext.modelSelection` and `agent/pre-step.modelSelection`, and the Agent's [`ToolStep`](subsystems/tools.md#tool-registries-roots-and-model-steps). Retries retain both. Omitted reasoning effort uses adapter defaults. Assembly captures system section values and lifecycle. Any registered prompt preset finalizer runs before `systemUpdates()` derives writes from the finalized sections and committed Session admissions.
 
-After acceptance and `step/start`, the deprecated `agent/request` hook adjusts controls without changing provider, model, or effort selection; `prepareCall()` binds the adapter. Cancellation during either phase commits neither system candidates nor accepted users. Every attempt refreshes runtime facts and derives history; the first commits both.
+`agent/pre-step` listeners can accept, rewrite, or reject claimed messages. After `agent/admit-messages`, a resumed turn can request logged history with an empty batch. Wrapping an enter decision with `{ ...decision, messages }` preserves `startsRequestSeries`, which requests a fresh `request/header` (`series`, or `change` with `startsSeries: true` for a changed envelope). After attachment, surface replacements and image-offload decisions start a series even on the first resumed pre-step. Unchanged resume continues it.
 
-Retries retain their assembly and `ToolStep`; later source changes wait for the next assembly. Surface replacements and image-offload decisions start a new request series; unchanged resume continues it. Each attempt appends the assembly’s `systemUpdates()` writes; at the first attempt after a logged compaction summary, including a retry, they clear retained system additions and replace the initial system node with the captured instructions through ordinary `system/message` events. [Agent-loop](../packages/core/agent-loop/README.md#understand-the-implementation) owns request and retry timing.
+After `step/start`, the deprecated `agent/request` hook adjusts controls while preserving provider, model, and effort. `prepareCall()` binds the adapter. Each attempt appends the returned `system/message` writes before new user messages. After a logged compaction summary, the next attempt, including a retry, clears retained system additions and replaces the initial system node with the captured instructions. Retries reuse the assembly and `ToolStep` without repeating `agent/pre-step` or user admission. [Agent-loop](../packages/core/agent-loop/README.md#understand-the-implementation) owns request and retry timing.
 
 The loop sends immutable requests with live cancellation and reuses freeze evidence for frozen identities; [agent-loop](../packages/core/agent-loop/README.md) owns construction and cancellation causes.
 
@@ -131,13 +133,13 @@ Details: the [sequence diagram](agent-lifecycle.md), the [tool pipeline](tool-ex
 
 The session log is the source of the context the model sees. `deriveMessages()` projects model history from it. Each `assistant/message` embeds the exact compact timed stream that produced its assembled content; `assistant/attempt` retains settled failed, retried, cancelled, and stream-error attempts without adding model history. Fork, resume, transcripts, telemetry, and persistence all derive from these durable settlements, while live UI incrementality comes from `agent/assistant-stream`; a hard process loss before settlement leaves no durable attempt stream ([decision](../.agents/notes/implemented/architecture/2026-09-01-v2-embedded-assistant-streams.md)).
 
-Session consumers know only the current logical format. Header-only `stat` and `list` rescan each Session directory, select its numerically highest canonical generation, and translate a supported historical header without loading events or publishing a successor. A stored-session `open` selects that same generation, refuses a future version, or decodes and composes the static adjacent migration chain once before returning validated current logical events. A read open uses that in-memory result without publishing a successor; a write open first encodes, verifies, and exclusively publishes the final version-named successor beside the unchanged source. Ordinary repair of an unsealed interrupted tail remains a handle consumer responsibility; migration inserts a missing interrupted `turn/end` only for the bounded released restart already sealed by a later `turn/start`. JSONL v0 uses `session.jsonl[.zstd]`, v1 and later use lowercase `session.vN.jsonl[.zstd]`, and committed generation paths are never renamed, replaced, or deleted. The JSONL provider owns physical framing, compression, generation selection, and exclusive publication, while each adjacent migration package owns exactly one `vN -> vN+1` step ([decision](../.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.md)).
+Session consumers know only the current logical format. Header-only `stat` and `list` rescan each Session directory, select its numerically highest canonical generation, and translate a supported historical header without loading events or publishing a successor. A stored-session `open` selects that same generation, refuses a future version, or decodes and composes the static adjacent migration chain once before returning validated current logical events. A read open uses that in-memory result without publishing a successor; a write open first encodes, verifies, and exclusively publishes the final version-named successor beside the unchanged source. Ordinary repair of an unsealed interrupted tail remains a handle consumer responsibility; migration inserts a missing interrupted `turn/end` only for the bounded released restart already sealed by a later `turn/start`. JSONL v0 uses `session.jsonl[.zstd]`, v1 and later use lowercase `session.vN.jsonl[.zstd]`, and committed generation paths are never renamed or deleted; only an explicit [in-place rewrite](../.agents/notes/implemented/architecture/2026-10-17-in-place-session-rewrite.md) replaces one. The JSONL provider owns physical framing, compression, generation selection, and exclusive publication, while each adjacent migration package owns exactly one `vN -> vN+1` step ([decision](../.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.md)).
 
 **Model-visible means logged.** Every model request must be reconstructable from the log. New model-visible inputs require session events. Plugins changing existing message content register [pure message projections](subsystems/session.md#plugin-owned-message-projections); detached readers supply the same definitions explicitly. Tool changes are capability-independent; [Session tool history](../packages/core/session/README.md) supplies provider declarations.
 
 **Projection seam.** `dsh-session-projection` owns `ctx.sessionProjections`: registered units fold committed events; carriers read selected client views through `getProjections()`. Domain services await registration, retain private handles, and expose business methods ([registration lifecycle](../packages/session/session-projection/README.md)). `AgentRegistry` exposes turn and step state through `turnBoundaryOf(session)`. `AgentLoop` owns `modelSelection` and inbox state ([loop lifecycle](../packages/core/agent-loop/README.md)).
 
-[Working directories](subsystems/working-directory.md) supply user context and execution paths without changing original project identity, sandbox write roots, or existing process directories.
+Changing the Session [working directory](subsystems/working-directory.md) moves the relative-path base and `workspace-write` root, not project identity or running processes’ working directories.
 
 ## Capability seams
 
@@ -170,7 +172,7 @@ New behavior attaches to a documented extension point. Changing the loop itself 
 | Add durable session state | extend `SessionEventMap`; render and replay from the log |
 | Generate session titles | register the sole `ctx.sessionTitle` provider |
 | Manage a same-session objective | use `ctx.goals`; continue through `agent/*` |
-| Fork at a turn boundary | `ctx.agents.create({ sessionId, source, inheritedEventCount, meta: { isSeeded: true } })` stores the supplied parent prefix and child events before publication |
+| Fork at any event | `ctx.agents.create({ sessionId, seed, parentSource, inheritedEventCount, meta: { isSeeded: true } })` stores the supplied parent prefix and child events before agent-loop publication |
 | Store sessions in a new backend | implement `SessionPersistence` (`create`/`open`/`stat`/`list`/`export`) over the shared handle scaffolding |
 | Scope a registration to one agent | use that agent's `agent.ctx` |
 

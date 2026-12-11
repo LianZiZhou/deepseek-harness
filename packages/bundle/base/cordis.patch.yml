@@ -139,6 +139,13 @@
     - id: llm-pi-ai
       name: '@deepseek-ai/dsh-llm-pi-ai'
 
+    # The Z.AI GLM Coding Plan browser sign-in, contributed as a second login
+    # method on the pi-ai `zai` route beside the key prompt pi-ai ships. It adds
+    # a method, never a route: the picker gains no model until someone signs in
+    # and the Models page supplies the `zai` profile.
+    - id: llm-zai-coding-plan
+      name: '@deepseek-ai/dsh-llm-zai-coding-plan'
+
     - id: session-persistence-jsonl
       name: '@deepseek-ai/dsh-session-persistence-jsonl'
       config:
@@ -341,6 +348,11 @@
 
     - id: commands
       name: '@deepseek-ai/dsh-commands'
+
+    # Human `/continue`: resume an interrupted turn without a new message. Global,
+    # so every agent of every front door that dispatches commands gets it.
+    - id: command-continue
+      name: '@deepseek-ai/dsh-command-continue'
 
     - id: command-feedback
       name: '@deepseek-ai/dsh-command-feedback'
@@ -555,6 +567,30 @@
       name: '@deepseek-ai/dsh-system-prompt'
       config:
         personaPrefix: ''
+
+    # Switches and replacement text for the context injected into model
+    # requests: notices such as the model-switch notice, and the named sections
+    # of the runtime-context snapshot. Every field is volatile and edited from
+    # the Context injections settings page. This fork sends no model-switch
+    # notice by default.
+    - id: context-injections
+      name: '@deepseek-ai/dsh-context-injections'
+      config:
+        modelSwitchEnabled: false
+
+    # User-owned system-prompt overrides, beside the registry they override.
+    # Presets live in the user settings document; a session picks one at any
+    # point and the next step renders under it. The shipped `default` is empty,
+    # so nothing changes for anyone until a person stores a preset and picks it.
+    - id: prompt-presets
+      name: '@deepseek-ai/dsh-prompt-presets'
+      config:
+        default: ''
+        # A replacement prompt is prose, and prose in a CJK script costs three
+        # UTF-8 bytes per character, so the package default of 16384 stops at
+        # roughly 5000 characters of it. This is the bound on how much text one
+        # rule may carry, not a cost the harness pays per step.
+        maxTextBytes: 65536
 
     # Registers the Agent factory; application plugins and clients create Agents
     # through ctx.agents.

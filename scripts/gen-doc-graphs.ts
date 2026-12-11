@@ -555,6 +555,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Projects the credential-reference seam onto the generated Remote namespace: batch fan-out, view projection, and refusal mapping live here, not on the seam Definition.',
   },
   {
+    key: 'authorizationController',
+    pkg: 'api-settings-controller',
+    title: 'Host sign-in Remote controller',
+    mode: 'core',
+    note: 'Projects the authorization seam onto the generated Remote namespace: one call spans the whole conversation, and the attempt and prompt identity a stateless page needs lives here, not on the seam Definition.',
+  },
+  {
     key: 'modelController',
     pkg: 'api-settings-controller',
     title: 'Host model catalog and default',
@@ -812,6 +819,27 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns the deterministic fallback, latest-title fold, and sole optional asynchronous provider registration.',
   },
   {
+    key: 'promptSuggestion',
+    pkg: 'prompt-suggestion',
+    title: 'Experimental next-prompt suggestions',
+    mode: 'service',
+    note: 'Arms one suggested next user prompt after a turn while the prompt cache is warm, with unattended, backoff and unused-streak gates.',
+  },
+  {
+    key: 'toolUseSummary',
+    pkg: 'tool-use-summary',
+    title: 'Experimental tool batch summaries',
+    mode: 'service',
+    note: 'Generates and persists a short summary after each tool batch and folds the records per Session.',
+  },
+  {
+    key: 'turnSummary',
+    pkg: 'turn-summary',
+    title: 'Experimental post-turn summaries',
+    mode: 'service',
+    note: 'Generates and persists a latest-wins summary after each turn.',
+  },
+  {
     key: 'systemPrompt',
     pkg: 'system-prompt',
     title: 'System prompt assembly registry',
@@ -848,6 +876,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Per-session agent composition',
     mode: 'core',
     note: 'Eagerly mounts YAML-declared preset revisions, binds Agents and cold readers to scoped contributions, and retains retired revisions until their last user releases them.',
+  },
+  {
+    key: 'promptPresets',
+    pkg: 'prompt-presets',
+    title: 'User-owned system-prompt overrides',
+    mode: 'core',
+    note: 'Keeps named rule stacks as volatile entry Config and installs the single final override of the prompt registry, so the preset a session selected decides the prompt after every other contribution and after a complete section is restored.',
   },
   {
     key: 'commands',

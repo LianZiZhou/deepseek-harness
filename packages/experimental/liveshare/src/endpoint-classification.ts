@@ -103,6 +103,21 @@ export const VIEWER_ENDPOINT_CLASSES = {
   // No reader role names these, so the conservative class is owner-only. A share's method policy
   // decides whether one installed plugin's method reaches its viewers; this table only decides what
   // the core share roles grant.
+  'authorization/list': 'owner-only', // provider sign-in belongs to the share owner's credentials
+  'authorization/begin': 'owner-only', // starts a sign-in that stores owner credentials
+  'authorization/answer': 'owner-only', // answers the owner's sign-in prompt
+  'authorization/decline': 'owner-only', // declines the owner's sign-in prompt
+  'authorization/cancel': 'owner-only', // cancels the owner's sign-in
+  'promptPresets/list': 'owner-only', // the owner's system-prompt presets
+  'promptPresets/create': 'owner-only', // writes an owner preset
+  'promptPresets/update': 'owner-only', // writes an owner preset
+  'promptPresets/deletePreset': 'owner-only', // deletes an owner preset
+  'promptPresets/setDefault': 'owner-only', // changes the owner's default preset
+  'promptPresets/select': 'owner-only', // changes the preset a Session runs
+  'promptPresets/preview': 'owner-only', // renders an owner preset against a Session
+  'session/context': 'owner-only', // may activate a cold Session to read its model context
+  'session/rewrite': 'owner-only', // destructively replaces a Session log
+  'session/resume': 'owner-only', // starts a model request on the owner's Session
   'account/cancelSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getBalance': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getProfile': 'owner-only', // owner account and sign-in; the served page never reads it

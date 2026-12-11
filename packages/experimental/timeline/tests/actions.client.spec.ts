@@ -50,6 +50,7 @@ function fixture(running = false) {
     readAttachment: vi.fn(),
     updateQueue: vi.fn(),
     cancel: vi.fn(),
+    resume: vi.fn(),
     rename: vi.fn(),
     loadOlder: vi.fn(),
     consumeOlder: vi.fn(),

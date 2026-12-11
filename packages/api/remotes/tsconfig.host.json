@@ -45,6 +45,9 @@
       "path": "../../preset/agent-preset-registry"
     },
     {
+      "path": "../../preset/prompt-presets"
+    },
+    {
       "path": "../../extensions/cordis-host-runner"
     },
     {
@@ -70,6 +73,9 @@
     },
     {
       "path": "../workspace-files/tsconfig.host.json"
+    },
+    {
+      "path": "../settings-controller"
     },
     {
       "path": "../workspace-controller/tsconfig.host.json"

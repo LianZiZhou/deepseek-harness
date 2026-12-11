@@ -62,6 +62,8 @@ flowchart LR
   cfg --> plugin_dsh_base_credentials
   plugin_dsh_base_llm_pi_ai["llm-pi-ai<br/>@deepseek-ai/dsh-llm-pi-ai"]
   cfg --> plugin_dsh_base_llm_pi_ai
+  plugin_dsh_base_llm_zai_coding_plan["llm-zai-coding-plan<br/>@deepseek-ai/dsh-llm-zai-coding-plan"]
+  cfg --> plugin_dsh_base_llm_zai_coding_plan
   plugin_dsh_base_session_persistence_jsonl["session-persistence-jsonl<br/>@deepseek-ai/dsh-session-persistence-jsonl"]
   cfg --> plugin_dsh_base_session_persistence_jsonl
   plugin_dsh_base_session_data_persisted["session-data-persisted<br/>@deepseek-ai/dsh-session-data-persisted"]
@@ -132,6 +134,8 @@ flowchart LR
   cfg --> plugin_dsh_base_upstream_skills
   plugin_dsh_base_commands["commands<br/>@deepseek-ai/dsh-commands"]
   cfg --> plugin_dsh_base_commands
+  plugin_dsh_base_command_continue["command-continue<br/>@deepseek-ai/dsh-command-continue"]
+  cfg --> plugin_dsh_base_command_continue
   plugin_dsh_base_command_feedback["command-feedback<br/>@deepseek-ai/dsh-command-feedback"]
   cfg --> plugin_dsh_base_command_feedback
   plugin_dsh_base_goal["goal<br/>@deepseek-ai/dsh-goal"]
@@ -208,6 +212,10 @@ flowchart LR
   cfg --> plugin_dsh_base_tool_registry_ptc
   plugin_dsh_base_system_prompt["system-prompt<br/>@deepseek-ai/dsh-system-prompt"]
   cfg --> plugin_dsh_base_system_prompt
+  plugin_dsh_base_context_injections["context-injections<br/>@deepseek-ai/dsh-context-injections"]
+  cfg --> plugin_dsh_base_context_injections
+  plugin_dsh_base_prompt_presets["prompt-presets<br/>@deepseek-ai/dsh-prompt-presets"]
+  cfg --> plugin_dsh_base_prompt_presets
   plugin_dsh_base_agent_loop["agent-loop<br/>@deepseek-ai/dsh-agent-loop"]
   cfg --> plugin_dsh_base_agent_loop
   plugin_dsh_base_fs_sandbox["fs-sandbox<br/>@deepseek-ai/dsh-fs-sandbox"]
@@ -247,6 +255,7 @@ flowchart LR
 | `deepseek-auth` | `@deepseek-ai/dsh-deepseek-auth` |
 | `credentials` | `@deepseek-ai/dsh-credentials-local` |
 | `llm-pi-ai` | `@deepseek-ai/dsh-llm-pi-ai` |
+| `llm-zai-coding-plan` | `@deepseek-ai/dsh-llm-zai-coding-plan` |
 | `session-persistence-jsonl` | `@deepseek-ai/dsh-session-persistence-jsonl` |
 | `session-data-persisted` | `@deepseek-ai/dsh-session-data-persisted` |
 | `attachment-local` | `@deepseek-ai/dsh-attachment-local` |
@@ -282,6 +291,7 @@ flowchart LR
 | `tool-skill` | `@deepseek-ai/dsh-tool-skill` |
 | `upstream-skills` | `@deepseek-ai/dsh-upstream-skills` |
 | `commands` | `@deepseek-ai/dsh-commands` |
+| `command-continue` | `@deepseek-ai/dsh-command-continue` |
 | `command-feedback` | `@deepseek-ai/dsh-command-feedback` |
 | `goal` | `@deepseek-ai/dsh-goal` |
 | `goal-round-driver` | `@deepseek-ai/dsh-goal-round-driver` |
@@ -320,6 +330,8 @@ flowchart LR
 | `tool-registry-native` | `@deepseek-ai/dsh-tool-registry-native` |
 | `tool-registry-ptc` | `@deepseek-ai/dsh-tool-registry-ptc` |
 | `system-prompt` | `@deepseek-ai/dsh-system-prompt` |
+| `context-injections` | `@deepseek-ai/dsh-context-injections` |
+| `prompt-presets` | `@deepseek-ai/dsh-prompt-presets` |
 | `agent-loop` | `@deepseek-ai/dsh-agent-loop` |
 | `fs-sandbox` | `@deepseek-ai/dsh-fs-sandbox` |
 | `llm-deepseek` | `@deepseek-ai/dsh-llm-deepseek-api-key` |

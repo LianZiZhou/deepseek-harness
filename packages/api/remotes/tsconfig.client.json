@@ -68,6 +68,9 @@
       "path": "../../preset/agent-preset-registry"
     },
     {
+      "path": "../../preset/prompt-presets"
+    },
+    {
       "path": "../../settings/settings"
     },
     {
