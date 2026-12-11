@@ -10,7 +10,7 @@ import UserQuestionService, {
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { createToolResultMessage, createUserMessage, type ToolCallId, type ToolSchema, type UserMessage } from '@deepseek-ai/dsh-llm'
-import { type SessionId, SESSION_FORMAT_VERSION, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
+import { type SessionEvent, type SessionId, SESSION_FORMAT_VERSION, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import { checkpointRowsOf, createDetachedSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
@@ -1022,5 +1022,154 @@ describe('fixed approval presentation', () => {
       ...(kind === 'timed' ? { wait: { callId: brandString<ToolCallId>('call') } } : {}),
     })).rejects.toMatchObject({ code: 'BAD_INTENT', message })
     expect(p.seen).toEqual([])
+  })
+})
+
+describe('user settings', () => {
+  it('reads the wait and subagent settings from the live configuration', async () => {
+    const ctx = new Context()
+    await ctx.plugin(UserQuestionService)
+    expect(ctx.userQuestions.waitTimeout()).toBeUndefined()
+    expect(ctx.userQuestions.subagentQuestionsAllowed()).toBe(false)
+
+    const configured = new Context()
+    await configured.plugin(UserQuestionService, { timeout: -1, allowSubagentQuestions: true })
+    expect(configured.userQuestions.waitTimeout()).toBe(-1)
+    expect(configured.userQuestions.subagentQuestionsAllowed()).toBe(true)
+  })
+
+  it('rejects a wait setting that is neither -1 nor a positive whole number of seconds', async () => {
+    for (const timeout of [0, -2, 1.5, 2_147_484]) {
+      expect(() => UserQuestionService.Config({ timeout })).toThrow()
+    }
+  })
+})
+
+describe('user-questions/timed-out', () => {
+  const timedToolSchema: ToolSchema = {
+    name: 'ask_user_question',
+    description: 'Ask brief questions.',
+    parameters: { type: 'object', properties: { questions: { type: 'array' }, [TIMED_WAIT_PARAMETER]: { type: 'integer' } } },
+  }
+
+  function commit(ctx: Context, agent: Agent, event: SessionEvent): void {
+    ctx.emit('session/event', agent.session, event)
+  }
+
+  function ask(ctx: Context, agent: Agent, callId: ToolCallId, tools: ToolSchema[] = [timedToolSchema]): void {
+    commit(ctx, agent, agent.session.append('request/header', {
+      header: { config: { provider: 'deepseek-official', model: 'deepseek-v4-flash' }, tools }, reason: 'initial',
+    }))
+    commit(ctx, agent, agent.session.append('tool/call', {
+      turn: 1, step: 1, callId, name: 'ask_user_question', arguments: JSON.stringify({ questions: timedQuestions }),
+    }))
+  }
+
+  function result(ctx: Context, agent: Agent, callId: ToolCallId, text: string, error?: { name: string; code: string }): void {
+    commit(ctx, agent, agent.session.append('tool/result', {
+      turn: 1, step: 1,
+      message: createToolResultMessage({ callId, content: [{ type: 'text', text }], isError: error !== undefined }),
+      ...error === undefined ? {} : { error },
+    }, { surfaceOp: 'append' }))
+  }
+
+  async function observed() {
+    const ctx = await timedContext()
+    const seen: [Agent, ToolCallId][] = []
+    ctx.on('user-questions/timed-out', (agent, callId) => { seen.push([agent, callId]) })
+    return { ctx, seen }
+  }
+
+  it('fires once when a committed pending result continues a timed call', async () => {
+    const { ctx, seen } = await observed()
+    const agent = await liveAgent('timed-out-root')
+    ctx.agents.enter(agent)
+    ask(ctx, agent, timedCallId)
+
+    result(ctx, agent, timedCallId, JSON.stringify({ pending: true, callId: timedCallId }))
+
+    expect(seen).toEqual([[agent, timedCallId]])
+    await ctx.fiber.dispose()
+  })
+
+  it('fires for a pending PTC sub-call', async () => {
+    const { ctx, seen } = await observed()
+    const agent = await liveAgent('timed-out-ptc')
+    ctx.agents.enter(agent)
+    const subCallId = brandString<ToolCallId>('run_1:ptc:1')
+
+    commit(ctx, agent, agent.session.append('tool/ptc-dispatch', {
+      rootCallId: brandString<ToolCallId>('run_1'), parentCallId: brandString<ToolCallId>('run_1'), subCallId,
+      name: 'ask_user_question', arguments: { questions: timedQuestions }, isError: false,
+      content: [{ type: 'text', text: JSON.stringify({ pending: true, callId: subCallId }) }],
+    }))
+    commit(ctx, agent, agent.session.append('tool/ptc-dispatch', {
+      rootCallId: brandString<ToolCallId>('run_1'), parentCallId: brandString<ToolCallId>('run_1'),
+      subCallId: brandString<ToolCallId>('run_1:ptc:2'),
+      name: 'ask_user_question', arguments: { questions: timedQuestions }, isError: true,
+      content: [{ type: 'text', text: JSON.stringify({ pending: true }) }],
+    }))
+
+    expect(seen).toEqual([[agent, subCallId]])
+    await ctx.fiber.dispose()
+  })
+
+  it('stays silent for answers, resume repair, untracked calls, and other tools', async () => {
+    const { ctx, seen } = await observed()
+    const agent = await liveAgent('timed-out-silent')
+    ctx.agents.enter(agent)
+    const answered = brandString<ToolCallId>('ask-answered')
+    const repaired = brandString<ToolCallId>('ask-repaired')
+    ask(ctx, agent, answered)
+    result(ctx, agent, answered, JSON.stringify({ answers: [{ id: 'scope', selected: ['Tool only'] }] }))
+    ask(ctx, agent, repaired)
+    result(ctx, agent, repaired, 'The tool call was interrupted after it was recorded.', { name: 'SessionFormatError', code: TOOL_OUTCOME_UNKNOWN })
+    result(ctx, agent, brandString<ToolCallId>('other-tool'), JSON.stringify({ pending: true }))
+    const legacy = brandString<ToolCallId>('ask-legacy')
+    ask(ctx, agent, legacy, [{ ...timedToolSchema, parameters: { type: 'object', properties: { questions: { type: 'array' } } } }])
+    result(ctx, agent, legacy, JSON.stringify({ pending: true, callId: legacy }))
+
+    expect(seen).toEqual([])
+    await ctx.fiber.dispose()
+  })
+
+  it('skips a Session whose Agent is not live and a composition without Session projections', async () => {
+    const { ctx, seen } = await observed()
+    const absent = await liveAgent('timed-out-absent')
+    ask(ctx, absent, timedCallId)
+    result(ctx, absent, timedCallId, JSON.stringify({ pending: true, callId: timedCallId }))
+    expect(seen).toEqual([])
+    await ctx.fiber.dispose()
+
+    const bare = new Context()
+    await bare.plugin(UserQuestionService)
+    const bareSeen = vi.fn()
+    bare.on('user-questions/timed-out', bareSeen)
+    const agent = await liveAgent('timed-out-bare')
+    ask(bare, agent, timedCallId)
+    result(bare, agent, timedCallId, JSON.stringify({ pending: true, callId: timedCallId }))
+    expect(bareSeen).not.toHaveBeenCalled()
+    await bare.fiber.dispose()
+  })
+
+  it('contains a failing listener after the pending result is committed', async () => {
+    const ctx = await timedContext()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const stop = ctx.on('user-questions/timed-out', () => { throw new Error('goal unavailable') })
+    const agent = await liveAgent('timed-out-throws')
+    ctx.agents.enter(agent)
+    ask(ctx, agent, timedCallId)
+
+    expect(() => { result(ctx, agent, timedCallId, JSON.stringify({ pending: true, callId: timedCallId })) }).not.toThrow()
+
+    expect(warn).toHaveBeenCalledWith('user-questions/timed-out listener failed for %s: %s', timedCallId, 'goal unavailable')
+    expect(ctx.userQuestions.answer(agent, timedCallId, { answers: [{ id: 'scope', selected: ['Tool only'] }] })).toBe(true)
+    stop()
+    ctx.on('user-questions/timed-out', () => { throw 'goal unavailable as text' })
+    const later = brandString<ToolCallId>('ask-later')
+    ask(ctx, agent, later)
+    result(ctx, agent, later, JSON.stringify({ pending: true, callId: later }))
+    expect(warn).toHaveBeenLastCalledWith('user-questions/timed-out listener failed for %s: %s', later, 'goal unavailable as text')
+    await ctx.fiber.dispose()
   })
 })

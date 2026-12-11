@@ -237,6 +237,21 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ```ts cordis-catalog
 /**
+ * Read the user's current foreground wait for timed questions.
+ * @returns Seconds to wait, `-1` to wait until the user answers, or
+ *   `undefined` when the user left the wait to the asking tool.
+ */
+waitTimeout(): number | undefined
+
+/**
+ * Read whether the user lets subagent questions reach the delegating agent.
+ * `ask` still refuses a subagent caller either way; the setting only lets an
+ * asking tool deliver the question to the delegating agent instead.
+ * @returns The current `allowSubagentQuestions` setting.
+ */
+subagentQuestionsAllowed(): boolean
+
+/**
  * Answer a continued question. The reply is steered into the agent as a
  * user message whose source names the call; that message is also the
  * record that closes the question in the projection.
@@ -339,6 +354,29 @@ Ask composed answerers for structured user input. Return an answer to claim the 
 ```
 
 Types: [Agent](core.md) · [Scoped](scope.md)
+
+Source: [`packages/interaction/user-questions/src/types.ts`](../../packages/interaction/user-questions/src/types.ts)
+
+<a id="user-questionstimed-out--emit"></a>
+
+#### `user-questions/timed-out` — emit
+
+A timed `ask_user_question` call's foreground wait ended with no answer batch, and its pending result is now durably recorded (the call is `continued`). Emitted once per call, at the commit point of that pending tool result, only when the owning Session's live Agent is known.
+
+```ts cordis-catalog
+/**
+ * A timed `ask_user_question` call's foreground wait ended with no answer batch,
+ * and its pending result is now durably recorded (the call is `continued`).
+ * Emitted once per call, at the commit point of that pending tool result, only
+ * when the owning Session's live Agent is known.
+ * @param agent - live Agent whose Session recorded the pending result.
+ * @param callId - the continued tool call.
+ * @mode emit
+ */
+'user-questions/timed-out'(agent: Agent, callId: ToolCallId): void
+```
+
+Types: [Agent](core.md) · [ToolCallId](core.md)
 
 Source: [`packages/interaction/user-questions/src/types.ts`](../../packages/interaction/user-questions/src/types.ts)
 <!-- END GENERATED cordis-surface -->

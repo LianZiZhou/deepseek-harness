@@ -53,7 +53,7 @@ kind: "package-reference"
 | `scriptPersistence` | `false` | 在 `executionMode: vm-script` 下，为每个所有者复用进程与 context；其他模式下设为 `true` 会在加载时拒绝 |
 | `replScoped` | `persistent-in-memory` 下为 `true`，其他模式下为 `false` | 在 `executionMode: persistent-in-memory` 下，按 scoped REPL 语句执行，每次调用拿到之前顶层绑定的拷贝；设为 `false` 时使用 Node 的 REPL 求值器，其他模式下设为 `true` 会在加载时拒绝 |
 | `disableNodeApi` | `false` | 将程序可见 API 面收敛为 ECMAScript 内建对象、标准定时器、`console`、`inspect`、`Image` 与宿主绑定，拒绝 `import`/`require`，并在 `scoped-repl` 与 `vm-script` 中禁用字符串/Wasm 代码生成（仅作接口面收敛而非安全隔离；OS 文件与进程约束仍由 `sandbox` 负责）；在 `executionMode: per-call` 下设为 `true` 会在加载时拒绝 |
-| `timeoutMs` | `120,000` | 默认经过时间截止，包括嵌套工具与审批等待 |
+| `timeoutMs` | `120,000` | 默认经过时间截止，包括嵌套工具与审批等待，但不包括调用方暂停的用户等待 |
 | `maxTimeoutMs` | `600,000` | 解析器应用的经过时间截止上限 |
 | `maxOutputBytes` | `67,108,864` | 序列化日志与完成值或诊断的合计预算 |
 | `maxOldGenerationSizeMb` | `512` | V8 老生代堆上限，单位 MiB |
@@ -131,7 +131,7 @@ profile 编辑器可从 `@deepseek-ai/dsh-ptc-runtime-node/configuration` 导入
 
 PTC 消费方按 [dsh-tool-registry-ptc](../../core/tool-registry-ptc/README.zh.md) 的说明公开逐次超时与经审批的沙箱选择。运行时只读 `timeout` 描述符向该消费方报告有效默认值与上限。提供方通过 `executionInstructions` 负责求值语法、输出方式和状态保留指引。工具消费者将对应模式的规则附加到面向模型的 schema，不根据 `programFormat` 推断是否保留状态。
 
-省略 `timeoutMs` 使用配置的经过时间默认值；数值请求经过验证并封顶。服务调用方可以显式传入 `timeoutMs: null` 来省略经过时间定时器，工作流适配器即如此；`run_code` 仍只接受正数覆盖值。启用的截止覆盖运行时准备和执行，包括等待嵌套工具或审批的时间。它不是 CPU 计量器。超时结果保留已捕获的输出；在程序提交给就绪进程之前报告 `execution timed out before code started`，提交后报告 `execution timed out during execution`。保留环境中的执行超时或取消会请求协作式撤销。发出停止请求后产生的捕获输出会被丢弃，包括 `catch` 和 `finally` 处理器的捕获输出。收到确认后保留 VM 和变量，包括此前发生的修改。如果执行线程未在 `stopGraceMs` 内确认，或确认失败，宿主终止受管进程范围并等待清理。结果仍为 `timeout` 或 `abort`，并说明变量被保留还是清空；超时消息还会报告经过时间预算。确认终止后，下一次调用创建空环境。清理失败返回 `worker-exit`，并阻止复用，直到宿主释放成功。启动前超时、临时执行停止以及逐次执行成功完成均立即终止受管进程范围。选择结果后、清理前停止计时器，因此调用可能要在执行截止之后等待清理结算才返回。
+省略 `timeoutMs` 使用配置的经过时间默认值；数值请求经过验证并封顶。服务调用方可以显式传入 `timeoutMs: null` 来省略经过时间定时器，工作流适配器即如此；`run_code` 仍只接受正数覆盖值。启用的截止覆盖运行时准备和执行，包括等待嵌套工具或审批的时间；spec 的 `deadlineHold` 被持有期间停止计时。它不是 CPU 计量器。超时结果保留已捕获的输出；在程序提交给就绪进程之前报告 `execution timed out before code started`，提交后报告 `execution timed out during execution`。保留环境中的执行超时或取消会请求协作式撤销。发出停止请求后产生的捕获输出会被丢弃，包括 `catch` 和 `finally` 处理器的捕获输出。收到确认后保留 VM 和变量，包括此前发生的修改。如果执行线程未在 `stopGraceMs` 内确认，或确认失败，宿主终止受管进程范围并等待清理。结果仍为 `timeout` 或 `abort`，并说明变量被保留还是清空；超时消息还会报告经过时间预算。确认终止后，下一次调用创建空环境。清理失败返回 `worker-exit`，并阻止复用，直到宿主释放成功。启动前超时、临时执行停止以及逐次执行成功完成均立即终止受管进程范围。选择结果后、清理前停止计时器，因此调用可能要在执行截止之后等待清理结算才返回。
 
 ### 失败
 

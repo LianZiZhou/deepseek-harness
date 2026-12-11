@@ -69,6 +69,12 @@ interface ToolDefinition extends ToolSchema {
    */
   timeoutMs?: number
   /**
+   * Declares that the body waits for a person to respond, such as a question to the user. An
+   * enclosing program run excludes the time such a nested call is in flight from its elapsed budget,
+   * so the person's own wait setting governs how long the call lasts. Never model-visible.
+   */
+  readonly awaitsUser?: true
+  /**
    * Existing system prompt guidance that `ctx.tools.register()` shows only
    * while the viewing scope's registrations resolve this definition; not for
    * new tools, which describe themselves in their schema. Registries other
@@ -964,6 +970,26 @@ setHosts(registry: ToolRegistry): () => void
 async execute(input: ToolBatchInput): Promise<ToolBatchResult>
 
 /**
+ * Open a streaming tool batch while the assistant response is still streaming,
+ * overlapping concurrency-safe tool execution with remaining model output while
+ * deferring durable log commits until `assistant/message` settles.
+ * @param options - batch ownership, model step, concurrency cap, and turn signal.
+ * @returns a {@link StreamingToolBatch} controller for `addTool`, `finish`, and `discard`.
+ */
+startStreamingBatch(options: StreamingToolBatchOptions): StreamingToolBatch
+
+/**
+ * Dispatch serial `tools/refresh` hooks so dynamic providers (such as MCP
+ * clients or late-loaded plugins) can synchronize newly available tools
+ * before the next step captures its declarations. Skips when `agent.options.freezeTools`
+ * is true, contains listener errors, and returns whether the visible tool set changed.
+ * @param agent - the agent whose tool view is refreshing, or undefined for the unscoped view.
+ * @param signal - cancellation signal bounding any asynchronous refresh work.
+ * @returns true if the visible tool definitions changed during refresh.
+ */
+async refresh(agent: Agent | undefined, signal: AbortSignal): Promise<boolean>
+
+/**
  * Register a monotonic denial in the calling scope.
  * @param guard - evaluated after extensible pre-execute policy by the shared pipeline.
  * @returns the effect disposer that removes this guard.
@@ -978,7 +1004,7 @@ guard(guard: ToolGuard): () => void
 checkGuards(exec: ToolExecution): ToolGuardDenial | undefined
 ```
 
-Types: [ScopeKey](scope.zh.md)
+Types: [Agent](core.zh.md) · [ScopeKey](scope.zh.md)
 
 Source: [`packages/core/tools/src/index.ts`](../../packages/core/tools/src/index.ts)
 
@@ -1036,6 +1062,29 @@ Types: [Scoped](scope.zh.md)
 
 Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
 
+<a id="toolspost-batch--waterfall"></a>
+
+#### `tools/post-batch` — waterfall
+
+Inspect an entire settled tool batch once before the next model request. Listeners may attach context, stop turn continuation, or block with corrective feedback for the next step. When a tool in the batch already concluded the turn, observation still runs while `block` is discarded. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's batches.
+
+```ts cordis-catalog
+/**
+ * Inspect an entire settled tool batch once before the next model request.
+ * Listeners may attach context, stop turn continuation, or block with
+ * corrective feedback for the next step. When a tool in the batch already
+ * concluded the turn, observation still runs while `block` is discarded.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's batches.
+ * @param batch - the ordered settled entries, turn/step metadata, and signal.
+ * @mode waterfall
+ */
+'tools/post-batch'(this: Scoped<ToolsService>, batch: PostToolBatchContext, next: () => Promise<PostToolBatchDecision>): Promise<PostToolBatchDecision>
+```
+
+Types: [Scoped](scope.zh.md)
+
+Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
+
 <a id="toolspost-execute--waterfall"></a>
 
 #### `tools/post-execute` — waterfall
@@ -1065,20 +1114,44 @@ Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/even
 
 #### `tools/pre-execute` — waterfall
 
-Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow; `cancel` selects the canonical pre-dispatch cancellation result, and missing approval support turns `ask` into denial. Async gates must observe `exec.signal`; the registry rechecks cancellation after they settle but never abandons their promise. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's calls.
+Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow; `cancel` selects the canonical pre-dispatch cancellation result, and missing approval support turns `ask` into denial. Listeners returning `allow` or `ask` may include `updatedInput`, which is schema-validated, reserved-key-checked, and re-evaluated against approval and monotonic guards before dispatch. Async gates must observe `exec.signal`; the registry rechecks cancellation after they settle but never abandons their promise. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's calls.
 
 ```ts cordis-catalog
 /**
  * Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow;
  * `cancel` selects the canonical pre-dispatch cancellation result, and missing
- * approval support turns `ask` into denial. Async gates must observe
- * `exec.signal`; the registry rechecks cancellation after they settle but
- * never abandons their promise.
+ * approval support turns `ask` into denial. Listeners returning `allow` or `ask`
+ * may include `updatedInput`, which is schema-validated, reserved-key-checked,
+ * and re-evaluated against approval and monotonic guards before dispatch. Async
+ * gates must observe `exec.signal`; the registry rechecks cancellation after
+ * they settle but never abandons their promise.
  * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's calls.
  * @param exec - the pending call (name, parsed arguments, caller agent).
  * @mode waterfall
  */
 'tools/pre-execute'(this: Scoped<ToolsService>, exec: ToolExecution, next: () => Promise<PreToolDecision>): Promise<PreToolDecision>
+```
+
+Types: [Scoped](scope.zh.md)
+
+Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
+
+<a id="toolsprefetch--emit"></a>
+
+#### `tools/prefetch` — emit
+
+Announce queued follow-up calls in the current batch while an exclusive call is executing, enabling read-only speculative pre-classification (e.g. auto-review). Listeners must remain read-only, respect `payload.signal`, and never mutate session state. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's batches.
+
+```ts cordis-catalog
+/**
+ * Announce queued follow-up calls in the current batch while an exclusive call
+ * is executing, enabling read-only speculative pre-classification (e.g. auto-review).
+ * Listeners must remain read-only, respect `payload.signal`, and never mutate session state.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's batches.
+ * @param payload - the upcoming calls, agent, and batch cancellation signal.
+ * @mode emit
+ */
+'tools/prefetch'(this: Scoped<ToolsService>, payload: ToolsPrefetchPayload): void
 ```
 
 Types: [Scoped](scope.zh.md)
@@ -1111,6 +1184,28 @@ Allow a listener to replace content in the DURABLE LOG COPY of one `run_code` su
 Types: [ContentBlock](llm-streaming.zh.md) · [Scoped](scope.zh.md)
 
 Source: [`packages/core/tool-registry-ptc/src/runtime-types.ts`](../../packages/core/tool-registry-ptc/src/runtime-types.ts)
+
+<a id="toolsrefresh--serial"></a>
+
+#### `tools/refresh` — serial
+
+Refresh dynamic tool providers (such as MCP connections or late-loaded plugins) after a tool batch completes and before the next step captures its declarations. Listeners should respect `payload.signal` and avoid throwing fatal turn errors. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's refreshes.
+
+```ts cordis-catalog
+/**
+ * Refresh dynamic tool providers (such as MCP connections or late-loaded plugins)
+ * after a tool batch completes and before the next step captures its declarations.
+ * Listeners should respect `payload.signal` and avoid throwing fatal turn errors.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's refreshes.
+ * @param payload - the agent and cancellation signal for the refresh boundary.
+ * @mode serial
+ */
+'tools/refresh'(this: Scoped<ToolsService>, payload: ToolsRefreshPayload): Promise<void> | void
+```
+
+Types: [Scoped](scope.zh.md)
+
+Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
 
 <a id="toolsresult--emit"></a>
 

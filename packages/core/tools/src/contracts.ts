@@ -99,6 +99,12 @@ export interface ToolDefinition extends ToolSchema {
    */
   timeoutMs?: number
   /**
+   * Declares that the body waits for a person to respond, such as a question to the user. An
+   * enclosing program run excludes the time such a nested call is in flight from its elapsed budget,
+   * so the person's own wait setting governs how long the call lasts. Never model-visible.
+   */
+  readonly awaitsUser?: true
+  /**
    * Existing system prompt guidance that `ctx.tools.register()` shows only
    * while the viewing scope's registrations resolve this definition; not for
    * new tools, which describe themselves in their schema. Registries other
@@ -152,6 +158,11 @@ export interface ToolDefinition extends ToolSchema {
    * @returns Whether this call may join a parallel group.
    */
   isConcurrencySafe?(args: unknown): boolean
+  /**
+   * Whether `tools/pre-execute` listeners may rewrite this tool's input via `updatedInput`.
+   * Defaults to true; set false for sensitive tools whose inputs may only be allowed or denied.
+   */
+  readonly allowInputRewrite?: boolean
   /**
    * Optional: how to present the PENDING state of one call in a UI, derived from
    * the call's `args` (parsed arguments, `unknown` — the tool validates/narrows
@@ -277,6 +288,8 @@ export interface ToolExecutionInput {
   readonly parent?: ToolCallParent
   /** Required caller-owned cancellation for this invocation. */
   readonly signal: AbortSignal
+  /** Transient batch-sibling metadata supplied by the step batch scheduler. */
+  readonly siblingContext?: ToolBatchSiblingContext
 }
 
 /**
@@ -327,6 +340,26 @@ export interface ToolExecution extends ToolExecutionInput {
    * observers read the same value.
    */
   readonly host?: ToolHostTarget
+  /**
+   * Original frozen model arguments before a `tools/pre-execute` hook rewrote
+   * {@link arguments}; absent when no rewrite occurred.
+   */
+  readonly originalArguments?: unknown
+  /** Optional identifier of the hook or policy that rewrote {@link arguments}. */
+  readonly rewriteSource?: string
+  /**
+   * Transient batch-sibling metadata supplied by the step batch scheduler so
+   * permission reviewers can inspect preceding calls and errors in the same turn.
+   */
+  readonly siblingContext?: ToolBatchSiblingContext
+}
+
+/** Preceding sibling calls and failures within the current assistant step batch. */
+export interface ToolBatchSiblingContext {
+  readonly precedingCalls: readonly { readonly callId: ToolCallId; readonly name: string; readonly arguments: unknown }[]
+  readonly erroredCallIds: ReadonlySet<ToolCallId>
+  readonly batchSize: number
+  readonly indexInBatch: number
 }
 
 /**
@@ -475,14 +508,21 @@ export type ToolExecutionResult = ToolExecutionSuccess | ToolExecutionFailure
  * the canonical cancellation result without presenting a policy denial; `ask`
  * runs only after an approval service returns `allowed-once` and otherwise
  * denies; its `reason` is the audited approval reason and its optional
- * `displayReason` is the localized prompt text. Input rewriting is excluded because arguments are already logged and
- * presented.
+ * `displayReason` is the localized prompt text. `allow` and `ask` may carry a
+ * validated `updatedInput` rewrite, which is schema-checked, reserved-key-guarded,
+ * and re-evaluated against approval and monotonic guards before dispatch.
  */
 export type PreToolDecision =
-  | { kind: 'allow' }
+  | { kind: 'allow'; updatedInput?: JsonValue; rewriteSource?: string }
   | { kind: 'deny'; reason: string; info?: ToolErrorInfo }
   | { kind: 'cancel' }
-  | { kind: 'ask'; reason?: string; displayReason?: { readonly en: string; readonly [locale: string]: string } }
+  | {
+    kind: 'ask'
+    reason?: string
+    displayReason?: { readonly en: string; readonly [locale: string]: string }
+    updatedInput?: JsonValue
+    rewriteSource?: string
+  }
 
 /**
  * Post-dispatch decision: accept, replace one projection, attach context for the
@@ -493,6 +533,51 @@ export type PostToolDecision =
   | { kind: 'accept'; content?: ContentBlock[]; value?: never; additionalContexts?: UserMessage[] }
   | { kind: 'accept'; value: JsonValue; content?: never; additionalContexts?: UserMessage[] }
   | { kind: 'block'; feedback: ContentBlock[]; info?: ToolErrorInfo; additionalContexts?: UserMessage[] }
+
+/** One committed tool call and its settled result in a completed step batch. */
+export interface PostToolBatchEntry {
+  readonly exec: Readonly<ToolExecution>
+  readonly result: Readonly<ToolExecutionResult>
+}
+
+/** Batch context handed to `tools/post-batch` listeners after all calls in a step settle. */
+export interface PostToolBatchContext {
+  readonly agent?: Agent
+  readonly turn?: number
+  readonly step?: number
+  readonly entries: readonly PostToolBatchEntry[]
+  /** Whether a tool in the batch already concluded the turn. */
+  readonly concluded: boolean
+  readonly signal: AbortSignal
+}
+
+/** Decision returned by `tools/post-batch` after inspecting the entire settled batch. */
+export type PostToolBatchDecision =
+  | { kind: 'continue'; additionalContexts?: UserMessage[] }
+  | { kind: 'stop'; reason?: string; additionalContexts?: UserMessage[] }
+  | { kind: 'block'; feedback: UserMessage[]; additionalContexts?: UserMessage[] }
+
+/** Payload handed to `tools/refresh` serial listeners between steps. */
+export interface ToolsRefreshPayload {
+  readonly agent?: Agent
+  readonly signal: AbortSignal
+}
+
+/** One upcoming batch call announced for read-only speculative pre-classification (#3). */
+export interface ToolPrefetchCall {
+  readonly callId: ToolCallId
+  readonly name: string
+  readonly arguments: unknown
+  readonly rawArguments: string
+  readonly siblingContext: ToolBatchSiblingContext
+}
+
+/** Payload emitted on `tools/prefetch` when an exclusive tool starts running with queued follow-up calls. */
+export interface ToolsPrefetchPayload {
+  readonly agent?: Agent
+  readonly calls: readonly ToolPrefetchCall[]
+  readonly signal: AbortSignal
+}
 
 /**
  * Per-scope filter over inherited tools: global and ancestor registrations,

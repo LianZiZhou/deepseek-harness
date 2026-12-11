@@ -5,6 +5,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, ToolArgsError, ToolContextUnavailableError, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { TIMED_WAIT_PARAMETER } from '@deepseek-ai/dsh-user-questions'
+import { forwardedResultSchema, forwardToDelegator, type ToolQuestion } from './forward.ts'
 import type {
   AskUserQuestionAnswer, AskUserQuestionRequestEvent,
 } from '@deepseek-ai/dsh-user-questions/types'
@@ -14,6 +15,22 @@ function validateTimeout(timeout: number): number {
     throw new ToolArgsError(['timeout must be -1 or a positive integer up to 2147483 seconds'])
   }
   return timeout
+}
+
+/**
+ * Combine the model's requested wait with the user's setting. A user setting
+ * of `-1` always waits until the user answers; a positive user setting is the
+ * longest wait, which a shorter positive request may reduce; with no user
+ * setting, the request or the row default applies unchanged.
+ * @param requested - Validated model argument, or `undefined` when omitted.
+ * @param rowDefault - Validated Cordis row default.
+ * @param user - User setting from `ctx.userQuestions`, or `undefined`.
+ * @returns Wait seconds, or `-1` to wait until the user answers.
+ */
+export function effectiveTimeout(requested: number | undefined, rowDefault: number, user: number | undefined): number {
+  if (user === undefined) return requested ?? rowDefault
+  if (user === -1) return -1
+  return requested !== undefined && requested !== -1 && requested < user ? requested : user
 }
 
 function validateQuestionIds(questions: readonly { readonly id: string }[]): void {
@@ -44,14 +61,6 @@ const pendingNotice = 'No answer batch arrived before the timeout. This is pendi
   + 'Continue useful independent work. The user can still answer; their reply will be a user message '
   + 'identified as answer_to_pending_question with this callId and the original questions. '
   + 'Do not treat this as permission.'
-
-interface ToolQuestion {
-  readonly id: string
-  readonly question: string
-  readonly header?: string
-  readonly options?: { readonly label: string; readonly description?: string }[]
-  readonly multi_select?: boolean
-}
 
 interface ToolAnswerResult {
   readonly answers: {
@@ -189,13 +198,18 @@ export function registerTimedAskUser(ctx: Context, timeout = 120): void {
               },
             },
           },
+          forwardedResultSchema,
         ],
       },
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
     },
+    awaitsUser: true,
     async execute(args, exec) {
-      const timeout = validateTimeout(args.timeout ?? defaultTimeout)
+      const requested = args.timeout === undefined ? undefined : validateTimeout(args.timeout)
       validateQuestionIds(args.questions)
+      const forwarded = await forwardToDelegator(ctx, args.questions, exec)
+      if (forwarded !== undefined) return forwarded
+      const timeout = effectiveTimeout(requested, defaultTimeout, ctx.userQuestions.waitTimeout())
       const request = questionRequest(args.questions, exec)
       if (timeout !== -1) {
         if (exec.agent === undefined) throw new ToolContextUnavailableError('timed questions require a live agent')
