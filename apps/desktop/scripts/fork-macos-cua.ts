@@ -8,6 +8,7 @@ import { notarizeMacOS } from './notarize-macos.mjs'
 import { verifyMacOSNotarizedApplication, verifyMacOSRuntimeCode } from './verify-macos-signature.mjs'
 
 const executable = 'dsh-cua-native'
+const companion = 'Contents/Helpers/dsh-app-cast-helper'
 const releaseId = 'com.deepseek.harness.computer-use'
 
 function applications(providerRoot: string) {
@@ -28,9 +29,14 @@ function applications(providerRoot: string) {
       const actual = execFileSync('/usr/bin/plutil', ['-extract', key, 'raw', '-n', '-o', '-', plist], { encoding: 'utf8' })
       if (actual !== value) throw new Error(`CUA ${name} requires ${key}=${value}`)
     }
+    const expectedSlice = arch === 'x64' ? 'x86_64' : 'arm64'
     const binary = join(application, 'Contents/MacOS', executable)
     const slice = execFileSync('/usr/bin/lipo', ['-archs', binary], { encoding: 'utf8' }).trim()
-    if (slice !== (arch === 'x64' ? 'x86_64' : 'arm64')) throw new Error(`CUA ${name} has Mach-O architecture ${slice}`)
+    if (slice !== expectedSlice) throw new Error(`CUA ${name} has Mach-O architecture ${slice}`)
+    const companionBinary = join(application, companion)
+    if (!lstatSync(companionBinary).isFile()) throw new Error(`CUA ${name} requires a physical companion at ${companion}`)
+    const companionSlice = execFileSync('/usr/bin/lipo', ['-archs', companionBinary], { encoding: 'utf8' }).trim()
+    if (companionSlice !== expectedSlice) throw new Error(`CUA ${name} companion has Mach-O architecture ${companionSlice}`)
     return { name, application }
   })
 }
@@ -42,7 +48,10 @@ function applications(providerRoot: string) {
  */
 export function verifyForkCuaApplications(providerRoot: string, environment: NodeJS.ProcessEnv): void {
   const signing = resolveMacOSSigningEnvironment(environment)
-  for (const { application } of applications(providerRoot)) verifyMacOSNotarizedApplication(application, signing)
+  for (const { application } of applications(providerRoot)) {
+    verifyMacOSRuntimeCode(join(application, companion), signing)
+    verifyMacOSNotarizedApplication(application, signing)
+  }
 }
 
 /**
@@ -67,6 +76,10 @@ export async function signForkCuaApplications(providerRoot: string, environment:
       const directory = join(signed, name)
       const copy = join(directory, 'staged', CUA_APPLICATION)
       cpSync(application, copy, { recursive: true })
+      const companionBinary = join(copy, companion)
+      execFileSync('/usr/bin/codesign', ['--force', '--sign', `Developer ID Application: ${signing.signingIdentity}`,
+        '--keychain', keychain, '--options', 'runtime', '--timestamp', companionBinary])
+      verifyMacOSRuntimeCode(companionBinary, signing)
       execFileSync('/usr/bin/codesign', ['--force', '--sign', `Developer ID Application: ${signing.signingIdentity}`,
         '--keychain', keychain, '--identifier', releaseId, '--options', 'runtime', '--timestamp', copy])
       verifyMacOSRuntimeCode(copy, signing)

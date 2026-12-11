@@ -43,12 +43,16 @@ function fixture() {
   const directories = CUA_ARCHITECTURES.map((arch) => {
     const directory = join(provider, 'native/bin', `darwin-${arch}`)
     const application = join(directory, 'input', CUA_APPLICATION)
-    for (const name of ['MacOS', 'Resources']) mkdirSync(join(application, 'Contents', name), { recursive: true })
+    for (const name of ['MacOS', 'Helpers', 'Resources']) mkdirSync(join(application, 'Contents', name), { recursive: true })
     const info = new URL('../../../packages/experimental/cua-macos/native/Info.plist', import.meta.url)
     cpSync(info, join(application, 'Contents/Info.plist'))
     writeFileSync(join(application, 'Contents/Resources/DSHComputerUse.icns'), 'icon')
-    execFileSync('/usr/bin/clang', ['-target', `${arch === 'x64' ? 'x86_64' : arch}-apple-macos14`,
+    const target = `${arch === 'x64' ? 'x86_64' : arch}-apple-macos14`
+    execFileSync('/usr/bin/clang', ['-target', target,
       '-x', 'c', '-', '-o', join(application, 'Contents/MacOS/dsh-cua-native')], { input: 'int main(void) { return 0; }' })
+    execFileSync('/usr/bin/clang', ['-target', target,
+      '-x', 'c', '-', '-o', join(application, 'Contents/Helpers/dsh-app-cast-helper')], { input: 'int main(void) { return 0; }' })
+    execFileSync('/usr/bin/codesign', ['--sign', '-', '--options', 'runtime', '--timestamp=none', join(application, 'Contents/Helpers/dsh-app-cast-helper')])
     execFileSync('/usr/bin/codesign', ['--sign', '-', '--options', 'runtime', '--timestamp=none', application])
     sealCuaApplication(directory, application)
     return directory
@@ -72,10 +76,18 @@ describe.skipIf(process.platform !== 'darwin')('fork updater Computer Use signin
       expect(readFileSync(join(app, 'Contents/CodeResources'), 'utf8')).toBe('stapled ticket')
     })
     await signForkCuaApplications(f.provider, environment)
-    expect(codesign).toHaveBeenCalledTimes(2)
-    for (const [args] of codesign.mock.calls) {
-      expect(args).toEqual(['--force', '--sign', `Developer ID Application: ${signer.signingIdentity}`,
-        '--keychain', environment.CSC_KEYCHAIN, '--identifier', 'com.deepseek.harness.computer-use', '--options', 'runtime', '--timestamp', expect.stringContaining(CUA_APPLICATION)])
+    expect(codesign).toHaveBeenCalledTimes(4)
+    for (let index = 0; index < 2; index++) {
+      expect(codesign.mock.calls[index * 2]?.[0]).toEqual([
+        '--force', '--sign', `Developer ID Application: ${signer.signingIdentity}`,
+        '--keychain', environment.CSC_KEYCHAIN, '--options', 'runtime', '--timestamp',
+        expect.stringContaining('Contents/Helpers/dsh-app-cast-helper'),
+      ])
+      expect(codesign.mock.calls[index * 2 + 1]?.[0]).toEqual([
+        '--force', '--sign', `Developer ID Application: ${signer.signingIdentity}`,
+        '--keychain', environment.CSC_KEYCHAIN, '--identifier', 'com.deepseek.harness.computer-use', '--options', 'runtime', '--timestamp',
+        expect.stringContaining(CUA_APPLICATION),
+      ])
     }
     for (const [index, receipt] of f.receipts().entries()) expect(receipt.bundle).not.toBe(before[index]!.bundle)
     const archive = join(f.root, 'provider.zip')
@@ -112,7 +124,7 @@ describe.skipIf(process.platform !== 'darwin')('fork updater Computer Use signin
     const f = fixture()
     const original = f.receipts()
     const failure = new Error(stage)
-    if (stage === 'signature') vi.mocked(verifyMacOSRuntimeCode).mockImplementationOnce(() => {}).mockImplementationOnce(() => { throw failure })
+    if (stage === 'signature') vi.mocked(verifyMacOSRuntimeCode).mockImplementationOnce(() => {}).mockImplementationOnce(() => {}).mockImplementationOnce(() => { throw failure })
     if (stage === 'notary') vi.mocked(notarizeMacOS).mockResolvedValueOnce().mockRejectedValueOnce(failure)
     if (stage === 'Gatekeeper') vi.mocked(verifyMacOSNotarizedApplication).mockImplementationOnce(() => {}).mockImplementationOnce(() => { throw failure })
     vi.mocked(notarizeMacOS).mockImplementation(async ({ appPath }) => { writeFileSync(join(appPath, 'Contents/CodeResources'), 'ticket') })

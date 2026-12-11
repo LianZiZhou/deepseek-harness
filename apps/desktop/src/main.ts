@@ -2,7 +2,7 @@
 
 import { installFileActions } from './file-actions.ts'
 import { configurationFailure, channelSaveFailure, configurationMessage } from './update-configuration.ts'
-import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-ai/dsh-client-ui-settings-general/types'
+import type { DesktopChannelState, DesktopChannelChangeResult, DesktopUpdateChannel } from '@deepseek-ai/dsh-client-ui-settings-general/types'
 import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update-settings.ts'
 import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
@@ -727,15 +727,22 @@ async function main(): Promise<void> {
   }
 
   const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
-  const defaultChannel = typeof manifest === 'object' && manifest !== null
-    && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable'
-  const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), defaultChannel)
+  const forkUpdates = typeof manifest === 'object' && manifest !== null
+    && 'dshDesktopAutoUpdateEnv' in manifest && manifest.dshDesktopAutoUpdateEnv === 'fork'
+  const availableChannels: readonly DesktopUpdateChannel[] | undefined = forkUpdates ? ['stable', 'nightly'] : undefined
+  const defaultChannel: DesktopUpdateChannel = forkUpdates
+    ? (typeof manifest === 'object' && manifest !== null
+      && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'nightly' ? 'nightly' : 'stable')
+    : (typeof manifest === 'object' && manifest !== null
+      && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable')
+  const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), defaultChannel, availableChannels)
   const initialChannel = await channelSettings.load()
   let configVersion: DesktopUpdateConfigVersion = initialChannel.kind === 'ready' ? initialChannel.configVersion : '0'
   channelState = {
     channel: initialChannel.kind === 'ready' ? initialChannel.channel : null,
-    unlocked: initialChannel.kind === 'ready' ? initialChannel.unlocked : false,
+    unlocked: initialChannel.kind === 'ready' ? initialChannel.unlocked : forkUpdates,
     changing: false,
+    ...(availableChannels === undefined ? {} : { availableChannels }),
     ...(initialChannel.kind === 'error' ? { error: configurationFailure(initialChannel.error) } : {}),
   }
   const updateChannel = initialChannel.kind === 'ready' ? initialChannel.channel : 'stable'
@@ -806,12 +813,13 @@ async function main(): Promise<void> {
 
   if (initialChannel.kind === 'error') updates.suspendConfiguration(initialChannel.error.path)
   const publishChannel = (state: DesktopChannelState): DesktopChannelState => {
-    channelState = state
+    const next: DesktopChannelState = availableChannels === undefined ? state : { ...state, availableChannels }
+    channelState = next
     for (const window of BrowserWindow.getAllWindows()) {
-      window.webContents.send(DESKTOP_IPC.updatesChannelChanged, state)
+      window.webContents.send(DESKTOP_IPC.updatesChannelChanged, next)
       window.webContents.send(DESKTOP_IPC.updatesPresentation, updatePresentation(updates.state))
     }
-    return state
+    return next
   }
 
   const updateSchedule = new DesktopUpdateSchedule(updates, resolveDesktopUpdateScheduleConfig(process.env))
@@ -953,7 +961,9 @@ async function main(): Promise<void> {
   })
   let channelRequests = 0
   const changeChannel = async (channel: unknown, unlock: boolean): Promise<DesktopChannelChangeResult> => {
-    if (!isDesktopUpdateChannel(channel)) throw new Error('desktop update: unsupported channel')
+    if (!isDesktopUpdateChannel(channel) || (availableChannels !== undefined && !availableChannels.includes(channel))) {
+      throw new Error('desktop update: unsupported channel')
+    }
     if (channelState === undefined) throw new Error('desktop update: settings are not initialized')
     if (channel === 'nightly' && !channelState.unlocked && !unlock) {
       throw new Error('desktop update: nightly requires explicit confirmation')

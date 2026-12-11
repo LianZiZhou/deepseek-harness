@@ -48,6 +48,7 @@ it.each(['win32', 'linux'] as const)('packages an explicitly selected unsigned f
   if (platform === 'linux') expect(config.appId).toBe('com.deepseek.dsh')
   expect(config.publish).toEqual([{ provider: 'generic', url: forkUrl, channel: 'stable' }])
   expect(config.extraMetadata).toHaveProperty('dshDesktopUpdateChannel', 'stable')
+  expect(config.extraMetadata).toHaveProperty('dshDesktopAutoUpdateEnv', 'fork')
   expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
   expect(() => {
     validateDesktopPackageEnvironment({ ...env, DSH_DESKTOP_UPDATE_CHANNEL: 'latest' }, { platform, arch: 'x64' }, { unsigned: true })
@@ -70,7 +71,9 @@ it.each([
     { ...unsigned, ...macSigning, DSH_DESKTOP_UNSIGNED: '0' })
   expect(signed.directories?.app).toBe(shell)
   expect(signed.publish).toEqual([{ provider: 'generic', url: forkUrl, channel }])
-  expect(signed.extraMetadata).toMatchObject({ dshDesktopAppId: 'com.deepseek.dsh', dshDesktopUpdateChannel: channel, version })
+  expect(signed.extraMetadata).toMatchObject({
+    dshDesktopAppId: 'com.deepseek.dsh', dshDesktopUpdateChannel: channel, dshDesktopAutoUpdateEnv: 'fork', version,
+  })
   expect(signed.mac).toMatchObject({ target: ['dmg', 'zip'], identity: macSigning.DSH_DESKTOP_MACOS_SIGNING_IDENTITY })
   expect(signed.dmg).toMatchObject({ sign: true })
 })
