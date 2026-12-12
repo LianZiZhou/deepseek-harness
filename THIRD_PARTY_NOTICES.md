@@ -199,6 +199,7 @@ pnpm applies local patches to the following packages at install time, so shipped
 - `@deepseek-ai/libreoffice-kit@0.2.5` — [`patches/@deepseek-ai__libreoffice-kit@0.2.5.patch`](patches/@deepseek-ai__libreoffice-kit@0.2.5.patch)
 - `@botiverse/oar@0.67.0` — [`patches/@botiverse__oar@0.67.0.patch`](patches/@botiverse__oar@0.67.0.patch)
 - `@earendil-works/pi-ai@1.9.0` — [`patches/@earendil-works__pi-ai@1.9.0.patch`](patches/@earendil-works__pi-ai@1.9.0.patch)
+- `@earendil-works/pi-ai@1.10.0` — [`patches/@earendil-works__pi-ai@1.9.0.patch`](patches/@earendil-works__pi-ai@1.9.0.patch)
 - `@electron/osx-sign@1.3.3` — [`patches/@electron__osx-sign@1.3.3.patch`](patches/@electron__osx-sign@1.3.3.patch)
 - `@fortune-sheet/core@1.0.4` — [`patches/@fortune-sheet__core@1.0.4.patch`](patches/@fortune-sheet__core@1.0.4.patch)
 - `@fortune-sheet/react@1.0.4` — [`patches/@fortune-sheet__react@1.0.4.patch`](patches/@fortune-sheet__react@1.0.4.patch)
