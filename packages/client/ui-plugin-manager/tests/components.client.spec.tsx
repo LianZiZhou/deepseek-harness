@@ -89,6 +89,7 @@ const READY: PluginManagerState = {
   install: IDLE_INSTALL,
   versions: {},
   update: null,
+  legacyPlugins: null,
   confirm: null,
   highlight: null,
 }
@@ -146,6 +147,7 @@ function renderTab(
     confirm: vi.fn(),
     cancelConfirm: vi.fn(),
     setRowEnabled: vi.fn(),
+    setLegacyPlugins: vi.fn(),
     dismissNotice: vi.fn(),
     checkVersions: vi.fn(),
     ensureVersions: vi.fn(),
@@ -1090,6 +1092,22 @@ describe('PluginManagerPage', () => {
     expect(screen.getByText(description)).toBeTruthy()
     fireEvent.click(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'Computer Use') }))
     expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith('@deepseek-ai/dsh-cua-bundle', true)
+  })
+
+  it('offers the legacy plugin compatibility switch on the experimental plugins page and asks for a restart once it changes', () => {
+    const { actions, set } = renderTab({
+      legacyPlugins: { enabled: false, started: false },
+      packages: [pkg({ name: '@deepseek-ai/dsh-cua-bundle', enabled: false, optional: true, installed: false, meta: { title: 'Computer Use' } })],
+    })
+    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
+    expect(screen.getByText(en.legacyPluginsDescription)).toBeTruthy()
+    expect(screen.queryByText(en.legacyPluginsRestart)).toBeNull()
+    fireEvent.click(screen.getByRole('switch', { name: en.legacyPluginsTitle }))
+    expect(actions.setLegacyPlugins).toHaveBeenCalledExactlyOnceWith(true)
+    set({ legacyPlugins: { enabled: true, started: false } })
+    expect(screen.getByText(en.legacyPluginsRestart)).toBeTruthy()
+    set({ busy: ['setting:legacy-plugins'] })
+    expect(screen.getByRole('switch', { name: en.legacyPluginsTitle }).hasAttribute('disabled')).toBe(true)
   })
 
   it.each([

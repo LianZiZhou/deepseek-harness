@@ -56,7 +56,7 @@ export function bundleBusy(state: PluginManagerState, packageName: string): bool
 }
 
 /** The action a failed notice names. */
-export type FailedAction = 'enable' | 'disable' | 'uninstall' | 'rowEnable' | 'rowDisable'
+export type FailedAction = 'enable' | 'disable' | 'uninstall' | 'rowEnable' | 'rowDisable' | 'legacyPlugins'
 
 /** What the last action left to say, shown as a toast; `seq` tells one showing from the next. */
 export type ManagerNotice =
@@ -433,6 +433,12 @@ export interface PluginManagerState {
   /** Version checks by package name; a package never checked has no entry. */
   readonly versions: Readonly<Record<string, VersionCheck>>
   readonly update: UpdateState | null
+  /**
+   * The profile's legacy plugin compatibility switch: `enabled` as saved, and `started` as first read while this page
+   * lived, which is what the running profile started with unless it changed elsewhere. `null` until read or when the
+   * Host does not answer.
+   */
+  readonly legacyPlugins: { readonly enabled: boolean; readonly started: boolean } | null
 }
 
 /** The registration-side face the tab's slot entry injects. */
@@ -507,6 +513,8 @@ export interface PluginManagerFace {
   cancelConfirm: () => void
   /** Switch one of a bundle's rows on or off in the profile's user layer. */
   setRowEnabled: (entryId: PluginEntryId, enabled: boolean) => void
+  /** Save the legacy plugin compatibility switch; the next profile startup applies it. */
+  setLegacyPlugins: (enabled: boolean) => void
   dismissNotice: () => void
   /** Ask the Host for a registry package's newer versions, again when asked again. */
   checkVersions: (packageName: string) => void
@@ -578,6 +586,9 @@ function settledRuns(runs: readonly InstallRun[], exitCode: number | null): read
 export function rowKey(entryId: string): string {
   return `row:${entryId}`
 }
+
+/** The key the legacy plugin compatibility switch occupies in the busy list while it is saved. */
+export const LEGACY_PLUGINS_KEY = 'setting:legacy-plugins'
 
 /**
  * One bundle as the page shows it: its rows joined with the Host's entries.
@@ -725,7 +736,7 @@ export class PluginManagerController {
     this.details = new BundleDetailController(ctx, () => document.baseURI)
     this.store = createSnapshotStore<PluginManagerState>({
       status: 'idle', refreshStatus: 'idle', refreshProgress: null, packages: [], busy: [], notice: null,
-      install: IDLE_INSTALL, confirm: null, highlight: null, versions: {}, update: null,
+      install: IDLE_INSTALL, confirm: null, highlight: null, versions: {}, update: null, legacyPlugins: null,
     })
   }
 
@@ -892,6 +903,12 @@ export class PluginManagerController {
           const result = await this.ctx.remote.pluginManager.setPluginEnabled(entryId, enabled)
           this.applied(result, entryId)
           if (result.ok && (result.value.application === 'applied' || result.value.application === 'restart-required')) this.trackToggle(entryId, enabled, true)
+        })
+      },
+      setLegacyPlugins: (enabled) => {
+        void this.run(LEGACY_PLUGINS_KEY, { action: 'legacyPlugins' }, async () => {
+          const answer = await this.ctx.remote.pluginManager.setLegacyPlugins(enabled, true)
+          if (!answer.ok) throw new RemoteAnswerError(answer.error.message)
         })
       },
       dismissNotice: () => { this.patch({ notice: null }) },
@@ -1164,9 +1181,10 @@ export class PluginManagerController {
         this.rerun = false
         const generation = ++this.generation
         if (this.getSnapshot().status === 'idle') this.patch({ status: 'loading' })
-        const [bundles, plugins] = await Promise.all([
+        const [bundles, plugins, legacy] = await Promise.all([
           this.ctx.remote.pluginManager.listBundles({}),
           this.ctx.remote.pluginManager.listPlugins(),
+          this.ctx.remote.pluginManager.getLegacyPlugins(),
         ])
         if (generation !== this.generation) return
         if (!bundles.ok || !plugins.ok) {
@@ -1187,6 +1205,9 @@ export class PluginManagerController {
           status: 'ready',
           refreshStatus: this.getSnapshot().refreshStatus === 'refreshing' ? 'refreshing' : 'idle',
           packages: sortPackages(bundles.value.map(bundle => packageView(bundle, plugins.value))),
+          legacyPlugins: legacy.ok
+            ? { enabled: legacy.value.enabled, started: this.getSnapshot().legacyPlugins?.started ?? legacy.value.enabled }
+            : null,
         })
         this.dropStaleVersions()
       } while (this.shouldRerun())

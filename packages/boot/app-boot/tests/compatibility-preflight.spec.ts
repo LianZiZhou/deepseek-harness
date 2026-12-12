@@ -8,7 +8,7 @@ import { parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-in
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
-  PROFILE_COMPATIBILITY_FILENAME, PluginPackages, boot, createRuntimeResolution, getDshRuntimeVersion,
+  PROFILE_COMPATIBILITY_FILENAME, PROFILE_LEGACY_PLUGINS_FILENAME, PluginPackages, boot, createRuntimeResolution, getDshRuntimeVersion,
   loadProfileDirectory, prepareProfileEntries, prepareProfilePatches, recomposeProfile, type ProfileContext,
 } from '../src/index.ts'
 
@@ -99,6 +99,13 @@ it('admits the same plugin only for its exact version and the running runtime', 
   otherRuntime.plugin('denied-plugin', { peer: '^9.0.0' })
   otherRuntime.exemptions({ 'denied-plugin@1.0.0': ['9.9.9'] })
   expect(await otherRuntime.run(insert('denied-plugin'))).toEqual([])
+})
+
+it('admits every incompatible plugin while legacy plugin compatibility is on', async () => {
+  const f = fixture()
+  f.plugin('denied-plugin', { peer: '^9.0.0' })
+  writeFileSync(join(f.dir, PROFILE_LEGACY_PLUGINS_FILENAME), JSON.stringify({ allowIncompatible: true }))
+  expect(await f.run(insert('denied-plugin'))).toEqual(['import:denied-plugin', 'apply:denied-plugin'])
 })
 
 const denialSpecifiers: Array<[string, (name: string, dir: string) => string]> = [
