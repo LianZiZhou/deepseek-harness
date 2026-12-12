@@ -34,7 +34,7 @@ import type { PluginHeaderLayoutFace } from './header-scroll.ts'
 import { rowConfigKey, type OfficialItem, type SettingsSectionItem } from './config-ledger.ts'
 import { INSTALL_GIT_EXAMPLE, INSTALL_PATH_EXAMPLE, type PluginManagerLocaleKey } from './locales.ts'
 import {
-  bundleBusy, asksMirror, githubRecoveryRegistry, isInstallPending, offeredRegistries, rowKey, updateCandidate,
+  bundleBusy, asksMirror, githubRecoveryRegistry, isInstallPending, LEGACY_PLUGINS_KEY, offeredRegistries, rowKey, updateCandidate,
   type InstallInputError, type InstallState, type InstallSubject, type PackageRow, type PackageView,
   type PluginManagerFace, type PluginManagerState, type RegistryChoice, type VersionCheck,
 } from './manager-store.ts'
@@ -493,6 +493,43 @@ function CardHead({ title, t, onOpen, icon, tags, description, end }: {
       </div>
       {end === undefined ? null : <div className={css.cardEnd}>{end}</div>}
     </div>
+  )
+}
+
+/**
+ * The legacy plugin compatibility switch on the More page. A saved value that differs from the one the running
+ * profile started with asks for a restart.
+ */
+function LegacyPluginsCard({ setting, t, busy, onSetEnabled }: {
+  readonly setting: NonNullable<PluginManagerState['legacyPlugins']>
+  readonly t: Translate
+  readonly busy: boolean
+  readonly onSetEnabled: (enabled: boolean) => void
+}): ReactNode {
+  const descriptionId = useId()
+  const title = t('legacyPluginsTitle')
+  return (
+    <li className={css.card} data-plugin-setting="legacy-plugins">
+      <div className={css.cardHead}>
+        <span className={css.cardIcon} aria-hidden="true"><PluginArtworkDefault size={CARD_ARTWORK_SIZE} /></span>
+        <div className={css.cardMain}>
+          <div className={css.titleRow}><span className={css.cardTitle}>{title}</span></div>
+          <span className={css.cardDesc} id={descriptionId}>{t('legacyPluginsDescription')}</span>
+        </div>
+        <div className={css.cardEnd}>
+          <span className={css.bundleToggle}>
+            <span className={css.toggleProgress} role="status">
+              <span className={css.progressAnnouncement}>{busy ? t('applyingChange', { name: title }) : ''}</span>
+              {busy ? <StateDot state="ongoing" /> : null}
+            </span>
+            <Switch checked={setting.enabled} label={title} disabled={busy} onChange={onSetEnabled} />
+          </span>
+        </div>
+      </div>
+      {setting.enabled === setting.started
+        ? null
+        : <p className={css.reason} role="status">{t('legacyPluginsRestart')}</p>}
+    </li>
   )
 }
 
@@ -1785,7 +1822,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     <ItemCard key={`item:${item.id}`} item={item} t={t} renderSlot={renderSlot} onOpen={openItemCard} />
   ))
   const renderGroup = (id: 'basic' | 'extensions' | 'bundles', heading: string, cards: readonly ReactNode[]): ReactNode => {
-    const offersMore = id === 'extensions' && more.length > 0
+    const offersMore = id === 'extensions' && (more.length > 0 || state.legacyPlugins !== null)
     if (cards.length === 0 && !offersMore) return null
     return (
       <section className={css.group} data-plugin-scope="global" data-plugin-group={id}>
@@ -1979,7 +2016,17 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
               <div className={css.installedPanel} {...installedPanel}>
                 {showsMoreList ? (
                   <section className={css.group} data-plugin-scope="global" data-plugin-group="more">
-                    <ul className={css.cards}>{more.map(packageCard)}</ul>
+                    <ul className={css.cards}>
+                      {state.legacyPlugins === null ? null : (
+                        <LegacyPluginsCard
+                          setting={state.legacyPlugins}
+                          t={t}
+                          busy={state.busy.includes(LEGACY_PLUGINS_KEY)}
+                          onSetEnabled={props.setLegacyPlugins}
+                        />
+                      )}
+                      {more.map(packageCard)}
+                    </ul>
                   </section>
                 ) : (
                   <>

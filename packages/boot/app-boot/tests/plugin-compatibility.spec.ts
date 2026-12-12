@@ -82,6 +82,11 @@ describe('plugin compatibility', () => {
     },
   )
 
+  it('marks a mismatch exempted while legacy plugin compatibility is on', () => {
+    expect(evaluatePluginCompatibility({ ...identity, peerDependencies: { '@deepseek-ai/dsh': '^99' } }, {}, runtime, true))
+      .toMatchObject({ requirements: { '@deepseek-ai/dsh': '^99' }, exempted: true })
+  })
+
   it('ignores unrelated names and dependency fields', () => {
     expect(check({
       '@deepseek-ai/cordis': 'broken', '@deepseek-ai/cordis-plugin-loader': '^99',

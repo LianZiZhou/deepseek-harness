@@ -180,6 +180,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'workspaceFiles/search': 'owner-only', // owner Workspace file access
   'workspaceFiles/stat': 'owner-only', // absolute paths reach files outside the Workspace, so no share offers it
   'pluginManager/cancelInstall': 'owner-only', // owner plugin management
+  'pluginManager/getLegacyPlugins': 'owner-only', // owner plugin management
   'pluginManager/inspect': 'owner-only', // owner plugin management
   'pluginManager/installBundle': 'owner-only', // owner plugin management
   'pluginManager/listBundles': 'owner-only', // owner plugin management
@@ -190,6 +191,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'pluginManager/registries': 'owner-only', // owner plugin management
   'pluginManager/removeBundle': 'owner-only', // owner plugin management
   'pluginManager/setBundleEnabled': 'owner-only', // owner plugin management
+  'pluginManager/setLegacyPlugins': 'owner-only', // owner plugin management
   'pluginManager/setPluginEnabled': 'owner-only', // owner plugin management
   'pluginManager/setVersionExemption': 'owner-only', // owner plugin management
   'pluginManager/updateBundle': 'owner-only', // owner plugin management

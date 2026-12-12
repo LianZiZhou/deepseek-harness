@@ -8,7 +8,7 @@ import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import {
   assertBundlePlatform, UnsupportedBundlePlatformError, bundlePatchPaths, initProfile, readProfileManifest,
-  resolveBundleDir, resolveProfileDir, loadOverlayPatches, composeEntries, readProfileVersionExemptions,
+  resolveBundleDir, resolveProfileDir, loadOverlayPatches, composeEntries, readProfileCompatibility,
   evaluatePluginCompatibility, pluginCompatibilityWarning, type ProfileManifest,
 } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES, DEFAULT_PROFILE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
@@ -361,7 +361,7 @@ export async function runProfilePnpm(
   // An install command names the packages it adds, so their manifests are read and checked before
   // pnpm runs: an incompatible version is never installed, and the one already in use keeps working.
   const preflight: string[] = []
-  const exemptions = readProfileVersionExemptions(dir)
+  const { exemptions, allowIncompatible } = readProfileCompatibility(dir)
   // The run's own registry flags, so the lookup asks the registry the installation will use.
   const registryFlags = args.filter(argument => argument.startsWith('--registry='))
   for (const raw of namedSpecs(args)) {
@@ -370,7 +370,7 @@ export async function runProfilePnpm(
     try {
       const manifest = await namedSpecManifest(dir, anchorPathSpec(raw, context.cwd), options, environment, registryFlags)
       if (manifest === undefined) continue
-      const issue = evaluatePluginCompatibility(manifest, exemptions)
+      const issue = evaluatePluginCompatibility(manifest, exemptions, undefined, allowIncompatible)
       if (issue !== undefined && !issue.exempted) {
         preflight.push(pluginCompatibilityWarning(issue))
         incompatible.push(incompatiblePlugin(issue))
@@ -520,7 +520,8 @@ export async function runProfilePnpm(
             fail('unexpected-package', `${installedAs} is installed where ${wanted} was expected`)
           }
           for (const candidate of [manifest, ...bundleComponentManifests(manifest, packageDir, context.installAnchor)]) {
-            const issue = evaluatePluginCompatibility(candidate, readProfileVersionExemptions(dir))
+            const { exemptions, allowIncompatible } = readProfileCompatibility(dir)
+            const issue = evaluatePluginCompatibility(candidate, exemptions, undefined, allowIncompatible)
             if (issue !== undefined && !issue.exempted) {
               found.push(pluginCompatibilityWarning(issue))
               issues.push(incompatiblePlugin(issue))

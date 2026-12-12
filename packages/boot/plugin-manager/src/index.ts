@@ -20,14 +20,14 @@ import { pluginEntryId, readPluginInventory } from '@deepseek-ai/dsh-host-plugin
 import {
   readPluginMeta, readProfileManifest, resolveBundleDir, loadOverlayPatches, composeEntries,
   readProfilePatches, bundlePatchPaths,
-  evaluatePluginCompatibility, readProfileCompatibility, readProfileVersionExemptions,
-  setProfileVersionExemption, validatePluginVersionExemption, PROFILE_COMPATIBILITY_FILENAME,
+  evaluatePluginCompatibility, readProfileCompatibility, readProfileLegacyPlugins,
+  setProfileLegacyPlugins, setProfileVersionExemption, validatePluginVersionExemption, PROFILE_COMPATIBILITY_FILENAME,
   getDshRuntimeVersion, ResolutionRestartRequired,
   assertBundlePlatform, UnsupportedBundlePlatformError,
 } from '@deepseek-ai/dsh-app-boot'
 import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG, PROTECTED_PLUGINS } from '@deepseek-ai/dsh-official-bundles'
 import type {} from '@deepseek-ai/dsh-hmr'
-import type { ProfileContext, ProfileManifest, RuntimeResolution } from '@deepseek-ai/dsh-app-boot'
+import type { PluginCompatibility, ProfileContext, ProfileManifest, RuntimeResolution } from '@deepseek-ai/dsh-app-boot'
 import type { PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
 import { bundleManifest, readProfileRegistry, registryArguments, runProfilePnpm, saveManifest, viewProfilePackage } from './operations.ts'
 import { classifyInstallFailure } from './install-failure.ts'
@@ -490,6 +490,30 @@ export class PluginManager extends TypertRemoteService {
     }), { stage: 'enable', target: packageVersion, enabled }, 'bundle', exemptionOperationIdentity(packageVersion, runtimeVersion))
   }
 
+  /** Read whether legacy plugin compatibility lets plugins whose DSH requirements reject this version load.
+   * @returns The saved switch and any file problem, which reads as off. Profile startup applies a change.
+   */
+  @Remote
+  getLegacyPlugins(): { enabled: boolean; warnings: string[] } {
+    return readProfileLegacyPlugins(this.profile.dir)
+  }
+
+  /** Turn legacy plugin compatibility on or off. Running plugins are not reloaded; the next profile startup applies it.
+   * @param enabled Whether every plugin whose DSH requirements reject the running version may load.
+   * @param acceptRisk Required true to turn it on, after the user accepts possible crashes and data loss.
+   * @returns After the switch is saved.
+   */
+  @Remote
+  async setLegacyPlugins(enabled: boolean, acceptRisk?: boolean): Promise<void> {
+    await setProfileLegacyPlugins(this.profile.dir, enabled, acceptRisk === true)
+  }
+
+  /** Evaluate one manifest against this profile's exemptions and legacy plugin compatibility. */
+  private compatibilityOf(manifest: object): PluginCompatibility | undefined {
+    const { exemptions, allowIncompatible } = readProfileCompatibility(this.profile.dir)
+    return evaluatePluginCompatibility(manifest, exemptions, undefined, allowIncompatible)
+  }
+
   /** Read current plugins, including why a row cannot be changed through the profile patch.
    * @returns Current runtime entries with persistent patch targets.
    * @throws {PluginManagerError} `PLUGIN_MANAGER_PROFILE_READ_FAILED` to in-process callers when the profile patches
@@ -559,9 +583,9 @@ export class PluginManager extends TypertRemoteService {
 
   /** The bundle inventory before update eligibility; each name is read independently of the others. */
   private readBundles(only?: ReadonlySet<string>): Omit<BundleInfo, 'update'>[] {
-    const { manifest, exemptions, installation } = readProfileState(() => ({
+    const { manifest, compatibility: grants, installation } = readProfileState(() => ({
       manifest: readProfileManifest('dsh', this.profile.dir),
-      exemptions: readProfileVersionExemptions(this.profile.dir),
+      compatibility: readProfileCompatibility(this.profile.dir),
       installation: JSON.parse(readFileSync(this.profile.installAnchor, 'utf8')) as InstallationManifest,
     }))
     const selected = bundleSelection(manifest)
@@ -622,7 +646,7 @@ export class PluginManager extends TypertRemoteService {
           ? undefined
           : 'dsh.bundle.listedByDefault must be a boolean'
         if (typeof listedByDefault === 'boolean') listing = { listedByDefault }
-        const compatibility = evaluatePluginCompatibility(info, exemptions)
+        const compatibility = evaluatePluginCompatibility(info, grants.exemptions, undefined, grants.allowIncompatible)
         if (compatibility !== undefined && !compatibility.exempted) throw new ManagementFailure('incompatible-version', [incompatiblePlugin(compatibility)])
         const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
         const [metaName, metaBase] = [info.name ?? name, pathToFileURL(join(dir, 'package.json')).href]
@@ -746,14 +770,14 @@ export class PluginManager extends TypertRemoteService {
     try { newer = newerVersions(listing.answer, target.installed) }
     catch (error) { return { status: 'refused', problem: 'unknown', reason: messageOf(error), attempts: listing.attempts } }
     const listed = newer.slice(0, this.versionListLimit)
-    const exemptions = readProfileVersionExemptions(this.profile.dir)
+    const { exemptions, allowIncompatible } = readProfileCompatibility(this.profile.dir)
     const looked = await mapConcurrent(listed, this.versionLookupConcurrency, async (published) => {
       const spec = `${name}@${published.version}`
       const answer = await this.askRegistries(spec, VERSION_FIELDS, [listing.registry], { kind: 'registry', spec, name }, signal)
       if (answer.status === 'refused') return answer
       const facts = versionFacts(answer.answer, name, published.version)
       let compatibility
-      try { compatibility = evaluatePluginCompatibility(facts.manifest, exemptions) }
+      try { compatibility = evaluatePluginCompatibility(facts.manifest, exemptions, undefined, allowIncompatible) }
       catch (error) { return { status: 'refused' as const, problem: 'unknown' as const, reason: messageOf(error), attempts: answer.attempts } }
       const version: PluginVersion = {
         ...published, bundle: facts.bundle, ...facts.deprecated === undefined ? {} : { deprecated: facts.deprecated },
@@ -939,7 +963,7 @@ export class PluginManager extends TypertRemoteService {
     const facts = versionFacts(checked.answer, name, version)
     if (!facts.bundle) return { code: 'not-bundle' }
     let compatibility
-    try { compatibility = evaluatePluginCompatibility(facts.manifest, readProfileVersionExemptions(this.profile.dir)) }
+    try { compatibility = this.compatibilityOf(facts.manifest) }
     catch (error) { return { code: 'operation-error', diagnostic: messageOf(error) } }
     if (compatibility !== undefined && !compatibility.exempted) return { code: 'incompatible-version', incompatible: [incompatiblePlugin(compatibility)] }
     return { spec, registry: checked.registry, saveExact: true }
@@ -1162,7 +1186,7 @@ export class PluginManager extends TypertRemoteService {
         const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
         const manifest = bundleManifest(name, this.profile.dir, this.profile.installAnchor)
         if (manifest?.dsh?.bundle === undefined) throw new ManagementFailure('not-bundle')
-        const compatibility = evaluatePluginCompatibility(manifest, readProfileVersionExemptions(this.profile.dir))
+        const compatibility = this.compatibilityOf(manifest)
         if (compatibility !== undefined && !compatibility.exempted) throw new ManagementFailure('incompatible-version', [incompatiblePlugin(compatibility)])
         for (const file of bundlePatchPaths(dir, manifest.dsh.bundle)) loadOverlayPatches('dsh', file)
         version = manifest.version
@@ -1353,7 +1377,7 @@ export class PluginManager extends TypertRemoteService {
       if (metadata === undefined) throw new ManagementFailure('not-bundle')
       if (enabled) {
         assertBundlePlatform(metadata.dsh?.bundle?.platforms, process.platform)
-        const compatibility = evaluatePluginCompatibility(metadata, readProfileVersionExemptions(this.profile.dir))
+        const compatibility = this.compatibilityOf(metadata)
         if (compatibility !== undefined && !compatibility.exempted) throw new ManagementFailure('incompatible-version', [incompatiblePlugin(compatibility)])
         this.bundleRows(name)
       }

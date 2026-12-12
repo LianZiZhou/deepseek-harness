@@ -426,6 +426,18 @@ Manage profile files and apply their declared reload lifecycle.
  */
 @Remote setVersionExemption(packageVersion: string, runtimeVersion: string, enabled: boolean, acceptRisk?: boolean): Promise<ChangeResult>
 
+/** Read whether legacy plugin compatibility lets plugins whose DSH requirements reject this version load.
+ * @returns The saved switch and any file problem, which reads as off. Profile startup applies a change.
+ */
+@Remote getLegacyPlugins(): { enabled: boolean; warnings: string[] }
+
+/** Turn legacy plugin compatibility on or off. Running plugins are not reloaded; the next profile startup applies it.
+ * @param enabled Whether every plugin whose DSH requirements reject the running version may load.
+ * @param acceptRisk Required true to turn it on, after the user accepts possible crashes and data loss.
+ * @returns After the switch is saved.
+ */
+@Remote async setLegacyPlugins(enabled: boolean, acceptRisk?: boolean): Promise<void>
+
 /** Read current plugins, including why a row cannot be changed through the profile patch.
  * @returns Current runtime entries with persistent patch targets.
  * @throws {PluginManagerError} `PLUGIN_MANAGER_PROFILE_READ_FAILED` to in-process callers when the profile patches

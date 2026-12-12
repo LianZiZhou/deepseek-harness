@@ -1827,6 +1827,25 @@ it.each(['live', 'startup'] as const)('requires exact risk acknowledgement and p
   if (mode === 'live') expect(managed()).toBeUndefined()
 })
 
+it('saves legacy plugin compatibility for the next startup and admits incompatible bundles under it', async () => {
+  const { manager, dir } = await fixture('startup', false, undefined, {}, undefined, (dir) => {
+    const file = join(dir, 'node_modules', 'extra', 'package.json')
+    const metadata = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+    writeFileSync(file, JSON.stringify({ ...metadata, peerDependencies: { '@deepseek-ai/dsh': '999.0.0' } }))
+  })
+  expect(manager.getLegacyPlugins()).toEqual({ enabled: false, warnings: [] })
+  expect((await manager.listBundles()).find(bundle => bundle.name === 'extra')?.error?.code).toBe('incompatible-version')
+  await expect(manager.setLegacyPlugins(true)).rejects.toThrow(/crashes or data loss/)
+  await manager.setLegacyPlugins(true, true)
+  expect(manager.getLegacyPlugins()).toEqual({ enabled: true, warnings: [] })
+  expect(JSON.parse(readFileSync(join(dir, 'legacy-plugins.json'), 'utf8'))).toEqual({ allowIncompatible: true })
+  // The exact-version exemptions stay untouched.
+  expect(existsSync(join(dir, 'compatibility.json'))).toBe(false)
+  expect((await manager.listBundles()).find(bundle => bundle.name === 'extra')?.error).toBeUndefined()
+  await manager.setLegacyPlugins(false)
+  expect(manager.getLegacyPlugins().enabled).toBe(false)
+})
+
 it.each(['dsh-x', 'dsh-x@^2.0.0'])('retains the refused package identity for %s', async (spec) => {
   const { manager, ctx } = await fixture()
   const facts: PluginOperation[] = []

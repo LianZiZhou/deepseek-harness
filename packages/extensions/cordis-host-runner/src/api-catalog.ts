@@ -3763,6 +3763,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Saved and runtime outcomes. Startup-only profiles require restart.',
       },
       {
+        signature: '@Remote getLegacyPlugins(): { enabled: boolean; warnings: string[] }',
+        description: 'Read whether legacy plugin compatibility lets plugins whose DSH requirements reject this version load.',
+        parameters: [],
+        returns: 'The saved switch and any file problem, which reads as off. Profile startup applies a change.',
+      },
+      {
+        signature: '@Remote async setLegacyPlugins(enabled: boolean, acceptRisk?: boolean): Promise<void>',
+        description: 'Turn legacy plugin compatibility on or off. Running plugins are not reloaded; the next profile startup applies it.',
+        parameters: [{ name: 'enabled', description: 'Whether every plugin whose DSH requirements reject the running version may load.' }, { name: 'acceptRisk', description: 'Required true to turn it on, after the user accepts possible crashes and data loss.' }],
+        returns: 'After the switch is saved.',
+      },
+      {
         signature: '@Remote async listPlugins(): Promise<PluginInfo[]>',
         description: 'Read current plugins, including why a row cannot be changed through the profile patch.',
         parameters: [],
