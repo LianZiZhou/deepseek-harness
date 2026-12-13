@@ -31,12 +31,12 @@ Application listeners are outside this package matrix. Desktop Host subscribes t
 | `api-authorization/notice` | `emit` | [`packages/api/settings-controller/src/types.ts:137`](../packages/api/settings-controller/src/types.ts) | `settings-controller` (`emit`) | `remotes` |
 | `api-authorization/prompt` | `emit` | [`packages/api/settings-controller/src/types.ts:143`](../packages/api/settings-controller/src/types.ts) | `settings-controller` (`emit`) | `remotes` |
 | `api-authorization/prompt-closed` | `emit` | [`packages/api/settings-controller/src/types.ts:149`](../packages/api/settings-controller/src/types.ts) | `settings-controller` (`emit`) | `remotes` |
-| `api-session/activity` | `emit` | [`packages/api/session-controller/src/types.ts:771`](../packages/api/session-controller/src/types.ts) | `session-controller` (`emit`) | `remotes` |
-| `api-session/added` | `emit` | [`packages/api/session-controller/src/types.ts:745`](../packages/api/session-controller/src/types.ts) | `session-controller` (`emit`) | `remotes` |
-| `api-session/error` | `emit` | [`packages/api/session-controller/src/types.ts:778`](../packages/api/session-controller/src/types.ts) | `session-controller` (`emit`) | `remotes` |
-| `api-session/removed` | `emit` | [`packages/api/session-controller/src/types.ts:751`](../packages/api/session-controller/src/types.ts) | `session-controller` (`emit`) | `remotes` |
-| `api-session/rewritten` | `emit` | [`packages/api/session-controller/src/types.ts:757`](../packages/api/session-controller/src/types.ts) | `session-controller` (`emit`) | `session-controller` |
-| `api-session/status` | `emit` | [`packages/api/session-controller/src/types.ts:764`](../packages/api/session-controller/src/types.ts) | `session-controller` (`emit`) | `remotes` |
+| `api-session/activity` | `emit` | [`packages/api/session-controller/src/types.ts:791`](../packages/api/session-controller/src/types.ts) | `session-controller` (`emit`) | `remotes` |
+| `api-session/added` | `emit` | [`packages/api/session-controller/src/types.ts:765`](../packages/api/session-controller/src/types.ts) | `session-controller` (`emit`) | `remotes` |
+| `api-session/error` | `emit` | [`packages/api/session-controller/src/types.ts:798`](../packages/api/session-controller/src/types.ts) | `session-controller` (`emit`) | `remotes` |
+| `api-session/removed` | `emit` | [`packages/api/session-controller/src/types.ts:771`](../packages/api/session-controller/src/types.ts) | `session-controller` (`emit`) | `remotes` |
+| `api-session/rewritten` | `emit` | [`packages/api/session-controller/src/types.ts:777`](../packages/api/session-controller/src/types.ts) | `session-controller` (`emit`) | `session-controller` |
+| `api-session/status` | `emit` | [`packages/api/session-controller/src/types.ts:784`](../packages/api/session-controller/src/types.ts) | `session-controller` (`emit`) | `remotes` |
 | `app-boot/config-reload` | `emit` | [`packages/boot/app-boot/src/index.ts:59`](../packages/boot/app-boot/src/index.ts) | [`app-boot`](../packages/boot/app-boot) (`emit`) | [`client-ui-connectors`](../packages/experimental/client-ui-connectors), [`llm-pi-ai`](../packages/llm/llm-pi-ai), [`settings`](../packages/settings/settings) |
 | `approval/request` | `waterfall` | [`packages/interaction/user-approval/src/types.ts:87`](../packages/interaction/user-approval/src/types.ts) | [`user-approval`](../packages/interaction/user-approval) (`waterfall`) | [`acp`](../packages/acp/acp), `remotes`, `server` |
 | `authorization/settled` | `emit` | [`packages/credentials/authorization/src/index.ts:57`](../packages/credentials/authorization/src/index.ts) | [`authorization`](../packages/credentials/authorization) (`events.dispatch`) | - |

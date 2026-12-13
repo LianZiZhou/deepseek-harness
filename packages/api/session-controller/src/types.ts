@@ -282,6 +282,20 @@ export type SessionEditBlock =
   | { readonly type: 'tool-call'; readonly id: string; readonly name: string; readonly arguments: string }
   | { readonly type: 'keep'; readonly index: number }
 
+/**
+ * A message an `insert` edit adds. An assistant message carries one result for
+ * each of its tool calls; a tool message answers an unanswered call of the step
+ * it lands in.
+ */
+export type SessionEditInsert =
+  | { readonly role: 'user'; readonly content: readonly SessionEditBlock[] }
+  | {
+    readonly role: 'assistant'
+    readonly content: readonly SessionEditBlock[]
+    readonly results?: readonly { readonly callId: string; readonly content: readonly SessionEditBlock[]; readonly isError?: boolean }[]
+  }
+  | { readonly role: 'tool'; readonly toolCallId: string; readonly content: readonly SessionEditBlock[]; readonly isError?: boolean }
+
 /** One edit addressed by the seqs of the log the client read. */
 export type SessionEdit =
   | {
@@ -296,6 +310,12 @@ export type SessionEdit =
   | { readonly kind: 'delete'; readonly seq: number }
   /** Add a user message after `afterSeq`; `keep` blocks are not accepted here. */
   | { readonly kind: 'insert-user'; readonly afterSeq: number; readonly content: readonly SessionEditBlock[] }
+  /**
+   * Add a message of any editable role after `afterSeq`; `keep` blocks are not
+   * accepted here. An assistant message opens its own model step, so inside a
+   * step it may only follow the step's last message.
+   */
+  | { readonly kind: 'insert'; readonly afterSeq: number; readonly message: SessionEditInsert }
   /**
    * Place one user, developer, assistant, or tool-result message immediately
    * before or after another message; an assistant message or tool result stays

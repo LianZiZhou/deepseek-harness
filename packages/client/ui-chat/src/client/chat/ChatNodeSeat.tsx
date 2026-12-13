@@ -10,7 +10,6 @@ import { isAtOrOutside } from '../contract/group-tree.ts'
 import { turnProcessAlwaysOpen } from '../contract/turn-process.ts'
 import { turnProcessOpen } from '../stores.ts'
 import { hiddenOrCollapsing } from './flow-motion.ts'
-import { InlineEditFrame } from './InlineEditFrame.tsx'
 import { stepRunsGrouped } from './step-process.ts'
 import css from './ChatView.module.css'
 
@@ -175,8 +174,8 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       data-turn-process-member={processMember || undefined}
       data-turn-process-hidden={processHidden || undefined}
     >
-      <InlineEditFrame node={routedNode} flowKey={flowKey} groupPart={groupPart} useStore={useStore} actions={actions} t={t}>
-        {renderSlot('conversation.chat.node', routedOwner, {
+      {renderSlot('conversation.chat.node.frame', { node: routedNode, flowKey, groupPart }, {
+        children: renderSlot('conversation.chat.node', routedOwner, {
           entryKey: routedNode.kind,
           hookContext,
           fallback: (
@@ -186,8 +185,8 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
               truncatedLabel={truncatedLabel}
             />
           ),
-        })}
-      </InlineEditFrame>
+        }),
+      })}
     </div>
   )
 })

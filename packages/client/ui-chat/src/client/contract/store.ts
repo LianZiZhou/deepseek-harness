@@ -1,7 +1,5 @@
 /** Chat-owned per-Session view state. */
 
-import type { InlineEditState } from './inline-edit.ts'
-
 /** Tool call identity as carried by Chat nodes. */
 export type ToolCallId = string
 
@@ -16,6 +14,4 @@ export interface TurnProcessViewEntry {
 /** Per-Session state shared only by the Chat view and details surface. */
 export interface ChatStoreState {
   turnProcesses: TurnProcessViewEntry[]
-  /** Inline editor of the Chat view; edit mode starts off. */
-  inlineEdit: InlineEditState
 }

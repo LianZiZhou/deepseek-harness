@@ -305,13 +305,6 @@ async function bench(snapshot = historySnapshot(NODES), externalContext?: 'befor
   ctx.provide('connection', { api: { settings: {} }, isLoopback: false } as never)
   ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
   await runtime.mount(localePlugin)
-  const sessionRemote = {
-    context: vi.fn(() => Promise.resolve({ ok: true as const, value: { cursor: -1, messages: [] } })),
-    rewrite: vi.fn(() => Promise.resolve({ ok: true as const, value: { sessionId: SID, cursor: -1 } })),
-  }
-  ctx.provide('remote.session', sessionRemote as never)
-  // The generated Remote face reaches namespaces as properties of `ctx.remote`.
-  Object.assign(ctx.get('remote') ?? {}, { session: sessionRemote })
   const provide = vi.spyOn(ctx.uiSession, 'provide')
   const registerDashboard = () => slots.register({
     name: 'conversation.view', id: 'context', order: 20, label: 'Context',
@@ -323,7 +316,7 @@ async function bench(snapshot = historySnapshot(NODES), externalContext?: 'befor
   if (sourceDescriptor === undefined) throw new Error('ui-trajectory did not provide its standard source')
   return {
     runtime, ctx, slots, feature, loadOlder, trajectoryStore, conversationStore,
-    events, views, sourceDescriptor, reference, sessionRemote,
+    events, views, sourceDescriptor, reference,
   }
 }
 
@@ -463,9 +456,7 @@ describe('plugin registration', () => {
     const b = await bench(undefined, order)
     const view = mount(b)
     expect(screen.getAllByRole('tab').map(tab => tab.textContent).sort())
-      .toEqual(['Chat', 'Context', 'Context editor', 'Trajectory'])
-    fireEvent.click(screen.getByRole('tab', { name: 'Context editor' }))
-    expect(await screen.findByRole('toolbar', { name: '上下文工具栏' })).toBeTruthy()
+      .toEqual(['Chat', 'Context', 'Trajectory'])
     fireEvent.click(screen.getByRole('tab', { name: 'Context' }))
     expect(screen.getByText('External dashboard')).toBeTruthy()
     expect(b.events.entries().length).toBeGreaterThan(0)
@@ -548,11 +539,11 @@ describe('plugin registration', () => {
 })
 
 describe('tab switching in ConversationRoot', () => {
-  it('renders three tabs, defaults to chat, and switches to the trajectory ledger', async () => {
+  it('renders two tabs, defaults to chat, and switches to the trajectory ledger', async () => {
     const b = await bench()
     const view = mount(b)
     expect(screen.getByTestId('chat-body')).toBeTruthy()
-    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Chat', 'Trajectory', 'Context editor'])
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Chat', 'Trajectory'])
 
     fireEvent.click(screen.getByRole('tab', { name: 'Trajectory' }))
     expect(screen.queryByText(/turns ·/)).toBeNull()
@@ -571,40 +562,13 @@ describe('tab switching in ConversationRoot', () => {
     expect(b.loadOlder).not.toHaveBeenCalled()
   })
 
-  it('switches to the context view and reads the Session model context', async () => {
-    const b = await bench()
-    mount(b)
-    fireEvent.click(screen.getByRole('tab', { name: 'Context editor' }))
-    await waitFor(() => { expect(b.sessionRemote.context).toHaveBeenCalledWith({ sessionId: SID }) })
-    expect(screen.getByRole('toolbar', { name: '上下文工具栏' })).toBeTruthy()
-    expect(screen.queryByTestId('chat-body')).toBeNull()
-  })
-
-  it('forks from a context message with a balanced boundary request', async () => {
-    const b = await bench()
-    const fork = vi.spyOn(b.runtime.sessions, 'fork').mockResolvedValue('child' as SessionId)
-    const entry = b.slots.entries('conversation.view').find(e => e.options.id === 'trajectory-context-editor')
-    const injectContext = entry?.inject as ((sessionId: SessionId) => { forkAt(seq: number): void }) | undefined
-    if (injectContext === undefined) throw new Error('context editor registered no inject')
-
-    injectContext(SID).forkAt(4)
-
-    expect(fork).toHaveBeenCalledExactlyOnceWith({ sessionId: SID, atSeq: 4, snap: 'balanced', increaseTitle: true })
-  })
-
   it('labels the built-in views in the active locale', async () => {
     const b = await bench()
     const locale = b.ctx.get('locale') as { setLocale(id: string): void }
     locale.setLocale('zh')
-    expect(tabsOf(b.slots).slice(1)).toEqual([
-      { id: 'trajectory', label: '轨迹' },
-      { id: 'trajectory-context-editor', label: '上下文编辑器' },
-    ])
+    expect(tabsOf(b.slots).slice(1)).toEqual([{ id: 'trajectory', label: '轨迹' }])
     locale.setLocale('en')
-    expect(tabsOf(b.slots).slice(1)).toEqual([
-      { id: 'trajectory', label: 'Trajectory' },
-      { id: 'trajectory-context-editor', label: 'Context editor' },
-    ])
+    expect(tabsOf(b.slots).slice(1)).toEqual([{ id: 'trajectory', label: 'Trajectory' }])
   })
 
   it('opens a local record inspector and switches payload tabs without opening chat details', async () => {

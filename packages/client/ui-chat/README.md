@@ -25,7 +25,7 @@ File-mention providers receive the viewed Session ID with the closing-turn owner
 - [Turn Process Folding](#turn-process-folding)
 - [Grouped rendering](#grouped-rendering)
 - [Scroll ownership](#scroll-ownership)
-- [Inline edit mode](#inline-edit-mode)
+- [Row frames and overlays](#row-frames-and-overlays)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
@@ -221,16 +221,10 @@ Markdown files, links, images, reference chips, and tool-file controls forward e
 
 -----
 
-<a id="inline-edit-mode"></a>
-## Inline edit mode
+<a id="row-frames-and-overlays"></a>
+## Row frames and overlays
 
-When the viewer may rewrite the Session (`session/rewrite` access), the Session header **More** menu offers **Edit conversation**; it is enabled only while the Chat View is active. Edit mode loads the model context through `session.context` and adds an action bar to each row that presents a model-history message: user, steering, injected context, assistant, and tool rows. System prompts, notices, commands, and Turn chrome stay read-only.
-
-- **Edit** opens one text area per block in place of the row: text, reasoning, and tool-call arguments. A tool row edits only its own call's arguments plus the answering result; other blocks, such as images, are kept unchanged. Blocks of one message can be reordered inside the editor.
-- **Move up** and **Move down** move a whole message among the other messages. An assistant message or tool result stays inside its own step; a user or context message may cross Turns.
-- **Delete** removes a message. Deleting a message with tool calls also deletes their results; deleting a tool row removes its call from the assistant message and its result, and deletes the assistant message when nothing else remains.
-
-While edit mode is on, a bar pinned above the composer, at the start edge of the transcript column, stays in view as the transcript scrolls; it shows the staged-change count, **Discard**, **Apply**, and **Exit editing**. Changes are staged in the Chat store and shown as tags until **Apply**, which asks for an explicit acknowledgement and then sends one `session.rewrite` request with `expectedCursor` and `throughSeq` set to the loaded context's cursor. The Host overwrites the Session log in place, keeps a backup, and rejects a stale cursor or an invalid result; Chat keeps the staged changes and shows the error. While no change is staged, Chat reloads the context 500ms after the visible row order changes.
+Two session-scoped slots let another plugin add chrome to the transcript without changing Chat rows. Every Chat row renders its keyed `conversation.chat.node` content through the `conversation.chat.node.frame` hoc slot, whose owner props carry the row's Node, its flow key, and `groupPart`, the part of a grouped Node the row shows (`reasoning` or `response`); a layer may add chrome before or after the row, or replace it, and renders the row content passed as `children` at most once. The `conversation.chat.overlay` list slot renders its entries on the transcript floor, above the composer, where the back-to-bottom control sits; each entry positions itself and inherits `--dsh-composer-height` and `--dsh-chat-content-width`. The [context editor](../ui-context-editor/README.md) uses both for Chat editing.
 
 <a id="model-experience"></a>
 ## Model Experience

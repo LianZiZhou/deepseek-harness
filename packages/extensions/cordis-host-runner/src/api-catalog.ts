@@ -12626,11 +12626,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionEdit',
-    declaration: 'export type SessionEdit = {\n    readonly kind: \'replace-content\';\n    readonly seq: number;\n    readonly content: readonly SessionEditBlock[];\n    readonly isError?: boolean;\n} | {\n    readonly kind: \'delete\';\n    readonly seq: number;\n} | {\n    readonly kind: \'insert-user\';\n    readonly afterSeq: number;\n    readonly content: readonly SessionEditBlock[];\n} | {\n    readonly kind: \'move\';\n    readonly seq: number;\n    readonly targetSeq: number;\n    readonly placement: \'before\' | \'after\';\n};',
+    declaration: 'export type SessionEdit = {\n    readonly kind: \'replace-content\';\n    readonly seq: number;\n    readonly content: readonly SessionEditBlock[];\n    readonly isError?: boolean;\n} | {\n    readonly kind: \'delete\';\n    readonly seq: number;\n} | {\n    readonly kind: \'insert-user\';\n    readonly afterSeq: number;\n    readonly content: readonly SessionEditBlock[];\n} | {\n    readonly kind: \'insert\';\n    readonly afterSeq: number;\n    readonly message: SessionEditInsert;\n} | {\n    readonly kind: \'move\';\n    readonly seq: number;\n    readonly targetSeq: number;\n    readonly placement: \'before\' | \'after\';\n};',
   },
   {
     name: 'SessionEditBlock',
     declaration: 'export type SessionEditBlock = {\n    readonly type: \'text\';\n    readonly text: string;\n} | {\n    readonly type: \'reasoning\';\n    readonly text: string;\n} | {\n    readonly type: \'tool-call\';\n    readonly id: string;\n    readonly name: string;\n    readonly arguments: string;\n} | {\n    readonly type: \'keep\';\n    readonly index: number;\n};',
+  },
+  {
+    name: 'SessionEditInsert',
+    declaration: 'export type SessionEditInsert = {\n    readonly role: \'user\';\n    readonly content: readonly SessionEditBlock[];\n} | {\n    readonly role: \'assistant\';\n    readonly content: readonly SessionEditBlock[];\n    readonly results?: readonly {\n        readonly callId: string;\n        readonly content: readonly SessionEditBlock[];\n        readonly isError?: boolean;\n    }[];\n} | {\n    readonly role: \'tool\';\n    readonly toolCallId: string;\n    readonly content: readonly SessionEditBlock[];\n    readonly isError?: boolean;\n};',
   },
   {
     name: 'SessionEndInput',

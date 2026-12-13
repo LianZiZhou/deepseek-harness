@@ -3,12 +3,12 @@
 import { ToolCallId, type ContentBlock } from '@deepseek-ai/dsh-llm'
 import { deriveEventMessage, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { SessionRewriteError, type SessionEditOp } from '@deepseek-ai/dsh-session/rewrite'
+import { SessionRewriteError, type SessionEditOp, type SessionInsertMessage } from '@deepseek-ai/dsh-session/rewrite'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { ApiSessionForeignOwner } from './agent.ts'
-import type { SessionEdit, SessionEditBlock } from './types.ts'
+import type { SessionEdit, SessionEditBlock, SessionEditInsert } from './types.ts'
 
 /**
  * Map one rewrite failure to the Remote error vocabulary.
@@ -68,11 +68,47 @@ export function toEditOp(edit: SessionEdit, events: readonly SessionEvent[]): Se
       const afterSeq = seqOf(edit.afterSeq)
       return { kind: 'insert-user', afterSeq, content: edit.content.map(block => toContentBlock(block, [], afterSeq)) }
     }
+    case 'insert': {
+      const afterSeq = seqOf(edit.afterSeq)
+      return { kind: 'insert', afterSeq, message: toInsertMessage(edit.message, afterSeq) }
+    }
     case 'move':
       return { kind: 'move', seq: seqOf(edit.seq), targetSeq: seqOf(edit.targetSeq), placement: edit.placement }
     /* v8 ignore next 2 -- closed wire-validated union */
     default:
       return assertNever(edit)
+  }
+}
+
+function toInsertMessage(message: SessionEditInsert, afterSeq: SessionSeq): SessionInsertMessage {
+  const blocks = (content: readonly SessionEditBlock[]): ContentBlock[] => content.map(block => toContentBlock(block, [], afterSeq))
+  switch (message.role) {
+    case 'user':
+      return { role: 'user', content: blocks(message.content) }
+    case 'assistant':
+      return {
+        role: 'assistant',
+        content: blocks(message.content),
+        ...message.results === undefined
+          ? {}
+          : {
+            results: message.results.map(result => ({
+              callId: ToolCallId(result.callId),
+              content: blocks(result.content),
+              ...result.isError === undefined ? {} : { isError: result.isError },
+            })),
+          },
+      }
+    case 'tool':
+      return {
+        role: 'tool',
+        toolCallId: ToolCallId(message.toolCallId),
+        content: blocks(message.content),
+        ...message.isError === undefined ? {} : { isError: message.isError },
+      }
+    /* v8 ignore next 2 -- closed wire-validated union */
+    default:
+      return assertNever(message)
   }
 }
 

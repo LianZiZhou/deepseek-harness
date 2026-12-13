@@ -601,6 +601,10 @@
     - id: ui-trajectory
       name: '@deepseek-ai/dsh-client-ui-trajectory'
 
+    # The Context view and Chat editing: one store per Session stages edits that rewrite the log.
+    - id: ui-context-editor
+      name: '@deepseek-ai/dsh-client-ui-context-editor'
+
 # ── the agent plane moves behind agent presets ─────────────────────────────
 #
 # Every row below composes what ONE agent contributes to the host registries:

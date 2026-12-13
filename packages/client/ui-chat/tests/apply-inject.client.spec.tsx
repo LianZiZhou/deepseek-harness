@@ -96,9 +96,7 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
       type: 'compaction/summary', seq: throughSeq ?? 42, time: 0, data: { summary: [{ type: 'text', text: '# Summary' }] },
     } }] },
   }))
-  const context = vi.fn<ClientRemote['session']['context']>(() => Promise.resolve({ ok: true, value: { cursor: 0, messages: [] } }))
-  const rewrite = vi.fn<ClientRemote['session']['rewrite']>(({ sessionId }) => Promise.resolve({ ok: true, value: { sessionId, cursor: 1 } }))
-  runtime.remote.provideNamespaces({ desktopFiles: { open }, session: { events, context, rewrite } })
+  runtime.remote.provideNamespaces({ desktopFiles: { open }, session: { events } })
   const openSession = vi.fn<(id: SessionId) => void>()
   runtime.ctx.provide('uiWorkspace', {
     openWorkspace: vi.fn(async (_workspaceId: WorkspaceId, beforeOpen: (id: SessionId) => void) => {
@@ -162,7 +160,7 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
       const preference: object = row.inject!()
       return preference as LinkOpeningRowInjected
     },
-    events, context, rewrite, runtime, chat, chatSettings, browserAvailable,
+    events, runtime, chat, chatSettings, browserAvailable,
     layout, open, sidebarRight, sidebarRightTabs, session, chatViewApi, chatFlowApi, rootReference, openSession,
   }
 }
@@ -284,33 +282,6 @@ describe('Chat inject API', () => {
 
     injected.resume()
     expect(b.session.resume).toHaveBeenCalledOnce()
-
-    await vi.waitFor(() => { expect(b.runtime.ctx.slots.entries('contextMenu.icon').map(entry => entry.options.key)).toContain('chat.inline-edit') })
-    const request = injected.hooks.inlineEditRequest
-    const onChat = b.runtime.ctx.contextMenus.resolve({ kind: 'sessionHeader', value: { sessionId: ROOT, view: 'chat' } })
-    const edit = onChat.source.getSnapshot().find(action => action.label === '编辑对话')!
-    expect(edit).toMatchObject({ disabled: false })
-    expect(request.getSnapshot()).toBe(0)
-    const requested = vi.fn()
-    const stopRequests = request.subscribe(requested)
-    onChat.select(edit.id)
-    onChat.dispose()
-    expect(request.getSnapshot()).toBe(1)
-    expect(requested).toHaveBeenCalled()
-    stopRequests()
-    const onTrajectory = b.runtime.ctx.contextMenus.resolve({ kind: 'sessionHeader', value: { sessionId: ROOT, view: 'trajectory' } })
-    expect(onTrajectory.source.getSnapshot().find(action => action.label === '编辑对话')).toMatchObject({ disabled: true })
-    onTrajectory.dispose()
-    const refuse = vi.spyOn(b.runtime.ctx.remoteAccess, 'source').mockReturnValue({ getSnapshot: () => false, subscribe: () => () => {} })
-    const denied = b.runtime.ctx.contextMenus.resolve({ kind: 'sessionHeader', value: { sessionId: ROOT, view: 'chat' } })
-    expect(denied.source.getSnapshot().find(action => action.label === '编辑对话')).toBeUndefined()
-    denied.dispose()
-    refuse.mockRestore()
-
-    await expect(injected.inlineEdit.load()).resolves.toEqual({ ok: true, value: { cursor: 0, messages: [] } })
-    expect(b.context).toHaveBeenCalledExactlyOnceWith({ sessionId: ROOT })
-    await injected.inlineEdit.rewrite({ expectedCursor: 0, throughSeq: 0, edits: [{ kind: 'delete', seq: 0 }] })
-    expect(b.rewrite).toHaveBeenCalledExactlyOnceWith({ sessionId: ROOT, expectedCursor: 0, throughSeq: 0, edits: [{ kind: 'delete', seq: 0 }] })
 
     void injected.loadThrough(SessionSeq(42))
     expect(b.session.loadThrough).toHaveBeenCalledWith(42)

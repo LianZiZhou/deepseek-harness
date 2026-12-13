@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Editor de contexto",
+    "description": "Inspecciona y edita el contexto del modelo: edita, inserta, mueve y elimina mensajes en la vista de contexto o en el chat y reescribe el historial de la sesión."
+  }
+}

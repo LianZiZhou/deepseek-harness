@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createDeveloperMessage, createMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { buildForkSeed } from '@deepseek-ai/dsh-session/fork'
-import { buildRewriteLog, SessionRewriteError } from '@deepseek-ai/dsh-session/rewrite'
+import { buildRewriteLog, SessionRewriteError, type SessionInsertMessage } from '@deepseek-ai/dsh-session/rewrite'
 import { checkSessionLog, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
@@ -12,6 +12,7 @@ import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     'test/cites-seq': { seq: number }
+    'test/step-scoped': { turn: number; step: number }
   }
 }
 
@@ -356,5 +357,163 @@ describe('buildRewriteLog moves', () => {
     expect(move(1, 2)).toThrow(expect.objectContaining({ code: 'NOT_A_MESSAGE', seq: 2 }))
     expect(move(1, 1)).toThrow(expect.objectContaining({ code: 'NOT_A_MESSAGE', seq: 1 }))
     expect(move(1, log.length)).toThrow(expect.objectContaining({ code: 'INVALID_BOUNDARY' }))
+  })
+})
+
+describe('buildRewriteLog inserts', () => {
+  const position = (event: SessionEvent): string => 'turn' in event.data && 'step' in event.data ? `${event.data.turn}.${event.data.step}` : '-'
+  const surface = (log: readonly SessionEvent[]): string[] => log.flatMap(event => event.type === 'user/message' || event.type === 'assistant/message' || event.type === 'tool/result'
+    ? [`${event.type}:${position(event)}`]
+    : [])
+  const steps = (log: readonly SessionEvent[]): string[] => log.flatMap(event => event.type === 'step/start' || event.type === 'step/end'
+    ? [`${event.type}:${event.data.turn}.${event.data.step}`]
+    : [])
+
+  it('renumbers past log-only tool dispatch events', () => {
+    const session = toolTurn()
+    const root = ToolCallId('run-code')
+    const dispatch = { rootCallId: root, parentCallId: root, subCallId: ToolCallId('run-code:ptc:1'), name: 'bash', arguments: {} }
+    session.append('turn/start', { turn: 2 })
+    session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'again' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+    session.append('tool/ptc-dispatch-start', dispatch)
+    session.append('tool/ptc-dispatch', { ...dispatch, isError: false, content: [] })
+    session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    const log = events(session)
+    const result = rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'delete', seq: SessionSeq(1) }] })
+    expect(result.events.slice(-3).map(event => [event.type, event.seq])).toEqual([
+      ['tool/ptc-dispatch-start', log.length - 4], ['tool/ptc-dispatch', log.length - 3], ['turn/end', log.length - 2],
+    ])
+  })
+
+  it('opens a new step for an inserted assistant message after a user message and renumbers later steps', () => {
+    const log = events(toolTurn())
+    const result = rewrite(log, {
+      throughSeq: SessionSeq(log.length - 1),
+      edits: [{ kind: 'insert', afterSeq: SessionSeq(1), message: { role: 'assistant', content: [{ type: 'text', text: 'thinking aloud' }] } }],
+    })
+    expect(steps(result.events)).toEqual(['step/start:1.1', 'step/end:1.1', 'step/start:1.2', 'step/end:1.2', 'step/start:1.3', 'step/end:1.3'])
+    expect(result.events[3]).toMatchObject({
+      type: 'assistant/message',
+      data: { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: 'thinking aloud' }], source: { kind: 'model', provider: 'mock', model: 'mock' } } },
+    })
+    expect(surface(result.events)).toEqual(['user/message:-', 'assistant/message:1.1', 'assistant/message:1.2', 'tool/result:1.2', 'assistant/message:1.3'])
+    expect(() => sessionOf('copy', result.events)).not.toThrow()
+  })
+
+  it('places an assistant message inserted after a step\'s last message in a following step, with its tool round trip', () => {
+    const log = events(toolTurn())
+    const call = ToolCallId('inserted-call')
+    const result = rewrite(log, {
+      throughSeq: SessionSeq(log.length - 1),
+      edits: [{
+        kind: 'insert', afterSeq: SessionSeq(5),
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool-call', id: call, name: 'bash', arguments: '{"cmd":"pwd"}' }],
+          results: [{ callId: call, content: [{ type: 'text', text: '/tmp' }] }],
+        },
+      }],
+    })
+    expect(steps(result.events)).toEqual(['step/start:1.1', 'step/end:1.1', 'step/start:1.2', 'step/end:1.2', 'step/start:1.3', 'step/end:1.3'])
+    expect(result.events.slice(7, 12).map(event => event.type)).toEqual(['step/start', 'assistant/message', 'tool/call', 'tool/result', 'step/end'])
+    expect(result.events[10]).toMatchObject({ data: { message: { toolCallId: call, content: [{ type: 'text', text: '/tmp' }], source: { kind: 'tool', callId: call } } } })
+    expect(() => sessionOf('copy', result.events)).not.toThrow()
+  })
+
+  it('keeps the edit order of several inserts after one message', () => {
+    const log = events(toolTurn())
+    const result = rewrite(log, {
+      throughSeq: SessionSeq(log.length - 1),
+      edits: [
+        { kind: 'insert', afterSeq: SessionSeq(1), message: { role: 'user', content: [{ type: 'text', text: 'one' }] } },
+        { kind: 'insert-user', afterSeq: SessionSeq(1), content: [{ type: 'text', text: 'two' }] },
+      ],
+    })
+    expect(result.events.slice(2, 4).map(event => event.type === 'user/message' ? event.data.content : null))
+      .toEqual([[{ type: 'text', text: 'one' }], [{ type: 'text', text: 'two' }]])
+  })
+
+  it('inserts a tool result that answers a call whose result was deleted', () => {
+    const log = events(toolTurn())
+    const result = rewrite(log, {
+      throughSeq: SessionSeq(log.length - 1),
+      edits: [
+        { kind: 'delete', seq: SessionSeq(5) },
+        { kind: 'insert', afterSeq: SessionSeq(4), message: { role: 'tool', toolCallId: CALL, content: [{ type: 'text', text: 'b.txt' }], isError: false } },
+      ],
+    })
+    expect(result.events[5]).toMatchObject({ type: 'tool/result', data: { turn: 1, step: 1, message: { toolCallId: CALL, isError: false } } })
+    expect(() => sessionOf('copy', result.events)).not.toThrow()
+  })
+
+  it('rejects inserts that cannot land where they are addressed', () => {
+    const log = events(toolTurn())
+    const insert = (afterSeq: number, message: SessionInsertMessage) => () => rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'insert', afterSeq: SessionSeq(afterSeq), message }] })
+    expect(insert(3, { role: 'assistant', content: [{ type: 'text', text: 'x' }] })).toThrow(expect.objectContaining({ code: 'INVALID_RESULT', seq: 3 }))
+    expect(insert(1, { role: 'tool', toolCallId: CALL, content: [] })).toThrow(expect.objectContaining({ code: 'INVALID_RESULT', seq: 1 }))
+    expect(insert(1, { role: 'assistant', content: [], results: [{ callId: CALL, content: [] }] })).toThrow(expect.objectContaining({ code: 'INVALID_RESULT' }))
+    const call = ToolCallId('unanswered')
+    expect(insert(5, { role: 'assistant', content: [{ type: 'tool-call', id: call, name: 'bash', arguments: '{}' }] })).toThrow(expect.objectContaining({ code: 'INVALID_RESULT' }))
+  })
+
+  it('closes an open tail step before an inserted assistant step', () => {
+    const log = events(toolTurn())
+    const result = rewrite(log, { throughSeq: SessionSeq(8), edits: [{ kind: 'insert', afterSeq: SessionSeq(8), message: { role: 'assistant', content: [{ type: 'text', text: 'more' }] } }] })
+    expect(steps(result.events)).toEqual(['step/start:1.1', 'step/end:1.1', 'step/start:1.2', 'step/end:1.2', 'step/start:1.3', 'step/end:1.3'])
+    expect(result.events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'interrupted' } } })
+    expect(() => sessionOf('copy', result.events)).not.toThrow()
+  })
+
+  it('numbers an inserted assistant step within a later turn', () => {
+    const session = toolTurn()
+    session.append('turn/start', { turn: 2 })
+    session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'again' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+    session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    const log = events(session)
+    const result = rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'insert', afterSeq: SessionSeq(12), message: { role: 'assistant', content: [] } }] })
+    expect(steps(result.events).slice(-2)).toEqual(['step/start:2.1', 'step/end:2.1'])
+    expect(() => sessionOf('copy', result.events)).not.toThrow()
+  })
+
+  it('rejects an assistant step that would renumber an event this module cannot remap', () => {
+    const session = sessionOf('steps')
+    session.append('turn/start', { turn: 1 })
+    session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+    session.append('step/start', { turn: 1, step: 1 })
+    session.append('test/step-scoped', { turn: 1, step: 1 })
+    session.append('assistant/message', {
+      turn: 1, step: 1, stream: [],
+      message: createMessage({ role: 'assistant', content: [{ type: 'text', text: 'ok' }], source: { kind: 'model', provider: 'mock', model: 'mock' } }),
+    }, { surfaceOp: 'append' })
+    session.append('step/end', { turn: 1, step: 1 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    const log = events(session)
+    expect(() => rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'insert', afterSeq: SessionSeq(1), message: { role: 'assistant', content: [] } }] }))
+      .toThrow(expect.objectContaining({ code: 'UNMAPPABLE_REFERENCE', seq: 3 }))
+  })
+
+  it('rejects an assistant message outside a turn or without a model to attribute', () => {
+    const session = sessionOf('bare')
+    session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+    session.append('turn/start', { turn: 1 })
+    session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'again' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    const log = events(session)
+    const insert = (afterSeq: number) => () => rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'insert', afterSeq: SessionSeq(afterSeq), message: { role: 'assistant', content: [] } }] })
+    expect(insert(0)).toThrow(expect.objectContaining({ code: 'INVALID_RESULT', seq: 0 }))
+    expect(insert(2)).toThrow(expect.objectContaining({ code: 'INVALID_RESULT', seq: 2 }))
+  })
+
+  it('attributes an inserted assistant message to the request header when no assistant message precedes it', () => {
+    const session = sessionOf('header')
+    session.append('turn/start', { turn: 1 })
+    session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+    session.append('step/start', { turn: 1, step: 1 })
+    session.append('request/header', { reason: 'initial', header: { config: { provider: 'p', model: 'm' } } })
+    session.append('step/end', { turn: 1, step: 1 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    const log = events(session)
+    const result = rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'insert', afterSeq: SessionSeq(1), message: { role: 'assistant', content: [] } }] })
+    expect(result.events[3]).toMatchObject({ type: 'assistant/message', data: { message: { source: { kind: 'model', provider: 'p', model: 'm' } } } })
   })
 })
