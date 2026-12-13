@@ -276,6 +276,14 @@ paths = [
   "docs/subsystems/{agent-team,compaction,jobs,subagent}*",
 ]
 
+[[topic]]
+id = "legacy-plugins"
+title = "Legacy plugin compatibility switch on the plugin manager page"
+paths = [
+  "packages/client/ui-plugin-manager/**",
+  "docs/subsystems/boot*",
+]
+
 # --- Shared wiring: registration points several topics touch. Kept last and small. ---
 
 [[topic]]
