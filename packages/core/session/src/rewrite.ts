@@ -6,7 +6,7 @@
  */
 
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ContentBlock, MessageId, SystemMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, MessageId, ModelMessageSource, SystemMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { openTurnClosers } from './repair.ts'
 import { SessionLogOffset, SessionSeq } from './types.ts'
 import type {
@@ -24,6 +24,9 @@ import type {
  *   A system edit drops the original section attribution and its markers.
  * - `delete`: remove one message-producing event other than the system head.
  * - `insert-user`: add a user message immediately after `afterSeq`.
+ * - `insert`: add a user message, an assistant message, or a tool result after
+ *   `afterSeq`; see {@link SessionInsertMessage} for where each role lands.
+ *   Inserts after the same `afterSeq` keep their edit order.
  * - `move`: place one deletable message immediately before or after another
  *   message. User and developer messages may move anywhere; an assistant
  *   message or tool result stays within its own turn and step, so its target
@@ -38,12 +41,38 @@ export type SessionEditOp =
   }
   | { readonly kind: 'delete'; readonly seq: SessionSeqType }
   | { readonly kind: 'insert-user'; readonly afterSeq: SessionSeqType; readonly content: readonly ContentBlock[] }
+  | { readonly kind: 'insert'; readonly afterSeq: SessionSeqType; readonly message: SessionInsertMessage }
   | {
     readonly kind: 'move'
     readonly seq: SessionSeqType
     readonly targetSeq: SessionSeqType
     readonly placement: 'before' | 'after'
   }
+
+/** The result an inserted assistant message logs for one of its tool calls. */
+export interface SessionInsertResult {
+  readonly callId: ToolCallId
+  readonly content: readonly ContentBlock[]
+  readonly isError?: boolean
+}
+
+/**
+ * A message an `insert` edit adds.
+ *
+ * - `user`: lands immediately after `afterSeq`.
+ * - `assistant`: opens a new model step of the enclosing turn, attributed to
+ *   the provider and model of the nearest earlier assistant message or request
+ *   header. Inside a step, the new step follows that step's `step/end`, so no
+ *   message of the step may follow `afterSeq`. Later steps of the turn are
+ *   renumbered. Every tool-call block needs one entry in `results`; each logs a
+ *   `tool/call` and a `tool/result` in the new step.
+ * - `tool`: lands immediately after `afterSeq`, inside the step that encloses
+ *   it, and must answer an unanswered call of that step.
+ */
+export type SessionInsertMessage =
+  | { readonly role: 'user'; readonly content: readonly ContentBlock[] }
+  | { readonly role: 'assistant'; readonly content: readonly ContentBlock[]; readonly results?: readonly SessionInsertResult[] }
+  | { readonly role: 'tool'; readonly toolCallId: ToolCallId; readonly content: readonly ContentBlock[]; readonly isError?: boolean }
 
 /** A rewrite request: keep `events[0..throughSeq]`, then apply `edits` in order. */
 export interface SessionRewritePlan {
@@ -91,14 +120,33 @@ export class SessionRewriteError extends Error {
 
 /**
  * Event types whose seq can move: none of them cite other seqs in `data`
- * except `developer/message.headerSeq`, which this module remaps. Surface
- * envelope fields (`surfaceOp`, `sourceEventSeqs`) are remapped for every event.
+ * except `developer/message.headerSeq` and `command/done.sourceEventSeq`,
+ * which this module remaps. Surface envelope fields (`surfaceOp`,
+ * `sourceEventSeqs`) are remapped for every event. Types declared by other
+ * packages are listed by name; a type that may cite seqs in `data`, such as
+ * `session/title` or a compaction event, stays out.
  */
 const RENUMBERABLE_TYPES: ReadonlySet<string> = new Set([
   'turn/start', 'turn/end', 'step/start', 'step/end',
   'system/message', 'developer/message', 'user/message', 'assistant/message', 'assistant/attempt',
   'tool/call', 'tool/result', 'request/header', 'request/context', 'session/end-seed',
-  'llm/retry', 'llm/retry-started', 'agent/inbox/spliced',
+  'llm/retry', 'llm/retry-started', 'agent/inbox/spliced', 'model/selection',
+  'tool/ptc-dispatch-start', 'tool/ptc-dispatch', 'command/run', 'command/done',
+  'todo/write', 'plan/mode', 'goal/change', 'schedule/change', 'sandbox/mode', 'permission/preset',
+  'approval/policy', 'approval/asked', 'approval/decided', 'action-cards/decision',
+  'agent-preset/selected', 'prompt-preset/selected', 'working-directory/change', 'workspace-root/change',
+  'deliverables/presented', 'workspace/changes', 'job/registered', 'job/settled',
+  'hook/invoked', 'hook/result', 'feedback/record', 'feedback/message-put', 'feedback/message-delete',
+  'subagent/catalog', 'subagent/descriptor', 'subagent/model-selection-policy',
+  'team/mode', 'team/member', 'team/task', 'team/message/queued', 'team/message/delivered',
+  'tool-workflow/run-start', 'tool-workflow/agent-start', 'tool-workflow/agent-end', 'tool-workflow/run-end',
+  'web/deepseek-search-llm-request', 'session-log-deepseek/delivery-accepted',
+])
+
+/** Event types whose `data.step` numbers a step of `data.turn`; inserting a step renumbers them. */
+const STEP_NUMBERED_TYPES: ReadonlySet<string> = new Set([
+  'step/start', 'step/end', 'system/message', 'developer/message', 'assistant/message', 'assistant/attempt',
+  'tool/call', 'tool/result', 'llm/retry', 'llm/retry-started',
 ])
 
 const SURFACE_TYPES: ReadonlySet<string> = new Set<SurfaceEventType>([
@@ -141,8 +189,9 @@ export function buildRewriteLog(
     earliestChange = Math.min(earliestChange, target)
     return index
   }
+  let inserted = 0
   for (const edit of plan.edits) {
-    const target = edit.kind === 'insert-user' ? edit.afterSeq : edit.seq
+    const target = edit.kind === 'insert-user' || edit.kind === 'insert' ? edit.afterSeq : edit.seq
     const index = locate(target)
     switch (edit.kind) {
       case 'replace-content':
@@ -158,27 +207,11 @@ export function buildRewriteLog(
         renumbered = true
         break
       }
-      case 'insert-user': {
-        // oxlint-disable-next-line typescript/no-non-null-assertion -- index came from findIndex.
-        const anchor = slots[index]!.event
-        slots.splice(index + 1, 0, {
-          original: null,
-          event: {
-            type: 'user/message',
-            seq: SessionSeq(0),
-            time: anchor.time,
-            data: {
-              id: brandString<MessageId>(`rewrite-user-${target}-${index}`),
-              role: 'user',
-              content: edit.content,
-              source: { kind: 'user' },
-            },
-            surfaceOp: 'append',
-          },
-        })
+      case 'insert-user':
+      case 'insert':
+        insertMessage(slots, index, target, edit.kind === 'insert' ? edit.message : { role: 'user', content: edit.content }, inserted++)
         renumbered = true
         break
-      }
       case 'move':
         applyMove(slots, index, locate(edit.targetSeq), edit)
         renumbered = true
@@ -221,6 +254,184 @@ function applyMove(
   const slot = slots.splice(index, 1)
   const at = targetIndex > index ? targetIndex - 1 : targetIndex
   slots.splice(edit.placement === 'before' ? at : at + 1, 0, ...slot)
+}
+
+/** Turn and step boundaries open before one slot position. */
+interface Position {
+  readonly turn: number | null
+  readonly step: number | null
+  /** Last step of the open turn opened before the position; 0 before its first step. */
+  readonly lastStep: number
+}
+
+function positionAt(slots: readonly Slot[], at: number): Position {
+  let turn: number | null = null
+  let step: number | null = null
+  let lastStep = 0
+  for (const { event } of slots.slice(0, at)) {
+    switch (event.type) {
+      case 'turn/start':
+        turn = event.data.turn
+        step = null
+        lastStep = 0
+        break
+      case 'turn/end':
+        turn = null
+        step = null
+        break
+      case 'step/start':
+        step = event.data.step
+        lastStep = event.data.step
+        break
+      case 'step/end':
+        step = null
+        break
+      // Other events do not open or close a turn or step.
+      default:
+        break
+    }
+  }
+  return { turn, step, lastStep }
+}
+
+/**
+ * Add one message after the slot at `index`, after any message already
+ * inserted there.
+ */
+function insertMessage(slots: Slot[], index: number, afterSeq: SessionSeqType, message: SessionInsertMessage, ordinal: number): void {
+  // oxlint-disable-next-line typescript/no-non-null-assertion -- index came from findIndex.
+  const time = slots[index]!.event.time
+  let at = index + 1
+  while (slots[at]?.original === null) at += 1
+  const id = (role: string): MessageId => brandString<MessageId>(`rewrite-${role}-${afterSeq}-${ordinal}`)
+  const slot = (event: SessionEvent): Slot => ({ original: null, event })
+  switch (message.role) {
+    case 'user':
+      slots.splice(at, 0, slot({
+        type: 'user/message', seq: SessionSeq(0), time, surfaceOp: 'append',
+        data: { id: id('user'), role: 'user', content: message.content, source: { kind: 'user' } },
+      }))
+      return
+    case 'tool': {
+      const { turn, step } = positionAt(slots, at)
+      if (turn === null || step === null) {
+        throw new SessionRewriteError(`a tool result inserted after event ${afterSeq} must land inside the step of the assistant message that requests its call`, 'INVALID_RESULT', afterSeq)
+      }
+      slots.splice(at, 0, slot(toolResult(turn, step, time, id('tool'), message.toolCallId, message.content, message.isError)))
+      return
+    }
+    case 'assistant':
+      insertStep(slots, at, afterSeq, time, id('assistant'), message)
+      return
+  }
+}
+
+function toolResult(
+  turn: number, step: number, time: number, id: MessageId,
+  callId: ToolCallId, content: readonly ContentBlock[], isError: boolean | undefined,
+): SessionEvent<'tool/result'> {
+  return {
+    type: 'tool/result', seq: SessionSeq(0), time, surfaceOp: 'append',
+    data: {
+      turn, step,
+      message: {
+        id, role: 'tool', toolCallId: callId, content, source: { kind: 'tool', callId },
+        ...isError === undefined ? {} : { isError },
+      },
+    },
+  }
+}
+
+/** Open a new step for an inserted assistant message, its tool calls, and their results. */
+function insertStep(
+  slots: Slot[], at: number, afterSeq: SessionSeqType, time: number, id: MessageId,
+  message: Extract<SessionInsertMessage, { role: 'assistant' }>,
+): void {
+  const position = positionAt(slots, at)
+  const turn = position.turn
+  if (turn === null) {
+    throw new SessionRewriteError(`an assistant message inserted after event ${afterSeq} must land inside a turn`, 'INVALID_RESULT', afterSeq)
+  }
+  const source = modelSource(slots, at, afterSeq)
+  let start = at
+  if (position.step !== null) {
+    const open = position.step
+    while (start < slots.length) {
+      // oxlint-disable-next-line typescript/no-non-null-assertion -- start is within slots.
+      const event = slots[start]!.event
+      if (event.type === 'step/end' && event.data.turn === turn && event.data.step === open) break
+      if (SURFACE_TYPES.has(event.type)) {
+        throw new SessionRewriteError(`an assistant message inserted after event ${afterSeq} opens a new step, so it must follow the last message of step ${open}`, 'INVALID_RESULT', afterSeq)
+      }
+      start += 1
+    }
+    if (start === slots.length) slots.push({ original: null, event: { type: 'step/end', seq: SessionSeq(0), time, data: { turn, step: open } } })
+    start += 1
+  }
+  const step = (position.step ?? position.lastStep) + 1
+  shiftSteps(slots, start, turn, step)
+  const calls = message.content.flatMap(block => block.type === 'tool-call' ? [block] : [])
+  const results = new Map((message.results ?? []).map(result => [result.callId, result]))
+  for (const callId of results.keys()) {
+    if (!calls.some(call => call.id === callId)) {
+      throw new SessionRewriteError(`a result inserted after event ${afterSeq} answers call "${callId}", which the inserted assistant message does not request`, 'INVALID_RESULT', afterSeq)
+    }
+  }
+  const events: SessionEvent[] = [
+    { type: 'step/start', seq: SessionSeq(0), time, data: { turn, step } },
+    {
+      type: 'assistant/message', seq: SessionSeq(0), time, surfaceOp: 'append',
+      data: { turn, step, stream: [], message: { id, role: 'assistant', content: message.content, source } },
+    },
+  ]
+  for (const call of calls) {
+    events.push({ type: 'tool/call', seq: SessionSeq(0), time, data: { turn, step, callId: call.id, name: call.name, arguments: call.arguments } })
+  }
+  for (const [index, call] of calls.entries()) {
+    const result = results.get(call.id)
+    if (result === undefined) continue
+    events.push(toolResult(turn, step, time, brandString<MessageId>(`${id}-result-${index}`), call.id, result.content, result.isError))
+  }
+  events.push({ type: 'step/end', seq: SessionSeq(0), time, data: { turn, step } })
+  slots.splice(start, 0, ...events.map(event => ({ original: null, event })))
+}
+
+/** Renumber steps `from` and later of `turn`, at or after slot `at`, to make room for a new step `from`. */
+function shiftSteps(slots: Slot[], at: number, turn: number, from: number): void {
+  for (const slot of slots.slice(at)) {
+    const event = slot.event
+    if (event.type === 'turn/end' && event.data.turn === turn) return
+    const data: { readonly turn?: unknown; readonly step?: unknown } = event.data
+    if (data.turn !== turn || typeof data.step !== 'number' || data.step < from) continue
+    if (!STEP_NUMBERED_TYPES.has(event.type)) {
+      // Inserted slots hold only user messages and step-numbered types, so this slot is an original event.
+      // oxlint-disable-next-line typescript/no-non-null-assertion -- see above.
+      const seq = slot.original!
+      throw new SessionRewriteError(
+        `inserting a step before event ${seq} (${event.type}) would renumber a step this module cannot remap; insert after the turn's last step instead`,
+        'UNMAPPABLE_REFERENCE',
+        seq,
+      )
+    }
+    slot.event = { ...event, data: { ...event.data, step: data.step + 1 } } as SessionEvent
+  }
+}
+
+/**
+ * The model attribution of an inserted assistant message: the nearest earlier
+ * assistant message or request header, else the nearest later one.
+ */
+function modelSource(slots: readonly Slot[], at: number, afterSeq: SessionSeqType): ModelMessageSource {
+  const nearest = [...slots.slice(0, at).reverse(), ...slots.slice(at)]
+  for (const { event } of nearest) {
+    if (event.type === 'assistant/message') {
+      return { kind: 'model', provider: event.data.message.source.provider, model: event.data.message.source.model }
+    }
+    if (event.type === 'request/header') {
+      return { kind: 'model', provider: event.data.header.config.provider, model: event.data.header.config.model }
+    }
+  }
+  throw new SessionRewriteError(`no assistant message or request header names a model for an assistant message inserted after event ${afterSeq}`, 'INVALID_RESULT', afterSeq)
 }
 
 function applyReplace(
@@ -301,6 +512,14 @@ function assertRenumberable(slots: readonly Slot[]): void {
   }
 }
 
+/** `command/done.sourceEventSeq`; the commands package declares that type, so it is read through the type name. */
+function citedCommandSource(event: SessionEvent): SessionSeqType | undefined {
+  const type: string = event.type
+  if (type !== 'command/done') return undefined
+  const data: { readonly sourceEventSeq?: SessionSeqType } = event.data
+  return data.sourceEventSeq
+}
+
 function renumber(slots: readonly Slot[]): SessionEvent[] {
   const map = new Map<number, SessionSeqType>()
   for (const [index, slot] of slots.entries()) {
@@ -324,6 +543,10 @@ function renumber(slots: readonly Slot[]): SessionEvent[] {
     }
     if (event.type === 'developer/message' && event.data.headerSeq !== undefined) {
       event = { ...event, data: { ...event.data, headerSeq: remap(event.data.headerSeq, index) } }
+    }
+    const sourceEventSeq = citedCommandSource(event)
+    if (sourceEventSeq !== undefined) {
+      event = { ...event, data: { ...event.data, sourceEventSeq: remap(sourceEventSeq, index) } } as SessionEvent
     }
     return event
   })
