@@ -37,9 +37,6 @@
       "path": "../../api/remotes/tsconfig.client.json"
     },
     {
-      "path": "../ui-workspace/tsconfig.client.json"
-    },
-    {
       "path": "../../core/agent"
     },
     {

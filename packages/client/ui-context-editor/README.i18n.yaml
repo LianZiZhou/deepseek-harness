@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/ui-context-editor/README.md
+/:
+  en: a56d0d5f7cfae8a6
+  zh: f25a26899d496362
+/deepseek-ai-dsh-client-ui-context-editor:
+  en: b62f4de0ee269188
+  zh: fcc8f8f841a2637e
+/deepseek-ai-dsh-client-ui-context-editor/summary:
+  en: 671ab60fc21e7f48
+  zh: fc8d81efa727f126
+/deepseek-ai-dsh-client-ui-context-editor/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-client-ui-context-editor/use-this-package:
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
+/deepseek-ai-dsh-client-ui-context-editor/use-this-package/context-view:
+  en: af1d28297d6af93e
+  zh: 24eb2ba67372fe5f
+/deepseek-ai-dsh-client-ui-context-editor/use-this-package/editing:
+  en: df1b8567be3259a5
+  zh: 556d0deb5e987515
+/deepseek-ai-dsh-client-ui-context-editor/use-this-package/settings:
+  en: 5d73db5171a5433f
+  zh: c91a17dbeed5cf56
+/deepseek-ai-dsh-client-ui-context-editor/understand-the-implementation:
+  en: 9d77dd4ccb29ef18
+  zh: 3f6bfcf993157929
+/deepseek-ai-dsh-client-ui-context-editor/further-exploration:
+  en: 5d790305a1efedd8
+  zh: 59db9ce0a8fc35eb
+/deepseek-ai-dsh-client-ui-context-editor/model-experience:
+  en: 8467cc169114f2f7
+  zh: d88abc5c86c19a74
+/deepseek-ai-dsh-client-ui-context-editor/model-experience/kv-cache-effect:
+  en: 340eb012b8d78ad6
+  zh: a39b14b99bb202ed
+/deepseek-ai-dsh-client-ui-context-editor/known-limitations-and-deferred-work:
+  en: 97e3d41eca3fe2af
+  zh: 6809d347a8994165
+/deepseek-ai-dsh-client-ui-context-editor/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e88aeb617ffb74ea

@@ -12,7 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useEffect, useMemo } from 'react'
 import { useMarkdownDelegate, type MarkdownDelegateFenceInfo, type MarkdownMenuTarget } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  AssistantMessageNode, ChatFlowHookContext, ChatFlowOwnerProps, ChatFlowSlotProps,
+  AssistantMessageNode, ChatFlowHookContext, ChatFlowOwnerProps, ChatNodeFrameOwnerProps, ChatFlowSlotProps,
   ChatNode, ChatNodeHookContext, ChatNodeOwnerProps, ChatSnapshot, UserActionOwnerProps, UserBeforeOwnerProps,
   ChatViewSlotProps, CommandNode, CompactionSummaryNode, ContextMessageNode, ConversationNode,
   LegacyConversationSlice, ModelRetryNode, StartedToolCall, SteeringMessageNode,
@@ -40,9 +40,6 @@ import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { createChatStore } from '../src/client/stores.ts'
-import type { InlineEditRemote } from '../src/client/contract/inline-edit.ts'
-import type { SessionContextValue } from '@deepseek-ai/dsh-api-session-controller/types'
-import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { derivePresentationPolicy, type CollapseTiming, type FoldedReplies } from '../src/client/presentation-policy.ts'
 import { CHAT_FLOW_INJECT, CHAT_NODE_INJECT } from '../src/client/apply.ts'
 import { ChatView } from '../src/client/chat/ChatView.tsx'
@@ -462,10 +459,6 @@ function makeHarness(
     read: () => savedScroll,
   }
   const forkAt = vi.fn()
-  const inlineLoad = vi.fn<InlineEditRemote['load']>(() => new Promise(() => {}))
-  const inlineRewrite = vi.fn<InlineEditRemote['rewrite']>(() => new Promise(() => {}))
-  const inlineEditRequest = createSnapshotStore(0)
-  const requestInlineEdit = (): void => { act(() => { inlineEditRequest.set(inlineEditRequest.getSnapshot() + 1) }) }
   const resume = vi.fn()
   const openCompaction = vi.fn<(seq: number, signal: AbortSignal) => Promise<string | null>>(async () => null)
   const compactionPreview = createSnapshotStore(true)
@@ -498,10 +491,17 @@ function makeHarness(
       toolOwners={toolOwners} fallback={opts.fallback} renderAssistantSlot={renderAssistantSlot}
       renderUserChain={renderUserChain} renderUserActions={renderUserActions} />
   }
+  /** Owner props the row frame slot received, in render order. */
+  const frameOwners: ChatNodeFrameOwnerProps[] = []
   const renderFlowSlot: ChatFlowSlotProps['renderSlot'] = (key: string, owner: object, opts?: {
     fallback?: React.ReactNode
     hookContext?: unknown
+    children?: React.ReactNode
   }) => {
+    if (key === 'conversation.chat.node.frame') {
+      frameOwners.push(owner as ChatNodeFrameOwnerProps)
+      return opts?.children ?? null
+    }
     if (key === 'conversation.chat.node') {
       return renderNodeSlot(key, owner as RoutedChatNodeOwner, opts as Parameters<NodeRenderer>[2])
     }
@@ -525,12 +525,17 @@ function makeHarness(
   }
   const fenceCalls: { owner: MarkdownDelegateFenceInfo; entryKey: string | undefined }[] = []
   const asideRenders = { count: 0 }
+  const overlayRenders = { count: 0 }
   const renderSlot = (
     key: string,
     owner: ChatFlowOwnerProps | MarkdownDelegateFenceInfo,
     opts: Parameters<FlowRenderer>[2] & { entryKey?: string; children?: React.ReactNode },
   ) => {
     if (key === 'conversation.chat.text-interaction') return null
+    if (key === 'conversation.chat.overlay') {
+      overlayRenders.count += 1
+      return <span data-chat-overlay-probe="" />
+    }
     if (key === 'conversation.chat.aside') {
       asideRenders.count += 1
       return <span data-chat-aside-probe="" />
@@ -594,7 +599,6 @@ function makeHarness(
     useStore: bindSnapshotSelector(chat),
     actions: chat.actions,
     useInteractionIds: bindSnapshotSelector(createSnapshotStore<readonly string[]>([])),
-    useInlineEditRequest: bindSnapshotSelector(inlineEditRequest),
     dispatchInteraction: () => null,
     usePresentation: bindSnapshotSelector(derivePresentationPolicy(transcriptView, collapseTiming, foldedReplies)),
     // The fixture implements the concrete flow dispatch behind the generic slot signature.
@@ -614,7 +618,6 @@ function makeHarness(
     chatScroll,
     forkAt,
     resume,
-    inlineEdit: { load: inlineLoad, rewrite: inlineRewrite },
     // Absent-service default; mention tests override with a real resolver.
     fileMentions: () => undefined,
     t,
@@ -642,8 +645,7 @@ function makeHarness(
     setConnection: (state: ConnectionState) => { connection.set(state) },
     openFile, openUserFile, loadOlder, consumeOlder, prepareOlder, loadThrough, openView,
     setOutline: (value: unknown) => { outlineValue = value },
-    chatScroll, forkAt, resume, openCompaction, toolOwners, fenceCalls, asideRenders, userActionOwners,
-    inlineLoad, inlineRewrite, requestInlineEdit,
+    chatScroll, forkAt, resume, openCompaction, toolOwners, fenceCalls, asideRenders, overlayRenders, frameOwners, userActionOwners,
     setCompactionPreview: (available: boolean) => { compactionPreview.set(available) },
     setPerformanceUsage: (mode: 'compact' | 'detailed') => { performanceUsage.set(mode) },
     setGrouped: (value: ConversationGroupedView<ProcessGroupData> | undefined) => {
@@ -802,7 +804,7 @@ describe('Chat node rendering', () => {
       const { getTriggerProps } = useMarkdownDelegate()
       return <>{targets.map((target, index) => <button key={index} {...getTriggerProps!(target)}>{index}</button>)}</>
     }
-    const view = render(<ChatView {...h.props} renderSlot={(key: string) => key === 'conversation.chat.aside' ? null : <References />} />)
+    const view = render(<ChatView {...h.props} renderSlot={(key: string) => key === 'conversation.chat.aside' || key === 'conversation.chat.overlay' ? null : <References />} />)
     directory = '/workspace/moved'
     for (const [index, target] of targets.entries()) {
       const button = view.getByRole('button', { name: String(index) })
@@ -920,6 +922,15 @@ describe('ChatView', () => {
     // Transcript updates do not re-render the aside.
     act(() => { h.setSession({ running: true }) })
     expect(h.asideRenders.count).toBe(1)
+  })
+
+  it('renders the overlay slot once per view and every row through its frame slot with the row Node and flow key', () => {
+    const h = makeHarness({}, {}, chatSnapshotFixture({ nodes: [user(1, 'hello')] }))
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.container.querySelectorAll('[data-chat-overlay-probe]')).toHaveLength(1)
+    expect(view.getByText('hello')).not.toBeNull()
+    expect(h.frameOwners.at(-1)).toMatchObject({ node: { kind: 'user' }, groupPart: undefined })
+    expect(typeof h.frameOwners.at(-1)?.flowKey).toBe('string')
   })
 
   it('renders only referenced Nodes without deleting unreferenced Node data', () => {
@@ -5151,93 +5162,6 @@ describe('ChatView', () => {
     expect(h.openCompaction).toHaveBeenCalledExactlyOnceWith(11, expect.any(AbortSignal))
   })
 
-  describe('inline edit mode', () => {
-    const CONTEXT = {
-      cursor: 3,
-      messages: [
-        { seq: 1, event: 'user/message', time: 1, role: 'user', sourceKind: 'user', content: [{ type: 'text', text: 'question' }] },
-        { seq: 2, event: 'assistant/message', time: 2, role: 'assistant', sourceKind: 'model', content: [{ type: 'text', text: 'answer' }] },
-      ],
-    } satisfies SessionContextValue
-
-    async function enterEditMode(h: ReturnType<typeof makeHarness>) {
-      vi.useFakeTimers()
-      const view = render(<h.ChatView {...h.props} />)
-      expect(view.queryByRole('toolbar', { name: '编辑模式' })).toBeNull()
-      h.requestInlineEdit()
-      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
-      return view
-    }
-
-    it('loads the model context, stages a deletion on a Chat row, and applies it as one rewrite', async () => {
-      const h = makeHarness({ nodes: [user(1, 'question'), assistant(2, 'answer')] })
-      h.inlineLoad.mockResolvedValue({ ok: true, value: CONTEXT })
-      h.inlineRewrite.mockResolvedValue({ ok: true, value: { sessionId: SID, cursor: 4 } })
-      const view = await enterEditMode(h)
-      expect(h.inlineLoad).toHaveBeenCalledOnce()
-      const bars = view.getAllByRole('toolbar', { name: '消息编辑操作' })
-      expect(bars).toHaveLength(2)
-      fireEvent.click(within(bars[0]!).getByRole('button', { name: '删除' }))
-      const control = view.getByRole('toolbar', { name: '编辑模式' })
-      expect(within(control).getByText('1 处改动')).toBeTruthy()
-      // Staged changes freeze the snapshot: a transcript change rereads nothing.
-      act(() => { h.set({ nodes: [user(1, 'question'), assistant(2, 'answer'), user(3, 'more')] }) })
-      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
-      expect(h.inlineLoad).toHaveBeenCalledOnce()
-      fireEvent.click(within(control).getByRole('button', { name: '应用' }))
-      const dialog = view.getByRole('dialog')
-      fireEvent.click(within(dialog).getByRole('checkbox'))
-      await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '应用' })) })
-      expect(h.inlineRewrite).toHaveBeenCalledExactlyOnceWith({ expectedCursor: 3, throughSeq: 3, edits: [{ kind: 'delete', seq: 1 }], interrupt: false })
-      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
-      expect(h.inlineLoad).toHaveBeenCalledTimes(2)
-      expect(within(control).getByText('编辑模式')).toBeTruthy()
-    })
-
-    it('reports load and rewrite refusals and ignores a load that finishes after leaving edit mode', async () => {
-      const h = makeHarness({ nodes: [user(1, 'question')] })
-      h.inlineLoad.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'offline', {}) })
-      const view = await enterEditMode(h)
-      expect(view.getByRole('alert').textContent).toBe('编辑失败：offline')
-
-      h.inlineLoad.mockResolvedValueOnce({ ok: true, value: CONTEXT })
-      act(() => { h.set({ nodes: [user(1, 'question'), user(3, 'again')] }) })
-      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
-      h.inlineRewrite.mockResolvedValueOnce({ ok: false, error: new RemoteError('session/rewrite-conflict', 'log moved', { sessionId: SID, expectedCursor: 3, cursor: 5 }) })
-      fireEvent.click(view.getAllByRole('button', { name: '删除' })[0]!)
-      fireEvent.click(view.getByRole('button', { name: '应用' }))
-      fireEvent.click(within(view.getByRole('dialog')).getByRole('checkbox'))
-      await act(async () => { fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: '应用' })) })
-      expect(view.getByRole('alert').textContent).toBe('编辑失败：log moved')
-
-      let finish!: (value: Awaited<ReturnType<InlineEditRemote['load']>>) => void
-      h.inlineLoad.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
-      fireEvent.click(view.getByRole('button', { name: '放弃' }))
-      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
-      fireEvent.click(view.getByRole('button', { name: '退出编辑' }))
-      await act(async () => { finish({ ok: true, value: CONTEXT }) })
-      expect(view.queryByRole('toolbar', { name: '消息编辑操作' })).toBeNull()
-      expect(view.queryByRole('toolbar', { name: '编辑模式' })).toBeNull()
-    })
-
-    it('ignores a header request made before mounting, a repeated request, and requests without session/rewrite access', async () => {
-      const h = makeHarness({ nodes: [user(1, 'question')] })
-      h.requestInlineEdit()
-      const view = await enterEditMode(h)
-      expect(h.inlineLoad).toHaveBeenCalledOnce()
-      h.requestInlineEdit()
-      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
-      expect(h.inlineLoad).toHaveBeenCalledOnce()
-      view.unmount()
-
-      const denied = makeHarness({ nodes: [user(1, 'question')] })
-      Object.assign(denied.props, { useAccess: (endpoint: string) => endpoint !== 'session/rewrite' })
-      const deniedView = render(<denied.ChatView {...denied.props} />)
-      denied.requestInlineEdit()
-      expect(deniedView.queryByRole('toolbar', { name: '编辑模式' })).toBeNull()
-    })
-  })
-
   it('keeps /compact no-history and error settlements on the generic command row', () => {
     const noHistory = makeHarness({
       nodes: [command({
@@ -5313,7 +5237,7 @@ it('formats Portuguese elapsed minutes with numeric units', () => {
 it('does not infer menu targets from links or data attributes inside a plugin flow slot', () => {
   const h = makeHarness()
   const custom = vi.fn()
-  const view = render(<ChatView {...h.props} renderSlot={(key: string) => key === 'conversation.chat.aside' ? null : <>
+  const view = render(<ChatView {...h.props} renderSlot={(key: string) => key === 'conversation.chat.aside' || key === 'conversation.chat.overlay' ? null : <>
     <a href="https://example.com/plugin">Plugin link</a>
     <button data-file-path="/plugin/private.txt">Undeclared file</button>
     <button onContextMenu={(event) => {

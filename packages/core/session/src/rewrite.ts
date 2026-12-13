@@ -401,8 +401,9 @@ function shiftSteps(slots: Slot[], at: number, turn: number, from: number): void
   for (const slot of slots.slice(at)) {
     const event = slot.event
     if (event.type === 'turn/end' && event.data.turn === turn) return
-    const data: { readonly turn?: unknown; readonly step?: unknown } = event.data
-    if (data.turn !== turn || typeof data.step !== 'number' || data.step < from) continue
+    const data: object = event.data
+    const step = 'step' in data ? data.step : undefined
+    if (!('turn' in data) || data.turn !== turn || typeof step !== 'number' || step < from) continue
     if (!STEP_NUMBERED_TYPES.has(event.type)) {
       // Inserted slots hold only user messages and step-numbered types, so this slot is an original event.
       // oxlint-disable-next-line typescript/no-non-null-assertion -- see above.
@@ -413,7 +414,7 @@ function shiftSteps(slots: Slot[], at: number, turn: number, from: number): void
         seq,
       )
     }
-    slot.event = { ...event, data: { ...event.data, step: data.step + 1 } } as SessionEvent
+    slot.event = Object.assign({}, event, { data: Object.assign({}, event.data, { step: step + 1 }) })
   }
 }
 
@@ -516,8 +517,8 @@ function assertRenumberable(slots: readonly Slot[]): void {
 function citedCommandSource(event: SessionEvent): SessionSeqType | undefined {
   const type: string = event.type
   if (type !== 'command/done') return undefined
-  const data: { readonly sourceEventSeq?: SessionSeqType } = event.data
-  return data.sourceEventSeq
+  const data: object = event.data
+  return 'sourceEventSeq' in data && typeof data.sourceEventSeq === 'number' ? SessionSeq(data.sourceEventSeq) : undefined
 }
 
 function renumber(slots: readonly Slot[]): SessionEvent[] {
@@ -546,7 +547,8 @@ function renumber(slots: readonly Slot[]): SessionEvent[] {
     }
     const sourceEventSeq = citedCommandSource(event)
     if (sourceEventSeq !== undefined) {
-      event = { ...event, data: { ...event.data, sourceEventSeq: remap(sourceEventSeq, index) } } as SessionEvent
+      // Object.assign keeps the event's own type, which `command/done` extends from outside this package.
+      event = Object.assign({}, event, { data: Object.assign({}, event.data, { sourceEventSeq: remap(sourceEventSeq, index) }) })
     }
     return event
   })

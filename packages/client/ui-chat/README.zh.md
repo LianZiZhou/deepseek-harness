@@ -25,7 +25,7 @@ kind: "package-reference"
 - [轮次过程折叠](#turn-process-folding)
 - [分组渲染](#grouped-rendering)
 - [滚动归属](#scroll-ownership)
-- [内联编辑模式](#inline-edit-mode)
+- [行框架与浮层](#row-frames-and-overlays)
 - [模型体验](#model-experience)
 - [已知限制与暂缓事项](#known-limitations-and-deferred-work)
 - [开发备注](#dev-note)
@@ -221,16 +221,10 @@ Markdown 文件、链接、图片、引用 chip 和工具文件控件将明确�
 
 -----
 
-<a id="inline-edit-mode"></a>
-## 内联编辑模式
+<a id="row-frames-and-overlays"></a>
+## 行框架与浮层
 
-当查看者有权改写 Session（`session/rewrite` 访问）时，Session 顶栏的 **更多** 菜单提供 **编辑对话**，仅在对话 View 激活时可用。编辑模式通过 `session.context` 加载模型上下文，并为每个呈现模型历史消息的行添加操作栏：用户、插话、注入上下文、助手与工具行。系统提示、通知、指令与轮次装饰保持只读。
-
-- **编辑** 在行的位置为每个内容块打开一个文本框：文本、推理与工具调用参数。工具行只编辑本次调用的参数及其应答结果；图片等其他内容块保持不变。同一消息的内容块可在编辑器内重排。
-- **上移** 与 **下移** 在其他消息之间移动整条消息。助手消息与工具结果只能留在所属步骤内；用户或上下文消息可以跨轮次移动。
-- **删除** 移除一条消息。删除带工具调用的消息会一并删除其结果；删除工具行会从助手消息中移除该调用及其结果，助手消息不再有其他内容时整条删除。
-
-编辑模式开启时，一个固定在输入框上方、对齐对话列起始边的工具栏在滚动时保持可见，显示暂存修改数、**放弃**、**应用** 与 **退出编辑**。修改暂存在 Chat store 中并以标签显示，直到 **应用**：它要求明确确认，然后发送一次 `session.rewrite` 请求，其 `expectedCursor` 与 `throughSeq` 取已加载上下文的游标。Host 原地覆写 Session 日志并保留备份，拒绝过期游标或无效结果；Chat 保留暂存修改并显示错误。没有暂存修改时，可见行顺序变化 500ms 后 Chat 会重新加载上下文。
+两个 Session 级插槽让其他插件在不改动 Chat 行的情况下为对话记录添加界面。每个 Chat 行都通过 `conversation.chat.node.frame` hoc 插槽渲染其 keyed `conversation.chat.node` 内容，owner props 携带该行的 Node、flow key 以及 `groupPart`，即该行展示的分组 Node 部分（`reasoning` 或 `response`）；layer 可以在行前后添加界面或替换该行，并至多渲染一次作为 `children` 传入的行内容。`conversation.chat.overlay` 列表插槽把其条目渲染在对话记录底层、输入框上方，即回到底部按钮所在位置；每个条目自行定位，并继承 `--dsh-composer-height` 与 `--dsh-chat-content-width`。[上下文编辑器](../ui-context-editor/README.zh.md)用这两个插槽实现对话编辑。
 
 <a id="model-experience"></a>
 ## 模型体验

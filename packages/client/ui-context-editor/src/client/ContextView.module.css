@@ -1,11 +1,9 @@
-/* Model-context inspector. The toolbar and role tags reuse the Trajectory
-   view's own classes; this sheet owns the ledger rows, their editors and the
-   staged-change chrome. Like the Trajectory view, the root elects the
+/* Model-context inspector. Toolbar.module.css owns the toolbar and role
+   tags, Editor.module.css the shared editors; this sheet owns the ledger rows
+   and the staged-change chrome. Like the Trajectory view, the root elects the
    Conversation composer overlay: the ledger scrolls in `.body`, full-bleed,
    and the Chat width handles are hidden. */
 .root {
-  --dsh-trajectory-toolbar-height: 32px;
-
   isolation: isolate;
   display: flex;
   flex-direction: column;
@@ -29,20 +27,7 @@
   white-space: nowrap;
 }
 
-/* The Trajectory toolbar's 20px actions have no disabled look of their own;
-   a frozen refresh dims the same way its switches do. */
-.toolbarAction:disabled {
-  color: var(--dsw-alias-label-dimmed);
-  background: transparent;
-  cursor: not-allowed;
-}
 
-/* The edit switch is the Trajectory toolbar control, sized to its label so
-   longer translations stay on one line. */
-.editToggle {
-  width: auto;
-  padding: 0 6px;
-}
 
 .staged {
   display: inline-flex;
@@ -50,7 +35,8 @@
   gap: 4px;
 }
 
-.stagedCount {
+.stagedCount,
+.selectedCount {
   padding: 0 5px;
   font: var(--dsw-font-xxs-12);
   color: var(--dsw-alias-state-warn-label);
@@ -306,45 +292,10 @@
   gap: 4px;
 }
 
-/* Text fields follow the shared input material: hairline, R12, business focus. */
-.editor {
-  width: 100%;
-  min-height: 72px;
-  box-sizing: border-box;
-  resize: vertical;
-  padding: 8px 10px;
-  border: 0.5px solid var(--dsw-alias-border-l4);
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
-  font: var(--dsw-font-xs-13);
-  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
-  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
-}
 
-.editor:focus {
-  outline: none;
-  border-color: var(--dsw-alias-state-business-primary);
-}
 
-.codeEditor {
-  font: 12px/18px var(--ds-font-family-code);
-}
 
-.editorActions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
 
-.inserted {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 4px;
-  padding-top: 8px;
-  border-top: 0.5px dashed var(--dsw-alias-border-l3);
-}
 
 /* A row reached through a tool call/result link holds the business tint
    briefly; focus moves to the row without the focus ring. */
@@ -445,4 +396,22 @@
   .link:hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
+}
+
+.selectedCount {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.message[data-selected] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* The selection checkbox sits with the row actions, without its label text. */
+.select > span:last-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

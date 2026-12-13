@@ -16,8 +16,6 @@ import { isAtOrOutside } from '../contract/group-tree.ts'
 import type { ChatFlowHookContext, ChatViewSlotProps, OpenFileOptions } from '../contract/slots.ts'
 import type { ChatSnapshot } from '../contract/snapshot.ts'
 import { markdownLabels } from '../markdown-labels.ts'
-import { draftEdits, draftSize, editSnapshot, type InlineEditState } from '../contract/inline-edit.ts'
-import { InlineEditToolbar } from './InlineEditToolbar.tsx'
 import { TurnNavigator } from './TurnNavigator.tsx'
 import { ChatAside } from './ChatAside.tsx'
 import { mergeTurnRailItems } from './turn-rail-items.ts'
@@ -57,9 +55,6 @@ function observedInputs(
 
 type PendingInput = PendingSubmission | InboxState['next-step'][number]
 
-/** Delay before edit mode rereads the model context after the transcript changes. */
-const INLINE_EDIT_REFRESH_MS = 500
-
 /** How long fold transitions stay enabled after a Turn stops running. */
 const MOTION_TAIL_MS = 800
 
@@ -71,10 +66,8 @@ export function ChatView({
   useSession, useChat, useConversation, useSessions, renderSlot,
   sessionId, openFile, openExternalLink, resolveFilePath, useContextMenu,
   loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt, resume,
-  usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag, useAccess, inlineEdit, useInlineEditRequest,
-  useStore, actions,
+  usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
 }: ChatViewSlotProps) {
-  const canRewrite = useAccess('session/rewrite')
   const { getTriggerProps } = useContextMenu()
   const getMarkdownTriggerProps = useCallback((target: MarkdownMenuTarget) => getTriggerProps(() => {
     switch (target.kind) {
@@ -146,43 +139,6 @@ export function ChatView({
     const timer = setTimeout(() => { setMotionTail(false) }, MOTION_TAIL_MS)
     return () => { clearTimeout(timer) }
   }, [running, deferCompletedTurns])
-  const inlineEditState = useStore(state => state.inlineEdit)
-  const inlineLoad = useRef(0)
-  // The Session header menu enters edit mode; a request made before this view mounted is not replayed.
-  const inlineEditRequest = useInlineEditRequest(count => count)
-  const seenInlineEditRequest = useRef(inlineEditRequest)
-  useEffect(() => {
-    if (inlineEditRequest === seenInlineEditRequest.current) return
-    seenInlineEditRequest.current = inlineEditRequest
-    if (canRewrite && !inlineEditState.enabled) actions.setInlineEditEnabled(true)
-  }, [inlineEditRequest, canRewrite, inlineEditState.enabled, actions])
-  const loadInlineContext = useCallback(async (): Promise<void> => {
-    const current = ++inlineLoad.current
-    const result = await inlineEdit.load()
-    // A newer load or leaving edit mode supersedes this response.
-    if (current !== inlineLoad.current) return
-    if (result.ok) actions.setInlineEditSnapshot(editSnapshot(result.value), null)
-    else actions.setInlineEditSnapshot(null, result.error.message)
-  }, [inlineEdit, actions])
-  // Staged changes and an open editor address the current snapshot's seqs, so they freeze it.
-  const inlineFrozen = inlineEditState.busy || inlineEditState.editing !== null || draftSize(inlineEditState.draft) > 0
-  // Edit mode rereads the model context after the transcript changes.
-  useEffect(() => {
-    if (!inlineEditState.enabled || inlineFrozen) return
-    const timer = setTimeout(() => { void loadInlineContext() }, INLINE_EDIT_REFRESH_MS)
-    return () => { clearTimeout(timer) }
-  }, [inlineEditState.enabled, inlineFrozen, order, loadInlineContext])
-  const applyInlineEdits = useCallback(async (state: InlineEditState, interrupt: boolean): Promise<void> => {
-    if (state.snapshot === null) return
-    actions.startInlineApply()
-    const result = await inlineEdit.rewrite({
-      expectedCursor: state.snapshot.cursor,
-      throughSeq: state.snapshot.cursor,
-      edits: draftEdits(state.snapshot, state.draft),
-      interrupt,
-    })
-    actions.settleInlineApply(result.ok ? null : result.error.message)
-  }, [inlineEdit, actions])
   const openState = useSession(s => s.openState)
   const openError = useSession(s => s.openError)
   const loadingOlder = useSession(s => s.loadingOlder)
@@ -279,15 +235,6 @@ export function ChatView({
   })
   const { listRef } = scroll
   const focusTranscript = useCallback(() => { listRef.current?.focus({ preventScroll: true }) }, [listRef])
-  const exitInlineEdit = useCallback(() => {
-    inlineLoad.current++
-    actions.setInlineEditEnabled(false)
-  }, [actions])
-  const discardInlineEdits = useCallback(() => { actions.discardInlineEdits() }, [actions])
-  const confirmInlineEdits = useCallback((confirming: boolean) => { actions.setInlineEditConfirming(confirming) }, [actions])
-  const applyCurrentInlineEdits = useCallback(() => {
-    void applyInlineEdits(inlineEditState, running)
-  }, [applyInlineEdits, inlineEditState, running])
   const interactionSurfaceRef = useRef<HTMLDivElement>(null)
   const interactionIds = useInteractionIds(ids => ids)
   const textInteraction = useTextInteraction(scroll.columnRef, interactionSurfaceRef, dispatchInteraction, interactionIds)
@@ -366,16 +313,7 @@ export function ChatView({
           <div className={css.turnSpacer} data-chat-turn-spacer aria-hidden="true" />
         </div>
       </div>
-      {canRewrite && inlineEditState.enabled && (
-        <InlineEditToolbar
-          state={inlineEditState}
-          onExit={exitInlineEdit}
-          onDiscard={discardInlineEdits}
-          onConfirming={confirmInlineEdits}
-          onApply={applyCurrentInlineEdits}
-          t={t}
-        />
-      )}
+      {renderSlot('conversation.chat.overlay', {})}
       {!scroll.followingTail && (
         <div className={css.toBottomSlot}>
           <button

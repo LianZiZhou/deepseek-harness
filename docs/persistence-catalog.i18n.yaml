@@ -1461,8 +1461,8 @@
   en: 1bcbb9b46010fce3
   zh: 32b249013c544256
 /session-persistence-event-catalog/resolved-persistence-types/string:
-  en: 6fd334a9c64d826b
-  zh: 6494a0ceb8d5f2da
+  en: 1f81f5572e32dade
+  zh: 2a2774ce2bbf8aac
 /session-persistence-event-catalog/resolved-persistence-types/string~2:
   en: 0089620bf4638263
   zh: 1922bef1713094bb
@@ -1581,8 +1581,8 @@
   en: 5b38a0cba5a5e511
   zh: 11dd4357dcf94abc
 /session-persistence-event-catalog/resolved-persistence-types/clienttimezone-kind-user-principal-rpcid:
-  en: 2c0db21e2a656228
-  zh: bbc1ba4c6298ed6a
+  en: e61efa037ddeda18
+  zh: 7a213f818b38fc11
 /session-persistence-event-catalog/resolved-persistence-types/code-name-reason:
   en: 0a91f22471c3c267
   zh: 0d2aad1141695b30
@@ -1929,8 +1929,8 @@
   en: f58bccca3df9c2ad
   zh: 5c92b6edeb7ce020
 /session-persistence-event-catalog/resolved-persistence-types/kind-retry:
-  en: b8f9779ace909814
-  zh: 2ee75fb0bfbf7eac
+  en: 93178c17d86ec2ff
+  zh: 0b26e8a0a78e7ec3
 /session-persistence-event-catalog/resolved-persistence-types/kind-runtime-context:
   en: 68b5598e21cf8ba2
   zh: 95ef1685af64a5f4

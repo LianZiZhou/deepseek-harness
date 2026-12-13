@@ -1,12 +1,12 @@
 /**
  * Context view arrangement: the message-type and origin facets, model order,
  * turn grouping, and tool call/result links the Context editor applies to the
- * rows of one context snapshot. Arrangement never changes the rows themselves,
+ * messages of one context snapshot. Arrangement never changes the messages,
  * so staged edits keep addressing the snapshot's seqs.
  */
 
 import type { SessionContextMessage } from '@deepseek-ai/dsh-api-session-controller/types'
-import type { ContextRow } from './context-content.ts'
+import type { EditMessage } from './model.ts'
 
 /** Message-type facet: the Trajectory ledger kind of a context role; `context` is the developer role. */
 export type ContextKind = 'system' | 'context' | 'user' | 'assistant' | 'tool'
@@ -69,16 +69,16 @@ export type ContextOrder = 'model' | 'reversed'
  * that unapplied turn, which has no row to fold from until the rewrite is
  * applied. Messages before the first human prompt, such as the system prompt,
  * belong to no turn.
- * @param rows - rows in model order.
+ * @param messages - messages in model order.
  * @param insertedAfter - seqs that staged user inserts follow.
  * @returns the seqs after each human prompt, keyed by that prompt's seq.
  */
 export function contextTurns(
-  rows: readonly ContextRow[], insertedAfter: ReadonlySet<number> = new Set(),
+  messages: readonly EditMessage[], insertedAfter: ReadonlySet<number> = new Set(),
 ): ReadonlyMap<number, readonly number[]> {
   const turns = new Map<number, number[]>()
   let members: number[] | undefined
-  for (const { message } of rows) {
+  for (const message of messages) {
     if (message.role === 'user' && message.sourceKind === 'user') {
       members = []
       turns.set(message.seq, members)
@@ -103,19 +103,19 @@ export interface ContextArrangement {
  * folded turns, in the snapshot's model order or its exact reverse. Event time
  * never reorders rows, because a surface replacement can place a later event
  * before earlier ones.
- * @param rows - rows in model order.
+ * @param messages - messages in model order.
  * @param turns - the snapshot's turns from {@link contextTurns}.
  * @param arrangement - order, filter, and folded turns.
- * @returns the shown rows in display order.
+ * @returns the shown messages in display order.
  */
 export function arrangeContextRows(
-  rows: readonly ContextRow[], turns: ReadonlyMap<number, readonly number[]>, arrangement: ContextArrangement,
-): ContextRow[] {
+  messages: readonly EditMessage[], turns: ReadonlyMap<number, readonly number[]>, arrangement: ContextArrangement,
+): EditMessage[] {
   const hidden = new Set<number>()
   for (const head of arrangement.foldedTurns) {
     for (const seq of turns.get(head) ?? []) hidden.add(seq)
   }
-  const shown = rows.filter(row => !hidden.has(row.message.seq) && matchesContextFilter(row.message, arrangement.filter))
+  const shown = messages.filter(message => !hidden.has(message.seq) && matchesContextFilter(message, arrangement.filter))
   return arrangement.order === 'model' ? shown : shown.reverse()
 }
 
@@ -130,16 +130,16 @@ export interface ContextToolLink {
 /**
  * Join tool calls to their results by call id. A call id that appears twice
  * links its latest occurrence.
- * @param rows - rows in model order.
+ * @param messages - messages in model order.
  * @returns the call and result seqs of each call id.
  */
-export function contextToolLinks(rows: readonly ContextRow[]): ReadonlyMap<string, ContextToolLink> {
+export function contextToolLinks(messages: readonly EditMessage[]): ReadonlyMap<string, ContextToolLink> {
   const links = new Map<string, ContextToolLink>()
-  for (const { message, blocks } of rows) {
+  for (const message of messages) {
     if (message.toolCallId !== undefined) {
       links.set(message.toolCallId, { ...links.get(message.toolCallId), result: message.seq })
     }
-    for (const block of blocks) {
+    for (const block of message.blocks) {
       if (block.kind === 'tool-call') links.set(block.id, { ...links.get(block.id), call: message.seq })
     }
   }
@@ -175,7 +175,7 @@ export function toggled<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
 /**
  * Keep only the members that are still seqs of the current rows.
  * @param set - seqs addressed by view state.
- * @param seqs - seqs of the current rows.
+ * @param seqs - seqs of the current messages.
  * @returns `set` itself when every member is current, otherwise a new set without the stale members.
  */
 export function currentSeqs(set: ReadonlySet<number>, seqs: ReadonlySet<number>): ReadonlySet<number> {

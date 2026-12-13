@@ -361,8 +361,9 @@ describe('buildRewriteLog moves', () => {
 })
 
 describe('buildRewriteLog inserts', () => {
+  const position = (event: SessionEvent): string => 'turn' in event.data && 'step' in event.data ? `${event.data.turn}.${event.data.step}` : '-'
   const surface = (log: readonly SessionEvent[]): string[] => log.flatMap(event => event.type === 'user/message' || event.type === 'assistant/message' || event.type === 'tool/result'
-    ? [`${event.type}:${'turn' in event.data ? `${event.data.turn}.${event.data.step}` : '-'}`]
+    ? [`${event.type}:${position(event)}`]
     : [])
   const steps = (log: readonly SessionEvent[]): string[] => log.flatMap(event => event.type === 'step/start' || event.type === 'step/end'
     ? [`${event.type}:${event.data.turn}.${event.data.step}`]

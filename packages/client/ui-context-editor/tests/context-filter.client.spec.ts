@@ -1,10 +1,10 @@
 /**
  * Context view arrangement helpers: message-type and origin facets, model
- * order, turn grouping, and tool call/result links over one snapshot's rows.
+ * order, turn grouping, and tool call/result links over one snapshot's messages.
  */
 import { describe, expect, it } from 'vitest'
 import type { SessionContextMessage } from '@deepseek-ai/dsh-api-session-controller/types'
-import { contextRows } from '../src/client/context-content.ts'
+import { editSnapshot } from '../src/client/model.ts'
 import {
   arrangeContextRows, contextKind, contextToolLinks, contextTurns, currentSeqs, matchesContextFilter, NO_FILTER,
   toggled, turnOf,
@@ -28,7 +28,8 @@ const MESSAGES: SessionContextMessage[] = [
   message(7, 'user'),
   message(8, 'assistant'),
 ]
-const ROWS = contextRows(MESSAGES)
+const rows = (messages: SessionContextMessage[]) => editSnapshot({ cursor: 10, messages }).messages
+const ROWS = rows(MESSAGES)
 
 describe('context arrangement', () => {
   it('names the developer role as context and keeps other roles', () => {
@@ -67,7 +68,7 @@ describe('context arrangement', () => {
     const turns = contextTurns(ROWS)
     const seqs = (arrangement: Partial<Parameters<typeof arrangeContextRows>[2]>) => arrangeContextRows(ROWS, turns, {
       order: 'model', filter: NO_FILTER, foldedTurns: new Set(), ...arrangement,
-    }).map(row => row.message.seq)
+    }).map(row => row.seq)
     expect(seqs({})).toEqual([9, 1, 2, 3, 4, 5, 6, 7, 8])
     expect(seqs({ order: 'reversed' })).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 9])
     expect(seqs({ foldedTurns: new Set([2, 99]) })).toEqual([9, 1, 2, 7, 8])
@@ -82,7 +83,7 @@ describe('context arrangement', () => {
   })
 
   it('links each tool call id to its call and result', () => {
-    const links = contextToolLinks(contextRows([
+    const links = contextToolLinks(rows([
       ...MESSAGES,
       message(7, 'tool', { toolCallId: 'orphan' }),
       message(8, 'assistant', { content: [{ type: 'tool-call', id: 'a', name: 'bash', arguments: '{}' }] }),
