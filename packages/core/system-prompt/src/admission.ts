@@ -4,6 +4,9 @@ import { createMessage } from '@deepseek-ai/dsh-llm'
 import type { SystemMessage, SystemPromptSectionState, TextBlock } from '@deepseek-ai/dsh-llm'
 import type { CommittedSection, SectionAdmissions } from './projection.ts'
 
+/** Persona prefix name for deployment defaults and ordinary scoped section overrides. */
+export const PERSONA_PREFIX_SECTION = 'deployment:persona-prefix'
+
 /** Captured instruction text, distinct from a source's retirement notice. */
 export type RenderedSection =
   | (CommittedSection & {
@@ -83,12 +86,14 @@ export function assertDistinctSections(sections: readonly RenderedSection[]): vo
  * @param state - committed sections at the time of comparison.
  * @param sections - normalized, distinctly named contributions from one assembly.
  * @param completeOverride - whether a finalizer replaced the full presentation.
+ * @param routeChanged - whether the step's provider or model differs from the previous request header.
  * @returns append deltas or one rebuilt head; none once the same contributions are committed.
  */
 export function assembleSystemAdmission(
   state: SectionAdmissions,
   sections: readonly RenderedSection[],
   completeOverride = false,
+  routeChanged = false,
 ): SystemAdmission {
   const previous = new Map(state.sections.map(section => [section.name, section]))
   const eligibleSections = sections.filter(section => section.kind !== 'retired' || previous.has(section.name))
@@ -96,9 +101,6 @@ export function assembleSystemAdmission(
   const complete = completeOverride || sections.some(section => section.complete)
   if (state.needsRebuild) {
     return { kind: 'rebuild', message: rebuildSystemPrompt(previous, eligibleSections, complete) }
-  }
-  if (complete !== state.complete) {
-    return { kind: 'append', messages: [replaceSystemPrompt(state, eligibleSections, complete)] }
   }
 
   const updates: RenderedSection[] = []
@@ -113,6 +115,17 @@ export function assembleSystemAdmission(
       continue
     }
     if (committed.text !== section.text || committed.order !== section.order) updates.push(section)
+  }
+
+  // Model switches rewrite the system head directly rather than appending a
+  // replacement notice for `deployment:persona-prefix` or a complete-prompt change.
+  const personaPrefixChanged = updates.some(section => section.name === PERSONA_PREFIX_SECTION)
+  if (routeChanged && (personaPrefixChanged || complete !== state.complete || (complete && updates.length > 0))) {
+    return { kind: 'rebuild', message: rebuildSystemPrompt(previous, eligibleSections, complete) }
+  }
+
+  if (complete !== state.complete) {
+    return { kind: 'append', messages: [replaceSystemPrompt(state, eligibleSections, complete)] }
   }
   if (updates.length === 0) return { kind: 'append', messages: [] }
 

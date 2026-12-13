@@ -13,7 +13,8 @@ import { createMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextSnapshotSection, SystemMessage, ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { Session, SurfaceIntent } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import { assembleSystemAdmission, assertDistinctSections } from './admission.ts'
+import { assembleSystemAdmission, assertDistinctSections, PERSONA_PREFIX_SECTION } from './admission.ts'
+export { PERSONA_PREFIX_SECTION }
 import { sectionAdmissionsDefinition } from './projection.ts'
 import type { RenderedSection } from './admission.ts'
 import type { SectionAdmissions } from './projection.ts'
@@ -263,9 +264,6 @@ const CONTEXT_ORDERS = {
 
 /** Name of a centrally allocated runtime-context position. */
 export type PromptContextOrderName = keyof typeof CONTEXT_ORDERS
-
-/** Persona prefix name for deployment defaults and ordinary scoped section overrides. */
-export const PERSONA_PREFIX_SECTION = 'deployment:persona-prefix'
 
 /** Persona suffix name for deployment defaults and independent scoped section overrides. */
 export const PERSONA_SUFFIX_SECTION = 'deployment:persona-suffix'
@@ -937,7 +935,8 @@ export class SystemPrompt extends Service {
     })
     assertDistinctSections(renderedSections)
     const snapshot = context.snapshot ?? this.snapshotDefault
-    return { ...resolved, systemUpdates: retry => this.systemUpdates(session, renderedSections, retry, completeOverride, snapshot) }
+    const route = { provider: resolved.variables['provider'], model: resolved.variables['model'] }
+    return { ...resolved, systemUpdates: retry => this.systemUpdates(session, renderedSections, retry, completeOverride, snapshot, route) }
   }
 
   /**
@@ -969,6 +968,7 @@ export class SystemPrompt extends Service {
     retry: boolean,
     completeOverride: boolean,
     snapshot: boolean,
+    route: { readonly provider: string | undefined; readonly model: string | undefined },
   ): SystemUpdate[] {
     const state = this.admission.stateOf(session)
     // System changes that another writer logs between attempts wait for the next assembly.
@@ -979,7 +979,12 @@ export class SystemPrompt extends Service {
     if (snapshot && !state.needsRebuild && !renderPointPending && session.surface.systemNodes.length > 0) {
       return []
     }
-    const admission = assembleSystemAdmission(state, sections, completeOverride)
+    const previous = session.requestHeader()?.config
+    const routeChanged = previous !== undefined && (
+      (route.provider !== undefined && route.provider !== previous.provider)
+      || (route.model !== undefined && route.model !== previous.model)
+    )
+    const admission = assembleSystemAdmission(state, sections, completeOverride, routeChanged)
     if (admission.kind === 'append') {
       // The first commitment reserves a system head even without instructions.
       const messages = admission.messages.length === 0 && session.surface.nodes.length === 0

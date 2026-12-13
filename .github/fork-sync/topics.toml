@@ -129,6 +129,7 @@ paths = [
   "apps/web/tests/prompt-preset-sections.e2e.ts",
   "apps/web/tests/expected/prompt-preset-sections/**",
   "snapshots/session/prompt-preset-section-rewrite/**",
+  "snapshots/session/subagent-durable-model-selection/**",
   "snapshots/sdk/system-prompt-in-history/**",
   ".gitignore",
 ]

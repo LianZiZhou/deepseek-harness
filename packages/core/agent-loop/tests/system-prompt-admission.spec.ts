@@ -525,6 +525,53 @@ describe('prepared-route prompt admission', () => {
     })
   })
 
+  it('replaces the system head in place when deployment:persona-prefix changes on a model switch', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt, {
+      includeHarnessIdentity: false,
+      personaPrefix: 'You are a coding agent powered by the {{model}} model.',
+      personaSuffix: '',
+    })
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(AgentLoop, {})
+    const adapter = new MockAdapter([textResponse('first reply'), textResponse('second reply'), textResponse('third reply')])
+    adapter.systemPromptUpdate = 'in-history'
+    ctx.llm.registerAdapter(['mock'], adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('persona-model-switch'), { provider: 'mock', model: 'model-a' })
+
+    await send(agent, 'hello')
+    expect(systemTexts(adapter.requests[0]!)).toEqual([
+      [{ type: 'text', text: 'You are a coding agent powered by the model-a model.' }],
+    ])
+    const headSeq = agent.session.surface.systemNodes[0]!.seq
+
+    agent.model.select({ provider: 'mock', model: 'model-b' })
+    await send(agent, 'after switch')
+    expect(systemTexts(adapter.requests[1]!)).toEqual([
+      [{ type: 'text', text: 'You are a coding agent powered by the model-b model.' }],
+    ])
+    expect(adapter.requests[1]!.messages.map(message => message.role)).toEqual(['system', 'user', 'assistant', 'user'])
+    const systemEvents = agent.session.snapshotEvents().filter(event => event.type === 'system/message')
+    expect(systemEvents).toHaveLength(2)
+    expect(systemEvents[1]!.surfaceOp).toEqual({ op: 'replace', startSeq: headSeq, endSeq: headSeq })
+    expect(systemEvents[1]!.data.message.source).toMatchObject({
+      kind: 'system-prompt',
+      reset: true,
+      sections: [{ name: 'deployment:persona-prefix', order: 0, state: 'active', contentIndex: 0 }],
+    })
+
+    await send(agent, 'steady on model-b')
+    expect(agent.session.snapshotEvents().filter(event => event.type === 'system/message')).toHaveLength(2)
+    expect(systemTexts(adapter.requests[2]!)).toEqual(systemTexts(adapter.requests[1]!))
+  })
+
   it.each([false, true])('resumes capable history with first pre-step replacement=%s', async (replace) => {
     const h = await harness()
     await send(h.agent, 'first')
