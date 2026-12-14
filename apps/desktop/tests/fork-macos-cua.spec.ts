@@ -44,7 +44,7 @@ function fixture() {
     const directory = join(provider, 'native/bin', `darwin-${arch}`)
     const application = join(directory, 'input', CUA_APPLICATION)
     for (const name of ['MacOS', 'Helpers', 'Resources']) mkdirSync(join(application, 'Contents', name), { recursive: true })
-    const info = new URL('../../../packages/experimental/cua-macos/native/Info.plist', import.meta.url)
+    const info = new URL('../../../packages/computer-use/cua-macos/native/Info.plist', import.meta.url)
     cpSync(info, join(application, 'Contents/Info.plist'))
     writeFileSync(join(application, 'Contents/Resources/DSHComputerUse.icns'), 'icon')
     const target = `${arch === 'x64' ? 'x86_64' : arch}-apple-macos14`

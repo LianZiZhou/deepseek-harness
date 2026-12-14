@@ -206,8 +206,8 @@ title = "Fork Desktop packaging, signing, update feed and Linux Office engine"
 paths = [
   "apps/desktop/**",
   "packages/document/office-kit/**",
-  "packages/experimental/app-cast/native/build.mjs",
-  "packages/experimental/cua-macos/**",
+  "packages/computer-use/app-cast/native/build.mjs",
+  "packages/computer-use/cua-macos/**",
   "patches/@deepseek-ai__libreoffice-kit@*.patch",
   "docs/upgrade-guide/*/fork-desktop-app-id/**",
 ]

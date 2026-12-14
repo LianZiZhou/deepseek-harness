@@ -144,7 +144,10 @@ async function signForkMacOS(output: string, environment: NodeJS.ProcessEnv): Pr
   }
   const cli = sourceManifest(commit, 'apps/cli/package.json')
   if (!isRecord(cli.dependencies)) throw new Error('fork macOS signing: missing CLI dependencies')
-  const shipsCua = '@deepseek-ai/dsh-cua-bundle' in cli.dependencies
+  const webApp = sourceManifest(commit, 'packages/bundle/web-app/package.json')
+  // Sources before Computer Use left experimental ship the provider through the CLI's cua-bundle dependency.
+  const shipsCua = (isRecord(webApp.optionalDependencies) && '@deepseek-ai/dsh-cua-macos' in webApp.optionalDependencies)
+    || '@deepseek-ai/dsh-cua-bundle' in cli.dependencies
   // Electron-builder matches asarUnpack against source paths relative to the app directory.
   await rename(inputs.dsh, paths.dsh)
   const descriptor = await verifyDesktopRuntime(paths.dsh, source.version, target)

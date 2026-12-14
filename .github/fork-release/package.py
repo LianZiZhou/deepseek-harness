@@ -26,10 +26,20 @@ def run(*args, **kwargs):
 
 def prepare_macos_helpers():
     """Compile the selected source's Computer Use applications before packing its provider."""
+    web_app = Path("packages/bundle/web-app/package.json")
+    if web_app.exists():
+        providers = json.loads(web_app.read_text(encoding="utf-8")).get("optionalDependencies", {})
+        if "@deepseek-ai/dsh-cua-macos" in providers:
+            prepare_native(Path("packages/computer-use/cua-macos/native"))
+            return
+    # Sources before Computer Use left experimental ship the provider through the CLI's cua-bundle dependency.
     cli = json.loads(Path("apps/cli/package.json").read_text(encoding="utf-8"))
-    if "@deepseek-ai/dsh-cua-bundle" not in cli.get("dependencies", {}):
-        return
-    native = Path("packages/experimental/cua-macos/native")
+    if "@deepseek-ai/dsh-cua-bundle" in cli.get("dependencies", {}):
+        prepare_native(Path("packages/experimental/cua-macos/native"))
+
+
+def prepare_native(native):
+    """Build the arm64 and x86_64 helper applications from a clean ``native`` directory."""
     if (native / "bin").exists():
         raise ValueError("Build the fork release from a clean Computer Use native/bin directory")
     for architecture in ("arm64", "x86_64"):
