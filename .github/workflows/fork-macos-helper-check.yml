@@ -7,8 +7,8 @@ on:
       - .github/workflows/fork-build-release.yml
       - .github/fork-release/package.py
       - apps/cli/package.json
-      - packages/experimental/app-cast/native/**
-      - packages/experimental/cua-macos/native/**
+      - packages/computer-use/app-cast/native/**
+      - packages/computer-use/cua-macos/native/**
 
 permissions:
   contents: read
