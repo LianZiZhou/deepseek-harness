@@ -33,7 +33,6 @@ kind: "package-group"
 - [Scope](../../docs/subsystems/scope.zh.md)
 - [Cordis](../../docs/cordis-primer.zh.md)
 - [提示词预设](../../docs/subsystems/prompt-presets.zh.md)
-- [Agent preset](../../.agents/notes/implemented/architecture/2026-09-18-declarative-agent-presets.zh.md)
 
 <a id="dev-note"></a>
 ## 开发笔记

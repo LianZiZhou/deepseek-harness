@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionId, TurnEndReason } from '@deepseek-ai/dsh-session'
@@ -42,7 +43,7 @@ async function agentEndingWith(
   const resume = options.resume === false ? undefined : vi.fn(options.resume ?? (() => {}))
   const agent = { id: session.id, session, status: options.status ?? 'idle', ctx } as Agent
   if (resume !== undefined) Object.assign(agent, { resume })
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { session, resume }
 }
 

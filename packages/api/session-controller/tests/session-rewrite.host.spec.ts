@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle, ResumeAgentOptions } from '@deepseek-ai/dsh-agent'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Message } from '@deepseek-ai/dsh-llm'
 import { buildSessionHeader, checkSessionLog, SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
@@ -126,9 +127,9 @@ async function composed(options: { status?: 'idle' | 'running'; persistence?: fa
           })
           const agent = {} as Agent
           Object.assign(agent, {
-            id, session, status: options.status ?? 'idle', ctx: inner, resume, cancel, whenIdle: () => Promise.resolve(),
+            id, session, status: options.status ?? 'idle', ctx: inner, resume, cancel, whenIdle: () => Promise.resolve(), options: {},
           })
-          await inner.agents.register(agent)
+          await registerTestAgent(inner, agent)
         },
       })
       const agent = ctx.agents.get(id)
@@ -282,7 +283,7 @@ describe('session.rewrite', () => {
       .toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
     const child = sid('subagent-child')
     const session = mint(ctx, child, { meta: { cwd: '/proj', origin: 'subagent' } })
-    await ctx.agents.register({ id: child, session, status: 'idle', ctx } as Agent)
+    await registerTestAgent(ctx, { id: child, session, status: 'idle', ctx } as Agent)
     expect(await (await remote(ctx)).rewrite({ sessionId: child, expectedCursor: 0, throughSeq: 0, edits: [] }))
       .toMatchObject({ ok: false, error: { code: 'session/agent-busy' } })
     await ctx.fiber.dispose()
@@ -339,7 +340,7 @@ describe('session.rewrite', () => {
     const id = sid('foreign')
     storeConversation(stored, id)
     const session = mint(ctx, id, { meta: { cwd: '/proj' } })
-    await ctx.agents.register({ id, session, status: 'idle', ctx } as Agent)
+    await registerTestAgent(ctx, { id, session, status: 'idle', ctx } as Agent)
     const response = await (await remote(ctx)).rewrite({ sessionId: id, expectedCursor: 5, throughSeq: 1, edits: [] })
     expect(response).toMatchObject({ ok: false, error: { code: 'session/rewrite-unavailable', details: { reason: 'foreign-owner' } } })
     await ctx.fiber.dispose()

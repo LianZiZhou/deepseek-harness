@@ -1,8 +1,8 @@
 /** Process reservations retain native cleanup ownership across stream and allocation failures. */
 import { once } from 'node:events'
-import { chmod, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { createConnection, type Socket } from 'node:net'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { Context } from '@deepseek-ai/cordis'
 import type { SubprocessHandle, SubprocessOutcome, SubprocessTerminalHandle } from '@deepseek-ai/dsh-subprocess'
@@ -15,7 +15,7 @@ import { outputSnapshotSchema } from '../src/schemas.ts'
 
 vi.mock('node:fs/promises', async (original) => {
   const actual = await original<typeof import('node:fs/promises')>()
-  return { ...actual, chmod: vi.fn(actual.chmod), rm: vi.fn(actual.rm) }
+  return { ...actual, chmod: vi.fn(actual.chmod), mkdir: vi.fn(actual.mkdir), rm: vi.fn(actual.rm) }
 })
 
 const outcome = { exitCode: 0, signal: null }
@@ -199,23 +199,21 @@ describe.skipIf(process.platform === 'win32')('SSH helper process settlement', (
     } finally { await test.close() }
   })
 
-  it('rolls back an earlier listener when the next path is already occupied', async () => {
-    const { chmod: chmodFile } = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  it('rolls back a reservation whose listener cannot bind', async () => {
     const test = await harness()
     try {
-      vi.mocked(chmod).mockImplementationOnce(async (path, mode) => {
-        await chmodFile(path, mode)
-        await writeFile(join(dirname(String(path)), 'stderr'), 'occupied')
+      // The reservation directory exists, but a directory occupies its stdout listener path.
+      vi.mocked(mkdir).mockImplementationOnce(async (directory, options) => {
+        await mkdir(directory, options)
+        await mkdir(join(directory as string, 'stdout'))
+        return undefined
       })
-
-      await expect(test.owner.prepare(ordinaryRequest)).rejects.toMatchObject({ code: 'EADDRINUSE' })
+      await expect(test.owner.prepare(ordinaryRequest)).rejects.toMatchObject({ syscall: 'listen', code: 'EADDRINUSE' })
       expect(await readdir(test.root)).toEqual([])
       const run = await test.prepare(ordinaryRequest)
       await test.owner.terminate(run.id)
-    } finally {
-      vi.mocked(chmod).mockReset()
-      await test.close()
-    }
+      expect(await readdir(test.root)).toEqual([])
+    } finally { await test.close() }
   })
 
   it('continues collecting while a live snapshot waits for acknowledgement', async () => {

@@ -6,6 +6,7 @@ import {
   createUnpublishedSession,
   mountAgentLoopTestDependencies,
   mountAgentLoopTestHarness,
+  registerTestAgent,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
@@ -73,7 +74,7 @@ async function composed(workspaces: readonly Workspace[] = []): Promise<Context>
       const agentCtx = ownerCtx
       Object.assign(agent, { id: session.id, session, status: 'idle', ctx: agentCtx })
       await options.setup?.(agentCtx, agent)
-      await ctx.agents.register(agent)
+      await registerTestAgent(ctx, agent)
       return { agent, dispose: () => Promise.resolve() }
     },
     resume: () => Promise.reject(new Error('fork test sources are live')),
@@ -86,7 +87,7 @@ async function composed(workspaces: readonly Workspace[] = []): Promise<Context>
       const agent = {} as Agent
       Object.assign(agent, { id: session.id, session, status: 'idle', ctx: ownerCtx })
       await options.setup?.(ownerCtx, agent)
-      await ctx.agents.register(agent)
+      await registerTestAgent(ctx, agent)
       return { agent, dispose: () => data.close() }
     },
   })
@@ -123,7 +124,7 @@ async function liveAgent(
       reason: { kind: 'aborted', reason: { kind: 'user' } },
     })
   }
-  await ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
+  await registerTestAgent(ctx, { id: session.id, session, status: 'idle', ctx } as Agent)
   return session
 }
 
@@ -914,7 +915,7 @@ describe('sessions.fork', () => {
         source: { kind: 'model', provider: 'mock', model: 'mock' },
       }),
     }, { surfaceOp: 'append' })
-    await ctx.agents.register({ id: source.id, session: source, status: 'idle', ctx } as Agent)
+    await registerTestAgent(ctx, { id: source.id, session: source, status: 'idle', ctx } as Agent)
     const proxy = await remote(ctx)
 
     const unknownMode = await proxy.fork({ sessionId: source.id, atSeq: first.seq, snap: 'nearest' } as never)

@@ -49,8 +49,6 @@ One registered provider does not reserve a desktop for a Session. Callers coordi
 
 Tools use the normal execution pipeline and Session log. Image-capable model routes with an attachment store receive durable screenshots; unsupported image routes receive the existing MCP image diagnostic. Provider READMEs own installation, permission, and platform limitations.
 
-The [decision record](../../.agents/notes/implemented/architecture/2026-09-12-computer-use-provider-registration.md) explains the registration-only service and the two Cua Driver integrations.
-
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -158,12 +156,10 @@ Browser controls for provider-owned native permission and application decisions.
 @Remote revoke(id: CuaApplicationId): Promise<void>
 
 /**
- * Load the icon of one application a Session (or a subagent that operated it and rolled up into it) holds a
- * decision for. The saved decision names the native lookup target, so a caller cannot name a path.
- * @param sessionId - Session whose decision, or rolled-up subagent operators' decisions, names the application.
+ * Load the icon of an application in this Session's panel. Without a live row, use the Session's saved decision.
+ * @param sessionId - Session whose application icon to read.
  * @param id - Application whose icon to load.
- * @returns native PNG data URL; null without a decision, when it recorded no target, or when the target no
- *   longer exists.
+ * @returns Native PNG data URL, or null when the application has no target or the target has no icon.
  */
 @Remote async sessionAppIcon(sessionId: SessionId, id: CuaApplicationId): Promise<string | null>
 

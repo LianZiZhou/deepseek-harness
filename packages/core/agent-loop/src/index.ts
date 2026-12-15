@@ -166,10 +166,10 @@ export interface Config {
    */
   maxParallelToolCalls: Volatile<number>
   /**
-   * Removed declarative Agent startup list; any configured value fails validation.
+   * Ignored at startup. Falsy values and empty arrays are silent. Other values produce one warning per load.
    * @deprecated Create and resume Agents through `ctx.agents`.
    */
-  agents?: never
+  agents?: unknown
   /** Start concurrency-safe tool calls while the model stream is still open (default false). */
   enableStreamingToolExecution: Volatile<boolean>
   /**
@@ -179,22 +179,24 @@ export interface Config {
   maxOutputTokensRecoveryAttempts: Volatile<number>
 }
 
+const profileConfig = z.object({
+  maxParallelToolCalls: z.number().step(1).min(1).default(DEFAULT_MAX_PARALLEL_TOOL_CALLS).volatile(),
+  enableStreamingToolExecution: z.boolean().default(false).volatile(),
+  maxOutputTokensRecoveryAttempts: z.number().step(1).min(0).max(10).default(0).volatile(),
+  agents: z.any<unknown>().description('Deprecated and ignored. Create and resume Agents through ctx.agents.'),
+})
+
 /** Concrete agent driver service that registers its creation factory on `ctx.agents`. */
 export class AgentLoop extends Service {
   static inject = ['agents', 'sessions', 'llm', 'tools', 'systemPrompt', 'sessionProjections', 'sessionData']
 
-  /** Runtime schema for the loop's parallel-call budget, streaming tool execution, and truncation recovery. */
+  /** Runtime schema for the parallel-call budget, streaming tool execution, truncation recovery and deprecated startup configuration. */
   static Config: z<{
     maxParallelToolCalls?: number
     enableStreamingToolExecution?: boolean
     maxOutputTokensRecoveryAttempts?: number
-    agents?: never
-  }, Config> = z.object({
-    maxParallelToolCalls: z.number().step(1).min(1).default(DEFAULT_MAX_PARALLEL_TOOL_CALLS).volatile(),
-    enableStreamingToolExecution: z.boolean().default(false).volatile(),
-    maxOutputTokensRecoveryAttempts: z.number().step(1).min(0).max(10).default(0).volatile(),
-    agents: z.never().description('Removed. Create and resume Agents through ctx.agents.'),
-  })
+    agents?: unknown
+  }, Config> = profileConfig
 
   /** Validated configuration owned by the agent-loop service. */
   readonly config: Config
@@ -210,14 +212,16 @@ export class AgentLoop extends Service {
   private modelProjectionHandle!: ProjectionHandle<ModelSelectionProjectionState>
   private inboxProjectionHandle!: ProjectionHandle<InboxProjectionState>
 
-  constructor(ctx: Context, config: Config) {
+  constructor(ctx: Context, config: Config)
+  constructor(ctx: Context, {
+    agents, maxParallelToolCalls, enableStreamingToolExecution, maxOutputTokensRecoveryAttempts,
+  }: ReturnType<typeof profileConfig>) {
     super(ctx, 'agentLoop')
 
-    this.config = {
-      maxParallelToolCalls: config.maxParallelToolCalls,
-      enableStreamingToolExecution: config.enableStreamingToolExecution,
-      maxOutputTokensRecoveryAttempts: config.maxOutputTokensRecoveryAttempts,
+    if (agents && (!Array.isArray(agents) || agents.length > 0)) {
+      ctx.logger.warn('agent-loop.agents is deprecated and ignored. Create and resume Agents through ctx.agents.')
     }
+    this.config = { maxParallelToolCalls, enableStreamingToolExecution, maxOutputTokensRecoveryAttempts }
     this.ownership = new FactoryOwnership(ctx.fiber)
     this.runtime = { ctx }
   }
