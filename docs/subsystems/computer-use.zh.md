@@ -49,8 +49,6 @@ Host 插件通过 [`cua/*` 事件](#cua-events)观察 CUA 的操作。`cua/opera
 
 工具使用常规执行流程和 Session 日志。支持图像的模型路由在挂载附件存储时接收持久化截图；不支持图像的路由接收现有 MCP 图像诊断。提供方 README 负责说明安装、权限和平台限制。
 
-[决策记录](../../.agents/notes/implemented/architecture/2026-09-12-computer-use-provider-registration.zh.md)解释只负责注册的服务和两个 Cua Driver 集成。
-
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -158,12 +156,10 @@ Browser controls for provider-owned native permission and application decisions.
 @Remote revoke(id: CuaApplicationId): Promise<void>
 
 /**
- * Load the icon of one application a Session (or a subagent that operated it and rolled up into it) holds a
- * decision for. The saved decision names the native lookup target, so a caller cannot name a path.
- * @param sessionId - Session whose decision, or rolled-up subagent operators' decisions, names the application.
+ * Load the icon of an application in this Session's panel. Without a live row, use the Session's saved decision.
+ * @param sessionId - Session whose application icon to read.
  * @param id - Application whose icon to load.
- * @returns native PNG data URL; null without a decision, when it recorded no target, or when the target no
- *   longer exists.
+ * @returns Native PNG data URL, or null when the application has no target or the target has no icon.
  */
 @Remote async sessionAppIcon(sessionId: SessionId, id: CuaApplicationId): Promise<string | null>
 

@@ -86,7 +86,7 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
 
 系统权限操作作用于运行 DSH 的电脑。远程访问时，请在该电脑上完成授权。
 
-会话面板通过 `sessionPanelActivities` 新增「自动电脑操作」活动分栏（`id: 'computer-use-apps'`、`order: 400`，在 `conversation.session.panel.activity.icon` 注册光标图标并在会话岛上显示运行中的应用数），列出当前运行中的会话（含其子智能体）通过自动电脑操作访问过的应用。列表来自 `cua-session-apps` [客户端资源](../../client/resources/README.zh.md)，由指定了窗口或调用 `launchApp` 的实时 `cua/operation-submit` 事件流式推送（因此应用在首次有效操作、权限已确认后出现），按应用去重并按最近操作倒序排列，在 Agent 销毁时清空，因此恢复会话后重新开始。每行显示应用名（`appName`）。当存在句柄尚未关闭且最近 60 秒内操作过该应用的会话当前处于运行中（60 秒窗口内可跨回合启停）时，行状态为 `running` 并在行尾与悬停卡显示**操作中**；仍持有有效句柄但不满足运行中条件时为 `done`，传入最近有效操作时间戳（展示相对时间）并在悬停卡显示**空闲**；不再持有有效句柄时为 `inactive` 并在行尾与悬停卡显示**已结束**，由[会话面板](../../client/ui-session-panel/README.zh.md)统一渲染悬停详情、数量徽章与折叠。每行通过 `cua-app-icon` 客户端资源按该会话（或其汇总子智能体操作者）对应应用的保存决定中的图标目标读取图标，仅在成功获得原生 PNG 图标时设置条目的 `icon`，加载中或无图标时留空以使用会话面板默认状态图标。该活动依赖资源服务与 `sessionPanelActivities`，在会话产生首次有效操作前不显示。
+会话面板通过 `sessionPanelActivities` 新增「自动电脑操作」活动分栏（`id: 'computer-use-apps'`、`order: 400`，在 `conversation.session.panel.activity.icon` 注册光标图标并在会话岛上显示运行中的应用数），列出当前运行中的会话（含其子智能体）通过自动电脑操作访问过的应用。即使中间创建者已离线，托管 subagent 的操作也会汇总到所属树的根会话面板中。列表来自 `cua-session-apps` [客户端资源](../../client/resources/README.zh.md)，由指定了窗口或调用 `launchApp` 的实时 `cua/operation-submit` 事件流式推送（因此应用在首次有效操作、权限已确认后出现），按应用去重并按最近操作倒序排列，在 Agent 销毁时清空，因此恢复会话后重新开始。每行显示应用名（`appName`）。当存在句柄尚未关闭且最近 60 秒内操作过该应用的会话当前处于运行中（60 秒窗口内可跨回合启停）时，行状态为 `running` 并在行尾与悬停卡显示**操作中**；当前会话（当其作为 subagent 树根时还包括树中任一存活托管后代）仍持有有效句柄但不满足运行中条件时为 `done`（仅选择了应用的 subagent 也计入），传入最近有效操作时间戳（展示相对时间）并在悬停卡显示**空闲**；不再持有有效句柄时为 `inactive` 并在行尾与悬停卡显示**已结束**，由[会话面板](../../client/ui-session-panel/README.zh.md)统一渲染悬停详情、数量徽章与折叠。每行通过 `cua-app-icon` 客户端资源按会话和应用 ID 读取图标；Host 在当前会话及其根会话面板的活动行里保留最近一次操作所用的原生图标路径，客户端仅在成功获得原生 PNG 图标时设置条目的 `icon`，加载中或无图标时留空以使用会话面板默认状态图标。该活动依赖资源服务与 `sessionPanelActivities`，在会话产生首次有效操作前不显示。
 
 从插件列表或详情页启用后，系统权限尚未就绪时会显示设置引导，提供“稍后”和“前往设置”。新会话的默认模式可在全局设置的“Agent 预设”页面选择。
 
@@ -133,7 +133,7 @@ Host 插件可通过 `emit` 事件 `cua/operation-submit` 观察 CUA 的操作�
 
 授权记录中的可执行路径是可选的展示信息。缺少可执行路径时不显示路径提示；图标查询优先使用 `iconPath`，否则使用可执行路径。两者都缺少时显示不可用图标，应用名称和再次询问操作仍然可用。已有存储记录保持有效，缺少路径的新记录需要支持可选字段的读取方。存储失败仍会拒绝授权和操作，不会改用临时许可。
 
-每条记录保留原授权键，并可保存 `attributes`：从带提供方前缀的属性名到值列表的映射，其中包含保留的 `cua.id` 列表，记录已匹配的授权 ID；原生结果不能提供 `cua.id`。[application-identity.ts](src/application-identity.ts) 计算关联分组。句柄绑定到选择时确定的记录，依次优先已保存拒绝、已保存授权，然后是决定所属会话的拒绝、最后是该会话的授权。清除已保存决定会在同一次存储事务中更新组内全部成员。同一 Agent 属性重叠的并发选择会等待先前的决定。同一对话的多个 Agent 同时首次选择已设为“始终允许”的应用时，共用一条会话授权。参见[权限属性决策](../../../.agents/notes/implemented/architecture/2026-11-26-cua-permission-attributes.zh.md)。
+每条记录保留原授权键，并可保存 `attributes`：从带提供方前缀的属性名到值列表的映射，其中包含保留的 `cua.id` 列表，记录已匹配的授权 ID；原生结果不能提供 `cua.id`。[application-identity.ts](src/application-identity.ts) 计算关联分组。句柄绑定到选择时确定的记录，依次优先已保存拒绝、已保存授权，然后是决定所属会话的拒绝、最后是该会话的授权。清除已保存决定会在同一次存储事务中更新组内全部成员。同一 Agent 属性重叠的并发选择会等待先前的决定。同一对话的多个 Agent 同时首次选择已设为“始终允许”的应用时，共用一条会话授权。
 
 权限 Remote 还通过 `ptcConfiguration()` 和 `enablePersistentPtc()` 提供共享 PTC 运行时的配置接口。查询读取现有执行器和可编辑的 profile 条目。显式写入从 Node 提供方的 `resolvePersistentExecution` 辅助函数获取执行设置，再用 `configEditor.edit()` 保留其他字段并按正常 Loader 规则重载；已是持久化模式的执行器保持不变。CUA 将 Node 提供方声明为 peer 依赖，使这些设置与已安装的提供方版本一致。此设置独立于系统权限和应用授权。
 
@@ -170,7 +170,6 @@ Host 插件可通过 `emit` 事件 `cua/operation-submit` 观察 CUA 的操作�
 
 - [macOS 提供方](../cua-macos/README.zh.md)
 - [对象接口](src/types.ts)
-- [作用域表面与键盘输入](../../../.agents/notes/implemented/architecture/2026-11-05-cua-scoped-surfaces-and-input.zh.md)
 - [授权存储迁移](../../../docs/upgrade-guide/v0.2.1-rc.2/cua-consent-storage/guide.zh.md)
 
 -----
@@ -222,7 +221,7 @@ skill 已注册时，目录条目把 skill 名称和 485 个字符的描述加�
 - `computer-use` skill 只在原生提供方的 `offerSkill` 为 `true` 且挂载了 skill 注册表时到达模型。CUA 工具不要求先加载它，由模型根据目录描述决定是否加载。该 skill 是运行时注册：同一注册表层的同名 skill 中，项目 skill 会替换它，它会替换自定义目录和用户目录中的 skill；注册在某个 Agent preset 自己那一层的同名 skill，会对该 preset 的 Agent 替换它。
 - `agentPreset` 选择一个 preset ID，不检测根注册表。ID 不匹配的自定义 PTC preset 会在外层 `run_code` 中获得 `tools.cua_run_code`。嵌套程序使用独立的 CUA 环境和 `standaloneRunCode` 上限，同时仍受外层程序的截止时间和取消约束。将 `agentPreset` 设为该自定义 ID，可在其中使用原始 `tools.cua`；只有匹配的 ID 获得原始形态。没有 preset 的 Host 挂载 PTC 根注册表时会得到同样的嵌套形态，在其中设置 `agentPreset: false`。
 - `cua_run_code` 状态仅保存在内存中，且独立于 PTC 状态。进程丢失、Agent 销毁或提供方卸载都会丢弃它；应用授权仍独立保存。
-- 持久变量不会在一组连续操作期间独占应用。其他 Agent 和用户可能改变其状态。指针移动和观察不恢复先前的鼠标位置；[连续交互](../../../.agents/notes/implemented/architecture/2026-10-13-cua-continuous-hover.zh.md)不分配跨调用所有权。
+- 持久变量不会在一组连续操作期间独占应用。其他 Agent 和用户可能改变其状态。指针移动和观察不恢复先前的鼠标位置；连续交互不分配跨调用所有权。
 - 元素 ID 是应用当前辅助功能快照中的不透明字符串。之后读取同一应用的任一窗口会替换当前快照，因此调用方必须使用最新树中的 ID；旧字符串可能被复用于另一个控件。截图或指针输入要求显式选择窗口。
 
 -----

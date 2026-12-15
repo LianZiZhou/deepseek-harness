@@ -71,7 +71,7 @@ ctx.systemPrompt.section({
 })
 ```
 
-在工具不可用时必须消失的工具段就是工具定义中的 `guidance`，`ctx.tools.register()` 把它与工具一起注册，并且只有当查看方作用域的注册项解析出该定义时才渲染它（[tools](../tools/README.zh.md#register-a-tool)）；通过 `section()` 注册的段在其工具受限时仍会保留。新增工具使用指引不被鼓励：在工具自身的 schema 中描述它（[理由](../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.zh.md)）。为单个 Agent 添加工具的提供方依据自己的注册表，为该段选择按 Agent 区分的文本。
+在工具不可用时必须消失的工具段就是工具定义中的 `guidance`，`ctx.tools.register()` 把它与工具一起注册，并且只有当查看方作用域的注册项解析出该定义时才渲染它（[tools](../tools/README.zh.md#register-a-tool)）；通过 `section()` 注册的段在其工具受限时仍会保留。新增工具使用指引不被鼓励：在工具自身的 schema 中描述它（[理由](../../../docs/core-guidelines/prompt.zh.md#p1)）。为单个 Agent 添加工具的提供方依据自己的注册表，为该段选择按 Agent 区分的文本。
 
 在段或动态上下文上设置 `interpolate: false` 可原样保留文本，包括生成的工具文档或目录名中的 `{{…}}` 组。其他贡献默认执行变量插值。`renderPromptSection(section, variables, onVariable)` 使用相同的渲染器；可选回调报告实际展开的非空值在结果中的 UTF-16 起止偏移和原始占位符，不会将相同的字面文本标为变量。
 
@@ -170,9 +170,7 @@ ctx.systemPrompt.finalize(assembly => ({
 
 - [系统提示词子系统](../../../docs/subsystems/system-prompt.zh.md)——确切的跨包类型与生成的服务 API。
 - [tools 包](../tools/README.zh.md)——其 schema 流入组装的工具注册表。
-- [提示词变量 Agent Note](../../../.agents/notes/implemented/architecture/2026-07-05-prompt-variables-and-tool-guidance-ownership.zh.md)——哪些提示词事实归谁所有。
 - [最终覆盖 Agent Note](../../../.agents/notes/implemented/architecture/2026-09-18-prompt-final-override.zh.md)——为什么允许一份贡献拥有最终决定权，以及为什么它是单一所有者。
-- [第一方提示词顺序 Agent Note](../../../.agents/notes/archived/architecture/2026-08-25-sparse-first-party-prompt-section-orders.md)——稀疏具名顺序分配。
 - [core 分组地图](../README.zh.md)——core 各包如何组合。
 
 -----
