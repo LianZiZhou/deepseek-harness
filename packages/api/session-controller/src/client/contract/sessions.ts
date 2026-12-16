@@ -159,8 +159,6 @@ export interface ISessions {
     onCreated?: (childId: SessionId) => void
     /** False refuses source migration; omission preserves the Host default. */
     allowMigration?: boolean
-    /** `side` records the child as a side conversation; omission creates an ordinary Session. */
-    origin?: 'side'
     /** `balanced` moves `atSeq` to the nearest cut without unanswered tool calls; omission keeps it exact. */
     snap?: 'balanced'
   }): Promise<SessionId>

@@ -260,8 +260,6 @@ export interface SessionForkRequest {
   readonly atSeq?: number
   /** False asks the Host to check for required migration before forking. Defaults to true. */
   readonly allowMigration?: boolean
-  /** Durable classification of the child; omission creates an ordinary Session. */
-  readonly origin?: 'side'
   /** `balanced` moves `atSeq` to the nearest cut without unanswered tool calls; omission keeps it exact. */
   readonly snap?: 'balanced'
 }
