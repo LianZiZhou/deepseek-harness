@@ -1323,6 +1323,43 @@ Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
 
 ### `llm-pi-ai/*` events
 
+<a id="llm-pi-aicollect-logins--emit"></a>
+
+#### `llm-pi-ai/collect-logins` — emit
+
+Collect the mounted login methods for one installed pi-ai route.
+
+```ts cordis-catalog
+/**
+ * Collect the mounted login methods for one installed pi-ai route.
+ * @mode emit
+ * @param provider - installed route id.
+ * @param add - receives each contribution in registration order.
+ */
+'llm-pi-ai/collect-logins'(provider: string, add: (entry: PiAiLoginContribution) => void): void
+```
+
+Types: [PiAiLoginContribution](../../packages/llm/llm-pi-ai/README.zh.md#use-this-package)
+
+Source: [`packages/llm/llm-pi-ai/src/external-login.ts`](../../packages/llm/llm-pi-ai/src/external-login.ts)
+
+<a id="llm-pi-ailogins-changed--emit"></a>
+
+#### `llm-pi-ai/logins-changed` — emit
+
+Refresh a route's authorization flow after a login method is added or removed.
+
+```ts cordis-catalog
+/**
+ * Refresh a route's authorization flow after a login method is added or removed.
+ * @mode emit
+ * @param provider - installed route id.
+ */
+'llm-pi-ai/logins-changed'(provider: string): void
+```
+
+Source: [`packages/llm/llm-pi-ai/src/external-login.ts`](../../packages/llm/llm-pi-ai/src/external-login.ts)
+
 <a id="llm-pi-airequest-headers--waterfall"></a>
 
 #### `llm-pi-ai/request-headers` — waterfall
