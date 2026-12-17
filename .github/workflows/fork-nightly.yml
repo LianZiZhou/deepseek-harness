@@ -1,0 +1,40 @@
+name: Fork nightly
+
+# Every default-branch commit, including sync checkpoints, requests a nightly. A newer commit cancels the
+# waiting request and superseded builds; the build starts after the branch stays unchanged for the quiet period.
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full default-branch head to build (empty uses the current head)
+        type: string
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: fork-nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  request:
+    if: github.repository == 'LianZiZhou/deepseek-harness' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NIGHTLY_QUIET_MINUTES: '15'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s .github/fork-release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          NIGHTLY_SHA: ${{ inputs.sha || github.sha }}
+        run: python3 -B .github/fork-release/nightly.py

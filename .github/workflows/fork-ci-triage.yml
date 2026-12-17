@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   dispatch:
-    # Scheduled runs, plus the nightly that the hourly sync dispatches with the workflow token.
+    # Scheduled runs, plus the nightly builds that Fork nightly dispatches with the workflow token.
     if: >-
       github.repository == 'LianZiZhou/deepseek-harness' &&
       github.event.workflow_run.head_branch == github.event.repository.default_branch &&

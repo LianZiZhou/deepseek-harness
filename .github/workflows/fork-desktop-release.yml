@@ -1,7 +1,9 @@
 name: Fork desktop release
+# Fork nightly identifies nightly runs of other commits by this title to cancel them.
+run-name: ${{ inputs.sync_sha && format('Fork nightly {0}', inputs.sync_sha) || 'Fork desktop release' }}
 
 on:
-  # CI1 dispatches only after all checkpoints have reached the default branch.
+  # Fork nightly dispatches after the default branch stays unchanged for its quiet period.
   workflow_dispatch:
     inputs:
       sync_sha:
