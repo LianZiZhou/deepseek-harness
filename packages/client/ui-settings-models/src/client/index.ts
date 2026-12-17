@@ -25,6 +25,7 @@ import type { DeepSeekOnboardingInjected } from './DeepSeekOnboardingDialog.tsx'
 import { WelcomeNotice } from './WelcomeNotice.tsx'
 import type { WelcomeNoticeInjected } from './WelcomeNotice.tsx'
 import { WelcomeNoticeStore } from './welcome-store.ts'
+import { SignInStore } from './sign-in-store.ts'
 import { ModelsSettingsStore } from './store.ts'
 import { createModelsOperations } from './operations.ts'
 import { createSettingsSchemaOperations } from './schema-operations.ts'
@@ -53,6 +54,8 @@ export type {
   ModelsSettingsState, ProviderDirectoryEntry, ProviderRow,
 } from './store.ts'
 export type { ModelDiscoveryOutcome, ModelsOperations, SettingsWriteOutcome } from './operations.ts'
+export { SignInStore } from './sign-in-store.ts'
+export type { SignInAttempt, SignInRemote, SignInState } from './sign-in-store.ts'
 
 /**
  * Refetch the page snapshot only after its first load: an unopened Models
@@ -70,7 +73,7 @@ export function refreshIfLoaded(controller: ModelsSettingsStore): void {
  * constrained; registration depends on each slot through `slots.inject()`.
  */
 export const inject = [
-  'slots', 'locale', 'remote', 'remote.credentials', 'remote.llm', 'remote.settings', 'remote.models',
+  'slots', 'locale', 'remote', 'remote.authorization', 'remote.credentials', 'remote.llm', 'remote.settings', 'remote.models',
   'configForms', 'settingsSchema',
 ]
 
@@ -95,11 +98,16 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
   // own `inject`; the cards receive callbacks and never a context.
   const operations = createModelsOperations(ctx)
   const controller = new ModelsSettingsStore(ctx, schema, ctx.configForms.describe())
+  // The sign-in conversation rides its own namespace and its own pushed
+  // events, so it keeps a store of its own rather than widening the page
+  // snapshot with state no provider row reads.
+  const signIn = new SignInStore(ctx.remote.authorization)
   // Registration-time text (the nav label thunk) and the inject faces share
   // one bound translate; copy freshness rides the locale revision.
   const t = ctx.locale.bind(NS) as ModelsSectionInjected['t']
   const injected = (): ModelsSectionInjected => ({
     controller,
+    signIn,
     hooks: { snapshot: controller.store },
     operations,
     schema,
@@ -127,12 +135,20 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
   // follows its settings scope, so it needs no subscription here.
   ctx.effect(() => {
     const refreshModels = (): void => { refreshIfLoaded(controller) }
+    // A reconnect is the one moment a first read can have been lost, and a
+    // mounted or unmounted adapter is the one that changes which sign-ins exist.
+    const refreshSignIn = (): void => { void signIn.reload() }
     const disposers = [
+      ctx.remote.$on('api-authorization/notice', (notice) => { signIn.notice(notice) }),
+      ctx.remote.$on('api-authorization/prompt', (prompt) => { signIn.prompt(prompt) }),
+      ctx.remote.$on('api-authorization/prompt-closed', (closed) => { signIn.promptClosed(closed) }),
       ctx.remote.$on('settings/document-updated', () => { refreshModels() }),
       ctx.remote.$on('credentials/record-updated', refreshModels),
       ctx.remote.$on('credentials/reference-updated', refreshModels),
       ctx.remote.$on('llm/adapters-updated', refreshModels),
+      ctx.remote.$on('llm/adapters-updated', refreshSignIn),
       ctx.on('connection/reset', refreshModels),
+      ctx.on('connection/reset', refreshSignIn),
     ]
     return () => {
       welcomeController.dispose()

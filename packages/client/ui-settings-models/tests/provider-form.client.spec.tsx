@@ -707,11 +707,9 @@ describe('model list editing', () => {
     })
     openEditor('openai')
     expandModel(1)
-    // Switched off, the field is absent and the model keeps the installed catalog's levels.
-    const toggle = screen.getByRole('switch', { name: `${en.modelReasoning} 1` })
-    expect(toggle.getAttribute('aria-checked')).toBe('false')
-
-    fireEvent.click(toggle)
+    const group = within(screen.getByRole('group', { name: `${en.modelReasoning} 1` }))
+    expect(group.getByRole('tab', { name: en.modelReasoningAuto, selected: true })).toBeTruthy()
+    fireEvent.click(group.getByRole('tab', { name: en.modelReasoningCustom }))
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     expect(firstMutate(mutate).ops).toEqual([{
@@ -1531,7 +1529,7 @@ describe('hand-declared providers', () => {
   ])('refuses to save %s whose stored reasoning levels the adapter refuses', async (_label, declared) => {
     // The adapter refuses the same declarations on both kinds of route, and
     // both edit them, so a refused save unfolds the row, whose reasoning
-    // control names the fault beside the switch that repairs it.
+    // control names the fault beside the modes that repair it.
     const { mutate } = await mountSection({
       providers: {
         'acme-gateway': {
@@ -1555,8 +1553,8 @@ describe('hand-declared providers', () => {
     expect(modelRow(1).hasAttribute('data-invalid')).toBe(false)
     expect(mutate).not.toHaveBeenCalled()
 
-    // Turning the levels off repairs the row, and the same action then writes it.
-    fireEvent.click(screen.getByRole('switch', { name: `${en.modelReasoning} 1` }))
+    // Returning the levels to Automatic repairs the row, and the same action then writes it.
+    fireEvent.click(screen.getByRole('tab', { name: en.modelReasoningAuto }))
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     expect(firstMutate(mutate).ops).toEqual([{
@@ -2152,7 +2150,7 @@ describe('hand-declared providers', () => {
     fireEvent.change(screen.getByLabelText(en.customApi), { target: { value: 'google-generative-ai' } })
     // The row just added is unfolded, so its reasoning control is on the page.
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
-    fireEvent.click(screen.getByRole('switch', { name: `${en.modelReasoning} 1` }))
+    fireEvent.click(screen.getByRole('tab', { name: en.modelReasoningCustom }))
 
     const level = screen.getByRole<HTMLSelectElement>('combobox', { name: `${en.modelReasoningLevel} 1` })
     expect(level.value).toBe('low')

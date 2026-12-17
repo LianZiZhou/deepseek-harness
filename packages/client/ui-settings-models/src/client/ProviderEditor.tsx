@@ -254,9 +254,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
 
   // The model list is validated by the same per-row checker for both families,
   // so a bad row is named by its position rather than by a blanket message.
-  // Every pi-ai route's rows edit reasoning levels, catalog and hand-declared
-  // alike: the adapter resolves a row's `reasoningEfforts` the same way on
-  // both, so the levels are read and the declarations checked for both.
+  // Every pi-ai route's rows edit reasoning levels: a catalog route's row may
+  // override the levels its installed entry lists, and a row left Automatic
+  // keeps them. DeepSeek's models keep the adapter's own levels.
   const schemaReasoningLevels = useMemo(
     () => layout === 'pi-ai' ? reasoningLevelChoices(namespace, settingsPath, schema) : [],
     [layout, namespace, settingsPath, schema],
