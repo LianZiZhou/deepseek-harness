@@ -261,6 +261,8 @@ paths = [
 id = "claude-code-parity"
 title = "Claude Code parity: streaming tool execution, compaction breakers, Team gates, hooks and background supervisor"
 paths = [
+  "packages/api/job-controller/{README.md,README.zh.md,src/**,tests/client-apply.client.spec.ts,tests/kill.host.spec.ts}",
+  "packages/client/ui-jobs/{README.md,README.zh.md,package.json,tsconfig.json,src/client/BackgroundCommandAction.*,src/client/index.ts,src/client/locales.ts,tests/background-command.client.spec.tsx}",
   "packages/compaction/compaction-basic/{src,tests}/**",
   "packages/compaction/compaction-tool-result-pruner/{src,tests}/**",
   "packages/core/tools/src/{batch,error-codes,events,index,pipeline,streaming-batch}.ts",

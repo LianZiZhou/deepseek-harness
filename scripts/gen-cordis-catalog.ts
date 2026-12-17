@@ -1071,6 +1071,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   JobBackgroundReason: 'jobs.md',
   JobKillRequest: 'jobs.md',
   JobKillValue: 'jobs.md',
+  JobBackgroundRequest: 'jobs.md',
+  JobBackgroundValue: 'jobs.md',
   JobFollowFrame: 'jobs.md',
   JobFollowRequest: 'jobs.md',
   JobListFrame: 'jobs.md',

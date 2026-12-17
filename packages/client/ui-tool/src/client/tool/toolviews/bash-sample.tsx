@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import {
   CommandText, DisclosureRow, IconApiOutlineRegular, InspectButton, TerminalBlock, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { PropsLocale, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '../../contract/slots.ts'
 import {
   isBackgroundShellCall,
@@ -21,7 +21,7 @@ import { CONVERSATION_NS as NS } from '../../locale.ts'
 import { ExitCodeBadge } from '../components/ExitCodeBadge.tsx'
 import css from './bash-sample.module.css'
 
-type BashRowProps = ToolCallViewProps & PropsLocale<'conversation'>
+type BashRowProps = ToolCallViewProps & PropsLocale<'conversation'> & PropsRenderSlots<'tool.call.running-actions'>
 
 const BASH_ICON = <IconApiOutlineRegular size={14} />
 
@@ -42,7 +42,9 @@ function stateStatus(state: ToolRowState, t: BashRowProps['t']): string | null {
  * @param props - tool call, Session sources, locale, and inspection callback.
  * @returns the Bash output row.
  */
-export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSessions, inspect, useDisclosure, t }: BashRowProps) {
+export const BashRow = memo(function BashRow({
+  toolName, callId, block, sessionId, useSessions, inspect, useDisclosure, renderSlot, t,
+}: BashRowProps) {
   const model = useMemo(() => toolRowModel(toolName, block), [toolName, block])
   // An omitted shell workdir is the session workspace; relative values resolve
   // against it before reaching the terminal primitive.
@@ -147,6 +149,7 @@ export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSe
       >
         {expandedContent}
       </DisclosureRow>
+      {state === 'running' && renderSlot('tool.call.running-actions', { callId, toolName })}
     </div>
   )
 })
@@ -157,6 +160,11 @@ export const bashToolviewSample = {
   inject: ['slots'],
   apply(ctx: Context): void {
     ctx.slots.inject('tool.call.toolview', () =>
-      ctx.slots.register({ name: 'tool.call.toolview', key: 'bash', locale: NS }, BashRow))
+      ctx.slots.register({
+        name: 'tool.call.toolview',
+        key: 'bash',
+        locale: NS,
+        children: { 'tool.call.running-actions': { kind: 'list', scope: 'session' } },
+      }, BashRow))
   },
 }

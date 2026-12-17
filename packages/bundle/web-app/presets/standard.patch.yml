@@ -77,6 +77,9 @@
             config:
               - id: compaction-basic
                 name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  # Summarize ahead of the blocking threshold so compaction rarely waits.
+                  enablePrecompute: true
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
               - id: tool-result-pruner
@@ -85,6 +88,8 @@
                   thresholdChars: 8192
                   headChars: 4096
                   tailChars: 1024
+                  # Cut old tool results from requests after a long idle period; the Session log keeps them.
+                  wireCut: true
           - id: delegation
             name: cordis:group
             group: true

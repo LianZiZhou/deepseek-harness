@@ -37,7 +37,22 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * slot.
      */
     'tool.call.images': { kind: 'single'; scope: 'session'; owner: ToolImagesOwnerProps }
+    /**
+     * Controls under a shell command while it runs, such as moving the command
+     * to the background. The Bash toolview declares this child and renders the
+     * entries in order only while the call has started and not settled; without
+     * registrants nothing renders.
+     */
+    'tool.call.running-actions': { kind: 'list'; scope: 'session'; owner: ToolRunningActionsOwnerProps }
   }
+}
+
+/** Owner currency of the running-command controls: the call they act on. */
+export interface ToolRunningActionsOwnerProps {
+  /** Call identity of the running command. */
+  callId: string
+  /** Wire Tool name of the running command. */
+  toolName: string
 }
 
 /** Owner currency of the Tool image gallery slot: references plus the loader. */

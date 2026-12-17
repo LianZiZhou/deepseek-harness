@@ -61,6 +61,7 @@ export class ToolResultPruner extends Service {
     thresholdChars: z.number().step(1).min(1).default(DEFAULTS.thresholdChars),
     headChars: z.number().step(1).min(0).default(DEFAULTS.headChars),
     tailChars: z.number().step(1).min(0).default(DEFAULTS.tailChars),
+    wireCut: z.boolean().default(false),
   })
 
   /** Resolved and immutable character budgets. */
@@ -71,7 +72,9 @@ export class ToolResultPruner extends Service {
 
   constructor(ctx: Context, config: ToolResultPruneConfig = {}) {
     super(ctx, 'toolResultPruner')
-    this.config = resolveConfig(config)
+    const { wireCut = false, ...budgets } = config
+    this.config = resolveConfig(budgets)
+    if (wireCut) ctx.effect(() => this.installWireCut(), 'tool-result-pruner: wire cut')
     ctx.on('session/event', (session, event) => {
       if (event.type === 'assistant/message') {
         this.lastAssistantAt.set(session.id, Date.now())

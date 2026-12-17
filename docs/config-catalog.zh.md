@@ -1090,6 +1090,11 @@ export interface ToolResultPruneConfig {
   headChars?: number
   /** Maximum trailing Unicode code points retained. Defaults to `1024`. */
   tailChars?: number
+  /**
+   * Cut old tool results from main conversation requests after a long idle
+   * period, without changing the Session log (see `installWireCut`). Defaults to `false`.
+   */
+  wireCut?: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-compaction-tool-result-pruner -->
@@ -5631,7 +5636,8 @@ export interface Config {
   toolOrder?: string[]
   /**
    * Freeze the first committed system prompt per Session across later steps and
-   * resumes until compaction or {@link SystemPrompt.invalidateSnapshot} (default false).
+   * resumes until compaction, a provider or model change, or
+   * {@link SystemPrompt.invalidateSnapshot} (default false).
    */
   snapshot?: boolean
 }

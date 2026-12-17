@@ -1,7 +1,8 @@
 /**
  * Background-job plugin, browser half: reports each Session's jobs through
- * `sessionPanelActivities` and registers the keyed section icon and lazy expanded
- * terminal output slot. Job rows, per-row observation streams, and human kill
+ * `sessionPanelActivities`, registers the keyed section icon and lazy expanded
+ * terminal output slot, and moves running shell commands to the background
+ * from a control under each running command and a shortcut. Job rows, per-row observation streams, and human kill
  * all go through the `jobs` client service; this plugin holds no transport
  * state of its own.
  */
@@ -17,6 +18,9 @@ import {
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
+import type {} from '@deepseek-ai/dsh-api-session-controller/client'
+import { BACKGROUND_COMMAND_SHORTCUT, BackgroundCommandAction, type BackgroundCommandInjected } from './BackgroundCommandAction.tsx'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type JobKey } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -39,7 +43,8 @@ function JobsActivityIcon(): ReactNode {
 
 /**
  * Client plugin body: register the dictionaries, the background-jobs activity
- * source, and the keyed section icon and expanded output slots.
+ * source, the keyed section icon and expanded output slots, and the
+ * move-to-background control and shortcut.
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
@@ -109,6 +114,40 @@ export function apply(ctx: ClientContext): void {
         }
       },
     }), 'ui-jobs: activity')
+  })
+  const background = async (sessionId: Parameters<typeof jobs.background>[0]): Promise<boolean> =>
+    (await jobs.background(sessionId)).ok
+  const noShortcuts = { getSnapshot: (): readonly ShortcutCatalogEntry[] => [], subscribe: () => () => {} }
+  ctx.slots.inject('tool.call.running-actions', () => ctx.slots.register({
+    name: 'tool.call.running-actions',
+    id: 'background-command',
+    locale: NS,
+    inject: (): BackgroundCommandInjected => ({
+      background,
+      hooks: { shortcutCatalog: ctx.get('shortcuts')?.catalog ?? noShortcuts },
+    }),
+  }, BackgroundCommandAction))
+  ctx.inject(['shortcuts', 'sessions'], (scope) => {
+    scope.effect(() => scope.shortcuts.register({
+      id: BACKGROUND_COMMAND_SHORTCUT,
+      label: () => t('background.action'),
+      aliases: ['background', 'run in background', 'move command to background'],
+      defaults: {
+        'desktop:macos': { code: 'KeyB', modifiers: ['control'] },
+        'desktop:windows': { code: 'KeyB', modifiers: ['control', 'shift'] },
+        'desktop:linux': { code: 'KeyB', modifiers: ['control', 'shift'] },
+        'web:macos': { code: 'KeyB', modifiers: ['primary', 'alt', 'shift'] },
+        'web:windows': { code: 'KeyB', modifiers: ['primary', 'alt', 'shift'] },
+      },
+      regions: ['page', 'editable'], modals: [],
+      resolve: () => {
+        const list = scope.sessions.list.getSnapshot()
+        const session = Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)
+        // Only a running Session can have a tool call waiting on a command.
+        if (session === undefined || !session.running) return { status: 'pass' }
+        return { status: 'handled', run: () => { void background(session.id) } }
+      },
+    }), 'ui-jobs: background shortcut')
   })
   ctx.slots.inject(
     'conversation.session.panel.activity.icon',

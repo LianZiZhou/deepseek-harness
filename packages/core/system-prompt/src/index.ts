@@ -72,7 +72,8 @@ export interface AssembleContext {
   preview?: boolean
   /**
    * Freeze the first committed system prompt for subsequent steps and resumes
-   * until compaction or {@link SystemPrompt.invalidateSnapshot} requests a fresh render.
+   * until compaction, a provider or model change, or
+   * {@link SystemPrompt.invalidateSnapshot} requests a fresh render.
    * Overrides the service-level {@link Config.snapshot} default when set.
    */
   snapshot?: boolean
@@ -360,7 +361,8 @@ export interface Config {
   toolOrder?: string[]
   /**
    * Freeze the first committed system prompt per Session across later steps and
-   * resumes until compaction or {@link SystemPrompt.invalidateSnapshot} (default false).
+   * resumes until compaction, a provider or model change, or
+   * {@link SystemPrompt.invalidateSnapshot} (default false).
    */
   snapshot?: boolean
 }
@@ -975,16 +977,16 @@ export class SystemPrompt extends Service {
     // System changes that another writer logs between attempts wait for the next assembly.
     if (retry && !state.needsRebuild) return []
     const renderPointPending = this.isRenderPointPending(session)
-    // Snapshot mode freezes the first committed system prompt across later steps
-    // and resumes until compaction (needsRebuild) or an explicit render point.
-    if (snapshot && !state.needsRebuild && !renderPointPending && session.surface.systemNodes.length > 0) {
-      return []
-    }
     const previous = session.requestHeader()?.config
     const routeChanged = previous !== undefined && (
       (route.provider !== undefined && route.provider !== previous.provider)
       || (route.model !== undefined && route.model !== previous.model)
     )
+    // Snapshot mode freezes the first committed system prompt across later steps
+    // and resumes until compaction (needsRebuild), a route change, or an explicit render point.
+    if (snapshot && !state.needsRebuild && !renderPointPending && !routeChanged && session.surface.systemNodes.length > 0) {
+      return []
+    }
     const admission = assembleSystemAdmission(state, sections, completeOverride, routeChanged)
     if (admission.kind === 'append') {
       // The first commitment reserves a system head even without instructions.

@@ -224,6 +224,16 @@ export abstract class JobRegistry extends Service {
   }
 
   /**
+   * Whether a foreground waiter subscribed through {@link onBackgroundRequested}
+   * is still waiting on the job, so {@link requestBackground} would detach it.
+   * @param id - job id.
+   * @returns true while at least one foreground waiter is subscribed.
+   */
+  hasForegroundWaiter(id: JobId): boolean {
+    return (this.backgroundListeners.get(id)?.size ?? 0) > 0
+  }
+
+  /**
    * Subscribe to foreground-to-background detachment requests for one job.
    * Waiters should dispose the returned handle once they stop waiting.
    * @param id - job id being waited on in the foreground.
