@@ -92,7 +92,7 @@ export interface TestSessionRemote {
   resume(request: SessionResumeRequest): Promise<RemoteResult<SessionResumeValue>>
   rewrite(request: SessionRewriteRequest): Promise<RemoteResult<SessionRewriteValue>>
   context(request: SessionContextRequest): Promise<RemoteResult<SessionContextValue>>
-  page(request: SessionPageRequest, signal?: AbortSignal): Promise<RemoteResult<SessionEventsPage>>
+  events(request: SessionPageRequest, signal?: AbortSignal): Promise<RemoteResult<SessionEventsPage>>
   projections(request: SessionProjectionsRequest, signal?: AbortSignal): Promise<RemoteResult<SessionProjectionsValue>>
   follow(request: SessionFollowRequest, signal?: AbortSignal): AsyncIterable<SessionFollowFrame>
   observeProjections(request: SessionProjectionsRequest, signal?: AbortSignal): AsyncIterable<SessionProjectionFrame>
@@ -472,9 +472,8 @@ export async function createSessionTestRemote(
     resume: request => remoteResult(() => direct.resume(request)),
     rewrite: request => remoteResult(() => direct.rewrite(request)),
     context: request => remoteResult(() => direct.context(request)),
-    page: (request, signal = new AbortController().signal) => remoteResult(
-      // oxlint-disable-next-line typescript/no-deprecated -- Test face keeps the legacy page entry covered.
-      () => direct.page(request, signal),
+    events: (request, signal = new AbortController().signal) => remoteResult(
+      () => direct.events(request, signal),
       signal,
     ),
     projections: (request, signal = new AbortController().signal) => remoteResult(
