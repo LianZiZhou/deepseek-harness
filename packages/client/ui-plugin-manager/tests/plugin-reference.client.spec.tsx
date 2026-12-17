@@ -141,6 +141,7 @@ describe('plugin reference installation', () => {
       pluginManager: {
         listBundles: listMock,
         listPlugins: vi.fn(async () => ({ ok: true, value: [] })),
+        getLegacyPlugins: vi.fn(async () => ({ ok: true, value: { enabled: false, warnings: [] } })),
         registries: vi.fn(async () => ({ ok: true, value: { registry: null, fallbackRegistries: [], resolved: null } })),
       },
     })

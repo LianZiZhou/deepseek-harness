@@ -91,6 +91,7 @@ const READY: PluginManagerState = {
   install: IDLE_INSTALL,
   versions: {},
   update: null,
+  legacyPlugins: null,
   confirm: null,
   highlight: null,
 }
@@ -159,6 +160,7 @@ function renderTab(
     confirm: vi.fn(),
     cancelConfirm: vi.fn(),
     setRowEnabled: vi.fn(),
+    setLegacyPlugins: vi.fn(),
     dismissNotice: vi.fn(),
     checkVersions: vi.fn(),
     ensureVersions: vi.fn(),
@@ -1515,6 +1517,28 @@ describe('PluginManagerPage', () => {
     expect(within(detail).getAllByRole('listitem').filter(item => item.hasAttribute('data-plugin-row'))).toHaveLength(1)
   })
 
+
+  it('offers the legacy plugin compatibility switch in the experimental sidebar group and asks for a restart once it changes', () => {
+    const { actions, set } = renderTab({
+      legacyPlugins: { enabled: false, started: false },
+      packages: [pkg({ name: '@deepseek-ai/dsh-cua-bundle', enabled: false, optional: true, installed: false, meta: { title: 'Computer Use' } })],
+    })
+    const group = document.querySelector('[data-mine-group="experimental"]') as HTMLElement
+    fireEvent.click(within(group).getByRole('switch', { name: en.legacyPluginsTitle }))
+    expect(actions.setLegacyPlugins).toHaveBeenCalledExactlyOnceWith(true)
+    fireEvent.click(within(group).getByRole('button', { name: en.legacyPluginsTitle }))
+    const card = document.querySelector('[data-plugin-setting="legacy-plugins"]') as HTMLElement
+    expect(within(card).getByText(en.legacyPluginsDescription)).toBeTruthy()
+    expect(within(card).queryByText(en.legacyPluginsRestart)).toBeNull()
+    fireEvent.click(within(card).getByRole('switch', { name: en.legacyPluginsTitle }))
+    expect(actions.setLegacyPlugins).toHaveBeenLastCalledWith(true)
+    set({ legacyPlugins: { enabled: true, started: false } })
+    expect(within(card).getByText(en.legacyPluginsRestart)).toBeTruthy()
+    set({ busy: ['setting:legacy-plugins'] })
+    for (const toggle of screen.getAllByRole('switch', { name: en.legacyPluginsTitle })) {
+      expect(toggle.hasAttribute('disabled')).toBe(true)
+    }
+  })
 
   it.each([
     ['@deepseek-ai/dsh-experimental-voice-input-bundle', true],

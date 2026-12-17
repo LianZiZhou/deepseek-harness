@@ -88,6 +88,7 @@ const FAILED_KEYS = {
   uninstall: 'failedUninstall',
   rowEnable: 'failedRowEnable',
   rowDisable: 'failedRowDisable',
+  legacyPlugins: 'failedLegacyPlugins',
 } satisfies Record<FailedAction, PluginManagerLocaleKey>
 
 /**

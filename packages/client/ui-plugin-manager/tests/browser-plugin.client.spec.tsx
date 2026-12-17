@@ -97,6 +97,7 @@ async function bench(allows: ((action: string) => boolean) | 'switchable' = () =
     pluginManager: {
       listBundles,
       listPlugins: vi.fn(() => Promise.resolve({ ok: true as const, value: [] })),
+      getLegacyPlugins: vi.fn(() => Promise.resolve({ ok: true as const, value: { enabled: false, warnings: [] } })),
       listVersions,
       updateBundle,
       registries: vi.fn(() => Promise.resolve({ ok: true as const, value: { registry: null, fallbackRegistries: [], resolved: null } })),

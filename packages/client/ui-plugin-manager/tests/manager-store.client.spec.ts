@@ -10,7 +10,7 @@ import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PluginTab } from '../src/client/tab-ledger.ts'
 import type { ConfigLedger } from '../src/client/config-ledger.ts'
 import {
-  installable, offeredRegistries, packageView, PluginManagerController,
+  installable, LEGACY_PLUGINS_KEY, offeredRegistries, packageView, PluginManagerController,
   rowKey, sortPackages, updateCandidate,
 } from '../src/client/manager-store.ts'
 
@@ -89,6 +89,8 @@ function bench(overrides: Partial<Record<string, ReturnType<typeof vi.fn>>> = {}
       () => Promise.resolve(ok([BUNDLE])),
     ),
     listPlugins: vi.fn(() => Promise.resolve(ok(PLUGINS))),
+    getLegacyPlugins: vi.fn(() => Promise.resolve(ok({ enabled: false, warnings: [] }))),
+    setLegacyPlugins: vi.fn(() => Promise.resolve(ok(undefined))),
     inspect: vi.fn(() => Promise.resolve(ok(INSPECTED))),
     registries: vi.fn(() => Promise.resolve(ok(REGISTRIES))),
     installBundle: vi.fn(() => Promise.resolve(ok({ ...APPLIED, bundle: 'dsh-new' }))),
@@ -621,6 +623,28 @@ describe('PluginManagerController', () => {
     await vi.waitFor(() => { expect(state().busy).toEqual([]) })
     face.setRowEnabled(ROW_ENTRY, true)
     await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'rowEnable', error: { code: 'unaddressable' }, reason: '', packageName: ROW_ENTRY, seq: 1 }) })
+  })
+
+  it('saves the legacy plugin compatibility switch, keeps the value the page started with, and reports a refusal', async () => {
+    const getLegacyPlugins = vi.fn()
+      .mockResolvedValueOnce(ok({ enabled: false, warnings: [] }))
+      .mockResolvedValueOnce(ok({ enabled: true, warnings: [] }))
+      .mockResolvedValue(refused('gateway/internal', 'offline'))
+    const setLegacyPlugins = vi.fn().mockResolvedValueOnce(ok(undefined)).mockResolvedValueOnce(refused('gateway/internal', 'denied'))
+    const { face, state, controller } = bench({ getLegacyPlugins, setLegacyPlugins })
+    await controller.load()
+    expect(state().legacyPlugins).toEqual({ enabled: false, started: false })
+    face.setLegacyPlugins(true)
+    await Promise.resolve()
+    expect(state().busy).toEqual([LEGACY_PLUGINS_KEY])
+    expect(setLegacyPlugins).toHaveBeenCalledExactlyOnceWith(true, true)
+    await vi.waitFor(() => { expect(state().busy).toEqual([]) })
+    expect(state().legacyPlugins).toEqual({ enabled: true, started: false })
+    face.setLegacyPlugins(false)
+    await vi.waitFor(() => { expect(state().notice).toMatchObject({ kind: 'failed', action: 'legacyPlugins', reason: 'denied' }) })
+    // A Host that does not answer leaves the switch out instead of failing the list.
+    expect(state().legacyPlugins).toBeNull()
+    expect(state().status).toBe('ready')
   })
 
   it('installs a Discover spec through the dialog, asking its registry first, and reopens a hidden installation instead', async () => {
