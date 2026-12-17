@@ -49,6 +49,8 @@ export interface DesktopChannelState {
   readonly channel: DesktopUpdateChannel | null
   readonly unlocked: boolean
   readonly changing: boolean
+  /** Channels offered by the current distribution; omitted uses the default Stable/Development/Nightly flow. */
+  readonly availableChannels?: readonly DesktopUpdateChannel[]
   readonly error?: 'read' | 'format' | 'channel' | 'cleanup'
 }
 

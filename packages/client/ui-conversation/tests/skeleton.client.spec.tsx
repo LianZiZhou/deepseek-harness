@@ -614,7 +614,7 @@ describe('ConversationRoot resident composer', () => {
     expect(b.slotCalls).toContain('conversation.session.header.utilities')
     expect(b.slotCalls).toContain('conversation.session.header.corner')
     expect(b.headerFactory).toHaveBeenCalledWith('contextMenu.button', expect.objectContaining({
-      target: { kind: 'sessionHeader', value: { sessionId: SID } }, label: zh['header.more'], size: 'sm',
+      target: { kind: 'sessionHeader', value: { sessionId: SID, view: 'chat' } }, label: zh['header.more'], size: 'sm',
     }))
   })
 
@@ -1043,11 +1043,13 @@ describe('ConversationRoot resident composer', () => {
     expect(within(chip).queryByText('Build machine')).toBeNull()
   })
 
-  it('seats the New Session options after the agent-preset chip, and only for a Session', () => {
+  it('seats the New Session options after the agent-preset chip and its controls, and only for a Session', () => {
     const b = mount(sessionSnapshotOf({ blank: true }))
     const preset = within(b.view.container).getByTestId('view-conversation.hero.agentPreset')
+    const controls = within(b.view.container).getByTestId('view-conversation.hero.controls')
     const options = within(b.view.container).getByTestId('view-conversation.hero.options')
-    expect(options.parentElement?.previousElementSibling).toBe(preset)
+    expect(controls.previousElementSibling).toBe(preset)
+    expect(options.parentElement?.previousElementSibling).toBe(controls)
 
     const cold = mount(sessionSnapshotOf(), [], undefined, { sessionId: undefined })
     expect(cold.slotCalls).toContain('conversation.hero.agentPreset')

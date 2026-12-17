@@ -28,7 +28,8 @@ import type { UserTextDocumentInput, UserTextEvaluator, UserTextId, UserTextNode
 declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
   interface ContextMenuTargetMap {
     /** Session Header More menu, independent of Session-row and title context actions. */
-    sessionHeader: { readonly sessionId: SessionId }
+    /** The Session header menu; `view` is the active Conversation View, absent when none is registered. */
+    sessionHeader: { readonly sessionId: SessionId; readonly view: string | undefined }
   }
 }
 
@@ -307,6 +308,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     /** Agent-preset control staged for a New Session. */
     'conversation.hero.agentPreset': { kind: 'single'; scope: 'session-maybe'; owner: HeroAgentPresetOwnerProps }
     /**
+     * Further controls beside the agent-preset chip on the blank-session Hero,
+     * for what a task will run under before it starts. A list, so the chip
+     * beside it is not itself a contract change.
+     */
+    'conversation.hero.controls': { kind: 'list'; scope: 'session-maybe' }
+    /**
      * Marks inside the New Session workspace control, before its folder icon: what a plugin adds to the workspace's
      * name for this Session, such as the machine its tool calls run on. Rendered only for a Session whose workspace
      * the control names, and only while a mark is registered. The root element of a mark is a flex item of the
@@ -425,6 +432,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
         'conversation.hero.workspace': { kind: 'single'; scope: 'root' }
         'conversation.hero.workspace.mark': { kind: 'list'; scope: 'session'; inline: true }
         'conversation.hero.agentPreset': { kind: 'single'; scope: 'session-maybe' }
+        'conversation.hero.controls': { kind: 'list'; scope: 'session-maybe' }
         'conversation.hero.options': { kind: 'list'; scope: 'session' }
       }
       inject: ConversationInjected

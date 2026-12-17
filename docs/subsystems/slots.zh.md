@@ -277,6 +277,7 @@ Factory: conversation.content [ConversationContent]
 │  └─ conversation.hero.workspace.directoryFlow
 ├─ conversation.hero.workspace.mark [list, inline]
 ├─ conversation.hero.agentPreset
+├─ conversation.hero.controls
 └─ conversation.hero.options
 
 Factory: conversation.chat.user.content [UserContent]

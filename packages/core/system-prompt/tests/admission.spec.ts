@@ -7,7 +7,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { buildSessionHeader, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import { createSystemMessage, createUserMessage, createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { AssembleContext, PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
 import type { SystemMessage } from '@deepseek-ai/dsh-llm'
@@ -113,6 +113,40 @@ function compact(session: Session, start: SessionSeq, end: SessionSeq, snapshot:
 }
 
 describe('section admission', () => {
+  it('publishes every finalized section on replacement and restores the registry after disposal', async () => {
+    const { ctx, session, commit } = await harness()
+    ctx.systemPrompt.section({ name: 'registry', order: 100, text: 'Registry instructions.' })
+    await commit()
+
+    let text = 'Preset instructions.'
+    const dispose = ctx.systemPrompt.finalize(assembly => ({
+      ...assembly,
+      sections: [
+        { name: 'preset:instructions', order: 0, text },
+        { name: 'preset:tail', order: 0, text: 'Keep this companion.' },
+      ],
+    }))
+    const [initial] = admittedMessages(await ctx.systemPrompt.assemble({ session }))
+    expect(initial?.source).toMatchObject({ reset: true, complete: true })
+    expect(canonical(initial!)).toEqual([
+      { name: 'preset:instructions', order: 0, text },
+      { name: 'preset:tail', order: 1, text: 'Keep this companion.' },
+    ])
+    await commit()
+
+    text = 'Edited preset instructions.'
+    expect(await commit()).toEqual([
+      'From this point onward, the following complete system prompt replaces all earlier system-prompt sections.\n\nEdited preset instructions.\n\nKeep this companion.',
+    ])
+    expect(await commit()).toEqual([])
+
+    dispose()
+    expect(await commit()).toEqual([
+      'From this point onward, the following system-prompt sections replace all earlier system-prompt sections.\n\nRegistry instructions.',
+    ])
+    expect(await commit()).toEqual([])
+  })
+
   it('keeps an empty initial head for instructions admitted and compacted later', async () => {
     const h = await harness()
     const discarded = await h.ctx.systemPrompt.assemble({ session: h.session })
@@ -1108,6 +1142,143 @@ describe('section admission', () => {
     await h.commit(h.session, { scope: key }, assembly)
     expect(await h.commit(h.session, { scope: key })).toEqual([])
     await scope.dispose()
+  })
+
+  it('rebuilds the system head without notice when deployment:persona-prefix changes on a model or provider switch', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, personaPrefix: 'Powered by {{provider}}/{{model}}.' })
+    let route = { provider: 'alpha', model: 'model-a' }
+    let extra = 'Initial extra.'
+    ctx.systemPrompt.variable('provider', () => route.provider)
+    ctx.systemPrompt.variable('model', () => route.model)
+    ctx.systemPrompt.section({ name: 'stable', order: 10, text: 'Stable.' })
+    ctx.systemPrompt.section({ name: 'extra', order: 20, text: () => extra })
+    const session = await createSession(ctx, SessionId('model-switch-persona'))
+    session.append('turn/start', { turn: 1 })
+    session.append('step/start', { turn: 1, step: 1 })
+    const recordHeader = (config: { provider: string; model: string }, reason: 'initial' | 'change') => {
+      session.append('request/header', { header: { config }, reason })
+    }
+
+    admit(session, await ctx.systemPrompt.assemble({ session }))
+    const headSeq = session.surface.systemNodes[0]!.seq
+    user(session, 'First turn.')
+    recordHeader(route, 'initial')
+
+    // Ordinary same-route update appends as usual.
+    extra = 'Updated extra.'
+    admit(session, await ctx.systemPrompt.assemble({ session }))
+    const additionSeq = session.surface.systemNodes[1]!.seq
+    expect(session.surface.systemNodes).toHaveLength(2)
+
+    // Same-provider model switch clears the later addition and replaces the head without notices.
+    route = { provider: 'alpha', model: 'model-b' }
+    const modelSwitchAssembly = await ctx.systemPrompt.assemble({ session })
+    const switchWrites = modelSwitchAssembly.systemUpdates(false)
+    expect(switchWrites).toHaveLength(2)
+    expect(switchWrites[0]!.intent).toEqual({
+      surfaceOp: { op: 'replace', startSeq: additionSeq, endSeq: additionSeq },
+      sourceEventSeqs: [additionSeq],
+    })
+    expect(switchWrites[1]!.intent).toEqual({
+      surfaceOp: { op: 'replace', startSeq: headSeq, endSeq: headSeq },
+      sourceEventSeqs: [headSeq],
+    })
+    expect(switchWrites[1]!.message.source).toMatchObject({ reset: true })
+    expect(switchWrites[1]!.message.source.sections?.every(section => section.noticeIndex === undefined)).toBe(true)
+    admit(session, modelSwitchAssembly)
+    recordHeader(route, 'change')
+
+    const systemAfterModelSwitch = session.deriveMessages().filter(message => message.role === 'system')
+    expect(systemAfterModelSwitch).toHaveLength(1)
+    expect(systemAfterModelSwitch[0]!.content).toEqual([
+      { type: 'text', text: 'Powered by alpha/model-b.' },
+      { type: 'text', text: 'Stable.' },
+      { type: 'text', text: 'Updated extra.' },
+    ])
+    expect((await ctx.systemPrompt.assemble({ session })).systemUpdates(false)).toEqual([])
+
+    // Cross-provider switch with the same model id also replaces the head directly.
+    const nextHeadSeq = session.surface.systemNodes[0]!.seq
+    route = { provider: 'beta', model: 'model-b' }
+    const providerSwitchAssembly = await ctx.systemPrompt.assemble({ session })
+    const providerWrites = providerSwitchAssembly.systemUpdates(false)
+    expect(providerWrites).toHaveLength(1)
+    expect(providerWrites[0]!.intent).toEqual({
+      surfaceOp: { op: 'replace', startSeq: nextHeadSeq, endSeq: nextHeadSeq },
+      sourceEventSeqs: [nextHeadSeq],
+    })
+    admit(session, providerSwitchAssembly)
+    recordHeader(route, 'change')
+
+    const systemAfterProviderSwitch = session.deriveMessages().filter(message => message.role === 'system')
+    expect(systemAfterProviderSwitch).toHaveLength(1)
+    expect(systemAfterProviderSwitch[0]!.content).toEqual([
+      { type: 'text', text: 'Powered by beta/model-b.' },
+      { type: 'text', text: 'Stable.' },
+      { type: 'text', text: 'Updated extra.' },
+    ])
+  })
+
+  it('rebuilds complete-prompt changes on a model switch and stays a no-op when nothing changed', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false })
+    const session = await createSession(ctx, SessionId('model-switch-complete'))
+    session.append('turn/start', { turn: 1 })
+    session.append('step/start', { turn: 1, step: 1 })
+    const h = { ctx, session }
+    let route = { provider: 'alpha', model: 'model-a' }
+    let presetText: string | undefined
+    h.ctx.systemPrompt.variable('provider', () => route.provider)
+    h.ctx.systemPrompt.variable('model', () => route.model)
+    h.ctx.systemPrompt.section({ name: 'stable', order: 10, text: 'Static.' })
+    h.ctx.systemPrompt.finalize(assembly => presetText === undefined
+      ? assembly
+      : { ...assembly, sections: [{ name: 'preset:body', order: 0, text: presetText }] })
+
+    admit(h.session, await h.ctx.systemPrompt.assemble({ session: h.session }))
+    h.session.append('request/header', { header: { config: route }, reason: 'initial' })
+
+    // Route change with unchanged prompt emits no writes.
+    route = { provider: 'alpha', model: 'model-b' }
+    expect((await h.ctx.systemPrompt.assemble({ session: h.session })).systemUpdates(false)).toEqual([])
+    h.session.append('request/header', { header: { config: route }, reason: 'change' })
+
+    // Entering a complete finalizer on a route change replaces the head without supersession prose.
+    const headBeforeEnter = h.session.surface.systemNodes[0]!.seq
+    route = { provider: 'alpha', model: 'model-c' }
+    presetText = 'Preset for model-c.'
+    const enterAssembly = await h.ctx.systemPrompt.assemble({ session: h.session })
+    expect(enterAssembly.systemUpdates(false)).toMatchObject([{
+      intent: { surfaceOp: { op: 'replace', startSeq: headBeforeEnter, endSeq: headBeforeEnter } },
+      message: {
+        content: [{ type: 'text', text: 'Preset for model-c.' }],
+        source: { reset: true, complete: true },
+      },
+    }])
+    admit(h.session, enterAssembly)
+    h.session.append('request/header', { header: { config: route }, reason: 'change' })
+
+    // Changing a complete prompt on a later route change also replaces the head directly.
+    const headBeforeSwap = h.session.surface.systemNodes[0]!.seq
+    route = { provider: 'alpha', model: 'model-d' }
+    presetText = 'Preset for model-d.'
+    const swapAssembly = await h.ctx.systemPrompt.assemble({ session: h.session })
+    expect(swapAssembly.systemUpdates(false)).toMatchObject([{
+      intent: { surfaceOp: { op: 'replace', startSeq: headBeforeSwap, endSeq: headBeforeSwap } },
+      message: {
+        content: [{ type: 'text', text: 'Preset for model-d.' }],
+        source: { reset: true, complete: true },
+      },
+    }])
   })
 
 })

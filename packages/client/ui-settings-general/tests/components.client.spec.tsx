@@ -567,3 +567,17 @@ it('offers only stable and develop before nightly is unlocked', () => {
   fireEvent.click(screen.getByRole('menuitem', { name: 'Development' }))
   expect(select).toHaveBeenCalledExactlyOnceWith('develop')
 })
+
+it('restricts the menu to availableChannels when the distribution omits develop', () => {
+  const state = createSnapshotStore({
+    failed: false,
+    state: { channel: 'stable' as const, unlocked: true, changing: false, availableChannels: ['stable', 'nightly'] as const },
+  })
+  const select = vi.fn(async () => {})
+  render(<DesktopChannelRow {...kit} t={t} useChannel={bindSnapshotSelector(state)} select={select} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Update channel' }))
+  expect(screen.getByRole('menuitem', { name: 'Stable' })).toBeDefined()
+  expect(screen.queryByRole('menuitem', { name: 'Development' })).toBeNull()
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Nightly' }))
+  expect(select).toHaveBeenCalledExactlyOnceWith('nightly')
+})
