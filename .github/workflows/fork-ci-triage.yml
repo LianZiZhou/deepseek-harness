@@ -1,0 +1,51 @@
+name: Fork CI triage
+
+# Starts one Claude triage session when a scheduled run on the default branch fails. Pull request
+# runs and manual dispatches are out of scope; the runbook is .github/fork-ci-triage/README.md.
+on:
+  workflow_run:
+    workflows:
+      - Fork upstream sync
+      - Fork pi-ai sync
+      - Fork desktop release
+      - E2E (real DeepSeek API)
+      - Stale pull requests
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  issues: write
+
+# One dispatcher at a time, so two failures cannot both see no lock issue.
+concurrency:
+  group: fork-ci-triage
+  queue: max
+
+jobs:
+  dispatch:
+    # Scheduled runs, plus the nightly that the hourly sync dispatches with the workflow token.
+    if: >-
+      github.repository == 'LianZiZhou/deepseek-harness' &&
+      github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+      contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion) &&
+      (github.event.workflow_run.event == 'schedule' ||
+      (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.triggering_actor.login == 'github-actions[bot]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/fork-ci-triage
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s .github/fork-ci-triage
+      - name: Open the lock issue and start the session
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          DAILY_LIMIT: ${{ vars.CI_TRIAGE_DAILY_LIMIT || '2' }}
+          FIRE_URL: ${{ secrets.CI_TRIAGE_FIRE_URL }}
+          FIRE_TOKEN: ${{ secrets.CI_TRIAGE_FIRE_TOKEN }}
+        run: python3 -B .github/fork-ci-triage/dispatch.py
