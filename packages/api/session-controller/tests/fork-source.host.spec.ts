@@ -157,28 +157,30 @@ async function crashedParent(ctx: Context, id: string, turns: number): Promise<{
   return { id: parent.id, stored: parent.seq }
 }
 
-it('forks a crashed cold source at its last stored completed turn without inheriting the read-time closer', async () => {
+it('forks a crashed cold source at the live tail of its crashed turn without inheriting the read-time closer', async () => {
   const { ctx, remote, root } = await fixture()
   const parent = await crashedParent(ctx, 'crashed-parent', 1)
   const creating = vi.spyOn(ctx.sessionPersistence, 'create')
   onTestFinished(() => { creating.mockRestore() })
   const result = await remote.fork({ sessionId: parent.id })
   if (!result.ok) throw result.error
-  // The cold read closed turn 2 in memory at seq 3; the default cut stays on the stored turn/end at seq 1.
-  expect(creating.mock.calls.at(-1)?.[1]).toMatchObject({ inheritedEventCount: 2, parentSource: { sessionId: parent.id, endSeq: 2 } })
+  // The cold read closed turn 2 in memory at seq 3; storage never finished it, so the default cut is its stored tail.
+  expect(creating.mock.calls.at(-1)?.[1]).toMatchObject({ inheritedEventCount: 3, parentSource: { sessionId: parent.id, endSeq: 3 } })
   const child = ctx.sessions.get(result.value.sessionId)
-  expect(child?.inheritedEventCount).toBe(2)
+  expect(child?.inheritedEventCount).toBe(3)
   expect(child?.snapshotEvents()).toMatchObject([
     { type: 'turn/start', seq: 0 },
     { type: 'turn/end', seq: 1, data: { reason: { kind: 'completed' } } },
-    { type: 'session/end-seed', seq: 2, data: { inherited: true } },
+    { type: 'turn/start', seq: 2 },
+    { type: 'session/end-seed', seq: 3, data: { inherited: true } },
+    { type: 'turn/end', seq: 4, data: { turn: 2, reason: { kind: 'forked' } } },
   ])
   const reader = await ctx.sessionPersistence.open(result.value.sessionId, 'read')
   try { expect((await reader.read()).events).toEqual(child?.snapshotEvents()) } finally { await reader.close() }
   const db = new DatabaseSync(join(root, '.segments/sessions.sqlite'))
   try {
     expect(db.prepare('SELECT base_seq FROM segments WHERE segment_id = (SELECT head_segment_id FROM sessions WHERE session_id = ?)').get(result.value.sessionId))
-      .toEqual({ base_seq: 2 })
+      .toEqual({ base_seq: 3 })
   } finally { db.close() }
 })
 
@@ -206,19 +208,18 @@ it('refuses the read-time closer of a crashed cold source as an explicit cut and
   ])
 })
 
-it('refuses the default fork of a cold source whose only turn crashed', async () => {
+it('forks the live tail of a cold source whose only turn crashed', async () => {
   const { ctx, remote } = await fixture()
   const parent = await crashedParent(ctx, 'crashed-only-turn', 0)
-  const creating = vi.spyOn(ctx.sessionPersistence, 'create')
-  onTestFinished(() => { creating.mockRestore() })
   const result = await remote.fork({ sessionId: parent.id })
-  expect(result.ok).toBe(false)
-  if (result.ok) throw new Error('Expected refused Remote fork')
-  expect(result.error).toMatchObject({
-    code: 'session/fork-unavailable', message: `session "${parent.id}" has no completed turn to fork from`,
-  })
-  expect(creating).not.toHaveBeenCalled()
-  expect((await ctx.sessionPersistence.list()).map(entry => entry.header.id).toSorted()).toEqual([parent.id, 'source'].toSorted())
+  if (!result.ok) throw result.error
+  const child = ctx.sessions.get(result.value.sessionId)
+  expect(child?.inheritedEventCount).toBe(1)
+  expect(child?.snapshotEvents()).toMatchObject([
+    { type: 'turn/start', seq: 0 },
+    { type: 'session/end-seed', seq: 1, data: { inherited: true } },
+    { type: 'turn/end', seq: 2, data: { turn: 1, reason: { kind: 'forked' } } },
+  ])
 })
 
 it('includes the crashed turn in the default fork once a write open stored its closer', async () => {

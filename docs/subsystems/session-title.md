@@ -161,6 +161,63 @@ interface SessionTitleProvider {
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxpromptsuggestion--promptsuggestionservice"></a>
+
+### `ctx.promptSuggestion` — `PromptSuggestionService`
+
+Single-turn cache-reusing prompt suggestion service.
+
+```ts cordis-catalog
+/**
+ * Mark a session as unattended (e.g. headless/background daemon), suppressing suggestions.
+ * @param session - the Session to mark.
+ * @param unattended - whether suggestions are suppressed; `true` also clears the armed suggestion.
+ */
+setUnattended(session: Session, unattended: boolean): void
+
+/**
+ * Return the currently armed suggestion for a Session.
+ * @param session - the Session to read.
+ * @returns the armed suggestion, or `null`.
+ */
+current(session: Session): PromptSuggestion | null
+
+/**
+ * Inspect backoff/unused-streak telemetry for a Session.
+ * @param session - the Session to read.
+ * @returns the unused suggestion streak and the remaining backoff turns.
+ */
+stats(session: Session): { readonly unusedStreak: number; readonly backoffRemaining: number }
+
+/**
+ * Accept the current suggestion: consumes it and resets the unused streak & backoff.
+ * @param session - the Session whose suggestion is accepted.
+ * @returns the consumed suggestion, or `null` when none was armed.
+ */
+accept(session: Session): PromptSuggestion | null
+
+/**
+ * Dismiss the current suggestion explicitly and advance the unused streak.
+ * @param session - the Session whose suggestion is dismissed.
+ */
+dismiss(session: Session): void
+
+/** Await all in-flight suggestion generation calls (useful for tests/shutdown). */
+async drain(): Promise<void>
+
+/**
+ * Check eligibility gates (unattended, backoff, warm-cache) and launch generation.
+ * @param session - the Session whose turn ended.
+ * @param turn - the turn that ended.
+ * @returns whether generation started.
+ */
+armAfterTurn(session: Session, turn: number): boolean
+```
+
+Types: [Session](session.md)
+
+Source: [`packages/experimental/prompt-suggestion/src/index.ts`](../../packages/experimental/prompt-suggestion/src/index.ts)
+
 <a id="ctxsessiontitle--sessiontitleservice"></a>
 
 ### `ctx.sessionTitle` — `SessionTitleService`
@@ -211,4 +268,120 @@ register(provider: SessionTitleProvider): () => Promise<void>
 Types: [Session](session.md)
 
 Source: [`packages/session/session-title/src/index.ts`](../../packages/session/session-title/src/index.ts)
+
+<a id="ctxtoolusesummary--toolusesummaryservice"></a>
+
+### `ctx.toolUseSummary` — `ToolUseSummaryService`
+
+Non-blocking per-batch tool-use summary service.
+
+```ts cordis-catalog
+/**
+ * Read all persisted tool-use batch summaries for a Session.
+ * @param session - the Session to read.
+ * @returns the summaries in log order.
+ */
+async list(session: Session): Promise<readonly ToolUseSummaryRecord[]>
+
+/** Await all currently in-flight background summary tasks (useful for tests/shutdown). */
+async drain(): Promise<void>
+```
+
+Types: [Session](session.md)
+
+Source: [`packages/experimental/tool-use-summary/src/index.ts`](../../packages/experimental/tool-use-summary/src/index.ts)
+
+<a id="ctxturnsummary--turnsummaryservice"></a>
+
+### `ctx.turnSummary` — `TurnSummaryService`
+
+Post-turn structured summary service with supersede race guard.
+
+```ts cordis-catalog
+/**
+ * Read the latest persisted post-turn summary for a Session.
+ * @param session - the Session to read.
+ * @returns the latest summary, or `null` before the first one.
+ */
+async current(session: Session): Promise<TurnSummaryRecord | null>
+
+/** Await all currently running background summary tasks (useful for tests/shutdown). */
+async drain(): Promise<void>
+```
+
+Types: [Session](session.md)
+
+Source: [`packages/experimental/turn-summary/src/index.ts`](../../packages/experimental/turn-summary/src/index.ts)
+
+<a id="prompt-suggestion-events"></a>
+
+### `prompt-suggestion/*` events
+
+<a id="prompt-suggestionupdated--emit"></a>
+
+#### `prompt-suggestion/updated` — emit
+
+Emitted whenever a session's armed suggestion changes (or clears to `null`).
+
+```ts cordis-catalog
+/**
+ * Emitted whenever a session's armed suggestion changes (or clears to `null`).
+ * @param payload.sessionId - the Session whose suggestion changed.
+ * @param payload.suggestion - the armed suggestion, or `null` when cleared.
+ * @mode emit
+ */
+'prompt-suggestion/updated'(payload: { sessionId: SessionId; suggestion: PromptSuggestion | null }): void
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/experimental/prompt-suggestion/src/index.ts`](../../packages/experimental/prompt-suggestion/src/index.ts)
+
+<a id="tool-use-summary-events"></a>
+
+### `tool-use-summary/*` events
+
+<a id="tool-use-summaryready--emit"></a>
+
+#### `tool-use-summary/ready` — emit
+
+Emitted after a tool batch summary is generated and persisted.
+
+```ts cordis-catalog
+/**
+ * Emitted after a tool batch summary is generated and persisted.
+ * @param payload.sessionId - the Session that ran the tool batch.
+ * @param payload.record - the persisted summary record.
+ * @mode emit
+ */
+'tool-use-summary/ready'(payload: { sessionId: SessionId; record: ToolUseSummaryRecord }): void
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/experimental/tool-use-summary/src/index.ts`](../../packages/experimental/tool-use-summary/src/index.ts)
+
+<a id="turn-summary-events"></a>
+
+### `turn-summary/*` events
+
+<a id="turn-summaryupdated--emit"></a>
+
+#### `turn-summary/updated` — emit
+
+Emitted when a session's post-turn summary updates.
+
+```ts cordis-catalog
+/**
+ * Emitted when a session's post-turn summary updates.
+ * @param payload.sessionId - the Session whose summary updated.
+ * @param payload.summary - the updated summary record.
+ * @mode emit
+ */
+'turn-summary/updated'(payload: { sessionId: SessionId; summary: TurnSummaryRecord }): void
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/experimental/turn-summary/src/index.ts`](../../packages/experimental/turn-summary/src/index.ts)
 <!-- END GENERATED cordis-surface -->

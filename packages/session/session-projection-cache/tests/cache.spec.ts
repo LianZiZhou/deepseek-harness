@@ -311,6 +311,18 @@ describe('SessionProjectionCache write policy', () => {
     expect((await storedRows(root, id))?.['cache-test/marks']?.val).toEqual({ marks: ['live'] })
   })
 
+  it('invalidate drops the record queued behind a disposal checkpoint', async () => {
+    const { ctx, root } = await harness()
+    const id = brandString<SessionId>('replaced')
+    const created = whenWritten(ctx, id)
+    const { session, owner } = await ownedSession(ctx, id)
+    await created
+    mark(session, ['before-rewrite'])
+    await owner.dispose()
+    await ctx.sessionProjectionCache.invalidate(id)
+    expect(await storedRows(root, id)).toBeUndefined()
+  })
+
   it('writes the last state of a unit released before the detach write', async () => {
     const { ctx, root } = await harness()
     const unitOwner = await releasableSecondaryUnit(ctx)

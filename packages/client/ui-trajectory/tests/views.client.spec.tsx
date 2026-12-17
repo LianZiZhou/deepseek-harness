@@ -1,13 +1,6 @@
 // @vitest-environment jsdom
 import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
-/**
- * View registration acceptance on the real framework stack: the plugin fiber
- * registers Trajectory into a real SlotRegistry view ring, tabs
- * switch inside ConversationRoot (renderSlot share driven by the same tab
- * projection apply uses) without collapsing chat, trajectory renders the
- * event ledger with its timing overview, and fiber disposal removes the tab.
- * Timeline projection and inclusive focus edge cases ride along.
- */
+/** Conversation tab registration, plugin disposal, and trajectory interactions. */
 import type { GlobalStandardProps, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -260,7 +253,7 @@ type ConversationTargetSources = {
 }
 
 /** Real-stack bench: root Context + real SlotRegistry ring + the plugin fiber. */
-async function bench(snapshot = historySnapshot(NODES)) {
+async function bench(snapshot = historySnapshot(NODES), externalContext?: 'before' | 'after') {
   const runtime = await SlotTestRuntime.create()
   runtime.remote.provideNamespaces({ toolResults: {} })
   runtimes.push(runtime)
@@ -311,7 +304,12 @@ async function bench(snapshot = historySnapshot(NODES)) {
   ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
   await runtime.mount(localePlugin)
   const provide = vi.spyOn(ctx.uiSession, 'provide')
+  const registerDashboard = () => slots.register({
+    name: 'conversation.view', id: 'context', order: 20, label: 'Context',
+  }, () => <div>External dashboard</div>)
+  if (externalContext === 'before') registerDashboard()
   const feature = await runtime.mount({ inject: [...inject], apply })
+  if (externalContext === 'after') registerDashboard()
   const sourceDescriptor = provide.mock.calls[0]?.[0]
   if (sourceDescriptor === undefined) throw new Error('ui-trajectory did not provide its standard source')
   return {
@@ -407,7 +405,7 @@ function mount(fixture: Awaited<ReturnType<typeof bench>>) {
           t: tZh,
         }
       })()
-      : injected
+      : { ...injected, t: tZh }
     const viewProps: ConvViewProps & Pick<PropsRenderSlots<'conversation.trajectory.images'>, 'renderSlot'> = {
       ...owner, ...standardProps, renderSlot: () => null,
     }
@@ -452,24 +450,28 @@ function mount(fixture: Awaited<ReturnType<typeof bench>>) {
 }
 
 describe('plugin registration', () => {
-  it('registers trajectory after chat on the ring', async () => {
-    const b = await bench()
-    expect(tabsOf(b.slots)).toEqual([
-      { id: 'chat', label: 'Chat' },
-      { id: 'trajectory', label: 'Trajectory' },
-    ])
-  })
-
-  it('fiber disposal removes the tab and leaves chat standing', async () => {
-    const b = await bench()
+  it.each(['before', 'after'] as const)('preserves the external context dashboard registered %s the built-in views', async (order) => {
+    const b = await bench(undefined, order)
+    const view = mount(b)
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent).sort())
+      .toEqual(['Chat', 'Context', 'Trajectory'])
+    fireEvent.click(screen.getByRole('tab', { name: 'Context' }))
+    expect(screen.getByText('External dashboard')).toBeTruthy()
     expect(b.events.entries().length).toBeGreaterThan(0)
     expect(b.views.entries()).toHaveLength(1)
 
+    view.unmount()
     await b.feature.dispose()
 
-    expect(tabsOf(b.slots).map(v => v.id)).toEqual(['chat'])
+    expect(tabsOf(b.slots)).toEqual([
+      { id: 'chat', label: 'Chat' },
+      { id: 'context', label: 'Context' },
+    ])
     expect(b.events.entries()).toEqual([])
     expect(b.views.entries()).toEqual([])
+    mount(b)
+    fireEvent.click(screen.getByRole('tab', { name: 'Context' }))
+    expect(screen.getByText('External dashboard')).toBeTruthy()
   })
 
   it('keeps one total standard source for a Session binding', async () => {
@@ -558,15 +560,13 @@ describe('tab switching in ConversationRoot', () => {
     expect(b.loadOlder).not.toHaveBeenCalled()
   })
 
-  it('labels the trajectory tab in the active locale', async () => {
+  it('labels the built-in views in the active locale', async () => {
     const b = await bench()
-    const labelOf = () => tabsOf(b.slots).find(tab => tab.id === 'trajectory')?.label
-    expect(labelOf()).toBe('Trajectory')
     const locale = b.ctx.get('locale') as { setLocale(id: string): void }
     locale.setLocale('zh')
-    expect(labelOf()).toBe('轨迹')
+    expect(tabsOf(b.slots).slice(1)).toEqual([{ id: 'trajectory', label: '轨迹' }])
     locale.setLocale('en')
-    expect(labelOf()).toBe('Trajectory')
+    expect(tabsOf(b.slots).slice(1)).toEqual([{ id: 'trajectory', label: 'Trajectory' }])
   })
 
   it('opens a local record inspector and switches payload tabs without opening chat details', async () => {

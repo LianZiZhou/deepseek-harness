@@ -165,9 +165,13 @@ interface ToolArgsMap {
   } & Record<string, JsonValue>;
   /** List your entire subagent tree: the root agent and all reachable continuable descendants, including yourself. Shared capacity reports running/limit; do not spawn more agents when capacity is limited. Rows carry names, descriptions, and status. A descendant's name is its path from the root, such as reviewer/checker. You can message any other agent in the subagent tree. running means it is working; inactive means no turn is executing; it does not indicate task completion, success, or failure. corrupt, unsupported, or unavailable means this row's own descendants could not be read; the row itself is still a member you can message. While you remain active, you will be notified when a direct child finishes; there is no need to keep checking its status. Use send_message to continue the conversation. */
   list_agents: Record<string, JsonValue>;
-  /** Inspect the routes available for explicit subagent model selection. No arguments: authorized providers. `provider`: that provider's authorized models. `provider` + `model`: that model and its reasoning efforts. */
+  /** Inspect the routes available for explicit subagent model selection. Each model line is `provider/model — name`. To find a model when you do not know its provider, pass `query` without `provider`: it searches every authorized provider. No arguments: authorized providers. `all_providers: true`: every authorized model of every provider. `provider`: that provider's authorized models. `provider` + `model`: that model and its reasoning efforts. */
   list_subagent_models: {
-    /** Provider id from the no-argument listing. */
+    /** Words matched against provider and model ids and names, ignoring case, spaces, and punctuation; every word must match. Searches all providers unless `provider` is set. */
+    query?: string;
+    /** List or search models of every authorized provider; cannot be combined with `provider`. */
+    all_providers?: boolean;
+    /** Provider id from the no-argument listing; limits the listing or `query` to that provider. */
     provider?: string;
     /** Exact model id; requires provider. */
     model?: string;
@@ -298,7 +302,7 @@ interface ToolArgsMap {
     name?: string;
     /** The complete, self-contained task for the subagent. It does not share this conversation's context, so include everything it needs. */
     prompt: string;
-    /** LLM provider id for the subagent. Set it with `model` only when the task requires a specific model. Use a provider id listed by `list_subagent_models`. */
+    /** LLM provider id for the subagent. Set it with `model` only when the task requires a specific model. Find provider and model ids with `list_subagent_models`; its `query` searches every provider. */
     provider?: string;
     /** Model id within that provider; requires `provider`. */
     model?: string;
@@ -395,6 +399,13 @@ interface ToolOutputMap {
       selected: string[];
       custom?: string;
     }[];
+  } | {
+    /** True when the questions went to the agent that delegated you instead of the user. */
+    forwarded: true;
+    /** Name of the agent that received the questions. */
+    to: string;
+    /** How the answers arrive and how to continue meanwhile. */
+    message: string;
   };
   bash: {
     kind: "background";

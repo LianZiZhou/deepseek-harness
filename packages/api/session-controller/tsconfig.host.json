@@ -27,7 +27,9 @@
     "src/media-references.ts",
     "src/archived-session-gate.ts",
     "src/skill-catalog.ts",
-    "src/continuation.ts"
+    "src/context.ts",
+    "src/continuation.ts",
+    "src/rewrite-edits.ts"
   ],
   "references": [
     {
@@ -58,7 +60,13 @@
       "path": "../../core/session-data"
     },
     {
+      "path": "../../core/system-prompt"
+    },
+    {
       "path": "../../core/session-store"
+    },
+    {
+      "path": "../../core/session-data"
     },
     {
       "path": "../../attachment/attachment"
@@ -92,6 +100,9 @@
     },
     {
       "path": "../../session/session-projection"
+    },
+    {
+      "path": "../../session/session-projection-cache"
     },
     {
       "path": "../../session/session-title"

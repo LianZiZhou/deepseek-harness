@@ -533,17 +533,18 @@ export class SessionManager {
    * preserve it or lower it after an exact cut before the first `turn/start`.
    * The child records no source. A child published before Workspace
    * attachment fails is also reconciled into the list.
-   * @param opts - source session, optional exact inclusive boundary seq, and permission to start migration.
+   * @param opts - source session, optional inclusive boundary seq and its snapping mode, and permission to start migration.
    * @returns the fork result (the child session id).
    */
   async fork(
-    opts: { sessionId: SessionId; atSeq?: SessionSeq; allowMigration?: boolean },
+    opts: { sessionId: SessionId; atSeq?: SessionSeq; allowMigration?: boolean; snap?: 'balanced' },
   ): Promise<RemoteResult<{ sessionId: SessionId }>> {
     const source = this.summaries.find(s => s.sessionId === opts.sessionId)
     const result = await this.remote.session.fork({
       sessionId: opts.sessionId,
       ...opts.atSeq === undefined ? {} : { atSeq: opts.atSeq },
       ...opts.allowMigration === undefined ? {} : { allowMigration: opts.allowMigration },
+      ...opts.snap === undefined ? {} : { snap: opts.snap },
     })
     const childId = result.ok
       ? result.value.sessionId
@@ -700,6 +701,21 @@ export class SessionManager {
     this.projectionInflight.get(sessionId)?.controller.abort()
     this.projectionInflight.delete(sessionId)
     this.projectionLoads.delete(sessionId)
+  }
+
+  /**
+   * Discard everything held for a Session whose log was replaced in place:
+   * its projection cut, any in-flight projection read, and its open history
+   * window, then reload both from the replaced log.
+   * @param sessionId - rewritten Session identity.
+   */
+  handleSessionRewritten(sessionId: SessionId): void {
+    this.projectionInflight.get(sessionId)?.controller.abort()
+    this.projectionInflight.delete(sessionId)
+    this.projectionLoads.delete(sessionId)
+    this.projectionStores.get(sessionId)?.clear()
+    void this.refreshProjections(sessionId)
+    void this.sessions.get(sessionId)?.resync()
   }
 
   /**

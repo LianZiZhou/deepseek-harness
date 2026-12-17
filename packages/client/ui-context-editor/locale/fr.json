@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Éditeur de contexte",
+    "description": "Inspectez et modifiez le contexte du modèle : modifiez, insérez, déplacez et supprimez des messages dans la vue Contexte ou dans la conversation, puis réécrivez l’historique de la session."
+  }
+}

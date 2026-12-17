@@ -418,6 +418,14 @@ export class ClientSessions implements ISessions {
   }
 
   /**
+   * Forward one in-place log replacement to the Manager.
+   * @param sessionId - rewritten Session identity.
+   */
+  handleSessionRewritten(sessionId: Parameters<SessionManager['handleSessionRewritten']>[0]): void {
+    this.manager.handleSessionRewritten(sessionId)
+  }
+
+  /**
    * Apply one remotely forwarded running-state change.
    * @param args - Session identity and current Agent running state.
    */
@@ -474,7 +482,8 @@ export class ClientSessions implements ISessions {
    *   turn is balanced Host-side with synthetic closers, and omission selects
    *   the latest completed-turn prefix), and whether to increment an
    *   inherited durable title, skipping numbers Host-listed titles already use,
-   *   before resolving, plus permission to start source migration.
+   *   before resolving, plus permission to start source migration and `snap: 'balanced'`
+   *   to move `atSeq` to the nearest cut without unanswered tool calls.
    *   `onCreated` also observes a child published before Workspace attachment failed.
    * @returns the child session id.
    * @throws {SessionForkError} with the source id.
@@ -486,6 +495,7 @@ export class ClientSessions implements ISessions {
     increaseTitle?: boolean
     onCreated?: (childId: SessionId) => void
     allowMigration?: boolean
+    snap?: 'balanced'
   }): Promise<SessionId> {
     const sourceTitle = opts.increaseTitle
       ? this.list.getSnapshot().byId[opts.sessionId]?.title
@@ -494,6 +504,7 @@ export class ClientSessions implements ISessions {
       sessionId: opts.sessionId,
       ...(opts.atSeq === undefined ? {} : { atSeq: SessionSeq(opts.atSeq) }),
       ...(opts.allowMigration === undefined ? {} : { allowMigration: opts.allowMigration }),
+      ...(opts.snap === undefined ? {} : { snap: opts.snap }),
     })
     if (!result.ok) {
       // A Workspace attachment failure still published the child, so the caller can open it.

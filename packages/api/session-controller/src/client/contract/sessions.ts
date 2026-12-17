@@ -159,6 +159,8 @@ export interface ISessions {
     onCreated?: (childId: SessionId) => void
     /** False refuses source migration; omission preserves the Host default. */
     allowMigration?: boolean
+    /** `balanced` moves `atSeq` to the nearest cut without unanswered tool calls; omission keeps it exact. */
+    snap?: 'balanced'
   }): Promise<SessionId>
   /**
    * Borrow an already-retained Agent-scoped Context without extending its lifetime.

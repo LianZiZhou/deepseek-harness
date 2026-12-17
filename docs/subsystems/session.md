@@ -1059,7 +1059,7 @@ interface SessionStateDefinition<K extends string, S> {
 }
 ```
 
-`fork(childId, { at, meta })` creates writable child data through the `sessionData` service that created the data, with this data as the parent source and events `[0..at]` as the inherited prefix. The shared parent prefix ends at `at + 1`, the child's `inheritedEventCount`. The fork rejects with `SessionForkError` code `INVALID_BOUNDARY` when `at` is not a stored event of the data, which includes a cut at or beyond `persistedEventCount`, where data opened for reading holds interrupted-turn closers that storage does not, and with `SESSION_DATA_SERVICE_UNAVAILABLE` from array data, which does not implement fork, or when the bound service has expired with its plugin, before anything is stored. `ctx.agents.createFromData(data, { mode })` builds an agent on the child data.
+`fork(childId, { at, meta })` creates writable child data through the `sessionData` service that created the data, with this data as the parent source and events `[0..at]` as the inherited prefix. The shared parent prefix ends at `at + 1`, the child's `inheritedEventCount`. The fork rejects with `SessionForkError` code `INVALID_BOUNDARY` when `at` is not a stored event of the data, which includes a cut at or beyond `persistedEventCount`, where data opened for reading holds interrupted-turn closers that storage does not, and with `SESSION_DATA_SERVICE_UNAVAILABLE` from array data, which does not implement fork, or when the bound service has expired with its plugin, before anything is stored. `ctx.agents.createFromData(data, { mode })` builds an agent on the child data. A boundary inside an open turn is closed in the child with the same synthetic closers crash repair writes, ending in `turn/end { kind: 'forked' }`.
 
 <a id="why-a-turn-ended-turnendreasonmap"></a>
 
@@ -1296,12 +1296,30 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 
 /**
  * Fork one cold-readable exact event prefix into a new Session. An omitted
- * boundary selects the latest completed-turn prefix; an open cut receives
- * synthetic fork closers.
- * @param request - source Session, optional exact inclusive event boundary, and migration preflight choice.
+ * boundary selects the latest completed-turn prefix, or the live tail of a
+ * Turn opened after it; an open cut receives synthetic fork closers.
+ * @param request - source Session, optional inclusive event boundary and its snapping mode, and migration preflight choice.
  * @returns the new Session identity.
  */
 @Remote('fork') fork(request: SessionForkRequest): Promise<SessionForkValue>
+
+/**
+ * Read the model context the next request of one Session sends, resuming a
+ * cold Session first.
+ * @param request - Session whose context is read.
+ * @returns derived history paired with event seqs, the logged request header, and the next-step prompt preview.
+ */
+@Remote('context') async context(request: SessionContextRequest): Promise<SessionContextValue>
+
+/**
+ * Destructively rewrite one Session log under its own id: discard events
+ * after `throughSeq`, apply content edits to the kept prefix, and resume the
+ * Session from the result. Clients holding the Session receive
+ * `api-session/rewritten` and must reload it.
+ * @param request - Session, the caller's last read seq, cut point, edits, and interrupt/resume choices.
+ * @returns the Session identity and the last seq of the rewritten log.
+ */
+@Remote('rewrite') rewrite(request: SessionRewriteRequest): Promise<SessionRewriteValue>
 
 /**
  * Fork one Session into a live child for another Host API domain: observe the
@@ -1345,6 +1363,15 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
  * @returns acknowledgement that cancellation was requested.
  */
 @Remote('cancel') cancel(request: SessionCancelRequest): SessionCancelValue
+
+/**
+ * Resume the work the last turn left unfinished — after an error, a stop,
+ * a crash, the output cap, or a mid-turn fork — without a new message: the
+ * model is asked again from the logged history as it stands.
+ * @param request - Session whose unfinished turn resumes.
+ * @returns acknowledgement that the resumed turn was admitted.
+ */
+@Remote('resume') resume(request: SessionResumeRequest): Promise<SessionResumeValue>
 
 /**
  * Read one cold-safe, message-aligned Session history page.
@@ -1741,6 +1768,25 @@ A Session left the live Host registry.
  * @param sessionId - removed Session identity.
  */
 'api-session/removed'(sessionId: SessionId): void
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/session-controller/src/types.ts)
+
+<a id="api-sessionrewritten--emit"></a>
+
+#### `api-session/rewritten` — emit
+
+A Session log was replaced in place; every held event, cursor, and projection value for it is stale.
+
+```ts cordis-catalog
+/**
+ * A Session log was replaced in place; every held event, cursor, and projection value for it is stale.
+ * @mode emit
+ * @param sessionId - rewritten Session identity.
+ */
+'api-session/rewritten'(sessionId: SessionId): void
 ```
 
 Types: [SessionId](core.md)
