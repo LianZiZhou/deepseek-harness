@@ -14,6 +14,7 @@ import type { SpeechPreparationState } from '@deepseek-ai/dsh-experimental-speec
 import { timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { classifyDownloadFailure, SpeechDownloadError } from './download-error.ts'
 import { orderModelSources } from './model-sources.ts'
+import { resolveNativeRuntime } from './native-runtime.ts'
 
 /** Release-pinned downloadable file. */
 export interface Asset {
@@ -55,6 +56,7 @@ async function matchesAsset(path: string, asset: Asset, signal: AbortSignal): Pr
 function resolveRuntime(config: Config) {
   const supported = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64']
   if (!supported.includes(`${process.platform}-${process.arch}`)) throw new Error(`Local speech is unavailable for ${process.platform}-${process.arch}`)
+  resolveNativeRuntime()
   const lock = JSON.parse(readFileSync(new URL('../runtime/assets.json', import.meta.url), 'utf8')) as RuntimeLock
   const modelRoot = config.modelDirectory ?? join(config.dataRoot, 'models', 'sensevoice-onnx')
   const paths: RuntimePaths = {
@@ -87,6 +89,7 @@ async function verifyRuntime(config: Config, paths: RuntimePaths, lock: RuntimeL
  * @param config - model paths and selected precision.
  * @param signal - provider cancellation or inspection deadline.
  * @returns cached paths when all files exist and managed assets match their pinned size and hash; otherwise undefined.
+ * @throws {SpeechRuntimeMissingError} when the installation omits the native binding.
  */
 export async function inspectRuntime(config: Config, signal: AbortSignal): Promise<RuntimePaths | undefined> {
   const { lock, paths } = resolveRuntime(config)
@@ -154,6 +157,7 @@ export async function downloadAsset(asset: Asset, root: string, signal: AbortSig
  * @param signal - preparation cancellation or deadline.
  * @param report - Host-owned progress publisher.
  * @returns verified model and worker paths.
+ * @throws {SpeechRuntimeMissingError} before any download when the installation omits the native binding.
  */
 export async function prepareRuntime(_ctx: Context, config: Config, signal: AbortSignal,
   report: (state: SpeechPreparationState) => void = () => {}): Promise<RuntimePaths> {
