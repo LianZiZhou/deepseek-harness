@@ -1,7 +1,7 @@
 /**
- * Handles bare /permission and shares the composer's catalog and full-access confirmation. Submit through
- * the Host command and treat the Session projection as confirmation. Settings changes the default for
- * future Sessions only.
+ * Handles bare /permission and shares the composer's catalog and Auto review risk confirmation; Full access applies
+ * directly. Submit through the Host command and treat the Session projection as confirmation. Settings changes the
+ * default for future Sessions only.
  * @see [The picker](../../README.md#the-picker)
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
@@ -33,7 +33,7 @@ import {
   accessEn, accessJa, accessEs, accessFr, accessDe, accessRu, accessPt, accessZh, en, ja, es, fr, de, ru, pt, PERMISSION_ACCESS_NS, zh,
 } from './locales.ts'
 import {
-  AUTO_REVIEW_PRESET, displayPermissionPreset, FULL_ACCESS_PRESET,
+  AUTO_REVIEW_PRESET, displayPermissionPreset,
 } from './presentation.ts'
 import { PermissionPresetSettingsController } from './settings-store.ts'
 
@@ -80,14 +80,14 @@ function optionsOf(
         ? { detail: t('auto.description') }
         : option.description !== undefined ? { detail: option.description } : {}),
       ...(option.value === currentValue ? { active: true } : {}),
-      ...(option.value === FULL_ACCESS_PRESET || option.value === AUTO_REVIEW_PRESET
+      ...(option.value === AUTO_REVIEW_PRESET
         ? {
           confirmation: {
-            title: t(option.value === AUTO_REVIEW_PRESET ? 'auto.confirm.title' : 'confirm.title'),
-            description: t(option.value === AUTO_REVIEW_PRESET ? 'auto.confirm.description' : 'confirm.description'),
-            acknowledgeLabel: t(option.value === AUTO_REVIEW_PRESET ? 'auto.confirm.acknowledge' : 'confirm.acknowledge'),
+            title: t('auto.confirm.title'),
+            description: t('auto.confirm.description'),
+            acknowledgeLabel: t('auto.confirm.acknowledge'),
             cancelLabel: t('confirm.cancel'),
-            confirmLabel: t(option.value === AUTO_REVIEW_PRESET ? 'auto.confirm.enable' : 'confirm.enable'),
+            confirmLabel: t('auto.confirm.enable'),
           },
         }
         : {}),
