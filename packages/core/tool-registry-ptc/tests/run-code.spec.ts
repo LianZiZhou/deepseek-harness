@@ -80,6 +80,33 @@ async function setup(definition: ToolDefinition, limits?: Partial<Config>) {
 }
 
 describe('included PTC registry', () => {
+  it.each([true, false])('holds the program deadline only while a nested call that awaits the user is in flight (awaitsUser %s)', async (awaitsUser) => {
+    let observe: () => boolean = () => false
+    const heldDuringBody: boolean[] = []
+    const definition = defineTool({
+      name: 'cua', description: 'Ask the test user.', parameters: {},
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+      ...awaitsUser ? { awaitsUser: true as const } : {},
+      execute: async () => { heldDuringBody.push(observe()); return 'answer' },
+    })
+    expect(definition.awaitsUser).toBe(awaitsUser ? true : undefined)
+    const { runtime, execute } = await setup(definition)
+    const changes: boolean[] = []
+    runtime.behavior = async (spec) => {
+      const hold = spec.deadlineHold!
+      observe = () => hold.held
+      const dispose = hold.onChange(() => { changes.push(hold.held) })
+      expect(hold.held).toBe(false)
+      await spec.bindings[0]!.functions.cua!({})
+      expect(hold.held).toBe(false)
+      dispose()
+      return { output: [] }
+    }
+    expect((await execute()).results[0]?.result).toMatchObject({ isError: false })
+    expect(heldDuringBody).toEqual([awaitsUser])
+    expect(changes).toEqual(awaitsUser ? [true, false] : [])
+  })
+
   it.each(['python', 'ruby', 'constructor'])('rejects unsupported runtime %s before creating a program entry', async (language) => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })

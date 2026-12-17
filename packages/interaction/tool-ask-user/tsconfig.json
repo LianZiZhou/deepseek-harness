@@ -31,6 +31,9 @@
     },
     {
       "path": "../user-questions"
+    },
+    {
+      "path": "../../subagent/subagent"
     }
   ]
 }

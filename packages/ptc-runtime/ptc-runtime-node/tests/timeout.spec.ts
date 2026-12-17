@@ -1,6 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
-import type { PtcRunRequest } from '@deepseek-ai/dsh-ptc-runtime'
+import type { PtcDeadlineHold, PtcRunRequest } from '@deepseek-ai/dsh-ptc-runtime'
 import { fakeChild, NO_INITIAL_FRAME } from './fake-child.ts'
 import { mountRuntime } from './setup.ts'
 import type { Config } from '../src/config.ts'
@@ -92,6 +92,46 @@ describe.each([false, true])('deadline reporting with retained state %s', (retai
       vi.useRealTimers()
     }
   })
+})
+
+it('stops the deadline while the caller holds it and resumes with the remaining budget', async () => {
+  const ctx = new Context()
+  const { runtime } = await mountRuntime(ctx, { executionMode: 'vm-script', timeoutMs: 100 })
+  const controller = new AbortController()
+  let held = false
+  const listeners = new Set<() => void>()
+  const setHeld = (value: boolean): void => { held = value; for (const listener of listeners) listener() }
+  const deadlineHold: PtcDeadlineHold = {
+    get held() { return held },
+    onChange(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
+  }
+  const request: PtcRunRequest = { program: 'while (true) {}', bindings: [], signal: controller.signal, deadlineHold }
+  const h = fakeChild(ctx, runtime, request)
+  const booted = Promise.withResolvers<undefined>()
+  h.onBoot(() => { booted.resolve(undefined) })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+  const run = h.start()
+  try {
+    const settled = vi.fn()
+    void run.then(settled)
+    await booted.promise
+    await vi.advanceTimersByTimeAsync(60)
+    setHeld(true)
+    setHeld(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(settled).not.toHaveBeenCalled()
+    setHeld(false)
+    setHeld(false)
+    await vi.advanceTimersByTimeAsync(39)
+    expect(settled).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await run).toMatchObject({ error: { kind: 'timeout', message: 'execution timed out during execution (100ms)' } })
+    expect(listeners.size).toBe(0)
+  } finally {
+    controller.abort('test cleanup')
+    await run
+    vi.useRealTimers()
+  }
 })
 
 function requestId(messages: unknown[], method: string): string {

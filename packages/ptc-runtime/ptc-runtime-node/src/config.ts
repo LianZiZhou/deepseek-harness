@@ -26,7 +26,7 @@ export interface Config {
    * Unsupported with `executionMode: per-call` (rejects at load).
    */
   disableNodeApi?: boolean
-  /** Default elapsed deadline, including nested tool and approval waits. */
+  /** Default elapsed deadline, including nested tool and approval waits but not caller-held user waits. */
   timeoutMs?: number
   /** Maximum numeric elapsed budget accepted by resolve. */
   maxTimeoutMs?: number

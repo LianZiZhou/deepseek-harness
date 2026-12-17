@@ -162,7 +162,12 @@ export function questionsOf(argumentsText: string): readonly AskUserQuestionItem
   }))
 }
 
-function isPendingResult(content: readonly ContentBlock[]): boolean {
+/**
+ * Whether one recorded result text is the timed tool's pending payload.
+ * @param content - Content blocks of the recorded tool result or PTC dispatch.
+ * @returns True when the first text block parses to an object whose `pending` is `true`.
+ */
+export function isPendingResult(content: readonly ContentBlock[]): boolean {
   const text = content.find(block => block.type === 'text')
   if (text === undefined) return false
   try {

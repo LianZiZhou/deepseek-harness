@@ -1,0 +1,4 @@
+# The user allows subagent questions: the workflow child's ask_user_question goes to the lead agent instead of the tripwire answerer.
+- id: user-questions
+  config:
+    allowSubagentQuestions: true

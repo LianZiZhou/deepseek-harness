@@ -16,6 +16,7 @@ export type {
   PtcBindingErrorClass,
   PtcBindingFunction,
   PtcBindingNamespace,
+  PtcDeadlineHold,
   PtcJsonValue,
   PtcProgramFormat,
   PtcRunFailure,

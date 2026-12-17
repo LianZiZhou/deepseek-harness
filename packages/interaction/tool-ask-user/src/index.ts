@@ -9,6 +9,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import z from '@deepseek-ai/schemastery'
+import { forwardedResultSchema, forwardToDelegator } from './forward.ts'
 import { registerTimedAskUser, skippedAnswerGuidance } from './timed.ts'
 import '@deepseek-ai/dsh-user-questions'
 
@@ -77,27 +78,35 @@ export function apply(ctx: Context, config: Config = {}): void {
     },
     output: {
       schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          answers: {
-            type: 'array',
-            required: true,
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              properties: {
-                id: { type: 'string', required: true },
-                selected: { type: 'array', required: true, items: { type: 'string' } },
-                custom: { type: 'string' },
+        oneOf: [
+          {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              answers: {
+                type: 'array',
+                required: true,
+                items: {
+                  type: 'object',
+                  additionalProperties: false,
+                  properties: {
+                    id: { type: 'string', required: true },
+                    selected: { type: 'array', required: true, items: { type: 'string' } },
+                    custom: { type: 'string' },
+                  },
+                },
               },
             },
           },
-        },
+          forwardedResultSchema,
+        ],
       },
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
     },
+    awaitsUser: true,
     async execute(args, exec) {
+      const forwarded = await forwardToDelegator(ctx, args.questions, exec)
+      if (forwarded !== undefined) return forwarded
       const result = await ctx.userQuestions.ask({
         questions: args.questions.map(question => ({
           id: question.id,

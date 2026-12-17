@@ -4,7 +4,7 @@ import { PtcImage } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcOutput } from '@deepseek-ai/dsh-ptc-runtime'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { Context } from '@deepseek-ai/cordis'
-import { PtcRuntimeError, type PtcRunSpec, type PtcRunResult, type PtcRunSandbox, type PtcRunFailure, type PtcBindingNamespace, type PtcJsonValue } from '@deepseek-ai/dsh-ptc-runtime'
+import { PtcRuntimeError, type PtcDeadlineHold, type PtcRunSpec, type PtcRunResult, type PtcRunSandbox, type PtcRunFailure, type PtcBindingNamespace, type PtcJsonValue } from '@deepseek-ai/dsh-ptc-runtime'
 import { SandboxUnavailableError, classifyRunnerFailure, isRunnerSpawnFailure } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { SubprocessHandle, SubprocessOutcome } from '@deepseek-ai/dsh-subprocess'
@@ -36,6 +36,39 @@ interface Evaluation {
   admit(entry: PtcOutput): void
   truncateOutput(): void
   finish(error?: PtcRunFailure, value?: PtcJsonValue, discard?: boolean): void
+}
+
+/** Elapsed-time deadline that stops advancing while the caller's hold is held. */
+class PausableDeadline {
+  private timer: ReturnType<typeof setTimeout> | undefined
+  private remainingMs: number
+  private startedAt = 0
+  private readonly unsubscribe: (() => void) | undefined
+
+  constructor(budgetMs: number, private readonly hold: PtcDeadlineHold | undefined, private readonly expire: () => void) {
+    this.remainingMs = budgetMs
+    this.unsubscribe = hold?.onChange(() => { this.update() })
+    this.update()
+  }
+
+  private update(): void {
+    const held = this.hold?.held === true
+    // A running timer means the budget is advancing; only a change between held and released acts.
+    if (held === (this.timer === undefined)) return
+    if (held) {
+      clearTimeout(this.timer)
+      this.timer = undefined
+      this.remainingMs = Math.max(0, this.remainingMs - (performance.now() - this.startedAt))
+    } else {
+      this.startedAt = performance.now()
+      this.timer = setTimeout(this.expire, this.remainingMs)
+    }
+  }
+
+  dispose(): void {
+    clearTimeout(this.timer)
+    this.unsubscribe?.()
+  }
 }
 
 /** One managed process; all mutable program state belongs to this process alone. */
@@ -125,11 +158,11 @@ export class ProgramWorker {
     this.stderr = ''
     const output: PtcOutput[] = []
     const result = Promise.withResolvers<PtcRunResult>()
-    const timer = spec.timeoutMs === null ? undefined : setTimeout(() => {
+    const deadline = spec.timeoutMs === null ? undefined : new PausableDeadline(spec.timeoutMs, spec.deadlineHold, () => {
       const phase = evaluation.completion !== undefined ? 'during execution' : 'before code started'
       const message = `execution timed out ${phase} (${spec.timeoutMs}ms)`
       evaluation.finish({ kind: 'timeout', message }, undefined, evaluation.completion === undefined)
-    }, spec.timeoutMs)
+    })
     const onAbort = (): void => {
       evaluation.finish({ kind: 'abort', message: this.retainsState ? 'execution canceled' : messageOf(spec.signal?.reason) }, undefined, evaluation.completion === undefined)
     }
@@ -166,7 +199,7 @@ export class ProgramWorker {
       finish: (error, value, discard = false) => {
         if (evaluation.settled) return
         evaluation.settled = true
-        clearTimeout(timer)
+        deadline?.dispose()
         spec.signal?.removeEventListener('abort', onAbort)
         evaluation.controller.abort(error?.message ?? 'evaluation settled')
         const initializationIncomplete = this.pendingInitialization !== undefined

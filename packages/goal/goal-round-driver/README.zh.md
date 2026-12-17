@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-goal-round-driver` 会在同一会话内自动继续 active goal，但前提是 agent（智能体）已空闲、续行已启用且配置的 Round 额度仍有剩余。每个 Round 都让模型获得另一次推进目标的机会；只有进入模型历史的 goal Round 才消耗额度，额度耗尽时会记录 blocker。驱动器本身没有配置：goal 定义 Round 上限，`dsh-tool-goal` 定义重复受阻后何时停止续行。若任务需要无人值守的多轮推进，应与 `dsh-goal` 和 `dsh-tool-goal` 一起挂载；若每一步都需要人工 steering（中途引导），则不要挂载。
+`dsh-goal-round-driver` 会在同一会话内自动继续 active goal，但前提是 agent（智能体）已空闲、续行已启用且配置的 Round 额度仍有剩余。每个 Round 都让模型获得另一次推进目标的机会；只有进入模型历史的 goal Round 才消耗额度，额度耗尽时会记录 blocker。默认情况下，限时 `ask_user_question` 未获回答即结束时，它还会暂停 goal，避免后续 Round 重复提问。goal 定义 Round 上限，`dsh-tool-goal` 定义重复受阻后何时停止续行。若任务需要无人值守的多轮推进，应与 `dsh-goal` 和 `dsh-tool-goal` 一起挂载；若每一步都需要人工 steering（中途引导），则不要挂载。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 组合方式
 
-把驱动器挂载在 goal 服务与 goal 工具旁边；驱动器本身不需要任何配置。
+把驱动器挂载在 goal 服务与 goal 工具旁边。
 
 ```yaml
 - id: goal
@@ -40,7 +40,13 @@ kind: "package-reference"
 
 - id: goal-round-driver
   name: '@deepseek-ai/dsh-goal-round-driver'
+  config:
+    pauseOnQuestionTimeout: true
 ```
+
+| 选项 | 默认值 | 作用 |
+|---|---|---|
+| `pauseOnQuestionTimeout` | `true` | 限时 `ask_user_question` 调用未获回答即结束（`user-questions/timed-out`）时，若该 agent 当前 goal 处于 active，则暂停它。设为 `false` 时，问题保持可回答，goal 仍保持 active 并继续续行。 |
 
 `maxGoalRounds` 属于 goal 定义，面向模型的阻塞阈值属于 `dsh-tool-goal`；在驱动器中重复任一数值都可能产生分歧策略。
 
@@ -51,6 +57,10 @@ kind: "package-reference"
 ### 何时停止续行
 
 Round 只在整个 agent 进入 idle 时启动；加载了子 agent 服务时，还要等该 agent 仍在推进的后代全部结束后才启动；完成、暂停和阻塞会阻止续行；宿主发起的暂停还会中止正在运行的轮次，而模型在自己轮次内发起的暂停会正常结束。编辑只会通过修订栅栏使进行中的 Round 失效，驱动器会继续新修订。驱动器也会在以下情况自行停止：轮次因 max tokens 结束、持久性写入失败、agent 被取消、插件卸载，或 Round 上限耗尽——上限耗尽时它会以稳定代码 `round-limit` 记录一个 blocker。取消绝不会自动重启 Round：Round 已在进行的 goal 会在下一次 idle 时被暂停；与 goal 尝试无关的取消只会停用续行。Agent 被处置（例如进程正常关停，或重载拥有该 Agent 的插件）时，Round 以 `disposed` 原因中止，此时只停用续行，goal 保持 active，与插件卸载时一致；用户、父 Agent 与 hook 发起的取消仍会暂停它。agent 进入 idle 时仍在排队的 Round 提示会从收件箱移除，后续人类输入不会排在它后面等待；被取消的轮次属于其他工作时，续行会被停用而不是暂停。
+
+### 问题超时之时
+
+启用 `pauseOnQuestionTimeout` 且加载了 `dsh-user-questions` 时，限时 `ask_user_question` 调用记录 pending 结果后，若该 agent 当前 goal 处于 active，驱动器会通过 `ctx.goals.pause` 暂停它。暂停在提问轮次进入 idle 时生效，因此该轮次会带着 pending 结果正常结束；在用户 resume 该 goal 之前不会启动后续 Round，用户仍可回答这个 pending 问题。若该问题的回答在轮次进入 idle 前已被接纳，则取消暂停。已经暂停、阻塞或完成的 goal、在轮次进入 idle 前被编辑、resume 或替换的 goal、没有 goal 的 agent 以及已不再活跃的 agent 都保持不变。暂停失败会记录为警告，绝不会传给事件发出方。
 
 ### resume、fork 或卸载之后
 
@@ -71,6 +81,7 @@ Round 只在整个 agent 进入 idle 时启动；加载了子 agent 服务时，
 - **先预留，后准入。** idle 时驱动器为当前 `{ goalId, revision }` 预留 `roundsStarted + 1`，排入一条携带 goal 消息来源的 `<goal_round>` 提示词；只有进入步骤的 `user/message` 才会增加 `roundsStarted`。因陈旧而被拒绝的预留不会消耗 Round 编号。
 - **竞态防护。** `agent/pre-step` 监听器会在下游监听器前后验证完整的已领取记录与当前 goal，因此陈旧、已取消或竞争中的提示词会在其步骤进入前被拒绝。在预留前到达的人类工作会让自动工作让行，直到 agent 重新进入 idle。
 - **持久性检查点。** `goal/changed` 会产生持久性义务：排队工作前，驱动器会等待 `ctx.sessions.flush()`，并在等待后重新检查 goal revision 与竞争输入。通过 `agent/error` 到达的 flush 失败会停用续行，避免另一 Round 启动。
+- **问题超时暂停。** `user-questions/timed-out` 监听器只在 `pauseOnQuestionTimeout` 为 true 时注册，并归属于驱动器的生命周期 effect。该事件在 pending 结果的 Session append 仍在通知观察者时发出，此时追加 `goal/change` 会抛出异常，因此监听器只在驱动器状态中记录 active goal 的确切 `{ id, revision }` 与调用 id；来源为该调用 id 的 `user-question-reply` 的 `user/message` 被接纳时会清除该记录。`agent/status` 的 idle 处理器会在请求下一次驱动之前暂停该引用，因此不会先预留 Round，宿主暂停中止逻辑也不会遇到运行中的轮次；agent 已处于 idle 时到达的事件会在 microtask 中应用。事件声明来自可选 peer `dsh-user-questions` 的仅类型导入；没有该服务时监听器永远不会触发。
 - **fail-closed teardown。** Teardown 会关闭准入、停用所有活跃 goal 的续行、以 `parent` 原因取消进行中的工作，并在事件防护仍生效的情况下等待驱动器和 agent 完全停稳。
 
 ### 源码地图
@@ -114,6 +125,20 @@ Round 只在整个 agent 进入 idle 时启动；加载了子 agent 服务时，
 #### KV Cache 影响
 
 在一个 epoch 内仅追加：每个已准入 Round 都会在可复用前缀后扩展现有对话。压缩可能替换派生历史后缀，并移动可复用边界。
+
+### 问题超时暂停
+
+#### 模型看到的内容
+
+提问轮次带着 pending 的 `ask_user_question` 结果继续；驱动器不添加任何消息。已暂停的 goal 不再收到 `<goal_round>` 提示词，因此在用户 resume 之前，模型不会被要求继续推进该 goal。
+
+#### Token 影响
+
+不增加 token。暂停会去掉后续自动 Round 本会增加的 token。
+
+#### KV Cache 影响
+
+无影响：暂停不追加任何模型可见内容。
 
 ## 已知限制与延期工作
 
