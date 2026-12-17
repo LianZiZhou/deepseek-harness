@@ -1,5 +1,8 @@
 import type { DesktopAutoUpdateTarget } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 
+/** File name of the Linux application executable, which the packaged `dsh` launcher runs. */
+export const LINUX_EXECUTABLE_NAME: 'deepseek-harness'
+
 /** Targets supported by the local packaging pipeline. */
 export type DesktopBuildTarget = DesktopAutoUpdateTarget | 'linux-x64'
 

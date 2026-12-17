@@ -24,25 +24,33 @@ export class DesktopUpdateSettings {
   /**
    * @param userData - Electron userData, independent of Host and DSH_HOME.
    * @param defaultChannel - Public channel used when the settings contain no selection.
+   * @param availableChannels - Channels offered by this distribution; omitted keeps the default Stable/Development/Nightly gate.
    */
-  constructor(userData: string, private readonly defaultChannel: 'stable' | 'develop' = 'stable') {
+  constructor(
+    userData: string,
+    private readonly defaultChannel: DesktopUpdateChannel = 'stable',
+    private readonly availableChannels?: readonly DesktopUpdateChannel[],
+  ) {
     this.file = new DesktopSettingsFile(userData)
     this.path = this.file.path
   }
 
   /** @returns Effective startup channel and unlock state, or an error requiring suspension; never creates a missing file. */
   async load(): Promise<DesktopUpdateSettingsResult> {
+    const nightlyPublic = this.availableChannels?.includes('nightly') === true
     const result = await this.file.read()
     if (result.kind === 'error') return result
-    if (result.kind === 'missing') return { kind: 'ready', channel: this.defaultChannel, unlocked: false, configVersion: '0' }
+    if (result.kind === 'missing') return { kind: 'ready', channel: this.defaultChannel, unlocked: nightlyPublic, configVersion: '0' }
     if (result.fields.channel.kind === 'invalid') return { kind: 'error', error: result.fields.channel.error }
     if (result.fields.channelUnlocked.kind === 'invalid') return { kind: 'error', error: result.fields.channelUnlocked.error }
     const configVersion: DesktopUpdateConfigVersion = result.document.version === DESKTOP_SETTINGS_VERSION
       ? DESKTOP_SETTINGS_VERSION : '0'
-    const unlocked = configVersion === DESKTOP_SETTINGS_VERSION
+    const unlocked = nightlyPublic || (configVersion === DESKTOP_SETTINGS_VERSION
       && result.fields.channelUnlocked.kind === 'valid'
-      && result.fields.channelUnlocked.value
-    const selected = result.fields.channel.kind === 'valid' ? result.fields.channel.value : this.defaultChannel
+      && result.fields.channelUnlocked.value)
+    const rawSelected = result.fields.channel.kind === 'valid' ? result.fields.channel.value : this.defaultChannel
+    const selected = this.availableChannels !== undefined && !this.availableChannels.includes(rawSelected)
+      ? this.defaultChannel : rawSelected
     const channel: DesktopUpdateChannel = selected === 'nightly' && !unlocked ? 'stable' : selected
     return { kind: 'ready', channel, unlocked, configVersion }
   }

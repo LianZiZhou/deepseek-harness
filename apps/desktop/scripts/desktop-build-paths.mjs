@@ -4,6 +4,9 @@ import { isAbsolute, join, resolve } from 'node:path'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const BUILD_ROOT = join(APP_ROOT, '.desktop-build')
+/** File name of the Linux application executable, which the packaged `dsh` launcher runs. */
+export const LINUX_EXECUTABLE_NAME = 'deepseek-harness'
+
 const SUPPORTED_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64', 'linux-x64'])
 
 /**
@@ -80,6 +83,7 @@ export function desktopTargetPlatform(target) {
     'mac-arm64': { platform: 'darwin', arch: 'arm64' },
     'mac-x64': { platform: 'darwin', arch: 'x64' },
     'win-x64': { platform: 'win32', arch: 'x64' },
+    'linux-x64': { platform: 'linux', arch: 'x64' },
   })
   return targets[target]
 }

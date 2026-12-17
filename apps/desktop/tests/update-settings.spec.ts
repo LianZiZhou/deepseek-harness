@@ -6,11 +6,11 @@ import { readDesktopSettings } from '../src/settings.ts'
 import { DesktopUpdateSettings } from '../src/update-settings.ts'
 import { DesktopSettingsFile, DesktopSettingsFileError } from '../src/settings-file.ts'
 
-async function fixture(defaultChannel?: 'stable' | 'develop') {
+async function fixture(defaultChannel?: 'stable' | 'develop' | 'nightly', availableChannels?: readonly ('stable' | 'develop' | 'nightly')[]) {
   const root = await mkdtemp(join(tmpdir(), 'desktop-channel-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   await mkdir(join(root, 'desktop'))
-  return new DesktopUpdateSettings(root, defaultChannel)
+  return new DesktopUpdateSettings(root, defaultChannel, availableChannels)
 }
 
 it('forces stable with config version 0 for missing settings without recreating the document', async () => {
@@ -142,4 +142,18 @@ it('does not promote legacy unlock eligibility while saving a public channel', a
   await settings.save('develop', false)
   expect(await settings.load()).toMatchObject({ channel: 'develop', unlocked: false, configVersion: '1' })
   expect(JSON.parse(await readFile(settings.path, 'utf8'))).toMatchObject({ updates: { allowTestAuthPopupWindow: 'invalid' } })
+})
+
+it('maps unsupported develop selections and exposes nightly without unlock on fork builds', async () => {
+  const stableFork = await fixture('stable', ['stable', 'nightly'])
+  expect(await stableFork.load()).toEqual({ kind: 'ready', channel: 'stable', unlocked: true, configVersion: '0' })
+  await writeFile(stableFork.path, JSON.stringify({ version: '1', updates: { channel: 'develop', channelUnlocked: false } }))
+  expect(await stableFork.load()).toEqual({ kind: 'ready', channel: 'stable', unlocked: true, configVersion: '1' })
+  await writeFile(stableFork.path, JSON.stringify({ version: '1', updates: { channel: 'nightly', channelUnlocked: false } }))
+  expect(await stableFork.load()).toEqual({ kind: 'ready', channel: 'nightly', unlocked: true, configVersion: '1' })
+
+  const nightlyFork = await fixture('nightly', ['stable', 'nightly'])
+  expect(await nightlyFork.load()).toEqual({ kind: 'ready', channel: 'nightly', unlocked: true, configVersion: '0' })
+  await writeFile(nightlyFork.path, JSON.stringify({ version: '1', updates: { channel: 'develop', channelUnlocked: false } }))
+  expect(await nightlyFork.load()).toEqual({ kind: 'ready', channel: 'nightly', unlocked: true, configVersion: '1' })
 })
