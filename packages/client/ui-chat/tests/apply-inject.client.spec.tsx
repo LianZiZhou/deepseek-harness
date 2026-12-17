@@ -58,6 +58,7 @@ function sessionFakeFor() {
     })),
     prompt: vi.fn<ISession['prompt']>(() => Promise.resolve({ ok: true, value: { accepted: true } })),
     cancel: vi.fn<ISession['cancel']>(() => Promise.resolve({ ok: true, value: { accepted: true } })),
+    resume: vi.fn<ISession['resume']>(() => Promise.resolve({ ok: true, value: { accepted: true } })),
   } satisfies SessionBehaviorOverrides
 }
 
@@ -123,6 +124,7 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
     'main': { kind: 'keyed', scope: 'root' },
     'settings.general.group.interaction.item': { kind: 'list', scope: 'root' },
     'settings.general.group.display.item': { kind: 'list', scope: 'root' },
+    'shell.overlay': { kind: 'list', scope: 'root' },
   }, (_props: { renderSlot?: unknown }) => null)
   await runtime.mount({ inject: [...injectConversation], apply: applyConversation }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
   const registerGroups = withProcessGroups ? undefined
@@ -277,6 +279,9 @@ describe('Chat inject API', () => {
     expect(b.session.loadOlder).toHaveBeenCalledExactlyOnceWith({ deferConsumption: true })
     expect(injected.consumeOlder()).toBe(true)
     expect(b.session.consumeOlder).toHaveBeenCalledOnce()
+
+    injected.resume()
+    expect(b.session.resume).toHaveBeenCalledOnce()
 
     void injected.loadThrough(SessionSeq(42))
     expect(b.session.loadThrough).toHaveBeenCalledWith(42)

@@ -243,6 +243,16 @@ export interface UserBeforeOwnerProps {
   readonly kind: 'user' | 'steering'
 }
 
+/** What one Chat row frame layer knows about the row it wraps. */
+export interface ChatNodeFrameOwnerProps {
+  /** The row's Node. */
+  readonly node: ChatNode
+  /** Stable key of the row in the Chat flow; a grouped part has its own key. */
+  readonly flowKey: string
+  /** Part of a grouped Node the row shows (`reasoning` or `response`), absent for an ungrouped row. */
+  readonly groupPart: string | undefined
+}
+
 /** Stable owner currency delivered to a keyed Chat renderer. */
 export interface ChatNodeOwnerProps {
   /** Renderer-owned Node portion selected by the grouping Definition. */
@@ -253,6 +263,8 @@ export interface ChatNodeOwnerProps {
   /** Open one model request's inspector record; absent without an inspection target. */
   inspectRequest: ((turn: number, step: number) => void) | undefined
   forkAt: (seq: number) => void
+  /** Resume the Session's unfinished last Turn without a new message. */
+  resume: () => void
   /** Session-authorized image loader supplied by the Chat view. */
   loadImage: MessageImageLoader
   /** Turn-process state when this Node belongs to a projected Turn. */
@@ -368,6 +380,8 @@ export interface ChatViewInjected {
     read: () => ChatScrollPosition | null
   }
   forkAt: (seq: number) => void
+  /** Resume the Session's unfinished last Turn without a new message. */
+  resume: () => void
 }
 
 /** Session-owned node sources shared with the view, plus the flow's connection state. */
@@ -380,7 +394,7 @@ export type ChatFlowDataInjected = Pick<ChatViewInjected, 'keyedHooks'> & {
 
 /** Ordered rows and reconciled local echoes rendered inside one Chat viewport. */
 export interface ChatFlowOwnerProps extends Pick<ChatNodeOwnerProps,
-  'cwd' | 'openFile' | 'inspectCall' | 'inspectRequest' | 'forkAt' | 'loadImage'> {
+  'cwd' | 'openFile' | 'inspectCall' | 'inspectRequest' | 'forkAt' | 'resume' | 'loadImage'> {
   readonly entries: readonly RenderEntry[]
   readonly pendingInputs: readonly (PendingSubmission | InboxState['next-step'][number])[]
   readonly lastInputTurn: number | undefined
@@ -390,7 +404,7 @@ export interface ChatFlowOwnerProps extends Pick<ChatNodeOwnerProps,
 /** Full props of the Chat-owned flow renderer. */
 export type ChatFlowSlotProps =
   PropsRuntime<'conversation.chat.flow'>
-  & PropsRenderSlots<'conversation.chat.node'>
+  & PropsRenderSlots<'conversation.chat.node' | 'conversation.chat.node.frame'>
   & PropsRenderFactories
   & PropsStore<ChatStore>
   & InjectFace<ChatFlowDataInjected>
@@ -399,7 +413,7 @@ export type ChatFlowSlotProps =
 /** Full Chat view props. */
 export type ChatViewSlotProps =
   PropsRuntime<'conversation.view'>
-  & PropsRenderSlots<'conversation.chat.flow' | 'conversation.chat.text-interaction' | 'conversation.chat.markdown.fence' | 'conversation.chat.aside'>
+  & PropsRenderSlots<'conversation.chat.flow' | 'conversation.chat.text-interaction' | 'conversation.chat.markdown.fence' | 'conversation.chat.aside' | 'conversation.chat.overlay'>
   & PropsStore<ChatStore>
   & InjectFace<ChatViewInjected>
   & PropsLocale<'chat'>
@@ -454,6 +468,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * element whose containing block is the layer.
      */
     'conversation.chat.aside': { kind: 'single'; scope: 'session' }
+    /**
+     * Session-level occupants pinned above the composer on the transcript
+     * floor, such as an edit-mode bar. Every Chat View occurrence renders the
+     * entries, in order, in a zero-height layer that stays in place while the
+     * transcript scrolls; each entry positions and sizes itself in that layer.
+     */
+    'conversation.chat.overlay': { kind: 'list'; scope: 'session' }
 
     /** Ordered Chat rows and local echoes with viewport-bound visibility hooks. */
     'conversation.chat.flow': {
@@ -463,6 +484,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       hookContext: ChatFlowHookContext
       inject: ChatFlowInjected
     }
+    /**
+     * Layers around each Chat row, outside its keyed node renderer. The owner
+     * names the row's Node, its flow key, and the grouped part it shows; a layer
+     * may add chrome before or after the row or replace it, and renders the row
+     * content passed as `children` at most once.
+     */
+    'conversation.chat.node.frame': { kind: 'hoc'; scope: 'session'; owner: ChatNodeFrameOwnerProps }
     /**
      * Final Chat node renderer, keyed by `ChatNodeKind`. The component receives
      * the typed node, shared Chat actions, and Turn-data hook. Reusing a key

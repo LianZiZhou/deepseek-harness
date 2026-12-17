@@ -183,6 +183,8 @@ export const zh = {
   'message.turnProcess.separator': ' · ',
   'message.stopped': '已停止',
   'message.branch': '在新对话中分支',
+  'turn.resume': '继续生成',
+  'turn.resumeHint': '从中断处继续，不发送新消息',
   'message.branchUnavailable': '仅可从已完成轮次的最后一条消息分支',
   'message.retry.active': '正在重试模型请求',
   'message.retry.cancelled': '模型请求重试已取消',
@@ -412,6 +414,8 @@ export const en = {
   'message.turnProcess.separator': ' · ',
   'message.stopped': 'Stopped',
   'message.branch': 'Branch into a new conversation',
+  'turn.resume': 'Continue',
+  'turn.resumeHint': 'Pick up where this turn stopped, without sending a message',
   'message.branchUnavailable': 'Available only on the last message of a completed turn',
   'message.retry.active': 'Retrying model request',
   'message.retry.cancelled': 'Model request retry cancelled',
@@ -682,6 +686,8 @@ export const ja = {
   'json.truncated': '… 省略表示、全{total}文字',
   'clock.md': '{m}/{d}',
   'clock.ymd': '{y}-{m}-{d}',
+  'turn.resume': '続行',
+  'turn.resumeHint': 'メッセージを送らずに、このターンが止まった所から再開します',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -908,6 +914,8 @@ export const es = {
   'json.truncated': '… truncado, caracteres {total} en total',
   'clock.md': '{m}/{d}',
   'clock.ymd': '{y}-{m}-{d}',
+  'turn.resume': 'Continuar',
+  'turn.resumeHint': 'Reanudar donde se detuvo este turno, sin enviar un mensaje',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -1134,6 +1142,8 @@ export const fr = {
   'json.truncated': '… tronqué, nombre total de caractères {total}',
   'clock.md': '{m}/{d}',
   'clock.ymd': '{y}-{m}-{d}',
+  'turn.resume': 'Continuer',
+  'turn.resumeHint': "Reprendre là où ce tour s'est arrêté, sans envoyer de message",
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -1360,6 +1370,8 @@ export const de = {
   'json.truncated': '… gekürzt, {total} Zeichen insgesamt',
   'clock.md': '{m}/{d}',
   'clock.ymd': '{y}-{m}-{d}',
+  'turn.resume': 'Fortsetzen',
+  'turn.resumeHint': 'Dort weitermachen, wo dieser Durchgang angehalten hat, ohne eine Nachricht zu senden',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -1586,6 +1598,8 @@ export const ru = {
   'json.truncated': '… усечено, всего символов {total}',
   'clock.md': '{m}/{d}',
   'clock.ymd': '{y}-{m}-{d}',
+  'turn.resume': 'Продолжить',
+  'turn.resumeHint': 'Продолжить с места остановки этого хода, не отправляя сообщение',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -1812,4 +1826,6 @@ export const pt = {
   'json.truncated': '… truncado, {total} caracteres no total',
   'clock.md': '{m}/{d}',
   'clock.ymd': '{y}-{m}-{d}',
+  'turn.resume': 'Continuar',
+  'turn.resumeHint': 'Retomar de onde este turno parou, sem enviar uma mensagem',
 } satisfies Record<keyof typeof en, string>

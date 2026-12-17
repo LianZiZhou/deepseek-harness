@@ -63,7 +63,7 @@ it('keeps the export overlay across real Session rebinding and removes it when i
     return gate.promise.finally(() => { signal.removeEventListener('abort', abort) })
   }))
   const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-  const menu = registry.resolve({ kind: 'sessionHeader', value: { sessionId: firstId } })
+  const menu = registry.resolve({ kind: 'sessionHeader', value: { sessionId: firstId, view: 'chat' } })
   act(() => { menu.select('session-log-download.export/download') })
   const modal = screen.getByRole('dialog', { name: 'Exporting Session' })
   expect(modal.textContent).toContain(firstId)

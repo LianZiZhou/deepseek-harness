@@ -21,7 +21,7 @@ export function registerSessionOpenWith(
   t: PropsLocale<'open-in-app'>['t'],
   report: OpenInAppToastSource['report'],
 ): void {
-  const resolve = ({ sessionId }: ContextMenuTargetMap['sessionHeader']): readonly MenuAction[] => {
+  const resolve = ({ sessionId }: Pick<ContextMenuTargetMap['sessionHeader'], 'sessionId'>): readonly MenuAction[] => {
     // The Session menu opens the checkout the Session works in, not the directory it was created in.
     const directory = selectSessionDirectory(ctx.sessions.list.getSnapshot(), sessionId)
     const applications = (controller.apps.getSnapshot() ?? []).flatMap((id) => {

@@ -49,7 +49,7 @@ async function bench() {
   const open = vi.fn((target: ContextMenuTarget) => { active.set(target) })
   const close = vi.fn(() => { active.set(null) })
   ctx.provide('contextMenus', { active, open, close, register: registry.register.bind(registry) } as never)
-  const menu = () => registry.resolve({ kind: 'sessionHeader', value: { sessionId: SID } })
+  const menu = () => registry.resolve({ kind: 'sessionHeader', value: { sessionId: SID, view: 'chat' } })
   const fiber = ctx.plugin({ inject: [...inject], apply })
   await fiber.await()
   return { ctx, slots, declaration, fiber, registry, menu, active, open, close, failed }

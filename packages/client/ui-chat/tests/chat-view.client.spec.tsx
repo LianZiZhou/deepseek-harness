@@ -12,7 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useEffect, useMemo } from 'react'
 import { useMarkdownDelegate, type MarkdownDelegateFenceInfo, type MarkdownMenuTarget } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  AssistantMessageNode, ChatFlowHookContext, ChatFlowOwnerProps, ChatFlowSlotProps,
+  AssistantMessageNode, ChatFlowHookContext, ChatFlowOwnerProps, ChatNodeFrameOwnerProps, ChatFlowSlotProps,
   ChatNode, ChatNodeHookContext, ChatNodeOwnerProps, ChatSnapshot, UserActionOwnerProps, UserBeforeOwnerProps,
   ChatViewSlotProps, CommandNode, CompactionSummaryNode, ContextMessageNode, ConversationNode,
   ModelRetryNode, StartedToolCall, SteeringMessageNode,
@@ -27,6 +27,7 @@ import type {
   ConversationSnapshot, ConversationViewSnapshotStore, GroupKey, GroupSnapshot,
   MessageImagesOwnerProps, NodeKey, TurnLocation,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { ProjectionValueStore } from '@deepseek-ai/dsh-api-session-controller/src/client/sessions/projection-store.ts'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
@@ -394,7 +395,7 @@ function makeHarness(
   listed: SessionListState['byId'] = {},
 ) {
   const {
-    chat: initialChat, nodes, partial, runningCalls, turnTimings, turnEnds, turnUsages,
+    chat: initialChat, nodes, partial, runningCalls, turnTimings, turnEnds, turnUsages, resumableTurns,
     ...sessionInit
   } = init
   const chatSlice: ChatSlice = {
@@ -404,6 +405,7 @@ function makeHarness(
     ...(turnTimings === undefined ? {} : { turnTimings }),
     ...(turnEnds === undefined ? {} : { turnEnds }),
     ...(turnUsages === undefined ? {} : { turnUsages }),
+    ...(resumableTurns === undefined ? {} : { resumableTurns }),
   }
   const session = makeSessionSource({ ...sessionInit, ...sessionOverrides })
   const useTestSession = bindSnapshotSelector(session.source)
@@ -456,6 +458,7 @@ function makeHarness(
     read: () => savedScroll,
   }
   const forkAt = vi.fn()
+  const resume = vi.fn()
   const openCompaction = vi.fn<(seq: number, signal: AbortSignal) => Promise<string | null>>(async () => null)
   const compactionPreview = createSnapshotStore(true)
   const compaction = { openCompaction, useCompactionPreview: bindSnapshotSelector(compactionPreview) }
@@ -487,10 +490,17 @@ function makeHarness(
       toolOwners={toolOwners} fallback={opts.fallback} renderAssistantSlot={renderAssistantSlot}
       renderUserChain={renderUserChain} renderUserActions={renderUserActions} />
   }
+  /** Owner props the row frame slot received, in render order. */
+  const frameOwners: ChatNodeFrameOwnerProps[] = []
   const renderFlowSlot: ChatFlowSlotProps['renderSlot'] = (key: string, owner: object, opts?: {
     fallback?: React.ReactNode
     hookContext?: unknown
+    children?: React.ReactNode
   }) => {
+    if (key === 'conversation.chat.node.frame') {
+      frameOwners.push(owner as ChatNodeFrameOwnerProps)
+      return opts?.children ?? null
+    }
     if (key === 'conversation.chat.node') {
       return renderNodeSlot(key, owner as RoutedChatNodeOwner, opts as Parameters<NodeRenderer>[2])
     }
@@ -514,12 +524,17 @@ function makeHarness(
   }
   const fenceCalls: { owner: MarkdownDelegateFenceInfo; entryKey: string | undefined }[] = []
   const asideRenders = { count: 0 }
+  const overlayRenders = { count: 0 }
   const renderSlot = (
     key: string,
     owner: ChatFlowOwnerProps | MarkdownDelegateFenceInfo,
     opts: Parameters<FlowRenderer>[2] & { entryKey?: string; children?: React.ReactNode },
   ) => {
     if (key === 'conversation.chat.text-interaction') return null
+    if (key === 'conversation.chat.overlay') {
+      overlayRenders.count += 1
+      return <span data-chat-overlay-probe="" />
+    }
     if (key === 'conversation.chat.aside') {
       asideRenders.count += 1
       return <span data-chat-aside-probe="" />
@@ -601,6 +616,7 @@ function makeHarness(
     loadImage: vi.fn(() => Promise.reject(new Error('not used'))),
     chatScroll,
     forkAt,
+    resume,
     // Absent-service default; mention tests override with a real resolver.
     fileMentions: () => undefined,
     t,
@@ -628,7 +644,7 @@ function makeHarness(
     setConnection: (state: ConnectionState) => { connection.set(state) },
     openFile, openUserFile, loadOlder, consumeOlder, prepareOlder, loadThrough, openView,
     setOutline: (value: unknown) => { outlineValue = value },
-    chatScroll, forkAt, openCompaction, toolOwners, fenceCalls, asideRenders, userActionOwners,
+    chatScroll, forkAt, resume, openCompaction, toolOwners, fenceCalls, asideRenders, overlayRenders, frameOwners, userActionOwners,
     setCompactionPreview: (available: boolean) => { compactionPreview.set(available) },
     setPerformanceUsage: (mode: 'compact' | 'detailed') => { performanceUsage.set(mode) },
     setGrouped: (value: ConversationGroupedView<ProcessGroupData> | undefined) => {
@@ -787,7 +803,7 @@ describe('Chat node rendering', () => {
       const { getTriggerProps } = useMarkdownDelegate()
       return <>{targets.map((target, index) => <button key={index} {...getTriggerProps!(target)}>{index}</button>)}</>
     }
-    const view = render(<ChatView {...h.props} renderSlot={(key: string) => key === 'conversation.chat.aside' ? null : <References />} />)
+    const view = render(<ChatView {...h.props} renderSlot={(key: string) => key === 'conversation.chat.aside' || key === 'conversation.chat.overlay' ? null : <References />} />)
     directory = '/workspace/moved'
     for (const [index, target] of targets.entries()) {
       const button = view.getByRole('button', { name: String(index) })
@@ -905,6 +921,15 @@ describe('ChatView', () => {
     // Transcript updates do not re-render the aside.
     act(() => { h.setSession({ running: true }) })
     expect(h.asideRenders.count).toBe(1)
+  })
+
+  it('renders the overlay slot once per view and every row through its frame slot with the row Node and flow key', () => {
+    const h = makeHarness({}, {}, chatSnapshotFixture({ nodes: [user(1, 'hello')] }))
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.container.querySelectorAll('[data-chat-overlay-probe]')).toHaveLength(1)
+    expect(view.getByText('hello')).not.toBeNull()
+    expect(h.frameOwners.at(-1)).toMatchObject({ node: { kind: 'user' }, groupPart: undefined })
+    expect(typeof h.frameOwners.at(-1)?.flowKey).toBe('string')
   })
 
   it('renders only referenced Nodes without deleting unreferenced Node data', () => {
@@ -3846,6 +3871,38 @@ describe('ChatView', () => {
     expect(h.forkAt.mock.calls).toEqual([[3]])
   })
 
+  it('offers Continue on the latest Turn that ended short of a reply, and only there', () => {
+    const h = makeHarness({
+      nodes: [user(1, 'first'), assistant(2, 'answer'), user(4, 'second'), assistant(5, 'cut sh')],
+      turnEnds: new Map([[1, 3], [2, 6]]),
+      resumableTurns: new Set([1, 2]),
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    const buttons = view.getAllByRole('button', { name: '继续生成' })
+    // Turn 1 is resumable too, but only the latest Turn may resume.
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]!.getAttribute('title')).toBe('从中断处继续，不发送新消息')
+    fireEvent.click(buttons[0]!)
+    expect(h.resume).toHaveBeenCalledOnce()
+  })
+
+  it('offers Continue on an errored Turn that produced no reply', () => {
+    const h = makeHarness({
+      nodes: [user(1, 'question')],
+      turnEnds: new Map([[1, 2]]),
+      resumableTurns: new Set([1]),
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    fireEvent.click(view.getByRole('button', { name: '继续生成' }))
+    expect(h.resume).toHaveBeenCalledOnce()
+  })
+
+  it('does not offer Continue on a Turn that completed', () => {
+    const h = makeHarness({ nodes: [user(1, 'question'), assistant(2, 'answer')], turnEnds: new Map([[1, 3]]) })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.queryByRole('button', { name: '继续生成' })).toBeNull()
+  })
+
   it('separates inherited history from the forked Session\'s own messages', () => {
     const base = chatSnapshotFixture({ nodes: [user(1, 'inherited question'), user(3, 'own question')] })
     const divider: ChatNode<'inherited-history'> = {
@@ -3903,7 +3960,7 @@ describe('ChatView', () => {
     expect(h.loadOlder).not.toHaveBeenCalled()
   })
 
-  it('disables fork when the indexed Turn has a later steering Node', () => {
+  it('branches at the Turn end even when a later steering Node follows the reply', () => {
     const base = chatSnapshotFixture({
       nodes: [user(1, 'question'), assistant(2, 'answer')],
       turnEnds: new Map([[1, 4]]),
@@ -3921,14 +3978,9 @@ describe('ChatView', () => {
     expect(view.getByText('change direction')).toBeTruthy()
     expect(chat.locations.getTurn(1)).toContain(later.key)
     const branch = view.getByRole('button', { name: '在新对话中分支' })
-    expect(branch.getAttribute('aria-disabled')).toBe('true')
-    fireEvent.pointerDown(branch, { pointerType: 'touch' })
+    expect(branch.getAttribute('aria-disabled')).toBeNull()
     fireEvent.click(branch)
-    expect(h.forkAt).not.toHaveBeenCalled()
-    expect(view.getByRole('tooltip', { hidden: true }).textContent).toBe(h.props.t('message.branchUnavailable'))
-    fireEvent.pointerDown(branch, { pointerType: 'touch' })
-    fireEvent.click(branch)
-    expect(view.queryByRole('tooltip', { hidden: true })).toBeNull()
+    expect(h.forkAt).toHaveBeenCalledExactlyOnceWith(4)
   })
 
   it('offers user-message actions to each durable user message with its id, and none to steering or synthetic rows', () => {
@@ -3966,7 +4018,7 @@ describe('ChatView', () => {
     expect(none.userActionOwners).toEqual([])
   })
 
-  it('keeps final content actions but disables branch when Tool and interrupted Think follow it', () => {
+  it('keeps final content actions and branches at the Turn end when Tool and interrupted Think follow it', () => {
     const interruptedThink: AssistantMessageNode = {
       kind: 'assistant', seq: 4.1, time: 4_100, turn: 1, step: 2,
       blocks: [{ kind: 'reasoning', text: 'bad path' }], interrupted: true,
@@ -3979,9 +4031,9 @@ describe('ChatView', () => {
     expect(view.getAllByRole('button', { name: '复制' })).toHaveLength(2)
     const buttons = view.getAllByRole('button', { name: '在新对话中分支' })
     expect(buttons).toHaveLength(1)
-    expect(buttons[0]!.getAttribute('aria-disabled')).toBe('true')
+    expect(buttons[0]!.getAttribute('aria-disabled')).toBeNull()
     fireEvent.click(buttons[0]!)
-    expect(h.forkAt).not.toHaveBeenCalled()
+    expect(h.forkAt).toHaveBeenCalledExactlyOnceWith(5)
   })
 
   it('omits the Turn Tail branch action when the Session access snapshot excludes session/fork', () => {
@@ -3993,6 +4045,34 @@ describe('ChatView', () => {
     expect(view.getAllByRole('button', { name: '复制' }).length).toBeGreaterThan(0)
     expect(view.queryByRole('button', { name: '在新对话中分支' })).toBeNull()
     expect(useAccess).toHaveBeenCalledWith('session/fork')
+  })
+
+  it('updates the preview and drag address of a relative Markdown image when the Session moves', () => {
+    const h = makeHarness({ nodes: [assistant(1, '![Diagram](assets/diagram.png)')] })
+    const sessions = createSnapshotStore<SessionListState>({
+      ids: [SID], byId: { [SID]: { id: SID, displayTitle: 'Chat', cwd: '/project',
+        running: false, retainedBy: {}, blank: false, updatedAt: 0 } },
+      phase: 'ready', projectionsBySession: {},
+    })
+    const view = render(<ChatView {...h.props} useSessions={bindSnapshotSelector(sessions)} />)
+    const image = () => view.getByRole('img', { name: 'Diagram' })
+    const previewUrl = (element: HTMLElement) => new URL(element.getAttribute('src')!, document.baseURI)
+    expect(previewUrl(image()).searchParams.get('path')).toBe('/project/assets/diagram.png')
+
+    const projections = new ProjectionValueStore()
+    projections.apply('workingDirectory', '/worktrees/feature', SessionSeq(2))
+    act(() => {
+      sessions.set({ ...sessions.getSnapshot(), projectionsBySession: {
+        [SID]: { state: 'ready', error: null, values: projections.values() },
+      } })
+    })
+    const moved = image()
+    const url = previewUrl(moved)
+    expect(url.searchParams.get('path')).toBe('/worktrees/feature/assets/diagram.png')
+    fireEvent.dragStart(moved)
+    expect(fileDrag.prepare).toHaveBeenLastCalledWith(expect.objectContaining({
+      url: url.href, resourceAddress: 'dsh-resource://file/session/s1//worktrees/feature/assets/diagram.png',
+    }), expect.any(AbortSignal))
   })
 
   it('renders assistant Markdown across history, streaming, final, and interrupted states while user text stays literal', () => {
@@ -5087,7 +5167,8 @@ describe('ChatView', () => {
     })
     const noHistoryView = render(<noHistory.ChatView {...noHistory.props} />)
     expect(noHistoryView.getByText('No compactable history yet.')).toBeTruthy()
-    expect(noHistoryView.queryByRole('button')).toBeNull()
+    const flow = noHistoryView.container.querySelector<HTMLElement>('[data-chat-flow]')!
+    expect(within(flow).queryByRole('button')).toBeNull()
 
     const failed = makeHarness({
       nodes: [command({
@@ -5152,7 +5233,7 @@ it('formats Portuguese elapsed minutes with numeric units', () => {
 it('does not infer menu targets from links or data attributes inside a plugin flow slot', () => {
   const h = makeHarness()
   const custom = vi.fn()
-  const view = render(<ChatView {...h.props} renderSlot={(key: string) => key === 'conversation.chat.aside' ? null : <>
+  const view = render(<ChatView {...h.props} renderSlot={(key: string) => key === 'conversation.chat.aside' || key === 'conversation.chat.overlay' ? null : <>
     <a href="https://example.com/plugin">Plugin link</a>
     <button data-file-path="/plugin/private.txt">Undeclared file</button>
     <button onContextMenu={(event) => {

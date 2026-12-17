@@ -34,7 +34,7 @@ function bench(apps: readonly string[] | null = ['finder', 'cursor'], cwd: strin
   const fiber = ctx.plugin((scope) => { registerSessionOpenWith(scope, controller, locale.bind(NS), report) })
   const resolve = (kind: 'session' | 'sessionHeader' = 'session') => registry.resolve(kind === 'session'
     ? { kind, value: { sessionId, displayTitle: 'Captured' } }
-    : { kind, value: { sessionId } })
+    : { kind, value: { sessionId, view: 'chat' } })
   return { ctx, registry, locale, controller, list, row, sessionId, fetcher, gate, choose, report, failed, fiber, resolve }
 }
 

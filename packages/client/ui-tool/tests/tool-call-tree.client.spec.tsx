@@ -54,6 +54,7 @@ function props(
     openFile: vi.fn(),
     inspectCall: vi.fn(),
     forkAt: vi.fn(),
+    resume: vi.fn(),
     loadImage: vi.fn(() => Promise.reject(new Error('not used'))),
     useContextMenu: contextMenuHook(),
     sessionId: 'original' as ToolTreeProps['sessionId'],
