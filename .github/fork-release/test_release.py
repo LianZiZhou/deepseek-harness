@@ -93,6 +93,13 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(release.remote_tags(release.FORK, item["tag"]), {item["tag"]: self.control})
         self.assertNotEqual(self.git("rev-parse", f"refs/tags/{self.tag}"), self.rc)
 
+    def test_integrated_upstream_follows_the_newest_checkpoint(self):
+        self.git("config", "--add", f"url.{Path.cwd().as_uri()}.insteadOf", f"https://github.com/{release.UPSTREAM}.git")
+        self.assertEqual(release.integrated(self.tip), self.new_master)
+        self.assertEqual(release.integrated(self.repair), self.master)
+        with self.assertRaisesRegex(ValueError, "CI3 installation"):
+            release.integrated(self.initial)
+
     def test_skips_tags_without_publications_and_drafts(self):
         self.assertEqual(self.select(publications={}), [])
         self.assertEqual(self.select(publications={self.tag: {"draft": True}}), [])

@@ -166,7 +166,8 @@ def select(rows, captured, tags, publications, pins, sync="", upstream=""):
     return planned
 
 
-def inventory(ref, sync="", upstream=""):
+def fork_history(ref):
+    """Fetch upstream master and release tags; return the ref's first-parent rows, checkpoints and peeled tags."""
     # Fetch published tag objects too: future releases need not have reached master or the fork yet.
     output("git", "fetch", "--no-tags", f"https://github.com/{UPSTREAM}.git",
            "+refs/heads/master:refs/ci3/master", "+refs/tags/dsh-v*:refs/ci3/publications/dsh-v*")
@@ -178,6 +179,20 @@ def inventory(ref, sync="", upstream=""):
                    ".github/fork-release/release.py").splitlines()
     if not added:
         raise ValueError("CI3 installation commit is missing from the selected branch")
+    return rows, checkpoints(rows, master, added[-1]), tags
+
+
+def integrated(ref):
+    """Return the upstream master commit integrated by the newest checkpoint at or before the ref's commit."""
+    rows, captured, _ = fork_history(ref)
+    upstream = dict(captured).get(rows[0][0])
+    if upstream is None:
+        raise ValueError("The fork commit precedes CI3 installation or every upstream checkpoint")
+    return upstream
+
+
+def inventory(ref, sync="", upstream=""):
+    rows, captured, tags = fork_history(ref)
     fork_tags = remote_tags(FORK, "fork-*")
     releases = release_list(FORK)
     pins = dict(fork_tags)
@@ -187,7 +202,7 @@ def inventory(ref, sync="", upstream=""):
             if not release["draft"] or not SHA.fullmatch(target):
                 raise ValueError(f"Fork release {tag} has no pinned commit")
             pins[tag] = target
-    planned = select(rows, checkpoints(rows, master, added[-1]), tags, release_list(UPSTREAM), pins, sync, upstream)
+    planned = select(rows, captured, tags, release_list(UPSTREAM), pins, sync, upstream)
     return planned, unpublished(planned, fork_tags, releases)
 
 
@@ -373,7 +388,7 @@ if __name__ == "__main__":
     mode, = sys.argv[1:]
     if mode == "plan":
         if (os.getenv("SYNC_SHA") or os.getenv("UPSTREAM_SHA")) and os.environ["GITHUB_ACTOR"] != "github-actions[bot]":
-            sys.exit("Run Fork upstream sync to request a nightly. Manual release reconciliation takes no SHAs.")
+            sys.exit("Run Fork nightly to request a nightly. Manual release reconciliation takes no SHAs.")
         _, pending = inventory("HEAD", os.getenv("SYNC_SHA", ""), os.getenv("UPSTREAM_SHA", ""))
         with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
             print("releases=" + json.dumps(pending, separators=(",", ":")), file=stream)

@@ -1,6 +1,6 @@
 # Fork CI triage
 
-[Fork CI triage](../workflows/fork-ci-triage.yml) starts one Claude Code session when a scheduled run on the fork's default branch fails. It watches Fork upstream sync, Fork pi-ai sync, Fork desktop release, E2E (real DeepSeek API) and Stale pull requests. Only `schedule` runs and the nightly that the hourly sync dispatches count; pull request runs and manual dispatches never start a session.
+[Fork CI triage](../workflows/fork-ci-triage.yml) starts one Claude Code session when a scheduled run on the fork's default branch fails. It watches Fork upstream sync, Fork pi-ai sync, Fork desktop release, E2E (real DeepSeek API) and Stale pull requests. Only `schedule` runs and the nightly builds that Fork nightly dispatches count; pull request runs and manual dispatches never start a session.
 
 ## Dispatch
 
