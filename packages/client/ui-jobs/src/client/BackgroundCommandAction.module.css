@@ -1,0 +1,16 @@
+.root {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.keys {
+  margin-left: 6px;
+  color: var(--dsw-alias-text-tertiary);
+}
+
+.error {
+  font-size: 12px;
+  color: var(--dsw-alias-text-danger);
+}

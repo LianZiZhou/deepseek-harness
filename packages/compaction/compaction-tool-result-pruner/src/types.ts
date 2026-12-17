@@ -9,6 +9,11 @@ export interface ToolResultPruneConfig {
   headChars?: number
   /** Maximum trailing Unicode code points retained. Defaults to `1024`. */
   tailChars?: number
+  /**
+   * Cut old tool results from main conversation requests after a long idle
+   * period, without changing the Session log (see `installWireCut`). Defaults to `false`.
+   */
+  wireCut?: boolean
 }
 
 /** Validated, detached, deeply immutable pruning configuration. */

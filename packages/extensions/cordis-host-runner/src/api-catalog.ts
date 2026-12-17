@@ -3113,6 +3113,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'request', description: 'Session whose job list carries the job, and the job id.' }],
         returns: 'the registry\'s admission of the kill request.',
       },
+      {
+        signature: '@Remote(\'background\') background(request: JobBackgroundRequest): JobBackgroundValue',
+        description: 'Move foreground commands to the background on a human\'s behalf: each selected job keeps running, and the tool call waiting on it returns at once with the output so far, so the Agent continues its Turn. Only jobs owned by the request\'s Session and still awaited by a tool call are detached; others are skipped without error.',
+        parameters: [{ name: 'request', description: 'Session whose job list carries the jobs, and an optional single job id.' }],
+        returns: 'the ids of the detached jobs, empty when nothing was waiting.',
+      },
     ],
   },
   {
@@ -3183,6 +3189,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Request that any foreground waiter (such as `bash`) stop waiting on a live job and promote it to the background without cancelling or killing the underlying process. Throws for an unknown or foreign job.',
         parameters: [{ name: 'id', description: 'live job to detach into the background.' }, { name: 'caller', description: 'requesting session checked against the owner.' }, { name: 'reason', description: 'why the foreground wait is detaching (`\'user\'` or `\'turn_abort\'`).' }],
         returns: '`\'requested\'` if the job is still live, otherwise `\'already-finished\'`.',
+      },
+      {
+        signature: 'hasForegroundWaiter(id: JobId): boolean',
+        description: 'Whether a foreground waiter subscribed through onBackgroundRequested is still waiting on the job, so requestBackground would detach it.',
+        parameters: [{ name: 'id', description: 'job id.' }],
+        returns: 'true while at least one foreground waiter is subscribed.',
       },
       {
         signature: 'onBackgroundRequested(id: JobId, listener: (reason: JobBackgroundReason) => void): () => void',
@@ -10773,6 +10785,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'JobBackgroundReason',
     declaration: 'export type JobBackgroundReason = \'user\' | \'turn_abort\';',
+  },
+  {
+    name: 'JobBackgroundRequest',
+    declaration: 'export interface JobBackgroundRequest {\n    readonly sessionId: SessionId;\n    readonly jobId?: JobId;\n}',
+  },
+  {
+    name: 'JobBackgroundValue',
+    declaration: 'export interface JobBackgroundValue {\n    readonly detached: readonly JobId[];\n}',
   },
   {
     name: 'JobChannel',

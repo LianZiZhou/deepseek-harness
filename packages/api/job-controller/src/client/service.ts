@@ -3,7 +3,8 @@
  * namespace — one `job.list` roster stream per watched session and one
  * `job.follow` stream per observed job — so overlapping viewers share a
  * stream, rosters resume whole after a reconnect, and observations resume
- * from the model's cursor, plus the human kill passthrough over `job.kill`.
+ * from the model's cursor, plus the human kill and background passthroughs
+ * over `job.kill` and `job.background`.
  * @module @deepseek-ai/dsh-api-job-controller/client/service
  */
 
@@ -12,7 +13,7 @@ import { RemoteStreamCarrierError, type ClientRemote } from '@deepseek-ai/dsh-ap
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { JobId } from '@deepseek-ai/dsh-jobs/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { JobKillRequest, JobKillValue, JobFollowFrame, JobFollowRequest, JobListFrame, JobListRequest } from '../types.ts'
+import type { JobBackgroundRequest, JobBackgroundValue, JobKillRequest, JobKillValue, JobFollowFrame, JobFollowRequest, JobListFrame, JobListRequest } from '../types.ts'
 import type { ClientJobsModel, JobsSource } from './model.ts'
 
 /** The generated `job` namespace face the stream runners drive. */
@@ -37,6 +38,12 @@ export interface JobRemote {
    * @returns the registry's admission, or the business/transport failure.
    */
   kill(request: JobKillRequest): Promise<RemoteResult<JobKillValue>>
+  /**
+   * Move foreground commands to the background on the human's behalf.
+   * @param request - the session whose list carries the jobs, and an optional job id.
+   * @returns the detached job ids, or the business/transport failure.
+   */
+  background(request: JobBackgroundRequest): Promise<RemoteResult<JobBackgroundValue>>
 }
 
 /** Remote faces the runners drive: the Gateway stream factory and the `job` namespace. */
@@ -73,6 +80,14 @@ export interface IJobs {
    * @returns the registry's admission, or the business/transport failure.
    */
   kill(sessionId: SessionId, id: JobId): Promise<RemoteResult<JobKillValue>>
+  /**
+   * Move every command a tool call of the session is waiting on to the
+   * background: the commands keep running and the Agent continues its Turn.
+   * Pure RPC passthrough; the caller owns error presentation.
+   * @param sessionId - session whose tool calls wait on the commands.
+   * @returns the detached job ids, or the business/transport failure.
+   */
+  background(sessionId: SessionId): Promise<RemoteResult<JobBackgroundValue>>
 }
 
 /** One reference-counted stream. */
@@ -122,6 +137,10 @@ export class ClientJobs extends Service implements IJobs {
 
   kill(sessionId: SessionId, id: JobId): Promise<RemoteResult<JobKillValue>> {
     return this.remote.job.kill({ sessionId, jobId: id })
+  }
+
+  background(sessionId: SessionId): Promise<RemoteResult<JobBackgroundValue>> {
+    return this.remote.job.background({ sessionId })
   }
 
   watchRows(sessionId: SessionId): () => void {

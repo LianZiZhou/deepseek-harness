@@ -187,6 +187,8 @@ export default class PromptPresetStore extends TypertRemoteService {
 
   /** Sessions already reported as diverging, so one mismatch warns once. */
   private readonly diverged = new Set<string>()
+  /** Sessions with a live Agent, whose frozen system prompts a settings edit must refresh. */
+  private readonly liveSessions = new Set<Session>()
 
   /** Reads each Session's selected preset; assigned before the service starts. */
   private presetProjection!: ProjectionHandle<string | null>
@@ -209,6 +211,8 @@ export default class PromptPresetStore extends TypertRemoteService {
     ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
     ctx.on('loader/volatile-update', () => {
       this.audit()
+      // Edited rule text reaches every live Session at its next step, frozen system prompt or not.
+      for (const session of this.liveSessions) ctx.systemPrompt.invalidateSnapshot(session)
       ctx.emit('prompt-preset/changed')
     })
     this.audit()
@@ -238,7 +242,11 @@ export default class PromptPresetStore extends TypertRemoteService {
 
     ctx.systemPrompt.finalize((assembly, context) => this.finalize(assembly, context))
 
-    ctx.on('agent/created', ({ agent }) => { this.stampInitial(agent) })
+    ctx.on('agent/created', ({ agent }) => {
+      this.liveSessions.add(agent.session)
+      this.stampInitial(agent)
+    })
+    ctx.on('agent/disposed', ({ agent }) => { this.liveSessions.delete(agent.session) })
     ctx.on('session/event', (session, event) => {
       if (event.type === 'system/message') {
         this.checkCommitted(session.id, event.data.message)
@@ -249,6 +257,8 @@ export default class PromptPresetStore extends TypertRemoteService {
         return
       }
       if (event.type !== 'prompt-preset/selected') return
+      // A switched preset renders at the next step even while the system prompt is frozen.
+      ctx.systemPrompt.invalidateSnapshot(session)
       ctx.emit('prompt-preset/selected', session.id, event.data.promptPreset)
     })
   }

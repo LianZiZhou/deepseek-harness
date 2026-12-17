@@ -38,6 +38,7 @@ function bashProps(block: StartedToolCall | ToolResultNode): BashRowProps {
   return {
     useDisclosure, callId: 'c1', toolName: 'bash', ...('kind' in block ? { phase: 'result' as const, block: block } : { phase: block.phase, block: block }), openFile: vi.fn(),
     sessionId: SID, useSessions: bindSnapshotSelector(listStore()),
+    renderSlot: vi.fn((name: string, owner: { callId: string }) => <i data-slot={name} data-call={owner.callId} />),
     t,
   } as BashRowProps
 }
@@ -108,6 +109,7 @@ describe('Tool presentation tails', () => {
     expect(runningView.container.querySelector('[data-state="running"]')).not.toBeNull()
     expect(runningView.getByText('运行命令')).toBeTruthy()
     expect(runningView.getByText('List')).toBeTruthy()
+    expect(runningView.container.querySelector('[data-slot="tool.call.running-actions"][data-call="c1"]')).not.toBeNull()
     runningView.unmount()
 
     const errorView = render(<BashRow {...bashProps(errorResult)} />)
@@ -124,5 +126,6 @@ describe('Tool presentation tails', () => {
     const stoppedSummary = stoppedView.getByRole('button').querySelector('[class*="_stoppedSummary_"]')
     expect(stoppedSummary?.textContent).toBe('已停止')
     expect(stoppedView.getAllByText('已停止')).toHaveLength(2)
+    expect(stoppedView.container.querySelector('[data-slot]')).toBeNull()
   })
 })

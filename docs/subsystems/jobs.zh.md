@@ -445,6 +445,17 @@ Host service backing the generated `ctx.remote.job` namespace.
  * @returns the registry's admission of the kill request.
  */
 @Remote('kill') kill(request: JobKillRequest): JobKillValue
+
+/**
+ * Move foreground commands to the background on a human's behalf: each
+ * selected job keeps running, and the tool call waiting on it returns at
+ * once with the output so far, so the Agent continues its Turn. Only jobs
+ * owned by the request's Session and still awaited by a tool call are
+ * detached; others are skipped without error.
+ * @param request - Session whose job list carries the jobs, and an optional single job id.
+ * @returns the ids of the detached jobs, empty when nothing was waiting.
+ */
+@Remote('background') background(request: JobBackgroundRequest): JobBackgroundValue
 ```
 
 Source: [`packages/api/job-controller/src/index.ts`](../../packages/api/job-controller/src/index.ts)
@@ -568,6 +579,14 @@ abstract attachController(name: string): () => void
  * @returns `'requested'` if the job is still live, otherwise `'already-finished'`.
  */
 requestBackground(id: JobId, caller?: SessionId, reason: JobBackgroundReason = 'user'): 'requested' | 'already-finished'
+
+/**
+ * Whether a foreground waiter subscribed through {@link onBackgroundRequested}
+ * is still waiting on the job, so {@link requestBackground} would detach it.
+ * @param id - job id.
+ * @returns true while at least one foreground waiter is subscribed.
+ */
+hasForegroundWaiter(id: JobId): boolean
 
 /**
  * Subscribe to foreground-to-background detachment requests for one job.
