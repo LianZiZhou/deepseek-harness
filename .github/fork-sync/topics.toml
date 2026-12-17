@@ -276,6 +276,7 @@ paths = [
   "packages/shell/tool-bash/{src,tests}/**",
   "packages/subagent/subagent/src/{index,manager,types}.ts",
   "packages/team/agent-team/{src,tests}/**",
+  "python/sdk/tests/test_plan_example.py",
   "docs/subsystems/{agent-team,compaction,jobs,subagent}*",
 ]
 
