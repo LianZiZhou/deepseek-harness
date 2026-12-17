@@ -141,7 +141,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-生成的默认 [`subagent` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-subagent) 在提供方存在时以配置的工具名公开。设置了 `modelSelection` 的实例在每个 Session 中都会增加 `provider`、`model`、`reasoning_effort`。`provider` 的说明要求仅在任务需要指定模型时才同时填写 `provider` 和 `model`。同一实例启用 `modelDiscovery` 时，它还指明 provider id 取自 `list_subagent_models`。`allowedAgentPresets` 增加 `agent_preset` 枚举及默认或继承选择的引导。上下文继承和继续执行能力决定任务与后续工作描述。Agent 限制作用于继承自 preset 的委派工具的 schema、使用指引与执行入口，恢复历史 `toolFilter` 覆盖时也相同；同级 Agent 不受影响。preset 选择提示仅依赖工具配置，因此不依赖其他 preset 的声明顺序。
+生成的默认 [`subagent` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-subagent) 在提供方存在时以配置的工具名公开。设置了 `modelSelection` 的实例在每个 Session 中都会增加 `provider`、`model`、`reasoning_effort`。`provider` 的说明要求仅在任务需要指定模型时才同时填写 `provider` 和 `model`。同一实例启用 `modelDiscovery` 时，它还指明 provider 与模型 id 取自 `list_subagent_models` 及其跨所有提供方的 `query`。`allowedAgentPresets` 增加 `agent_preset` 枚举及默认或继承选择的引导。上下文继承和继续执行能力决定任务与后续工作描述。Agent 限制作用于继承自 preset 的委派工具的 schema、使用指引与执行入口，恢复历史 `toolFilter` 覆盖时也相同；同级 Agent 不受影响。preset 选择提示仅依赖工具配置，因此不依赖其他 preset 的声明顺序。
 
 #### Token 影响
 
@@ -155,11 +155,11 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-可选的 `list_subagent_models` 定义读取当前 Host 路由设置，设置关闭或缺失时使用当前父级路由。可选的 `ctx.llm` 服务不可用时，调用会被拒绝。设置启用时，提供方模型列表取公布目录与其授权路由的交集。设置关闭时，只解析当前父级模型，即使目录未列出它。发现工具的描述列出各参数组合的返回内容；空字符串查询字段视为未提供。委派工具各自说明选择字段、默认行为和取值来源。精确模型查询允许已授权但目录未列出的 ID；未授权的提供方／模型查询会在访问适配器前失败。目录或精确模型查询失败以及取消都会使调用被拒绝。执行过程独立强制同一设置。
+可选的 `list_subagent_models` 定义读取当前 Host 路由设置，设置关闭或缺失时使用当前父级路由。可选的 `ctx.llm` 服务不可用时，调用会被拒绝。设置启用时，提供方模型列表取公布目录与其授权路由的交集。设置关闭时，只解析当前父级模型，即使目录未列出它。不带 `provider` 的 `query` 或 `all_providers: true` 会读取所有已授权且已注册的提供方，并在每个匹配项前加上其 provider id；匹配忽略大小写、空白和标点，且要求每个查询词都出现。单个提供方的目录查询失败会以注明该提供方的结果行呈现，结果末尾列出已搜索的 provider id；取消仍会使调用被拒绝。发现工具的描述列出各参数组合的返回内容；空字符串查询字段视为未提供。委派工具各自说明选择字段、默认行为和取值来源。精确模型查询允许已授权但目录未列出的 ID；未授权的提供方／模型查询会在访问适配器前失败。目录或精确模型查询失败会使单提供方或精确模型调用被拒绝，取消会使任何调用被拒绝。执行过程独立强制同一设置。
 
 #### Token 影响
 
-启用 `modelDiscovery` 的组合中存在一份固定发现 schema，不受 Host 设置或所属实例的 `modelSelection` 选项影响；随附 Web 与 Desktop preset 包含它，headless、SDK 和 ACP profile 不包含。只有模型调用工具时，路由元数据才进入 transcript。
+启用 `modelDiscovery` 的组合中存在一份固定发现 schema（含可选的 `query`、`all_providers`、`provider` 与 `model` 字段），不受 Host 设置或所属实例的 `modelSelection` 选项影响；随附 Web 与 Desktop preset 包含它，headless、SDK 和 ACP profile 不包含。只有模型调用工具时，路由元数据才进入 transcript。
 
 #### KV Cache 影响
 

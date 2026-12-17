@@ -367,6 +367,108 @@ describe('list_subagent_models', () => {
     expect(listModels).not.toHaveBeenCalled()
   })
 
+  it('searches every authorized provider and names each match\'s provider', async () => {
+    const ctx = await setupListTool()
+    ctx.llm.registerAdapter(['alpha', 'beta'], new CatalogAdapter())
+
+    const fast = await call(ctx, { query: 'fast' })
+    expect(fast.isError).toBe(false)
+    expect(text(fast)).toBe('alpha/fast — Fast: Focused work.\nbeta/fast — Fast: Focused work.\nSearched providers: alpha, beta')
+    expect(text(await call(ctx, { query: ' BETA  pl-ain ' }))).toBe('beta/plain — Plain\nSearched providers: alpha, beta')
+    expect(text(await call(ctx, { query: 'missing' })))
+      .toBe('(no authorized models match "missing")\nSearched providers: alpha, beta')
+    expect(text(await call(ctx, { all_providers: true }))).toBe(
+      'alpha/fast — Fast: Focused work.\nalpha/plain — Plain\nbeta/fast — Fast: Focused work.\nbeta/plain — Plain\n'
+      + 'Searched providers: alpha, beta',
+    )
+    expect(text(await call(ctx, { all_providers: true, query: 'plain' })))
+      .toBe('alpha/plain — Plain\nbeta/plain — Plain\nSearched providers: alpha, beta')
+  })
+
+  it('searches only authorized routes of registered providers', async () => {
+    const ctx = await setupAllowedListTool()
+    const adapter = new CatalogAdapter()
+    const listModels = vi.spyOn(adapter, 'listModels')
+    ctx.llm.registerAdapter(['alpha', 'beta'], adapter)
+    expect(text(await call(ctx, { all_providers: true }))).toBe('alpha/fast — Fast: Focused work.\nSearched providers: alpha')
+    expect(listModels).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports empty all-provider listings', async () => {
+    const ctx = await setupListTool()
+    expect(text(await call(ctx, { query: 'fast' }))).toBe('(no LLM providers)')
+    ctx.llm.registerAdapter(['alpha'], new CatalogAdapter(true))
+    expect(text(await call(ctx, { all_providers: true }))).toBe('(no advertised models)\nSearched providers: alpha')
+  })
+
+  it('filters one provider\'s models by query and points a miss at the all-provider search', async () => {
+    const ctx = await setupListTool()
+    ctx.llm.registerAdapter(['alpha', 'beta'], new CatalogAdapter())
+    expect(text(await call(ctx, { provider: 'alpha', query: 'plain' }))).toBe('alpha/plain — Plain')
+    const miss = await call(ctx, { provider: 'alpha', query: 'missing' })
+    expect(miss.isError).toBe(false)
+    expect(text(miss)).toBe('(no authorized models for alpha match "missing"; omit `provider` to search every provider)')
+  })
+
+  it('reports a failed provider catalog without hiding other providers\' matches', async () => {
+    const ctx = await setupListTool([
+      { provider: 'alpha', model: 'fast' },
+      { provider: 'beta', model: 'fast' },
+      { provider: 'gamma', model: 'fast' },
+    ])
+    try {
+      const failing = new CatalogAdapter()
+      vi.spyOn(failing, 'listModels').mockRejectedValue(new Error('catalog unavailable'))
+      const throwing = new CatalogAdapter()
+      vi.spyOn(throwing, 'listModels').mockRejectedValue('offline')
+      ctx.llm.registerAdapter(['alpha'], new CatalogAdapter())
+      ctx.llm.registerAdapter(['beta'], failing)
+      ctx.llm.registerAdapter(['gamma'], throwing)
+      const result = await call(ctx, { query: 'fast' })
+      expect(result.isError).toBe(false)
+      expect(text(result)).toBe(
+        'alpha/fast — Fast: Focused work.\n(beta: model listing failed: catalog unavailable)\n'
+        + '(gamma: model listing failed: offline)\nSearched providers: alpha, beta, gamma',
+      )
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('rejects cancellation during an all-provider search', async () => {
+    const ctx = await setupListTool()
+    try {
+      const controller = new AbortController()
+      const adapter = new CatalogAdapter()
+      vi.spyOn(adapter, 'listModels').mockImplementation(async () => {
+        controller.abort(new Error('search cancelled'))
+        return []
+      })
+      ctx.llm.registerAdapter(['alpha'], adapter)
+      const result = await call(ctx, { query: 'fast' }, controller.signal)
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('search cancelled')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('searches only the current parent model without a Session policy', async () => {
+    const ctx = await setup({
+      provider: 'mock',
+      withModelSelection: true,
+      hostSelectionEnabled: false,
+      parentAgentOptions: { provider: 'alpha', model: 'unlisted' },
+    })
+    ctx.llm.registerAdapter(['alpha', 'beta'], new CatalogAdapter())
+    const result = await executeToolFixture(ctx, {
+      signal: testToolSignal, callId: brandString<ToolCallId>('parent-only-search'),
+      name: 'list_subagent_models', arguments: { query: 'fast' }, agent: modelSelectionSetupAgent(ctx),
+    })
+    expect(result.isError).toBe(false)
+    expect(text(result)).toBe('alpha/unlisted — Fast: Focused work.\nSearched providers: alpha')
+  })
+
   it('inspects exact-model efforts, descriptions, and defaults', async () => {
     const ctx = await setupListTool()
     ctx.llm.registerAdapter(['alpha', 'secret'], new CatalogAdapter())
@@ -389,6 +491,8 @@ describe('list_subagent_models', () => {
   it.each([
     { args: { model: 'fast' }, expected: '`model` requires `provider`', info: { name: 'ToolArgsError', code: 'INVALID_ARGS' } },
     { args: { provider: '', model: 'fast' }, expected: '`model` requires `provider`', info: { name: 'ToolArgsError', code: 'INVALID_ARGS' } },
+    { args: { provider: 'alpha', model: 'fast', query: 'fast' }, expected: '`query` cannot be combined with an exact `model`', info: { name: 'ToolArgsError', code: 'INVALID_ARGS' } },
+    { args: { provider: 'alpha', all_providers: true }, expected: '`all_providers` cannot be combined with `provider`', info: { name: 'ToolArgsError', code: 'INVALID_ARGS' } },
     { args: { provider: 'missing' }, expected: 'is not allowed by the current subagent model selection setting', info: { name: 'SubagentError', code: 'MODEL_ROUTE_NOT_ALLOWED' } },
   ])('rejects incomplete or unavailable provider requests', async ({ args, expected, info }) => {
     const ctx = await setupListTool()
@@ -404,6 +508,7 @@ describe('list_subagent_models', () => {
     expect(text(await call(ctx, { provider: '', model: '' }))).toBe(text(await call(ctx, {})))
     expect(text(await call(ctx, { provider: 'alpha', model: '' }))).toBe(text(await call(ctx, { provider: 'alpha' })))
     expect((await call(ctx, { provider: 'alpha', model: '' })).isError).toBe(false)
+    expect(text(await call(ctx, { query: ' - ', all_providers: false }))).toBe(text(await call(ctx, {})))
   })
 
   it('reports registered alternatives for an unavailable provider', async () => {
