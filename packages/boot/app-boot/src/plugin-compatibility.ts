@@ -4,13 +4,14 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import semver from 'semver'
 
-/** Unmet dsh requirements and the exact plugin/runtime exemption decision. */
+/** Unmet dsh requirements and whether the profile lets the plugin run anyway. */
 export interface PluginCompatibility {
   name: string
   version: string
   runtimeVersion: string
   /** Only requirements the running dsh version does not satisfy: `engines.dsh`, or dsh peer package names. */
   requirements: Record<string, string>
+  /** Whether an exact plugin/runtime exemption or the profile's legacy plugin compatibility admits the plugin. */
   exempted: boolean
 }
 
@@ -81,6 +82,7 @@ function unmetRequirements(fields: Record<string, unknown>, runtimeVersion: stri
  * @param manifest - parsed plugin package.json; inherited fields are ignored.
  * @param exemptions - exact plugin name@version keys mapped to exact runtime versions.
  * @param runtimeVersion - running dsh version, defaulting to this app-boot package.
+ * @param allowIncompatible - whether the profile's legacy plugin compatibility admits every mismatch.
  * @returns unmet requirements and exemption status, or undefined when every requirement is met.
  * @throws for malformed manifest engines or peer fields, invalid runtime versions, or missing identity on a mismatch.
  */
@@ -88,6 +90,7 @@ export function evaluatePluginCompatibility(
   manifest: object,
   exemptions: Readonly<Record<string, readonly string[]>> = {},
   runtimeVersion = getDshRuntimeVersion(),
+  allowIncompatible = false,
 ): PluginCompatibility | undefined {
   runtimeVersionOf(runtimeVersion)
   const fields = objectOf(manifest, 'Plugin manifest')
@@ -97,7 +100,7 @@ export function evaluatePluginCompatibility(
   const version = identityField(fields, 'version')
   const key = `${name}@${version}`
   const exemptedVersions = Object.hasOwn(exemptions, key) ? exemptions[key] : undefined
-  const exempted = exemptedVersions?.includes(runtimeVersion) === true
+  const exempted = allowIncompatible || exemptedVersions?.includes(runtimeVersion) === true
   return { name, version, runtimeVersion, requirements, exempted }
 }
 

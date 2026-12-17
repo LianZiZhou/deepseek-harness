@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import { getDshRuntimeVersion } from '../src/index.ts'
 import {
-  PROFILE_COMPATIBILITY_FILENAME, isExactPluginVersion,
-  readProfileCompatibility, readProfileVersionExemptions, setProfileVersionExemption, validatePluginVersionExemption,
+  PROFILE_COMPATIBILITY_FILENAME, PROFILE_LEGACY_PLUGINS_FILENAME, isExactPluginVersion, readProfileCompatibility,
+  readProfileLegacyPlugins, readProfileVersionExemptions, setProfileLegacyPlugins, setProfileVersionExemption,
+  validatePluginVersionExemption,
 } from '../src/profile-compatibility.ts'
 
 const runtime = getDshRuntimeVersion()
@@ -72,7 +73,7 @@ it('accepts an empty permission list as authorizing nothing', () => {
   const dir = profileFixture()
   write(dir, { 'plugin@1.2.3': [] })
   expect(readProfileVersionExemptions(dir)).toEqual({ 'plugin@1.2.3': [] })
-  expect(readProfileCompatibility(dir)).toEqual({ exemptions: { 'plugin@1.2.3': [] }, warnings: [], rewritable: true })
+  expect(readProfileCompatibility(dir)).toEqual({ exemptions: { 'plugin@1.2.3': [] }, allowIncompatible: false, warnings: [], rewritable: true })
 })
 
 it.each(['1.2.3', '1.2.3-alpha.1', '1.2.3+build.7', '1.2.3-alpha+build'])('accepts exact version %s', (version) => {
@@ -129,4 +130,40 @@ it('still revokes an accepted grant while another record is rejected', async () 
   await setProfileVersionExemption(dir, 'plugin@1.0.0', runtime, true, true)
   write(dir, { 'plugin@1.0.0': [runtime], 'bad@1.0.0': 'not-a-list' })
   await expect(setProfileVersionExemption(dir, 'plugin@1.0.0', runtime, false, false)).rejects.toThrow(/must be repaired/)
+})
+
+it('leaves legacy plugin compatibility off without a switch file', () => {
+  const dir = profileFixture()
+  expect(readProfileLegacyPlugins(dir)).toEqual({ enabled: false, warnings: [] })
+  expect(readProfileCompatibility(dir).allowIncompatible).toBe(false)
+})
+
+it('saves the legacy plugin compatibility switch only with accepted risk', async () => {
+  const dir = profileFixture()
+  await expect(setProfileLegacyPlugins(dir, true, false)).rejects.toThrow(/crashes or data loss/)
+  expect(readProfileLegacyPlugins(dir).enabled).toBe(false)
+  await setProfileLegacyPlugins(dir, true, true)
+  expect(readProfileCompatibility(dir)).toMatchObject({ allowIncompatible: true, warnings: [] })
+  await setProfileLegacyPlugins(dir, false, false)
+  expect(JSON.parse(readFileSync(join(dir, PROFILE_LEGACY_PLUGINS_FILENAME), 'utf8'))).toEqual({ allowIncompatible: false })
+})
+
+it.each([
+  ['invalid JSON', '{', /not valid JSON/],
+  ['a non-boolean switch', JSON.stringify({ allowIncompatible: 'yes' }), /boolean allowIncompatible/],
+  ['an array', '[]', /boolean allowIncompatible/],
+])('keeps legacy plugin compatibility off and reports %s', (_label, text, problem) => {
+  const dir = profileFixture()
+  writeFileSync(join(dir, PROFILE_LEGACY_PLUGINS_FILENAME), text)
+  const read = readProfileCompatibility(dir)
+  expect(read.allowIncompatible).toBe(false)
+  // The switch file does not block exemption grants.
+  expect(read.rewritable).toBe(true)
+  expect(read.warnings.join('\n')).toMatch(problem)
+})
+
+it('keeps legacy plugin compatibility off when its file cannot be read', () => {
+  const dir = profileFixture()
+  mkdirSync(join(dir, PROFILE_LEGACY_PLUGINS_FILENAME))
+  expect(readProfileLegacyPlugins(dir)).toMatchObject({ enabled: false, warnings: [expect.stringMatching(/cannot be read/)] })
 })

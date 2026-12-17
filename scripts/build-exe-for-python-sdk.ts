@@ -17,6 +17,7 @@ import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { resolveLinuxNodePtyAddon, resolveWindowsNodePtyAddons } from './executable-native-pty.ts'
 import { officeSidecarArchives, runtimeNpmArchive, OFFICE_ASSET_IGNORES } from './build-exe-for-python-sdk-office.ts'
+import { SHERPA_ONNX_ASSET_IGNORES } from './build-exe-for-python-sdk-ignores.ts'
 import { syncPythonRuntimeProduct } from './build-exe-for-python-sdk-resources.ts'
 import { deduplicateStagedWorkspacePackages, materializeStagedLinks } from './build-exe-for-python-sdk-staging.ts'
 import primaryLock from './primary-runtime/lock.json' with { type: 'json' }
@@ -378,6 +379,7 @@ class SingleExeBuild {
     const sourceModules = join(root, 'node_modules').replaceAll('\\', '/')
     const patch = { bin: ENTRY_BIN, pkg: { assets: ASSET_GLOBS, ignore: [
       ...OFFICE_ASSET_IGNORES,
+      ...SHERPA_ONNX_ASSET_IGNORES,
       ...PUBLISHED_PAYLOAD_IGNORES,
       ...UNLOADED_BUNDLE_IGNORES,
       `${sourceModules}/**`, `${sourceModules}/.pnpm/**`,

@@ -18,6 +18,7 @@
   config:
     personaPrefix: >-
       You are a coding agent powered by the {{model}} model.
+    snapshot: true
 
 # Full-text session search is opt-in (the base row's `openAt: never`). This
 # restatement keeps the Web values on one ephemeral in-memory index; a
@@ -542,6 +543,18 @@
     - id: ui-agent-preset
       name: '@deepseek-ai/dsh-client-ui-agent-preset'
 
+    # Prompt presets: the settings page that edits rule stacks with a live
+    # preview, and the per-task switcher beside the mode chip. A deployment
+    # that stores no presets renders neither.
+    - id: ui-prompt-preset
+      name: '@deepseek-ai/dsh-client-ui-prompt-preset'
+
+    # Context injections: the settings page that switches off or rewrites the
+    # notices and runtime-context sections injected into model requests. It
+    # renders only while the Host serves the `context-injections` namespace.
+    - id: ui-settings-context-injections
+      name: '@deepseek-ai/dsh-client-ui-settings-context-injections'
+
     # Region-local More menus: pin or unpin plugin launchers and start a
     # plugin draft.
     - id: entry-customization
@@ -583,6 +596,10 @@
 
     - id: ui-trajectory
       name: '@deepseek-ai/dsh-client-ui-trajectory'
+
+    # The Context view and Chat editing: one store per Session stages edits that rewrite the log.
+    - id: ui-context-editor
+      name: '@deepseek-ai/dsh-client-ui-context-editor'
 
 # ── the agent plane moves behind agent presets ─────────────────────────────
 #

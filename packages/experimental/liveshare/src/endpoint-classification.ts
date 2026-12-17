@@ -93,6 +93,21 @@ export const VIEWER_ENDPOINT_CLASSES = {
   // No reader role names these, so the conservative class is owner-only. A share's method policy
   // decides whether one installed plugin's method reaches its viewers; this table only decides what
   // the core share roles grant.
+  'authorization/list': 'owner-only', // provider sign-in belongs to the share owner's credentials
+  'authorization/begin': 'owner-only', // starts a sign-in that stores owner credentials
+  'authorization/answer': 'owner-only', // answers the owner's sign-in prompt
+  'authorization/decline': 'owner-only', // declines the owner's sign-in prompt
+  'authorization/cancel': 'owner-only', // cancels the owner's sign-in
+  'promptPresets/list': 'owner-only', // the owner's system-prompt presets
+  'promptPresets/create': 'owner-only', // writes an owner preset
+  'promptPresets/update': 'owner-only', // writes an owner preset
+  'promptPresets/deletePreset': 'owner-only', // deletes an owner preset
+  'promptPresets/setDefault': 'owner-only', // changes the owner's default preset
+  'promptPresets/select': 'owner-only', // changes the preset a Session runs
+  'promptPresets/preview': 'owner-only', // renders an owner preset against a Session
+  'session/context': 'owner-only', // may activate a cold Session to read its model context
+  'session/rewrite': 'owner-only', // destructively replaces a Session log
+  'session/resume': 'owner-only', // starts a model request on the owner's Session
   'account/cancelSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getBalance': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getProfile': 'owner-only', // owner account and sign-in; the served page never reads it
@@ -109,6 +124,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'account/watchExpiry': 'owner-only', // owner account and sign-in; the served page never reads it
   'commands/execute': 'owner-only', // owner executes a slash command
   'job/kill': 'owner-only', // owner background jobs
+  'job/background': 'owner-only', // owner foreground commands moved to the background
   'session/create': 'owner-only', // owner creates a Session
   'models/initializeDefaultModel': 'owner-only', // owner initializes the deployment default model
   'desktopFiles/open': 'owner-only', // owner opens or reveals a Host path on the desktop
@@ -157,6 +173,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'workspaceFiles/search': 'owner-only', // owner Workspace file access
   'workspaceFiles/stat': 'owner-only', // absolute paths reach files outside the Workspace, so no share offers it
   'pluginManager/cancelInstall': 'owner-only', // owner plugin management
+  'pluginManager/getLegacyPlugins': 'owner-only', // owner plugin management
   'pluginManager/inspect': 'owner-only', // owner plugin management
   'pluginManager/installBundle': 'owner-only', // owner plugin management
   'pluginManager/listBundles': 'owner-only', // owner plugin management
@@ -167,6 +184,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'pluginManager/registries': 'owner-only', // owner plugin management
   'pluginManager/removeBundle': 'owner-only', // owner plugin management
   'pluginManager/setBundleEnabled': 'owner-only', // owner plugin management
+  'pluginManager/setLegacyPlugins': 'owner-only', // owner plugin management
   'pluginManager/setPluginEnabled': 'owner-only', // owner plugin management
   'pluginManager/setVersionExemption': 'owner-only', // owner plugin management
   'pluginManager/updateBundle': 'owner-only', // owner plugin management

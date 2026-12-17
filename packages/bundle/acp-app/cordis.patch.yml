@@ -4,6 +4,7 @@
   config:
     personaPrefix: >-
       You are a coding agent powered by the {{model}} model.
+    snapshot: true
 
 - id: session-title-llm
   disabled: true
