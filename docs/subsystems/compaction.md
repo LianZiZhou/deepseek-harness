@@ -218,6 +218,32 @@ Deterministic head/middle/tail pruning for current tool-result surface nodes.
 
 ```ts cordis-catalog
 /**
+ * Record a tool call ID whose output was explicitly withdrawn (`withdrawn_by_tool`).
+ * @param sessionId - the Session that owns the tool call.
+ * @param callId - the withdrawn tool call.
+ */
+withdrawToolResult(sessionId: SessionId, callId: ToolCallId): void
+
+/**
+ * Project wire-time request messages non-destructively using the session's
+ * observed idle duration and withdrawn tool calls (#15).
+ * @param sessionId - the Session whose idle time and withdrawn calls apply.
+ * @param messages - the request messages to project; they are not mutated.
+ * @param options - cut thresholds plus optional `now` and `idleSeconds` overrides.
+ * @returns the projected messages with cut counts and cause.
+ */
+projectWireMessages( sessionId: SessionId, messages: readonly RequestMessage[], options: WireToolResultCutConfig & { now?: number; idleSeconds?: number } = {}, ): WireCutProjection
+
+/**
+ * Install an `llm/stream` wire-time middleware on `ctx` that applies
+ * non-destructive old tool-result cuts before main conversation requests hit
+ * the adapter, without mutating the durable `Session` log.
+ * @param config - cut thresholds plus an optional clock.
+ * @returns a disposer removing the middleware.
+ */
+installWireCut( config: WireToolResultCutConfig & { now?: () => number } = {}, ): () => void
+
+/**
  * Measure text content in Unicode code points; non-text blocks cost zero.
  * @param blocks - tool-result content to measure.
  * @returns total Unicode code points across text blocks.
@@ -248,7 +274,7 @@ pruneContent(blocks: readonly ContentBlock[]): ContentBlock[] | null
 pruneSession(session: Session): PruneResult
 ```
 
-Types: [ContentBlock](llm-streaming.md) · [Session](session.md)
+Types: [ContentBlock](llm-streaming.md) · [RequestMessage](llm-streaming.md) · [Session](session.md) · [SessionId](core.md) · [ToolCallId](core.md)
 
 Source: [`packages/compaction/compaction-tool-result-pruner/src/index.ts`](../../packages/compaction/compaction-tool-result-pruner/src/index.ts)
 

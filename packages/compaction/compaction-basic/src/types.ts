@@ -48,6 +48,20 @@ export interface BasicCompactionConfig extends CompactionPolicyConfig {
   modelPolicies?: ModelCompactPolicyConfig[]
   /** Enable automatic step-boundary pressure and overflow-recovery listeners. Defaults to `true`. */
   auto?: boolean
+  /** Max consecutive automatic compaction failures before tripping the breaker (`0` disables). Defaults to `3`. */
+  maxConsecutiveFailures?: number
+  /** Turn gap below which back-to-back compactions count as rapid refills. Defaults to `3`. */
+  rapidRefillTurnWindow?: number
+  /** Max consecutive rapid refills before tripping the thrash breaker (`0` disables). Defaults to `3`. */
+  maxRapidRefills?: number
+  /** Enable background multi-trigger summary precomputation ahead of blocking threshold. Defaults to `false`. */
+  enablePrecompute?: boolean
+  /** Context window fraction at which background precomputation triggers. Defaults to `0.7`. */
+  precomputeThresholdRatio?: number
+  /** Idle delay (ms) before triggering idle precomputation. Defaults to `30000`. */
+  idlePrecomputeDelayMs?: number
+  /** Delay (ms) before triggering prompt-cache-expiry precomputation. Defaults to `300000`. */
+  cacheExpiryPrecomputeMs?: number
 }
 
 /** Exactly one validated retention form. */
@@ -70,6 +84,13 @@ interface ResolvedPolicyFields {
 export type ResolvedConfig = ResolvedPolicyFields & ResolvedRetention & {
   readonly modelPolicies: readonly Readonly<ModelCompactPolicyConfig>[]
   readonly auto: boolean
+  readonly maxConsecutiveFailures: number
+  readonly rapidRefillTurnWindow: number
+  readonly maxRapidRefills: number
+  readonly enablePrecompute: boolean
+  readonly precomputeThresholdRatio: number
+  readonly idlePrecomputeDelayMs: number
+  readonly cacheExpiryPrecomputeMs: number
 }
 
 /** Fully merged policy for one routed conversation target, before capacity scaling. */

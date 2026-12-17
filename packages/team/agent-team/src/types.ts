@@ -129,8 +129,18 @@ export interface TeamMessageSource {
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'team-message': TeamMessageSource
+    /** Corrective feedback injected when a Team completion/idle gate blocks stopping (#13). */
+    'team-gate-feedback': { kind: 'team-gate-feedback'; gate: 'task-completed' | 'teammate-idle'; bounce: number }
   }
 }
+
+/** Maximum consecutive times Team turn-stopping gates may bounce an agent back to work (#13). */
+export const TEAM_STOP_HOOK_BLOCK_CAP = 8
+
+/** Decision returned by blocking Team task/idle completion gates (#13). */
+export type TeamGateDecision =
+  | { readonly kind: 'allow' }
+  | { readonly kind: 'block'; readonly reason: string }
 
 /** Team-service defaults and deployment limits. */
 export interface Config {

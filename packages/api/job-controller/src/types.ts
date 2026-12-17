@@ -38,6 +38,20 @@ export interface JobKillValue {
   readonly outcome: 'requested' | 'already-finished'
 }
 
+/** Request to move a Session's foreground commands to the background. */
+export interface JobBackgroundRequest {
+  /** Session whose job list carries the jobs. */
+  readonly sessionId: SessionId
+  /** One job to detach; omitted detaches every job a tool call of the Session is waiting on. */
+  readonly jobId?: JobId
+}
+
+/** Result of a background request. */
+export interface JobBackgroundValue {
+  /** Ids of the jobs whose waiting tool call was asked to return while the job keeps running. */
+  readonly detached: readonly JobId[]
+}
+
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** The session's job list no longer carries a killable row under that id. */

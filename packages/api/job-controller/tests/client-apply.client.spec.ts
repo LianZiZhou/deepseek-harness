@@ -14,12 +14,19 @@ afterEach(async () => {
 })
 
 /** Mount the client half over a captured `remote.job` namespace and a real Gateway stream carrier. */
-async function mount(): Promise<{ ctx: Context; observeCalls: unknown[]; rowsCalls: unknown[]; killCalls: unknown[] }> {
+async function mount(): Promise<{
+  ctx: Context
+  observeCalls: unknown[]
+  rowsCalls: unknown[]
+  killCalls: unknown[]
+  backgroundCalls: unknown[]
+}> {
   const ctx = new Context()
   contexts.add(ctx)
   const observeCalls: unknown[] = []
   const rowsCalls: unknown[] = []
   const killCalls: unknown[] = []
+  const backgroundCalls: unknown[] = []
   const connection: ConnectionHandle = {
     interactions: 'answer',
     openWebSocket: () => { throw new Error('unexpected WebSocket') },
@@ -45,6 +52,10 @@ async function mount(): Promise<{ ctx: Context; observeCalls: unknown[]; rowsCal
       killCalls.push(request)
       return { ok: true as const, value: { outcome: 'requested' as const } }
     },
+    background: async (request: unknown) => {
+      backgroundCalls.push(request)
+      return { ok: true as const, value: { detached: [] } }
+    },
   }
   ctx.reflect.provide('remote', {
     $stream: <Item>(options: RemoteStreamOptions<Item>) => new RemoteStream(connection, options),
@@ -52,7 +63,7 @@ async function mount(): Promise<{ ctx: Context; observeCalls: unknown[]; rowsCal
   })
   ctx.reflect.provide('remote.job', job)
   await ctx.plugin(JobClient)
-  return { ctx, observeCalls, rowsCalls, killCalls }
+  return { ctx, observeCalls, rowsCalls, killCalls, backgroundCalls }
 }
 
 async function flush(): Promise<void> {
@@ -84,4 +95,10 @@ describe('Job Controller Client apply', () => {
       .resolves.toEqual({ ok: true, value: { outcome: 'requested' } })
     expect(killCalls).toEqual([{ sessionId: 'session-1', jobId: 'bash-1' }])
   })
+  it('forwards a background request to the job namespace with the Session', async () => {
+    const { ctx, backgroundCalls } = await mount()
+    await expect(ctx.jobs.background('session-1' as SessionId)).resolves.toEqual({ ok: true, value: { detached: [] } })
+    expect(backgroundCalls).toEqual([{ sessionId: 'session-1' }])
+  })
+
 })

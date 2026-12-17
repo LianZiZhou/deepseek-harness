@@ -1,7 +1,8 @@
 /**
  * Host job Remote owner: streams the background-job roster one session can
  * see and one job's retained output to browsers over the generated `job`
- * namespace, and stops a job on a human's behalf. The streams are
+ * namespace, and stops a job or moves a foreground command to the
+ * background on a human's behalf. The streams are
  * projections of `ctx.jobs`; the model's consuming cursor and notice state
  * never observe them, and a human kill is not the model's own, so the
  * completion notice still reaches the owning agent.
@@ -14,7 +15,7 @@ import type {} from '@deepseek-ai/dsh-jobs'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { observeJobOutput } from './observe.ts'
 import { streamJobRows } from './rows.ts'
-import type { JobKillRequest, JobKillValue, JobFollowFrame, JobFollowRequest, JobListFrame, JobListRequest } from './types.ts'
+import type { JobBackgroundRequest, JobBackgroundValue, JobView, JobKillRequest, JobKillValue, JobFollowFrame, JobFollowRequest, JobListFrame, JobListRequest } from './types.ts'
 
 export type * from './types.ts'
 
@@ -127,6 +128,34 @@ export class JobController extends TypertRemoteService {
     // contract (job state unchanged) instead of masquerading as job-not-found.
     const outcome = jobs.kill(request.jobId, request.sessionId, 'cancelled by the user')
     return { outcome }
+  }
+
+  /**
+   * Move foreground commands to the background on a human's behalf: each
+   * selected job keeps running, and the tool call waiting on it returns at
+   * once with the output so far, so the Agent continues its Turn. Only jobs
+   * owned by the request's Session and still awaited by a tool call are
+   * detached; others are skipped without error.
+   * @param request - Session whose job list carries the jobs, and an optional single job id.
+   * @returns the ids of the detached jobs, empty when nothing was waiting.
+   */
+  @Remote('background')
+  background(request: JobBackgroundRequest): JobBackgroundValue {
+    const jobs = this.ctx.jobs
+    let candidates: readonly JobView['id'][]
+    if (request.jobId === undefined) {
+      candidates = jobs.list(request.sessionId).filter(job => job.owner === request.sessionId).map(job => job.id)
+    } else {
+      try {
+        jobs.get(request.jobId, request.sessionId)
+      } catch (error) {
+        throw new RemoteError('job/not-found', String(error), { sessionId: request.sessionId, jobId: request.jobId })
+      }
+      candidates = [request.jobId]
+    }
+    const detached = candidates.filter(id =>
+      jobs.hasForegroundWaiter(id) && jobs.requestBackground(id, request.sessionId, 'user') === 'requested')
+    return { detached }
   }
 }
 

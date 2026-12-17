@@ -1,6 +1,7 @@
 /**
- * Job Controller client half: installs `ctx.jobs` (rosters, observations, and
- * the human kill) over the generated `job` Remote namespace. The plugin resolves both Remote faces it drives while its
+ * Job Controller client half: installs `ctx.jobs` (rosters, observations, the
+ * human kill, and moving foreground commands to the background) over the
+ * generated `job` Remote namespace. The plugin resolves both Remote faces it drives while its
  * own context is current, because stream (re)opens run on caller stacks — a
  * React event, a carrier retry — whose dynamic context has not declared
  * `remote.job`.
@@ -18,7 +19,8 @@ export type { JobsSnapshot, ObservedJob } from './model.ts'
 // declaration emit drops the value import above.
 export type { IJobs } from './service.ts'
 export type {
-  JobChunk, JobKillRequest, JobKillValue, JobFollowFrame, JobFollowRequest, JobListFrame, JobListRequest, JobView,
+  JobBackgroundRequest, JobBackgroundValue, JobChunk, JobKillRequest, JobKillValue, JobFollowFrame, JobFollowRequest,
+  JobListFrame, JobListRequest, JobView,
 } from '../types.ts'
 
 /** Required Client Remote services. */

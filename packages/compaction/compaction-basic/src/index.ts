@@ -19,6 +19,7 @@ import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import type {} from '@deepseek-ai/dsh-compaction-tool-result-pruner'
 import { answeredRouteProjectionDefinition } from './answered-route.ts'
 import type { AnsweredRoute } from './answered-route.ts'
+import { CompactionCircuitBreaker } from './breakers.ts'
 import {
   resolveCompactSpec,
   resolveConfig,
@@ -26,9 +27,15 @@ import {
   TargetPressureConfigError,
 } from './config.ts'
 import {
+  CompactionPrecomputer,
+  type PrecomputeTrigger,
+} from './precompute.ts'
+import {
   assertNoActiveCompaction,
+  buildSummarizationInput,
   compactSurfaceRegion,
   selectCompactableRange,
+  validateSurfaceRegion,
 } from './region.ts'
 import { summarizeWithLlm } from './summarizer.ts'
 import type { SummarizationInput, SummaryResult, SummaryRoute } from './summarizer.ts'
@@ -47,6 +54,15 @@ export type {
   ResolvedRetention,
   ResolvedTargetPolicy,
 } from './types.ts'
+export type {
+  BreakerDecision,
+  CompactionBreakerOptions,
+  SessionBreakerState,
+} from './breakers.ts'
+export type {
+  PrecomputeSnapshot,
+  PrecomputeTrigger,
+} from './precompute.ts'
 
 /** Detach a route that names both provider and model; any other value is no route. */
 function completeRoute(route: { provider?: string; model?: string } | undefined): SummaryRoute | undefined {
@@ -149,21 +165,43 @@ export class BasicCompactionEngine extends CompactionEngine {
     maxOverflowRetries: maxOverflowRetriesSchema,
     modelPolicies: z.array(modelPolicy),
     auto: z.boolean(),
+    maxConsecutiveFailures: z.number().step(1).min(0),
+    rapidRefillTurnWindow: z.number().step(1).min(1),
+    maxRapidRefills: z.number().step(1).min(0),
+    enablePrecompute: z.boolean(),
+    precomputeThresholdRatio: z.number(),
+    idlePrecomputeDelayMs: z.number().step(1).min(0),
+    cacheExpiryPrecomputeMs: z.number().step(1).min(0),
   })
 
   /** Resolved and validated compaction configuration. */
   readonly config: ResolvedConfig
+  /** Per-session consecutive-failure and rapid-refill circuit breakers (#14). */
+  readonly breakers: CompactionCircuitBreaker
+  /** Per-session non-blocking background summary precomputer (#14). */
+  readonly precomputer: CompactionPrecomputer
 
   private readonly warnedPressureConfigTargets = new Set<string>()
   private readonly overflowRetries = new WeakMap<Agent, number>()
   private readonly overflowAgents = new WeakMap<Session, Agent>()
+  private readonly precomputeTimers = new Map<Session, Set<ReturnType<typeof setTimeout>>>()
   /** Registered at construction; `summarize()` awaits it, so no read precedes readiness. */
   private readonly answeredRoute: Promise<ProjectionHandle<AnsweredRoute>>
 
   constructor(ctx: Context, config: BasicCompactionConfig = {}) {
     super(ctx)
     this.config = resolveConfig(config)
+    this.breakers = new CompactionCircuitBreaker({
+      maxConsecutiveFailures: this.config.maxConsecutiveFailures,
+      rapidRefillTurnWindow: this.config.rapidRefillTurnWindow,
+      maxRapidRefills: this.config.maxRapidRefills,
+    })
+    this.precomputer = new CompactionPrecomputer()
     this.answeredRoute = this.ctx.sessionProjections.register(answeredRouteProjectionDefinition)
+    this.ctx.effect(() => () => {
+      this.clearAllPrecomputeTimers()
+      this.precomputer.abortAll()
+    }, 'compaction-basic precompute cleanup')
     if (this.config.auto) this._registerAutomaticCompaction()
   }
 
@@ -193,6 +231,8 @@ export class BasicCompactionEngine extends CompactionEngine {
       next,
     ): Promise<PreStepDecision> => {
       if (signal.aborted) return next()
+      this.overflowAgents.set(agent.session, agent)
+      this.clearPrecomputeTimers(agent.session)
       const switched = switchedHeader(agent.session.requestHeader(), modelSelection)
       if (switched !== undefined) {
         // The step's route is fixed here, and the claimed input is still
@@ -227,14 +267,45 @@ export class BasicCompactionEngine extends CompactionEngine {
       return next()
     })
     ctx.on('agent/status', ({ agent, status }) => {
-      if (status === 'idle') this.overflowRetries.delete(agent)
+      this.overflowAgents.set(agent.session, agent)
+      if (status === 'idle') {
+        this.overflowRetries.delete(agent)
+        if (this.config.enablePrecompute) {
+          this.armIdlePrecomputeTimers(agent)
+        }
+      } else {
+        this.clearPrecomputeTimers(agent.session)
+      }
     })
-    // A successful response starts a fresh overflow-recovery sequence even
-    // when tool calls continue the same turn into another request.
+    ctx.on('agent/disposed', ({ agent }) => {
+      this.clearPrecomputeTimers(agent.session)
+      this.precomputer.invalidate(agent.session, 'agent disposed')
+    })
+    // Track turn cadence for rapid-refill breaker, reset overflow retries on
+    // successful responses, invalidate precompute on compaction, and trigger
+    // non-blocking background precomputation when enabled.
     ctx.on('session/event', (session, event) => {
-      if (event.type !== 'assistant/message') return
+      if (event.type === 'turn/start') {
+        this.breakers.observeTurn(session, event.data.turn)
+        return
+      }
+      if (event.type === 'compaction/summary') {
+        this.precomputer.invalidate(session, 'compaction committed')
+        return
+      }
       const agent = this.overflowAgents.get(session)
-      if (agent !== undefined) this.overflowRetries.delete(agent)
+      if (event.type === 'assistant/message') {
+        if (agent !== undefined) {
+          this.overflowRetries.delete(agent)
+          if (this.config.enablePrecompute) {
+            void this.maybeSchedulePrecompute(agent, 'api_response')
+          }
+        }
+        return
+      }
+      if (event.type === 'turn/end' && agent !== undefined && this.config.enablePrecompute) {
+        void this.maybeSchedulePrecompute(agent, 'after_turn')
+      }
     })
 
     ctx.on('agent/request-error', async (
@@ -285,6 +356,84 @@ export class BasicCompactionEngine extends CompactionEngine {
   }
 
   /**
+   * Evaluate whether the session has crossed `precomputeThresholdRatio` and, if
+   * so, launch non-blocking background summarization for the next compactable
+   * span. Never mutates the Session or throws to callers.
+   */
+  async maybeSchedulePrecompute(agent: Agent, trigger: PrecomputeTrigger): Promise<boolean> {
+    if (!this.config.enablePrecompute) return false
+    if (!this.breakers.canAttempt(agent.session, 'precompute').allowed) return false
+    const header = agent.session.requestHeader()
+    if (header === undefined || routedTarget(agent.session) === undefined) return false
+    try {
+      const target = header.config
+      const policy = resolveTargetPolicy(this.config, target)
+      const info = await this.ctx.llm.resolveModelInfo(target.provider, target.model)
+      if (info.context === undefined) return false
+      assertNoActiveCompaction(agent.session, 'precompute compaction')
+      const spec = resolveCompactSpec(
+        policy,
+        info.context.contextWindow,
+        reservedCompletionTokens(header, info.defaultMaxTokens),
+      )
+      const effectiveWindow = Math.max(1, info.context.contextWindow - reservedCompletionTokens(header, info.defaultMaxTokens))
+      const precomputeThreshold = Math.min(
+        spec.thresholdTokens,
+        Math.floor(effectiveWindow * this.config.precomputeThresholdRatio),
+      )
+      const measurement = this.ctx.tokenMeter.measure(agent.session, header)
+      if (measurement.totalTokens < precomputeThreshold) return false
+      const range = selectCompactableRange(agent.session, measurement, spec.retainTokens)
+      if (range === null) return false
+      const selection = validateSurfaceRegion(agent.session, range.start, range.end)
+      const input = buildSummarizationInput(agent.session, selection.shadowedSeqs)
+      return this.precomputer.schedule(
+        agent.session,
+        range.start,
+        range.end,
+        trigger,
+        sig => this.summarize(input, agent, sig),
+      )
+    } catch {
+      return false
+    }
+  }
+
+  private armIdlePrecomputeTimers(agent: Agent): void {
+    const session = agent.session
+    this.clearPrecomputeTimers(session)
+    const timers = new Set<ReturnType<typeof setTimeout>>()
+    this.precomputeTimers.set(session, timers)
+    const addTimer = (delayMs: number, trigger: PrecomputeTrigger): void => {
+      if (delayMs <= 0) return
+      const handle = setTimeout(() => {
+        timers.delete(handle)
+        if (agent.status === 'idle') {
+          void this.maybeSchedulePrecompute(agent, trigger)
+        }
+      }, delayMs)
+      handle.unref?.()
+      timers.add(handle)
+    }
+    addTimer(this.config.idlePrecomputeDelayMs, 'idle')
+    addTimer(this.config.cacheExpiryPrecomputeMs, 'cache_expired')
+  }
+
+  private clearPrecomputeTimers(session: Session): void {
+    const timers = this.precomputeTimers.get(session)
+    if (timers === undefined) return
+    this.precomputeTimers.delete(session)
+    for (const handle of timers) clearTimeout(handle)
+  }
+
+  private clearAllPrecomputeTimers(): void {
+    for (const timers of this.precomputeTimers.values()) {
+      for (const handle of timers) clearTimeout(handle)
+    }
+    this.precomputeTimers.clear()
+  }
+
+  /**
    * Summarize the replayed conversation region through a direct one-shot
    * `ctx.llm.stream()` call whose prefix reuses the conversation's own system
    * prompt, tools, and messages so the provider's KV cache is not invalidated.
@@ -312,8 +461,8 @@ export class BasicCompactionEngine extends CompactionEngine {
   /**
    * Compact for replayed step-boundary pressure or one provider-confirmed context
    * overflow. Both triggers price the latest durable routed request envelope;
-   * overflow bypasses the normal threshold and retained-tail policy so it can
-   * force one useful balanced reduction.
+   * overflow bypasses the normal threshold, retained-tail policy, and circuit
+   * breakers so it can force one useful balanced reduction.
    * @param agent - agent whose latest durable routed request is measured.
    * @param trigger - normal step-boundary pressure or context-overflow recovery.
    * @param signal - live turn cancellation signal forwarded to summarization.
@@ -327,14 +476,30 @@ export class BasicCompactionEngine extends CompactionEngine {
     const header = agent.session.requestHeader()
     if (header === undefined || routedTarget(agent.session) === undefined) return null
     switch (trigger) {
-      case 'pressure':
+      case 'pressure': {
+        const decision = this.breakers.canAttempt(agent.session, 'pressure')
+        if (!decision.allowed) {
+          this.ctx.logger.warn(
+            `automatic pressure compaction paused by ${decision.reason} circuit breaker `
+            + `(failures=${decision.state.consecutiveFailures}, rapidRefills=${decision.state.consecutiveRapidRefills})`,
+          )
+          return null
+        }
         return this.compactPressure(agent, header, signal, false)
+      }
       case 'context-overflow': {
         this.ctx.get('toolResultPruner')?.pruneSession(agent.session)
         const measurement = this.ctx.tokenMeter.measure(agent.session)
         const range = selectCompactableRange(agent.session, measurement, 0)
         if (range === null) return null
-        return this.compactRegion(range.start, range.end, agent, signal)
+        try {
+          const result = await this.compactRegion(range.start, range.end, agent, signal)
+          this.breakers.recordSuccess(agent.session)
+          return result
+        } catch (error: unknown) {
+          if (!signal.aborted) this.breakers.recordFailure(agent.session)
+          throw error
+        }
       }
       /* v8 ignore next -- closed-union exhaustiveness guard */
       default:
@@ -380,29 +545,40 @@ export class BasicCompactionEngine extends CompactionEngine {
     if (measurement.totalTokens < spec.thresholdTokens) return null
 
     let result: CompactionResult | null = null
-    for (let attempt = 0; attempt <= spec.compactionRetries; attempt += 1) {
-      const range = selectCompactableRange(agent.session, measurement, spec.retainTokens)
-      if (range === null) {
-        if (result === null && !requireBelowThreshold) return null
-        throw new Error(
-          'no safe compaction range can reduce context below threshold '
-          + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
-        )
+    try {
+      for (let attempt = 0; attempt <= spec.compactionRetries; attempt += 1) {
+        const range = selectCompactableRange(agent.session, measurement, spec.retainTokens)
+        if (range === null) {
+          if (result === null && !requireBelowThreshold) return null
+          throw new Error(
+            'no safe compaction range can reduce context below threshold '
+            + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
+          )
+        }
+        result = await this.compactRegion(range.start, range.end, agent, signal)
+        measurement = meter.measure(agent.session, header)
+        if (measurement.totalTokens < spec.thresholdTokens) {
+          if (!requireBelowThreshold) this.breakers.recordSuccess(agent.session)
+          return result
+        }
       }
-      result = await this.compactRegion(range.start, range.end, agent, signal)
-      measurement = meter.measure(agent.session, header)
-      if (measurement.totalTokens < spec.thresholdTokens) return result
-    }
 
-    throw new Error(
-      `compaction still above threshold after ${spec.compactionRetries + 1} compaction attempts `
-      + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
-    )
+      throw new Error(
+        `compaction still above threshold after ${spec.compactionRetries + 1} compaction attempts `
+        + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
+      )
+    } catch (error: unknown) {
+      if (!requireBelowThreshold && !signal.aborted) {
+        this.breakers.recordFailure(agent.session)
+      }
+      throw error
+    }
   }
 
   /**
    * Compact one inclusive positional range from the agent-owned surface using
-   * the effective token meter for all retention and shrink pricing.
+   * the effective token meter for all retention and shrink pricing. Reuses a
+   * matching precomputed summary when available.
    * @param start - inclusive first surface-node seq.
    * @param end - inclusive last surface-node seq.
    * @param agent - owner of the target session, used by the summarizer.
@@ -416,7 +592,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     signal?: AbortSignal,
   ): Promise<CompactionResult> {
     return compactSurfaceRegion(
-      this.regionDependencies(),
+      this.regionDependencies(start, end),
       agent.session,
       start,
       end,
@@ -451,8 +627,8 @@ export class BasicCompactionEngine extends CompactionEngine {
             0,
           )
           if (range === null) return null
-          return await compactSurfaceRegion(
-            this.regionDependencies(),
+          const committed = await compactSurfaceRegion(
+            this.regionDependencies(range.start, range.end),
             agent.session,
             range.start,
             range.end,
@@ -467,6 +643,8 @@ export class BasicCompactionEngine extends CompactionEngine {
             },
             operationSignal,
           )
+          this.breakers.reset(agent.session)
+          return committed
         } catch (error: unknown) {
           if (agentSignal.aborted && operationSignal.reason === agentSignal.reason) {
             throw new ManualCompactionError(
@@ -489,10 +667,21 @@ export class BasicCompactionEngine extends CompactionEngine {
   }
 
   /** Bind the effective token meter and dynamically dispatched summarizer hook. */
-  private regionDependencies(): Parameters<typeof compactSurfaceRegion>[0] {
+  private regionDependencies(
+    start?: SessionSeq,
+    end?: SessionSeq,
+  ): Parameters<typeof compactSurfaceRegion>[0] {
+    let consumedPrecompute = false
     return {
       meter: this.ctx.tokenMeter,
-      summarize: (input, owner, abort) => this.summarize(input, owner, abort),
+      summarize: async (input, owner, abort) => {
+        if (!consumedPrecompute && start !== undefined && end !== undefined) {
+          consumedPrecompute = true
+          const precomputed = await this.precomputer.consume(owner.session, start, end, abort)
+          if (precomputed !== null) return precomputed
+        }
+        return this.summarize(input, owner, abort)
+      },
       recover: (error, agent, sourceEventSeqs, signal) => this.ctx.waterfall('compaction/summary-error', {
         session: agent.session,
         sourceEventSeqs,

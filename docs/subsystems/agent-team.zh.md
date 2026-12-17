@@ -191,4 +191,65 @@ async updateTask(caller: Agent, request: UpdateTeamTaskRequest, signal?: AbortSi
 Types: [Agent](core.zh.md)
 
 Source: [`packages/team/agent-team/src/index.ts`](../../packages/team/agent-team/src/index.ts)
+
+<a id="agent-team-events"></a>
+
+### `agent-team/*` events
+
+<a id="agent-teamtask-completed--waterfall"></a>
+
+#### `agent-team/task-completed` — waterfall
+
+Blocking gate fired at `agent/turn-stopping` when a Team member still owns `in_progress` tasks (#13). Returning `{ kind: 'block', reason }` steers the member with corrective feedback (up to TEAM_STOP_HOOK_BLOCK_CAP times).
+
+```ts cordis-catalog
+/**
+ * Blocking gate fired at `agent/turn-stopping` when a Team member still owns
+ * `in_progress` tasks (#13). Returning `{ kind: 'block', reason }` steers the
+ * member with corrective feedback (up to {@link TEAM_STOP_HOOK_BLOCK_CAP} times).
+ * @param payload - the Team, root and stopping agents, the member's in-progress tasks, and the bounce count and limit.
+ * @mode waterfall
+ */
+'agent-team/task-completed'( this: TeamService, payload: TeamTaskCompletedPayload, next: () => Promise<TeamGateDecision>, ): Promise<TeamGateDecision>
+```
+
+Source: [`packages/team/agent-team/src/index.ts`](../../packages/team/agent-team/src/index.ts)
+
+<a id="agent-teamtask-completing--waterfall"></a>
+
+#### `agent-team/task-completing` — waterfall
+
+Blocking gate fired right before a shared task transitions from `in_progress` to `completed` (#13). Returning `{ kind: 'block', reason }` rejects the mutation with `TEAM_TASK_COMPLETION_BLOCKED` so the task remains `in_progress`.
+
+```ts cordis-catalog
+/**
+ * Blocking gate fired right before a shared task transitions from `in_progress`
+ * to `completed` (#13). Returning `{ kind: 'block', reason }` rejects the
+ * mutation with `TEAM_TASK_COMPLETION_BLOCKED` so the task remains `in_progress`.
+ * @param payload - the Team, root and calling agents, and the task about to complete.
+ * @mode waterfall
+ */
+'agent-team/task-completing'( this: TeamService, payload: TeamTaskCompletingPayload, next: () => Promise<TeamGateDecision>, ): Promise<TeamGateDecision>
+```
+
+Source: [`packages/team/agent-team/src/index.ts`](../../packages/team/agent-team/src/index.ts)
+
+<a id="agent-teamteammate-idle--waterfall"></a>
+
+#### `agent-team/teammate-idle` — waterfall
+
+Blocking gate fired at `agent/turn-stopping` when a non-root teammate is about to go idle (#13). Returning `{ kind: 'block', reason }` steers the teammate back to work (up to TEAM_STOP_HOOK_BLOCK_CAP times).
+
+```ts cordis-catalog
+/**
+ * Blocking gate fired at `agent/turn-stopping` when a non-root teammate is
+ * about to go idle (#13). Returning `{ kind: 'block', reason }` steers the
+ * teammate back to work (up to {@link TEAM_STOP_HOOK_BLOCK_CAP} times).
+ * @param payload - the Team, root agent and idling teammate, and the bounce count and limit.
+ * @mode waterfall
+ */
+'agent-team/teammate-idle'( this: TeamService, payload: TeamTeammateIdlePayload, next: () => Promise<TeamGateDecision>, ): Promise<TeamGateDecision>
+```
+
+Source: [`packages/team/agent-team/src/index.ts`](../../packages/team/agent-team/src/index.ts)
 <!-- END GENERATED cordis-surface -->

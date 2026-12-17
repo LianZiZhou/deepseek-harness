@@ -30,6 +30,9 @@ export const zh = {
   'terminal.collapseAria': '收起输出',
   'terminal.expand': '展开其余 {n} 行',
   'terminal.expandAria': '展开被折叠的 {n} 行输出',
+  'background.action': '转到后台',
+  'background.hint': '命令继续在后台运行，Agent 接着工作',
+  'background.failed': '无法转到后台',
 } as const
 
 /** English dictionary, key-identical to the Chinese source of truth. */
@@ -59,6 +62,9 @@ export const en: Record<JobKey, string> = {
   'terminal.collapseAria': 'Collapse output',
   'terminal.expand': 'Show {n} more lines',
   'terminal.expandAria': 'Expand {n} collapsed output lines',
+  'background.action': 'Run in background',
+  'background.hint': 'The command keeps running in the background while the Agent continues',
+  'background.failed': 'Could not move to background',
 }
 
 /** Key domain of the `job` namespace (zh is the source of truth). */
@@ -91,6 +97,9 @@ export const ja = {
   'terminal.collapseAria': '出力を折りたたむ',
   'terminal.expand': '残り {n} 行を表示',
   'terminal.expandAria': '折りたたまれた出力 {n} 行を展開',
+  'background.action': 'バックグラウンドで実行',
+  'background.hint': 'コマンドはバックグラウンドで実行を続け、Agent は作業を続けます',
+  'background.failed': 'バックグラウンドに移せませんでした',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -120,6 +129,9 @@ export const es = {
   'terminal.collapseAria': 'Contraer salida',
   'terminal.expand': 'Mostrar {n} más líneas',
   'terminal.expandAria': 'Expandir líneas de salida colapsadas {n}',
+  'background.action': 'Ejecutar en segundo plano',
+  'background.hint': 'El comando sigue ejecutándose en segundo plano mientras el Agent continúa',
+  'background.failed': 'No se pudo pasar a segundo plano',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -149,6 +161,9 @@ export const fr = {
   'terminal.collapseAria': 'Réduire la sortie',
   'terminal.expand': 'Afficher {n} plus de lignes',
   'terminal.expandAria': 'Développer les lignes de sortie réduites {n}',
+  'background.action': 'Exécuter en arrière-plan',
+  'background.hint': 'La commande continue en arrière-plan pendant que l’Agent poursuit',
+  'background.failed': 'Impossible de passer en arrière-plan',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -178,6 +193,9 @@ export const de = {
   'terminal.collapseAria': 'Ausgabe reduzieren',
   'terminal.expand': 'Zeige {n} weitere Zeilen',
   'terminal.expandAria': 'Erweitern Sie die minimierten Ausgabezeilen {n}',
+  'background.action': 'Im Hintergrund ausführen',
+  'background.hint': 'Der Befehl läuft im Hintergrund weiter, während der Agent fortfährt',
+  'background.failed': 'Konnte nicht in den Hintergrund verschoben werden',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -207,6 +225,9 @@ export const ru = {
   'terminal.collapseAria': 'Свернуть вывод',
   'terminal.expand': 'Показать {n} больше строк',
   'terminal.expandAria': 'Развернуть свернутые выходные строки {n}',
+  'background.action': 'Выполнять в фоне',
+  'background.hint': 'Команда продолжает работать в фоне, а Agent продолжает работу',
+  'background.failed': 'Не удалось перевести в фон',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -236,4 +257,7 @@ export const pt = {
   'terminal.collapseAria': 'Recolher saída',
   'terminal.expand': 'Mostrar mais {n} linhas',
   'terminal.expandAria': 'Expanda {n} linhas de saída recolhidas',
+  'background.action': 'Executar em segundo plano',
+  'background.hint': 'O comando continua em segundo plano enquanto o Agent prossegue',
+  'background.failed': 'Não foi possível mover para segundo plano',
 } satisfies Record<keyof typeof en, string>
