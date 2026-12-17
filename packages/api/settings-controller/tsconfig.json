@@ -34,6 +34,12 @@
     },
     {
       "path": "../../typert/protocol"
+    },
+    {
+      "path": "../../credentials/authorization"
+    },
+    {
+      "path": "../../util/crypto"
     }
   ]
 }
