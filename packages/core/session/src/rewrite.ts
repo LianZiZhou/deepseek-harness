@@ -22,13 +22,15 @@ import type {
  *   `isError`. An assistant edit drops its embedded stream, usage, and
  *   provider replay state, and updates matching `tool/call` events.
  *   A system edit drops the original section attribution and its markers.
- * - `delete`: remove one message-producing event other than the system head.
+ * - `delete`: remove one user, developer, assistant, or tool-result message,
+ *   or one appended system message other than the system head (the log's first
+ *   `system/message`).
  * - `insert-user`: add a user message immediately after `afterSeq`.
- * - `insert`: add a user message, an assistant message, or a tool result after
- *   `afterSeq`; see {@link SessionInsertMessage} for where each role lands.
- *   Inserts after the same `afterSeq` keep their edit order.
+ * - `insert`: add a user message, a system message, an assistant message, or a
+ *   tool result after `afterSeq`; see {@link SessionInsertMessage} for where
+ *   each role lands. Inserts after the same `afterSeq` keep their edit order.
  * - `move`: place one deletable message immediately before or after another
- *   message. User and developer messages may move anywhere; an assistant
+ *   message. User, developer, and system messages may move anywhere; an assistant
  *   message or tool result stays within its own turn and step, so its target
  *   must be an assistant message or tool result of that step.
  */
@@ -60,6 +62,11 @@ export interface SessionInsertResult {
  * A message an `insert` edit adds.
  *
  * - `user`: lands immediately after `afterSeq`.
+ * - `system`: lands immediately after `afterSeq` inside the enclosing turn,
+ *   numbered with the open step, else the turn's latest step, else its first
+ *   step. Its content is text only, and its source
+ *   carries an empty `sections` list, so it adds no committed system-prompt
+ *   section and starts no rebuild.
  * - `assistant`: opens a new model step of the enclosing turn, attributed to
  *   the provider and model of the nearest earlier assistant message or request
  *   header. Inside a step, the new step follows that step's `step/end`, so no
@@ -71,6 +78,7 @@ export interface SessionInsertResult {
  */
 export type SessionInsertMessage =
   | { readonly role: 'user'; readonly content: readonly ContentBlock[] }
+  | { readonly role: 'system'; readonly content: readonly ContentBlock[] }
   | { readonly role: 'assistant'; readonly content: readonly ContentBlock[]; readonly results?: readonly SessionInsertResult[] }
   | { readonly role: 'tool'; readonly toolCallId: ToolCallId; readonly content: readonly ContentBlock[]; readonly isError?: boolean }
 
@@ -178,6 +186,7 @@ export function buildRewriteLog(
     throw new SessionRewriteError(`rewrite boundary ${throughSeq} does not exist (the log holds ${events.length} events)`, 'INVALID_BOUNDARY', throughSeq)
   }
   const slots: Slot[] = events.slice(0, throughSeq + 1).map(event => ({ original: event.seq, event }))
+  const systemHead = events.find(event => event.type === 'system/message')?.seq
   let earliestChange: number = throughSeq + 1
   let renumbered = false
   const locate = (target: SessionSeqType): number => {
@@ -200,8 +209,8 @@ export function buildRewriteLog(
       case 'delete': {
         // oxlint-disable-next-line typescript/no-non-null-assertion -- index came from findIndex.
         const event = slots[index]!.event
-        if (!SURFACE_TYPES.has(event.type) || event.type === 'system/message') {
-          throw new SessionRewriteError(`event ${target} (${event.type}) cannot be deleted; only user, developer, assistant, and tool-result messages can`, 'NOT_A_MESSAGE', target)
+        if (!isRemovable(event, systemHead)) {
+          throw new SessionRewriteError(`event ${target} (${event.type}) cannot be deleted; only user, developer, assistant, tool-result, and appended non-head system messages can`, 'NOT_A_MESSAGE', target)
         }
         slots.splice(index, 1)
         renumbered = true
@@ -213,7 +222,7 @@ export function buildRewriteLog(
         renumbered = true
         break
       case 'move':
-        applyMove(slots, index, locate(edit.targetSeq), edit)
+        applyMove(slots, index, locate(edit.targetSeq), edit, systemHead)
         renumbered = true
         break
     }
@@ -234,13 +243,24 @@ export function buildRewriteLog(
   }
 }
 
+/**
+ * Whether a delete or move may take `event` out of its place. The system head
+ * and a system message that replaces a surface range, such as a compaction
+ * rebuild, stay.
+ */
+function isRemovable(event: SessionEvent, systemHead: SessionSeqType | undefined): boolean {
+  if (!SURFACE_TYPES.has(event.type)) return false
+  return event.type !== 'system/message' || (event.surfaceOp === 'append' && event.seq !== systemHead)
+}
+
 function applyMove(
   slots: Slot[], index: number, targetIndex: number, edit: Extract<SessionEditOp, { kind: 'move' }>,
+  systemHead: SessionSeqType | undefined,
 ): void {
   // oxlint-disable-next-line typescript/no-non-null-assertion -- both indexes came from findIndex.
   const moved = slots[index]!.event, target = slots[targetIndex]!.event
-  if (!SURFACE_TYPES.has(moved.type) || moved.type === 'system/message') {
-    throw new SessionRewriteError(`event ${edit.seq} (${moved.type}) cannot be moved; only user, developer, assistant, and tool-result messages can`, 'NOT_A_MESSAGE', edit.seq)
+  if (!isRemovable(moved, systemHead)) {
+    throw new SessionRewriteError(`event ${edit.seq} (${moved.type}) cannot be moved; only user, developer, assistant, tool-result, and appended non-head system messages can`, 'NOT_A_MESSAGE', edit.seq)
   }
   if (!SURFACE_TYPES.has(target.type) || index === targetIndex) {
     throw new SessionRewriteError(`event ${edit.targetSeq} (${target.type}) is not another message to move event ${edit.seq} next to`, 'NOT_A_MESSAGE', edit.targetSeq)
@@ -312,6 +332,9 @@ function insertMessage(slots: Slot[], index: number, afterSeq: SessionSeqType, m
         data: { id: id('user'), role: 'user', content: message.content, source: { kind: 'user' } },
       }))
       return
+    case 'system':
+      slots.splice(at, 0, slot(systemMessage(slots, at, afterSeq, time, id('system'), message.content)))
+      return
     case 'tool': {
       const { turn, step } = positionAt(slots, at)
       if (turn === null || step === null) {
@@ -323,6 +346,24 @@ function insertMessage(slots: Slot[], index: number, afterSeq: SessionSeqType, m
     case 'assistant':
       insertStep(slots, at, afterSeq, time, id('assistant'), message)
       return
+  }
+}
+
+/** An inserted system message, numbered with the open step, else the turn's latest or first step. */
+function systemMessage(
+  slots: readonly Slot[], at: number, afterSeq: SessionSeqType, time: number, id: MessageId, content: readonly ContentBlock[],
+): SessionEvent<'system/message'> {
+  if (content.length === 0 || content.some(block => block.type !== 'text')) {
+    throw new SessionRewriteError(`a system message inserted after event ${afterSeq} must hold only text blocks`, 'INVALID_RESULT', afterSeq)
+  }
+  const { turn, step, lastStep } = positionAt(slots, at)
+  if (turn === null) {
+    throw new SessionRewriteError(`a system message inserted after event ${afterSeq} must land inside a turn`, 'INVALID_RESULT', afterSeq)
+  }
+  const message: SystemMessage = { id, role: 'system', content, source: { kind: 'system-prompt', sections: [] } }
+  return {
+    type: 'system/message', seq: SessionSeq(0), time, surfaceOp: 'append',
+    data: { turn, step: step ?? Math.max(lastStep, 1), message },
   }
 }
 

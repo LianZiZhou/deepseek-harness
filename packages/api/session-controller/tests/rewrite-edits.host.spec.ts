@@ -72,6 +72,8 @@ describe('toEditOp', () => {
     const text = [{ type: 'text' as const, text: 'x' }]
     expect(toEditOp({ kind: 'insert', afterSeq: 1, message: { role: 'user', content: text } }, log()))
       .toEqual({ kind: 'insert', afterSeq: 1, message: { role: 'user', content: text } })
+    expect(toEditOp({ kind: 'insert', afterSeq: 1, message: { role: 'system', content: text } }, log()))
+      .toEqual({ kind: 'insert', afterSeq: 1, message: { role: 'system', content: text } })
     expect(toEditOp({
       kind: 'insert', afterSeq: 1,
       message: { role: 'assistant', content: [{ type: 'tool-call', id: 'c', name: 'bash', arguments: '{}' }], results: [{ callId: 'c', content: text, isError: true }, { callId: 'd', content: text }] },

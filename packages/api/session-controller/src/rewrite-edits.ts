@@ -84,7 +84,8 @@ function toInsertMessage(message: SessionEditInsert, afterSeq: SessionSeq): Sess
   const blocks = (content: readonly SessionEditBlock[]): ContentBlock[] => content.map(block => toContentBlock(block, [], afterSeq))
   switch (message.role) {
     case 'user':
-      return { role: 'user', content: blocks(message.content) }
+    case 'system':
+      return { role: message.role, content: blocks(message.content) }
     case 'assistant':
       return {
         role: 'assistant',
