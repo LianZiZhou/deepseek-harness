@@ -7676,6 +7676,22 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'subagent-debugger/intercept',
+    mode: 'waterfall',
+    signature: '\'subagent-debugger/intercept\'( this: Scoped<Agent>, request: SubagentDebuggerInterceptRequest, next: () => Promise<SubagentDebuggerDecision>, ): Promise<SubagentDebuggerDecision>',
+    summary: 'Hold one message between agents of a subagent tree until a browser answers.',
+    description: 'Hold one message between agents of a subagent tree until a browser answers. Return a decision to claim it or call `next()` to deliver the original message. Scope-filtered dispatch keys the carrier by the tree root Agent.',
+    parameters: [{ name: 'request', description: 'the held message and its endpoints.' }],
+  },
+  {
+    name: 'subagent/before-message',
+    mode: 'waterfall',
+    signature: '\'subagent/before-message\'( this: Scoped<SubagentRuntime>, payload: SubagentBeforeMessagePayload, next: () => Promise<SubagentMessageDecision>, ): Promise<SubagentMessageDecision>',
+    summary: 'Blocking delivery gate invoked before a message between agents of one subagent tree reaches its receiver: a child\'s initial task, a `send_message` follow-up, or a child\'s settlement notice to its creator.',
+    description: 'Blocking delivery gate invoked before a message between agents of one subagent tree reaches its receiver: a child\'s initial task, a `send_message` follow-up, or a child\'s settlement notice to its creator. Listeners return the blocks to deliver or interrupt the message; the default delivers the original blocks. A listener failure delivers the original blocks and logs a warning. Scope-filtered dispatch keys the carrier by the subagent tree root.',
+    parameters: [{ name: 'payload', description: 'message kind, direction, endpoints, blocks, and cancellation.' }],
+  },
+  {
     name: 'subagent/before-settle',
     mode: 'waterfall',
     signature: '\'subagent/before-settle\'( this: Scoped<SubagentRuntime>, payload: SubagentBeforeSettlePayload, next: () => Promise<SubagentSettleDecision>, ): Promise<SubagentSettleDecision>',
@@ -13832,6 +13848,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SubagentActivationSpec extends Omit<SubagentStartRequest, \'label\' | \'signal\'> {\n    readonly provider: string;\n    readonly label: string;\n    readonly name?: string;\n    readonly childId?: SessionId;\n    readonly signal: AbortSignal;\n    readonly delivery: \'parent\' | \'caller\';\n}',
   },
   {
+    name: 'SubagentBeforeMessagePayload',
+    declaration: 'export interface SubagentBeforeMessagePayload {\n    readonly root: Agent;\n    readonly kind: SubagentMessageKind;\n    readonly direction: SubagentMessageDirection;\n    readonly initial: boolean;\n    readonly senderSessionId: SessionId;\n    readonly senderName: string;\n    readonly targetSessionId?: SessionId;\n    readonly targetName: string;\n    readonly content: readonly ContentBlock[];\n    readonly signal: AbortSignal;\n}',
+  },
+  {
     name: 'SubagentBeforeSettlePayload',
     declaration: 'export interface SubagentBeforeSettlePayload extends SubagentRunInfo {\n    readonly child: Agent;\n    readonly result: SubagentResult;\n    readonly bounceCount: number;\n    readonly maxBounces: number;\n    readonly signal: AbortSignal;\n}',
   },
@@ -13846,6 +13866,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SubagentCatalogRow',
     declaration: 'export type SubagentCatalogRow = {\n    readonly id: SessionId;\n    readonly activity: \'running\' | \'inactive\';\n} & KnownSubagentCatalogFields;',
+  },
+  {
+    name: 'SubagentDebuggerDecision',
+    declaration: 'export type SubagentDebuggerDecision = {\n    readonly action: \'send\';\n    readonly text?: string;\n} | {\n    readonly action: \'interrupt\';\n};',
+  },
+  {
+    name: 'SubagentDebuggerDirection',
+    declaration: 'export type SubagentDebuggerDirection = \'main-to-sub\' | \'sub-to-main\';',
+  },
+  {
+    name: 'SubagentDebuggerInterceptRequest',
+    declaration: 'export interface SubagentDebuggerInterceptRequest {\n    readonly agent: Agent;\n    readonly id: string;\n    readonly kind: SubagentDebuggerKind;\n    readonly direction: SubagentDebuggerDirection;\n    readonly initial: boolean;\n    readonly senderSessionId: SessionId;\n    readonly senderName: string;\n    readonly targetSessionId?: SessionId;\n    readonly targetName: string;\n    readonly text: string;\n    readonly attachments: number;\n    readonly signal?: AbortSignal;\n}',
+  },
+  {
+    name: 'SubagentDebuggerKind',
+    declaration: 'export type SubagentDebuggerKind = \'request\' | \'response\';',
   },
   {
     name: 'SubagentDelivery',
@@ -13870,6 +13906,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SubagentMemberNames',
     declaration: 'export interface SubagentMemberNames {\n    readonly self: string;\n    readonly parent?: string;\n}',
+  },
+  {
+    name: 'SubagentMessageDecision',
+    declaration: 'export type SubagentMessageDecision = {\n    readonly kind: \'send\';\n    readonly content: readonly ContentBlock[];\n} | {\n    readonly kind: \'interrupt\';\n};',
+  },
+  {
+    name: 'SubagentMessageDirection',
+    declaration: 'export type SubagentMessageDirection = \'main-to-sub\' | \'sub-to-main\';',
+  },
+  {
+    name: 'SubagentMessageKind',
+    declaration: 'export type SubagentMessageKind = \'request\' | \'response\';',
   },
   {
     name: 'SubagentPromptReceipt',

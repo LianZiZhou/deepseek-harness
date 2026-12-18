@@ -33,6 +33,7 @@ import type {
 } from './control-types.ts'
 import {
   MAX_SUBAGENT_SETTLE_BOUNCES,
+  type SubagentBeforeMessagePayload,
   type SubagentBeforeSettlePayload,
   type SubagentCapabilities,
   type SubagentCapacity,
@@ -40,6 +41,7 @@ import {
   type SubagentActivationSpec,
   type SubagentInterruptAuthority,
   type SubagentMemberNames,
+  type SubagentMessageDecision,
   type SubagentProvider,
   type SubagentRunEndInfo,
   type SubagentRunInfo,
@@ -109,7 +111,11 @@ export type { AgentMessageSource, SubagentSettledMessageSource } from './continu
 export type * from './control-types.ts'
 export type { SubagentDescendantListEntry } from './list-children.ts'
 export type {
+  SubagentBeforeMessagePayload,
   SubagentBeforeSettlePayload,
+  SubagentMessageDecision,
+  SubagentMessageDirection,
+  SubagentMessageKind,
   SubagentRunEndInfo,
   SubagentRunInfo,
   SubagentSettleDecision,
@@ -165,6 +171,22 @@ declare module '@deepseek-ai/cordis' {
       payload: SubagentBeforeSettlePayload,
       next: () => Promise<SubagentSettleDecision>,
     ): Promise<SubagentSettleDecision>
+    /**
+     * Blocking delivery gate invoked before a message between agents of one
+     * subagent tree reaches its receiver: a child's initial task, a
+     * `send_message` follow-up, or a child's settlement notice to its creator.
+     * Listeners return the blocks to deliver or interrupt the message; the
+     * default delivers the original blocks. A listener failure delivers the
+     * original blocks and logs a warning. Scope-filtered dispatch keys the
+     * carrier by the subagent tree root.
+     * @param payload - message kind, direction, endpoints, blocks, and cancellation.
+     * @mode waterfall
+     */
+    'subagent/before-message'(
+      this: Scoped<SubagentRuntime>,
+      payload: SubagentBeforeMessagePayload,
+      next: () => Promise<SubagentMessageDecision>,
+    ): Promise<SubagentMessageDecision>
     /**
      * A published child settled. Scope-filtered dispatch uses the same subagent tree-root
      * carrier as `subagent/start`, so the lifecycle pair reaches the
@@ -231,6 +253,8 @@ export class SubagentRuntime extends TypertRemoteService {
         identityOf: session => identityProjection.stateOf(session).identity,
         catalogOf: session => subagentCatalogProjectionDefinition.wire.view(catalogProjection.stateOf(session)),
         emitLifecycle: this.emitLifecycle,
+        hasBeforeMessageListeners: root => this.hasBeforeMessageListeners(root),
+        beforeMessage: payload => this.beforeMessage(payload),
         hasBeforeSettleListeners: root => this.ctx.events.dispatch('waterfall', [scopeTarget(this, root), 'subagent/before-settle']).length > 0,
         beforeSettle: async (payload, root) => {
           if (payload.signal.aborted || payload.bounceCount >= MAX_SUBAGENT_SETTLE_BOUNCES) {
@@ -256,6 +280,81 @@ export class SubagentRuntime extends TypertRemoteService {
         if (this.manager === manager) this.manager = undefined
       }, 'subagents.managerBinding()')
     })
+  }
+
+  /**
+   * Whether any `subagent/before-message` listener matches the tree.
+   * @param root - live subagent tree root.
+   * @returns true when a delivery gate must run.
+   */
+  private hasBeforeMessageListeners(root: Agent): boolean {
+    return this.ctx.events.dispatch('waterfall', [scopeTarget(this, root), 'subagent/before-message']).length > 0
+  }
+
+  /**
+   * Run the `subagent/before-message` delivery gate. Listener failures deliver the original blocks.
+   * @param payload - message to gate.
+   * @returns the listeners' decision.
+   */
+  private async beforeMessage(payload: SubagentBeforeMessagePayload): Promise<SubagentMessageDecision> {
+    const original: SubagentMessageDecision = { kind: 'send', content: payload.content }
+    try {
+      return await this.ctx.waterfall(
+        scopeTarget(this, payload.root),
+        'subagent/before-message',
+        payload,
+        () => Promise.resolve(original),
+      )
+    } catch (error: unknown) {
+      if (!payload.signal.aborted) {
+        this.ctx.logger.warn(`subagent/before-message listener failed: ${error instanceof Error ? error.message : String(error)}`)
+      }
+      return original
+    }
+  }
+
+  /**
+   * Find the tree root whose `subagent/before-message` gate applies to a new child.
+   * @param parent - creating Agent.
+   * @returns the root when a listener matches it; undefined without listeners or when the
+   * parent has no tree, so the manager reports that failure.
+   */
+  private gateRootOf(parent: Agent): Agent | undefined {
+    let root: Agent
+    try {
+      root = this.requireManager().rootOf(parent)
+    } catch {
+      // The manager rejects a parent outside every tree with its own admission error.
+      return undefined
+    }
+    return this.hasBeforeMessageListeners(root) ? root : undefined
+  }
+
+  /**
+   * Gate a new child's initial task through `subagent/before-message`.
+   * @param spec - validated activation request.
+   * @param root - live root of the parent's tree.
+   * @returns the request carrying the task blocks to deliver.
+   * @throws {@link SubagentError} `MESSAGE_INTERRUPTED` when a listener interrupts the task.
+   */
+  private async gateInitialTask<Spec extends SubagentActivationSpec>(spec: Spec, root: Agent): Promise<Spec> {
+    const manager = this.requireManager()
+    const decision = await this.beforeMessage({
+      root,
+      kind: 'request',
+      direction: 'main-to-sub',
+      initial: true,
+      senderSessionId: spec.parent.id,
+      senderName: manager.namesOf(spec.parent).self,
+      targetName: spec.name ?? spec.label,
+      content: spec.prompt,
+      signal: spec.signal,
+    })
+    spec.signal.throwIfAborted()
+    if (decision.kind === 'interrupt') {
+      throw new SubagentError('the subagent did not start: its initial task was interrupted before delivery', 'MESSAGE_INTERRUPTED')
+    }
+    return { ...spec, prompt: [...decision.content] }
   }
 
   /** Current concurrency limit shared by all descendants in each subagent tree. */
@@ -291,10 +390,11 @@ export class SubagentRuntime extends TypertRemoteService {
   startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>
   /**
    * Establish a managed child with backend-specific execution capabilities.
-   * @param spec - task, backend, and result recipient.
+   * @param spec - task, backend, and result recipient; `subagent/before-message` may replace the task blocks.
    * @returns identities, execution result, and exact-activation disposal. A reserved
    * childId requires a local backend and guarantees an accepted messageId.
    * @throws PROVIDER_CHANGED if the selected provider is removed or replaced before dispatch.
+   * @throws MESSAGE_INTERRUPTED if a `subagent/before-message` listener interrupts the initial task.
    */
   async startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation> {
     const provider = this.expectProvider(spec.provider)
@@ -308,19 +408,23 @@ export class SubagentRuntime extends TypertRemoteService {
       throw new SubagentError('subagent creation requires the exact live parent agent', 'UNAUTHORIZED')
     }
     if (spec.outputSchema !== undefined) assertObjectJsonSchema(spec.outputSchema)
+    // Without a gate, start without an await so the child captures the parent's policies at delegation.
+    const root = this.gateRootOf(spec.parent)
+    const admitted = root === undefined ? spec : await this.gateInitialTask(spec, root)
     if (provider.continuable === true) {
-      return manager.startLocal(spec, () => {
+      return manager.startLocal(admitted, () => {
         this.assertProviderCurrent(provider)
         return provider
       })
     }
     // oxlint-disable-next-line typescript/no-non-null-assertion -- registerProvider requires start without the continuable declaration.
     const start = provider.start!.bind(provider)
-    return manager.startExternal(spec, (request) => {
+    return manager.startExternal(admitted, (request) => {
       this.assertProviderCurrent(provider)
       return start(request)
     })
   }
+
 
   /**
    * Resolve the root shared by an Agent and its other agents in its subagent tree.

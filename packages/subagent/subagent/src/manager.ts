@@ -39,6 +39,7 @@ import { ROOT_AGENT_NAME, SiblingNameReservations, agentAddress, joinAgentPath, 
 import type { SiblingNameReservation } from './names.ts'
 import type { SubagentCatalogEntry, SubagentIdentityProjection } from './projection-types.ts'
 import { MAX_SUBAGENT_SETTLE_BOUNCES, type SubagentRunId } from './types.ts'
+import type { SubagentBeforeMessagePayload, SubagentMessageDecision } from './types.ts'
 import type {
   SubagentInterruptAuthority, SubagentCapacity, SubagentProvider,
   SubagentActivationSpec, SubagentActivation, SubagentMemberNames, SubagentStartRequest, SubagentRun,
@@ -71,6 +72,10 @@ interface SubagentHost {
   catalogOf(session: Session): readonly SubagentCatalogEntry[]
   /** Publish lifecycle events through the owning service's scoped dispatcher. */
   readonly emitLifecycle: LifecycleEmitter
+  /** Whether any `subagent/before-message` listener matches `root`. */
+  hasBeforeMessageListeners(root: Agent): boolean
+  /** Run the `subagent/before-message` delivery gate; listener failures deliver the original blocks. */
+  beforeMessage(payload: SubagentBeforeMessagePayload): Promise<SubagentMessageDecision>
   /** Whether any `subagent/before-settle` listener matches `root`. */
   hasBeforeSettleListeners(root: Agent): boolean
   /** Run blocking `subagent/before-settle` completion gates before a local child settles (#13). */
@@ -600,7 +605,8 @@ export class SubagentManager {
     const root = this.rootOf(sender)
     if (sender.id === targetId) throw new SubagentError('send_message requires another agent in the subagent tree', 'UNAUTHORIZED')
     this.assertAdmitting(sender)
-    const message = createAgentMessage(sender, agentAddress(this.pathOf(sender, root), sender.id), content)
+    const delivered = await this.gateRequest(root, sender, targetId, content, options.signal)
+    const message = createAgentMessage(sender, agentAddress(this.pathOf(sender, root), sender.id), delivered)
     const activation = this.resident.get(sender.id)
     return this.deliverToMember(root, targetId, [...message.content], {
       signal: options.signal, delivery: 'steer', source: message.source,
@@ -611,6 +617,44 @@ export class SubagentManager {
         }
       },
     })
+  }
+
+  /**
+   * Gate one model-authored follow-up through `subagent/before-message`.
+   * @param root - live tree root shared by sender and target.
+   * @param sender - exact live sending member.
+   * @param targetId - receiving member's Session id.
+   * @param content - blocks the sender wrote.
+   * @param signal - sender cancellation before inbox acceptance.
+   * @returns the blocks to deliver.
+   * @throws {@link SubagentError} `MESSAGE_INTERRUPTED` when a listener interrupts the message.
+   */
+  private async gateRequest(
+    root: Agent, sender: Agent, targetId: SessionId, content: ContentBlock[], signal: AbortSignal,
+  ): Promise<ContentBlock[]> {
+    if (!this.host.hasBeforeMessageListeners(root)) return content
+    const ancestors = sender === root ? [] : this.resident.get(sender.id)?.ancestors ?? []
+    const targetName = targetId === root.id
+      ? ROOT_AGENT_NAME
+      : agentAddress(this.resident.get(targetId)?.path, targetId)
+    const decision = await this.host.beforeMessage({
+      root,
+      kind: 'request',
+      direction: ancestors.includes(targetId) ? 'sub-to-main' : 'main-to-sub',
+      initial: false,
+      senderSessionId: sender.id,
+      senderName: this.namesOf(sender).self,
+      targetSessionId: targetId,
+      targetName,
+      content,
+      signal,
+    })
+    signal.throwIfAborted()
+    if (decision.kind === 'interrupt') {
+      throw new SubagentError(`the message to agent ${targetName} was interrupted before delivery`, 'MESSAGE_INTERRUPTED')
+    }
+    this.assertAdmitting(sender)
+    return [...decision.content]
   }
 
   /** Resolve the live owner through verified creation edges without activating ancestors. */
@@ -1377,15 +1421,80 @@ export class SubagentManager {
   /** Deliver the captured execution result to the durable direct parent after cleanup. */
   private notifySettlement(activation: Activation, terminal: SubagentResult): void {
     if (!activation.accepted || activation.delivery === 'caller') return
+    const message = createSettlementMessage(
+      activation.childId, agentAddress(activation.path, activation.childId), terminal,
+      activation.kind === 'local', activation.kind === 'local' && activation.omitClosingText,
+    )
+    if (this.host.hasBeforeMessageListeners(activation.root)) {
+      void this.gateSettlement(activation, message)
+      return
+    }
+    this.deliverSettlement(activation, message)
+  }
+
+  /** Return the durable direct parent when it is live in the activation's tree. */
+  private settlementRecipient(activation: Activation): Agent | undefined {
+    const parentId = activation.ancestors.at(-1) as SessionId
+    const parent = this.ctx.agents.get(parentId)
+    if (parent === undefined || parent.ctx.fiber.state !== FiberState.ACTIVE
+      || this.rootOf(parent) !== activation.root) return undefined
+    return parent
+  }
+
+  /**
+   * Gate a settlement notice through `subagent/before-message`, then deliver
+   * the decided blocks. Settlement does not wait for the gate; the notice
+   * reaches the parent only while it stays live, and an interrupted notice
+   * is never delivered.
+   */
+  private async gateSettlement(activation: Activation, message: UserMessage): Promise<void> {
     try {
-      const parentId = activation.ancestors.at(-1) as SessionId
-      const parent = this.ctx.agents.get(parentId)
-      if (parent === undefined || parent.ctx.fiber.state !== FiberState.ACTIVE
-        || this.rootOf(parent) !== activation.root) return
-      const message = createSettlementMessage(
-        activation.childId, agentAddress(activation.path, activation.childId), terminal,
-        activation.kind === 'local', activation.kind === 'local' && activation.omitClosingText,
+      const parent = this.settlementRecipient(activation)
+      if (parent === undefined) return
+      const lifetime = new AbortController()
+      let gated = false
+      const release = parent.ctx.effect(() => () => {
+        if (!gated) lifetime.abort()
+      }, 'subagents: pending settlement gate')
+      let decision: SubagentMessageDecision
+      try {
+        decision = await this.host.beforeMessage({
+          root: activation.root,
+          kind: 'response',
+          direction: 'sub-to-main',
+          initial: false,
+          senderSessionId: activation.childId,
+          senderName: agentAddress(activation.path, activation.childId),
+          targetSessionId: parent.id,
+          targetName: this.namesOf(parent).self,
+          content: message.content,
+          signal: lifetime.signal,
+        })
+      } finally {
+        gated = true
+        await release()
+      }
+      if (lifetime.signal.aborted) return
+      if (decision.kind === 'interrupt') {
+        this.ctx.logger.info(`subagent "${activation.childId}" settlement notice was interrupted before delivery`)
+        return
+      }
+      this.deliverSettlement(activation, decision.content === message.content
+        ? message
+        : createUserMessage({ content: [...decision.content], source: message.source }))
+    } catch (error: unknown) {
+      this.ctx.logger.warn(
+        `subagent "${activation.childId}" settlement notice was not delivered to its parent: `
+        + errorChain(error),
       )
+    }
+  }
+
+  /** Deliver one settlement notice to the live direct parent. */
+  private deliverSettlement(activation: Activation, message: UserMessage): void {
+    try {
+      const parent = this.settlementRecipient(activation)
+      if (parent === undefined) return
       if (this.closingTeardownFor(parent) !== undefined) {
         parent.inject(message)
         return

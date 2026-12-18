@@ -669,6 +669,31 @@ Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/suba
 
 ### `subagent/*` events
 
+<a id="subagentbefore-message--waterfall"></a>
+
+#### `subagent/before-message` — waterfall
+
+Blocking delivery gate invoked before a message between agents of one subagent tree reaches its receiver: a child's initial task, a `send_message` follow-up, or a child's settlement notice to its creator. Listeners return the blocks to deliver or interrupt the message; the default delivers the original blocks. A listener failure delivers the original blocks and logs a warning. Scope-filtered dispatch keys the carrier by the subagent tree root.
+
+```ts cordis-catalog
+/**
+ * Blocking delivery gate invoked before a message between agents of one
+ * subagent tree reaches its receiver: a child's initial task, a
+ * `send_message` follow-up, or a child's settlement notice to its creator.
+ * Listeners return the blocks to deliver or interrupt the message; the
+ * default delivers the original blocks. A listener failure delivers the
+ * original blocks and logs a warning. Scope-filtered dispatch keys the
+ * carrier by the subagent tree root.
+ * @param payload - message kind, direction, endpoints, blocks, and cancellation.
+ * @mode waterfall
+ */
+'subagent/before-message'( this: Scoped<SubagentRuntime>, payload: SubagentBeforeMessagePayload, next: () => Promise<SubagentMessageDecision>, ): Promise<SubagentMessageDecision>
+```
+
+Types: [Scoped](scope.md)
+
+Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/subagent/src/index.ts)
+
 <a id="subagentbefore-settle--waterfall"></a>
 
 #### `subagent/before-settle` — waterfall
@@ -769,4 +794,30 @@ A provider established a published child. For in-process providers, `ctx.agents.
 Types: [Scoped](scope.md)
 
 Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/subagent/src/index.ts)
+
+<a id="subagent-debugger-events"></a>
+
+### `subagent-debugger/*` events
+
+<a id="subagent-debuggerintercept--waterfall"></a>
+
+#### `subagent-debugger/intercept` — waterfall
+
+Hold one message between agents of a subagent tree until a browser answers. Return a decision to claim it or call `next()` to deliver the original message. Scope-filtered dispatch keys the carrier by the tree root Agent.
+
+```ts cordis-catalog
+/**
+ * Hold one message between agents of a subagent tree until a browser
+ * answers. Return a decision to claim it or call `next()` to deliver the
+ * original message. Scope-filtered dispatch keys the carrier by the tree
+ * root Agent.
+ * @param request - the held message and its endpoints.
+ * @mode waterfall
+ */
+'subagent-debugger/intercept'( this: Scoped<Agent>, request: SubagentDebuggerInterceptRequest, next: () => Promise<SubagentDebuggerDecision>, ): Promise<SubagentDebuggerDecision>
+```
+
+Types: [Agent](core.md) · [Scoped](scope.md)
+
+Source: [`packages/subagent/subagent-message-debugger/src/types.ts`](../../packages/subagent/subagent-message-debugger/src/types.ts)
 <!-- END GENERATED cordis-surface -->
