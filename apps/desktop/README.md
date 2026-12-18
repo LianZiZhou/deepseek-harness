@@ -59,6 +59,8 @@ Desktop microphone access is restricted to audio requests from the primary `dsh-
 
 Press F12 (Fn+F12 on media-key keyboards), Command+Option+I on macOS, or Ctrl+Shift+I on Windows and Linux to toggle DevTools for the focused application page, including in packaged builds. The application menu shows a localized “Developer tools” command in a separate group before Hide and Quit (before Exit on Windows). Windows and Linux expose it in the titlebar application popup; their hidden native application menus register the shortcuts. macOS keeps a hidden F12 shortcut alias in its application menu. Update overlays and packaged embedded browser guests disable DevTools.
 
+A page in the application window can open an application popup with `window.open('', 'dsh-popup:<name>')`. Desktop opens such a request as a separate application window on `about:blank`, which the opening page renders into; the subagent message debugger uses it. The popup cannot open further windows or navigate. Every other `window.open` request is denied, and HTTP and HTTPS links open in the system browser.
+
 <a id="terminal-command"></a>
 
 ## Terminal command

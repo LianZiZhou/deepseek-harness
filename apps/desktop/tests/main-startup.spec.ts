@@ -1795,9 +1795,11 @@ describe('desktop main startup', () => {
     await readyForUpdate()
     const window = harness.windows[0]!
     const openWindow = window.webContents.setWindowOpenHandler.mock.calls[0]![0] as
-      (details: { url: string }) => { action: string }
+      (details: { url: string; frameName: string }) => { action: string }
     const source = 'https://example.com/source?q=reference'
-    expect(openWindow({ url: source })).toEqual({ action: 'deny' })
+    expect(openWindow({ url: source, frameName: '' })).toEqual({ action: 'deny' })
+    expect(openWindow({ url: 'about:blank', frameName: 'dsh-popup:subagent-debugger' })).toMatchObject({ action: 'allow' })
+    expect(openWindow({ url: 'about:blank', frameName: '' })).toEqual({ action: 'deny' })
     expect(harness.openExternal).toHaveBeenCalledWith(source)
     harness.openExternal.mockClear()
     const external = { preventDefault: vi.fn() }
