@@ -59,7 +59,20 @@ describe('context editor model', () => {
     const withA = stageDelete(SNAPSHOT, EMPTY_DRAFT, [4], false)
     expect(callResults(SNAPSHOT, withA, [3])).toEqual([5])
     expect(callResults(SNAPSHOT, EMPTY_DRAFT, [3, 4])).toEqual([5])
-    expect(isMovable(SNAPSHOT.bySeq[1]!)).toBe(false)
+    expect(isMovable(SNAPSHOT, SNAPSHOT.bySeq[1]!)).toBe(false)
+  })
+
+  it('lets later system messages move and delete while the system prompt stays', () => {
+    const snapshot = editSnapshot({
+      cursor: 9,
+      messages: [message(1, 'system', [text('sys')]), message(2, 'user', [text('hi')]), message(3, 'system', [text('note')])],
+    })
+    expect(snapshot.systemHead).toBe(1)
+    expect(isMovable(snapshot, snapshot.bySeq[3]!)).toBe(true)
+    expect(stageDelete(snapshot, EMPTY_DRAFT, [1, 3], false).deleted).toEqual([3])
+    expect(canMoveTo(snapshot, EMPTY_DRAFT, [3], 2)).toBe(true)
+    expect(canMoveTo(snapshot, EMPTY_DRAFT, [3], 1)).toBe(false)
+    expect(editSnapshot({ cursor: 1, messages: [message(1, 'user', [text('hi')])] }).systemHead).toBeUndefined()
   })
 
   it('stages deleting one call, removing its owner once empty', () => {
@@ -131,6 +144,7 @@ describe('context editor model', () => {
       moved: [{ seq: 5, targetSeq: 4, placement: 'before' }, { seq: 2, targetSeq: 7, placement: 'after' }],
       inserted: [
         { key: 1, afterSeq: 2, message: { kind: 'user', text: 'u' } },
+        { key: 6, afterSeq: 2, message: { kind: 'system', text: 's' } },
         { key: 2, afterSeq: 2, message: { kind: 'assistant', text: '', reasoning: 'why' } },
         { key: 3, afterSeq: 2, message: { kind: 'assistant', text: 'say', reasoning: '' } },
         { key: 4, afterSeq: 3, message: { kind: 'tool-call', id: 'c1', name: 'ls', arguments: '{}', result: 'r', isError: true } },
@@ -140,6 +154,7 @@ describe('context editor model', () => {
     expect(draftEdits(draft)).toEqual([
       { kind: 'replace-content', seq: 3, content: [{ type: 'reasoning', text: 'r' }, { type: 'tool-call', id: 'a', name: 'bash', arguments: '{}' }, { type: 'keep', index: 2 }] },
       { kind: 'insert', afterSeq: 2, message: { role: 'user', content: [{ type: 'text', text: 'u' }] } },
+      { kind: 'insert', afterSeq: 2, message: { role: 'system', content: [{ type: 'text', text: 's' }] } },
       { kind: 'insert', afterSeq: 2, message: { role: 'assistant', content: [{ type: 'reasoning', text: 'why' }] } },
       { kind: 'insert', afterSeq: 2, message: { role: 'assistant', content: [{ type: 'text', text: 'say' }] } },
       {
@@ -156,16 +171,19 @@ describe('context editor model', () => {
   })
 
   it('creates blank inserts, checks completeness, and previews them', () => {
-    const inserts: InsertDraft[] = (['user', 'assistant', 'tool-call', 'tool-result'] as const).map(kind => blankInsert(kind))
-    expect(inserts.map(insertIsComplete)).toEqual([false, false, false, false])
+    const inserts: InsertDraft[] = (['user', 'assistant', 'tool-call', 'tool-result', 'system'] as const).map(kind => blankInsert(kind))
+    expect(inserts.map(insertIsComplete)).toEqual([false, false, false, false, false])
+    expect(inserts[4]).toEqual({ kind: 'system', text: '' })
     const callInsert = inserts[2]!
     expect(callInsert.kind === 'tool-call' && callInsert.id.startsWith('call_edit_')).toBe(true)
     expect(blankInsert('tool-result', 'a')).toEqual({ kind: 'tool-result', toolCallId: 'a', text: '', isError: false })
     expect(insertIsComplete({ kind: 'user', text: 'x' })).toBe(true)
+    expect(insertIsComplete({ kind: 'system', text: 'x' })).toBe(true)
     expect(insertIsComplete({ kind: 'assistant', text: '', reasoning: 'r' })).toBe(true)
     expect(insertIsComplete({ kind: 'tool-call', id: 'i', name: 'n', arguments: '', result: '', isError: false })).toBe(true)
     expect(insertIsComplete({ kind: 'tool-result', toolCallId: 'a', text: '', isError: false })).toBe(true)
     expect(insertText({ kind: 'user', text: 'x' })).toBe('x')
+    expect(insertText({ kind: 'system', text: 's' })).toBe('s')
     expect(insertText({ kind: 'assistant', text: 't', reasoning: 'r' })).toBe('r\nt')
     expect(insertText({ kind: 'tool-call', id: 'i', name: 'n', arguments: '{}', result: 'ok', isError: false })).toBe('n({})\n→ ok')
     expect(insertText({ kind: 'tool-result', toolCallId: 'a', text: 'res', isError: false })).toBe('res')

@@ -281,12 +281,14 @@ export type SessionEditBlock =
   | { readonly type: 'keep'; readonly index: number }
 
 /**
- * A message an `insert` edit adds. An assistant message carries one result for
+ * A message an `insert` edit adds. A system message holds only text blocks and
+ * adds no system-prompt section. An assistant message carries one result for
  * each of its tool calls; a tool message answers an unanswered call of the step
  * it lands in.
  */
 export type SessionEditInsert =
   | { readonly role: 'user'; readonly content: readonly SessionEditBlock[] }
+  | { readonly role: 'system'; readonly content: readonly SessionEditBlock[] }
   | {
     readonly role: 'assistant'
     readonly content: readonly SessionEditBlock[]
@@ -304,7 +306,7 @@ export type SessionEdit =
     /** New failure flag of an edited tool result; omission keeps the original. */
     readonly isError?: boolean
   }
-  /** Remove one user, developer, assistant, or tool-result message. */
+  /** Remove one user, developer, assistant, or tool-result message, or one appended system message other than the first. */
   | { readonly kind: 'delete'; readonly seq: number }
   /** Add a user message after `afterSeq`; `keep` blocks are not accepted here. */
   | { readonly kind: 'insert-user'; readonly afterSeq: number; readonly content: readonly SessionEditBlock[] }
@@ -315,9 +317,9 @@ export type SessionEdit =
    */
   | { readonly kind: 'insert'; readonly afterSeq: number; readonly message: SessionEditInsert }
   /**
-   * Place one user, developer, assistant, or tool-result message immediately
-   * before or after another message; an assistant message or tool result stays
-   * next to a message of its own step.
+   * Place one user, developer, assistant, tool-result, or appended non-first
+   * system message immediately before or after another message; an assistant
+   * message or tool result stays next to a message of its own step.
    */
   | { readonly kind: 'move'; readonly seq: number; readonly targetSeq: number; readonly placement: 'before' | 'after' }
 

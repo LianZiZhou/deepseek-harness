@@ -498,7 +498,7 @@ function ContextRow({
   const key = rowKey(seq)
   const { draft, selected } = state
   const deleted = draft.deleted.includes(seq)
-  const movable = editMode && isMovable(message) && !deleted
+  const movable = editMode && isMovable(snapshot, message) && !deleted
   const editor = state.editor?.key === key ? state.editor : null
   const inserting = state.inserting?.key === key ? state.inserting : null
   const inserts = draft.inserted.filter(insert => insert.afterSeq === seq)

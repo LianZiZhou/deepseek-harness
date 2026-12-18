@@ -517,3 +517,88 @@ describe('buildRewriteLog inserts', () => {
     expect(result.events[3]).toMatchObject({ type: 'assistant/message', data: { message: { source: { kind: 'model', provider: 'p', model: 'm' } } } })
   })
 })
+
+describe('buildRewriteLog system messages', () => {
+  /** A turn whose first step holds the system head, a user message, an appended system note, and a reply. */
+  function systemTurn(): Session {
+    const session = sessionOf('system-notes')
+    session.append('turn/start', { turn: 1 })
+    session.append('step/start', { turn: 1, step: 1 })
+    session.append('system/message', { turn: 1, step: 1, message: createMessage({
+      role: 'system', content: [{ type: 'text', text: 'head' }],
+      source: { kind: 'system-prompt', sections: [{ name: 'head', order: 0, state: 'active', contentIndex: 0 }] },
+    }) }, { surfaceOp: 'append' })
+    session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+    session.append('system/message', { turn: 1, step: 1, message: createMessage({
+      role: 'system', content: [{ type: 'text', text: 'note' }], source: { kind: 'system-prompt', sections: [] },
+    }) }, { surfaceOp: 'append' })
+    session.append('assistant/message', {
+      turn: 1, step: 1, stream: [],
+      message: createMessage({ role: 'assistant', content: [{ type: 'text', text: 'ok' }], source: { kind: 'model', provider: 'mock', model: 'mock' } }),
+    }, { surfaceOp: 'append' })
+    session.append('step/end', { turn: 1, step: 1 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    return session
+  }
+
+  it('inserts a text system message that adds no system-prompt section', () => {
+    const log = events(toolTurn())
+    const result = rewrite(log, {
+      throughSeq: SessionSeq(log.length - 1),
+      edits: [
+        { kind: 'insert', afterSeq: SessionSeq(8), message: { role: 'system', content: [{ type: 'text', text: 'be brief' }] } },
+        { kind: 'insert', afterSeq: SessionSeq(1), message: { role: 'system', content: [{ type: 'text', text: 'first' }] } },
+      ],
+    })
+    expect(result.events[2]).toMatchObject({ type: 'system/message', surfaceOp: 'append', data: { turn: 1, step: 1, message: { content: [{ type: 'text', text: 'first' }] } } })
+    expect(result.events[10]).toMatchObject({
+      type: 'system/message', surfaceOp: 'append',
+      data: { turn: 1, step: 2, message: { role: 'system', content: [{ type: 'text', text: 'be brief' }], source: { kind: 'system-prompt', sections: [] } } },
+    })
+    expect(() => sessionOf('copy', result.events)).not.toThrow()
+  })
+
+  it('numbers a system message inserted between steps with the latest step of its turn', () => {
+    const log = events(toolTurn())
+    const result = rewrite(log, {
+      throughSeq: SessionSeq(log.length - 1),
+      edits: [{ kind: 'insert', afterSeq: SessionSeq(6), message: { role: 'system', content: [{ type: 'text', text: 'between' }] } }],
+    })
+    expect(result.events[7]).toMatchObject({ type: 'system/message', data: { turn: 1, step: 1 } })
+  })
+
+  it('rejects a system message without text, with other blocks, or outside a turn', () => {
+    const log = events(toolTurn())
+    const insert = (afterSeq: number, message: SessionInsertMessage) => () => rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'insert', afterSeq: SessionSeq(afterSeq), message }] })
+    expect(insert(1, { role: 'system', content: [] })).toThrow(expect.objectContaining({ code: 'INVALID_RESULT', seq: 1 }))
+    expect(insert(1, { role: 'system', content: [{ type: 'reasoning', text: 'x' }] })).toThrow(expect.objectContaining({ code: 'INVALID_RESULT', seq: 1 }))
+    expect(insert(10, { role: 'system', content: [{ type: 'text', text: 'x' }] })).toThrow(expect.objectContaining({ code: 'INVALID_RESULT', seq: 10 }))
+  })
+
+  it('deletes and moves an appended system message but keeps the system head in place', () => {
+    const log = events(systemTurn())
+    const edit = (op: Parameters<typeof buildRewriteLog>[2]['edits'][number]) => () => rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [op] })
+    const deleted = edit({ kind: 'delete', seq: SessionSeq(4) })()
+    expect(deleted.events.filter(event => event.type === 'system/message')).toHaveLength(1)
+    expect(() => sessionOf('copy', deleted.events)).not.toThrow()
+    const moved = edit({ kind: 'move', seq: SessionSeq(4), targetSeq: SessionSeq(3), placement: 'before' })()
+    expect(moved.events.slice(3, 5).map(event => event.type)).toEqual(['system/message', 'user/message'])
+    expect(edit({ kind: 'delete', seq: SessionSeq(2) })).toThrow(expect.objectContaining({ code: 'NOT_A_MESSAGE', seq: 2 }))
+    expect(edit({ kind: 'move', seq: SessionSeq(2), targetSeq: SessionSeq(3), placement: 'after' })).toThrow(expect.objectContaining({ code: 'NOT_A_MESSAGE', seq: 2 }))
+  })
+
+  it('keeps a system message that replaces a surface range in place', () => {
+    const session = systemTurn()
+    session.append('turn/start', { turn: 2 })
+    session.append('step/start', { turn: 2, step: 1 })
+    session.append('system/message', { turn: 2, step: 1, message: createMessage({
+      role: 'system', content: [{ type: 'text', text: 'rebuilt' }],
+      source: { kind: 'system-prompt', reset: true, sections: [{ name: 'head', order: 0, state: 'active', contentIndex: 0 }] },
+    }) }, { surfaceOp: { op: 'replace', startSeq: SessionSeq(2), endSeq: SessionSeq(2) }, sourceEventSeqs: [SessionSeq(2)] })
+    session.append('step/end', { turn: 2, step: 1 })
+    session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    const log = events(session)
+    expect(() => rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits: [{ kind: 'delete', seq: SessionSeq(10) }] }))
+      .toThrow(expect.objectContaining({ code: 'NOT_A_MESSAGE', seq: 10 }))
+  })
+})

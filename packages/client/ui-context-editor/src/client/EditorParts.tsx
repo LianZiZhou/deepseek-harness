@@ -23,6 +23,7 @@ import css from './Editor.module.css'
 export type EditorTranslate = PropsLocale<'contextEditor'>['t']
 
 const INSERT_LABEL = {
+  'system': 'insert.system',
   'user': 'insert.user',
   'assistant': 'insert.assistant',
   'tool-call': 'insert.toolCall',
@@ -371,6 +372,7 @@ function InsertFields({ message, calls, onChange, t }: {
     if (message.kind === 'tool-call' || message.kind === 'tool-result') onChange({ ...message, isError })
   }, [message, onChange])
   switch (message.kind) {
+    case 'system':
     case 'user':
       return <TextField label={t('block.text')} field="text" value={message.text} onField={setField} />
     case 'assistant':

@@ -39,17 +39,19 @@ export interface EditSnapshot {
   readonly callOwner: Readonly<Record<string, number>>
   /** Seq of the tool message that answers each tool call. */
   readonly callResult: Readonly<Record<string, number>>
+  /** Seq of the first system message, which carries the system prompt; absent when the snapshot has none. */
+  readonly systemHead?: number
 }
 
 /** Kinds of message an insert adds. A tool call is an assistant message with one call and its result. */
-export type InsertKind = 'user' | 'assistant' | 'tool-call' | 'tool-result'
+export type InsertKind = 'system' | 'user' | 'assistant' | 'tool-call' | 'tool-result'
 
 /** Insert kinds in menu order. */
-export const INSERT_KINDS: readonly InsertKind[] = ['user', 'assistant', 'tool-call', 'tool-result']
+export const INSERT_KINDS: readonly InsertKind[] = ['system', 'user', 'assistant', 'tool-call', 'tool-result']
 
 /** The fields of one message being inserted. */
 export type InsertDraft =
-  | { readonly kind: 'user'; readonly text: string }
+  | { readonly kind: 'system' | 'user'; readonly text: string }
   | { readonly kind: 'assistant'; readonly text: string; readonly reasoning: string }
   | {
     readonly kind: 'tool-call'
@@ -137,7 +139,8 @@ export function editSnapshot(value: SessionContextValue): EditSnapshot {
       if (block.kind === 'tool-call') callOwner[block.id] = message.seq
     }
   }
-  return { value, cursor: value.cursor, messages, bySeq, callOwner, callResult }
+  const systemHead = messages.find(message => message.role === 'system')?.seq
+  return { value, cursor: value.cursor, messages, bySeq, callOwner, callResult, ...systemHead === undefined ? {} : { systemHead } }
 }
 
 /**
@@ -182,13 +185,14 @@ export function draftSize(draft: EditDraft): number {
 }
 
 /**
- * Whether a message can be moved, deleted, or selected. The system prompt is
- * re-derived every step, so it stays in place.
+ * Whether a message can be moved, deleted, or selected. The system prompt, the
+ * snapshot's first system message, is re-derived every step, so it stays in place.
+ * @param snapshot - the snapshot the message belongs to.
  * @param message - the addressed message.
- * @returns true for user, developer, assistant, and tool messages.
+ * @returns true for user, developer, assistant, tool, and later system messages.
  */
-export function isMovable(message: SessionContextMessage): boolean {
-  return message.role !== 'system'
+export function isMovable(snapshot: EditSnapshot, message: SessionContextMessage): boolean {
+  return message.role !== 'system' || message.seq !== snapshot.systemHead
 }
 
 /**
@@ -223,9 +227,9 @@ const STEP_ROLES: ReadonlySet<SessionContextMessage['role']> = new Set(['assista
  */
 export function canMoveTo(snapshot: EditSnapshot, draft: EditDraft, seqs: readonly number[], targetSeq: number): boolean {
   const target = snapshot.bySeq[targetSeq]
-  if (target === undefined || !isMovable(target) || seqs.includes(targetSeq) || draft.deleted.includes(targetSeq)) return false
+  if (target === undefined || !isMovable(snapshot, target) || seqs.includes(targetSeq) || draft.deleted.includes(targetSeq)) return false
   const moved = seqs.map(seq => snapshot.bySeq[seq])
-  if (moved.some(message => message === undefined || !isMovable(message))) return false
+  if (moved.some(message => message === undefined || !isMovable(snapshot, message))) return false
   if (!moved.some(message => message !== undefined && STEP_ROLES.has(message.role))) return true
   const order = previewOrder(snapshot, draft)
   const positions = [...seqs, targetSeq].map(seq => order.indexOf(seq))
@@ -289,7 +293,7 @@ export function shiftTarget(snapshot: EditSnapshot, draft: EditDraft, seqs: read
     : order.slice(Math.max(...positions) + 1)
   const target = candidates.find((seq) => {
     const message = snapshot.bySeq[seq]
-    return message !== undefined && isMovable(message) && !draft.deleted.includes(seq)
+    return message !== undefined && isMovable(snapshot, message) && !draft.deleted.includes(seq)
   })
   return target !== undefined && canMoveTo(snapshot, draft, seqs, target) ? target : undefined
 }
@@ -325,7 +329,7 @@ function withDeleted(deleted: readonly number[], seqs: readonly number[]): numbe
 export function stageDelete(snapshot: EditSnapshot, draft: EditDraft, seqs: readonly number[], withResults: boolean): EditDraft {
   const deletable = seqs.filter((seq) => {
     const message = snapshot.bySeq[seq]
-    return message !== undefined && isMovable(message)
+    return message !== undefined && isMovable(snapshot, message)
   })
   const results = withResults ? callResults(snapshot, draft, deletable) : []
   return { ...draft, deleted: withDeleted(draft.deleted, [...deletable, ...results]) }
@@ -433,7 +437,9 @@ export function newCallId(): string {
  */
 export function blankInsert(kind: InsertKind, toolCallId = ''): InsertDraft {
   switch (kind) {
-    case 'user': return { kind, text: '' }
+    case 'system':
+    case 'user':
+      return { kind, text: '' }
     case 'assistant': return { kind, text: '', reasoning: '' }
     case 'tool-call': return { kind, id: newCallId(), name: '', arguments: '{}', result: '', isError: false }
     case 'tool-result': return { kind, toolCallId, text: '', isError: false }
@@ -447,7 +453,9 @@ export function blankInsert(kind: InsertKind, toolCallId = ''): InsertDraft {
  */
 export function insertIsComplete(message: InsertDraft): boolean {
   switch (message.kind) {
-    case 'user': return message.text.trim() !== ''
+    case 'system':
+    case 'user':
+      return message.text.trim() !== ''
     case 'assistant': return message.text.trim() !== '' || message.reasoning.trim() !== ''
     case 'tool-call': return message.name.trim() !== '' && message.id !== ''
     case 'tool-result': return message.toolCallId !== ''
@@ -461,7 +469,9 @@ export function insertIsComplete(message: InsertDraft): boolean {
  */
 export function insertText(message: InsertDraft): string {
   switch (message.kind) {
-    case 'user': return message.text
+    case 'system':
+    case 'user':
+      return message.text
     case 'assistant': return [message.reasoning, message.text].filter(text => text !== '').join('\n')
     case 'tool-call': return `${message.name}(${message.arguments})\n→ ${message.result}`
     case 'tool-result': return message.text
@@ -478,8 +488,9 @@ const text = (value: string): SessionEditBlock[] => [{ type: 'text', text: value
 export function insertEdit(insert: StagedInsert): SessionEdit {
   const { afterSeq, message } = insert
   switch (message.kind) {
+    case 'system':
     case 'user':
-      return { kind: 'insert', afterSeq, message: { role: 'user', content: text(message.text) } }
+      return { kind: 'insert', afterSeq, message: { role: message.kind, content: text(message.text) } }
     case 'assistant':
       return {
         kind: 'insert', afterSeq,

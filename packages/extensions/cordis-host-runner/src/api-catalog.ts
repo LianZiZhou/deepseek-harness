@@ -12793,7 +12793,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionEditInsert',
-    declaration: 'export type SessionEditInsert = {\n    readonly role: \'user\';\n    readonly content: readonly SessionEditBlock[];\n} | {\n    readonly role: \'assistant\';\n    readonly content: readonly SessionEditBlock[];\n    readonly results?: readonly {\n        readonly callId: string;\n        readonly content: readonly SessionEditBlock[];\n        readonly isError?: boolean;\n    }[];\n} | {\n    readonly role: \'tool\';\n    readonly toolCallId: string;\n    readonly content: readonly SessionEditBlock[];\n    readonly isError?: boolean;\n};',
+    declaration: 'export type SessionEditInsert = {\n    readonly role: \'user\';\n    readonly content: readonly SessionEditBlock[];\n} | {\n    readonly role: \'system\';\n    readonly content: readonly SessionEditBlock[];\n} | {\n    readonly role: \'assistant\';\n    readonly content: readonly SessionEditBlock[];\n    readonly results?: readonly {\n        readonly callId: string;\n        readonly content: readonly SessionEditBlock[];\n        readonly isError?: boolean;\n    }[];\n} | {\n    readonly role: \'tool\';\n    readonly toolCallId: string;\n    readonly content: readonly SessionEditBlock[];\n    readonly isError?: boolean;\n};',
   },
   {
     name: 'SessionEndInput',

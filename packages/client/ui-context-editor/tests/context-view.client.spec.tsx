@@ -479,8 +479,13 @@ describe('ContextView editing', () => {
     expect(within(row(6)).getByText(t('tag.deleted'))).toBeTruthy()
   })
 
-  it('inserts assistant, tool call, and tool result messages', async () => {
+  it('inserts system, assistant, tool call, and tool result messages', async () => {
     const { rewrite } = await editing()
+    fireEvent.click(within(row(2)).getByRole('button', { name: t('insertAfter') }))
+    fireEvent.click(screen.getByRole('menuitem', { name: t('insert.system') }))
+    fireEvent.change(within(row(2)).getByRole('textbox', { name: t('block.text') }), { target: { value: 'Answer in French.' } })
+    fireEvent.click(within(row(2)).getByRole('button', { name: t('stage') }))
+
     fireEvent.click(within(row(10)).getByRole('button', { name: t('insertAfter') }))
     fireEvent.click(screen.getByRole('menuitem', { name: t('insert.assistant') }))
     fireEvent.change(within(row(10)).getByRole('textbox', { name: t('block.text') }), { target: { value: 'sure' } })
@@ -507,6 +512,7 @@ describe('ContextView editing', () => {
     expect(within(staged).getAllByRole('listitem')).toHaveLength(2)
     expect(await applied(rewrite)).toMatchObject({
       edits: [
+        { kind: 'insert', afterSeq: 2, message: { role: 'system', content: [{ type: 'text', text: 'Answer in French.' }] } },
         { kind: 'insert', afterSeq: 10, message: { role: 'assistant', content: [{ type: 'text', text: 'sure' }] } },
         {
           kind: 'insert', afterSeq: 10,

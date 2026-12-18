@@ -75,8 +75,8 @@ function TargetFrame({ flowKey, groupPart, children, useStore, actions, useSetti
       .some(block => block.kind === 'tool-call' && block.id === target.callId)
   const replaced = rowSeqs.some(seq => draft.replaced[seq] !== undefined)
   const movedStaged = moved !== undefined && draft.moved.some(move => move.seq === moved.seq)
-  const movable = moved !== undefined && isMovable(moved) && !deleted
-  const selectable = target.kind === 'message' && isMovable(target.message) && !deleted
+  const movable = moved !== undefined && isMovable(snapshot, moved) && !deleted
+  const selectable = target.kind === 'message' && isMovable(snapshot, target.message) && !deleted
   const isSelected = target.kind === 'message' && selected.includes(target.message.seq)
   const tail = targetTail(target)
   const inserts = groupPart === 'reasoning' ? [] : draft.inserted.filter(insert => insert.afterSeq === tail)
@@ -84,7 +84,7 @@ function TargetFrame({ flowKey, groupPart, children, useStore, actions, useSetti
   const resultCount = target.kind === 'message'
     ? callResults(snapshot, draft, [target.message.seq]).length
     : target.result !== undefined && !draft.deleted.includes(target.result.seq) ? 1 : 0
-  const deletable = !deleted && (target.kind === 'call' || isMovable(target.message))
+  const deletable = !deleted && (target.kind === 'call' || isMovable(snapshot, target.message))
   const ownSeq = target.kind === 'message' ? target.message.seq : undefined
   const movedSeq = moved?.seq
   const seqsKey = rowSeqs.join(',')
