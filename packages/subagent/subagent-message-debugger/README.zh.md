@@ -1,0 +1,100 @@
+---
+description: "子代理信息调试的 Host 部分：选择拦截哪些代理间信息的设置，以及在浏览器发送、编辑或中断之前拦住每条信息的拦截点。"
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-subagent-message-debugger
+
+[English](README.md) | 中文
+
+## 概述
+
+子代理信息调试会在主代理与子代理之间的信息送达之前将其拦住，让你查看、编辑，并选择发送或中断每条信息。本包是 Host 部分：它的设置决定拦截哪些信息，它的 `subagent/before-message` 监听器会拦住每条选中的信息，直到 [ui-subagent-debugger](../../client/ui-subagent-debugger/README.zh.md) 的浏览器窗口作出回应。默认设置下不拦截任何信息。
+
+## 目录
+
+- [使用本包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [进一步探索](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## 使用本包
+
+Web 应用 bundle 以 `subagent-message-debugger` 条目挂载本包。插件页卡片上的四个开关以条目 Config 保存，决定拦截范围。信息的类型和方向都被选中时才会被拦截：
+
+| 字段 | 默认值 | 拦截 |
+|---|---|---|
+| `requests` | `false` | 请求：子代理的首条任务，以及 `send_message` 追加信息 |
+| `responses` | `false` | 响应：子代理结束时创建者收到的完成通知 |
+| `mainToSub` | `true` | 从创建者（主）发往子代理（子）的信息 |
+| `subToMain` | `true` | 从子代理（子）发往创建者（主）的信息 |
+
+被拦截的信息会等待浏览器回应。「发送」送达原始信息或编辑后的文本；编辑后的文本替换全部文本块，图片等其他块原样跟在其后。「中断发送」会停止这条信息：
+
+- 中断首条任务会让子代理启动失败并返回 `MESSAGE_INTERRUPTED`，委派的工具调用因此报错，也不会创建子 Session。
+- 中断 `send_message` 会让该工具调用以 `MESSAGE_INTERRUPTED` 失败。
+- 中断的响应不会送达；创建者不会收到子代理已结束的通知。
+
+发送方不再等待时（例如它的工具调用被取消或超时），或接收方所在的树关闭时，拦截会在没有回应的情况下结束；这条信息随后按发送方自身的取消处理。
+
+-----
+
+<a id="understand-the-implementation"></a>
+## 理解实现
+
+<details>
+<summary>实现细节——点击展开</summary>
+
+`apply` 以不自动保存的方式配置设置文档，并监听 [`ctx.subagents`](../subagent/README.zh.md) 的 `subagent/before-message` waterfall。对于选中的信息，它派发以树根 Agent 为作用域的 `subagent-debugger/intercept` waterfall，携带 Host 生成的 ID、两端信息、以空行连接的文本块，以及其他块的数量。[api-remotes](../../api/remotes/README.zh.md) 将该 waterfall 转发给已连接的浏览器，第一个回应决定结果。决定经由网络传入，因此 `parseDecision` 会校验它；无效的决定会让拦截点失败，`ctx.subagents` 随后送达原始信息并记录警告。原样放行的回应调用 `next()`；编辑或中断则直接认领这条信息。
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## 进一步探索
+
+- [subagent](../subagent/README.zh.md) — `subagent/before-message` 拦截点及其覆盖的信息。
+- [ui-subagent-debugger](../../client/ui-subagent-debugger/README.zh.md) — 回应被拦截信息的浏览器窗口。
+- [api-remotes](../../api/remotes/README.zh.md) — 转发的 Host 事件，包括 `subagent-debugger/intercept`。
+
+-----
+
+<a id="model-experience"></a>
+## 模型体验
+
+### 被拦截的信息
+
+#### 模型看到什么
+
+发送的信息按子代理运行时的方式到达接收方模型，窗口中的文本替换原有文本块，原有附件跟在其后。被中断的请求以错误码 `MESSAGE_INTERRUPTED` 的工具错误返回给发送方；被中断的初始任务意味着子代理不会启动。被中断的响应永远不会到达创建者。
+
+#### Token 影响
+
+编辑后的信息消耗新文本的 token 而不是原文的；被中断的信息只给发送方增加一条工具错误。
+
+#### KV Cache 影响
+
+除信息本身外没有影响：编辑后的信息是接收方历史末尾的新内容。
+
+## 已知限制与延期工作
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- **拦截需要等待浏览器** — 没有已连接的浏览器时，被拦截的信息会一直等待，直到有浏览器连接或发送方不再等待，因此无人值守运行前请关闭拦截。
+- **策略在拦截之后才捕获** — 被拦截的首条任务会推迟子代理的创建，因此子代理在信息发送时才捕获父代理的沙箱与审批策略，而不是在委派时。
+
+<a id="dev-note"></a>
+### 开发备注
+
+<details>
+<summary>维护者工作上下文——点击展开</summary>
+
+无。
+
+</details>

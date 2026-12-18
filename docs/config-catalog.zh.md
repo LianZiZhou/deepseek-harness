@@ -5626,6 +5626,29 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-subagent-fork-in-process -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-subagent-message-debugger -->
+<a id="deepseek-aidsh-subagent-message-debugger"></a>
+
+## `@deepseek-ai/dsh-subagent-message-debugger`
+
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/subagent/subagent-message-debugger/src/index.ts`](../packages/subagent/subagent-message-debugger/src/index.ts)
+
+```ts config-catalog
+/** Live preferences projected to the browser. */
+export interface Config {
+  /** Hold requests: initial tasks and `send_message` follow-ups. */
+  requests: Volatile<boolean>
+  /** Hold responses: a subagent's settlement notice to its creator. */
+  responses: Volatile<boolean>
+  /** Hold messages from a creator to a subagent. */
+  mainToSub: Volatile<boolean>
+  /** Hold messages from a subagent to a creator. */
+  subToMain: Volatile<boolean>
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-subagent-message-debugger -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-subagent-spawn-in-process -->
 <a id="deepseek-aidsh-subagent-spawn-in-process"></a>
 
@@ -7142,6 +7165,7 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-slot-inspector` | — | [`packages/experimental/client-ui-slot-inspector/src/index.ts`](../packages/experimental/client-ui-slot-inspector/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-slots` | — | [`packages/client/ui-slots/src/index.js`](../packages/client/ui-slots/src/index.js) |
 | `@deepseek-ai/dsh-client-ui-subagent` | — | [`packages/client/ui-subagent/src/index.ts`](../packages/client/ui-subagent/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-subagent-debugger` | — | [`packages/client/ui-subagent-debugger/src/index.ts`](../packages/client/ui-subagent-debugger/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-tool` | — | [`packages/client/ui-tool/src/index.ts`](../packages/client/ui-tool/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-user-questions` | — | [`packages/client/ui-user-questions/src/index.ts`](../packages/client/ui-user-questions/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-workspace` | — | [`packages/client/ui-workspace/src/index.ts`](../packages/client/ui-workspace/src/index.ts) |

@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/subagent/subagent-message-debugger/README.md
+/:
+  en: f9d603edfdac78dc
+  zh: fa9afc6adfd5fb1a
+/deepseek-ai-dsh-subagent-message-debugger:
+  en: 1425c721ee352427
+  zh: 4f19980742b4bad8
+/deepseek-ai-dsh-subagent-message-debugger/summary:
+  en: 18b550371fa5e69d
+  zh: 55f0db06cddeba72
+/deepseek-ai-dsh-subagent-message-debugger/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-subagent-message-debugger/use-this-package:
+  en: 61ff114e919a30a5
+  zh: 5f6e9ea34f3a7f34
+/deepseek-ai-dsh-subagent-message-debugger/understand-the-implementation:
+  en: b5cf99698a63b6a5
+  zh: 7d31f234f2e5810d
+/deepseek-ai-dsh-subagent-message-debugger/further-exploration:
+  en: 81b80a3da5d0a1b1
+  zh: 98993714e5b50b53
+/deepseek-ai-dsh-subagent-message-debugger/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-subagent-message-debugger/model-experience/held-message:
+  en: 43e16f2e3011b888
+  zh: 3b4959ece568d93b
+/deepseek-ai-dsh-subagent-message-debugger/model-experience/held-message/what-the-model-sees:
+  en: 16a9b208f0976b27
+  zh: 21cbbb770cb49b1f
+/deepseek-ai-dsh-subagent-message-debugger/model-experience/held-message/token-effect:
+  en: ce745ab4b45f00e4
+  zh: dc8a109f4e30ec54
+/deepseek-ai-dsh-subagent-message-debugger/model-experience/held-message/kv-cache-effect:
+  en: ad734ece39fba896
+  zh: b4a52f6d4c9bca37
+/deepseek-ai-dsh-subagent-message-debugger/known-limitations-and-deferred-work:
+  en: 91d8d47e30b45840
+  zh: 7d5d1e6d57b29a81
+/deepseek-ai-dsh-subagent-message-debugger/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e88aeb617ffb74ea

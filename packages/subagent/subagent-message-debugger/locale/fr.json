@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Débogueur des messages de sous-agents",
+    "description": "Retient les messages entre un agent principal et ses sous-agents pour les inspecter, les modifier, les envoyer ou les interrompre dans une fenêtre séparée."
+  }
+}

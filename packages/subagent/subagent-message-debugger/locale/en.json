@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Subagent message debugger",
+    "description": "Hold messages between a main agent and its subagents, then inspect, edit, send, or interrupt each one in a separate window."
+  }
+}

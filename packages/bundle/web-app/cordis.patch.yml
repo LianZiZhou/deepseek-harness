@@ -601,6 +601,14 @@
     - id: ui-context-editor
       name: '@deepseek-ai/dsh-client-ui-context-editor'
 
+    # Subagent message debugger: the Host half holds the messages its settings select (none by default)
+    # until the browser window sends, edits, or interrupts each one.
+    - id: subagent-message-debugger
+      name: '@deepseek-ai/dsh-subagent-message-debugger'
+
+    - id: ui-subagent-debugger
+      name: '@deepseek-ai/dsh-client-ui-subagent-debugger'
+
 # ── the agent plane moves behind agent presets ─────────────────────────────
 #
 # Every row below composes what ONE agent contributes to the host registries:

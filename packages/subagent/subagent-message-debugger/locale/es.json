@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Depurador de mensajes de subagentes",
+    "description": "Retiene los mensajes entre un agente principal y sus subagentes para inspeccionarlos, editarlos, enviarlos o interrumpirlos en una ventana aparte."
+  }
+}

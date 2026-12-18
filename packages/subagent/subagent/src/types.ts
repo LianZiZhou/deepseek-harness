@@ -154,6 +154,52 @@ export interface SubagentBeforeSettlePayload extends SubagentRunInfo {
 }
 
 /**
+ * Which way a message travels along the creation tree: `main-to-sub` goes from
+ * a creator or another non-descendant member toward a descendant, `sub-to-main`
+ * goes from a descendant toward one of its creators.
+ */
+export type SubagentMessageDirection = 'main-to-sub' | 'sub-to-main'
+
+/**
+ * What a message does: a `request` gives an agent work (an initial task or a
+ * `send_message` follow-up), a `response` is the settlement notice a creator
+ * receives when its child ends.
+ */
+export type SubagentMessageKind = 'request' | 'response'
+
+/** Payload handed to `subagent/before-message` waterfall listeners before a message between agents is delivered. */
+export interface SubagentBeforeMessagePayload {
+  /** Live root of the subagent tree the message stays in. */
+  readonly root: Agent
+  readonly kind: SubagentMessageKind
+  readonly direction: SubagentMessageDirection
+  /** The message is a new child's initial task; interrupting it fails the start. */
+  readonly initial: boolean
+  /** Session id of the sending agent. */
+  readonly senderSessionId: SessionId
+  /** Model-facing name of the sending agent. */
+  readonly senderName: string
+  /** Session id of the receiving agent; absent for an initial task, which precedes child identity. */
+  readonly targetSessionId?: SessionId
+  /** Model-facing name of the receiving agent; for an initial task, the requested name or the task label. */
+  readonly targetName: string
+  /** Message blocks the receiver would see, without the sender attribution the runtime prepends. */
+  readonly content: readonly ContentBlock[]
+  /** Aborts when the sender stops waiting or the receiving tree closes; the listener then returns any decision. */
+  readonly signal: AbortSignal
+}
+
+/**
+ * Decision returned by `subagent/before-message` listeners: deliver the given
+ * blocks in place of the original, or stop the message. A stopped request
+ * fails the sending call with `MESSAGE_INTERRUPTED`; a stopped response is
+ * never delivered to the creator.
+ */
+export type SubagentMessageDecision =
+  | { readonly kind: 'send'; readonly content: readonly ContentBlock[] }
+  | { readonly kind: 'interrupt' }
+
+/**
  * Start-time options supported by a registered backend. The manager checks
  * every requested option before preparing a local child or starting an external
  * execution. depthLimit controls maxDepth; the remaining flag names match

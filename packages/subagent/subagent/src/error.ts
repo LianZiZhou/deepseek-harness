@@ -67,6 +67,8 @@ export type SubagentErrorCode =
   | 'STRUCTURED_OUTPUT_PENDING_INPUT'
   /** The operation was cancelled by its caller. */
   | 'CANCELLED'
+  /** A `subagent/before-message` listener stopped the message before delivery. */
+  | 'MESSAGE_INTERRUPTED'
   /** A cold child cannot be restored from its persisted state. */
   | 'NOT_RESUMABLE'
   /** The child was not started as continuable and accepts no follow-up. */

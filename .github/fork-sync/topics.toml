@@ -279,6 +279,18 @@ paths = [
 ]
 
 [[topic]]
+id = "subagent-message-debugger"
+title = "Subagent message debugger: the subagent/before-message gate and its hold-and-edit window"
+paths = [
+  "packages/subagent/subagent/src/error.ts",
+  "packages/subagent/subagent/{README.md,README.zh.md}",
+  "packages/subagent/subagent/tests/before-message.spec.ts",
+  "packages/subagent/subagent-message-debugger/**",
+  "packages/subagent/{README.md,README.zh.md}",
+  "packages/client/ui-subagent-debugger/**",
+]
+
+[[topic]]
 id = "legacy-plugins"
 title = "Legacy plugin compatibility switch on the plugin manager page"
 paths = [

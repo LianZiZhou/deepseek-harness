@@ -33,6 +33,7 @@ The subagent package family lets an agent delegate a task to a child, continue t
 | [`subagent-dsh-sdk/`](subagent-dsh-sdk/README.md) | Runs an out-of-process Harness child through the TypeScript SDK | registers on `ctx.subagents` |
 | [`tool-subagent/`](tool-subagent/README.md) | Exposes delegation to the model | registers on `ctx.tools` |
 | [`tool-subagent-control/`](tool-subagent-control/README.md) | Exposes adjacent-agent messaging, interrupt, and listing to the model | registers on `ctx.tools` |
+| [`subagent-message-debugger/`](subagent-message-debugger/README.md) | Holds selected messages between agents until a browser sends, edits, or interrupts them | listens on `subagent/before-message` |
 
 -----
 

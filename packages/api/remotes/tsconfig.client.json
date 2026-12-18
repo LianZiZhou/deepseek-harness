@@ -83,6 +83,9 @@
       "path": "../../interaction/user-questions"
     },
     {
+      "path": "../../subagent/subagent-message-debugger"
+    },
+    {
       "path": "../job-controller/tsconfig.client.json"
     },
     {
