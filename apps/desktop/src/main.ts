@@ -51,6 +51,7 @@ import { pruneCrashReports, RendererConsoleTail, writeCrashReport, type CrashRep
 import { OperationJournal } from './operation-journal.ts'
 import { runOperationReportJob, type OperationReportJobResult } from './operation-report-job.ts'
 import { openWelcomeWindow } from './welcome-window.ts'
+import { appPopupResponse, confineAppPopup } from './app-popup.ts'
 import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'
 import { connectDesktopWelcome, type DesktopWelcomeBackend } from './welcome-backend.ts'
 import { DesktopUpdateJournal } from './update-journal.ts'
@@ -319,10 +320,13 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
       devTools: true,
     },
   })
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
+  window.webContents.setWindowOpenHandler((details) => {
+    const popup = appPopupResponse(details)
+    if (popup !== undefined) return popup
+    if (['http:', 'https:'].includes(new URL(details.url).protocol)) void shell.openExternal(details.url)
     return { action: 'deny' }
   })
+  window.webContents.on('did-create-window', confineAppPopup)
   if (process.platform === 'darwin' || process.platform === 'win32' || primary) {
     // Fullscreen hides native window controls; overlays drop their caption clearance.
     const sendFullscreen = (): void => {

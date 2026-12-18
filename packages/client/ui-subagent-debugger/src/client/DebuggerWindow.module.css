@@ -1,52 +1,17 @@
-/* A wide two-pane window: held messages on the left, the selected one on the right. */
+/* Fills the popup window: held messages on the left, the selected one on the right. */
 .window {
-  width: min(1040px, 100%);
-  height: min(680px, 100%);
-  gap: 0;
-  padding: 0;
-}
-
-.titleBar {
-  position: relative;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 0 44px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
-}
-
-.title {
-  margin: 0;
-  font: var(--dsw-font-s-14);
-  font-weight: 600;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
 }
 
-.close {
-  position: absolute;
-  top: 50%;
-  right: 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--dsw-radius-sm);
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  cursor: pointer;
-  transform: translateY(-50%);
-}
-
-.close:hover,
 .iconButton:hover:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.close:focus-visible,
 .iconButton:focus-visible,
 .row:focus-visible,
 .launcher:focus-visible {
@@ -97,9 +62,6 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.rowPending .rowIcon {
-  color: var(--dsw-alias-state-warn-primary);
-}
 
 .rowRoute {
   overflow: hidden;
@@ -109,11 +71,54 @@
 }
 
 .rowMeta {
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxs-12);
+}
+
+.rowMetaText {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* One color per message type, shared by the row icon and the type badge. */
+.type-task {
+  --debugger-type-color: var(--dsw-alias-state-business-primary);
+}
+
+.type-message {
+  --debugger-type-color: var(--dsw-alias-state-done-primary);
+}
+
+.type-settlement {
+  --debugger-type-color: var(--dsw-alias-state-success-primary);
+}
+
+.rowIcon.type-task,
+.rowIcon.type-message,
+.rowIcon.type-settlement {
+  color: var(--debugger-type-color);
+}
+
+.type {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 0.5px solid var(--debugger-type-color);
+  border-radius: var(--dsw-radius-sm);
+  color: var(--debugger-type-color);
+  font: var(--dsw-font-xxs-12);
+  white-space: nowrap;
+}
+
+.typeIcon {
+  flex-shrink: 0;
 }
 
 .detail {
@@ -194,26 +199,141 @@
   cursor: default;
 }
 
+.editorTools {
+  display: inline-flex;
+  gap: 2px;
+}
+
+/* Hosts the CodeMirror view and its search panel. */
 .editor {
   flex: 1;
   min-height: 0;
-  padding: 12px;
-  resize: none;
+  overflow: hidden;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 13px;
-  line-height: 1.5;
 }
 
-.editor:focus-visible {
+.editor:focus-within {
   outline: 2px solid var(--dsw-focus-ring-color);
   outline-offset: -1px;
 }
 
-.editor[readonly] {
+.editor :global(.cm-editor) {
+  height: 100%;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  font: var(--dsw-font-markdown-code-block);
+}
+
+.editor :global(.cm-editor.cm-focused) {
+  outline: none;
+}
+
+.editor :global(.cm-cursor) {
+  border-left-color: var(--dsw-alias-label-primary);
+}
+
+.editor :global(.cm-scroller) {
+  overflow: auto;
+  font: inherit;
+}
+
+.editor :global(.cm-content) {
+  padding: 12px 0;
+}
+
+.editor :global(.cm-gutters) {
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.editor :global(.cm-selectionBackground),
+.editor :global(.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground),
+.editor :global(.cm-searchMatch) {
+  background: var(--dsw-alias-bg-document-selection);
+}
+
+.editor :global(.cm-searchMatch-selected) {
+  outline: 1px solid var(--dsw-alias-state-business-primary);
+}
+
+/* The search and replace panel is a toolbar row above the text. */
+.editor :global(.cm-panels-top) {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.editor :global(.cm-panel.cm-search) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 12px;
+  font: var(--dsw-font-xxs-12);
+}
+
+.editor :global(.cm-panel.cm-search br) {
+  flex-basis: 100%;
+  height: 0;
+  content: '';
+}
+
+.editor :global(.cm-panel.cm-search) :is(input, button, label) {
+  margin: 0;
+  font: inherit;
+}
+
+.editor :global(.cm-panel.cm-search label) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.editor :global(.cm-panel.cm-search input[type='checkbox']) {
+  accent-color: var(--dsw-alias-state-business-primary);
+}
+
+.editor :global(.cm-panel.cm-search .cm-textfield) {
+  width: 220px;
+  padding: 4px 8px;
+  color: inherit;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+}
+
+.editor :global(.cm-panel.cm-search button) {
+  min-height: 24px;
+  padding: 2px 8px;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  background-image: none;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+}
+
+.editor :global(.cm-panel.cm-search button:hover) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.editor :global(.cm-panel.cm-search button[name='close']) {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  border: 0;
+  font-size: 16px;
+}
+
+.editor :global(.cm-search) :is(input, button):focus-visible {
+  outline: 1px solid var(--dsw-focus-ring-color);
+  outline-offset: -1px;
+}
+
+.editorReadOnly {
   color: var(--dsw-alias-label-secondary);
 }
 

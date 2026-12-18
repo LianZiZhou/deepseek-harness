@@ -1,5 +1,5 @@
 ---
-description: "Browser window of the subagent message debugger: held messages between agents in arrival order, each one shown for inspection and editing with Send and Interrupt, plus the Plugins page card for its settings."
+description: "Browser window of the subagent message debugger: a popup window that lists held messages between agents in arrival order, each one shown for inspection, editing with search and replace, and Send or Interrupt, plus the Plugins page card for its settings."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The subagent message debugger window shows each message between a main agent and its subagents that the [Host half](../../subagent/subagent-message-debugger/README.md) holds. Messages are listed in arrival order on the left; the selected message shows on the right, where you edit its text and choose **Send** or **Interrupt**. The window opens by itself when a message is held. The plugin's card on the Plugins page chooses which messages are held.
+The subagent message debugger window shows each message between a main agent and its subagents that the [Host half](../../subagent/subagent-message-debugger/README.md) holds. It opens as a popup window separate from the main dsh page. Messages are listed in arrival order on the left; the selected message shows on the right, where you edit its text and choose **Send** or **Interrupt**. The window opens by itself when a message is held and the browser allows it. The plugin's card on the Plugins page chooses which messages are held.
 
 ## Table of Contents
 
@@ -31,13 +31,13 @@ The **Subagent message debugger** card on the Plugins page writes the Host entry
 
 ### The window
 
-Each row on the left shows an upload icon for a request or a download icon for a response, the sender and receiver names (`lead` is the main agent), and the direction, kind, and state. Held rows show an amber icon. Selecting a row shows the message on the right:
+Each row on the left shows the message type as an icon and a colored label: **Initial task** (play icon) for a subagent's first message, **Agent message** (send icon) for a later `send_message`, and **Settlement notice** (check icon) for the notice a creator receives when its subagent ends. The row also shows the sender and receiver names (`lead` is the main agent), the direction, and the state. Selecting a row shows the message on the right:
 
-- The header repeats the endpoints and tags the direction, the kind, **Initial task** for a subagent's first message, and the state.
-- The text area holds the message text. While the message is held you can edit it; the restore button returns to the original text. Images and other non-text blocks are listed by count and sent unchanged.
+- The header repeats the endpoints and tags the message type, the direction, the kind, and the state.
+- The editor holds the message text. While the message is held you can edit it; the search button, or Ctrl+F (Command+F on macOS) in the editor, opens a search and replace bar with case, regular-expression, and whole-word options, and **Replace all**. The restore button returns to the original text. Images and other non-text blocks are listed by count and sent unchanged.
 - **Send** delivers the original or the edited text. **Interrupt** stops the message: an interrupted initial task makes the subagent fail to start, an interrupted request reaches the sender as an error, and an interrupted response never reaches the creator.
 
-After an answer the row keeps its outcome (**Sent**, **Edited and sent**, **Interrupted**, or **Sender stopped waiting** when the hold ended without an answer) and its text becomes read-only; the selection moves to the next held message. **Clear answered** removes answered rows; the window keeps the latest 200 answered rows. Closing the window keeps held messages waiting; a button in the lower-right corner shows how many are held and reopens it.
+After an answer the row keeps its outcome (**Sent**, **Edited and sent**, **Interrupted**, or **Sender stopped waiting** when the hold ended without an answer) and its text becomes read-only; the selection moves to the next held message. **Clear answered** removes answered rows; the window keeps the latest 200 answered rows. Closing the popup keeps held messages waiting; a button in the lower-right corner of the main page shows how many are held and reopens it. When the browser blocks an automatic popup, the same button asks for a click to open it. Reloading or closing the main page closes the popup.
 
 -----
 
@@ -47,7 +47,7 @@ After an answer the row keeps its outcome (**Sent**, **Edited and sent**, **Inte
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-`apply` creates one `createDebuggerStore()` handle and answers the forwarded `subagent-debugger/intercept` waterfall with `store.hold`, which appends a pending entry, opens the window, and returns a promise that `store.answer` settles with the decision. When the request's signal aborts, the entry becomes `cancelled` and the hold resolves with a pass-through decision that the Host ignores. The window registers in `shell.overlay` as a headless `Modal`; while closed, the same entry renders the launcher button. The Plugins page card registers in `plugins.item` while the `subagent-message-debugger` configuration form is served and writes fields through `ctx.configForms`.
+`apply` creates one `createDebuggerStore()` handle and answers the forwarded `subagent-debugger/intercept` waterfall with `store.hold`, which appends a pending entry, requests the window, and returns a promise that `store.answer` settles with the decision. When the request's signal aborts, the entry becomes `cancelled` and the hold resolves with a pass-through decision that the Host ignores. A popup controller follows the store's `open` flag: it calls `window.open('', 'dsh-popup:subagent-debugger')`, copies the main page's stylesheets and root attributes into the blank popup and keeps them in step, and the `shell.overlay` entry renders the window into the popup through a React portal, so the state stays in the main page. A blocked `window.open` returns no window, which the controller records for the launcher. Desktop opens `dsh-popup:` requests for `about:blank` as application windows ([Desktop README](../../../apps/desktop/README.md#application-overview)). The editor is CodeMirror with its search panel. The Plugins page card registers in `plugins.item` while the `subagent-message-debugger` configuration form is served and writes fields through `ctx.configForms`.
 
 </details>
 
@@ -74,7 +74,7 @@ This package itself sends no model request.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **The window is an in-page dialog** — it opens over the current page rather than as an operating-system window, so the conversation behind it is hidden while it is open.
+- **Browsers can block the automatic popup** — a popup opened without a click is usually blocked, so the first held message may need a click on the launcher; once the popup is open, later messages appear in it.
 - **Only text is editable** — images and other non-text blocks are sent unchanged.
 
 <a id="dev-note"></a>

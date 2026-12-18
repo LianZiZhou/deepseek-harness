@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-subagent-debugger/README.md
 /:
-  en: f0b2604fa4017c3a
-  zh: f75e4357adc3c3d2
+  en: b767ccd5ab85a50d
+  zh: afc00036c3a001e3
 /deepseek-ai-dsh-client-ui-subagent-debugger:
   en: 813c459a3a8c8c16
   zh: 504ddeb25ec650ee
 /deepseek-ai-dsh-client-ui-subagent-debugger/summary:
-  en: 28582f4ee977c447
-  zh: 602476a428f354dc
+  en: cb0fa15de0cba833
+  zh: 270b1452b4a1db06
 /deepseek-ai-dsh-client-ui-subagent-debugger/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -21,11 +21,11 @@
   en: 98f60b94617435d6
   zh: 8432a326e7598af6
 /deepseek-ai-dsh-client-ui-subagent-debugger/use-this-package/the-window:
-  en: 4bc4035046a94d01
-  zh: 8c0d2ca80eb0702e
+  en: f42ca2df614c41aa
+  zh: 659fce4bd5adf261
 /deepseek-ai-dsh-client-ui-subagent-debugger/understand-the-implementation:
-  en: 553f0a55c3589918
-  zh: 0ebfc4b0718136a9
+  en: fc369a17ef6e707f
+  zh: ea60eb239ceca43b
 /deepseek-ai-dsh-client-ui-subagent-debugger/further-exploration:
   en: 6066e94892f17b58
   zh: 4745cbcab1d1cf33
@@ -36,8 +36,8 @@
   en: 69f46a70668bac94
   zh: 8e0c4612cf1c65a2
 /deepseek-ai-dsh-client-ui-subagent-debugger/known-limitations-and-deferred-work:
-  en: ddebc8a0c7f85ab1
-  zh: 111c887aa3141ccb
+  en: 9f613a8b5263d362
+  zh: b888100756029e27
 /deepseek-ai-dsh-client-ui-subagent-debugger/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

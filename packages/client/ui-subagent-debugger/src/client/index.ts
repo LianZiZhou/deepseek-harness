@@ -1,7 +1,7 @@
 /**
  * Subagent message debugger, browser half: answers the forwarded
  * `subagent-debugger/intercept` waterfall by holding each message in a
- * separate window until the user sends, edits, or interrupts it, and adds the
+ * separate popup window until the user sends, edits, or interrupts it, and adds the
  * plugin's page on the Plugins page.
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -20,11 +20,14 @@ import { DebuggerWindow, type DebuggerWindowInjected } from './DebuggerWindow.ts
 import { de, en, es, fr, ja, NS, pt, ru, zh, type SubagentDebuggerKey } from './locales.ts'
 import { SettingsCard, type SettingsCardInjected } from './SettingsCard.tsx'
 import { SUBAGENT_DEBUGGER_SETTINGS_NAMESPACE } from './settings.ts'
+import { openDebuggerPopup } from './popup.ts'
+import { createPopupController } from './popup-controller.ts'
 import { createDebuggerStore } from './store.ts'
 
 export type { SubagentDebuggerKey } from './locales.ts'
 export type { DebuggerEntry, DebuggerEntryStatus, DebuggerState, DebuggerStore } from './store.ts'
 export type { DebuggerWindowInjected, DebuggerWindowProps } from './DebuggerWindow.tsx'
+export type { PopupState } from './popup-controller.ts'
 export type { SettingsCardInjected, SettingsCardProps } from './SettingsCard.tsx'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -52,15 +55,18 @@ export function apply(ctx: Context): void {
     return store.hold(fields, ctx.sessions.scopeOf(this))
   })
 
-  const window: DebuggerWindowInjected = {
-    hooks: { debugger: store.state },
+  const popup = createPopupController(store, (title, onClosed) => openDebuggerPopup(window, title, onClosed), () => t('title'))
+  ctx.effect(popup.attach, 'ui-subagent-debugger: popup')
+
+  const face: DebuggerWindowInjected = {
+    hooks: { debugger: store.state, debuggerPopup: popup.state },
     answer: store.answer,
     setOpen: store.setOpen,
     select: store.select,
     clearAnswered: store.clearAnswered,
   }
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-    name: 'shell.overlay', id: 'subagent-debugger.window', locale: NS, inject: () => window,
+    name: 'shell.overlay', id: 'subagent-debugger.window', locale: NS, inject: () => face,
   }, DebuggerWindow))
 
   ctx.effect(() => ctx.configForms.whileServed([SUBAGENT_DEBUGGER_SETTINGS_NAMESPACE], () => ctx.slots.inject('plugins.item', () => ctx.slots.register({
