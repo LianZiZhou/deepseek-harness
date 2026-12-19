@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The subagent message debugger stops messages between a main agent and its subagents before delivery, so that you can read, edit, send, or interrupt each one. This package is the Host half: its settings choose which messages to hold, and its `subagent/before-message` listener holds each selected message until the browser window of [ui-subagent-debugger](../../client/ui-subagent-debugger/README.md) answers. With the default settings nothing is held.
+The subagent message debugger stops messages between a main agent and its subagents before delivery, so that you can read, edit, send, or interrupt each one. This package is the Host half: its settings choose which messages to hold, and its `subagent/before-message` listener holds each selected message until the browser window of [ui-subagent-debugger](../../client/ui-subagent-debugger/README.md) answers. It can also show the other messages in the window read-only without delaying them. With the default settings nothing is held or shown.
 
 ## Table of Contents
 
@@ -25,14 +25,18 @@ The subagent message debugger stops messages between a main agent and its subage
 <a id="use-this-package"></a>
 ## Use this package
 
-The Web app bundle mounts the package as the `subagent-message-debugger` entry. Four switches on its Plugins page card, stored as entry Config, choose what is held. A message is held when both its kind and its direction are selected:
+The Web app bundle mounts the package as the `subagent-message-debugger` entry. Six switches on its Plugins page card, stored as entry Config, choose what is held and what is shown. A message is held when both its type and its direction are selected:
 
-| Field | Default | Holds |
+| Field | Default | Effect |
 |---|---|---|
-| `requests` | `false` | Requests: a subagent's initial task and `send_message` follow-ups |
-| `responses` | `false` | Responses: the notice a creator receives when its subagent ends |
-| `mainToSub` | `true` | Messages from a creator (Main) to a subagent (Sub) |
-| `subToMain` | `true` | Messages from a subagent (Sub) to a creator (Main) |
+| `initialTasks` | `false` | Holds a new subagent's initial task |
+| `agentMessages` | `false` | Holds messages that agents send each other with `send_message` |
+| `settlements` | `false` | Holds the notice a creator receives when its subagent ends |
+| `mainToSub` | `true` | Holds messages from a creator (Main) to a subagent (Sub) |
+| `subToMain` | `true` | Holds messages from a subagent (Sub) to a creator (Main) |
+| `showUnheld` | `false` | Shows every message that is not held in the window as a read-only entry |
+
+A read-only entry is delivered unchanged at once; the window cannot edit or interrupt it.
 
 A held message waits until a browser answers. **Send** delivers the original message or the edited text; edited text replaces every text block, and images and other blocks follow it unchanged. **Interrupt** stops the message:
 
@@ -50,7 +54,7 @@ The hold ends without an answer when the sender stops waiting, for example when 
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-`apply` configures the settings document without automatic saving and listens on the `subagent/before-message` waterfall of [`ctx.subagents`](../subagent/README.md). For a selected message it dispatches the `subagent-debugger/intercept` waterfall scoped to the tree root Agent, carrying a Host-minted id, the endpoints, the text blocks joined by blank lines, and the count of other blocks. [api-remotes](../../api/remotes/README.md) forwards that waterfall to connected browsers, and the first answer settles it. The decision crosses the wire, so `parseDecision` validates it; an invalid decision fails the gate, and `ctx.subagents` then delivers the original message and logs a warning. A pass-through answer calls `next()`; an edit or interrupt claims the message.
+`apply` configures the settings document without automatic saving and listens on the `subagent/before-message` waterfall of [`ctx.subagents`](../subagent/README.md). For a selected message it dispatches the `subagent-debugger/intercept` waterfall scoped to the tree root Agent, carrying a Host-minted id, the endpoints, the subagent the message concerns (its label, Session id, backend, creator, depth, and, on a settlement notice, its stop reason), the text blocks joined by blank lines, and the count of other blocks. A message that `showUnheld` shows travels on the same waterfall with `readOnly: true`; the listener does not await it and calls `next()` at once, and a failed forward is logged at debug level. [api-remotes](../../api/remotes/README.md) forwards that waterfall to connected browsers, and the first answer settles it. The decision crosses the wire, so `parseDecision` validates it; an invalid decision fails the gate, and `ctx.subagents` then delivers the original message and logs a warning. A pass-through answer calls `next()`; an edit or interrupt claims the message.
 
 </details>
 

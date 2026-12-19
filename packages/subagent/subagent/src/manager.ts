@@ -39,7 +39,7 @@ import { ROOT_AGENT_NAME, SiblingNameReservations, agentAddress, joinAgentPath, 
 import type { SiblingNameReservation } from './names.ts'
 import type { SubagentCatalogEntry, SubagentIdentityProjection } from './projection-types.ts'
 import { MAX_SUBAGENT_SETTLE_BOUNCES, type SubagentRunId } from './types.ts'
-import type { SubagentBeforeMessagePayload, SubagentMessageDecision } from './types.ts'
+import type { SubagentBeforeMessagePayload, SubagentMessageDecision, SubagentMessageSubject } from './types.ts'
 import type {
   SubagentInterruptAuthority, SubagentCapacity, SubagentProvider,
   SubagentActivationSpec, SubagentActivation, SubagentMemberNames, SubagentStartRequest, SubagentRun,
@@ -634,18 +634,18 @@ export class SubagentManager {
   ): Promise<ContentBlock[]> {
     if (!this.host.hasBeforeMessageListeners(root)) return content
     const ancestors = sender === root ? [] : this.resident.get(sender.id)?.ancestors ?? []
-    const targetName = targetId === root.id
-      ? ROOT_AGENT_NAME
-      : agentAddress(this.resident.get(targetId)?.path, targetId)
+    const targetName = this.memberName(root, targetId)
+    const direction = ancestors.includes(targetId) ? 'sub-to-main' : 'main-to-sub'
     const decision = await this.host.beforeMessage({
       root,
       kind: 'request',
-      direction: ancestors.includes(targetId) ? 'sub-to-main' : 'main-to-sub',
+      direction,
       initial: false,
       senderSessionId: sender.id,
       senderName: this.namesOf(sender).self,
       targetSessionId: targetId,
       targetName,
+      subagent: this.memberSubject(root, direction === 'sub-to-main' ? sender.id : targetId),
       content,
       signal,
     })
@@ -655,6 +655,69 @@ export class SubagentManager {
     }
     this.assertAdmitting(sender)
     return [...decision.content]
+  }
+
+  /** Model-facing name of a tree member: `lead` for the root, otherwise its resident path or Session id. */
+  private memberName(root: Agent, memberId: SessionId): string {
+    return memberId === root.id ? ROOT_AGENT_NAME : agentAddress(this.resident.get(memberId)?.path, memberId)
+  }
+
+  /**
+   * Describe the subagent that a new child's initial task starts.
+   * @param parent - exact live creating Agent.
+   * @param spec - requested name, task label, and backend.
+   * @param local - whether the backend runs a local Agent.
+   * @returns the subject of the initial task, before the child has an identity.
+   */
+  initialTaskSubject(
+    parent: Agent, spec: Pick<SubagentActivationSpec, 'name' | 'label' | 'provider'>, local: boolean,
+  ): SubagentMessageSubject {
+    return {
+      name: spec.name ?? spec.label,
+      label: spec.label,
+      placement: {
+        provider: spec.provider, local,
+        creatorName: this.namesOf(parent).self,
+        depth: (this.resident.get(parent.id)?.ancestors.length ?? 0) + 1,
+      },
+    }
+  }
+
+  /** Describe a non-root tree member, with its placement while it is resident. */
+  private memberSubject(root: Agent, memberId: SessionId): SubagentMessageSubject {
+    const activation = this.resident.get(memberId)
+    if (activation !== undefined) return this.activationSubject(activation)
+    const label = this.labelOf(memberId, undefined)
+    return { id: memberId, name: this.memberName(root, memberId), ...label === undefined ? {} : { label } }
+  }
+
+  /** Describe the child of one Activation. */
+  private activationSubject(activation: Activation, stopReason?: SubagentResult['stopReason']): SubagentMessageSubject {
+    const parentId = activation.ancestors.at(-1) as SessionId
+    const label = this.labelOf(activation.childId, parentId)
+    return {
+      id: activation.childId,
+      name: agentAddress(activation.path, activation.childId),
+      ...label === undefined ? {} : { label },
+      placement: {
+        provider: activation.provider,
+        local: activation.kind === 'local',
+        creatorName: this.memberName(activation.root, parentId),
+        depth: activation.ancestors.length,
+      },
+      ...stopReason === undefined ? {} : { stopReason },
+    }
+  }
+
+  /** Creation label from the live creator's catalog, else from the live child's own descriptor. */
+  private labelOf(childId: SessionId, parentId: SessionId | undefined): string | undefined {
+    const parent = parentId === undefined ? undefined : this.ctx.agents.get(parentId)
+    const entry = parent === undefined ? undefined : this.host.catalogOf(parent.session).find(item => item.id === childId)
+    if (entry?.label !== undefined) return entry.label
+    const child = this.ctx.agents.get(childId)
+    if (child === undefined) return undefined
+    const identity = this.host.identityOf(child.session)
+    return identity !== undefined && child.session.isOwnSeq(identity.seq) ? identity.label : undefined
   }
 
   /** Resolve the live owner through verified creation edges without activating ancestors. */
@@ -1426,7 +1489,7 @@ export class SubagentManager {
       activation.kind === 'local', activation.kind === 'local' && activation.omitClosingText,
     )
     if (this.host.hasBeforeMessageListeners(activation.root)) {
-      void this.gateSettlement(activation, message)
+      void this.gateSettlement(activation, message, terminal.stopReason)
       return
     }
     this.deliverSettlement(activation, message)
@@ -1447,7 +1510,9 @@ export class SubagentManager {
    * reaches the parent only while it stays live, and an interrupted notice
    * is never delivered.
    */
-  private async gateSettlement(activation: Activation, message: UserMessage): Promise<void> {
+  private async gateSettlement(
+    activation: Activation, message: UserMessage, stopReason: SubagentResult['stopReason'],
+  ): Promise<void> {
     try {
       const parent = this.settlementRecipient(activation)
       if (parent === undefined) return
@@ -1467,6 +1532,7 @@ export class SubagentManager {
           senderName: agentAddress(activation.path, activation.childId),
           targetSessionId: parent.id,
           targetName: this.namesOf(parent).self,
+          subagent: this.activationSubject(activation, stopReason),
           content: message.content,
           signal: lifetime.signal,
         })

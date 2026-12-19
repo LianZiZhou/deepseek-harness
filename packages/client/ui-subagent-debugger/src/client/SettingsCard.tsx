@@ -28,13 +28,14 @@ export interface SettingsCardInjected {
 /** Props of the debugger's Plugins page entry. */
 export type SettingsCardProps = PropsRuntime<'plugins.item'> & PropsLocale<'subagentDebugger'> & InjectFace<SettingsCardInjected>
 
-/** Rows in display order: the two message kinds, then the two directions. */
+/** Rows in display order: the three message types, the two directions, then how unheld messages appear. */
 const SECTIONS = [
   {
     title: 'settings.intercept',
     rows: [
-      { field: 'requests', label: 'settings.requests', description: 'settings.requestsDescription' },
-      { field: 'responses', label: 'settings.responses', description: 'settings.responsesDescription' },
+      { field: 'initialTasks', label: 'type.task', description: 'settings.initialTasksDescription' },
+      { field: 'agentMessages', label: 'type.message', description: 'settings.agentMessagesDescription' },
+      { field: 'settlements', label: 'type.settlement', description: 'settings.settlementsDescription' },
     ],
   },
   {
@@ -42,6 +43,12 @@ const SECTIONS = [
     rows: [
       { field: 'mainToSub', label: 'direction.mainToSub', description: 'settings.mainToSubDescription' },
       { field: 'subToMain', label: 'direction.subToMain', description: 'settings.subToMainDescription' },
+    ],
+  },
+  {
+    title: 'settings.display',
+    rows: [
+      { field: 'showUnheld', label: 'settings.showUnheld', description: 'settings.showUnheldDescription' },
     ],
   },
 ] as const satisfies readonly {

@@ -7,22 +7,35 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { SubagentBeforeMessagePayload, SubagentMessageDecision } from '@deepseek-ai/dsh-subagent'
 import { applyDecision, parseDecision, textOf } from '../src/decision.ts'
 import { apply, Config } from '../src/index.ts'
-import { DEFAULT_SUBAGENT_DEBUGGER_SETTINGS, holdsMessage } from '../src/settings.ts'
+import { DEFAULT_SUBAGENT_DEBUGGER_SETTINGS, messageTypeOf, treatmentOf } from '../src/settings.ts'
 import type { SubagentDebuggerInterceptRequest } from '../src/types.ts'
 
 const IMAGE: ContentBlock = { type: 'image' } as Partial<ImageBlock> as ImageBlock
 
-describe('holdsMessage', () => {
-  it('holds nothing by default', () => {
-    expect(holdsMessage(DEFAULT_SUBAGENT_DEBUGGER_SETTINGS, 'request', 'main-to-sub')).toBe(false)
-    expect(holdsMessage(DEFAULT_SUBAGENT_DEBUGGER_SETTINGS, 'response', 'sub-to-main')).toBe(false)
+describe('treatmentOf', () => {
+  it('holds and shows nothing by default', () => {
+    expect(treatmentOf(DEFAULT_SUBAGENT_DEBUGGER_SETTINGS, 'task', 'main-to-sub')).toBe('skip')
+    expect(treatmentOf(DEFAULT_SUBAGENT_DEBUGGER_SETTINGS, 'settlement', 'sub-to-main')).toBe('skip')
   })
 
-  it('holds a message only when its kind and direction are both selected', () => {
-    const settings = { requests: true, responses: false, mainToSub: true, subToMain: false }
-    expect(holdsMessage(settings, 'request', 'main-to-sub')).toBe(true)
-    expect(holdsMessage(settings, 'request', 'sub-to-main')).toBe(false)
-    expect(holdsMessage(settings, 'response', 'main-to-sub')).toBe(false)
+  it('holds a message only when its type and direction are both selected', () => {
+    const settings = { ...DEFAULT_SUBAGENT_DEBUGGER_SETTINGS, agentMessages: true, subToMain: false }
+    expect(treatmentOf(settings, 'message', 'main-to-sub')).toBe('hold')
+    expect(treatmentOf(settings, 'message', 'sub-to-main')).toBe('skip')
+    expect(treatmentOf(settings, 'task', 'main-to-sub')).toBe('skip')
+    expect(treatmentOf(settings, 'settlement', 'sub-to-main')).toBe('skip')
+  })
+
+  it('shows every message that is not held when asked', () => {
+    const settings = { ...DEFAULT_SUBAGENT_DEBUGGER_SETTINGS, settlements: true, showUnheld: true }
+    expect(treatmentOf(settings, 'settlement', 'sub-to-main')).toBe('hold')
+    expect(treatmentOf(settings, 'task', 'main-to-sub')).toBe('show')
+  })
+
+  it('classifies initial tasks, agent messages, and settlement notices', () => {
+    expect(messageTypeOf('request', true)).toBe('task')
+    expect(messageTypeOf('request', false)).toBe('message')
+    expect(messageTypeOf('response', false)).toBe('settlement')
   })
 })
 
@@ -84,6 +97,7 @@ function payload(overrides: Partial<SubagentBeforeMessagePayload> = {}): Subagen
     senderSessionId: 'root' as SessionId,
     senderName: 'lead',
     targetName: 'researcher',
+    subagent: { name: 'researcher', label: 'Research', placement: { provider: 'spawn', local: true, creatorName: 'lead', depth: 1 } },
     content: [{ type: 'text', text: 'TASK' }, IMAGE],
     signal: new AbortController().signal,
     ...overrides,
@@ -99,32 +113,41 @@ describe('apply', () => {
   })
 
   it('passes an unselected message through without holding it', async () => {
-    const { listener, held } = mount({ requests: false }, () => ({ action: 'interrupt' }))
+    const { listener, held } = mount({ initialTasks: false }, () => ({ action: 'interrupt' }))
     await expect(listener(payload(), next)).resolves.toBe(ORIGINAL)
     expect(held).toHaveLength(0)
   })
 
   it('forwards the held message with its endpoints and text', async () => {
-    const { listener, held } = mount({ requests: true }, () => ({ action: 'send' }))
+    const { listener, held } = mount({ initialTasks: true }, () => ({ action: 'send' }))
     await expect(listener(payload(), next)).resolves.toBe(ORIGINAL)
     expect(held[0]).toMatchObject({
       kind: 'request', direction: 'main-to-sub', initial: true, senderName: 'lead', targetName: 'researcher',
-      text: 'TASK', attachments: 1,
+      text: 'TASK', attachments: 1, readOnly: false,
+      subagent: { name: 'researcher', label: 'Research', placement: { provider: 'spawn', depth: 1 } },
     })
     expect(held[0]!.agent).toEqual({ id: 'root' })
     expect('targetSessionId' in held[0]!).toBe(false)
   })
 
   it('delivers edited text and interrupts on request', async () => {
-    const edited = mount({ requests: true }, () => ({ action: 'send', text: 'EDITED' }))
+    const edited = mount({ initialTasks: true }, () => ({ action: 'send', text: 'EDITED' }))
     await expect(edited.listener(payload(), next)).resolves.toEqual({ kind: 'send', content: [{ type: 'text', text: 'EDITED' }, IMAGE] })
-    const stopped = mount({ responses: true }, () => ({ action: 'interrupt' }))
+    const stopped = mount({ settlements: true }, () => ({ action: 'interrupt' }))
     await expect(stopped.listener(payload({ kind: 'response', direction: 'sub-to-main', initial: false }), next))
       .resolves.toEqual({ kind: 'interrupt' })
   })
 
+  it('shows an unheld message read-only without waiting for the browser', async () => {
+    const answered = Promise.withResolvers<unknown>()
+    const { listener, held } = mount({ showUnheld: true }, () => answered.promise)
+    await expect(listener(payload(), next)).resolves.toBe(ORIGINAL)
+    expect(held[0]).toMatchObject({ readOnly: true, text: 'TASK' })
+    answered.resolve({ action: 'interrupt' })
+  })
+
   it('rejects an invalid browser decision', async () => {
-    const { listener } = mount({ requests: true }, () => ({ action: 'drop' }))
+    const { listener } = mount({ initialTasks: true }, () => ({ action: 'drop' }))
     await expect(listener(payload(), next)).rejects.toThrow(TypeError)
   })
 })

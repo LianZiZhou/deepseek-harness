@@ -6,6 +6,7 @@ import { useSyncExternalStore } from 'react'
 import type { ComponentProps } from 'react'
 import { EditorView } from '@codemirror/view'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { DebuggerWindow } from '../src/client/DebuggerWindow.tsx'
 import type { DebuggerPopup, OpenDebuggerPopup } from '../src/client/popup.ts'
 import { createPopupController } from '../src/client/popup-controller.ts'
@@ -87,6 +88,45 @@ describe('debugger window', () => {
     await expect(held).resolves.toEqual({ action: 'send', text: 'EDITED' })
     expect(editorView().state.readOnly).toBe(true)
     expect(popup.queryByRole('button', { name: t('send') })).toBeNull()
+  })
+
+  it('shows the subagent title and details beside its endpoints', () => {
+    const { store, popups } = mount()
+    act(() => {
+      void store.hold(request('a', {
+        kind: 'response', direction: 'sub-to-main', initial: false,
+        senderSessionId: 'child-1' as SessionId, senderName: 'researcher', targetSessionId: 'root' as SessionId, targetName: 'lead',
+        subagent: {
+          id: 'child-1' as SessionId, name: 'researcher', label: 'Research the API', stopReason: 'max-tokens',
+          placement: { provider: 'spawn', local: true, creatorName: 'lead', depth: 2 },
+        },
+      }), undefined)
+    })
+    const popup = within(popups.opened[0]!.root)
+    expect(popup.getAllByText('Research the API').length).toBeGreaterThan(1)
+    const info = within(popup.getByLabelText(t('info.heading')))
+    expect(info.getAllByText('child-1').length).toBeGreaterThan(0)
+    expect(info.getByText(t('stopReason.maxTokens'))).toBeTruthy()
+    expect(info.getByText(`spawn · ${t('info.local')}`)).toBeTruthy()
+    expect(info.getByText('2')).toBeTruthy()
+  })
+
+  it('shows a read-only message without actions and labels an unknown stop reason verbatim', () => {
+    const { store, popups } = mount()
+    act(() => { void store.hold(request('a'), undefined) })
+    act(() => {
+      void store.hold(request('b', {
+        readOnly: true, kind: 'response', direction: 'sub-to-main', initial: false,
+        subagent: { id: 'child-2' as SessionId, name: 'child-2', stopReason: 'timeout' },
+      }), undefined)
+    })
+    const popup = within(popups.opened[0]!.root)
+    fireEvent.click(popup.getByText('child-2', { selector: 'span' }))
+    expect(popup.getAllByText(t('status.observed')).length).toBeGreaterThan(0)
+    expect(popup.getByText(t('hint.observed'))).toBeTruthy()
+    expect(popup.getByText('timeout')).toBeTruthy()
+    expect(popup.queryByRole('button', { name: t('send') })).toBeNull()
+    expect(editorView().state.readOnly).toBe(true)
   })
 
   it('replaces every match from the search and replace panel', async () => {

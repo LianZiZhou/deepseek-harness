@@ -5635,14 +5635,18 @@ export interface Config {
 ```ts config-catalog
 /** Live preferences projected to the browser. */
 export interface Config {
-  /** Hold requests: initial tasks and `send_message` follow-ups. */
-  requests: Volatile<boolean>
-  /** Hold responses: a subagent's settlement notice to its creator. */
-  responses: Volatile<boolean>
+  /** Hold a new subagent's initial task. */
+  initialTasks: Volatile<boolean>
+  /** Hold `send_message` messages between agents. */
+  agentMessages: Volatile<boolean>
+  /** Hold a subagent's settlement notice to its creator. */
+  settlements: Volatile<boolean>
   /** Hold messages from a creator to a subagent. */
   mainToSub: Volatile<boolean>
   /** Hold messages from a subagent to a creator. */
   subToMain: Volatile<boolean>
+  /** Show messages that are not held as read-only entries. */
+  showUnheld: Volatile<boolean>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-subagent-message-debugger -->

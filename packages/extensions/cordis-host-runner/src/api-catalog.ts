@@ -7679,8 +7679,8 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'subagent-debugger/intercept',
     mode: 'waterfall',
     signature: '\'subagent-debugger/intercept\'( this: Scoped<Agent>, request: SubagentDebuggerInterceptRequest, next: () => Promise<SubagentDebuggerDecision>, ): Promise<SubagentDebuggerDecision>',
-    summary: 'Hold one message between agents of a subagent tree until a browser answers.',
-    description: 'Hold one message between agents of a subagent tree until a browser answers. Return a decision to claim it or call `next()` to deliver the original message. Scope-filtered dispatch keys the carrier by the tree root Agent.',
+    summary: 'Hold one message between agents of a subagent tree until a browser answers, or show a read-only message the Host delivers without waiting.',
+    description: 'Hold one message between agents of a subagent tree until a browser answers, or show a read-only message the Host delivers without waiting. Return a decision to claim a held message or call `next()` to deliver the original. Scope-filtered dispatch keys the carrier by the tree root Agent.',
     parameters: [{ name: 'request', description: 'the held message and its endpoints.' }],
   },
   {
@@ -13849,7 +13849,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SubagentBeforeMessagePayload',
-    declaration: 'export interface SubagentBeforeMessagePayload {\n    readonly root: Agent;\n    readonly kind: SubagentMessageKind;\n    readonly direction: SubagentMessageDirection;\n    readonly initial: boolean;\n    readonly senderSessionId: SessionId;\n    readonly senderName: string;\n    readonly targetSessionId?: SessionId;\n    readonly targetName: string;\n    readonly content: readonly ContentBlock[];\n    readonly signal: AbortSignal;\n}',
+    declaration: 'export interface SubagentBeforeMessagePayload {\n    readonly root: Agent;\n    readonly kind: SubagentMessageKind;\n    readonly direction: SubagentMessageDirection;\n    readonly initial: boolean;\n    readonly senderSessionId: SessionId;\n    readonly senderName: string;\n    readonly targetSessionId?: SessionId;\n    readonly targetName: string;\n    readonly subagent: SubagentMessageSubject;\n    readonly content: readonly ContentBlock[];\n    readonly signal: AbortSignal;\n}',
   },
   {
     name: 'SubagentBeforeSettlePayload',
@@ -13877,11 +13877,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SubagentDebuggerInterceptRequest',
-    declaration: 'export interface SubagentDebuggerInterceptRequest {\n    readonly agent: Agent;\n    readonly id: string;\n    readonly kind: SubagentDebuggerKind;\n    readonly direction: SubagentDebuggerDirection;\n    readonly initial: boolean;\n    readonly senderSessionId: SessionId;\n    readonly senderName: string;\n    readonly targetSessionId?: SessionId;\n    readonly targetName: string;\n    readonly text: string;\n    readonly attachments: number;\n    readonly signal?: AbortSignal;\n}',
+    declaration: 'export interface SubagentDebuggerInterceptRequest {\n    readonly agent: Agent;\n    readonly id: string;\n    readonly kind: SubagentDebuggerKind;\n    readonly direction: SubagentDebuggerDirection;\n    readonly initial: boolean;\n    readonly senderSessionId: SessionId;\n    readonly senderName: string;\n    readonly targetSessionId?: SessionId;\n    readonly targetName: string;\n    readonly text: string;\n    readonly attachments: number;\n    readonly subagent: SubagentDebuggerSubject;\n    readonly readOnly: boolean;\n    readonly signal?: AbortSignal;\n}',
   },
   {
     name: 'SubagentDebuggerKind',
     declaration: 'export type SubagentDebuggerKind = \'request\' | \'response\';',
+  },
+  {
+    name: 'SubagentDebuggerSubject',
+    declaration: 'export interface SubagentDebuggerSubject {\n    readonly id?: SessionId;\n    readonly name: string;\n    readonly label?: string;\n    readonly placement?: {\n        readonly provider: string;\n        readonly local: boolean;\n        readonly creatorName: string;\n        readonly depth: number;\n    };\n    readonly stopReason?: string;\n}',
   },
   {
     name: 'SubagentDelivery',
@@ -13918,6 +13922,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SubagentMessageKind',
     declaration: 'export type SubagentMessageKind = \'request\' | \'response\';',
+  },
+  {
+    name: 'SubagentMessagePlacement',
+    declaration: 'export interface SubagentMessagePlacement {\n    readonly provider: string;\n    readonly local: boolean;\n    readonly creatorName: string;\n    readonly depth: number;\n}',
+  },
+  {
+    name: 'SubagentMessageSubject',
+    declaration: 'export interface SubagentMessageSubject {\n    readonly id?: SessionId;\n    readonly name: string;\n    readonly label?: string;\n    readonly placement?: SubagentMessagePlacement;\n    readonly stopReason?: SubagentStopReason;\n}',
   },
   {
     name: 'SubagentPromptReceipt',

@@ -5,10 +5,12 @@ import type { SubagentDebuggerSettings } from '@deepseek-ai/dsh-subagent-message
 /** Settings namespace served by `@deepseek-ai/dsh-subagent-message-debugger`. */
 export const SUBAGENT_DEBUGGER_SETTINGS_NAMESPACE = 'subagent-message-debugger'
 
-/** Preferences shown before the Host serves the namespace or when a field is unset: nothing is held. */
+/** Preferences shown before the Host serves the namespace or when a field is unset: nothing is held or shown. */
 export const DEFAULT_SUBAGENT_DEBUGGER_SETTINGS: SubagentDebuggerSettings = {
-  requests: false,
-  responses: false,
+  initialTasks: false,
+  agentMessages: false,
+  settlements: false,
   mainToSub: true,
   subToMain: true,
+  showUnheld: false,
 }

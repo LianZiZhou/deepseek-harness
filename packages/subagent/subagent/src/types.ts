@@ -167,6 +167,39 @@ export type SubagentMessageDirection = 'main-to-sub' | 'sub-to-main'
  */
 export type SubagentMessageKind = 'request' | 'response'
 
+/**
+ * The subagent a gated message concerns: the receiver of a `main-to-sub`
+ * message, which for an initial task is the child about to start, or the
+ * sender of a `sub-to-main` message. The tree root is never the subject.
+ */
+export interface SubagentMessageSubject {
+  /** The subagent's Session id; absent for an initial task, which precedes child identity. */
+  readonly id?: SessionId
+  /** Model-facing name; for an initial task, the requested name or the task label. */
+  readonly name: string
+  /** Short task label given at creation; absent when no live catalog or descriptor records one. */
+  readonly label?: string
+  /**
+   * Where the subagent runs. Absent while the subagent is not resident, such
+   * as a follow-up that restores a stopped child.
+   */
+  readonly placement?: SubagentMessagePlacement
+  /** Why the subagent ended; present only on a settlement notice. */
+  readonly stopReason?: SubagentStopReason
+}
+
+/** Backend and creation position of a resident subagent. */
+export interface SubagentMessagePlacement {
+  /** Registered backend recorded at creation. */
+  readonly provider: string
+  /** Whether the subagent runs as a local Agent rather than an external execution. */
+  readonly local: boolean
+  /** Model-facing name of the subagent's direct creator. */
+  readonly creatorName: string
+  /** Creation depth below the tree root: 1 for a child of the root. */
+  readonly depth: number
+}
+
 /** Payload handed to `subagent/before-message` waterfall listeners before a message between agents is delivered. */
 export interface SubagentBeforeMessagePayload {
   /** Live root of the subagent tree the message stays in. */
@@ -183,6 +216,8 @@ export interface SubagentBeforeMessagePayload {
   readonly targetSessionId?: SessionId
   /** Model-facing name of the receiving agent; for an initial task, the requested name or the task label. */
   readonly targetName: string
+  /** The subagent this message starts, addresses, or comes from. */
+  readonly subagent: SubagentMessageSubject
   /** Message blocks the receiver would see, without the sender attribution the runtime prepends. */
   readonly content: readonly ContentBlock[]
   /** Aborts when the sender stops waiting or the receiving tree closes; the listener then returns any decision. */
