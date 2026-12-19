@@ -92,7 +92,7 @@ kind: "package-reference"
 
 ### 送达拦截点
 
-`subagent/before-message` waterfall 在同一棵树中代理间的信息到达接收方之前运行：新子代理的首条任务、`sendMessage()` 追加信息，以及子代理发给创建者的完成通知。其载荷给出类型（`request` 或 `response`）、方向（`main-to-sub` 指向后代，`sub-to-main` 指向创建者）、两端以及接收方将看到的块。监听器返回要送达的块，或中断这条信息。被中断的首条任务或追加信息会让调用以 `MESSAGE_INTERRUPTED` 失败，被中断的通知永远不会送达。监听器失败时送达原始块并记录警告。没有监听器时不会等待，子代理的首条任务也不经过 await 即开始。经过拦截点的完成通知在拦截结束后、父代理仍在线时送达；结算本身不等待。[subagent-message-debugger](../subagent-message-debugger/README.zh.md) 是随附的监听器。
+`subagent/before-message` waterfall 在同一棵树中代理间的信息到达接收方之前运行：新子代理的首条任务、`sendMessage()` 追加信息，以及子代理发给创建者的完成通知。其载荷给出类型（`request` 或 `response`）、方向（`main-to-sub` 指向后代，`sub-to-main` 指向创建者）、两端、信息涉及的子代理（`subagent`：标题、启动后的 Session ID，以及驻留期间的后端、创建者与层级；完成通知还带结束原因）以及接收方将看到的块。监听器返回要送达的块，或中断这条信息。被中断的首条任务或追加信息会让调用以 `MESSAGE_INTERRUPTED` 失败，被中断的通知永远不会送达。监听器失败时送达原始块并记录警告。没有监听器时不会等待，子代理的首条任务也不经过 await 即开始。经过拦截点的完成通知在拦截结束后、父代理仍在线时送达；结算本身不等待。[subagent-message-debugger](../subagent-message-debugger/README.zh.md) 是随附的监听器。
 
 ### 失败与恢复
 

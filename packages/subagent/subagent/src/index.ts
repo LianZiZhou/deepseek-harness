@@ -116,6 +116,8 @@ export type {
   SubagentMessageDecision,
   SubagentMessageDirection,
   SubagentMessageKind,
+  SubagentMessagePlacement,
+  SubagentMessageSubject,
   SubagentRunEndInfo,
   SubagentRunInfo,
   SubagentSettleDecision,
@@ -334,10 +336,11 @@ export class SubagentRuntime extends TypertRemoteService {
    * Gate a new child's initial task through `subagent/before-message`.
    * @param spec - validated activation request.
    * @param root - live root of the parent's tree.
+   * @param local - whether the backend runs a local Agent.
    * @returns the request carrying the task blocks to deliver.
    * @throws {@link SubagentError} `MESSAGE_INTERRUPTED` when a listener interrupts the task.
    */
-  private async gateInitialTask<Spec extends SubagentActivationSpec>(spec: Spec, root: Agent): Promise<Spec> {
+  private async gateInitialTask<Spec extends SubagentActivationSpec>(spec: Spec, root: Agent, local: boolean): Promise<Spec> {
     const manager = this.requireManager()
     const decision = await this.beforeMessage({
       root,
@@ -347,6 +350,7 @@ export class SubagentRuntime extends TypertRemoteService {
       senderSessionId: spec.parent.id,
       senderName: manager.namesOf(spec.parent).self,
       targetName: spec.name ?? spec.label,
+      subagent: manager.initialTaskSubject(spec.parent, spec, local),
       content: spec.prompt,
       signal: spec.signal,
     })
@@ -410,7 +414,7 @@ export class SubagentRuntime extends TypertRemoteService {
     if (spec.outputSchema !== undefined) assertObjectJsonSchema(spec.outputSchema)
     // Without a gate, start without an await so the child captures the parent's policies at delegation.
     const root = this.gateRootOf(spec.parent)
-    const admitted = root === undefined ? spec : await this.gateInitialTask(spec, root)
+    const admitted = root === undefined ? spec : await this.gateInitialTask(spec, root, provider.continuable === true)
     if (provider.continuable === true) {
       return manager.startLocal(admitted, () => {
         this.assertProviderCurrent(provider)

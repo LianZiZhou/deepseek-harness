@@ -16,7 +16,7 @@ import {
 import type { TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
-import type { SubagentDebuggerDecision } from '@deepseek-ai/dsh-subagent-message-debugger/types'
+import type { SubagentDebuggerDecision, SubagentDebuggerMessageType } from '@deepseek-ai/dsh-subagent-message-debugger/types'
 import { MessageEditor } from './editor.ts'
 import type { SubagentDebuggerKey } from './locales.ts'
 import type { PopupState } from './popup-controller.ts'
@@ -57,6 +57,7 @@ const STATUS_KEY = {
   edited: 'status.edited',
   interrupted: 'status.interrupted',
   cancelled: 'status.cancelled',
+  observed: 'status.observed',
 } as const satisfies Record<DebuggerEntryStatus, SubagentDebuggerKey>
 
 const STATUS_TONE = {
@@ -65,10 +66,11 @@ const STATUS_TONE = {
   edited: 'info',
   interrupted: 'danger',
   cancelled: 'quiet',
+  observed: 'neutral',
 } as const satisfies Record<DebuggerEntryStatus, TagTone>
 
 /** What a held message is, from the receiver's point of view. */
-type MessageType = 'task' | 'message' | 'settlement'
+type MessageType = SubagentDebuggerMessageType
 
 const TYPE_ICON = {
   task: IconPlayOutlineRegular,
@@ -120,8 +122,57 @@ function badges(entry: DebuggerEntry, t: Translate): { kind: string; direction: 
  * @returns the hint key.
  */
 function hintKey(entry: DebuggerEntry): SubagentDebuggerKey {
+  if (entry.readOnly) return 'hint.observed'
   if (entry.initial) return 'hint.initial'
   return entry.kind === 'request' ? 'hint.request' : 'hint.response'
+}
+
+/** Stop reasons the runtime defines; a backend may add others, which show verbatim. */
+const STOP_REASON_KEY: Readonly<Record<string, SubagentDebuggerKey>> = {
+  'completed': 'stopReason.completed',
+  'aborted': 'stopReason.aborted',
+  'error': 'stopReason.error',
+  'max-tokens': 'stopReason.maxTokens',
+  'refusal': 'stopReason.refusal',
+}
+
+/**
+ * Title of the subagent an entry concerns.
+ * @param entry - held message.
+ * @returns the creation label, or the subagent's name when the Host knows no label.
+ */
+function titleOf(entry: DebuggerEntry): string {
+  return entry.subagent.label ?? entry.subagent.name
+}
+
+/**
+ * Describe the subagent of one entry as label and value rows.
+ * @param entry - held message.
+ * @param t - translator.
+ * @returns rows in display order; unknown facts are left out.
+ */
+function subjectRows(entry: DebuggerEntry, t: Translate): { label: string; value: string; mono?: boolean }[] {
+  const { subagent } = entry
+  const rows: { label: string; value: string; mono?: boolean }[] = []
+  if (subagent.label !== undefined) rows.push({ label: t('info.title'), value: subagent.label })
+  rows.push({ label: t('info.name'), value: subagent.name })
+  rows.push({ label: t('info.sessionId'), value: subagent.id ?? t('info.notStarted'), mono: subagent.id !== undefined })
+  if (subagent.placement !== undefined) {
+    const { placement } = subagent
+    rows.push({ label: t('info.creator'), value: placement.creatorName })
+    rows.push({ label: t('info.depth'), value: String(placement.depth) })
+    rows.push({
+      label: t('info.provider'),
+      value: `${placement.provider} · ${t(placement.local ? 'info.local' : 'info.external')}`,
+    })
+  }
+  if (subagent.stopReason !== undefined) {
+    const key = STOP_REASON_KEY[subagent.stopReason]
+    rows.push({ label: t('info.stopReason'), value: key === undefined ? subagent.stopReason : t(key) })
+  }
+  rows.push({ label: t('info.sender'), value: entry.senderSessionId, mono: true })
+  if (entry.targetSessionId !== undefined) rows.push({ label: t('info.target'), value: entry.targetSessionId, mono: true })
+  return rows
 }
 
 /**
@@ -191,7 +242,7 @@ export function DebuggerWindow(
 }
 
 /**
- * One list row: type icon, endpoints, type, direction, and outcome.
+ * One list row: type icon, subagent title, endpoints, type, direction, and outcome.
  * @param props - entry, selection, selector, and translator.
  * @returns the row.
  */
@@ -209,11 +260,14 @@ function EntryRow({ entry, selected, select, t }: {
     <li>
       <button
         type="button"
-        className={clsx(css.row, selected && css.rowSelected, entry.status === 'pending' && css.rowPending)}
+        className={clsx(
+          css.row, selected && css.rowSelected, entry.status === 'pending' && css.rowPending, entry.readOnly && css.rowReadOnly,
+        )}
         aria-current={selected ? 'true' : undefined}
         onClick={onClick}
       >
         <Icon size={14} className={clsx(css.rowIcon, css[`type-${type}`])} aria-hidden="true" />
+        <span className={css.rowTitle}>{titleOf(entry)}</span>
         <span className={css.rowRoute}>{t('route', { from: entry.senderName, to: entry.targetName })}</span>
         <span className={css.rowMeta}>
           <TypeBadge type={type} t={t} />
@@ -225,7 +279,7 @@ function EntryRow({ entry, selected, select, t }: {
 }
 
 /**
- * The selected message: its endpoints, editor, and the actions while held.
+ * The selected message: its subagent, endpoints, editor, and the actions while held.
  * @param props - entry, answer action, and translator.
  * @returns the detail pane.
  */
@@ -264,6 +318,7 @@ function EntryDetail({ entry, answer, t }: {
     <>
       <div className={css.actionBar}>
         <div className={css.route}>
+          <span className={css.routeTitle}>{titleOf(entry)}</span>
           <span className={css.routeText}>{t('route', { from: entry.senderName, to: entry.targetName })}</span>
           <span className={css.tags}>
             <TypeBadge type={typeOf(entry)} t={t} />
@@ -279,6 +334,14 @@ function EntryDetail({ entry, answer, t }: {
           </div>
         )}
       </div>
+      <dl className={css.info} aria-label={t('info.heading')}>
+        {subjectRows(entry, t).map(row => (
+          <div key={row.label} className={css.infoRow}>
+            <dt>{row.label}</dt>
+            <dd className={clsx(row.mono === true && css.infoMono)} title={row.value}>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
       <div className={css.editorHeader}>
         <span>{t('message')}</span>
         <span className={css.editorTools}>
@@ -294,7 +357,7 @@ function EntryDetail({ entry, answer, t }: {
       </div>
       <div ref={mount} className={clsx(css.editor, !held && css.editorReadOnly)} />
       {entry.attachments > 0 && <p className={css.note}>{t('attachments', { count: String(entry.attachments) })}</p>}
-      {held && <p className={css.note}>{t(hintKey(entry))}</p>}
+      {(held || entry.readOnly) && <p className={css.note}>{t(hintKey(entry))}</p>}
     </>
   )
 }

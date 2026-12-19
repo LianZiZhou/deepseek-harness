@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-子代理信息调试会在主代理与子代理之间的信息送达之前将其拦住，让你查看、编辑，并选择发送或中断每条信息。本包是 Host 部分：它的设置决定拦截哪些信息，它的 `subagent/before-message` 监听器会拦住每条选中的信息，直到 [ui-subagent-debugger](../../client/ui-subagent-debugger/README.zh.md) 的浏览器窗口作出回应。默认设置下不拦截任何信息。
+子代理信息调试会在主代理与子代理之间的信息送达之前将其拦住，让你查看、编辑，并选择发送或中断每条信息。本包是 Host 部分：它的设置决定拦截哪些信息，它的 `subagent/before-message` 监听器会拦住每条选中的信息，直到 [ui-subagent-debugger](../../client/ui-subagent-debugger/README.zh.md) 的浏览器窗口作出回应。它也可以把其余信息以只读方式显示在窗口中，而不延迟送达。默认设置下不拦截也不显示任何信息。
 
 ## 目录
 
@@ -25,14 +25,18 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-Web 应用 bundle 以 `subagent-message-debugger` 条目挂载本包。插件页卡片上的四个开关以条目 Config 保存，决定拦截范围。信息的类型和方向都被选中时才会被拦截：
+Web 应用 bundle 以 `subagent-message-debugger` 条目挂载本包。插件页卡片上的六个开关以条目 Config 保存，决定拦截与显示范围。信息的类型和方向都被选中时才会被拦截：
 
-| 字段 | 默认值 | 拦截 |
+| 字段 | 默认值 | 作用 |
 |---|---|---|
-| `requests` | `false` | 请求：子代理的首条任务，以及 `send_message` 追加信息 |
-| `responses` | `false` | 响应：子代理结束时创建者收到的完成通知 |
-| `mainToSub` | `true` | 从创建者（主）发往子代理（子）的信息 |
-| `subToMain` | `true` | 从子代理（子）发往创建者（主）的信息 |
+| `initialTasks` | `false` | 拦截新子代理的首条任务 |
+| `agentMessages` | `false` | 拦截代理之间通过 `send_message` 互发的信息 |
+| `settlements` | `false` | 拦截子代理结束时创建者收到的完成通知 |
+| `mainToSub` | `true` | 拦截从创建者（主）发往子代理（子）的信息 |
+| `subToMain` | `true` | 拦截从子代理（子）发往创建者（主）的信息 |
+| `showUnheld` | `false` | 把所有未被拦截的信息以只读条目显示在窗口中 |
+
+只读条目会立即原样送达；窗口不能编辑或中断它。
 
 被拦截的信息会等待浏览器回应。「发送」送达原始信息或编辑后的文本；编辑后的文本替换全部文本块，图片等其他块原样跟在其后。「中断发送」会停止这条信息：
 
@@ -50,7 +54,7 @@ Web 应用 bundle 以 `subagent-message-debugger` 条目挂载本包。插件页
 <details>
 <summary>实现细节——点击展开</summary>
 
-`apply` 以不自动保存的方式配置设置文档，并监听 [`ctx.subagents`](../subagent/README.zh.md) 的 `subagent/before-message` waterfall。对于选中的信息，它派发以树根 Agent 为作用域的 `subagent-debugger/intercept` waterfall，携带 Host 生成的 ID、两端信息、以空行连接的文本块，以及其他块的数量。[api-remotes](../../api/remotes/README.zh.md) 将该 waterfall 转发给已连接的浏览器，第一个回应决定结果。决定经由网络传入，因此 `parseDecision` 会校验它；无效的决定会让拦截点失败，`ctx.subagents` 随后送达原始信息并记录警告。原样放行的回应调用 `next()`；编辑或中断则直接认领这条信息。
+`apply` 以不自动保存的方式配置设置文档，并监听 [`ctx.subagents`](../subagent/README.zh.md) 的 `subagent/before-message` waterfall。对于选中的信息，它派发以树根 Agent 为作用域的 `subagent-debugger/intercept` waterfall，携带 Host 生成的 ID、两端信息、信息所涉及的子代理（标题、Session ID、后端、创建者、层级，完成通知还带结束原因）、以空行连接的文本块，以及其他块的数量。`showUnheld` 显示的信息以 `readOnly: true` 走同一个 waterfall；监听器不等待它，立即调用 `next()`，转发失败只记录 debug 日志。[api-remotes](../../api/remotes/README.zh.md) 将该 waterfall 转发给已连接的浏览器，第一个回应决定结果。决定经由网络传入，因此 `parseDecision` 会校验它；无效的决定会让拦截点失败，`ctx.subagents` 随后送达原始信息并记录警告。原样放行的回应调用 `next()`；编辑或中断则直接认领这条信息。
 
 </details>
 

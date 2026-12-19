@@ -57,17 +57,31 @@
 }
 
 .rowIcon {
-  grid-row: 1 / span 2;
+  grid-row: 1 / span 3;
   margin-top: 2px;
   color: var(--dsw-alias-label-tertiary);
 }
 
+.rowTitle {
+  overflow: hidden;
+  font: var(--dsw-font-xs-13);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .rowRoute {
   overflow: hidden;
-  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Read-only entries recede behind held ones. */
+.rowReadOnly .rowTitle {
+  font-weight: 400;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .rowMeta {
@@ -152,12 +166,56 @@
   min-width: 0;
 }
 
-.routeText {
+.routeTitle {
   overflow: hidden;
   font: var(--dsw-font-s-14);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.routeText {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Subagent facts as a two-column grid of label and value pairs. */
+.info {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px 16px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  font: var(--dsw-font-xxs-12);
+}
+
+.infoRow {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 8px;
+  min-width: 0;
+}
+
+.infoRow dt {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.infoRow dd {
+  overflow: hidden;
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.infoMono {
+  font-family: var(--ds-font-family-code);
 }
 
 .tags {

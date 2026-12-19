@@ -20,6 +20,8 @@ export type DebuggerEntryStatus =
   | 'interrupted'
   /** The sender stopped waiting or the tree closed before the user answered. */
   | 'cancelled'
+  /** Shown read-only; the Host delivered it without holding it. */
+  | 'observed'
 
 /** One held message and its outcome. */
 export interface DebuggerEntry extends Omit<SubagentDebuggerInterceptRequest, 'agent' | 'signal'> {
@@ -39,7 +41,7 @@ export interface DebuggerState {
   selected?: string
 }
 
-/** Most answered entries kept for review; pending entries are never dropped. */
+/** Most answered and read-only entries kept for review; pending entries are never dropped. */
 export const MAX_ANSWERED_ENTRIES = 200
 
 /** Debugger store with the actions the window and the waterfall listener call. */
@@ -47,10 +49,11 @@ export interface DebuggerStore {
   readonly state: ObservableSnapshot<DebuggerState>
   /**
    * Show one held message and wait for the user's answer. A new message opens the window and selects itself
-   * when no other pending message is selected.
-   * @param request - the held message.
+   * when no other pending message is selected. A read-only message is listed without opening the window or
+   * changing the selection, and answers at once.
+   * @param request - the held or read-only message.
    * @param rootSessionId - root Session of the tree, when known.
-   * @returns the user's decision, or a pass-through `send` once the hold's signal aborts.
+   * @returns the user's decision, or a pass-through `send` once the hold's signal aborts or for a read-only message.
    */
   readonly hold: (request: Omit<SubagentDebuggerInterceptRequest, 'agent'>, rootSessionId: SessionId | undefined) => Promise<SubagentDebuggerDecision>
   /**
@@ -91,6 +94,14 @@ export function createDebuggerStore(): DebuggerStore {
   const state = createSnapshotStore<DebuggerState>({ entries: [], open: false })
   const waiters = new Map<string, (decision: SubagentDebuggerDecision) => void>()
 
+  const trim = (draft: DebuggerState): void => {
+    const answered = draft.entries.filter(item => item.status !== 'pending')
+    if (answered.length <= MAX_ANSWERED_ENTRIES) return
+    const drop = new Set(answered.slice(0, answered.length - MAX_ANSWERED_ENTRIES).map(item => item.id))
+    draft.entries = draft.entries.filter(item => !drop.has(item.id))
+    if (draft.selected !== undefined && drop.has(draft.selected)) delete draft.selected
+  }
+
   const settle = (id: string, status: DebuggerEntryStatus, decision: SubagentDebuggerDecision): void => {
     const resolve = waiters.get(id)
     if (resolve === undefined) return
@@ -100,11 +111,7 @@ export function createDebuggerStore(): DebuggerStore {
       if (entry === undefined) return
       entry.status = status
       if (decision.action === 'send' && decision.text !== undefined) entry.sentText = decision.text
-      const answered = draft.entries.filter(item => item.status !== 'pending')
-      if (answered.length > MAX_ANSWERED_ENTRIES) {
-        const drop = new Set(answered.slice(0, answered.length - MAX_ANSWERED_ENTRIES).map(item => item.id))
-        draft.entries = draft.entries.filter(item => !drop.has(item.id))
-      }
+      trim(draft)
       if (draft.selected === id) {
         const next = draft.entries.find(item => item.status === 'pending')
         if (next !== undefined) draft.selected = next.id
@@ -117,10 +124,18 @@ export function createDebuggerStore(): DebuggerStore {
     state,
     hold: (request, rootSessionId) => {
       const { signal, ...fields } = request
+      const root = rootSessionId === undefined ? {} : { rootSessionId }
+      if (fields.readOnly) {
+        state.update((draft) => {
+          draft.entries.push({ ...fields, ...root, status: 'observed' })
+          trim(draft)
+        })
+        return Promise.resolve({ action: 'send' })
+      }
       const settled = Promise.withResolvers<SubagentDebuggerDecision>()
       waiters.set(fields.id, settled.resolve)
       state.update((draft) => {
-        draft.entries.push({ ...fields, ...rootSessionId === undefined ? {} : { rootSessionId }, status: 'pending' })
+        draft.entries.push({ ...fields, ...root, status: 'pending' })
         const selected = draft.entries.find(item => item.id === draft.selected)
         if (selected === undefined || selected.status !== 'pending') draft.selected = fields.id
         draft.open = true

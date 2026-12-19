@@ -62,8 +62,13 @@ it('delivers the edited initial task and reports its endpoints', async () => {
       kind: 'request', direction: 'main-to-sub', initial: true,
       senderSessionId: parent.id, senderName: 'lead', targetName: 'Compute the answer',
       content: [{ type: 'text', text: 'ORIGINAL_TASK' }],
+      subagent: {
+        name: 'Compute the answer', label: 'Compute the answer',
+        placement: { provider: 'spawn', local: true, creatorName: 'lead', depth: 1 },
+      },
     })
     expect(seen[0]!.targetSessionId).toBeUndefined()
+    expect(seen[0]!.subagent.id).toBeUndefined()
   } finally {
     await activation.dispose()
   }
@@ -95,6 +100,10 @@ it('delivers an edited settlement notice to the creator', async () => {
     expect(response).toMatchObject({
       direction: 'sub-to-main', initial: false, senderSessionId: activation.childId,
       targetSessionId: parent.id, targetName: 'lead',
+      subagent: {
+        id: activation.childId, label: 'Compute the answer', stopReason: 'completed',
+        placement: { provider: 'spawn', local: true, creatorName: 'lead', depth: 1 },
+      },
     })
     expect(JSON.stringify(response!.content)).toContain('CHILD_RESULT')
   } finally {
@@ -141,7 +150,9 @@ it('classifies a child message to its creator as sub-to-main and fails an interr
     expect(request).toMatchObject({
       direction: 'sub-to-main', senderSessionId: activation.childId, targetSessionId: parent.id, targetName: 'lead',
       content: [{ type: 'text', text: 'PROGRESS' }],
+      subagent: { id: activation.childId, label: 'Compute the answer', placement: { creatorName: 'lead', depth: 1 } },
     })
+    expect(request!.subagent.stopReason).toBeUndefined()
     const toolResult = JSON.stringify(adapter.requests[1]!.messages.at(-1))
     expect(toolResult).toContain('interrupted before delivery')
   } finally {

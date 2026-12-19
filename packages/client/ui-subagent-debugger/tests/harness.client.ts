@@ -14,6 +14,8 @@ export function request(id: string, overrides: Partial<SubagentDebuggerIntercept
     targetName: 'researcher',
     text: `TASK ${id}`,
     attachments: 0,
+    subagent: { name: 'researcher', label: 'Research the API', placement: { provider: 'spawn', local: true, creatorName: 'lead', depth: 1 } },
+    readOnly: false,
     ...overrides,
   }
 }

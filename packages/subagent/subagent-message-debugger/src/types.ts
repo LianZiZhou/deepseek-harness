@@ -16,7 +16,33 @@ export type SubagentDebuggerDirection = 'main-to-sub' | 'sub-to-main'
 /** A `request` gives an agent work; a `response` is a child's settlement notice to its creator. */
 export type SubagentDebuggerKind = 'request' | 'response'
 
-/** One held message, as the browser receives it. */
+/** What a message is to its receiver: a new subagent's initial task, a later agent message, or a settlement notice. */
+export type SubagentDebuggerMessageType = 'task' | 'message' | 'settlement'
+
+/** The subagent a message concerns, as the browser receives it. */
+export interface SubagentDebuggerSubject {
+  /** The subagent's Session id; absent for an initial task, which precedes child identity. */
+  readonly id?: SessionId
+  /** Model-facing name; for an initial task, the requested name or the task label. */
+  readonly name: string
+  /** Short task label given at creation; absent when the Host knows none. */
+  readonly label?: string
+  /** Backend and creation position; absent while the subagent is not resident. */
+  readonly placement?: {
+    /** Registered backend recorded at creation. */
+    readonly provider: string
+    /** Whether the subagent runs as a local Agent rather than an external execution. */
+    readonly local: boolean
+    /** Model-facing name of the subagent's direct creator. */
+    readonly creatorName: string
+    /** Creation depth below the tree root: 1 for a child of the root. */
+    readonly depth: number
+  }
+  /** Why the subagent ended, such as `completed` or `error`; present only on a settlement notice. */
+  readonly stopReason?: string
+}
+
+/** One held or observed message, as the browser receives it. */
 export interface SubagentDebuggerInterceptRequest {
   /** Root of the subagent tree; projected to its Client Context in transit. */
   readonly agent: Agent
@@ -37,6 +63,13 @@ export interface SubagentDebuggerInterceptRequest {
   readonly text: string
   /** Number of non-text blocks, such as images, that are delivered unchanged. */
   readonly attachments: number
+  /** The subagent this message starts, addresses, or comes from. */
+  readonly subagent: SubagentDebuggerSubject
+  /**
+   * The preferences do not hold this message and only show it: the Host has
+   * already delivered it and ignores the answer. The browser answers at once.
+   */
+  readonly readOnly: boolean
   /** Ends the hold when the sender stops waiting or the tree closes. */
   readonly signal?: AbortSignal
 }
@@ -54,9 +87,10 @@ declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
      * Hold one message between agents of a subagent tree until a browser
-     * answers. Return a decision to claim it or call `next()` to deliver the
-     * original message. Scope-filtered dispatch keys the carrier by the tree
-     * root Agent.
+     * answers, or show a read-only message the Host delivers without waiting.
+     * Return a decision to claim a held message or call `next()` to deliver
+     * the original. Scope-filtered dispatch keys the carrier by the tree root
+     * Agent.
      * @param request - the held message and its endpoints.
      * @mode waterfall
      */

@@ -42,6 +42,19 @@ describe('debugger store', () => {
     expect(store.state.getSnapshot().entries[0]!.status).toBe('cancelled')
   })
 
+  it('lists a read-only message without opening the window or moving the selection', async () => {
+    const store = createDebuggerStore()
+    void store.hold(request('a'), undefined)
+    store.setOpen(false)
+    await expect(store.hold(request('b', { readOnly: true }), undefined)).resolves.toEqual({ action: 'send' })
+    const state = store.state.getSnapshot()
+    expect(state.open).toBe(false)
+    expect(state.selected).toBe('a')
+    expect(state.entries.map(entry => [entry.id, entry.status])).toEqual([['a', 'pending'], ['b', 'observed']])
+    store.answer('b', { action: 'interrupt' })
+    expect(store.state.getSnapshot().entries[1]!.status).toBe('observed')
+  })
+
   it('clears answered messages and keeps pending ones', () => {
     const store = createDebuggerStore()
     void store.hold(request('a'), undefined)

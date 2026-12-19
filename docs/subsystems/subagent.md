@@ -803,14 +803,15 @@ Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/suba
 
 #### `subagent-debugger/intercept` — waterfall
 
-Hold one message between agents of a subagent tree until a browser answers. Return a decision to claim it or call `next()` to deliver the original message. Scope-filtered dispatch keys the carrier by the tree root Agent.
+Hold one message between agents of a subagent tree until a browser answers, or show a read-only message the Host delivers without waiting. Return a decision to claim a held message or call `next()` to deliver the original. Scope-filtered dispatch keys the carrier by the tree root Agent.
 
 ```ts cordis-catalog
 /**
  * Hold one message between agents of a subagent tree until a browser
- * answers. Return a decision to claim it or call `next()` to deliver the
- * original message. Scope-filtered dispatch keys the carrier by the tree
- * root Agent.
+ * answers, or show a read-only message the Host delivers without waiting.
+ * Return a decision to claim a held message or call `next()` to deliver
+ * the original. Scope-filtered dispatch keys the carrier by the tree root
+ * Agent.
  * @param request - the held message and its endpoints.
  * @mode waterfall
  */
