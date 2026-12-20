@@ -490,3 +490,23 @@ describe('session.context', () => {
     await ctx.fiber.dispose()
   })
 })
+
+describe('workspace/session-release', () => {
+  it('cancels and disposes the Agent the controller started, and leaves a foreign Agent', async () => {
+    const { ctx, stored, cancels } = await composed({ status: 'running' })
+    const id = sid('trashed')
+    storeConversation(stored, id)
+    await (await remote(ctx)).resume({ sessionId: id })
+    expect(ctx.agents.get(id)).toBeDefined()
+    await ctx.parallel('workspace/session-release', { sessionId: id })
+    expect(cancels.at(-1)).toHaveBeenCalledWith({ kind: 'user' })
+    expect(ctx.agents.get(id)).toBeUndefined()
+
+    const foreign = sid('foreign-release')
+    const session = mint(ctx, foreign, { meta: { cwd: '/proj' } })
+    await registerTestAgent(ctx, { id: foreign, session, status: 'idle', ctx } as Agent)
+    await ctx.parallel('workspace/session-release', { sessionId: foreign })
+    expect(ctx.agents.get(foreign)).toBeDefined()
+    await ctx.fiber.dispose()
+  })
+})

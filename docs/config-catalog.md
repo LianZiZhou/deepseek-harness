@@ -7120,6 +7120,14 @@ export interface Config {
    * registry indexes Session headers. Defaults to 4.
    */
   readonly indexConcurrency?: number
+  /**
+   * Whole days a trashed Session stays restorable before the retention sweep
+   * purges it. `0` disables automatic purging; trashed Sessions then stay
+   * until purged explicitly. Defaults to 30.
+   */
+  readonly trashRetentionDays?: number
+  /** Milliseconds between retention sweeps; the first sweep runs right after startup. Defaults to one hour. */
+  readonly trashSweepIntervalMs?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-workspace -->

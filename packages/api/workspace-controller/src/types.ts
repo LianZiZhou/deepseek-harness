@@ -6,11 +6,14 @@
  */
 
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { SessionActivity, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type {
+  SessionActivity, SessionTrashFailure, WorkspaceId, WorkspaceTrashedSession,
+} from '@deepseek-ai/dsh-workspace/types'
 
 export type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 export type {
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap,
+  SessionTrashFailure, SessionTrashFailureReason, WorkspaceTrashedSession,
 } from '@deepseek-ai/dsh-workspace/types'
 export type { DirectoryEntry, DirectoryListing } from '@deepseek-ai/dsh-host-directory-picker/types'
 
@@ -56,6 +59,29 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         readonly activity: readonly SessionActivity[]
       }[]
     }
+    /**
+     * At least one Session a trash request would move, owned subagent and
+     * side Sessions included, still has running work, so nothing moved;
+     * `sessions` names every active Session and what must stop first.
+     */
+    'session-trash/active': {
+      readonly sessions: readonly {
+        readonly sessionId: SessionId
+        readonly activity: readonly SessionActivity[]
+      }[]
+    }
+    /**
+     * A Workspace deletion with `deleteSessions` kept the registration because
+     * these Sessions did not move to the trash; the others did.
+     */
+    'session-trash/incomplete': {
+      readonly workspaceId: WorkspaceId
+      readonly failures: readonly SessionTrashFailure[]
+    }
+    /** A stored Session already uses the trashed Session's id, so it cannot be restored. */
+    'session-trash/conflict': { readonly sessionId: SessionId }
+    /** The trashed Session's purge started, so it can no longer be restored. */
+    'session-trash/purging': { readonly sessionId: SessionId }
     /** The Session or its anchor is not in the Workspace's manual order. */
     'workspace/move-invalid': {
       readonly workspaceId: WorkspaceId
@@ -98,6 +124,14 @@ export interface WorkspaceValue {
 /** Workspace registration deletion. */
 export interface WorkspaceDeleteRequest {
   readonly workspaceId: WorkspaceId
+  /**
+   * Also move every Session the Workspace accounts, archived ones included,
+   * to the trash; the registration stays when any of them cannot move.
+   * Defaults to false, which keeps every Session.
+   */
+  readonly deleteSessions?: boolean
+  /** With `deleteSessions`, stop running work instead of refusing as `session-trash/active`. */
+  readonly stopActivity?: boolean
 }
 
 /** Receipt after one Workspace registration is deleted. */
@@ -197,3 +231,39 @@ export type WorkspaceFollowIncrement =
 export type WorkspaceFollowFrame =
   | { readonly type: 'baseline'; readonly value: WorkspaceBaseline }
   | WorkspaceFollowIncrement
+
+/** Sessions requested for the trash. */
+export interface WorkspaceTrashSessionsRequest {
+  /** Sessions to move; each moves with the subagent and side Sessions it owns. */
+  readonly sessionIds: readonly SessionId[]
+  /** Stop running work instead of refusing the whole request as `session-trash/active`. */
+  readonly stopActivity?: boolean
+}
+
+/** Outcome of a trash request. */
+export interface WorkspaceTrashSessionsValue {
+  /** Sessions now in the trash, in request order. */
+  readonly trashed: readonly WorkspaceTrashedSession[]
+  /** Requested Sessions that stayed, with the reason. */
+  readonly failures: readonly SessionTrashFailure[]
+}
+
+/** Every trashed Session the caller may see. */
+export interface WorkspaceTrashListValue {
+  readonly items: readonly WorkspaceTrashedSession[]
+}
+
+/** One trashed Session addressed for restore or purge. */
+export interface WorkspaceTrashedSessionRequest {
+  readonly sessionId: SessionId
+}
+
+/** Receipt after a trashed Session is restored. */
+export interface WorkspaceRestoreSessionValue {
+  readonly restored: true
+}
+
+/** Receipt after a trashed Session is purged. */
+export interface WorkspacePurgeSessionValue {
+  readonly purged: true
+}

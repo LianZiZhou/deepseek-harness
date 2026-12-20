@@ -3,6 +3,7 @@
 import type {} from '@deepseek-ai/dsh-fs'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
+import type {} from '@deepseek-ai/dsh-workspace'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentHandle, AgentOptions, AgentSetup } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
@@ -152,6 +153,30 @@ export class ApiSessionAgentController {
       if ('error' in found) throw found.error
       return found.agent.ctx
     })
+    ctx.on('workspace/session-release', ({ sessionId }) => this.release(sessionId))
+  }
+
+  /**
+   * Stop and dispose the live Agent this controller started for a Session,
+   * so its write handle closes before the Session moves to the trash. A
+   * running turn is cancelled and awaited; an Agent another owner started is
+   * left alone.
+   * @param sessionId - Session about to move to the trash.
+   * @returns resolution once the Agent this controller owned is disposed.
+   */
+  async release(sessionId: SessionId): Promise<void> {
+    await this.resumes.get(sessionId)?.catch((resumeError: unknown) => {
+      // That resume's own caller reports its failure; the release only waits for it to settle.
+      void resumeError
+    })
+    const live = this.ctx.agents.get(sessionId)
+    const handle = live === undefined ? undefined : this.handles.get(live)
+    if (live === undefined || handle === undefined) return
+    if (live.status !== 'idle') {
+      live.cancel({ kind: 'user' })
+      await live.whenIdle()
+    }
+    await handle.dispose()
   }
 
   /**

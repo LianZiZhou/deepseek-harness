@@ -162,8 +162,12 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'workspace/initializeDefault': 'owner-only', // owner initializes the default Workspace
   'workspace/insertBefore': 'owner-only', // owner reorders Workspaces
   'workspace/insertSessionBefore': 'owner-only', // owner reorders Sessions
+  'workspace/listTrash': 'owner-only', // owner lists deleted Sessions
   'workspace/pinSession': 'owner-only', // owner pins a Session
+  'workspace/purgeSession': 'owner-only', // owner permanently deletes a trashed Session
   'workspace/rename': 'owner-only', // owner renames a Workspace
+  'workspace/restoreSession': 'owner-only', // owner restores a trashed Session
+  'workspace/trashSessions': 'owner-only', // owner deletes Sessions into the trash
   'workspace/unarchiveSession': 'owner-only', // owner unarchives a Session
   'workspace/unpinSession': 'owner-only', // owner unpins a Session
   'workspaceFiles/changes': 'owner-only', // owner Workspace file access
