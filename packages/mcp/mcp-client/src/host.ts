@@ -10,7 +10,7 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import * as McpClient from './index.ts'
 import type { Config, StreamableHttpConfig } from './index.ts'
 import { hasOAuthWithAuthorizationHeader, SERVER_NAME_PATTERN, StdioSchema, StreamableHttpSchema } from './config.ts'
-import type { ConfigInput } from './config.ts'
+import type { ConfigInput, McpToolSearchConfig } from './config.ts'
 import { resolveReconnectPolicy } from './connection.ts'
 import { templatedFields } from './credentials.ts'
 import { McpOAuthAuthorization } from './oauth.ts'
@@ -20,6 +20,7 @@ import type { McpProbeOptions } from './probe.ts'
 import { connectionStatusIn } from './status.ts'
 import type { McpConnectionStatusHandle } from './status.ts'
 import { assertTemplateSyntax } from './templates.ts'
+import { McpToolSearch, toolSearchSlot } from './tool-search.ts'
 import type { McpCloseResult, McpProbeResult } from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -40,6 +41,15 @@ export interface McpServerInstance {
   dispose(): Promise<McpCloseResult | undefined>
 }
 
+/** Choices of the managing plugin that apply to every server the host mounts. */
+export interface McpClientHostOptions {
+  /**
+   * Automatic tool search over the mounted servers whose `toolLoading` is `auto`. Omitted or disabled, those servers
+   * register their tools like `eager` ones.
+   */
+  toolSearch?: McpToolSearchConfig
+}
+
 /** Validates, mounts, probes, and authorizes MCP servers for the plugin that manages them. */
 export class McpClientHost extends Service {
   /**
@@ -47,14 +57,21 @@ export class McpClientHost extends Service {
    * authorization owners use this one: they run below the host and end with it.
    */
   private readonly ownerContext: Context
+  /** The context instances mount below; it carries the tool search when one is enabled. */
+  private readonly mountContext: Context
 
   /**
    * Provide `ctx.mcpClientHost` for the lifetime of the managing plugin.
    * @param ctx - the managing plugin's context; mounted instances, probes, and authorization owners use its services.
+   * @param options - host-wide choices; an enabled tool search requires `ctx.tools` and registers its tool,
+   *   prompt sections, and listeners for the managing plugin's lifetime.
    */
-  constructor(ctx: Context) {
+  constructor(ctx: Context, options: McpClientHostOptions = {}) {
     super(ctx, 'mcpClientHost')
     this.ownerContext = ctx
+    this.mountContext = options.toolSearch?.enabled === true
+      ? ctx.extend({ [toolSearchSlot]: new McpToolSearch(ctx, options.toolSearch) })
+      : ctx
   }
 
   /**
@@ -90,7 +107,7 @@ export class McpClientHost extends Service {
   mount(config: Config): McpServerInstance {
     // The host mounts this package's own entry, so every server instance is one plugin runtime: a reload of this
     // package replaces the host's instances together with the entries that load the same module.
-    const fiber = this.ownerContext.plugin(McpClient, config)
+    const fiber = this.mountContext.plugin(McpClient, config)
     return {
       ready: fiber.await().then(() => {
         const status = connectionStatusIn(fiber)

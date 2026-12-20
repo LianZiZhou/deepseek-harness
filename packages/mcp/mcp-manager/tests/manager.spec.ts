@@ -262,6 +262,18 @@ describe('mcp-manager', () => {
     expect(transportConfigs.at(-1)).toMatchObject({ command: 'echo', args: ['--fast'] })
   })
 
+  it('defers automatic servers behind tool_search above the configured budget and keeps eager ones inline', async () => {
+    const { ctx, manager } = await mountWorld({
+      withSettings: false,
+      managerConfig: { toolSearch: { maxInlineTools: 0 }, servers: { auto: stdioEntry(), pinned: stdioEntry({ toolLoading: 'eager' }) } },
+    })
+    await waitForState(manager, 'auto', 'connected')
+    await waitForState(manager, 'pinned', 'connected')
+    expect(ctx.tools.get('tool_search')).toBeDefined()
+    expect(ctx.tools.get('mcp__auto__remote')).toBeUndefined()
+    expect(ctx.tools.get('mcp__pinned__remote')).toBeDefined()
+  })
+
   it('passes on-demand tool loading to the managed instance', async () => {
     mockListTools.mockResolvedValue(listing('remote'))
     const { ctx, manager } = await mountWorld({
@@ -1238,7 +1250,7 @@ describe('server row schema', () => {
 
   it('resolves the registration defaults beside the server name, without the dictionary entry\'s enabled field', () => {
     expect(McpServerRow.Config({ serverName: 'a', transport: 'stdio', command: 'echo', startupTimeoutMs: 5_000 })).toEqual({
-      serverName: 'a', transport: 'stdio', command: 'echo', args: [], env: {}, cwd: '', url: '', headers: {}, startupTimeoutMs: 5_000, toolLoading: 'eager',
+      serverName: 'a', transport: 'stdio', command: 'echo', args: [], env: {}, cwd: '', url: '', headers: {}, startupTimeoutMs: 5_000, toolLoading: 'auto',
     })
   })
 })

@@ -19,7 +19,7 @@ import type { JsonSchemaNode } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { describeError, McpLocalError, mcpRequestError, McpToolError } from './diagnostic.ts'
 import type { McpToolRegistrar } from './status.ts'
-import type { McpToolLoader } from './tool-loading.ts'
+import type { McpToolPublisher } from './tool-loading.ts'
 
 /** Resolved options relevant to tool bridging. */
 export interface ToolBridgeOptions {
@@ -34,8 +34,8 @@ export interface ToolBridgeOptions {
    * @returns the text with secret values replaced.
    */
   redact?: (text: string) => string
-  /** On-demand loading: the generation is published to this loader instead of the tool registry. */
-  loader?: McpToolLoader
+  /** On-demand loading or automatic tool search: the generation is published here instead of the tool registry. */
+  publisher?: McpToolPublisher
   /** Registers the generation's tools and records them for the instance's status handle. */
   registrar: McpToolRegistrar
   /** Supervised connection: lets a call the server refused for its session be sent once more after the reconnect. */
@@ -164,7 +164,8 @@ export function publicToolName(serverName: string, rawName: string): string {
  *    and leaves the previous generation registered untouched.
  * 2. Swap: dispose the previous generation, register the new one; an
  *    on-demand server publishes it to its loader, which registers only the
- *    loader tool and the tools agents loaded. A registry
+ *    loader tool and the tools agents loaded, and a deferred automatic server
+ *    publishes it to the host's tool search. A registry
  *    conflict here can only mean a foreign registration squats on this
  *    server's `mcp__<serverName>__` namespace — the partial generation is
  *    rolled back (zero tools from this server), logged, and rejected so the
@@ -172,7 +173,7 @@ export function publicToolName(serverName: string, rawName: string): string {
  *
  * @param client - Connected MCP Client instance used to list and call tools.
  * @param ctx - Cordis context providing the `tools` service for registration.
- * @param opts - server namespace, call timeout, generation signal, optional error formatter, and optional on-demand loader.
+ * @param opts - server namespace, call timeout, generation signal, optional error formatter, and optional publisher.
  * @param previous - Disposer map from the prior sync generation; disposed
  *   during the swap phase (only after the fetch phase succeeded).
  * @param eligible - Judged again at the commit point, after the listing
@@ -181,7 +182,7 @@ export function publicToolName(serverName: string, rawName: string): string {
  *   untouched.
  * @returns A map of registered public tool names to their unregister
  *   disposers — the exact set of live registrations owned by this server; an
- *   on-demand server's map holds only its loader's publication.
+ *   on-demand or tool-search server's map holds only its publication.
  */
 export async function syncTools(
   client: Client,
@@ -204,7 +205,7 @@ export async function syncTools(
         `mcp-client(${opts.serverName}): server listed tool "${tool.name}" more than once — invalid tool list`,
       )
     }
-    if (publicName === opts.loader?.name) {
+    if (opts.publisher?.name !== undefined && publicName === opts.publisher.name) {
       ctx.logger.warn(`mcp-client(${opts.serverName}): server tool "${tool.name}" is not offered because its name is the on-demand loader's`)
       continue
     }
@@ -272,13 +273,13 @@ export async function syncTools(
   for (const dispose of previous.values()) dispose()
   const disposers: ToolDisposers = new Map()
   try {
-    if (opts.loader === undefined) {
+    if (opts.publisher === undefined) {
       for (const [publicName, { definition }] of definitions) {
         disposers.set(publicName, opts.registrar.register(ctx, definition))
       }
     } else {
       const offered = new Map([...definitions.values()].map(({ rawName, definition }) => [rawName, definition]))
-      disposers.set(opts.loader.name, opts.loader.publish(offered))
+      disposers.set(opts.publisher.name ?? '', opts.publisher.publish(offered))
     }
   } catch (error) {
     // A conflict on an `mcp__<serverName>__`-qualified name means a foreign

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-mcp-client` lets the model use tools and resources from external Model Context Protocol (MCP) servers. Configure one server per entry; its tools use names such as `mcp__github__create_issue`. No server is enabled by default. Shipped profiles that run model turns provide [shared resource discovery and reading](../mcp-resources/README.md). An empty caller scope adds no MCP tools or prompt text. Server instructions join the logged system prompt as literal text; MCP prompt templates are unsupported. With `toolLoading: on-demand`, the system prompt lists the tools and each agent loads the ones it needs. Slow or crashed servers can delay startup or fail calls until recovery.
+`dsh-mcp-client` lets the model use tools and resources from external Model Context Protocol (MCP) servers. Configure one server per entry; its tools use names such as `mcp__github__create_issue`. No server is enabled by default. Shipped profiles that run model turns provide [shared resource discovery and reading](../mcp-resources/README.md). An empty caller scope adds no MCP tools or prompt text. Server instructions join the logged system prompt as literal text; MCP prompt templates are unsupported. With `toolLoading: on-demand`, agents load listed tools; the MCP manager defers tools beyond a budget behind `tool_search`. Slow or crashed servers delay startup or fail calls until recovery.
 
 ## Table of Contents
 
@@ -68,8 +68,8 @@ Add one entry per server; nothing else is required. After the harness starts, th
 | `reconnect.initialDelayMs` | `500` | First reconnect delay; doubles per consecutive failed attempt |
 | `reconnect.maxDelayMs` | `30,000` | Backoff ceiling; also the uptime after which the attempt budget resets |
 | `reconnect.maxAttempts` | `10` | Consecutive failed attempts per outage before giving up |
-| `toolLoading` | `eager` | `on-demand` keeps the server's tools out of every tool list until an agent loads them with `mcp__<serverName>__load_tools` |
-| `catalogDescriptionMaxLength` | `160` | Maximum characters of each tool summary in an on-demand server's prompt catalog |
+| `toolLoading` | `auto` | `eager` registers every tool; `on-demand` keeps the server's tools out of every tool list until an agent loads them with `mcp__<serverName>__load_tools`; `auto` registers them like `eager` unless the mounting host's [automatic tool search](#automatic-tool-search) defers them |
+| `catalogDescriptionMaxLength` | `160` | Maximum characters of each tool summary in an on-demand server's prompt catalog and in tool search catalogs and results |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-mcp-client) is the exhaustive source for every accepted field.
 
@@ -107,6 +107,13 @@ When a server connection drops — for example a local server process crashes �
 ### On-demand tool loading
 
 Set `toolLoading: on-demand` for a server whose tool definitions are too large to send with every request. Its tools then stay out of the tool list: the system prompt lists each tool's raw name with the first line of its description, and the model loads the tools it needs with `mcp__<serverName>__load_tools`. A loaded tool joins only the calling agent's tool list; subagents, forks, and resumed sessions start without loaded tools. Each later sync, including one after a reconnect, re-registers the loaded tools the server still offers and removes the rest. A server tool named `load_tools` is left out of the catalog with a logged warning. Any agent that sees the loader can load every listed tool; see [Known Limitations](#known-limitations-and-deferred-work) for tool restrictions.
+
+<a id="automatic-tool-search"></a>
+### Automatic tool search
+
+A host created with `new McpClientHost(ctx, { toolSearch })` and an enabled `toolSearch` counts the tools of every server it mounts with `toolLoading: auto`. The [MCP manager](../mcp-manager/README.md) creates its host this way and enables search by default; plain `dsh-mcp-client` rows and hosts without `toolSearch` register `auto` servers like `eager` ones. While those tools fit the budget, every Agent's tool list declares them all. When they exceed `maxInlineTools` (default 64) or an estimate of `maxInlineToolTokens` (default 27,500, at four characters per token), the tool list declares one `tool_search` tool instead, and the system prompt lists the deferred tools by server within `catalogMaxTokens` (default 2,000); a server that does not fit lists only its tool count. A search returns `pageSize` (default 10) matches per page ranked by BM25 over tool names, server names, descriptions, and parameter names and descriptions, and adds the `loadLimit` (default 3) best matches to the calling Agent's tool list. A query of exact tool names adds exactly those tools, and an empty query with `server` pages through that server's tools. Explicit `eager` and `on-demand` servers are neither counted nor deferred.
+
+Each Agent's declarations and catalog stay fixed within one context window, which ends when the Session's surface content is replaced, as compaction does. Inside a window the tool list only grows: tools that a server adds while the set stays within budget join the list, and the first growth beyond the budget adds `tool_search` and the catalog while keeping the tools already declared. A tool that its server stops offering stays declared, and a call to it fails with `MCP_TOOL_UNAVAILABLE`; a tool whose definition changes keeps its declared definition while calls reach the server's current tool. A system prompt section lists these changes, and the next window declares the current set. Tools that `tool_search` added stay in later windows while their server offers them. The `tools/refresh` hook still synchronizes servers after each tool batch; the synchronized set reaches the tool list through these rules. Before a call to a tool this search serves, a `tools/pre-execute` rewrite with `rewriteSource: mcp-argument-repair` converts arguments that fail their declared JSON type when the conversion keeps their information, and only when the repaired arguments satisfy the schema: numeric and boolean strings, numbers where strings are declared, JSON text of arrays and objects, and an object whose only property holds the declared array.
 
 <a id="runtime-templates-and-credentials"></a>
 ### Runtime templates and credentials
@@ -156,6 +163,9 @@ This section explains the design decisions behind the bridge and points at the c
 | [`src/server-context.ts`](src/server-context.ts) | Resource-provider registration and literal server instructions |
 | [`src/tools.ts`](src/tools.ts) | Tool bridge: discovery, naming, registration swap, execution, image projection |
 | [`src/tool-loading.ts`](src/tool-loading.ts) | On-demand loading: loader tool with its prompt catalog as `guidance`, and each agent's loaded tools |
+| [`src/tool-search.ts`](src/tool-search.ts) | Automatic tool search: the host's budget, each Agent's per-window declarations, `tool_search`, catalog and change sections |
+| [`src/search-index.ts`](src/search-index.ts) | BM25 ranking of deferred tools |
+| [`src/argument-repair.ts`](src/argument-repair.ts) | Lossless argument repair for tools the tool search serves |
 | [`src/transport.ts`](src/transport.ts) | Transport factory: stdio spawn with scrubbed env, Streamable HTTP |
 | [`src/status.ts`](src/status.ts) | Status cell keyed by Fiber, retaining its final cleanup result |
 | [`src/probe.ts`](src/probe.ts) | One-shot probe: connect, identify, list tools, close — nothing registers |
@@ -248,6 +258,20 @@ Until an agent loads a tool, the server costs the loader definition and one cata
 
 A load changes the agent's tool list. Routes that declare tool updates append the addition and keep the prefix; other routes start a new request series. A changed server tool list appends the updated catalog section, as changed server instructions do.
 
+### Automatic tool search
+
+#### What the model sees
+
+Within budget, a host's automatic tools appear like discovered MCP tools. Above it, the tool list holds `tool_search` with the description `Find MCP tools that are not in your tool list and add them to it. The system prompt lists them under "Deferred MCP tools". Tools added by a call become callable in your next step.` and the parameters `query`, `server`, and `page`, and a system prompt section titled `Deferred MCP tools` lists each server's raw tool names with summaries or, past the catalog budget, `- <server>: <n> tools` under `Other MCP servers`. A search result starts with `Added to your tool list: …` when it added tools, then `Matches <first>-<last> of <total>` and one line per match with its public name and summary, marking matches already in the tool list. When a tool changes during a window, a section titled `MCP tool changes` lists each removed, changed, added, or withdrawn tool name; calls to a removed tool fail with `Tool <name> is no longer offered by MCP server <server>. It stays in your tool list until the context is next compacted; do not call it again.` Repaired arguments reach the server while the assistant history keeps the arguments the model wrote.
+
+#### Token effect
+
+Deferral replaces every automatic tool definition with the `tool_search` definition and a catalog of at most `catalogMaxTokens` estimated tokens plus one line per server that does not fit. Each added tool brings its full definition into that Agent's later requests. The change section is bounded by the same budget and lists the remaining count in one line.
+
+#### KV Cache effect
+
+Within a window, server changes do not rewrite the tool list: removals and definition changes keep the declared entries, additions and `tool_search` append, and the catalog text stays the same, so routes that declare tool updates keep the request prefix. A change section appends a system message. A new window, which already starts after replaced surface content, declares the current set and catalog.
+
 ### Server instructions
 
 #### What the model sees
@@ -276,6 +300,8 @@ These limits describe what you cannot do with this plugin and when it needs oper
 - **Invalid protocol results or output schemas fail through the SDK** — the bridge does not accept legacy `toolResult` substitutes or bypass advertised schema validation.
 - **OAuth authorization needs a browser that reaches the Host web server directly** — the callback is that server's own origin: its bind address and port, over HTTPS when it serves TLS. A browser that reaches DSH only through a proxy or the Web app's `publicUrl` cannot finish authorization. A dynamic client registration is keyed by that callback, so a changed bind address or port, or a random port, registers a new client at the next explicit authorization; sign-out keeps the previous registration record.
 - **On-demand loading is outside tool restrictions** — loaded tools live in the calling agent's own scope, which `tools.restrict()` allow and deny masks do not filter, and an `allow` mask rejects names absent from the inherited tool list. Deny a loadable tool by name with an execution guard (`tools.guard`). In PTC mode a program binds its tools when it starts, so a tool loaded inside `run_code` becomes callable from the next program.
+- **Automatic tool search covers one host's `auto` servers** — plain rows, `eager` and `on-demand` servers, and tools from other plugins are neither counted toward the budget nor deferred. Tool restrictions apply to the declared entries, but `tool_search` lists and adds tools that an Agent's restrictions hide, and an `allow` mask cannot name a deferred tool. An Agent created before its host's tool search loaded sees the current set without fixed windows until it calls `tool_search`.
+- **Tools that change mid-window keep their declared definition** — a server whose output schema changes can fail result validation against the declared schema until the next window; additions beyond the budget are reachable only through `tool_search`.
 - **A catalog can outlive its server across restarts** — a retirement is detected only for a source this process saw, so a Session resumed in a process without the server's loader keeps the catalog it saw without a notice ([source lifecycle](../../core/system-prompt/README.md#known-limitations-and-deferred-work)).
 - **Task-required MCP tools are rejected at call time** — a tool that requires the task-based execution extension throws instead of bridging; the extension is not implemented.
 

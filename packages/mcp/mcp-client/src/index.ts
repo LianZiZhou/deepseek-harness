@@ -24,10 +24,11 @@ export { McpLocalError, McpToolError } from './diagnostic.ts'
 export type { McpLocalErrorCode, McpToolErrorCode } from './diagnostic.ts'
 export type { McpResult, McpToolDefinitionOptions } from './tools.ts'
 export type { ReconnectConfig, ResolvedReconnectPolicy } from './connection.ts'
-export type { ConfigInput } from './config.ts'
+export type { ConfigInput, McpToolSearchConfig, McpToolSearchConfigInput } from './config.ts'
+export { McpToolSearchSchema } from './config.ts'
 export { McpClientHost } from './host.ts'
 export { SERVER_NAME_PATTERN } from './config.ts'
-export type { McpServerInstance } from './host.ts'
+export type { McpClientHostOptions, McpServerInstance } from './host.ts'
 export type { McpConnectionStatusHandle } from './status.ts'
 export type * from './types.ts'
 export type { McpOAuthAuthorization } from './oauth.ts'
@@ -81,8 +82,11 @@ export interface StdioConfig {
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` lists the server's tools for agents to load instead of registering them (default `eager`). */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `eager` registers every tool; `on-demand` lists the tools for agents to load with the server's loader; `auto`
+   * (default) registers them like `eager` unless the mounting host's tool search defers them.
+   */
+  toolLoading: 'auto' | 'eager' | 'on-demand'
   /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
   catalogDescriptionMaxLength: number
 }
@@ -117,8 +121,11 @@ export interface StreamableHttpConfig {
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` lists the server's tools for agents to load instead of registering them (default `eager`). */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `eager` registers every tool; `on-demand` lists the tools for agents to load with the server's loader; `auto`
+   * (default) registers them like `eager` unless the mounting host's tool search defers them.
+   */
+  toolLoading: 'auto' | 'eager' | 'on-demand'
   /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
   catalogDescriptionMaxLength: number
 }

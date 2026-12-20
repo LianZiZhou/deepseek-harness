@@ -12,7 +12,8 @@ import z from '@deepseek-ai/schemastery'
 import { parseCredentialKey } from '@deepseek-ai/dsh-credentials'
 import { McpClientHost } from '@deepseek-ai/dsh-mcp-client'
 import type { McpCloseResult, McpOAuthAuthorization, McpProbeOptions, McpProbeResult, McpServerInstance } from '@deepseek-ai/dsh-mcp-client'
-import type { Config as McpClientConfig, McpOAuthAttemptId, McpOAuthAttemptView } from '@deepseek-ai/dsh-mcp-client'
+import { McpToolSearchSchema } from '@deepseek-ai/dsh-mcp-client'
+import type { Config as McpClientConfig, McpOAuthAttemptId, McpOAuthAttemptView, McpToolSearchConfig, McpToolSearchConfigInput } from '@deepseek-ai/dsh-mcp-client'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import { ServerEntrySchema } from './entry.ts'
 import type { McpManagedServerEntry, McpServerRegistration } from './entry.ts'
@@ -28,10 +29,13 @@ export type { McpManagedServerStatus, McpManagedServerView } from './types.ts'
 export interface Config {
   /** Managed servers keyed by `serverName`. */
   servers: Volatile<Record<string, McpManagedServerEntry>>
+  /** Automatic tool search over the servers whose `toolLoading` is `auto`; a change reloads the manager. */
+  toolSearch: McpToolSearchConfig
 }
 
 interface ConfigInput {
   servers?: Record<string, McpServerRegistration & Partial<Pick<McpManagedServerEntry, 'enabled'>>>
+  toolSearch?: McpToolSearchConfigInput
 }
 
 type ResolvedEntry = VolatileSnapshot<McpManagedServerEntry>
@@ -69,6 +73,7 @@ export default class McpServerManager extends TypertRemoteService {
   /** Schema for {@link Config}; Settings exposes its volatile fields. */
   static Config = z.object({
     servers: z.dict(ServerEntrySchema).default({}).volatile(),
+    toolSearch: McpToolSearchSchema,
   }) as z<ConfigInput, Config>
 
   static inject = ['tools']
@@ -97,7 +102,7 @@ export default class McpServerManager extends TypertRemoteService {
   constructor(ctx: Context, public config: Config) {
     super(ctx, 'mcpManager')
     this.ownerContext = ctx
-    this.host = new McpClientHost(ctx)
+    this.host = new McpClientHost(ctx, { toolSearch: config.toolSearch })
     this.validateEntries(config.servers.get())
   }
 
