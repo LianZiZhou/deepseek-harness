@@ -356,7 +356,9 @@ describe('the switcher face', () => {
     await unbound.load()
     await unbound.select('shout')
     unbound.clearError()
-    expect(calls).toEqual(['list'])
+    // Every seat shares the roster the bound seat already read.
+    expect(calls).toEqual([])
+    expect(unbound.hooks.promptPresetSeat.getSnapshot().status).toBe('ready')
   })
 
   it('stops writing for a stale binding and forgets it when the task goes', async () => {

@@ -465,7 +465,9 @@ export default class PromptPresetStore extends TypertRemoteService {
   /** The roster as a client reads it. */
   private roster(): PromptPresetRoster {
     const value = this.stored()
-    const deployment = this.deploymentIds()
+    // One settings read per roster: describe() reloads the whole profile configuration.
+    const descriptor = this.descriptor()
+    const deployment = deploymentIdsOf(descriptor)
     const limits: PromptPresetLimits = {
       maxPresets: this.limits.maxPresets,
       maxRules: this.limits.maxRules,
@@ -478,7 +480,7 @@ export default class PromptPresetStore extends TypertRemoteService {
     return {
       presets,
       default: value.default,
-      revision: this.revision(),
+      revision: descriptor?.revision ?? 0,
       writable: this.selfCtx.get('settings') !== undefined,
       limits,
       protectedSections: this.limits.protectedSections,
@@ -526,8 +528,7 @@ export default class PromptPresetStore extends TypertRemoteService {
    * there, and only the inherited layer still says which ones shipped.
    */
   private deploymentIds(): ReadonlySet<string> {
-    const base = this.descriptor()?.base as { presets?: Record<string, unknown> } | undefined
-    return new Set(Object.keys(base?.presets ?? {}))
+    return deploymentIdsOf(this.descriptor())
   }
 
   /**
@@ -932,6 +933,16 @@ function usage(): CommandResult {
  */
 function scopeOf(session: Session): PromptPresetScope {
   return session.header.origin === 'subagent' ? 'subagent' : 'main'
+}
+
+/**
+ * Preset ids the inherited (bundle) layer of a settings descriptor supplies.
+ * @param descriptor - this entry's settings form, when a settings service is composed.
+ * @returns the deployment-supplied ids; empty without a descriptor.
+ */
+function deploymentIdsOf(descriptor: SettingsDescriptor | undefined): ReadonlySet<string> {
+  const base = descriptor?.base as { presets?: Record<string, unknown> } | undefined
+  return new Set(Object.keys(base?.presets ?? {}))
 }
 
 /** Deployment rows sort ahead of the user's own. */

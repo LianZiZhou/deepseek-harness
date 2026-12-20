@@ -342,6 +342,11 @@ export type WorkspaceBrowserInjected = {
   /** Open a real Session. */
   open: (sessionId: SessionId) => void
   /**
+   * Warm the Host read of a Session the pointer rests on, so a following open skips the cold log read.
+   * Fire-and-forget; failures are left for the open itself to report.
+   */
+  prefetch: (sessionId: SessionId) => void
+  /**
    * Search current visible conversation messages. The Host fixes the result
    * bound; `hasMore` means the query needs narrowing.
    */
