@@ -561,7 +561,7 @@ export class SessionProjectionRegistry extends Service {
       meta[registration.def.key] = { ...entry.meta, stateVersion: registration.def.stateVersion }
       if (registration.def.wire === undefined) continue
       if (entry.meta.error) failure ??= { error: entry.error }
-      values[registration.def.key] = this.viewCell(registration, entry.value)
+      values[registration.def.key] = viewCell(registration, entry.value)
     }
     return { asOfSeq: cursorBefore(data.seq), values, meta, ...failure }
   }
@@ -650,7 +650,7 @@ export class SessionProjectionRegistry extends Service {
       if (row === undefined || !Object.hasOwn(states.states, key)) continue
       meta[key] = { seq: row.seq, stateVersion: registration.def.stateVersion, registered: true, error: false }
       if (registration.def.wire === undefined) continue
-      values[key] = this.viewCell(registration, states.states[key])
+      values[key] = viewCell(registration, states.states[key])
     }
     return { asOfSeq: states.asOfSeq, values, meta }
   }
@@ -717,13 +717,17 @@ export class SessionProjectionRegistry extends Service {
     }
   }
 
-  /** Return one schema-validated wire value. */
-  private viewCell(registration: ViewEntry, state: unknown): unknown {
-    const wire = registration.def.wire
-    /* v8 ignore next -- every caller filters to units with wire before calling viewCell. */
-    if (wire === undefined) throw new Error(`session projection ${JSON.stringify(registration.def.key)} has no wire view`)
-    return wire.viewSchema.parse(wire.view(state))
-  }
+}
+
+/**
+ * Return one schema-validated wire value. Kept outside the class: a method call on a Cordis service proxy derives a
+ * context, and a read views one value per unit.
+ */
+function viewCell(registration: ViewEntry, state: unknown): unknown {
+  const wire = registration.def.wire
+  /* v8 ignore next -- every caller filters to units with wire before calling viewCell. */
+  if (wire === undefined) throw new Error(`session projection ${JSON.stringify(registration.def.key)} has no wire view`)
+  return wire.viewSchema.parse(wire.view(state))
 }
 
 export default SessionProjectionRegistry

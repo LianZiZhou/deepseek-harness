@@ -414,6 +414,40 @@ describe('open for reading', () => {
     expect(data.getStatesFromCache(buildSessionHeader(id('other')))).toBeUndefined()
   })
 
+  it('validates a stored row once per generation, and again for a replaced row or a new generation', async () => {
+    const { ctx, data } = await service()
+    const accepted = vi.fn(() => true)
+    const refused = vi.fn(() => false)
+    const counter = await data.register({
+      key: 'counter', init: () => ({ count: 0 }), apply: state => state, stateVersion: 1,
+      stateSchema: z.object({ count: z.number() }).refine(accepted),
+    })
+    await data.register({ key: 'refused', init: () => 0, apply: state => state, stateVersion: 1, stateSchema: z.number().refine(refused) })
+    const header = buildSessionHeader(id('cached-validated'))
+    let rows: Record<string, { ver: number; seq: SessionSeq; val: unknown }> = {
+      counter: { ver: 1, seq: SessionSeq(1), val: { count: 2 } },
+      refused: { ver: 1, seq: SessionSeq(1), val: 7 },
+    }
+    ctx.provide('sessionProjectionCache', { checkpointRowsForHeader: () => rows } as never)
+    const state = data.getStatesFromCache(header)?.states.counter
+    expect(state).toEqual({ count: 2 })
+    expect(data.getStatesFromCache(header)?.states).toEqual({ counter: state })
+    expect(data.getStatesFromCache(header, ['counter'])?.states.counter).toBe(state)
+    expect(accepted).toHaveBeenCalledTimes(1)
+    expect(refused).toHaveBeenCalledTimes(1)
+    // A provider replaces the row object when it writes the record.
+    rows = { counter: { ver: 1, seq: SessionSeq(3), val: { count: 4 } } }
+    expect(data.getStatesFromCache(header)?.states).toEqual({ counter: { count: 4 } })
+    expect(accepted).toHaveBeenCalledTimes(2)
+    // A new generation of the key applies its own schema to the same row.
+    await counter.dispose()
+    await data.register({
+      key: 'counter', init: () => ({ count: 0 }), apply: state => state, stateVersion: 1,
+      stateSchema: z.object({ count: z.number().max(3) }),
+    })
+    expect(data.getStatesFromCache(header)).toBeUndefined()
+  })
+
   it('reports the read failure when reading and releasing both fail', async () => {
     const header = buildSessionHeader(id('cold-unreadable'))
     const failure = new Error('read failed')
