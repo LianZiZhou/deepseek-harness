@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Instantáneas de rendimiento",
+    "description": "Registra el uso de CPU y memoria de la aplicación y sus procesos hijos. Con carga alta sostenida, o al ejecutar /perf-snapshot, guarda una instantánea con un perfil de CPU en el directorio de Harness para diagnosticarla más tarde."
+  }
+}

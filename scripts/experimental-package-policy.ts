@@ -53,6 +53,7 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
   'packages/experimental/prompt-suggestion': '@deepseek-ai/dsh-prompt-suggestion',
   'packages/experimental/tool-use-summary': '@deepseek-ai/dsh-tool-use-summary',
   'packages/experimental/turn-summary': '@deepseek-ai/dsh-turn-summary',
+  'packages/experimental/perf-snapshot': '@deepseek-ai/dsh-perf-snapshot',
 } satisfies Record<`packages/experimental/${string}`, `@deepseek-ai/dsh-${string}`>
 
 /** Legacy npm namespace, allowed only in `LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES`. */

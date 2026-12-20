@@ -183,6 +183,13 @@ paths = [
 ]
 
 [[topic]]
+id = "perf-snapshot"
+title = "Built-in performance snapshot plugin: process-tree CPU and memory sampling with on-disk snapshots"
+paths = [
+  "packages/experimental/perf-snapshot/**",
+]
+
+[[topic]]
 id = "session-rewrite"
 title = "In-place Session rewrite, session.context and the trajectory Context tab"
 paths = [
