@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Context-mode service",
+    "description": "Run the context-mode package in a worker and keep large tool output out of model context."
+  }
+}

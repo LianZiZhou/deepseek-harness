@@ -91,6 +91,10 @@ type SpillLocator = Branded<'SpillLocator'>
 
 本地后端（[dsh-spill-local](../../packages/spill/spill-local)）写入 `<root>/session-<hash>/<random>-<safeName>`：根目录是已配置或延迟创建的私有（0700）目录，会话子目录采用 `sha256(sessionId)`，并通过排他且仅所有者可访问的写入（`open(path, 'wx', 0o600)`）防止预先植入的符号链接重定向写入。其 `locator` 是本地路径，`retrievalHint` 则告知模型在该路径上使用 `read` 或 `grep`。策略消费方（[dsh-spill-policy](../../packages/spill/spill-policy)）会把超过 `maxInlineTokens` 的图文结果替换为按原顺序保留的首尾内容和 spill 地址；该过程尽力而为：保存失败时保留原始内联结果，而不会把成功的调用变成 `isError`。
 
+## 实验性 context-mode
+
+可选的 [context-mode Bundle](../../packages/experimental/context-mode-bundle/README.zh.md) 不经过此 seam 处理大段工具输出。它的服务（[dsh-context-mode](../../packages/experimental/context-mode/README.zh.md)，`ctx.contextMode`）在 Worker 中运行已发布的 `context-mode` 包；其 `tools/post-execute` 监听器运行在工具结果策略之内，所以达到 `replaceTriggerBytes` 的 `bash`、`pwsh`、`read`、`grep` 或 `web_fetch` 结果会在 spill 看到之前被写入该包的本地索引，并替换为一个 `ctx_search` 指针。Remote 方法 `status`、`report` 和 `purge` 为该 Bundle 的插件页区块提供数据。
+
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -98,6 +102,39 @@ type SpillLocator = Branded<'SpillLocator'>
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxcontextmode--contextmodeservice"></a>
+
+### `ctx.contextMode` — `ContextModeService`
+
+Stores large tool results through context-mode and serves the Plugins page.
+
+```ts cordis-catalog
+/**
+ * Report the engine version and what it stored per working directory.
+ * @param signal - Client cancellation.
+ * @returns the status the Plugins page shows.
+ */
+@Remote async status(signal: AbortSignal): Promise<ContextModeStatus>
+
+/**
+ * Produce context-mode's statistics or diagnostics for one working directory.
+ * @param request - a directory the status lists and the report kind.
+ * @param signal - Client cancellation.
+ * @returns the report text as context-mode writes it.
+ */
+@Remote async report(request: ReportRequest, signal: AbortSignal): Promise<string>
+
+/**
+ * Delete everything stored for one working directory.
+ * @param request - a directory the status lists.
+ * @param signal - Client cancellation.
+ * @returns context-mode's confirmation text.
+ */
+@Remote async purge(request: WorkspaceRequest, signal: AbortSignal): Promise<string>
+```
+
+Source: [`packages/experimental/context-mode/src/index.ts`](../../packages/experimental/context-mode/src/index.ts)
 
 <a id="ctxspillstore--spillstore-abstract-seam"></a>
 

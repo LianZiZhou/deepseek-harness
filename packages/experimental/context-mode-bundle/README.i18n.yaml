@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/context-mode-bundle/README.md
+/:
+  en: f825eca10a92f165
+  zh: f453f3f4f6436013
+/deepseek-ai-dsh-context-mode-bundle:
+  en: c71f1047eda01d93
+  zh: a082d427cc32b099
+/deepseek-ai-dsh-context-mode-bundle/summary:
+  en: 504e367b2961f09f
+  zh: 858cf4f720741520
+/deepseek-ai-dsh-context-mode-bundle/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 364c80ee00a374ff
+/deepseek-ai-dsh-context-mode-bundle/use-this-package:
+  en: fc0d72481dc2d4bd
+  zh: 76f5f039417d2aa5
+/deepseek-ai-dsh-context-mode-bundle/understand-the-implementation:
+  en: 9570ae905a25c3a8
+  zh: bf38352f783e882b
+/deepseek-ai-dsh-context-mode-bundle/further-exploration:
+  en: 92110e2b2ad7de8e
+  zh: f33c666ca0054a73
+/deepseek-ai-dsh-context-mode-bundle/model-experience:
+  en: 04defcd6edf0335c
+  zh: cc29075f348fdcf9
+/deepseek-ai-dsh-context-mode-bundle/model-experience/kv-cache-effect:
+  en: 521e5459dcb4fc67
+  zh: decb1101275a1cf7
+/deepseek-ai-dsh-context-mode-bundle/known-limitations-and-deferred-work:
+  en: b851a3d1148968df
+  zh: 262ac97dea92ce81
+/deepseek-ai-dsh-context-mode-bundle/known-limitations-and-deferred-work/dev-note:
+  en: 9d0a843a7741120d
+  zh: c1978bb4f47daacc

@@ -73,6 +73,10 @@ const LIBREOFFICE_PACKAGES = new Set([
   '@deepseek-ai/libreoffice-kit-linux-x64-glibc',
 ])
 
+/** The optional context-mode bundle's engine, accepted only at its declared Elastic License 2.0 terms. */
+const CONTEXT_MODE_PACKAGE = 'context-mode'
+const CONTEXT_MODE_LICENSE = 'Elastic-2.0'
+
 /**
  * Whether a non-permissive runtime declaration has an identity-scoped owner
  * authorization. This does not reclassify its terms as permissive.
@@ -750,7 +754,8 @@ export function isPermissive(license: string): boolean {
 export function assertRuntimeLicenses(dependencies: readonly { name: string; license: string }[]): void {
   const rejected = dependencies.filter(dep => !isPermissive(dep.license)
     && !isOwnerAuthorizedRuntime(dep.name)
-    && !(LIBREOFFICE_PACKAGES.has(dep.name) && dep.license === 'MPL-2.0'))
+    && !(LIBREOFFICE_PACKAGES.has(dep.name) && dep.license === 'MPL-2.0')
+    && !(dep.name === CONTEXT_MODE_PACKAGE && dep.license === CONTEXT_MODE_LICENSE))
   if (rejected.length > 0) {
     throw new Error(`gen-third-party-notices: runtime ${rejected.map(dep => `${dep.name} (${dep.license})`).join(', ')} is not a permissive license; review the distribution terms and record the decision before regenerating.`)
   }
@@ -812,6 +817,7 @@ export async function render(): Promise<string> {
   const runtimeDeps = npm.filter(dep => dep.runtime)
   const devDeps = npm.filter(dep => !dep.runtime)
   const kitRuntime = runtimeDeps.some(dep => dep.name === LIBREOFFICE_KIT_PACKAGE)
+  const contextModeRuntime = runtimeDeps.some(dep => dep.name === CONTEXT_MODE_PACKAGE)
   const vendored = collectVendored()
   const python = collectPython()
   const bundledPython = collectBundledPythonDependencies(primaryRuntimeLock.pythonPackages)
@@ -866,6 +872,10 @@ ${kitRuntime ? `
 ${[...LIBREOFFICE_PACKAGES].map(name => `\`${name}\``).join(', ')} declare MPL-2.0, which remains outside the permissive-license allowlist; the notices check accepts only these package identities at those terms. The [archived distribution decision](.agents/notes/archived/architecture/2026-09-14-independent-libreoffice-kit.md) records the source obligations.
 
 The [kit repository](https://github.com/deepseek-ai/dsh-libreoffice-kit) supplies the corresponding LibreOffice source pin, modifications, build instructions, Node API, and artifact validation. Its engine packages retain their license and third-party notices; the Node API retains its MPL-2.0 declaration and NOTICE. Recipients must have access to those corresponding sources and notices.
+` : ''}${contextModeRuntime ? `
+## context-mode engine
+
+\`${CONTEXT_MODE_PACKAGE}\` declares ${CONTEXT_MODE_LICENSE} (Elastic License 2.0), which remains outside the permissive-license allowlist; the notices check accepts only this package identity at those terms. The optional [context-mode bundle](packages/experimental/context-mode-bundle/README.md) installs the published package unmodified from npm, and the package retains its license file. The license forbids providing the software to third parties as a hosted or managed service and removing its licensing notices.
 ` : ''}
 
 ## Development-only npm dependencies

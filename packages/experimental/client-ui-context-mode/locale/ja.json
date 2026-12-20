@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "context-mode 設定",
+    "description": "バンドルの詳細に context-mode の設定とワークスペースごとの削減量を表示します。"
+  }
+}

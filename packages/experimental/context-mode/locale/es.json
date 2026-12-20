@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Servicio context-mode",
+    "description": "Ejecuta el paquete context-mode en un worker y mantiene las salidas grandes de herramientas fuera del contexto del modelo."
+  }
+}

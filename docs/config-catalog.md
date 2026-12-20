@@ -1282,6 +1282,38 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-context-injections -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-context-mode -->
+<a id="deepseek-aidsh-context-mode"></a>
+
+## `@deepseek-ai/dsh-context-mode`
+
+- `inject`: `tools` · `systemPrompt` · `workingDirectory` · `typert`
+- `source`: [`packages/experimental/context-mode/src/index.ts`](../packages/experimental/context-mode/src/index.ts)
+
+```ts config-catalog
+/** Plugin configuration. */
+export interface Config {
+  /** Absolute directory for context-mode's stores; the bundle row sets it under the DSH home. */
+  storageDir: string
+  /** DSH tools whose large results are stored and replaced by a search pointer. */
+  tools: InterceptedTool[]
+  /** Let context-mode refuse whole-file reads above its limit and, with execution tools on, commands that flood the conversation. */
+  gate: boolean
+  /** Offer `ctx_execute` and `ctx_batch`, which run code outside the DSH sandbox and need approval while it confines commands. */
+  executionTools: boolean
+  /** Add context-mode's instructions to the system prompt; they name `ctx_execute` and `ctx_batch`. */
+  instructions: boolean
+  /** Result size, in UTF-8 bytes, from which a result is stored and replaced by a pointer. */
+  replaceTriggerBytes: number
+  /** Longest wait, in milliseconds, for one context-mode operation; a tool result that misses it stays as it is. */
+  timeoutMs: number
+}
+
+/** One DSH tool whose result context-mode may store and replace with a search pointer. */
+export type InterceptedTool = 'bash' | 'pwsh' | 'read' | 'grep' | 'web_fetch'
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-context-mode -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-cordis-host-runner -->
 <a id="deepseek-aidsh-cordis-host-runner"></a>
 
@@ -7378,6 +7410,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-connector-account` | — | [`packages/client/ui-connector-account/src/index.ts`](../packages/client/ui-connector-account/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-connectors` | — | [`packages/experimental/client-ui-connectors/src/index.ts`](../packages/experimental/client-ui-connectors/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-context-editor` | — | [`packages/client/ui-context-editor/src/index.ts`](../packages/client/ui-context-editor/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-context-mode` | — | [`packages/experimental/client-ui-context-mode/src/index.ts`](../packages/experimental/client-ui-context-mode/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-conversation` | — | [`packages/client/ui-conversation/src/index.ts`](../packages/client/ui-conversation/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-cordis` | — | [`packages/extensions/ui-cordis/src/index.ts`](../packages/extensions/ui-cordis/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-creation-recommendations` | — | [`packages/client/ui-creation-recommendations/src/index.ts`](../packages/client/ui-creation-recommendations/src/index.ts) |
@@ -7540,6 +7573,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@deepseek-ai/dsh-client-test-runtime` | — | [`packages/test-support/client-runtime/src/index.ts`](../packages/test-support/client-runtime/src/index.ts) |
 | `@deepseek-ai/dsh-client-web` | — | [`packages/client/web/src/index.ts`](../packages/client/web/src/index.ts) |
 | `@deepseek-ai/dsh-cmdline` | — | [`packages/boot/cmdline/src/index.ts`](../packages/boot/cmdline/src/index.ts) |
+| `@deepseek-ai/dsh-context-mode-bundle` | — | [`packages/experimental/context-mode-bundle/src/index.ts`](../packages/experimental/context-mode-bundle/src/index.ts) |
 | `@deepseek-ai/dsh-deque` | — | [`packages/util/deque/src/index.ts`](../packages/util/deque/src/index.ts) |
 | `@deepseek-ai/dsh-error` | — | [`packages/util/error/src/index.ts`](../packages/util/error/src/index.ts) |
 | `@deepseek-ai/dsh-experimental-badge-skill-bundle` | — | [`packages/experimental/badge-skill-bundle/src/index.ts`](../packages/experimental/badge-skill-bundle/src/index.ts) |

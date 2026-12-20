@@ -1116,6 +1116,31 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'contextMode',
+    summary: 'Stores large tool results through context-mode and serves the Plugins page.',
+    description: 'Stores large tool results through context-mode and serves the Plugins page.',
+    methods: [
+      {
+        signature: '@Remote async status(signal: AbortSignal): Promise<ContextModeStatus>',
+        description: 'Report the engine version and what it stored per working directory.',
+        parameters: [{ name: 'signal', description: 'Client cancellation.' }],
+        returns: 'the status the Plugins page shows.',
+      },
+      {
+        signature: '@Remote async report(request: ReportRequest, signal: AbortSignal): Promise<string>',
+        description: 'Produce context-mode\'s statistics or diagnostics for one working directory.',
+        parameters: [{ name: 'request', description: 'a directory the status lists and the report kind.' }, { name: 'signal', description: 'Client cancellation.' }],
+        returns: 'the report text as context-mode writes it.',
+      },
+      {
+        signature: '@Remote async purge(request: WorkspaceRequest, signal: AbortSignal): Promise<string>',
+        description: 'Delete everything stored for one working directory.',
+        parameters: [{ name: 'request', description: 'a directory the status lists.' }, { name: 'signal', description: 'Client cancellation.' }],
+        returns: 'context-mode\'s confirmation text.',
+      },
+    ],
+  },
+  {
     key: 'cotTranslation',
     summary: 'Optional reasoning translation delegates Session-bound storage to the translator.',
     description: 'Optional reasoning translation delegates Session-bound storage to the translator.',
@@ -4872,6 +4897,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Mutate one still-pending queue occurrence, resuming a cold Agent first.',
         parameters: [{ name: 'request', description: 'Session, queue item, and requested mutation.' }],
         returns: 'acknowledgement that the queue mutation was applied.',
+      },
+      {
+        signature: '@Remote(\'editMessage\') editMessage(request: SessionEditMessageRequest): Promise<SessionEditMessageValue>',
+        description: 'Revise one sent human message through an injected revision notice.',
+        parameters: [{ name: 'request', description: 'Session, revised message, and complete revised text.' }],
+        returns: 'acknowledgement that the notice entered the inbox.',
       },
       {
         signature: '@Remote(\'cancel\') cancel(request: SessionCancelRequest): SessionCancelValue',
@@ -9440,6 +9471,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ContentBlockType = keyof ContentBlockMap;',
   },
   {
+    name: 'ContextModeReportKind',
+    declaration: 'export type ContextModeReportKind = \'stats\' | \'doctor\';',
+  },
+  {
+    name: 'ContextModeStatus',
+    declaration: 'export interface ContextModeStatus {\n    readonly version: string;\n    readonly storageDir: string;\n    readonly workspaces: readonly WorkspaceTotals[];\n}',
+  },
+  {
     name: 'ContextPressureProjection',
     declaration: 'export interface ContextPressureProjection {\n    pressureTokens?: number;\n    projectedTokens?: number;\n    contextWindow?: number;\n}',
   },
@@ -13000,6 +13039,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ReplayEnvelope {\n    response: unknown;\n    blocks?: readonly unknown[];\n}',
   },
   {
+    name: 'ReportRequest',
+    declaration: 'export interface ReportRequest extends WorkspaceRequest {\n    readonly kind: ContextModeReportKind;\n}',
+  },
+  {
     name: 'RequestContext',
     declaration: 'export interface RequestContext {\n    provider: string;\n    model: string;\n    contextWindow?: number;\n    systemPromptUpdate?: SystemPromptUpdate;\n}',
   },
@@ -13550,6 +13593,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionEditInsert',
     declaration: 'export type SessionEditInsert = {\n    readonly role: \'user\';\n    readonly content: readonly SessionEditBlock[];\n} | {\n    readonly role: \'system\';\n    readonly content: readonly SessionEditBlock[];\n} | {\n    readonly role: \'assistant\';\n    readonly content: readonly SessionEditBlock[];\n    readonly results?: readonly {\n        readonly callId: string;\n        readonly content: readonly SessionEditBlock[];\n        readonly isError?: boolean;\n    }[];\n} | {\n    readonly role: \'tool\';\n    readonly toolCallId: string;\n    readonly content: readonly SessionEditBlock[];\n    readonly isError?: boolean;\n};',
+  },
+  {
+    name: 'SessionEditMessageRequest',
+    declaration: 'export interface SessionEditMessageRequest {\n    readonly sessionId: SessionId;\n    readonly messageId: MessageId;\n    readonly text: string;\n}',
+  },
+  {
+    name: 'SessionEditMessageValue',
+    declaration: 'export interface SessionEditMessageValue {\n    readonly accepted: true;\n}',
   },
   {
     name: 'SessionEndInput',
@@ -15980,8 +16031,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspaceRenameRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly title: string;\n}',
   },
   {
+    name: 'WorkspaceRequest',
+    declaration: 'export interface WorkspaceRequest {\n    readonly directory: string;\n}',
+  },
+  {
     name: 'WorkspaceRestoreSessionValue',
     declaration: 'export interface WorkspaceRestoreSessionValue {\n    readonly restored: true;\n}',
+  },
+  {
+    name: 'WorkspaceTotals',
+    declaration: 'export interface WorkspaceTotals {\n    readonly directory: string;\n    readonly replaced: number;\n    readonly originalBytes: number;\n    readonly pointerBytes: number;\n    readonly updatedAt: number;\n}',
   },
   {
     name: 'WorkspaceTrashedSession',

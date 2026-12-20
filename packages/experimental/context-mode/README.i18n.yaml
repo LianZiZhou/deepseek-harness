@@ -1,0 +1,70 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/context-mode/README.md
+/:
+  en: 74ef53a515f713b2
+  zh: 790a831123134609
+/deepseek-ai-dsh-context-mode:
+  en: 400ce85dbe58b7f4
+  zh: 8e9dbab0b480246c
+/deepseek-ai-dsh-context-mode/summary:
+  en: bb437e8c781b4f5b
+  zh: 9a139c0496fb0a8c
+/deepseek-ai-dsh-context-mode/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 364c80ee00a374ff
+/deepseek-ai-dsh-context-mode/use-this-package:
+  en: 6ae907e94fb555a5
+  zh: bedf4990ef608cea
+/deepseek-ai-dsh-context-mode/understand-the-implementation:
+  en: b274300112e1c183
+  zh: f5f893d04d5bd1f4
+/deepseek-ai-dsh-context-mode/further-exploration:
+  en: 92110e2b2ad7de8e
+  zh: f33c666ca0054a73
+/deepseek-ai-dsh-context-mode/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-context-mode/model-experience/replaced-tool-results:
+  en: 6fab11740c951052
+  zh: 0354e1efa8cd127c
+/deepseek-ai-dsh-context-mode/model-experience/replaced-tool-results/what-the-model-sees:
+  en: e38166de684fdda7
+  zh: ef96a1404b4b0702
+/deepseek-ai-dsh-context-mode/model-experience/replaced-tool-results/token-effect:
+  en: 202f706125ed5028
+  zh: 5cb5f37421bd8d3f
+/deepseek-ai-dsh-context-mode/model-experience/replaced-tool-results/kv-cache-effect:
+  en: 359ff8f4de0365a4
+  zh: 5a010fa4d900165d
+/deepseek-ai-dsh-context-mode/model-experience/upstream-tools:
+  en: 357fe8196b16b37a
+  zh: b4c64672a0d30cd1
+/deepseek-ai-dsh-context-mode/model-experience/upstream-tools/what-the-model-sees:
+  en: 2931736d80b67b65
+  zh: 232e290b646061fb
+/deepseek-ai-dsh-context-mode/model-experience/upstream-tools/token-effect:
+  en: bdaf9e4cae823777
+  zh: d74164f6ec14ba43
+/deepseek-ai-dsh-context-mode/model-experience/upstream-tools/kv-cache-effect:
+  en: 228009251bedbab2
+  zh: fba0e26c873873c4
+/deepseek-ai-dsh-context-mode/model-experience/upstream-instructions:
+  en: bde3453f420fe9fa
+  zh: f8161c5fe54c265b
+/deepseek-ai-dsh-context-mode/model-experience/upstream-instructions/what-the-model-sees:
+  en: b70c1b4d97b430ee
+  zh: 072eb2084f4d7b99
+/deepseek-ai-dsh-context-mode/model-experience/upstream-instructions/token-effect:
+  en: c64cf579eebdbc50
+  zh: 711ebe22398cbae4
+/deepseek-ai-dsh-context-mode/model-experience/upstream-instructions/kv-cache-effect:
+  en: 223fcc2685567ef3
+  zh: 9b02c2838e55e558
+/deepseek-ai-dsh-context-mode/known-limitations-and-deferred-work:
+  en: 745c130680ee97e7
+  zh: 60a4b2d60b490836
+/deepseek-ai-dsh-context-mode/known-limitations-and-deferred-work/dev-note:
+  en: d9128a5ada81f484
+  zh: 18d49ca8ebc9a6cf

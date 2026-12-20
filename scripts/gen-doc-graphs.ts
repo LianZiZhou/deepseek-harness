@@ -494,6 +494,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Plans a stored reply as segments and synthesizes one segment per call, so the browser paces what is submitted.',
   },
   {
+    key: 'contextMode',
+    pkg: 'context-mode',
+    title: 'Experimental context-mode engine and Remote',
+    mode: 'core',
+    note: 'Runs the context-mode npm package in a Worker, replaces large tool results with search pointers, and reports its stores.',
+  },
+  {
     key: 'sidechat',
     pkg: 'client-ui-sidechat',
     title: 'Side conversation Remote and records',
