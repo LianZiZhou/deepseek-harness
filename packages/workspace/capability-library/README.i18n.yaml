@@ -21,8 +21,8 @@
   en: f5ccabdeaa3e25db
   zh: a8d6fdc9f4a47b7e
 /deepseek-ai-dsh-capability-library/use-this-package/mount-and-configure:
-  en: dd5a0fa6859c1251
-  zh: 6e8470616481a596
+  en: 018d7e17e07d50cc
+  zh: b5a022d115534633
 /deepseek-ai-dsh-capability-library/use-this-package/skill-discovery-for-listings:
   en: 2a1dc037bd5b091a
   zh: ff8a7a51c4689f2e
@@ -33,8 +33,11 @@
   en: 2560802a3a424c44
   zh: ca1efdad8008ffe9
 /deepseek-ai-dsh-capability-library/use-this-package/configured-mcp-servers:
-  en: 4b939a9848f1bdfb
-  zh: 10b2c334f4216114
+  en: 2df9991d68b0e227
+  zh: 1b0c6d788b18bf32
+/deepseek-ai-dsh-capability-library/use-this-package/skill-updates-from-git:
+  en: d5c4cc5a95eafa0f
+  zh: a41a56178217f4f0
 /deepseek-ai-dsh-capability-library/use-this-package/what-changes-for-a-session:
   en: e007421eebedf1c8
   zh: a59508a19f35ae3a
@@ -42,8 +45,8 @@
   en: 19f6b21e0f90eb41
   zh: e64938f1c4263bf9
 /deepseek-ai-dsh-capability-library/use-this-package/service-api:
-  en: 55c99cfeb682a21d
-  zh: f24814d84df05541
+  en: 931c971b119b588d
+  zh: 3c73ca41d26faaeb
 /deepseek-ai-dsh-capability-library/use-this-package/call-counts:
   en: 71bb866768ea6e3d
   zh: 9466efc3557636fc
@@ -51,8 +54,8 @@
   en: 42b15ac6321706aa
   zh: 6eb78656420aa552
 /deepseek-ai-dsh-capability-library/understand-the-implementation/source-map:
-  en: b27ca7e8a19637b3
-  zh: 4a3d0dc00a40a7bf
+  en: 3041e199b919e54e
+  zh: 68b68ed9aa27337b
 /deepseek-ai-dsh-capability-library/understand-the-implementation/library-skill-discovery:
   en: a3e0af31cb76b5b5
   zh: 376735fa90490b10
@@ -108,8 +111,8 @@
   en: 9399201455a33acf
   zh: 74390432279aaa37
 /deepseek-ai-dsh-capability-library/known-limitations-and-deferred-work:
-  en: 429ff5d1e6ad905f
-  zh: a520ba922f44c802
+  en: 2705aa1c4e5ba021
+  zh: 858dff64665331f0
 /deepseek-ai-dsh-capability-library/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

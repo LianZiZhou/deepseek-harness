@@ -44,6 +44,9 @@ Choose it when users switch Skills or MCP servers on and off globally or per pro
       enabled: true
       customSkillDirs: []
       watch: true
+    skillUpdates:
+      timeoutMs: 30000
+      concurrency: 4
 ```
 
 | Field | Default | Meaning |
@@ -56,6 +59,8 @@ Choose it when users switch Skills or MCP servers on and off globally or per pro
 | `skillDiscovery.bundledSkillDir` | `$DSH_BUNDLED_SKILL_DIR` | Root of Skills that ship with DSH, listed as bundled; the Web profile names the Skills directory of `dsh-agent-preset` |
 | `skillDiscovery.dshHome` / `skillDiscovery.agentsHome` | `$DSH_HOME` or `~/.dsh` / `$DSH_AGENTS_HOME` or `~/.agents` | Homes whose `skills` directories are scanned |
 | `skillDiscovery.watch` | `true` | Watch the roots so a listing shows added and deleted Skills without a restart |
+| `skillUpdates.timeoutMs` | `30000` | Milliseconds each git command of a Skill update check or update may run, from 1000 to 600000; a command that runs longer is killed and its Skill reports `failed` |
+| `skillUpdates.concurrency` | `4` | Skills checked or updated at once, from 1 to 16 |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-capability-library) is the exhaustive source for every accepted field.
 
@@ -96,6 +101,11 @@ A server in the [MCP manager](../../mcp/mcp-manager/README.md)'s `servers` dicti
 
 `configuredMcp` reads the manager's `servers` dictionary through the settings service with secrets redacted, and reports each server's entry, its `enabled`, whether it comes from an inherited settings layer, and the settings revision. `saveMcpServer` validates a draft of the [MCP manager form model](../../mcp/mcp-manager/README.md#server-form-model) against the other configured and registered names, writes the entry under the reviewed revision, and stores new secret values in the credentials service; `removeMcpServer` deletes an entry the user's own settings define and releases the credentials only it referenced. An edit keeps the entry's `enabled`. A revision that moved rejects with `capability-library/mcp-conflict`, an invalid draft with `capability-library/invalid-mcp-server` and its problems, an inherited entry's removal or a refused settings or credentials write with `capability-library/mcp-refused`. Without a settings service or a manager entry id, `configuredMcp` answers `available: false` and the writes reject with `capability-library/mcp-settings-unavailable`.
 
+<a id="skill-updates-from-git"></a>
+### Skill updates from git
+
+`checkSkillUpdates` reports whether user-installed Skills cloned from git have an update. Only a Skill that `list` marks `removable` in `~/.dsh/skills` or `~/.agents/skills`, whose directory is the top level of its git checkout, qualifies; project, custom, bundled, and plugin Skills report `not-updatable`. For a checkout on a branch that tracks a remote branch and has no uncommitted or untracked changes, the library runs `git ls-remote` against that remote, so a check contacts each qualifying Skill's git host with the user's git configuration and credential helpers; a checkout with local changes reports `local-changes` without contacting it. `update-available` means the remote branch names a commit that `HEAD` does not contain. `updateSkills` checks each named Skill again and fast-forwards only a clean checkout with an update available, with `git pull --ff-only`, so local changes and local commits are never overwritten or merged; a diverged checkout reports `failed`. Git runs without terminal or askpass prompts, under the `skillUpdates` deadline, and git's messages lose URL credentials before they are returned. The library checks only when a caller asks; it never checks on a schedule.
+
 ### What changes for a Session
 
 The [skill tool](../../skill/tool-skill/README.md) omits a Skill the Session's set excludes from the catalog, named loads, and `/name` invocations. Each Agent of the Session gets a tool restriction that removes every tool in an excluded server's `mcp__<serverName>__` namespace, including tools the server registers later; the server keeps its one shared connection. A Session's set is fixed when it is first computed, at Agent creation or the first catalog step. A write changes only new Sessions unless it passes `applyNow: true`; then each live Session whose set changes switches at once, its Agents' restrictions are replaced, and its model receives one notice before its next request.
@@ -133,6 +143,8 @@ A trusted server registers with the MCP manager under its name while the project
 | `configuredMcp()` | yes | Configured MCP servers with redacted entries, `enabled`, `inherited`, `removable`, and the settings revision |
 | `saveMcpServer({ draft, revision, mode })` | yes | Add or edit one configured server from a form draft, storing its secrets in the credentials service |
 | `removeMcpServer({ name, revision })` | yes | Delete one configured server the user's settings define and release its credentials |
+| `checkSkillUpdates({ names? })` | yes | The [update state](#skill-updates-from-git) of each named or every user-installed Skill cloned from git |
+| `updateSkills({ names })` | yes | Fast-forward clean checkouts with an update available; returns updated names and the others with their state |
 | `projectMcp({ workspaceId })` | yes | The project's `.dsh/mcp.json` servers with definition, digest, trust, running state, and conflict, and the `.mcp.json` names an import can add |
 | `trustProjectMcp({ workspaceId, servers })` | yes | Trust each named server at the digest the user reviewed, then start those the project's Sessions can use |
 | `revokeProjectMcp({ workspaceId, names })` | yes | Withdraw trust and stop the servers |
@@ -164,6 +176,7 @@ A call is one execution of a `skill` tool that names a Skill, or of a tool in a 
 | [`src/sources.ts`](src/sources.ts) | Origin derivation for Skill directories and MCP entries |
 | [`src/project-mcp.ts`](src/project-mcp.ts) | `.dsh/mcp.json` reading, definition digests, `.mcp.json` conversion, and manager entries of project servers |
 | [`src/configured-mcp.ts`](src/configured-mcp.ts) | Reads, saves, and removes the MCP manager's configured servers through the settings and credentials services |
+| [`src/skill-updates.ts`](src/skill-updates.ts) | Git update checks and fast-forward updates of Skill checkouts |
 | [`src/locales.ts`](src/locales.ts) | Localized text of the project MCP trust question |
 
 ### Library Skill discovery
@@ -259,6 +272,7 @@ A server that starts or stops mid-Session changes the tool list or appends a too
 - **Project MCP files are reread, not watched** — an edit to `.dsh/mcp.json` takes effect at the next Agent creation, trust write, or override write of the project.
 - **One running server per name** — two projects that both define a server with one name cannot run it at once; the second lists `conflict: 'project'` until the first stops.
 - **Trust is per Workspace** — another Workspace over the same repository asks again.
+- **Skill update checks are on demand** — nothing checks for updates on a schedule, and a Skill that is a subdirectory of a larger checkout, such as one of several Skills in one repository, reports `not-checkout` and is updated with git directly.
 - **Origins are local** — a Skill on another execution host reports its provider instead of a repository or package.
 
 <a id="dev-note"></a>

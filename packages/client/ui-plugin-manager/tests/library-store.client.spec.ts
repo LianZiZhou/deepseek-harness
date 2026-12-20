@@ -1,5 +1,8 @@
 import { Context } from '@deepseek-ai/cordis'
-import type { CapabilityListValue, ConfiguredMcpList, ProjectMcpDefinitionHash, ProjectMcpListValue } from '@deepseek-ai/dsh-api-remotes/client'
+import type {
+  CapabilityListValue, CapabilitySkillUpdatesValue, CapabilityUpdateSkillsValue, ConfiguredMcpList, ProjectMcpDefinitionHash,
+  ProjectMcpListValue,
+} from '@deepseek-ai/dsh-api-remotes/client'
 import { emptyDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { WorkspaceId, WorkspaceSnapshot, WorkspaceSource } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -44,14 +47,19 @@ function bench(listed: CapabilityListValue = { items: [item('skill', 'pdf'), ite
   const revokeProjectMcp = vi.fn((_request: unknown) => ok())
   const importProjectMcp = vi.fn((_request: unknown): Promise<Answer<{ imported: string[]; skipped: never[] }>> =>
     Promise.resolve({ ok: true, value: { imported: ['docs'], skipped: [] } }))
+  const checkSkillUpdates = vi.fn((_request: unknown): Promise<Answer<CapabilitySkillUpdatesValue>> => Promise.resolve({ ok: true, value: {
+    skills: [{ name: 'pdf', state: 'update-available' }, { name: 'notes', state: 'failed', message: 'git ls-remote exited with code 128' }],
+  } }))
+  const updateSkills = vi.fn((_request: unknown): Promise<Answer<CapabilityUpdateSkillsValue>> =>
+    Promise.resolve({ ok: true, value: { updated: ['pdf'], failures: [] } }))
   new TestRemote(ctx, { capabilityLibrary: {
     list, setGlobalEnabled, setProjectOverride, removeSkills, configuredMcp, projectMcp, saveMcpServer, removeMcpServer,
-    trustProjectMcp, revokeProjectMcp, importProjectMcp,
+    trustProjectMcp, revokeProjectMcp, importProjectMcp, checkSkillUpdates, updateSkills,
   } })
   const controller = new LibraryController(ctx, createLibraryPreferences())
   return {
     controller, face: controller.face(workspaces), list, setGlobalEnabled, setProjectOverride, removeSkills, configuredMcp, projectMcp,
-    saveMcpServer, removeMcpServer, trustProjectMcp, revokeProjectMcp, importProjectMcp,
+    saveMcpServer, removeMcpServer, trustProjectMcp, revokeProjectMcp, importProjectMcp, checkSkillUpdates, updateSkills,
   }
 }
 
@@ -160,4 +168,24 @@ it('reports a refused server save without closing the form', async () => {
   saveMcpServer.mockResolvedValueOnce({ ok: false, error: { code: 'capability-library/mcp-conflict', message: 'read them again' } } as never)
   await expect(face.saveServer({ ...emptyDraft(), name: 'docs', url: 'https://docs.example.com/mcp' }, 'add')).resolves.toBe(false)
   expect(face.hooks.library.getSnapshot().failure).toBe('read them again')
+})
+
+it('keeps the latest update check per Skill and marks a Skill current after updating it', async () => {
+  const { face, list, checkSkillUpdates, updateSkills } = bench()
+  face.ensure()
+  await settled()
+  face.checkUpdates()
+  expect(face.hooks.library.getSnapshot().checkingUpdates).toBe(true)
+  await settled()
+  expect(checkSkillUpdates).toHaveBeenCalledWith({})
+  expect(face.hooks.library.getSnapshot()).toMatchObject({
+    checkingUpdates: false,
+    updates: { pdf: { state: 'update-available' }, notes: { state: 'failed', message: 'git ls-remote exited with code 128' } },
+  })
+  const reads = list.mock.calls.length
+  face.updateSkill('pdf')
+  await settled()
+  expect(updateSkills).toHaveBeenCalledWith({ names: ['pdf'] })
+  expect(face.hooks.library.getSnapshot().updates.pdf).toEqual({ name: 'pdf', state: 'up-to-date' })
+  expect(list.mock.calls.length).toBe(reads + 1)
 })

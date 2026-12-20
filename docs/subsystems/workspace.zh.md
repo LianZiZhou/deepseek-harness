@@ -246,6 +246,28 @@ async effective(session: Session): Promise<EffectiveCapabilities>
 @Remote('removeSkills') async removeSkills(request: CapabilityRemoveSkillsRequest): Promise<CapabilityRemoveSkillsValue>
 
 /**
+ * Check user-installed Skills cloned from git for updates. A Skill qualifies when it is a removable Skill in
+ * `~/.dsh/skills` or `~/.agents/skills` whose directory is the top level of a git checkout on a branch that tracks a
+ * remote branch; for each clean one, `git ls-remote` asks the remote for that branch's commit. Up to
+ * `skillUpdates.concurrency` Skills are checked at once, and each git command gets `skillUpdates.timeoutMs`.
+ * @param request - the Skill names; without them, every user-installed Skill.
+ * @returns one state per Skill in request order, or in listing order without names; a requested name discovery does
+ *   not report is `not-updatable` with `not-user-installed`.
+ * @throws RemoteError `capability-library/invalid-name` before any git command.
+ */
+@Remote('checkSkillUpdates') async checkSkillUpdates(request: CapabilitySkillUpdatesRequest): Promise<CapabilitySkillUpdatesValue>
+
+/**
+ * Fast-forward user-installed Skills to their upstream branch. Each Skill is checked again first, and only a clean
+ * checkout with an update available is pulled with `--ff-only`, so local changes and local commits are never
+ * overwritten or merged. A Session that already loaded a Skill keeps the text it read.
+ * @param request - the Skill names.
+ * @returns updated names in request order and the names left unchanged with their state.
+ * @throws RemoteError `capability-library/invalid-name` before any git command.
+ */
+@Remote('updateSkills') async updateSkills(request: CapabilityUpdateSkillsRequest): Promise<CapabilityUpdateSkillsValue>
+
+/**
  * Sum recorded calls per item over the last days, counting today as one day. A call is one execution of the
  * `skill` tool naming a Skill, or of a tool in an MCP server's `mcp__<serverName>__` namespace.
  * @param request - the day count, when not the default.
