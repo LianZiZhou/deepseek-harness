@@ -73,6 +73,9 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`read-aloud`](read-aloud/README.md) | Segment planning and paced synthesis Remote for assistant replies | `ctx.readAloud` |
 | [`client-ui-read-aloud`](client-ui-read-aloud/README.md) | Read aloud control in the message action row | — |
 | [`read-aloud-bundle`](read-aloud-bundle/README.md) | Default-disabled optional read-aloud composition | — |
+| [`context-mode`](context-mode/README.md) | Runs the context-mode npm package in a Worker; stores large tool results and serves the `ctx_*` tools | `ctx.contextMode` |
+| [`client-ui-context-mode`](client-ui-context-mode/README.md) | Context-mode settings and per-directory statistics on the Plugins page | — |
+| [`context-mode-bundle`](context-mode-bundle/README.md) | Default-disabled optional context-mode composition | — |
 | [`client-ui-stats`](client-ui-stats/README.md) | Per-turn and per-step context, timing, cache, and tool cost for Web | — |
 | [`client-ui-sidechat`](client-ui-sidechat/README.md) | `/side` forks the conversation into a side conversation in the right Sidebar | — |
 | [`auto-review`](auto-review/README.md) | Explicit Web layer for same-model review before each native or PTC inner tool call | — |

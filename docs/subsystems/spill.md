@@ -91,6 +91,10 @@ type SpillLocator = Branded<'SpillLocator'>
 
 The local backend ([dsh-spill-local](../../packages/spill/spill-local)) writes under `<root>/session-<hash>/<random>-<safeName>` — a configured or lazily-created private (0700) root, a `sha256(sessionId)` session subdir, and an exclusive owner-only (`open(path, 'wx', 0o600)`) write so a planted symlink cannot redirect it. Its `locator` is the local path and its `retrievalHint` tells the model to use `read` or `grep` on that path. The policy consumer ([dsh-spill-policy](../../packages/spill/spill-policy)) replaces an over-`maxInlineTokens` text/image result with ordered head/tail content and a spill address, best-effort: a save failure keeps the original inline result rather than turning a successful call into an `isError`.
 
+## Experimental context-mode
+
+The optional [context-mode bundle](../../packages/experimental/context-mode-bundle/README.md) handles large tool output without this seam. Its service ([dsh-context-mode](../../packages/experimental/context-mode/README.md), `ctx.contextMode`) runs the published `context-mode` package in a Worker; its `tools/post-execute` listener runs inside the tool-result policy, so a `bash`, `pwsh`, `read`, `grep` or `web_fetch` result at or above its `replaceTriggerBytes` is indexed in the package's local store and replaced by a `ctx_search` pointer before spill sees it. The Remote methods `status`, `report` and `purge` serve the bundle's Plugins-page section.
+
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -98,6 +102,39 @@ The local backend ([dsh-spill-local](../../packages/spill/spill-local)) writes u
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxcontextmode--contextmodeservice"></a>
+
+### `ctx.contextMode` — `ContextModeService`
+
+Stores large tool results through context-mode and serves the Plugins page.
+
+```ts cordis-catalog
+/**
+ * Report the engine version and what it stored per working directory.
+ * @param signal - Client cancellation.
+ * @returns the status the Plugins page shows.
+ */
+@Remote async status(signal: AbortSignal): Promise<ContextModeStatus>
+
+/**
+ * Produce context-mode's statistics or diagnostics for one working directory.
+ * @param request - a directory the status lists and the report kind.
+ * @param signal - Client cancellation.
+ * @returns the report text as context-mode writes it.
+ */
+@Remote async report(request: ReportRequest, signal: AbortSignal): Promise<string>
+
+/**
+ * Delete everything stored for one working directory.
+ * @param request - a directory the status lists.
+ * @param signal - Client cancellation.
+ * @returns context-mode's confirmation text.
+ */
+@Remote async purge(request: WorkspaceRequest, signal: AbortSignal): Promise<string>
+```
+
+Source: [`packages/experimental/context-mode/src/index.ts`](../../packages/experimental/context-mode/src/index.ts)
 
 <a id="ctxspillstore--spillstore-abstract-seam"></a>
 

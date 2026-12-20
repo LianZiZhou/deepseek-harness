@@ -1,0 +1,116 @@
+name: Fork context-mode sync
+
+on:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/fork-context-mode-sync.yml
+      - .github/fork-sync/*context-mode*.mjs
+      - packages/experimental/context-mode/**
+      - packages/experimental/client-ui-context-mode/**
+
+permissions:
+  contents: read
+
+# The hourly harness sync also writes the fork's default branch.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('fork-context-mode-pr-{0}', github.event.number) || 'fork-upstream-writer' }}
+  queue: max
+
+jobs:
+  update:
+    if: github.repository == 'LianZiZhou/deepseek-harness' && (github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      base: ${{ steps.checkout.outputs.commit }}
+      version: ${{ steps.update.outputs.version }}
+      tree: ${{ steps.patch.outputs.tree }}
+    env:
+      DSH_TELEMETRY_DISABLED: '1'
+    steps:
+      - id: checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+          package-manager-cache: false
+      - run: node --test .github/fork-sync/update-context-mode.test.mjs
+      - id: update
+        if: github.event_name != 'pull_request'
+        name: Check the published context-mode release
+        run: |
+          node .github/fork-sync/update-context-mode.mjs
+          if ! git diff --quiet HEAD; then
+            echo "version=$(node -p "require('./packages/experimental/context-mode/package.json').dependencies['context-mode']")" >> "$GITHUB_OUTPUT"
+          fi
+      - if: github.event_name == 'pull_request'
+        run: pnpm install --frozen-lockfile
+      - id: patch
+        if: steps.update.outputs.version
+        name: Record the candidate update
+        run: |
+          git add -A
+          git diff --cached --check
+          git diff --cached --binary --no-renames > "$RUNNER_TEMP/context-mode.patch"
+          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+      - name: Run the context-mode tests against the candidate
+        if: github.event_name == 'pull_request' || steps.update.outputs.version
+        run: |
+          pnpm run build:native-system
+          pnpm exec vitest run packages/experimental/context-mode/tests packages/experimental/client-ui-context-mode/tests
+          pnpm exec vitest run --config vitest.e2e.config.ts packages/experimental/context-mode/tests/context-mode.e2e.ts
+          pnpm run verify-third-party-notices
+      - name: Verify the checked files still match the candidate
+        if: steps.patch.outputs.tree
+        env:
+          TREE: ${{ steps.patch.outputs.tree }}
+        run: |
+          git add -A
+          test "$(git write-tree)" = "$TREE"
+      - uses: actions/upload-artifact@v7
+        if: steps.patch.outputs.tree
+        with:
+          name: context-mode-update
+          path: ${{ runner.temp }}/context-mode.patch
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: update
+    if: github.event_name != 'pull_request' && needs.update.outputs.tree
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: context-mode-update
+          path: ${{ runner.temp }}/context-mode-update
+      - name: Push the checked update
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
+          BASE: ${{ needs.update.outputs.base }}
+          VERSION: ${{ needs.update.outputs.version }}
+          TREE: ${{ needs.update.outputs.tree }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$BASE"
+          git apply --index \
+            --include='pnpm-lock.yaml' \
+            --include='packages/experimental/context-mode/package.json' \
+            "$RUNNER_TEMP/context-mode-update/context-mode.patch"
+          test "$(git write-tree)" = "$TREE"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "chore(context-mode): sync context-mode $VERSION"
+          git push origin "HEAD:refs/heads/$BRANCH"

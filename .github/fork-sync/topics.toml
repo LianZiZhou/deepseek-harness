@@ -299,6 +299,13 @@ paths = [
 ]
 
 [[topic]]
+id = "context-mode"
+title = "Built-in context-mode bundle that runs the upstream npm package in a worker"
+paths = [
+  "packages/experimental/{context-mode,client-ui-context-mode,context-mode-bundle}/**",
+]
+
+[[topic]]
 id = "legacy-plugins"
 title = "Legacy plugin compatibility switch on the plugin manager page"
 paths = [

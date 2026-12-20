@@ -106,6 +106,8 @@
     { "path": "./packages/experimental/voice-input-bundle" },
     { "path": "./packages/experimental/text-to-speech" },
     { "path": "./packages/experimental/text-to-speech-deepseek" },
+    { "path": "./packages/experimental/context-mode" },
+    { "path": "./packages/experimental/context-mode-bundle" },
     { "path": "./packages/experimental/read-aloud" },
     { "path": "./packages/experimental/read-aloud-bundle" },
     { "path": "./packages/experimental/plugin-market-bundle" },
