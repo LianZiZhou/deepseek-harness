@@ -71,6 +71,12 @@ export interface CapabilityItemView extends CapabilityRef {
   readonly removable: boolean
   /** Whether discovery currently reports the item; `false` for an item that only stored settings still name. */
   readonly present: boolean
+  /**
+   * Where the library-wide switch is stored: `mcp-manager` for a configured MCP manager server, whose switch is the
+   * entry's `enabled` and stops or starts its connection; absent for the library's own switch, which hides the item
+   * from Sessions and keeps a server connected.
+   */
+  readonly globalSwitch?: 'mcp-manager'
   /** The library-wide switch. */
   readonly globalEnabled: boolean
   /** Overrides of the requested project by layer; empty without a project. */
@@ -275,6 +281,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'capability-library/invalid-project-mcp': { readonly path: string; readonly reason: string }
     /** A request names a server that the project's `.dsh/mcp.json` does not define. */
     'capability-library/unknown-project-mcp': { readonly workspaceId: WorkspaceId; readonly name: string }
+    /** A request switches configured MCP servers on a Host without a settings service or MCP manager entry id. */
+    'capability-library/mcp-settings-unavailable': { readonly names: readonly string[] }
     /** A trust grant names a digest other than the definition the file now holds. */
     'capability-library/stale-project-mcp': { readonly workspaceId: WorkspaceId; readonly name: string; readonly hash: ProjectMcpDefinitionHash }
   }

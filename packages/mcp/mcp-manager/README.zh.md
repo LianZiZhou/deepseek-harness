@@ -155,7 +155,7 @@ export function apply(ctx: Context): void {
 
 `list()` 中没有服务器处于 `connecting` 且 `attempt: 0`（一次连接的首次尝试）时，`whenSettled(signal)` 完成。之后的任何状态都算数，包括尝试失败、重连尝试，以及等待凭据或授权；等待期间加入的服务器也计入。信号中止或管理器销毁时，它返回仍处于首次尝试的服务器名称；完成时返回空列表。[SDK server](../../sdk/server/README.zh.md) 用它推迟 `initialize`，最长不超过其 `startupWaitMs`。这是宿主方法；Remote 客户端通过 `watch` 观察相同状态。
 
-`entry(name)` 返回一个配置或注册的条目，包含默认值且不展开 `${credential:REF}` 模板；名称未知时返回 `undefined`。这是宿主方法，供描述服务器来源的使用方使用，例如[能力库](../../workspace/capability-library/README.zh.md)；Remote 客户端不会收到条目的参数或端点。
+`entry(name)` 返回一个配置或注册的条目，包含默认值且不展开 `${credential:REF}` 模板；名称未知时返回 `undefined`。这是宿主方法，供描述服务器来源的使用方使用，例如[能力库](../../workspace/capability-library/README.zh.md)；Remote 客户端不会收到条目的参数或端点。`settingsNamespace()` 返回挂载管理器的 profile 条目 id，即 Settings 命名空间；能力库等宿主使用方在该命名空间下写入条目的 `enabled`，与 Settings 编辑使用相同的校验。
 
 重连留在 mcp-client 内。`restart(name)` 替换实例并重置重连预算，预算耗尽后同样适用。传输关闭未确认或本地清理出错时，会阻止该服务器的替换与后续探测；需要重启宿主恢复。`probe(name, options)` 解析模板、连接、读取服务器身份与工具名，再关闭，不注册工具或预留 namespace。已停用条目也可探测；被关闭的服务器行没有加载，所以 `probe` 不认识它的服务器。对 OAuth 条目，探测可能刷新过期授权并保存新令牌。探测有独立的截止时间与取消信号，并分别报告连接/列表查询成功与关闭、清理结果。
 

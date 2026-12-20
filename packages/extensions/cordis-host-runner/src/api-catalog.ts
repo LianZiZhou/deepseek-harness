@@ -3606,6 +3606,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the entry with `${credential:REF}` templates unexpanded, or undefined when no entry has the name.',
       },
       {
+        signature: 'settingsNamespace(): string | undefined',
+        description: 'The Settings namespace that edits `config.servers`: the id of the profile entry that mounts this manager. Host consumers that switch or edit configured servers write through the settings service under it, so every write takes the same revision checks and validation as a Settings form edit. Not a Remote method.',
+        parameters: [],
+        returns: 'the entry id, or undefined when no Loader entry mounts the manager.',
+      },
+      {
         signature: 'register(name: string, entry: McpServerRegistration): () => void',
         description: 'Contribute one server for the calling plugin\'s lifetime. A registered entry is enabled while registered; its removal awaits the instance\'s unmount, so plugin disposal withdraws the server\'s tools before settling.',
         parameters: [{ name: 'name', description: 'server key and tool namespace, unique across configured and registered servers.' }, { name: 'entry', description: 'transport, endpoint, and budgets, validated like a configured entry.' }],
@@ -8780,7 +8786,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CapabilityItemView',
-    declaration: 'export interface CapabilityItemView extends CapabilityRef {\n    readonly description?: string;\n    readonly source: CapabilitySource;\n    readonly scope: \'global\' | \'project\';\n    readonly bundled: boolean;\n    readonly removable: boolean;\n    readonly present: boolean;\n    readonly globalEnabled: boolean;\n    readonly overrides: {\n        readonly private?: CapabilityOverride;\n        readonly shared?: CapabilityOverride;\n    };\n    readonly effective: boolean;\n    readonly calls: number;\n}',
+    declaration: 'export interface CapabilityItemView extends CapabilityRef {\n    readonly description?: string;\n    readonly source: CapabilitySource;\n    readonly scope: \'global\' | \'project\';\n    readonly bundled: boolean;\n    readonly removable: boolean;\n    readonly present: boolean;\n    readonly globalSwitch?: \'mcp-manager\';\n    readonly globalEnabled: boolean;\n    readonly overrides: {\n        readonly private?: CapabilityOverride;\n        readonly shared?: CapabilityOverride;\n    };\n    readonly effective: boolean;\n    readonly calls: number;\n}',
   },
   {
     name: 'CapabilityKind',

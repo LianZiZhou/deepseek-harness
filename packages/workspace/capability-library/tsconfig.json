@@ -19,6 +19,7 @@
     { "path": "../../mcp/mcp-client" },
     { "path": "../../mcp/mcp-manager" },
     { "path": "../../session/working-directory" },
+    { "path": "../../settings/settings" },
     { "path": "../../skill/skill" },
     { "path": "../../skill/skill-filesystem" },
     { "path": "../../storage/storage-domain" },

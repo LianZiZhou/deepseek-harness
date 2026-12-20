@@ -15,6 +15,8 @@ Web 与 Desktop profile 现在把[能力库](../../../../packages/workspace/capa
 
 插件页的「已安装」侧栏新增**技能与 MCP** 分区，用于列出、筛选并批量开关这些项。其**删除**通过新的 `capabilityLibrary.removeSkills` 方法，从磁盘删除位于 `~/.dsh/skills`、`~/.agents/skills` 以及项目 `.dsh/skills` 或 `.agents/skills` 中的技能文件夹；内置技能和插件提供的技能不能删除。该分区通过能力库仅为其列表挂载的 `skill-filesystem` 提供方，列出 `~/.dsh/skills`、`~/.agents/skills`、所选项目中的技能以及内置预设添加的技能；该行的 `skillDiscovery` 设置选择其根目录，Agent 目录不变。
 
+MCP 管理器 `servers` 字典中服务器的库级开关就是该条目的 `enabled`：在能力库中关闭它会通过 Settings 写入 `enabled: false` 并停止连接，在 Settings 中关闭的服务器在能力库中也显示为关闭。由插件、服务器行或项目注册的服务器保留仅隐藏其工具的能力库开关。`ctx.mcpManager.settingsNamespace()` 返回管理器的 Settings 命名空间。
+
 `ctx.tools.restrict()` 接受 `denyPrefixes`，其空过滤器的错误信息现在也会提到该字段。`ctx.mcpManager.entry(name)` 读取一个服务器条目。
 
 受影响的是 Web 与 Desktop profile 的用户、仓库中可能出现 `.dsh/capabilities.json` 的团队，以及自行组合行的 profile。
@@ -30,4 +32,5 @@ Web 与 Desktop profile 现在把[能力库](../../../../packages/workspace/capa
      disabled: true
    ```
 
-4. 通过 `setProjectOverride` 为某个项目关闭一个 MCP 服务器，再在该项目中启动 Session 来确认变更：该 Session 中没有该服务器的工具，而另一个项目的 Session 中仍有。
+4. 如果曾用本版本较早的构建在能力库中关闭已配置的 MCP 服务器，请重新关闭它们：能力库现在忽略那些已存储的开关，改为读取每个条目的 `enabled`。
+5. 通过 `setProjectOverride` 为某个项目关闭一个 MCP 服务器，再在该项目中启动 Session 来确认变更：该 Session 中没有该服务器的工具，而另一个项目的 Session 中仍有。

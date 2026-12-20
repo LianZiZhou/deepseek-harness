@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 何时选用
 
-当用户需要全局或按项目开关 Skill 或 MCP 服务器时选用它。部署需要对所有用户隐藏某些 Skill 时，继续使用 [`excludedSkills`](../../skill/tool-skill/README.zh.md#use-this-package)；服务器完全不应连接时，继续使用 MCP 条目的 `enabled`。
+当用户需要全局或按项目开关 Skill 或 MCP 服务器时选用它。部署需要对所有用户隐藏某些 Skill 时，继续使用 [`excludedSkills`](../../skill/tool-skill/README.zh.md#use-this-package)。
 
 ### 挂载与配置
 
@@ -70,7 +70,7 @@ kind: "package-reference"
 
 | 层 | 存放位置 | 键 |
 |---|---|---|
-| 库级开关 | DSH 主目录，`capability_library` 存储域 | 项 |
+| 库级开关 | DSH 主目录，`capability_library` 存储域；已配置的 MCP 管理器服务器为其条目的 `enabled` | 项 |
 | 项目私有覆盖 | DSH 主目录，`capability_library` 存储域 | Workspace id，再按项 |
 | 项目共享覆盖 | `<projectRoot>/.dsh/capabilities.json` | 项 |
 
@@ -85,6 +85,11 @@ kind: "package-reference"
 ```
 
 共享文件不是 JSON、不符合该格式或包含无效项时，会以 `capability-library/invalid-shared-layer` 明确失败并指出该文件：在文件被修复或删除之前，列出该项目、写入其共享层以及在其中启动会话都会被拒绝。
+
+<a id="mcp-library-wide-switches"></a>
+### MCP 库级开关
+
+[MCP 管理器](../../mcp/mcp-manager/README.zh.md) `servers` 字典中的服务器只有一个开关：条目的 `enabled`。能力库把它读作该服务器的库级开关，`setGlobalEnabled` 像 Settings 表单编辑一样，通过设置服务在管理器的条目 id 下写入它；列表把这些服务器标记为 `globalSwitch: 'mcp-manager'`。关闭这样的服务器会在所有地方停止其连接，因此项目覆盖 `on` 无法恢复它；应改为按项目关闭。由插件、服务器行或项目注册的服务器保留存放在 DSH 主目录的能力库自有开关，它在服务器保持连接时对会话隐藏其工具。没有设置服务或管理器条目 id 时，提及已配置服务器的写入会在任何写入前以 `capability-library/mcp-settings-unavailable` 拒绝。
 
 ### 会话发生的变化
 
@@ -116,7 +121,7 @@ kind: "package-reference"
 | 方法 | Remote | 作用 |
 |---|---|---|
 | `list({ workspaceId?, days? })` | 是 | 注册表与能力库自身发现为项目目录报告的每个 Skill、MCP 管理器中的每个服务器，以及仅存储设置中提及的每一项，附带来源、范围、`bundled`、`removable`、`present`、库级开关、各层覆盖、生效状态和调用次数 |
-| `setGlobalEnabled({ items, enabled, applyNow? })` | 是 | 设置多个项的库级开关 |
+| `setGlobalEnabled({ items, enabled, applyNow? })` | 是 | 设置多个项的库级开关；已配置的 MCP 服务器通过其管理器条目设置 |
 | `setProjectOverride({ workspaceId, items, value, layer, applyNow? })` | 是 | 在一个项目的 `private` 或 `shared` 层中为多个项写入 `on`、`off` 或 `inherit` |
 | `removeSkills({ names, workspaceId? })` | 是 | 删除用户安装的 Skill（列表标为 `removable` 的项）的目录并清除其库级开关；不存在、内置或被文件系统拒绝的 Skill 按名称报告 |
 | `callCounts({ days? })` | 是 | 最近 `days` 个 UTC 日（含今天）每项的调用次数；默认 7 |
@@ -237,7 +242,8 @@ Tools of an MCP server that is no longer available cannot be called. Use only sk
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **被隐藏的 MCP 服务器保持连接** — 能力库按 Agent 隐藏工具；停止连接仍由 MCP 条目的 `enabled: false` 控制。
+- **被隐藏的 MCP 服务器保持连接** — 项目覆盖 `off` 以及注册服务器的能力库自有开关按 Agent 隐藏工具；只有已配置服务器的库级开关会停止其连接。
+- **为已配置服务器存储的开关被忽略** — 本版本较早的构建把每个 MCP 开关都存放在 DSH 主目录；对已配置的服务器，管理器条目的 `enabled` 取代该值，该服务器的下一次写入会删除它。
 - **服务器名称之间的前缀歧义** — 排除服务器 `a` 也会隐藏名称以 `a__` 开头的已启用服务器的工具。
 - **重启后重新计算集合** — 恢复的会话在下次启动时从当时的各层取得集合；若其 Skill 发生变化，skill 目录随后会追加替换目录。
 - **不统计用户 `/name` 调用** — 只有工具执行计入调用次数。
