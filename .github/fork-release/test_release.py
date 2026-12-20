@@ -312,6 +312,29 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(downloads, [f"fork-nightly-{n}" for n in range(39, 9, -1)])
         self.assertEqual([entry["tag"] for entry in history], [f"fork-nightly-{n}" for n in range(38, 9, -1)])
 
+    def test_feeds_select_the_newest_first_parent_nightly_and_pass_runtime_history(self):
+        tag = f"fork-nightly-{self.git('rev-parse', 'HEAD')}"
+        manifest = {"tag": tag, "channel": "nightly", "version": "1.0.0", "runtime": {}}
+        content = {"version": "1.0.0"}
+        digest = "sha256:" + hashlib.sha256((json.dumps(content, indent=2) + "\n").encode()).hexdigest()
+        releases = {tag: {"draft": False, "published_at": "2026-12-20"},
+                    release.FEED: {"draft": False, "assets": [{"name": "nightly.json", "digest": digest}]}}
+        calls = []
+
+        def download(command, tag, *args):
+            calls.append((command, tag))
+            return json.dumps(manifest)
+
+        with (patch.object(release, "fetch_default_branch", return_value="HEAD"),
+              patch.object(release, "release_list", return_value=releases),
+              patch.object(release, "runtime_history", return_value=[manifest]) as runtime_history,
+              patch.object(release, "update_files", return_value={"nightly.json": content}) as update_files,
+              patch.object(release, "gh_release", side_effect=download)):
+            release.feeds()
+        runtime_history.assert_called_once()
+        update_files.assert_called_once_with(manifest, [manifest])
+        self.assertEqual(calls, [("download", tag)])
+
     def test_rejects_incomplete_packages(self):
         directory, signed_dir, digests = self.package_downloads()
         item, = self.select()
