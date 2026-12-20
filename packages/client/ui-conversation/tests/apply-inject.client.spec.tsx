@@ -607,7 +607,7 @@ describe('Conversation inject API', () => {
     expect(browser.inputApi(ROOT).state.getSnapshot().attachmentIds).toEqual([])
     await browser.runtime.dispose()
 
-    const paths = new Map([['project', '/Users/me/my project'], ['notes.md', '/Users/me/notes.md'], ['shot.png', '/Users/me/shot.png']])
+    const paths = new Map([['project', '/Users/me/my project'], ['notes.md', '/Users/me/notes.md'], ['shot.png', '/Users/me/shot.png'], ['clip.wav', '/Users/me/clip.wav']])
     vi.stubGlobal('__DSH_HOST_PATHS__', { pathFor: (file: File) => paths.get(file.name) ?? '' })
     try {
       const desktop = await bench()
@@ -616,12 +616,13 @@ describe('Conversation inject API', () => {
       const note = new File([Uint8Array.of(1)], 'notes.md', { type: 'text/markdown' })
       const shot = new File([Uint8Array.of(2)], 'shot.png', { type: 'image/png' })
       const pasted = new File([Uint8Array.of(3)], 'pasted.bin', { type: 'application/octet-stream' })
-      expect(composer.addFiles?.([folder, note, shot, pasted], new Set([folder]))).toBeNull()
-      // The folder and the file became references in the draft; the image and the pathless bytes stayed drafts.
+      const clip = new File([Uint8Array.of(4)], 'clip.wav', { type: 'audio/wav' })
+      expect(composer.addFiles?.([folder, note, shot, pasted, clip], new Set([folder]))).toBeNull()
+      // The folder and the file became references in the draft; the image, the pathless bytes, and the audio stayed drafts.
       expect(state.getSnapshot().draft).toBe('@"/Users/me/my project/" @/Users/me/notes.md ')
       const drafts = composer.resolveDraftAttachments?.(state.getSnapshot().attachmentIds) ?? []
-      expect(drafts.map(draft => draft.kind)).toEqual(['image', 'file'])
-      await vi.waitFor(() => { expect(desktop.rootUpload).toHaveBeenCalledOnce() })
+      expect(drafts.map(draft => draft.kind)).toEqual(['image', 'file', 'file'])
+      await vi.waitFor(() => { expect(desktop.rootUpload).toHaveBeenCalledTimes(2) })
       // A directory the shell cannot name is refused even with the bridge present.
       const nameless = new File([], 'nameless')
       expect(composer.addFiles?.([nameless], new Set([nameless])))
