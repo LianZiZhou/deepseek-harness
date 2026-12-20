@@ -27,11 +27,11 @@ import { registerPiAiFlows } from './login.ts'
 import { providerDefaultsOf } from './provider-data.ts'
 import { PiAiProviderRegistry, routesInEffect } from './registry.ts'
 import type { PiAiRowRoutes } from './registry.ts'
-import type { PiAiRequestHeaderContext } from './types.ts'
+import type { PiAiPayloadContext, PiAiRequestHeaderContext } from './types.ts'
 
 export { PiAiAdapter } from './adapter.ts'
 export type { PiAiAdapterOptions } from './adapter.ts'
-export type { PiAiRequestHeaderContext } from './types.ts'
+export type { PiAiPayloadContext, PiAiRequestHeaderContext } from './types.ts'
 export { Config } from './config.ts'
 export type {
   Options,
@@ -70,6 +70,21 @@ declare module '@deepseek-ai/cordis' {
      * @returns headers passed to pi-ai after Harness attribution is applied.
      */
     'llm-pi-ai/request-headers'(request: PiAiRequestHeaderContext, headers: Headers, next: () => Headers): Headers
+    /**
+     * Inspect or replace the provider payload pi-ai built for one inference
+     * attempt, before it is sent. Listeners run synchronously and must call
+     * next(); `request.api` selects the payload's JSON fields. A listener that
+     * edits a payload owns keeping it valid for that API and keeping every
+     * model-visible addition reconstructable from the Session log. Throws fail
+     * the call with REQUEST_EXTENSION; their messages are user-visible and must
+     * exclude secrets.
+     * @mode waterfall
+     * @param request - immutable routing metadata from the exact prepared call, plus the model's wire API.
+     * @param payload - pi-ai's request-owned payload for that wire API.
+     * @param next - continue payload preparation through the remaining listeners.
+     * @returns the payload pi-ai sends.
+     */
+    'llm-pi-ai/request-payload'(request: PiAiPayloadContext, payload: unknown, next: () => unknown): unknown
   }
 }
 
@@ -230,6 +245,7 @@ export function apply(ctx: Context, config: Config): void {
     resolveApiKey,
     auth,
     prepareHeaders: (request, headers) => ctx.waterfall('llm-pi-ai/request-headers', request, headers, () => headers),
+    preparePayload: (request, payload) => ctx.waterfall('llm-pi-ai/request-payload', request, payload, () => payload),
     resolveAttachments: () => ctx.get('attachments'),
     resolveImageAccess: (attachments, ref) => resolveImageAttachmentAccess(
       attachments,

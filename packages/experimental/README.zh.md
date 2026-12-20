@@ -50,6 +50,7 @@ kind: "package-group"
 | [`webhook`](webhook/README.zh.md) | 已认证投递分发与 Workspace Session 创建 | `ctx.webhookRuntime` |
 | [`webhook-github`](webhook-github/README.zh.md) | 带签名的 GitHub webhook 入口 | — |
 | [`session-title-all-prompts-llm`](session-title-all-prompts-llm/README.zh.md) | 根据所有人类提示生成会话标题 | — |
+| [`llm-audio-input`](llm-audio-input/README.zh.md) | 为 pi-ai 的 OpenAI Responses 路由提供原生音频文件输入 | — |
 | [`llm-mock`](llm-mock/README.zh.md) | 返回固定回复、无需密钥的模拟模型路由 | — |
 | [`tool-terminal`](tool-terminal/README.zh.md) | 持久终端工具 | — |
 | [`terminal-panel`](terminal-panel/README.zh.md) | Web 侧栏中的 Agent 终端与只读的用户终端工具 | — |

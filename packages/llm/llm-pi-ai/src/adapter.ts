@@ -51,7 +51,7 @@ import { conversationUpdates, createModels, getSupportedThinkingLevels } from '.
 import { toStreamChunks } from './stream.ts'
 import { bindThinkingToPrefix } from './prefix-binding.ts'
 import type { PrefixDigests } from './prefix-binding.ts'
-import type { PiAiRequestHeaderContext } from './types.ts'
+import type { PiAiPayloadContext, PiAiRequestHeaderContext } from './types.ts'
 
 /**
  * Initially active declaration added to an Anthropic request whose projected
@@ -106,6 +106,16 @@ export interface PiAiAdapterOptions {
    * @returns headers to pass to pi-ai after applying Harness attribution.
    */
   prepareHeaders?: (request: PiAiRequestHeaderContext, headers: Headers) => Headers
+  /**
+   * Synchronously inspect or replace the provider payload pi-ai built for one
+   * inference attempt, after pi-ai's own conversion and before the request is
+   * sent. Omission sends pi-ai's payload unchanged. Throws fail the call with
+   * REQUEST_EXTENSION; their messages are user-visible and must exclude secrets.
+   * @param request - immutable routing metadata from the prepared call, plus the model's wire API.
+   * @param payload - pi-ai's request-owned payload for that wire API.
+   * @returns the payload to send.
+   */
+  preparePayload?: (request: PiAiPayloadContext, payload: unknown) => unknown
   /** Resolve the optional durable attachment service at request time. */
   resolveAttachments?: () => AttachmentStore | undefined
   /** Bridge one attachment reference into the current model-tool execution world. */
@@ -244,6 +254,55 @@ function requestHeaderDiagnostic(error: unknown): string {
     : 'the contributing plugin threw a non-Error value; throw an Error with a safe diagnostic'
 }
 
+/** Routing metadata shared by header and payload contributors. */
+function requestContext(options: GenerateOptions<string>, baseURL: string): PiAiRequestHeaderContext {
+  return {
+    provider: options.provider,
+    model: options.model,
+    baseURL,
+    ...options.sessionId === undefined ? {} : { sessionId: options.sessionId },
+    ...options.purpose === undefined ? {} : { purpose: options.purpose },
+  }
+}
+
+/** Payload contributor failure messages, with the same secret-safe substitutions as header failures. */
+function requestPayloadDiagnostic(error: unknown): string {
+  if (error instanceof TypeError) {
+    return 'TypeError during payload preparation; check the contributing plugin\'s configuration'
+  }
+  return error instanceof Error
+    ? error.message
+    : 'the contributing plugin threw a non-Error value; throw an Error with a safe diagnostic'
+}
+
+/**
+ * Bind payload contributors to pi-ai's `onPayload`. pi-ai reports a throwing
+ * hook as an in-stream error message, so the coded failure is kept in
+ * `failure.error` for the adapter to throw in place of that error.
+ */
+function payloadHook(
+  options: GenerateOptions<string>,
+  model: Model<Api>,
+  prepare: PiAiAdapterOptions['preparePayload'],
+  failure: { error?: LlmError },
+): Pick<SimpleStreamOptions, 'onPayload'> {
+  if (prepare === undefined) return {}
+  const request: PiAiPayloadContext = Object.freeze({ ...requestContext(options, model.baseUrl), api: model.api })
+  return {
+    onPayload: (payload) => {
+      try {
+        return prepare(request, payload)
+      } catch (error) {
+        failure.error = new LlmError(
+          `pi-ai request payload preparation failed for provider "${options.provider}": ${requestPayloadDiagnostic(error)}`,
+          'REQUEST_EXTENSION', { cause: error },
+        )
+        throw failure.error
+      }
+    },
+  }
+}
+
 /** Prepare request-owned headers without allowing contributors to replace attribution. */
 function requestHeaders(
   configured: Readonly<Record<string, string>> | undefined,
@@ -255,13 +314,7 @@ function requestHeaders(
     const initial = new Headers()
     // Profile aliases overwrite case-insensitively; the Headers constructor appends them.
     for (const [name, value] of Object.entries(configured ?? {})) initial.set(name, value)
-    const request: PiAiRequestHeaderContext = Object.freeze({
-      provider: options.provider,
-      model: options.model,
-      baseURL,
-      ...options.sessionId === undefined ? {} : { sessionId: options.sessionId },
-      ...options.purpose === undefined ? {} : { purpose: options.purpose },
-    })
+    const request: PiAiRequestHeaderContext = Object.freeze(requestContext(options, baseURL))
     const headers = prepare === undefined ? initial : prepare(request, initial)
     for (const [name, value] of Object.entries(attributionHeaders())) headers.set(name, value)
     return Object.fromEntries(headers)
@@ -498,6 +551,7 @@ export class PiAiAdapter extends LlmAdapter {
       // The last response decides: pi-ai reports each one, and a call it
       // resends ends on the response to the request it sent last.
       let lastResponse: ProviderResponse | undefined
+      const payloadFailure: { error?: LlmError } = {}
       const events = snapshot.models.streamSimple(model, context, {
         ...profileOptions(profile, reasoning, apiKey),
         onResponse: (response) => { lastResponse = response },
@@ -506,6 +560,7 @@ export class PiAiAdapter extends LlmAdapter {
         ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
         signal: watchdog.signal,
         headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
+        ...payloadHook(options, model, this.config.preparePayload, payloadFailure),
       })
       const chunks = toStreamChunks(events, model.contextWindow, options.signal, model.id, digest, () => lastResponse)
       const iterator = chunks[Symbol.asyncIterator]()
@@ -517,6 +572,7 @@ export class PiAiAdapter extends LlmAdapter {
             exhausted = true
             return
           }
+          if (payloadFailure.error !== undefined && result.value.type === 'finish') throw payloadFailure.error
           yield result.value
         }
       } finally {

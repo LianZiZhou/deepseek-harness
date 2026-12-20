@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Audioeingabe",
+    "description": "Sendet Audiodatei-Anhänge als natives Audio an OpenAI-Responses-Modelle."
+  }
+}

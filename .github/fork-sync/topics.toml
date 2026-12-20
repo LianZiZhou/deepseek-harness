@@ -291,6 +291,14 @@ paths = [
 ]
 
 [[topic]]
+id = "audio-input"
+title = "Experimental native audio input and the pi-ai request-payload waterfall"
+paths = [
+  "packages/experimental/llm-audio-input/**",
+  "packages/experimental/{README.md,README.zh.md}",
+]
+
+[[topic]]
 id = "legacy-plugins"
 title = "Legacy plugin compatibility switch on the plugin manager page"
 paths = [

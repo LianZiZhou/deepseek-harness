@@ -7484,6 +7484,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'request', description: 'immutable routing metadata from the exact prepared call.' }, { name: 'headers', description: 'fresh profile headers, shared only within this dispatch.' }, { name: 'next', description: 'continue header preparation through the remaining listeners.' }],
   },
   {
+    name: 'llm-pi-ai/request-payload',
+    mode: 'waterfall',
+    signature: '\'llm-pi-ai/request-payload\'(request: PiAiPayloadContext, payload: unknown, next: () => unknown): unknown',
+    summary: 'Inspect or replace the provider payload pi-ai built for one inference attempt, before it is sent.',
+    description: 'Inspect or replace the provider payload pi-ai built for one inference attempt, before it is sent. Listeners run synchronously and must call next(); `request.api` selects the payload\'s JSON fields. A listener that edits a payload owns keeping it valid for that API and keeping every model-visible addition reconstructable from the Session log. Throws fail the call with REQUEST_EXTENSION; their messages are user-visible and must exclude secrets.',
+    parameters: [{ name: 'request', description: 'immutable routing metadata from the exact prepared call, plus the model\'s wire API.' }, { name: 'payload', description: 'pi-ai\'s request-owned payload for that wire API.' }, { name: 'next', description: 'continue payload preparation through the remaining listeners.' }],
+  },
+  {
     name: 'llm/adapters-updated',
     mode: 'emit',
     signature: '\'llm/adapters-updated\'(): void',
@@ -11670,6 +11678,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PiAiModelProfile',
     declaration: 'export interface PiAiModelProfile {\n    id: string;\n    name?: string;\n    contextWindow?: number;\n    maxTokens?: number;\n    input?: PiAiModality[];\n    reasoningEfforts?: false | PiAiReasoningEfforts;\n    compat?: PiAiCompatProfile;\n}',
+  },
+  {
+    name: 'PiAiPayloadContext',
+    declaration: 'export interface PiAiPayloadContext extends PiAiRequestHeaderContext {\n    readonly api: string;\n}',
   },
   {
     name: 'PiAiPromptCacheKeyMode',

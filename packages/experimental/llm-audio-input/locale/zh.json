@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "音频输入",
+    "description": "把音频文件附件作为原生音频发送给 OpenAI Responses 模型。"
+  }
+}

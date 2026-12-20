@@ -3102,6 +3102,27 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-linear -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-llm-audio-input -->
+<a id="deepseek-aidsh-llm-audio-input"></a>
+
+## `@deepseek-ai/dsh-llm-audio-input`
+
+- `inject`: `llm` · `attachments`
+- `source`: [`packages/experimental/llm-audio-input/src/index.ts`](../packages/experimental/llm-audio-input/src/index.ts)
+
+```ts config-catalog
+/** Plugin configuration. */
+export interface Config {
+  /** Provider route ids, as registered by `llm-pi-ai`, whose requests receive native audio. */
+  routes: string[]
+  /** Lowercase file extension, without the dot, mapped to the MIME type of the audio data URL. */
+  formats: Record<string, string>
+  /** Largest attachment, in bytes, sent as native audio; a larger one fails the request. */
+  maxAudioBytes: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-llm-audio-input -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-llm-deepseek-account -->
 <a id="deepseek-aidsh-llm-deepseek-account"></a>
 
