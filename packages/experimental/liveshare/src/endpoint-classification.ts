@@ -109,6 +109,15 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'promptPresets/resetToggles': 'owner-only', // changes the templates a Session runs
   'promptPresets/preview': 'owner-only', // renders an owner preset against a Session
   'promptPresets/previewStack': 'owner-only', // renders owner templates against a Session
+  'scenarioKits/list': 'owner-only', // the owner's scenario kits
+  'scenarioKits/get': 'owner-only', // the owner's scenario kits
+  'scenarioKits/save': 'owner-only', // writes an owner scenario kit
+  'scenarioKits/deleteKit': 'owner-only', // deletes an owner scenario kit
+  'scenarioKits/setProjectDefault': 'owner-only', // changes a project's default scenario kit
+  'scenarioKits/exportYaml': 'owner-only', // the owner's scenario kits
+  'scenarioKits/importYaml': 'owner-only', // writes owner scenario kits
+  'scenarioKits/sessionState': 'owner-only', // the scenario kit a Session runs
+  'scenarioKits/apply': 'owner-only', // changes the scenario kit a Session runs
   'session/context': 'owner-only', // may activate a cold Session to read its model context
   'session/rewrite': 'owner-only', // destructively replaces a Session log
   'session/resume': 'owner-only', // starts a model request on the owner's Session

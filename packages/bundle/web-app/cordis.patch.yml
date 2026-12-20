@@ -201,6 +201,23 @@
           customSkillDirs: []
           bundledSkillDir: !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
 
+    # Scenario kits: an Agent preset, prompt templates, and Skill and MCP server
+    # lists that a new task starts with, chosen on the new-task screen and
+    # defaulted per project. The shipped Office kit names only what this bundle
+    # composes: the Standard preset and the packaged `office` Skill.
+    - id: scenario-kits
+      name: '@deepseek-ai/dsh-scenario-kits'
+      config:
+        kits:
+          office:
+            name: Office
+            description: Documents, spreadsheets, and slides with the packaged Office Skill.
+            icon: plan
+            agentPreset: standard
+            skills:
+              mode: add
+              items: [office]
+
     # MCP connector accounts on the Plugins page; connectors register their
     # OAuth server with `ctx.mcpAccounts`.
     - id: mcp-account
