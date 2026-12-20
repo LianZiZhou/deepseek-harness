@@ -24,7 +24,7 @@ function nonEmptyString(value, label) {
 /**
  * Resolve the one generic macOS feed from the final electron-builder configuration.
  * @param {unknown} publish - Final electron-builder publish setting.
- * @returns {{ publicUrl: string, channel?: 'nightly' | 'stable' | 'develop' }} Resolved feed used by the packaged App.
+ * @returns {{ publicUrl: string, channel?: 'nightly' | 'stable' | 'develop', useMultipleRangeRequest?: false }} Resolved feed used by the packaged App.
  */
 export function resolveMacOSAppUpdateFeed(publish) {
   if (!Array.isArray(publish) || publish.length !== 1) {
@@ -34,14 +34,21 @@ export function resolveMacOSAppUpdateFeed(publish) {
   if (provider.provider !== 'generic' || !['nightly', 'stable', 'develop'].includes(provider.channel)) {
     throw new Error('desktop macOS update config: publish provider must be generic with stable, develop or nightly channel')
   }
-  return { publicUrl: nonEmptyString(provider.url, 'publish provider URL'), channel: resolveDesktopUpdateChannel({ DSH_DESKTOP_UPDATE_CHANNEL: provider.channel }) }
+  if (provider.useMultipleRangeRequest !== undefined && provider.useMultipleRangeRequest !== false) {
+    throw new Error('desktop macOS update config: publish provider useMultipleRangeRequest must be false when present')
+  }
+  return {
+    publicUrl: nonEmptyString(provider.url, 'publish provider URL'),
+    channel: resolveDesktopUpdateChannel({ DSH_DESKTOP_UPDATE_CHANNEL: provider.channel }),
+    ...(provider.useMultipleRangeRequest === false ? { useMultipleRangeRequest: false } : {}),
+  }
 }
 
 /**
  * Create the electron-updater configuration embedded before code signing.
  * @param {{ publicUrl: string, channel?: 'nightly' | 'stable' | 'develop' }} update - Resolved update feed.
  * @param {string} updaterCacheDirName - electron-builder application cache directory.
- * @returns {{ provider: 'generic', url: string, channel: 'nightly' | 'stable' | 'develop', updaterCacheDirName: string }} Packaged updater fields.
+ * @returns {{ provider: 'generic', url: string, channel: 'nightly' | 'stable' | 'develop', updaterCacheDirName: string, useMultipleRangeRequest?: false }} Packaged updater fields.
  */
 export function createMacOSAppUpdateConfig(update, updaterCacheDirName) {
   return {
@@ -49,6 +56,7 @@ export function createMacOSAppUpdateConfig(update, updaterCacheDirName) {
     url: nonEmptyString(update.publicUrl, 'public URL'),
     channel: resolveDesktopUpdateChannel({ DSH_DESKTOP_UPDATE_CHANNEL: update.channel }),
     updaterCacheDirName: nonEmptyString(updaterCacheDirName, 'updater cache directory'),
+    ...(update.useMultipleRangeRequest === false ? { useMultipleRangeRequest: false } : {}),
   }
 }
 
@@ -81,7 +89,8 @@ export async function verifyMacOSAppUpdateConfig(appPath, update, updaterCacheDi
     throw new Error(`desktop macOS update config: cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`)
   }
   const config = object(parsed, CONFIG_FILENAME)
-  if (config.provider !== 'generic' || config.url !== update.publicUrl || config.channel !== resolveDesktopUpdateChannel({ DSH_DESKTOP_UPDATE_CHANNEL: update.channel })) {
+  if (config.provider !== 'generic' || config.url !== update.publicUrl || config.channel !== resolveDesktopUpdateChannel({ DSH_DESKTOP_UPDATE_CHANNEL: update.channel })
+    || config.useMultipleRangeRequest !== (update.useMultipleRangeRequest === false ? false : undefined)) {
     throw new Error(`desktop macOS update config: ${path} does not match ${update.publicUrl}`)
   }
   const actualCacheDirName = nonEmptyString(config.updaterCacheDirName, `${CONFIG_FILENAME}.updaterCacheDirName`)

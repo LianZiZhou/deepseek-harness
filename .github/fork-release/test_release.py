@@ -6,12 +6,24 @@ from fnmatch import fnmatchcase
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+import zlib
 
 import release
+
+
+def raw_blockmap():
+    compressor = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+    return compressor.compress(json.dumps({"version": "2", "files": []}).encode()) + compressor.flush()
+
+
+def appimage_with_blockmap():
+    blockmap = raw_blockmap()
+    return b"AppImage payload" + blockmap + len(blockmap).to_bytes(4, "big")
 
 
 class ReleaseTests(unittest.TestCase):
@@ -178,6 +190,7 @@ class ReleaseTests(unittest.TestCase):
             (signed_dir / name).write_bytes(b"signed " + name.encode())
         for name in release.asset_names() - {p.name for p in signed_dir.iterdir()}:
             (directory / name).write_text(name)
+        (directory / release.APPIMAGE).write_bytes(appimage_with_blockmap())
         return directory, signed_dir, release.signing_digests(signed_dir)
 
     def test_channel_feeds_use_immutable_updater_payloads(self):
@@ -196,6 +209,8 @@ class ReleaseTests(unittest.TestCase):
                     url = f"{release.BASE_URL}/{item['tag']}/{path.name}"
                     digest = base64.b64encode(hashlib.sha512(payload).digest()).decode()
                     entry = {"url": url, "sha512": digest, "size": len(payload)}
+                    if path.name == release.APPIMAGE:
+                        entry["blockMapSize"] = len(raw_blockmap())
                     self.assertEqual(feeds[channel + suffix], {
                         "version": item["version"], "path": url, "sha512": digest, "files": [entry],
                     })
@@ -211,9 +226,20 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(set(feeds), {channel + ext for ext in (".json", ".yml", "-linux.yml")})
             self.assertEqual(feeds[channel + ".json"], metadata)
             self.assertEqual(feeds[channel + "-linux.yml"]["files"], [
-                {key: appimage[key] for key in ("url", "size", "sha512")}
+                {key: appimage[key] for key in ("url", "size", "sha512", "blockMapSize")}
             ])
             self.assertTrue(feeds[channel + ".yml"]["path"].endswith("/dsh-desktop-win-x64.exe"))
+
+    def test_rejects_appimages_without_a_readable_embedded_blockmap(self):
+        item, = self.select()
+        for label, payload in (("missing", b"AppImage without trailer"),
+                               ("unreadable", b"AppImage" + b"garbage!" + (8).to_bytes(4, "big"))):
+            directory, signed_dir, digests = self.package_downloads()
+            (directory / release.APPIMAGE).write_bytes(payload)
+            with self.subTest(label), self.assertRaisesRegex(ValueError, "embedded blockmap"):
+                release.assemble_distribution(item, directory, signed_dir, digests)
+            shutil.rmtree(directory)
+            shutil.rmtree(signed_dir)
 
     def test_rejects_incomplete_packages(self):
         directory, signed_dir, digests = self.package_downloads()

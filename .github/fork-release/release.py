@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import zlib
 
 FORK = "LianZiZhou/deepseek-harness"
 UPSTREAM = "deepseek-ai/deepseek-harness"
@@ -22,6 +23,7 @@ SHA = re.compile(r"[0-9a-f]{40}")
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*))?", re.ASCII)
 DESKTOP = {"linux-x64": "AppImage", "win-x64": "exe", "mac-arm64": "dmg"}
 MAC_ZIP = "dsh-desktop-mac-arm64.zip"
+APPIMAGE = "dsh-desktop-linux-x64.AppImage"
 SIGNED_MAC = {"dsh-desktop-mac-arm64.dmg", MAC_ZIP, MAC_ZIP + ".blockmap"}
 CLI = {"linux-x64": "tar.gz", "win-x64": "zip", "mac-arm64": "tar.gz"}
 SIGNING_NOTE = "The macOS DMG is signed by WWW LTD and notarized by Apple. Windows and Linux installers are unsigned."
@@ -233,6 +235,24 @@ def signing_digests(directory):
     return digests
 
 
+def embedded_blockmap_size(path):
+    """Return the byte length of the raw-deflate blockmap that electron-builder appends to an AppImage."""
+    size = path.stat().st_size
+    with path.open("rb") as stream:
+        stream.seek(size - 4)
+        length = int.from_bytes(stream.read(4), "big")
+        if not 0 < length < size - 4:
+            raise ValueError(f"{path.name} has no embedded blockmap")
+        stream.seek(size - 4 - length)
+        try:
+            blockmap = json.loads(zlib.decompress(stream.read(length), -zlib.MAX_WBITS))
+        except (zlib.error, ValueError) as error:
+            raise ValueError(f"{path.name} has an unreadable embedded blockmap") from error
+    if not isinstance(blockmap, dict) or not isinstance(blockmap.get("files"), list):
+        raise ValueError(f"{path.name} has an unreadable embedded blockmap")
+    return length
+
+
 def assemble_distribution(item, directory, signed_dir, signed_digests):
     """Hash the release files in place and verify every signed input before upload."""
     if not signed_dir.is_absolute() or signed_dir.resolve().is_relative_to(directory.resolve()):
@@ -263,9 +283,13 @@ def assemble_distribution(item, directory, signed_dir, signed_digests):
         digest = sha256.hexdigest()
         if name in SIGNED_MAC and digest != signed_digests[name]:
             raise ValueError(f"{name} differs from the signing job's SHA-256")
-        assets.append(dict(name=name, size=size, sha256=digest,
-                           sha512=base64.b64encode(sha512.digest()).decode(),
-                           url=f"{BASE_URL}/{item['tag']}/{name}"))
+        asset = dict(name=name, size=size, sha256=digest,
+                     sha512=base64.b64encode(sha512.digest()).decode(),
+                     url=f"{BASE_URL}/{item['tag']}/{name}")
+        if name == APPIMAGE:
+            # AppImageUpdater reads the new blockmap from this many bytes before the file's 4-byte length trailer.
+            asset["blockMapSize"] = embedded_blockmap_size(path)
+        assets.append(asset)
     return {"schemaVersion": 1, **item, "assets": assets}
 
 
@@ -322,13 +346,15 @@ def publish(item, signed_dir, signed_digests, tag_token=""):
 def update_files(release):
     channel = release["channel"]
     files = {channel + ".json": release}
-    payloads = [("dsh-desktop-win-x64.exe", ""), ("dsh-desktop-linux-x64.AppImage", "-linux")]
+    payloads = [("dsh-desktop-win-x64.exe", ""), (APPIMAGE, "-linux")]
     if SIGNED_MAC <= {a["name"] for a in release["assets"]}:
         payloads.append((MAC_ZIP, "-mac"))
     for name, suffix in payloads:
         asset, = (a for a in release["assets"] if a["name"] == name)
         url = f"{BASE_URL}/{release['tag']}/{name}"
         entry = {"url": url, "size": asset["size"], "sha512": asset["sha512"]}
+        if "blockMapSize" in asset:
+            entry["blockMapSize"] = asset["blockMapSize"]
         files[channel + suffix + ".yml"] = {
             "version": release["version"], "path": url, "sha512": asset["sha512"], "files": [entry],
         }

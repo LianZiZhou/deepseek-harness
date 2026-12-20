@@ -289,7 +289,7 @@ macOS 在安装准备阶段等待产品主窗口退出全屏，再显示重启�
 
 普通更新弹窗、Windows 首次关闭提示和强更文档共用随壳打包的 UI design token。各文档在显示卡片前通过 `prefers-color-scheme` 解析 Electron 的应用主题，配色变化时同步暗色主题属性。欢迎页与更新文档复用同一初始化脚本。明确选择浅色／暗色及跟随系统共用此路径，隔离文档保持透明背景，仅暗色模式以基于 token 的 1 CSS px 内描边区分卡片，不改变尺寸；浅色模式不描边。
 
-在 Windows x64、Linux x64 和 Apple 芯片 Mac 上，fork 版可通过**下载更新**在应用内下载所选渠道的版本。如果 Mac 上的旧版只能打开发行页或没有更新源，请先用已签名的 DMG 替换一次应用。[Fork 发布页](https://github.com/LianZiZhou/deepseek-harness/releases)
+在 Windows x64、Linux x64 和 Apple 芯片 Mac 上，fork 版可通过**下载更新**在应用内下载所选渠道的版本。如果 Mac 上的旧版只能打开发行页或没有更新源，请先用已签名的 DMG 替换一次应用。[Fork 发布页](https://github.com/LianZiZhou/deepseek-harness/releases)Fork 的更新源设置 `useMultipleRangeRequest: false`，因为 GitHub 发布存储拒绝多段范围请求，所以差分下载逐段获取变化的块。Linux 按更新源记录的 `blockMapSize` 读取 AppImage 内嵌的新分块索引；Windows 和 macOS 与上一次更新器下载时缓存的分块索引比对，因此手动安装后的第一次更新会下载完整安装包。
 
 打包应用在启动后异步检查当前有效更新渠道；`.yml` 更新清单请求附带非机密来源请求头（`x-dsh-config-version`、`x-client-update-channel`、`x-client-channel-source`、`x-client-version`、`x-client-bundled-dsh-version`、`x-client-platform`、`x-client-arch` 和 `x-client-device-id`），安装包、归档与 blockmap 下载不携带这些请求头。常规轮询以十分钟为基础间隔，每次独立采样 ±20% 的随机抖动。每次检查失败将基础延迟翻倍，上限为一小时；成功后重置。随机延迟不超过该上限，并从全部复用调用结算后开始计时。本地化的“检查更新…”菜单项（Windows 可从顶栏的“应用”菜单进入）立即执行，并复用正在进行的检查。回到前台和系统恢复时遵守相同的单调时钟截止时间。新收到的强更策略也会立即请求检查更新清单。自动检查从不弹窗或下载安装包。手动检查显示正在检查、失败或包含已安装版本号的无更新反馈。下载或校验期间，“**检查更新…**”显示打开提示时的状态，不随操作进展刷新。下载提示说明可以继续使用应用；校验提示不再包含下载完成的说明。关闭状态提示不影响更新。若已有普通壳弹窗，点击会聚焦该弹窗，保留其待确认操作；关闭后可再次查看更新状态。状态界面创建失败时，使用相同状态文案和按钮的原生弹窗兜底；展示失败仅记日志，不改变更新操作。常规更新弹窗原位渐入渐出；连续弹窗替换卡片内容并重置其滚动位置，保留黑色半透明蒙层，不模糊父页面。
 

@@ -2,6 +2,8 @@
 export interface MacOSAppUpdateFeed {
   readonly publicUrl: string
   readonly channel?: 'nightly' | 'stable' | 'develop'
+  /** `false` when asset storage rejects multi-range requests; differential downloads then use single ranges. */
+  readonly useMultipleRangeRequest?: false
 }
 
 /** Packaged electron-updater configuration for macOS. */
@@ -10,6 +12,7 @@ export interface MacOSAppUpdateConfig {
   readonly url: string
   readonly channel: 'nightly' | 'stable' | 'develop'
   readonly updaterCacheDirName: string
+  readonly useMultipleRangeRequest?: false
 }
 
 /** Resolve the one generic macOS feed from the final electron-builder configuration. */
