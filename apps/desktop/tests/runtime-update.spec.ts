@@ -48,12 +48,12 @@ function server(files: { index: Buffer; pack: Buffer }) {
   const ranges: string[] = []
   const fetch = async (url: string, init: { headers?: Record<string, string> }): Promise<Response> => {
     const { pathname } = new URL(url)
-    if (pathname === '/feed/dsh-runtime.json') return new Response(files.index)
+    if (pathname === '/feed/dsh-runtime.json') return new Response(new Uint8Array(files.index))
     if (pathname !== '/feed/dsh-runtime.pack') return new Response(null, { status: 404 })
     const match = /^bytes=(\d+)-(\d+)$/u.exec(init.headers?.range ?? '')
     if (match === null) return new Response(null, { status: 501 })
     ranges.push(match[0])
-    return new Response(files.pack.subarray(Number(match[1]), Number(match[2]) + 1), { status: 206 })
+    return new Response(new Uint8Array(files.pack.subarray(Number(match[1]), Number(match[2]) + 1)), { status: 206 })
   }
   return { fetch, ranges }
 }
