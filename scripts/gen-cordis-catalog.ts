@@ -1478,6 +1478,8 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   CapabilityListRequest: 'packages/workspace/capability-library/README.md',
   CapabilityListValue: 'packages/workspace/capability-library/README.md',
   CapabilityOverrideRequest: 'packages/workspace/capability-library/README.md',
+  CapabilityRemoveSkillsRequest: 'packages/workspace/capability-library/README.md',
+  CapabilityRemoveSkillsValue: 'packages/workspace/capability-library/README.md',
   EffectiveCapabilities: 'packages/workspace/capability-library/README.md',
   ProjectMcpImportRequest: 'packages/workspace/capability-library/README.md',
   ProjectMcpImportValue: 'packages/workspace/capability-library/README.md',

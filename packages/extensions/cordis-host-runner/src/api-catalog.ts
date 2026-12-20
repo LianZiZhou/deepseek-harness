@@ -651,6 +651,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError for an unknown Workspace, an invalid item name, or an invalid existing shared layer, before any write.'],
       },
       {
+        signature: '@Remote(\'removeSkills\') async removeSkills(request: CapabilityRemoveSkillsRequest): Promise<CapabilityRemoveSkillsValue>',
+        description: 'Delete user-installed Skills: each named Skill\'s directory, when its listing says `removable`, is deleted with everything in it, and its library-wide switch is cleared. Project overrides that name it stay. A name discovery does not report, a Skill that is not removable, and a deletion the file system refuses are reported per name and do not stop the others. Sessions that already loaded a deleted Skill keep its text in their history.',
+        parameters: [{ name: 'request', description: 'the Skill names and the project whose directory selects project Skills.' }],
+        returns: 'deleted names in request order and the names left in place with the reason.',
+        throws: ['RemoteError `capability-library/invalid-name` or `capability-library/unknown-workspace` before any deletion.'],
+      },
+      {
         signature: '@Remote(\'callCounts\') callCounts(request: CapabilityCallCountRequest): CapabilityCallCount[]',
         description: 'Sum recorded calls per item over the last days, counting today as one day. A call is one execution of the `skill` tool naming a Skill, or of a tool in an MCP server\'s `mcp__<serverName>__` namespace.',
         parameters: [{ name: 'request', description: 'the day count, when not the default.' }],
@@ -8761,7 +8768,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CapabilityItemView',
-    declaration: 'export interface CapabilityItemView extends CapabilityRef {\n    readonly description?: string;\n    readonly source: CapabilitySource;\n    readonly scope: \'global\' | \'project\';\n    readonly bundled: boolean;\n    readonly present: boolean;\n    readonly globalEnabled: boolean;\n    readonly overrides: {\n        readonly private?: CapabilityOverride;\n        readonly shared?: CapabilityOverride;\n    };\n    readonly effective: boolean;\n    readonly calls: number;\n}',
+    declaration: 'export interface CapabilityItemView extends CapabilityRef {\n    readonly description?: string;\n    readonly source: CapabilitySource;\n    readonly scope: \'global\' | \'project\';\n    readonly bundled: boolean;\n    readonly removable: boolean;\n    readonly present: boolean;\n    readonly globalEnabled: boolean;\n    readonly overrides: {\n        readonly private?: CapabilityOverride;\n        readonly shared?: CapabilityOverride;\n    };\n    readonly effective: boolean;\n    readonly calls: number;\n}',
   },
   {
     name: 'CapabilityKind',
@@ -8794,6 +8801,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CapabilityRef',
     declaration: 'export interface CapabilityRef {\n    readonly kind: CapabilityKind;\n    readonly name: string;\n}',
+  },
+  {
+    name: 'CapabilityRemoveFailure',
+    declaration: 'export interface CapabilityRemoveFailure {\n    readonly name: string;\n    readonly reason: CapabilityRemoveFailureReason;\n    readonly message?: string;\n}',
+  },
+  {
+    name: 'CapabilityRemoveFailureReason',
+    declaration: 'export type CapabilityRemoveFailureReason = \'missing\' | \'not-removable\' | \'failed\';',
+  },
+  {
+    name: 'CapabilityRemoveSkillsRequest',
+    declaration: 'export interface CapabilityRemoveSkillsRequest {\n    readonly names: readonly string[];\n    readonly workspaceId?: WorkspaceId;\n}',
+  },
+  {
+    name: 'CapabilityRemoveSkillsValue',
+    declaration: 'export interface CapabilityRemoveSkillsValue {\n    readonly removed: readonly string[];\n    readonly failures: readonly CapabilityRemoveFailure[];\n}',
   },
   {
     name: 'CapabilitySource',

@@ -5,7 +5,8 @@
  * @module @deepseek-ai/dsh-capability-library
  */
 
-import { sep } from 'node:path'
+import { rm } from 'node:fs/promises'
+import { basename, dirname, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -37,6 +38,9 @@ import type {
   CapabilityListValue,
   CapabilityOverrideRequest,
   CapabilityRef,
+  CapabilityRemoveFailure,
+  CapabilityRemoveSkillsRequest,
+  CapabilityRemoveSkillsValue,
   CapabilitySource,
   EffectiveCapabilities,
   ProjectMcpImportRequest,
@@ -64,6 +68,8 @@ export const PROJECT_MCP_TRUST_TOOL = 'project-mcp-trust'
 /** Days of call counts a listing or count request sums when it names none. */
 const DEFAULT_COUNT_DAYS = 7
 const DAY_MS = 86_400_000
+/** Skill discovery sources whose roots are user-writable directories this library may delete Skills from. */
+const WRITABLE_SKILL_SOURCES: ReadonlySet<string> = new Set(['user-dsh', 'user-agents', 'project-dsh', 'project-agents'])
 
 /** Capability library configuration. */
 export interface Config {
@@ -197,6 +203,8 @@ export default class CapabilityLibrary extends TypertRemoteService {
   private projectTail: Promise<unknown> = Promise.resolve()
   /** Trust questions already put in this process, by Workspace, server, and digest. */
   private readonly asked = new Set<string>()
+  /** Skill directories this service deleted that the Skill registry may still list until its next change. */
+  private readonly removedDirectories = new Set<string>()
 
   /**
    * @param ctx - the owning plugin context.
@@ -245,6 +253,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
       return { ...decision, messages: [...decision.messages, renderChangeNotice(changes)] }
     })
     this.ctx.on('tools/result', (exec) => { this.countCall(exec) })
+    this.ctx.on('skills/change', () => { this.removedDirectories.clear() })
     for (const agent of this.liveAgents()) {
       await this.refreshMask(agent)
       await this.trackAgent(agent)
@@ -278,6 +287,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const layers = await this.layersFor(workspace, projectRoot)
     const items = new Map<string, Omit<CapabilityItemView, 'globalEnabled' | 'overrides' | 'effective' | 'calls'>>()
     for (const skill of await this.ctx.get('skills')?.list(workspace === undefined ? {} : { cwd: workspace.path }) ?? []) {
+      if (skill.resourceBase?.kind === 'directory' && this.removedDirectories.has(skill.resourceBase.path)) continue
       items.set(itemKey({ kind: 'skill', name: skill.name }), {
         kind: 'skill',
         name: skill.name,
@@ -285,6 +295,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
         source: await this.skillSource(skill),
         scope: skill.source.startsWith('project-') ? 'project' : 'global',
         bundled: skill.source === 'bundled' || skill.source === 'runtime',
+        removable: removableDirectory(skill) !== undefined,
         present: true,
       })
     }
@@ -298,6 +309,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
         source: entry === undefined ? { kind: 'unknown' } : mcpSource(entry),
         scope: 'global',
         bundled: !server.configured,
+        removable: false,
         present: true,
       })
     }
@@ -309,11 +321,11 @@ export default class CapabilityLibrary extends TypertRemoteService {
         const source = mcpSource(definition.transport === 'stdio'
           ? { transport: 'stdio', command: definition.command, args: definition.args, url: '' }
           : { transport: 'streamable-http', command: '', args: [], url: definition.url })
-        items.set(key, { kind: 'mcp', name, source, scope: 'project', bundled: false, present: true })
+        items.set(key, { kind: 'mcp', name, source, scope: 'project', bundled: false, removable: false, present: true })
       }
     }
     for (const ref of storedRefs(layers)) {
-      if (!items.has(itemKey(ref))) items.set(itemKey(ref), { ...ref, source: { kind: 'unknown' }, scope: 'global', bundled: false, present: false })
+      if (!items.has(itemKey(ref))) items.set(itemKey(ref), { ...ref, source: { kind: 'unknown' }, scope: 'global', bundled: false, removable: false, present: false })
     }
     const views = [...items.values()].map((item): CapabilityItemView => {
       const key = mapKey(item.kind)
@@ -391,6 +403,54 @@ export default class CapabilityLibrary extends TypertRemoteService {
     })
     if (request.applyNow === true) await this.applyNow(request.items, effective => effective.workspaceId === workspace.id)
     if (request.items.some(item => item.kind === 'mcp')) await this.reconcileProject(workspace.id)
+  }
+
+  /**
+   * Delete user-installed Skills: each named Skill's directory, when its listing says `removable`, is deleted with
+   * everything in it, and its library-wide switch is cleared. Project overrides that name it stay. A name discovery
+   * does not report, a Skill that is not removable, and a deletion the file system refuses are reported per name and
+   * do not stop the others. Sessions that already loaded a deleted Skill keep its text in their history.
+   * @param request - the Skill names and the project whose directory selects project Skills.
+   * @returns deleted names in request order and the names left in place with the reason.
+   * @throws RemoteError `capability-library/invalid-name` or `capability-library/unknown-workspace` before any deletion.
+   */
+  @Remote('removeSkills')
+  async removeSkills(request: CapabilityRemoveSkillsRequest): Promise<CapabilityRemoveSkillsValue> {
+    const names = [...new Set(request.names)]
+    assertRefs(names.map(name => ({ kind: 'skill', name })))
+    const workspace = request.workspaceId === undefined ? undefined : this.requireWorkspace(request.workspaceId)
+    return await this.write(async () => {
+      const skills = await this.ctx.get('skills')?.list(workspace === undefined ? {} : { cwd: workspace.path }) ?? []
+      const listed = new Map(skills.map(skill => [skill.name, skill]))
+      const removed: string[] = []
+      const failures: CapabilityRemoveFailure[] = []
+      for (const name of names) {
+        const skill = listed.get(name)
+        if (skill === undefined || (skill.resourceBase?.kind === 'directory' && this.removedDirectories.has(skill.resourceBase.path))) {
+          failures.push({ name, reason: 'missing' })
+          continue
+        }
+        const directory = removableDirectory(skill)
+        if (directory === undefined) {
+          failures.push({ name, reason: 'not-removable' })
+          continue
+        }
+        try {
+          await rm(directory, { recursive: true })
+        } catch (error) {
+          failures.push({ name, reason: 'failed', message: error instanceof Error ? error.message : String(error) })
+          continue
+        }
+        this.removedDirectories.add(directory)
+        removed.push(name)
+      }
+      if (removed.length > 0) {
+        const global = this.requireDomain().global
+        const current = global.get()
+        await global.set({ ...current, skills: withValue(current.skills, new Set(removed), undefined) })
+      }
+      return { removed, failures }
+    })
   }
 
   /**
@@ -889,6 +949,17 @@ export default class CapabilityLibrary extends TypertRemoteService {
 /** Whether one name is acceptable for its kind: a skill name, or an MCP `serverName`. */
 function validName(kind: CapabilityKind, name: string): boolean {
   return kind === 'skill' ? isSkillName(name) : SERVER_NAME_PATTERN.test(name)
+}
+
+/**
+ * The directory `removeSkills` may delete for one Skill: a local directory directly inside a user or project skill
+ * root, holding the Skill's instruction file.
+ */
+function removableDirectory(skill: SkillSummary): string | undefined {
+  const base = skill.resourceBase
+  if (!WRITABLE_SKILL_SOURCES.has(skill.source) || base?.kind !== 'directory' || base.host !== undefined) return undefined
+  if (skill.path === undefined || dirname(skill.path) !== base.path || basename(dirname(base.path)) !== 'skills') return undefined
+  return base.path
 }
 
 function assertRefs(items: readonly CapabilityRef[]): void {

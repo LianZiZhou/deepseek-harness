@@ -63,6 +63,12 @@ export interface CapabilityItemView extends CapabilityRef {
    * so management surfaces must not delete it.
    */
   readonly bundled: boolean
+  /**
+   * Whether `removeSkills` can delete the item: a Skill whose directory lies directly in a user skill root
+   * (`~/.dsh/skills`, `~/.agents/skills`) or a project skill root (`.dsh/skills`, `.agents/skills`) on this machine.
+   * Always `false` for MCP servers.
+   */
+  readonly removable: boolean
   /** Whether discovery currently reports the item; `false` for an item that only stored settings still name. */
   readonly present: boolean
   /** The library-wide switch. */
@@ -108,6 +114,34 @@ export interface CapabilityOverrideRequest {
   readonly layer: CapabilityLayer
   /** Also change live Sessions of the project now and tell their models; otherwise only new Sessions see the change. */
   readonly applyNow?: boolean
+}
+
+/** Request that deletes user-installed Skills from disk. */
+export interface CapabilityRemoveSkillsRequest {
+  /** Skill names to delete. */
+  readonly names: readonly string[]
+  /** Project whose directory selects the project Skills the names may address. */
+  readonly workspaceId?: WorkspaceId
+}
+
+/**
+ * Why one Skill was not deleted: `missing` when discovery does not report it, `not-removable` when its listing says
+ * `removable: false`, and `failed` when the file system refused the deletion.
+ */
+export type CapabilityRemoveFailureReason = 'missing' | 'not-removable' | 'failed'
+
+/** One Skill a removal request did not delete. */
+export interface CapabilityRemoveFailure {
+  readonly name: string
+  readonly reason: CapabilityRemoveFailureReason
+  /** The file system's message for `failed`. */
+  readonly message?: string
+}
+
+/** Result of a removal request: deleted names in request order and the names left in place. */
+export interface CapabilityRemoveSkillsValue {
+  readonly removed: readonly string[]
+  readonly failures: readonly CapabilityRemoveFailure[]
 }
 
 /** Request of recorded call counts. */

@@ -235,6 +235,17 @@ async effective(session: Session): Promise<EffectiveCapabilities>
 @Remote('setProjectOverride') async setProjectOverride(request: CapabilityOverrideRequest): Promise<void>
 
 /**
+ * Delete user-installed Skills: each named Skill's directory, when its listing says `removable`, is deleted with
+ * everything in it, and its library-wide switch is cleared. Project overrides that name it stay. A name discovery
+ * does not report, a Skill that is not removable, and a deletion the file system refuses are reported per name and
+ * do not stop the others. Sessions that already loaded a deleted Skill keep its text in their history.
+ * @param request - the Skill names and the project whose directory selects project Skills.
+ * @returns deleted names in request order and the names left in place with the reason.
+ * @throws RemoteError `capability-library/invalid-name` or `capability-library/unknown-workspace` before any deletion.
+ */
+@Remote('removeSkills') async removeSkills(request: CapabilityRemoveSkillsRequest): Promise<CapabilityRemoveSkillsValue>
+
+/**
  * Sum recorded calls per item over the last days, counting today as one day. A call is one execution of the
  * `skill` tool naming a Skill, or of a tool in an MCP server's `mcp__<serverName>__` namespace.
  * @param request - the day count, when not the default.
