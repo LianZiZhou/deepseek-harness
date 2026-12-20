@@ -1,0 +1,191 @@
+/* Library page: a rail of resource kinds beside the selected list, on the Plugins page's insets and row sizes. */
+
+.page {
+  --library-rail-inset: 10px;
+  --library-page-inset: clamp(24px, 4vw, 48px);
+  display: grid;
+  /* The Installed workspace navigation width: a 212px row column plus its row and start insets. */
+  grid-template-columns: calc(212px + 6px + var(--library-rail-inset)) minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-inline-end: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+/* The 28px top inset belongs to the head row, so the macOS drag region covers the strip above the title. */
+.railHead {
+  flex: none;
+  padding: 28px calc(var(--library-rail-inset) + 6px) 16px;
+}
+
+:global([data-platform='darwin']) .railHead {
+  padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
+}
+
+/* The first-level page title on the Plugins and Automations pages' 20px/28px/500 step. */
+.railTitle {
+  margin: 0;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
+}
+
+.railBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 0 var(--library-rail-inset) 24px;
+}
+
+.railGroup {
+  min-width: 0;
+}
+
+.railHeading {
+  margin: 0 6px 8px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.railEntries {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Row geometry of the Installed workspace navigation. */
+.railEntry {
+  display: flex;
+  align-items: center;
+  gap: var(--dsh-sidebar-label-gap, 6px);
+  width: 100%;
+  min-height: 34px;
+  box-sizing: border-box;
+  padding: 5px 6px;
+  appearance: none;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 22px;
+  font-weight: 400;
+  text-align: start;
+  cursor: pointer;
+}
+
+.railEntry[aria-current='page'] {
+  background-color: var(--dsw-alias-interactive-bg-hover);
+}
+
+.railEntry:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .railEntry:hover {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.railIcon {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.railLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.railCount {
+  flex: none;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.scroll {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.content {
+  box-sizing: border-box;
+  max-width: calc(960px + 2 * var(--library-page-inset));
+  margin: 0 auto;
+  padding: 28px var(--library-page-inset) 48px;
+}
+
+:global([data-platform='darwin']) .content {
+  padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
+}
+
+/* Narrow windows stack the rail above the list and lay its rows in one wrapping line. */
+@media (max-width: 767px) {
+  .page {
+    --library-page-inset: 20px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .rail {
+    border-inline-end: 0;
+    border-block-end: 0.5px solid var(--dsw-alias-border-l3);
+  }
+
+  .railHead {
+    padding-inline: var(--library-page-inset);
+    padding-bottom: 8px;
+  }
+
+  .railBody {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 0 calc(var(--library-page-inset) - 6px) 8px;
+    overflow: visible;
+  }
+
+  .railHeading {
+    display: none;
+  }
+
+  .railEntries {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .railEntry {
+    width: auto;
+  }
+
+  .content {
+    padding-top: 20px;
+  }
+}

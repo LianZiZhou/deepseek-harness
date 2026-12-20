@@ -2,22 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CapabilityItemView } from '@deepseek-ai/dsh-api-remotes/client'
-import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
-import { LibraryDetail, type LibraryDetailProps } from '../src/client/LibraryDetail.tsx'
-import { libraryEn, type LibraryLocaleKey } from '../src/client/library-locales.ts'
-import {
-  createLibraryPreferences, type LibraryFace, type LibrarySelection, type LibraryState,
-} from '../src/client/library-store.ts'
-import { item } from './library-fixture.ts'
+import { LibraryDetail } from '../src/client/LibraryDetail.tsx'
+import type { LibraryState } from '../src/client/library-store.ts'
+import { APP, fakeLibrary, item, translate as t } from './library-fixture.client.ts'
 
 afterEach(cleanup)
-
-const APP = 'w-app' as WorkspaceId
-
-const t = ((key: LibraryLocaleKey, params?: Record<string, string>): string =>
-  Object.entries(params ?? {}).reduce<string>((text, [name, value]) => text.replaceAll(`{${name}}`, value), libraryEn[key])) as LibraryDetailProps['t']
 
 const ITEMS: readonly CapabilityItemView[] = [
   item('skill', 'pdf', { description: 'Fill PDF forms', calls: 12, source: { kind: 'git', root: '/r', url: 'https://github.com/acme/skills' } }),
@@ -26,60 +15,9 @@ const ITEMS: readonly CapabilityItemView[] = [
   item('mcp', 'github', { source: { kind: 'npm', package: '@acme/github' }, globalSwitch: 'mcp-manager' }),
 ]
 
-function setup(entryId = 'skill', state: Partial<LibraryState> = {}) {
-  const library = createSnapshotStore<LibraryState>({
-    status: 'ready', items: ITEMS, workspaceId: undefined, projectRoot: undefined, busy: false, failure: null, removeFailures: [],
-    configured: { available: true, revision: 1, servers: [{ name: 'github', entry: { transport: 'stdio', command: 'npx', args: ['-y', '@acme/github'] }, enabled: true, inherited: false, removable: true }] },
-    projectMcp: undefined, projectMcpFailure: null, updates: {}, checkingUpdates: false, ...state,
-  })
-  const preferences = createLibraryPreferences()
-  const selection = createSnapshotStore<LibrarySelection>({ filter: { skill: '', mcp: '' }, selecting: { skill: false, mcp: false }, selected: [] })
-  const workspaces = createSnapshotStore<WorkspaceSnapshot>({
-    items: [{ workspaceId: APP, path: '/work/app', title: 'app', sessionIds: [], createdAt: '', updatedAt: '' }],
-    archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
-  })
-  type Actions = Omit<LibraryFace, 'hooks'>
-  const patchSelection = (patch: Partial<LibrarySelection>): void => { selection.set({ ...selection.getSnapshot(), ...patch }) }
-  const face: Actions = {
-    ensure: vi.fn(),
-    reload: vi.fn(),
-    setView: vi.fn<Actions['setView']>((view) => { preferences.set({ ...preferences.getSnapshot(), view }) }),
-    setProject: vi.fn<Actions['setProject']>((workspaceId) => {
-      preferences.set({ ...preferences.getSnapshot(), workspaceId })
-      library.set({ ...library.getSnapshot(), workspaceId: workspaceId ?? undefined, projectRoot: workspaceId === null ? undefined : '/work/app' })
-    }),
-    setLayer: vi.fn(),
-    setApplyNow: vi.fn(),
-    renameGroup: vi.fn<Actions['renameGroup']>((groupId, name) => {
-      preferences.set({ ...preferences.getSnapshot(), groupNames: { [groupId]: name } })
-    }),
-    toggleGroup: vi.fn(),
-    setFilter: vi.fn<Actions['setFilter']>((kind, filter) => { patchSelection({ filter: { ...selection.getSnapshot().filter, [kind]: filter } }) }),
-    setSelecting: vi.fn<Actions['setSelecting']>((kind, selecting) => {
-      patchSelection({ selecting: { ...selection.getSnapshot().selecting, [kind]: selecting } })
-    }),
-    setSelected: vi.fn<Actions['setSelected']>((_kind, selected) => { patchSelection({ selected }) }),
-    setGlobal: vi.fn(),
-    setOverride: vi.fn(),
-    removeSkills: vi.fn(),
-    dismissFailure: vi.fn(),
-    saveServer: vi.fn<Actions['saveServer']>(() => Promise.resolve(true)),
-    removeServer: vi.fn(),
-    trustProjectServers: vi.fn(),
-    revokeProjectServers: vi.fn(),
-    importProjectServers: vi.fn(),
-    checkUpdates: vi.fn(),
-    updateSkill: vi.fn(),
-  }
-  const props: LibraryDetailProps = {
-    entryId, install: vi.fn(), openPackage: vi.fn(), selectEntry: vi.fn(), clearSelection: vi.fn(), t,
-    useLibrary: bindSnapshotSelector(library),
-    usePreferences: bindSnapshotSelector(preferences),
-    useSelection: bindSnapshotSelector(selection),
-    useWorkspaces: bindSnapshotSelector(workspaces),
-    ...face,
-  } as LibraryDetailProps
-  render(<LibraryDetail {...props} />)
+function setup(kind: 'skill' | 'mcp' = 'skill', state: Partial<LibraryState> = {}) {
+  const { face, library, preferences, hookProps } = fakeLibrary(ITEMS, state)
+  render(<LibraryDetail kind={kind} t={t} {...hookProps} {...face} />)
   return { face, preferences, library }
 }
 

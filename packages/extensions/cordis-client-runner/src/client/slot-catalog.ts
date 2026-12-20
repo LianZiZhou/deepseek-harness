@@ -4548,6 +4548,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-ui-conversation ConversationPanel key \'conversation\'',
       'client-ui-plugin-manager PluginManagerPage',
+      'client-ui-plugin-manager LibraryPanel',
       'client-ui-schedule TaskManagerPage',
       'client-ui-workspace SessionsPanel',
       'experimental-client-ui-forge ReviewPage',
@@ -5137,7 +5138,6 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'main\' (client-ui-plugin-manager), so it exists while that entry is mounted',
     occupants: [
-      'client-ui-plugin-manager LibraryDetail',
       'client-ui-connectors ConnectorDetail',
     ],
     replaceRisk: 'none',
@@ -6953,6 +6953,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     declaredBy: 'factory \'sidebar.panel.icon\' (client-ui-sidebar), so it exists while that definition is registered',
     occupants: [
       'client-ui-plugin-manager PluginsPanelIcon',
+      'client-ui-plugin-manager LibraryPanelIcon',
       'client-ui-schedule TaskManagerIcon',
       'experimental-client-ui-forge ReviewNavIcon',
       'client-ui-im-connector BotsIcon',
