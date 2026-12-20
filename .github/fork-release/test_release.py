@@ -14,6 +14,9 @@ from unittest.mock import patch
 import zlib
 
 import release
+import runtime_pack
+
+SHELL_KEY = "5" * 64
 
 
 def raw_blockmap():
@@ -191,12 +194,26 @@ class ReleaseTests(unittest.TestCase):
         for name in release.asset_names() - {p.name for p in signed_dir.iterdir()}:
             (directory / name).write_text(name)
         (directory / release.APPIMAGE).write_bytes(appimage_with_blockmap())
+        self.write_runtime(directory, "1.1.0-rc.4")
         return directory, signed_dir, release.signing_digests(signed_dir)
+
+    @staticmethod
+    def write_runtime(directory, version, keys=None):
+        """Write a runtime pack and its index for each Desktop target, as the package jobs do."""
+        for target in release.DESKTOP:
+            pack = directory / runtime_pack.pack_name(target)
+            pack.write_bytes(b"pack " + target.encode())
+            index = {"schemaVersion": 1, "version": version, "shellKey": (keys or {}).get(target, SHELL_KEY),
+                     "pack": {"name": pack.name, "bytes": pack.stat().st_size,
+                              "sha512": base64.b64encode(hashlib.sha512(pack.read_bytes()).digest()).decode()}}
+            (directory / runtime_pack.index_name(target)).write_text(json.dumps(index))
 
     def test_channel_feeds_use_immutable_updater_payloads(self):
         directory, signed_dir, digests = self.package_downloads()
         for item in self.select(sync=self.tip, upstream=self.new_master):
+            self.write_runtime(directory, item["version"])
             metadata = release.assemble_distribution(item, directory, signed_dir, digests)
+            self.assertEqual(metadata["runtime"], dict.fromkeys(release.DESKTOP, SHELL_KEY))
             channel = item["channel"]
             feeds = release.update_files(metadata)
             self.assertEqual(set(feeds), {channel + ext for ext in (".json", ".yml", "-linux.yml", "-mac.yml")})
@@ -219,6 +236,7 @@ class ReleaseTests(unittest.TestCase):
         directory, signed_dir, digests = self.package_downloads()
         for item in self.select(sync=self.tip, upstream=self.new_master):
             channel = item["channel"]
+            self.write_runtime(directory, item["version"])
             metadata = release.assemble_distribution(item, directory, signed_dir, digests)
             metadata["assets"] = [a for a in metadata["assets"] if not a["name"].startswith("dsh-desktop-mac-arm64.zip")]
             appimage, = (a for a in metadata["assets"] if a["name"].endswith(".AppImage"))
@@ -240,6 +258,59 @@ class ReleaseTests(unittest.TestCase):
                 release.assemble_distribution(item, directory, signed_dir, digests)
             shutil.rmtree(directory)
             shutil.rmtree(signed_dir)
+
+    def test_runtime_offers_list_earlier_versions_with_the_same_shell(self):
+        directory, signed_dir, digests = self.package_downloads()
+        item, = self.select()
+        metadata = release.assemble_distribution(item, directory, signed_dir, digests)
+        other = "6" * 64
+        history = [
+            {"version": "1.1.0-rc.2", "runtime": dict.fromkeys(release.DESKTOP, SHELL_KEY)},
+            {"version": "1.1.0-rc.3", "runtime": {**dict.fromkeys(release.DESKTOP, SHELL_KEY), "win-x64": other}},
+            {"version": "1.1.0-rc.1"},
+            {"version": item["version"], "runtime": dict.fromkeys(release.DESKTOP, SHELL_KEY)},
+        ]
+        feeds = release.update_files(metadata, history)
+        for target, suffix, compatible in (("win-x64", ".yml", ["1.1.0-rc.2"]),
+                                           ("linux-x64", "-linux.yml", ["1.1.0-rc.2", "1.1.0-rc.3"]),
+                                           ("mac-arm64", "-mac.yml", ["1.1.0-rc.2", "1.1.0-rc.3"])):
+            with self.subTest(target=target):
+                index, = (a for a in metadata["assets"] if a["name"] == runtime_pack.index_name(target))
+                self.assertEqual(feeds["stable" + suffix]["runtime"], {
+                    "url": index["url"], "size": index["size"], "sha512": index["sha512"], "compatibleFrom": compatible,
+                })
+        self.assertNotIn("runtime", release.update_files(metadata, history[2:])["stable.yml"])
+
+    def test_rejects_runtime_indexes_for_another_release(self):
+        item, = self.select()
+        for label, change in (("version", lambda index: index.update(version="1.0.0")),
+                              ("pack digest", lambda index: index["pack"].update(sha512="AAAA")),
+                              ("shell key", lambda index: index.update(shellKey="short"))):
+            directory, signed_dir, digests = self.package_downloads()
+            path = directory / runtime_pack.index_name("linux-x64")
+            index = json.loads(path.read_text())
+            change(index)
+            path.write_text(json.dumps(index))
+            with self.subTest(label), self.assertRaisesRegex(ValueError, "runtime pack"):
+                release.assemble_distribution(item, directory, signed_dir, digests)
+            shutil.rmtree(directory)
+            shutil.rmtree(signed_dir)
+
+    def test_feeds_read_recent_published_manifests_for_runtime_history(self):
+        releases = {f"fork-nightly-{n}": {"draft": False, "published_at": f"2026-12-{n:02}"} for n in range(1, 40)}
+        releases["fork-feed"] = {"draft": False, "published_at": "2026-12-31"}
+        downloads = []
+
+        def download(command, tag, *args):
+            downloads.append(tag)
+            if tag == "fork-nightly-39":
+                raise subprocess.CalledProcessError(1, "gh")
+            return json.dumps({"tag": tag, "version": f"1.0.{tag.rsplit('-', 1)[1]}", "runtime": {}})
+
+        with patch.object(release, "gh_release", side_effect=download):
+            history = release.runtime_history(releases)
+        self.assertEqual(downloads, [f"fork-nightly-{n}" for n in range(39, 9, -1)])
+        self.assertEqual([entry["tag"] for entry in history], [f"fork-nightly-{n}" for n in range(38, 9, -1)])
 
     def test_rejects_incomplete_packages(self):
         directory, signed_dir, digests = self.package_downloads()
@@ -368,11 +439,12 @@ class ReleaseTests(unittest.TestCase):
                     if "pattern:" in line and tag in line]
         names = {line.split("name:", 1)[1].strip() for line in workflow.splitlines()
                  if line.lstrip().startswith("name:") and tag in line}
-        general, = (name for name in names if "${{ matrix.product }}" in name)
+        general = {name for name in names if "${{ matrix.product }}" in name or name.endswith("__runtime-mac-arm64")}
+        self.assertEqual(len(general), 2)
         glob = pattern.replace(tag, "fork-v1.2.0")
         for name in names:
             with self.subTest(name=name):
-                self.assertEqual(fnmatchcase(name.replace(tag, "fork-v1.2.0"), glob), name == general)
+                self.assertEqual(fnmatchcase(name.replace(tag, "fork-v1.2.0"), glob), name in general)
                 self.assertFalse(fnmatchcase(name.replace(tag, "fork-v1.2.0-rc.4"), glob))
 
     def test_release_order(self):

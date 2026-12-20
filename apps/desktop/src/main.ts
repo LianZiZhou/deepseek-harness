@@ -21,6 +21,7 @@ import {
   powerMonitor,
   nativeImage,
   nativeTheme,
+  net,
   protocol,
   session,
   shell,
@@ -42,7 +43,8 @@ import { readDeviceInfo } from './device-info.ts'
 import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
 import type { DesktopMessages } from './locale.ts'
 import { claimDesktopSingleInstance } from './single-instance.ts'
-import { DesktopUpdateCoordinator } from './update-coordinator.ts'
+import { DesktopUpdateCoordinator, type DesktopUpdateMode } from './update-coordinator.ts'
+import { DesktopRuntimeUpdates, parseDesktopRuntimeOffer, type DesktopActiveRuntime } from './runtime-update.ts'
 import { prepareDesktopUpdateWindow } from './update-window.ts'
 import { DesktopCommandManager } from './command-management.ts'
 import { serveWebDocument, forwardWebRequest, removeLegacyHostCookies } from './web-document.ts'
@@ -419,9 +421,21 @@ async function main(): Promise<void> {
   void pruneCrashReports(app.getPath('logs'))
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
   const updateJournal = journalDirectory === undefined ? undefined : new DesktopUpdateJournal(journalDirectory, app.getVersion())
-  const resources = runtimeResources()
+  const resources: { -readonly [Key in keyof RuntimeResources]: RuntimeResources[Key] } = { ...runtimeResources() }
   const paths = resolveDesktopPaths()
   const development = !app.isPackaged
+  // A runtime update replaces only resources.dsh; it applies until another shell version is installed.
+  const runtimeUpdates = development ? undefined : new DesktopRuntimeUpdates(join(app.getPath('userData'), 'runtime-updates'),
+    app.getVersion(), (url, init) => net.fetch(url, init))
+  const activeRuntime = await runtimeUpdates?.resolveActive().catch((error: unknown) => {
+    console.error('desktop runtime update: using the packaged runtime', error)
+    return undefined
+  })
+  if (activeRuntime !== undefined) resources.dsh = activeRuntime.root
+  let installedVersion = activeRuntime?.version ?? app.getVersion()
+  const stagedRuntimes = new Map<string, DesktopActiveRuntime>()
+  let applyingRuntime = false
+  let cachedBundledDshVersion: string | undefined
   const primaryRuntime = development
     ? developmentPrimaryRuntime()
     : join(process.resourcesPath, 'runtime', 'primary-runtime')
@@ -511,7 +525,7 @@ async function main(): Promise<void> {
   // chrome and its content never mix languages.
   const showAbout = async (): Promise<void> => {
     await ordinaryMessageBox({ type: 'info', title: locale.messages.aboutMenu, message: locale.messages.aboutProduct,
-      detail: formatDesktopMessage(locale.messages.aboutVersion, { version: app.getVersion() }),
+      detail: formatDesktopMessage(locale.messages.aboutVersion, { version: installedVersion }),
       buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
   }
   const commandManager = new DesktopCommandManager({
@@ -672,7 +686,8 @@ async function main(): Promise<void> {
       resolveDragResource: (address: string, signal?: AbortSignal) => host.resolveDragResource(address, signal),
     }
   }, (state) => {
-    if (state.phase === 'error') reportFatal(state.failure, 'host')
+    // A runtime update that cannot start restores the previous runtime instead of opening fatal recovery.
+    if (state.phase === 'error' && !applyingRuntime) reportFatal(state.failure, 'host')
     else if (!shuttingDown) backendReady = state.phase === 'ready'
   })
 
@@ -697,37 +712,79 @@ async function main(): Promise<void> {
       window.webContents.send(DESKTOP_IPC.updatesPresentation, updatePresentation(state))
     }
     if (state.phase === 'error' && state.failedOperation !== 'check' && state.failedOperation !== 'configuration') {
-      if (state.failedOperation === 'install' && fileDragStopped && !quitting) {
-        fileDragCleanups.add(installFileDrag())
-        fileDragStopped = false
-      }
-      const restoreHost = state.failedOperation === 'install' && updateStoppedHost && !quitting
       if (state.failedOperation === 'install' && !quitting) {
-        operationReportsStopping = shuttingDown
-        operationReportStop = undefined
-      }
-      shellInstallerOwnsQuit = false
-      updateStoppedHost = false
-      if (restoreHost) {
-        // Only confirmed process exit permits replacement before another installation confirmation.
-        const hostReady = backend.start(prepareHostEnvironment)
-        startup = hostReady
-        const recovery = hostReady.then(async () => {
-          if (quitting) return
-          // A replacement Host can have a new port, cookie, or boot injections even at the same URL.
-          navigation = undefined
-          await navigateMain(applicationUrl)
-          if (backend.host !== undefined) updateJournal?.action('workspace-ready')
-        })
-        workspaceRecovery = recovery
-        void recovery.catch((error: unknown) => { reportFatal(error, 'main') }).finally(() => {
-          if (startup === hostReady) startup = undefined
-          if (workspaceRecovery === recovery) workspaceRecovery = undefined
-        })
+        void resumeAfterUpdateStop().catch((error: unknown) => { reportFatal(error, 'main') })
+      } else {
+        shellInstallerOwnsQuit = false
+        updateStoppedHost = false
       }
       void showUpdateFailure(state).catch((error: unknown) => { console.error(error) })
     }
     return state
+  }
+  /**
+   * Return to a usable workspace after update preparation stopped the Host: after a failed installation, or after
+   * a runtime update switched `resources.dsh`.
+   * @returns Completion of the Host start and page reload; resolves at once when the Host was not stopped.
+   */
+  const resumeAfterUpdateStop = (): Promise<void> => {
+    if (fileDragStopped) {
+      fileDragCleanups.add(installFileDrag())
+      fileDragStopped = false
+    }
+    operationReportsStopping = shuttingDown
+    operationReportStop = undefined
+    shellInstallerOwnsQuit = false
+    const restoreHost = updateStoppedHost
+    updateStoppedHost = false
+    if (!restoreHost) return Promise.resolve()
+    // Only confirmed process exit permits replacement before another installation confirmation.
+    const hostReady = backend.start(prepareHostEnvironment)
+    startup = hostReady
+    const recovery = hostReady.then(async () => {
+      if (quitting) return
+      // A replacement Host can have a new port, cookie, or boot injections even at the same URL.
+      navigation = undefined
+      await navigateMain(applicationUrl)
+      if (backend.host !== undefined) updateJournal?.action('workspace-ready')
+    })
+    workspaceRecovery = recovery
+    void recovery.catch(() => { /* The caller reports this recovery's failure. */ }).finally(() => {
+      if (startup === hostReady) startup = undefined
+      if (workspaceRecovery === recovery) workspaceRecovery = undefined
+    })
+    return recovery
+  }
+  /**
+   * Switch the Host to a staged runtime after `beforeRestart('runtime')` stopped it.
+   * On failure the previous runtime is selected again and the Host is left stopped for update recovery.
+   * @param version - Staged runtime version.
+   */
+  const applyRuntimeUpdate = async (version: string): Promise<void> => {
+    const staged = stagedRuntimes.get(version)
+    if (runtimeUpdates === undefined || staged === undefined) throw new Error('desktop runtime update: no staged runtime')
+    const restore = await runtimeUpdates.activate(staged)
+    const previousRoot = resources.dsh
+    resources.dsh = staged.root
+    cachedBundledDshVersion = undefined
+    applyingRuntime = true
+    try {
+      await resumeAfterUpdateStop()
+      if (backend.host === undefined) throw new Error('desktop runtime update: the updated Host did not start')
+    } catch (error) {
+      await backend.stop().catch((stopError: unknown) => { console.error('desktop runtime update: Host stop failed', stopError) })
+      resources.dsh = previousRoot
+      cachedBundledDshVersion = undefined
+      await restore()
+      // Update failure recovery then starts the previous runtime's Host.
+      updateStoppedHost = true
+      throw error
+    } finally {
+      applyingRuntime = false
+    }
+    await runtimeUpdates.confirm()
+    stagedRuntimes.delete(version)
+    installedVersion = version
   }
 
   const readWelcomeState = async () => {
@@ -777,12 +834,11 @@ async function main(): Promise<void> {
     ...(initialChannel.kind === 'error' ? { error: configurationFailure(initialChannel.error) } : {}),
   }
   const updateChannel = initialChannel.kind === 'ready' ? initialChannel.channel : 'stable'
-  let cachedBundledDshVersion: string | undefined
   const readBundledDshVersion = (): string =>
     cachedBundledDshVersion ??= app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : app.getVersion()
   const updates = new DesktopUpdateCoordinator(
     publishUpdate,
-    async () => {
+    async (mode: DesktopUpdateMode) => {
       await commandManager.idle()
       await workspaceRecovery
       await startup?.catch(() => undefined)
@@ -791,12 +847,13 @@ async function main(): Promise<void> {
       const active = await host.updateTasks('inspect')
       const parent = currentDialogWindow()
       if (parent === undefined || !await prepareDesktopUpdateWindow(parent, locale.messages.updateFullscreenTimeout)) return false
-      const ready = desktopUpdateReadyConfirmation(locale.messages, updates.state.version ?? '', process.platform)
+      const ready = desktopUpdateReadyConfirmation(locale.messages, updates.state.version ?? '', process.platform, mode)
       const confirmation: Electron.MessageBoxOptions = {
         type: active ? 'warning' : 'info', title: locale.messages.updateTitle,
         message: active ? locale.messages.updateActiveTasks : ready.message,
         detail: active ? locale.messages.updateActiveTasksDetail : ready.detail,
-        buttons: active ? [locale.messages.updateStopTasks, locale.messages.updateLater] : [locale.messages.installAndRestart],
+        buttons: active ? [locale.messages.updateStopTasks, locale.messages.updateLater]
+          : [mode === 'runtime' ? locale.messages.applyRuntimeUpdate : locale.messages.installAndRestart],
         defaultId: 1, cancelId: 1,
       }
       if (isMandatory()) {
@@ -827,7 +884,8 @@ async function main(): Promise<void> {
         if (stopFailure !== undefined) throw new DesktopUpdatePreparationError('stop-failed', locale.messages.updateStopFailed, stopFailure.message)
         await operationJournal?.drain(500)
         updateJournal?.action('install-confirmed')
-        shellInstallerOwnsQuit = true
+        // A runtime update keeps this process; only the platform installer takes over quitting.
+        shellInstallerOwnsQuit = mode === 'installer'
       } catch (error) {
         operationReportsStopping = shuttingDown
         operationReportStop = undefined
@@ -839,11 +897,18 @@ async function main(): Promise<void> {
       }
       return true
     },
-    undefined, undefined, undefined,
+    undefined, undefined, () => installedVersion,
     (success, reason) => { void track('desktop_upgrade_download_result', { is_success: success, ...reason === undefined ? {} : { error_reason: reason } }) },
     updateChannel,
     undefined,
     () => ({ configVersion, unlocked: channelState?.unlocked ?? false, bundledDshVersion: readBundledDshVersion() }),
+    runtimeUpdates === undefined ? undefined : {
+      offer: info => parseDesktopRuntimeOffer(info, installedVersion),
+      prepare: async (offer, onProgress, signal) => {
+        stagedRuntimes.set(offer.version, await runtimeUpdates.prepare(offer, resources.dsh, onProgress, signal))
+      },
+      apply: applyRuntimeUpdate,
+    },
   )
 
   if (initialChannel.kind === 'error') updates.suspendConfiguration(initialChannel.error.path)
@@ -1191,7 +1256,7 @@ async function main(): Promise<void> {
         if (state.phase === 'idle') {
           await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
             message: locale.messages.updateCurrent,
-            detail: formatDesktopMessage(locale.messages.updateCurrentDetail, { version: app.getVersion() }) })
+            detail: formatDesktopMessage(locale.messages.updateCurrentDetail, { version: installedVersion }) })
           return
         }
         if (state.phase === 'ready' || (state.phase === 'error' && state.failedOperation === 'install')) {

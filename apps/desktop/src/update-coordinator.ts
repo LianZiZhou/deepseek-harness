@@ -13,8 +13,35 @@ import type { DesktopUpdateChannel } from './update-channel.ts'
 import type { DesktopUpdateConfigVersion } from './update-settings.ts'
 import { selectUpdateChannel } from './updates/electron-updater/channel.ts'
 import { discardDesktopUpdate } from './updates/electron-updater/discard.ts'
+import type { DesktopRuntimeOffer } from './runtime-update.ts'
 
 const { autoUpdater } = electronUpdater
+
+/** How a confirmed update replaces the running version. */
+export type DesktopUpdateMode = 'installer' | 'runtime'
+
+/** Runtime-only update path that replaces the dsh runtime of a compatible shell without reinstalling. */
+export interface DesktopRuntimeUpdatePath {
+  /**
+   * Read the runtime offer of a checked release for the installed version.
+   * @param info - Feed release returned by the updater check.
+   * @returns The offer, or undefined when this installation needs the platform installer.
+   */
+  offer(info: UpdateInfo): DesktopRuntimeOffer | undefined
+  /**
+   * Download and stage the offered runtime without activating it.
+   * @param offer - Offer returned by {@link offer} for the release being downloaded.
+   * @param onProgress - Receives download progress from 0 to 100.
+   * @param signal - Aborted when the selected release changes.
+   */
+  prepare(offer: DesktopRuntimeOffer, onProgress: (percent: number) => void, signal: AbortSignal): Promise<void>
+  /**
+   * Activate the staged runtime after `beforeRestart('runtime')` stopped the Host, and start the Host from it.
+   * On failure the previous runtime stays selected and the Host stays stopped for the caller's recovery.
+   * @param version - Staged release version.
+   */
+  apply(version: string): Promise<void>
+}
 
 /** Owns one updater target until its download and installation settle. */
 export class DesktopUpdateCoordinator {
@@ -30,6 +57,9 @@ export class DesktopUpdateCoordinator {
   private checkOperation: Promise<DesktopUpdateState> | undefined
   private downloadOperation: Promise<DesktopUpdateState> | undefined
   private installOperation: Promise<DesktopUpdateState> | undefined
+  private runtimeOffer: DesktopRuntimeOffer | undefined
+  private runtimePrepared: string | undefined
+  private runtimeAbort: AbortController | undefined
 
   private readonly onProgress = (progress: ProgressInfo): void => {
     if (this.downloadGeneration !== this.generation || this.downloadOperation === undefined || this.downloaded) return
@@ -51,7 +81,8 @@ export class DesktopUpdateCoordinator {
 
   /**
    * @param publish - Receives observable states for every Desktop window.
-   * @param beforeRestart - Completes task authorization, admission locking, and owned-process shutdown.
+   * @param beforeRestart - Completes task authorization, admission locking, and owned-process shutdown for the
+   *   given replacement mode; `runtime` keeps the application running.
    * @param updater - Process-owned Electron updater, replaceable at the network/platform test boundary.
    * @param enabled - Whether this process has a packaged update source.
    * @param currentVersion - Actual installed application version.
@@ -59,10 +90,11 @@ export class DesktopUpdateCoordinator {
    * @param channel - Initial runtime channel; omitted test/local callers retain nightly.
    * @param discard - Clears settled library targets and platform resources before another channel is used.
    * @param feedState - Samples current settings config generation, unlock status, and bundled dsh version for feed headers.
+   * @param runtime - Runtime-only update path; omitted always uses the platform installer.
    */
   constructor(
     private readonly publish: (state: DesktopUpdateState) => DesktopUpdateState,
-    private readonly beforeRestart: () => Promise<boolean>,
+    private readonly beforeRestart: (mode: DesktopUpdateMode) => Promise<boolean>,
     private readonly updater: AppUpdater = autoUpdater,
     private readonly enabled: () => boolean = () => app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml')),
     private readonly currentVersion: () => string = () => app.getVersion(),
@@ -74,6 +106,7 @@ export class DesktopUpdateCoordinator {
       readonly unlocked: boolean
       readonly bundledDshVersion?: string
     },
+    private readonly runtime?: DesktopRuntimeUpdatePath,
   ) {
     if (updater === autoUpdater) {
       // electron-updater omits this internal transport property from its public declarations.
@@ -150,9 +183,12 @@ export class DesktopUpdateCoordinator {
       await persist()
       this.generation++
       this.cancellation?.cancel()
+      this.runtimeAbort?.abort()
       await Promise.allSettled([this.checkOperation, this.downloadOperation])
       this.assertLive()
       this.release = { kind: 'none' }
+      this.runtimeOffer = undefined
+      this.runtimePrepared = undefined
       this.cancellation = undefined
       try { await this.discard(this.updater) } catch (error) {
         this.suspendConfiguration('desktop update: could not retire the previous update', 'cleanup')
@@ -208,6 +244,12 @@ export class DesktopUpdateCoordinator {
       if (version !== this.candidate) throw new Error('desktop update: download confirmation is stale')
       this.setState({ phase: 'downloading', version, percent: 0 })
       try {
+        const runtime = await this.prepareRuntime(version, generation)
+        if (runtime === 'stale') return this.current
+        if (runtime === 'staged') {
+          this.downloadResult?.(true)
+          return this.setState({ phase: 'ready', version })
+        }
         await this.updater.downloadUpdate(this.cancellation)
         if (generation !== this.generation || this.disposed) return this.current
         if (!this.downloaded) throw new Error('desktop update: platform preparation did not report readiness')
@@ -237,8 +279,16 @@ export class DesktopUpdateCoordinator {
     this.installOperation ??= Promise.resolve().then(async () => {
       this.setState({ phase: 'installing', version })
       try {
-        if (!await this.beforeRestart()) return this.setState({ phase: 'ready', version })
+        const mode: DesktopUpdateMode = this.runtimePrepared === version ? 'runtime' : 'installer'
+        if (!await this.beforeRestart(mode)) return this.setState({ phase: 'ready', version })
         this.assertLive()
+        if (mode === 'runtime') {
+          await (this.runtime as DesktopRuntimeUpdatePath).apply(version)
+          this.release = { kind: 'none' }
+          this.runtimeOffer = undefined
+          this.runtimePrepared = undefined
+          return this.setState({ phase: 'idle' })
+        }
         this.release = { kind: 'handed-off', version }
         this.updater.quitAndInstall(true, true)
         return this.current
@@ -258,6 +308,38 @@ export class DesktopUpdateCoordinator {
     // Pending updater promises can still emit EventEmitter errors during shutdown.
     void Promise.allSettled([this.checkOperation, this.downloadOperation, this.installOperation, this.switchTail])
       .then(() => { this.updater.off('error', this.onError) })
+  }
+
+  /**
+   * Stage the runtime offer of the release being downloaded.
+   * @returns `staged` when the runtime is ready, `installer` to download the platform installer instead, or `stale`
+   *   when the selected release changed meanwhile.
+   */
+  private async prepareRuntime(version: string, generation: number): Promise<'staged' | 'installer' | 'stale'> {
+    const offer = this.runtimeOffer
+    if (this.runtime === undefined || offer === undefined || offer.version !== version) return 'installer'
+    const abort = new AbortController()
+    this.runtimeAbort = abort
+    try {
+      await this.runtime.prepare(offer, (percent) => {
+        if (generation === this.generation && !this.disposed) {
+          this.setState({ phase: percent >= 100 ? 'verifying' : 'downloading', version, percent: Math.min(100, Math.max(0, percent)) })
+        }
+      }, abort.signal)
+    } catch (error) {
+      if (abort.signal.aborted || generation !== this.generation || this.disposed) return 'stale'
+      // The platform installer remains a complete update, so a failed runtime download falls back to it.
+      console.warn('desktop update: runtime update failed; downloading the installer instead', error)
+      this.runtimeOffer = undefined
+      this.setState({ phase: 'downloading', version, percent: 0 })
+      return 'installer'
+    } finally {
+      if (this.runtimeAbort === abort) this.runtimeAbort = undefined
+    }
+    if (generation !== this.generation || this.disposed) return 'stale'
+    this.release = { kind: 'downloaded', version }
+    this.runtimePrepared = version
+    return 'staged'
   }
 
   private get candidate(): string | undefined { return this.release.kind === 'none' ? undefined : this.release.version }
@@ -290,6 +372,15 @@ export class DesktopUpdateCoordinator {
     return this.candidate === undefined ? {} : { version: this.candidate }
   }
 
+  private readRuntimeOffer(info: UpdateInfo): DesktopRuntimeOffer | undefined {
+    try {
+      return this.runtime?.offer(info)
+    } catch (error) {
+      console.warn('desktop update: ignoring an unusable runtime offer', error)
+      return undefined
+    }
+  }
+
   private async doCheck(): Promise<DesktopUpdateState> {
     const generation = this.generation
     try {
@@ -304,6 +395,8 @@ export class DesktopUpdateCoordinator {
       if (valid(version) === null) throw new Error('desktop update: feed version is invalid')
       this.release = result.isUpdateAvailable && gt(version, this.currentVersion())
         ? { kind: 'checked', version } : { kind: 'none' }
+      this.runtimePrepared = undefined
+      this.runtimeOffer = this.candidate === undefined ? undefined : this.readRuntimeOffer(result.updateInfo)
       return this.setState(this.candidate === undefined ? { phase: 'idle' } : { phase: 'available', version })
     } catch (error) {
       if (generation !== this.generation || this.disposed) return this.current
