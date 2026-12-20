@@ -79,6 +79,20 @@ describe('session-log-download browser plugin', () => {
     expect(menu.source.getSnapshot()).toEqual([])
   })
 
+  it('registers its download as the All sessions exporter while uiWorkspace is mounted', async () => {
+    const b = await bench()
+    const withdraw = vi.fn()
+    const registerSessionExport = vi.fn((_exporter: (sessionId: SessionId) => Promise<void>) => withdraw)
+    const workspace = b.ctx.plugin((ctx) => { ctx.provide('uiWorkspace', { registerSessionExport } as never) })
+    await workspace.await()
+    await vi.waitFor(() => { expect(registerSessionExport).toHaveBeenCalledOnce() })
+    const download = vi.spyOn(b.ctx.sessionLogDownload, 'download').mockResolvedValue(undefined)
+    await registerSessionExport.mock.calls[0]![0](SID)
+    expect(download).toHaveBeenCalledWith(SID)
+    await b.fiber.dispose()
+    expect(withdraw).toHaveBeenCalledOnce()
+  })
+
   it('provides one controller and root overlays without contributing a Header trigger', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 500 })))
     const b = await bench()

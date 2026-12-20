@@ -36,4 +36,4 @@ description: "Session 可以移入回收站并在保留期后清除，SQLite Ses
 2. 若可能退回较早的构建，请在 SQLite 存储首次以此版本启动之前，停止所有 DSH 进程并备份 `<root>/.segments/`。
 3. 在 JSONL 存储的备份中包含 `<root>/.trash/`，使回收站中的 Session 保持可恢复。
 4. 在自定义 `SessionPersistence` 后端中，按 [`@deepseek-ai/dsh-session-persistence`](../../../../packages/session/session-persistence/README.zh.md) 中的约定实现四个回收站方法，或保留默认拒绝。
-5. 删除一个 Session，在回收站列表中找到它并恢复，以确认迁移成功。
+5. 在 Web 界面中确认：从 Workspace 行菜单打开其“所有会话”页面，把一个 Session 移到回收站，再在回收站视图中找到并恢复它。

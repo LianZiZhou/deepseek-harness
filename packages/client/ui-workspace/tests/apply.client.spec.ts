@@ -26,6 +26,7 @@ import { PinSessionRowButton } from '../src/client/session-actions/PinSession.ts
 import { SessionRenameDialog } from '../src/client/session-actions/RenameSession.tsx'
 import { RowActionToast } from '../src/client/session-actions/RowActionToast.tsx'
 import type { ArchiveToastInjected, ToastDisplayInjected } from '../src/client/contract/toast.ts'
+import type { SessionsPanelInjected } from '../src/client/contract/session-panel.ts'
 import { WorkspacePicker } from '../src/client/WorkspacePicker.tsx'
 import { FLAT_SESSION_ORDER_KEY } from '../src/client/stores.ts'
 import { UNGROUPED_KEY } from '../src/client/tree.ts'
@@ -131,6 +132,11 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   const subscribe = () => () => {}
   const workspacesSubscribe = vi.fn(subscribe)
   const initializeDefault = vi.fn(async (): Promise<WorkspaceView | undefined> => undefined)
+  const archiveSessions = vi.fn(async (ids: readonly SessionId[]): Promise<readonly SessionId[]> => ids)
+  const trashSessions = vi.fn(async (ids: readonly SessionId[]) => ({
+    trashed: ids.map(sessionId => ({ sessionId, descendantIds: [], trashedAt: 1, purgeAt: 2 })), failures: [],
+  }))
+  const listTrash = vi.fn(async () => ({ items: [], retentionDays: 30 }))
   ctx.provide('workspaces', {
     list: { getSnapshot: () => workspaceSnapshot, subscribe: workspacesSubscribe },
     create,
@@ -141,6 +147,11 @@ async function bench(access: 'fake' | 'static' = 'fake') {
     archiveSession: vi.fn(async () => undefined),
     unarchiveSession: vi.fn(async () => undefined),
     archiveAllSessions: vi.fn(async (): Promise<readonly SessionId[]> => []),
+    archiveSessions,
+    trashSessions,
+    listTrash,
+    restoreSession: vi.fn(async () => undefined),
+    purgeSession: vi.fn(async () => undefined),
     pinSession,
     unpinSession,
     insertSessionBefore: vi.fn(async () => ({})),
@@ -152,6 +163,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
     using,
     search,
     searchResultLimit: 20,
+    searchScopeMaxSessions: 1000,
     binding,
     scope,
     sessionOf,
@@ -173,13 +185,13 @@ async function bench(access: 'fake' | 'static' = 'fake') {
     ctx, slots: ctx.get('slots') as SlotRegistry, locale, create, rename, commands, accessSource,
     whenResourceAccess, stopGuard, status,
     retain, using, selectPanel, search, renameSession, binding, fork, pickDirectory, pinSession, unpinSession,
-    workspacesSubscribe, initializeDefault, history, scope, sessionOf,
+    workspacesSubscribe, initializeDefault, history, scope, sessionOf, archiveSessions, trashSessions, listTrash,
     setWorkspaces: (snapshot: WorkspaceSnapshot): void => { workspaceSnapshot = snapshot },
     setSessions: (snapshot: SessionListState): void => { sessionSnapshot = snapshot },
   }
 }
 
-type HoleName = 'sidebar.workspaces' | 'conversation.hero.workspace' | 'conversation.empty.workspace' | 'shell.overlay'
+type HoleName = 'sidebar.workspaces' | 'conversation.hero.workspace' | 'conversation.empty.workspace' | 'shell.overlay' | 'main'
 
 const MENU_ITEM = 'sidebar.workspaces.session.menu.item'
 const ROW_ACTION = 'sidebar.workspaces.session.row.action'
@@ -188,7 +200,7 @@ type RowListName = typeof MENU_ITEM | typeof ROW_ACTION | 'shell.overlay'
 /** Declare any subset of the holes with a single root registration ('root' is a single slot); the overlay is a list. */
 function declare(slots: SlotRegistry, ...names: HoleName[]): () => void {
   const children = Object.fromEntries([...names, 'contextMenu.content', 'contextMenu.icon'].map(name => [
-    name, { kind: name === 'shell.overlay' ? 'list' : name.startsWith('contextMenu.') ? 'keyed' : 'single', scope: 'root',
+    name, { kind: name === 'shell.overlay' ? 'list' : name.startsWith('contextMenu.') || name === 'main' ? 'keyed' : 'single', scope: 'root',
       ...name === 'contextMenu.icon' ? { inline: true } : {},
       ...name === 'sidebar.workspaces' ? { inject: SECTION_INJECT } : {} },
   ]))
@@ -344,7 +356,7 @@ describe('ui-workspace apply', () => {
     const rowToastEntry = entry(b.slots, 'shell.overlay', 'workspace.row-toast')
     expect(rowToastEntry.store).toBeUndefined()
     expect(b.slots.entries('workspace.toast').map(row => row.options.key)).toEqual([
-      'readingFailed',
+      'readingFailed', 'sessionsChanged',
       'sessionIdCopied', 'sessionIdCopyFailed', 'pinFailed', 'unpinFailed', 'archivedNotOpenable',
       'defaultWorkspaceFailed', 'shortcutForkFailed', 'createFailed', 'forkRequiresOpen', 'archived', 'stoppedAndArchived',
       'workspaceSessionsArchived', 'workspaceSessionsActive', 'workspaceSessionsArchiveFailed',
@@ -1097,7 +1109,10 @@ it('captures Workspace menu requests, rechecks mutable access, and withdraws reg
   const menu = b.ctx.contextMenus.resolve(target)
   await menu.ready
   expect(menu.source.getSnapshot().map(item => item.id))
-    .toEqual(['workspace.rename/rename', 'workspace.archiveAllSessions/archiveAllSessions', 'workspace.delete/delete'])
+    .toEqual([
+      'workspace.allSessions/allSessions', 'workspace.rename/rename',
+      'workspace.archiveAllSessions/archiveAllSessions', 'workspace.delete/delete',
+    ])
   menu.select('workspace.rename/rename')
   expect(browser.hooks.workspaceActionRequest.getSnapshot()).toEqual({ action: 'rename', workspaceId: 'alpha', displayTitle: 'Alpha', storedTitle: 'alpha' })
   browser.settleWorkspaceAction()
@@ -1179,4 +1194,87 @@ it('archives a Workspace\'s Sessions from its menu and reports the outcome', asy
   // Without the endpoint grant the action is absent.
   b.accessSource.mockImplementation((_kind, _id, action) => createSnapshotStore(action !== 'workspace/archiveAllSessions'))
   expect((await itemOf('alpha')).item).toBeUndefined()
+})
+
+describe('All sessions page', () => {
+  async function mounted() {
+    const b = await bench()
+    b.setWorkspaces(workspaceState([workspace('alpha', ['one', 'two'])]))
+    declare(b.slots, 'sidebar.workspaces', 'shell.overlay', 'main')
+    const fiber = b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))
+    await fiber.await()
+    const registration = b.slots.entries('main').find(row => row.options.key === 'workspace-sessions')
+    if (registration === undefined) throw new Error('the page is not registered')
+    const page = faceOf(registration) as SessionsPanelInjected
+    const toast = faceOf(entry(b.slots, 'shell.overlay', 'workspace.row-toast')) as RowToastInjected
+    return { b, fiber, page, toast }
+  }
+  const target = { kind: 'workspace' as const, value: { workspaceId: 'alpha' as WorkspaceId, path: '/projects/alpha', displayTitle: 'alpha' } }
+
+  it('opens from the Workspace menu for a Peer that may archive its Sessions, and reads the trash on the Trash view', async () => {
+    const { b, page } = await mounted()
+    const menu = b.ctx.contextMenus.resolve(target)
+    await menu.ready
+    expect(menu.source.getSnapshot()[0]).toMatchObject({ id: 'workspace.allSessions/allSessions', label: '所有会话' })
+    menu.select('workspace.allSessions/allSessions')
+    expect(b.selectPanel).toHaveBeenLastCalledWith('workspace-sessions')
+    expect(page.hooks.panelTarget.getSnapshot()).toEqual({ workspaceId: 'alpha', view: 'sessions' })
+    page.setView('trash')
+    await vi.waitFor(() => { expect(page.hooks.trash.getSnapshot()).toEqual({ phase: 'ready', items: [], retentionDays: 30 }) })
+    page.closePanel()
+    expect(b.selectPanel).toHaveBeenLastCalledWith(null)
+
+    b.accessSource.mockImplementation((_kind, _id, action) => createSnapshotStore(action !== 'workspace/archiveSessions'))
+    const denied = b.ctx.contextMenus.resolve(target)
+    await denied.ready
+    expect(denied.source.getSnapshot().map(item => item.id)).not.toContain('workspace.allSessions/allSessions')
+  })
+
+  it('archives and trashes selections, announcing archives and reporting counts', async () => {
+    const { b, page, toast } = await mounted()
+    const announced = vi.fn()
+    b.ctx.on('workspace/sessions-archived', announced)
+    await expect(page.runBulk('archive', [sid('one')])).resolves.toEqual({ kind: 'done', count: 1, failed: 0 })
+    expect(b.archiveSessions).toHaveBeenCalledWith([sid('one')], {})
+    expect(announced).toHaveBeenCalledWith([sid('one')])
+    expect(toast.hooks.toast.getSnapshot()).toMatchObject({ kind: 'sessionsChanged', action: 'archive', count: 1, failed: 0 })
+    await page.runBulk('trash', [sid('one'), sid('two')], { stopActivity: true })
+    expect(b.trashSessions).toHaveBeenCalledWith([sid('one'), sid('two')], { stopActivity: true })
+    expect(toast.hooks.toast.getSnapshot()).toMatchObject({ kind: 'sessionsChanged', action: 'trash', count: 2 })
+  })
+
+  it('returns a refusal for running work as an active outcome without a notice', async () => {
+    const { b, page, toast } = await mounted()
+    const sessions = [{ sessionId: sid('one'), activity: [{ kind: 'turn' as const }] }]
+    b.archiveSessions.mockRejectedValueOnce(Object.assign(new Error('refused'), {
+      name: 'WorkspaceArchiveError', rpcError: new RemoteError('session-archive/active', 'active', { sessions }),
+    }))
+    await expect(page.runBulk('archive', [sid('one')])).resolves.toEqual({ kind: 'active', sessions })
+    expect(toast.hooks.toast.getSnapshot()).toBeNull()
+    b.trashSessions.mockRejectedValueOnce(new Error('storage unavailable'))
+    await expect(page.runBulk('trash', [sid('one')])).rejects.toThrow('storage unavailable')
+  })
+
+  it('offers Export while an exporter is registered and downloads each Session in turn', async () => {
+    const { b, page } = await mounted()
+    expect(page.hooks.exportAvailable.getSnapshot()).toBe(false)
+    await expect(page.runBulk('export', [sid('one')])).rejects.toThrow('no Session exporter is registered')
+    const exporter = vi.fn(async () => {})
+    const withdraw = b.ctx.uiWorkspace.registerSessionExport(exporter)
+    expect(page.hooks.exportAvailable.getSnapshot()).toBe(true)
+    await page.runBulk('export', [sid('one'), sid('two')])
+    expect(exporter.mock.calls).toEqual([[sid('one')], [sid('two')]])
+    withdraw()
+    withdraw()
+    expect(page.hooks.exportAvailable.getSnapshot()).toBe(false)
+  })
+
+  it('withdraws the page and its menu entry on unload', async () => {
+    const { b, fiber } = await mounted()
+    await fiber.dispose()
+    expect(b.slots.entries('main').some(row => row.options.key === 'workspace-sessions')).toBe(false)
+    const menu = b.ctx.contextMenus.resolve(target)
+    await menu.ready
+    expect(menu.source.getSnapshot()).toEqual([])
+  })
 })

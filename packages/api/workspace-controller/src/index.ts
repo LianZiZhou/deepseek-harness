@@ -14,6 +14,7 @@ import type {
   WorkspaceArchiveValue,
   WorkspaceArchiveAllSessionsRequest,
   WorkspaceArchiveAllSessionsValue,
+  WorkspaceArchiveSessionsRequest,
   WorkspaceBaseline,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
@@ -192,6 +193,18 @@ export class WorkspaceController extends TypertRemoteService {
     request: WorkspaceArchiveAllSessionsRequest,
   ): Promise<WorkspaceArchiveAllSessionsValue> {
     return this.commands.archiveAllSessions(request)
+  }
+
+  /**
+   * Hide several known Sessions, from any Workspace, from grouping surfaces in
+   * one write. Refused as `session-archive/active` without a write while any
+   * of them has running work, unless `stopActivity` is set.
+   * @param request - Sessions to archive and whether to stop their work.
+   * @returns the complete resulting archive set and the Sessions this call archived.
+   */
+  @Remote('archiveSessions')
+  archiveSessions(request: WorkspaceArchiveSessionsRequest): Promise<WorkspaceArchiveAllSessionsValue> {
+    return this.commands.archiveSessions(request)
   }
 
   /**

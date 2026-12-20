@@ -34,6 +34,7 @@ import { assertSessionWireEvent } from './session-wire-event.ts'
 
 export {
   SESSION_SEARCH_RESULT_LIMIT,
+  SESSION_SEARCH_SCOPE_MAX_SESSIONS,
   SESSION_SEARCH_SNIPPET_MAX_CODE_POINTS,
 } from '../types.ts'
 

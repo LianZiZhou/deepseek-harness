@@ -1,6 +1,7 @@
 /** Client-side Workspace state model shared by Remote transport and UI projection. */
 
 import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller/remote'
 import { isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
 import type { RemoteFailure, RemoteResult, TypertClientRemote } from '@deepseek-ai/dsh-typert-protocol'
@@ -9,10 +10,17 @@ import type {
   WorkspaceArchiveValue,
   WorkspaceArchiveAllSessionsRequest,
   WorkspaceArchiveAllSessionsValue,
+  WorkspaceArchiveSessionsRequest,
   WorkspaceBaseline,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
+  WorkspaceDeleteRequest,
   WorkspaceDeleteValue,
+  WorkspacePurgeSessionValue,
+  WorkspaceRestoreSessionValue,
+  WorkspaceTrashListValue,
+  WorkspaceTrashSessionsRequest,
+  WorkspaceTrashSessionsValue,
   WorkspaceInsertSessionBeforeRequest,
   WorkspaceOrderValue,
   WorkspacePinSessionRequest,
@@ -129,10 +137,18 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   /**
    * Delete a Workspace and remove it from the local projection immediately.
    * @param workspaceId - target Workspace.
+   * @param options - whether its Sessions move to the trash, and whether their running work is stopped.
    * @returns generated Remote result.
    */
-  async delete(workspaceId: WorkspaceId): Promise<RemoteResult<WorkspaceDeleteValue>> {
-    const result = await this.remote.delete({ workspaceId })
+  async delete(
+    workspaceId: WorkspaceId,
+    options: Pick<WorkspaceDeleteRequest, 'deleteSessions' | 'stopActivity'> = {},
+  ): Promise<RemoteResult<WorkspaceDeleteValue>> {
+    const result = await this.remote.delete({
+      workspaceId,
+      ...options.deleteSessions === true ? { deleteSessions: true } : {},
+      ...options.stopActivity === true ? { stopActivity: true } : {},
+    })
     if (result.ok) this.remove(workspaceId, true)
     return result
   }
@@ -244,6 +260,72 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
       this.installPinned(this.pinnedSessionIds.filter(id => !archived.has(id)))
     }
     return result
+  }
+
+  /**
+   * Archive several Sessions and install the returned complete archive set.
+   * A reply superseded by a later archive request or a pushed set installs nothing.
+   * @param sessionIds - Sessions to archive.
+   * @param options - Whether the Host stops their running work instead of refusing.
+   * @returns generated Remote result.
+   */
+  async archiveSessions(
+    sessionIds: WorkspaceArchiveSessionsRequest['sessionIds'],
+    options: Pick<WorkspaceArchiveSessionsRequest, 'stopActivity'> = {},
+  ): Promise<RemoteResult<WorkspaceArchiveAllSessionsValue>> {
+    const requestSeq = ++this.archiveRequestSeq
+    const result = await this.remote.archiveSessions({
+      sessionIds,
+      ...options.stopActivity === true ? { stopActivity: true } : {},
+    })
+    if (result.ok && requestSeq === this.archiveRequestSeq) {
+      this.installArchived(result.value.archivedSessionIds)
+      const archived = new Set(result.value.newlyArchivedSessionIds)
+      this.installPinned(this.pinnedSessionIds.filter(id => !archived.has(id)))
+    }
+    return result
+  }
+
+  /**
+   * Move Sessions to the trash. Workspace membership and pins follow through the state stream.
+   * @param sessionIds - Sessions to move.
+   * @param options - Whether the Host stops their running work instead of refusing.
+   * @returns generated Remote result.
+   */
+  trashSessions(
+    sessionIds: WorkspaceTrashSessionsRequest['sessionIds'],
+    options: Pick<WorkspaceTrashSessionsRequest, 'stopActivity'> = {},
+  ): Promise<RemoteResult<WorkspaceTrashSessionsValue>> {
+    return this.remote.trashSessions({
+      sessionIds,
+      ...options.stopActivity === true ? { stopActivity: true } : {},
+    })
+  }
+
+  /**
+   * Read the trashed Sessions the caller may see.
+   * @returns generated Remote result.
+   */
+  listTrash(): Promise<RemoteResult<WorkspaceTrashListValue>> {
+    return this.remote.listTrash()
+  }
+
+  /**
+   * Restore one trashed Session; its Workspace membership follows through the state stream.
+   * @param sessionId - trashed Session.
+   * @returns generated Remote result.
+   */
+  restoreSession(sessionId: SessionId): Promise<RemoteResult<WorkspaceRestoreSessionValue>> {
+    return this.remote.restoreSession({ sessionId })
+  }
+
+  /**
+   * Irreversibly purge one trashed Session.
+   * @param sessionId - trashed Session.
+   * @returns generated Remote result.
+   */
+  purgeSession(sessionId: SessionId): Promise<RemoteResult<WorkspacePurgeSessionValue>> {
+    return this.remote.purgeSession({ sessionId })
   }
 
   /**

@@ -1,7 +1,9 @@
 /** Test-owned workspaces face: the renderer standard-kit observable plus recorded actions. */
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
-  IWorkspaces, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
+  IWorkspaces, WorkspaceDeleteOptions, WorkspaceId, WorkspaceSnapshot, WorkspaceTrashListItem, WorkspaceTrashListValue,
+  WorkspaceTrashSessionsValue,
+  WorkspaceView,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -34,6 +36,9 @@ export class TestWorkspaces implements IWorkspaces {
 
   /** Calls observed on the action face, newest last. */
   readonly calls: { method: string; args: unknown[] }[] = []
+
+  /** Trashed Sessions the default trash actions keep, newest last; tests may seed it directly. */
+  readonly trash: WorkspaceTrashListItem[] = []
 
   /** Replaceable action seat: feature tests may stub richer behavior. */
   private readonly stubs = new Map<WorkspaceAction, (...args: unknown[]) => unknown>()
@@ -108,9 +113,9 @@ export class TestWorkspaces implements IWorkspaces {
    * Delete a Workspace (recorded; default no-op).
    * @param workspaceId - target workspace.
    */
-  async delete(workspaceId: WorkspaceId): Promise<void> {
-    this.calls.push({ method: 'delete', args: [workspaceId] })
-    await (this.stubs.get('delete')?.(workspaceId) as Promise<void> | undefined)
+  async delete(workspaceId: WorkspaceId, options?: WorkspaceDeleteOptions): Promise<void> {
+    this.calls.push({ method: 'delete', args: options === undefined ? [workspaceId] : [workspaceId, options] })
+    await (this.stubs.get('delete')?.(workspaceId, options) as Promise<void> | undefined)
   }
 
   /**
@@ -191,6 +196,97 @@ export class TestWorkspaces implements IWorkspaces {
       draft.pinnedSessionIds = draft.pinnedSessionIds.filter(id => !added.includes(id))
     })
     return added
+  }
+
+  /**
+   * Archive several Sessions (recorded). The default mirrors the production
+   * face's observable effect on the archive and pin sets.
+   * @param sessionIds - Sessions to archive.
+   * @param options - whether running work is stopped (recorded only).
+   * @returns the newly archived ids.
+   */
+  async archiveSessions(sessionIds: readonly SessionId[], options?: { readonly stopActivity?: boolean }): Promise<readonly SessionId[]> {
+    this.calls.push({ method: 'archiveSessions', args: options === undefined ? [sessionIds] : [sessionIds, options] })
+    const stub = this.stubs.get('archiveSessions')
+    if (stub !== undefined) return await (stub(sessionIds, options) as Promise<readonly SessionId[]>)
+    const archived = new Set(this.list.getSnapshot().archivedSessionIds)
+    const added = [...new Set(sessionIds)].filter(id => !archived.has(id))
+    await this.update((draft) => {
+      draft.archivedSessionIds = [...draft.archivedSessionIds, ...added]
+      draft.pinnedSessionIds = draft.pinnedSessionIds.filter(id => !added.includes(id))
+    })
+    return added
+  }
+
+  /**
+   * Move Sessions to the trash (recorded). The default drops them from every
+   * Workspace and the pin set and appends them to {@link TestWorkspaces.trash}
+   * with a 30-day deadline.
+   * @param sessionIds - Sessions to move.
+   * @param options - whether running work is stopped (recorded only).
+   * @returns the trashed entries and no failures.
+   */
+  async trashSessions(
+    sessionIds: readonly SessionId[], options?: { readonly stopActivity?: boolean },
+  ): Promise<WorkspaceTrashSessionsValue> {
+    this.calls.push({ method: 'trashSessions', args: options === undefined ? [sessionIds] : [sessionIds, options] })
+    const stub = this.stubs.get('trashSessions')
+    if (stub !== undefined) return await (stub(sessionIds, options) as Promise<WorkspaceTrashSessionsValue>)
+    const trashedAt = Date.now()
+    const trashed = [...new Set(sessionIds)].map(sessionId => ({
+      sessionId, trashedAt, purgeAt: trashedAt + 30 * 86_400_000, purging: false, descendantIds: [],
+    }))
+    this.trash.push(...trashed)
+    const moved = new Set(sessionIds)
+    await this.update((draft) => {
+      draft.items = draft.items.map(item => ({ ...item, sessionIds: item.sessionIds.filter(id => !moved.has(id)) }))
+      draft.pinnedSessionIds = draft.pinnedSessionIds.filter(id => !moved.has(id))
+    })
+    return { trashed, failures: [] }
+  }
+
+  /**
+   * List the trash (recorded). The default reads {@link TestWorkspaces.trash} with a 30-day retention.
+   * @returns the trashed entries and the retention period.
+   */
+  async listTrash(): Promise<WorkspaceTrashListValue> {
+    this.calls.push({ method: 'listTrash', args: [] })
+    const stub = this.stubs.get('listTrash')
+    if (stub !== undefined) return await (stub() as Promise<WorkspaceTrashListValue>)
+    return { items: [...this.trash], retentionDays: 30 }
+  }
+
+  /**
+   * Restore one trashed Session (recorded). The default drops it from {@link TestWorkspaces.trash}.
+   * @param sessionId - trashed Session.
+   */
+  async restoreSession(sessionId: SessionId): Promise<void> {
+    this.calls.push({ method: 'restoreSession', args: [sessionId] })
+    const stub = this.stubs.get('restoreSession')
+    if (stub !== undefined) {
+      await (stub(sessionId) as Promise<void>)
+      return
+    }
+    this.dropTrashed(sessionId)
+  }
+
+  /**
+   * Purge one trashed Session (recorded). The default drops it from {@link TestWorkspaces.trash}.
+   * @param sessionId - trashed Session.
+   */
+  async purgeSession(sessionId: SessionId): Promise<void> {
+    this.calls.push({ method: 'purgeSession', args: [sessionId] })
+    const stub = this.stubs.get('purgeSession')
+    if (stub !== undefined) {
+      await (stub(sessionId) as Promise<void>)
+      return
+    }
+    this.dropTrashed(sessionId)
+  }
+
+  private dropTrashed(sessionId: SessionId): void {
+    const index = this.trash.findIndex(item => item.sessionId === sessionId)
+    if (index >= 0) this.trash.splice(index, 1)
   }
 
   /**

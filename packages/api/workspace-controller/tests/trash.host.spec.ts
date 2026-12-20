@@ -5,15 +5,15 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { SessionAlreadyExistsError, SessionPurgeInProgressError } from '@deepseek-ai/dsh-session-persistence'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import {
-  WorkspaceSessionsActiveError, WorkspaceSessionsTrashError, WorkspaceUnknownSessionError,
+  WorkspaceArchiveActiveSessionsError, WorkspaceSessionsActiveError, WorkspaceSessionsTrashError, WorkspaceUnknownSessionError,
 } from '@deepseek-ai/dsh-workspace'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { WorkspaceCommands } from '../src/commands.ts'
 
 const sessionId = (value: string): SessionId => brandString<SessionId>(value)
 
-function commands(registry: Record<string, unknown>): WorkspaceCommands {
-  return new WorkspaceCommands({ workspaceRegistry: registry } as never as Context)
+function commands(registry: Record<string, unknown>, services: Record<string, unknown> = {}): WorkspaceCommands {
+  return new WorkspaceCommands({ workspaceRegistry: registry, get: (name: string) => services[name] } as never as Context)
 }
 
 async function remoteCode(promise: Promise<unknown>): Promise<string> {
@@ -60,8 +60,39 @@ describe('Workspace controller trash commands', () => {
       { sessionId: sessionId('mine'), trashedAt: 1, purging: false, descendantIds: [] },
       { sessionId: sessionId('hidden'), trashedAt: 1, purging: false, descendantIds: [] },
     ]))
-    const value = await commands({ listTrashedSessions }).listTrash(id => id === sessionId('mine'))
+    const value = await commands({ listTrashedSessions, trashRetentionDays: 30 }).listTrash(id => id === sessionId('mine'))
+    expect(value.retentionDays).toBe(30)
     expect(value.items.map(item => item.sessionId)).toEqual([sessionId('mine')])
+  })
+
+  it('adds the cached title to trashed Sessions that have one', async () => {
+    const header = { version: 1, id: sessionId('titled'), createdAt: 1, isSeeded: false }
+    const listTrashedSessions = vi.fn(() => Promise.resolve([
+      { sessionId: sessionId('titled'), header, trashedAt: 1, purging: false, descendantIds: [] },
+      { sessionId: sessionId('untitled'), header: { ...header, id: sessionId('untitled') }, trashedAt: 1, purging: false, descendantIds: [] },
+      { sessionId: sessionId('interrupted'), trashedAt: 1, purging: true, descendantIds: [] },
+    ]))
+    const getProjectionsFromCache = vi.fn((cached: { id: SessionId }) =>
+      cached.id === sessionId('titled') ? { values: { title: 'Release notes' } } : { values: { title: null } })
+    const value = await commands({ listTrashedSessions }, { sessionProjections: { getProjectionsFromCache } }).listTrash(() => true)
+    expect(value.items.map(item => [item.sessionId, item.title])).toEqual([
+      ['titled', 'Release notes'], ['untitled', undefined], ['interrupted', undefined],
+    ])
+    expect(getProjectionsFromCache).toHaveBeenCalledWith(header, ['title'], { acceptLowerFormatVersion: true })
+  })
+
+  it('archives selected Sessions and reports running work as session-archive/active', async () => {
+    const archiveSessions = vi.fn(() => Promise.resolve([sessionId('a')]))
+    await expect(commands({ archiveSessions, archivedSessionIds: [sessionId('old'), sessionId('a')] })
+      .archiveSessions({ sessionIds: [sessionId('a')], stopActivity: true }))
+      .resolves.toEqual({ archivedSessionIds: ['old', 'a'], newlyArchivedSessionIds: ['a'] })
+    expect(archiveSessions).toHaveBeenCalledWith([sessionId('a')], { stopActivity: true })
+    const active = vi.fn(() => Promise.reject(new WorkspaceArchiveActiveSessionsError([])))
+    await expect(remoteCode(commands({ archiveSessions: active }).archiveSessions({ sessionIds: [sessionId('a')] })))
+      .resolves.toBe('session-archive/active')
+    const unknown = vi.fn(() => Promise.reject(new WorkspaceUnknownSessionError(sessionId('gone'), 'archive')))
+    await expect(remoteCode(commands({ archiveSessions: unknown }).archiveSessions({ sessionIds: [sessionId('gone')] })))
+      .resolves.toBe('session/not-found')
   })
 
   it('maps restore conflicts and unfinished purges to stable codes', async () => {

@@ -4,7 +4,9 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteFailure } from '@deepseek-ai/dsh-typert-protocol'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import type { WorkspaceView } from '../types.ts'
+import type {
+  WorkspaceTrashListValue, WorkspaceTrashSessionsValue, WorkspaceView,
+} from '../types.ts'
 import type { ClientWorkspaceModel, WorkspaceSnapshot } from './model.ts'
 
 /** Structured create failure for callers that distinguish Host business errors. */
@@ -32,6 +34,22 @@ export class WorkspaceArchiveError extends Error {
   }
 }
 
+/**
+ * A trash request, Workspace deletion with its Sessions, restore, or purge
+ * failed on the Host. `rpcError.code` distinguishes `session-trash/active`
+ * (nothing moved; details name what still runs), `session-trash/incomplete`
+ * (some Sessions stayed, so the Workspace stays), `session-trash/conflict`,
+ * `session-trash/purging`, a missing Session, and a carrier fault.
+ */
+export class WorkspaceTrashError extends Error {
+  override readonly name = 'WorkspaceTrashError'
+
+  /** @param rpcError - Host business or folded carrier failure. */
+  constructor(readonly rpcError: RemoteFailure) {
+    super(`workspace session trash failed: ${rpcError.code}: ${rpcError.message}`)
+  }
+}
+
 /** Bare observable source for the Workspace Controller snapshot. */
 export interface WorkspaceSource {
   /** Read the identity-stable current snapshot. */
@@ -42,6 +60,14 @@ export interface WorkspaceSource {
    * @returns unsubscribe function.
    */
   subscribe(listener: () => void): () => void
+}
+
+/** Caller choices for {@link IWorkspaces.delete}. */
+export interface WorkspaceDeleteOptions {
+  /** Also move every Session the Workspace accounts, archived ones included, to the trash. */
+  readonly deleteSessions?: boolean
+  /** With `deleteSessions`, stop running work instead of refusing as `session-trash/active`. */
+  readonly stopActivity?: boolean
 }
 
 /** Workspace Controller's Client service face. */
@@ -68,10 +94,14 @@ export interface IWorkspaces {
    */
   rename(workspaceId: WorkspaceId, title: string): Promise<WorkspaceView>
   /**
-   * Delete a Workspace registration without deleting Sessions or files.
+   * Delete a Workspace registration without deleting its files. Its Sessions
+   * stay unless `deleteSessions` moves them to the trash first.
    * @param workspaceId - target Workspace.
+   * @param options - whether its Sessions move to the trash, and whether their running work is stopped.
+   * @throws {WorkspaceTrashError} when `deleteSessions` is refused: `session-trash/active` while
+   *   any Session still runs and `stopActivity` is unset, `session-trash/incomplete` when some stayed.
    */
-  delete(workspaceId: WorkspaceId): Promise<void>
+  delete(workspaceId: WorkspaceId, options?: WorkspaceDeleteOptions): Promise<void>
   /**
    * Move a Workspace within the Host registry order.
    * @param workspaceId - Workspace to move.
@@ -99,6 +129,40 @@ export interface IWorkspaces {
    *   work the call fails as `workspace/sessions-active` without archiving any of them.
    */
   archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[]>
+  /**
+   * Archive several Sessions, from any Workspace, in one Host write.
+   * @param sessionIds - Sessions to archive.
+   * @param options - `stopActivity` asks the Host to stop their running work instead of refusing.
+   * @returns the Sessions this call archived, in request order.
+   * @throws {WorkspaceArchiveError} when the Host refuses; without `stopActivity` any running work
+   *   fails the whole call as `session-archive/active`, its details naming every active Session.
+   */
+  archiveSessions(sessionIds: readonly SessionId[], options?: { readonly stopActivity?: boolean }): Promise<readonly SessionId[]>
+  /**
+   * Move Sessions to the trash, each with the subagent and side Sessions it owns.
+   * @param sessionIds - Sessions to move.
+   * @param options - `stopActivity` asks the Host to stop their running work instead of refusing.
+   * @returns the trashed Sessions with their retention deadlines and the requested Sessions that stayed.
+   * @throws {WorkspaceTrashError} without `stopActivity` while any of them runs, as `session-trash/active`.
+   */
+  trashSessions(sessionIds: readonly SessionId[], options?: { readonly stopActivity?: boolean }): Promise<WorkspaceTrashSessionsValue>
+  /**
+   * Read the trashed Sessions the caller may see.
+   * @returns trashed Sessions with titles where the Host knows them, and the retention period in days.
+   */
+  listTrash(): Promise<WorkspaceTrashListValue>
+  /**
+   * Restore one trashed Session with the Sessions trashed with it.
+   * @param sessionId - trashed Session.
+   * @throws {WorkspaceTrashError} when it is gone, already purging, or its id is taken.
+   */
+  restoreSession(sessionId: SessionId): Promise<void>
+  /**
+   * Irreversibly purge one trashed Session with the Sessions trashed with it.
+   * @param sessionId - trashed Session.
+   * @throws {WorkspaceTrashError} when the trash holds no such Session.
+   */
+  purgeSession(sessionId: SessionId): Promise<void>
   /**
    * Pin a Session ahead of unpinned Sessions on Workspace grouping surfaces.
    * @param sessionId - Session to pin.
@@ -154,9 +218,11 @@ export class WorkspaceController extends Service implements IWorkspaces {
     return result.value.workspace
   }
 
-  async delete(workspaceId: WorkspaceId): Promise<void> {
-    const result = await this.model.delete(workspaceId)
-    if (!result.ok) throw commandError('delete', result.error)
+  async delete(workspaceId: WorkspaceId, options: WorkspaceDeleteOptions = {}): Promise<void> {
+    const result = await this.model.delete(workspaceId, options)
+    if (result.ok) return
+    if (options.deleteSessions === true && result.error.code.startsWith('session-trash/')) throw new WorkspaceTrashError(result.error)
+    throw commandError('delete', result.error)
   }
 
   async insertBefore(workspaceId: WorkspaceId, beforeWorkspaceId?: WorkspaceId): Promise<void> {
@@ -178,6 +244,38 @@ export class WorkspaceController extends Service implements IWorkspaces {
     const result = await this.model.archiveAllSessions(workspaceId)
     if (!result.ok) throw new WorkspaceArchiveError(result.error)
     return result.value.newlyArchivedSessionIds
+  }
+
+  async archiveSessions(
+    sessionIds: readonly SessionId[], options: { readonly stopActivity?: boolean } = {},
+  ): Promise<readonly SessionId[]> {
+    const result = await this.model.archiveSessions(sessionIds, options)
+    if (!result.ok) throw new WorkspaceArchiveError(result.error)
+    return result.value.newlyArchivedSessionIds
+  }
+
+  async trashSessions(
+    sessionIds: readonly SessionId[], options: { readonly stopActivity?: boolean } = {},
+  ): Promise<WorkspaceTrashSessionsValue> {
+    const result = await this.model.trashSessions(sessionIds, options)
+    if (!result.ok) throw new WorkspaceTrashError(result.error)
+    return result.value
+  }
+
+  async listTrash(): Promise<WorkspaceTrashListValue> {
+    const result = await this.model.listTrash()
+    if (!result.ok) throw new WorkspaceTrashError(result.error)
+    return result.value
+  }
+
+  async restoreSession(sessionId: SessionId): Promise<void> {
+    const result = await this.model.restoreSession(sessionId)
+    if (!result.ok) throw new WorkspaceTrashError(result.error)
+  }
+
+  async purgeSession(sessionId: SessionId): Promise<void> {
+    const result = await this.model.purgeSession(sessionId)
+    if (!result.ok) throw new WorkspaceTrashError(result.error)
   }
 
   async pinSession(sessionId: SessionId): Promise<void> {

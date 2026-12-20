@@ -388,6 +388,42 @@ describe('WorkspaceController', () => {
     expect(mock.log.requests('workspace/pinSession')).toEqual([{ sessionId: 'session' }])
     expect(mock.log.requests('workspace/unpinSession')).toEqual([{ sessionId: 'session' }])
     expect(mock.log.requests('workspace/delete')).toEqual([{ workspaceId: 'one' }])
+    await expect(controller.delete(wid('one'), { deleteSessions: true, stopActivity: true })).resolves.toBeUndefined()
+    expect(mock.log.requests('workspace/delete').at(-1)).toEqual({ workspaceId: 'one', deleteSessions: true, stopActivity: true })
+    await expect(controller.archiveSessions([sid('a'), sid('b')], { stopActivity: true })).resolves.toEqual(['a', 'b'])
+    expect(mock.log.requests('workspace/archiveSessions')).toEqual([{ sessionIds: ['a', 'b'], stopActivity: true }])
+    expect(controller.list.getSnapshot().archivedSessionIds).toEqual(['a', 'b'])
+    await expect(controller.trashSessions([sid('a')])).resolves.toMatchObject({ trashed: [{ sessionId: 'a', purgeAt: 2 }] })
+    expect(mock.log.requests('workspace/trashSessions')).toEqual([{ sessionIds: ['a'] }])
+    await expect(controller.listTrash()).resolves.toEqual({ items: [], retentionDays: 30 })
+    await expect(controller.restoreSession(sid('a'))).resolves.toBeUndefined()
+    await expect(controller.purgeSession(sid('a'))).resolves.toBeUndefined()
+    expect(mock.log.requests('workspace/restoreSession')).toEqual([{ sessionId: 'a' }])
+    expect(mock.log.requests('workspace/purgeSession')).toEqual([{ sessionId: 'a' }])
+  })
+
+  it('reports trash refusals with their structured details', async ({ mock, start }) => {
+    const { remote, client } = await gatewayClient(mock, start)
+    const controller = new WorkspaceController(client.ctx, new ClientWorkspaceModel(remote.workspace))
+    const trashActive = new RemoteError('session-trash/active', 'busy', { sessions: [{ sessionId: sid('a'), activity: [{ kind: 'probe' }] }] })
+    mock.remote.workspace.trashSessions.mockResolvedValueOnce(err(trashActive))
+    await expect(controller.trashSessions([sid('a')])).rejects.toMatchObject({
+      name: 'WorkspaceTrashError', rpcError: { code: 'session-trash/active', details: { sessions: [{ sessionId: 'a' }] } },
+    })
+    mock.remote.workspace.delete.mockResolvedValueOnce(err(trashActive))
+    await expect(controller.delete(wid('one'), { deleteSessions: true })).rejects.toMatchObject({ name: 'WorkspaceTrashError' })
+    const archiveActive = new RemoteError('session-archive/active', 'busy', { sessions: [{ sessionId: sid('a'), activity: [] }] })
+    mock.remote.workspace.archiveSessions.mockResolvedValueOnce(err(archiveActive))
+    await expect(controller.archiveSessions([sid('a')])).rejects.toMatchObject({
+      name: 'WorkspaceArchiveError', rpcError: { code: 'session-archive/active' },
+    })
+    const missing = new RemoteError('session/not-found', 'gone', { sessionId: sid('a') })
+    mock.remote.workspace.listTrash.mockResolvedValueOnce(err(missing))
+    await expect(controller.listTrash()).rejects.toMatchObject({ name: 'WorkspaceTrashError' })
+    mock.remote.workspace.restoreSession.mockResolvedValueOnce(err(missing))
+    await expect(controller.restoreSession(sid('a'))).rejects.toMatchObject({ name: 'WorkspaceTrashError' })
+    mock.remote.workspace.purgeSession.mockResolvedValueOnce(err(missing))
+    await expect(controller.purgeSession(sid('a'))).rejects.toMatchObject({ name: 'WorkspaceTrashError' })
   })
 
   it('maps generated business failures to the command facade errors', async ({ mock, start }) => {

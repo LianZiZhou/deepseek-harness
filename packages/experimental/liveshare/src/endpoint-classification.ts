@@ -161,6 +161,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'directoryPicker/pick': 'owner-only', // owner filesystem picker
   'workspace/archiveSession': 'owner-only', // owner archives a Session
   'workspace/archiveAllSessions': 'owner-only', // owner archives a Workspace's Sessions
+  'workspace/archiveSessions': 'owner-only', // owner archives selected Sessions
   'workspace/create': 'owner-only', // owner creates a Workspace
   'workspace/delete': 'owner-only', // owner deletes a Workspace
   'workspace/initializeDefault': 'owner-only', // owner initializes the default Workspace

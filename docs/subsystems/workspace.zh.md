@@ -591,6 +591,15 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 @Remote('archiveAllSessions') archiveAllSessions( request: WorkspaceArchiveAllSessionsRequest, ): Promise<WorkspaceArchiveAllSessionsValue>
 
 /**
+ * Hide several known Sessions, from any Workspace, from grouping surfaces in
+ * one write. Refused as `session-archive/active` without a write while any
+ * of them has running work, unless `stopActivity` is set.
+ * @param request - Sessions to archive and whether to stop their work.
+ * @returns the complete resulting archive set and the Sessions this call archived.
+ */
+@Remote('archiveSessions') archiveSessions(request: WorkspaceArchiveSessionsRequest): Promise<WorkspaceArchiveAllSessionsValue>
+
+/**
  * Move Sessions to the trash, each with the subagent and side Sessions it
  * owns; they stay restorable until the retention sweep or a purge removes
  * them. Refused as `session-trash/active` without a move while any of them
@@ -904,6 +913,22 @@ archiveSession(sessionId: SessionId, options: ArchiveSessionOptions = {}): Promi
  *   remained), or `undefined` when no Workspace has that id.
  */
 archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[] | undefined>
+
+/**
+ * Archive several Sessions in one durable write that also drops their pins.
+ * Already archived ids and repeated ids count once; an id no live or stored
+ * Session has rejects with {@link WorkspaceUnknownSessionError} before
+ * anything is written. Without `stopActivity` the
+ * `workspace/session-activity` waterfall is asked once per candidate, and
+ * when any candidate is active the call rejects with
+ * {@link WorkspaceArchiveActiveSessionsError} and writes nothing. With
+ * `stopActivity` the archive is written first and each candidate's work is
+ * then stopped as {@link archiveSession} stops it.
+ * @param sessionIds - Sessions to archive, from any Workspace or none.
+ * @param options - Whether running work is stopped instead of refusing.
+ * @returns the newly archived Session ids in request order.
+ */
+archiveSessions(sessionIds: readonly SessionId[], options: ArchiveSessionOptions = {}): Promise<readonly SessionId[]>
 
 /**
  * Unarchive one session durably by dropping it from the registry-global

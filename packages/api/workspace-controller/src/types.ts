@@ -82,6 +82,17 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'session-trash/conflict': { readonly sessionId: SessionId }
     /** The trashed Session's purge started, so it can no longer be restored. */
     'session-trash/purging': { readonly sessionId: SessionId }
+    /**
+     * At least one Session an archive request named still has running work,
+     * so nothing was archived; `sessions` names every active Session and what
+     * must stop first.
+     */
+    'session-archive/active': {
+      readonly sessions: readonly {
+        readonly sessionId: SessionId
+        readonly activity: readonly SessionActivity[]
+      }[]
+    }
     /** The Session or its anchor is not in the Workspace's manual order. */
     'workspace/move-invalid': {
       readonly workspaceId: WorkspaceId
@@ -191,6 +202,14 @@ export interface WorkspaceArchiveAllSessionsValue extends WorkspaceArchiveValue 
   readonly newlyArchivedSessionIds: readonly SessionId[]
 }
 
+/** Sessions requested for archival, from any Workspace. */
+export interface WorkspaceArchiveSessionsRequest {
+  /** Sessions to archive; already archived and repeated ids count once. */
+  readonly sessionIds: readonly SessionId[]
+  /** Stop running work instead of refusing the whole request as `session-archive/active`. */
+  readonly stopActivity?: boolean
+}
+
 /** Session requested for pinning ahead of unpinned Sessions on grouping surfaces. */
 export interface WorkspacePinSessionRequest {
   readonly sessionId: SessionId
@@ -248,9 +267,17 @@ export interface WorkspaceTrashSessionsValue {
   readonly failures: readonly SessionTrashFailure[]
 }
 
+/** One trashed Session as the trash list reports it. */
+export interface WorkspaceTrashListItem extends WorkspaceTrashedSession {
+  /** Title the projection cache held for the Session; absent when it had none or the cache is not mounted. */
+  readonly title?: string
+}
+
 /** Every trashed Session the caller may see. */
 export interface WorkspaceTrashListValue {
-  readonly items: readonly WorkspaceTrashedSession[]
+  readonly items: readonly WorkspaceTrashListItem[]
+  /** Whole days a trashed Session stays restorable; `0` when automatic purging is disabled. */
+  readonly retentionDays: number
 }
 
 /** One trashed Session addressed for restore or purge. */

@@ -2,11 +2,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import {
-  createScope, MutableSessionEventSource, scopeOf, SESSION_SEARCH_RESULT_LIMIT,
+  createScope, MutableSessionEventSource, scopeOf, SESSION_SEARCH_RESULT_LIMIT, SESSION_SEARCH_SCOPE_MAX_SESSIONS,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
   AgentContext, ISessions, ProjectionsFace, SessionBinding, SessionFace, SessionListState,
-  SessionEventLikeEntry, SessionLiveEventEntry, SessionSearchResultItem,
+  SessionEventLikeEntry, SessionLiveEventEntry, SessionSearchOptions, SessionSearchResultItem,
   SessionReference, SessionReferenceSource, SessionRetainFacet, SessionRetainInfo, SessionRetainOptions,
   SessionSnapshot, SessionSummary, SessionTarget, SubmissionHandle,
 } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -300,6 +300,11 @@ class TestSessionReference implements SessionReference {
 }
 /* jscpd:ignore-end */
 
+/** A stubbed `search` answer for one query. */
+type SearchStub = (
+  query: string, signal: AbortSignal, options?: SessionSearchOptions,
+) => { items: SessionSearchResultItem[]; hasMore: boolean }
+
 /**
  * Sessions test double behind the renderer host and feature injects: owns the
  * catalog observable, scope minting through the production `createScope`,
@@ -329,9 +334,10 @@ export class TestSessions implements ISessions {
 
   /** The wire schema's `session.search` result bound (production parity). */
   readonly searchResultLimit = SESSION_SEARCH_RESULT_LIMIT
+  readonly searchScopeMaxSessions = SESSION_SEARCH_SCOPE_MAX_SESSIONS
 
   /** Replaceable search behavior (see {@link TestSessions.stubSearch}). */
-  private searchStub: ((query: string, signal: AbortSignal) => { items: SessionSearchResultItem[]; hasMore: boolean }) | undefined
+  private searchStub: SearchStub | undefined
   private createStub: ((opts: Parameters<ISessions['create']>[0]) => Promise<SessionId>) | undefined
 
   /**
@@ -667,7 +673,7 @@ export class TestSessions implements ISessions {
    * Replace the sidebar-search result page (the call is still recorded).
    * @param impl - hits for a query, as the Host would rank them.
    */
-  stubSearch(impl: (query: string, signal: AbortSignal) => { items: SessionSearchResultItem[]; hasMore: boolean }): void {
+  stubSearch(impl: SearchStub): void {
     this.searchStub = impl
   }
 
@@ -677,11 +683,12 @@ export class TestSessions implements ISessions {
    * hits declares them through {@link TestSessions.stubSearch}.
    * @param query - non-blank literal phrase.
    * @param signal - cancellation for a superseded search (recorded and forwarded).
+   * @param options - optional Session scope (recorded and forwarded).
    * @returns the stubbed or empty result page.
    */
-  search(query: string, signal: AbortSignal): ReturnType<ISessions['search']> {
-    this.calls.push({ method: 'search', args: [query, signal] })
-    return Promise.resolve({ ok: true, value: this.searchStub?.(query, signal) ?? { items: [], hasMore: false } })
+  search(query: string, signal: AbortSignal, options?: SessionSearchOptions): ReturnType<ISessions['search']> {
+    this.calls.push({ method: 'search', args: options === undefined ? [query, signal] : [query, signal, options] })
+    return Promise.resolve({ ok: true, value: this.searchStub?.(query, signal, options) ?? { items: [], hasMore: false } })
   }
 
   /**

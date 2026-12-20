@@ -470,7 +470,7 @@ type FixturePromptPart =
 interface FixtureSessionApi {
   list(request: { readonly cursor?: string }): Promise<ConnectionRpcResult<unknown>>
   search(
-    request: { readonly query: string },
+    request: { readonly query: string; readonly sessionIds?: readonly SessionId[] },
     signal: AbortSignal,
   ): Promise<ConnectionRpcResult<unknown>>
   create(request: {
@@ -3239,7 +3239,10 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         })
       }
       const query = searchTokenSpans(request.query).tokens.map(token => token.value)
+      const scope = request.sessionIds === undefined ? undefined : new Set(request.sessionIds)
+      const limit = scope === undefined ? FIXTURE_SESSION_SEARCH_RESULT_LIMIT : scope.size
       const matches = sessions.flatMap((summary) => {
+        if (scope !== undefined && !scope.has(summary.sessionId)) return []
         const log = logs.get(summary.sessionId) ?? []
         const current = new Set(foldSurface(log).nodes)
         const best = log.flatMap((event): FixtureSearchCandidate[] => {
@@ -3262,11 +3265,11 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         return best === undefined ? [] : [best]
       }).sort(compareSearchCandidates)
       return sessionOk({
-        items: matches.slice(0, FIXTURE_SESSION_SEARCH_RESULT_LIMIT).map(match => ({
+        items: matches.slice(0, limit).map(match => ({
           sessionId: match.sessionId,
           snippet: searchSnippet(match.text, match.matchStart, match.matchEnd),
         })),
-        hasMore: matches.length > FIXTURE_SESSION_SEARCH_RESULT_LIMIT,
+        hasMore: matches.length > limit,
       })
     },
     create: async (request) => {

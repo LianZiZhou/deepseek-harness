@@ -103,6 +103,8 @@ export interface SessionSummary {
   readonly formatStatus?: 'current' | 'migration-required'
   readonly sessionId: SessionId
   readonly updatedAt: number
+  /** Unix milliseconds of the Session's creation, from its header; absent on Client-side placeholder rows. */
+  readonly createdAt?: number
   readonly running: boolean
   readonly blank: boolean
   readonly parentSessionId?: SessionId
@@ -117,8 +119,11 @@ export interface SessionSearchItem {
   readonly snippet: string
 }
 
-/** Maximum number of Sessions returned by one search. */
+/** Maximum number of Sessions returned by one search without a `sessionIds` scope. */
 export const SESSION_SEARCH_RESULT_LIMIT = 20
+
+/** Maximum number of Sessions one search `sessionIds` scope may name. */
+export const SESSION_SEARCH_SCOPE_MAX_SESSIONS = 1000
 
 /** Maximum search snippet length in Unicode code points. */
 export const SESSION_SEARCH_SNIPPET_MAX_CODE_POINTS = 240
@@ -203,6 +208,13 @@ export interface SessionListValue {
 /** Session search request. */
 export interface SessionSearchRequest {
   readonly query: string
+  /**
+   * Restrict the search to these Sessions, such as one Workspace's Sessions;
+   * between 1 and {@link SESSION_SEARCH_SCOPE_MAX_SESSIONS} ids. A scoped
+   * search returns every matching Session in scope instead of at most
+   * {@link SESSION_SEARCH_RESULT_LIMIT}, so its `hasMore` is false.
+   */
+  readonly sessionIds?: readonly SessionId[]
 }
 
 /** Session search response value. */

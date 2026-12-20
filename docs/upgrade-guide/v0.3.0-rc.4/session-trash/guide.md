@@ -36,4 +36,4 @@ Affected: users who need deleted Sessions kept longer or shorter, operators who 
 2. Before the first start of this release on a SQLite store, back up `<root>/.segments/` with every DSH process stopped if you may return to an earlier build.
 3. Include `<root>/.trash/` in backups of JSONL storage to keep trashed Sessions restorable.
 4. In a custom `SessionPersistence` backend, implement the four trash methods with the contract in [`@deepseek-ai/dsh-session-persistence`](../../../../packages/session/session-persistence/README.md), or keep the default rejection.
-5. Confirm by deleting a Session, finding it in the trash list, and restoring it.
+5. Confirm in the Web interface: open a Workspace's All sessions page from its row menu, move a Session to the trash, then find it in the Trash view and restore it.

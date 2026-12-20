@@ -72,6 +72,9 @@ function deferred<T>(): Deferred<T> {
 
 class FakeWorkspaceRemote implements WorkspaceRemote {
   readonly initializeDefault = vi.fn<WorkspaceRemote['initializeDefault']>(async () => remoteOk({ workspace: workspace('default') }))
+  readonly archiveSessions = vi.fn<WorkspaceRemote['archiveSessions']>(async request => remoteOk({
+    archivedSessionIds: [...request.sessionIds], newlyArchivedSessionIds: [...request.sessionIds],
+  }))
   readonly trashSessions = vi.fn<WorkspaceRemote['trashSessions']>(async () => remoteOk({ trashed: [], failures: [] }))
   readonly listTrash = vi.fn<WorkspaceRemote['listTrash']>(async () => remoteOk({ items: [], retentionDays: 30 }))
   readonly restoreSession = vi.fn<WorkspaceRemote['restoreSession']>(async () => remoteOk({ restored: true as const }))

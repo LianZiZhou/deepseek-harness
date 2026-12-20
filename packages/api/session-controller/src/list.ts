@@ -12,6 +12,7 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { z } from 'zod'
 import {
   SESSION_SEARCH_RESULT_LIMIT,
+  SESSION_SEARCH_SCOPE_MAX_SESSIONS,
   SESSION_SEARCH_SNIPPET_MAX_CODE_POINTS,
 } from './types.ts'
 import type {
@@ -20,6 +21,8 @@ import type {
 } from './types.ts'
 
 const SEARCH_PROVIDER_CALL_LIMIT = 100
+/** Largest provider page one search requests; a scoped search pages through its whole scope at this size. */
+const SEARCH_PROVIDER_PAGE_LIMIT = 100
 const SESSION_SEARCH_QUERY_MAX_CHARS = 500
 const MESSAGE_TYPES = new Set(['user/message', 'assistant/message'])
 
@@ -93,6 +96,7 @@ export class ApiSessionList {
     return {
       sessionId: session.id,
       updatedAt: updatedAt(session.header, metadata),
+      createdAt: session.header.createdAt,
       agentAvailable: this.ctx.agents.get(session.id)?.session === session,
       formatStatus: 'current',
       running: this.ctx.agents.get(session.id)?.status === 'running',
@@ -148,6 +152,7 @@ export class ApiSessionList {
     return {
       sessionId: header.id,
       updatedAt: updatedAt(header, metadata),
+      createdAt: header.createdAt,
       agentAvailable: false,
       ...(formatStatus === undefined ? {} : { formatStatus }),
       running: false,
@@ -160,12 +165,16 @@ export class ApiSessionList {
 
   /**
    * Search current visible message content without activating any matching Session.
+   * Without `scope` the result holds at most {@link SESSION_SEARCH_RESULT_LIMIT}
+   * Sessions; with `scope` it holds every matching Session among those ids.
    * @param query - literal message-content query.
    * @param signal - cancellation for list and search reads.
+   * @param scope - Sessions the search is restricted to, at most {@link SESSION_SEARCH_SCOPE_MAX_SESSIONS}.
    * @returns authorized bounded Session search results.
    */
-  async search(query: string, signal: AbortSignal): Promise<SessionSearchValue> {
+  async search(query: string, signal: AbortSignal, scope?: readonly SessionId[]): Promise<SessionSearchValue> {
     const normalizedQuery = normalizeSearchQuery(query)
+    const scopeIds = scope === undefined ? undefined : normalizeSearchScope(scope)
     signal.throwIfAborted()
     const provider = this.ctx.get('sessionQuery')
     if (provider === undefined) {
@@ -180,16 +189,20 @@ export class ApiSessionList {
       signal.throwIfAborted()
       // Subagent children and side conversations are not sidebar rows, so they take no result slot; a rewind child is one.
       const visibleIds = new Set(visible
-        .filter(record => record.header.cwd !== undefined && record.header.origin !== 'subagent' && record.header.origin !== 'side')
+        .filter(record => record.header.cwd !== undefined && record.header.origin !== 'subagent' && record.header.origin !== 'side'
+          && (scopeIds === undefined || scopeIds.has(record.header.id)))
         .map(record => record.header.id))
       if (visibleIds.size === 0) return { items: [], hasMore: false }
+      // A scoped search returns every hit in scope, so its bound is the scope's own size.
+      const resultLimit = scopeIds === undefined ? SESSION_SEARCH_RESULT_LIMIT : visibleIds.size
+      const sessionFilters = scopeIds === undefined ? [] : [{ kind: 'id' as const, values: [...visibleIds] }]
       const authorized: SessionSearchItem[] = []
       const acceptedIds = new Set<SessionId>()
       const seenCursors = new Set<SessionSearchCursor>()
       let cursor: SessionSearchCursor | undefined
       let providerCalls = 0
-      let pageLimit = SESSION_SEARCH_RESULT_LIMIT
-      while (authorized.length <= SESSION_SEARCH_RESULT_LIMIT) {
+      let pageLimit = Math.min(resultLimit, SEARCH_PROVIDER_PAGE_LIMIT)
+      while (authorized.length <= resultLimit) {
         signal.throwIfAborted()
         if (providerCalls >= SEARCH_PROVIDER_CALL_LIMIT) {
           throw new Error(`session search provider exceeded the ${SEARCH_PROVIDER_CALL_LIMIT}-call work budget`)
@@ -201,6 +214,7 @@ export class ApiSessionList {
         try {
           page = await provider.searchSessions({
             query: normalizedQuery,
+            ...(sessionFilters.length === 0 ? {} : { sessionFilters }),
             eventFilters: [
               { kind: 'type', values: ['user/message', 'assistant/message'] },
               { kind: 'surface', values: ['current'] },
@@ -233,7 +247,7 @@ export class ApiSessionList {
           throw new Error(`session search provider returned ${String(page.items.length)} items; maximum is ${String(requestedLimit)}`)
         }
         for (const hit of page.items) {
-          if (authorized.length > SESSION_SEARCH_RESULT_LIMIT) continue
+          if (authorized.length > resultLimit) continue
           if (!visibleIds.has(hit.header.id)
             || hit.bestMatch.sessionId !== hit.header.id
             || hit.bestMatch.surface !== 'current'
@@ -251,12 +265,12 @@ export class ApiSessionList {
           }
           seenCursors.add(page.nextCursor)
         }
-        if (authorized.length > SESSION_SEARCH_RESULT_LIMIT || page.nextCursor === undefined) break
+        if (authorized.length > resultLimit || page.nextCursor === undefined) break
         cursor = page.nextCursor
       }
       return {
-        items: authorized.slice(0, SESSION_SEARCH_RESULT_LIMIT),
-        hasMore: authorized.length > SESSION_SEARCH_RESULT_LIMIT,
+        items: authorized.slice(0, resultLimit),
+        hasMore: authorized.length > resultLimit,
       }
     } catch (error: unknown) {
       signal.throwIfAborted()
@@ -334,6 +348,17 @@ function normalizeSearchQuery(query: string): string {
     throw new RemoteError('gateway/bad-request', 'session search query must not contain NUL', {})
   }
   return normalized
+}
+
+function normalizeSearchScope(scope: readonly SessionId[]): ReadonlySet<SessionId> {
+  if (scope.length === 0 || scope.length > SESSION_SEARCH_SCOPE_MAX_SESSIONS) {
+    throw new RemoteError(
+      'gateway/bad-request',
+      `session search scope must name between 1 and ${String(SESSION_SEARCH_SCOPE_MAX_SESSIONS)} sessions`,
+      {},
+    )
+  }
+  return new Set(scope)
 }
 
 function updatedAt(header: SessionHeader, metadata: SessionListMetadata | undefined): number {

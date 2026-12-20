@@ -5,12 +5,16 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { Workspace } from '@deepseek-ai/dsh-workspace'
+// Type-only: the projection registry service and the title projection it reads from the cache.
+import type {} from '@deepseek-ai/dsh-session-projection'
+import type {} from '@deepseek-ai/dsh-session-title'
 import {
   SessionAlreadyExistsError, SessionPersistenceNotFoundError, SessionPurgeInProgressError,
 } from '@deepseek-ai/dsh-session-persistence'
 import {
   WorkspaceActiveSessionError,
   WorkspaceActiveSessionsError,
+  WorkspaceArchiveActiveSessionsError,
   WorkspaceSessionsActiveError,
   WorkspaceSessionsTrashError,
   WorkspaceArchivedSessionPinError,
@@ -26,6 +30,7 @@ import type {
   WorkspaceArchiveValue,
   WorkspaceArchiveAllSessionsRequest,
   WorkspaceArchiveAllSessionsValue,
+  WorkspaceArchiveSessionsRequest,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
@@ -179,10 +184,18 @@ export class WorkspaceCommands {
   /**
    * List the trashed Sessions the caller may see.
    * @param allows - whether the caller may address one Session.
-   * @returns trashed Sessions with their retention deadlines.
+   * @returns trashed Sessions with their retention deadlines and cached titles, and the retention period.
    */
   async listTrash(allows: (sessionId: SessionId) => boolean): Promise<WorkspaceTrashListValue> {
-    return { items: (await this.ctx.workspaceRegistry.listTrashedSessions()).filter(item => allows(item.sessionId)) }
+    const projections = this.ctx.get('sessionProjections')
+    return {
+      retentionDays: this.ctx.workspaceRegistry.trashRetentionDays,
+      items: (await this.ctx.workspaceRegistry.listTrashedSessions()).filter(item => allows(item.sessionId)).map((item) => {
+        if (item.header === undefined || projections === undefined) return item
+        const title = projections.getProjectionsFromCache(item.header, ['title'], { acceptLowerFormatVersion: true })?.values.title
+        return typeof title === 'string' && title !== '' ? { ...item, title } : item
+      }),
+    }
   }
 
   /**
@@ -326,6 +339,35 @@ export class WorkspaceCommands {
       )
     }
     if (archived === undefined) throw workspaceNotFound(request.workspaceId)
+    return {
+      archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds],
+      newlyArchivedSessionIds: [...archived],
+    }
+  }
+
+  /**
+   * Add several known Sessions to the registry-global archive set in one
+   * write. Without `stopActivity` any running work refuses the whole request
+   * as `session-archive/active`; with it, the providers stop that work.
+   * @param request - Sessions to archive and whether to stop their work.
+   * @returns the complete resulting archive set and the Sessions this call archived.
+   */
+  async archiveSessions(request: WorkspaceArchiveSessionsRequest): Promise<WorkspaceArchiveAllSessionsValue> {
+    let archived: readonly SessionId[]
+    try {
+      archived = await this.ctx.workspaceRegistry.archiveSessions(
+        request.sessionIds,
+        request.stopActivity === true ? { stopActivity: true } : {},
+      )
+    } catch (error) {
+      if (error instanceof WorkspaceUnknownSessionError) {
+        throw new RemoteError('session/not-found', error.message, { sessionId: error.sessionId }, { cause: error })
+      }
+      if (error instanceof WorkspaceArchiveActiveSessionsError) {
+        throw new RemoteError('session-archive/active', error.message, { sessions: error.sessions }, { cause: error })
+      }
+      throw error
+    }
     return {
       archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds],
       newlyArchivedSessionIds: [...archived],
