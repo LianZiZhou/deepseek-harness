@@ -1211,6 +1211,7 @@ describe('web e2e: plugin manager', () => {
       ['@deepseek-ai/dsh-experimental-session-titles-bundle', 'false'],
       ['@deepseek-ai/dsh-experimental-badge-skill-bundle', 'false'],
       ['@deepseek-ai/dsh-session-auto-resume', 'false'],
+      ['@deepseek-ai/dsh-llm-audio-input', 'false'],
       ['@deepseek-ai/dsh-subagent-codex', 'false'],
       ['@deepseek-ai/dsh-subagent-claude-code', 'false'],
     ])

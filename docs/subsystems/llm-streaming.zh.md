@@ -880,7 +880,7 @@ interface LlmCallConfigAdapterDefaults {
 
 ## Pi-ai 请求载荷
 
-`PiAiPayloadContext` 在请求头的路由元数据上增加所选模型的 pi-ai 线协议 API，例如 `openai-responses`。它与 pi-ai 转换后的请求体一起传入同步的 `llm-pi-ai/request-payload` waterfall；该 waterfall 在每次推理尝试发送请求体之前运行一次。[适配器的请求载荷文档](../../packages/llm/llm-pi-ai/README.zh.md#request-payload)定义监听器的所有权与失败行为；实验性的[音频输入插件](../../packages/experimental/llm-audio-input/README.zh.md)用它加入 `input_audio` 部分。此扩展点仅适用于 pi-ai 推理请求。
+`PiAiPayloadContext` 在请求头的路由元数据上增加所选模型的 pi-ai 线协议 API，例如 `openai-responses`。它与 pi-ai 转换后的请求体一起传入异步的 `llm-pi-ai/request-payload` waterfall；该 waterfall 在每次推理尝试发送请求体之前运行一次。[适配器的请求载荷文档](../../packages/llm/llm-pi-ai/README.zh.md#request-payload)定义监听器的所有权与失败行为；实验性的[音频输入插件](../../packages/experimental/llm-audio-input/README.zh.md)用它加入 `input_audio` 部分。此扩展点仅适用于 pi-ai 推理请求。
 
 ## Pi-ai 提供方条目
 
@@ -1393,24 +1393,25 @@ Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src
 
 #### `llm-pi-ai/request-payload` — waterfall
 
-Inspect or replace the provider payload pi-ai built for one inference attempt, before it is sent. Listeners run synchronously and must call next(); `request.api` selects the payload's JSON fields. A listener that edits a payload owns keeping it valid for that API and keeping every model-visible addition reconstructable from the Session log. Throws fail the call with REQUEST_EXTENSION; their messages are user-visible and must exclude secrets.
+Inspect or replace the provider payload pi-ai built for one inference attempt, before it is sent. Listeners may be asynchronous, must call and await next(), and return the payload to send; `request.api` selects the payload's JSON fields. A listener that edits a payload owns keeping it valid for that API and keeping every model-visible addition reconstructable from the Session log. A thrown `LlmError` fails the call with its own code; any other failure fails it with REQUEST_EXTENSION. Messages are user-visible and must exclude secrets.
 
 ```ts cordis-catalog
 /**
  * Inspect or replace the provider payload pi-ai built for one inference
- * attempt, before it is sent. Listeners run synchronously and must call
- * next(); `request.api` selects the payload's JSON fields. A listener that
- * edits a payload owns keeping it valid for that API and keeping every
- * model-visible addition reconstructable from the Session log. Throws fail
- * the call with REQUEST_EXTENSION; their messages are user-visible and must
- * exclude secrets.
+ * attempt, before it is sent. Listeners may be asynchronous, must call and
+ * await next(), and return the payload to send; `request.api` selects the
+ * payload's JSON fields. A listener that edits a payload owns keeping it
+ * valid for that API and keeping every model-visible addition
+ * reconstructable from the Session log. A thrown `LlmError` fails the call
+ * with its own code; any other failure fails it with REQUEST_EXTENSION.
+ * Messages are user-visible and must exclude secrets.
  * @mode waterfall
  * @param request - immutable routing metadata from the exact prepared call, plus the model's wire API.
  * @param payload - pi-ai's request-owned payload for that wire API.
  * @param next - continue payload preparation through the remaining listeners.
  * @returns the payload pi-ai sends.
  */
-'llm-pi-ai/request-payload'(request: PiAiPayloadContext, payload: unknown, next: () => unknown): unknown
+'llm-pi-ai/request-payload'(request: PiAiPayloadContext, payload: unknown, next: () => Promise<unknown>): Promise<unknown>
 ```
 
 Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src/index.ts)

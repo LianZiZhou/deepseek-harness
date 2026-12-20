@@ -3115,11 +3115,14 @@ export interface Config {
 ```ts config-catalog
 /** Plugin configuration. */
 export interface Config {
-  /** Provider route ids, as registered by `llm-pi-ai`, whose requests receive native audio. */
+  /**
+   * Provider route ids, as registered by `llm-pi-ai`, whose requests receive native audio. Empty, every
+   * route whose pi-ai API is a Responses API does, and other routes keep handle text alone.
+   */
   routes: string[]
   /** Lowercase file extension, without the dot, mapped to the MIME type of the audio data URL. */
   formats: Record<string, string>
-  /** Largest attachment, in bytes, sent as native audio; a larger one fails the request. */
+  /** Largest attachment, in bytes, sent as native audio; a request that would send a larger one fails. */
   maxAudioBytes: number
 }
 ```

@@ -86,7 +86,7 @@ async function fixture(
   await ctx.plugin(PiAi, { providers: { audio: {
     apiKeyEnv: 'AUDIO_INPUT_KEY', api, baseURL, models: [{ id: 'm' }],
   } } })
-  const plugin = await ctx.plugin(AudioInput, { routes: ['audio'], formats: { wav: 'audio/wav', mp3: 'audio/mpeg' }, maxAudioBytes: 1024, ...config })
+  const plugin = await ctx.plugin(AudioInput, { routes: [], formats: { wav: 'audio/wav', mp3: 'audio/mpeg' }, maxAudioBytes: 1024, ...config })
   return { ctx, ref, handle: fileHandleText(ref, `/sandbox/${name}`), bytes, dispose: () => plugin.dispose() }
 }
 
@@ -109,7 +109,7 @@ function userInput(body: unknown): unknown[] {
 
 it('sends a configured audio attachment as input_audio after its handle text, once per attachment', async () => {
   const server = await provider(responsesFrames.map(frame => JSON.stringify(frame)))
-  const { ctx, ref, handle, bytes } = await fixture('openai-responses', server.url)
+  const { ctx, ref, handle, bytes } = await fixture('openai-responses', server.url, { routes: ['audio'] })
   const message = user([{ type: 'text', text: 'transcribe' }, { type: 'file', attachment: ref }])
   expect(await finish(ctx, { messages: [message] })).toEqual({ kind: 'stop' })
   expect(userInput(server.bodies[0])).toEqual([
@@ -124,15 +124,34 @@ it('sends a configured audio attachment as input_audio after its handle text, on
 
 it('leaves unconfigured extensions and routes as file handle text', async () => {
   const server = await provider(responsesFrames.map(frame => JSON.stringify(frame)))
-  const other = await fixture('openai-responses', server.url, { formats: { mp3: 'audio/mpeg' } })
+  const other = await fixture('openai-responses', server.url, { routes: ['audio'], formats: { mp3: 'audio/mpeg' } })
   const message = user([{ type: 'file', attachment: other.ref }])
   expect(await finish(other.ctx, { messages: [message] })).toEqual({ kind: 'stop' })
   expect(userInput(server.bodies[0])).toEqual([{ type: 'input_text', text: other.handle }])
 })
 
+it('sends audio on every Responses route when routes is omitted', async () => {
+  const server = await provider(responsesFrames.map(frame => JSON.stringify(frame)))
+  const { ctx, ref, handle, bytes } = await fixture('openai-responses', server.url)
+  expect(await finish(ctx, { messages: [user([{ type: 'file', attachment: ref }])] })).toEqual({ kind: 'stop' })
+  expect(userInput(server.bodies[0])).toEqual([
+    { type: 'input_text', text: handle },
+    { type: 'input_audio', audio_url: `data:audio/wav;base64,${bytes.toString('base64')}` },
+  ])
+})
+
+it('leaves other pi-ai APIs as handle text when routes is omitted', async () => {
+  const server = await provider(chatFrames)
+  const { ctx, ref, handle } = await fixture('openai-completions', server.url)
+  expect(await finish(ctx, { messages: [user([{ type: 'file', attachment: ref }])] })).toEqual({ kind: 'stop' })
+  const messages = (server.bodies[0] as { messages: { role: string; content: unknown }[] }).messages
+  expect(JSON.stringify(messages)).toContain(JSON.stringify(handle).slice(1, -1))
+  expect(JSON.stringify(messages)).not.toContain('input_audio')
+})
+
 it('fails a request whose audio attachment exceeds maxAudioBytes before dispatch', async () => {
   const server = await provider(responsesFrames.map(frame => JSON.stringify(frame)))
-  const { ctx, ref } = await fixture('openai-responses', server.url, { maxAudioBytes: 4 })
+  const { ctx, ref } = await fixture('openai-responses', server.url, { routes: ['audio'], maxAudioBytes: 4 })
   const reason = await finish(ctx, { messages: [user([{ type: 'file', attachment: ref }])] })
   expect(reason).toMatchObject({ kind: 'error', failure: { code: 'UNSUPPORTED_CONTENT' } })
   expect(reason?.kind === 'error' ? reason.failure.message : '').toContain('maxAudioBytes allows 4')
@@ -141,7 +160,7 @@ it('fails a request whose audio attachment exceeds maxAudioBytes before dispatch
 
 it('fails a configured route whose pi-ai API cannot carry input_audio with REQUEST_EXTENSION', async () => {
   const server = await provider(chatFrames)
-  const { ctx, ref } = await fixture('openai-completions', server.url)
+  const { ctx, ref } = await fixture('openai-completions', server.url, { routes: ['audio'] })
   const reason = await finish(ctx, { messages: [user([{ type: 'file', attachment: ref }])] })
   expect(reason).toMatchObject({ kind: 'error', failure: { code: 'REQUEST_EXTENSION' } })
   expect(reason?.kind === 'error' ? reason.failure.message : '').toContain('uses pi-ai API "openai-completions"')
@@ -158,19 +177,17 @@ it('removes both listeners when the plugin is disposed', async () => {
   expect(userInput(server.bodies[0])).toEqual([{ type: 'input_text', text: handle }])
 })
 
-it('inserts audio only into user input_text parts that match a held handle', () => {
-  const handles = new AudioInput.AudioHandles()
-  const release = handles.hold('[handle]', 'data:audio/wav;base64,AA==')
+it('inserts audio only into user input_text parts that the lookup resolves', async () => {
+  const lookup = (text: string): Promise<string | undefined> => Promise.resolve(text === '[handle]' ? 'data:audio/wav;base64,AA==' : undefined)
   const payload = { model: 'm', input: [
     { role: 'developer', content: [{ type: 'input_text', text: '[handle]' }] },
     { role: 'user', content: [{ type: 'input_text', text: 'other' }] },
     { role: 'user', content: [{ type: 'input_text', text: '[handle]' }] },
   ] }
-  expect(AudioInput.insertAudioParts(payload, handles)).toEqual({ model: 'm', input: [
+  expect(await AudioInput.insertAudioParts(payload, lookup)).toEqual({ model: 'm', input: [
     payload.input[0],
     payload.input[1],
     { role: 'user', content: [{ type: 'input_text', text: '[handle]' }, { type: 'input_audio', audio_url: 'data:audio/wav;base64,AA==' }] },
   ] })
-  release()
-  expect(AudioInput.insertAudioParts(payload, handles)).toBe(payload)
+  expect(await AudioInput.insertAudioParts(payload, () => Promise.resolve(undefined))).toBe(payload)
 })

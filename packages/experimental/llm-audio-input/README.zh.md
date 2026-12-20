@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-llm-audio-input` 把音频文件附件发送给 [pi-ai](../../llm/llm-pi-ai/README.zh.md) 路由上使用 OpenAI Responses API 且支持音频的模型。每个文件附件原本都以句柄文本到达模型，句柄文本写明其只读路径。对于已配置的路由和已配置的文件扩展名，本插件还会在该句柄文本之后紧接着放入一个包含文件字节的 `input_audio` 部分。音频来自 Session 日志引用的持久附件，因此 Session 日志记录了每项模型可见输入。本插件为实验性，随附的组合均不加载它。
+`dsh-llm-audio-input` 把音频文件附件发送给 [pi-ai](../../llm/llm-pi-ai/README.zh.md) 路由上使用 OpenAI Responses API 且支持音频的模型。每个文件附件原本都以句柄文本到达模型，句柄文本写明其只读路径。对于已配置的路由和已配置的文件扩展名，本插件还会在该句柄文本之后紧接着放入一个包含文件字节的 `input_audio` 部分。音频来自 Session 日志引用的持久附件，因此 Session 日志记录了每项模型可见输入。本插件为实验性：安装包附带它但默认关闭，插件页中显示为「音频输入」。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 `llm-pi-ai` 旁加载本插件，并列出其模型接受音频输入的路由。每条路由必须使用 `openai-responses`、`azure-openai-responses` 或 `openai-codex-responses`：
+在插件页中打开 **音频输入**。使用默认配置时，每条使用 `openai-responses`、`azure-openai-responses` 或 `openai-codex-responses` 的 pi-ai 路由都会收到音频，其他路由只收到句柄文本。要只对部分路由发送音频，在 `routes` 中列出它们：
 
 ```yaml
 - id: llm-audio-input
@@ -38,7 +38,7 @@ kind: "package-reference"
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `routes` | 必填 | 其请求会收到 `input_audio` 部分的 pi-ai provider 路由 id。 |
+| `routes` | `[]` | 其请求会收到 `input_audio` 部分的 pi-ai provider 路由 id。留空时选择所有 pi-ai API 为 Responses API 的路由。 |
 | `formats` | `{ wav: audio/wav, mp3: audio/mpeg }` | 小写、不带点的文件扩展名到 data URL MIME 类型的映射。只有匹配的用户文件附件会作为音频发送。 |
 | `maxAudioBytes` | `20971520` | 作为音频发送的附件的最大字节数。 |
 
@@ -50,7 +50,7 @@ kind: "package-reference"
 
 - 大于 `maxAudioBytes` 的音频附件以 `UNSUPPORTED_CONTENT` 失败。
 - 没有可读存储副本的音频附件以 `UNSUPPORTED_CONTENT` 失败。存储副本大小与 Session 日志不一致时同样失败。
-- 已配置路由的 pi-ai API 不是 Responses API 时，携带音频的请求以 `REQUEST_EXTENSION` 失败。该路由上不含音频的请求不受影响。
+- `routes` 中列出的路由的 pi-ai API 不是 Responses API 时，携带音频的请求以 `REQUEST_EXTENSION` 失败。该路由上不含音频的请求不受影响。
 
 -----
 
@@ -64,8 +64,8 @@ kind: "package-reference"
 
 `dsh-llm` 服务在适配器收到请求前把每个文件块投影为句柄文本，因此没有适配器会看到文件块。本插件通过两个监听器工作：
 
-1. `llm/stream` 监听器读取投影前的请求。对于已配置的路由，它从主机路径把每个不同的音频附件加载一次，并在流结束前持有该附件的精确句柄文本及其 data URL。
-2. [`llm-pi-ai/request-payload`](../../llm/llm-pi-ai/README.zh.md#request-payload) 监听器在 pi-ai 构建 Responses 请求体之后运行。在每个 user `input` 项中，它在文本等于某个已持有句柄文本的每个 `input_text` 部分之后插入一个 `input_audio` 部分。
+1. `llm/stream` 监听器读取投影前的请求。对每个不同的音频附件，它在流结束前持有该附件的精确句柄文本及其存储副本，但不读取文件。
+2. [`llm-pi-ai/request-payload`](../../llm/llm-pi-ai/README.zh.md#request-payload) 监听器在 pi-ai 构建请求体、确定路由的线协议 API 之后运行。对于 Responses API，它在文本等于某个已持有句柄文本的每个 user `input_text` 部分之后插入一个 `input_audio` 部分，每次尝试中每个存储副本只读取一次。
 
 句柄文本写明文件名、字节数、摘要前缀和读取路径，因此文本相同即为同一个存储文件。并发的流因此可以安全共享已持有的条目；每个条目按引用计数，在最后一个流结束时释放。
 
