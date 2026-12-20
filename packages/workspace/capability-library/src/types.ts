@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-capability-library/types
  */
 
+import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
 /** Kind of one library item: a Skill addressed by its skill name, or an MCP server addressed by its `serverName`. */
@@ -55,7 +56,7 @@ export interface CapabilityItemView extends CapabilityRef {
   readonly description?: string
   /** Origin used for grouping. */
   readonly source: CapabilitySource
-  /** `project` when the item comes from the project's own files, such as `.dsh/skills`; otherwise `global`. */
+  /** `project` when the item comes from the project's own files, such as `.dsh/skills` or `.dsh/mcp.json`; otherwise `global`. */
   readonly scope: 'global' | 'project'
   /**
    * The item ships with DSH or an installed plugin contributes it, rather than a user-written file or Settings entry,
@@ -135,6 +136,97 @@ export interface EffectiveCapabilities {
   enabled(ref: CapabilityRef): boolean
 }
 
+/**
+ * One server a project's `.dsh/mcp.json` defines. A stdio `cwd` is relative to the project root, which is also the
+ * default; values may use `${credential:REF}` templates.
+ */
+export type ProjectMcpServerDefinition =
+  | {
+    readonly transport: 'stdio'
+    readonly command: string
+    readonly args: readonly string[]
+    readonly env: Readonly<Record<string, string>>
+    readonly cwd?: string
+  }
+  | {
+    readonly transport: 'streamable-http'
+    readonly url: string
+    readonly headers: Readonly<Record<string, string>>
+  }
+
+/** SHA-256 digest of one canonical server definition, in `sha256:<hex>` form; trust is granted to one digest. */
+export type ProjectMcpDefinitionHash = Branded<'ProjectMcpDefinitionHash'>
+
+/**
+ * Trust state of one project server definition. `trusted` matches a granted digest; `untrusted` has no grant;
+ * `changed` has a grant for an earlier definition. Only a `trusted` server starts.
+ */
+export type ProjectMcpTrust = 'trusted' | 'untrusted' | 'changed'
+
+/** Why a trusted project server does not start: a global server or another project's running server holds its name. */
+export type ProjectMcpConflict = 'global' | 'project'
+
+/** One server of a project's `.dsh/mcp.json` with its trust and runtime state. */
+export interface ProjectMcpServerView {
+  /** The `serverName`, which is also its tool namespace `mcp__<name>__`. */
+  readonly name: string
+  /** The definition as the file states it, with templates unexpanded. */
+  readonly definition: ProjectMcpServerDefinition
+  /** Digest a trust grant must name. */
+  readonly hash: ProjectMcpDefinitionHash
+  readonly trust: ProjectMcpTrust
+  /** Whether the MCP manager currently runs the server for this project. */
+  readonly mounted: boolean
+  /** Present when the name is held elsewhere, so the server cannot start. */
+  readonly conflict?: ProjectMcpConflict
+}
+
+/** One project's servers, and the servers of its `.mcp.json` that an import can add. */
+export interface ProjectMcpListValue {
+  readonly workspaceId: WorkspaceId
+  readonly projectRoot: string
+  /** Absolute path of the project's `.dsh/mcp.json`, present or not. */
+  readonly path: string
+  readonly servers: readonly ProjectMcpServerView[]
+  /** Absolute path of the project's `.mcp.json`, present or not. */
+  readonly importPath: string
+  /** Names in `.mcp.json` that `.dsh/mcp.json` does not define, sorted. */
+  readonly importable: readonly string[]
+  /** Why `.mcp.json` cannot be read, when it exists and cannot. */
+  readonly importError?: string
+}
+
+/** Request naming one project. */
+export interface ProjectMcpRequest {
+  readonly workspaceId: WorkspaceId
+}
+
+/** Request that trusts the listed definitions of one project's servers. */
+export interface ProjectMcpTrustRequest {
+  readonly workspaceId: WorkspaceId
+  /** Each server with the digest the user reviewed; a digest that no longer matches the file rejects the request. */
+  readonly servers: readonly { readonly name: string; readonly hash: ProjectMcpDefinitionHash }[]
+}
+
+/** Request that withdraws trust from servers of one project. */
+export interface ProjectMcpRevokeRequest {
+  readonly workspaceId: WorkspaceId
+  readonly names: readonly string[]
+}
+
+/** Request that copies servers from a project's `.mcp.json` into its `.dsh/mcp.json`. */
+export interface ProjectMcpImportRequest {
+  readonly workspaceId: WorkspaceId
+  /** Servers to import; omitted imports every importable server. */
+  readonly names?: readonly string[]
+}
+
+/** Outcome of an import; imported servers start untrusted. */
+export interface ProjectMcpImportValue {
+  readonly imported: readonly string[]
+  readonly skipped: readonly { readonly name: string; readonly reason: string }[]
+}
+
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** A request names an item whose name its kind does not accept. */
@@ -145,5 +237,11 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'capability-library/invalid-days': { readonly days: number; readonly max: number }
     /** The project's shared layer file cannot be read or fails validation. */
     'capability-library/invalid-shared-layer': { readonly path: string; readonly reason: string }
+    /** A project's `.dsh/mcp.json` cannot be read or fails validation. */
+    'capability-library/invalid-project-mcp': { readonly path: string; readonly reason: string }
+    /** A request names a server that the project's `.dsh/mcp.json` does not define. */
+    'capability-library/unknown-project-mcp': { readonly workspaceId: WorkspaceId; readonly name: string }
+    /** A trust grant names a digest other than the definition the file now holds. */
+    'capability-library/stale-project-mcp': { readonly workspaceId: WorkspaceId; readonly name: string; readonly hash: ProjectMcpDefinitionHash }
   }
 }

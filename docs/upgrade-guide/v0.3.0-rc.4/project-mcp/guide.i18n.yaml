@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/project-mcp/guide.md
+/:
+  en: 3be37e3b1cbf876e
+  zh: 24f78ab3dc9cbc12
+/projects-can-define-their-own-mcp-servers:
+  en: 3ebe962455a58234
+  zh: f5f8305d4cc8968f
+/projects-can-define-their-own-mcp-servers/change:
+  en: 7d7d276b9ce4723c
+  zh: 0ddbc647048c48cf
+/projects-can-define-their-own-mcp-servers/migration:
+  en: 031a8975e92e74e0
+  zh: 2850b5a248ecbfa1

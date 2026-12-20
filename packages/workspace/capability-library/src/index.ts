@@ -19,8 +19,13 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import type { Domain, KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { realpathNormalize, type Workspace, type WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import { capabilityLibraryDomainSpec, type StoredGlobalState, type StoredOverrides, type StoredUsageDay } from './spec.ts'
+import { capabilityLibraryDomainSpec, type StoredGlobalState, type StoredOverrides, type StoredProjectMcpTrust, type StoredUsageDay } from './spec.ts'
 import { findProjectRoot, readSharedLayer, sharedLayerPath, writeSharedLayer } from './shared-layer.ts'
+import {
+  claudeMcpPath, definitionSummary, managerEntry, projectMcpPath, readClaudeMcp, readProjectMcp, writeProjectMcp,
+  type ProjectMcpServer,
+} from './project-mcp.ts'
+import { trustDisplayReason } from './locales.ts'
 import { mcpSource, skillDirectorySource } from './sources.ts'
 import type {
   CapabilityCallCount,
@@ -34,14 +39,27 @@ import type {
   CapabilityRef,
   CapabilitySource,
   EffectiveCapabilities,
+  ProjectMcpImportRequest,
+  ProjectMcpImportValue,
+  ProjectMcpListValue,
+  ProjectMcpRequest,
+  ProjectMcpRevokeRequest,
+  ProjectMcpServerDefinition,
+  ProjectMcpServerView,
+  ProjectMcpTrustRequest,
 } from './types.ts'
 // Side-effect type imports: declare the optional services this library reads through `ctx.get`.
 import type {} from '@deepseek-ai/dsh-mcp-manager'
+import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-working-directory'
 
 export type * from './types.ts'
 export { capabilityLibraryDomainSpec } from './spec.ts'
 export { SHARED_LAYER_PATH } from './shared-layer.ts'
+export { CLAUDE_MCP_PATH, PROJECT_MCP_PATH } from './project-mcp.ts'
+
+/** Tool name that project MCP trust questions carry on the approval service. */
+export const PROJECT_MCP_TRUST_TOOL = 'project-mcp-trust'
 
 /** Days of call counts a listing or count request sums when it names none. */
 const DEFAULT_COUNT_DAYS = 7
@@ -51,6 +69,20 @@ const DAY_MS = 86_400_000
 export interface Config {
   /** Days of daily call counts kept in the private layer; older days are deleted. */
   usageRetentionDays: number
+  /** Milliseconds a project's MCP servers keep running after the project's last Agent ends; `0` stops them at once. */
+  projectMcpIdleMs: number
+  /**
+   * Ask through the approval service, at the next step of a top-level Session in the project, whether to trust each
+   * project MCP server that has no grant for its current definition. Without it, only the Remote grant trusts.
+   */
+  projectMcpTrustPrompt: boolean
+}
+
+/** One project MCP server the library registered with the MCP manager. */
+interface ProjectMount {
+  readonly workspaceId: WorkspaceId
+  readonly hash: string
+  dispose?: () => void
 }
 
 /** One item's change in a Session that a write applied immediately. */
@@ -139,6 +171,8 @@ export default class CapabilityLibrary extends TypertRemoteService {
   /** Schema for {@link Config}. */
   static Config: z<Partial<Config>, Config> = z.object({
     usageRetentionDays: z.natural().min(1).default(30),
+    projectMcpIdleMs: z.natural().max(2_147_483_647).default(600_000),
+    projectMcpTrustPrompt: z.boolean().default(true),
   })
 
   static inject = ['storageDomain']
@@ -153,6 +187,16 @@ export default class CapabilityLibrary extends TypertRemoteService {
   private counts: Promise<unknown> = Promise.resolve()
   /** Origins of Skill directories by path, derived once per directory. */
   private readonly directorySources = new Map<string, Promise<CapabilitySource>>()
+  /** The Workspace of each live Agent whose Session is in one. */
+  private readonly agentWorkspaces = new Map<Agent, WorkspaceId>()
+  /** Pending stops of projects whose last Agent ended. */
+  private readonly idleTimers = new Map<WorkspaceId, ReturnType<typeof setTimeout>>()
+  /** Running project MCP servers by server name. */
+  private readonly mounts = new Map<string, ProjectMount>()
+  /** Settled tail serializing project MCP reconciliation. */
+  private projectTail: Promise<unknown> = Promise.resolve()
+  /** Trust questions already put in this process, by Workspace, server, and digest. */
+  private readonly asked = new Set<string>()
 
   /**
    * @param ctx - the owning plugin context.
@@ -167,6 +211,10 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const domain = await this.ctx.storageDomain.open(capabilityLibraryDomainSpec)
     this.domain = domain
     this.ctx.effect(() => () => {
+      for (const timer of this.idleTimers.values()) clearTimeout(timer)
+      this.idleTimers.clear()
+      for (const mount of this.mounts.values()) mount.dispose?.()
+      this.mounts.clear()
       for (const scope of this.masks.values()) void scope.dispose()
       this.masks.clear()
       return domain.close()
@@ -175,6 +223,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
 
     this.ctx.on('agent/created', async ({ agent }) => {
       await this.refreshMask(agent)
+      await this.trackAgent(agent)
       return undefined
     }, { global: true })
     this.ctx.on('agent/disposed', ({ agent }) => {
@@ -182,10 +231,12 @@ export default class CapabilityLibrary extends TypertRemoteService {
       this.masks.delete(agent)
       if (mask !== undefined) void mask.dispose()
       if (!this.liveAgents().some(live => live !== agent && live.session === agent.session)) this.pinned.delete(agent.session)
+      this.untrackAgent(agent)
     }, { global: true })
-    this.ctx.on('agent/pre-step', async ({ agent }, next): Promise<PreStepDecision> => {
+    this.ctx.on('agent/pre-step', async ({ agent, signal }, next): Promise<PreStepDecision> => {
       const decision = await next()
       if (decision.kind === 'reject') return decision
+      if (this.config.projectMcpTrustPrompt) await this.promptTrust(agent, signal)
       // A Session whose set could not be computed has no notice; the consumer that needs the set reports the failure.
       const pinned = await this.pinned.get(agent.session)?.catch(() => undefined)
       if (pinned === undefined || pinned.pending.length === 0) return decision
@@ -194,7 +245,10 @@ export default class CapabilityLibrary extends TypertRemoteService {
       return { ...decision, messages: [...decision.messages, renderChangeNotice(changes)] }
     })
     this.ctx.on('tools/result', (exec) => { this.countCall(exec) })
-    for (const agent of this.liveAgents()) await this.refreshMask(agent)
+    for (const agent of this.liveAgents()) {
+      await this.refreshMask(agent)
+      await this.trackAgent(agent)
+    }
   }
 
   /**
@@ -236,6 +290,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     }
     const manager = this.ctx.get('mcpManager')
     for (const server of manager?.list() ?? []) {
+      if (this.mounts.has(server.name)) continue
       const entry = manager?.entry(server.name)
       items.set(itemKey({ kind: 'mcp', name: server.name }), {
         kind: 'mcp',
@@ -245,6 +300,17 @@ export default class CapabilityLibrary extends TypertRemoteService {
         bundled: !server.configured,
         present: true,
       })
+    }
+    if (projectRoot !== undefined) {
+      for (const [name, server] of await readProjectMcp(projectMcpPath(projectRoot))) {
+        const key = itemKey({ kind: 'mcp', name })
+        if (items.has(key)) continue
+        const { definition } = server
+        const source = mcpSource(definition.transport === 'stdio'
+          ? { transport: 'stdio', command: definition.command, args: definition.args, url: '' }
+          : { transport: 'streamable-http', command: '', args: [], url: definition.url })
+        items.set(key, { kind: 'mcp', name, source, scope: 'project', bundled: false, present: true })
+      }
     }
     for (const ref of storedRefs(layers)) {
       if (!items.has(itemKey(ref))) items.set(itemKey(ref), { ...ref, source: { kind: 'unknown' }, scope: 'global', bundled: false, present: false })
@@ -290,6 +356,9 @@ export default class CapabilityLibrary extends TypertRemoteService {
       })
     })
     if (request.applyNow === true) await this.applyNow(request.items, () => true)
+    if (request.items.some(item => item.kind === 'mcp')) {
+      for (const id of new Set(this.agentWorkspaces.values())) await this.reconcileProject(id)
+    }
   }
 
   /**
@@ -321,6 +390,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
       else await projects.put(workspace.id, next)
     })
     if (request.applyNow === true) await this.applyNow(request.items, effective => effective.workspaceId === workspace.id)
+    if (request.items.some(item => item.kind === 'mcp')) await this.reconcileProject(workspace.id)
   }
 
   /**
@@ -334,6 +404,128 @@ export default class CapabilityLibrary extends TypertRemoteService {
   callCounts(request: CapabilityCallCountRequest): CapabilityCallCount[] {
     return [...this.sumCounts(request.days)].map(([key, calls]) => ({ ...parseItemKey(key), calls }))
       .sort((left, right) => right.calls - left.calls || left.kind.localeCompare(right.kind) || left.name.localeCompare(right.name))
+  }
+
+  /**
+   * List one project's MCP servers from its `.dsh/mcp.json` with their trust and runtime state, and the servers of its
+   * `.mcp.json` that an import can add. Reading starts nothing.
+   * @param request - the project.
+   * @returns the project's files and servers in file order.
+   * @throws RemoteError for an unknown Workspace or an invalid `.dsh/mcp.json`.
+   */
+  @Remote('projectMcp')
+  async projectMcp(request: ProjectMcpRequest): Promise<ProjectMcpListValue> {
+    const workspace = this.requireWorkspace(request.workspaceId)
+    const projectRoot = await findProjectRoot(workspace.path)
+    const path = projectMcpPath(projectRoot)
+    const servers = await readProjectMcp(path)
+    const grants = this.trust().get(workspace.id)?.servers ?? {}
+    const views = [...servers].map(([name, server]): ProjectMcpServerView => {
+      const grant = grants[name]
+      const mounted = this.mounts.get(name)?.workspaceId === workspace.id
+      const conflict = mounted ? undefined : this.conflictOf(name, workspace.id)
+      return {
+        name,
+        definition: server.definition,
+        hash: server.hash,
+        trust: grant === undefined ? 'untrusted' : grant.hash === server.hash ? 'trusted' : 'changed',
+        mounted,
+        ...conflict === undefined ? {} : { conflict },
+      }
+    })
+    const importPath = claudeMcpPath(projectRoot)
+    let importable: string[] = []
+    let importError: string | undefined
+    try {
+      importable = [...(await readClaudeMcp(importPath)).keys()].filter(name => !servers.has(name)).sort()
+    } catch (error) {
+      importError = error instanceof RemoteError ? error.message : String(error)
+    }
+    return {
+      workspaceId: workspace.id, projectRoot, path, servers: views, importPath, importable,
+      ...importError === undefined ? {} : { importError },
+    }
+  }
+
+  /**
+   * Trust the reviewed definitions of servers of one project, then start those the project's active Sessions can use.
+   * A grant holds until the definition's digest changes or the grant is revoked.
+   * @param request - the project and each server's reviewed digest.
+   * @throws RemoteError for an unknown Workspace, an invalid `.dsh/mcp.json`, a server it does not define, or a digest
+   * that no longer matches the file, before any write.
+   */
+  @Remote('trustProjectMcp')
+  async trustProjectMcp(request: ProjectMcpTrustRequest): Promise<void> {
+    const workspace = this.requireWorkspace(request.workspaceId)
+    const servers = await readProjectMcp(projectMcpPath(await findProjectRoot(workspace.path)))
+    for (const { name, hash } of request.servers) {
+      const server = servers.get(name)
+      if (server === undefined) throw unknownProjectServer(workspace.id, name)
+      if (server.hash !== hash) {
+        throw new RemoteError('capability-library/stale-project-mcp',
+          `capability-library: the definition of MCP server "${name}" changed; review it again before trusting it`,
+          { workspaceId: workspace.id, name, hash: server.hash })
+      }
+    }
+    await this.writeTrust(workspace.id, current => ({
+      servers: { ...current.servers, ...Object.fromEntries(request.servers.map(({ name, hash }) => [name, { hash }])) },
+    }))
+    await this.reconcileProject(workspace.id)
+  }
+
+  /**
+   * Withdraw trust from servers of one project and stop those that run. A later step of the project's Sessions asks
+   * about them again.
+   * @param request - the project and server names.
+   * @throws RemoteError for an unknown Workspace or an invalid server name, before any write.
+   */
+  @Remote('revokeProjectMcp')
+  async revokeProjectMcp(request: ProjectMcpRevokeRequest): Promise<void> {
+    assertRefs(request.names.map(name => ({ kind: 'mcp', name })))
+    const workspace = this.requireWorkspace(request.workspaceId)
+    const names = new Set(request.names)
+    await this.writeTrust(workspace.id, current => ({ servers: withValue<{ hash: string }>(current.servers, names, undefined) }))
+    for (const key of [...this.asked]) {
+      const [id, name] = key.split('\0')
+      if (id === workspace.id && name !== undefined && names.has(name)) this.asked.delete(key)
+    }
+    await this.reconcileProject(workspace.id)
+  }
+
+  /**
+   * Copy servers from a project's Claude Code `.mcp.json` into its `.dsh/mcp.json`. Imported servers start untrusted;
+   * a name `.dsh/mcp.json` already defines, an unsupported transport, and environment variable expansion are skipped
+   * with their reason.
+   * @param request - the project and, optionally, the servers to import.
+   * @returns imported and skipped names.
+   * @throws RemoteError for an unknown Workspace, an invalid file, or a requested name `.mcp.json` does not define.
+   */
+  @Remote('importProjectMcp')
+  async importProjectMcp(request: ProjectMcpImportRequest): Promise<ProjectMcpImportValue> {
+    const workspace = this.requireWorkspace(request.workspaceId)
+    const projectRoot = await findProjectRoot(workspace.path)
+    const result = await this.write(async () => {
+      const path = projectMcpPath(projectRoot)
+      const existing = await readProjectMcp(path)
+      const conversions = await readClaudeMcp(claudeMcpPath(projectRoot))
+      const names = request.names ?? [...conversions.keys()]
+      const imported: string[] = []
+      const skipped: { name: string; reason: string }[] = []
+      const next = new Map<string, ProjectMcpServerDefinition>([...existing].map(([name, server]) => [name, server.definition]))
+      for (const name of names) {
+        const conversion = conversions.get(name)
+        if (conversion === undefined) throw unknownProjectServer(workspace.id, name)
+        if (existing.has(name)) skipped.push({ name, reason: `${path} already defines it` })
+        else if (conversion.kind === 'skipped') skipped.push({ name, reason: conversion.reason })
+        else {
+          next.set(name, conversion.definition)
+          imported.push(name)
+        }
+      }
+      if (imported.length > 0) await writeProjectMcp(path, next)
+      return { imported, skipped }
+    })
+    return result
   }
 
   private pin(session: Session): Promise<Pinned> {
@@ -404,12 +596,187 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const previous = this.masks.get(agent)
     this.masks.delete(agent)
     if (previous !== undefined) await previous.dispose()
-    const denied = effective.disabledServers()
+    const foreign = [...this.mounts].flatMap(([name, mount]) => mount.workspaceId === effective.workspaceId ? [] : [name])
+    const denied = [...new Set([...effective.disabledServers(), ...foreign])].sort()
     const tools = this.ctx.get('tools')
     if (denied.length === 0 || tools === undefined) return
     const scope = createScope(this.ctx, agent)
     this.masks.set(agent, scope)
     scope.ctx.get('tools')?.restrict({ denyPrefixes: denied.map(name => `mcp__${name}__`) })
+  }
+
+  /** Count an Agent toward its project's activity, cancel a pending stop, and start the project's servers. */
+  private async trackAgent(agent: Agent): Promise<void> {
+    const id = (await this.pin(agent.session)).effective.workspaceId
+    if (id === undefined || !this.liveAgents().includes(agent)) return
+    this.agentWorkspaces.set(agent, id)
+    const timer = this.idleTimers.get(id)
+    if (timer !== undefined) clearTimeout(timer)
+    this.idleTimers.delete(id)
+    await this.reconcileProject(id)
+  }
+
+  /** Release an ended Agent; the project's servers stop after the idle period once no Agent of it remains. */
+  private untrackAgent(agent: Agent): void {
+    const id = this.agentWorkspaces.get(agent)
+    this.agentWorkspaces.delete(agent)
+    if (id === undefined || [...this.agentWorkspaces.values()].includes(id)) return
+    const stop = (): void => {
+      this.idleTimers.delete(id)
+      void this.reconcileProject(id)
+    }
+    if (this.config.projectMcpIdleMs === 0) {
+      stop()
+      return
+    }
+    const timer = setTimeout(stop, this.config.projectMcpIdleMs)
+    timer.unref()
+    this.idleTimers.set(id, timer)
+  }
+
+  /** Whether a project has a live Agent or is within its idle period. */
+  private projectActive(id: WorkspaceId): boolean {
+    return this.idleTimers.has(id) || [...this.agentWorkspaces.values()].includes(id)
+  }
+
+  /** Why one project cannot run a server under a name: another project runs it, or a global server holds the name. */
+  private conflictOf(name: string, id: WorkspaceId): 'global' | 'project' | undefined {
+    const mount = this.mounts.get(name)
+    if (mount !== undefined) return mount.workspaceId === id ? undefined : 'project'
+    return this.ctx.get('mcpManager')?.entry(name) === undefined ? undefined : 'global'
+  }
+
+  /**
+   * Bring one project's running servers in line with its file, grants, activity, and capability sets, serialized with
+   * every other reconciliation. Failures are logged; a server whose start fails stays stopped.
+   */
+  private reconcileProject(id: WorkspaceId): Promise<void> {
+    const run = this.projectTail.then(() => this.reconcileOnce(id)).catch((error: unknown) => {
+      this.ctx.logger.warn(`capability-library: the MCP servers of Workspace "${id}" were not reconciled`)
+      this.ctx.logger.warn(error)
+    })
+    this.projectTail = run
+    return run
+  }
+
+  private async reconcileOnce(id: WorkspaceId): Promise<void> {
+    const manager = this.ctx.get('mcpManager')
+    const workspace = this.ctx.get('workspaceRegistry')?.get(id)
+    const wanted = new Map<string, { server: ProjectMcpServer; projectRoot: string }>()
+    let failure: unknown
+    if (manager !== undefined && workspace !== undefined && this.projectActive(id)) {
+      try {
+        const projectRoot = await findProjectRoot(workspace.path)
+        const servers = await readProjectMcp(projectMcpPath(projectRoot))
+        const layers = await this.layersFor(workspace, projectRoot)
+        const grants = this.trust().get(id)?.servers ?? {}
+        const sessions = await Promise.all([...this.agentWorkspaces]
+          .filter(([, workspaceId]) => workspaceId === id)
+          .map(async ([agent]) => this.pinned.get(agent.session)?.then(pinned => pinned.effective, () => undefined)))
+        for (const [name, server] of servers) {
+          if (grants[name]?.hash !== server.hash) continue
+          const ref = { kind: 'mcp' as const, name }
+          if (!resolveEnabled(layers, ref) && !sessions.some(effective => effective?.enabled(ref) === true)) continue
+          wanted.set(name, { server, projectRoot })
+        }
+      } catch (error) {
+        // Stop every server of the project below, then report: an unreadable file or layer trusts nothing.
+        failure = error
+      }
+    }
+    let changed = false
+    for (const [name, mount] of [...this.mounts]) {
+      if (mount.workspaceId !== id || wanted.get(name)?.server.hash === mount.hash) continue
+      this.mounts.delete(name)
+      mount.dispose?.()
+      changed = true
+    }
+    for (const [name, { server, projectRoot }] of wanted) {
+      if (this.mounts.has(name) || manager === undefined || this.conflictOf(name, id) !== undefined) continue
+      const mount: ProjectMount = { workspaceId: id, hash: server.hash }
+      // Hide the name from every other project's Agents before the server can offer tools.
+      this.mounts.set(name, mount)
+      // This refresh also applies every earlier stop of this pass.
+      await this.refreshAllMasks()
+      changed = false
+      try {
+        mount.dispose = manager.register(name, managerEntry(server.definition, projectRoot))
+      } catch (error) {
+        this.mounts.delete(name)
+        changed = true
+        this.ctx.logger.warn(`capability-library: project MCP server "${name}" did not start`)
+        this.ctx.logger.warn(error)
+      }
+    }
+    if (changed) await this.refreshAllMasks()
+    if (failure !== undefined) {
+      this.ctx.logger.warn(`capability-library: the MCP servers of Workspace "${id}" were stopped because the project could not be read`)
+      this.ctx.logger.warn(failure)
+    }
+  }
+
+  private async refreshAllMasks(): Promise<void> {
+    for (const agent of this.liveAgents()) {
+      try {
+        await this.refreshMask(agent)
+      } catch (error) {
+        this.ctx.logger.warn('capability-library: an Agent MCP visibility mask was not refreshed')
+        this.ctx.logger.warn(error)
+      }
+    }
+  }
+
+  /** Ask the user, once per definition and process, whether to trust each untrusted server of the Agent's project. */
+  private async promptTrust(agent: Agent, signal: AbortSignal): Promise<void> {
+    const id = this.agentWorkspaces.get(agent)
+    const approval = this.ctx.get('approval')
+    const workspace = id === undefined ? undefined : this.ctx.get('workspaceRegistry')?.get(id)
+    if (id === undefined || workspace === undefined || approval === undefined || (agent.session.header.delegationDepth ?? 0) > 0) return
+    const path = projectMcpPath(await findProjectRoot(workspace.path))
+    let servers: Map<string, ProjectMcpServer>
+    try {
+      servers = await readProjectMcp(path)
+    } catch (error) {
+      this.ctx.logger.warn(error)
+      return
+    }
+    for (const [name, server] of servers) {
+      const grants = this.trust().get(id)?.servers ?? {}
+      const key = [id, name, server.hash].join('\0')
+      if (grants[name]?.hash === server.hash || this.asked.has(key)) continue
+      this.asked.add(key)
+      const runs = definitionSummary(server.definition)
+      let outcome: Awaited<ReturnType<typeof approval.request>>
+      try {
+        outcome = await approval.request({
+          agent,
+          toolName: PROJECT_MCP_TRUST_TOOL,
+          reason: `trust project MCP server "${name}" from ${path}: ${runs}`,
+          displayReason: trustDisplayReason(name, path, runs),
+          signal,
+        })
+      } catch (error) {
+        this.asked.delete(key)
+        this.ctx.logger.warn(error)
+        return
+      }
+      if (outcome === 'cancelled') {
+        this.asked.delete(key)
+        return
+      }
+      if (outcome !== 'allowed-once') continue
+      await this.writeTrust(id, current => ({ servers: { ...current.servers, [name]: { hash: server.hash } } }))
+      await this.reconcileProject(id)
+    }
+  }
+
+  private writeTrust(id: WorkspaceId, apply: (current: StoredProjectMcpTrust) => StoredProjectMcpTrust): Promise<void> {
+    return this.write(async () => {
+      const table = this.trust()
+      const next = apply(table.get(id) ?? { servers: {} })
+      if (Object.keys(next.servers).length === 0) await table.delete(id)
+      else await table.put(id, next)
+    })
   }
 
   private liveAgents(): readonly Agent[] {
@@ -495,7 +862,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     return workspace
   }
 
-  private write(op: () => Promise<void>): Promise<void> {
+  private write<T>(op: () => Promise<T>): Promise<T> {
     const run = this.writes.then(op)
     this.writes = run.catch(() => undefined)
     return run
@@ -513,6 +880,10 @@ export default class CapabilityLibrary extends TypertRemoteService {
   private usage(): KvTable<string, StoredUsageDay> {
     return this.requireDomain().table('usage')
   }
+
+  private trust(): KvTable<WorkspaceId, StoredProjectMcpTrust> {
+    return this.requireDomain().table('project_mcp_trust')
+  }
 }
 
 /** Whether one name is acceptable for its kind: a skill name, or an MCP `serverName`. */
@@ -527,6 +898,11 @@ function assertRefs(items: readonly CapabilityRef[]): void {
         `capability-library: "${name}" is not a valid ${kind === 'skill' ? 'skill name' : 'MCP server name'}`, { kind, name })
     }
   }
+}
+
+function unknownProjectServer(workspaceId: WorkspaceId, name: string): RemoteError {
+  return new RemoteError('capability-library/unknown-project-mcp',
+    `capability-library: the project does not define MCP server "${name}"`, { workspaceId, name })
 }
 
 function namesOf(items: readonly CapabilityRef[], kind: CapabilityKind): ReadonlySet<string> {

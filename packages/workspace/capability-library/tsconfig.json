@@ -21,7 +21,9 @@
     { "path": "../../session/working-directory" },
     { "path": "../../skill/skill" },
     { "path": "../../storage/storage-domain" },
+    { "path": "../../interaction/user-approval" },
     { "path": "../../typert/protocol" },
+    { "path": "../../util/brand" },
     { "path": "../workspace" }
   ]
 }

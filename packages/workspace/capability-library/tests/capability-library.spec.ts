@@ -5,10 +5,11 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import AgentRegistry, { agentEvents, type Agent, type PreStepDecision } from '@deepseek-ai/dsh-agent'
-import { createUnpublishedSession, MemorySessionDataService, registerScopedAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, registerScopedAgent, registerTestAgent, scopedAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { ToolCallId, UserMessage } from '@deepseek-ai/dsh-llm'
 import type McpServerManager from '@deepseek-ai/dsh-mcp-manager'
-import type { McpManagedServerEntry } from '@deepseek-ai/dsh-mcp-manager'
+import type { McpManagedServerEntry, McpServerRegistration } from '@deepseek-ai/dsh-mcp-manager'
+import type { ApprovalOutcome, ApprovalService } from '@deepseek-ai/dsh-user-approval'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
@@ -41,6 +42,8 @@ interface World {
   library: CapabilityLibrary
   workspace: Workspace
   root: string
+  /** Servers the library registered with the MCP manager double, by name. */
+  registered: Map<string, McpServerRegistration>
 }
 
 /** A tool that answers with its own name. */
@@ -59,6 +62,9 @@ interface SetupOptions {
   pool?: MemoryMediaPool
   root?: string
   servers?: Record<string, Partial<McpManagedServerEntry>>
+  /** Answers of an approval service double; absent composes no approval service. */
+  approve?: (request: Parameters<ApprovalService['request']>[0]) => Promise<ApprovalOutcome>
+  config?: Partial<ConstructorParameters<typeof CapabilityLibrary>[1]>
 }
 
 async function setup(options: SetupOptions = {}): Promise<World> {
@@ -85,28 +91,49 @@ async function setup(options: SetupOptions = {}): Promise<World> {
   }
   ctx.provide('workspaceRegistry', registry as WorkspaceRegistry)
   const servers = options.servers ?? { github: {}, linear: {} }
-  const manager: Pick<McpServerManager, 'list' | 'entry'> = {
-    list: () => Object.keys(servers).map(name => ({ name, configured: true, status: { state: 'disabled' } })),
+  const registered = new Map<string, McpServerRegistration>()
+  const manager: Pick<McpServerManager, 'list' | 'entry' | 'register'> = {
+    list: () => [
+      ...Object.keys(servers).map(name => ({ name, configured: true, status: { state: 'disabled' as const } })),
+      ...[...registered.keys()].map(name => ({ name, configured: false, status: { state: 'connecting' as const, attempt: 0 } })),
+    ],
+    register: (name, entry) => {
+      if (registered.has(name) || servers[name] !== undefined) throw new Error(`server "${name}" is already configured or registered`)
+      registered.set(name, entry)
+      return () => { registered.delete(name) }
+    },
     entry: name => servers[name] === undefined ? undefined : {
       transport: 'stdio', command: 'npx', args: ['-y', `@example/${name}@1.0.0`], env: {}, cwd: '', url: '', headers: {},
       enabled: true, startupTimeoutMs: 30_000, toolLoading: 'eager', ...servers[name],
     },
   }
   ctx.provide('mcpManager', manager as McpServerManager)
-  await ctx.plugin(CapabilityLibrary, { usageRetentionDays: 30 })
-  return { ctx, library: ctx.capabilityLibrary, workspace, root }
+  if (options.approve !== undefined) ctx.provide('approval', { request: options.approve } as Pick<ApprovalService, 'request'> as ApprovalService)
+  await ctx.plugin(CapabilityLibrary, { usageRetentionDays: 30, projectMcpIdleMs: 0, projectMcpTrustPrompt: true, ...options.config })
+  return { ctx, library: ctx.capabilityLibrary, workspace, root, registered }
 }
 
 let sessionCounter = 0
 
-/** Register a scoped Agent over a fresh Session whose directory is `cwd`. */
-async function agentIn(ctx: Context, cwd: string): Promise<Agent> {
+async function sessionIn(ctx: Context, cwd: string): Promise<Parameters<typeof registerScopedAgent>[1]> {
   sessionCounter += 1
   const id = brandString<SessionId>(`capability-session-${String(sessionCounter)}`)
-  const session = await createUnpublishedSession(ctx, {
+  return createUnpublishedSession(ctx, {
     id, seed: [], header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false },
   })
-  return registerScopedAgent(ctx, session)
+}
+
+/** Register a scoped Agent over a fresh Session whose directory is `cwd`. */
+async function agentIn(ctx: Context, cwd: string): Promise<Agent> {
+  return registerScopedAgent(ctx, await sessionIn(ctx, cwd))
+}
+
+/** Register a scoped Agent with the disposer that ends it. */
+async function endableAgentIn(ctx: Context, cwd: string): Promise<{ agent: Agent; end: () => Promise<void> }> {
+  const agent = await scopedAgent(ctx, await sessionIn(ctx, cwd))
+  const dispose = registerTestAgent(ctx, agent)
+  await dispose
+  return { agent, end: async () => { await dispose() } }
 }
 
 async function preStep(ctx: Context, agent: Agent): Promise<PreStepDecision> {
@@ -335,5 +362,188 @@ describe('item origins', () => {
     await writeFile(join(repo, '.git', 'worktrees', 'wt', 'commondir'), '../..\n')
     await writeFile(join(worktree, '.git'), `gitdir: ${join(repo, '.git', 'worktrees', 'wt')}\n`)
     expect(await skillDirectorySource(worktree)).toEqual({ kind: 'git', root: worktree, url: 'https://example.com/skills.git' })
+  })
+})
+
+const githubServer = { transport: 'stdio', command: 'node', args: ['server.js'], env: { TOKEN: '${credential:REPO_TOKEN}' }, cwd: 'tools' }
+
+async function writeProjectMcpFile(root: string, servers: Record<string, unknown>): Promise<string> {
+  await mkdir(join(root, '.dsh'), { recursive: true })
+  const path = join(root, '.dsh', 'mcp.json')
+  await writeFile(path, JSON.stringify({ version: 1, servers }))
+  return path
+}
+
+describe('project MCP servers', () => {
+  it('lists an untrusted server without starting it, starts it once trusted, and stops it when revoked', async () => {
+    const { ctx, library, workspace, root, registered } = await setup()
+    await writeProjectMcpFile(root, { repo: githubServer })
+    await agentIn(ctx, root)
+    const before = await library.projectMcp({ workspaceId: workspace.id })
+    expect(before).toMatchObject({ projectRoot: root, path: join(root, '.dsh', 'mcp.json'), importable: [] })
+    expect(before.servers).toEqual([{ name: 'repo', definition: githubServer, hash: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) as string, trust: 'untrusted', mounted: false }])
+    expect(registered.size).toBe(0)
+
+    await library.trustProjectMcp({ workspaceId: workspace.id, servers: [{ name: 'repo', hash: before.servers[0]!.hash }] })
+    expect(registered.get('repo')).toEqual({ transport: 'stdio', command: 'node', args: ['server.js'], env: { TOKEN: '${credential:REPO_TOKEN}' }, cwd: join(root, 'tools') })
+    expect((await library.projectMcp({ workspaceId: workspace.id })).servers[0]).toMatchObject({ trust: 'trusted', mounted: true })
+    expect((await library.list({ workspaceId: workspace.id })).items.find(item => item.name === 'repo'))
+      .toMatchObject({ kind: 'mcp', scope: 'project', bundled: false, present: true, source: { kind: 'command', command: 'node' }, effective: true })
+
+    await library.revokeProjectMcp({ workspaceId: workspace.id, names: ['repo'] })
+    expect(registered.size).toBe(0)
+    expect((await library.projectMcp({ workspaceId: workspace.id })).servers[0]).toMatchObject({ trust: 'untrusted', mounted: false })
+  })
+
+  it('refuses a grant for a digest the file no longer holds, and needs trust again after a definition changes', async () => {
+    const { ctx, library, workspace, root, registered } = await setup()
+    await writeProjectMcpFile(root, { repo: githubServer })
+    await agentIn(ctx, root)
+    const { hash } = (await library.projectMcp({ workspaceId: workspace.id })).servers[0]!
+    await library.trustProjectMcp({ workspaceId: workspace.id, servers: [{ name: 'repo', hash }] })
+    await writeProjectMcpFile(root, { repo: { ...githubServer, args: ['other.js'] } })
+    await expect(library.trustProjectMcp({ workspaceId: workspace.id, servers: [{ name: 'repo', hash }] }))
+      .rejects.toMatchObject({ code: 'capability-library/stale-project-mcp', details: { name: 'repo' } })
+    await expect(library.trustProjectMcp({ workspaceId: workspace.id, servers: [{ name: 'absent', hash }] }))
+      .rejects.toMatchObject({ code: 'capability-library/unknown-project-mcp' })
+    await agentIn(ctx, root)
+    expect(registered.size).toBe(0)
+    expect((await library.projectMcp({ workspaceId: workspace.id })).servers[0]).toMatchObject({ trust: 'changed', mounted: false })
+  })
+
+  it('asks through the approval service once per definition and trusts what the user allows', async () => {
+    const answers: ApprovalOutcome[] = ['rejected', 'allowed-once']
+    const approve = vi.fn((_request: Parameters<ApprovalService['request']>[0]) => Promise.resolve(answers.shift() ?? 'rejected'))
+    const { ctx, library, workspace, root, registered } = await setup({ approve })
+    const path = await writeProjectMcpFile(root, { declined: githubServer, accepted: { transport: 'streamable-http', url: 'https://mcp.example.com/mcp' } })
+    const agent = await agentIn(ctx, root)
+    await preStep(ctx, agent)
+    await preStep(ctx, agent)
+    expect(approve).toHaveBeenCalledTimes(2)
+    expect(approve.mock.calls[0]?.[0]).toMatchObject({
+      agent, toolName: 'project-mcp-trust', reason: `trust project MCP server "declined" from ${path}: node server.js`,
+      displayReason: { en: expect.stringContaining('Trust MCP server "declined"') as string, zh: expect.stringContaining('「declined」') as string },
+    })
+    expect([...registered.keys()]).toEqual(['accepted'])
+    expect((await library.projectMcp({ workspaceId: workspace.id })).servers.map(server => server.trust)).toEqual(['untrusted', 'trusted'])
+  })
+
+  it('asks nothing for a subagent Session', async () => {
+    const approve = vi.fn(() => Promise.resolve<ApprovalOutcome>('allowed-once'))
+    const { ctx, root } = await setup({ approve })
+    await writeProjectMcpFile(root, { repo: githubServer })
+    const id = brandString<SessionId>('capability-subagent')
+    const session = await createUnpublishedSession(ctx, {
+      id, seed: [], header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd: root, isSeeded: false, delegationDepth: 1 },
+    })
+    await preStep(ctx, await registerScopedAgent(ctx, session))
+    expect(approve).not.toHaveBeenCalled()
+  })
+
+  it('asks nothing when prompting is off', async () => {
+    const approve = vi.fn(() => Promise.resolve<ApprovalOutcome>('allowed-once'))
+    const { ctx, root, registered } = await setup({ approve, config: { projectMcpTrustPrompt: false } })
+    await writeProjectMcpFile(root, { repo: githubServer })
+    await preStep(ctx, await agentIn(ctx, root))
+    expect(approve).not.toHaveBeenCalled()
+    expect(registered.size).toBe(0)
+  })
+
+  it('hides a running project server from the Agents of other Sessions outside the project', async () => {
+    const { ctx, library, workspace, root } = await setup()
+    await writeProjectMcpFile(root, { repo: githubServer })
+    const inside = await agentIn(ctx, root)
+    const outside = await agentIn(ctx, await tempDir('outside'))
+    const { hash } = (await library.projectMcp({ workspaceId: workspace.id })).servers[0]!
+    await library.trustProjectMcp({ workspaceId: workspace.id, servers: [{ name: 'repo', hash }] })
+    ctx.tools.register(tool('mcp__repo__search'))
+    expect(ctx.tools.getAll(inside).map(entry => entry.name)).toEqual(['mcp__repo__search'])
+    expect(ctx.tools.getAll(outside)).toEqual([])
+    expect(ctx.tools.getAll(await agentIn(ctx, await tempDir('later')))).toEqual([])
+  })
+
+  it('does not start a server that the project switches off or whose name a global server holds', async () => {
+    const { ctx, library, workspace, root, registered } = await setup()
+    await writeProjectMcpFile(root, { repo: githubServer, github: githubServer })
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [mcp('repo')], value: 'off', layer: 'private' })
+    await agentIn(ctx, root)
+    const servers = (await library.projectMcp({ workspaceId: workspace.id })).servers
+    await library.trustProjectMcp({ workspaceId: workspace.id, servers: servers.map(({ name, hash }) => ({ name, hash })) })
+    expect(registered.size).toBe(0)
+    expect((await library.projectMcp({ workspaceId: workspace.id })).servers.find(server => server.name === 'github')).toMatchObject({ conflict: 'global', mounted: false })
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [mcp('repo')], value: 'inherit', layer: 'private' })
+    expect([...registered.keys()]).toEqual(['repo'])
+    // A live Session keeps its set, so its server keeps running until the Session ends or the change applies now.
+    await agentIn(ctx, root)
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [mcp('repo')], value: 'off', layer: 'private' })
+    expect([...registered.keys()]).toEqual(['repo'])
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [mcp('repo')], value: 'off', layer: 'private', applyNow: true })
+    expect(registered.size).toBe(0)
+  })
+
+  it('starts trusted servers only while the project has an Agent and stops them after the idle period', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { ctx, library, workspace, root, registered } = await setup({ config: { projectMcpIdleMs: 60_000 } })
+    await writeProjectMcpFile(root, { repo: githubServer })
+    const { hash } = (await library.projectMcp({ workspaceId: workspace.id })).servers[0]!
+    await library.trustProjectMcp({ workspaceId: workspace.id, servers: [{ name: 'repo', hash }] })
+    expect(registered.size).toBe(0)
+    const first = await endableAgentIn(ctx, root)
+    expect([...registered.keys()]).toEqual(['repo'])
+    await first.end()
+    await vi.advanceTimersByTimeAsync(59_000)
+    expect(registered.size).toBe(1)
+    const second = await endableAgentIn(ctx, root)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(registered.size).toBe(1)
+    await second.end()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(registered.size).toBe(0)
+  })
+
+  it('stops every project server when the library unloads', async () => {
+    const { ctx, library, workspace, root, registered } = await setup()
+    await writeProjectMcpFile(root, { repo: githubServer })
+    await agentIn(ctx, root)
+    const { hash } = (await library.projectMcp({ workspaceId: workspace.id })).servers[0]!
+    await library.trustProjectMcp({ workspaceId: workspace.id, servers: [{ name: 'repo', hash }] })
+    expect(registered.size).toBe(1)
+    ctx.registry.delete(CapabilityLibrary)
+    await vi.waitFor(() => { expect(registered.size).toBe(0) })
+  })
+
+  it('imports convertible servers from .mcp.json untrusted and reports the rest', async () => {
+    const { library, workspace, root } = await setup()
+    await writeProjectMcpFile(root, { kept: githubServer })
+    await writeFile(join(root, '.mcp.json'), JSON.stringify({ mcpServers: {
+      kept: { command: 'other' },
+      local: { command: 'npx', args: ['-y', '@example/local'], env: { MODE: 'dev' } },
+      remote: { type: 'http', url: 'https://mcp.example.com/mcp', headers: { Authorization: 'Bearer ${API_TOKEN}' } },
+      stream: { type: 'sse', url: 'https://mcp.example.com/sse' },
+    } }))
+    expect((await library.projectMcp({ workspaceId: workspace.id })).importable).toEqual(['local', 'remote', 'stream'])
+    expect(await library.importProjectMcp({ workspaceId: workspace.id })).toEqual({
+      imported: ['local'],
+      skipped: [
+        { name: 'kept', reason: `${join(root, '.dsh', 'mcp.json')} already defines it` },
+        { name: 'remote', reason: 'it uses environment variable expansion; replace each ${…} with a ${credential:REF} template' },
+        { name: 'stream', reason: 'the sse transport is not supported; use stdio or http' },
+      ],
+    })
+    expect(JSON.parse(await readFile(join(root, '.dsh', 'mcp.json'), 'utf8'))).toEqual({ version: 1, servers: {
+      kept: githubServer,
+      local: { transport: 'stdio', command: 'npx', args: ['-y', '@example/local'], env: { MODE: 'dev' } },
+    } })
+    expect((await library.projectMcp({ workspaceId: workspace.id })).servers.map(server => [server.name, server.trust]))
+      .toEqual([['kept', 'untrusted'], ['local', 'untrusted']])
+  })
+
+  it('refuses an invalid project MCP file with its path', async () => {
+    const { library, workspace, root } = await setup()
+    const path = await writeProjectMcpFile(root, { repo: { transport: 'stdio', command: 'node', env: { HOME: '${HOME}' } } })
+    await expect(library.projectMcp({ workspaceId: workspace.id }))
+      .rejects.toMatchObject({ code: 'capability-library/invalid-project-mcp', details: { path, reason: 'servers.repo.env.HOME: only ${credential:REF} templates are accepted' } })
+    await writeProjectMcpFile(root, { 'bad name': githubServer })
+    await expect(library.list({ workspaceId: workspace.id })).rejects.toMatchObject({ code: 'capability-library/invalid-project-mcp' })
   })
 })
