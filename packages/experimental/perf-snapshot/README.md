@@ -24,7 +24,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-The Web composition mounts this plugin as the `perf-snapshot` row; switch it off on the Plugins page to stop sampling.
+The Web composition carries this plugin as the `perf-snapshot` row, switched off; switch it on from the Plugins page to start sampling and to make `/perf-snapshot` available.
 
 ### Snapshots
 
