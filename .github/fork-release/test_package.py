@@ -82,16 +82,20 @@ class DesktopPackageTests(unittest.TestCase):
                 shell.mkdir()
                 (shell / "fixture").write_text("shell")
 
+        calls = []
         alignment = {"commit": "a" * 40, "manifests": ["packages/preset/prompt-presets/package.json"]}
         with patch.object(package, "run", side_effect=prepare) as builder, \
-                patch.object(package.subprocess, "check_output", return_value=json.dumps(alignment)) as verify, \
+                patch.object(package.subprocess, "check_output",
+                             side_effect=lambda *_, **__: calls.append("verify") or json.dumps(alignment)) as verify, \
                 patch.object(package.runtime_pack, "electron_version", return_value="44.0.0"), \
                 patch.object(package.runtime_pack, "shell_key", return_value="shell-key") as key, \
-                patch.object(package.runtime_pack, "build_pack") as pack:
+                patch.object(package.runtime_pack, "build_pack", side_effect=lambda *_: calls.append("pack")) as pack:
             package.desktop("mac-arm64", {"version": "1.2.3"}, self.output, "pnpm")
         resources = package.MAC_BUILD / "unsigned-artifacts/mac-arm64/DeepSeek Harness.app/Contents/Resources"
         self.assertEqual(key.call_args.args, (resources, "44.0.0"))
         self.assertEqual(pack.call_args.args, (resources, "mac-arm64", "1.2.3", "shell-key", self.output))
+        # The checkout check rejects untracked files, so the pack must not exist yet when it runs.
+        self.assertLess(calls.index("verify"), calls.index("pack"))
         self.assertIn("--dir", builder.call_args_list[0].args)
         self.assertEqual(verify.call_args.args[0][-1], "--verify-checkout")
         archive = (self.output / package.MAC_INPUT).resolve()
