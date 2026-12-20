@@ -2,17 +2,19 @@ import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import type { Context } from '@deepseek-ai/cordis'
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconCloseOutlineRegular,
   FileTypeIcon, fileSizeText, IconEditOutlineRegular, InlineEditor, IconQueueOutlineRegular, IconSendOutlineRegular,
-  IconTrashOutlineRegular, Tooltip,
+  IconSaveOutlineRegular, IconTrashOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { QueueAction } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { UserTextFacts } from '../index.ts'
+import type { ComposerRecall } from '../contract/input.ts'
 import { NS } from '../locales.ts'
 import css from './QueueDock.module.css'
 
@@ -38,6 +40,16 @@ export interface QueueDockInjected {
    * @returns false when the composer refused it: it is sending a message, or the Session was released.
    */
   appendToDraft: (text: string) => boolean
+  hooks: {
+    /** The Session composer's revision in progress and drafts set aside for a recalled message. */
+    recall: ObservableSnapshot<ComposerRecall>
+  }
+  /** Move one set-aside draft back into the composer. @returns false while the composer is sending. */
+  restoreSetAside: (id: number) => boolean
+  /** Drop one set-aside draft. */
+  discardSetAside: (id: number) => void
+  /** End the revision in progress and clear the composer. */
+  cancelRevision: () => void
 }
 
 /**
@@ -100,7 +112,7 @@ function QueueThumb({ attachment, loadImage, label }: {
 }
 
 /** Full props of a dock entry: InputZone owner share + session standard kit + global seat + the locale seat. */
-export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & QueueDockInjected & PropsLocale<'conversation'>
+export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & InjectFace<QueueDockInjected> & PropsLocale<'conversation'>
   & PropsRenderFactories
 
 /**
@@ -109,8 +121,11 @@ export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & QueueDock
  * show sending status and disabled actions until their Host queue rows arrive.
  */
 export function QueueDock({
-  useSession, useProjection, updateQueue, notify, loadImage, appendToDraft, renderFactorySlot, t,
+  useSession, useProjection, updateQueue, notify, loadImage, appendToDraft, useRecall, restoreSetAside, discardSetAside,
+  cancelRevision, renderFactorySlot, t,
 }: QueueDockProps) {
+  const setAside = useRecall(state => state.setAside)
+  const revising = useRecall(state => state.revising)
   const inbox = useProjection('inbox') as unknown as InboxState | undefined
   const pendingSubmissions = useSession(s => s.pendingSubmissions)
   const queue = useMemo(() => {
@@ -128,7 +143,7 @@ export function QueueDock({
       submission.placement === 'queued' && !admitted.has(submission.requestId)
     ))
   }, [pendingSubmissions, queue])
-  const rowCount = queue.length + pendingQueue.length
+  const rowCount = queue.length + pendingQueue.length + setAside.length
   const running = useSession(s => s.running)
   const queueMutable = useSession(s => s.subagent === null || s.subagent.address.mode === 'continuable')
   const [editing, setEditing] = useState<{ id: MessageId; text: string; original: string } | null>(null)
@@ -182,7 +197,7 @@ export function QueueDock({
   // Control clicks discard the reply, so the click handler itself returns nothing.
   const commitEdit = useCallback((): void => { void saveEdit() }, [saveEdit])
 
-  if (rowCount === 0) return null
+  if (rowCount === 0 && revising === null) return null
 
   const interactionActive = queueMutable && (editing !== null || busy !== null)
   const expanded = !collapsed || interactionActive
@@ -191,6 +206,24 @@ export function QueueDock({
   return (
     <div className={css.dock} data-queue-dock="">
       <div className={css.panel}>
+        {revising !== null && (
+          <div className={css.row} data-message-revision="" role="status">
+            <span className={css.lead} aria-hidden><IconEditOutlineRegular /></span>
+            <span className={css.preview} title={t('revision.hint')}>{t('revision.banner')}</span>
+            <div className={css.actions}>
+              <Tooltip portal label={t('revision.cancel')} side="bottom" delayMs={500}>
+                <button
+                  type="button"
+                  className={css.action}
+                  aria-label={t('revision.cancel')}
+                  onClick={cancelRevision}
+                >
+                  <IconCloseOutlineRegular size={14} />
+                </button>
+              </Tooltip>
+            </div>
+          </div>
+        )}
         {rowCount > 1 && (
           <button
             type="button"
@@ -210,7 +243,7 @@ export function QueueDock({
             </span>
           </button>
         )}
-        <ul id={listId} className={css.list} hidden={!listVisible}>
+        <ul id={listId} className={css.list} hidden={!listVisible || rowCount === 0}>
           {listVisible && queue.map((row) => {
             const attachments = queueAttachments(row.content)
             const text = textOf(row.content)
@@ -407,6 +440,39 @@ export function QueueDock({
               </li>
             )
           })}
+          {listVisible && setAside.map(entry => (
+            <li key={`set-aside:${entry.id}`} className={css.row} data-set-aside-draft="">
+              <span className={css.lead} aria-hidden><IconSaveOutlineRegular /></span>
+              <span className={css.preview}>{renderFactorySlot('conversation.user.text', {
+                text: entry.draft.text,
+                facts: QUEUE_TEXT_FACTS,
+                interactive: false, ellipsis: true,
+              })}</span>
+              <span className={css.status}>{t('setAside.label')}</span>
+              <div className={css.actions}>
+                <Tooltip portal label={t('setAside.restore')} side="bottom" delayMs={500}>
+                  <button
+                    type="button"
+                    className={css.action}
+                    aria-label={t('setAside.restore')}
+                    onClick={() => { if (!restoreSetAside(entry.id)) notify('error', t('setAside.restoreFailed')) }}
+                  >
+                    <IconEditOutlineRegular size={14} />
+                  </button>
+                </Tooltip>
+                <Tooltip portal label={t('setAside.discard')} side="bottom" delayMs={500}>
+                  <button
+                    type="button"
+                    className={css.action}
+                    aria-label={t('setAside.discard')}
+                    onClick={() => { discardSetAside(entry.id) }}
+                  >
+                    <IconTrashOutlineRegular size={14} />
+                  </button>
+                </Tooltip>
+              </div>
+            </li>
+          ))}
         </ul>
       </div>
     </div>
@@ -432,6 +498,10 @@ export const queueDockEntry = {
           updateQueue: (itemId, action) => conversation.updateQueue(itemId, action),
           notify: (level, text) => { conversation.input.for(actx).notify(level, text) },
           loadImage: attachment => ctx.uiConversation.imageUrl(sessionId, attachment),
+          hooks: { recall: conversation.input.for(actx).recall },
+          restoreSetAside: id => conversation.input.for(actx).restoreSetAside(id),
+          discardSetAside: (id) => { conversation.input.for(actx).discardSetAside(id) },
+          cancelRevision: () => { conversation.input.for(actx).cancelRevision() },
           appendToDraft: (text) => {
             const binding = ctx.sessions.binding(sessionId)
             return binding !== undefined

@@ -117,6 +117,14 @@ export interface ISession {
    */
   updateQueue(itemId: MessageId, action: QueueAction): Promise<RemoteResult<{ accepted: true }>>
   /**
+   * Revise one sent human message. The Host keeps the message and steers with a
+   * notice carrying the edit time and the change; an idle Session starts a turn for it.
+   * @param messageId - durable identity of a human message on the current history.
+   * @param text - complete revised text.
+   * @returns acceptance, or `session/edit-invalid` and other business/transport errors.
+   */
+  editMessage(messageId: MessageId, text: string): Promise<RemoteResult<{ accepted: true }>>
+  /**
    * Cancel the running turn. Pending queued work remains and resumes in FIFO
    * order after the Host reaches cancellation quiescence.
    * @returns acceptance, or the business error.

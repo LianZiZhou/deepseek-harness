@@ -12,7 +12,10 @@ import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { ArbitrateKey, ArbitrateOutcome, DraftQuote, Occurrence, ReferenceInsert, TokenSpan } from './draft-editor.ts'
+import type { MessageId } from '@deepseek-ai/dsh-llm/types'
+import type {
+  ArbitrateKey, ArbitrateOutcome, DraftQuote, DraftSnapshot, Occurrence, ReferenceInsert, TokenSpan,
+} from './draft-editor.ts'
 import type { InputSubmitMode, MessageSubmission } from './composer-submission.ts'
 
 /** Attachment payload passed to a claimed command submission. */
@@ -235,6 +238,48 @@ export interface SessionInput extends InputTarget {
   focus(): void
   /** Input state store (InputZone currency + decorations read here). */
   readonly state: SnapshotStore<InputState>
+  /** Revision in progress and drafts set aside; lives as long as the Session's composer and is not persisted. */
+  readonly recall: ObservableSnapshot<ComposerRecall>
+  /**
+   * Put text back into the composer. A nonblank draft already there moves to
+   * {@link recall}'s set-aside list instead of being replaced.
+   * @param text - text to edit.
+   * @param revising - sent message that sending the draft revises; omitted, the draft sends as a new message.
+   * @returns false after disposal or while a submission holds the draft.
+   */
+  recallDraft(text: string, revising?: MessageRevisionTarget): boolean
+  /**
+   * Move one set-aside draft back into the composer, setting aside a nonblank current draft in its place.
+   * @param id - set-aside draft identity.
+   * @returns false when the id is unknown, after disposal, or while a submission holds the draft.
+   */
+  restoreSetAside(id: number): boolean
+  /** Drop one set-aside draft. @param id - set-aside draft identity. */
+  discardSetAside(id: number): void
+  /** End the revision in progress and clear the composer; set-aside drafts stay. */
+  cancelRevision(): void
+}
+
+/** A sent human message whose revision the composer holds; sending the draft revises that message. */
+export interface MessageRevisionTarget {
+  /** Durable identity of the sent message. */
+  readonly messageId: MessageId
+  /** Message text when the revision began; sending the same text is refused. */
+  readonly original: string
+}
+
+/** One draft set aside in the queue strip; it is never sent until the user restores it. */
+export interface SetAsideDraft {
+  /** Shell-local identity, unique within one Session's composer. */
+  readonly id: number
+  /** The draft document as it left the composer. */
+  readonly draft: DraftSnapshot
+}
+
+/** Composer recall state: a revision in progress and the drafts set aside for it, oldest first. */
+export interface ComposerRecall {
+  readonly revising: MessageRevisionTarget | null
+  readonly setAside: readonly SetAsideDraft[]
 }
 
 /** Session-addressed access to the per-session input facade. */

@@ -390,6 +390,11 @@ export type ChatFlowDataInjected = Pick<ChatViewInjected, 'keyedHooks'> & {
     /** Client connection lifecycle; the running clock pauses while it is not connected. */
     connectionState: ConnectionStateSource
   }
+  /**
+   * Take one steering message out of the inbox before the running turn admits
+   * it and put its text back into the composer; a failure surfaces as a composer notice.
+   */
+  withdrawSteering: (itemId: MessageId, text: string) => void
 }
 
 /** Ordered rows and reconciled local echoes rendered inside one Chat viewport. */

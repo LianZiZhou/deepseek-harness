@@ -152,6 +152,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'session/attachment-invalid': { readonly reason: string }
     'session/queue-item-not-found': { readonly itemId: MessageId }
     'session/steer-unavailable': { readonly itemId: MessageId }
+    /** The edited message is not a human message on the current history, or the revision equals its text. */
+    'session/edit-invalid': { readonly messageId: MessageId; readonly reason: 'not-found' | 'unchanged' | 'empty' }
     'session/title-invalid': { readonly sessionId: SessionId }
     'session/fork-unavailable': { readonly sessionId: SessionId }
     'session/resume-unavailable': { readonly sessionId: SessionId; readonly reason: string }
@@ -454,6 +456,24 @@ export interface SessionUpdateQueueRequest {
 
 /** Receipt after one pending queue mutation commits. */
 export interface SessionUpdateQueueValue {
+  readonly accepted: true
+}
+
+/**
+ * Revision of one already-sent human message. The Host keeps the original
+ * message in history and injects a `message-edit` notice that tells the model
+ * when the message changed and how.
+ */
+export interface SessionEditMessageRequest {
+  readonly sessionId: SessionId
+  /** Durable identity of a human message on the Session's current history. */
+  readonly messageId: MessageId
+  /** Complete revised text; it replaces the message's text blocks and keeps its attachments. */
+  readonly text: string
+}
+
+/** Receipt after the revision notice enters the Agent inbox as steering. */
+export interface SessionEditMessageValue {
   readonly accepted: true
 }
 
