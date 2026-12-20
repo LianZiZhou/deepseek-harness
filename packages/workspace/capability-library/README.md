@@ -101,9 +101,10 @@ A trusted server registers with the MCP manager under its name while the project
 
 | Method | Remote | Effect |
 |---|---|---|
-| `list({ workspaceId?, days? })` | yes | Every Skill the registry reports for the project's directory, every MCP manager server, and every item only stored settings name, with origin, scope, `bundled`, `present`, library-wide switch, overrides by layer, effective state, and call counts |
+| `list({ workspaceId?, days? })` | yes | Every Skill the registry reports for the project's directory, every MCP manager server, and every item only stored settings name, with origin, scope, `bundled`, `removable`, `present`, library-wide switch, overrides by layer, effective state, and call counts |
 | `setGlobalEnabled({ items, enabled, applyNow? })` | yes | Set the library-wide switch of several items |
 | `setProjectOverride({ workspaceId, items, value, layer, applyNow? })` | yes | Write `on`, `off`, or `inherit` for several items in the `private` or `shared` layer of one project |
+| `removeSkills({ names, workspaceId? })` | yes | Delete the directories of user-installed Skills, those the listing marks `removable`, and clear their library-wide switch; a missing, bundled, or refused Skill is reported per name |
 | `callCounts({ days? })` | yes | Calls per item over the last `days` UTC days, today included; default 7 |
 | `projectMcp({ workspaceId })` | yes | The project's `.dsh/mcp.json` servers with definition, digest, trust, running state, and conflict, and the `.mcp.json` names an import can add |
 | `trustProjectMcp({ workspaceId, servers })` | yes | Trust each named server at the digest the user reviewed, then start those the project's Sessions can use |

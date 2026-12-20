@@ -101,9 +101,10 @@ kind: "package-reference"
 
 | 方法 | Remote | 作用 |
 |---|---|---|
-| `list({ workspaceId?, days? })` | 是 | 注册表为项目目录报告的每个 Skill、MCP 管理器中的每个服务器，以及仅存储设置中提及的每一项，附带来源、范围、`bundled`、`present`、库级开关、各层覆盖、生效状态和调用次数 |
+| `list({ workspaceId?, days? })` | 是 | 注册表为项目目录报告的每个 Skill、MCP 管理器中的每个服务器，以及仅存储设置中提及的每一项，附带来源、范围、`bundled`、`removable`、`present`、库级开关、各层覆盖、生效状态和调用次数 |
 | `setGlobalEnabled({ items, enabled, applyNow? })` | 是 | 设置多个项的库级开关 |
 | `setProjectOverride({ workspaceId, items, value, layer, applyNow? })` | 是 | 在一个项目的 `private` 或 `shared` 层中为多个项写入 `on`、`off` 或 `inherit` |
+| `removeSkills({ names, workspaceId? })` | 是 | 删除用户安装的 Skill（列表标为 `removable` 的项）的目录并清除其库级开关；不存在、内置或被文件系统拒绝的 Skill 按名称报告 |
 | `callCounts({ days? })` | 是 | 最近 `days` 个 UTC 日（含今天）每项的调用次数；默认 7 |
 | `projectMcp({ workspaceId })` | 是 | 项目 `.dsh/mcp.json` 中的服务器及其定义、摘要、信任、运行状态和冲突，以及导入可加入的 `.mcp.json` 名称 |
 | `trustProjectMcp({ workspaceId, servers })` | 是 | 按用户审阅过的摘要信任每个指定服务器，然后启动项目会话可用的服务器 |

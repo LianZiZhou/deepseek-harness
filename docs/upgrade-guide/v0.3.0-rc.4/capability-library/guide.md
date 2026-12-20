@@ -13,6 +13,8 @@ Before, every discovered Skill and every connected MCP server's tools reached ev
 
 The Web and Desktop profiles now mount the [capability library](../../../../packages/workspace/capability-library/README.md) as the `capability-library` row of `dsh-web-app`. Each Skill and MCP server has a library-wide switch, and each Workspace can override it in a private layer stored in DSH home or in a shared layer at `<projectRoot>/.dsh/capabilities.json`. A Session excludes an item that the layers switch off: the skill tool omits the Skill, and each Agent's tool list omits the server's `mcp__<serverName>__` tools. Until someone switches an item off, every Session sees the same Skills and tools as before.
 
+The Plugins page's Installed sidebar gains a **Skills and MCP** section that lists, filters, and bulk-switches these items. Its **Remove** deletes the folders of Skills in `~/.dsh/skills`, `~/.agents/skills`, and a project's `.dsh/skills` or `.agents/skills` from disk through the new `capabilityLibrary.removeSkills` method; bundled and plugin-provided Skills cannot be removed.
+
 `ctx.tools.restrict()` accepts `denyPrefixes`, and its error for an empty filter now names that field. `ctx.mcpManager.entry(name)` reads one server entry.
 
 Affected: users of the Web and Desktop profiles, teams whose repositories may now contain `.dsh/capabilities.json`, and profiles that compose their own rows.

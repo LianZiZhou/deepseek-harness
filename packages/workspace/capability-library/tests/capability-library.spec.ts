@@ -220,11 +220,42 @@ describe('capability library', () => {
     const listed = await library.list({ workspaceId: workspace.id })
     expect(listed).toMatchObject({ workspaceId: workspace.id, projectRoot: root })
     expect(listed.items).toEqual([
-      { kind: 'mcp', name: 'github', source: { kind: 'npm', package: '@example/github' }, scope: 'global', bundled: false, present: true, globalEnabled: true, overrides: { shared: 'off' }, effective: false, calls: 0 },
-      { kind: 'mcp', name: 'remote', source: { kind: 'url', url: 'https://mcp.example.com' }, scope: 'global', bundled: false, present: true, globalEnabled: true, overrides: {}, effective: true, calls: 0 },
-      { kind: 'skill', name: 'runtime-skill', description: 'Runtime skill', source: { kind: 'provider', provider: 'runtime' }, scope: 'global', bundled: true, present: true, globalEnabled: true, overrides: {}, effective: true, calls: 0 },
+      { kind: 'mcp', name: 'github', source: { kind: 'npm', package: '@example/github' }, scope: 'global', bundled: false, removable: false, present: true, globalEnabled: true, overrides: { shared: 'off' }, effective: false, calls: 0 },
+      { kind: 'mcp', name: 'remote', source: { kind: 'url', url: 'https://mcp.example.com' }, scope: 'global', bundled: false, removable: false, present: true, globalEnabled: true, overrides: {}, effective: true, calls: 0 },
+      { kind: 'skill', name: 'runtime-skill', description: 'Runtime skill', source: { kind: 'provider', provider: 'runtime' }, scope: 'global', bundled: true, removable: false, present: true, globalEnabled: true, overrides: {}, effective: true, calls: 0 },
     ])
     await expect(library.list({ days: 31 })).rejects.toMatchObject({ code: 'capability-library/invalid-days', details: { days: 31, max: 30 } })
+  })
+
+  it('deletes user-installed Skill directories and refuses bundled and missing Skills', async () => {
+    const { ctx, library } = await setup()
+    const home = await tempDir('home')
+    const root = join(home, '.dsh', 'skills')
+    const candidate = async (name: string, source: string) => {
+      const directory = join(root, name)
+      await mkdir(directory, { recursive: true })
+      await writeFile(join(directory, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name}\n---\nbody\n`)
+      return {
+        name, description: name, invocation: { modelInvocable: true, userInvocable: true }, source, provider: 'disk',
+        rank: 100, locator: directory, path: join(directory, 'SKILL.md'), resourceBase: { kind: 'directory' as const, path: directory },
+      }
+    }
+    const candidates = [await candidate('mine', 'user-dsh'), await candidate('shipped', 'bundled')]
+    ctx.skills.registerProvider(() => ({ name: 'disk', list: () => Promise.resolve(candidates), get: () => Promise.resolve(undefined) }))
+    await library.setGlobalEnabled({ items: [skill('mine')], enabled: false })
+    const before = await library.list({})
+    expect(before.items.filter(item => item.kind === 'skill').map(item => [item.name, item.removable])).toEqual([['mine', true], ['shipped', false]])
+
+    await expect(library.removeSkills({ names: ['mine', 'shipped', 'absent', 'mine'] })).resolves.toEqual({
+      removed: ['mine'],
+      failures: [{ name: 'shipped', reason: 'not-removable' }, { name: 'absent', reason: 'missing' }],
+    })
+    await expect(readFile(join(root, 'mine', 'SKILL.md'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(readFile(join(root, 'shipped', 'SKILL.md'), 'utf8')).resolves.toContain('shipped')
+    const after = await library.list({})
+    expect(after.items.filter(item => item.kind === 'skill').map(item => item.name)).toEqual(['shipped'])
+    await expect(library.removeSkills({ names: ['mine'] })).resolves.toEqual({ removed: [], failures: [{ name: 'mine', reason: 'missing' }] })
+    await expect(library.removeSkills({ names: ['Not A Name'] })).rejects.toMatchObject({ code: 'capability-library/invalid-name' })
   })
 
   it('counts skill loads and MCP tool calls by UTC day and sums the requested window', async () => {
