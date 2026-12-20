@@ -1,5 +1,5 @@
 ---
-description: "在 Web 中选择 Agent preset 和新任务默认值，查看各模式的说明与声明的配置。创建与修改引导至创造模式。"
+description: "在 Web 中选择 Agent preset 和新任务默认值，查看各模式的说明与声明的配置。创建与修改引导至创造模式。选择并编辑场景套装。"
 kind: "package-reference"
 ---
 
@@ -9,11 +9,12 @@ kind: "package-reference"
 
 ## 概述
 
-在 Web 中选择 Agent preset 和新任务默认值，查看各模式的说明与声明的配置。创建与修改引导至创造模式。
+在 Web 中选择 Agent preset 和新任务默认值，查看各模式的说明与声明的配置。创建与修改引导至创造模式。选择并编辑场景套装。
 
 ## 目录
 
 - [使用此包](#use-this-package)
+- [场景套装](#scenario-kits)
 - [理解实现](#understand-the-implementation)
 - [延伸阅读](#further-exploration)
 - [模型体验](#model-experience)
@@ -46,6 +47,15 @@ kind: "package-reference"
 在桌面端，模式选择器中的直接选择切换到另一个内置 preset 时，可选的[产品埋点](../product-analytics/README.zh.md)服务会收到 `agent_preset_switch`：未绑定 Session 的选择在暂存给下一个 Session 时计入，已绑定 Session 的选择在 Host 应用后计入。事件携带按 preset id 映射的来源与目标类别（`cordis` 记为 `creator`；`chat`、`ptc`、`minimal`、`standard` 保持原 id；其他 id 记为 `other`），以及选择时已知的代码工作工具设置。选择自定义目标、被拒绝的选择、Host 最终落在其他 preset 的选择、默认值修改及其空白 Session 同步均不报告；来源模式或代码工作工具设置未知时做出的选择同样不报告。不采集自定义 preset 的 id 和名称。
 
 并列预设的说明从标题下方相同距离开始。较短说明将剩余空间留在下方，卡片页尾保持对齐，不将说明单独垂直居中。
+
+<a id="scenario-kits"></a>
+## 场景套装
+
+当 Host 提供[场景套装](../../preset/scenario-kits/README.zh.md)时，新任务页面在提示词模板切换器之前显示套装选择器，设置在 Agent 预设与提示词模板之间显示 **场景套装** 页面。没有 `scenarioKits` Remote 时两者都不出现。
+
+选择器只在已存储至少一个套装的空白任务上显示。它显示任务记录的套装；Host 在创建时应用了项目默认套装时即为该套装。选择套装会立即应用到该任务；**不使用套装** 会清除它。引用了本部署未提供的模式、提示词模板、Skill 或 MCP 服务器的套装会列出但不能选择，其行会说明缺少的内容。任务的工作目录位于某个工作区时，菜单底部可将所选套装设为本配置的项目默认，或写入项目的 `.dsh/scenario-kit.json` 共享，也可清除当前默认。应用被拒绝时会以 Toast 显示 Host 给出的原因。
+
+页面列出每个套装的图标、内置或自定义来源、父套装，以及合并后的模式、提示词模板、Skill 列表与 MCP 服务器列表；有缺失引用的套装会在卡片上注明。**新建套装** 与 **编辑** 打开编辑器，可设置 ID、名称、描述、图标、父套装、模式、按勾选顺序排列的提示词模板，以及 Skill 与 MCP 服务器列表；每个列表可设为不设列表、**追加到项目** 或 **仅限这些**，每行一个名称。保存时会回传页面读取的命名空间修订号。自定义套装确认后可删除。**导出** 以 YAML 下载一个套装及其祖先，**全部导出** 下载所有套装，**导入** 接受粘贴的 YAML 并可选择替换，随后显示已导入、已跳过或缺少引用的套装。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现
@@ -81,6 +91,7 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- 套装编辑器以手动输入的文本接收 Skill 名称与 MCP `serverName`；它不提供来自能力库的选择器，拼错的名称会在保存后显示为缺失引用。
 - Web 不创建也不编辑 preset：配置查看器是只读的；通过创造模式安装的 bundle 声明新 preset，或按行 id 覆盖内置 preset，覆盖会替换整个子插件列表。
 
 <a id="dev-note"></a>

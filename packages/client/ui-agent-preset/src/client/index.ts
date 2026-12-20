@@ -36,11 +36,20 @@ import { AgentPresetSectionController } from './section-store.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type AgentPresetSettingsKey } from './locales.ts'
 import { AGENT_PRESET_SETTINGS_NS, AgentPresetSettingsController } from './settings-store.ts'
 import { analyticsMode } from './analytics.ts'
+import { KitSeat } from './KitSeat.tsx'
+import type { KitSeatInjected } from './KitSeat.tsx'
+import { KitSection } from './KitSection.tsx'
+import type { KitSectionInjected } from './KitSection.tsx'
+import { KitSeatController, KitSectionController } from './kit-store.ts'
+import * as kitLocales from './kit-locales.ts'
+import type { ScenarioKitKey } from './kit-locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Agent-preset surface copy. */
     'settings.agentPreset': AgentPresetSettingsKey
+    /** Scenario-kit picker and settings page copy. */
+    'settings.scenarioKit': ScenarioKitKey
   }
 }
 
@@ -49,6 +58,9 @@ export type { AgentPresetLabelInjected, AgentPresetLabelProps } from './AgentPre
 export type { AgentPresetSeatInjected, AgentPresetSeatProps } from './AgentPresetSeat.tsx'
 export type { AgentPresetSectionInjected, AgentPresetSectionProps } from './AgentPresetSection.tsx'
 export type { AgentPresetSeatState } from './seat-store.ts'
+export type { KitSeatInjected, KitSeatProps } from './KitSeat.tsx'
+export type { KitSectionInjected, KitSectionProps } from './KitSection.tsx'
+export type { KitDraft, KitDraftBlocker, KitImportDraft, KitListDraft, KitOption, KitSeatState, KitSectionState } from './kit-store.ts'
 export type { AgentPresetSectionState, PresetView } from './section-store.ts'
 export type { AgentPresetOption, AgentPresetSettingsState } from './settings-store.ts'
 export { AGENT_PRESET_SETTINGS_NS, writeDefaultPreset } from './settings-store.ts'
@@ -302,4 +314,107 @@ export function apply(ctx: ClientContext): void {
     locale: 'settings.agentPreset',
     inject: sectionInjected,
   }, AgentPresetSection))
+
+  applyScenarioKits(ctx)
+}
+
+/** The settings namespace whose commits move both kit surfaces. */
+const SCENARIO_KIT_SETTINGS_NS = 'scenario-kits'
+
+/**
+ * Mount the kit picker and the Scenario kits page while the Host serves kits.
+ * @param ctx - the browser plugin context.
+ */
+function applyScenarioKits(ctx: ClientContext): void {
+  const { zh, en, ja, es, fr, de, ru, pt } = kitLocales
+  ctx.effect(() => ctx.locale.register('settings.scenarioKit', { zh, en, ja, es, fr, de, ru, pt }), 'ui-agent-preset: kit dictionaries')
+
+  ctx.inject(['remote.scenarioKits'], (kits: ClientContext) => {
+    const section = new KitSectionController(kits)
+    const seats = new WeakMapWithValues<SessionBinding, KitSeatController>()
+
+    kits.effect(() => {
+      const refresh = (): void => {
+        if (section.store.getSnapshot().status !== 'idle') void section.load()
+        for (const seat of seats.values) void seat.load()
+      }
+      const disposers = [
+        kits.remote.$on('scenario-kit/changed', refresh),
+        kits.remote.$on('settings/document-updated', (ns) => { if (ns === SCENARIO_KIT_SETTINGS_NS) refresh() }),
+        kits.on('connection/reset', refresh),
+      ]
+      return () => { for (const dispose of disposers) dispose() }
+    }, 'ui-agent-preset: kit roster refresh')
+
+    const download = async (ids: readonly string[]): Promise<void> => {
+      const yaml = await section.exportYaml(ids)
+      if (yaml === undefined) return
+      const url = URL.createObjectURL(new Blob([yaml], { type: 'application/yaml' }))
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = ids.length === 1 ? `${ids[0] ?? 'kits'}.kit.yaml` : 'scenario-kits.yaml'
+      anchor.click()
+      URL.revokeObjectURL(url)
+    }
+
+    const sectionInjected = (): KitSectionInjected => ({
+      hooks: { kitSection: section.store },
+      load: () => section.load(),
+      beginCreate: () => { section.beginCreate() },
+      edit: (kit) => { section.edit(kit) },
+      patch: (patch) => { section.patch(patch) },
+      cancelEdit: () => { section.cancel() },
+      blocker: () => section.blocker(),
+      save: () => section.save(),
+      confirmDelete: (kit) => { section.confirmDelete(kit) },
+      remove: () => section.remove(),
+      download,
+      beginImport: () => { section.beginImport() },
+      patchImport: (patch) => { section.patchImport(patch) },
+      runImport: () => section.runImport(),
+      closeImport: () => { section.closeImport() },
+    })
+
+    // Between Agent presets (20) and Prompt templates (22): a kit bundles both.
+    kits.slots.inject('settings.section', () => kits.slots.register({
+      name: 'settings.section',
+      id: 'scenario-kits',
+      order: 21,
+      label: () => kits.locale.bind('settings.scenarioKit')('nav'),
+      locale: 'settings.scenarioKit',
+      inject: sectionInjected,
+    }, KitSection))
+
+    kits.inject(['slots', 'conversation', 'sessions'], (scope: ClientContext) => {
+      const unboundSeat = new KitSeatController(scope, () => undefined)
+      const seatFor = (binding: SessionBinding): KitSeatController => {
+        let seat = seats.get(binding)
+        if (seat !== undefined) return seat
+        seat = new KitSeatController(scope, () =>
+          scope.sessions.binding(binding.sessionId) === binding ? binding.sessionId : undefined)
+        seats.set(binding, seat)
+        binding.ctx.effect(() => () => { seats.delete(binding) }, 'ui-agent-preset: kit Provider binding')
+        return seat
+      }
+      const seatInjected = (sessionId: SessionId | undefined): KitSeatInjected => {
+        const binding = sessionId === undefined ? undefined : scope.sessions.binding(sessionId)
+        const seat = binding === undefined ? unboundSeat : seatFor(binding)
+        return {
+          hooks: { kitSeat: seat.store },
+          load: () => seat.load(),
+          select: kit => seat.select(kit),
+          setDefault: (kit, layer) => seat.setDefault(kit, layer),
+          clearError: () => { seat.clearError() },
+        }
+      }
+      return scope.slots.inject('conversation.hero.controls', () => scope.slots.register({
+        name: 'conversation.hero.controls',
+        id: 'scenario-kit',
+        // Before the prompt-template switcher (10): a kit chooses the templates that switcher then shows.
+        order: 5,
+        locale: 'settings.scenarioKit',
+        inject: seatInjected,
+      }, KitSeat))
+    })
+  })
 }

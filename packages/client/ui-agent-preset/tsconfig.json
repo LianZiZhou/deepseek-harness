@@ -60,6 +60,9 @@
       "path": "../../preset/agent-preset-registry"
     },
     {
+      "path": "../../preset/scenario-kits"
+    },
+    {
       "path": "../../core/session"
     },
     {

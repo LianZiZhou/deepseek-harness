@@ -4963,6 +4963,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-workspace':
         specifier: workspace:*
         version: link:../ui-workspace
+      '@deepseek-ai/dsh-scenario-kits':
+        specifier: workspace:*
+        version: link:../../preset/scenario-kits
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../core/session

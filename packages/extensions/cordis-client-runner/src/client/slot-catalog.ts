@@ -1698,6 +1698,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'factory \'conversation.content\' (client-ui-conversation), so it exists while that definition is registered',
     occupants: [
+      'client-ui-agent-preset KitSeat id \'scenario-kit\'',
       'client-ui-prompt-preset PromptPresetSeat id \'prompt-preset\'',
     ],
     replaceRisk: 'none',
@@ -6355,6 +6356,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-remote-connection RemoteConnectionSettings id \'remote-connection\'',
       'client-ui-agent-preset AgentPresetSection id \'agent-presets\'',
+      'client-ui-agent-preset KitSection id \'scenario-kits\'',
       'client-ui-prompt-preset PromptPresetSection id \'prompt-presets\'',
       'client-ui-settings-account AccountSection id \'account\'',
       'client-ui-settings-context-injections ContextInjectionsSection id \'context-injections\'',

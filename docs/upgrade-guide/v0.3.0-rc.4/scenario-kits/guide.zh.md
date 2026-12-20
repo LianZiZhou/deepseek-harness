@@ -19,4 +19,4 @@ description: "场景套装把 Agent 预设、提示词模板以及 Skill 和 MCP
 
 1. 无需任何操作：在用户选择套装或设置项目默认值之前，不会应用任何套装。
 2. 如需停止提供套装，在配置档补丁中禁用该行：`- id: scenario-kits` 并设置 `disabled: true`。
-3. 如需与团队共享项目默认值，在套装选择器或设置页面选择共享层后提交 `.dsh/scenario-kit.json`。
+3. 如需与团队共享项目默认值，在套装选择器中选择 **作为项目默认值共享到 .dsh** 后提交 `.dsh/scenario-kit.json`。

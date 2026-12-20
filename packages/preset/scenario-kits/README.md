@@ -154,6 +154,7 @@ Applications to one Session run one at a time. The event is appended before the 
 - [Prompt presets](../prompt-presets/README.md) — the templates a kit turns on.
 - [Agent preset registry](../agent-preset-registry/README.md) — why the preset part applies only to blank Sessions.
 - [Capability library](../../workspace/capability-library/README.md) — the Session layer the lists become.
+- [Agent-preset UI](../../client/ui-agent-preset/README.md#scenario-kits) — the Web kit picker and the Scenario kits settings page.
 
 <a id="model-experience"></a>
 ## Model Experience

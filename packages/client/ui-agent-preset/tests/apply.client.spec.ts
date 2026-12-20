@@ -27,6 +27,8 @@ import { AgentPresetSeatController } from '../src/client/seat-store.ts'
 import { CreatePluginMenuItem, type CreatePluginMenuItemInjected } from '../src/client/CreatePluginMenuItem.tsx'
 import { AgentPresetSectionController } from '../src/client/section-store.ts'
 import { apply as hostApply } from '../src/index.ts'
+import { KitSeat } from '../src/client/KitSeat.tsx'
+import { KitSection } from '../src/client/KitSection.tsx'
 import type { AgentPresetRow } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -1863,5 +1865,53 @@ describe('AgentPresetSeatController apply outcomes', () => {
     expect(controller.store.getSnapshot()).toMatchObject({
       current: 'standard', busy: false, error: { preset: { id: 'minimal' }, reason },
     })
+  })
+})
+
+describe('scenario kit surfaces', () => {
+  /** The conversation declarations the kit picker waits for. */
+  function declareHero(slots: SlotRegistry): () => void {
+    return slots.register({
+      name: 'conversation',
+      children: {
+        'conversation.hero.agentPreset': { kind: 'single', scope: 'session-maybe' },
+        'conversation.hero.controls': { kind: 'list', scope: 'session-maybe' },
+        'conversation.input.left': { kind: 'list', scope: 'session' },
+        'conversation.session.header.actions': { kind: 'list', scope: 'session' },
+      },
+    } as never, () => null)
+  }
+
+  it('mounts the kit picker and page only while the Host serves kits, and drops them on disposal', async () => {
+    const { ctx, slots, remote } = await bench()
+    declareRoot(slots)
+    const conversation = declareHero(slots)
+    ctx.provide('conversation', {} as never)
+    ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
+    ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
+    const fiber = ctx.plugin({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
+    await fiber.await()
+    expect(slots.entries('conversation.hero.controls')).toHaveLength(0)
+    expect(slots.entries('settings.section').map(entry => entry.options.id)).toEqual(['agent-presets'])
+
+    const roster = { kits: [], revision: 0, writable: true, maxKits: 64 }
+    const scenarioKits = { list: () => Promise.resolve({ ok: true as const, value: roster }) }
+    Object.assign(remote, { scenarioKits })
+    const kits = ctx.provide('remote.scenarioKits', scenarioKits as never)
+    await vi.waitFor(() => { expect(slots.entries('conversation.hero.controls')).toHaveLength(1) })
+    const seat = slots.entries('conversation.hero.controls')[0]!
+    expect(seat.component).toBe(KitSeat)
+    expect(seat.options).toMatchObject({ id: 'scenario-kit', order: 5 })
+    const section = slots.entries('settings.section').find(entry => entry.options.id === 'scenario-kits')!
+    expect(section.component).toBe(KitSection)
+    expect(section.options).toMatchObject({ order: 21 })
+    expect(resolveSlotLabel(section.options.label)).toBe('场景套装')
+
+    kits()
+    await vi.waitFor(() => { expect(slots.entries('conversation.hero.controls')).toHaveLength(0) })
+    expect(slots.entries('settings.section').map(entry => entry.options.id)).toEqual(['agent-presets'])
+    await fiber.dispose()
+    expect(slots.entries('settings.section')).toHaveLength(0)
+    conversation()
   })
 })

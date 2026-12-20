@@ -154,6 +154,7 @@ Skill 或 MCP 服务器清单的 `mode` 由作者选择，没有默认值。
 - [提示词预设](../prompt-presets/README.zh.md) — 套装开启的模板。
 - [Agent 预设注册表](../agent-preset-registry/README.zh.md) — 为什么预设部分只作用于空白会话。
 - [能力库](../../workspace/capability-library/README.zh.md) — 清单成为的会话层。
+- [Agent 预设界面](../../client/ui-agent-preset/README.zh.md#scenario-kits) — Web 套装选择器与场景套装设置页面。
 
 <a id="model-experience"></a>
 ## 模型体验
