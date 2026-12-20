@@ -13,7 +13,7 @@ description: "Web 与 Desktop 的 Session 从能力库获取 Skill 和 MCP 工�
 
 Web 与 Desktop profile 现在把[能力库](../../../../packages/workspace/capability-library/README.zh.md)作为 `dsh-web-app` 的 `capability-library` 行挂载。每个 Skill 和 MCP 服务器都有一个库级开关，每个 Workspace 可以在存放于 DSH 主目录的私有层，或位于 `<projectRoot>/.dsh/capabilities.json` 的共享层中覆盖它。Session 会排除各层关闭的项：skill 工具省略该 Skill，每个 Agent 的工具列表省略该服务器的 `mcp__<serverName>__` 工具。在有人关闭某项之前，每个 Session 看到的 Skill 和工具与之前相同。
 
-插件页的「已安装」侧栏新增**技能与 MCP** 分区，用于列出、筛选并批量开关这些项。其**删除**通过新的 `capabilityLibrary.removeSkills` 方法，从磁盘删除位于 `~/.dsh/skills`、`~/.agents/skills` 以及项目 `.dsh/skills` 或 `.agents/skills` 中的技能文件夹；内置技能和插件提供的技能不能删除。
+插件页的「已安装」侧栏新增**技能与 MCP** 分区，用于列出、筛选并批量开关这些项。其**删除**通过新的 `capabilityLibrary.removeSkills` 方法，从磁盘删除位于 `~/.dsh/skills`、`~/.agents/skills` 以及项目 `.dsh/skills` 或 `.agents/skills` 中的技能文件夹；内置技能和插件提供的技能不能删除。该分区通过能力库仅为其列表挂载的 `skill-filesystem` 提供方，列出 `~/.dsh/skills`、`~/.agents/skills`、所选项目中的技能以及内置预设添加的技能；该行的 `skillDiscovery` 设置选择其根目录，Agent 目录不变。
 
 `ctx.tools.restrict()` 接受 `denyPrefixes`，其空过滤器的错误信息现在也会提到该字段。`ctx.mcpManager.entry(name)` 读取一个服务器条目。
 

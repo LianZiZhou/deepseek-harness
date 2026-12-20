@@ -189,8 +189,17 @@
 
     # Skill and MCP server switches, global and per project, and each Session's
     # set: the skill tool filters its catalog by it and each Agent's MCP tools follow it.
+    # Presets own Agent Skill discovery, so the library lists user, custom, and
+    # project Skills through its own discovery, and the Skills the shipped
+    # presets add from dsh-agent-preset as bundled.
     - id: capability-library
       name: '@deepseek-ai/dsh-capability-library'
+      config:
+        skillDiscovery:
+          enabled: true
+          watch: true
+          customSkillDirs: []
+          bundledSkillDir: !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
 
     # MCP connector accounts on the Plugins page; connectors register their
     # OAuth server with `ctx.mcpAccounts`.

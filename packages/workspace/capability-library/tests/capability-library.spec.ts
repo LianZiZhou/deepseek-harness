@@ -44,6 +44,8 @@ interface World {
   root: string
   /** Servers the library registered with the MCP manager double, by name. */
   registered: Map<string, McpServerRegistration>
+  /** Directory holding the `dsh` and `agents` homes the library's own Skill discovery scans. */
+  home: string
 }
 
 /** A tool that answers with its own name. */
@@ -109,8 +111,12 @@ async function setup(options: SetupOptions = {}): Promise<World> {
   }
   ctx.provide('mcpManager', manager as McpServerManager)
   if (options.approve !== undefined) ctx.provide('approval', { request: options.approve } as Pick<ApprovalService, 'request'> as ApprovalService)
-  await ctx.plugin(CapabilityLibrary, { usageRetentionDays: 30, projectMcpIdleMs: 0, projectMcpTrustPrompt: true, ...options.config })
-  return { ctx, library: ctx.capabilityLibrary, workspace, root, registered }
+  const home = await tempDir('home')
+  const skillDiscovery = { enabled: true, customSkillDirs: [], watch: false, dshHome: join(home, 'dsh'), agentsHome: join(home, 'agents') }
+  await ctx.plugin(CapabilityLibrary, {
+    usageRetentionDays: 30, projectMcpIdleMs: 0, projectMcpTrustPrompt: true, skillDiscovery, ...options.config,
+  })
+  return { ctx, library: ctx.capabilityLibrary, workspace, root, registered, home }
 }
 
 let sessionCounter = 0
@@ -225,6 +231,35 @@ describe('capability library', () => {
       { kind: 'skill', name: 'runtime-skill', description: 'Runtime skill', source: { kind: 'provider', provider: 'runtime' }, scope: 'global', bundled: true, removable: false, present: true, globalEnabled: true, overrides: {}, effective: true, calls: 0 },
     ])
     await expect(library.list({ days: 31 })).rejects.toMatchObject({ code: 'capability-library/invalid-days', details: { days: 31, max: 30 } })
+  })
+
+  it('lists user and project Skills through its own discovery while the global catalog stays unchanged', async () => {
+    const { ctx, library, workspace, root, home } = await setup()
+    const write = async (dir: string, name: string): Promise<void> => {
+      await mkdir(join(dir, name), { recursive: true })
+      await writeFile(join(dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name} skill\n---\nbody\n`)
+    }
+    await write(join(home, 'dsh', 'skills'), 'user-made')
+    await write(join(home, 'agents', 'skills'), 'shared-made')
+    await write(join(root, '.dsh', 'skills'), 'project-made')
+
+    const withProject = await library.list({ workspaceId: workspace.id })
+    expect(withProject.items.filter(item => item.kind === 'skill').map(item => [item.name, item.scope, item.removable])).toEqual([
+      ['project-made', 'project', true], ['shared-made', 'global', true], ['user-made', 'global', true],
+    ])
+    const withoutProject = await library.list({})
+    expect(withoutProject.items.filter(item => item.kind === 'skill').map(item => item.name)).toEqual(['shared-made', 'user-made'])
+    expect((await ctx.skills.list({ cwd: root })).map(item => item.name)).toEqual([])
+
+    await expect(library.removeSkills({ names: ['user-made'] })).resolves.toEqual({ removed: ['user-made'], failures: [] })
+    await expect(readFile(join(home, 'dsh', 'skills', 'user-made', 'SKILL.md'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('lists no filesystem Skills when its own discovery is off', async () => {
+    const { library, home } = await setup({ config: { skillDiscovery: { enabled: false, customSkillDirs: [], watch: false } } })
+    await mkdir(join(home, 'dsh', 'skills', 'user-made'), { recursive: true })
+    await writeFile(join(home, 'dsh', 'skills', 'user-made', 'SKILL.md'), '---\nname: user-made\ndescription: d\n---\nbody\n')
+    expect((await library.list({})).items.filter(item => item.kind === 'skill')).toEqual([])
   })
 
   it('deletes user-installed Skill directories and refuses bundled and missing Skills', async () => {

@@ -24,7 +24,10 @@ it('loads the web-app capability-library row and serves the library through its 
   await ctx.loader.create({ name: 'cordis:capability-library' })
   await ctx.loader.await()
   const library = ctx.get('capabilityLibrary')
-  expect(library?.config).toEqual({ usageRetentionDays: 30, projectMcpIdleMs: 600_000, projectMcpTrustPrompt: true })
+  expect(library?.config).toEqual({
+    usageRetentionDays: 30, projectMcpIdleMs: 600_000, projectMcpTrustPrompt: true,
+    skillDiscovery: { enabled: true, customSkillDirs: [], watch: true },
+  })
   expect(library?.typertRemote).toBeDefined()
   expect(await library?.list({})).toEqual({ items: [] })
 })
