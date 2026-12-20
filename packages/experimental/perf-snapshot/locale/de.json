@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Leistungs-Snapshots",
+    "description": "Zeichnet die CPU- und Speichernutzung der App und ihrer Kindprozesse auf. Bei anhaltend hoher Last oder mit /perf-snapshot wird ein Snapshot mit CPU-Profil im Harness-Home gespeichert, um ihn später zu untersuchen."
+  }
+}

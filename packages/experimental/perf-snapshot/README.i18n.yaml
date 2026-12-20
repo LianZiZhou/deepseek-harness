@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/perf-snapshot/README.md
+/:
+  en: f09c3813f097aee3
+  zh: 4c68cef8f3f41ae3
+/deepseek-ai-dsh-perf-snapshot:
+  en: 3083acad9d9114f1
+  zh: caec4b372d337a57
+/deepseek-ai-dsh-perf-snapshot/summary:
+  en: 330ebcd2117a2928
+  zh: a065e6d2bc392340
+/deepseek-ai-dsh-perf-snapshot/table-of-contents:
+  en: 76368b6b1da79c80
+  zh: 52384aee991ac542
+/deepseek-ai-dsh-perf-snapshot/use-this-package:
+  en: 2831da34cfc620b6
+  zh: 011c285a905688ea
+/deepseek-ai-dsh-perf-snapshot/use-this-package/snapshots:
+  en: 019a07116dd78228
+  zh: 4e5533ebfde2709a
+/deepseek-ai-dsh-perf-snapshot/use-this-package/configuration:
+  en: e0928ae38ece841e
+  zh: 58dbe5818fe23a0b
+/deepseek-ai-dsh-perf-snapshot/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: c8011788e17a2cd6
+/deepseek-ai-dsh-perf-snapshot/understand-the-implementation/source-map:
+  en: 0c3fab3f6058a3e7
+  zh: 93149cdc76863758
+/deepseek-ai-dsh-perf-snapshot/understand-the-implementation/sampling:
+  en: b7c3c41121800e34
+  zh: d76900b029ab5d50
+/deepseek-ai-dsh-perf-snapshot/understand-the-implementation/capture:
+  en: ff5658f0afbb797d
+  zh: d3c0f37ac2804ad3
+/deepseek-ai-dsh-perf-snapshot/model-experience:
+  en: a987a8589c65e66c
+  zh: 33309838d26a8042
+/deepseek-ai-dsh-perf-snapshot/known-limitations-and-deferred-work:
+  en: 60cf3aa143c725d8
+  zh: e2bc54db8de77167
+/deepseek-ai-dsh-perf-snapshot/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 6c5f9788c6536776
