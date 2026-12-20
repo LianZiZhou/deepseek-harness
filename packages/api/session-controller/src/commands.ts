@@ -41,6 +41,7 @@ import {
   hasApiSessionSubagentOwner,
   type ApiSessionCreated,
 } from './agent.ts'
+import { currentMessageText, revisionNotice } from './message-edit.ts'
 import { forkUnavailableMessage, resolveForkBoundary, type ForkCut } from './fork-cut.ts'
 import type {
   SessionAttachmentRequest,
@@ -62,6 +63,8 @@ import type {
   SessionSelectModelRequest,
   SessionSelectModelValue,
   SessionUpdateQueueRequest,
+  SessionEditMessageRequest,
+  SessionEditMessageValue,
   SessionUpdateQueueValue,
   SessionRequestId,
 } from './types.ts'
@@ -722,6 +725,38 @@ export class SessionCommandController {
       default:
         assertNever(request.action, 'queue action')
     }
+    return { accepted: true }
+  }
+
+  /**
+   * Revise one sent human message by steering with a revision notice, restoring
+   * an ordinary cold Agent when needed: a running turn admits the notice at its
+   * next step, and an idle Agent starts a turn that answers it.
+   * @param request - Session, revised message, and complete revised text.
+   * @returns acknowledgement that the notice entered the inbox.
+   */
+  async editMessage(request: SessionEditMessageRequest): Promise<SessionEditMessageValue> {
+    if (request.text.trim() === '') {
+      throw new RemoteError('session/edit-invalid', 'a revised message needs non-whitespace text',
+        { messageId: request.messageId, reason: 'empty' })
+    }
+    let agent = this.ctx.agents.get(request.sessionId)
+    if (agent === undefined) {
+      const found = await this.agents.resolveAgent(request.sessionId)
+      if ('error' in found) throw found.error
+      agent = found.agent
+    }
+    if (hasApiSessionSubagentOwner(agent.session)) throw apiSessionSubagentOwnershipError(request.sessionId)
+    const before = currentMessageText(agent.session.deriveMessages(), agent.inbox.nextStep, request.messageId)
+    if (before === undefined) {
+      throw new RemoteError('session/edit-invalid', 'the message is not a sent human message of this Session',
+        { messageId: request.messageId, reason: 'not-found' })
+    }
+    if (before === request.text) {
+      throw new RemoteError('session/edit-invalid', 'the revised text equals the current message',
+        { messageId: request.messageId, reason: 'unchanged' })
+    }
+    agent.steer(revisionNotice(request.messageId, before, request.text, new Date()))
     return { accepted: true }
   }
 

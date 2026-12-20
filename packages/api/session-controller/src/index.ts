@@ -55,6 +55,8 @@ import type {
   SessionProjectionsRequest,
   SessionProjectionsValue,
   SessionUpdateQueueRequest,
+  SessionEditMessageRequest,
+  SessionEditMessageValue,
   SessionUpdateQueueValue,
   SessionRewriteRequest,
   SessionRewriteValue,
@@ -376,6 +378,16 @@ export class SessionController extends TypertRemoteService {
   @Remote('updateQueue')
   updateQueue(request: SessionUpdateQueueRequest): Promise<SessionUpdateQueueValue> {
     return this.commands.updateQueue(request)
+  }
+
+  /**
+   * Revise one sent human message through an injected revision notice.
+   * @param request - Session, revised message, and complete revised text.
+   * @returns acknowledgement that the notice entered the inbox.
+   */
+  @Remote('editMessage')
+  editMessage(request: SessionEditMessageRequest): Promise<SessionEditMessageValue> {
+    return this.commands.editMessage(request)
   }
 
   /**

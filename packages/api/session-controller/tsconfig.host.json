@@ -29,7 +29,8 @@
     "src/skill-catalog.ts",
     "src/context.ts",
     "src/continuation.ts",
-    "src/rewrite-edits.ts"
+    "src/rewrite-edits.ts",
+    "src/message-edit.ts"
   ],
   "references": [
     {

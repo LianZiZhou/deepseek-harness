@@ -13,7 +13,8 @@ import {
 import type { LexicalEditor } from 'lexical'
 import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  CommandClaim, ConsumeTokenRequest, DraftAttachmentId, DraftInitializationOptions, DraftInitializationResult,
+  CommandClaim, ComposerRecall, ConsumeTokenRequest, DraftAttachmentId, MessageRevisionTarget,
+  DraftInitializationOptions, DraftInitializationResult,
   InputActions, InputEffect, InputNotice, InputState, InputTriggerController, PickOutcome,
   SessionInput, SubmitAttempt, SubmitAttachment, SubmitOutcome,
 } from '../contract/input.ts'
@@ -129,6 +130,8 @@ function errorText(error: unknown): string {
 
 const EMPTY_QUEUE: InboxState['next-turn'] = []
 
+const EMPTY_RECALL: ComposerRecall = { revising: null, setAside: [] }
+
 /** One recallable prompt; a run of consecutive identical prompts folds into one, spanning `oldest`..`newest`. */
 interface LoadedPrompt {
   readonly text: string
@@ -170,6 +173,8 @@ export class SessionInputShell implements SessionInput {
   readonly state: SnapshotStore<InputState>
   /** Latest surfaced notice (null after clear); the bar renders errors as banners and information inline. */
   readonly notices: SnapshotStore<InputNotice | null> = createSnapshotStore<InputNotice | null>(null)
+  /** @inheritdoc */
+  readonly recall: SnapshotStore<ComposerRecall> = createSnapshotStore<ComposerRecall>(EMPTY_RECALL)
   /** The shell-owned editor (text + chip truth); the composer binds its contenteditable to it. */
   get editor(): LexicalEditor {
     return this.draftEditor.editor
@@ -199,6 +204,7 @@ export class SessionInputShell implements SessionInput {
   private rev = 0
   private readonly unregister: () => void
   private noticeSeq = 0
+  private setAsideSeq = 0
   private lastPublishedDraft: DraftSnapshot | undefined
   private draftSnapshotCache: { revision: number; value: DraftSnapshot } | undefined
   private attachmentIds: readonly DraftAttachmentId[] = []
@@ -685,6 +691,54 @@ export class SessionInputShell implements SessionInput {
    */
   focus(): void {
     this.draftEditor.focus()
+  }
+
+  /** @inheritdoc */
+  recallDraft(text: string, revising?: MessageRevisionTarget): boolean {
+    return this.swapDraft(text, revising ?? null, this.recall.getSnapshot().setAside)
+  }
+
+  /** @inheritdoc */
+  restoreSetAside(id: number): boolean {
+    const { setAside } = this.recall.getSnapshot()
+    const entry = setAside.find(candidate => candidate.id === id)
+    if (entry === undefined) return false
+    return this.swapDraft(entry.draft, null, setAside.filter(candidate => candidate !== entry))
+  }
+
+  /** @inheritdoc */
+  discardSetAside(id: number): void {
+    const recall = this.recall.getSnapshot()
+    const setAside = recall.setAside.filter(candidate => candidate.id !== id)
+    if (setAside.length !== recall.setAside.length) this.recall.set({ ...recall, setAside })
+  }
+
+  /** @inheritdoc */
+  cancelRevision(): void {
+    const recall = this.recall.getSnapshot()
+    if (recall.revising === null || this.disposed || frozen(this.snapshot.phase)) return
+    this.recall.set({ ...recall, revising: null })
+    this.setDraft('')
+  }
+
+  /** End a revision whose notice the Host accepted; the accepted send clears the draft itself. */
+  endRevision(): void {
+    const recall = this.recall.getSnapshot()
+    if (recall.revising !== null) this.recall.set({ ...recall, revising: null })
+  }
+
+  /**
+   * Replace the draft, setting aside a nonblank current draft after `setAside`.
+   * Attachments stay in the composer: they are browser-owned and belong to no text.
+   */
+  private swapDraft(next: DraftInput, revising: MessageRevisionTarget | null, setAside: ComposerRecall['setAside']): boolean {
+    if (this.disposed || frozen(this.snapshot.phase)) return false
+    const current = this.draftSnapshot
+    const kept = current.text.trim() === '' ? setAside : [...setAside, { id: ++this.setAsideSeq, draft: current }]
+    this.setDraft(next)
+    this.recall.set({ revising, setAside: kept })
+    this.focus()
+    return true
   }
 
   // ---- wiring-layer extras (not on the frozen SessionInput face) ----

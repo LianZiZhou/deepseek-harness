@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { InjectFace, PropsRenderFactories, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UserTextFacts } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -15,6 +16,7 @@ import { CommandStatusRow } from './CommandStatusRow.tsx'
 import { CompactionItem, type CompactionRowInjected } from './CompactionItem.tsx'
 import { ContextInjectionRow } from './ContextInjectionRow.tsx'
 import { MessageIconActions } from './MessageIconActions.tsx'
+import { MessageEditButton } from './MessageRevision.tsx'
 import a11yCss from './accessibility.module.css'
 import css from './MessageItem.module.css'
 
@@ -265,15 +267,29 @@ function UserStyleBubble({
   )
 }
 
+/** Pencil that withdraws one pending steering item with its text. */
+function WithdrawSteeringButton({ itemId, text, withdraw, label }: {
+  itemId: MessageId
+  text: string
+  withdraw: (itemId: MessageId, text: string) => void
+  label: string
+}): ReactNode {
+  const onClick = useCallback(() => { withdraw(itemId, text) }, [itemId, text, withdraw])
+  return <MessageEditButton label={label} onClick={onClick} />
+}
+
 /**
  * Render one Host-authoritative pending steering item with the same visual
- * language as its eventual durable transcript node.
- * @param props - pending content, authorized image loader, and Factory/locale seats.
+ * language as its eventual durable transcript node, plus a pencil that
+ * withdraws it into the composer before the running turn admits it.
+ * @param props - inbox item, authorized image loader, withdrawal, and Factory/locale seats.
  * @returns the pending steering bubble.
  */
-export function PendingSteeringBubble({ content, loadImage, renderFactorySlot, t }: {
+export function PendingSteeringBubble({ itemId, content, loadImage, renderFactorySlot, withdraw, t }: {
+  itemId: MessageId
   content: readonly unknown[]
   renderFactorySlot: PropsRenderFactories['renderFactorySlot']
+  withdraw: (itemId: MessageId, text: string) => void
   t: ChatViewSlotProps['t']
 } & Pick<ChatNodeOwnerProps, 'loadImage'>): ReactNode {
   const renderActions = useCallback((text: string) => (
@@ -281,9 +297,10 @@ export function PendingSteeringBubble({ content, loadImage, renderFactorySlot, t
       text={text}
       clock="start"
       className={css.actions}
+      extraActions={<WithdrawSteeringButton itemId={itemId} text={text} withdraw={withdraw} label={t('message.steering.withdraw')} />}
       t={t}
     />
-  ), [t])
+  ), [itemId, t, withdraw])
   return (
     <UserStyleBubble
       node={UNDECORATED_ROW}

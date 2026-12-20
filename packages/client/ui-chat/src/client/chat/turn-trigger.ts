@@ -72,6 +72,9 @@ export function turnTriggerDetails(node: ContextMessageNode): {
       title = 'message.trigger.schedule'
       icon = 'schedule'
       break
+    case 'message-edit':
+      title = 'message.trigger.edit'
+      break
     case 'tool-jobs':
       title = 'message.trigger.job'
       icon = 'job'

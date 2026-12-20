@@ -10,6 +10,7 @@ import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client
 import type { GroupKey } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
 import type {} from '@deepseek-ai/dsh-client-ui-input-trigger/client'
@@ -35,6 +36,7 @@ import { ApprovalCommand } from './chat/ApprovalCommand.tsx'
 import { sessionFilePath } from './file-path.ts'
 import { ChatView } from './chat/ChatView.tsx'
 import { ChatFlow } from './chat/ChatFlow.tsx'
+import { MessageRevisionAction, type MessageRevisionInjected } from './chat/MessageRevision.tsx'
 import { registerChatNodeRenderers } from './chat/register-node-renderers.ts'
 import { UserContent } from './chat/UserContent.tsx'
 import { ActivityPill, UsagePill } from './chat/StatsPills.tsx'
@@ -241,6 +243,30 @@ export function apply(ctx: Context): void {
     }
   }
 
+  /** The Session composer, or undefined once the Session scope is gone. */
+  const composer = (sessionId: SessionId) => {
+    const actx = ctx.sessions.scope(sessionId)
+    return actx === undefined ? undefined : actx.get('conversation')?.input.for(actx)
+  }
+  // Removal goes first: once it succeeds the turn can no longer admit the message, so the text is safe to edit.
+  const withdrawSteering = async (sessionId: SessionId, itemId: MessageId, text: string): Promise<void> => {
+    const actx = ctx.sessions.scope(sessionId)
+    const conversation = actx?.get('conversation')
+    if (actx === undefined || conversation === undefined) return
+    try {
+      await conversation.updateQueue(itemId, { kind: 'remove' })
+    } catch {
+      conversation.input.for(actx).notify('error', t('message.steering.withdrawFailed'))
+      return
+    }
+    // A sending composer refuses the text; appending keeps it rather than dropping it.
+    const input = conversation.input.for(actx)
+    if (!input.recallDraft(text)) {
+      const binding = ctx.sessions.binding(sessionId)
+      if (binding !== undefined) conversation.input.requestDraftInitialization(binding, { prompt: text, whenDraftExists: 'append' })
+    }
+  }
+
   ctx.slots.inject('conversation.chat.flow', () => ctx.slots.register({
     name: 'conversation.chat.flow', locale: NS, store: chatStore,
     children: {
@@ -250,9 +276,24 @@ export function apply(ctx: Context): void {
     inject: (sessionId: SessionId): ChatFlowDataInjected => {
       const binding = ctx.sessions.binding(sessionId)
       if (binding === undefined) throw new Error(`ui-chat: unknown session "${sessionId}"`)
-      return { ...nodeSources(binding), hooks: { presentation, connectionState } }
+      return {
+        ...nodeSources(binding),
+        hooks: { presentation, connectionState },
+        withdrawSteering: (itemId, text) => { void withdrawSteering(sessionId, itemId, text) },
+      }
     },
   }, ChatFlow))
+
+  ctx.slots.inject('conversation.chat.user-actions', () => ctx.slots.register({
+    name: 'conversation.chat.user-actions',
+    id: 'edit',
+    order: 0,
+    locale: NS,
+    inject: (sessionId: SessionId): MessageRevisionInjected => ({
+      revise: (messageId, text) => composer(sessionId)?.recallDraft(text, { messageId, original: text }) ?? false,
+      notify: (text) => { composer(sessionId)?.notify('error', text) },
+    }),
+  }, MessageRevisionAction))
 
   ctx.slots.inject('conversation.view', () => {
     const disposeView = ctx.slots.register({

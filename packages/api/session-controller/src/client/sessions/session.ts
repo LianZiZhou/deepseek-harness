@@ -354,6 +354,11 @@ export class Session implements SessionFace {
     return { ok: true, value: { attachment: result.value.attachment, data: base64ToBytes(result.value.data) } }
   }
 
+  /** Revise one sent human message through a Host revision notice. */
+  async editMessage(messageId: MessageId, text: string): Promise<RemoteResult<{ accepted: true }>> {
+    return this.remote.session.editMessage({ sessionId: this.sessionId, messageId, text })
+  }
+
   /** Apply one operation to a still-pending queue occurrence. */
   async updateQueue(itemId: MessageId, action: QueueAction): Promise<RemoteResult<{ accepted: true }>> {
     return this.remote.session.updateQueue({ sessionId: this.sessionId, itemId, action })

@@ -18,7 +18,7 @@ import type { ModelSelectionProjection } from '@deepseek-ai/dsh-agent/types'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {
   DraftAttachmentId, DraftAttachmentSerializationResult, DraftInitializationOptions, DraftInitializationResult, InputState,
-  InputTriggerController, SessionInputResolver, SessionInput, SubmitOutcome,
+  InputTriggerController, MessageRevisionTarget, SessionInputResolver, SessionInput, SubmitOutcome,
 } from '../contract/input.ts'
 import type { ComposerKeyboard } from '../contract/draft-editor.ts'
 import type { ComposerBlocks } from '../contract/composer-blocks.ts'
@@ -153,7 +153,7 @@ export class InputHub implements SessionInputResolver {
     const existing = this.shells.get(binding)
     if (existing !== undefined) return existing
     const { session, ctx: actx } = binding
-    const shell = new SessionInputShell({
+    const shell: SessionInputShell = new SessionInputShell({
       actx,
       submissionState: () => {
         const state = session.getSnapshot()
@@ -179,7 +179,12 @@ export class InputHub implements SessionInputResolver {
       popup: () => this.popup(actx),
       inbox: session.projections.faceOf('inbox') as ObservableSnapshot<InboxState | undefined>,
       events: binding.eventSource,
-      defaultSink: (text, attachmentIds, mode, signal, accept) => this.sink(session, text, attachmentIds, mode, signal, accept),
+      defaultSink: (text, attachmentIds, mode, signal, accept) => {
+        const revising = shell.recall.getSnapshot().revising
+        return revising === null
+          ? this.sink(session, text, attachmentIds, mode, signal, accept)
+          : this.revise(session, shell, revising, text, attachmentIds)
+      },
       quoteRemoveLabel: () => this.t('quote.remove'),
       session: () => session.getSnapshot(),
       composerBlock: () => this.conversation().blocks.storeFor(session.sessionId).getSnapshot(),
@@ -371,6 +376,33 @@ export class InputHub implements SessionInputResolver {
       return session.prompt([], mode, signal).then(result => result.ok ? { kind: 'success' } : { kind: 'error' })
     }
     return this.conversation().sendSession(session, text, attachmentIds, mode, signal, accept)
+  }
+
+  /**
+   * Revision sink: send the draft as the revised text of a sent message. The
+   * Host injects a revision notice instead of a new message, so attachments
+   * cannot ride along and keep the draft unsent.
+   */
+  private async revise(
+    session: SessionFace,
+    shell: SessionInputShell,
+    revising: MessageRevisionTarget,
+    text: string,
+    attachmentIds: readonly DraftAttachmentId[],
+  ): Promise<SubmitOutcome> {
+    if (attachmentIds.length > 0) return { kind: 'error', text: this.t('revision.attachmentsUnsupported') }
+    if (text === revising.original) return { kind: 'error', text: this.t('revision.unchanged') }
+    const result = await session.editMessage(revising.messageId, text)
+    if (!result.ok) {
+      return {
+        kind: 'error',
+        text: result.error.code === 'session/edit-invalid' && result.error.details.reason === 'unchanged'
+          ? this.t('revision.unchanged')
+          : this.t('revision.failed'),
+      }
+    }
+    shell.endRevision()
+    return { kind: 'success' }
   }
 
   /**

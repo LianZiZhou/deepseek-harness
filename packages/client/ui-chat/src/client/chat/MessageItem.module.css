@@ -7,6 +7,12 @@
   gap: 6px;
 }
 
+/* Steering the running turn has not admitted yet keeps a dashed outline until it does. */
+.userRow[data-pending-steering] [data-message-bubble] {
+  outline: 1px dashed color-mix(in srgb, var(--dsw-alias-label-primary) 45%, transparent);
+  outline-offset: -1px;
+}
+
 .userStack {
   display: flex;
   flex-direction: column;

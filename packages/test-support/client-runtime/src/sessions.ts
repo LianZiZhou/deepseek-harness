@@ -136,6 +136,14 @@ export class FixtureSession implements SessionFace {
   }
 
   /**
+   * Fail-loud stub; supply `editMessage` on the fixture's session face to exercise it.
+   * @returns never — always throws.
+   */
+  editMessage(): never {
+    throw new Error(`test session "${this.sessionId}": editMessage is not stubbed — supply it on the fixture's session face`)
+  }
+
+  /**
    * Fail-loud stub; supply `updateQueue` on the fixture's session face to exercise it.
    * @returns never — always throws.
    */

@@ -289,6 +289,9 @@ const renderCommandSlot: React.ComponentProps<typeof CommandNodeView>['renderSlo
   (_key, _owner, opts) => opts?.fallback ?? null
 const renderTurnTailSlot: React.ComponentProps<typeof TurnTailNodeView>['renderSlot'] = () => null
 
+/** Steering withdrawals requested by any harness flow. */
+const withdrawSteering = vi.fn<(itemId: MessageId, text: string) => void>()
+
 function HarnessChatFlow({ standard, owner, hookContext, renderSlot, useConnectionState }: {
   readonly standard: HarnessStandardProps
   readonly owner: ChatFlowOwnerProps
@@ -302,7 +305,7 @@ function HarnessChatFlow({ standard, owner, hookContext, renderSlot, useConnecti
   }), [standard, hookContext])
   const { renderSlot: _rootRenderSlot, __renders: _rootRenders, ...shared } = standard
   return <ChatFlow {...shared} {...owner} {...hooks} renderSlot={renderSlot}
-    useConnectionState={useConnectionState} />
+    useConnectionState={useConnectionState} withdrawSteering={withdrawSteering} />
 }
 
 function HarnessUserOrigin({ useRenderer, owner, options }: {
@@ -2224,6 +2227,8 @@ describe('ChatView', () => {
     fireEvent.click(within(pendingBubble as HTMLElement).getByRole('button', { name: '复制' }))
     expect(writeText).toHaveBeenCalledWith('interrupt now')
     expect(within(pendingBubble as HTMLElement).queryByRole('button', { name: '在新对话中分支' })).toBeNull()
+    fireEvent.click(within(pendingBubble as HTMLElement).getByRole('button', { name: '撤回并编辑' }))
+    expect(withdrawSteering).toHaveBeenLastCalledWith(pending.id, 'interrupt now')
     expect(turnProcessControl(view.container)).toBeNull()
     expect(runningContent(view.container)?.textContent).toMatch(/^深度求索中，用时 \d+秒 ···$/)
     // The status stays on the running Turn's tail; the steering waiting for the next Step follows it.
