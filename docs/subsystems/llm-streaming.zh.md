@@ -1238,6 +1238,48 @@ Types: [FileAttachmentRef](attachment.zh.md) · [ImageAttachmentRef](attachment.
 
 Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
 
+<a id="ctxmodelcatalog--modelcatalog"></a>
+
+### `ctx.modelCatalog` — `ModelCatalog`
+
+Serves the models.dev model catalog and refreshes it on a schedule with conditional requests.
+
+```ts cordis-catalog
+/**
+ * Freshness and refresh state.
+ * @returns the current status.
+ */
+@Remote status(): ModelCatalogStatus
+
+/**
+ * Canonical models grouped vendor, family, version, model.
+ * @returns the immutable hierarchy of the content currently served.
+ */
+@Remote hierarchy(): ModelCatalogHierarchy
+
+/**
+ * Resolve a route to a catalog entry: the provider's exact models.dev
+ * listing, then a canonical id (`model` itself or `<provider>/<model>`),
+ * then the normalized model id (case folded, leading `vendor/` dropped,
+ * `.` read as `-`).
+ * @param route - provider and model id of a model selection.
+ * @returns the entry and how it was found, or null when nothing matches.
+ */
+@Remote lookup(route: ModelCatalogRoute): ModelCatalogMatch | null
+
+/**
+ * Download the document now, conditionally on the stored entity tag. A call
+ * while a refresh runs joins it. Any failure leaves the served content unchanged.
+ * @returns whether the content was replaced or confirmed, and the status after it.
+ * @throws {RemoteError} `model-catalog/refresh-disabled`, `model-catalog/fetch-failed`, or `model-catalog/invalid-document`.
+ */
+@Remote async refresh(): Promise<ModelCatalogRefreshResult>
+```
+
+Types: [ModelCatalogHierarchy](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api) · [ModelCatalogMatch](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api) · [ModelCatalogRefreshResult](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api) · [ModelCatalogRoute](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api) · [ModelCatalogStatus](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api)
+
+Source: [`packages/llm/model-catalog-models-dev/src/index.ts`](../../packages/llm/model-catalog-models-dev/src/index.ts)
+
 <a id="ctxpiaiproviders--piaiproviders"></a>
 
 ### `ctx.piAiProviders` — `PiAiProviders`
@@ -1415,4 +1457,27 @@ Inspect or replace the provider payload pi-ai built for one inference attempt, b
 ```
 
 Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src/index.ts)
+
+<a id="model-catalog-events"></a>
+
+### `model-catalog/*` events
+
+<a id="model-catalogupdated--emit"></a>
+
+#### `model-catalog/updated` — emit
+
+The catalog content was replaced by a download, or by a newer download another process stored.
+
+```ts cordis-catalog
+/**
+ * The catalog content was replaced by a download, or by a newer download another process stored.
+ * @mode emit
+ * @param status - the catalog status after the replacement.
+ */
+'model-catalog/updated'(status: ModelCatalogStatus): void
+```
+
+Types: [ModelCatalogStatus](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api)
+
+Source: [`packages/llm/model-catalog-models-dev/src/types.ts`](../../packages/llm/model-catalog-models-dev/src/types.ts)
 <!-- END GENERATED cordis-surface -->

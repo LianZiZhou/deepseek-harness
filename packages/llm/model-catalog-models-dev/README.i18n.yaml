@@ -1,0 +1,58 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/llm/model-catalog-models-dev/README.md
+/:
+  en: ef7e5718ef829e3c
+  zh: 804f5fa69b4b7149
+/deepseek-ai-dsh-model-catalog-models-dev:
+  en: bfca254196a858d0
+  zh: ad307a42355d8d9f
+/deepseek-ai-dsh-model-catalog-models-dev/summary:
+  en: 73e149d5ba190918
+  zh: e07f30dc19641c27
+/deepseek-ai-dsh-model-catalog-models-dev/table-of-contents:
+  en: 20cdc8f9c0567cfc
+  zh: 14ed24581d971541
+/deepseek-ai-dsh-model-catalog-models-dev/use-this-package:
+  en: d0722510e8d5e71f
+  zh: 66709b3767827673
+/deepseek-ai-dsh-model-catalog-models-dev/use-this-package/configuration:
+  en: a4839fac0472e960
+  zh: 638dd7597f4f2cda
+/deepseek-ai-dsh-model-catalog-models-dev/use-this-package/network-access-and-stored-data:
+  en: 653aa1171b2a27b6
+  zh: f179204b88db3990
+/deepseek-ai-dsh-model-catalog-models-dev/service-api:
+  en: 055bab033c13bc63
+  zh: 4ffc9b7d844fede1
+/deepseek-ai-dsh-model-catalog-models-dev/service-api/entries-and-the-hierarchy:
+  en: a073a3badb1cecfc
+  zh: 9e829f99289b8aa3
+/deepseek-ai-dsh-model-catalog-models-dev/service-api/route-lookup:
+  en: d6c0786d444fa860
+  zh: 9ac752d03c8998ed
+/deepseek-ai-dsh-model-catalog-models-dev/understand-the-implementation:
+  en: ee4615a04fa6503d
+  zh: ee2c5fb2204a43cf
+/deepseek-ai-dsh-model-catalog-models-dev/understand-the-implementation/trimmed-document:
+  en: 00e4980797179224
+  zh: 39fd9bb3311469ce
+/deepseek-ai-dsh-model-catalog-models-dev/understand-the-implementation/refresh-and-storage:
+  en: 97a3a8cd7c0af107
+  zh: 80477b107c3abfb0
+/deepseek-ai-dsh-model-catalog-models-dev/understand-the-implementation/source-map:
+  en: bd46d39513f97bf6
+  zh: 7bc1089297373291
+/deepseek-ai-dsh-model-catalog-models-dev/model-experience:
+  en: ecf6420761ce3bc4
+  zh: fd91af517435dfbc
+/deepseek-ai-dsh-model-catalog-models-dev/model-experience/kv-cache-effect:
+  en: 075ed399373aee21
+  zh: bd79403e1e869462
+/deepseek-ai-dsh-model-catalog-models-dev/known-limitations-and-deferred-work:
+  en: 41f225bb68bcf450
+  zh: f142dba17f20b0aa
+/deepseek-ai-dsh-model-catalog-models-dev/known-limitations-and-deferred-work/dev-note:
+  en: f55770da7d2bf2c8
+  zh: a951b99b848ba465

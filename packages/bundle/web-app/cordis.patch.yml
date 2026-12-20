@@ -69,6 +69,20 @@
       config:
         maxNoteBytes: 8192
 
+    # models.dev model catalog: the vendor, family, version, and model
+    # hierarchy and route lookup that prompt templates match on. It downloads
+    # https://models.dev/api.json once a day with If-None-Match and stores a
+    # trimmed copy under $DSH_HOME/cache; `enabled: false` keeps it offline on
+    # the bundled copy.
+    - id: model-catalog
+      name: '@deepseek-ai/dsh-model-catalog-models-dev'
+      config:
+        enabled: true
+        url: https://models.dev/api.json
+        refreshIntervalMs: 86400000
+        fetchTimeoutMs: 60000
+        maxBytes: 67108864
+
     # Browser Session export: `/export` command plus the shared download dialog.
     - id: session-log-download
       name: '@deepseek-ai/dsh-session-log-export'
