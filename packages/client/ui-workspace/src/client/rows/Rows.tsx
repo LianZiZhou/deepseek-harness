@@ -3,7 +3,7 @@
  * right-click. Suppress hover cards while the corresponding menu is open.
  * @see [Hover cards](../../../README.md#hover-cards)
  */
-import { useCallback, useEffect, useId, useRef, type MouseEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from 'react'
 import clsx from 'clsx'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
@@ -15,7 +15,7 @@ import {
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { abbreviateHomePath } from '@deepseek-ai/dsh-util-workspace-path'
-import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionDragType, WorkspaceBrowserProps } from '../contract/slots.ts'
 import type { GroupNode, SearchResultNode, SessionNode } from '../tree.ts'
 import css from './Rows.module.css'
@@ -136,6 +136,8 @@ type ProjectRowItemProps = {
   drag?: WorkspaceRowDragProps | undefined
   /** Host account home; POSIX home-rooted hover paths display as `~`. */
   home?: string | undefined
+  /** Scroll this row into view, flash it once, then acknowledge; set after a search pick. */
+  onReveal?: (() => void) | undefined
   t: RowTranslate
 } & Pick<WorkspaceBrowserProps, 'useWorkspaceAccess' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'>
 
@@ -159,6 +161,7 @@ interface ProjectRowActions {
  * @param props.onCreate - start a frontend Session inside the given Workspace.
  * @param props.drag - optional workspace-row drag wiring.
  * @param props.home - host account home for POSIX hover-path abbreviation.
+ * @param props.onReveal - scroll the row into view with a single highlight flash after a search pick, then acknowledge it.
  * @param props.t - the browser root's locale seat.
  * @returns the row element.
  */
@@ -187,8 +190,17 @@ function WorkspaceProjectRow({ workspaceId, ...props }: ProjectRowItemProps & { 
 
 function ProjectRow({
   group, containsCurrentDescendant = false, onToggle, drag: offeredDrag, home, newShortcut, t, actions,
-  renderFactorySlot, useContextMenuOpener, useContextMenu,
+  renderFactorySlot, useContextMenuOpener, useContextMenu, onReveal,
 }: Omit<ProjectRowItemProps, 'onCreate'> & { actions: ProjectRowActions }) {
+  const rowRef = useRef<HTMLDivElement>(null)
+  const [flashing, setFlashing] = useState(false)
+  useEffect(() => {
+    if (onReveal === undefined) return
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    rowRef.current?.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' })
+    setFlashing(true)
+    onReveal()
+  }, [onReveal])
   const { getTriggerProps } = useContextMenu()
   const drag = actions.reorder ? offeredDrag : undefined
   const create = actions.create
@@ -205,8 +217,11 @@ function ProjectRow({
     ? { workspaceId: row.workspaceId, path: row.cwd } : undefined
   const ownRow = (
     <div
-      className={clsx(css.projectRow, menuOpen && css.menuOpen)}
+      ref={rowRef}
+      className={clsx(css.projectRow, menuOpen && css.menuOpen, flashing && css.revealFlash)}
       data-row-key={`workspace:${group.key}`}
+      data-reveal-flash={flashing ? '' : undefined}
+      onAnimationEnd={(e) => { if (e.target === e.currentTarget) setFlashing(false) }}
       role="treeitem"
       aria-expanded={row.expanded}
       onClick={onToggle}
@@ -478,6 +493,39 @@ export function SearchResultItem({
         {result.snippet !== undefined && (
           <span className={css.searchResultSnippet}>{result.snippet}</span>
         )}
+      </span>
+    </div>
+  )
+}
+
+/**
+ * One Workspace search result: folder glyph and display title over the
+ * home-abbreviated directory. Picking it asks the caller to locate the
+ * Workspace row in the list.
+ * @param props.workspace - matched Workspace with its display title.
+ * @param props.onOpen - locate the Workspace row.
+ * @param props.home - host account home for POSIX path abbreviation.
+ * @returns the result row.
+ */
+export function WorkspaceSearchResultItem({ workspace, onOpen, home }: {
+  workspace: WorkspaceView
+  onOpen: (workspaceId: WorkspaceId) => void
+  home?: string | undefined
+}) {
+  return (
+    <div
+      className={css.searchResultRow}
+      role="treeitem"
+      aria-selected={false}
+      data-workspace-result={workspace.workspaceId}
+      onClick={() => { onOpen(workspace.workspaceId) }}
+    >
+      <span className={css.searchResultHeading}>
+        <span className={clsx(css.slot, css.folder)}><IconFolderCloseRegular /></span>
+        <span className={css.searchResultTitle}>{workspace.title}</span>
+      </span>
+      <span className={css.searchResultMeta}>
+        <span className={css.searchResultWorkspace}>{abbreviateHomePath(workspace.path, home)}</span>
       </span>
     </div>
   )

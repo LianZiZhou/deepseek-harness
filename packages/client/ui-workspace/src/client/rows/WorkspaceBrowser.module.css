@@ -426,6 +426,13 @@
   margin-top: 2px;
 }
 
+/* Separates Workspace results above from Session results below. */
+.searchDivider {
+  margin: 6px var(--dsh-sidebar-row-padding);
+  border: none;
+  border-top: 0.5px solid var(--dsw-alias-border-l4);
+}
+
 .searchStatus {
   padding: 10px 12px;
   font-size: 12px;
