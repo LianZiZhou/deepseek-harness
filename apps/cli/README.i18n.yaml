@@ -17,6 +17,9 @@
 /deepseek-ai-dsh/optional-overlays:
   en: bedb55bd3a80599c
   zh: a381da5cd5db885b
+/deepseek-ai-dsh/compile-cache:
+  en: 79e1e1f940e8cb36
+  zh: 05c14a0c4334bb6a
 /deepseek-ai-dsh/installed-payload:
   en: c8f1ae2b3a9a1850
   zh: 924081b10f6bdc99

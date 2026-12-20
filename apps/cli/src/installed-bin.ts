@@ -6,6 +6,7 @@
 import { realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import type { RunCliOptions } from './bin.ts'
+import { enableLaunchCompileCache } from './compile-cache.ts'
 
 /**
  * Run the CLI in the importing carrier's module tree.
@@ -13,6 +14,8 @@ import type { RunCliOptions } from './bin.ts'
  * @returns Settlement of the selected command.
  */
 export async function runCli(options?: RunCliOptions): Promise<void> {
+  // Before the command's module graph loads, so that graph is read from the cache.
+  enableLaunchCompileCache()
   const cli = await import('./bin.ts')
   await cli.runCli(options)
 }

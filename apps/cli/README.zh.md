@@ -44,6 +44,10 @@ profile 目录包含一个 `package.json`（记录树外插件依赖，以及 pr
 
 `config/examples/` 交付 GitHub 评审 webhook、记忆 MCP 服务器、Web profile 中的[跨 Session 消息](../../docs/user/session-control.zh.md)与运行时 Cordis 工具的可选覆盖层。它们绝不属于默认 profile；设置与安全说明由[用户指南](../../docs/user/guide/index.zh.md)和[开发实战指南](../../docs/user/develop/practice/index.zh.md)负责。
 
+## 编译缓存
+
+安装后的启动会把 V8 为已加载模块编译出的代码保存在 `$DSH_HOME/cache/compile-cache` 下，并在之后的启动中复用；桌面端 Host 同样如此。Node 会按模块内容校验每条记录，因此升级后的模块会重新编译，删除该目录只会让下一次启动把全部模块再编译一遍。Node 的 `NODE_COMPILE_CACHE` 与 `NODE_DISABLE_COMPILE_CACHE` 变量保持原有含义。通过 `pnpm dsh` 的源码启动不使用该缓存。
+
 ## 安装包内容
 
 发布 tarball 在 `lib/` 下携带打包后的运行时，在 `src/` 下携带 TypeScript 源码，在各自描述的文件旁携带声明映射与 JavaScript map，并在 `docs/` 下携带文档。`docs/` 是构建产物：完整的 `pnpm run build` 或 `pnpm run build:official` 在最后一个产物步骤暂存一次，打包发布的正是这份暂存副本；该包不声明任何生命周期脚本。
