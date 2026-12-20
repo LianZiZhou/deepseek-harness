@@ -35,6 +35,9 @@
 /deepseek-ai-dsh-client-ui-plugin-manager/use-this-package/detail-page-extension-points:
   en: 16dbfb0ab558c951
   zh: adf098c0751a7144
+/deepseek-ai-dsh-client-ui-plugin-manager/use-this-package/skills-and-mcp-servers:
+  en: 77118dc2e7d336e0
+  zh: f2e6a35359fea4d3
 /deepseek-ai-dsh-client-ui-plugin-manager/use-this-package/page-tabs:
   en: 11c020bb023f4776
   zh: 11188238b8be372e
@@ -60,8 +63,8 @@
   en: ca75c51c89c2c9b0
   zh: 2064958b0754647e
 /deepseek-ai-dsh-client-ui-plugin-manager/known-limitations-and-deferred-work:
-  en: 59bdd1e0bab0001a
-  zh: e3c96402be2e0687
+  en: 8a2816a650927608
+  zh: f7986592603d0379
 /deepseek-ai-dsh-client-ui-plugin-manager/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98
