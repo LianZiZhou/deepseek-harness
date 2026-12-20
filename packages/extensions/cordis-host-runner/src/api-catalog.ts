@@ -7486,9 +7486,9 @@ export const EVENT_API: readonly EventApiEntry[] = [
   {
     name: 'llm-pi-ai/request-payload',
     mode: 'waterfall',
-    signature: '\'llm-pi-ai/request-payload\'(request: PiAiPayloadContext, payload: unknown, next: () => unknown): unknown',
+    signature: '\'llm-pi-ai/request-payload\'(request: PiAiPayloadContext, payload: unknown, next: () => Promise<unknown>): Promise<unknown>',
     summary: 'Inspect or replace the provider payload pi-ai built for one inference attempt, before it is sent.',
-    description: 'Inspect or replace the provider payload pi-ai built for one inference attempt, before it is sent. Listeners run synchronously and must call next(); `request.api` selects the payload\'s JSON fields. A listener that edits a payload owns keeping it valid for that API and keeping every model-visible addition reconstructable from the Session log. Throws fail the call with REQUEST_EXTENSION; their messages are user-visible and must exclude secrets.',
+    description: 'Inspect or replace the provider payload pi-ai built for one inference attempt, before it is sent. Listeners may be asynchronous, must call and await next(), and return the payload to send; `request.api` selects the payload\'s JSON fields. A listener that edits a payload owns keeping it valid for that API and keeping every model-visible addition reconstructable from the Session log. A thrown `LlmError` fails the call with its own code; any other failure fails it with REQUEST_EXTENSION. Messages are user-visible and must exclude secrets.',
     parameters: [{ name: 'request', description: 'immutable routing metadata from the exact prepared call, plus the model\'s wire API.' }, { name: 'payload', description: 'pi-ai\'s request-owned payload for that wire API.' }, { name: 'next', description: 'continue payload preparation through the remaining listeners.' }],
   },
   {

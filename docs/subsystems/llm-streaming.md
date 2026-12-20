@@ -880,7 +880,7 @@ The [wire reference](../deepseek-llm-api-wire-extensions.md) defines the exact r
 
 ## Pi-ai request payload
 
-`PiAiPayloadContext` adds the selected model's pi-ai wire API, such as `openai-responses`, to the request-header routing metadata. It accompanies pi-ai's converted request body in the synchronous `llm-pi-ai/request-payload` waterfall, which runs once per inference attempt before the body is sent. The [adapter's request-payload documentation](../../packages/llm/llm-pi-ai/README.md#request-payload) defines listener ownership and failure behavior; the experimental [audio input plugin](../../packages/experimental/llm-audio-input/README.md) uses it to add `input_audio` parts. This extension point is specific to pi-ai inference requests.
+`PiAiPayloadContext` adds the selected model's pi-ai wire API, such as `openai-responses`, to the request-header routing metadata. It accompanies pi-ai's converted request body in the asynchronous `llm-pi-ai/request-payload` waterfall, which runs once per inference attempt before the body is sent. The [adapter's request-payload documentation](../../packages/llm/llm-pi-ai/README.md#request-payload) defines listener ownership and failure behavior; the experimental [audio input plugin](../../packages/experimental/llm-audio-input/README.md) uses it to add `input_audio` parts. This extension point is specific to pi-ai inference requests.
 
 ## Pi-ai provider rows
 
@@ -1393,24 +1393,25 @@ Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src
 
 #### `llm-pi-ai/request-payload` — waterfall
 
-Inspect or replace the provider payload pi-ai built for one inference attempt, before it is sent. Listeners run synchronously and must call next(); `request.api` selects the payload's JSON fields. A listener that edits a payload owns keeping it valid for that API and keeping every model-visible addition reconstructable from the Session log. Throws fail the call with REQUEST_EXTENSION; their messages are user-visible and must exclude secrets.
+Inspect or replace the provider payload pi-ai built for one inference attempt, before it is sent. Listeners may be asynchronous, must call and await next(), and return the payload to send; `request.api` selects the payload's JSON fields. A listener that edits a payload owns keeping it valid for that API and keeping every model-visible addition reconstructable from the Session log. A thrown `LlmError` fails the call with its own code; any other failure fails it with REQUEST_EXTENSION. Messages are user-visible and must exclude secrets.
 
 ```ts cordis-catalog
 /**
  * Inspect or replace the provider payload pi-ai built for one inference
- * attempt, before it is sent. Listeners run synchronously and must call
- * next(); `request.api` selects the payload's JSON fields. A listener that
- * edits a payload owns keeping it valid for that API and keeping every
- * model-visible addition reconstructable from the Session log. Throws fail
- * the call with REQUEST_EXTENSION; their messages are user-visible and must
- * exclude secrets.
+ * attempt, before it is sent. Listeners may be asynchronous, must call and
+ * await next(), and return the payload to send; `request.api` selects the
+ * payload's JSON fields. A listener that edits a payload owns keeping it
+ * valid for that API and keeping every model-visible addition
+ * reconstructable from the Session log. A thrown `LlmError` fails the call
+ * with its own code; any other failure fails it with REQUEST_EXTENSION.
+ * Messages are user-visible and must exclude secrets.
  * @mode waterfall
  * @param request - immutable routing metadata from the exact prepared call, plus the model's wire API.
  * @param payload - pi-ai's request-owned payload for that wire API.
  * @param next - continue payload preparation through the remaining listeners.
  * @returns the payload pi-ai sends.
  */
-'llm-pi-ai/request-payload'(request: PiAiPayloadContext, payload: unknown, next: () => unknown): unknown
+'llm-pi-ai/request-payload'(request: PiAiPayloadContext, payload: unknown, next: () => Promise<unknown>): Promise<unknown>
 ```
 
 Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src/index.ts)

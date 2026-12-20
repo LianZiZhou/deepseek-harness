@@ -210,7 +210,7 @@ Config 更新严格验证发生变化的 provider。初始加载将已存储的�
 <a id="request-payload"></a>
 ### 请求载荷
 
-插件可通过同步的 `llm-pi-ai/request-payload` waterfall 检查或替换每次推理尝试的提供方载荷。pi-ai 在把请求转换为所选线协议 API 之后、发送之前调用它；`PiAiPayloadContext` 在[请求头](#request-headers)的路由元数据上增加该 API 名称（`request.api`，例如 `openai-responses`）。监听器调用 `next()` 并返回要发送的载荷。修改载荷的监听器负责保证载荷对该 API 有效，并保证每项模型可见的新增内容都能从 Session 日志重建；随附示例是[音频输入插件](../../experimental/llm-audio-input/README.zh.md)。监听器抛出异常时，调用以 `REQUEST_EXTENSION` 失败并注明 provider；TypeError 详情与非 Error 抛出值使用与请求头失败相同的安全排查提示。直接使用 `PiAiAdapter` 的调用方可提供等效的 `preparePayload` 回调。
+插件可通过异步的 `llm-pi-ai/request-payload` waterfall 检查或替换每次推理尝试的提供方载荷。pi-ai 在把请求转换为所选线协议 API 之后、发送之前调用它；`PiAiPayloadContext` 在[请求头](#request-headers)的路由元数据上增加该 API 名称（`request.api`，例如 `openai-responses`）。监听器 await `next()` 并返回要发送的载荷；pi-ai 会等待该结果。修改载荷的监听器负责保证载荷对该 API 有效，并保证每项模型可见的新增内容都能从 Session 日志重建；随附示例是[音频输入插件](../../experimental/llm-audio-input/README.zh.md)。监听器抛出 `LlmError` 时，调用以该错误的代码失败；其他异常使调用以 `REQUEST_EXTENSION` 失败并注明 provider；TypeError 详情与非 Error 抛出值使用与请求头失败相同的安全排查提示。直接使用 `PiAiAdapter` 的调用方可提供等效的 `preparePayload` 回调。
 
 ### 源码地图
 

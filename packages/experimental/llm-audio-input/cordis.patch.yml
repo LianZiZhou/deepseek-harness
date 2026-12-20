@@ -1,0 +1,6 @@
+# Optional native audio input: user wav and mp3 attachments also reach models
+# on pi-ai routes that use an OpenAI Responses API as input_audio parts.
+# Shipped profiles do not include this layer; the Config schema supplies every default.
+- insert:
+    - id: llm-audio-input
+      name: '@deepseek-ai/dsh-llm-audio-input'

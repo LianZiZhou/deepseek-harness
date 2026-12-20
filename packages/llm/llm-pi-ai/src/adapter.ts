@@ -107,15 +107,16 @@ export interface PiAiAdapterOptions {
    */
   prepareHeaders?: (request: PiAiRequestHeaderContext, headers: Headers) => Headers
   /**
-   * Synchronously inspect or replace the provider payload pi-ai built for one
-   * inference attempt, after pi-ai's own conversion and before the request is
-   * sent. Omission sends pi-ai's payload unchanged. Throws fail the call with
-   * REQUEST_EXTENSION; their messages are user-visible and must exclude secrets.
+   * Inspect or replace the provider payload pi-ai built for one inference
+   * attempt, after pi-ai's own conversion and before the request is sent; pi-ai
+   * awaits the result. Omission sends pi-ai's payload unchanged. A thrown
+   * `LlmError` fails the call with its own code; any other failure fails it
+   * with REQUEST_EXTENSION. Messages are user-visible and must exclude secrets.
    * @param request - immutable routing metadata from the prepared call, plus the model's wire API.
    * @param payload - pi-ai's request-owned payload for that wire API.
    * @returns the payload to send.
    */
-  preparePayload?: (request: PiAiPayloadContext, payload: unknown) => unknown
+  preparePayload?: (request: PiAiPayloadContext, payload: unknown) => Promise<unknown>
   /** Resolve the optional durable attachment service at request time. */
   resolveAttachments?: () => AttachmentStore | undefined
   /** Bridge one attachment reference into the current model-tool execution world. */
@@ -289,11 +290,11 @@ function payloadHook(
   if (prepare === undefined) return {}
   const request: PiAiPayloadContext = Object.freeze({ ...requestContext(options, model.baseUrl), api: model.api })
   return {
-    onPayload: (payload) => {
+    onPayload: async (payload) => {
       try {
-        return prepare(request, payload)
+        return await prepare(request, payload)
       } catch (error) {
-        failure.error = new LlmError(
+        failure.error = error instanceof LlmError ? error : new LlmError(
           `pi-ai request payload preparation failed for provider "${options.provider}": ${requestPayloadDiagnostic(error)}`,
           'REQUEST_EXTENSION', { cause: error },
         )
