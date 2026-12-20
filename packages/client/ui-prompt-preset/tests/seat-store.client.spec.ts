@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { PromptPresetRoster } from '@deepseek-ai/dsh-prompt-presets/types'
-import { PromptPresetSeatController } from '../src/client/seat-store.ts'
+import { PromptPresetRosterReader, PromptPresetSeatController } from '../src/client/seat-store.ts'
 
 const SESSION = SessionId('task')
 
@@ -47,7 +47,7 @@ function bench(options: { unavailable?: boolean; refuse?: boolean } = {}) {
 describe('the switcher controller', () => {
   it('publishes the stored presets', async () => {
     const { ctx } = bench()
-    const seat = new PromptPresetSeatController(ctx, () => SESSION)
+    const seat = new PromptPresetSeatController(ctx, () => SESSION, new PromptPresetRosterReader(ctx))
     await seat.load()
     // A summary rides along only when the preset has one to show.
     expect(seat.store.getSnapshot()).toMatchObject({ status: 'ready' })
@@ -58,16 +58,39 @@ describe('the switcher controller', () => {
     ])
   })
 
+  it('shares one roster read across seats until the roster is invalidated', async () => {
+    const { ctx, calls } = bench()
+    const roster = new PromptPresetRosterReader(ctx)
+    const first = new PromptPresetSeatController(ctx, () => SESSION, roster)
+    const second = new PromptPresetSeatController(ctx, () => SESSION, roster)
+    await Promise.all([first.load(), second.load()])
+    await second.load()
+    expect(calls).toEqual(['list'])
+    expect(second.store.getSnapshot().status).toBe('ready')
+
+    roster.invalidate()
+    await first.load()
+    expect(calls).toEqual(['list', 'list'])
+  })
+
+  it('reads the roster again after a refused read', async () => {
+    const { ctx, calls } = bench({ unavailable: true })
+    const roster = new PromptPresetRosterReader(ctx)
+    await new PromptPresetSeatController(ctx, () => SESSION, roster).load()
+    await new PromptPresetSeatController(ctx, () => SESSION, roster).load()
+    expect(calls).toEqual(['list', 'list'])
+  })
+
   it('renders nothing when the deployment composes no store', async () => {
     const { ctx } = bench({ unavailable: true })
-    const seat = new PromptPresetSeatController(ctx, () => SESSION)
+    const seat = new PromptPresetSeatController(ctx, () => SESSION, new PromptPresetRosterReader(ctx))
     await seat.load()
     expect(seat.store.getSnapshot()).toMatchObject({ status: 'unavailable', options: [] })
   })
 
   it('drops a roster that arrives after a newer one', async () => {
     const { ctx } = bench()
-    const seat = new PromptPresetSeatController(ctx, () => SESSION)
+    const seat = new PromptPresetSeatController(ctx, () => SESSION, new PromptPresetRosterReader(ctx))
     const first = seat.load()
     const second = seat.load()
     await Promise.all([first, second])
@@ -76,7 +99,7 @@ describe('the switcher controller', () => {
 
   it('writes a switch straight through, and clears a selection with the empty id', async () => {
     const { ctx, calls } = bench()
-    const seat = new PromptPresetSeatController(ctx, () => SESSION)
+    const seat = new PromptPresetSeatController(ctx, () => SESSION, new PromptPresetRosterReader(ctx))
     await seat.select('shout')
     await seat.select('')
     expect(calls).toEqual(['select:shout', 'select:null'])
@@ -84,14 +107,14 @@ describe('the switcher controller', () => {
 
   it('writes nothing without a task', async () => {
     const { ctx, calls } = bench()
-    const seat = new PromptPresetSeatController(ctx, () => undefined)
+    const seat = new PromptPresetSeatController(ctx, () => undefined, new PromptPresetRosterReader(ctx))
     await seat.select('shout')
     expect(calls).toEqual([])
   })
 
   it('surfaces a refused switch until it is read', async () => {
     const { ctx } = bench({ refuse: true })
-    const seat = new PromptPresetSeatController(ctx, () => SESSION)
+    const seat = new PromptPresetSeatController(ctx, () => SESSION, new PromptPresetRosterReader(ctx))
     await seat.select('shout')
     expect(seat.store.getSnapshot()).toMatchObject({ switching: false, error: 'offline' })
     seat.clearError()
@@ -100,7 +123,7 @@ describe('the switcher controller', () => {
 
   it('refuses a second switch while one is in flight', async () => {
     const { ctx, calls } = bench()
-    const seat = new PromptPresetSeatController(ctx, () => SESSION)
+    const seat = new PromptPresetSeatController(ctx, () => SESSION, new PromptPresetRosterReader(ctx))
     const first = seat.select('shout')
     const second = seat.select('shout')
     await Promise.all([first, second])

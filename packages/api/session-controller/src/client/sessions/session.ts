@@ -54,6 +54,12 @@ export const PAGE_MESSAGES = 50
 
 const HISTORY_PAGE_OPTIONS = { maxMessages: 500, turnWindow: { minMessages: PAGE_MESSAGES, minTurns: 2 } }
 
+/** Minimum message count for the opening tail window. */
+export const OPEN_PAGE_MESSAGES = 12
+
+/** Opening window: the latest Turn, extended to OPEN_PAGE_MESSAGES; older pages load on demand. */
+const OPEN_PAGE_OPTIONS = { maxMessages: 500, turnWindow: { minMessages: OPEN_PAGE_MESSAGES, minTurns: 1 } }
+
 /** Minimum messages per page while a turn jump loops backwards. */
 export const JUMP_PAGE_MESSAGES = 200
 
@@ -696,7 +702,7 @@ export class Session implements SessionFace {
     const events = this.events
     if (this.openState !== 'open' || events === undefined || this.olderRequest !== null || this.pendingHistory !== null) return
     const { entries } = this.eventSource.getSnapshot()
-    const start = tailPageStart(entries, HISTORY_PAGE_OPTIONS.turnWindow)
+    const start = tailPageStart(entries, OPEN_PAGE_OPTIONS.turnWindow)
     const first = entries[start]
     const older = entries.slice(0, start)
     if (first === undefined || older.length === 0 || !older.every(isDurableEntry)) return
@@ -766,7 +772,7 @@ export class Session implements SessionFace {
     })
     this.events = events
     try {
-      await events.open(HISTORY_PAGE_OPTIONS)
+      await events.open(OPEN_PAGE_OPTIONS)
       if (generation !== this.openGeneration || this.events !== events) return
       this.openState = 'open'
     } catch (error) {

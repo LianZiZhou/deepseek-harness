@@ -53,11 +53,14 @@ function realDoubleClick(el: Element): void {
   fireEvent.doubleClick(el)
 }
 
-function SessionNodeItem({ renderSlot = renderNoRowEntries, onRenameRequest = () => {}, renderFactorySlot = renderMenuButton,
+type DefaultedRowProps = 'renderSlot' | 'onRenameRequest' | 'onPrefetch' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useSessionAccess'
+
+function SessionNodeItem({
+  renderSlot = renderNoRowEntries, onRenameRequest = () => {}, onPrefetch = () => {}, renderFactorySlot = renderMenuButton,
   useContextMenuOpener = select => select(null), useSessionAccess = allowAllAccess.useSessionAccess, ...props }: Omit<
-    SessionNodeItemProps, 'renderSlot' | 'onRenameRequest' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useSessionAccess' | 'useContextMenu'
-  > & Partial<Pick<SessionNodeItemProps, 'renderSlot' | 'onRenameRequest' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useSessionAccess' | 'useContextMenu'>>) {
-  return <SessionNodeItemComponent {...props} renderSlot={renderSlot} onRenameRequest={onRenameRequest}
+    SessionNodeItemProps, DefaultedRowProps | 'useContextMenu'
+  > & Partial<Pick<SessionNodeItemProps, DefaultedRowProps | 'useContextMenu'>>) {
+  return <SessionNodeItemComponent {...props} renderSlot={renderSlot} onRenameRequest={onRenameRequest} onPrefetch={onPrefetch}
     useContextMenu={props.useContextMenu ?? contextMenuHook()} renderFactorySlot={renderFactorySlot}
     useContextMenuOpener={useContextMenuOpener} useSessionAccess={useSessionAccess} />
 }
@@ -283,6 +286,44 @@ describe('workspace browser rows', () => {
       onOpen={vi.fn()} t={t} />)
     // A row that gains a state dot keeps that dot in the same cell.
     expect(screen.getByText('Flat Session').parentElement?.previousElementSibling?.querySelector('[data-state="ongoing"]')).toBeTruthy()
+  })
+
+  it('warms a session only after the pointer rests on its row', () => {
+    vi.useFakeTimers()
+    try {
+      const node: SessionNode = {
+        id: sid('warm'), title: 'Warm Session', blank: false, running: false,
+        runningSubagentCount: 0, completed: false, failed: false, updatedAt: 0, pinned: false, archived: false,
+      }
+      const onPrefetch = vi.fn()
+      const view = render(<SessionNodeItem node={node} currentId={undefined} now={0} onOpen={vi.fn()} onPrefetch={onPrefetch} t={t} />)
+      const row = screen.getByRole('treeitem')
+      // jsdom lacks PointerEvent; React derives enter and leave from pointerover and pointerout.
+      const enter = (): void => { fireEvent(row, new MouseEvent('pointerover', { bubbles: true, relatedTarget: document.body })) }
+      const leave = (): void => { fireEvent(row, new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body })) }
+      enter()
+      act(() => { vi.advanceTimersByTime(60) })
+      leave()
+      act(() => { vi.advanceTimersByTime(500) })
+      expect(onPrefetch).not.toHaveBeenCalled()
+      enter()
+      act(() => { vi.advanceTimersByTime(500) })
+      expect(onPrefetch).toHaveBeenCalledExactlyOnceWith(node.id)
+      leave()
+      enter()
+      act(() => { vi.advanceTimersByTime(500) })
+      expect(onPrefetch).toHaveBeenCalledOnce()
+
+      const selectedPrefetch = vi.fn()
+      const open = { ...node, id: sid('open') }
+      view.rerender(<SessionNodeItem node={open} currentId={open.id} now={0} onOpen={vi.fn()} onPrefetch={selectedPrefetch} t={t} />)
+      leave()
+      enter()
+      act(() => { vi.advanceTimersByTime(500) })
+      expect(selectedPrefetch).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('renders a selected content-search row and opens only its session', () => {

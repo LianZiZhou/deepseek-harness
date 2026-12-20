@@ -26,7 +26,7 @@ import type { PromptPresetSectionInjected } from './PromptPresetSection.tsx'
 import { PromptPresetSeat } from './PromptPresetSeat.tsx'
 import type { PromptPresetSeatInjected } from './PromptPresetSeat.tsx'
 import { PromptPresetSectionController } from './section-store.ts'
-import { PromptPresetSeatController } from './seat-store.ts'
+import { PromptPresetRosterReader, PromptPresetSeatController } from './seat-store.ts'
 import { PromptPresetModelCatalogController } from './model-catalog-store.ts'
 import { de, en, es, fr, ja, pt, ru, zh, type PromptPresetKey } from './locales.ts'
 
@@ -58,9 +58,12 @@ export const inject = [
  */
 export function apply(ctx: ClientContext): void {
   const seats = new WeakMapWithValues<SessionBinding, PromptPresetSeatController>()
-  const section = new PromptPresetSectionController(ctx, () => {
+  const roster = new PromptPresetRosterReader(ctx)
+  const reloadSeats = (): void => {
+    roster.invalidate()
     for (const seat of seats.values) void seat.load()
-  })
+  }
+  const section = new PromptPresetSectionController(ctx, reloadSeats)
   ctx.effect(() => () => { section.dispose() }, 'ui-prompt-preset: preview debounce')
   const catalog = new PromptPresetModelCatalogController(ctx)
   ctx.effect(() => () => { catalog.dispose() }, 'ui-prompt-preset: model catalog')
@@ -69,7 +72,7 @@ export function apply(ctx: ClientContext): void {
     let seat = seats.get(binding)
     if (seat !== undefined) return seat
     seat = new PromptPresetSeatController(scope, () =>
-      scope.sessions.binding(binding.sessionId) === binding ? binding.sessionId : undefined)
+      scope.sessions.binding(binding.sessionId) === binding ? binding.sessionId : undefined, roster)
     seats.set(binding, seat)
     binding.ctx.effect(() => () => {
       seats.delete(binding)
@@ -85,7 +88,7 @@ export function apply(ctx: ClientContext): void {
     // roster every surface reads.
     const refresh = (): void => {
       if (section.store.getSnapshot().status !== 'idle') void section.load()
-      for (const seat of seats.values) void seat.load()
+      reloadSeats()
     }
     const disposers = [
       ctx.remote.$on('settings/document-updated', (ns) => {
@@ -162,7 +165,7 @@ export function apply(ctx: ClientContext): void {
 
     // One inert controller behind every unbound render, so a header that has
     // no task yet still has a store to read and allocates nothing per frame.
-    const unboundSeat = new PromptPresetSeatController(scope, () => undefined)
+    const unboundSeat = new PromptPresetSeatController(scope, () => undefined, roster)
 
     const seatInjected = (variant: PromptPresetSeatInjected['variant']) =>
       (sessionId: SessionId | undefined): PromptPresetSeatInjected => {

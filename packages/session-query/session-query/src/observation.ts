@@ -78,6 +78,17 @@ interface PreparedEntry {
   refs: number
 }
 
+/** One shared cold log read and the persistence revision it was started for. */
+interface InflightLoad {
+  readonly persistenceIdentity: symbol
+  readonly revision: SessionPersistenceRevision
+  /** Aborts the read once every joined observer with a signal has cancelled. */
+  readonly controller: AbortController
+  /** Observers still waiting; an observer without a signal never leaves, so it keeps the read alive. */
+  waiters: number
+  readonly promise: Promise<ReadonlySessionData>
+}
+
 /**
  * Builds point observations without a corpus listing preflight.
  *
@@ -90,6 +101,8 @@ interface PreparedEntry {
  */
 export class SessionObservationReader {
   private readonly cache = new Map<SessionId, PreparedEntry>()
+  /** Cold log reads in flight, shared by concurrent observers of the same persistence instance and revision. */
+  private readonly loading = new Map<SessionId, InflightLoad>()
 
   /**
    * @param ctx - context carrying Session and optional persistence/projection services.
@@ -128,7 +141,7 @@ export class SessionObservationReader {
       if (entry === undefined) {
         let data: ReadonlySessionData
         try {
-          data = await this.loadSource(sessionId, signal)
+          data = await this.sharedLoad(persistence.identity, sessionId, snapshot.revision, signal)
         } catch (error: unknown) {
           if (!hasCode(error, SESSION_DATA_CORRUPT)) throw error
           // A live owner that attached meanwhile is the fresher source, so
@@ -143,7 +156,9 @@ export class SessionObservationReader {
         throwIfObservationAborted(signal)
         const attached = this.ctx.sessions.get(sessionId)
         if (attached !== undefined) return this.live(attached, projectionMode)
-        entry = {
+        // A concurrent observer of the same load may have stored its entry first.
+        const shared = this.cachedEntry(persistence.identity, sessionId, snapshot.revision)
+        entry = shared?.data === data ? shared : {
           persistedEventCount: data.persistedEventCount ?? data.seq,
           persistenceIdentity: persistence.identity,
           revision: snapshot.revision,
@@ -152,7 +167,7 @@ export class SessionObservationReader {
           events: data.snapshotEvents(),
           refs: 0,
         }
-        this.store(sessionId, entry)
+        if (entry !== shared) this.store(sessionId, entry)
       }
 
       let projections: ProjectionSnapshot | undefined
@@ -193,6 +208,46 @@ export class SessionObservationReader {
       )
     }
     return snapshot
+  }
+
+  /**
+   * Join or start the one cold read for an id and revision. The shared read has its own cancellation, aborted only
+   * once every joined observer has cancelled, so one cancelled observer cannot fail the others.
+   */
+  private async sharedLoad(
+    persistenceIdentity: symbol,
+    sessionId: SessionId,
+    revision: SessionPersistenceRevision,
+    signal: AbortSignal | undefined,
+  ): Promise<ReadonlySessionData> {
+    let load = this.loading.get(sessionId)
+    if (load === undefined || load.persistenceIdentity !== persistenceIdentity || load.revision !== revision
+      || load.controller.signal.aborted) {
+      const controller = new AbortController()
+      const started: InflightLoad = {
+        persistenceIdentity, revision, controller, waiters: 0, promise: this.loadSource(sessionId, controller.signal),
+      }
+      load = started
+      this.loading.set(sessionId, started)
+      const clear = (): void => { if (this.loading.get(sessionId) === started) this.loading.delete(sessionId) }
+      started.promise.then(clear, clear)
+    }
+    const joined = load
+    joined.waiters += 1
+    if (signal === undefined) return joined.promise
+    const aborted = Promise.withResolvers<never>()
+    const onAbort = (): void => {
+      joined.waiters -= 1
+      if (joined.waiters === 0) joined.controller.abort(signal.reason)
+      aborted.reject(observationAborted(signal))
+    }
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+    try {
+      return await Promise.race([joined.promise, aborted.promise])
+    } finally {
+      signal.removeEventListener('abort', onAbort)
+    }
   }
 
   /** Open the complete balanced cold log for reading, mapping backend failures to the query taxonomy; validation failures pass through. */
@@ -344,7 +399,11 @@ export class SessionObservationReader {
 
 function throwIfObservationAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted !== true) return
-  throw new SessionQueryError(
+  throw observationAborted(signal)
+}
+
+function observationAborted(signal: AbortSignal): SessionQueryError {
+  return new SessionQueryError(
     'session observation was aborted',
     'SESSION_QUERY_ABORTED',
     { cause: signal.reason },

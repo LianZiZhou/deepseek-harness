@@ -385,6 +385,12 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     // the current Session Workspace before the recent-Workspace fallback.
     startSession: (workspaceId, options) => { uiWorkspace.startSession(workspaceId, options) },
     open: openSession,
+    prefetch: (sessionId) => {
+      // refreshProjections reads through the Host's cold-read cache, which the follow-up open reuses.
+      sessions.refreshProjections(sessionId).catch((reason: unknown) => {
+        console.warn('session prefetch failed:', reason)
+      })
+    },
     searchSessions,
     searchResultLimit: sessions.searchResultLimit,
     requestSessionRename,

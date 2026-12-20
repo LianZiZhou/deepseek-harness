@@ -3,7 +3,7 @@
  * right-click. Suppress hover cards while the corresponding menu is open.
  * @see [Hover cards](../../../README.md#hover-cards)
  */
-import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import clsx from 'clsx'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
@@ -19,6 +19,38 @@ import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-
 import type { SessionDragType, WorkspaceBrowserProps } from '../contract/slots.ts'
 import type { GroupNode, SearchResultNode, SessionNode } from '../tree.ts'
 import css from './Rows.module.css'
+
+/** Pointer rest before a row warms its Session read; a pointer passing over the list warms nothing. */
+const PREFETCH_DWELL_MS = 120
+
+/**
+ * Hover intent for one row: `arm` schedules a single prefetch after the dwell, `cancel` drops it.
+ * @param id - the row's Session.
+ * @param prefetch - warm callback; runs at most once per mounted row and id.
+ * @param enabled - whether the row may warm (not the open, a blank, or an archived Session).
+ * @returns pointer-enter and pointer-leave handlers.
+ */
+function usePrefetchIntent(
+  id: SessionNode['id'], prefetch: (id: SessionNode['id']) => void, enabled: boolean,
+): { arm: () => void; cancel: () => void } {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const done = useRef<string | undefined>(undefined)
+  const cancel = useCallback((): void => {
+    if (timer.current !== undefined) clearTimeout(timer.current)
+    timer.current = undefined
+  }, [])
+  const arm = useCallback((): void => {
+    cancel()
+    if (!enabled || done.current === id) return
+    timer.current = setTimeout(() => {
+      timer.current = undefined
+      done.current = id
+      prefetch(id)
+    }, PREFETCH_DWELL_MS)
+  }, [cancel, enabled, id, prefetch])
+  useEffect(() => cancel, [cancel])
+  return { arm, cancel }
+}
 
 /** Sidebar-owned layout values needed by row copies mounted outside the sidebar. */
 const DRAG_PREVIEW_PROPERTIES = [
@@ -559,7 +591,7 @@ export function WorkspaceSearchResultItem({ workspace, onOpen, home }: {
  * @returns the session row.
  */
 export function SessionNodeItem({
-  node, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuOpener,
+  node, currentId, now, onOpen, onPrefetch, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuOpener,
   useContextMenu, onReveal, drag, home, useSessionAccess, t,
 }: {
   useContextMenu: WorkspaceBrowserProps['useContextMenu']
@@ -569,6 +601,8 @@ export function SessionNodeItem({
   currentId: string | undefined
   now: number
   onOpen: (id: SessionNode['id']) => void
+  /** Warm the Session's Host read after the pointer rests on the row for {@link PREFETCH_DWELL_MS}. */
+  onPrefetch: (id: SessionNode['id']) => void
   /** Open the rename dialog from a title double-click (id + current title); see the function JSDoc for the press precondition. */
   onRenameRequest: (id: SessionNode['id'], currentTitle: string) => void
   /** Scroll this row into view after search navigation, then acknowledge it; the row passes itself back. */
@@ -611,6 +645,11 @@ export function SessionNodeItem({
   const renameArmed = useRef(false)
   const disarmRename = useRef(() => { renameArmed.current = false }).current
   const marquee = useHoverMarquee(titleRef, { hold: menuOpen })
+  const prefetch = usePrefetchIntent(node.id, onPrefetch, !selected && !row.blank && !row.archived)
+  const { onPointerEnter: marqueeEnter, onPointerLeave: marqueeLeave } = marquee
+  const { arm: armPrefetch, cancel: cancelPrefetch } = prefetch
+  const pointerEnter = useCallback((event: PointerEvent): void => { marqueeEnter(event); armPrefetch() }, [marqueeEnter, armPrefetch])
+  const pointerLeave = useCallback((): void => { marqueeLeave(); cancelPrefetch() }, [marqueeLeave, cancelPrefetch])
   useEffect(() => {
     if (onReveal === undefined) return
     rowRef.current?.scrollIntoView({ block: 'nearest' })
@@ -649,8 +688,8 @@ export function SessionNodeItem({
         event.preventDefault()
         onOpen(node.id)
       } }, menuOpener)}
-      onPointerEnter={marquee.onPointerEnter}
-      onPointerLeave={marquee.onPointerLeave}
+      onPointerEnter={pointerEnter}
+      onPointerLeave={pointerLeave}
       draggable={draggable}
       onDragStart={!draggable
         ? undefined

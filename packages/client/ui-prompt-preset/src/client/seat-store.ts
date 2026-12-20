@@ -40,6 +40,40 @@ const INITIAL: PromptPresetSeatState = {
   error: null,
 }
 
+type RosterResult = Awaited<ReturnType<ClientContext['remote']['promptPresets']['list']>>
+
+/**
+ * One roster read shared by every switcher, so opening another session does not re-read it.
+ * Only a successful read is reused; a roster change or reconnect must call {@link invalidate}.
+ */
+export class PromptPresetRosterReader {
+  private pending: Promise<RosterResult> | undefined
+
+  constructor(private readonly ctx: ClientContext) {}
+
+  /**
+   * Join the current read, or start one.
+   * @returns the shared roster result.
+   */
+  read(): Promise<RosterResult> {
+    if (this.pending !== undefined) return this.pending
+    const pending = this.ctx.remote.promptPresets.list().then((result) => {
+      if (!result.ok && this.pending === pending) this.pending = undefined
+      return result
+    }, (error: unknown) => {
+      if (this.pending === pending) this.pending = undefined
+      throw error
+    })
+    this.pending = pending
+    return pending
+  }
+
+  /** Drop the shared result; the next read asks the Host again. */
+  invalidate(): void {
+    this.pending = undefined
+  }
+}
+
 /** Roster and switching for one session's prompt-preset control. */
 export class PromptPresetSeatController {
   /** What the control renders, bound by the renderer as `usePromptPresetSeat`. */
@@ -52,6 +86,8 @@ export class PromptPresetSeatController {
     private readonly ctx: ClientContext,
     /** The session this seat switches, when one is bound. */
     private readonly sessionId: () => SessionId | undefined,
+    /** The roster read this seat shares with every other seat. */
+    private readonly roster: PromptPresetRosterReader,
   ) {}
 
   /** Merge one patch into the rendered state. */
@@ -66,7 +102,7 @@ export class PromptPresetSeatController {
   async load(): Promise<void> {
     const generation = ++this.generation
     if (this.store.getSnapshot().status === 'idle') this.set({ status: 'loading' })
-    const result = await this.ctx.remote.promptPresets.list()
+    const result = await this.roster.read()
     if (generation !== this.generation) return
     if (!result.ok) {
       // A deployment that composes no store renders no control at all.

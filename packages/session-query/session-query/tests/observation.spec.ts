@@ -368,6 +368,31 @@ describe('SessionObservationReader cold path', () => {
     await ctx.fiber.dispose()
   })
 
+  it('shares one cold read among concurrent observers and keeps it alive past a cancelled observer', async () => {
+    const ctx = await readerContext()
+    const meta = header('cache-shared')
+    const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'shared')], revision: 'r1' }]])
+    const counters = { stat: 0, open: 0, read: 0 }
+    const gate = Promise.withResolvers<undefined>()
+    ctx.provide('sessionPersistence', stubPersistence(store, counters, { onRead: () => gate.promise }))
+    const reader = new SessionObservationReader(ctx)
+
+    const cancelled = new AbortController()
+    const abandoned = reader.read(meta.id, { projectionMode: 'none', signal: cancelled.signal })
+    const first = reader.read(meta.id, { projectionMode: 'none' })
+    const second = reader.read(meta.id, { projectionMode: 'none' })
+    await vi.waitFor(() => { expect(counters.read).toBe(1) })
+    cancelled.abort(new Error('observer left'))
+    await expect(abandoned).rejects.toMatchObject({ code: 'SESSION_QUERY_ABORTED' })
+    gate.resolve(undefined)
+
+    using one = await first
+    using two = await second
+    expect(counters).toEqual({ stat: 3, open: 1, read: 1 })
+    expect(two.events).toBe(one.events)
+    await ctx.fiber.dispose()
+  })
+
   it('reloads when the durable revision changes', async () => {
     const ctx = await readerContext()
     const meta = header('cache-stale')
