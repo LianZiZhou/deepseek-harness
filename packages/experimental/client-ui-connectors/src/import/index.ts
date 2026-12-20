@@ -9,7 +9,7 @@ import { claudeCodeAdapter } from './claude-code.ts'
 import { codexAdapter } from './codex.ts'
 import { kimiCodeAdapter } from './kimi-code.ts'
 import { zcodeAdapter } from './zcode.ts'
-import { emptyDraft, validateDraft } from '../server-form.ts'
+import { emptyDraft, validateDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { ImportBlock, ImportSourceKind, ServerDraft } from '../types.ts'
 
 /** One configuration file an import reads. */

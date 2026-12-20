@@ -5,6 +5,8 @@
  */
 
 import type { Branded } from '@deepseek-ai/dsh-brand'
+import type { DraftProblem, ServerDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
 /** Kind of one library item: a Skill addressed by its skill name, or an MCP server addressed by its `serverName`. */
@@ -267,6 +269,46 @@ export interface ProjectMcpImportValue {
   readonly skipped: readonly { readonly name: string; readonly reason: string }[]
 }
 
+/** One server of the MCP manager's `servers` dictionary, as the library's server form edits it. */
+export interface ConfiguredMcpServerView {
+  /** The `serverName`, which is the entry's key. */
+  readonly name: string
+  /** The resolved entry with `${credential:REF}` templates unexpanded; Settings secrets are redacted. */
+  readonly entry: Readonly<Record<string, JsonValue>>
+  /** The entry's `enabled`, which is the server's library-wide switch. */
+  readonly enabled: boolean
+  /** Whether a layer below the user's Settings defines the entry; removing such a server restores that definition. */
+  readonly inherited: boolean
+  /** Whether `removeMcpServer` deletes the entry: only entries the user's Settings add. */
+  readonly removable: boolean
+}
+
+/** The configured MCP servers, or that this Host has no settings service or manager entry to edit them through. */
+export type ConfiguredMcpList =
+  | { readonly available: false }
+  | {
+    readonly available: true
+    /** The Settings revision a save or removal must name. */
+    readonly revision: number
+    readonly servers: readonly ConfiguredMcpServerView[]
+  }
+
+/** Request that adds or replaces one configured MCP server from the server form. */
+export interface ConfiguredMcpSaveRequest {
+  /** The form's values, including newly entered secret values, which are stored in the credentials service. */
+  readonly draft: ServerDraft
+  /** The revision of the list the form was filled in on. */
+  readonly revision: number
+  /** `edit` replaces the server the draft names; `add` refuses a name any server holds. */
+  readonly mode: 'add' | 'edit'
+}
+
+/** Request that deletes one configured MCP server the user's Settings add. */
+export interface ConfiguredMcpRemoveRequest {
+  readonly name: string
+  readonly revision: number
+}
+
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** A request names an item whose name its kind does not accept. */
@@ -283,6 +325,12 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'capability-library/unknown-project-mcp': { readonly workspaceId: WorkspaceId; readonly name: string }
     /** A request switches configured MCP servers on a Host without a settings service or MCP manager entry id. */
     'capability-library/mcp-settings-unavailable': { readonly names: readonly string[] }
+    /** The configured MCP servers changed after the revision a save or removal names; read them again. */
+    'capability-library/mcp-conflict': { readonly name: string }
+    /** The server form's draft cannot be saved; each problem names one field rule. */
+    'capability-library/invalid-mcp-server': { readonly name: string; readonly problems: readonly DraftProblem[] }
+    /** A save or removal of a configured MCP server was refused; the message names the refused step. */
+    'capability-library/mcp-refused': { readonly name: string }
     /** A trust grant names a digest other than the definition the file now holds. */
     'capability-library/stale-project-mcp': { readonly workspaceId: WorkspaceId; readonly name: string; readonly hash: ProjectMcpDefinitionHash }
   }

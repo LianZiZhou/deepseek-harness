@@ -10,7 +10,7 @@ import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ProbeState } from './custom-servers-store.ts'
 import type { ConnectorsLocaleKey } from './locales.ts'
-import { validateDraft, type AuthKind, type DraftRow, type ServerDraft, type Transport } from '../server-form.ts'
+import { validateDraft, type AuthKind, type DraftRow, type ServerDraft, type Transport } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { CustomServerStatus } from '../types.ts'
 import css from './CustomServers.module.css'
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CapabilityItemView } from '@deepseek-ai/dsh-api-remotes/client'
 import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -23,12 +23,14 @@ const ITEMS: readonly CapabilityItemView[] = [
   item('skill', 'pdf', { description: 'Fill PDF forms', calls: 12, source: { kind: 'git', root: '/r', url: 'https://github.com/acme/skills' } }),
   item('skill', 'slides', { source: { kind: 'git', root: '/r', url: 'https://github.com/acme/skills' }, overrides: { shared: 'off' }, effective: false }),
   item('skill', 'builtin-docs', { bundled: true, removable: false, source: { kind: 'provider', provider: 'runtime' } }),
-  item('mcp', 'github', { source: { kind: 'npm', package: '@acme/github' } }),
+  item('mcp', 'github', { source: { kind: 'npm', package: '@acme/github' }, globalSwitch: 'mcp-manager' }),
 ]
 
 function setup(entryId = 'skill', state: Partial<LibraryState> = {}) {
   const library = createSnapshotStore<LibraryState>({
-    status: 'ready', items: ITEMS, workspaceId: undefined, projectRoot: undefined, busy: false, failure: null, removeFailures: [], ...state,
+    status: 'ready', items: ITEMS, workspaceId: undefined, projectRoot: undefined, busy: false, failure: null, removeFailures: [],
+    configured: { available: true, revision: 1, servers: [{ name: 'github', entry: { transport: 'stdio', command: 'npx', args: ['-y', '@acme/github'] }, enabled: true, inherited: false, removable: true }] },
+    projectMcp: undefined, projectMcpFailure: null, ...state,
   })
   const preferences = createLibraryPreferences()
   const selection = createSnapshotStore<LibrarySelection>({ filter: { skill: '', mcp: '' }, selecting: { skill: false, mcp: false }, selected: [] })
@@ -61,6 +63,11 @@ function setup(entryId = 'skill', state: Partial<LibraryState> = {}) {
     setOverride: vi.fn(),
     removeSkills: vi.fn(),
     dismissFailure: vi.fn(),
+    saveServer: vi.fn<Actions['saveServer']>(() => Promise.resolve(true)),
+    removeServer: vi.fn(),
+    trustProjectServers: vi.fn(),
+    revokeProjectServers: vi.fn(),
+    importProjectServers: vi.fn(),
   }
   const props: LibraryDetailProps = {
     entryId, install: vi.fn(), openPackage: vi.fn(), selectEntry: vi.fn(), clearSelection: vi.fn(), t,
@@ -156,5 +163,57 @@ describe('library detail', () => {
     const { face } = setup('mcp', { status: 'error', items: [] })
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(face.reload).toHaveBeenCalled()
+  })
+
+  it('adds a configured MCP server from the server dialog', async () => {
+    const { face } = setup('mcp')
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }))
+    const dialog = screen.getByRole('dialog', { name: 'Add an MCP server' })
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'docs' } })
+    fireEvent.change(within(dialog).getByLabelText('URL'), { target: { value: 'https://docs.example.com/mcp' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await vi.waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Add an MCP server' })).toBeNull() })
+    expect(face.saveServer).toHaveBeenCalledWith(expect.objectContaining({ name: 'docs', url: 'https://docs.example.com/mcp' }), 'add')
+  })
+
+  it('lists draft problems instead of saving an invalid server', () => {
+    const { face } = setup('mcp')
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }))
+    const dialog = screen.getByRole('dialog', { name: 'Add an MCP server' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(within(dialog).getByRole('alert').textContent).toContain('Enter an http or https address')
+    expect(face.saveServer).not.toHaveBeenCalled()
+  })
+
+  it('edits and removes a configured server from its row menu', () => {
+    const { face } = setup('mcp')
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for github' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
+    const dialog = screen.getByRole('dialog', { name: 'Edit github' })
+    expect(within(dialog).getByLabelText<HTMLInputElement>('Name').disabled).toBe(true)
+    expect(within(dialog).getByLabelText<HTMLInputElement>('Launch command').value).toBe('npx')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for github' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove server' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Remove github?' })).getByRole('button', { name: 'Remove server' }))
+    expect(face.removeServer).toHaveBeenCalledWith('github')
+  })
+
+  it('trusts a project server after showing what it runs', () => {
+    const { face } = setup('mcp', {
+      workspaceId: APP,
+      projectMcp: {
+        workspaceId: APP, projectRoot: '/work/app', path: '/work/app/.dsh/mcp.json', importPath: '/work/app/.mcp.json', importable: [],
+        servers: [{ name: 'repo-db', definition: { transport: 'stdio', command: 'node', args: ['db.js'], env: {} }, hash: 'sha256:1' as never, trust: 'untrusted', mounted: false }],
+      },
+    })
+    act(() => { face.setProject(APP) })
+    const section = screen.getByRole('heading', { name: 'Project servers' }).closest('section') as HTMLElement
+    expect(within(section).getByText('Not trusted')).toBeDefined()
+    fireEvent.click(within(section).getByRole('button', { name: 'Trust' }))
+    const dialog = screen.getByRole('dialog', { name: 'Trust repo-db?' })
+    expect(within(dialog).getByText('node db.js')).toBeDefined()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Trust and start' }))
+    expect(face.trustProjectServers).toHaveBeenCalledWith([{ name: 'repo-db', hash: 'sha256:1' }])
   })
 })

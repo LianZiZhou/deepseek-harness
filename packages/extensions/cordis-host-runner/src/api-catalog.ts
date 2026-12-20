@@ -690,6 +690,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'imported and skipped names.',
         throws: ['RemoteError for an unknown Workspace, an invalid file, or a requested name `.mcp.json` does not define.'],
       },
+      {
+        signature: '@Remote(\'configuredMcp\') configuredMcp(): ConfiguredMcpList',
+        description: 'List the servers of the MCP manager\'s `servers` dictionary with their entries for the server form. Entries come from the manager\'s Settings namespace with Settings secrets redacted and `${credential:REF}` templates unexpanded.',
+        parameters: [],
+        returns: 'the servers with the revision a save or removal names, or that this Host has no settings service or manager entry to edit them through.',
+      },
+      {
+        signature: '@Remote(\'saveMcpServer\') async saveMcpServer(request: ConfiguredMcpSaveRequest): Promise<void>',
+        description: 'Add or replace one configured MCP server from the server form through Settings, as one serialized write: the entry, then the secret values the form entered, then the removal of secrets the entry stopped using. A new server is switched on; an edit keeps its switch. The manager starts, rebuilds, or stops the server from the written entry.',
+        parameters: [{ name: 'request', description: 'the draft, the revision of the list it was made on, and whether it adds or edits.' }],
+        throws: ['RemoteError `capability-library/mcp-conflict` for a stale revision, `capability-library/invalid-mcp-server` for a draft the form rules refuse, `capability-library/mcp-settings-unavailable`, or `capability-library/mcp-refused` for the first refused step.'],
+      },
+      {
+        signature: '@Remote(\'removeMcpServer\') async removeMcpServer(request: ConfiguredMcpRemoveRequest): Promise<void>',
+        description: 'Delete one configured MCP server that the user\'s Settings add, with its OAuth grant and the secrets only it uses.',
+        parameters: [{ name: 'request', description: 'the server and the revision of the list the removal was made on.' }],
+        throws: ['RemoteError `capability-library/mcp-conflict`, `capability-library/mcp-settings-unavailable`, or `capability-library/mcp-refused` for an inherited or absent server or the first refused step.'],
+      },
     ],
   },
   {
@@ -9111,6 +9129,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ConfigureCall',
     declaration: 'export type ConfigureCall = (controls: Readonly<LlmCallControls>, model: Readonly<LlmResolvedModelInfo>) => LlmCallControls;',
+  },
+  {
+    name: 'ConfiguredMcpList',
+    declaration: 'export type ConfiguredMcpList = {\n    readonly available: false;\n} | {\n    readonly available: true;\n    readonly revision: number;\n    readonly servers: readonly ConfiguredMcpServerView[];\n};',
+  },
+  {
+    name: 'ConfiguredMcpRemoveRequest',
+    declaration: 'export interface ConfiguredMcpRemoveRequest {\n    readonly name: string;\n    readonly revision: number;\n}',
+  },
+  {
+    name: 'ConfiguredMcpSaveRequest',
+    declaration: 'export interface ConfiguredMcpSaveRequest {\n    readonly draft: ServerDraft;\n    readonly revision: number;\n    readonly mode: \'add\' | \'edit\';\n}',
+  },
+  {
+    name: 'ConfiguredMcpServerView',
+    declaration: 'export interface ConfiguredMcpServerView {\n    readonly name: string;\n    readonly entry: Readonly<Record<string, JsonValue>>;\n    readonly enabled: boolean;\n    readonly inherited: boolean;\n    readonly removable: boolean;\n}',
   },
   {
     name: 'ConfinedArgv',

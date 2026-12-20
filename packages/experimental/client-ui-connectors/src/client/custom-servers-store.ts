@@ -4,7 +4,7 @@ import type { RemoteStream } from '@deepseek-ai/dsh-api-gateway/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { CustomServersList, CustomServerView } from '../types.ts'
-import type { ServerDraft } from '../server-form.ts'
+import type { ServerDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 
 /** One MCP server row of the profile's composition. */
 export type CustomServer = CustomServerView

@@ -11,6 +11,9 @@ import type McpServerManager from '@deepseek-ai/dsh-mcp-manager'
 import type { McpManagedServerEntry, McpServerRegistration } from '@deepseek-ai/dsh-mcp-manager'
 import type { ApprovalOutcome, ApprovalService } from '@deepseek-ai/dsh-user-approval'
 import type { SettingsForms, SettingsPathOp } from '@deepseek-ai/dsh-settings'
+import type { SettingsNamespace } from '@deepseek-ai/dsh-settings/types'
+import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
+import { emptyDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
@@ -51,6 +54,8 @@ interface World {
   servers: Record<string, Partial<McpManagedServerEntry>>
   /** Path edits the settings double received, by namespace. */
   settingsWrites: { ns: string; ops: readonly SettingsPathOp[] }[]
+  /** Secret values the credentials double holds, by reference. */
+  secrets: Map<string, string>
 }
 
 /** A tool that answers with its own name. */
@@ -74,6 +79,8 @@ interface SetupOptions {
   config?: Partial<ConstructorParameters<typeof CapabilityLibrary>[1]>
   /** Compose no settings service, so configured MCP servers cannot be switched. */
   noSettings?: boolean
+  /** Configured servers a layer below the user's Settings defines. */
+  inheritedServers?: readonly string[]
 }
 
 async function setup(options: SetupOptions = {}): Promise<World> {
@@ -119,8 +126,17 @@ async function setup(options: SetupOptions = {}): Promise<World> {
   }
   ctx.provide('mcpManager', manager as McpServerManager)
   const settingsWrites: { ns: string; ops: readonly SettingsPathOp[] }[] = []
-  const settings: Pick<SettingsForms, 'mutate'> = {
-    mutate: (ns, ops) => {
+  const inherited = new Set(options.inheritedServers ?? [])
+  let revision = 0
+  const settings: Pick<SettingsForms, 'mutate' | 'describe'> = {
+    describe: () => [{
+      ns: brandString<SettingsNamespace>('mcp-manager'), revision, schema: {}, applies: 'live', autoGenerate: true,
+      value: { servers: structuredClone(servers) },
+      base: { servers: Object.fromEntries(Object.entries(servers).filter(([name]) => inherited.has(name))) },
+    }],
+    mutate: (ns, ops, expected) => {
+      if (expected !== undefined && expected !== revision) return Promise.reject(new Error('changed since it was read'))
+      revision += 1
       settingsWrites.push({ ns, ops })
       for (const op of ops) {
         const [root, name, field] = op.path
@@ -133,13 +149,20 @@ async function setup(options: SetupOptions = {}): Promise<World> {
     },
   }
   if (options.noSettings !== true) ctx.provide('settings', settings as SettingsForms)
+  const secrets = new Map<string, string>()
+  const credentials: Pick<CredentialProvider, 'set' | 'unset' | 'deleteRecord'> = {
+    set: (ref, value) => { secrets.set(ref, value); return Promise.resolve() },
+    unset: (ref) => { secrets.delete(ref); return Promise.resolve() },
+    deleteRecord: () => Promise.resolve(),
+  }
+  ctx.provide('credentials', credentials as CredentialProvider)
   if (options.approve !== undefined) ctx.provide('approval', { request: options.approve } as Pick<ApprovalService, 'request'> as ApprovalService)
   const home = await tempDir('home')
   const skillDiscovery = { enabled: true, customSkillDirs: [], watch: false, dshHome: join(home, 'dsh'), agentsHome: join(home, 'agents') }
   await ctx.plugin(CapabilityLibrary, {
     usageRetentionDays: 30, projectMcpIdleMs: 0, projectMcpTrustPrompt: true, skillDiscovery, ...options.config,
   })
-  return { ctx, library: ctx.capabilityLibrary, workspace, root, registered, home, servers, settingsWrites }
+  return { ctx, library: ctx.capabilityLibrary, workspace, root, registered, home, servers, settingsWrites, secrets }
 }
 
 let sessionCounter = 0
@@ -392,6 +415,53 @@ describe('MCP library-wide switches', () => {
       .rejects.toMatchObject({ code: 'capability-library/mcp-settings-unavailable', details: { names: ['github'] } })
     expect(servers.github?.enabled).toBeUndefined()
     expect((await library.list({})).items.find(item => item.name === 'alpha')).toBeUndefined()
+  })
+})
+
+describe('configured MCP servers', () => {
+  it('adds a server through Settings with its secret stored as a credential reference, then edits and removes it', async () => {
+    const { library, servers, secrets } = await setup()
+    const listed = library.configuredMcp()
+    if (!listed.available) throw new Error('settings expected')
+    expect(listed.servers.map(server => [server.name, server.enabled, server.removable])).toEqual([['github', true, true], ['linear', true, true]])
+    const draft = { ...emptyDraft(), name: 'docs', url: 'https://docs.example.com/mcp', auth: 'token' as const, token: 's3cret' }
+    await library.saveMcpServer({ draft, revision: listed.revision, mode: 'add' })
+    expect(servers.docs).toEqual({
+      transport: 'streamable-http', url: 'https://docs.example.com/mcp', headers: { Authorization: 'Bearer ${credential:MCP_DOCS_TOKEN}' }, enabled: true,
+    })
+    expect(secrets.get('MCP_DOCS_TOKEN')).toBe('s3cret')
+    await expect(library.saveMcpServer({ draft, revision: listed.revision, mode: 'add' }))
+      .rejects.toMatchObject({ code: 'capability-library/mcp-conflict' })
+
+    const current = library.configuredMcp()
+    if (!current.available) throw new Error('settings expected')
+    await expect(library.saveMcpServer({ draft: { ...draft, name: 'github' }, revision: current.revision, mode: 'add' }))
+      .rejects.toMatchObject({ code: 'capability-library/invalid-mcp-server', details: { problems: ['name-taken'] } })
+    await library.saveMcpServer({ draft: { ...draft, auth: 'none', token: '' }, revision: current.revision, mode: 'edit' })
+    expect(servers.docs).toMatchObject({ headers: {} })
+    expect(secrets.has('MCP_DOCS_TOKEN')).toBe(false)
+
+    const latest = library.configuredMcp()
+    if (!latest.available) throw new Error('settings expected')
+    await library.removeMcpServer({ name: 'docs', revision: latest.revision })
+    expect(servers.docs).toBeUndefined()
+  })
+
+  it('refuses to remove a server a lower configuration layer defines', async () => {
+    const { library, servers } = await setup({ inheritedServers: ['github'] })
+    const listed = library.configuredMcp()
+    if (!listed.available) throw new Error('settings expected')
+    expect(listed.servers.find(server => server.name === 'github')).toMatchObject({ inherited: true, removable: false })
+    await expect(library.removeMcpServer({ name: 'github', revision: listed.revision }))
+      .rejects.toMatchObject({ code: 'capability-library/mcp-refused' })
+    expect(servers.github).toBeDefined()
+  })
+
+  it('reports configured servers unavailable without a settings service', async () => {
+    const { library } = await setup({ noSettings: true })
+    expect(library.configuredMcp()).toEqual({ available: false })
+    await expect(library.removeMcpServer({ name: 'github', revision: 0 }))
+      .rejects.toMatchObject({ code: 'capability-library/mcp-settings-unavailable' })
   })
 })
 

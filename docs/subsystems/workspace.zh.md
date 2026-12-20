@@ -289,6 +289,33 @@ async effective(session: Session): Promise<EffectiveCapabilities>
  * @throws RemoteError for an unknown Workspace, an invalid file, or a requested name `.mcp.json` does not define.
  */
 @Remote('importProjectMcp') async importProjectMcp(request: ProjectMcpImportRequest): Promise<ProjectMcpImportValue>
+
+/**
+ * List the servers of the MCP manager's `servers` dictionary with their entries for the server form. Entries come
+ * from the manager's Settings namespace with Settings secrets redacted and `${credential:REF}` templates unexpanded.
+ * @returns the servers with the revision a save or removal names, or that this Host has no settings service or
+ *   manager entry to edit them through.
+ */
+@Remote('configuredMcp') configuredMcp(): ConfiguredMcpList
+
+/**
+ * Add or replace one configured MCP server from the server form through Settings, as one serialized write: the
+ * entry, then the secret values the form entered, then the removal of secrets the entry stopped using. A new server
+ * is switched on; an edit keeps its switch. The manager starts, rebuilds, or stops the server from the written entry.
+ * @param request - the draft, the revision of the list it was made on, and whether it adds or edits.
+ * @throws RemoteError `capability-library/mcp-conflict` for a stale revision, `capability-library/invalid-mcp-server`
+ *   for a draft the form rules refuse, `capability-library/mcp-settings-unavailable`, or
+ *   `capability-library/mcp-refused` for the first refused step.
+ */
+@Remote('saveMcpServer') async saveMcpServer(request: ConfiguredMcpSaveRequest): Promise<void>
+
+/**
+ * Delete one configured MCP server that the user's Settings add, with its OAuth grant and the secrets only it uses.
+ * @param request - the server and the revision of the list the removal was made on.
+ * @throws RemoteError `capability-library/mcp-conflict`, `capability-library/mcp-settings-unavailable`, or
+ *   `capability-library/mcp-refused` for an inherited or absent server or the first refused step.
+ */
+@Remote('removeMcpServer') async removeMcpServer(request: ConfiguredMcpRemoveRequest): Promise<void>
 ```
 
 Types: [Session](session.zh.md)

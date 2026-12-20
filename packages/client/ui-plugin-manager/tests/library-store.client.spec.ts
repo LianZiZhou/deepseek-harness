@@ -1,5 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
-import type { CapabilityListValue } from '@deepseek-ai/dsh-api-remotes/client'
+import type { CapabilityListValue, ConfiguredMcpList, ProjectMcpDefinitionHash, ProjectMcpListValue } from '@deepseek-ai/dsh-api-remotes/client'
+import { emptyDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { WorkspaceId, WorkspaceSnapshot, WorkspaceSource } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
@@ -26,9 +27,32 @@ function bench(listed: CapabilityListValue = { items: [item('skill', 'pdf'), ite
   const setProjectOverride = vi.fn((_request: unknown): Promise<Answer<void>> => Promise.resolve({ ok: true, value: undefined }))
   const removeSkills = vi.fn((_request: unknown): Promise<Answer<{ removed: string[]; failures: { name: string; reason: string }[] }>> =>
     Promise.resolve({ ok: true, value: { removed: ['pdf'], failures: [{ name: 'shipped', reason: 'not-removable' }] } }))
-  new TestRemote(ctx, { capabilityLibrary: { list, setGlobalEnabled, setProjectOverride, removeSkills } })
+  const configured: ConfiguredMcpList = {
+    available: true, revision: 4,
+    servers: [{ name: 'github', entry: { transport: 'stdio', command: 'npx' }, enabled: true, inherited: false, removable: true }],
+  }
+  const configuredMcp = vi.fn((): Promise<Answer<ConfiguredMcpList>> => Promise.resolve({ ok: true, value: configured }))
+  const project: ProjectMcpListValue = {
+    workspaceId: APP, projectRoot: '/work/app', path: '/work/app/.dsh/mcp.json', importPath: '/work/app/.mcp.json', importable: ['docs'],
+    servers: [{ name: 'repo-db', definition: { transport: 'stdio', command: 'node', args: ['db.js'], env: {} }, hash: 'sha256:1' as ProjectMcpDefinitionHash, trust: 'untrusted', mounted: false }],
+  }
+  const projectMcp = vi.fn((_request: unknown): Promise<Answer<ProjectMcpListValue>> => Promise.resolve({ ok: true, value: project }))
+  const ok = (): Promise<Answer<void>> => Promise.resolve({ ok: true, value: undefined })
+  const saveMcpServer = vi.fn((_request: unknown) => ok())
+  const removeMcpServer = vi.fn((_request: unknown) => ok())
+  const trustProjectMcp = vi.fn((_request: unknown) => ok())
+  const revokeProjectMcp = vi.fn((_request: unknown) => ok())
+  const importProjectMcp = vi.fn((_request: unknown): Promise<Answer<{ imported: string[]; skipped: never[] }>> =>
+    Promise.resolve({ ok: true, value: { imported: ['docs'], skipped: [] } }))
+  new TestRemote(ctx, { capabilityLibrary: {
+    list, setGlobalEnabled, setProjectOverride, removeSkills, configuredMcp, projectMcp, saveMcpServer, removeMcpServer,
+    trustProjectMcp, revokeProjectMcp, importProjectMcp,
+  } })
   const controller = new LibraryController(ctx, createLibraryPreferences())
-  return { controller, face: controller.face(workspaces), list, setGlobalEnabled, setProjectOverride, removeSkills }
+  return {
+    controller, face: controller.face(workspaces), list, setGlobalEnabled, setProjectOverride, removeSkills, configuredMcp, projectMcp,
+    saveMcpServer, removeMcpServer, trustProjectMcp, revokeProjectMcp, importProjectMcp,
+  }
 }
 
 it('reads the listing once with seven days of call counts, for the chosen project', async () => {
@@ -106,4 +130,34 @@ it('renames and folds groups in the preferences', () => {
   face.renameGroup('source:npm:pkg', '')
   face.toggleGroup('skill', 'source:npm:pkg')
   expect(face.hooks.preferences.getSnapshot()).toMatchObject({ groupNames: {}, collapsed: [] })
+})
+
+it('reads configured and project MCP servers and writes them with the listed revision and project', async () => {
+  const rig = bench({ workspaceId: APP, items: [] })
+  const { face, projectMcp, saveMcpServer, removeMcpServer, trustProjectMcp, revokeProjectMcp, importProjectMcp } = rig
+  face.setProject(APP)
+  await settled()
+  expect(projectMcp).toHaveBeenLastCalledWith({ workspaceId: APP })
+  expect(face.hooks.library.getSnapshot()).toMatchObject({ configured: { available: true, revision: 4 }, projectMcp: { importable: ['docs'] } })
+  const draft = { ...emptyDraft(), name: 'docs', url: 'https://docs.example.com/mcp' }
+  await expect(face.saveServer(draft, 'add')).resolves.toBe(true)
+  expect(saveMcpServer).toHaveBeenCalledWith({ draft, revision: 4, mode: 'add' })
+  face.removeServer('github')
+  face.trustProjectServers([{ name: 'repo-db', hash: 'sha256:1' as ProjectMcpDefinitionHash }])
+  face.revokeProjectServers(['repo-db'])
+  face.importProjectServers()
+  await settled()
+  expect(removeMcpServer).toHaveBeenCalledWith({ name: 'github', revision: 4 })
+  expect(trustProjectMcp).toHaveBeenCalledWith({ workspaceId: APP, servers: [{ name: 'repo-db', hash: 'sha256:1' }] })
+  expect(revokeProjectMcp).toHaveBeenCalledWith({ workspaceId: APP, names: ['repo-db'] })
+  expect(importProjectMcp).toHaveBeenCalledWith({ workspaceId: APP })
+})
+
+it('reports a refused server save without closing the form', async () => {
+  const { face, saveMcpServer } = bench()
+  face.ensure()
+  await settled()
+  saveMcpServer.mockResolvedValueOnce({ ok: false, error: { code: 'capability-library/mcp-conflict', message: 'read them again' } } as never)
+  await expect(face.saveServer({ ...emptyDraft(), name: 'docs', url: 'https://docs.example.com/mcp' }, 'add')).resolves.toBe(false)
+  expect(face.hooks.library.getSnapshot().failure).toBe('read them again')
 })

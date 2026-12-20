@@ -5,8 +5,9 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {
   CapabilityItemView, CapabilityKind, CapabilityLayer, CapabilityOverrideChoice, CapabilityRef,
-  CapabilityRemoveFailure, RemoteResult,
+  CapabilityRemoveFailure, ConfiguredMcpList, ProjectMcpDefinitionHash, ProjectMcpListValue, RemoteResult,
 } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ServerDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { WorkspaceId, WorkspaceSource } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { itemKey, type LibraryItemKey, type LibraryView } from './library-model.ts'
@@ -29,6 +30,12 @@ export interface LibraryState {
   readonly failure: string | null
   /** Skills the latest removal left in place; empty once another one starts. */
   readonly removeFailures: readonly CapabilityRemoveFailure[]
+  /** The MCP manager's configured servers of the latest successful read; undefined before one. */
+  readonly configured: ConfiguredMcpList | undefined
+  /** The listed project's `.dsh/mcp.json` servers; undefined without a project or before a read. */
+  readonly projectMcp: ProjectMcpListValue | undefined
+  /** The Host's message when the listed project's MCP servers cannot be read; null otherwise. */
+  readonly projectMcpFailure: string | null
 }
 
 /** View choices kept across visits: the listing mode, project, layer, and group names and folds. */
@@ -90,6 +97,19 @@ export interface LibraryFace {
   removeSkills: (names: readonly string[]) => void
   /** Dismiss the latest failure notice. */
   dismissFailure: () => void
+  /**
+   * Add or replace one configured MCP server from the server form.
+   * @returns whether the Host saved it; a refusal is published as the failure notice.
+   */
+  saveServer: (draft: ServerDraft, mode: 'add' | 'edit') => Promise<boolean>
+  /** Delete one configured MCP server the user's Settings add. */
+  removeServer: (name: string) => void
+  /** Trust project MCP servers at the digests the user reviewed. */
+  trustProjectServers: (servers: readonly { readonly name: string; readonly hash: ProjectMcpDefinitionHash }[]) => void
+  /** Withdraw trust from project MCP servers. */
+  revokeProjectServers: (names: readonly string[]) => void
+  /** Copy every importable server of the project's `.mcp.json` into its `.dsh/mcp.json`. */
+  importProjectServers: () => void
 }
 
 /**
@@ -110,6 +130,7 @@ export class LibraryController {
   /** Listing published to the detail view. */
   readonly store: SnapshotStore<LibraryState> = createSnapshotStore<LibraryState>({
     status: 'idle', items: [], workspaceId: undefined, projectRoot: undefined, busy: false, failure: null, removeFailures: [],
+    configured: undefined, projectMcp: undefined, projectMcpFailure: null,
   })
 
   /** Filter and selection of the current visit. */
@@ -183,6 +204,40 @@ export class LibraryController {
       },
       removeSkills: (names) => { void this.remove(names) },
       dismissFailure: () => { this.patch({ failure: null, removeFailures: [] }) },
+      saveServer: async (draft, mode) => {
+        const configured = this.store.getSnapshot().configured
+        if (configured?.available !== true) return false
+        let saved = false
+        await this.write(async () => {
+          const answer = await this.ctx.remote.capabilityLibrary.saveMcpServer({ draft, revision: configured.revision, mode })
+          saved = answer.ok
+          return answer
+        })
+        return saved
+      },
+      removeServer: (name) => {
+        const configured = this.store.getSnapshot().configured
+        if (configured?.available !== true) return
+        void this.write(() => this.ctx.remote.capabilityLibrary.removeMcpServer({ name, revision: configured.revision }))
+      },
+      trustProjectServers: (servers) => {
+        const workspaceId = this.store.getSnapshot().workspaceId
+        if (workspaceId === undefined) return
+        void this.write(() => this.ctx.remote.capabilityLibrary.trustProjectMcp({ workspaceId, servers }))
+      },
+      revokeProjectServers: (names) => {
+        const workspaceId = this.store.getSnapshot().workspaceId
+        if (workspaceId === undefined) return
+        void this.write(() => this.ctx.remote.capabilityLibrary.revokeProjectMcp({ workspaceId, names }))
+      },
+      importProjectServers: () => {
+        const workspaceId = this.store.getSnapshot().workspaceId
+        if (workspaceId === undefined) return
+        void this.write(async () => {
+          const answer = await this.ctx.remote.capabilityLibrary.importProjectMcp({ workspaceId })
+          return answer.ok ? { ok: true, value: undefined } : answer
+        })
+      },
     }
   }
 
@@ -191,8 +246,18 @@ export class LibraryController {
     // A ready list stays visible while a later read runs.
     if (this.store.getSnapshot().status !== 'ready') this.patch({ status: 'loading' })
     const workspaceId = this.preferences.getSnapshot().workspaceId
-    const answer = await this.ctx.remote.capabilityLibrary.list({ ...workspaceId === null ? {} : { workspaceId }, days: CALL_COUNT_DAYS })
+    const remote = this.ctx.remote.capabilityLibrary
+    const [answer, configured, project] = await Promise.all([
+      remote.list({ ...workspaceId === null ? {} : { workspaceId }, days: CALL_COUNT_DAYS }),
+      remote.configuredMcp(),
+      workspaceId === null ? undefined : remote.projectMcp({ workspaceId }),
+    ])
     if (this.disposed || read !== this.read) return
+    this.patch({
+      ...configured.ok ? { configured: configured.value } : {},
+      projectMcp: project?.ok === true ? project.value : undefined,
+      projectMcpFailure: project === undefined || project.ok ? null : project.error.message,
+    })
     if (!answer.ok) {
       // A remembered project that no longer exists lists without a project instead of failing every visit.
       if (answer.error.code === 'capability-library/unknown-workspace' && workspaceId !== null) {

@@ -5,8 +5,9 @@
  */
 import { useCallback, useEffect, useId, useMemo, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type {
-  CapabilityItemView, CapabilityKind, CapabilityOverrideChoice, CapabilityRef,
+  CapabilityItemView, CapabilityKind, CapabilityOverrideChoice, CapabilityRef, ConfiguredMcpServerView, ProjectMcpDefinitionHash,
 } from '@deepseek-ai/dsh-api-remotes/client'
+import { draftFromEntry, emptyDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import {
   Button, Checkbox, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconEditOutlineRegular,
@@ -19,6 +20,7 @@ import {
   toggleItems, type LibraryGroup, type LibraryItemKey, type LibraryView,
 } from './library-model.ts'
 import type { LibraryFace } from './library-store.ts'
+import { ProjectServers, RemoveServerDialog, ServerDialog, type ServerDialogState } from './LibraryMcp.tsx'
 import css from './LibraryDetail.module.css'
 import pageCss from './PluginManagerPage.module.css'
 
@@ -56,6 +58,17 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps & { readonly kind: C
   const viewId = useId()
   const layerId = useId()
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const [serverDialog, setServerDialog] = useState<ServerDialogState | undefined>(undefined)
+  const [removingServer, setRemovingServer] = useState<string | undefined>(undefined)
+  const configured = library.configured?.available === true ? library.configured : undefined
+  const configuredServers = useMemo(
+    () => new Map((configured?.servers ?? []).map(server => [server.name, server] as const)),
+    [configured],
+  )
+  const serverNames = useMemo(
+    () => library.items.filter(item => item.kind === 'mcp' && item.present).map(item => item.name),
+    [library.items],
+  )
 
   const project = prefs.workspaceId === null ? undefined : workspaces.find(workspace => workspace.workspaceId === prefs.workspaceId)
   const listedProject = library.workspaceId !== undefined && library.workspaceId === prefs.workspaceId ? project : undefined
@@ -115,6 +128,23 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps & { readonly kind: C
     override: (id: string) => { setOverride(selected.map(refOf), overrideChoice(id)) },
     remove: () => { setConfirmRemove(true) },
   }), [setSelected, setGlobal, setOverride, selection.selected, matching, selected])
+  const { saveServer, removeServer, trustProjectServers, revokeProjectServers } = props
+  const openAdd = useCallback((): void => { setServerDialog({ mode: 'add', initial: emptyDraft() }) }, [])
+  const editServer = useCallback((server: ConfiguredMcpServerView): void => {
+    setServerDialog({ mode: 'edit', initial: draftFromEntry(server.name, server.entry), server })
+  }, [])
+  const closeServerDialog = useCallback((): void => { setServerDialog(undefined) }, [])
+  const closeRemoveServer = useCallback((): void => { setRemovingServer(undefined) }, [])
+  const confirmRemoveServer = useCallback((): void => {
+    if (removingServer !== undefined) removeServer(removingServer)
+    setRemovingServer(undefined)
+  }, [removeServer, removingServer])
+  const trustServer = useCallback((server: { readonly name: string; readonly hash: ProjectMcpDefinitionHash }): void => {
+    trustProjectServers([{ name: server.name, hash: server.hash }])
+  }, [trustProjectServers])
+  const revokeServer = useCallback((server: { readonly name: string }): void => {
+    revokeProjectServers([server.name])
+  }, [revokeProjectServers])
   const closeRemove = useCallback((): void => { setConfirmRemove(false) }, [])
   const confirmRemoval = useCallback((): void => {
     setConfirmRemove(false)
@@ -154,6 +184,9 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps & { readonly kind: C
         onSetGlobal={setItemGlobal}
         onSetOverride={setItemOverride}
         onRemove={removeItem}
+        configured={configuredServers}
+        onEditServer={editServer}
+        onRemoveServer={setRemovingServer}
       />
     ))
   }
@@ -172,6 +205,15 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps & { readonly kind: C
           {library.status === 'ready' ? <span className={css.count}>{items.length}</span> : null}
         </h3>
         <p className={css.description}>{t(kind === 'skill' ? 'description.skill' : 'description.mcp')}</p>
+        {kind === 'mcp' && library.status === 'ready'
+          ? (
+            <div className={css.headActions}>
+              {configured === undefined
+                ? <span className={css.layerHint}>{t('mcp.unavailable')}</span>
+                : <Button variant="outline" size="sm" disabled={library.busy} onClick={openAdd}>{t('mcp.add')}</Button>}
+            </div>
+          )
+          : null}
       </header>
 
       <div className={css.controls}>
@@ -248,6 +290,22 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps & { readonly kind: C
         : null}
 
       <div className={css.list}>{body}</div>
+
+      {kind === 'mcp' && listedProject !== undefined
+        ? (
+          <ProjectServers project={library.projectMcp} failure={library.projectMcpFailure} busy={library.busy} t={t}
+            onTrust={trustServer} onRevoke={revokeServer} onImport={props.importProjectServers} />
+        )
+        : null}
+      {serverDialog === undefined
+        ? null
+        : (
+          <ServerDialog state={serverDialog} busy={library.busy} t={t} onSave={saveServer} onClose={closeServerDialog}
+            taken={serverNames.filter(name => serverDialog.mode === 'add' || name !== serverDialog.initial.name)} />
+        )}
+      {removingServer === undefined
+        ? null
+        : <RemoveServerDialog name={removingServer} t={t} onConfirm={confirmRemoveServer} onClose={closeRemoveServer} />}
 
       <Modal
         open={confirmRemove && removable.length > 0}
@@ -438,6 +496,9 @@ interface GroupBlockProps {
   readonly onSetGlobal: (item: CapabilityItemView, enabled: boolean) => void
   readonly onSetOverride: (item: CapabilityItemView, value: CapabilityOverrideChoice) => void
   readonly onRemove: (item: CapabilityItemView) => void
+  readonly configured: ReadonlyMap<string, ConfiguredMcpServerView>
+  readonly onEditServer: (server: ConfiguredMcpServerView) => void
+  readonly onRemoveServer: (name: string) => void
 }
 
 function GroupBlock(props: GroupBlockProps): ReactNode {
@@ -471,6 +532,9 @@ function GroupBlock(props: GroupBlockProps): ReactNode {
           onSetGlobal={props.onSetGlobal}
           onSetOverride={props.onSetOverride}
           onRemove={props.onRemove}
+          server={item.kind === 'mcp' && item.globalSwitch === 'mcp-manager' ? props.configured.get(item.name) : undefined}
+          onEditServer={props.onEditServer}
+          onRemoveServer={props.onRemoveServer}
         />
       ))}
     </ul>
@@ -539,7 +603,9 @@ const OVERRIDE_BADGES = {
   off: { private: 'badge.off', shared: 'badge.offShared' },
 } as const
 
-function ItemRow({ item, selecting, selected, project, busy, t, onSelect, onSetGlobal, onSetOverride, onRemove }: {
+function ItemRow({
+  item, selecting, selected, project, busy, t, onSelect, onSetGlobal, onSetOverride, onRemove, server, onEditServer, onRemoveServer,
+}: {
   readonly item: CapabilityItemView
   readonly selecting: boolean
   readonly selected: boolean
@@ -550,6 +616,10 @@ function ItemRow({ item, selecting, selected, project, busy, t, onSelect, onSetG
   readonly onSetGlobal: (item: CapabilityItemView, enabled: boolean) => void
   readonly onSetOverride: (item: CapabilityItemView, value: CapabilityOverrideChoice) => void
   readonly onRemove: (item: CapabilityItemView) => void
+  /** The configured MCP manager entry the row's server edits; undefined for other items. */
+  readonly server: ConfiguredMcpServerView | undefined
+  readonly onEditServer: (server: ConfiguredMcpServerView) => void
+  readonly onRemoveServer: (name: string) => void
 }): ReactNode {
   const override = project === undefined ? undefined : projectOverride(item)
   const actions: MenuEntry[] = useMemo(() => [
@@ -558,14 +628,21 @@ function ItemRow({ item, selecting, selected, project, busy, t, onSelect, onSetG
       { id: 'off', label: t('bulk.projectOff', { project: project.title }) },
       { id: 'inherit', label: t('bulk.projectInherit', { project: project.title }), disabled: override === undefined },
     ],
+    ...server === undefined ? [] : [
+      ...project === undefined ? [] : [{ type: 'separator' as const, id: 'server-separator' }],
+      { id: 'edit-server', label: t('mcp.edit') },
+      ...server.removable ? [{ id: 'remove-server', label: t('mcp.remove'), danger: true }] : [],
+    ],
     ...item.removable ? [{ type: 'separator' as const, id: 'remove-separator' }, { id: 'remove', label: t('bulk.remove'), danger: true }] : [],
-  ], [project, override, item.removable, t])
+  ], [project, override, item.removable, server, t])
   const select = useCallback((include: boolean): void => { onSelect([item], include) }, [onSelect, item])
   const setGlobal = useCallback((enabled: boolean): void => { onSetGlobal(item, enabled) }, [onSetGlobal, item])
   const act = useCallback((id: string): void => {
     if (id === 'remove') onRemove(item)
+    else if (id === 'edit-server') { if (server !== undefined) onEditServer(server) }
+    else if (id === 'remove-server') onRemoveServer(item.name)
     else onSetOverride(item, overrideChoice(id))
-  }, [onRemove, onSetOverride, item])
+  }, [onRemove, onSetOverride, onEditServer, onRemoveServer, server, item])
   const overrideBadge = override === undefined || project === undefined
     ? undefined
     : t(OVERRIDE_BADGES[override.value][override.layer], { project: project.title })

@@ -7,11 +7,13 @@
   },
   "include": [
     "src/client",
-    "src/server-form.ts",
     "src/css-modules.d.ts",
     "src/types.ts"
   ],
   "references": [
+    {
+      "path": "../../mcp/mcp-manager"
+    },
     {
       "path": "../../../vendor/cordis"
     },

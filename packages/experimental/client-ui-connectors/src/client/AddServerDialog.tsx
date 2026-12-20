@@ -5,7 +5,7 @@ import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { CustomServersFace } from './custom-servers-store.ts'
 import { ServerDetail } from './ServerDetail.tsx'
-import { emptyDraft, type ServerDraft } from '../server-form.ts'
+import { emptyDraft, type ServerDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import css from './CustomServers.module.css'
 
 /** Creation state and actions owned by the Connectors registration. */
