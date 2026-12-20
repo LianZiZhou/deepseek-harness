@@ -11,7 +11,7 @@ import type { SessionEvent, SessionHeader, SessionId, SessionLogOffset } from '@
 import type { SessionHandle, SessionAccess } from './handle.ts'
 import type { SessionLocation } from './errors.ts'
 import type { SessionPersistenceRevision } from './revision.ts'
-import { SessionReplaceUnsupportedError } from './errors.ts'
+import { SessionDeletionUnsupportedError, SessionReplaceUnsupportedError } from './errors.ts'
 
 // Re-export the metadata vocabulary so Consumers import it from the Service Definition.
 export type { SessionHeader } from '@deepseek-ai/dsh-session'
@@ -27,11 +27,13 @@ export type {
 export {
   SessionAlreadyExistsError,
   SessionAlreadyOwnedError,
+  SessionDeletionUnsupportedError,
   SessionFormatUnsupportedError,
   SessionHandleClosedError,
   SessionOwnershipLostError,
   SessionPersistenceCorruptionError,
   SessionPersistenceNotFoundError,
+  SessionPurgeInProgressError,
   SessionReadOnlyError,
   SessionReplaceUnsupportedError,
   sessionFormatVersionRefusal,
@@ -143,6 +145,39 @@ export interface SessionPersistenceListOptions {
   readonly signal?: AbortSignal
 }
 
+/**
+ * One Session in the backend's trash, observed by
+ * {@link SessionPersistence.listTrash}. A trashed Session keeps its stored log
+ * until it is purged, and is absent from `stat`, `list`, and `open`.
+ */
+export interface SessionTrashEntry {
+  /** Trashed Session identity. */
+  readonly id: SessionId
+  /**
+   * Header recorded when the Session moved to the trash; absent only for an
+   * entry whose purge started and whose header record is already removed.
+   */
+  readonly header?: SessionHeader
+  /** Unix milliseconds supplied by the caller that trashed the Session. */
+  readonly trashedAt: number
+  /** Whether a purge started and did not finish; `restore` refuses such an entry and `purge` completes it. */
+  readonly purging: boolean
+}
+
+/** Options for {@link SessionPersistence.trash}. */
+export interface SessionPersistenceTrashOptions {
+  /** Unix milliseconds recorded as the entry's {@link SessionTrashEntry.trashedAt}; retention policy reads it. */
+  readonly trashedAt: number
+  /** Optional cancellation observed before the move publishes. */
+  readonly signal?: AbortSignal
+}
+
+/** Options for {@link SessionPersistence.restore}, {@link SessionPersistence.listTrash}, and {@link SessionPersistence.purge}. */
+export interface SessionPersistenceTrashAccessOptions {
+  /** Optional cancellation observed before backend work starts. */
+  readonly signal?: AbortSignal
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     sessionPersistence: SessionPersistence
@@ -248,6 +283,74 @@ export abstract class SessionPersistence extends Service {
    * @returns one snapshot per stored session.
    */
   abstract list(options?: SessionPersistenceListOptions): Promise<readonly SessionPersistenceSnapshot[]>
+
+  /**
+   * Move one stored Session to the trash. On resolution the Session is absent
+   * from every later `stat`, `list`, and `open` of every backend instance over
+   * the same storage, and {@link listTrash} reports it; its stored log, fork
+   * lineage, and derived storage stay until {@link purge}. The backend claims
+   * write ownership for the move, so an active writer in this or another
+   * process makes it reject without a change. Read handles already open are
+   * not closed; their later reads may fail as not found.
+   * @param id - stored Session to trash.
+   * @param options - recorded trash time and optional cancellation.
+   * @returns the new trash entry.
+   * @throws {SessionDeletionUnsupportedError} from backends without trash support.
+   * @throws {SessionPersistenceNotFoundError} when no stored Session has the id, including one already trashed.
+   * @throws {SessionAlreadyOwnedError} when a write handle is active.
+   */
+  trash(id: SessionId, options: SessionPersistenceTrashOptions): Promise<SessionTrashEntry> {
+    void id
+    void options
+    return Promise.reject(new SessionDeletionUnsupportedError('trash', this.constructor.name))
+  }
+
+  /**
+   * Return one trashed Session to the stored set unchanged: on resolution
+   * `stat`, `list`, and `open` observe it again and {@link listTrash} omits it.
+   * @param id - trashed Session to restore.
+   * @param options - optional cancellation.
+   * @returns resolution once the restored Session is durable.
+   * @throws {SessionDeletionUnsupportedError} from backends without trash support.
+   * @throws {SessionPersistenceNotFoundError} when the trash holds no such Session.
+   * @throws {SessionAlreadyExistsError} when a stored Session already uses the id.
+   * @throws {SessionPurgeInProgressError} when a purge of the entry started and did not finish.
+   */
+  restore(id: SessionId, options?: SessionPersistenceTrashAccessOptions): Promise<void> {
+    void id
+    void options
+    return Promise.reject(new SessionDeletionUnsupportedError('restore', this.constructor.name))
+  }
+
+  /**
+   * List every Session in the trash, in no promised order, including entries
+   * whose purge was interrupted.
+   * @param options - optional cancellation.
+   * @returns one entry per trashed Session.
+   * @throws {SessionDeletionUnsupportedError} from backends without trash support.
+   */
+  listTrash(options?: SessionPersistenceTrashAccessOptions): Promise<readonly SessionTrashEntry[]> {
+    void options
+    return Promise.reject(new SessionDeletionUnsupportedError('list trashed', this.constructor.name))
+  }
+
+  /**
+   * Irreversibly remove one trashed Session's stored log and the storage only
+   * it references. Storage shared with another stored or trashed Session, such
+   * as a fork prefix a backend shares, stays. Purge is idempotent across
+   * crashes: an interrupted purge leaves the entry in the trash marked
+   * `purging`, and a later call finishes it.
+   * @param id - trashed Session to purge.
+   * @param options - optional cancellation observed before removal starts.
+   * @returns resolution once the removal is durable.
+   * @throws {SessionDeletionUnsupportedError} from backends without trash support.
+   * @throws {SessionPersistenceNotFoundError} when the trash holds no such Session.
+   */
+  purge(id: SessionId, options?: SessionPersistenceTrashAccessOptions): Promise<void> {
+    void id
+    void options
+    return Promise.reject(new SessionDeletionUnsupportedError('purge', this.constructor.name))
+  }
 
   /**
    * Atomically replace one stored session's complete log and header under the

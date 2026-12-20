@@ -17,7 +17,7 @@ import {
   SESSION_FORK_INHERITED_COUNT_MISMATCH, assertContiguous, checkForkSource, materializeAppendBatch, validateStoredEvents,
   SessionAlreadyExistsError,
   SessionAlreadyOwnedError, SessionFormatUnsupportedError, SessionHandleClosedError, SessionPersistenceCorruptionError,
-  SessionPersistenceNotFoundError, SessionPersistenceRevision, SessionReadOnlyError,
+  SessionPersistenceNotFoundError, SessionPersistenceRevision, SessionPurgeInProgressError, SessionReadOnlyError,
   sessionFormatVersionRefusal } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionAccess, SessionHandle, SessionHandleAppendOptions, SessionHandleFlushOptions,
   SessionHandleReadOptions, SessionPersistenceCreateOptions, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
@@ -107,6 +107,20 @@ interface PendingAppend {
 const metadata = z.object({ header: z.string(), event_count: z.number().int().nonnegative(), base_seq: z.number().int().nonnegative(),
   head_segment_id: z.number().int(), head_segment_uuid: z.string().transform(segmentId), inherited_count: z.number().int().nonnegative() })
 const sessionIdentityRow = z.object({ session_id: z.string().transform(sessionIdentity) })
+const scannedRow = sessionIdentityRow.extend({ trashed: z.union([z.literal(0), z.literal(1)]) })
+const trashRow = z.object({ session_id: z.string().transform(sessionIdentity), trashed_at: z.number().int().nonnegative(),
+  purging: z.union([z.literal(0), z.literal(1)]) })
+const trashListRow = trashRow.extend({ header: z.string() })
+const purgedSegment = z.object({ segment_id: z.number().int(), segment_uuid: z.string() })
+const purgedArchive = z.object({ archive: z.string() })
+
+/** One SQLite trash entry with its header decoded when it is readable. */
+export interface SqliteTrashEntry {
+  readonly id: SessionId
+  readonly header?: SessionHeader
+  readonly trashedAt: number
+  readonly purging: boolean
+}
 const segmentFields = { segment_id: z.number().int(), segment_uuid: z.string().transform(segmentId),
   event_count: z.number().int().nonnegative() }
 const segmentRow = z.union([
@@ -437,6 +451,7 @@ export class SqliteStore {
       this.upgrading = false
       this.scheduleRebuild(opened)
       if (this.coldAfterMs !== undefined) this.scheduleArchive(opened, this.coldAfterMs)
+      void this.removePurgedArchives(opened).catch((error: unknown) => { this.reportArchive(error) })
       return opened
     } catch (error: unknown) {
       db?.close()
@@ -1395,20 +1410,25 @@ export class SqliteStore {
    * Matching an unreadable JSONL generation header, an omitted row still rejects direct
    * `open` and `stat`. Invalid row metadata and an identity mismatch reject the listing.
    * @param signal - optional cancellation.
-   * @returns listed snapshots and the ids of stored rows omitted for their header.
+   * @returns listed snapshots, the ids of stored rows omitted for their header, and the ids of trashed rows.
    */
-  async scan(signal?: AbortSignal): Promise<{ entries: SessionPersistenceSnapshot[]; omitted: Set<SessionId> }> {
+  async scan(signal?: AbortSignal): Promise<{ entries: SessionPersistenceSnapshot[]; omitted: Set<SessionId>; trashed: Set<SessionId> }> {
     this.check(); signal?.throwIfAborted()
     const pending = [...this.pendingCreates.keys()]
     const entries: SessionPersistenceSnapshot[] = [], omitted = new Set<SessionId>(), seen = new Set<SessionId>()
+    const trashed = new Set<SessionId>()
     if (await this.exists()) {
       const db = await this.database()
       // One joined query observes all durable metadata in the same read snapshot.
       this.transaction(db, () => {
         for (const stored of this.statement(db, 'store/sessions').all()) {
           signal?.throwIfAborted()
-          const id = sessionIdentityRow.parse(stored).session_id
+          const { session_id: id, trashed: inTrash } = scannedRow.parse(stored)
           seen.add(id)
+          if (inTrash === 1) {
+            trashed.add(id)
+            continue
+          }
           const row = this.parseMetadata(stored, id)
           let header: SessionHeader
           try { header = this.parseHeader(id, row.header) }
@@ -1427,7 +1447,139 @@ export class SqliteStore {
       const entry = await this.stat(id, signal)
       if (entry !== undefined) entries.push(entry)
     }
-    return { entries, omitted }
+    return { entries, omitted, trashed }
+  }
+
+  /**
+   * Read one Session's trash state without opening the database when it does not exist.
+   * @param id - Session identity.
+   * @returns whether a purge started, or `undefined` when the Session is not in the SQLite trash.
+   */
+  async trashState(id: SessionId): Promise<{ readonly purging: boolean } | undefined> {
+    this.check()
+    if (!await this.exists()) return undefined
+    const raw = this.statement(await this.database(), 'trash/entry').get(id)
+    if (raw === undefined) return undefined
+    return { purging: trashRow.parse(raw).purging === 1 }
+  }
+
+  /**
+   * Move one stored Session to the trash under its write lease.
+   * @param id - Session identity.
+   * @param trashedAt - Unix milliseconds recorded on the entry.
+   * @param signal - optional cancellation observed before the commit.
+   * @returns the trashed header, or `undefined` when SQLite stores no such Session outside the trash.
+   * @throws {SessionAlreadyOwnedError} while a writer is active in this or another process.
+   */
+  async trash(id: SessionId, trashedAt: number, signal?: AbortSignal): Promise<SessionHeader | undefined> {
+    this.check(); signal?.throwIfAborted()
+    if (this.writers.has(id) || this.pendingCreates.has(id)) throw new SessionAlreadyOwnedError(id)
+    if (!await this.exists()) return undefined
+    const db = await this.database()
+    const row = this.row(db, id)
+    if (row === undefined) return undefined
+    const header = this.parseHeader(id, row.header)
+    const lease = await this.acquireWriteLease(header, false)
+    try {
+      signal?.throwIfAborted()
+      await this.commit(db, () => {
+        if (this.writers.has(id)) throw new SessionAlreadyOwnedError(id)
+        if (this.row(db, id) === undefined) throw new SessionPersistenceNotFoundError(id)
+        this.statement(db, 'trash/insert').run(id, trashedAt)
+      })
+    } finally {
+      await lease.release()
+    }
+    if (![...this.handles].some(handle => handle.id === id)) this.chains.delete(id)
+    return header
+  }
+
+  /**
+   * Return one trashed Session whose purge has not started.
+   * @param id - Session identity.
+   * @returns whether SQLite held the entry.
+   * @throws {SessionPurgeInProgressError} when its purge started.
+   */
+  async restore(id: SessionId): Promise<boolean> {
+    const state = await this.trashState(id)
+    if (state === undefined) return false
+    if (state.purging) throw new SessionPurgeInProgressError(id)
+    const db = await this.database()
+    const removed = await this.commit(db, () => this.statement(db, 'trash/restore').run(id).changes)
+    if (removed === 0) throw new SessionPurgeInProgressError(id)
+    return true
+  }
+
+  /**
+   * List the SQLite trash; an entry whose header does not decode reports none.
+   * @param signal - optional cancellation.
+   * @returns one entry per trashed Session.
+   */
+  async listTrash(signal?: AbortSignal): Promise<SqliteTrashEntry[]> {
+    this.check(); signal?.throwIfAborted()
+    if (!await this.exists()) return []
+    const db = await this.database()
+    return this.statement(db, 'trash/entries').all().map((raw) => {
+      const row = trashListRow.parse(raw)
+      let header: SessionHeader | undefined
+      try { header = this.parseHeader(row.session_id, row.header) }
+      catch (error: unknown) {
+        /* v8 ignore next -- parseHeader classifies every header failure; any other error must not be skipped. */
+        if (!(error instanceof SessionPersistenceCorruptionError || error instanceof SessionFormatUnsupportedError)) throw error
+        header = undefined
+      }
+      return { id: row.session_id, ...header === undefined ? {} : { header }, trashedAt: row.trashed_at, purging: row.purging === 1 }
+    })
+  }
+
+  /**
+   * Record that a trashed Session's purge started, so `restore` refuses it from now on.
+   * @param id - trashed Session identity.
+   */
+  async markPurging(id: SessionId): Promise<void> {
+    const db = await this.database()
+    await this.commit(db, () => { this.statement(db, 'trash/mark-purging').run(id) })
+  }
+
+  /**
+   * Delete one trashed Session's row and every Segment only its history references, in one transaction, then
+   * delete the cold archive files those Segments used. A crash after the commit leaves the archive names in
+   * `archive_purges`; {@link removePurgedArchives} deletes them at the next purge or database open.
+   * @param id - trashed Session identity whose purge is marked.
+   */
+  async purge(id: SessionId): Promise<void> {
+    this.check()
+    const db = await this.database()
+    const tables = new Set(this.statement(db, 'store/table-names').all().map(row => z.object({ name: z.string() }).parse(row).name))
+    await this.commit(db, () => {
+      if (this.statement(db, 'trash/entry').get(id) === undefined) throw new SessionPersistenceNotFoundError(id)
+      const segments = this.statement(db, 'trash/exclusive-segments').all(id).map(row => purgedSegment.parse(row))
+      this.statement(db, 'trash/forget').run(id)
+      this.statement(db, 'trash/delete-session').run(id)
+      for (const { segment_id } of segments) this.statement(db, 'trash/mark-segment').run(segment_id)
+      for (const { segment_id, segment_uuid } of segments) {
+        this.derived.deleteSegment(db, segment_id)
+        this.statement(db, 'trash/delete-events').run(segment_id)
+        this.statement(db, 'trash/delete-paths').run(segment_id)
+        for (const archive of this.statement(db, 'trash/delete-cold').all(segment_id)) {
+          this.statement(db, 'trash/record-archive').run(purgedArchive.parse(archive).archive)
+        }
+        if (tables.has('frames_set_aside')) this.statement(db, 'trash/delete-set-aside').run(segment_uuid)
+        this.statement(db, 'trash/delete-segment').run(segment_id)
+      }
+      this.statement(db, 'trash/clear-segment-marks').run()
+    })
+    this.chains.delete(id)
+    await this.removePurgedArchives(db)
+  }
+
+  /** Delete the cold archive files committed purges orphaned; a file that stays is retried later. */
+  private async removePurgedArchives(db: DatabaseSync): Promise<void> {
+    for (const raw of this.statement(db, 'trash/pending-archives').all()) {
+      const { archive } = purgedArchive.parse(raw)
+      await rm(join(this.archiveDirectory, `${archive}.jsonl.zst`), { force: true })
+      await this.commit(db, () => { this.statement(db, 'trash/archive-removed').run(archive) })
+    }
   }
 
   /**

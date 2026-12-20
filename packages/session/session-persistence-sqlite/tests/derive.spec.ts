@@ -15,7 +15,7 @@ import type { DerivableEvent, Derivation, DerivationFailure } from '../src/deriv
 import { SqliteSessionPersistence } from '../src/persistence.ts'
 import type { SqliteStoreOptions } from '../src/sqlite.ts'
 import { SqlFiles } from '../src/sql.ts'
-import { DERIVATIONS, headSegment, sqliteLogs } from './fixtures/store.ts'
+import { DERIVATIONS, headSegment, NO_JSONL_TRASH, sqliteLogs } from './fixtures/store.ts'
 
 const id = SessionId('derived')
 const header = (session: SessionId = id): SessionHeader => ({ version: SESSION_FORMAT_VERSION, id: session, createdAt: 0, isSeeded: false })
@@ -516,7 +516,7 @@ describe('provider reports', () => {
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     onTestFinished(() => { warn.mockRestore() })
     const persistence = new SqliteSessionPersistence(ctx, ctx, { root: directory }, {
-      hasStoredJsonl: async () => false, list: async () => [], stat: async () => undefined,
+      ...NO_JSONL_TRASH, hasStoredJsonl: async () => false, list: async () => [], stat: async () => undefined,
       prepare: async () => { throw new Error('no legacy history') },
     })
     const warnings = () => warn.mock.calls.map(([message]) => String(message))
