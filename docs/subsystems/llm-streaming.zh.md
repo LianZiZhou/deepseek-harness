@@ -878,6 +878,10 @@ interface LlmCallConfigAdapterDefaults {
 
 `PiAiRequestHeaderContext` 包含已准备调用的 provider、model、解析后的模型 `baseURL`，以及可选 Session id 和辅助用途。它不可变且不含消息或认证字段，与本次请求独有的 `Headers` 一起传入同步的 `llm-pi-ai/request-headers` waterfall。[适配器的请求头文档](../../packages/llm/llm-pi-ai/README.zh.md#request-headers)定义贡献的所有权、应用标识的优先级与失败行为。此扩展点仅适用于 pi-ai 推理请求。
 
+## Pi-ai 请求载荷
+
+`PiAiPayloadContext` 在请求头的路由元数据上增加所选模型的 pi-ai 线协议 API，例如 `openai-responses`。它与 pi-ai 转换后的请求体一起传入同步的 `llm-pi-ai/request-payload` waterfall；该 waterfall 在每次推理尝试发送请求体之前运行一次。[适配器的请求载荷文档](../../packages/llm/llm-pi-ai/README.zh.md#request-payload)定义监听器的所有权与失败行为；实验性的[音频输入插件](../../packages/experimental/llm-audio-input/README.zh.md)用它加入 `input_audio` 部分。此扩展点仅适用于 pi-ai 推理请求。
+
 ## Pi-ai 提供方条目
 
 `llm-pi-ai` 适配器条目在自己的 `providers` 字典中配置路由。需要添加路由而又不重写该字典的配置层，改为写一个 `@deepseek-ai/dsh-llm-pi-ai/provider` 的 Loader 条目。该条目通过 `ctx.piAiProviders.register` 向适配器条目注册自己的路由键和 `PiAiProviderProfile`，并得到一个 `PiAiProviderRegistration`：调用它会撤回路由，`replace` 则就地应用变更后的 profile。多处声明同一条路由时，组合后条目列表中位置最靠后的那处生效，字典按适配器条目所在的位置计。[适配器 README](../../packages/llm/llm-pi-ai/README.zh.md#add-a-route-from-another-composition-layer) 说明条目的配置及其对部署方 home patch 的意义。
@@ -1381,6 +1385,32 @@ Prepare headers for one pi-ai inference call, excluding model discovery. Listene
  * @returns headers passed to pi-ai after Harness attribution is applied.
  */
 'llm-pi-ai/request-headers'(request: PiAiRequestHeaderContext, headers: Headers, next: () => Headers): Headers
+```
+
+Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src/index.ts)
+
+<a id="llm-pi-airequest-payload--waterfall"></a>
+
+#### `llm-pi-ai/request-payload` — waterfall
+
+Inspect or replace the provider payload pi-ai built for one inference attempt, before it is sent. Listeners run synchronously and must call next(); `request.api` selects the payload's JSON fields. A listener that edits a payload owns keeping it valid for that API and keeping every model-visible addition reconstructable from the Session log. Throws fail the call with REQUEST_EXTENSION; their messages are user-visible and must exclude secrets.
+
+```ts cordis-catalog
+/**
+ * Inspect or replace the provider payload pi-ai built for one inference
+ * attempt, before it is sent. Listeners run synchronously and must call
+ * next(); `request.api` selects the payload's JSON fields. A listener that
+ * edits a payload owns keeping it valid for that API and keeping every
+ * model-visible addition reconstructable from the Session log. Throws fail
+ * the call with REQUEST_EXTENSION; their messages are user-visible and must
+ * exclude secrets.
+ * @mode waterfall
+ * @param request - immutable routing metadata from the exact prepared call, plus the model's wire API.
+ * @param payload - pi-ai's request-owned payload for that wire API.
+ * @param next - continue payload preparation through the remaining listeners.
+ * @returns the payload pi-ai sends.
+ */
+'llm-pi-ai/request-payload'(request: PiAiPayloadContext, payload: unknown, next: () => unknown): unknown
 ```
 
 Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src/index.ts)

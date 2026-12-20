@@ -1,0 +1,58 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/llm-audio-input/README.md
+/:
+  en: 011ec449ff20460b
+  zh: 1dde4912409788b5
+/deepseek-ai-dsh-llm-audio-input:
+  en: eb2f8f8c1cbbb47d
+  zh: aa8b62b7666615dd
+/deepseek-ai-dsh-llm-audio-input/summary:
+  en: de38f9601cb253b0
+  zh: a5b24fe4f6dbe309
+/deepseek-ai-dsh-llm-audio-input/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-llm-audio-input/use-this-package:
+  en: 58667c9c065bf32f
+  zh: adcdd5600a4e7722
+/deepseek-ai-dsh-llm-audio-input/use-this-package/configuration:
+  en: 48ce35b868d06abd
+  zh: 648e1464b3106f67
+/deepseek-ai-dsh-llm-audio-input/use-this-package/failures:
+  en: 9410f1ebf57f7de5
+  zh: 8c29e946058ffce8
+/deepseek-ai-dsh-llm-audio-input/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: 4ed0861911abaf5d
+/deepseek-ai-dsh-llm-audio-input/understand-the-implementation/request-flow:
+  en: be8a328a81847788
+  zh: 0257c7277f0242da
+/deepseek-ai-dsh-llm-audio-input/understand-the-implementation/source-map:
+  en: 2e6c7e1496467bff
+  zh: bdcf942093504956
+/deepseek-ai-dsh-llm-audio-input/further-exploration:
+  en: 5ffb3602eed1ea00
+  zh: 6c6b204a2f2a1971
+/deepseek-ai-dsh-llm-audio-input/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-llm-audio-input/model-experience/audio-attachment:
+  en: 4e12caf1f16adc13
+  zh: 0feb2564693a95dc
+/deepseek-ai-dsh-llm-audio-input/model-experience/audio-attachment/what-the-model-sees:
+  en: bea49d1bf4a3aa75
+  zh: 2fb0ed535fc9a3fe
+/deepseek-ai-dsh-llm-audio-input/model-experience/audio-attachment/token-effect:
+  en: f3dfcc1675d4b758
+  zh: 5ba1955732ee5651
+/deepseek-ai-dsh-llm-audio-input/model-experience/audio-attachment/kv-cache-effect:
+  en: 33d2de92fa94b16b
+  zh: f34cd237913648f6
+/deepseek-ai-dsh-llm-audio-input/known-limitations-and-deferred-work:
+  en: cb39b31bcee32806
+  zh: e2f3e235490c4cfd
+/deepseek-ai-dsh-llm-audio-input/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

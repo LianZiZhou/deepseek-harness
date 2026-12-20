@@ -623,6 +623,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   LlmCallConfig: 'llm-streaming.md',
   PiAiLoginContribution: '../../packages/llm/llm-pi-ai/README.md#use-this-package',
   PiAiRequestHeaderContext: 'llm-streaming.md',
+  PiAiPayloadContext: 'llm-streaming.md',
   PiAiProviderProfile: 'llm-streaming.md',
   PiAiProviderRegistration: 'llm-streaming.md',
   ConfigureCall: 'llm-streaming.md',

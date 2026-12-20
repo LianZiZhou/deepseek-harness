@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Entrée audio",
+    "description": "Envoie les pièces jointes audio aux modèles OpenAI Responses sous forme d'audio natif."
+  }
+}
