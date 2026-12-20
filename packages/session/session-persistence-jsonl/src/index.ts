@@ -14,8 +14,8 @@ import {
   sessionFormatCatalog,
 } from '@deepseek-ai/dsh-session-format-catalog'
 import { readdirSync, type Dirent } from 'node:fs'
-import { open, mkdir, readdir, realpath, link, rename, rm, stat, truncate } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { open, mkdir, readdir, readFile, realpath, link, rename, rm, rmdir, stat, truncate } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { scheduler } from 'node:timers/promises'
 import { createHash, randomBytes } from 'node:crypto'
@@ -23,7 +23,7 @@ import pLimit, { type LimitFunction } from 'p-limit'
 import {
   SessionPersistence, SessionFormatUnsupportedError,
   SessionPersistenceCorruptionError,
-  SessionAlreadyExistsError, SessionPersistenceNotFoundError,
+  SessionAlreadyExistsError, SessionPersistenceNotFoundError, SessionPurgeInProgressError,
   SESSION_FORK_INHERITED_COUNT_MISMATCH, assertContiguous, assertStoredId, checkForkSource, materializeAppendBatch,
   materializeCreateHeader, sessionFormatVersionRefusal, validateStoredEvents,
   type SessionAccess, type SessionHandle,
@@ -31,11 +31,12 @@ import {
   type SessionLocation, type SessionPersistenceCreateOptions,
   type SessionInspection, type SessionPersistenceListOptions, type SessionPersistenceOpenOptions,
   type SessionPersistenceReplaceOptions,
+  type SessionPersistenceTrashAccessOptions, type SessionPersistenceTrashOptions, type SessionTrashEntry,
   type SessionPersistenceSnapshot, type SessionPersistenceStatOptions,
   type SessionPersistenceRevision as PersistenceRevision,
 } from '@deepseek-ai/dsh-session-persistence'
 import { JsonlBackendTracker, JsonlSessionHandle, type StorageHandleState } from './storage.ts'
-import { SessionWriteLease } from './lease.ts'
+import { LEASE_FILENAME, SessionWriteLease } from './lease.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
@@ -49,6 +50,10 @@ import {
   compressZstdFrame, createZstdFrameDecoder, decompressZstdFrame, decompressZstdPrefix, scanZstdFrames,
 } from './zstd.ts'
 import { ensureDurableDirectoryWin32, publishNewFileWin32 } from './win32.ts'
+import {
+  PURGING_DIRNAME, TRASH_DIRNAME, TRASH_MARKER_FILENAME,
+  decodeSegment, decodeTrashMarker, encodeTrashMarker, purgingDir, trashProjectDir,
+} from './trash.ts'
 import { verifyCurrentGenerationInWorker } from './migration-verifier.ts'
 import { prepareCatalogFacts } from './catalog-migration.ts'
 import {
@@ -669,6 +674,223 @@ export class JsonlSessionPersistence extends SessionPersistence {
       } finally {
         this.tracker.releaseClaim(id)
       }
+    }
+  }
+
+  /**
+   * Move one stored Session to the trash: write its marker into the Session
+   * directory, then rename that directory to `<root>/.trash/<project>/<id>/`.
+   * The move holds the in-process write claim and the cross-process lock, so
+   * an active writer anywhere makes it reject. A crash before the rename
+   * leaves the Session stored with a marker that live reads ignore.
+   * @param id - stored Session to trash.
+   * @param options - recorded trash time and optional cancellation.
+   * @returns the new trash entry.
+   */
+  override async trash(id: SessionId, options: SessionPersistenceTrashOptions): Promise<SessionTrashEntry> {
+    options.signal?.throwIfAborted()
+    if (!Number.isSafeInteger(options.trashedAt) || options.trashedAt < 0) {
+      throw new TypeError('trashedAt must be a non-negative safe integer of Unix milliseconds')
+    }
+    await this.ensureRootEncoding()
+    await this.tracker.closeCompletion(id)
+    this.tracker.claimWrite(id)
+    let lease: SessionWriteLease | undefined
+    try {
+      const resolved = await this.findLog(id, options.signal)
+      if (resolved === undefined) throw new SessionPersistenceNotFoundError(id)
+      const dir = dirname(resolved.sourcePath)
+      lease = await this.acquireLease(id, undefined, dir)
+      const metadata = await this.readGenerationHeader(resolved, id, options.signal)
+      if (metadata === undefined) throw new SessionPersistenceNotFoundError(id)
+      options.signal?.throwIfAborted()
+      const markerPath = join(dir, TRASH_MARKER_FILENAME)
+      const tmp = await this.writeSyncedTempFile(markerPath, encodeTrashMarker(options.trashedAt, metadata.header))
+      await rename(tmp, markerPath)
+      const target = join(trashProjectDir(this.root, basename(dirname(dir))), basename(dir))
+      await mkdir(dirname(target), { recursive: true, mode: 0o700 })
+      await this.moveDirectory(dir, target)
+      this.coldLogMemo.delete(id)
+      return { id, header: metadata.header, trashedAt: options.trashedAt, purging: false }
+    } finally {
+      try {
+        await lease?.release()
+      } finally {
+        this.tracker.releaseClaim(id)
+      }
+    }
+  }
+
+  /**
+   * Rename one trashed Session directory back to its project directory and
+   * remove its marker. A marker left by a crash after the rename is ignored
+   * by live reads and replaced by the next trash.
+   * @param id - trashed Session to restore.
+   * @param options - optional cancellation.
+   * @returns resolution once the directory entry is durable.
+   */
+  override async restore(id: SessionId, options?: SessionPersistenceTrashAccessOptions): Promise<void> {
+    options?.signal?.throwIfAborted()
+    await this.ensureRootEncoding()
+    this.tracker.claimWrite(id)
+    try {
+      const located = await this.findTrashed(id, options?.signal)
+      if (located === undefined) throw new SessionPersistenceNotFoundError(id)
+      if (located.purging) throw new SessionPurgeInProgressError(id)
+      const live = join(this.root, located.project, basename(located.dir))
+      if (await this.findLog(id, options?.signal) !== undefined) throw new SessionAlreadyExistsError(id)
+      if (await this.directoryExists(live)) await this.removeLockOnlyDirectory(id, live)
+      options?.signal?.throwIfAborted()
+      await mkdir(dirname(live), { recursive: true, mode: 0o700 })
+      await this.moveDirectory(located.dir, live)
+      await rm(join(live, TRASH_MARKER_FILENAME), { force: true })
+      this.coldLogMemo.delete(id)
+    } finally {
+      this.tracker.releaseClaim(id)
+    }
+  }
+
+  /**
+   * List trashed Session directories under `<root>/.trash/`. An entry whose
+   * marker is unreadable reports `trashedAt` 0 and no header.
+   * @param options - optional cancellation.
+   * @returns one entry per trashed or purging Session directory.
+   */
+  override async listTrash(options?: SessionPersistenceTrashAccessOptions): Promise<readonly SessionTrashEntry[]> {
+    const signal = options?.signal
+    signal?.throwIfAborted()
+    const entries: SessionTrashEntry[] = []
+    for (const project of await this.readDirectoryNames(join(this.root, TRASH_DIRNAME))) {
+      const purging = project === PURGING_DIRNAME
+      const parent = join(this.root, TRASH_DIRNAME, project)
+      for (const name of await this.readDirectoryNames(parent)) {
+        signal?.throwIfAborted()
+        const decoded = decodeSegment(name)
+        if (decoded === undefined) continue
+        const id = brandString<SessionId>(decoded)
+        const marker = await this.readTrashMarker(join(parent, name), id)
+        entries.push({
+          id,
+          ...marker?.header === undefined ? {} : { header: marker.header },
+          trashedAt: marker?.trashedAt ?? 0,
+          purging,
+        })
+      }
+    }
+    return entries
+  }
+
+  /**
+   * Purge one trashed Session: rename its directory to
+   * `<root>/.trash/.purging/<id>/`, then remove that directory recursively.
+   * A crash after the rename leaves a `purging` entry that a later call removes.
+   * @param id - trashed Session to purge.
+   * @param options - optional cancellation observed before removal starts.
+   * @returns resolution once the removal is durable.
+   */
+  override async purge(id: SessionId, options?: SessionPersistenceTrashAccessOptions): Promise<void> {
+    options?.signal?.throwIfAborted()
+    this.tracker.claimWrite(id)
+    try {
+      const located = await this.findTrashed(id, options?.signal)
+      if (located === undefined) throw new SessionPersistenceNotFoundError(id)
+      options?.signal?.throwIfAborted()
+      const target = purgingDir(this.root, encodeSegment(id))
+      if (!located.purging) {
+        await mkdir(dirname(target), { recursive: true, mode: 0o700 })
+        await this.moveDirectory(located.dir, target)
+      }
+      await rm(target, { recursive: true, force: true })
+      /* v8 ignore next -- Windows namespace operations are write-through; POSIX syncs the directory entry. */
+      if (process.platform !== 'win32') await this.syncDirPosix(dirname(target))
+    } finally {
+      this.tracker.releaseClaim(id)
+    }
+  }
+
+  /** Locate one trashed Session directory, preferring an unfinished purge. */
+  private async findTrashed(
+    id: SessionId,
+    signal?: AbortSignal,
+  ): Promise<{ readonly dir: string; readonly project: string; readonly purging: boolean } | undefined> {
+    const encoded = encodeSegment(id)
+    const purging = purgingDir(this.root, encoded)
+    if (await this.directoryExists(purging)) return { dir: purging, project: PURGING_DIRNAME, purging: true }
+    const matches: string[] = []
+    for (const project of await this.readDirectoryNames(join(this.root, TRASH_DIRNAME))) {
+      signal?.throwIfAborted()
+      if (project === PURGING_DIRNAME) continue
+      if (await this.directoryExists(join(trashProjectDir(this.root, project), encoded))) matches.push(project)
+    }
+    if (matches.length > 1) {
+      throw new Error(`duplicate trashed JSONL session id "${id}" appears in multiple project directories`)
+    }
+    const project = matches[0]
+    return project === undefined
+      ? undefined
+      : { dir: join(trashProjectDir(this.root, project), encoded), project, purging: false }
+  }
+
+  /** Read one trash marker; an absent or invalid file yields `undefined`. */
+  private async readTrashMarker(dir: string, id: SessionId): Promise<ReturnType<typeof decodeTrashMarker>> {
+    let text: string
+    try {
+      text = await readFile(join(dir, TRASH_MARKER_FILENAME), 'utf8')
+    } catch (error: unknown) {
+      if (isENOENT(error)) return undefined
+      throw error
+    }
+    return decodeTrashMarker(text, id)
+  }
+
+  /** Names of the subdirectories of `dir`; an absent directory has none. */
+  private async readDirectoryNames(dir: string): Promise<string[]> {
+    try {
+      return (await readdir(dir, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name)
+    } catch (error: unknown) {
+      if (isENOENT(error)) return []
+      throw error
+    }
+  }
+
+  /**
+   * Remove a Session directory that holds no generation, such as one a lock
+   * acquisition created after the Session moved to the trash. The lock is held
+   * while its file is removed, so an active holder makes this reject.
+   */
+  private async removeLockOnlyDirectory(id: SessionId, dir: string): Promise<void> {
+    const lease = await this.acquireLease(id, undefined, dir)
+    try {
+      await rm(join(dir, LEASE_FILENAME), { force: true })
+      try {
+        await rmdir(dir)
+      } catch (error: unknown) {
+        if (isErrnoException(error) && (error.code === 'ENOTEMPTY' || error.code === 'EEXIST')) throw new SessionAlreadyExistsError(id)
+        throw error
+      }
+    } finally {
+      await lease.release()
+    }
+  }
+
+  /** Whether a directory entry exists at `path`; only ENOENT means absent. */
+  private async directoryExists(path: string): Promise<boolean> {
+    try {
+      await stat(path)
+      return true
+    } catch (error: unknown) {
+      if (isENOENT(error)) return false
+      throw error
+    }
+  }
+
+  /** Rename one directory and make both parent entries durable. */
+  private async moveDirectory(from: string, to: string): Promise<void> {
+    await rename(from, to)
+    /* v8 ignore next 4 -- Windows namespace operations are write-through; POSIX syncs the directory entries. */
+    if (process.platform !== 'win32') {
+      await this.syncDirPosix(dirname(from))
+      await this.syncDirPosix(dirname(to))
     }
   }
 
@@ -1891,7 +2113,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
       signal?.throwIfAborted()
       const entries = await readdir(this.root, { withFileTypes: true })
       signal?.throwIfAborted()
-      return entries.filter(e => e.isDirectory()).map(e => join(this.root, e.name))
+      return entries.filter(e => e.isDirectory() && e.name !== TRASH_DIRNAME).map(e => join(this.root, e.name))
     } catch (error) {
       // Only an absent root means no sessions; rethrow every other I/O failure.
       if (isENOENT(error)) return []

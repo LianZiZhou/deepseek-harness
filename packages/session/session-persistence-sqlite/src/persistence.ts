@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { SessionPersistence, SessionAlreadyExistsError, SessionPersistenceNotFoundError, materializeCreateHeader } from '@deepseek-ai/dsh-session-persistence'
+import type { SessionPersistenceTrashAccessOptions, SessionPersistenceTrashOptions, SessionTrashEntry } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionAccess, SessionPersistenceCreateOptions, SessionPersistenceOpenOptions,
   SessionPersistenceStatOptions, SessionPersistenceListOptions, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -196,17 +197,20 @@ export class SqliteSessionPersistence extends SessionPersistence {
     await this.sqlite.assertRoutingDatabase()
     // SQLite rejects an existing row itself; only the retained JSONL identity needs this check.
     if (await this.jsonl.hasStoredJsonl(snapshot.id)) throw new SessionAlreadyExistsError(snapshot.id)
+    if (await this.sqlite.trashState(snapshot.id) !== undefined) throw new SessionAlreadyExistsError(snapshot.id)
     return this.sqlite.create(snapshot, options)
   }
 
   async open(id: SessionId, access: SessionAccess, options?: SessionPersistenceOpenOptions) {
     options?.signal?.throwIfAborted()
     await this.start()
+    if (await this.sqlite.trashState(id) !== undefined) throw new SessionPersistenceNotFoundError(id)
     return await this.selected(id) ? this.sqlite.open(id, access, options?.signal) : this.migration.open(id, access, options)
   }
 
   async stat(id: SessionId, options?: SessionPersistenceStatOptions) {
     options?.signal?.throwIfAborted()
+    if (await this.sqlite.trashState(id) !== undefined) return undefined
     const snapshot = await this.selected(id, options?.signal)
     options?.signal?.throwIfAborted()
     return snapshot === undefined ? this.jsonl.stat(id, options) : snapshot
@@ -221,12 +225,12 @@ export class SqliteSessionPersistence extends SessionPersistence {
       options?.signal?.throwIfAborted()
       return readdir(this.directory)
     }) } catch (error: unknown) { if (!isAbsent(error)) throw error }
-    const [{ entries: segmented, omitted }, entries] = await Promise.all([
+    const [{ entries: segmented, omitted, trashed }, entries] = await Promise.all([
       this.sqlite.scan(options?.signal),
       this.jsonl.list(options),
     ])
-    // A row omitted for its header is still stored; only a routing record without a row is lost state.
-    const known = new Set([...segmented.map(entry => entry.header.id), ...omitted])
+    // A row omitted for its header or held in the trash is still stored; only a routing record without a row is lost state.
+    const known = new Set([...segmented.map(entry => entry.header.id), ...omitted, ...trashed])
     // Routing records are named by their Session hash, so membership needs no record reads.
     const routed = new Set([...known].map(id => basename(this.markerPath(id))))
     // The scan above may have recovered an unreadable database and moved the records aside with its bytes, so the
@@ -242,6 +246,86 @@ export class SqliteSessionPersistence extends SessionPersistence {
     }
     options?.signal?.throwIfAborted()
     return [...entries.filter(entry => !known.has(entry.header.id)), ...segmented]
+  }
+
+  /**
+   * Trash one Session. A retained JSONL history of the Session moves to the JSONL trash first, so neither
+   * storage lists it once the SQLite entry commits; a Session SQLite does not store moves in the JSONL trash only.
+   * @param id - stored Session identity.
+   * @param options - recorded trash time and optional cancellation.
+   * @returns the new trash entry.
+   */
+  override async trash(id: SessionId, options: SessionPersistenceTrashOptions): Promise<SessionTrashEntry> {
+    options.signal?.throwIfAborted()
+    if (!Number.isSafeInteger(options.trashedAt) || options.trashedAt < 0) {
+      throw new TypeError('trashedAt must be a non-negative safe integer of Unix milliseconds')
+    }
+    await this.start()
+    if (await this.sqlite.trashState(id) !== undefined) throw new SessionPersistenceNotFoundError(id)
+    if (await this.selected(id, options.signal) === undefined) return this.jsonl.trash(id, options)
+    if (await this.jsonl.hasStoredJsonl(id)) await this.jsonl.trash(id, options)
+    const header = await this.sqlite.trash(id, options.trashedAt, options.signal)
+    if (header === undefined) throw new SessionPersistenceNotFoundError(id)
+    return { id, header, trashedAt: options.trashedAt, purging: false }
+  }
+
+  /**
+   * Restore one trashed Session together with its retained JSONL history.
+   * @param id - trashed Session identity.
+   * @param options - optional cancellation.
+   * @returns resolution once both storages list the Session again.
+   */
+  override async restore(id: SessionId, options?: SessionPersistenceTrashAccessOptions): Promise<void> {
+    options?.signal?.throwIfAborted()
+    await this.start()
+    if (await this.sqlite.trashState(id) === undefined) return this.jsonl.restore(id, options)
+    await this.restoreRetainedJsonl(id, options)
+    await this.sqlite.restore(id)
+  }
+
+  /**
+   * List both trashes; a JSONL entry whose Session SQLite also stores is the retained copy and is not listed.
+   * @param options - optional cancellation.
+   * @returns one entry per trashed Session.
+   */
+  override async listTrash(options?: SessionPersistenceTrashAccessOptions): Promise<readonly SessionTrashEntry[]> {
+    options?.signal?.throwIfAborted()
+    const [segmented, legacy] = await Promise.all([this.sqlite.listTrash(options?.signal), this.jsonl.listTrash(options)])
+    const entries: SessionTrashEntry[] = [...segmented]
+    for (const entry of legacy) {
+      if (entries.some(known => known.id === entry.id)) continue
+      if (await this.sqlite.stat(entry.id, options?.signal) !== undefined) continue
+      entries.push(entry)
+    }
+    return entries
+  }
+
+  /**
+   * Purge one trashed Session: mark the SQLite entry purging, purge the retained JSONL history, remove the
+   * routing record, then delete the rows and every Segment only this Session references. Each step tolerates
+   * its own earlier completion, so a later call finishes an interrupted purge.
+   * @param id - trashed Session identity.
+   * @param options - optional cancellation observed before removal starts.
+   * @returns resolution once the removal is durable.
+   */
+  override async purge(id: SessionId, options?: SessionPersistenceTrashAccessOptions): Promise<void> {
+    options?.signal?.throwIfAborted()
+    await this.start()
+    if (await this.sqlite.trashState(id) === undefined) return this.jsonl.purge(id, options)
+    await this.sqlite.markPurging(id)
+    if (await this.jsonl.hasStoredJsonl(id)) await this.jsonl.trash(id, { trashedAt: Date.now() })
+    try { await this.jsonl.purge(id) }
+    catch (error: unknown) { if (!(error instanceof SessionPersistenceNotFoundError)) throw error }
+    await rm(this.markerPath(id), { force: true })
+    await this.syncDirectory()
+    this.publishedRoutes.delete(id)
+    await this.sqlite.purge(id)
+  }
+
+  /** Restore the retained JSONL history of a SQLite-trashed Session when the JSONL trash holds it. */
+  private async restoreRetainedJsonl(id: SessionId, options?: SessionPersistenceTrashAccessOptions): Promise<void> {
+    try { await this.jsonl.restore(id, options) }
+    catch (error: unknown) { if (!(error instanceof SessionPersistenceNotFoundError)) throw error }
   }
 
   async flush(): Promise<void> { await this.sqlite.flush() }

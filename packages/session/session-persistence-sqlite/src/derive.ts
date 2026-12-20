@@ -181,6 +181,19 @@ export class DerivedTables {
   }
 
   /**
+   * Delete the derived rows of one Segment from every recorded derived table, including tables this build does
+   * not maintain, inside the caller's purge transaction.
+   * @param db - open database inside an immediate transaction.
+   * @param segment - Segment whose rows are removed.
+   */
+  deleteSegment(db: DatabaseSync, segment: number): void {
+    for (const row of db.prepare(this.sql.text('derived/registered-versions')).all()) {
+      // Inline because the table name comes from the registry; `identifier` admits only lowercase snake case.
+      db.prepare(`DELETE FROM ${identifier(registered.parse(row).name)} WHERE segment_id = ?`).run(segment)
+    }
+  }
+
+  /**
    * Derive the rows of one event. Runs before the event's transaction; a derivation that throws is reported
    * and yields no row.
    * @param event - event about to be stored, or read back by a rebuild.

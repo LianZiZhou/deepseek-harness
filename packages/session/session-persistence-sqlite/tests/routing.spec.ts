@@ -3,6 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import { SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import { SqliteSessionPersistence } from '../src/persistence.ts'
+import { SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persistence'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -56,6 +57,10 @@ vi.mock('../src/win32.ts', async (importOriginal) => {
 class Adapter extends SqliteSessionPersistence {
   constructor(ctx: Context, root: string) {
     super(ctx, ctx, { root }, {
+      async trash(id: SessionId) { throw new SessionPersistenceNotFoundError(id) },
+      async restore(id: SessionId) { throw new SessionPersistenceNotFoundError(id) },
+      async listTrash() { return [] },
+      async purge(id: SessionId) { throw new SessionPersistenceNotFoundError(id) },
       async prepare() { throw new Error('legacy preparation') },
       async stat() { return undefined },
       async list() { return [] },
