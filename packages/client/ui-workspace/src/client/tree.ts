@@ -656,6 +656,20 @@ export function deriveSearchResults(
   }
 }
 
+/**
+ * Search index over Workspace display titles in Host group order.
+ * @param workspaces - Workspaces with display titles.
+ * @param previous - the index of an earlier list; its prepared titles are reused.
+ * @returns the index {@link TextSearchIndex.search} ranks, best match first and group order on ties.
+ */
+export function workspaceSearchIndex(
+  workspaces: readonly WorkspaceView[],
+  previous?: TextSearchIndex<WorkspaceView>,
+): TextSearchIndex<WorkspaceView> {
+  const keys = (workspace: WorkspaceView): SearchKeys => ({ fuzzy: [workspace.title] })
+  return previous === undefined ? new TextSearchIndex(workspaces, keys) : previous.update(workspaces, keys)
+}
+
 /** Normalize separators for comparison without interpreting POSIX backslashes as separators. */
 function folderPath(path: string): string {
   const windows = /^[A-Za-z]:[/\\]/.test(path) || path.startsWith('\\\\')

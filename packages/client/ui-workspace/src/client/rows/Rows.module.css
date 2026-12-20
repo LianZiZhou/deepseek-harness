@@ -481,9 +481,29 @@
   color: var(--dsw-alias-label-caption);
 }
 
+/* A Workspace row located from search pulses its tint twice, then rests. */
+.projectRow.revealFlash {
+  animation: reveal-flash 1.2s ease-in-out;
+}
+
+@keyframes reveal-flash {
+  0%, 50%, 100% { background-color: transparent; }
+  25%, 75% { background-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, transparent); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .arrow {
     animation: none;
     transition: none;
   }
+
+  .projectRow.revealFlash {
+    animation-duration: 0.6s;
+    animation-name: reveal-flash-once;
+  }
+}
+
+@keyframes reveal-flash-once {
+  0%, 100% { background-color: transparent; }
+  50% { background-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, transparent); }
 }

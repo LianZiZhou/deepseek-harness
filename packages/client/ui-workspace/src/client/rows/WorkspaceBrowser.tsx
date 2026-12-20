@@ -26,9 +26,9 @@ import type { DirectoryFlowOwnerProps, WorkspaceBrowserProps } from '../contract
 import type { ArchivedFilter, GroupNode, SessionNode, SessionOrderBy, SessionRowState } from '../tree.ts'
 import {
   currentRowSessionId, deriveFlat, deriveGroups, deriveSearchResults, orderByRecency, sessionSearchIndex, owningGroupKey,
-  owningParentFolder, pinCurrentBlank, reconcileManualOrder, sessionMemberIds, UNGROUPED_KEY,
+  owningParentFolder, pinCurrentBlank, reconcileManualOrder, sessionMemberIds, UNGROUPED_KEY, workspaceSearchIndex,
 } from '../tree.ts'
-import { ProjectRowItem, SearchResultItem, SessionNodeItem } from './Rows.tsx'
+import { ProjectRowItem, SearchResultItem, SessionNodeItem, WorkspaceSearchResultItem } from './Rows.tsx'
 import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
 import { WorkspacePickFlow, type WorkspacePickFlowHandle } from '../WorkspacePicker.tsx'
 import css from './WorkspaceBrowser.module.css'
@@ -285,6 +285,10 @@ type SessionTreeProps = Pick<
   revealSessionId?: SessionId | undefined
   /** Acknowledge that the chosen Session row has been revealed. */
   onSessionRevealed: (sessionId: SessionId) => void
+  /** One Workspace chosen from search whose row must be exposed, scrolled into view, and flashed. */
+  revealWorkspaceId?: WorkspaceId | undefined
+  /** Acknowledge that the chosen Workspace row has been revealed. */
+  onWorkspaceRevealed: (workspaceId: WorkspaceId) => void
 }
 
 /** The list-empty placeholder — a glyph over the text; the archived-only view names its filter and offers the way back. */
@@ -347,7 +351,7 @@ function SessionTree({
   insertWorkspaceBefore,
   nestWorkspaces, groupExpansion, setGroupExpanded,
   setSessionOrder, home, t,
-  revealSessionId, onSessionRevealed, shortcuts,
+  revealSessionId, onSessionRevealed, revealWorkspaceId, onWorkspaceRevealed, shortcuts,
 }: SessionTreeProps) {
   const panelActive = usePanelInfo(info => info.activePanelId !== null)
   const statuses = useSessionStatus(s => s)
@@ -358,6 +362,9 @@ function SessionTree({
     ? undefined
     : owningGroupKey(workspaces, revealSessionId)
   const revealSession = useCallback((node: SessionNode): void => { onSessionRevealed(node.id) }, [onSessionRevealed])
+  const revealWorkspace = useMemo(() => revealWorkspaceId === undefined || !workspaceReady
+    ? undefined
+    : () => { onWorkspaceRevealed(revealWorkspaceId) }, [onWorkspaceRevealed, revealWorkspaceId, workspaceReady])
   // Per-group raised watermarks; an absent key means the base watermark.
   const [storedWatermarks, setStoredWatermarks] = useState<Readonly<Record<string, number>>>({})
   // Advances on user-driven watermark changes so AnimatedRows settles them; automatic raises animate.
@@ -404,6 +411,13 @@ function SessionTree({
     }),
     [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds],
   )
+  useEffect(() => {
+    if (revealWorkspace === undefined || revealWorkspaceId === undefined) return
+    // The located row renders only under unfolded ancestors; its own expansion stays as the user left it.
+    for (let key = parents.get(revealWorkspaceId); key !== undefined; key = parents.get(key)) {
+      if (groupExpansion[key] === false) setGroupExpanded(key, true)
+    }
+  }, [groupExpansion, parents, revealWorkspace, revealWorkspaceId, setGroupExpanded])
   useEffect(() => {
     for (let key = revealGroup; key !== undefined; key = parents.get(key)) {
       if (groupExpansion[key] === false || (key === revealGroup && groupExpansion[key] !== true)) {
@@ -586,6 +600,7 @@ function SessionTree({
           setGroupExpanded={setGroupExpanded}
           startSession={startSession}
           drag={workspaceDragProps}
+          onReveal={workspaceId !== undefined && workspaceId === revealWorkspaceId ? revealWorkspace : undefined}
         />
         {childRows.length > 0 && (
           <div role="group">
@@ -820,9 +835,15 @@ function SearchResults({
   resultLimit,
   usePanelInfo,
   useSessionAccess,
+  onLocateWorkspace,
+  home,
   t,
 }: Pick<WorkspaceBrowserProps, 'useSessions' | 'useSessionStatus' | 'open' | 't' | 'usePanelInfo' | 'useSessionAccess'> & {
   workspaces: readonly WorkspaceView[]
+  /** Locate a matched Workspace row in the list; absent where the list has no Workspace rows. */
+  onLocateWorkspace?: ((workspaceId: WorkspaceId) => void) | undefined
+  /** Host account home for POSIX path abbreviation. */
+  home?: string | undefined
   archivedSessionIds: readonly SessionNode['id'][]
   /** Search matches follow the archived filter selected for the list. */
   archivedFilter: ArchivedFilter
@@ -864,6 +885,11 @@ function SearchResults({
     ),
     [list, workspaces, query, archivedSessionIds, archivedFilter, statuses, currentRemote, resultLimit, index],
   )
+  const workspaceIndex = useMemo(
+    () => onLocateWorkspace === undefined ? undefined : workspaceSearchIndex(workspaces),
+    [onLocateWorkspace, workspaces],
+  )
+  const workspaceMatches = useMemo(() => workspaceIndex?.search(query) ?? [], [workspaceIndex, query])
   const pending = currentRemote.status === 'loading'
   const currentId = panelActive
     ? undefined
@@ -872,6 +898,21 @@ function SearchResults({
   return (
     <div className={clsx(css.treeBody, css.wide)}>
       <div className={css.list}>
+        {onLocateWorkspace !== undefined && workspaceMatches.length > 0 && (
+          <>
+            <div className={css.searchTree} role="tree" aria-label={t('search.workspaces.aria')}>
+              {workspaceMatches.map(workspace => (
+                <WorkspaceSearchResultItem
+                  key={workspace.workspaceId}
+                  workspace={workspace}
+                  onOpen={onLocateWorkspace}
+                  home={home}
+                />
+              ))}
+            </div>
+            <hr className={css.searchDivider} />
+          </>
+        )}
         <div className={css.searchTree} role="tree" aria-label={t('search.results.aria')}>
           {results.items.map(result => (
             <SearchResultItem
@@ -900,8 +941,8 @@ function SearchResults({
             ))}
           </div>
         )}
-        {!pending && results.items.length === 0 && (
-          <div className={css.empty}>{t('search.noMatches')}</div>
+        {!pending && results.items.length === 0 && workspaceMatches.length === 0 && (
+          <div className={css.empty}>{onLocateWorkspace === undefined ? t('search.noMatches') : t('search.noMatches.workspaces')}</div>
         )}
         {results.hasMore && (
           <div className={css.searchStatus}>
@@ -986,6 +1027,8 @@ export function WorkspaceBrowser({
   // Persisted view blobs written before the archived filter existed rehydrate
   // without the field; they read as the default hide-archived view.
   const archivedFilter = useStore(s => s.archivedFilter ?? 'default')
+  // Search lists Workspaces only where the list shows their rows to locate; the archived-only view drops empty ones.
+  const workspaceRowsListed = groupBy !== 'flat' && archivedFilter !== 'only'
   const groupExpansion = useStore(s => s.groupExpansion)
   const sessionOrderByAccount = useStore(s => s.sessionOrderByAccount)
   // Archived sessions are not openable: the row stays visible under the
@@ -1120,6 +1163,7 @@ export function WorkspaceBrowser({
     setSearchExpanded(expanded)
   }, [wide])
   const [revealSessionId, setRevealSessionId] = useState<SessionId | undefined>(undefined)
+  const [revealWorkspaceId, setRevealWorkspaceId] = useState<WorkspaceId | undefined>(undefined)
   const normalizedQuery = sanitizeSearchQuery(query).trim()
   const [remoteSearch, setRemoteSearch] = useState<RemoteSearchState>({
     query: '',
@@ -1158,8 +1202,18 @@ export function WorkspaceBrowser({
   const acknowledgeSessionReveal = useCallback((sessionId: SessionId): void => {
     setRevealSessionId(current => current === sessionId ? undefined : current)
   }, [])
+  const locateWorkspaceResult = useCallback((workspaceId: WorkspaceId): void => {
+    setRevealWorkspaceId(workspaceId)
+    setQuery('')
+    changeSearchExpanded(false)
+  }, [changeSearchExpanded])
+  const acknowledgeWorkspaceReveal = useCallback((workspaceId: WorkspaceId): void => {
+    setRevealWorkspaceId(current => current === workspaceId ? undefined : current)
+  }, [])
   useEffect(() => {
-    if (normalizedQuery !== '') setRevealSessionId(undefined)
+    if (normalizedQuery === '') return
+    setRevealSessionId(undefined)
+    setRevealWorkspaceId(undefined)
   }, [normalizedQuery])
 
   // Rail search = expand + land in the search box: the flag arms before the
@@ -1297,7 +1351,7 @@ export function WorkspaceBrowser({
                 ref={searchInput}
                 className={css.searchInput}
                 type="text"
-                placeholder={t('search.placeholder')}
+                placeholder={workspaceRowsListed ? t('search.placeholder.workspaces') : t('search.placeholder')}
                 maxLength={SEARCH_QUERY_MAX_CODE_UNITS}
                 value={query}
                 tabIndex={searchExpanded ? 0 : -1}
@@ -1420,6 +1474,8 @@ export function WorkspaceBrowser({
               query={normalizedQuery}
               remote={remoteSearch}
               resultLimit={searchResultLimit}
+              onLocateWorkspace={workspaceRowsListed ? locateWorkspaceResult : undefined}
+              home={home}
               t={t}
             />
           )
@@ -1474,6 +1530,8 @@ export function WorkspaceBrowser({
                 insertWorkspaceBefore={insertWorkspaceBefore}
                 revealSessionId={revealSessionId}
                 onSessionRevealed={acknowledgeSessionReveal}
+                revealWorkspaceId={revealWorkspaceId}
+                onWorkspaceRevealed={acknowledgeWorkspaceReveal}
                 home={home}
                 t={t}
               />
