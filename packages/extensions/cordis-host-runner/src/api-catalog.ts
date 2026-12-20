@@ -3621,6 +3621,43 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'modelCatalog',
+    summary: 'Serves the models.dev model catalog and refreshes it on a schedule with conditional requests.',
+    description: 'Serves the models.dev model catalog and refreshes it on a schedule with conditional requests.',
+    methods: [
+      {
+        signature: 'readonly file: string',
+        description: 'Absolute path of the stored copy.',
+        parameters: [],
+      },
+      {
+        signature: '@Remote status(): ModelCatalogStatus',
+        description: 'Freshness and refresh state.',
+        parameters: [],
+        returns: 'the current status.',
+      },
+      {
+        signature: '@Remote hierarchy(): ModelCatalogHierarchy',
+        description: 'Canonical models grouped vendor, family, version, model.',
+        parameters: [],
+        returns: 'the immutable hierarchy of the content currently served.',
+      },
+      {
+        signature: '@Remote lookup(route: ModelCatalogRoute): ModelCatalogMatch | null',
+        description: 'Resolve a route to a catalog entry: the provider\'s exact models.dev listing, then a canonical id (`model` itself or `<provider>/<model>`), then the normalized model id (case folded, leading `vendor/` dropped, `.` read as `-`).',
+        parameters: [{ name: 'route', description: 'provider and model id of a model selection.' }],
+        returns: 'the entry and how it was found, or null when nothing matches.',
+      },
+      {
+        signature: '@Remote async refresh(): Promise<ModelCatalogRefreshResult>',
+        description: 'Download the document now, conditionally on the stored entity tag. A call while a refresh runs joins it. Any failure leaves the served content unchanged.',
+        parameters: [],
+        returns: 'whether the content was replaced or confirmed, and the status after it.',
+        throws: ['{RemoteError} `model-catalog/refresh-disabled`, `model-catalog/fetch-failed`, or `model-catalog/invalid-document`.'],
+      },
+    ],
+  },
+  {
     key: 'modelController',
     summary: 'Global model selection API over the LLM registry and the configured Agent default.',
     description: 'Global model selection API over the LLM registry and the configured Agent default.',
@@ -7524,6 +7561,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'name', description: 'the configured `servers` key or registered name.' }, { name: 'status', description: 'the status now current for that server.' }],
   },
   {
+    name: 'model-catalog/updated',
+    mode: 'emit',
+    signature: '\'model-catalog/updated\'(status: ModelCatalogStatus): void',
+    summary: 'The catalog content was replaced by a download, or by a newer download another process stored.',
+    description: 'The catalog content was replaced by a download, or by a newer download another process stored.',
+    parameters: [{ name: 'status', description: 'the catalog status after the replacement.' }],
+  },
+  {
     name: 'permission-presets/catalog-changed',
     mode: 'emit',
     signature: '\'permission-presets/catalog-changed\'(): void',
@@ -8486,6 +8531,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CachedSnapshotOptions',
     declaration: 'export interface CachedSnapshotOptions {\n    readonly acceptLowerFormatVersion?: boolean;\n}',
+  },
+  {
+    name: 'CanonicalModelId',
+    declaration: 'export type CanonicalModelId = Branded<\'ModelsDevCanonicalModelId\'>;',
   },
   {
     name: 'ChangeRequestActivity',
@@ -11360,16 +11409,56 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ModelCatalog {\n    readonly default: ModelCatalogSelection;\n    readonly routableProviders: readonly string[];\n    readonly groups: readonly ModelProviderGroup[];\n    readonly failures: readonly ModelCatalogFailure[];\n}',
   },
   {
-    name: 'ModelCatalogFailure',
-    declaration: 'export interface ModelCatalogFailure {\n    readonly id: string;\n    readonly name: string;\n    readonly message: string;\n}',
+    name: 'ModelCatalogEntry',
+    declaration: 'export interface ModelCatalogEntry {\n    readonly canonicalId?: CanonicalModelId;\n    readonly vendor?: string;\n    readonly provider?: string;\n    readonly id: string;\n    readonly name: string;\n    readonly family?: string;\n    readonly familyPath: readonly string[];\n    readonly version?: string;\n    readonly releaseDate?: string;\n}',
+  },
+  {
+    name: 'ModelCatalogFamilyNode',
+    declaration: 'export interface ModelCatalogFamilyNode {\n    readonly family: string;\n    readonly families: readonly ModelCatalogFamilyNode[];\n    readonly versions: readonly ModelCatalogVersionNode[];\n}',
+  },
+  {
+    name: 'ModelCatalogHierarchy',
+    declaration: 'export interface ModelCatalogHierarchy {\n    readonly vendors: readonly ModelCatalogVendorNode[];\n    readonly retrievedAt: string;\n}',
+  },
+  {
+    name: 'ModelCatalogMatch',
+    declaration: 'export interface ModelCatalogMatch {\n    readonly entry: ModelCatalogEntry;\n    readonly matchedBy: ModelCatalogMatchKind;\n}',
+  },
+  {
+    name: 'ModelCatalogMatchKind',
+    declaration: 'export type ModelCatalogMatchKind = \'provider-model\' | \'canonical-id\' | \'normalized-id\';',
   },
   {
     name: 'ModelCatalogModel',
     declaration: 'export interface ModelCatalogModel {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly reasoning?: ModelReasoning;\n    readonly badge?: LlmModelBadge;\n}',
   },
   {
+    name: 'ModelCatalogRefreshResult',
+    declaration: 'export interface ModelCatalogRefreshResult {\n    readonly outcome: \'updated\' | \'not-modified\';\n    readonly status: ModelCatalogStatus;\n}',
+  },
+  {
+    name: 'ModelCatalogRoute',
+    declaration: 'export interface ModelCatalogRoute {\n    readonly provider: string;\n    readonly model: string;\n}',
+  },
+  {
     name: 'ModelCatalogSelection',
     declaration: 'export interface ModelCatalogSelection {\n    readonly provider: string;\n    readonly model: string;\n    readonly reasoningEffort?: string;\n}',
+  },
+  {
+    name: 'ModelCatalogSource',
+    declaration: 'export type ModelCatalogSource = \'bundled\' | \'downloaded\';',
+  },
+  {
+    name: 'ModelCatalogStatus',
+    declaration: 'export interface ModelCatalogStatus {\n    readonly source: ModelCatalogSource;\n    readonly url: string;\n    readonly retrievedAt: string;\n    readonly checkedAt: string;\n    readonly modelCount: number;\n    readonly networkEnabled: boolean;\n    readonly refreshing: boolean;\n    readonly nextRefreshAt?: string;\n    readonly lastFailure?: ModelCatalogFailure;\n}',
+  },
+  {
+    name: 'ModelCatalogVendorNode',
+    declaration: 'export interface ModelCatalogVendorNode {\n    readonly vendor: string;\n    readonly families: readonly ModelCatalogFamilyNode[];\n    readonly models: readonly ModelCatalogEntry[];\n}',
+  },
+  {
+    name: 'ModelCatalogVersionNode',
+    declaration: 'export interface ModelCatalogVersionNode {\n    readonly version?: string;\n    readonly models: readonly ModelCatalogEntry[];\n}',
   },
   {
     name: 'ModelMessageSource',

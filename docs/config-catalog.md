@@ -3896,6 +3896,32 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-message-feedback -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-model-catalog-models-dev -->
+<a id="deepseek-aidsh-model-catalog-models-dev"></a>
+
+## `@deepseek-ai/dsh-model-catalog-models-dev`
+
+- `source`: [`packages/llm/model-catalog-models-dev/src/index.ts`](../packages/llm/model-catalog-models-dev/src/index.ts)
+
+```ts config-catalog
+/** Download source, schedule, and limits. */
+export interface Config {
+  /** Whether the service downloads at all; `false` serves the stored or bundled copy and rejects `refresh`. */
+  enabled: boolean
+  /** models.dev `api.json` URL. */
+  url: string
+  /** Time between scheduled refreshes, counted from the last confirmation or attempt; `0` turns scheduled refresh off. */
+  refreshIntervalMs: number
+  /** Deadline for one download, including its body. */
+  fetchTimeoutMs: number
+  /** Largest accepted decoded document in bytes. */
+  maxBytes: number
+  /** Harness home holding the stored copy; absent means `$DSH_HOME`, then `~/.dsh`. */
+  dshHome?: string
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-model-catalog-models-dev -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-notion -->
 <a id="deepseek-aidsh-notion"></a>
 
