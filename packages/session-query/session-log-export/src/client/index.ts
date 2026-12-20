@@ -1,4 +1,4 @@
-/** Browser plugin owning ZIP download and Markdown copy state, plus feedback controls. */
+/** Browser plugin owning ZIP download and Markdown copy state, feedback controls, and the All sessions export action. */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -9,6 +9,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-message-feedback/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+// Type-only: the optional `uiWorkspace` service that receives the Session exporter.
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { IconCopyOutlineRegular, IconDownloadOutlineRegular, IconPaperPlaneOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SessionLogDownloadController } from './controller.ts'
 import { SessionMarkdownCopyController } from './copy-controller.ts'
@@ -34,7 +36,8 @@ export const inject = ['slots', 'locale', 'contextMenus']
 
 /**
  * Provide the download controller and mount its modal, the Markdown copy
- * controller and its root toast, and the shared Session menu actions.
+ * controller and its root toast, the shared Session menu actions, and the
+ * exporter of the Workspace All sessions page while `uiWorkspace` is mounted.
  * @param ctx - browser context carrying slots and locale services.
  */
 export function apply(ctx: ClientContext): void {
@@ -79,6 +82,10 @@ export function apply(ctx: ClientContext): void {
       run: () => { ctx.get('feedbackUi')?.openSession(sessionId) },
     }] : [],
   }), 'session-log-download: Header feedback')
+  ctx.inject(['uiWorkspace'], (scope: ClientContext) => {
+    scope.effect(() => scope.uiWorkspace.registerSessionExport(sessionId => controller.download(sessionId)),
+      'session-log-download: All sessions export')
+  })
   ctx.on('command/executed', (sessionId, commandName, result) => {
     if (commandName === 'export' && result.kind === 'success') void controller.download(sessionId)
   })

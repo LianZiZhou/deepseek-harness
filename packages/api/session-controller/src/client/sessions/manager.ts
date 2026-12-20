@@ -47,6 +47,15 @@ export interface SessionSearchResultItem {
   snippet: string
 }
 
+/** Optional restrictions of one content search. */
+export interface SessionSearchOptions {
+  /**
+   * Search only these Sessions and return every hit among them instead of the
+   * unscoped result bound; between 1 and the Host's scope maximum ids.
+   */
+  readonly sessionIds?: readonly SessionId[]
+}
+
 /** Immutable session-list snapshot for useSessionList. */
 export interface SessionListSnapshot {
   items: readonly SessionListEntry[]
@@ -464,13 +473,17 @@ export class SessionManager {
    * state to the list snapshot.
    * @param query - non-blank literal phrase.
    * @param signal - cancellation for superseded UI queries.
+   * @param options - `sessionIds` restricts the search to those Sessions and returns every hit among them.
    * @returns the Host result or a folded transport error.
    */
   async search(
     query: string,
     signal: AbortSignal,
+    options: SessionSearchOptions = {},
   ): Promise<RemoteResult<{ items: SessionSearchResultItem[]; hasMore: boolean }>> {
-    const result = await this.remote.session.search({ query }, signal)
+    const result = await this.remote.session.search({
+      query, ...options.sessionIds === undefined ? {} : { sessionIds: options.sessionIds },
+    }, signal)
     if (!result.ok) return result
     return {
       ok: true,

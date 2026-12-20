@@ -4691,8 +4691,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'search\') async search(request: SessionSearchRequest, signal: AbortSignal): Promise<SessionSearchValue>',
-        description: 'Search visible Session content without resuming an Agent. A non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the bounded result before that filtering.',
-        parameters: [{ name: 'request', description: 'literal message-content query.' }, { name: 'signal', description: 'cancellation for list and search reads.' }],
+        description: 'Search visible Session content without resuming an Agent. A non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the bounded result before that filtering. With `sessionIds` the search covers only those Sessions and returns every hit among them.',
+        parameters: [{ name: 'request', description: 'literal message-content query and optional Session scope.' }, { name: 'signal', description: 'cancellation for list and search reads.' }],
         returns: 'authorized bounded Session search results.',
       },
       {
@@ -6880,6 +6880,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the complete resulting archive set and the Sessions this call archived.',
       },
       {
+        signature: '@Remote(\'archiveSessions\') archiveSessions(request: WorkspaceArchiveSessionsRequest): Promise<WorkspaceArchiveAllSessionsValue>',
+        description: 'Hide several known Sessions, from any Workspace, from grouping surfaces in one write. Refused as `session-archive/active` without a write while any of them has running work, unless `stopActivity` is set.',
+        parameters: [{ name: 'request', description: 'Sessions to archive and whether to stop their work.' }],
+        returns: 'the complete resulting archive set and the Sessions this call archived.',
+      },
+      {
         signature: '@Remote(\'trashSessions\') trashSessions(request: WorkspaceTrashSessionsRequest): Promise<WorkspaceTrashSessionsValue>',
         description: 'Move Sessions to the trash, each with the subagent and side Sessions it owns; they stay restorable until the retention sweep or a purge removes them. Refused as `session-trash/active` without a move while any of them has running work, unless `stopActivity` is set.',
         parameters: [{ name: 'request', description: 'Sessions to move and whether running work is stopped.' }],
@@ -7058,6 +7064,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Archive every unarchived Session the Workspace accounts, in one durable write that also drops those Sessions\' pins. Archived members, the Workspace itself, and every accounting slot stay as they are, so each Session can be unarchived individually back to its position. The `workspace/session-activity` waterfall is asked once per candidate; when any candidate is active the call rejects with WorkspaceActiveSessionsError and writes nothing. A later Workspace deletion leaves the archive set unchanged.',
         parameters: [{ name: 'workspaceId', description: 'The Workspace whose Sessions are archived.' }],
         returns: 'the newly archived Session ids in Workspace order (empty when none remained), or `undefined` when no Workspace has that id.',
+      },
+      {
+        signature: 'archiveSessions(sessionIds: readonly SessionId[], options: ArchiveSessionOptions = {}): Promise<readonly SessionId[]>',
+        description: 'Archive several Sessions in one durable write that also drops their pins. Already archived ids and repeated ids count once; an id no live or stored Session has rejects with WorkspaceUnknownSessionError before anything is written. Without `stopActivity` the `workspace/session-activity` waterfall is asked once per candidate, and when any candidate is active the call rejects with WorkspaceArchiveActiveSessionsError and writes nothing. With `stopActivity` the archive is written first and each candidate\'s work is then stopped as archiveSession stops it.',
+        parameters: [{ name: 'sessionIds', description: 'Sessions to archive, from any Workspace or none.' }, { name: 'options', description: 'Whether running work is stopped instead of refusing.' }],
+        returns: 'the newly archived Session ids in request order.',
       },
       {
         signature: 'unarchiveSession(sessionId: SessionId): Promise<void>',
@@ -13820,7 +13832,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionSummary',
-    declaration: 'export interface SessionSummary {\n    readonly agentAvailable: boolean;\n    readonly formatStatus?: \'current\' | \'migration-required\';\n    readonly sessionId: SessionId;\n    readonly updatedAt: number;\n    readonly running: boolean;\n    readonly blank: boolean;\n    readonly parentSessionId?: SessionId;\n    readonly origin?: SessionOrigin;\n    readonly cwd?: string;\n    readonly projections?: SessionProjectionHints;\n}',
+    declaration: 'export interface SessionSummary {\n    readonly agentAvailable: boolean;\n    readonly formatStatus?: \'current\' | \'migration-required\';\n    readonly sessionId: SessionId;\n    readonly updatedAt: number;\n    readonly createdAt?: number;\n    readonly running: boolean;\n    readonly blank: boolean;\n    readonly parentSessionId?: SessionId;\n    readonly origin?: SessionOrigin;\n    readonly cwd?: string;\n    readonly projections?: SessionProjectionHints;\n}',
   },
   {
     name: 'SessionSurface',
@@ -15563,6 +15575,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspaceArchiveSessionRequest {\n    readonly sessionId: SessionId;\n    readonly stopActivity?: boolean;\n}',
   },
   {
+    name: 'WorkspaceArchiveSessionsRequest',
+    declaration: 'export interface WorkspaceArchiveSessionsRequest {\n    readonly sessionIds: readonly SessionId[];\n    readonly stopActivity?: boolean;\n}',
+  },
+  {
     name: 'WorkspaceArchiveValue',
     declaration: 'export interface WorkspaceArchiveValue {\n    readonly archivedSessionIds: readonly SessionId[];\n}',
   },
@@ -15707,8 +15723,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspaceTrashedSessionRequest {\n    readonly sessionId: SessionId;\n}',
   },
   {
+    name: 'WorkspaceTrashListItem',
+    declaration: 'export interface WorkspaceTrashListItem extends WorkspaceTrashedSession {\n    readonly title?: string;\n}',
+  },
+  {
     name: 'WorkspaceTrashListValue',
-    declaration: 'export interface WorkspaceTrashListValue {\n    readonly items: readonly WorkspaceTrashedSession[];\n}',
+    declaration: 'export interface WorkspaceTrashListValue {\n    readonly items: readonly WorkspaceTrashListItem[];\n    readonly retentionDays: number;\n}',
   },
   {
     name: 'WorkspaceTrashSessionsRequest',

@@ -17,6 +17,7 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import type {
   DirectoryFlowOwnerProps, WorkspaceActionRequest, WorkspaceBrowserProps, WorkspaceHeaderActionOwnerProps,
+  WorkspaceDeleteOutcome,
 } from '../src/client/contract/slots.ts'
 import { createWorkspaceShortcutControls } from '../src/client/shortcuts.ts'
 import { createWorkspaceViewStore, FLAT_SESSION_ORDER_KEY } from '../src/client/stores.ts'
@@ -160,12 +161,13 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
     useSectionScroller: () => SECTION_SCROLLER,
     notifyArchivedNotOpenable: vi.fn(),
     renameWorkspace: vi.fn(async () => {}),
-    deleteWorkspace: vi.fn(async () => {}),
+    deleteWorkspace: vi.fn(async () => ({ kind: 'deleted' as const })),
     unarchiveSession: vi.fn(async () => {}),
     insertWorkspaceBefore: vi.fn(async () => {}),
     createWorkspace: vi.fn(async () => workspace('created', [])),
     useDirectoryFlow: bindSnapshotSelector({ getSnapshot: () => true, subscribe: () => () => {} }),
     useHeaderActionCount: select => select(0),
+    useTrashRetention: select => select(30),
     useHostInfo: selector => selector({ home: undefined, isLoopback: true }),
     renderSlot: renderDirectoryFlowOnly,
     renderFactorySlot: renderMenuButton,
@@ -2675,8 +2677,8 @@ describe('WorkspaceBrowser', () => {
   })
 
   it('confirms Workspace deletion, explains retention, and blocks duplicate submission', async () => {
-    let resolveDelete!: () => void
-    const deleteWorkspace = vi.fn(() => new Promise<void>((resolve) => { resolveDelete = resolve }))
+    let resolveDelete!: (outcome: WorkspaceDeleteOutcome) => void
+    const deleteWorkspace = vi.fn(() => new Promise<WorkspaceDeleteOutcome>((resolve) => { resolveDelete = resolve }))
     const browser = mount({
       useWorkspaces: hook(workspaceState([workspace('alpha', ['session'], 'Alpha')])),
       deleteWorkspace,
@@ -2698,7 +2700,7 @@ describe('WorkspaceBrowser', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     expect(screen.getByRole('dialog', { name: '删除工作区' })).toBeTruthy()
-    await act(async () => { resolveDelete() })
+    await act(async () => { resolveDelete({ kind: 'deleted' }) })
     // RPC success alone does not close: the component waits until its
     // useWorkspaces projection has committed the removal, preventing a stale
     // Workspace frame from leaking into the next gesture.
@@ -2726,7 +2728,7 @@ describe('WorkspaceBrowser', () => {
   })
 
   it('Cancel, Escape, and Close dismiss deletion without calling the action', () => {
-    const deleteWorkspace = vi.fn(async () => {})
+    const deleteWorkspace = vi.fn(async () => ({ kind: 'deleted' as const }))
     const browser = mount({
       useWorkspaces: hook(workspaceState([workspace('alpha', [], 'Alpha')])),
       deleteWorkspace,
@@ -2742,6 +2744,57 @@ describe('WorkspaceBrowser', () => {
     fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     expect(deleteWorkspace).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog', { name: '删除工作区' })).toBeNull()
+  })
+
+  it('offers to trash the Workspace Sessions, off by default, and names the retention period', async () => {
+    const deleteWorkspace = vi.fn(async (): Promise<WorkspaceDeleteOutcome> => ({ kind: 'deleted' }))
+    const browser = mount({
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['s1', 's2'], 'Alpha')])),
+      deleteWorkspace,
+    })
+    browser.openDialog(wid('alpha'), 'Alpha', 'delete')
+    const dialog = screen.getByRole('dialog', { name: '删除工作区' })
+    const box = within(dialog).getByRole<HTMLInputElement>('checkbox', { name: '同时删除其 2 个会话' })
+    expect(box.checked).toBe(false)
+    expect(dialog.textContent).toContain('文件夹与会话记录会保留')
+    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: '删除工作区' })
+    expect(confirm.className).not.toContain('dangerAction')
+
+    fireEvent.click(box)
+    expect(dialog.textContent).toContain('并将其 2 个会话移到回收站，30 天后永久删除')
+    expect(confirm.className).toContain('dangerAction')
+    fireEvent.click(confirm)
+    expect(deleteWorkspace).toHaveBeenCalledWith(wid('alpha'), { deleteSessions: true })
+  })
+
+  it('omits the Session option for an empty Workspace', () => {
+    const browser = mount({ useWorkspaces: hook(workspaceState([workspace('alpha', [], 'Alpha')])) })
+    browser.openDialog(wid('alpha'), 'Alpha', 'delete')
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
+  it('asks once to stop running work, then deletes with stopActivity', async () => {
+    const deleteWorkspace = vi.fn(async (): Promise<WorkspaceDeleteOutcome> => ({ kind: 'deleted' }))
+      .mockResolvedValueOnce({ kind: 'active', sessions: [{ sessionId: sid('s1'), activity: [{ kind: 'turn' }] }] })
+    const browser = mount({
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['s1'], 'Alpha')])),
+      deleteWorkspace,
+    })
+    browser.openDialog(wid('alpha'), 'Alpha', 'delete')
+    fireEvent.click(screen.getByRole('checkbox', { name: '同时删除其 1 个会话' }))
+    fireEvent.click(screen.getByRole('button', { name: '删除工作区' }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('1 个会话仍有正在进行的工作，删除会先停止这些工作') })
+    fireEvent.click(screen.getByRole('button', { name: '停止并删除' }))
+    expect(deleteWorkspace).toHaveBeenLastCalledWith(wid('alpha'), { deleteSessions: true, stopActivity: true })
+  })
+
+  it('clears the Session option when the dialog closes', () => {
+    const browser = mount({ useWorkspaces: hook(workspaceState([workspace('alpha', ['s1'], 'Alpha')])) })
+    browser.openDialog(wid('alpha'), 'Alpha', 'delete')
+    fireEvent.click(screen.getByRole('checkbox', { name: '同时删除其 1 个会话' }))
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    browser.openDialog(wid('alpha'), 'Alpha', 'delete')
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '同时删除其 1 个会话' }).checked).toBe(false)
   })
 
   it('search hides drag affordances (rows are not draggable during search)', () => {

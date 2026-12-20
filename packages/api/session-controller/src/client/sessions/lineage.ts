@@ -23,6 +23,8 @@ export interface SessionListEntry {
   sessionId: SessionId
   title?: string
   updatedAt: number
+  /** Unix milliseconds of the Session's creation; absent on Client-side placeholder rows. */
+  createdAt?: number
   running: boolean
   /**
    * New Session presentation and reuse eligibility, reconciled with

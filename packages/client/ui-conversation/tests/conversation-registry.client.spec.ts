@@ -99,6 +99,7 @@ function fakeSessions(ctx: Context): {
   const sessions: ISessions = {
     list,
     searchResultLimit: 50,
+    searchScopeMaxSessions: 1000,
     create: () => Promise.reject(new Error('unused fake Sessions operation')),
     retain: () => reference,
     using: async (_target, _options, operation) => await operation(reference),

@@ -192,6 +192,43 @@ describe('session.search', () => {
     expect(exec.signal).toBe(signal)
   })
 
+  it('restricts a scoped search to the named Sessions and returns every hit past the unscoped bound', async () => {
+    const ctx = await baseContext()
+    const ids = Array.from({ length: 25 }, (_, index) => `s${String(index)}`)
+    for (const id of [...ids, 'outside']) await createLiveSession(ctx, { id: sid(id), meta: header(id) })
+    const searchSessions = vi.fn((searchRequest: SessionSearchRequest) => Promise.resolve({
+      items: (searchRequest.sessionFilters?.[0]?.kind === 'id' ? searchRequest.sessionFilters[0].values : [])
+        .map((id, index) => hit(id, index)),
+    }))
+    await installSearchQuery(ctx, searchSessions)
+    const remote = await createSessionTestRemote(ctx, defaults)
+
+    const response = await remote.search({ query: 'match', sessionIds: ids.map(sid) }, new AbortController().signal)
+
+    expect(response.ok && [...response.value.items.map(item => item.sessionId)].sort()).toEqual([...ids].sort())
+    expect(response.ok && response.value.hasMore).toBe(false)
+    const [query] = searchSessions.mock.calls[0] as [SessionSearchRequest]
+    expect(query.limit).toBe(25)
+    const scope = query.sessionFilters?.[0]
+    expect(scope?.kind === 'id' && [...scope.values].sort()).toEqual([...ids].sort())
+    await ctx.fiber.dispose()
+  })
+
+  it('rejects an empty or oversized search scope before invoking the search provider', async () => {
+    const ctx = await baseContext()
+    await createLiveSession(ctx, { id: sid('visible'), meta: header('visible') })
+    const searchSessions = vi.fn()
+    await installSearchQuery(ctx, searchSessions)
+    const remote = await createSessionTestRemote(ctx, defaults)
+
+    for (const sessionIds of [[], Array.from({ length: 1001 }, (_, index) => sid(`s${String(index)}`))]) {
+      await expect(remote.search({ query: 'match', sessionIds }, new AbortController().signal))
+        .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
+    }
+    expect(searchSessions).not.toHaveBeenCalled()
+    await ctx.fiber.dispose()
+  })
+
   it('rejects invalid wire queries before invoking the search provider', async () => {
     const ctx = await baseContext()
     await createLiveSession(ctx, { id: sid('visible'), meta: header('visible') })

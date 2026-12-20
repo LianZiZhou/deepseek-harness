@@ -31,6 +31,11 @@ declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
   }
 }
 
+/** What a Workspace deletion did: removed it, or refused because its Sessions still run work. */
+export type WorkspaceDeleteOutcome =
+  | { readonly kind: 'deleted' }
+  | { readonly kind: 'active'; readonly sessions: readonly { readonly sessionId: SessionId; readonly activity: readonly SessionActivity[] }[] }
+
 /** One request for the existing Workspace rename or delete dialog. */
 export type WorkspaceActionRequest = {
   readonly action: 'rename' | 'delete'
@@ -324,6 +329,12 @@ export type WorkspaceBrowserInjected = {
     hostInfo: HostObservable<RemoteHostFacts>
     workspaceShortcuts: HostObservable<WorkspaceShortcutState>
     shortcuts: HostObservable<readonly ShortcutCatalogEntry[]>
+    /**
+     * Whole days a trashed Session stays restorable, read when a Workspace
+     * deletion is requested; `0` when automatic purging is disabled, `null`
+     * until the Host answered.
+     */
+    trashRetention: HostObservable<number | null>
   }
   /** Open the browser search and focus its input. */
   requestSearch: () => void
@@ -362,8 +373,14 @@ export type WorkspaceBrowserInjected = {
   notifyArchivedNotOpenable: () => void
   /** Rename a Host Workspace (rejects on name conflict; resolves on durability). */
   renameWorkspace: (workspaceId: WorkspaceId, title: string) => Promise<void>
-  /** Delete only a Host Workspace registration; directory and Session logs remain. */
-  deleteWorkspace: (workspaceId: WorkspaceId) => Promise<void>
+  /**
+   * Delete a Host Workspace registration; its directory remains, and its
+   * Sessions remain unless `deleteSessions` moves them to the trash.
+   * @returns `deleted`, or `active` without a change when `deleteSessions` met running work and `stopActivity` was unset.
+   */
+  deleteWorkspace: (
+    workspaceId: WorkspaceId, options?: { readonly deleteSessions?: boolean; readonly stopActivity?: boolean },
+  ) => Promise<WorkspaceDeleteOutcome>
   /**
    * Reorder a Workspace in the durable registry display order.
    * Omitted anchor appends to the end.
@@ -401,6 +418,11 @@ export type RowToast =
   /** Archiving a Workspace's Sessions failed for any other reason. */
   | { kind: 'workspaceSessionsArchiveFailed' }
   | { kind: 'readingFailed' }
+  /**
+   * A Workspace Sessions page action finished: `count` Sessions changed and
+   * `failed` stayed as they were. Export counts the downloads it started.
+   */
+  | { kind: 'sessionsChanged'; action: 'archive' | 'unarchive' | 'trash' | 'export' | 'restore' | 'purge'; count: number; failed: number }
   | { kind: 'sessionIdCopied' }
   | { kind: 'sessionIdCopyFailed' }
   | { kind: 'pinFailed' }

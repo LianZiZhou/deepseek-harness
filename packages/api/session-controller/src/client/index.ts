@@ -14,6 +14,7 @@ export {
   createSessionControlStream,
   SessionEventStream,
   SESSION_SEARCH_RESULT_LIMIT,
+  SESSION_SEARCH_SCOPE_MAX_SESSIONS,
   SESSION_SEARCH_SNIPPET_MAX_CODE_POINTS,
 } from './transport.ts'
 export type {
@@ -31,6 +32,7 @@ export type { SessionBinding, SessionListState, SessionSummary } from './session
 export type {
   SessionListPhase,
   SessionListSnapshot,
+  SessionSearchOptions,
   SessionSearchResultItem,
   SessionProjectionSnapshot,
 } from './sessions/manager.ts'

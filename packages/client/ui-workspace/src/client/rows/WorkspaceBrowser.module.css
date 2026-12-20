@@ -636,6 +636,13 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
+/* A deletion that also trashes Sessions takes the filled danger treatment. */
+.dangerAction:not(:disabled),
+.dangerAction:not(:disabled):hover {
+  background: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
 .deleteStatus {
   font-size: 12px;
   line-height: 18px;

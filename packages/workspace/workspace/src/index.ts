@@ -115,6 +115,20 @@ export class WorkspaceActiveSessionsError extends Error {
   }
 }
 
+/**
+ * An {@link WorkspaceRegistry.archiveSessions} request without `stopActivity`
+ * found at least one requested Session that a `workspace/session-activity`
+ * listener reported active. Nothing was written; `sessions` lists every active
+ * Session with what must stop first.
+ */
+export class WorkspaceArchiveActiveSessionsError extends Error {
+  /** @param sessions - Every active requested Session, in request order. */
+  constructor(readonly sessions: readonly ActiveWorkspaceSession[]) {
+    super(`cannot archive ${String(sessions.length)} active session(s): ${sessions.map(entry => entry.sessionId).join(', ')}`)
+    this.name = 'WorkspaceArchiveActiveSessionsError'
+  }
+}
+
 /** A workspace reorder named a source or anchor absent from the durable registry order. */
 export class WorkspaceOrderInvalidError extends Error {
   /**
@@ -538,6 +552,15 @@ export class WorkspaceRegistry extends Service {
   }
 
   /**
+   * Whole days a trashed Session stays restorable before the retention sweep
+   * purges it; `0` when automatic purging is disabled.
+   * @returns the configured `trashRetentionDays`.
+   */
+  get trashRetentionDays(): number {
+    return this.trashRetentionMs / DAY_MS
+  }
+
+  /**
    * List the trashed Sessions a caller trashed, each with the owned Sessions
    * that moved with it, including entries whose purge was interrupted.
    * @returns one entry per trashed Session that no other trashed Session owns.
@@ -738,6 +761,53 @@ export class WorkspaceRegistry extends Service {
         archivedSessionIds: [...state.archivedSessionIds, ...candidates],
         pinnedSessionIds: state.pinnedSessionIds.filter(id => !added.has(id)),
       })
+      await Promise.all(candidates.map(sessionId => this.admitArchiveFollowUp(sessionId)))
+      return candidates
+    })
+  }
+
+  /**
+   * Archive several Sessions in one durable write that also drops their pins.
+   * Already archived ids and repeated ids count once; an id no live or stored
+   * Session has rejects with {@link WorkspaceUnknownSessionError} before
+   * anything is written. Without `stopActivity` the
+   * `workspace/session-activity` waterfall is asked once per candidate, and
+   * when any candidate is active the call rejects with
+   * {@link WorkspaceArchiveActiveSessionsError} and writes nothing. With
+   * `stopActivity` the archive is written first and each candidate's work is
+   * then stopped as {@link archiveSession} stops it.
+   * @param sessionIds - Sessions to archive, from any Workspace or none.
+   * @param options - Whether running work is stopped instead of refusing.
+   * @returns the newly archived Session ids in request order.
+   */
+  archiveSessions(sessionIds: readonly SessionId[], options: ArchiveSessionOptions = {}): Promise<readonly SessionId[]> {
+    return this.enqueueOperation(async () => {
+      const archived = new Set(this.requireState().archivedSessionIds)
+      const candidates = [...new Set(sessionIds)].filter(id => !archived.has(id))
+      if (candidates.length === 0) return []
+      for (const sessionId of candidates) {
+        if (!(await this.sessionKnown(sessionId))) throw new WorkspaceUnknownSessionError(sessionId, 'archive')
+      }
+      if (options.stopActivity !== true) {
+        const active: ActiveWorkspaceSession[] = []
+        for (const sessionId of candidates) {
+          const activity = await this.ctx.waterfall(
+            'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
+          )
+          if (activity.length > 0) active.push({ sessionId, activity })
+        }
+        if (active.length > 0) throw new WorkspaceArchiveActiveSessionsError(active)
+      }
+      const state = this.requireState()
+      const added = new Set(candidates)
+      await this.setState({
+        ...state,
+        archivedSessionIds: [...state.archivedSessionIds, ...candidates],
+        pinnedSessionIds: state.pinnedSessionIds.filter(id => !added.has(id)),
+      })
+      if (options.stopActivity === true) {
+        for (const sessionId of candidates) await this.stopSessionActivity(sessionId)
+      }
       await Promise.all(candidates.map(sessionId => this.admitArchiveFollowUp(sessionId)))
       return candidates
     })
