@@ -47,6 +47,8 @@ import type {
   CapabilitySkillUpdate,
   CapabilitySkillUpdatesRequest,
   CapabilitySkillUpdatesValue,
+  CapabilitySessionLayer,
+  CapabilitySessionList,
   CapabilitySource,
   CapabilityUpdateFailure,
   CapabilityUpdateSkillsRequest,
@@ -72,7 +74,7 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 
 export type * from './types.ts'
 export { capabilityLibraryDomainSpec } from './spec.ts'
-export { SHARED_LAYER_PATH } from './shared-layer.ts'
+export { SHARED_LAYER_PATH, findProjectRoot } from './shared-layer.ts'
 export { CLAUDE_MCP_PATH, PROJECT_MCP_PATH } from './project-mcp.ts'
 
 /** Tool name that project MCP trust questions carry on the approval service. */
@@ -133,6 +135,12 @@ export interface Config {
   skillUpdates: SkillUpdatesConfig
 }
 
+/**
+ * Reads the Session layer of one Session when the library computes its set; `undefined` adds no layer. Layers of
+ * several providers apply in registration order. It runs synchronously and must not throw.
+ */
+export type CapabilitySessionLayerProvider = (session: Session) => CapabilitySessionLayer | undefined
+
 /** One project MCP server the library registered with the MCP manager. */
 interface ProjectMount {
   readonly workspaceId: WorkspaceId
@@ -179,6 +187,15 @@ interface Pinned {
   pending: CapabilityChange[]
 }
 
+/** The Session layers of one Session with the item names their `only` lists need. */
+interface SessionLayers {
+  readonly layers: readonly CapabilitySessionLayer[]
+  /** Items the project's own files provide, which `only` keeps. */
+  readonly projectProvided: { readonly skills: ReadonlySet<string>; readonly mcp: ReadonlySet<string> }
+  /** Every MCP server name the manager or the project knows, which an `only` list can exclude. */
+  readonly knownServers: readonly string[]
+}
+
 /** A fixed capability set computed from copied layers. */
 class Effective implements EffectiveCapabilities {
   readonly workspaceId?: WorkspaceId
@@ -186,23 +203,42 @@ class Effective implements EffectiveCapabilities {
   /**
    * @param layers - copied layers; later writes do not reach this set.
    * @param workspaceId - the Workspace whose overrides apply.
+   * @param session - the Session layers above the project overrides, when any provider supplies one.
    */
-  constructor(private readonly layers: Layers, workspaceId: WorkspaceId | undefined) {
+  constructor(private readonly layers: Layers, workspaceId: WorkspaceId | undefined, private readonly session?: SessionLayers) {
     if (workspaceId !== undefined) this.workspaceId = workspaceId
   }
 
   enabled(ref: CapabilityRef): boolean {
-    return resolveEnabled(this.layers, ref)
+    let enabled = resolveEnabled(this.layers, ref)
+    const key = mapKey(ref.kind)
+    for (const layer of this.session?.layers ?? []) {
+      const list = layer[key]
+      if (list !== undefined) enabled = applySessionList(list, ref.name, enabled, this.session?.projectProvided[key].has(ref.name) === true)
+    }
+    return enabled
   }
 
-  /** MCP server names this set excludes, from every name a layer stores. */
+  /** MCP server names this set excludes, from every name a layer stores and, under a Session layer, every known server. */
   disabledServers(): string[] {
     const names = new Set([
       ...Object.keys(this.layers.global.mcp),
       ...Object.keys(this.layers.private?.mcp ?? {}),
       ...Object.keys(this.layers.shared?.mcp ?? {}),
+      ...this.session?.knownServers ?? [],
     ])
     return [...names].filter(name => !this.enabled({ kind: 'mcp', name })).sort()
+  }
+}
+
+/** Apply one Session list to the lower layers' result for one item. */
+function applySessionList(list: CapabilitySessionList, name: string, below: boolean, projectProvided: boolean): boolean {
+  if (list.items.includes(name)) return true
+  switch (list.mode) {
+    case 'add':
+      return below
+    case 'only':
+      return (projectProvided || list.keep?.includes(name) === true) && below
   }
 }
 
@@ -270,6 +306,8 @@ export default class CapabilityLibrary extends TypertRemoteService {
   private readonly gitAbort = new AbortController()
   /** Registry scope of the library's own Skill discovery while it is mounted; no Agent's scope chain includes it. */
   private discoveryScope: object | undefined
+  /** Providers of per-Session layers, in registration order. */
+  private readonly sessionLayers = new Set<CapabilitySessionLayerProvider>()
 
   /**
    * @param ctx - the owning plugin context.
@@ -792,6 +830,39 @@ export default class CapabilityLibrary extends TypertRemoteService {
     await this.write(() => removeConfiguredMcp(this.ctx, request))
   }
 
+  /**
+   * Add a per-Session layer above the project overrides, such as a scenario kit. A Session whose set is already fixed
+   * sees a provider's layer only after {@link refreshSession}.
+   * @param provider - reads one Session's layer when its set is computed.
+   * @returns the disposer that removes the provider.
+   */
+  registerSessionLayer(provider: CapabilitySessionLayerProvider): () => void {
+    this.sessionLayers.add(provider)
+    return () => { this.sessionLayers.delete(provider) }
+  }
+
+  /**
+   * Recompute one Session's fixed set after its Session layer changed, and replace the MCP visibility masks of its
+   * Agents. A Session whose set was never computed is left alone: its first use computes the current layers.
+   * @param session - the Session.
+   * @param notify - items whose change its model is told about in one notice before its next request; empty tells nothing.
+   * @throws RemoteError `capability-library/invalid-shared-layer` when the project's shared layer is invalid.
+   */
+  async refreshSession(session: Session, notify: readonly CapabilityRef[]): Promise<void> {
+    const previous = this.pinned.get(session)
+    if (previous === undefined) return
+    const before = await previous.catch(() => undefined)
+    const effective = await this.compute(session)
+    const changes = before === undefined ? [] : notify
+      .filter((ref, index) => notify.findIndex(other => itemKey(other) === itemKey(ref)) === index)
+      .flatMap(ref => effective.enabled(ref) === before.effective.enabled(ref) ? [] : [{ ...ref, enabled: effective.enabled(ref) }])
+    this.pinned.set(session, Promise.resolve({ effective, pending: [...before?.pending ?? [], ...changes] }))
+    for (const agent of this.liveAgents()) {
+      if (agent.session === session) await this.refreshMask(agent)
+    }
+    if (effective.workspaceId !== undefined) await this.reconcileProject(effective.workspaceId)
+  }
+
   private pin(session: Session): Promise<Pinned> {
     let pinned = this.pinned.get(session)
     if (pinned === undefined) {
@@ -806,7 +877,36 @@ export default class CapabilityLibrary extends TypertRemoteService {
   private async compute(session: Session): Promise<Effective> {
     const workspace = await this.workspaceOf(session)
     const projectRoot = workspace === undefined ? undefined : await findProjectRoot(workspace.path)
-    return new Effective(await this.layersFor(workspace, projectRoot), workspace?.id)
+    const layers = await this.layersFor(workspace, projectRoot)
+    const sessionLayers = [...this.sessionLayers].flatMap(provider => provider(session) ?? [])
+    if (sessionLayers.length === 0) return new Effective(layers, workspace?.id)
+    return new Effective(layers, workspace?.id, await this.sessionLayersFor(sessionLayers, workspace, projectRoot))
+  }
+
+  /** Collect the project-provided items and known MCP servers that Session layers with `only` lists resolve against. */
+  private async sessionLayersFor(
+    layers: readonly CapabilitySessionLayer[],
+    workspace: Workspace | undefined,
+    projectRoot: string | undefined,
+  ): Promise<SessionLayers> {
+    const skills = new Set<string>()
+    const mcp = new Set<string>()
+    if (workspace !== undefined && layers.some(layer => layer.skills?.mode === 'only')) {
+      for (const skill of await this.ctx.get('skills')?.list({ cwd: workspace.path }) ?? []) {
+        if (skill.source.startsWith('project-')) skills.add(skill.name)
+      }
+    }
+    const onlyServers = layers.some(layer => layer.mcp?.mode === 'only')
+    if (projectRoot !== undefined && onlyServers) {
+      try {
+        for (const name of (await readProjectMcp(projectMcpPath(projectRoot))).keys()) mcp.add(name)
+      } catch (error) {
+        // An unreadable `.dsh/mcp.json` starts no project server, so the Session has no project server to keep.
+        this.ctx.logger.warn(error)
+      }
+    }
+    const knownServers = onlyServers ? [...new Set([...this.ctx.get('mcpManager')?.list().map(server => server.name) ?? [], ...mcp])] : []
+    return { layers, projectProvided: { skills, mcp }, knownServers }
   }
 
   /** The Workspace with the longest directory that contains the Session's working directory. */

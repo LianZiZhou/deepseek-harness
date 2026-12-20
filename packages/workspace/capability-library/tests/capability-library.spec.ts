@@ -26,7 +26,7 @@ import ToolRuntime, { type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { WorkspaceId, type Workspace } from '@deepseek-ai/dsh-workspace'
 import type WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
-import CapabilityLibrary from '../src/index.ts'
+import CapabilityLibrary, { type CapabilitySessionLayer } from '../src/index.ts'
 import { mcpSource, skillDirectorySource } from '../src/sources.ts'
 import { cloneSkill, commitSkill, git as gitIn } from './helpers/git-fixture.ts'
 
@@ -554,6 +554,60 @@ describe('Session capability sets', () => {
     expect(ctx.tools.getAll(agent)).toEqual([])
     ctx.registry.delete(CapabilityLibrary)
     await vi.waitFor(() => { expect(ctx.tools.getAll(agent).map(entry => entry.name)).toEqual(['mcp__github__issues']) })
+  })
+})
+
+describe('Session layers', () => {
+  it('adds listed items over the project set, or keeps only listed, kept, and project-provided items', async () => {
+    const { ctx, library, workspace, root } = await setup()
+    ctx.tools.register(tool('mcp__github__issues'))
+    ctx.tools.register(tool('mcp__linear__issues'))
+    await mkdir(join(root, '.dsh'), { recursive: true })
+    await writeFile(join(root, '.dsh', 'mcp.json'), JSON.stringify({ version: 1, servers: { local: { transport: 'stdio', command: 'local-mcp' } } }))
+    await library.setGlobalEnabled({ items: [skill('alpha')], enabled: false })
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [skill('gamma')], value: 'off', layer: 'private' })
+    const layers = new Map<unknown, CapabilitySessionLayer>()
+    const dispose = library.registerSessionLayer(session => layers.get(session))
+
+    const adding = await agentIn(ctx, root)
+    layers.set(adding.session, { skills: { mode: 'add', items: ['alpha'] } })
+    await library.refreshSession(adding.session, [])
+    const added = await library.effective(adding.session)
+    expect(['alpha', 'beta', 'gamma'].map(name => added.enabled(skill(name)))).toEqual([true, true, false])
+
+    const only = await agentIn(ctx, root)
+    layers.set(only.session, { skills: { mode: 'only', items: ['beta'], keep: ['delta', 'gamma'] }, mcp: { mode: 'only', items: ['linear'] } })
+    await library.refreshSession(only.session, [])
+    const restricted = await library.effective(only.session)
+    expect(['alpha', 'beta', 'gamma', 'delta', 'other'].map(name => restricted.enabled(skill(name)))).toEqual([false, true, false, true, false])
+    expect(['github', 'linear', 'local'].map(name => restricted.enabled(mcp(name)))).toEqual([false, true, true])
+    expect(ctx.tools.getAll(only).map(entry => entry.name)).toEqual(['mcp__linear__issues'])
+
+    dispose()
+    const plain = await agentIn(ctx, root)
+    layers.set(plain.session, { skills: { mode: 'add', items: ['alpha'] } })
+    await library.refreshSession(plain.session, [])
+    expect((await library.effective(plain.session)).enabled(skill('alpha'))).toBe(false)
+  })
+
+  it('recomputes a fixed Session set on refresh, replaces its masks, and notifies only the named items', async () => {
+    const { ctx, library, root } = await setup()
+    ctx.tools.register(tool('mcp__github__issues'))
+    let layer: { mcp: { mode: 'only'; items: string[] } } | undefined
+    library.registerSessionLayer(() => layer)
+    const agent = await agentIn(ctx, root)
+    expect(ctx.tools.getAll(agent).map(entry => entry.name)).toEqual(['mcp__github__issues'])
+    layer = { mcp: { mode: 'only', items: ['linear'] } }
+    expect((await library.effective(agent.session)).enabled(mcp('github'))).toBe(true)
+
+    await library.refreshSession(agent.session, [mcp('github'), mcp('linear'), mcp('github')])
+    expect(ctx.tools.getAll(agent)).toEqual([])
+    expect(await preStep(ctx, agent)).toMatchObject({ messages: [{ source: { changes: [{ kind: 'mcp', name: 'github', enabled: false }] } }] })
+
+    layer = undefined
+    await library.refreshSession(agent.session, [])
+    expect(ctx.tools.getAll(agent).map(entry => entry.name)).toEqual(['mcp__github__issues'])
+    expect(await preStep(ctx, agent)).toMatchObject({ messages: [] })
   })
 })
 
