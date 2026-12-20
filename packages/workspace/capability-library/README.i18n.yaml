@@ -1,0 +1,85 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/workspace/capability-library/README.md
+/:
+  en: e99c2824bc4c2d7f
+  zh: bb0b74031d335597
+/deepseek-ai-dsh-capability-library:
+  en: c05ae89b343226f2
+  zh: 3dbf697303b2d15b
+/deepseek-ai-dsh-capability-library/summary:
+  en: ea28139b77f56fd8
+  zh: 209a76212b45611f
+/deepseek-ai-dsh-capability-library/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 9f0336825ccdaacd
+/deepseek-ai-dsh-capability-library/use-this-package:
+  en: 85c8fb3c39298e3e
+  zh: fc8d871c7d297e16
+/deepseek-ai-dsh-capability-library/use-this-package/when-to-choose-it:
+  en: 95809ad06e6c99be
+  zh: 190f75956d830676
+/deepseek-ai-dsh-capability-library/use-this-package/mount-and-configure:
+  en: b41350fcc808c074
+  zh: 852d2eff278eae4e
+/deepseek-ai-dsh-capability-library/use-this-package/layers-and-precedence:
+  en: 791ed326e662c2a2
+  zh: 409dbf2e24abc4f7
+/deepseek-ai-dsh-capability-library/use-this-package/what-changes-for-a-session:
+  en: 9890c78ac27c923c
+  zh: a80d67aa9c5f5b4d
+/deepseek-ai-dsh-capability-library/use-this-package/service-api:
+  en: 5a12809194372cc8
+  zh: 5d826d0fe74ada59
+/deepseek-ai-dsh-capability-library/use-this-package/call-counts:
+  en: 71bb866768ea6e3d
+  zh: 9466efc3557636fc
+/deepseek-ai-dsh-capability-library/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: 6eb78656420aa552
+/deepseek-ai-dsh-capability-library/understand-the-implementation/source-map:
+  en: f523a8b5d32deaf1
+  zh: fa80061cfb637975
+/deepseek-ai-dsh-capability-library/understand-the-implementation/writes-and-session-sets:
+  en: f87161f1a49fda56
+  zh: 3bb65188f5dcf5ed
+/deepseek-ai-dsh-capability-library/further-exploration:
+  en: b43a9ad44ad73537
+  zh: f46b13a4b661622c
+/deepseek-ai-dsh-capability-library/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-capability-library/model-experience/immediately-applied-change-notice:
+  en: da6dc718a009b19e
+  zh: d1dc16837c1876cd
+/deepseek-ai-dsh-capability-library/model-experience/immediately-applied-change-notice/what-the-model-sees:
+  en: 12a32cffbd069fab
+  zh: e5c287517ed5a224
+/deepseek-ai-dsh-capability-library/model-experience/immediately-applied-change-notice/what-the-model-sees/change-notice-template:
+  en: 95a661a0a2881d99
+  zh: fc1c84c3a1361345
+/deepseek-ai-dsh-capability-library/model-experience/immediately-applied-change-notice/token-effect:
+  en: 918c1d7edbee9a7f
+  zh: 80cf26ce1c94c1e4
+/deepseek-ai-dsh-capability-library/model-experience/immediately-applied-change-notice/kv-cache-effect:
+  en: bcda6998bcb702d4
+  zh: 55849da60d02c9d3
+/deepseek-ai-dsh-capability-library/model-experience/skill-catalog-and-mcp-tools:
+  en: 88fd76bda3d9b8ff
+  zh: e1bc97f75534d504
+/deepseek-ai-dsh-capability-library/model-experience/skill-catalog-and-mcp-tools/what-the-model-sees:
+  en: bc2ddc7cbe51de79
+  zh: 05dc46631267569b
+/deepseek-ai-dsh-capability-library/model-experience/skill-catalog-and-mcp-tools/token-effect:
+  en: 592545ad1958e957
+  zh: fff313e4667adcb8
+/deepseek-ai-dsh-capability-library/model-experience/skill-catalog-and-mcp-tools/kv-cache-effect:
+  en: 990e807568d35ccf
+  zh: d725b74c14dfd696
+/deepseek-ai-dsh-capability-library/known-limitations-and-deferred-work:
+  en: 7363cda0d4a8eef7
+  zh: 9ce8958e06381504
+/deepseek-ai-dsh-capability-library/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 8ec3e73528ddb1a6

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/capability-library/guide.md
+/:
+  en: 0fe49345fdd684b0
+  zh: 6a785994ba495dd3
+/skills-and-mcp-servers-can-be-switched-globally-and-per-project:
+  en: 990088710f3cb539
+  zh: b95db604f6c77c7a
+/skills-and-mcp-servers-can-be-switched-globally-and-per-project/change:
+  en: 01ebb61a9e9f20c5
+  zh: 4fb53d2b778c37f8
+/skills-and-mcp-servers-can-be-switched-globally-and-per-project/migration:
+  en: f0b26b2549f7e6a0
+  zh: 58ca656f8d3af588

@@ -46,7 +46,7 @@ Load the plugin together with the skill registry and at least one provider. The 
 | Field | Default | Meaning |
 |---|---|---|
 | `catalogDescriptionMaxLength` | `500` | Maximum normalized description length rendered in the session catalog; minimum 3 |
-| `excludedSkills` | `[]` | Exact skill names this tool omits from the session catalog, named loads and user `/name` invocations |
+| `excludedSkills` | `[]` | Exact skill names this tool omits from the session catalog, named loads and user `/name` invocations, in addition to the Skills the [capability library](../../workspace/capability-library/README.md) excludes from the Session's set while it is mounted |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tool-skill) is the exhaustive source for every accepted field.
 

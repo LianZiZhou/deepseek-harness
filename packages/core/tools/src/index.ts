@@ -44,6 +44,7 @@ declare module '@deepseek-ai/cordis' {
 interface CompiledToolRestriction {
   readonly allow?: ReadonlySet<string>
   readonly deny?: ReadonlySet<string>
+  readonly denyPrefixes?: readonly string[]
 }
 
 /** Names one scope's contributions can offer before restrictions. */
@@ -75,7 +76,8 @@ class ToolLayer implements ScopeLayer {
   admits(name: string): boolean {
     for (const filter of this.restrictions.values()) {
       if ((filter.allow !== undefined && !filter.allow.has(name))
-        || (filter.deny !== undefined && filter.deny.has(name))) return false
+        || (filter.deny !== undefined && filter.deny.has(name))
+        || (filter.denyPrefixes?.some(prefix => name.startsWith(prefix)) === true)) return false
     }
     return true
   }
@@ -268,10 +270,13 @@ export class ToolsService extends Service implements ToolRegistry {
    * must be ones an inherited registration or inclusion can offer; an
    * inclusion contributes its unscoped entries, so a tool a provider adds to
    * Agents later can be allowed in advance. `deny` accepts any name, so a
-   * scope can deny a tool before anything offers it.
-   * @param filter - inherited-tool mask: `allow` (keep only) and/or `deny` (remove).
+   * scope can deny a tool before anything offers it; `denyPrefixes` removes
+   * every inherited name that starts with one of its non-empty prefixes,
+   * including names registered later.
+   * @param filter - inherited-tool mask: `allow` (keep only), `deny` (remove), and/or `denyPrefixes` (remove by name prefix).
    * @returns the exact disposer that lifts this restriction.
-   * @throws Error when the context is unscoped, the filter is empty, a name is `run_code`, or an `allow` name is not inherited.
+   * @throws Error when the context is unscoped, the filter is empty, a name or prefix matches `run_code`, a prefix is
+   * empty, or an `allow` name is not inherited.
    */
   restrict(filter: ToolRestriction): () => void {
     const scope = scopeOf(this.ctx)
@@ -280,14 +285,20 @@ export class ToolsService extends Service implements ToolRegistry {
     }
     const allow = filter.allow
     const deny = filter.deny
-    if (allow === undefined && deny === undefined) {
-      throw new Error('tools.restrict({}) is a no-op: pass `allow` and/or `deny` (an empty filter is almost always a materialized-empty-config bug)')
+    const denyPrefixes = filter.denyPrefixes
+    if (allow === undefined && deny === undefined && denyPrefixes === undefined) {
+      throw new Error('tools.restrict({}) is a no-op: pass `allow`, `deny`, and/or `denyPrefixes` (an empty filter is almost always a materialized-empty-config bug)')
+    }
+    if (denyPrefixes?.includes('') === true) {
+      throw new Error('tools.restrict() denyPrefixes cannot contain an empty prefix: it would remove every inherited tool — use `allow: []` instead')
     }
     const compiled: CompiledToolRestriction = {
       ...allow !== undefined ? { allow: new Set(allow) } : {},
       ...deny !== undefined ? { deny: new Set(deny) } : {},
+      ...denyPrefixes !== undefined ? { denyPrefixes: [...denyPrefixes] } : {},
     }
-    if ([...allow ?? [], ...deny ?? []].includes(RUN_CODE_NAME)) {
+    const prefixesRunCode = denyPrefixes?.some(prefix => RUN_CODE_NAME.startsWith(prefix)) === true
+    if ([...allow ?? [], ...deny ?? []].includes(RUN_CODE_NAME) || prefixesRunCode) {
       throw new Error(`tools.restrict() cannot name reserved PTC program entry "${RUN_CODE_NAME}"; restrict the tools programs call instead`)
     }
     const known = this.names(scope).restrictable

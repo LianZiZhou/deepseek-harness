@@ -23,6 +23,7 @@ import SkillRegistry, { type SkillSummary } from '@deepseek-ai/dsh-skill'
 import * as SkillFileSystem from '@deepseek-ai/dsh-skill-filesystem'
 import type { ExecHostPolicyService } from '@deepseek-ai/dsh-exec-host-policy'
 import * as toolSkill from '@deepseek-ai/dsh-tool-skill'
+import type CapabilityLibrary from '@deepseek-ai/dsh-capability-library'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -1366,6 +1367,28 @@ describe('user-explicit invocation injection', () => {
     if (decision.kind !== 'enter') throw new Error('expected enter')
     expect(decision.messages.flatMap(({ source }) => source.kind === 'skill-invocation' ? [source.name] : [])).toEqual(['visible'])
     expect(decision.messages.flatMap(({ source }) => source.kind === 'skill-catalog' ? source.entries.map(entry => entry.name) : [])).toEqual(['visible'])
+  })
+
+  it('offers only the skills the Session capability set includes, in the catalog, loads, and user invocations', async () => {
+    const home = await tempDir('capability-set')
+    const ctx = await setup(home)
+    const disabled = new Set(['hidden'])
+    const library: Pick<CapabilityLibrary, 'effective'> = {
+      effective: () => Promise.resolve({ enabled: ref => ref.kind !== 'skill' || !disabled.has(ref.name) }),
+    }
+    ctx.provide('capabilityLibrary', library as CapabilityLibrary)
+    for (const name of ['visible', 'hidden']) {
+      ctx.skills.register({ name, description: name, source: 'runtime', content: name })
+    }
+    const agent = await agentForCwd(ctx, home)
+    const decision = await proposeStep(ctx, agent, [gesture('/hidden /visible')])
+    if (decision.kind !== 'enter') throw new Error('expected enter')
+    expect(decision.messages.flatMap(({ source }) => source.kind === 'skill-invocation' ? [source.name] : [])).toEqual(['visible'])
+    expect(decision.messages.flatMap(({ source }) => source.kind === 'skill-catalog' ? source.entries.map(entry => entry.name) : [])).toEqual(['visible'])
+    const refused = await executeToolFixture(ctx, {
+      signal: testToolSignal, callId: brandString<ToolCallId>('disabled-load'), name: 'skill', arguments: { name: 'hidden' }, agent,
+    })
+    expect(JSON.stringify(refused.content)).toContain('skill \\"hidden\\" is unknown or no longer available')
   })
 
   it('rejects invalid excluded skill names at startup', async () => {

@@ -224,6 +224,15 @@ describe('mcp-manager', () => {
     }])
   })
 
+  it('reads one entry with its defaults for Host consumers and nothing for an unknown name', async () => {
+    const { manager } = await mountWorld({
+      withSettings: false,
+      managerConfig: { servers: { base: stdioEntry() } },
+    })
+    expect(manager.entry('base')).toMatchObject({ transport: 'stdio', command: stdioEntry().command, enabled: true })
+    expect(manager.entry('missing')).toBeUndefined()
+  })
+
   it('mounts servers from the settings user layer and reports them configured', async () => {
     const { ctx, manager } = await mountWorld({
       settingsDoc: { mcp: { servers: { added: stdioEntry() } } },

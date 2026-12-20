@@ -243,7 +243,7 @@ type InferArgs<S> = InferProperties<S, []>
 
 ## `ToolRestriction` — 单个作用域对其继承内容的实时过滤器
 
-`ToolRestriction` 作用于该作用域继承来的工具：部署全局层，加上其链上的每个祖先作用域，包括这些作用域从其他注册表引入的条目。注册表将 readonly 名称编译为私有集合，对多个限制取交集，再叠加该作用域**自身**的注册和引入——后者不受约束，因此被委派的子 agent 会保留其回报所依赖的工具。仅 deny 的过滤器允许后续未列出的继承工具通过，而 allow 列表则排除它们。`allow` 中的名称必须是该作用域继承的工具名，包括无作用域视图已列出、但 Agent 尚未看到的工具，因此提供方可以之后在该限制下添加该工具；`deny` 接受任何名称，因此作用域可以在尚无任何来源提供某个工具时就拒绝它。
+`ToolRestriction` 作用于该作用域继承来的工具：部署全局层，加上其链上的每个祖先作用域，包括这些作用域从其他注册表引入的条目。注册表将 readonly 名称编译为私有集合，对多个限制取交集，再叠加该作用域**自身**的注册和引入——后者不受约束，因此被委派的子 agent 会保留其回报所依赖的工具。仅 deny 的过滤器允许后续未列出的继承工具通过，而 allow 列表则排除它们。`allow` 中的名称必须是该作用域继承的工具名，包括无作用域视图已列出、但 Agent 尚未看到的工具，因此提供方可以之后在该限制下添加该工具；`deny` 接受任何名称，因此作用域可以在尚无任何来源提供某个工具时就拒绝它。`denyPrefixes` 移除名称以其任一前缀开头的每个继承工具，包括限制之后才注册的工具，例如某个 MCP 服务器 `mcp__<serverName>__` 命名空间下的全部工具；空前缀和 `run_code` 的前缀会被拒绝。
 
 ```ts type-equiv
 /**
@@ -256,6 +256,8 @@ interface ToolRestriction {
   readonly allow?: readonly string[]
   /** Inherited tool names removed from visibility; a name nothing offers is accepted. */
   readonly deny?: readonly string[]
+  /** Non-empty name prefixes; every inherited tool whose name starts with one, including a later one, is removed. */
+  readonly denyPrefixes?: readonly string[]
 }
 ```
 
@@ -916,10 +918,13 @@ include(registry: Pick<ToolRegistry, 'get' | 'getAll'>): () => void
  * must be ones an inherited registration or inclusion can offer; an
  * inclusion contributes its unscoped entries, so a tool a provider adds to
  * Agents later can be allowed in advance. `deny` accepts any name, so a
- * scope can deny a tool before anything offers it.
- * @param filter - inherited-tool mask: `allow` (keep only) and/or `deny` (remove).
+ * scope can deny a tool before anything offers it; `denyPrefixes` removes
+ * every inherited name that starts with one of its non-empty prefixes,
+ * including names registered later.
+ * @param filter - inherited-tool mask: `allow` (keep only), `deny` (remove), and/or `denyPrefixes` (remove by name prefix).
  * @returns the exact disposer that lifts this restriction.
- * @throws Error when the context is unscoped, the filter is empty, a name is `run_code`, or an `allow` name is not inherited.
+ * @throws Error when the context is unscoped, the filter is empty, a name or prefix matches `run_code`, a prefix is
+ * empty, or an `allow` name is not inherited.
  */
 restrict(filter: ToolRestriction): () => void
 

@@ -190,6 +190,64 @@ interface SessionActivity {
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxcapabilitylibrary--capabilitylibrary"></a>
+
+### `ctx.capabilityLibrary` — `CapabilityLibrary`
+
+The capability library service. Every write is serialized; reads see the layers as the last completed write left them. A Session's set is computed on first use and stays fixed until a write requests `applyNow`.
+
+```ts cordis-catalog
+/**
+ * The capability set one Session uses, computed from the Workspace that contains its working directory on first use
+ * and fixed afterwards. Consumers that filter Skills or MCP tools for a Session read it.
+ * @param session - the Session.
+ * @returns the Session's set.
+ * @throws RemoteError `capability-library/invalid-shared-layer` when the project's shared layer is invalid.
+ */
+async effective(session: Session): Promise<EffectiveCapabilities>
+
+/**
+ * List every Skill and MCP server the library knows with its state in one project or without a project. Skills come
+ * from the Skill registry as a Session in the project's directory would discover them; MCP servers come from the
+ * MCP manager; an item that only stored settings name is listed with `present: false`.
+ * @param request - the project, when any, and the call-count window.
+ * @returns the project, its root, and the items sorted by kind and name.
+ * @throws RemoteError for an unknown Workspace, an invalid day count, or an invalid shared layer.
+ */
+@Remote('list') async list(request: CapabilityListRequest): Promise<CapabilityListValue>
+
+/**
+ * Set the library-wide switch of several items. New Sessions use the result; with `applyNow`, every live Session
+ * whose set changes switches now and its model receives one notice before its next request.
+ * @param request - items, the switch value, and whether to apply now.
+ * @throws RemoteError `capability-library/invalid-name` before any write when an item name is invalid.
+ */
+@Remote('setGlobalEnabled') async setGlobalEnabled(request: CapabilityGlobalRequest): Promise<void>
+
+/**
+ * Write one override choice for several items of one project in the chosen layer; `inherit` removes the layer's
+ * override. The private layer is stored in DSH home; the shared layer is `<projectRoot>/.dsh/capabilities.json`,
+ * which an empty layer deletes. New Sessions of the project use the result; with `applyNow`, live Sessions of the
+ * project whose set changes switch now and their models receive one notice before their next request.
+ * @param request - Workspace, items, choice, layer, and whether to apply now.
+ * @throws RemoteError for an unknown Workspace, an invalid item name, or an invalid existing shared layer, before any write.
+ */
+@Remote('setProjectOverride') async setProjectOverride(request: CapabilityOverrideRequest): Promise<void>
+
+/**
+ * Sum recorded calls per item over the last days, counting today as one day. A call is one execution of the
+ * `skill` tool naming a Skill, or of a tool in an MCP server's `mcp__<serverName>__` namespace.
+ * @param request - the day count, when not the default.
+ * @returns items with at least one call, sorted by descending count and then name.
+ * @throws RemoteError `capability-library/invalid-days` when the day count is outside 1 to `usageRetentionDays`.
+ */
+@Remote('callCounts') callCounts(request: CapabilityCallCountRequest): CapabilityCallCount[]
+```
+
+Types: [Session](session.zh.md)
+
+Source: [`packages/workspace/capability-library/src/index.ts`](../../packages/workspace/capability-library/src/index.ts)
+
 <a id="ctxdesktopfiles--desktopfiles"></a>
 
 ### `ctx.desktopFiles` — `DesktopFiles`

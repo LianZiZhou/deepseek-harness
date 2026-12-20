@@ -556,6 +556,23 @@ export type Config = LocalConfig
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-bash-sandbox -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-capability-library -->
+<a id="deepseek-aidsh-capability-library"></a>
+
+## `@deepseek-ai/dsh-capability-library`
+
+- `inject`: `storageDomain`
+- `source`: [`packages/workspace/capability-library/src/index.ts`](../packages/workspace/capability-library/src/index.ts)
+
+```ts config-catalog
+/** Capability library configuration. */
+export interface Config {
+  /** Days of daily call counts kept in the private layer; older days are deleted. */
+  usageRetentionDays: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-capability-library -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-cli-account -->
 <a id="deepseek-aidsh-cli-account"></a>
 
@@ -6490,7 +6507,10 @@ export interface Config {
 export interface Config {
   /** Maximum normalized description length rendered in the session catalog; minimum 3. */
   catalogDescriptionMaxLength?: number
-  /** Exact skill names omitted from this tool's catalog, named loads and user invocations. */
+  /**
+   * Exact skill names omitted from this tool's catalog, named loads and user invocations, in addition to the skills
+   * the capability library excludes from a Session's set.
+   */
   excludedSkills?: string[]
 }
 ```

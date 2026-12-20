@@ -6,6 +6,7 @@
 
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-exec-host-policy'
+import type {} from '@deepseek-ai/dsh-capability-library'
 import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -76,7 +77,10 @@ function catalogSourceEntries(
 export interface Config {
   /** Maximum normalized description length rendered in the session catalog; minimum 3. */
   catalogDescriptionMaxLength?: number
-  /** Exact skill names omitted from this tool's catalog, named loads and user invocations. */
+  /**
+   * Exact skill names omitted from this tool's catalog, named loads and user invocations, in addition to the skills
+   * the capability library excludes from a Session's set.
+   */
   excludedSkills?: string[]
 }
 
@@ -99,6 +103,16 @@ export function apply(ctx: Context, config: Config = {}): void {
   const excludedSkills = new Set(config.excludedSkills)
   for (const name of excludedSkills) {
     if (!isSkillName(name)) throw new RangeError(`invalid excluded skill name "${name}"`)
+  }
+
+  // A skill is offered when the deployment does not exclude it and, while the capability library is mounted, the
+  // Session's capability set includes it. The set is read per use, so a set the library changes for the Session is
+  // seen at the next step, and the catalog digest then appends a replacement.
+  const offeredFor = async (agent: Agent | undefined): Promise<(name: string) => boolean> => {
+    const library = ctx.get('capabilityLibrary')
+    if (agent === undefined || library === undefined) return name => !excludedSkills.has(name)
+    const effective = await library.effective(agent.session)
+    return name => !excludedSkills.has(name) && effective.enabled({ kind: 'skill', name })
   }
 
   // Project skills come from the checkout the agent's tool calls target. The agent is its own scope
@@ -185,8 +199,9 @@ export function apply(ctx: Context, config: Config = {}): void {
         throw new ToolArgsError([`invalid skill name "${args.name}"`])
       }
       const lookup = exec.agent === undefined ? { signal: exec.signal, switchable: false } : await lookupFor(exec.agent, exec.signal)
+      const offered = await offeredFor(exec.agent)
       const summary = (await ctx.skills.list(lookup)).find(skill => skill.name === args.name && usable(lookup, skill))
-      if (!summary || excludedSkills.has(args.name)) {
+      if (!summary || !offered(args.name)) {
         throw new SkillError(`skill "${args.name}" is unknown or no longer available`, 'SKILL_NOT_FOUND')
       }
       if (!isModelInvocable(summary)) {
@@ -232,7 +247,10 @@ export function apply(ctx: Context, config: Config = {}): void {
   ): Promise<PreStepDecision> => {
     const decision = await next()
     if (decision.kind === 'reject') return decision
-    const names = invokedSkillNames(messages).filter(name => !excludedSkills.has(name))
+    const candidates = invokedSkillNames(messages)
+    if (candidates.length === 0) return decision
+    const offered = await offeredFor(agent)
+    const names = candidates.filter(offered)
     if (names.length === 0) return decision
     signal.throwIfAborted()
     const lookup = await lookupFor(agent, signal)
@@ -266,9 +284,10 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (decision.kind === 'reject') return decision
     signal.throwIfAborted()
     const lookup = await lookupFor(agent, signal)
+    const offered = await offeredFor(agent)
     const snapshot = await ctx.skills.snapshot(lookup)
     signal.throwIfAborted()
-    const skills = snapshot.skills.filter(skill => isModelInvocable(skill) && !excludedSkills.has(skill.name) && usable(lookup, skill))
+    const skills = snapshot.skills.filter(skill => isModelInvocable(skill) && offered(skill.name) && usable(lookup, skill))
     const entries = catalogSourceEntries(skills, catalogDescriptionMaxLength)
     const incomplete = !snapshot.complete
     const digest = digestCatalogEntries(entries, incomplete)

@@ -589,6 +589,8 @@ export interface ToolRestriction {
   readonly allow?: readonly string[]
   /** Inherited tool names removed from visibility; a name nothing offers is accepted. */
   readonly deny?: readonly string[]
+  /** Non-empty name prefixes; every inherited tool whose name starts with one, including a later one, is removed. */
+  readonly denyPrefixes?: readonly string[]
 }
 
 /**

@@ -202,6 +202,14 @@ The manager service. Reconciliation and `restart` serialize instance replacement
 list(): McpManagedServerView[]
 
 /**
+ * Read one configured or registered entry before template expansion, for Host consumers that describe a
+ * server's origin. Not a Remote method: entries can hold arguments and endpoints a management view must not echo.
+ * @param name - the configured or registered server key.
+ * @returns the entry with `${credential:REF}` templates unexpanded, or undefined when no entry has the name.
+ */
+entry(name: string): ResolvedEntry | undefined
+
+/**
  * Contribute one server for the calling plugin's lifetime. A registered
  * entry is enabled while registered; its removal awaits the instance's
  * unmount, so plugin disposal withdraws the server's tools before settling.

@@ -1,0 +1,149 @@
+/**
+ * Public type vocabulary of the capability library: item references, project override layers, item origins,
+ * management views, and Remote request and error records. Types only — this file carries no runtime code.
+ * @module @deepseek-ai/dsh-capability-library/types
+ */
+
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+
+/** Kind of one library item: a Skill addressed by its skill name, or an MCP server addressed by its `serverName`. */
+export type CapabilityKind = 'skill' | 'mcp'
+
+/** One library item: its kind and its exact skill name or MCP `serverName`. */
+export interface CapabilityRef {
+  readonly kind: CapabilityKind
+  readonly name: string
+}
+
+/** A stored project override; an item without one in a layer inherits from the next layer. */
+export type CapabilityOverride = 'on' | 'off'
+
+/** A project override to write; `inherit` removes the override from the chosen layer. */
+export type CapabilityOverrideChoice = CapabilityOverride | 'inherit'
+
+/**
+ * Where a project override is stored. `private` is the DSH home record keyed by the Workspace id and stays on this
+ * machine; `shared` is `<projectRoot>/.dsh/capabilities.json`, which a team can commit. A private override wins.
+ */
+export type CapabilityLayer = 'private' | 'shared'
+
+/**
+ * Where one item comes from, for grouping items by origin. `git` names the repository holding a Skill directory and
+ * its `origin` remote URL when one is configured; `npm` names a package that holds a Skill or that an MCP launcher
+ * such as `npx` runs; `url` is the origin of a streamable-http MCP endpoint; `command` is the basename of any other
+ * stdio MCP executable; `directory` is a Skill directory outside a repository or package; `provider` names the
+ * Skill provider when no local directory is known; `unknown` marks an item only stored settings still name.
+ */
+export type CapabilitySource =
+  | { readonly kind: 'git'; readonly root: string; readonly url?: string }
+  | { readonly kind: 'npm'; readonly package: string }
+  | { readonly kind: 'url'; readonly url: string }
+  | { readonly kind: 'command'; readonly command: string }
+  | { readonly kind: 'directory'; readonly path: string }
+  | { readonly kind: 'provider'; readonly provider: string }
+  | { readonly kind: 'unknown' }
+
+/** One project's overrides as one layer stores them, by item name. */
+export interface CapabilityOverrides {
+  readonly skills: Readonly<Record<string, CapabilityOverride>>
+  readonly mcp: Readonly<Record<string, CapabilityOverride>>
+}
+
+/** One item in a management listing, with its state in the requested project. */
+export interface CapabilityItemView extends CapabilityRef {
+  /** Description the Skill registry reports; absent for MCP servers. */
+  readonly description?: string
+  /** Origin used for grouping. */
+  readonly source: CapabilitySource
+  /** `project` when the item comes from the project's own files, such as `.dsh/skills`; otherwise `global`. */
+  readonly scope: 'global' | 'project'
+  /**
+   * The item ships with DSH or an installed plugin contributes it, rather than a user-written file or Settings entry,
+   * so management surfaces must not delete it.
+   */
+  readonly bundled: boolean
+  /** Whether discovery currently reports the item; `false` for an item that only stored settings still name. */
+  readonly present: boolean
+  /** The library-wide switch. */
+  readonly globalEnabled: boolean
+  /** Overrides of the requested project by layer; empty without a project. */
+  readonly overrides: { readonly private?: CapabilityOverride; readonly shared?: CapabilityOverride }
+  /** Whether a new Session of the requested project, or of no project, includes the item. */
+  readonly effective: boolean
+  /** Calls recorded over the last `days` days the listing request names. */
+  readonly calls: number
+}
+
+/** Result of a management listing. */
+export interface CapabilityListValue {
+  /** The project whose overrides the views apply, when the request named one. */
+  readonly workspaceId?: WorkspaceId
+  /** The directory that holds the shared layer of that project. */
+  readonly projectRoot?: string
+  readonly items: readonly CapabilityItemView[]
+}
+
+/** Request of a management listing. */
+export interface CapabilityListRequest {
+  /** Project whose overrides and project-provided Skills the listing includes. */
+  readonly workspaceId?: WorkspaceId
+  /** Days of call counts to sum, from 1 to the configured `usageRetentionDays`; omitted means 7. */
+  readonly days?: number
+}
+
+/** Request that sets the library-wide switch of several items. */
+export interface CapabilityGlobalRequest {
+  readonly items: readonly CapabilityRef[]
+  readonly enabled: boolean
+  /** Also change live Sessions now and tell their models; otherwise only new Sessions see the change. */
+  readonly applyNow?: boolean
+}
+
+/** Request that writes one override choice for several items of one project. */
+export interface CapabilityOverrideRequest {
+  readonly workspaceId: WorkspaceId
+  readonly items: readonly CapabilityRef[]
+  readonly value: CapabilityOverrideChoice
+  readonly layer: CapabilityLayer
+  /** Also change live Sessions of the project now and tell their models; otherwise only new Sessions see the change. */
+  readonly applyNow?: boolean
+}
+
+/** Request of recorded call counts. */
+export interface CapabilityCallCountRequest {
+  /** Days to sum, from 1 to the configured `usageRetentionDays`; omitted means 7. */
+  readonly days?: number
+}
+
+/** Calls of one item summed over the requested days. */
+export interface CapabilityCallCount extends CapabilityRef {
+  readonly calls: number
+}
+
+/**
+ * The capability set one Session uses. It is fixed when the Session first asks and changes only through a write that
+ * requests `applyNow`.
+ */
+export interface EffectiveCapabilities {
+  /** The Workspace whose overrides apply; absent when the Session's directory is in no Workspace. */
+  readonly workspaceId?: WorkspaceId
+  /**
+   * Whether the Session includes one item. An item no layer names is included.
+   * @param ref - the Skill or MCP server.
+   * @returns `true` when included.
+   */
+  enabled(ref: CapabilityRef): boolean
+}
+
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface RemoteErrorDetailsMap {
+    /** A request names an item whose name its kind does not accept. */
+    'capability-library/invalid-name': { readonly kind: CapabilityKind; readonly name: string }
+    /** A request names a Workspace that no registration carries. */
+    'capability-library/unknown-workspace': { readonly workspaceId: WorkspaceId }
+    /** A `days` value is outside 1 to the configured retention. */
+    'capability-library/invalid-days': { readonly days: number; readonly max: number }
+    /** The project's shared layer file cannot be read or fails validation. */
+    'capability-library/invalid-shared-layer': { readonly path: string; readonly reason: string }
+  }
+}
