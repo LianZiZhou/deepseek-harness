@@ -1,0 +1,190 @@
+---
+description: "场景套装：面向使用现成 Agent 预设、提示词模板以及 Skill 和 MCP 服务器清单来开始某类工作的用户和维护者。"
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-scenario-kits
+
+[English](README.md) | 中文
+
+## 概述
+
+`dsh-scenario-kits` 存储场景套装并把它们应用到会话。一个套装为某类工作指定 Agent 预设、有序的提示词模板、Skill 清单和 MCP 服务器清单，例如“办公”、“编程 · 前端”或“编程 · 后端”。套装可以继承父套装，项目可以设置默认套装。本包自身不拥有任何能力：应用套装时，它把套装记录到会话日志，再把各部分交给拥有它们的服务。
+
+## 目录
+
+- [使用本包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [进一步探索](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## 使用本包
+
+在运行 Agent 且组合了设置服务的位置挂载此行；它提供 `ctx.scenarioKits`。`dsh-web-app` 包以 `scenario-kits` 挂载它，并附带一个“办公”套装，该套装使用 Standard 预设并加入随包提供的 `office` Skill。
+
+### 配置套装
+
+```yaml
+- id: scenario-kits
+  name: '@deepseek-ai/dsh-scenario-kits'
+  config:
+    kits:
+      coding:
+        name: Coding
+        icon: code
+        agentPreset: standard
+        promptTemplates: [house-style]
+        skills: { mode: add, items: [git-workflow] }
+      coding-frontend:
+        name: Coding · Frontend
+        extends: coding
+        skills: { mode: only, items: [react-patterns] }
+        mcp: { mode: only, items: [browser] }
+    alwaysOn:
+      skills: [dsh-doc]
+```
+
+| 字段 | 默认值 | 含义 |
+|---|---|---|
+| `kits` | `{}` | 所有已存储的套装，以符合 `[a-z0-9][a-z0-9-]*` 的 id 为键。易变字段：编辑无需重新挂载即可到达运行中的存储 |
+| `projectDefaults` | `{}` | 各项目的私有默认套装，以 Workspace id 为键。易变字段，同上 |
+| `alwaysOn` | `{ skills: [], mcp: [] }` | `only` 清单永远不排除的 Skill 和 MCP 服务器 |
+| `maxKits` | `64` | 一个部署最多存储的套装数 |
+| `maxItems` | `128` | 一个套装的模板、Skill 或 MCP 服务器清单最多包含的条目数 |
+
+生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-scenario-kits)是所有可接受字段的完整来源。
+
+每个套装都有 `name`，并可选 `description`、`icon`（`layers`、`code`、`globe`、`database`、`terminal`、`mail`、`plan` 或 `users`）、`extends`、`agentPreset`、`promptTemplates`、`skills` 和 `mcp`。设置页通过设置表单把套装写入当前配置档的 `cordis.patch.yml`，与提示词预设的存储方式相同；包附带的套装不能删除。上面的编程示例没有随包提供，因为它们的 Skill 和模板不属于任何包：等这些 Skill 和模板存在后，再通过设置页或此 Config 添加。
+
+### 选择清单模式
+
+Skill 或 MCP 服务器清单的 `mode` 由作者选择，没有默认值。
+
+| 模式 | 会话的集合 |
+|---|---|
+| `add` | 项目的集合加上每个列出的条目，包括被全库开关或项目覆盖关闭的条目 |
+| `only` | 列出的条目，加上下层包含的 `alwaysOn` 条目和项目自身文件提供的条目（`.dsh/skills`、`.agents/skills`、`.dsh/mcp.json`）；其他条目全部排除 |
+
+各层按以下顺序依次作用于前一层的结果：[能力库](../../workspace/capability-library/README.zh.md)的全库开关、项目覆盖、套装，以及会话自身的临时提示词模板开关。
+
+### 继承父套装
+
+带 `extends` 的套装继承其父链的每个部分。最近一个指定了 Agent 预设的套装决定预设。提示词模板和清单条目按祖先在前的顺序合并，每项只出现一次。清单的模式取自最近一个拥有该清单的套装。`extends` 指向不存在的套装或继承链成环时，该行在加载时失败，导致这种情况的写入也会被拒绝。
+
+### 应用套装
+
+`apply(agent, kit)` 把套装应用到接收的会话，`apply(agent, null)` 清除套装。会话记录一条带套装 id 及其展开结果的 `scenario-kit/applied` 事件，因此恢复或分叉的会话即使在存储的套装改变后，仍保留其运行时的清单。随后：
+
+- 空白会话通过 `agentPresets.select` 以套装的 Agent 预设组合；已开始的会话保留其预设，结果报告 `locked`。
+- 套装的提示词模板通过 `promptPresets.toggle(agent, id, 'on')` 在会话中开启，上一个套装的模板交还给模型匹配。模板栈按全局模板顺序应用。
+- Skill 和 MCP 服务器清单成为该会话在能力库中的层，能力库随即重新计算会话的集合。已开始会话的模型会收到一条通知，列出可用性发生变化的清单条目。
+
+没有记录自身套装的子代理会话使用其委派父会话的清单。
+
+### 设置项目默认值
+
+`setProjectDefault({ workspaceId, kit, layer })` 设置或清除项目的默认套装。`private` 层是本配置档的 `projectDefaults`；`shared` 层是 `<projectRoot>/.dsh/scenario-kit.json`，团队可以提交它；私有默认值优先。项目中未记录套装选择的新空白顶层会话以默认套装开始。共享文件的格式如下：
+
+```json
+{
+  "version": 1,
+  "default": "coding-frontend"
+}
+```
+
+共享文件不是 JSON 或不符合此格式时，以 `scenario-kit/invalid-shared-default` 明确失败，并指出该文件。
+
+### 缺失的引用
+
+套装引用由其他服务提供的 Agent 预设、提示词模板、Skill 和 MCP 服务器。名册在套装上标出每个缺失项（`missing`），应用启动后存储会为每个存在缺失引用的套装记录一次日志，`apply` 在记录任何内容之前以 `scenario-kit/missing-referent` 拒绝这样的套装。指向这类套装的项目默认值不会被应用，并记录一条警告。
+
+### 导出和导入
+
+`exportYaml(kits)` 生成一个 YAML 文档，其 `kits` 映射包含指定的套装及其祖先；空列表导出所有套装。`importYaml({ yaml, replace })` 在一次写入中存储文档中的套装，并报告已导入的套装、被跳过的套装及原因，以及引用在本部署中缺失的已导入套装。字段无效、id 属于附带套装、已存储且 `replace` 关闭，或父链无法解析的套装会被跳过。
+
+### Remote API
+
+| 方法 | 作用 |
+|---|---|
+| `list({ workspaceId? })` | 所有套装及其展开结果、缺失引用和来源，以及项目的默认值 |
+| `get(kit, workspaceId?)` | 一行套装 |
+| `save(kit, document, expectedRevision?)` | 创建套装或整体替换一个套装 |
+| `deleteKit(kit)` | 删除没有被其他套装继承的用户套装，以及指向它的私有默认值 |
+| `setProjectDefault(request)` | 在一个层中设置或清除项目的默认值 |
+| `exportYaml(kits)` / `importYaml(request)` | YAML 交换 |
+| `sessionState(agent)` / `apply(agent, kit)` | 读取或更改接收会话的套装 |
+
+没有设置服务，或者家目录补丁或 `--patch` 覆盖层设置了此条目时，写入以 `scenario-kit/read-only` 失败；`expectedRevision` 过期时以 `scenario-kit/conflict` 失败。
+
+-----
+
+<a id="understand-the-implementation"></a>
+## 理解实现
+
+<details>
+<summary>实现细节 — 点击展开</summary>
+
+### 源码地图
+
+| 文件 | 作用 |
+|---|---|
+| [`src/index.ts`](src/index.ts) | 服务入口：Config、写入、项目默认值、应用、能力库层、`@Remote` 接口 |
+| [`src/expand.ts`](src/expand.ts) | `expandKit`，与编辑器共享的父链合并 |
+| [`src/schema.ts`](src/schema.ts) | 运行时 schema 及其无法表达的检查 |
+| [`src/session.ts`](src/session.ts) | `scenario-kit/applied` 事件和 `scenarioKit` 投影 |
+| [`src/yaml.ts`](src/yaml.ts) | YAML 交换文档 |
+| [`src/types.ts`](src/types.ts) | 客户端安全的载荷、失败代码和声明合并 |
+
+### 顺序
+
+对同一会话的多次应用逐个执行。事件在各部分交出之前追加，因此读取 `scenarioKit` 投影的能力库层在能力库重新计算该会话时能看到新清单。项目默认值在 `agent/created` 中通过同一个按会话排队的队列应用。
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## 进一步探索
+
+- [提示词预设](../prompt-presets/README.zh.md) — 套装开启的模板。
+- [Agent 预设注册表](../agent-preset-registry/README.zh.md) — 为什么预设部分只作用于空白会话。
+- [能力库](../../workspace/capability-library/README.zh.md) — 清单成为的会话层。
+
+<a id="model-experience"></a>
+## 模型体验
+
+### 应用套装
+
+#### 模型看到的内容
+
+本包不直接向模型提供任何内容。模型看到 Agent 预设的工具和提示词、提示词模板的变换，以及能力库允许的 Skill 目录和 MCP 工具。对已开始的会话应用套装时，会追加能力库的通知，列出可用性发生变化的清单条目。
+
+#### Token 影响
+
+本包自身没有；`only` 清单通常会缩小 Skill 目录和 MCP 工具列表。
+
+#### KV Cache 影响
+
+对空白会话应用套装不会改变模型已读取的任何内容。对已开始的会话应用套装时，若改变模板栈则会改变系统提示词，若改变 MCP 可见性则会改变工具列表，因此下一次请求从第一个改变的 token 起不再共享缓存前缀。
+
+<a id="known-limitations-and-deferred-work"></a>
+## 已知限制与延期工作
+
+- **模板顺序是全局的** — 套装 `promptTemplates` 的顺序决定它开启哪些模板，而不决定模板的应用顺序；模板栈按提示词预设存储的全局顺序应用。
+- **清除套装会把模板交还给模型匹配** — 套装开启的模板如果用户也手动开启过，会一起被重置。
+- **引用按 Host 的列表检查** — Host 的 Skill 注册表未列出的 Skill 会被视为缺失，即使客户端侧的来源提供了它。
+
+<a id="dev-note"></a>
+### 开发备注
+
+<details>
+<summary>维护者工作背景 — 点击展开</summary>
+
+无。
+
+</details>

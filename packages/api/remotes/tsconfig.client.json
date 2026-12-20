@@ -74,6 +74,9 @@
       "path": "../../llm/model-catalog-models-dev"
     },
     {
+      "path": "../../preset/scenario-kits"
+    },
+    {
       "path": "../../workspace/capability-library"
     },
     {

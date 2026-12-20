@@ -4855,6 +4855,83 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-sandbox-policy -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-scenario-kits -->
+<a id="deepseek-aidsh-scenario-kits"></a>
+
+## `@deepseek-ai/dsh-scenario-kits`
+
+- `inject`: `sessionProjections` · `sessions`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/preset/scenario-kits/src/index.ts`](../packages/preset/scenario-kits/src/index.ts)
+
+```ts config-catalog
+/**
+ * Deployment configuration of the scenario-kit store. Every field is defaulted by {@link ScenarioKitStore.Config}.
+ */
+export interface Config {
+  /** Every stored kit, keyed by id. Volatile: an edit from the settings page reaches the store without a remount. */
+  kits: Volatile<Record<string, ScenarioKit>>
+  /** Each project's private default kit, keyed by Workspace id. Volatile, as above. */
+  projectDefaults: Volatile<Record<string, string>>
+  /** Items an `only` list never excludes. */
+  alwaysOn: AlwaysOn
+  /** Most kits one deployment stores. */
+  maxKits: number
+  /** Most entries one kit list or template list holds. */
+  maxItems: number
+}
+
+/**
+ * One stored scenario kit: an Agent preset, ordered prompt templates, and Skill and MCP server lists that a Session
+ * starts with. Every part is optional; a kit that `extends` another inherits each part it leaves out.
+ */
+export interface ScenarioKit {
+  /** Display name. */
+  readonly name: string
+  /** One sentence on what the kit is for. */
+  readonly description?: string
+  /** Card and picker glyph; absent shows `layers`. */
+  readonly icon?: ScenarioKitIcon
+  /** Parent kit whose parts this kit inherits. */
+  readonly extends?: string
+  /** Agent preset id a blank Session is composed under. */
+  readonly agentPreset?: string
+  /** Prompt template ids turned on in the Session, after the parent's. */
+  readonly promptTemplates?: readonly string[]
+  /** Skill list; its items join the parent's, and its mode replaces the parent's. */
+  readonly skills?: ScenarioKitList
+  /** MCP server list; its items join the parent's, and its mode replaces the parent's. */
+  readonly mcp?: ScenarioKitList
+}
+
+/** Items an `only` list keeps although unlisted. */
+export interface AlwaysOn {
+  /** Skill names. */
+  skills: string[]
+  /** MCP `serverName`s. */
+  mcp: string[]
+}
+
+/** The glyph a kit card and the kit picker show; a closed set the Web client maps to its icons. */
+export type ScenarioKitIcon = 'layers' | 'code' | 'globe' | 'database' | 'terminal' | 'mail' | 'plan' | 'users'
+
+/** One kit list of Skill names or MCP `serverName`s with the mode the user chose for it. */
+export interface ScenarioKitList {
+  /** `only` keeps only the listed, always-on, and project-provided items; `add` adds the listed items to the project's set. */
+  readonly mode: ScenarioKitListMode
+  /** Skill names or MCP `serverName`s, each once. */
+  readonly items: readonly string[]
+}
+
+/**
+ * How a kit's Skill or MCP server list joins a Session's set. `add` includes every listed item on top of the
+ * project's set. `only` includes the listed items, the deployment's always-on items, and the items the project's own
+ * files provide, and excludes every other item.
+ */
+export type ScenarioKitListMode = 'only' | 'add'
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-scenario-kits -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-schedule -->
 <a id="deepseek-aidsh-schedule"></a>
 

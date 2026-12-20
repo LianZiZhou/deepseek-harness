@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/scenario-kits/guide.md
+/:
+  en: b67770ca841344bb
+  zh: a83373b9c9c18d88
+/scenario-kits-start-tasks-with-a-preset-templates-and-capability-lists:
+  en: acac9ef88c455445
+  zh: d3242ff3a05e14d7
+/scenario-kits-start-tasks-with-a-preset-templates-and-capability-lists/change:
+  en: 1600b0cefd16ca25
+  zh: 9a39f843096de843
+/scenario-kits-start-tasks-with-a-preset-templates-and-capability-lists/migration:
+  en: fc7b9f01766f6765
+  zh: b4f9546d84678c76

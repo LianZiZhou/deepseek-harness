@@ -722,6 +722,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'request', description: 'the server and the revision of the list the removal was made on.' }],
         throws: ['RemoteError `capability-library/mcp-conflict`, `capability-library/mcp-settings-unavailable`, or `capability-library/mcp-refused` for an inherited or absent server or the first refused step.'],
       },
+      {
+        signature: 'registerSessionLayer(provider: CapabilitySessionLayerProvider): () => void',
+        description: 'Add a per-Session layer above the project overrides, such as a scenario kit. A Session whose set is already fixed sees a provider\'s layer only after refreshSession.',
+        parameters: [{ name: 'provider', description: 'reads one Session\'s layer when its set is computed.' }],
+        returns: 'the disposer that removes the provider.',
+      },
+      {
+        signature: 'async refreshSession(session: Session, notify: readonly CapabilityRef[]): Promise<void>',
+        description: 'Recompute one Session\'s fixed set after its Session layer changed, and replace the MCP visibility masks of its Agents. A Session whose set was never computed is left alone: its first use computes the current layers.',
+        parameters: [{ name: 'session', description: 'the Session.' }, { name: 'notify', description: 'items whose change its model is told about in one notice before its next request; empty tells nothing.' }],
+        throws: ['RemoteError `capability-library/invalid-shared-layer` when the project\'s shared layer is invalid.'],
+      },
     ],
   },
   {
@@ -4601,6 +4613,73 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'scenarioKits',
+    summary: 'Store of the user\'s scenario kits and the service that applies them to Sessions.',
+    description: 'Store of the user\'s scenario kits and the service that applies them to Sessions.\n\nWrites go through the settings forms into the active profile\'s patch, the way prompt presets are stored. Applying a kit is serialized per Session.',
+    methods: [
+      {
+        signature: '@Remote(\'list\') async list(request: ScenarioKitListRequest): Promise<ScenarioKitRoster>',
+        description: 'Every stored kit with its expansion and missing referents, and a project\'s default kit.',
+        parameters: [{ name: 'request', description: 'the project, when any.' }],
+        returns: 'the roster.',
+        throws: ['RemoteError `scenario-kit/unknown-workspace` or `scenario-kit/invalid-shared-default`.'],
+      },
+      {
+        signature: '@Remote(\'get\') async get(kit: string, workspaceId?: WorkspaceId): Promise<ScenarioKitRow>',
+        description: 'One stored kit.',
+        parameters: [{ name: 'kit', description: 'the kit id.' }, { name: 'workspaceId', description: 'the project whose Skills and MCP servers count as present, when any.' }],
+        returns: 'the row.',
+        throws: ['RemoteError `scenario-kit/not-found`.'],
+      },
+      {
+        signature: '@Remote(\'save\') async save(kit: string, document: ScenarioKit, expectedRevision?: number): Promise<ScenarioKitRow>',
+        description: 'Create a kit or replace a stored one wholesale.',
+        parameters: [{ name: 'kit', description: 'the kit id, matching `KIT_ID`.' }, { name: 'document', description: 'the kit document.' }, { name: 'expectedRevision', description: 'the roster `revision` the caller read, when fencing.' }],
+        returns: 'the stored row.',
+        throws: ['RemoteError `scenario-kit/invalid`, `scenario-kit/read-only`, or `scenario-kit/conflict`.'],
+      },
+      {
+        signature: '@Remote(\'deleteKit\') async deleteKit(kit: string): Promise<void>',
+        description: 'Delete one user kit and clear every private project default that names it.',
+        parameters: [{ name: 'kit', description: 'the kit id.' }],
+        throws: ['RemoteError `scenario-kit/not-found`, `scenario-kit/read-only`, `scenario-kit/in-use`, or `scenario-kit/conflict`.'],
+      },
+      {
+        signature: '@Remote(\'setProjectDefault\') async setProjectDefault(request: ScenarioKitProjectDefaultRequest): Promise<void>',
+        description: 'Set or clear a project\'s default kit in one layer. A new top-level Session of the project starts with the default.',
+        parameters: [{ name: 'request', description: 'Workspace, kit or `null`, and layer.' }],
+        throws: ['RemoteError `scenario-kit/unknown-workspace`, `scenario-kit/not-found`, or `scenario-kit/read-only`.'],
+      },
+      {
+        signature: '@Remote(\'exportYaml\') exportYaml(kits: readonly string[]): string',
+        description: 'Render kits as a YAML exchange document; each kit\'s ancestors are included so the document imports on its own.',
+        parameters: [{ name: 'kits', description: 'the kits to export; empty exports every kit.' }],
+        returns: 'the YAML text.',
+        throws: ['RemoteError `scenario-kit/not-found`.'],
+      },
+      {
+        signature: '@Remote(\'importYaml\') async importYaml(request: ScenarioKitImportRequest): Promise<ScenarioKitImportReport>',
+        description: 'Store the kits of a YAML exchange document. A kit is skipped when its fields are invalid, its id belongs to a deployment kit, it is already stored and `replace` is off, or its `extends` chain cannot resolve. Imported kits may name referents this deployment does not supply; the report lists them and such kits cannot be applied.',
+        parameters: [{ name: 'request', description: 'the document and the replace choice.' }],
+        returns: 'the report.',
+        throws: ['RemoteError `scenario-kit/invalid-import`, `scenario-kit/read-only`, or `scenario-kit/conflict`.'],
+      },
+      {
+        signature: '@Remote(\'sessionState\') async sessionState(agent: Agent): Promise<ScenarioKitSessionState>',
+        description: 'The kit one Session runs and the project default of its Workspace.',
+        parameters: [{ name: 'agent', description: 'the Session\'s live Agent, resolved from the wire identity.' }],
+        returns: 'the state.',
+      },
+      {
+        signature: '@Remote(\'apply\') apply(agent: Agent, kit: string | null): Promise<ScenarioKitApplyResult>',
+        description: 'Apply a kit to one Session, or clear it with `null`. The Session records the kit and its expansion; a blank Session is composed under the kit\'s Agent preset; the kit\'s prompt templates are turned on in the Session and the previous kit\'s templates are handed back to model matching; the Skill and MCP server lists replace the previous kit\'s Session layer. A Session that has started keeps its Agent preset and its model is told which listed items changed.',
+        parameters: [{ name: 'agent', description: 'the Session\'s live Agent, resolved from the wire identity.' }, { name: 'kit', description: 'the kit id, or `null`.' }],
+        returns: 'what was applied.',
+        throws: ['RemoteError `scenario-kit/not-found`, or `scenario-kit/missing-referent` before anything is recorded.'],
+      },
+    ],
+  },
+  {
     key: 'schedule',
     summary: 'Shared management service; reads and management writes never activate a Session, and only delivery creates or resumes one.',
     description: 'Shared management service; reads and management writes never activate a Session, and only delivery creates or resumes one.\n\n`sessionPersistence` supplies header-only target validation and the `session/flush` listener that acknowledges durable inbox delivery through `ctx.sessions.flush()`.',
@@ -7909,6 +7988,22 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'loss', description: 'Provider instance and the exact state owner of the closed environment.' }],
   },
   {
+    name: 'scenario-kit/applied',
+    mode: 'emit',
+    signature: '\'scenario-kit/applied\'(sessionId: SessionId, kit: string | null): void',
+    summary: 'One Session recorded a kit, or cleared it with `null`.',
+    description: 'One Session recorded a kit, or cleared it with `null`.',
+    parameters: [{ name: 'sessionId', description: 'the Session whose kit changed.' }, { name: 'kit', description: 'the recorded kit id, or null.' }],
+  },
+  {
+    name: 'scenario-kit/changed',
+    mode: 'emit',
+    signature: '\'scenario-kit/changed\'(): void',
+    summary: 'The stored kits or a project default changed.',
+    description: 'The stored kits or a project default changed. Payload-free because every consumer re-reads the roster.',
+    parameters: [],
+  },
+  {
     name: 'schedule/changed',
     mode: 'emit',
     signature: '\'schedule/changed\'(): void',
@@ -8867,6 +8962,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CapabilityRemoveSkillsValue',
     declaration: 'export interface CapabilityRemoveSkillsValue {\n    readonly removed: readonly string[];\n    readonly failures: readonly CapabilityRemoveFailure[];\n}',
+  },
+  {
+    name: 'CapabilitySessionLayer',
+    declaration: 'export interface CapabilitySessionLayer {\n    readonly skills?: CapabilitySessionList;\n    readonly mcp?: CapabilitySessionList;\n}',
+  },
+  {
+    name: 'CapabilitySessionLayerProvider',
+    declaration: 'export type CapabilitySessionLayerProvider = (session: Session) => CapabilitySessionLayer | undefined;',
+  },
+  {
+    name: 'CapabilitySessionList',
+    declaration: 'export interface CapabilitySessionList {\n    readonly mode: \'only\' | \'add\';\n    readonly items: readonly string[];\n    readonly keep?: readonly string[];\n}',
   },
   {
     name: 'CapabilitySkillNotUpdatableReason',
@@ -13035,6 +13142,82 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SaveTextSpill',
     declaration: 'export interface SaveTextSpill {\n    owner: SpillOwner;\n    source: SpillSource;\n    suggestedName: string;\n    content: string;\n}',
+  },
+  {
+    name: 'ScenarioKit',
+    declaration: 'export interface ScenarioKit {\n    readonly name: string;\n    readonly description?: string;\n    readonly icon?: ScenarioKitIcon;\n    readonly extends?: string;\n    readonly agentPreset?: string;\n    readonly promptTemplates?: readonly string[];\n    readonly skills?: ScenarioKitList;\n    readonly mcp?: ScenarioKitList;\n}',
+  },
+  {
+    name: 'ScenarioKitAgentPresetOutcome',
+    declaration: 'export type ScenarioKitAgentPresetOutcome = \'applied\' | \'unchanged\' | \'locked\' | \'none\';',
+  },
+  {
+    name: 'ScenarioKitApplyResult',
+    declaration: 'export interface ScenarioKitApplyResult {\n    readonly kit: string | null;\n    readonly expansion: ScenarioKitExpansion | null;\n    readonly agentPreset: ScenarioKitAgentPresetOutcome;\n}',
+  },
+  {
+    name: 'ScenarioKitDefaultLayer',
+    declaration: 'export type ScenarioKitDefaultLayer = \'private\' | \'shared\';',
+  },
+  {
+    name: 'ScenarioKitExpansion',
+    declaration: 'export interface ScenarioKitExpansion {\n    readonly chain: readonly string[];\n    readonly agentPreset?: string;\n    readonly promptTemplates: readonly string[];\n    readonly skills?: ScenarioKitList;\n    readonly mcp?: ScenarioKitList;\n}',
+  },
+  {
+    name: 'ScenarioKitIcon',
+    declaration: 'export type ScenarioKitIcon = \'layers\' | \'code\' | \'globe\' | \'database\' | \'terminal\' | \'mail\' | \'plan\' | \'users\';',
+  },
+  {
+    name: 'ScenarioKitImportReport',
+    declaration: 'export interface ScenarioKitImportReport {\n    readonly imported: readonly string[];\n    readonly skipped: readonly {\n        readonly kit: string;\n        readonly reason: string;\n    }[];\n    readonly missing: readonly {\n        readonly kit: string;\n        readonly referents: readonly ScenarioKitReferent[];\n    }[];\n}',
+  },
+  {
+    name: 'ScenarioKitImportRequest',
+    declaration: 'export interface ScenarioKitImportRequest {\n    readonly yaml: string;\n    readonly replace?: boolean;\n}',
+  },
+  {
+    name: 'ScenarioKitList',
+    declaration: 'export interface ScenarioKitList {\n    readonly mode: ScenarioKitListMode;\n    readonly items: readonly string[];\n}',
+  },
+  {
+    name: 'ScenarioKitListMode',
+    declaration: 'export type ScenarioKitListMode = \'only\' | \'add\';',
+  },
+  {
+    name: 'ScenarioKitListRequest',
+    declaration: 'export interface ScenarioKitListRequest {\n    readonly workspaceId?: WorkspaceId;\n}',
+  },
+  {
+    name: 'ScenarioKitProjectDefault',
+    declaration: 'export interface ScenarioKitProjectDefault {\n    readonly kit: string;\n    readonly layer: ScenarioKitDefaultLayer;\n}',
+  },
+  {
+    name: 'ScenarioKitProjectDefaultRequest',
+    declaration: 'export interface ScenarioKitProjectDefaultRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly kit: string | null;\n    readonly layer: ScenarioKitDefaultLayer;\n}',
+  },
+  {
+    name: 'ScenarioKitReferent',
+    declaration: 'export interface ScenarioKitReferent {\n    readonly kind: ScenarioKitReferentKind;\n    readonly name: string;\n}',
+  },
+  {
+    name: 'ScenarioKitReferentKind',
+    declaration: 'export type ScenarioKitReferentKind = \'agent-preset\' | \'prompt-template\' | \'skill\' | \'mcp\';',
+  },
+  {
+    name: 'ScenarioKitRoster',
+    declaration: 'export interface ScenarioKitRoster {\n    readonly kits: readonly ScenarioKitRow[];\n    readonly workspaceId?: WorkspaceId;\n    readonly projectDefault?: ScenarioKitProjectDefault;\n    readonly revision: number;\n    readonly writable: boolean;\n    readonly maxKits: number;\n}',
+  },
+  {
+    name: 'ScenarioKitRow',
+    declaration: 'export interface ScenarioKitRow {\n    readonly kit: string;\n    readonly document: ScenarioKit;\n    readonly expansion: ScenarioKitExpansion;\n    readonly missing: readonly ScenarioKitReferent[];\n    readonly source: ScenarioKitSource;\n}',
+  },
+  {
+    name: 'ScenarioKitSessionState',
+    declaration: 'export interface ScenarioKitSessionState {\n    readonly kit: string | null;\n    readonly expansion: ScenarioKitExpansion | null;\n    readonly workspaceId?: WorkspaceId;\n    readonly projectDefault?: ScenarioKitProjectDefault;\n}',
+  },
+  {
+    name: 'ScenarioKitSource',
+    declaration: 'export type ScenarioKitSource = \'deployment\' | \'user\';',
   },
   {
     name: 'ScheduleCatalogEntry',

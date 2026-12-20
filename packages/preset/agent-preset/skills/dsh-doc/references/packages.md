@@ -398,6 +398,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-llm-pi-ai` | yes | pi-ai-backed DeepSeek adapter for the DeepSeek Harness LLM seam (design-verification twin of dsh-llm-deepseek) |
 | `@deepseek-ai/dsh-llm-retry` | yes | Provider-routed LLM request retry policy for the DeepSeek Harness |
 | `@deepseek-ai/dsh-llm-zai-coding-plan` | yes | Z.AI GLM Coding Plan browser sign-in: mints the durable api key the pi-ai zai route authenticates with |
+| `@deepseek-ai/dsh-model-catalog-models-dev` | yes | models.dev model catalog: vendor, family, version, and model hierarchy, route lookup, and scheduled conditional refresh |
 | `@deepseek-ai/dsh-plugin-package-inventory-deepseek` | yes | Active Loader-backed plugin package inventory for official DeepSeek LLM API requests |
 | `@deepseek-ai/dsh-token-meter` | yes | Replay-aware token measurement service (ctx.tokenMeter) for the DeepSeek Harness |
 
@@ -432,6 +433,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-agent-preset-registry` | yes | Declarative Agent preset registry and profile-backed editing |
 | `@deepseek-ai/dsh-persona` | yes | Composition-authored deployment persona section for the DeepSeek Harness |
 | `@deepseek-ai/dsh-prompt-presets` | yes | User-owned system-prompt override presets for the DeepSeek Harness |
+| `@deepseek-ai/dsh-scenario-kits` | yes | Scenario kits: an Agent preset, prompt templates, and Skill and MCP server lists that a Session starts with |
 
 ## ptc-runtime
 

@@ -1,0 +1,76 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/preset/scenario-kits/README.md
+/:
+  en: 53b6fb98752c7909
+  zh: 3ba67f5807350cb4
+/deepseek-ai-dsh-scenario-kits:
+  en: e3ab613186a6776e
+  zh: 47d69285e7fa0a21
+/deepseek-ai-dsh-scenario-kits/summary:
+  en: 34c9bb1c287b1431
+  zh: 9b641ed0afd83f6e
+/deepseek-ai-dsh-scenario-kits/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-scenario-kits/use-this-package:
+  en: 3428ba355c1f8705
+  zh: ab893042166cdef0
+/deepseek-ai-dsh-scenario-kits/use-this-package/configure-kits:
+  en: 2bacc27d9af6004f
+  zh: f4219de03254b641
+/deepseek-ai-dsh-scenario-kits/use-this-package/choose-a-list-mode:
+  en: 42bc9c9d686dad7c
+  zh: b1728a66cde21379
+/deepseek-ai-dsh-scenario-kits/use-this-package/extend-a-parent-kit:
+  en: f73ada984ac3eb91
+  zh: e54f886aa81960d8
+/deepseek-ai-dsh-scenario-kits/use-this-package/apply-a-kit:
+  en: 12003f2df0e2716b
+  zh: 462de849056e939e
+/deepseek-ai-dsh-scenario-kits/use-this-package/set-a-project-default:
+  en: f4abab78279943be
+  zh: 22777824a73d57ec
+/deepseek-ai-dsh-scenario-kits/use-this-package/missing-referents:
+  en: e0b02638a056aa9d
+  zh: 07de24e2a2f0da03
+/deepseek-ai-dsh-scenario-kits/use-this-package/export-and-import:
+  en: 46aac47dd3e15110
+  zh: da8605e7bf05775a
+/deepseek-ai-dsh-scenario-kits/use-this-package/remote-api:
+  en: 23ce782d044ddbee
+  zh: 0acfb2b98af4eb14
+/deepseek-ai-dsh-scenario-kits/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: c8011788e17a2cd6
+/deepseek-ai-dsh-scenario-kits/understand-the-implementation/source-map:
+  en: 081c6b3c83197873
+  zh: 02ac623428ed5e61
+/deepseek-ai-dsh-scenario-kits/understand-the-implementation/ordering:
+  en: 5f873d62c2788d3d
+  zh: 2db23270c31f78b7
+/deepseek-ai-dsh-scenario-kits/further-exploration:
+  en: 71d2fd6456badbdb
+  zh: bad06a76679c1287
+/deepseek-ai-dsh-scenario-kits/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-scenario-kits/model-experience/kit-application:
+  en: 193b53d885bad121
+  zh: a6e36d9b59c12097
+/deepseek-ai-dsh-scenario-kits/model-experience/kit-application/what-the-model-sees:
+  en: 9f63ea2b1e776790
+  zh: b148b598ee8f2d0e
+/deepseek-ai-dsh-scenario-kits/model-experience/kit-application/token-effect:
+  en: 87cb8f7dc73cc729
+  zh: 26c107e068b7ab3b
+/deepseek-ai-dsh-scenario-kits/model-experience/kit-application/kv-cache-effect:
+  en: ac9fe134ff7fd820
+  zh: 0b264e3c14d70b76
+/deepseek-ai-dsh-scenario-kits/known-limitations-and-deferred-work:
+  en: e1a7399f1a752a7a
+  zh: 4627b53efcfb9208
+/deepseek-ai-dsh-scenario-kits/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 6c5f9788c6536776

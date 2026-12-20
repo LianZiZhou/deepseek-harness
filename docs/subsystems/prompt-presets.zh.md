@@ -453,6 +453,99 @@ Types: [Agent](core.zh.md)
 
 Source: [`packages/preset/prompt-presets/src/index.ts`](../../packages/preset/prompt-presets/src/index.ts)
 
+<a id="ctxscenariokits--scenariokitstore"></a>
+
+### `ctx.scenarioKits` — `ScenarioKitStore`
+
+Store of the user's scenario kits and the service that applies them to Sessions.
+
+Writes go through the settings forms into the active profile's patch, the way prompt presets are stored. Applying a kit is serialized per Session.
+
+```ts cordis-catalog
+/**
+ * Every stored kit with its expansion and missing referents, and a project's default kit.
+ * @param request - the project, when any.
+ * @returns the roster.
+ * @throws RemoteError `scenario-kit/unknown-workspace` or `scenario-kit/invalid-shared-default`.
+ */
+@Remote('list') async list(request: ScenarioKitListRequest): Promise<ScenarioKitRoster>
+
+/**
+ * One stored kit.
+ * @param kit - the kit id.
+ * @param workspaceId - the project whose Skills and MCP servers count as present, when any.
+ * @returns the row.
+ * @throws RemoteError `scenario-kit/not-found`.
+ */
+@Remote('get') async get(kit: string, workspaceId?: WorkspaceId): Promise<ScenarioKitRow>
+
+/**
+ * Create a kit or replace a stored one wholesale.
+ * @param kit - the kit id, matching `KIT_ID`.
+ * @param document - the kit document.
+ * @param expectedRevision - the roster `revision` the caller read, when fencing.
+ * @returns the stored row.
+ * @throws RemoteError `scenario-kit/invalid`, `scenario-kit/read-only`, or `scenario-kit/conflict`.
+ */
+@Remote('save') async save(kit: string, document: ScenarioKit, expectedRevision?: number): Promise<ScenarioKitRow>
+
+/**
+ * Delete one user kit and clear every private project default that names it.
+ * @param kit - the kit id.
+ * @throws RemoteError `scenario-kit/not-found`, `scenario-kit/read-only`, `scenario-kit/in-use`, or `scenario-kit/conflict`.
+ */
+@Remote('deleteKit') async deleteKit(kit: string): Promise<void>
+
+/**
+ * Set or clear a project's default kit in one layer. A new top-level Session of the project starts with the default.
+ * @param request - Workspace, kit or `null`, and layer.
+ * @throws RemoteError `scenario-kit/unknown-workspace`, `scenario-kit/not-found`, or `scenario-kit/read-only`.
+ */
+@Remote('setProjectDefault') async setProjectDefault(request: ScenarioKitProjectDefaultRequest): Promise<void>
+
+/**
+ * Render kits as a YAML exchange document; each kit's ancestors are included so the document imports on its own.
+ * @param kits - the kits to export; empty exports every kit.
+ * @returns the YAML text.
+ * @throws RemoteError `scenario-kit/not-found`.
+ */
+@Remote('exportYaml') exportYaml(kits: readonly string[]): string
+
+/**
+ * Store the kits of a YAML exchange document. A kit is skipped when its fields are invalid, its id belongs to a
+ * deployment kit, it is already stored and `replace` is off, or its `extends` chain cannot resolve. Imported kits
+ * may name referents this deployment does not supply; the report lists them and such kits cannot be applied.
+ * @param request - the document and the replace choice.
+ * @returns the report.
+ * @throws RemoteError `scenario-kit/invalid-import`, `scenario-kit/read-only`, or `scenario-kit/conflict`.
+ */
+@Remote('importYaml') async importYaml(request: ScenarioKitImportRequest): Promise<ScenarioKitImportReport>
+
+/**
+ * The kit one Session runs and the project default of its Workspace.
+ * @param agent - the Session's live Agent, resolved from the wire identity.
+ * @returns the state.
+ */
+@Remote('sessionState') async sessionState(agent: Agent): Promise<ScenarioKitSessionState>
+
+/**
+ * Apply a kit to one Session, or clear it with `null`. The Session records the kit and its expansion; a blank
+ * Session is composed under the kit's Agent preset; the kit's prompt templates are turned on in the Session and the
+ * previous kit's templates are handed back to model matching; the Skill and MCP server lists replace the previous
+ * kit's Session layer. A Session that has started keeps its Agent preset and its model is told which listed items
+ * changed.
+ * @param agent - the Session's live Agent, resolved from the wire identity.
+ * @param kit - the kit id, or `null`.
+ * @returns what was applied.
+ * @throws RemoteError `scenario-kit/not-found`, or `scenario-kit/missing-referent` before anything is recorded.
+ */
+@Remote('apply') apply(agent: Agent, kit: string | null): Promise<ScenarioKitApplyResult>
+```
+
+Types: [Agent](core.zh.md) · [WorkspaceId](workspace.zh.md)
+
+Source: [`packages/preset/scenario-kits/src/index.ts`](../../packages/preset/scenario-kits/src/index.ts)
+
 <a id="prompt-preset-events"></a>
 
 ### `prompt-preset/*` events
@@ -515,4 +608,44 @@ One session committed a prompt-template selection to its durable log. Consumers 
 Types: [SessionId](core.zh.md)
 
 Source: [`packages/preset/prompt-presets/src/types.ts`](../../packages/preset/prompt-presets/src/types.ts)
+
+<a id="scenario-kit-events"></a>
+
+### `scenario-kit/*` events
+
+<a id="scenario-kitapplied--emit"></a>
+
+#### `scenario-kit/applied` — emit
+
+One Session recorded a kit, or cleared it with `null`.
+
+```ts cordis-catalog
+/**
+ * One Session recorded a kit, or cleared it with `null`.
+ * @mode emit
+ * @param sessionId - the Session whose kit changed.
+ * @param kit - the recorded kit id, or null.
+ */
+'scenario-kit/applied'(sessionId: SessionId, kit: string | null): void
+```
+
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/preset/scenario-kits/src/types.ts`](../../packages/preset/scenario-kits/src/types.ts)
+
+<a id="scenario-kitchanged--emit"></a>
+
+#### `scenario-kit/changed` — emit
+
+The stored kits or a project default changed. Payload-free because every consumer re-reads the roster.
+
+```ts cordis-catalog
+/**
+ * The stored kits or a project default changed. Payload-free because every consumer re-reads the roster.
+ * @mode emit
+ */
+'scenario-kit/changed'(): void
+```
+
+Source: [`packages/preset/scenario-kits/src/types.ts`](../../packages/preset/scenario-kits/src/types.ts)
 <!-- END GENERATED cordis-surface -->
