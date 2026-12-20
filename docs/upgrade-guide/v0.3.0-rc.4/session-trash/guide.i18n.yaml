@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/session-trash/guide.md
+/:
+  en: 60d3be835fd52cf9
+  zh: 876ef5b05c301852
+/deleted-sessions-move-to-a-trash-and-are-purged-after-30-days:
+  en: aab1737bfae35cd0
+  zh: fe9a2936531989e6
+/deleted-sessions-move-to-a-trash-and-are-purged-after-30-days/change:
+  en: dabdbcb6876eb9b5
+  zh: ae280fd73d52a8ae
+/deleted-sessions-move-to-a-trash-and-are-purged-after-30-days/migration:
+  en: 1cdd2417c0942130
+  zh: c61a1400c36630f6
