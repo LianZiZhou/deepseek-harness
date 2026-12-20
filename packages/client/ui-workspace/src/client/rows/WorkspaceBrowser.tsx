@@ -29,6 +29,11 @@ import {
   owningParentFolder, pinCurrentBlank, reconcileManualOrder, sessionMemberIds, UNGROUPED_KEY, workspaceSearchIndex,
 } from '../tree.ts'
 import { ProjectRowItem, SearchResultItem, SessionNodeItem, WorkspaceSearchResultItem } from './Rows.tsx'
+import { GroupHeaderRow, GroupSearchResultItem, type GroupHeaderNode } from './GroupRows.tsx'
+import {
+  GROUP_KEY_PREFIX, groupKeyOf, groupMembership, groupSearchIndex,
+  type WorkspaceGroupId, type WorkspaceGroupingState, type WorkspaceGroupMember, type WorkspaceGroupView,
+} from '../grouping.ts'
 import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
 import { WorkspacePickFlow, type WorkspacePickFlowHandle } from '../WorkspacePicker.tsx'
 import css from './WorkspaceBrowser.module.css'
@@ -289,6 +294,28 @@ type SessionTreeProps = Pick<
   revealWorkspaceId?: WorkspaceId | undefined
   /** Acknowledge that the chosen Workspace row has been revealed. */
   onWorkspaceRevealed: (workspaceId: WorkspaceId) => void
+  /** Groups of the registered grouping provider, or null to show no groups. */
+  grouping: WorkspaceGroupingState | null
+  /** Group of each listed Session outside every Workspace that a group lists. */
+  groupedSessions: ReadonlyMap<SessionId, WorkspaceGroupId>
+  /** Selected Session order; group Sessions follow recency or their saved group order. */
+  orderBy: SessionOrderBy
+  /** Select Manual order after a drag reorders a group's Sessions. */
+  selectManualOrder: () => void
+  /** One group chosen from search whose header must be scrolled into view and flashed. */
+  revealGroupId?: WorkspaceGroupId | undefined
+  /** Acknowledge that the chosen group header has been revealed. */
+  onGroupRevealed: (groupId: WorkspaceGroupId) => void
+}
+
+/** One rendered Workspace group: header facts, member Workspace sections, and member Session rows. */
+interface GroupContainer extends GroupHeaderNode {
+  /** Member Workspace sections in Host Workspace order. */
+  readonly members: readonly GroupNode[]
+  /** Visible member Session rows in the selected order. */
+  readonly sessions: readonly SessionNode[]
+  /** Complete member Session order the rows were derived from. */
+  readonly sessionIds: readonly SessionId[]
 }
 
 /** The list-empty placeholder — a glyph over the text; the archived-only view names its filter and offers the way back. */
@@ -352,16 +379,25 @@ function SessionTree({
   nestWorkspaces, groupExpansion, setGroupExpanded,
   setSessionOrder, home, t,
   revealSessionId, onSessionRevealed, revealWorkspaceId, onWorkspaceRevealed, shortcuts,
+  grouping, groupedSessions, orderBy, selectManualOrder, revealGroupId, onGroupRevealed,
 }: SessionTreeProps) {
   const panelActive = usePanelInfo(info => info.activePanelId !== null)
   const statuses = useSessionStatus(s => s)
   const current = panelActive
     ? undefined
     : currentRowSessionId(list)
+  // A grouped Session outside every Workspace belongs to its group's rows rather than Ungrouped.
+  const owningKey = (sessionId: SessionId): string => {
+    const group = groupedSessions.get(sessionId)
+    return group === undefined ? owningGroupKey(workspaces, sessionId) : groupKeyOf(group)
+  }
   const revealGroup = revealSessionId === undefined || !workspaceReady
     ? undefined
-    : owningGroupKey(workspaces, revealSessionId)
+    : owningKey(revealSessionId)
   const revealSession = useCallback((node: SessionNode): void => { onSessionRevealed(node.id) }, [onSessionRevealed])
+  const revealContainer = useMemo(() => revealGroupId === undefined
+    ? undefined
+    : () => { onGroupRevealed(revealGroupId) }, [onGroupRevealed, revealGroupId])
   const revealWorkspace = useMemo(() => revealWorkspaceId === undefined || !workspaceReady
     ? undefined
     : () => { onWorkspaceRevealed(revealWorkspaceId) }, [onWorkspaceRevealed, revealWorkspaceId, workspaceReady])
@@ -378,7 +414,7 @@ function SessionTree({
   useNativeDragAcceptance(nativeDragActive)
   const currentGroup = current === undefined || !workspaceReady
     ? undefined
-    : owningGroupKey(workspaces, current)
+    : owningKey(current)
   useEffect(() => {
     if (current === undefined || currentGroup === undefined || Object.hasOwn(groupExpansion, currentGroup)) return
     setGroupExpanded(currentGroup, true)
@@ -392,6 +428,20 @@ function SessionTree({
       return [workspace.workspaceId, path === undefined ? undefined : keysByPath.get(path)]
     }))
   }, [nestWorkspaces, workspaces])
+  const membership = useMemo(() => groupMembership(grouping?.groups ?? []), [grouping])
+  // Only top-level Workspaces join groups; a nested member stays under its registered ancestor.
+  const workspaceGroupOf = useCallback((key: string): WorkspaceGroupId | undefined => parents.get(key) === undefined
+    ? membership.workspaces.get(key as WorkspaceId)
+    : undefined, [membership, parents])
+  // The group header that encloses a Workspace or Session group key, through its top-level ancestor.
+  const enclosingGroupKey = useCallback((key: string | undefined): string | undefined => {
+    if (key === undefined || key.startsWith(GROUP_KEY_PREFIX)) return key
+    let root = key
+    for (let owner = parents.get(root); owner !== undefined; owner = parents.get(owner)) root = owner
+    const group = workspaceGroupOf(root)
+    return group === undefined ? undefined : groupKeyOf(group)
+  }, [parents, workspaceGroupOf])
+  const detachedSessionIds = useMemo(() => new Set(groupedSessions.keys()), [groupedSessions])
   const currentAncestors = useMemo(() => {
     const keys = new Set<string>()
     for (let key = currentGroup === undefined ? undefined : parents.get(currentGroup); key !== undefined; key = parents.get(key)) {
@@ -408,8 +458,9 @@ function SessionTree({
     () => deriveGroups(list, workspaces, rowState, statuses, {
       expandedGroups,
       ungroupedOrder: ungroupedSessionIds,
+      detachedSessionIds,
     }),
-    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds],
+    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds, detachedSessionIds],
   )
   useEffect(() => {
     if (revealWorkspace === undefined || revealWorkspaceId === undefined) return
@@ -418,6 +469,12 @@ function SessionTree({
       if (groupExpansion[key] === false) setGroupExpanded(key, true)
     }
   }, [groupExpansion, parents, revealWorkspace, revealWorkspaceId, setGroupExpanded])
+  useEffect(() => {
+    const target = revealWorkspaceId ?? revealGroup
+    if (target === undefined || (revealWorkspaceId !== undefined && revealWorkspace === undefined)) return
+    const header = enclosingGroupKey(target)
+    if (header !== undefined && groupExpansion[header] === false) setGroupExpanded(header, true)
+  }, [enclosingGroupKey, groupExpansion, revealGroup, revealWorkspace, revealWorkspaceId, setGroupExpanded])
   useEffect(() => {
     for (let key = revealGroup; key !== undefined; key = parents.get(key)) {
       if (groupExpansion[key] === false || (key === revealGroup && groupExpansion[key] !== true)) {
@@ -452,6 +509,17 @@ function SessionTree({
     if (sessionDropCommitted.current) return
     sessionDropCommitted.current = true
     setDrag(null)
+    if (over.id === activeDrag.sessionId) return
+    const container = containers.find(candidate => candidate.key === activeDrag.accountKey)
+    if (container !== undefined) {
+      const nextOrder = sessionDragOrder(container.sessionIds, container.sessions, activeDrag, over)
+      if (nextOrder === undefined || grouping === null) return
+      if (orderBy === 'updated') selectManualOrder()
+      grouping.orderSessions(container.id, nextOrder).catch((reason: unknown) => {
+        console.warn('workspace group order rejected:', reason)
+      })
+      return
+    }
     const group = groups.find(candidate => candidate.key === activeDrag.accountKey)
     if (group === undefined) return
     if (over.id === activeDrag.sessionId) return
@@ -471,9 +539,18 @@ function SessionTree({
     workspaceDropCommitted.current = true
     setWorkspaceDrag(null)
     const owner = parents.get(activeDrag.workspaceId)
-    const siblings = workspaces.filter(workspace => parents.get(workspace.workspaceId) === owner)
+    // Top-level siblings are the Workspaces that share the target's group, or share no group.
+    const targetGroup = owner === undefined ? workspaceGroupOf(over.id) : undefined
+    const siblings = workspaces.filter(workspace => parents.get(workspace.workspaceId) === owner
+      && (owner !== undefined || workspaceGroupOf(workspace.workspaceId) === targetGroup))
     const rowIndex = siblings.findIndex(workspace => workspace.workspaceId === over.id)
     if (rowIndex === -1) return
+    const regrouped = grouping !== null && owner === undefined && workspaceGroupOf(activeDrag.workspaceId) !== targetGroup
+    if (regrouped) {
+      grouping.assign([{ kind: 'workspace', workspaceId: activeDrag.workspaceId }], targetGroup ?? null).catch((reason: unknown) => {
+        console.warn('workspace group change rejected:', reason)
+      })
+    }
     const anchor = over.half === 'before' ? over.id : siblings[rowIndex + 1]?.workspaceId
     if (anchor === activeDrag.workspaceId) return
     const sourceIndex = siblings.findIndex(workspace => workspace.workspaceId === activeDrag.workspaceId)
@@ -499,12 +576,120 @@ function SessionTree({
     }
     return children
   }, [groups, parents])
-  const rootGroups = childrenByParent.get(undefined) ?? []
+  const listedRootGroups = childrenByParent.get(undefined) ?? []
+  const currentRootKey = useMemo(() => {
+    let root = currentGroup
+    for (let owner = root === undefined ? undefined : parents.get(root); owner !== undefined; owner = parents.get(owner)) root = owner
+    return root
+  }, [currentGroup, parents])
+  const containers = useMemo<readonly GroupContainer[]>(() => (grouping?.groups ?? []).flatMap((record) => {
+    const key = groupKeyOf(record.id)
+    const members = listedRootGroups.filter(group => workspaceGroupOf(group.key) === record.id)
+    const memberSessionIds = record.sessionIds.filter(id => groupedSessions.get(id) === record.id)
+    const sessionIds = orderBy === 'updated' ? orderByRecency(memberSessionIds, list.byId) : memberSessionIds
+    const sessions = deriveFlat(list, sessionIds, rowState, statuses)
+    // The archived-only view lists archives, so a group without archived members contributes no header.
+    if (rowState.archivedFilter === 'only' && members.length === 0 && sessions.length === 0) return []
+    return [{
+      id: record.id,
+      key,
+      title: record.title,
+      expanded: groupExpansion[key] ?? true,
+      containsCurrent: currentGroup === key || members.some(member => member.key === currentRootKey),
+      memberCount: members.length + sessions.length,
+      members,
+      sessions,
+      sessionIds,
+    }]
+  }), [currentGroup, currentRootKey, groupExpansion, groupedSessions, grouping, list, listedRootGroups, orderBy, rowState,
+    statuses, workspaceGroupOf])
+  const groupedRootKeys = new Set(containers.flatMap(container => container.members.map(member => member.key)))
+  const rootGroups = listedRootGroups.filter(group => !groupedRootKeys.has(group.key))
+  const [dropGroupKey, setDropGroupKey] = useState<string | null>(null)
+  // A top-level Workspace drag, or a Session drag from Ungrouped or a group; Workspace-owned Sessions stay put.
+  const draggedMember = (): WorkspaceGroupMember | undefined => {
+    if (grouping === null) return undefined
+    if (workspaceDrag !== null) {
+      return parents.get(workspaceDrag.workspaceId) === undefined
+        ? { kind: 'workspace', workspaceId: workspaceDrag.workspaceId }
+        : undefined
+    }
+    if (drag !== null && (drag.accountKey === UNGROUPED_KEY || drag.accountKey.startsWith(GROUP_KEY_PREFIX))) {
+      return { kind: 'session', sessionId: drag.sessionId }
+    }
+    return undefined
+  }
+  const memberGroup = (member: WorkspaceGroupMember): WorkspaceGroupId | undefined => member.kind === 'workspace'
+    ? workspaceGroupOf(member.workspaceId)
+    : groupedSessions.get(member.sessionId)
+  const dropMember = (member: WorkspaceGroupMember, groupId: WorkspaceGroupId | null): void => {
+    if (member.kind === 'workspace') workspaceDropCommitted.current = true
+    else sessionDropCommitted.current = true
+    setWorkspaceDrag(null)
+    setDrag(null)
+    setDropGroupKey(null)
+    if (grouping === null || (memberGroup(member) ?? null) === groupId) return
+    grouping.assign([member], groupId).catch((reason: unknown) => {
+      console.warn('workspace group change rejected:', reason)
+    })
+  }
+  const activeDropGroupKey = nativeDragActive ? dropGroupKey : null
   const workspaceDropAtListStart = rootGroups[0]?.workspaceId !== undefined
     && workspaceDrag?.over?.id === rootGroups[0].workspaceId
     && workspaceDrag.over.half === 'before'
 
-  const rowKeys: string[] = groups.length === 0 ? ['empty'] : []
+  const rowKeys: string[] = groups.length === 0 && containers.length === 0 ? ['empty'] : []
+  // Session drag reorders within its own account only, and pinned rows reorder only within their leading pinned block.
+  const renderSession = (node: SessionNode, accountKey: string, revealsHere: boolean): ReactNode => {
+    const sameGroupDrag = drag !== null && drag.accountKey === accountKey
+    const compatibleTarget = sameGroupDrag && drag.pinned === node.pinned
+    const normalizeHalf = (half: 'before' | 'after'): 'before' | 'after' =>
+      node.blank ? 'after' : half
+    const dragProps = {
+      start: () => {
+        sessionDropCommitted.current = false
+        setDrag({ accountKey, sessionId: node.id, pinned: node.pinned, over: null })
+      },
+      active: compatibleTarget,
+      marker: sameGroupDrag && drag.over?.id === node.id ? drag.over.half : null,
+      hover: (half: 'before' | 'after') => {
+      /* v8 ignore next -- narrowing guard: Rows gates hover on `active`, which is false while the drag state is null. */
+        setDrag(d => (d === null ? d : {
+          ...d, over: { id: node.id, half: normalizeHalf(half) },
+        }))
+      },
+      drop: (half: 'before' | 'after') => {
+      /* v8 ignore next -- narrowing guard: Rows gates drop on `active`, which is false while the drag state is null. */
+        if (drag === null) return
+        commitSessionDrag(drag, { id: node.id, half: normalizeHalf(half) })
+      },
+      end: (claimed: boolean) => {
+        if (!claimed && drag?.over !== null && drag?.over !== undefined) commitSessionDrag(drag, drag.over)
+        else setDrag(null)
+        sessionDropCommitted.current = false
+      },
+    }
+    return (
+      <SessionNodeItem
+        key={node.id}
+        node={node}
+        currentId={current}
+        now={now}
+        onOpen={open}
+        onPrefetch={prefetch}
+        onRenameRequest={onSessionRenameRequest}
+        renderSlot={renderSlot}
+        renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
+        useContextMenuOpener={useContextMenuOpener}
+        onReveal={node.id === revealSessionId && revealsHere ? revealSession : undefined}
+        drag={dragProps}
+        home={home}
+        useSessionAccess={useSessionAccess}
+        t={t}
+      />
+    )
+  }
+
   const renderGroup = (group: GroupNode, depth: number): ReactNode => {
     const workspaceId = group.workspaceId
     const children = childrenByParent.get(group.key) ?? []
@@ -564,6 +749,7 @@ function SessionTree({
           : (e) => {
             e.preventDefault()
             if (hoverWorkspace === undefined && parents.get(group.key) !== undefined) return
+            if (workspaceId === undefined && workspaceGroupOf(workspaceDrag.workspaceId) !== undefined) return
             e.stopPropagation()
             if (hoverWorkspace === undefined) {
               e.dataTransfer.dropEffect = 'none'
@@ -578,6 +764,7 @@ function SessionTree({
           : (e) => {
             e.preventDefault()
             if (dropWorkspace === undefined && parents.get(group.key) !== undefined) return
+            if (workspaceId === undefined && workspaceGroupOf(workspaceDrag.workspaceId) !== undefined) return
             e.stopPropagation()
             if (dropWorkspace === undefined) {
               workspaceDropCommitted.current = true
@@ -607,57 +794,7 @@ function SessionTree({
             {childRows}
           </div>
         )}
-        {sessions.map((node) => {
-        // Session drag never leaves its browser-local account, and pinned
-        // rows reorder only within their leading pinned block.
-          const sameGroupDrag = drag !== null && drag.accountKey === group.key
-          const compatibleTarget = sameGroupDrag && drag.pinned === node.pinned
-          const normalizeHalf = (half: 'before' | 'after'): 'before' | 'after' =>
-            node.blank ? 'after' : half
-          const dragProps = {
-            start: () => {
-              sessionDropCommitted.current = false
-              setDrag({ accountKey: group.key, sessionId: node.id, pinned: node.pinned, over: null })
-            },
-            active: compatibleTarget,
-            marker: sameGroupDrag && drag.over?.id === node.id ? drag.over.half : null,
-            hover: (half: 'before' | 'after') => {
-            /* v8 ignore next -- narrowing guard: Rows gates hover on `active`, which is false while the drag state is null. */
-              setDrag(d => (d === null ? d : {
-                ...d, over: { id: node.id, half: normalizeHalf(half) },
-              }))
-            },
-            drop: (half: 'before' | 'after') => {
-            /* v8 ignore next -- narrowing guard: Rows gates drop on `active`, which is false while the drag state is null. */
-              if (drag === null) return
-              commitSessionDrag(drag, { id: node.id, half: normalizeHalf(half) })
-            },
-            end: (claimed: boolean) => {
-              if (!claimed && drag?.over !== null && drag?.over !== undefined) commitSessionDrag(drag, drag.over)
-              else setDrag(null)
-              sessionDropCommitted.current = false
-            },
-          }
-          return (
-            <SessionNodeItem
-              key={node.id}
-              node={node}
-              currentId={current}
-              now={now}
-              onOpen={open}
-              onPrefetch={prefetch}
-              onRenameRequest={onSessionRenameRequest}
-              renderSlot={renderSlot}
-              renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
-              useContextMenuOpener={useContextMenuOpener}
-              onReveal={node.id === revealSessionId && group.key === revealGroup ? revealSession : undefined}
-              drag={dragProps}
-              home={home}
-              useSessionAccess={useSessionAccess}
-              t={t}
-            />
-          )
-        })}
+        {sessions.map(node => renderSession(node, group.key, group.key === revealGroup))}
         {collapsed.hiddenCount > 0 && (
           <button
             type="button"
@@ -685,23 +822,98 @@ function SessionTree({
     )
   }
 
+  const renderContainer = (container: GroupContainer): ReactNode => {
+    rowKeys.push(container.key)
+    const memberRows = container.expanded ? container.members.map(member => renderGroup(member, 1)) : []
+    const sessions = container.expanded ? container.sessions : []
+    for (const node of sessions) rowKeys.push(`session:${node.id}`)
+    // Drags of the group's own Sessions reorder through their rows; other members join the group here.
+    const ownSessionDrag = drag !== null && drag.accountKey === container.key
+    return (
+      <div
+        key={container.key}
+        className={css.groupSection}
+        onDragOver={(e) => {
+          if (ownSessionDrag) {
+            e.stopPropagation()
+            return
+          }
+          const member = draggedMember()
+          if (member === undefined) return
+          e.preventDefault()
+          e.stopPropagation()
+          e.dataTransfer.dropEffect = 'move'
+          if (dropGroupKey !== container.key) setDropGroupKey(container.key)
+          if (workspaceDrag?.over != null) setWorkspaceDrag({ ...workspaceDrag, over: null })
+          if (drag?.over != null) setDrag({ ...drag, over: null })
+        }}
+        onDrop={(e) => {
+          if (ownSessionDrag) {
+            e.stopPropagation()
+            return
+          }
+          const member = draggedMember()
+          if (member === undefined) return
+          e.preventDefault()
+          e.stopPropagation()
+          dropMember(member, container.id)
+        }}
+      >
+        <GroupHeaderRow
+          group={container}
+          setGroupExpanded={setGroupExpanded}
+          dropTarget={activeDropGroupKey === container.key}
+          onReveal={container.id === revealGroupId ? revealContainer : undefined}
+          renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu} useContextMenuOpener={useContextMenuOpener}
+          t={t}
+        />
+        {(memberRows.length > 0 || sessions.length > 0) && (
+          <div role="group" className={css.groupMembers} style={{ '--dsh-workspace-indent': '12px' } as CSSProperties}>
+            {memberRows}
+            {sessions.map(node => renderSession(node, container.key, container.key === revealGroup))}
+          </div>
+        )}
+      </div>
+    )
+  }
+  const containerRows = containers.map(renderContainer)
   const groupRows = rootGroups.map(group => renderGroup(group, 0))
   return (
     <HoverCardGroup className={clsx(css.treeBody, css.wide)}>
-      {workspaceDropAtListStart && <span className={css.listTopDropIndicator} aria-hidden="true" />}
-      <AnimatedRows
-        className={clsx(css.list, workspaceDropAtListStart && css.listTopDropActive)}
-        role="tree"
-        label={t('section.sessions')}
-        rowKeys={rowKeys}
-        ready={list.phase === 'ready' && workspaceReady && !nativeDragActive}
-        resetKey={JSON.stringify([animationResetKey, watermarkMotionKey])}
+      {/* Releasing a grouped member outside every group's rows takes it out of its group. */}
+      <div
+        className={css.ungroupDropArea}
+        onDragOver={(e) => {
+          const member = draggedMember()
+          if (member === undefined || memberGroup(member) === undefined) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'move'
+          if (dropGroupKey !== null) setDropGroupKey(null)
+        }}
+        onDrop={(e) => {
+          const member = draggedMember()
+          if (member === undefined || memberGroup(member) === undefined
+            || (member.kind === 'workspace' ? workspaceDropCommitted : sessionDropCommitted).current) return
+          e.preventDefault()
+          dropMember(member, null)
+        }}
       >
-        {groups.length === 0 && (
-          <EmptySessions rowState={rowState} onLeaveArchivedOnly={onLeaveArchivedOnly} t={t} />
-        )}
-        {groupRows}
-      </AnimatedRows>
+        {workspaceDropAtListStart && <span className={css.listTopDropIndicator} aria-hidden="true" />}
+        <AnimatedRows
+          className={clsx(css.list, workspaceDropAtListStart && css.listTopDropActive)}
+          role="tree"
+          label={t('section.sessions')}
+          rowKeys={rowKeys}
+          ready={list.phase === 'ready' && workspaceReady && !nativeDragActive}
+          resetKey={JSON.stringify([animationResetKey, watermarkMotionKey])}
+        >
+          {groups.length === 0 && containers.length === 0 && (
+            <EmptySessions rowState={rowState} onLeaveArchivedOnly={onLeaveArchivedOnly} t={t} />
+          )}
+          {containerRows}
+          {groupRows}
+        </AnimatedRows>
+      </div>
     </HoverCardGroup>
   )
 }
@@ -839,10 +1051,19 @@ function SearchResults({
   usePanelInfo,
   useSessionAccess,
   onLocateWorkspace,
+  groups,
+  onLocateGroup,
   home,
   t,
 }: Pick<WorkspaceBrowserProps, 'useSessions' | 'useSessionStatus' | 'open' | 't' | 'usePanelInfo' | 'useSessionAccess'> & {
   workspaces: readonly WorkspaceView[]
+  /**
+   * Groups with their listed member counts while a grouping provider is registered; results then show
+   * separate group, Workspace, and Session sections.
+   */
+  groups?: readonly { readonly group: WorkspaceGroupView; readonly memberCount: number }[] | undefined
+  /** Locate a matched group's header in the list; absent where the list has no group headers. */
+  onLocateGroup?: ((groupId: WorkspaceGroupId) => void) | undefined
   /** Locate a matched Workspace row in the list; absent where the list has no Workspace rows. */
   onLocateWorkspace?: ((workspaceId: WorkspaceId) => void) | undefined
   /** Host account home for POSIX path abbreviation. */
@@ -893,6 +1114,16 @@ function SearchResults({
     [onLocateWorkspace, workspaces],
   )
   const workspaceMatches = useMemo(() => workspaceIndex?.search(query) ?? [], [workspaceIndex, query])
+  const groupIndex = useMemo(
+    () => groups === undefined || onLocateGroup === undefined ? undefined : groupSearchIndex(groups.map(entry => entry.group)),
+    [groups, onLocateGroup],
+  )
+  const groupMatches = useMemo(() => {
+    if (groupIndex === undefined || groups === undefined) return []
+    const counts = new Map(groups.map(entry => [entry.group.id, entry.memberCount]))
+    return groupIndex.search(query).map(group => ({ group, memberCount: counts.get(group.id) ?? 0 }))
+  }, [groupIndex, groups, query])
+  const sectioned = groups !== undefined
   const pending = currentRemote.status === 'loading'
   const currentId = panelActive
     ? undefined
@@ -901,8 +1132,25 @@ function SearchResults({
   return (
     <div className={clsx(css.treeBody, css.wide)}>
       <div className={css.list}>
+        {onLocateGroup !== undefined && groupMatches.length > 0 && (
+          <>
+            <div className={css.searchSectionLabel} aria-hidden="true">{t('search.section.groups')}</div>
+            <div className={css.searchTree} role="tree" aria-label={t('search.groups.aria')}>
+              {groupMatches.map(entry => (
+                <GroupSearchResultItem
+                  key={entry.group.id}
+                  group={entry.group}
+                  memberCount={entry.memberCount}
+                  onOpen={onLocateGroup}
+                  t={t}
+                />
+              ))}
+            </div>
+          </>
+        )}
         {onLocateWorkspace !== undefined && workspaceMatches.length > 0 && (
           <>
+            {sectioned && <div className={css.searchSectionLabel} aria-hidden="true">{t('search.section.workspaces')}</div>}
             <div className={css.searchTree} role="tree" aria-label={t('search.workspaces.aria')}>
               {workspaceMatches.map(workspace => (
                 <WorkspaceSearchResultItem
@@ -913,8 +1161,11 @@ function SearchResults({
                 />
               ))}
             </div>
-            <hr className={css.searchDivider} />
+            {!sectioned && <hr className={css.searchDivider} />}
           </>
+        )}
+        {sectioned && results.items.length > 0 && (groupMatches.length > 0 || workspaceMatches.length > 0) && (
+          <div className={css.searchSectionLabel} aria-hidden="true">{t('search.section.sessions')}</div>
         )}
         <div className={css.searchTree} role="tree" aria-label={t('search.results.aria')}>
           {results.items.map(result => (
@@ -944,8 +1195,12 @@ function SearchResults({
             ))}
           </div>
         )}
-        {!pending && results.items.length === 0 && workspaceMatches.length === 0 && (
-          <div className={css.empty}>{onLocateWorkspace === undefined ? t('search.noMatches') : t('search.noMatches.workspaces')}</div>
+        {!pending && results.items.length === 0 && workspaceMatches.length === 0 && groupMatches.length === 0 && (
+          <div className={css.empty}>
+            {onLocateGroup !== undefined
+              ? t('search.noMatches.groups')
+              : onLocateWorkspace === undefined ? t('search.noMatches') : t('search.noMatches.workspaces')}
+          </div>
         )}
         {results.hasMore && (
           <div className={css.searchStatus}>
@@ -992,6 +1247,7 @@ export function WorkspaceBrowser({
   useShortcuts,
   useWorkspaceShortcuts,
   useTrashRetention,
+  useWorkspaceGrouping,
   requestSearch,
   requestAddWorkspace,
   closeAddWorkspace,
@@ -1050,10 +1306,31 @@ export function WorkspaceBrowser({
   const workspaceReady = workspacePhase === 'ready' && workspaceStreamState !== 'loading'
   const currentRowId = currentRowSessionId(list)
   const currentBlank = currentRowId !== undefined && list.byId[currentRowId]?.blank === true ? currentRowId : undefined
+  const grouping = useWorkspaceGrouping(state => state)
+  // Grouped Sessions outside every Workspace leave Ungrouped; a listed member that is unknown or in a Workspace is not one.
+  const groupedSessions = useMemo(() => {
+    const grouped = new Map<SessionId, WorkspaceGroupId>()
+    if (grouping === null) return grouped
+    const accounted = new Set(workspaces.flatMap(workspace => workspace.sessionIds))
+    for (const [id, group] of groupMembership(grouping.groups).sessions) {
+      if (list.byId[id] !== undefined && !accounted.has(id)) grouped.set(id, group)
+    }
+    return grouped
+  }, [grouping, list.byId, workspaces])
   const ungroupedMemberIds = useMemo(() => {
     const accounted = new Set(workspaces.flatMap(workspace => workspace.sessionIds))
-    return list.ids.filter(id => list.byId[id] !== undefined && !accounted.has(id))
-  }, [list, workspaces])
+    return list.ids.filter(id => list.byId[id] !== undefined && !accounted.has(id) && !groupedSessions.has(id))
+  }, [groupedSessions, list, workspaces])
+  const groupSearchEntries = useMemo(() => {
+    if (grouping === null) return undefined
+    const listedWorkspaces = new Set(workspaces.map(workspace => workspace.workspaceId))
+    const membership = groupMembership(grouping.groups)
+    return grouping.groups.map(group => ({
+      group,
+      memberCount: group.workspaceIds.filter(id => listedWorkspaces.has(id) && membership.workspaces.get(id) === group.id).length
+        + group.sessionIds.filter(id => groupedSessions.get(id) === group.id).length,
+    }))
+  }, [groupedSessions, grouping, workspaces])
   const orderState = useMemo(
     () => ({ pinnedSessionIds, archivedSessionIds }),
     [archivedSessionIds, pinnedSessionIds],
@@ -1170,6 +1447,7 @@ export function WorkspaceBrowser({
   }, [wide])
   const [revealSessionId, setRevealSessionId] = useState<SessionId | undefined>(undefined)
   const [revealWorkspaceId, setRevealWorkspaceId] = useState<WorkspaceId | undefined>(undefined)
+  const [revealGroupId, setRevealGroupId] = useState<WorkspaceGroupId | undefined>(undefined)
   const normalizedQuery = sanitizeSearchQuery(query).trim()
   const [remoteSearch, setRemoteSearch] = useState<RemoteSearchState>({
     query: '',
@@ -1216,10 +1494,22 @@ export function WorkspaceBrowser({
   const acknowledgeWorkspaceReveal = useCallback((workspaceId: WorkspaceId): void => {
     setRevealWorkspaceId(current => current === workspaceId ? undefined : current)
   }, [])
+  const locateGroupResult = useCallback((groupId: WorkspaceGroupId): void => {
+    setRevealGroupId(groupId)
+    setQuery('')
+    changeSearchExpanded(false)
+  }, [changeSearchExpanded])
+  const acknowledgeGroupReveal = useCallback((groupId: WorkspaceGroupId): void => {
+    setRevealGroupId(current => current === groupId ? undefined : current)
+  }, [])
+  const selectManualOrder = useCallback((): void => {
+    actions.setOrderBy('manual', activeSessionOrders)
+  }, [actions, activeSessionOrders])
   useEffect(() => {
     if (normalizedQuery === '') return
     setRevealSessionId(undefined)
     setRevealWorkspaceId(undefined)
+    setRevealGroupId(undefined)
   }, [normalizedQuery])
 
   // Rail search = expand + land in the search box: the flag arms before the
@@ -1357,7 +1647,9 @@ export function WorkspaceBrowser({
                 ref={searchInput}
                 className={css.searchInput}
                 type="text"
-                placeholder={workspaceRowsListed ? t('search.placeholder.workspaces') : t('search.placeholder')}
+                placeholder={workspaceRowsListed
+                  ? grouping === null ? t('search.placeholder.workspaces') : t('search.placeholder.groups')
+                  : t('search.placeholder')}
                 maxLength={SEARCH_QUERY_MAX_CODE_UNITS}
                 value={query}
                 tabIndex={searchExpanded ? 0 : -1}
@@ -1481,6 +1773,8 @@ export function WorkspaceBrowser({
               remote={remoteSearch}
               resultLimit={searchResultLimit}
               onLocateWorkspace={workspaceRowsListed ? locateWorkspaceResult : undefined}
+              groups={workspaceRowsListed ? groupSearchEntries : undefined}
+              onLocateGroup={workspaceRowsListed && grouping !== null ? locateGroupResult : undefined}
               home={home}
               t={t}
             />
@@ -1540,6 +1834,12 @@ export function WorkspaceBrowser({
                 onSessionRevealed={acknowledgeSessionReveal}
                 revealWorkspaceId={revealWorkspaceId}
                 onWorkspaceRevealed={acknowledgeWorkspaceReveal}
+                grouping={grouping}
+                groupedSessions={groupedSessions}
+                orderBy={orderBy}
+                selectManualOrder={selectManualOrder}
+                revealGroupId={revealGroupId}
+                onGroupRevealed={acknowledgeGroupReveal}
                 home={home}
                 t={t}
               />

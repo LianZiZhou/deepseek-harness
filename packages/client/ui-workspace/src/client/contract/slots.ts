@@ -20,6 +20,7 @@ import type { SessionActivity, WorkspaceId, WorkspaceView } from '@deepseek-ai/d
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { WorkspaceShortcutState } from '../shortcuts.ts'
+import type { WorkspaceGroupId, WorkspaceGroupingState } from '../grouping.ts'
 import type { StartSessionOptions } from '../navigation.ts'
 import type {} from './toast.ts'
 import type { createWorkspaceViewStore } from '../stores.ts'
@@ -28,6 +29,8 @@ declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
   interface ContextMenuTargetMap {
     /** Registered Workspace header; path and title belong to the clicked row. */
     workspace: { readonly workspaceId: WorkspaceId; readonly path: string; readonly displayTitle: string }
+    /** Header of one Workspace group a grouping plugin provides; the title belongs to the clicked row. */
+    workspaceGroup: { readonly groupId: WorkspaceGroupId; readonly title: string }
   }
 }
 
@@ -335,6 +338,8 @@ export type WorkspaceBrowserInjected = {
      * until the Host answered.
      */
     trashRetention: HostObservable<number | null>
+    /** Groups of the registered grouping provider, or null while none is registered. */
+    workspaceGrouping: HostObservable<WorkspaceGroupingState | null>
   }
   /** Open the browser search and focus its input. */
   requestSearch: () => void

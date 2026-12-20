@@ -62,6 +62,7 @@ kind: "package-group"
 | [`ui-sidebar-terminal/`](ui-sidebar-terminal/README.zh.md) | 右侧栏中的交互式 shell 标签页 | — |
 | [`ui-brand-official/`](ui-brand-official/README.zh.md) | 用官方名称与标记填充通用浏览器品牌 slot | — |
 | [`ui-workspace/`](ui-workspace/README.zh.md) | 提供工作区选择与创建界面 | — |
+| [`ui-workspace-grouping/`](ui-workspace-grouping/README.zh.md) | 侧边栏中由用户命名、收纳 Workspace 与未分组会话的分组 | — |
 | [`ui-conversation/`](ui-conversation/README.zh.md) | 展示当前对话及其输入界面 | — |
 | [`ui-chat/`](ui-chat/README.zh.md) | 投影并渲染 Chat 对话 target | — |
 | [`ui-context-editor/`](ui-context-editor/README.zh.md) | 在上下文视图和对话视图中查看并编辑模型上下文 | — |

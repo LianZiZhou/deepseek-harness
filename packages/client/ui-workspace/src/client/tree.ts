@@ -132,6 +132,8 @@ export interface TreeView {
   expandedGroups: readonly string[]
   /** Browser-local order for Sessions without a backing Workspace account. */
   ungroupedOrder?: readonly string[]
+  /** Sessions outside every Workspace that a Workspace group lists; they leave Ungrouped. */
+  detachedSessionIds?: ReadonlySet<SessionId>
 }
 
 interface Group {
@@ -348,10 +350,11 @@ function groupByWorkspace(
   archived: ReadonlySet<SessionId>,
   archivedFilter: ArchivedFilter,
   ungroupedOrder: readonly string[] | undefined,
+  detachedSessionIds: ReadonlySet<SessionId> | undefined,
 ): Group[] {
   const current = currentRowSessionId(list)
   const groups: Group[] = []
-  const accounted = new Set<SessionId>()
+  const accounted = new Set<SessionId>(detachedSessionIds)
   for (const workspace of workspaces) {
     const members: SessionSummary[] = []
     for (const id of workspace.sessionIds) {
@@ -463,7 +466,9 @@ export function deriveGroups(
     ? undefined
     : owningGroupKey(workspaces, current)
   const groups: GroupNode[] = []
-  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder)) {
+  for (const g of groupByWorkspace(
+    list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, view.detachedSessionIds,
+  )) {
     const expanded = expandedGroups.has(g.key)
     groups.push({
       key: g.key,

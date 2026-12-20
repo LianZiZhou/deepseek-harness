@@ -176,6 +176,13 @@ paths = [
 ]
 
 [[topic]]
+id = "workspace-grouping"
+title = "Built-in Workspace grouping plugin: sidebar groups of Workspaces and Ungrouped Sessions"
+paths = [
+  "packages/client/ui-workspace-grouping/**",
+]
+
+[[topic]]
 id = "session-rewrite"
 title = "In-place Session rewrite, session.context and the trajectory Context tab"
 paths = [

@@ -518,6 +518,11 @@
     - id: ui-workspace
       name: '@deepseek-ai/dsh-client-ui-workspace'
 
+    # Workspace grouping: user-defined sidebar groups of Workspaces and ungrouped Sessions. The groups are this
+    # row's config, so switching the row off hides them and keeps them for the next time it is on.
+    - id: ui-workspace-grouping
+      name: '@deepseek-ai/dsh-client-ui-workspace-grouping'
+
     # Both picking surfaces register their Component Factory in every browser,
     # independent of which backend the Host mounted; directory-picker-auto's
     # browser half fills the workspace directory flows with the matching one.

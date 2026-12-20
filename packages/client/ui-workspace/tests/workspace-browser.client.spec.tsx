@@ -22,6 +22,7 @@ import type {
 import { createWorkspaceShortcutControls } from '../src/client/shortcuts.ts'
 import { createWorkspaceViewStore, FLAT_SESSION_ORDER_KEY } from '../src/client/stores.ts'
 import { UNGROUPED_KEY } from '../src/client/tree.ts'
+import type { WorkspaceGroupId, WorkspaceGroupingState } from '../src/client/grouping.ts'
 import { WorkspaceBrowser } from '../src/client/rows/WorkspaceBrowser.tsx'
 import { renderMenuButton } from './menu-button.tsx'
 import { zh } from '../src/client/locales.ts'
@@ -150,6 +151,7 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
     ...responsiveHooks(), ...themeHooks(),
     useResource,
     useWorkspaces: hook(workspaceState([])),
+    useWorkspaceGrouping: hook<WorkspaceGroupingState | null>(null),
     ...allowAllAccess,
     useStore: bindSnapshotSelector(store),
     actions: store.actions,
@@ -3256,5 +3258,69 @@ describe('Sidebar header actions', () => {
     expect(slots.rendered).not.toContain('sidebar.workspaces.header.action')
     expect(markup()).toBe(before)
     expect(buttons()).toEqual(['添加工作区'])
+  })
+})
+
+describe('WorkspaceBrowser with Workspace groups', () => {
+  const groupId = 'work' as WorkspaceGroupId
+  function groupedMount() {
+    const preferences = createWorkspaceViewStore().create()
+    preferences.actions.setGroupExpanded(UNGROUPED_KEY, true)
+    preferences.actions.setGroupExpanded('alpha', true)
+    const assign = vi.fn(async () => {})
+    const orderSessions = vi.fn(async () => {})
+    const grouping: WorkspaceGroupingState = {
+      groups: [{ id: groupId, title: '工作', workspaceIds: [wid('alpha')], sessionIds: [sid('grouped')] }],
+      assign, orderSessions,
+    }
+    const b = mount({
+      useSessions: hook(sessionState([summary('alpha-s', 40), summary('grouped', 30), summary('loose', 20)])),
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['alpha-s']), workspace('beta', [])])),
+      useWorkspaceGrouping: hook<WorkspaceGroupingState | null>(grouping),
+    })
+    return { ...b, assign, orderSessions }
+  }
+  const row = (name: string) => screen.getAllByRole('treeitem')
+    .find(item => item.querySelector('[class*="title"]')?.textContent === name) as HTMLElement
+
+  it('shows each group above the other Workspaces with its Workspaces and chats inside', () => {
+    groupedMount()
+    const header = row('工作')
+    expect(header.getAttribute('aria-expanded')).toBe('true')
+    const members = header.nextElementSibling as HTMLElement
+    expect(within(members).getByText('alpha')).toBeTruthy()
+    expect(within(members).getByText('grouped')).toBeTruthy()
+    expect(within(members).queryByText('loose')).toBeNull()
+    const order = screen.getAllByRole('treeitem').map(item => item.querySelector('[class*="title"]')?.textContent)
+    expect(order.indexOf('工作')).toBeLessThan(order.indexOf('beta'))
+    expect(order.filter(title => title === 'grouped')).toHaveLength(1)
+    fireEvent.click(header)
+    expect(screen.queryByText('alpha')).toBeNull()
+  })
+
+  it('adds a dropped chat to the group and takes a member dragged out of it', () => {
+    const b = groupedMount()
+    fireEvent.dragStart(row('loose'), { dataTransfer: dragData() })
+    fireDrag(row('工作'), 'dragOver', 0)
+    fireDrag(row('工作'), 'drop', 0)
+    expect(b.assign).toHaveBeenLastCalledWith([{ kind: 'session', sessionId: sid('loose') }], groupId)
+
+    fireEvent.dragStart(row('grouped'), { dataTransfer: dragData() })
+    fireDrag(row('loose'), 'dragOver', 0)
+    fireDrag(row('loose'), 'drop', 0)
+    expect(b.assign).toHaveBeenLastCalledWith([{ kind: 'session', sessionId: sid('grouped') }], null)
+
+    fireEvent.dragStart(row('beta'), { dataTransfer: dragData() })
+    fireDrag(row('工作'), 'dragOver', 0)
+    fireDrag(row('工作'), 'drop', 0)
+    expect(b.assign).toHaveBeenLastCalledWith([{ kind: 'workspace', workspaceId: wid('beta') }], groupId)
+  })
+
+  it('splits search results into groups, Workspaces, and sessions', () => {
+    groupedMount()
+    fireEvent.click(screen.getByRole('button', { name: '搜索会话' }))
+    fireEvent.change(screen.getByPlaceholderText('搜索分组、工作区和会话'), { target: { value: '工作' } })
+    expect(screen.getByText('分组')).toBeTruthy()
+    expect(within(screen.getByRole('tree', { name: '分组结果' })).getByText('工作')).toBeTruthy()
   })
 })

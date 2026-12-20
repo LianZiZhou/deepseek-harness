@@ -13,6 +13,9 @@
       "path": "../config"
     },
     {
+      "path": "../../util/brand"
+    },
+    {
       "path": "../../util/text-search"
     },
     {
