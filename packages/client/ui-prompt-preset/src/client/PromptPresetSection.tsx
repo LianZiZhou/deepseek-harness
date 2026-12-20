@@ -1,27 +1,39 @@
 /**
- * The prompt-preset settings page: one card per preset, in the Models page's
- * list form, where a card opens in place into its rule stack and live preview.
+ * The prompt-preset settings page: one card per preset in the global order
+ * the presets stack in, in the Models page's list form, where a card is
+ * dragged to reorder, switched on or off, and opens in place into its model
+ * selectors, rule stack, and live preview.
  *
  * Edits are staged and written only on save, so the page can refuse a broken
  * rule beside the field rather than after a round trip, and a person can
  * abandon a draft without having stored anything.
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import type { DragEvent, KeyboardEvent } from 'react'
 import clsx from 'clsx'
-import { Button, Checkbox, IconPlusOutlineRegular, Input, Menu, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import {
+  Button, Checkbox, IconDragHandleOutlineRegular, IconPlusOutlineRegular, Input, Menu, Modal, Switch, Tag,
+  useRowDragPreview,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { LocaleSnapshot } from '@deepseek-ai/dsh-client-locale/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { PROMPT_PRESET_SCOPES } from '@deepseek-ai/dsh-prompt-presets/auto-select'
-import type { PromptPresetRow, PromptPresetScope, PromptRule, PromptRuleKind } from '@deepseek-ai/dsh-prompt-presets/types'
+import type {
+  PromptPresetRow, PromptPresetScope, PromptRule, PromptRuleKind, PromptTemplateSelector,
+} from '@deepseek-ai/dsh-prompt-presets/types'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { RULE_KINDS, autoSelectBlocker, draftBlocker, isShadowed } from './preset-model.ts'
 import { RuleCard } from './RuleCard.tsx'
 import { PromptPresetPreview } from './PromptPreview.tsx'
 import { TextArea } from './TextArea.tsx'
-import type { PromptPresetSectionState } from './section-store.ts'
+import type { PreviewScope, PromptPresetSectionState } from './section-store.ts'
 import type { ModelCatalogState } from './model-catalog-store.ts'
+import type { ModelsDevState } from './models-dev-store.ts'
 import { AutoModelCatalog } from './AutoModelCatalog.tsx'
+import { MatchChips, MatchEditor } from './MatchEditor.tsx'
+import { matchBlocker } from './match-model.ts'
 import css from './PromptPresetSection.module.css'
 
 /** Registration-side business face for the settings section. */
@@ -31,6 +43,10 @@ export interface PromptPresetSectionInjected {
     promptPresetSection: SnapshotStore<PromptPresetSectionState>
     /** Model catalog bound by the renderer as usePromptPresetModelCatalog. */
     promptPresetModelCatalog: SnapshotStore<ModelCatalogState>
+    /** models.dev catalog bound by the renderer as usePromptPresetModelsDev. */
+    promptPresetModelsDev: SnapshotStore<ModelsDevState>
+    /** Active locale bound by the renderer as useLocale, for dates. */
+    locale: ObservableSnapshot<LocaleSnapshot>
   }
   /** Read the roster. */
   load: () => Promise<void>
@@ -60,6 +76,20 @@ export interface PromptPresetSectionInjected {
   ensureModelCatalog: () => void
   /** Read the model catalog again now. */
   refreshModelCatalog: () => void
+  /** Read the models.dev catalog once, when it has not been read yet. */
+  ensureModelsDev: () => void
+  /** Ask the Host to download models.dev now. */
+  refreshModelsDev: () => void
+  /** Turn one preset on or off for every task, written at once. */
+  setEnabled: (id: string, enabled: boolean) => Promise<void>
+  /** Move one preset to an index of the global order, written at once. */
+  move: (id: string, to: number) => Promise<void>
+  /** Make the open preset run alone when it applies. */
+  setExclusive: (exclusive: boolean) => void
+  /** Replace the open preset's model selectors. */
+  setMatch: (match: readonly PromptTemplateSelector[]) => void
+  /** Preview the draft over the task's other presets, or alone. */
+  setPreviewScope: (scope: PreviewScope) => void
   /** Check or uncheck one agent scope of the automatic selection. */
   setAutoScope: (scope: PromptPresetScope, checked: boolean) => void
   addRule: (kind: PromptRuleKind) => void
@@ -101,6 +131,7 @@ export function PromptPresetSection(props: PromptPresetSectionProps) {
     <>
       <h2 className={css.title}>{t('nav')}</h2>
       <p className={css.intro}>{t('intro')}</p>
+      <p className={css.intro}>{t('stackIntro')}</p>
     </>
   )
 
@@ -136,9 +167,7 @@ export function PromptPresetSection(props: PromptPresetSectionProps) {
       {state.rows.length === 0
         ? null
         : (
-          <ul className={css.rows}>
-            {state.rows.map(row => <PresetCard key={row.promptPreset} {...props} state={state} row={row} />)}
-          </ul>
+          <PresetList {...props} state={state} />
         )}
       {state.writable
         ? (
@@ -159,19 +188,151 @@ export function PromptPresetSection(props: PromptPresetSectionProps) {
 /** Props every internal part shares: the page props plus the read state. */
 type PartProps = PromptPresetSectionProps & { state: PromptPresetSectionState }
 
-/** One preset: identity, roster actions, and the editor when it is open. */
-function PresetCard(props: PartProps & { row: PromptPresetRow }) {
-  const { state, row, select, closeEditor, setDefault, confirmDelete, t } = props
+/** Where a dragged card would land: before or after the card under the pointer. */
+type DropSide = 'before' | 'after'
+
+function dropSide(event: DragEvent<HTMLElement>): DropSide {
+  const rect = event.currentTarget.getBoundingClientRect()
+  return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+}
+
+/** The card list in global order, with drag reordering between cards. */
+function PresetList(props: PartProps) {
+  const { state, move } = props
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [target, setTarget] = useState<{ id: string; side: DropSide } | null>(null)
+  const end = () => {
+    setDragging(null)
+    setTarget(null)
+  }
+  const drop = (id: string, side: DropSide) => {
+    if (dragging === null || dragging === id) {
+      end()
+      return
+    }
+    const from = state.rows.findIndex(row => row.promptPreset === dragging)
+    const over = state.rows.findIndex(row => row.promptPreset === id)
+    // The index after removal of the dragged card, so dropping on a neighbor's near edge stays put.
+    const to = (side === 'before' ? over : over + 1) - (from < over ? 1 : 0)
+    void move(dragging, to)
+    end()
+  }
+  return (
+    <ul className={css.rows}>
+      {state.rows.map((row, index) => (
+        <PresetCard
+          key={row.promptPreset}
+          {...props}
+          row={row}
+          position={index}
+          order={{
+            dragging: dragging === row.promptPreset,
+            target: target?.id === row.promptPreset && dragging !== row.promptPreset ? target.side : undefined,
+            canDrop: dragging !== null,
+            onStart: () => { setDragging(row.promptPreset) },
+            onEnd: end,
+            onOver: (side) => {
+              if (target?.id !== row.promptPreset || target.side !== side) setTarget({ id: row.promptPreset, side })
+            },
+            onLeave: () => { if (target?.id === row.promptPreset) setTarget(null) },
+            onDrop: (side) => { drop(row.promptPreset, side) },
+          }}
+        />
+      ))}
+    </ul>
+  )
+}
+
+/** One card's part in a drag. */
+interface CardOrder {
+  dragging: boolean
+  target: DropSide | undefined
+  canDrop: boolean
+  onStart: () => void
+  onEnd: () => void
+  onOver: (side: DropSide) => void
+  onLeave: () => void
+  onDrop: (side: DropSide) => void
+}
+
+/** Every automatic selector a card summarizes: its `match` list, then its model-name patterns. */
+function cardSelectors(row: PromptPresetRow): PromptTemplateSelector[] {
+  const auto = row.autoSelect
+  return [
+    ...row.match ?? [],
+    ...auto === undefined ? [] : auto.models.map(model => ({ model, scopes: auto.scopes })),
+  ]
+}
+
+/** One preset: identity, order, switch, roster actions, and the editor when it is open. */
+function PresetCard(props: PartProps & { row: PromptPresetRow; position: number; order: CardOrder }) {
+  const { state, row, position, order, select, closeEditor, setDefault, confirmDelete, setEnabled, move, t } = props
+  const preview = useRowDragPreview(css.dragPreview as string)
   const open = state.selectedId === row.promptPreset && state.draft !== null
   const ruleCount = t('ruleCount', { count: String(row.rules.length) })
+  const reorderable = state.writable && !open && !state.busy && state.rows.length > 1
+  const switchEnabled = useCallback((enabled: boolean) => { void setEnabled(row.promptPreset, enabled) }, [row.promptPreset, setEnabled])
+  const onGripKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const step = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0
+    if (step === 0) return
+    event.preventDefault()
+    void move(row.promptPreset, position + step)
+  }
   return (
-    <li className={css.card}>
-      <div className={css.cardHead}>
+    <li
+      className={css.card}
+      data-off={row.enabled ? undefined : true}
+      data-dragging={order.dragging || undefined}
+      data-drop-target={order.target}
+      onDragOver={(event) => {
+        if (!order.canDrop) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'move'
+        order.onOver(dropSide(event))
+      }}
+      onDragLeave={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+        order.onLeave()
+      }}
+      onDrop={(event) => {
+        if (!order.canDrop) return
+        event.preventDefault()
+        order.onDrop(dropSide(event))
+      }}
+    >
+      <div
+        className={css.cardHead}
+        draggable={reorderable || undefined}
+        onDragStart={reorderable
+          ? (event) => {
+            event.dataTransfer.effectAllowed = 'move'
+            event.dataTransfer.setData('application/x-dsh-prompt-preset-order', row.promptPreset)
+            order.onStart()
+            preview.start(event, event.currentTarget.closest('li') ?? undefined)
+          }
+          : undefined}
+        onDragEnd={() => { if (preview.clear()) order.onEnd() }}
+      >
         <span className={css.identity}>
+          {state.writable
+            ? (
+              <button
+                type="button"
+                className={css.grip}
+                aria-label={t('card.reorder', { name: row.name })}
+                title={t('card.reorderHint')}
+                disabled={!reorderable}
+                onKeyDown={onGripKey}
+              >
+                <IconDragHandleOutlineRegular size={14} />
+              </button>
+            )
+            : null}
           <span className={css.name} title={row.name}>{row.name}</span>
           {row.isDefault ? <Tag tone="solid">{t('defaultTag')}</Tag> : null}
-          {row.autoSelect === undefined ? null : <Tag tone="outline">{t('autoTag')}</Tag>}
+          {row.exclusive ? <Tag tone="outline">{t('card.exclusive')}</Tag> : null}
           {row.source === 'deployment' ? <Tag tone="outline">{t('builtIn')}</Tag> : null}
+          {row.enabled ? null : <Tag tone="quiet">{t('card.disabled')}</Tag>}
         </span>
         <span className={css.cardActions}>
           {state.writable
@@ -209,11 +370,22 @@ function PresetCard(props: PartProps & { row: PromptPresetRow }) {
               </button>
             )
             : null}
+          {state.writable
+            ? (
+              <Switch
+                checked={row.enabled}
+                label={t('card.enabled', { name: row.name })}
+                disabled={state.busy}
+                onChange={switchEnabled}
+              />
+            )
+            : null}
         </span>
       </div>
       <p className={css.cardMeta}>
         {row.description === undefined || row.description === '' ? ruleCount : `${row.description} · ${ruleCount}`}
       </p>
+      <MatchChips selectors={cardSelectors(row)} limit={4} t={t} />
       {open ? <Editor {...props} /> : null}
     </li>
   )
@@ -225,15 +397,23 @@ function Editor(props: PartProps) {
     state, setName, setDescription, setAutoModels, setAutoScope, addRule, removeRule, moveRule, patchRule, setRuleEnabled,
     save, closeEditor, refreshPreview, hasSession, t,
     usePromptPresetModelCatalog, ensureModelCatalog, refreshModelCatalog,
+    usePromptPresetModelsDev, useLocale, ensureModelsDev, refreshModelsDev, setExclusive, setMatch, setPreviewScope,
   } = props
   const catalog = usePromptPresetModelCatalog(value => value)
+  const modelsDev = usePromptPresetModelsDev(value => value)
+  const locale = useLocale(value => value.active)
   const draft = state.draft
   /* v8 ignore next -- PresetCard renders the editor only while a draft is open. */
   if (draft === null) return null
 
   const sectionNames = state.preview.baseline.map(section => section.name)
   const blocked = draftBlocker(draft, sectionNames, state.protectedSections)
-  const autoBlocked = autoSelectBlocker(draft)
+  const autoBlocked = autoSelectBlocker(draft) ?? matchBlocker(draft.match)
+  const names = Object.fromEntries(state.rows.map(row => [row.promptPreset, row.name]))
+  // A `replace` rule of this draft that discards what earlier presets in the previewed stack added.
+  const replacing = new Set(state.preview.warnings
+    .filter(warning => warning.code === 'earlier-templates-replaced' && warning.template === draft.id)
+    .map(warning => warning.rule))
 
   return (
     <div className={css.editor}>
@@ -259,6 +439,27 @@ function Editor(props: PartProps) {
           />
         </label>
       </div>
+
+      <div className={css.group}>
+        <Checkbox
+          checked={draft.exclusive}
+          disabled={state.saving}
+          label={t('editor.exclusive')}
+          onChange={setExclusive}
+        />
+        <span className={css.muted}>{t('editor.exclusiveHint')}</span>
+      </div>
+
+      <MatchEditor
+        match={draft.match}
+        onChange={setMatch}
+        catalog={modelsDev}
+        ensure={ensureModelsDev}
+        refresh={refreshModelsDev}
+        disabled={state.saving}
+        locale={locale}
+        t={t}
+      />
 
       <div className={css.group} role="group" aria-label={t('autoSelect.heading')}>
         <span className={css.fieldLabel}>{t('autoSelect.heading')}</span>
@@ -317,6 +518,7 @@ function Editor(props: PartProps) {
                   total={draft.rules.length}
                   shadowed={isShadowed(draft.rules, index, state.preview.ruleSectionNames?.[index])}
                   stackBlocker={blocked?.index === index ? blocked.blocker : undefined}
+                  stackWarning={replacing.has(index) ? t('rule.replacedEarlier') : undefined}
                   disabled={state.saving}
                   sectionNames={state.preview.ruleSectionNames?.[index] ?? sectionNames}
                   protectedSections={state.protectedSections}
@@ -336,6 +538,10 @@ function Editor(props: PartProps) {
         preview={state.preview}
         hasSession={hasSession()}
         onRefresh={refreshPreview}
+        scope={state.previewScope}
+        onScope={setPreviewScope}
+        draftId={draft.id}
+        names={names}
         t={t}
       />
 

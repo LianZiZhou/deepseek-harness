@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import type { PromptPresetInput, PromptPresetRoster } from '@deepseek-ai/dsh-prompt-presets/types'
-import { PromptPresetSectionController } from '../src/client/section-store.ts'
+import type { PromptPresetInput, PromptPresetRoster, PromptPresetStackItem } from '@deepseek-ai/dsh-prompt-presets/types'
+import { PromptPresetSectionController, previewStack } from '../src/client/section-store.ts'
+import type { PresetDraft } from '../src/client/preset-model.ts'
 
 const SESSION = SessionId('task')
 
@@ -31,10 +32,11 @@ const SHOUT = {
 }
 
 /** The Remote double, with every call recorded. */
-function bench(options: { failList?: 'unavailable' | 'error' } = {}) {
+function bench(options: { failList?: 'unavailable' | 'error'; refuseReorder?: boolean } = {}) {
   const ctx = new Context()
   const calls: string[] = []
   const documents: PromptPresetInput[] = []
+  const fences: (number | undefined)[] = []
   let rows: PromptPresetRoster['presets'] = [SHOUT]
   const promptPresets = {
     list: () => {
@@ -55,11 +57,12 @@ function bench(options: { failList?: 'unavailable' | 'error' } = {}) {
       rows = [...rows, { ...SHOUT, promptPreset: id, name: document.name, rules: [] }]
       return Promise.resolve({ ok: true as const, value: { ...SHOUT, promptPreset: id, name: document.name } })
     },
-    update: (id: string, document: PromptPresetInput) => {
+    update: (id: string, document: PromptPresetInput, expectedRevision?: number) => {
       calls.push(`update:${id}:${String(document.rules.length)}`)
       documents.push(document)
+      fences.push(expectedRevision)
       rows = rows.map(row => row.promptPreset === id
-        ? { ...row, name: document.name, rules: [...document.rules] }
+        ? { ...row, name: document.name, rules: [...document.rules], enabled: document.enabled ?? true }
         : row)
       return Promise.resolve({ ok: true as const, value: rows[0] })
     },
@@ -73,7 +76,16 @@ function bench(options: { failList?: 'unavailable' | 'error' } = {}) {
       return Promise.resolve({ ok: true as const, value: undefined })
     },
     select: () => Promise.resolve({ ok: true as const, value: null }),
-    preview: (_session: unknown, document: PromptPresetInput | null) => {
+    reorder: (ids: readonly string[]) => {
+      calls.push(`reorder:${ids.join(',')}`)
+      if (options.refuseReorder === true) {
+        return Promise.resolve({ ok: false as const, error: new RemoteError('prompt-preset/conflict', 'moved', { promptPreset: ids[0] ?? '', revision: 4 }) })
+      }
+      rows = ids.map((id, order) => ({ ...rows.find(row => row.promptPreset === id)!, order }))
+      return Promise.resolve({ ok: true as const, value: undefined })
+    },
+    previewStack: (_session: unknown, stack: readonly PromptPresetStackItem[] | null) => {
+      const document = stack?.at(-1)?.document
       calls.push(`preview:${String(document?.rules.length ?? 'null')}`)
       return Promise.resolve({
         ok: true as const,
@@ -91,7 +103,7 @@ function bench(options: { failList?: 'unavailable' | 'error' } = {}) {
   const remote = new TestRemote(ctx, {})
   ctx.provide('remote.promptPresets', promptPresets as never)
   Object.assign(remote, { promptPresets })
-  return { ctx, calls, documents, controller: new PromptPresetSectionController(ctx) }
+  return { ctx, calls, documents, fences, controller: new PromptPresetSectionController(ctx) }
 }
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -410,5 +422,103 @@ describe('automatic selection', () => {
     const { controller } = bench()
     controller.setAutoScope('main', false)
     expect(controller.store.getSnapshot().draft).toBeNull()
+  })
+})
+
+describe('the global order and the stack fields', () => {
+  it('moves a preset at once, then reads the stored order back', async () => {
+    const { controller, calls } = bench()
+    await controller.load()
+    controller.beginCreate()
+    controller.patchCreate({ id: 'terse' })
+    await controller.confirmCreate()
+    const moving = controller.move('terse', 0)
+    // The list shows the new order while the write runs.
+    expect(controller.store.getSnapshot().rows.map(row => row.promptPreset)).toEqual(['terse', 'shout'])
+    await moving
+    expect(calls).toContain('reorder:terse,shout')
+    expect(controller.store.getSnapshot().rows.map(row => row.promptPreset)).toEqual(['terse', 'shout'])
+  })
+
+  it('reports a refused move and shows the stored order again', async () => {
+    const { controller } = bench({ refuseReorder: true })
+    await controller.load()
+    controller.beginCreate()
+    controller.patchCreate({ id: 'terse' })
+    await controller.confirmCreate()
+    await controller.move('terse', 0)
+    expect(controller.store.getSnapshot()).toMatchObject({ error: 'moved', busy: false })
+    expect(controller.store.getSnapshot().rows.map(row => row.promptPreset)).toEqual(['shout', 'terse'])
+  })
+
+  it('ignores a move to the same place or of an unknown preset', async () => {
+    const { controller, calls } = bench()
+    await controller.load()
+    await controller.move('shout', 0)
+    await controller.move('nope', 0)
+    expect(calls.some(call => call.startsWith('reorder'))).toBe(false)
+  })
+
+  it('switches a preset off with its stored document', async () => {
+    const { controller, documents, fences } = bench()
+    await controller.load()
+    await controller.setEnabled('shout', false)
+    expect(documents.at(-1)).toMatchObject({ name: 'Shout', enabled: false, rules: SHOUT.rules })
+    // The write is fenced on the roster revision it read.
+    expect(fences.at(-1)).toBe(3)
+    expect(controller.store.getSnapshot().rows[0]?.enabled).toBe(false)
+    // Asking for the state it already has writes nothing.
+    const writes = documents.length
+    await controller.setEnabled('shout', false)
+    expect(documents).toHaveLength(writes)
+  })
+
+  it('saves the exclusive flag and the match selectors with the draft', async () => {
+    const { controller, documents } = bench()
+    await controller.load()
+    controller.select('shout')
+    controller.setExclusive(true)
+    controller.setMatch([{ family: 'claude-haiku' }, { family: 'claude', version: '5.5' }])
+    await controller.save()
+    expect(documents.at(-1)).toMatchObject({
+      exclusive: true,
+      enabled: true,
+      order: 0,
+      match: [{ family: 'claude-haiku' }, { family: 'claude', version: '5.5' }],
+    })
+  })
+
+  it('refuses to save a selector whose version is not a requirement', async () => {
+    const { controller, documents } = bench()
+    await controller.load()
+    controller.select('shout')
+    controller.setMatch([{ family: 'claude', version: 'latest' }])
+    await controller.save()
+    expect(documents).toHaveLength(0)
+  })
+})
+
+describe('the stack a preview applies', () => {
+  const row = (promptPreset: string, order: number, extra: Partial<typeof SHOUT> = {}) =>
+    ({ ...SHOUT, promptPreset, name: promptPreset, order, ...extra })
+  const draft = (id: string, exclusive = false): PresetDraft => ({
+    id, name: id, description: '', rules: [], autoModels: '', autoScopes: ['main', 'subagent'],
+    exclusive, match: [], revision: undefined, dirty: true,
+  })
+
+  it('places the draft among the task\'s enabled presets in the global order', () => {
+    const rows = [row('a', 0), row('b', 1), row('off', 2, { enabled: false }), row('c', 3)]
+    expect(previewStack(draft('b'), rows, ['c', 'a', 'off']).map(item => item.promptPreset)).toEqual(['a', 'b', 'c'])
+    expect(previewStack(draft('b'), rows, []).map(item => item.promptPreset)).toEqual(['b'])
+  })
+
+  it('lets the first exclusive preset apply alone', () => {
+    const rows = [row('a', 0), row('b', 1), row('c', 2, { exclusive: true })]
+    expect(previewStack(draft('b', true), rows, ['a', 'c']).map(item => item.promptPreset)).toEqual(['b'])
+    expect(previewStack(draft('b'), rows, ['a', 'c']).map(item => item.promptPreset)).toEqual(['c'])
+  })
+
+  it('applies a draft the roster does not list yet after the others', () => {
+    expect(previewStack(draft('new'), [row('a', 0)], ['a']).map(item => item.promptPreset)).toEqual(['a', 'new'])
   })
 })

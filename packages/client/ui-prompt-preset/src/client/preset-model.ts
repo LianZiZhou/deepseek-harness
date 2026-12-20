@@ -11,7 +11,7 @@ import { sectionIdIssues } from '@deepseek-ai/dsh-prompt-presets/section-id'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { PROMPT_PRESET_SCOPES } from '@deepseek-ai/dsh-prompt-presets/auto-select'
 import type {
-  PromptPresetAutoSelect, PromptPresetScope, PromptRule, PromptRuleKind,
+  PromptPresetAutoSelect, PromptPresetScope, PromptRule, PromptRuleKind, PromptTemplateSelector,
 } from '@deepseek-ai/dsh-prompt-presets/types'
 import type { PromptPresetKey } from './locales.ts'
 
@@ -45,6 +45,10 @@ export interface PresetDraft {
   readonly autoModels: string
   /** Agent scopes the automatic selection applies to. */
   readonly autoScopes: readonly PromptPresetScope[]
+  /** Whether the template runs alone when it applies. */
+  readonly exclusive: boolean
+  /** Catalog and model selectors that apply the template by themselves, any one sufficing. */
+  readonly match: readonly PromptTemplateSelector[]
   /** The roster revision this draft opened at, which fences its save. */
   readonly revision: number | undefined
   /** Whether anything has been edited since the draft opened. */

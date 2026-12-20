@@ -1,10 +1,11 @@
 /**
- * The per-session prompt-preset switcher, beside the mode chip and drawn as
+ * The per-session prompt-template switcher, beside the mode chip and drawn as
  * that chip is.
  *
- * It offers a live choice rather than a label: the system prompt is re-rendered
- * every step, so a switch reaches the model on the next turn and rewrites
- * nothing the task has already sent. The copy says exactly that.
+ * It shows the stack of templates the task runs and offers temporary toggles
+ * of this task only: the system prompt is re-rendered every step, so a toggle
+ * reaches the model on the next turn and rewrites nothing the task has already
+ * sent. The copy says exactly that.
  */
 
 import { useEffect, useState } from 'react'
@@ -15,7 +16,7 @@ import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: pulls the ui-conversation SlotMap merge (the header actions).
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type {} from '@deepseek-ai/dsh-prompt-presets/types'
+import type { PromptTemplateStack, PromptTemplateToggleState } from '@deepseek-ai/dsh-prompt-presets/types'
 import type { PromptPresetSeatState } from './seat-store.ts'
 import css from './PromptPresetSeat.module.css'
 
@@ -30,8 +31,12 @@ export interface PromptPresetSeatInjected {
   }
   /** Read the roster the menu offers. */
   load: () => Promise<void>
-  /** Switch this session's preset; `''` runs none. */
+  /** Make this session run exactly one template; `''` runs none. */
   select: (id: string) => Promise<void>
+  /** Turn one template on or off in this session only, or hand it back to the model. */
+  toggle: (id: string, state: PromptTemplateToggleState) => Promise<void>
+  /** Drop this session's hand-made toggles. */
+  reset: () => Promise<void>
   /** Clear the last refusal once its banner has run. */
   clearError: () => void
   /**
@@ -53,36 +58,60 @@ export type PromptPresetSeatProps =
   & PropsLocale<'settings.promptPreset'>
   & InjectFace<PromptPresetSeatInjected>
 
+/** Menu row ids that are not template ids: a template id never starts with `:`. */
+const ROW_NONE = ':none'
+const ROW_RESET = ':reset'
+
+/** The stack a session row carries, read from its projection; an earlier build's single selection reads as a stack of one. */
+function stackOf(values: {
+  readonly promptTemplates?: PromptTemplateStack | undefined
+  readonly promptPreset?: string | null | undefined
+} | undefined): PromptTemplateStack {
+  if (values?.promptTemplates !== undefined) return values.promptTemplates
+  const single = values?.promptPreset
+  return { active: typeof single === 'string' && single !== '' ? [single] : [], manual: null }
+}
+
 /**
- * Render this session's prompt-preset control.
+ * Render this session's prompt-template control.
  * @param props - composed slot props.
- * @returns the control, or null while this deployment stores no presets.
+ * @returns the control, or null while this deployment stores no templates.
  */
 export function PromptPresetSeat({
-  sessionId, useSessions, usePromptPresetSeat, load, select, clearError, variant, t,
+  sessionId, useSessions, usePromptPresetSeat, load, select, toggle, reset, clearError, variant, t,
 }: PromptPresetSeatProps) {
   const [open, setOpen] = useState(false)
   const state = usePromptPresetSeat(value => value)
-  const selected = useSessions((sessions) => {
-    const value = sessionId === undefined
-      ? undefined
-      : sessions.byId[sessionId]?.projectionValues?.promptPreset
-    return typeof value === 'string' ? value : ''
-  })
+  const values = useSessions(sessions => sessionId === undefined
+    ? undefined
+    : sessions.byId[sessionId]?.projectionValues)
+  const { active, manual } = stackOf(values)
 
   useEffect(() => { void load() }, [load])
 
   if (state.status === 'unavailable' || state.options.length === 0) return null
 
-  const current = state.options.find(option => option.id === selected)
-  const label = current?.name ?? t('seat.none')
+  const names = active.map(id => state.options.find(option => option.id === id)?.name ?? id)
+  const [first] = names
+  const label = first === undefined
+    ? t('seat.none')
+    : names.length === 1 ? first : t('seat.stack', { first, more: String(names.length - 1) })
+  const toggled = manual !== null && (manual.only || manual.on.length > 0 || manual.off.length > 0)
   // Name over summary, as the agent-preset menu beside it lists its presets.
-  const item = (name: string, description: string) => (
+  const item = (name: string, description: string, mark?: string) => (
     <span className={css.item}>
-      <span className={css.itemName}>{name}</span>
+      <span className={css.itemHead}>
+        <span className={css.itemName}>{name}</span>
+        {mark === undefined ? null : <span className={css.itemMark}>{mark}</span>}
+      </span>
       <span className={css.itemDesc}>{description}</span>
     </span>
   )
+  const markOf = (id: string, enabled: boolean): string | undefined => {
+    if (manual?.on.includes(id) === true) return t('seat.markOn')
+    if (manual?.off.includes(id) === true) return t('seat.markOff')
+    return enabled ? undefined : t('seat.markDisabled')
+  }
 
   return (
     <>
@@ -97,7 +126,7 @@ export function PromptPresetSeat({
             className={variant === 'header' ? `${css.seat} ${css.header}` : css.seat}
             aria-haspopup="menu"
             aria-expanded={open}
-            aria-label={`${t('seat.label')}: ${label}`}
+            aria-label={`${t('seat.label')}: ${names.length === 0 ? t('seat.none') : names.join(', ')}`}
             title={t('seat.hint')}
             disabled={state.switching}
             onClick={() => { setOpen(value => !value) }}
@@ -107,18 +136,27 @@ export function PromptPresetSeat({
             <IconChevronDownOutlineRegular size={variant === 'header' ? 12 : 14} className={css.chevron} />
           </button>
         )}
-        selectedId={selected}
+        selectedIds={active}
         items={[
-          { id: '', label: item(t('seat.none'), t('seat.noneHint')) },
+          { type: 'label' as const, id: ':heading', text: t('seat.heading') },
           ...state.options.map(option => ({
             id: option.id,
-            label: item(option.name, option.description ?? t('noDescription')),
+            disabled: !option.enabled && !active.includes(option.id),
+            label: item(option.name, option.description ?? t('noDescription'), markOf(option.id, option.enabled)),
           })),
+          { type: 'separator' as const, id: ':separator' },
+          { id: ROW_RESET, disabled: !toggled, label: item(t('seat.reset'), t('seat.resetHint')) },
+          { id: ROW_NONE, label: item(t('seat.none'), t('seat.noneHint')) },
         ]}
         footer={[{ type: 'label' as const, id: 'note', text: t('seat.appliesNextTurn') }]}
         onSelect={(id) => {
-          setOpen(false)
-          void select(id)
+          if (id === ROW_NONE || id === ROW_RESET) {
+            setOpen(false)
+            void (id === ROW_NONE ? select('') : reset())
+            return
+          }
+          // The menu stays open, so several templates can be switched in one visit.
+          void toggle(id, active.includes(id) ? 'off' : 'on')
         }}
         onClose={() => { setOpen(false) }}
       />

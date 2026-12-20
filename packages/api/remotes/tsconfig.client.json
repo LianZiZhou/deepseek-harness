@@ -71,6 +71,9 @@
       "path": "../../preset/prompt-presets"
     },
     {
+      "path": "../../llm/model-catalog-models-dev"
+    },
+    {
       "path": "../../workspace/capability-library"
     },
     {

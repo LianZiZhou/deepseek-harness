@@ -275,6 +275,10 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'capabilityLibrary/setProjectOverride': 'owner-only', // owner Skill and MCP server switches
   'capabilityLibrary/trustProjectMcp': 'owner-only', // owner trusts project MCP commands to run on the Host
   'capabilityLibrary/updateSkills': 'owner-only', // owner pulls Skill checkouts on the Host
+  'modelCatalog/hierarchy': 'owner-only', // owner model catalog, read by the template editor
+  'modelCatalog/lookup': 'owner-only', // owner model catalog, read by the template editor
+  'modelCatalog/refresh': 'owner-only', // starts an outbound models.dev download on the owner's Host
+  'modelCatalog/status': 'owner-only', // owner model catalog, read by the template editor
   'permissionPresets/catalog': 'owner-only', // owner permission presets
   'permissionPresets/set': 'owner-only', // owner switches the sandbox and approval preset; a viewer may not call it at any tier
   'llm/discoverModels': 'owner-only', // owner discovers models

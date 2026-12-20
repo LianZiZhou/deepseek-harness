@@ -14,13 +14,17 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
+  PromptPresetInput,
   PromptPresetPreviewSection,
   PromptPresetRow,
+  PromptPresetStackItem,
   PromptPresetWarning,
   PromptRule,
   PromptRuleKind,
+  PromptTemplateSelector,
 } from '@deepseek-ai/dsh-prompt-presets/types'
 import type { PromptPresetScope } from '@deepseek-ai/dsh-prompt-presets/types'
+import { matchBlocker } from './match-model.ts'
 import {
   autoSelectBlocker, draftAutoSelect, draftBlocker, emptyRule, idBlocker, mintRuleKey, wireAutoSelect, wireRules,
   type Blocker, type PresetDraft,
@@ -57,7 +61,15 @@ export interface PreviewState {
   baselinePrompt: string
   /** What the candidate could not do exactly as written. */
   warnings: readonly PromptPresetWarning[]
+  /** Template ids the preview applied, in application order; the draft's id among them. */
+  templates: readonly string[]
 }
+
+/**
+ * What the preview applies: the draft over the templates the previewed task
+ * already runs, in the global order, or the draft alone.
+ */
+export type PreviewScope = 'stack' | 'alone'
 
 /** Everything the settings section renders. */
 export interface PromptPresetSectionState {
@@ -72,6 +84,10 @@ export interface PromptPresetSectionState {
   defaultId: string
   /** Whether a roster write is in flight. */
   busy: boolean
+  /** Roster revision of the latest read, which fences a reorder. */
+  revision: number | undefined
+  /** What the preview applies the draft with. */
+  previewScope: PreviewScope
   selectedId: string | null
   draft: PresetDraft | null
   saving: boolean
@@ -95,6 +111,7 @@ const EMPTY_PREVIEW: PreviewState = {
   prompt: '',
   baselinePrompt: '',
   warnings: [],
+  templates: [],
 }
 
 const INITIAL: PromptPresetSectionState = {
@@ -105,6 +122,8 @@ const INITIAL: PromptPresetSectionState = {
   protectedSections: [],
   defaultId: '',
   busy: false,
+  revision: undefined,
+  previewScope: 'stack',
   selectedId: null,
   draft: null,
   saving: false,
@@ -139,6 +158,8 @@ export class PromptPresetSectionController {
   private previewGeneration = 0
   /** The session the preview is drawn against, when one is open. */
   private previewSession: SessionId | undefined
+  /** Template ids that session runs, from its projection. */
+  private previewActive: readonly string[] = []
 
   constructor(
     private readonly ctx: ClientContext,
@@ -158,11 +179,24 @@ export class PromptPresetSectionController {
   /**
    * Point the preview at one session, or at none.
    * @param sessionId - the session to preview against.
+   * @param active - the template ids that session runs, in order.
    */
-  setPreviewSession(sessionId: SessionId | undefined): void {
-    if (this.previewSession === sessionId) return
+  setPreviewSession(sessionId: SessionId | undefined, active: readonly string[] = []): void {
+    const moved = this.previewSession !== sessionId
+    if (!moved && active.join('\n') === this.previewActive.join('\n')) return
     this.previewSession = sessionId
-    this.set({ preview: EMPTY_PREVIEW })
+    this.previewActive = active
+    if (moved) this.set({ preview: EMPTY_PREVIEW })
+    if (this.store.getSnapshot().previewScope === 'stack' || moved) this.schedulePreview({ immediate: true })
+  }
+
+  /**
+   * Preview the draft over the task's other templates, or alone.
+   * @param previewScope - what the preview applies the draft with.
+   */
+  setPreviewScope(previewScope: PreviewScope): void {
+    if (this.store.getSnapshot().previewScope === previewScope) return
+    this.set({ previewScope })
     this.schedulePreview({ immediate: true })
   }
 
@@ -213,6 +247,7 @@ export class PromptPresetSectionController {
       protectedSections: roster.protectedSections,
       rows: roster.presets,
       defaultId: roster.default,
+      revision: roster.revision,
     })
   }
 
@@ -264,6 +299,8 @@ export class PromptPresetSectionController {
         description: row.description ?? '',
         rules: row.rules.map(rule => ({ key: mintRuleKey(), rule })),
         ...draftAutoSelect(row.autoSelect),
+        exclusive: row.exclusive,
+        match: row.match ?? [],
         revision: undefined,
         dirty: false,
       },
@@ -341,6 +378,22 @@ export class PromptPresetSectionController {
   }
 
   /**
+   * Make the open template run alone when it applies, or stack with others.
+   * @param exclusive - whether it runs alone.
+   */
+  setExclusive(exclusive: boolean): void {
+    this.patchDraft({ exclusive })
+  }
+
+  /**
+   * Replace the open template's match selectors.
+   * @param match - the selectors, any one of which applies the template.
+   */
+  setMatch(match: readonly PromptTemplateSelector[]): void {
+    this.patchDraft({ match }, false)
+  }
+
+  /**
    * Append one rule of the chosen kind.
    * @param kind - the rule kind to add.
    */
@@ -413,20 +466,17 @@ export class PromptPresetSectionController {
     const draft = state.draft
     if (draft === null || !draft.dirty || state.saving) return
     if (draftBlocker(draft, state.preview.baseline.map(section => section.name), state.protectedSections) !== undefined) return
-    if (autoSelectBlocker(draft) !== undefined) return
+    if (autoSelectBlocker(draft) !== undefined || matchBlocker(draft.match) !== undefined) return
     this.set({ saving: true, saveError: null })
     const autoSelect = wireAutoSelect(draft)
-    // The editor does not edit the stack fields yet; an update replaces the whole document, so send the stored ones back.
+    // An update replaces the whole document; the card writes `enabled` and the list writes `order`, so send the stored ones back.
     const row = state.rows.find(entry => entry.promptPreset === draft.id)
     const result = await this.ctx.remote.promptPresets.update(
       draft.id,
       {
-        ...row === undefined ? {} : {
-          enabled: row.enabled,
-          order: row.order,
-          exclusive: row.exclusive,
-          ...row.match === undefined ? {} : { match: row.match },
-        },
+        ...row === undefined ? {} : { enabled: row.enabled, order: row.order },
+        exclusive: draft.exclusive,
+        ...draft.match.length === 0 ? {} : { match: draft.match },
         name: draft.name,
         ...draft.description === '' ? {} : { description: draft.description },
         // Sent as written: `draftBlocker` above refuses a save while any
@@ -548,6 +598,55 @@ export class PromptPresetSectionController {
     this.rosterChanged()
   }
 
+  /**
+   * Turn one template on or off for every task, written at once.
+   * @param id - the template to switch.
+   * @param enabled - whether it can apply.
+   * @returns when the write and the re-read have settled.
+   */
+  async setEnabled(id: string, enabled: boolean): Promise<void> {
+    const state = this.store.getSnapshot()
+    const row = state.rows.find(entry => entry.promptPreset === id)
+    if (row === undefined || state.busy || row.enabled === enabled) return
+    this.set({ busy: true, error: null })
+    const result = await this.ctx.remote.promptPresets.update(id, { ...rowInput(row), enabled }, state.revision)
+    this.set({ busy: false, ...result.ok ? {} : { error: result.error.message } })
+    if (!result.ok) return
+    await this.load()
+    this.rosterChanged()
+    if (this.store.getSnapshot().previewScope === 'stack') this.schedulePreview({ immediate: true })
+  }
+
+  /**
+   * Move one template to a new position in the global order, written at once.
+   * The list shows the new order while the write runs; a refused write
+   * re-reads the stored order.
+   * @param id - the template to move.
+   * @param to - its index in the new order.
+   * @returns when the write and the re-read have settled.
+   */
+  async move(id: string, to: number): Promise<void> {
+    const state = this.store.getSnapshot()
+    const from = state.rows.findIndex(row => row.promptPreset === id)
+    if (from < 0 || state.busy) return
+    const target = Math.max(0, Math.min(to, state.rows.length - 1))
+    if (target === from) return
+    const rows = [...state.rows]
+    const [moved] = rows.splice(from, 1)
+    rows.splice(target, 0, moved as PromptPresetRow)
+    this.set({ busy: true, error: null, rows: rows.map((row, order) => ({ ...row, order })) })
+    const result = await this.ctx.remote.promptPresets.reorder(rows.map(row => row.promptPreset), state.revision)
+    this.set({ busy: false })
+    await this.load()
+    if (!result.ok) {
+      // After the re-read, which clears the page's failure on success.
+      this.set({ error: result.error.message })
+      return
+    }
+    this.rosterChanged()
+    if (this.store.getSnapshot().previewScope === 'stack') this.schedulePreview({ immediate: true })
+  }
+
   /** Redraw the preview now, ignoring the debounce. */
   refreshPreview(): void {
     this.schedulePreview({ immediate: true })
@@ -577,10 +676,9 @@ export class PromptPresetSectionController {
     this.setPreview({ status: 'loading', error: null })
     // The draft as it stands, not the stored preset, so an unsaved edit is what
     // the person sees.
-    const result = await this.ctx.remote.promptPresets.preview(
-      session,
-      { name: draft.name, rules: wireRules(draft) },
-    )
+    const state = this.store.getSnapshot()
+    const stack = previewStack(draft, state.rows, state.previewScope === 'stack' ? this.previewActive : [])
+    const result = await this.ctx.remote.promptPresets.previewStack(session, stack)
     if (generation !== this.previewGeneration) return
     if (!result.ok) {
       this.setPreview({ status: 'error', error: result.error.message })
@@ -595,6 +693,7 @@ export class PromptPresetSectionController {
       baseline: result.value.baselineSections,
       baselinePrompt: result.value.baselinePrompt,
       warnings: result.value.warnings,
+      templates: stack.map(item => item.promptPreset),
     })
   }
 
@@ -603,4 +702,49 @@ export class PromptPresetSectionController {
     if (this.previewTimer !== undefined) clearTimeout(this.previewTimer)
     this.previewTimer = undefined
   }
+}
+
+/**
+ * The writable document of a stored row, for a write that changes one field.
+ * @param row - the roster row.
+ * @returns the document the row was stored from.
+ */
+export function rowInput(row: PromptPresetRow): PromptPresetInput {
+  return {
+    name: row.name,
+    ...row.description === undefined ? {} : { description: row.description },
+    rules: row.rules,
+    ...row.autoSelect === undefined ? {} : { autoSelect: row.autoSelect },
+    enabled: row.enabled,
+    order: row.order,
+    exclusive: row.exclusive,
+    ...row.match === undefined ? {} : { match: row.match },
+  }
+}
+
+/**
+ * The stack a preview applies: the draft at its own position among the
+ * enabled templates the task runs, ordered as the Host orders them; the first
+ * exclusive template among them, when there is one, applies alone.
+ * @param draft - the open draft, which stands in for its stored row.
+ * @param rows - the roster, in global order.
+ * @param active - template ids the previewed task runs; empty previews the draft alone.
+ * @returns the stack items in application order.
+ */
+export function previewStack(
+  draft: PresetDraft,
+  rows: readonly PromptPresetRow[],
+  active: readonly string[],
+): PromptPresetStackItem[] {
+  const draftItem: PromptPresetStackItem = {
+    promptPreset: draft.id,
+    document: { name: draft.name, rules: wireRules(draft), exclusive: draft.exclusive },
+  }
+  const ids = new Set([...active, draft.id])
+  const items = rows
+    .filter(row => ids.has(row.promptPreset) && (row.promptPreset === draft.id || row.enabled))
+    .map(row => row.promptPreset === draft.id ? draftItem : { promptPreset: row.promptPreset, document: rowInput(row) })
+  if (!items.includes(draftItem)) items.push(draftItem)
+  const exclusive = items.find(item => item.document.exclusive === true)
+  return exclusive === undefined ? items : [exclusive]
 }

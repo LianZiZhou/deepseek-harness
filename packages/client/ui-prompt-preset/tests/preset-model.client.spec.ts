@@ -16,6 +16,8 @@ function draft(...rules: PromptRule[]): PresetDraft {
     rules: rules.map((rule): DraftRule => ({ key: mintRuleKey(), rule })),
     autoModels: '',
     autoScopes: ['main', 'subagent'],
+    exclusive: false,
+    match: [],
     revision: undefined,
     dirty: true,
   }

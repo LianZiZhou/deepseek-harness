@@ -66,7 +66,7 @@ function bench(refuse?: Refusal) {
       ? refused('default')
       : { ok: true as const, value: undefined }),
     select: () => Promise.resolve({ ok: true as const, value: null }),
-    preview: () => Promise.resolve(refuse === 'preview'
+    previewStack: () => Promise.resolve(refuse === 'preview'
       ? refused('preview')
       : {
         ok: true as const,

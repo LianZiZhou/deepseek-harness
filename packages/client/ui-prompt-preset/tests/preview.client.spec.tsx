@@ -20,9 +20,10 @@ const preview: PromptPresetPreviewProps['preview'] = {
   sections: [first, { name: 'empty', text: '' }, edited, added],
   baselinePrompt: '<literal> {{model}}\n\nremoved body\n\n界🙂 old שלום  \r\n',
   prompt: '<literal> {{model}}\n\n界🙂 new שלום  \r\n\n\nnew',
+  templates: ['draft'],
 }
 function pane(data = preview) {
-  return <PromptPresetPreview hasSession onRefresh={vi.fn()} t={t} preview={data} />
+  return <PromptPresetPreview hasSession onRefresh={vi.fn()} scope="stack" onScope={vi.fn()} draftId="draft" names={{}} t={t} preview={data} />
 }
 function click(name: string | RegExp) { fireEvent.click(screen.getByRole('button', { name })) }
 function highlight() { fireEvent.click(screen.getByRole('checkbox', { name: 'preview.highlightChanges' })) }

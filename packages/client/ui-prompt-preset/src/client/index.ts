@@ -1,7 +1,8 @@
 /**
  * Prompt-preset surface plugin, browser half — two surfaces over one roster:
- * a settings section that edits rule stacks with a live preview, and a
- * switcher in the task header beside the mode chip.
+ * a settings section that orders templates, edits their rule stacks and
+ * model selectors, and previews the stack they form, and a switcher in the
+ * task header beside the mode chip with temporary per-task toggles.
  *
  * The switcher is a live control rather than a label, which is what separates
  * it from the agent-preset surfaces: a task's composition is fixed once it
@@ -28,6 +29,7 @@ import type { PromptPresetSeatInjected } from './PromptPresetSeat.tsx'
 import { PromptPresetSectionController } from './section-store.ts'
 import { PromptPresetRosterReader, PromptPresetSeatController } from './seat-store.ts'
 import { PromptPresetModelCatalogController } from './model-catalog-store.ts'
+import { PromptPresetModelsDevController } from './models-dev-store.ts'
 import { de, en, es, fr, ja, pt, ru, zh, type PromptPresetKey } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -42,14 +44,15 @@ export const PROMPT_PRESET_SETTINGS_NS = 'prompt-presets'
 
 export type { PromptPresetSectionInjected, PromptPresetSectionProps } from './PromptPresetSection.tsx'
 export type { PromptPresetSeatInjected, PromptPresetSeatProps } from './PromptPresetSeat.tsx'
-export type { PromptPresetSectionState, PreviewState, CreateDraft } from './section-store.ts'
+export type { PromptPresetSectionState, PreviewState, PreviewScope, CreateDraft } from './section-store.ts'
+export type { ModelsDevState } from './models-dev-store.ts'
 export type { PromptPresetSeatState, PresetOption } from './seat-store.ts'
 export type { ModelCatalogState } from './model-catalog-store.ts'
 export type { Blocker, DraftRule, PresetDraft } from './preset-model.ts'
 
 /** Required services (cordis fiber inject). */
 export const inject = [
-  'slots', 'sessions', 'locale', 'remote', 'remote.promptPresets', 'remote.models',
+  'slots', 'sessions', 'locale', 'remote', 'remote.promptPresets', 'remote.models', 'remote.modelCatalog',
 ]
 
 /**
@@ -67,6 +70,8 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => () => { section.dispose() }, 'ui-prompt-preset: preview debounce')
   const catalog = new PromptPresetModelCatalogController(ctx)
   ctx.effect(() => () => { catalog.dispose() }, 'ui-prompt-preset: model catalog')
+  const modelsDev = new PromptPresetModelsDevController(ctx)
+  ctx.effect(() => () => { modelsDev.dispose() }, 'ui-prompt-preset: models.dev catalog')
 
   const seatFor = (scope: ClientContext, binding: SessionBinding): PromptPresetSeatController => {
     let seat = seats.get(binding)
@@ -98,25 +103,41 @@ export function apply(ctx: ClientContext): void {
       ctx.remote.$on('prompt-preset/changed', () => { refresh() }),
       ctx.on('connection/reset', () => {
         catalog.reset()
+        modelsDev.reset()
         refresh()
       }),
       ctx.remote.$on('llm/adapters-updated', () => { catalog.invalidate() }),
+      ctx.remote.$on('model-catalog/updated', () => { modelsDev.invalidate() }),
     ]
     return () => { for (const dispose of disposers) dispose() }
   }, 'ui-prompt-preset: roster refresh')
 
   // The session the preview runs against: the one the main view is showing,
   // because which sections exist depends on that task's own composition.
-  const previewSession = (scope: ClientContext): SessionId | undefined => {
-    const summary = Object.values(scope.sessions.list.getSnapshot().byId)
-      .find(session => (session.retainedBy.mainView ?? 0) > 0)
-    return summary?.id
+  const previewSummary = (scope: ClientContext) => Object.values(scope.sessions.list.getSnapshot().byId)
+    .find(session => (session.retainedBy.mainView ?? 0) > 0)
+  const previewSession = (scope: ClientContext): SessionId | undefined => previewSummary(scope)?.id
+  const retarget = (scope: ClientContext): void => {
+    const summary = previewSummary(scope)
+    section.setPreviewSession(summary?.id, summary?.projectionValues?.promptTemplates?.active ?? [])
   }
 
   const sectionInjected = (): PromptPresetSectionInjected => ({
-    hooks: { promptPresetSection: section.store, promptPresetModelCatalog: catalog.store },
+    hooks: {
+      promptPresetSection: section.store,
+      promptPresetModelCatalog: catalog.store,
+      promptPresetModelsDev: modelsDev.store,
+      locale: ctx.locale,
+    },
     ensureModelCatalog: () => { catalog.ensure() },
     refreshModelCatalog: () => { void catalog.refresh() },
+    ensureModelsDev: () => { modelsDev.ensure() },
+    refreshModelsDev: () => { void modelsDev.refresh() },
+    setEnabled: (id, enabled) => section.setEnabled(id, enabled),
+    move: (id, to) => section.move(id, to),
+    setExclusive: (exclusive) => { section.setExclusive(exclusive) },
+    setMatch: (match) => { section.setMatch(match) },
+    setPreviewScope: (scope) => { section.setPreviewScope(scope) },
     load: () => section.load(),
     select: (id: string) => { section.select(id) },
     confirmSwitch: () => { section.confirmSwitch() },
@@ -159,9 +180,9 @@ export function apply(ctx: ClientContext): void {
     // The preview follows whichever task the main view shows, so the section
     // answers about the composition the person is looking at.
     scope.effect(() => scope.sessions.list.subscribe(() => {
-      section.setPreviewSession(previewSession(scope))
+      retarget(scope)
     }), 'ui-prompt-preset: preview target')
-    section.setPreviewSession(previewSession(scope))
+    retarget(scope)
 
     // One inert controller behind every unbound render, so a header that has
     // no task yet still has a store to read and allocates nothing per frame.
@@ -175,6 +196,8 @@ export function apply(ctx: ClientContext): void {
           hooks: { promptPresetSeat: seat.store },
           load: () => seat.load(),
           select: (id: string) => seat.select(id),
+          toggle: (id, state) => seat.toggle(id, state),
+          reset: () => seat.reset(),
           clearError: () => { seat.clearError() },
           variant,
         }

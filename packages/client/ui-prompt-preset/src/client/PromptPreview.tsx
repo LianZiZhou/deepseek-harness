@@ -6,14 +6,14 @@
  * Markdown, which would swallow the `{{…}}` groups and fences a prompt carries.
  */
 
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import {
   Button, Checkbox, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconRefreshOutlineRegular,
   IconWarningOutlineRegular, Modal, Pill, Tag, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PromptPresetPreviewSection, PromptPresetWarningCode } from '@deepseek-ai/dsh-prompt-presets/types'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { PreviewState } from './section-store.ts'
+import type { PreviewScope, PreviewState } from './section-store.ts'
 import type { PromptPresetKey } from './locales.ts'
 import { PreviewText, promptSource, sectionExcerpt } from './PreviewText.tsx'
 import css from './PromptPreview.module.css'
@@ -59,6 +59,14 @@ export interface PromptPresetPreviewProps {
   hasSession: boolean
   /** Redraw now, ignoring the debounce. */
   onRefresh: () => void
+  /** What the preview applies the draft with. */
+  scope: PreviewScope
+  /** Preview the draft over the task's other presets, or alone. */
+  onScope: (scope: PreviewScope) => void
+  /** The draft's preset id, whose own warnings need no preset name. */
+  draftId: string
+  /** Display names by preset id, for attributing sections and warnings. */
+  names: Readonly<Record<string, string>>
   /** Localized copy. */
   t: TranslateNS<'settings.promptPreset'>
 }
@@ -93,9 +101,16 @@ function sectionRows(preview: Pick<PreviewState, 'sections' | 'baseline'>): Row[
   return rows.concat(removed)
 }
 
-function SectionTags({ row, t, changes }: { row: Row; t: PromptPresetPreviewProps['t']; changes: boolean }) {
+function SectionTags({ row, t, changes, source }: {
+  row: Row
+  t: PromptPresetPreviewProps['t']
+  changes: boolean
+  /** The name of the preset whose rule created the section, when several presets applied. */
+  source: string | undefined
+}) {
   return <>
     {changes && row.change !== undefined && <Tag tone={CHANGE_TONE[row.change]}>{t(`preview.tag.${row.change}`)}</Tag>}
+    {source !== undefined && row.change !== 'removed' && <Tag tone="outline">{t('preview.fromTemplate', { name: source })}</Tag>}
     {row.section.protectedSection === true && <Tag tone="quiet">{t('preview.tag.protected')}</Tag>}
   </>
 }
@@ -117,7 +132,7 @@ function PromptText({ preview, highlight }: { preview: PreviewState; highlight: 
  * @param props - the Host's answer, the session state, and localized copy.
  * @returns the pane.
  */
-export function PromptPresetPreview({ preview, hasSession, onRefresh, t }: PromptPresetPreviewProps) {
+export function PromptPresetPreview({ preview, hasSession, onRefresh, scope, onScope, draftId, names, t }: PromptPresetPreviewProps) {
   const [view, setView] = useState<'sections' | 'prompt'>('sections')
   const [layout, setLayout] = useState<'text' | 'grouped'>('text')
   const [highlight, setHighlight] = useState(false)
@@ -128,6 +143,13 @@ export function PromptPresetPreview({ preview, hasSession, onRefresh, t }: Promp
   const detail = rows.find(row => row.section.name === selected)
   if (selected !== null && detail === undefined) setSelected(null)
   const groups = highlight ? rows : rows.filter(row => row.change !== 'removed')
+  const stacked = preview.templates.length > 1
+  const withStack = useCallback(() => { onScope('stack') }, [onScope])
+  const alone = useCallback(() => { onScope('alone') }, [onScope])
+  const sourceOf = (row: Row): string | undefined => {
+    const template = row.section.fromTemplate
+    return stacked && template !== undefined ? names[template] ?? template : undefined
+  }
   function toggle(name: string) {
     setExpanded((previous) => {
       const next = new Set(previous)
@@ -167,18 +189,33 @@ export function PromptPresetPreview({ preview, hasSession, onRefresh, t }: Promp
         </span>
       </header>
 
+      <div className={css.controls} role="group" aria-label={t('preview.heading')}>
+        <Pill active={scope === 'stack'} aria-pressed={scope === 'stack'} onClick={withStack}>
+          {t('preview.withStack')}
+        </Pill>
+        <Pill active={scope === 'alone'} aria-pressed={scope === 'alone'} onClick={alone}>
+          {t('preview.alone')}
+        </Pill>
+      </div>
+
       {preview.warnings.length > 0 && (
         <ul className={css.warnings}>
-          {preview.warnings.map((warning, index) => (
-            <li className={css.warning} role="alert" key={`${warning.code}-${String(index)}`}>
-              <IconWarningOutlineRegular size={14} className={css.warningIcon} />
-              {t(warningKey(warning.code), {
-                position: String((warning.rule ?? 0) + 1),
-                section: warning.section ?? '',
-                detail: warning.detail ?? '',
-              })}
-            </li>
-          ))}
+          {preview.warnings.map((warning, index) => {
+            const text = t(warningKey(warning.code), {
+              position: String((warning.rule ?? 0) + 1),
+              section: warning.section ?? '',
+              detail: warning.detail ?? '',
+            })
+            const template = warning.template
+            return (
+              <li className={css.warning} role="alert" key={`${warning.code}-${String(index)}`}>
+                <IconWarningOutlineRegular size={14} className={css.warningIcon} />
+                {template === undefined || template === draftId
+                  ? text
+                  : t('preview.inTemplate', { template: names[template] ?? template, warning: text })}
+              </li>
+            )
+          })}
         </ul>
       )}
 
@@ -222,7 +259,7 @@ export function PromptPresetPreview({ preview, hasSession, onRefresh, t }: Promp
                   <span className={css.summary}>
                     <span className={css.sectionHead}>
                       <code className={css.sectionName} dir="auto">{section.name}</code>
-                      <SectionTags row={row} t={t} changes={list || highlight} />
+                      <SectionTags row={row} t={t} changes={list || highlight} source={sourceOf(row)} />
                     </span>
                     {list && <span className={css.oneLine} dir="auto" aria-hidden="true">{sectionExcerpt(section)}</span>}
                   </span>
@@ -240,7 +277,7 @@ export function PromptPresetPreview({ preview, hasSession, onRefresh, t }: Promp
         backdropBlur={false} onClose={() => { setSelected(null) }}>
         <div className={css.controls}>
           <Checkbox checked={highlight} onChange={setHighlight} label={t('preview.highlightChanges')} />
-          <SectionTags row={detail} t={t} changes />
+          <SectionTags row={detail} t={t} changes source={sourceOf(detail)} />
         </div>
         <SectionText row={detail} highlight={highlight} />
       </Modal>}

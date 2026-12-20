@@ -11,7 +11,7 @@ const ROSTER: PromptPresetRoster = {
   presets: [
     { promptPreset: 'shout', name: 'Shout', rules: [], source: 'user', isDefault: false, enabled: true, order: 0, exclusive: false },
     { promptPreset: 'terse', name: 'Terse', description: 'Short answers.', rules: [], source: 'user', isDefault: false, enabled: true, order: 0, exclusive: false },
-    { promptPreset: 'blank', name: 'Blank', description: '', rules: [], source: 'user', isDefault: false, enabled: true, order: 0, exclusive: false },
+    { promptPreset: 'blank', name: 'Blank', description: '', rules: [], source: 'user', isDefault: false, enabled: false, order: 0, exclusive: false },
   ],
   default: '',
   revision: 1,
@@ -37,6 +37,16 @@ function bench(options: { unavailable?: boolean; refuse?: boolean } = {}) {
         ? { ok: false as const, error: new RemoteError('gateway/internal', 'offline', {}) }
         : { ok: true as const, value: id })
     },
+    toggle: (_session: unknown, id: string, state: string) => {
+      calls.push(`toggle:${id}:${state}`)
+      return Promise.resolve(options.refuse === true
+        ? { ok: false as const, error: new RemoteError('prompt-preset/invalid', 'disabled', { promptPreset: id, reason: 'disabled' }) }
+        : { ok: true as const, value: { active: [id], manual: { on: [id], off: [], only: false } } })
+    },
+    resetToggles: () => {
+      calls.push('resetToggles')
+      return Promise.resolve({ ok: true as const, value: { active: [], manual: { on: [], off: [], only: false } } })
+    },
   }
   const remote = new TestRemote(ctx, {})
   ctx.provide('remote.promptPresets', promptPresets as never)
@@ -52,9 +62,9 @@ describe('the switcher controller', () => {
     // A summary rides along only when the preset has one to show.
     expect(seat.store.getSnapshot()).toMatchObject({ status: 'ready' })
     expect(seat.store.getSnapshot().options).toEqual([
-      { id: 'shout', name: 'Shout' },
-      { id: 'terse', name: 'Terse', description: 'Short answers.' },
-      { id: 'blank', name: 'Blank' },
+      { id: 'shout', name: 'Shout', enabled: true },
+      { id: 'terse', name: 'Terse', description: 'Short answers.', enabled: true },
+      { id: 'blank', name: 'Blank', enabled: false },
     ])
   })
 
@@ -128,5 +138,25 @@ describe('the switcher controller', () => {
     const second = seat.select('shout')
     await Promise.all([first, second])
     expect(calls).toEqual(['select:shout'])
+  })
+
+  it('writes per-task toggles and a reset straight through', async () => {
+    const { ctx, calls } = bench()
+    const seat = new PromptPresetSeatController(ctx, () => SESSION)
+    await seat.toggle('shout', 'on')
+    await seat.toggle('terse', 'off')
+    await seat.reset()
+    expect(calls).toEqual(['toggle:shout:on', 'toggle:terse:off', 'resetToggles'])
+  })
+
+  it('surfaces a refused toggle, and writes nothing without a task', async () => {
+    const refused = bench({ refuse: true })
+    const seat = new PromptPresetSeatController(refused.ctx, () => SESSION)
+    await seat.toggle('blank', 'on')
+    expect(seat.store.getSnapshot()).toMatchObject({ switching: false, error: 'disabled' })
+
+    const idle = bench()
+    await new PromptPresetSeatController(idle.ctx, () => undefined).reset()
+    expect(idle.calls).toEqual([])
   })
 })
