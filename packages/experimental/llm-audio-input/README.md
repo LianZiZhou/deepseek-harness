@@ -34,6 +34,8 @@ Switch on **Audio input** in Plugin Manager. With the default configuration, eve
     routes: [openai]
 ```
 
+Attach audio by dropping, picking, or pasting the file into the composer; Desktop uploads files with an `audio/` MIME type as attachments instead of citing their paths. An `@path` reference that names an audio file is text only, so the model receives no audio for it.
+
 ### Configuration
 
 | Field | Default | Meaning |

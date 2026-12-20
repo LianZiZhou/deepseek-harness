@@ -651,6 +651,15 @@ export function isImageMediaType(value: string): boolean {
   return (IMAGE_MEDIA_TYPES as readonly string[]).includes(value)
 }
 
+/**
+ * Whether a browser-declared MIME names audio, which Desktop uploads as a file draft instead of citing its path.
+ * @param value - the browser's declared MIME type.
+ * @returns whether the file is audio.
+ */
+export function isAudioMediaType(value: string): boolean {
+  return value.startsWith('audio/')
+}
+
 function revokePreview(url: string): void {
   if (url.startsWith('blob:')) URL.revokeObjectURL(url)
 }
