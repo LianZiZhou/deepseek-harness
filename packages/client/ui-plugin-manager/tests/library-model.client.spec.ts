@@ -3,7 +3,7 @@ import {
   filterItems, groupByProject, groupBySource, invertSelection, itemKey, projectOverride, selectAll, selectedItems,
   sourceIdentity, toggleItems,
 } from '../src/client/library-model.ts'
-import { item } from './library-fixture.ts'
+import { item } from './library-fixture.client.ts'
 
 const anthropic = { kind: 'git', root: '/home/u/skills-repo', url: 'https://github.com/acme/skills.git' } as const
 

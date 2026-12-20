@@ -1,7 +1,6 @@
 /**
- * Detail pane of the Skills and MCP servers library in the Installed Plugins workspace: one row per Skill or MCP
- * server, listed together, by origin, or by role in a project, with a filter, select mode, and bulk switches,
- * project overrides, and Skill removal.
+ * One kind's list on the Library page: one row per Skill or MCP server, listed together, by origin, or by role in a
+ * project, with a filter, select mode, and bulk switches, project overrides, and Skill removal.
  */
 import { useCallback, useEffect, useId, useMemo, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type {
@@ -15,7 +14,7 @@ import {
   IconEllipsisOutlineRegular, Input, Menu, Modal, SegmentedControl, Switch, Tag, Tooltip,
   type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   filterItems, groupByProject, groupBySource, invertSelection, itemKey, projectOverride, selectAll, selectedItems,
   toggleItems, type LibraryGroup, type LibraryItemKey, type LibraryView,
@@ -25,32 +24,27 @@ import { ProjectServers, RemoveServerDialog, ServerDialog, type ServerDialogStat
 import css from './LibraryDetail.module.css'
 import pageCss from './PluginManagerPage.module.css'
 
-/** Detail props: the section detail owner props, the library dictionary, and the library face. */
-export type LibraryDetailProps = PropsRuntime<'plugins.section.detail'>
-  & PropsLocale<'capabilityLibrary'>
+/** List props: the kind the list shows, the library dictionary, and the library face. */
+export type LibraryDetailProps = PropsLocale<'capabilityLibrary'>
   & InjectFace<LibraryFace>
+  & { readonly kind: CapabilityKind }
 
 type Translate = LibraryDetailProps['t']
-
-/** Library entry ids of the section, one per item kind. */
-export const LIBRARY_ENTRY_KINDS: readonly CapabilityKind[] = ['skill', 'mcp']
 
 const SKELETON_ROWS = 4
 
 /**
- * Render the library of the kind the selected section entry names.
- * @param props - the active entry id, the dictionary, and the library face.
- * @returns the library page, or null for an unknown entry.
+ * Render the library list of one kind, reading the listing on first display.
+ * @param props - the kind, the dictionary, and the library face.
+ * @returns the list with its controls; a new kind starts with fresh local dialogs.
  */
 export function LibraryDetail(props: LibraryDetailProps): ReactNode {
-  const kind = LIBRARY_ENTRY_KINDS.find(entry => entry === props.entryId)
   const { ensure } = props
   useEffect(() => { ensure() }, [ensure])
-  if (kind === undefined) return null
-  return <LibraryPage key={kind} kind={kind} {...props} />
+  return <LibraryPage key={props.kind} {...props} />
 }
 
-function LibraryPage({ kind, ...props }: LibraryDetailProps & { readonly kind: CapabilityKind }): ReactNode {
+function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
   const { t, setSelected: setSelectedOf, setGlobal, setOverride, setProject, setView, setFilter, setSelecting, removeSkills } = props
   const library = props.useLibrary(state => state)
   const prefs = props.usePreferences(state => state)
@@ -203,10 +197,10 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps & { readonly kind: C
   return (
     <section className={css.page} data-capability-library={kind} aria-busy={library.busy || undefined}>
       <header className={css.head}>
-        <h3 className={css.title}>
+        <h2 className={css.title}>
           {t(kind === 'skill' ? 'entry.skill' : 'entry.mcp')}
           {library.status === 'ready' ? <span className={css.count}>{items.length}</span> : null}
-        </h3>
+        </h2>
         <p className={css.description}>{t(kind === 'skill' ? 'description.skill' : 'description.mcp')}</p>
         {kind === 'skill' && library.status === 'ready'
           ? (

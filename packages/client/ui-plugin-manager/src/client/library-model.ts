@@ -10,6 +10,9 @@ import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 /** How the library lists the items of one kind. */
 export type LibraryView = 'all' | 'source' | 'project'
 
+/** Item kinds the library lists, in rail order. */
+export const LIBRARY_ENTRY_KINDS: readonly CapabilityKind[] = ['skill', 'mcp']
+
 /** Stable identity of one item across listings: its kind and name. */
 export type LibraryItemKey = `${CapabilityKind}:${string}`
 

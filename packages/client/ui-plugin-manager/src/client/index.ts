@@ -4,7 +4,8 @@
  * disables, and removes the bundles of the Host's profile through the
  * `pluginManager` Remote and switches their rows in the profile's user layer.
  * A plugin that carries its own configuration renders it on this page through
- * the slots the page declares (`slot-contract.ts`).
+ * the slots the page declares (`slot-contract.ts`). The **Library** entry
+ * beside it opens the Skills and MCP servers library (`library-panel.ts`).
  */
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -37,7 +38,7 @@ import { configLedgerSource } from './config-ledger.ts'
 import { tabLedgerSource } from './tab-ledger.ts'
 import { createSectionLedger, type PluginSectionRegistry } from './section-ledger.ts'
 import { PluginManagerController } from './manager-store.ts'
-import { installLibrary } from './library-section.ts'
+import { installLibrary } from './library-panel.ts'
 import type { LibraryLocaleKey } from './library-locales.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type PluginManagerLocaleKey } from './locales.ts'
 import { createNavigationStore, MINE_SIDEBAR_WIDTH_STORAGE_KEY } from './navigation-store.ts'
@@ -91,6 +92,7 @@ export type { LibraryLocaleKey } from './library-locales.ts'
 export type {
   LibraryFace, LibraryPreferences, LibrarySelection, LibraryState,
 } from './library-store.ts'
+export type { LibraryPage, LibraryPageId, LibraryPanelFace, LibrarySettingsPage } from './library-pages.ts'
 export type { ContributedSection, PluginSectionRegistry, PluginSectionsFace } from './section-ledger.ts'
 export type {
   ConfigPageForm, PluginActivationOwnerProps, PluginAddActionsProps, PluginTabInstall, PluginTabProps, PluginTabUpdate,
@@ -104,7 +106,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Plugin manager tab copy. */
     'pluginManager': PluginManagerLocaleKey
-    /** Skills and MCP servers library copy. */
+    /** Library panel copy: its rail and the Skills and MCP servers lists. */
     'capabilityLibrary': LibraryLocaleKey
   }
 }
@@ -139,7 +141,7 @@ export function apply(ctx: ClientContext): void {
   ctx.provide('pluginChanges', { bundle: packageName => controller.observeChanges(packageName) })
   const sectionLedger = createSectionLedger()
   ctx.provide('pluginSections', sectionLedger.registry)
-  installLibrary(ctx, sectionLedger.registry)
+  installLibrary(ctx)
   // The page is a global panel: it belongs to the profile, not to a Session,
   // and the sidebar's entry selects it. What is installed and switched on is
   // the page's own; a plugin's configuration arrives through the slots the

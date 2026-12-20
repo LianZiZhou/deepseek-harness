@@ -9,7 +9,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { createLibraryPreferences, LibraryController } from '../src/client/library-store.ts'
-import { item } from './library-fixture.ts'
+import { item } from './library-fixture.client.ts'
 
 type Refused = { ok: false; error: { code: string; message: string } }
 type Answer<T> = { ok: true; value: T } | Refused

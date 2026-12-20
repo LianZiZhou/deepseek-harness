@@ -1,8 +1,11 @@
-/** Copy of the Skills and MCP servers library in the Plugins workspace (`capabilityLibrary` namespace). */
+/** Copy of the Library panel: its rail and the Skills and MCP servers lists (`capabilityLibrary` namespace). */
 
 /** Simplified Chinese dictionary and key source of truth. */
 export const libraryZh = {
-  'section': '技能与 MCP',
+  'panel': '资源库',
+  'rail.label': '资源库分类',
+  'rail.capabilities': '技能与 MCP',
+  'rail.presets': '模板与套件',
   'entry.skill': '技能',
   'entry.mcp': 'MCP 服务器',
   'description.skill': '智能体可以加载的技能。可以对所有项目统一开关，也可以在某个项目中单独设置',
@@ -151,7 +154,10 @@ export type LibraryLocaleKey = keyof typeof libraryZh
 
 /** English dictionary. */
 export const libraryEn = {
-  'section': 'Skills and MCP',
+  'panel': 'Library',
+  'rail.label': 'Library sections',
+  'rail.capabilities': 'Skills and MCP',
+  'rail.presets': 'Templates and kits',
   'entry.skill': 'Skills',
   'entry.mcp': 'MCP servers',
   'description.skill': 'Skills the agent can load. Turn them on or off for every project, or set them for one project.',
@@ -297,7 +303,10 @@ export const libraryEn = {
 
 /** Japanese dictionary. */
 export const libraryJa = {
-  'section': 'スキルと MCP',
+  'panel': 'ライブラリ',
+  'rail.label': 'ライブラリの分類',
+  'rail.capabilities': 'スキルと MCP',
+  'rail.presets': 'テンプレートとキット',
   'entry.skill': 'スキル',
   'entry.mcp': 'MCP サーバー',
   'description.skill': 'エージェントが読み込めるスキルです。すべてのプロジェクトでオン・オフを切り替えるか、プロジェクトごとに設定できます。',
@@ -443,7 +452,10 @@ export const libraryJa = {
 
 /** Spanish dictionary. */
 export const libraryEs = {
-  'section': 'Habilidades y MCP',
+  'panel': 'Biblioteca',
+  'rail.label': 'Secciones de la biblioteca',
+  'rail.capabilities': 'Habilidades y MCP',
+  'rail.presets': 'Plantillas y kits',
   'entry.skill': 'Habilidades',
   'entry.mcp': 'Servidores MCP',
   'description.skill': 'Habilidades que el agente puede cargar. Actívalas o desactívalas para todos los proyectos, o configúralas para uno.',
@@ -589,7 +601,10 @@ export const libraryEs = {
 
 /** French dictionary. */
 export const libraryFr = {
-  'section': 'Compétences et MCP',
+  'panel': 'Bibliothèque',
+  'rail.label': 'Sections de la bibliothèque',
+  'rail.capabilities': 'Compétences et MCP',
+  'rail.presets': 'Modèles et kits',
   'entry.skill': 'Compétences',
   'entry.mcp': 'Serveurs MCP',
   'description.skill': 'Compétences que l’agent peut charger. Activez-les ou désactivez-les pour tous les projets, ou réglez-les pour un projet.',
@@ -735,7 +750,10 @@ export const libraryFr = {
 
 /** German dictionary. */
 export const libraryDe = {
-  'section': 'Skills und MCP',
+  'panel': 'Bibliothek',
+  'rail.label': 'Bereiche der Bibliothek',
+  'rail.capabilities': 'Skills und MCP',
+  'rail.presets': 'Vorlagen und Kits',
   'entry.skill': 'Skills',
   'entry.mcp': 'MCP-Server',
   'description.skill': 'Skills, die der Agent laden kann. Für alle Projekte ein- oder ausschalten oder für ein Projekt festlegen.',
@@ -881,7 +899,10 @@ export const libraryDe = {
 
 /** Russian dictionary. */
 export const libraryRu = {
-  'section': 'Навыки и MCP',
+  'panel': 'Библиотека',
+  'rail.label': 'Разделы библиотеки',
+  'rail.capabilities': 'Навыки и MCP',
+  'rail.presets': 'Шаблоны и наборы',
   'entry.skill': 'Навыки',
   'entry.mcp': 'Серверы MCP',
   'description.skill': 'Навыки, которые может загружать агент. Включайте и выключайте их для всех проектов или настраивайте для одного проекта.',
@@ -1027,7 +1048,10 @@ export const libraryRu = {
 
 /** Portuguese dictionary. */
 export const libraryPt = {
-  'section': 'Skills e MCP',
+  'panel': 'Biblioteca',
+  'rail.label': 'Seções da biblioteca',
+  'rail.capabilities': 'Skills e MCP',
+  'rail.presets': 'Modelos e kits',
   'entry.skill': 'Skills',
   'entry.mcp': 'Servidores MCP',
   'description.skill': 'Skills que o agente pode carregar. Ative ou desative para todos os projetos, ou defina para um projeto.',

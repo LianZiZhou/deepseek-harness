@@ -1,0 +1,66 @@
+/**
+ * The Library panel: its entry in the sidebar panel row and its main page over the `capabilityLibrary` Remote, with
+ * the Skills and MCP servers lists and the settings pages of prompt templates and scenario kits.
+ */
+import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
+import {
+  libraryDe, libraryEn, libraryEs, libraryFr, libraryJa, libraryPt, libraryRu, libraryZh,
+} from './library-locales.ts'
+import { LibraryPanel } from './LibraryPanel.tsx'
+import { LibraryPanelIcon } from './LibraryPanelIcon.tsx'
+import { librarySettingsPagesSource, type LibraryPageId, type LibraryPanelFace } from './library-pages.ts'
+import { createLibraryPreferences, LibraryController } from './library-store.ts'
+
+/** Dictionary namespace of the library. */
+export const LIBRARY_NS = 'capabilityLibrary'
+/** The id shared by the sidebar panel entry and the main page it opens. */
+export const LIBRARY_PANEL_ID = 'library' as MainPanelId
+/** Panel row position: after Plugins (0) and before Automations (10). */
+const LIBRARY_PANEL_ORDER = 5
+/** Local storage name of the library's view preferences. */
+const PREFERENCES_STORAGE_KEY = 'dsh-plugin-manager-capability-library'
+/** Local storage name of the page the rail selected last. */
+const PAGE_STORAGE_KEY = 'dsh-capability-library-page'
+
+/**
+ * Register the library dictionaries, and while the Host serves the `capabilityLibrary` Remote and the Workspace list
+ * exists, the Library entry of the sidebar panel row and the page it opens.
+ * @param ctx - the browser plugin context.
+ */
+export function installLibrary(ctx: ClientContext): void {
+  ctx.effect(() => ctx.locale.register(LIBRARY_NS, {
+    zh: libraryZh, en: libraryEn, ja: libraryJa, es: libraryEs, fr: libraryFr, de: libraryDe, ru: libraryRu, pt: libraryPt,
+  }), 'ui-plugin-manager: library dictionaries')
+  const t = ctx.locale.bind(LIBRARY_NS)
+  ctx.inject(['remote.capabilityLibrary', 'workspaces', 'remoteAccess', 'slots'], (scope) => {
+    const controller = new LibraryController(scope, createLibraryPreferences(PREFERENCES_STORAGE_KEY))
+    scope.effect(() => () => { controller.dispose() }, 'ui-plugin-manager: library controller')
+    const library = controller.face(scope.workspaces.list)
+    const page = createSnapshotStore<LibraryPageId>('skill', { persist: { name: PAGE_STORAGE_KEY } })
+    const face: LibraryPanelFace = {
+      ...library,
+      hooks: { ...library.hooks, page, settingsPages: librarySettingsPagesSource(scope) },
+      openPage: (next) => { page.set(next) },
+    }
+    scope.on('connection/reset', () => { face.reload() })
+    scope.remoteAccess.whenAccess('capabilityLibrary/list', function* () {
+      yield scope.slots.inject('main', () => scope.slots.register({
+        name: 'main',
+        key: LIBRARY_PANEL_ID,
+        locale: LIBRARY_NS,
+        inject: () => face,
+      }, LibraryPanel))
+      yield scope.slots.inject('sidebar.panellist', () => scope.slots.register({
+        name: 'sidebar.panellist',
+        id: LIBRARY_PANEL_ID,
+        order: LIBRARY_PANEL_ORDER,
+        label: () => t('panel'),
+        locale: LIBRARY_NS,
+      }, LibraryPanelIcon))
+    })
+  })
+}
