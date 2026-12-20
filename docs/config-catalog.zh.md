@@ -1205,14 +1205,16 @@ export interface Config {
   agentInstructionsUpdatedText: Volatile<string>
   /** Send the catalog of available skills. */
   skillCatalogEnabled: Volatile<boolean>
-  /** Template for the first skill catalog; `{{skills}}` is one line per skill. */
+  /** Template for the first skill catalog; `{{skills}}` lists described skills, then other names. */
   skillCatalogCatalogText: Volatile<string>
-  /** Template for the first skill catalog after incomplete discovery; `{{skills}}` is one line per confirmed skill. */
+  /** Template for the first skill catalog after incomplete discovery; `{{skills}}` lists described confirmed skills, then other names. */
   skillCatalogCatalogPartialText: Volatile<string>
-  /** Template for a changed skill catalog; `{{skills}}` is one line per skill. */
+  /** Template for a changed skill catalog; `{{skills}}` lists described skills, then other names. */
   skillCatalogChangedText: Volatile<string>
-  /** Template for a changed skill catalog after incomplete discovery; `{{skills}}` is one line per confirmed skill. */
+  /** Template for a changed skill catalog after incomplete discovery; `{{skills}}` lists described confirmed skills, then other names. */
   skillCatalogChangedPartialText: Volatile<string>
+  /** Template for a change notice that lists added, changed, and removed skills; `{{changes}}` is that list. */
+  skillCatalogDeltaText: Volatile<string>
   /** Send the tmux pane snapshot. */
   tmuxContextEnabled: Volatile<boolean>
   /** Template for the tmux location reading; its variables are the tmux session, window, and pane fields. */
@@ -6580,6 +6582,15 @@ export interface Config {
    * the capability library excludes from a Session's set.
    */
   excludedSkills?: string[]
+  /**
+   * Share of the step model's context window that the descriptions of one full catalog or change notice may use,
+   * greater than 0 and at most 1. Every name is listed whatever the budget.
+   */
+  catalogBudgetRatio?: number
+  /** Ceiling, in estimated tokens, of the description budget; also the budget when the model reports no window. */
+  catalogBudgetMaxTokens?: number
+  /** Days of recorded `skill` calls that rank which descriptions a budgeted catalog keeps. */
+  usageWindowDays?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-skill -->

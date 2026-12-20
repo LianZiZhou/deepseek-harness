@@ -311,12 +311,12 @@ describe('checkout instructions and skills through real Loader composition', () 
     expect(instructions[1]).toContain('Updated instructions from: AGENTS.md\n')
     expect(instructions[1]).toContain('Remote checkout instructions.')
     expect(instructions[1]).not.toContain('User-global instructions from the DSH host.')
-    // The replacement catalog lists the host's skills and none installed on this machine.
+    // The change notice brings in the host's skills and removes the one installed on this machine.
     const catalog = contextTexts(switched!, 'skill-catalog').at(-1)
-    expect(catalog).toContain('This complete catalog replaces every earlier available-skills list in this session')
+    expect(catalog).toContain('Apply these changes to the latest available-skills list in this session')
     expect(catalog).toContain('- `shared-skill`: Remote project skill')
     expect(catalog).toContain('- `home-skill`: Installed in the build host home')
-    expect(catalog).not.toContain('installed-skill')
+    expect(catalog).toMatch(/^Removed, no longer available: .*`installed-skill`/m)
     expect(messageText(loaded!)).toContain(`Base directory for this skill: ${join(remote, '.agents/skills/shared-skill')}\n`)
     // The working-directory line follows the selection.
     expect(contextTexts(switched!, 'runtime-context').at(-1)).toContain(`Current working directory: ${JSON.stringify(remote)}.`)

@@ -38,7 +38,7 @@ kind: "package-reference"
 | `planModeNotice` | 来自 `plan-mode` 的消息 | 可以 | `entered`、`left` |
 | `repeatToolReminder` | 来自 `repeat-tool-reminder` 的消息 | 可以 | `first`、`repeated` |
 | `agentInstructions` | 来自 `agent-instructions` 的消息 | 可以 | `loaded`、`trimmed`、`replaced`、`cleared`、`updated` |
-| `skillCatalog` | 来自 `skill-catalog` 的消息 | 可以 | `catalog`、`catalogPartial`、`changed`、`changedPartial` |
+| `skillCatalog` | 来自 `skill-catalog` 的消息 | 可以 | `catalog`、`catalogPartial`、`changed`、`changedPartial`、`delta` |
 | `tmuxContext` | 来自 `tmux-context` 的消息 | 可以 | 一种 |
 | `workingDirectory` | 段落 `working-directory:current` | 不可以；该段落是必需的 | 一种 |
 | `sandboxPolicy` | 段落 `sandbox:policy` | 可以 | `readOnly`、`workspaceWrite`、`workspaceWriteRoots`、`fullAccess` |
