@@ -127,6 +127,11 @@ Settings writes persist through ConfigEditor with revision checks; Loader update
 
 `env` values, `headers` values, `command`, `args`, `cwd`, and `url` accept `${credential:REF}` templates. The manager passes raw strings to mcp-client with template expansion enabled; configuration remains readable to management surfaces, so keep secret values in the credentials provider. Missing values put that instance in `waiting-credentials`; referenced credential updates retry resolution or replace its connection when the resolved values change. Diagnostics and tool failures replace every resolved value with `[redacted]`. See [runtime templates and credentials](../mcp-client/README.md#runtime-templates-and-credentials) for provider requirements and replacement ordering.
 
+<a id="server-form-model"></a>
+### Server form model
+
+`@deepseek-ai/dsh-mcp-manager/server-form` is the editable draft of one entry for forms that add or edit servers: `emptyDraft()`, `draftFromEntry()` and `entryFromDraft()` convert between a draft and an entry, `validateDraft()` reports the draft's problems against the names other servers hold, and `credentialRef()`, `entryRefs()`, and `ownedRefs()` name the `${credential:MCP_<NAME>_<FIELD>}` references a draft's secrets use. The module is pure and browser-safe, so a Client bundle inlines it; the [capability library](../../workspace/capability-library/README.md#configured-mcp-servers) and the experimental Connectors tab both use it.
+
 ### Registering a server from a plugin
 
 A plugin that integrates an MCP service registers its server instead of writing configuration:
@@ -200,6 +205,7 @@ This section explains the design decisions and points at the code; the observabl
 | [`src/index.ts`](src/index.ts) | The service: schema, validation, registrations, reconcile, restart, probe, watch, status registry |
 | [`src/entry.ts`](src/entry.ts) | The fields of one entry and the schema that the service and the server row share |
 | [`src/server-row.ts`](src/server-row.ts) | The server row plugin (`./server`): one row registers one server |
+| [`src/server-form.ts`](src/server-form.ts) | The editable draft of one entry, its conversions, validation, and credential references (`./server-form`) |
 | [`src/types.ts`](src/types.ts) | The status union, list view, and the `mcp-manager/status` event declaration (`./types`) |
 
 ### Lifecycle notes

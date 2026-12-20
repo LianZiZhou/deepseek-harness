@@ -131,6 +131,10 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/dsh-error': ['HarnessError'],
   // The Remote plugin uses the injected credential service; its key helper follows that peer.
   '@deepseek-ai/dsh-credentials': ['credentialKey'],
+  // The Connectors tab's Host half converts drafts for the injected MCP manager; the form model follows that peer.
+  '@deepseek-ai/dsh-mcp-manager/server-form': [
+    'credentialRef', 'draftFromEntry', 'emptyDraft', 'entryFromDraft', 'entryRefs', 'holdsExpression', 'ownedRefs', 'validateDraft',
+  ],
   // The two login issuers share the directory's display fields and requested browser hints.
   '@deepseek-ai/dsh-device-hub/identity': ['newDeviceId', 'readBrowserDeviceDetails', 'BROWSER_DEVICE_HINTS'],
   // `instanceof` checks need the translator's own class instance.

@@ -30,8 +30,11 @@
   en: a9fcfad86fefe514
   zh: 1c90475bfcf8cf34
 /deepseek-ai-dsh-capability-library/use-this-package/mcp-library-wide-switches:
-  en: 8248d190ea3669ad
-  zh: 52f2ff2dfb1593e7
+  en: 2560802a3a424c44
+  zh: ca1efdad8008ffe9
+/deepseek-ai-dsh-capability-library/use-this-package/configured-mcp-servers:
+  en: 4b939a9848f1bdfb
+  zh: 10b2c334f4216114
 /deepseek-ai-dsh-capability-library/use-this-package/what-changes-for-a-session:
   en: e007421eebedf1c8
   zh: a59508a19f35ae3a
@@ -39,8 +42,8 @@
   en: 19f6b21e0f90eb41
   zh: e64938f1c4263bf9
 /deepseek-ai-dsh-capability-library/use-this-package/service-api:
-  en: d3faaf2b3a8c95f1
-  zh: 19ab239944f541aa
+  en: 55c99cfeb682a21d
+  zh: f24814d84df05541
 /deepseek-ai-dsh-capability-library/use-this-package/call-counts:
   en: 71bb866768ea6e3d
   zh: 9466efc3557636fc
@@ -48,8 +51,8 @@
   en: 42b15ac6321706aa
   zh: 6eb78656420aa552
 /deepseek-ai-dsh-capability-library/understand-the-implementation/source-map:
-  en: d9b5dcc9705c6abe
-  zh: e41d3300bbcfffbd
+  en: b27ca7e8a19637b3
+  zh: 4a3d0dc00a40a7bf
 /deepseek-ai-dsh-capability-library/understand-the-implementation/library-skill-discovery:
   en: a3e0af31cb76b5b5
   zh: 376735fa90490b10

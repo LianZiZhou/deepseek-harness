@@ -262,11 +262,14 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'mcpManager/restart': 'owner-only', // owner MCP server management
   'mcpManager/watch': 'owner-only', // owner MCP server management
   'capabilityLibrary/callCounts': 'owner-only', // owner Skill and MCP server switches
+  'capabilityLibrary/configuredMcp': 'owner-only', // owner MCP server entries, with commands and endpoints
   'capabilityLibrary/importProjectMcp': 'owner-only', // owner writes a project's .dsh/mcp.json
   'capabilityLibrary/list': 'owner-only', // owner Skill and MCP server switches
   'capabilityLibrary/projectMcp': 'owner-only', // owner project MCP definitions, with commands and endpoints
+  'capabilityLibrary/removeMcpServer': 'owner-only', // owner MCP server management
   'capabilityLibrary/removeSkills': 'owner-only', // owner Skill and MCP server switches
   'capabilityLibrary/revokeProjectMcp': 'owner-only', // owner project MCP trust
+  'capabilityLibrary/saveMcpServer': 'owner-only', // owner MCP server management
   'capabilityLibrary/setGlobalEnabled': 'owner-only', // owner Skill and MCP server switches
   'capabilityLibrary/setProjectOverride': 'owner-only', // owner Skill and MCP server switches
   'capabilityLibrary/trustProjectMcp': 'owner-only', // owner trusts project MCP commands to run on the Host

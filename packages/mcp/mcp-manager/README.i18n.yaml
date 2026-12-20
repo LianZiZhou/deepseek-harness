@@ -27,8 +27,11 @@
   en: 83b461b78fcfe43a
   zh: 9f8c48fe15c1a944
 /deepseek-ai-dsh-mcp-manager/use-this-package/managing-configured-servers:
-  en: 765209b5639c4be2
-  zh: 48211813d2d25afc
+  en: 46a26e958fabdb34
+  zh: 0d37ab08b6e25b06
+/deepseek-ai-dsh-mcp-manager/use-this-package/server-form-model:
+  en: d3651e905d387cd4
+  zh: 4e28ce11abcdee34
 /deepseek-ai-dsh-mcp-manager/use-this-package/registering-a-server-from-a-plugin:
   en: f39381880e3be29b
   zh: bbf72968e33cac3b
@@ -48,8 +51,8 @@
   en: 11d1977fbb442b49
   zh: e11948571f3a1266
 /deepseek-ai-dsh-mcp-manager/understand-the-implementation/source-map:
-  en: a3853c09381759f1
-  zh: f1674ac80026d90f
+  en: 40e1fb75a14848c9
+  zh: dc3d3bd5f015e57e
 /deepseek-ai-dsh-mcp-manager/understand-the-implementation/lifecycle-notes:
   en: ca31d0c252cc42ac
   zh: e9c4c537a6b10426

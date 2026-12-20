@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import type { FoundServer } from '../src/import/adapter.ts'
 import { candidateOf, directoriesAmong, readSources, type ImportReading } from '../src/import/index.ts'
-import { emptyDraft } from '../src/server-form.ts'
+import { emptyDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { ImportBlock } from '../src/types.ts'
 
 const HOME = resolve('/home/user')

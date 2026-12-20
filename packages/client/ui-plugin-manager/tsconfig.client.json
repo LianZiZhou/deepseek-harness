@@ -7,6 +7,9 @@
   },
   "references": [
     {
+      "path": "../../mcp/mcp-manager"
+    },
+    {
       "path": "../../util/text-search"
     },
     {

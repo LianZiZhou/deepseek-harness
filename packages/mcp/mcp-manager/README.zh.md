@@ -127,6 +127,11 @@ Settings 写入经 ConfigEditor 持久化并检查 revision；Loader 更新 vola
 
 `env` 值、`headers` 值、`command`、`args`、`cwd` 与 `url` 接受 `${credential:REF}` 模板。管理器将原始字符串传给 mcp-client 并启用模板展开；配置对管理界面保持可读，因此密钥值应保存在凭据提供方中。缺失值使实例进入 `waiting-credentials`；被引用凭据更新时重试解析，解析值变化时替换连接。诊断与工具失败会把每个已解析的值替换为 `[redacted]`。提供方要求与替换顺序见[运行时模板与凭据](../mcp-client/README.zh.md#runtime-templates-and-credentials)。
 
+<a id="server-form-model"></a>
+### 服务器表单模型
+
+`@deepseek-ai/dsh-mcp-manager/server-form` 是添加或编辑服务器的表单所用的单个条目可编辑草稿：`emptyDraft()`、`draftFromEntry()` 和 `entryFromDraft()` 在草稿和条目之间转换，`validateDraft()` 对照其他服务器占用的名称报告草稿的问题，`credentialRef()`、`entryRefs()` 和 `ownedRefs()` 给出草稿中密钥所用的 `${credential:MCP_<NAME>_<FIELD>}` 引用。该模块是纯函数且可在浏览器中运行，Client 打包时直接内联；[能力库](../../workspace/capability-library/README.zh.md#configured-mcp-servers)和实验性的连接器标签页都使用它。
+
 ### 从插件注册服务器
 
 接入某个 MCP 服务的插件注册自己的服务器，而不是写入配置：
@@ -200,6 +205,7 @@ export function apply(ctx: Context): void {
 | [`src/index.ts`](src/index.ts) | 服务本体：schema、校验、注册、对账、restart、probe、watch、状态注册表 |
 | [`src/entry.ts`](src/entry.ts) | 单个条目的字段，以及服务与服务器行共用的 schema |
 | [`src/server-row.ts`](src/server-row.ts) | 服务器行插件（`./server`）：一行注册一台服务器 |
+| [`src/server-form.ts`](src/server-form.ts) | 单个条目的可编辑草稿、其转换、校验与凭据引用（`./server-form`） |
 | [`src/types.ts`](src/types.ts) | 状态联合、列表视图与 `mcp-manager/status` 事件声明（`./types`） |
 
 ### 生命周期要点
