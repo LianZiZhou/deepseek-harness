@@ -576,6 +576,27 @@ export interface Config {
    * project MCP server that has no grant for its current definition. Without it, only the Remote grant trusts.
    */
   projectMcpTrustPrompt: boolean
+  /** The library's own Skill discovery for listings. */
+  skillDiscovery: SkillDiscoveryConfig
+}
+
+/**
+ * The library's own filesystem Skill discovery, which lists user, custom, and project Skills for management views in
+ * profiles whose Host Skill registry discovers none, such as Web profiles where agent presets own discovery.
+ */
+export interface SkillDiscoveryConfig {
+  /** Mount the discovery; disable it where the Host Skill registry already discovers filesystem Skills. */
+  enabled: boolean
+  /** Skill roots scanned after the project roots and before the user roots, as the presets' discovery scans them. */
+  customSkillDirs: string[]
+  /** A root of Skills that ship with DSH, listed as bundled. */
+  bundledSkillDir?: string
+  /** DSH home whose `skills` directory is scanned; defaults to `$DSH_HOME` or `~/.dsh`. */
+  dshHome?: string
+  /** Shared agent home whose `skills` directory is scanned; defaults to `$DSH_AGENTS_HOME` or `~/.agents`. */
+  agentsHome?: string
+  /** Watch the roots so a listing reflects added and deleted Skills without a restart. */
+  watch: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-capability-library -->

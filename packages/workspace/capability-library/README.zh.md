@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-每个 Host 在存储域设施旁挂载一次该能力库。Web 与 Desktop profile 将其作为 [`dsh-web-app`](../../bundle/web-app/README.zh.md) 的 `capability-library` 行挂载。挂载时它会读取可选的 [Workspace 注册表](../workspace/README.zh.md)、[Skill 注册表](../../skill/skill/README.zh.md)、[MCP 管理器](../../mcp/mcp-manager/README.zh.md)、[审批服务](../../interaction/user-approval/README.zh.md)、工具服务和 Agent 注册表；没有 Workspace 注册表时，每个会话只使用库级开关。
+每个 Host 在存储域设施旁挂载一次该能力库。Web 与 Desktop profile 将其作为 [`dsh-web-app`](../../bundle/web-app/README.zh.md) 的 `capability-library` 行挂载。挂载时它会读取可选的 [Workspace 注册表](../workspace/README.zh.md)、[Skill 注册表](../../skill/skill/README.zh.md)、[MCP 管理器](../../mcp/mcp-manager/README.zh.md)、[审批服务](../../interaction/user-approval/README.zh.md)、工具服务和 Agent 注册表；没有 Workspace 注册表时，每个会话只使用库级开关。挂载了 Skill 注册表时，能力库还会挂载自己的[文件系统 Skill 发现](#skill-discovery-for-listings)，因此在由 Agent 预设负责 Agent 发现的场景下，列表也包含用户、自定义和项目 Skill。
 
 ### 何时选用
 
@@ -40,6 +40,10 @@ kind: "package-reference"
     usageRetentionDays: 30
     projectMcpIdleMs: 600000
     projectMcpTrustPrompt: true
+    skillDiscovery:
+      enabled: true
+      customSkillDirs: []
+      watch: true
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -47,8 +51,18 @@ kind: "package-reference"
 | `usageRetentionDays` | `30` | DSH 主目录中保留每日调用次数的天数；能力库打开时删除更早的日期，调用次数请求最多汇总这么多天 |
 | `projectMcpIdleMs` | `600000` | 项目最后一个 Agent 结束后，其 MCP 服务器继续运行的毫秒数；`0` 表示立即停止 |
 | `projectMcpTrustPrompt` | `true` | 通过审批服务询问是否信任每个新增或已变更的项目 MCP 服务器；`false` 时只能通过 `trustProjectMcp` 方法授予信任 |
+| `skillDiscovery.enabled` | `true` | 为列表挂载能力库自己的文件系统 Skill 发现；若 Host 的 `skill-filesystem` 行已经发现 Skill，则关闭它 |
+| `skillDiscovery.customSkillDirs` | `[]` | 在项目根之后、用户根之前扫描的 Skill 根目录 |
+| `skillDiscovery.bundledSkillDir` | `$DSH_BUNDLED_SKILL_DIR` | 随 DSH 发布的 Skill 根目录，其中的 Skill 列为内置；Web profile 指向 `dsh-agent-preset` 的 Skill 目录 |
+| `skillDiscovery.dshHome` / `skillDiscovery.agentsHome` | `$DSH_HOME` 或 `~/.dsh` / `$DSH_AGENTS_HOME` 或 `~/.agents` | 扫描其 `skills` 目录的主目录 |
+| `skillDiscovery.watch` | `true` | 监视各根目录，使列表无需重启即可显示新增和删除的 Skill |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-capability-library)是所有可接受字段的完整来源。
+
+<a id="skill-discovery-for-listings"></a>
+### 列表使用的 Skill 发现
+
+在 Web 与 Desktop profile 中，每个 Agent 预设挂载自己的 [`skill-filesystem`](../../skill/skill-filesystem/README.zh.md)，Host 行被禁用，因此 Host Skill 注册表本身只报告运行时 Skill。为此能力库在自己的注册表作用域中再挂载一个名为 `capability-library` 的 `skill-filesystem` 提供方，列表读取注册表全局层与该作用域合并后的 Skill。它按预设扫描的根目录和优先级扫描：所列 Workspace 的 `<projectRoot>/.dsh/skills` 与 `<projectRoot>/.agents/skills`、`customSkillDirs`、`~/.dsh/skills`、`~/.agents/skills` 以及 `bundledSkillDir`。没有任何 Agent 的作用域链包含能力库的作用域，因此 Agent 目录仍只含其预设发现的 Skill，skill 工具也仍按每个会话的集合过滤这些目录。预设从 `skillDiscovery` 未列出的根目录添加的 Skill，只有在其名称被存储后才会出现，且 `present: false`。
 
 ### 层与优先级
 
@@ -101,7 +115,7 @@ kind: "package-reference"
 
 | 方法 | Remote | 作用 |
 |---|---|---|
-| `list({ workspaceId?, days? })` | 是 | 注册表为项目目录报告的每个 Skill、MCP 管理器中的每个服务器，以及仅存储设置中提及的每一项，附带来源、范围、`bundled`、`removable`、`present`、库级开关、各层覆盖、生效状态和调用次数 |
+| `list({ workspaceId?, days? })` | 是 | 注册表与能力库自身发现为项目目录报告的每个 Skill、MCP 管理器中的每个服务器，以及仅存储设置中提及的每一项，附带来源、范围、`bundled`、`removable`、`present`、库级开关、各层覆盖、生效状态和调用次数 |
 | `setGlobalEnabled({ items, enabled, applyNow? })` | 是 | 设置多个项的库级开关 |
 | `setProjectOverride({ workspaceId, items, value, layer, applyNow? })` | 是 | 在一个项目的 `private` 或 `shared` 层中为多个项写入 `on`、`off` 或 `inherit` |
 | `removeSkills({ names, workspaceId? })` | 是 | 删除用户安装的 Skill（列表标为 `removable` 的项）的目录并清除其库级开关；不存在、内置或被文件系统拒绝的 Skill 按名称报告 |
@@ -137,6 +151,10 @@ kind: "package-reference"
 | [`src/sources.ts`](src/sources.ts) | Skill 目录和 MCP 条目的来源推导 |
 | [`src/project-mcp.ts`](src/project-mcp.ts) | `.dsh/mcp.json` 读取、定义摘要、`.mcp.json` 转换以及项目服务器的管理器条目 |
 | [`src/locales.ts`](src/locales.ts) | 项目 MCP 信任询问的本地化文本 |
+
+### 能力库的 Skill 发现
+
+能力库在 Skill 注册表存在时，于自己创建的作用域内用 `ctx.plugin` 挂载 `skill-filesystem`，而不是重新实现根目录解析和 frontmatter 解析：注册表对该层照常执行合并、失效和缓存。读取时传入作用域键，只有能力库持有该键。再加一个 Host 行会注册到每个 Agent 都读取的全局层，从而改变 Agent 目录。
 
 ### 写入与会话集合
 

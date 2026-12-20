@@ -15,6 +15,7 @@ import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import { isSkillName, type SkillSummary } from '@deepseek-ai/dsh-skill'
+import * as skillFilesystem from '@deepseek-ai/dsh-skill-filesystem'
 import { SERVER_NAME_PATTERN } from '@deepseek-ai/dsh-mcp-client'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { Domain, KvTable } from '@deepseek-ai/dsh-storage-domain'
@@ -71,6 +72,28 @@ const DAY_MS = 86_400_000
 /** Skill discovery sources whose roots are user-writable directories this library may delete Skills from. */
 const WRITABLE_SKILL_SOURCES: ReadonlySet<string> = new Set(['user-dsh', 'user-agents', 'project-dsh', 'project-agents'])
 
+/** Provider name of the library's own Skill discovery in the Skill registry. */
+export const LIBRARY_SKILL_PROVIDER = 'capability-library'
+
+/**
+ * The library's own filesystem Skill discovery, which lists user, custom, and project Skills for management views in
+ * profiles whose Host Skill registry discovers none, such as Web profiles where agent presets own discovery.
+ */
+export interface SkillDiscoveryConfig {
+  /** Mount the discovery; disable it where the Host Skill registry already discovers filesystem Skills. */
+  enabled: boolean
+  /** Skill roots scanned after the project roots and before the user roots, as the presets' discovery scans them. */
+  customSkillDirs: string[]
+  /** A root of Skills that ship with DSH, listed as bundled. */
+  bundledSkillDir?: string
+  /** DSH home whose `skills` directory is scanned; defaults to `$DSH_HOME` or `~/.dsh`. */
+  dshHome?: string
+  /** Shared agent home whose `skills` directory is scanned; defaults to `$DSH_AGENTS_HOME` or `~/.agents`. */
+  agentsHome?: string
+  /** Watch the roots so a listing reflects added and deleted Skills without a restart. */
+  watch: boolean
+}
+
 /** Capability library configuration. */
 export interface Config {
   /** Days of daily call counts kept in the private layer; older days are deleted. */
@@ -82,6 +105,8 @@ export interface Config {
    * project MCP server that has no grant for its current definition. Without it, only the Remote grant trusts.
    */
   projectMcpTrustPrompt: boolean
+  /** The library's own Skill discovery for listings. */
+  skillDiscovery: SkillDiscoveryConfig
 }
 
 /** One project MCP server the library registered with the MCP manager. */
@@ -179,6 +204,14 @@ export default class CapabilityLibrary extends TypertRemoteService {
     usageRetentionDays: z.natural().min(1).default(30),
     projectMcpIdleMs: z.natural().max(2_147_483_647).default(600_000),
     projectMcpTrustPrompt: z.boolean().default(true),
+    skillDiscovery: z.object({
+      enabled: z.boolean().default(true),
+      customSkillDirs: z.array(z.string().min(1)).default([]),
+      bundledSkillDir: z.string().min(1),
+      dshHome: z.string().min(1),
+      agentsHome: z.string().min(1),
+      watch: z.boolean().default(true),
+    }),
   })
 
   static inject = ['storageDomain']
@@ -205,6 +238,8 @@ export default class CapabilityLibrary extends TypertRemoteService {
   private readonly asked = new Set<string>()
   /** Skill directories this service deleted that the Skill registry may still list until its next change. */
   private readonly removedDirectories = new Set<string>()
+  /** Registry scope of the library's own Skill discovery while it is mounted; no Agent's scope chain includes it. */
+  private discoveryScope: object | undefined
 
   /**
    * @param ctx - the owning plugin context.
@@ -254,6 +289,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     })
     this.ctx.on('tools/result', (exec) => { this.countCall(exec) })
     this.ctx.on('skills/change', () => { this.removedDirectories.clear() })
+    if (this.config.skillDiscovery.enabled) this.mountSkillDiscovery()
     for (const agent of this.liveAgents()) {
       await this.refreshMask(agent)
       await this.trackAgent(agent)
@@ -286,7 +322,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const projectRoot = workspace === undefined ? undefined : await findProjectRoot(workspace.path)
     const layers = await this.layersFor(workspace, projectRoot)
     const items = new Map<string, Omit<CapabilityItemView, 'globalEnabled' | 'overrides' | 'effective' | 'calls'>>()
-    for (const skill of await this.ctx.get('skills')?.list(workspace === undefined ? {} : { cwd: workspace.path }) ?? []) {
+    for (const skill of await this.listSkills(workspace)) {
       if (skill.resourceBase?.kind === 'directory' && this.removedDirectories.has(skill.resourceBase.path)) continue
       items.set(itemKey({ kind: 'skill', name: skill.name }), {
         kind: 'skill',
@@ -420,7 +456,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     assertRefs(names.map(name => ({ kind: 'skill', name })))
     const workspace = request.workspaceId === undefined ? undefined : this.requireWorkspace(request.workspaceId)
     return await this.write(async () => {
-      const skills = await this.ctx.get('skills')?.list(workspace === undefined ? {} : { cwd: workspace.path }) ?? []
+      const skills = await this.listSkills(workspace)
       const listed = new Map(skills.map(skill => [skill.name, skill]))
       const removed: string[] = []
       const failures: CapabilityRemoveFailure[] = []
@@ -586,6 +622,41 @@ export default class CapabilityLibrary extends TypertRemoteService {
       return { imported, skipped }
     })
     return result
+  }
+
+  /**
+   * Mount a filesystem Skill provider in a registry scope of the library's own while the Skill registry is present.
+   * Registrations of that scope form a layer that only reads naming the scope see, so Agents' catalogs keep the
+   * providers their presets mount.
+   */
+  private mountSkillDiscovery(): void {
+    const { customSkillDirs, bundledSkillDir, dshHome, agentsHome, watch } = this.config.skillDiscovery
+    this.ctx.inject(['skills'], (inner) => {
+      const key = {}
+      const scope = createScope(inner, key)
+      scope.ctx.plugin(skillFilesystem, {
+        providerName: LIBRARY_SKILL_PROVIDER,
+        includeDefaultRoots: true,
+        customSkillDirs,
+        watch,
+        ...bundledSkillDir === undefined ? {} : { bundledSkillDir },
+        ...dshHome === undefined ? {} : { dshHome },
+        ...agentsHome === undefined ? {} : { agentsHome },
+      })
+      this.discoveryScope = key
+      inner.effect(() => () => {
+        if (this.discoveryScope === key) this.discoveryScope = undefined
+      }, 'capabilityLibrary.skillDiscovery')
+    })
+  }
+
+  /** Skills as a Session in the Workspace's directory would discover them, with the library's own discovery. */
+  private async listSkills(workspace: Workspace | undefined): Promise<SkillSummary[]> {
+    const scope = this.discoveryScope
+    return await this.ctx.get('skills')?.list({
+      ...workspace === undefined ? {} : { cwd: workspace.path },
+      ...scope === undefined ? {} : { scope },
+    }) ?? []
   }
 
   private pin(session: Session): Promise<Pinned> {

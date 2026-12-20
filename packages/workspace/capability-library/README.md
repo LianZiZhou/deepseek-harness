@@ -25,7 +25,7 @@ The capability library decides which Skills and MCP servers each Session can use
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the library once per Host, beside the storage domain facility. The Web and Desktop profiles mount it as the `capability-library` row of [`dsh-web-app`](../../bundle/web-app/README.md). It reads the optional [Workspace registry](../workspace/README.md), [Skill registry](../../skill/skill/README.md), [MCP manager](../../mcp/mcp-manager/README.md), [approval service](../../interaction/user-approval/README.md), tool service, and Agent registry when they are mounted; without the Workspace registry every Session uses the library-wide switches alone.
+Mount the library once per Host, beside the storage domain facility. The Web and Desktop profiles mount it as the `capability-library` row of [`dsh-web-app`](../../bundle/web-app/README.md). It reads the optional [Workspace registry](../workspace/README.md), [Skill registry](../../skill/skill/README.md), [MCP manager](../../mcp/mcp-manager/README.md), [approval service](../../interaction/user-approval/README.md), tool service, and Agent registry when they are mounted; without the Workspace registry every Session uses the library-wide switches alone. While the Skill registry is mounted, the library also mounts its own [filesystem Skill discovery](#skill-discovery-for-listings), so listings include user, custom, and project Skills where agent presets own Agent discovery.
 
 ### When to choose it
 
@@ -40,6 +40,10 @@ Choose it when users switch Skills or MCP servers on and off globally or per pro
     usageRetentionDays: 30
     projectMcpIdleMs: 600000
     projectMcpTrustPrompt: true
+    skillDiscovery:
+      enabled: true
+      customSkillDirs: []
+      watch: true
 ```
 
 | Field | Default | Meaning |
@@ -47,8 +51,18 @@ Choose it when users switch Skills or MCP servers on and off globally or per pro
 | `usageRetentionDays` | `30` | Days of daily call counts kept in DSH home; older days are deleted when the library opens, and call-count requests may sum at most this many days |
 | `projectMcpIdleMs` | `600000` | Milliseconds a project's MCP servers keep running after the project's last Agent ends; `0` stops them at once |
 | `projectMcpTrustPrompt` | `true` | Ask through the approval service whether to trust each new or changed project MCP server; `false` leaves trust to the `trustProjectMcp` method |
+| `skillDiscovery.enabled` | `true` | Mount the library's own filesystem Skill discovery for listings; turn it off where a Host `skill-filesystem` row already discovers Skills |
+| `skillDiscovery.customSkillDirs` | `[]` | Skill roots scanned after the project roots and before the user roots |
+| `skillDiscovery.bundledSkillDir` | `$DSH_BUNDLED_SKILL_DIR` | Root of Skills that ship with DSH, listed as bundled; the Web profile names the Skills directory of `dsh-agent-preset` |
+| `skillDiscovery.dshHome` / `skillDiscovery.agentsHome` | `$DSH_HOME` or `~/.dsh` / `$DSH_AGENTS_HOME` or `~/.agents` | Homes whose `skills` directories are scanned |
+| `skillDiscovery.watch` | `true` | Watch the roots so a listing shows added and deleted Skills without a restart |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-capability-library) is the exhaustive source for every accepted field.
+
+<a id="skill-discovery-for-listings"></a>
+### Skill discovery for listings
+
+In the Web and Desktop profiles each agent preset mounts its own [`skill-filesystem`](../../skill/skill-filesystem/README.md) and the Host row is disabled, so the Host Skill registry alone reports only runtime Skills. The library therefore mounts one more `skill-filesystem` provider, named `capability-library`, in a registry scope of its own and lists Skills from the registry's global layer merged with that scope. It scans the roots and ranks that the presets scan: `<projectRoot>/.dsh/skills` and `<projectRoot>/.agents/skills` of the listed Workspace, `customSkillDirs`, `~/.dsh/skills`, `~/.agents/skills`, and `bundledSkillDir`. No Agent's scope chain includes the library's scope, so Agent catalogs keep exactly the Skills their presets discover, and the skill tool still filters those catalogs by each Session's set. A Skill a preset adds from a root that `skillDiscovery` does not name appears only after its name is stored, with `present: false`.
 
 ### Layers and precedence
 
@@ -101,7 +115,7 @@ A trusted server registers with the MCP manager under its name while the project
 
 | Method | Remote | Effect |
 |---|---|---|
-| `list({ workspaceId?, days? })` | yes | Every Skill the registry reports for the project's directory, every MCP manager server, and every item only stored settings name, with origin, scope, `bundled`, `removable`, `present`, library-wide switch, overrides by layer, effective state, and call counts |
+| `list({ workspaceId?, days? })` | yes | Every Skill the registry and the library's own discovery report for the project's directory, every MCP manager server, and every item only stored settings name, with origin, scope, `bundled`, `removable`, `present`, library-wide switch, overrides by layer, effective state, and call counts |
 | `setGlobalEnabled({ items, enabled, applyNow? })` | yes | Set the library-wide switch of several items |
 | `setProjectOverride({ workspaceId, items, value, layer, applyNow? })` | yes | Write `on`, `off`, or `inherit` for several items in the `private` or `shared` layer of one project |
 | `removeSkills({ names, workspaceId? })` | yes | Delete the directories of user-installed Skills, those the listing marks `removable`, and clear their library-wide switch; a missing, bundled, or refused Skill is reported per name |
@@ -137,6 +151,10 @@ A call is one execution of a `skill` tool that names a Skill, or of a tool in a 
 | [`src/sources.ts`](src/sources.ts) | Origin derivation for Skill directories and MCP entries |
 | [`src/project-mcp.ts`](src/project-mcp.ts) | `.dsh/mcp.json` reading, definition digests, `.mcp.json` conversion, and manager entries of project servers |
 | [`src/locales.ts`](src/locales.ts) | Localized text of the project MCP trust question |
+
+### Library Skill discovery
+
+The library mounts `skill-filesystem` with `ctx.plugin` inside a scope it creates while the Skill registry is present, instead of reimplementing root resolution and frontmatter parsing: the registry then applies its usual merge, invalidation, and cache to that layer. Reads pass the scope key, and only the library holds the key. A second Host row would register into the global layer that every Agent reads, which would change Agent catalogs.
 
 ### Writes and Session sets
 

@@ -20,6 +20,7 @@
     { "path": "../../mcp/mcp-manager" },
     { "path": "../../session/working-directory" },
     { "path": "../../skill/skill" },
+    { "path": "../../skill/skill-filesystem" },
     { "path": "../../storage/storage-domain" },
     { "path": "../../interaction/user-approval" },
     { "path": "../../typert/protocol" },
