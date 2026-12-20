@@ -569,6 +569,13 @@ export type Config = LocalConfig
 export interface Config {
   /** Days of daily call counts kept in the private layer; older days are deleted. */
   usageRetentionDays: number
+  /** Milliseconds a project's MCP servers keep running after the project's last Agent ends; `0` stops them at once. */
+  projectMcpIdleMs: number
+  /**
+   * Ask through the approval service, at the next step of a top-level Session in the project, whether to trust each
+   * project MCP server that has no grant for its current definition. Without it, only the Remote grant trusts.
+   */
+  projectMcpTrustPrompt: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-capability-library -->

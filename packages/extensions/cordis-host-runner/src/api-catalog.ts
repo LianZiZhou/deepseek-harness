@@ -657,6 +657,32 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'items with at least one call, sorted by descending count and then name.',
         throws: ['RemoteError `capability-library/invalid-days` when the day count is outside 1 to `usageRetentionDays`.'],
       },
+      {
+        signature: '@Remote(\'projectMcp\') async projectMcp(request: ProjectMcpRequest): Promise<ProjectMcpListValue>',
+        description: 'List one project\'s MCP servers from its `.dsh/mcp.json` with their trust and runtime state, and the servers of its `.mcp.json` that an import can add. Reading starts nothing.',
+        parameters: [{ name: 'request', description: 'the project.' }],
+        returns: 'the project\'s files and servers in file order.',
+        throws: ['RemoteError for an unknown Workspace or an invalid `.dsh/mcp.json`.'],
+      },
+      {
+        signature: '@Remote(\'trustProjectMcp\') async trustProjectMcp(request: ProjectMcpTrustRequest): Promise<void>',
+        description: 'Trust the reviewed definitions of servers of one project, then start those the project\'s active Sessions can use. A grant holds until the definition\'s digest changes or the grant is revoked.',
+        parameters: [{ name: 'request', description: 'the project and each server\'s reviewed digest.' }],
+        throws: ['RemoteError for an unknown Workspace, an invalid `.dsh/mcp.json`, a server it does not define, or a digest that no longer matches the file, before any write.'],
+      },
+      {
+        signature: '@Remote(\'revokeProjectMcp\') async revokeProjectMcp(request: ProjectMcpRevokeRequest): Promise<void>',
+        description: 'Withdraw trust from servers of one project and stop those that run. A later step of the project\'s Sessions asks about them again.',
+        parameters: [{ name: 'request', description: 'the project and server names.' }],
+        throws: ['RemoteError for an unknown Workspace or an invalid server name, before any write.'],
+      },
+      {
+        signature: '@Remote(\'importProjectMcp\') async importProjectMcp(request: ProjectMcpImportRequest): Promise<ProjectMcpImportValue>',
+        description: 'Copy servers from a project\'s Claude Code `.mcp.json` into its `.dsh/mcp.json`. Imported servers start untrusted; a name `.dsh/mcp.json` already defines, an unsupported transport, and environment variable expansion are skipped with their reason.',
+        parameters: [{ name: 'request', description: 'the project and, optionally, the servers to import.' }],
+        returns: 'imported and skipped names.',
+        throws: ['RemoteError for an unknown Workspace, an invalid file, or a requested name `.mcp.json` does not define.'],
+      },
     ],
   },
   {
@@ -12258,6 +12284,50 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ProjectionStateMeta',
     declaration: 'export interface ProjectionStateMeta {\n    seq: SessionSeqCursor;\n    stateVersion: number;\n    registered: boolean;\n    error: boolean;\n}',
+  },
+  {
+    name: 'ProjectMcpConflict',
+    declaration: 'export type ProjectMcpConflict = \'global\' | \'project\';',
+  },
+  {
+    name: 'ProjectMcpDefinitionHash',
+    declaration: 'export type ProjectMcpDefinitionHash = Branded<\'ProjectMcpDefinitionHash\'>;',
+  },
+  {
+    name: 'ProjectMcpImportRequest',
+    declaration: 'export interface ProjectMcpImportRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly names?: readonly string[];\n}',
+  },
+  {
+    name: 'ProjectMcpImportValue',
+    declaration: 'export interface ProjectMcpImportValue {\n    readonly imported: readonly string[];\n    readonly skipped: readonly {\n        readonly name: string;\n        readonly reason: string;\n    }[];\n}',
+  },
+  {
+    name: 'ProjectMcpListValue',
+    declaration: 'export interface ProjectMcpListValue {\n    readonly workspaceId: WorkspaceId;\n    readonly projectRoot: string;\n    readonly path: string;\n    readonly servers: readonly ProjectMcpServerView[];\n    readonly importPath: string;\n    readonly importable: readonly string[];\n    readonly importError?: string;\n}',
+  },
+  {
+    name: 'ProjectMcpRequest',
+    declaration: 'export interface ProjectMcpRequest {\n    readonly workspaceId: WorkspaceId;\n}',
+  },
+  {
+    name: 'ProjectMcpRevokeRequest',
+    declaration: 'export interface ProjectMcpRevokeRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly names: readonly string[];\n}',
+  },
+  {
+    name: 'ProjectMcpServerDefinition',
+    declaration: 'export type ProjectMcpServerDefinition = {\n    readonly transport: \'stdio\';\n    readonly command: string;\n    readonly args: readonly string[];\n    readonly env: Readonly<Record<string, string>>;\n    readonly cwd?: string;\n} | {\n    readonly transport: \'streamable-http\';\n    readonly url: string;\n    readonly headers: Readonly<Record<string, string>>;\n};',
+  },
+  {
+    name: 'ProjectMcpServerView',
+    declaration: 'export interface ProjectMcpServerView {\n    readonly name: string;\n    readonly definition: ProjectMcpServerDefinition;\n    readonly hash: ProjectMcpDefinitionHash;\n    readonly trust: ProjectMcpTrust;\n    readonly mounted: boolean;\n    readonly conflict?: ProjectMcpConflict;\n}',
+  },
+  {
+    name: 'ProjectMcpTrust',
+    declaration: 'export type ProjectMcpTrust = \'trusted\' | \'untrusted\' | \'changed\';',
+  },
+  {
+    name: 'ProjectMcpTrustRequest',
+    declaration: 'export interface ProjectMcpTrustRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly servers: readonly {\n        readonly name: string;\n        readonly hash: ProjectMcpDefinitionHash;\n    }[];\n}',
   },
   {
     name: 'PromptAssembly',

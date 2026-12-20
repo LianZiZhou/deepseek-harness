@@ -242,6 +242,42 @@ async effective(session: Session): Promise<EffectiveCapabilities>
  * @throws RemoteError `capability-library/invalid-days` when the day count is outside 1 to `usageRetentionDays`.
  */
 @Remote('callCounts') callCounts(request: CapabilityCallCountRequest): CapabilityCallCount[]
+
+/**
+ * List one project's MCP servers from its `.dsh/mcp.json` with their trust and runtime state, and the servers of its
+ * `.mcp.json` that an import can add. Reading starts nothing.
+ * @param request - the project.
+ * @returns the project's files and servers in file order.
+ * @throws RemoteError for an unknown Workspace or an invalid `.dsh/mcp.json`.
+ */
+@Remote('projectMcp') async projectMcp(request: ProjectMcpRequest): Promise<ProjectMcpListValue>
+
+/**
+ * Trust the reviewed definitions of servers of one project, then start those the project's active Sessions can use.
+ * A grant holds until the definition's digest changes or the grant is revoked.
+ * @param request - the project and each server's reviewed digest.
+ * @throws RemoteError for an unknown Workspace, an invalid `.dsh/mcp.json`, a server it does not define, or a digest
+ * that no longer matches the file, before any write.
+ */
+@Remote('trustProjectMcp') async trustProjectMcp(request: ProjectMcpTrustRequest): Promise<void>
+
+/**
+ * Withdraw trust from servers of one project and stop those that run. A later step of the project's Sessions asks
+ * about them again.
+ * @param request - the project and server names.
+ * @throws RemoteError for an unknown Workspace or an invalid server name, before any write.
+ */
+@Remote('revokeProjectMcp') async revokeProjectMcp(request: ProjectMcpRevokeRequest): Promise<void>
+
+/**
+ * Copy servers from a project's Claude Code `.mcp.json` into its `.dsh/mcp.json`. Imported servers start untrusted;
+ * a name `.dsh/mcp.json` already defines, an unsupported transport, and environment variable expansion are skipped
+ * with their reason.
+ * @param request - the project and, optionally, the servers to import.
+ * @returns imported and skipped names.
+ * @throws RemoteError for an unknown Workspace, an invalid file, or a requested name `.mcp.json` does not define.
+ */
+@Remote('importProjectMcp') async importProjectMcp(request: ProjectMcpImportRequest): Promise<ProjectMcpImportValue>
 ```
 
 Types: [Session](session.zh.md)

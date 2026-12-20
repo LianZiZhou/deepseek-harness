@@ -84,7 +84,15 @@ export async function writeSharedLayer(path: string, overrides: StoredOverrides)
     await rm(path, { force: true })
     return
   }
-  const document = { version: SHARED_LAYER_VERSION, skills: sorted(overrides.skills), mcp: sorted(overrides.mcp) }
+  await writeJsonFile(path, { version: SHARED_LAYER_VERSION, skills: sorted(overrides.skills), mcp: sorted(overrides.mcp) })
+}
+
+/**
+ * Write a JSON document with two-space indentation through a temporary sibling and a rename, creating its directory.
+ * @param path - the destination file.
+ * @param document - the JSON value to write.
+ */
+export async function writeJsonFile(path: string, document: unknown): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
   const temporary = `${path}.${String(process.pid)}.${String(Date.now())}.tmp`
   await writeFile(temporary, `${JSON.stringify(document, null, 2)}\n`)
@@ -96,7 +104,12 @@ export async function writeSharedLayer(path: string, overrides: StoredOverrides)
   }
 }
 
-function sorted<V>(record: Readonly<Record<string, V>>): Record<string, V> {
+/**
+ * A copy of a record with its keys in locale order, so written files are stable.
+ * @param record - the record to copy.
+ * @returns the sorted copy.
+ */
+export function sorted<V>(record: Readonly<Record<string, V>>): Record<string, V> {
   return Object.fromEntries(Object.entries(record).sort(([left], [right]) => left.localeCompare(right)))
 }
 
@@ -118,6 +131,11 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-function codeOf(error: unknown): unknown {
+/**
+ * The `code` property of a thrown value, such as a Node.js system error code.
+ * @param error - the thrown value.
+ * @returns the code, or undefined when the value has none.
+ */
+export function codeOf(error: unknown): unknown {
   return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
 }

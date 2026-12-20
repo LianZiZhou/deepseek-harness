@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-能力库（capability library）决定每个会话可以使用哪些 Skill 和 MCP 服务器。每一项都有一个库级开关，每个项目都可以用开启、关闭或继承覆盖它。项目覆盖私有地存放在 DSH 主目录中，或存放在项目中可提交的 `.dsh/capabilities.json` 中；私有覆盖优先。会话在首次需要时，从包含其工作目录的 Workspace 取得能力集合，并保持该集合，直到某次写入要求立即生效，此时也会告知其模型。`ctx.capabilityLibrary` 为管理视图列出各项的来源、项目状态和近期调用次数。
+能力库（capability library）决定每个会话可以使用哪些 Skill 和 MCP 服务器。每一项都有一个库级开关，每个项目都可以用开启、关闭或继承覆盖它。项目覆盖私有地存放在 DSH 主目录中，或存放在项目中可提交的 `.dsh/capabilities.json` 中；私有覆盖优先。会话在首次需要时，从包含其工作目录的 Workspace 取得能力集合，并保持该集合，直到某次写入要求立即生效，此时也会告知其模型。项目还可以在 `.dsh/mcp.json` 中定义自己的 MCP 服务器；每个服务器只有在用户信任其确切定义之后才会启动，并且只在项目有活动会话时运行。`ctx.capabilityLibrary` 为管理视图列出各项的来源、项目状态和近期调用次数。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-每个 Host 在存储域设施旁挂载一次该能力库。Web 与 Desktop profile 将其作为 [`dsh-web-app`](../../bundle/web-app/README.zh.md) 的 `capability-library` 行挂载。挂载时它会读取可选的 [Workspace 注册表](../workspace/README.zh.md)、[Skill 注册表](../../skill/skill/README.zh.md)、[MCP 管理器](../../mcp/mcp-manager/README.zh.md)、工具服务和 Agent 注册表；没有 Workspace 注册表时，每个会话只使用库级开关。
+每个 Host 在存储域设施旁挂载一次该能力库。Web 与 Desktop profile 将其作为 [`dsh-web-app`](../../bundle/web-app/README.zh.md) 的 `capability-library` 行挂载。挂载时它会读取可选的 [Workspace 注册表](../workspace/README.zh.md)、[Skill 注册表](../../skill/skill/README.zh.md)、[MCP 管理器](../../mcp/mcp-manager/README.zh.md)、[审批服务](../../interaction/user-approval/README.zh.md)、工具服务和 Agent 注册表；没有 Workspace 注册表时，每个会话只使用库级开关。
 
 ### 何时选用
 
@@ -38,11 +38,15 @@ kind: "package-reference"
   name: '@deepseek-ai/dsh-capability-library'
   config:
     usageRetentionDays: 30
+    projectMcpIdleMs: 600000
+    projectMcpTrustPrompt: true
 ```
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `usageRetentionDays` | `30` | DSH 主目录中保留每日调用次数的天数；能力库打开时删除更早的日期，调用次数请求最多汇总这么多天 |
+| `projectMcpIdleMs` | `600000` | 项目最后一个 Agent 结束后，其 MCP 服务器继续运行的毫秒数；`0` 表示立即停止 |
+| `projectMcpTrustPrompt` | `true` | 通过审批服务询问是否信任每个新增或已变更的项目 MCP 服务器；`false` 时只能通过 `trustProjectMcp` 方法授予信任 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-capability-library)是所有可接受字段的完整来源。
 
@@ -72,6 +76,27 @@ kind: "package-reference"
 
 [skill 工具](../../skill/tool-skill/README.zh.md)会从目录、按名称加载和 `/name` 调用中省略会话集合所排除的 Skill。会话的每个 Agent 都会获得一个工具限制，移除被排除服务器 `mcp__<serverName>__` 命名空间中的所有工具，包括该服务器之后注册的工具；服务器仍保持其唯一的共享连接。会话集合在首次计算时固定，即在 Agent 创建时或首次目录步骤时。写入只影响新会话，除非传入 `applyNow: true`；此时每个集合发生变化的活动会话立即切换，其 Agent 的限制被替换，其模型会在下一次请求前收到一条通知。
 
+<a id="project-mcp-servers"></a>
+### 项目 MCP 服务器
+
+项目在 `<projectRoot>/.dsh/mcp.json` 中定义自己的 MCP 服务器。其服务器按传输方式使用 [MCP 管理器](../../mcp/mcp-manager/README.zh.md)条目的字段：`stdio` 使用 `command`、`args`、`env` 以及可选的、相对于项目根目录的 `cwd`（默认即项目根目录）；`streamable-http` 使用 `url` 与 `headers`。值可以使用 `${credential:REF}` 模板；其他任何 `${…}` 都会使文件无效。
+
+```json
+{
+  "version": 1,
+  "servers": {
+    "repo-db": { "transport": "stdio", "command": "node", "args": ["tools/db-server.js"], "env": { "DB_TOKEN": "${credential:REPO_DB_TOKEN}" } },
+    "docs": { "transport": "streamable-http", "url": "https://docs.example.com/mcp" }
+  }
+}
+```
+
+来自仓库的服务器会在本机执行命令，因此在用户信任之前，能力库不会启动任何此类服务器。信任授予某个 Workspace 中某个服务器定义的 SHA-256 摘要，并保存在 DSH 主目录中；定义发生变化时状态为 `changed`，需要重新信任，被撤销的服务器为 `untrusted`。启用 `projectMcpTrustPrompt` 时，项目中顶层会话的下一个步骤会通过[审批服务](../../interaction/user-approval/README.zh.md)，就当前定义尚无授权的每个服务器发起询问，并指出文件以及命令行或端点；允许即授予信任，对于用户拒绝或无应答方能决定的定义，能力库在本进程内不再询问。没有审批应答方时，信任只能来自 `trustProjectMcp`，管理视图以用户审阅过的摘要调用它；摘要已与文件不符时以 `capability-library/stale-project-mcp` 拒绝。
+
+已信任的服务器在项目有存活 Agent 且其能力集合包含它时，以其名称注册到 MCP 管理器；在项目最后一个 Agent 结束 `projectMcpIdleMs` 之后、其授权被撤销时或其定义变化时注销。项目之外会话的 Agent 永远看不到其工具：在服务器注册之前，它们的限制就已拒绝该服务器的命名空间。名称被全局服务器或其他项目正在运行的服务器占用的服务器不会启动，并列出其 `conflict`。在 `list` 中，项目服务器以 `scope: 'project'` 出现，并遵循与其他 MCP 服务器相同的各层。文件不是 JSON、不符合该格式或包含无效服务器名时，`list` 与 `projectMcp` 以 `capability-library/invalid-project-mcp` 拒绝并指出该文件，项目的服务器一个也不启动。
+
+`importProjectMcp` 把项目的 Claude Code `.mcp.json` 中的服务器复制到 `.dsh/mcp.json`：`stdio` 与 `http` 服务器会被转换，而 `sse` 服务器、使用环境变量展开的值以及 `.dsh/mcp.json` 已定义的名称会连同原因被跳过。导入的服务器初始为未信任。
+
 ### 服务 API
 
 | 方法 | Remote | 作用 |
@@ -80,6 +105,10 @@ kind: "package-reference"
 | `setGlobalEnabled({ items, enabled, applyNow? })` | 是 | 设置多个项的库级开关 |
 | `setProjectOverride({ workspaceId, items, value, layer, applyNow? })` | 是 | 在一个项目的 `private` 或 `shared` 层中为多个项写入 `on`、`off` 或 `inherit` |
 | `callCounts({ days? })` | 是 | 最近 `days` 个 UTC 日（含今天）每项的调用次数；默认 7 |
+| `projectMcp({ workspaceId })` | 是 | 项目 `.dsh/mcp.json` 中的服务器及其定义、摘要、信任、运行状态和冲突，以及导入可加入的 `.mcp.json` 名称 |
+| `trustProjectMcp({ workspaceId, servers })` | 是 | 按用户审阅过的摘要信任每个指定服务器，然后启动项目会话可用的服务器 |
+| `revokeProjectMcp({ workspaceId, names })` | 是 | 撤销信任并停止这些服务器 |
+| `importProjectMcp({ workspaceId, names? })` | 是 | 把服务器从 `.mcp.json` 复制到 `.dsh/mcp.json`；返回已导入和已跳过的名称及原因 |
 | `effective(session)` | 否 | 会话的固定集合；`enabled({ kind, name })` 逐项作答 |
 
 来源按出处对项分组：Skill 目录报告其所在的 `node_modules` 包，否则报告其所在仓库及 `origin` 远程 URL，否则报告该目录；MCP 服务器报告 `npx`、`pnpx`、`bunx`、`pnpm dlx` 或 `npm exec` 启动器运行的 npm 包，否则报告其可执行文件，或其端点 URL 的 origin。无效名称以 `capability-library/invalid-name` 拒绝，未知 Workspace 以 `capability-library/unknown-workspace` 拒绝，超出 1 到 `usageRetentionDays` 的天数以 `capability-library/invalid-days` 拒绝，均发生在任何写入之前。
@@ -105,10 +134,16 @@ kind: "package-reference"
 | [`src/spec.ts`](src/spec.ts) | 存储域与共享文件的 schema |
 | [`src/shared-layer.ts`](src/shared-layer.ts) | 项目根目录查找与共享文件的原子写入 |
 | [`src/sources.ts`](src/sources.ts) | Skill 目录和 MCP 条目的来源推导 |
+| [`src/project-mcp.ts`](src/project-mcp.ts) | `.dsh/mcp.json` 读取、定义摘要、`.mcp.json` 转换以及项目服务器的管理器条目 |
+| [`src/locales.ts`](src/locales.ts) | 项目 MCP 信任询问的本地化文本 |
 
 ### 写入与会话集合
 
 层写入在一条串行队列上运行，因此对共享文件或域记录的读改写不会与其他写入交错。共享文件先写入临时同级文件再重命名。每个会话的集合是首次使用时对各层的拷贝，保留到该会话最后一个 Agent 被释放；`applyNow` 写入会重新计算匹配的活动会话集合，只记录答案发生变化的请求项，并替换每个 Agent 的限制作用域。限制使用工具服务的 `denyPrefixes`，因此无需枚举即可覆盖服务器之后的工具。
+
+### 项目服务器生命周期
+
+项目服务器的协调在独立的串行队列上运行。每一轮重新读取项目的文件、各层、授权和存活会话的集合；它注销不再需要的服务器，并在注册某个服务器之前记录其名称并刷新每个 Agent 的限制，使其他项目的 Agent 在该服务器出现第一个工具之前就拒绝该名称。Agent 创建、空闲期结束、信任写入和 MCP 覆盖写入都会启动一轮协调。信任询问在步骤被接纳后从 `agent/pre-step` 发出，其审批审计事件写入该会话的日志。
 
 </details>
 
@@ -165,6 +200,20 @@ Tools of an MCP server that is no longer available cannot be called. Use only sk
 
 会话集合是固定的，因此其目录和工具列表保持前缀稳定，直到 `applyNow` 写入改变它。
 
+### 项目 MCP 服务器工具
+
+#### 模型看到什么
+
+已信任项目服务器的工具会像任何管理器服务器的工具一样到达项目会话的 Agent，包括通过[自动工具搜索](../../mcp/mcp-client/README.zh.md#automatic-tool-search)；其他会话的 Agent 永远看不到它们。信任询问通过审批服务发给用户，不属于模型上下文。
+
+#### Token 影响
+
+已启动的服务器会增加其工具声明或目录行；未信任的服务器不增加任何内容。
+
+#### KV Cache 影响
+
+会话中途启动或停止的服务器会改变工具列表，或追加工具搜索的变化报告，与任何 MCP 服务器相同。
+
 ## 已知限制与延后工作
 
 <a id="known-limitations-and-deferred-work"></a>
@@ -173,6 +222,9 @@ Tools of an MCP server that is no longer available cannot be called. Use only sk
 - **服务器名称之间的前缀歧义** — 排除服务器 `a` 也会隐藏名称以 `a__` 开头的已启用服务器的工具。
 - **重启后重新计算集合** — 恢复的会话在下次启动时从当时的各层取得集合；若其 Skill 发生变化，skill 目录随后会追加替换目录。
 - **不统计用户 `/name` 调用** — 只有工具执行计入调用次数。
+- **项目 MCP 文件被重新读取而非监视** — 对 `.dsh/mcp.json` 的编辑在项目的下一次 Agent 创建、信任写入或覆盖写入时生效。
+- **每个名称只运行一个服务器** — 两个项目都定义同名服务器时不能同时运行它；第二个项目列出 `conflict: 'project'`，直到第一个停止。
+- **信任按 Workspace 授予** — 同一仓库上的另一个 Workspace 会再次询问。
 - **来源仅限本机** — 位于其他执行主机上的 Skill 报告其提供方，而不是仓库或包。
 
 <a id="dev-note"></a>

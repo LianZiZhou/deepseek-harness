@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The capability library decides which Skills and MCP servers each Session can use. Every item has one library-wide switch, and every project can override it with on, off, or inherit. A project override lives privately in DSH home or in the project's committable `.dsh/capabilities.json`; the private one wins. A Session takes its set from the Workspace that contains its working directory when it first needs it, and keeps that set until a write applies a change immediately, which also tells its model. `ctx.capabilityLibrary` lists items with their origin, project state, and recent call counts for management views.
+The capability library decides which Skills and MCP servers each Session can use. Every item has one library-wide switch, and every project can override it with on, off, or inherit. A project override lives privately in DSH home or in the project's committable `.dsh/capabilities.json`; the private one wins. A Session takes its set from the Workspace that contains its working directory when it first needs it, and keeps that set until a write applies a change immediately, which also tells its model. A project can also define its own MCP servers in `.dsh/mcp.json`; each one starts only after the user trusts its exact definition, and only while the project has an active Session. `ctx.capabilityLibrary` lists items with their origin, project state, and recent call counts for management views.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ The capability library decides which Skills and MCP servers each Session can use
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the library once per Host, beside the storage domain facility. The Web and Desktop profiles mount it as the `capability-library` row of [`dsh-web-app`](../../bundle/web-app/README.md). It reads the optional [Workspace registry](../workspace/README.md), [Skill registry](../../skill/skill/README.md), [MCP manager](../../mcp/mcp-manager/README.md), tool service, and Agent registry when they are mounted; without the Workspace registry every Session uses the library-wide switches alone.
+Mount the library once per Host, beside the storage domain facility. The Web and Desktop profiles mount it as the `capability-library` row of [`dsh-web-app`](../../bundle/web-app/README.md). It reads the optional [Workspace registry](../workspace/README.md), [Skill registry](../../skill/skill/README.md), [MCP manager](../../mcp/mcp-manager/README.md), [approval service](../../interaction/user-approval/README.md), tool service, and Agent registry when they are mounted; without the Workspace registry every Session uses the library-wide switches alone.
 
 ### When to choose it
 
@@ -38,11 +38,15 @@ Choose it when users switch Skills or MCP servers on and off globally or per pro
   name: '@deepseek-ai/dsh-capability-library'
   config:
     usageRetentionDays: 30
+    projectMcpIdleMs: 600000
+    projectMcpTrustPrompt: true
 ```
 
 | Field | Default | Meaning |
 |---|---|---|
 | `usageRetentionDays` | `30` | Days of daily call counts kept in DSH home; older days are deleted when the library opens, and call-count requests may sum at most this many days |
+| `projectMcpIdleMs` | `600000` | Milliseconds a project's MCP servers keep running after the project's last Agent ends; `0` stops them at once |
+| `projectMcpTrustPrompt` | `true` | Ask through the approval service whether to trust each new or changed project MCP server; `false` leaves trust to the `trustProjectMcp` method |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-capability-library) is the exhaustive source for every accepted field.
 
@@ -72,6 +76,27 @@ A shared file that is not JSON, fails this form, or names an invalid item fails 
 
 The [skill tool](../../skill/tool-skill/README.md) omits a Skill the Session's set excludes from the catalog, named loads, and `/name` invocations. Each Agent of the Session gets a tool restriction that removes every tool in an excluded server's `mcp__<serverName>__` namespace, including tools the server registers later; the server keeps its one shared connection. A Session's set is fixed when it is first computed, at Agent creation or the first catalog step. A write changes only new Sessions unless it passes `applyNow: true`; then each live Session whose set changes switches at once, its Agents' restrictions are replaced, and its model receives one notice before its next request.
 
+<a id="project-mcp-servers"></a>
+### Project MCP servers
+
+A project defines its own MCP servers in `<projectRoot>/.dsh/mcp.json`. Its servers use the fields of an [MCP manager](../../mcp/mcp-manager/README.md) entry for their transport: `command`, `args`, `env`, and an optional `cwd` relative to the project root, which is also the default, for `stdio`; `url` and `headers` for `streamable-http`. Values may use `${credential:REF}` templates; any other `${…}` makes the file invalid.
+
+```json
+{
+  "version": 1,
+  "servers": {
+    "repo-db": { "transport": "stdio", "command": "node", "args": ["tools/db-server.js"], "env": { "DB_TOKEN": "${credential:REPO_DB_TOKEN}" } },
+    "docs": { "transport": "streamable-http", "url": "https://docs.example.com/mcp" }
+  }
+}
+```
+
+A server from a repository runs commands on this machine, so the library starts none until the user trusts it. Trust is granted to the SHA-256 digest of one server's definition in one Workspace and stored in DSH home; a definition that changes is `changed` and needs trust again, and a revoked server is `untrusted`. With `projectMcpTrustPrompt`, the next step of a top-level Session in the project asks through the [approval service](../../interaction/user-approval/README.md) about each server without a grant for its current definition, naming the file and the command line or endpoint; allowing grants trust, and the library does not ask again in this process about a definition the user rejected or no answerer could decide. Without an approval answerer, trust comes only from `trustProjectMcp`, which a management view calls with the digest the user reviewed; a digest that no longer matches the file rejects with `capability-library/stale-project-mcp`.
+
+A trusted server registers with the MCP manager under its name while the project has a live Agent and its capability set includes it, and unregisters `projectMcpIdleMs` after the project's last Agent ends, when its grant is revoked, or when its definition changes. Agents of Sessions outside the project never see its tools: their restrictions deny the server's namespace before it registers. A server whose name a global server or another project's running server holds does not start and lists its `conflict`. In `list`, project servers appear with `scope: 'project'` and follow the same layers as every other MCP server. A file that is not JSON, fails this form, or names an invalid server rejects `list` and `projectMcp` with `capability-library/invalid-project-mcp`, naming the file, and starts none of the project's servers.
+
+`importProjectMcp` copies servers from the project's Claude Code `.mcp.json` into `.dsh/mcp.json`: `stdio` and `http` servers convert, while `sse` servers, values that use environment variable expansion, and names `.dsh/mcp.json` already defines are skipped with their reason. Imported servers start untrusted.
+
 ### Service API
 
 | Method | Remote | Effect |
@@ -80,6 +105,10 @@ The [skill tool](../../skill/tool-skill/README.md) omits a Skill the Session's s
 | `setGlobalEnabled({ items, enabled, applyNow? })` | yes | Set the library-wide switch of several items |
 | `setProjectOverride({ workspaceId, items, value, layer, applyNow? })` | yes | Write `on`, `off`, or `inherit` for several items in the `private` or `shared` layer of one project |
 | `callCounts({ days? })` | yes | Calls per item over the last `days` UTC days, today included; default 7 |
+| `projectMcp({ workspaceId })` | yes | The project's `.dsh/mcp.json` servers with definition, digest, trust, running state, and conflict, and the `.mcp.json` names an import can add |
+| `trustProjectMcp({ workspaceId, servers })` | yes | Trust each named server at the digest the user reviewed, then start those the project's Sessions can use |
+| `revokeProjectMcp({ workspaceId, names })` | yes | Withdraw trust and stop the servers |
+| `importProjectMcp({ workspaceId, names? })` | yes | Copy servers from `.mcp.json` into `.dsh/mcp.json`; returns imported and skipped names with reasons |
 | `effective(session)` | no | The Session's fixed set; `enabled({ kind, name })` answers per item |
 
 Origins group items by where they come from: a Skill directory reports its enclosing `node_modules` package, else its enclosing repository and `origin` remote URL, else the directory; an MCP server reports the npm package an `npx`, `pnpx`, `bunx`, `pnpm dlx`, or `npm exec` launcher runs, else its executable, or the origin of its endpoint URL. Invalid names reject with `capability-library/invalid-name`, unknown Workspaces with `capability-library/unknown-workspace`, and a day count outside 1 to `usageRetentionDays` with `capability-library/invalid-days`, all before any write.
@@ -105,10 +134,16 @@ A call is one execution of a `skill` tool that names a Skill, or of a tool in a 
 | [`src/spec.ts`](src/spec.ts) | Storage domain and shared file schemas |
 | [`src/shared-layer.ts`](src/shared-layer.ts) | Project root lookup and the atomic shared file write |
 | [`src/sources.ts`](src/sources.ts) | Origin derivation for Skill directories and MCP entries |
+| [`src/project-mcp.ts`](src/project-mcp.ts) | `.dsh/mcp.json` reading, definition digests, `.mcp.json` conversion, and manager entries of project servers |
+| [`src/locales.ts`](src/locales.ts) | Localized text of the project MCP trust question |
 
 ### Writes and Session sets
 
 Layer writes run on one serialized tail, so a read-modify-write of the shared file or a domain record never interleaves with another write. The shared file is written to a temporary sibling and renamed. Each Session's set is a copy of the layers taken at first use and held until the last Agent of the Session is disposed; an `applyNow` write recomputes the sets of matching live Sessions, records only the requested items whose answer changed, and replaces each Agent's restriction scope. Restrictions use the tool service's `denyPrefixes`, so a server's later tools are covered without enumerating them.
+
+### Project server lifecycle
+
+Project server reconciliation runs on its own serialized tail. Each pass rereads the project's file, layers, grants, and live Sessions' sets; it unregisters the servers no longer wanted, and before registering a server it records the server's name and refreshes every Agent's restriction, so Agents of other projects deny the name before the server's first tool exists. Agent creation, the end of the idle period, trust writes, and MCP override writes start a pass. The trust question is asked from `agent/pre-step` after the step is admitted, and its approval audit events are written to that Session's log.
 
 </details>
 
@@ -165,6 +200,20 @@ Excluding items reduces catalog and tool-schema tokens; the library adds none of
 
 A Session's set is fixed, so its catalog and tool list stay prefix-stable until an `applyNow` write changes it.
 
+### Project MCP server tools
+
+#### What the model sees
+
+A trusted project server's tools reach the Agents of the project's Sessions like any manager server's tools, including through [automatic tool search](../../mcp/mcp-client/README.md#automatic-tool-search); Agents of other Sessions never see them. The trust question goes to the user through the approval service and is not model context.
+
+#### Token effect
+
+A started server adds its tool declarations or catalog lines; untrusted servers add nothing.
+
+#### KV Cache effect
+
+A server that starts or stops mid-Session changes the tool list or appends a tool search change report, as any MCP server does.
+
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
@@ -173,6 +222,9 @@ A Session's set is fixed, so its catalog and tool list stay prefix-stable until 
 - **Prefix ambiguity across server names** — excluding server `a` also hides the tools of an enabled server whose name begins with `a__`.
 - **Sets are recomputed after a restart** — a resumed Session takes its set from the layers current when it next starts, and the skill catalog then appends a replacement if its Skills changed.
 - **User `/name` invocations are not counted** — only tool executions add to call counts.
+- **Project MCP files are reread, not watched** — an edit to `.dsh/mcp.json` takes effect at the next Agent creation, trust write, or override write of the project.
+- **One running server per name** — two projects that both define a server with one name cannot run it at once; the second lists `conflict: 'project'` until the first stops.
+- **Trust is per Workspace** — another Workspace over the same repository asks again.
 - **Origins are local** — a Skill on another execution host reports its provider instead of a repository or package.
 
 <a id="dev-note"></a>

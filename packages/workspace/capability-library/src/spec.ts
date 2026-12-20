@@ -37,9 +37,17 @@ export const capabilityUsageDay = z.object({
 /** Stored day of call counts inferred from {@link capabilityUsageDay}. */
 export type StoredUsageDay = z.infer<typeof capabilityUsageDay>
 
+/** Trust grants of one project's MCP servers: the definition digest each named server was trusted at. */
+export const projectMcpTrust = z.object({
+  servers: z.record(z.string(), z.object({ hash: z.string().regex(/^sha256:[0-9a-f]{64}$/) }).strict()),
+}).strict()
+
+/** Stored trust grants inferred from {@link projectMcpTrust}. */
+export type StoredProjectMcpTrust = z.infer<typeof projectMcpTrust>
+
 /**
- * The private layer: library-wide switches in the global slot, project overrides keyed by Workspace id, and daily
- * call counts keyed by UTC day in `YYYY-MM-DD` form.
+ * The private layer: library-wide switches in the global slot, project overrides and project MCP trust grants keyed
+ * by Workspace id, and daily call counts keyed by UTC day in `YYYY-MM-DD` form.
  */
 export const capabilityLibraryDomainSpec = defineDomain({
   name: 'capability_library',
@@ -51,6 +59,7 @@ export const capabilityLibraryDomainSpec = defineDomain({
   tables: {
     projects: domainTable<WorkspaceId, StoredOverrides>(capabilityOverrides),
     usage: domainTable<string, StoredUsageDay>(capabilityUsageDay),
+    project_mcp_trust: domainTable<WorkspaceId, StoredProjectMcpTrust>(projectMcpTrust),
   },
 })
 
@@ -63,3 +72,41 @@ export const sharedLayerFile = z.object({
   skills: z.record(z.string(), override).default({}),
   mcp: z.record(z.string(), override).default({}),
 }).strict()
+
+/** Format version of a project's `.dsh/mcp.json`. */
+export const PROJECT_MCP_VERSION = 1
+
+const templateValue = z.string()
+const stdioServer = z.object({
+  transport: z.literal('stdio'),
+  command: z.string().min(1),
+  args: z.array(templateValue).default([]),
+  env: z.record(z.string(), templateValue).default({}),
+  cwd: z.string().min(1).optional(),
+}).strict()
+const httpServer = z.object({
+  transport: z.literal('streamable-http'),
+  url: z.url({ protocol: /^https?$/ }),
+  headers: z.record(z.string(), templateValue).default({}),
+}).strict()
+
+/** A project's `.dsh/mcp.json`: servers keyed by `serverName`. */
+export const projectMcpFile = z.object({
+  version: z.literal(PROJECT_MCP_VERSION),
+  servers: z.record(z.string(), z.discriminatedUnion('transport', [stdioServer, httpServer])).default({}),
+}).strict()
+
+/**
+ * A Claude Code project `.mcp.json`. Read loosely: only the fields an import converts are typed, and conversion
+ * reports every server it cannot take.
+ */
+export const claudeMcpFile = z.object({
+  mcpServers: z.record(z.string(), z.object({
+    type: z.string().optional(),
+    command: z.string().optional(),
+    args: z.array(z.string()).optional(),
+    env: z.record(z.string(), z.string()).optional(),
+    url: z.string().optional(),
+    headers: z.record(z.string(), z.string()).optional(),
+  })),
+})
