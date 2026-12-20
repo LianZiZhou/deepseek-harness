@@ -31,6 +31,7 @@ const WARNING_KEYS = {
   'render-failed': 'preview.warn.renderFailed',
   'unknown-preset': 'preview.warn.unknownPreset',
   'empty-prompt': 'preview.warn.emptyPrompt',
+  'earlier-templates-replaced': 'preview.warn.earlierTemplatesReplaced',
 } as const satisfies Record<PromptPresetWarningCode, PromptPresetKey>
 
 /**

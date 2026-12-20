@@ -9,8 +9,8 @@
   en: c87b44de63f87c5d
   zh: 261b3da127ccfeb6
 /deepseek-ai-dsh-prompt-presets/summary:
-  en: 7e26f3e06140d192
-  zh: d46008aa9ccad859
+  en: 5adad7d874c8a49c
+  zh: 0c409ab8283ad8da
 /deepseek-ai-dsh-prompt-presets/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -23,15 +23,18 @@
 /deepseek-ai-dsh-prompt-presets/use-this-package/write-a-rule-stack:
   en: 1d6a730b07b04824
   zh: a1f0c6f806e85817
-/deepseek-ai-dsh-prompt-presets/use-this-package/choose-a-preset-for-a-session:
-  en: 382452f8199fd854
-  zh: aa5598b5d260cbf9
+/deepseek-ai-dsh-prompt-presets/use-this-package/choose-presets-for-a-session:
+  en: 4a2eefb99cac09d6
+  zh: 44c31deb969b449f
 /deepseek-ai-dsh-prompt-presets/use-this-package/select-by-model-automatically:
-  en: cf13afcbed848844
-  zh: a997e61914d31fa9
+  en: fa3d3b2beb32ac4d
+  zh: fa192485901beb74
+/deepseek-ai-dsh-prompt-presets/use-this-package/stack-several-presets:
+  en: 8e75895f2b9c4657
+  zh: 48d9ccfcfb0e62d8
 /deepseek-ai-dsh-prompt-presets/use-this-package/preview-before-committing:
-  en: b0f3b909de19bdc9
-  zh: 187c3f0b864c293c
+  en: 29b576f5fcce0753
+  zh: 08f145b14e3b4ec7
 /deepseek-ai-dsh-prompt-presets/use-this-package/what-a-rule-cannot-do:
   en: 53d3fdc5f13aeaf3
   zh: 7cdcd71b7c1428f6
@@ -42,8 +45,8 @@
   en: 14cbbbfc0ed231c6
   zh: 82d07e98b263f477
 /deepseek-ai-dsh-prompt-presets/understand-the-implementation/source-map:
-  en: cb0eadf03e72673d
-  zh: fa991abe34b9b975
+  en: 8af679cdcfcc8936
+  zh: 59b082988e7832db
 /deepseek-ai-dsh-prompt-presets/understand-the-implementation/the-committed-prompt-check:
   en: 9ce9d827148c5330
   zh: f708ee5c5fd317b7
@@ -63,17 +66,17 @@
   en: 376cf6b08292ae4d
   zh: be49c4920e960645
 /deepseek-ai-dsh-prompt-presets/model-experience/the-prompt-transform/what-the-model-sees:
-  en: 63c99aae1d283f7b
-  zh: 5e632ba48b3cb7d1
+  en: 4475279fa47b46be
+  zh: 0787b84b58b77b61
 /deepseek-ai-dsh-prompt-presets/model-experience/the-prompt-transform/token-effect:
-  en: 5098f1573e0c0d50
-  zh: 6f33124e5705cb0f
+  en: 2f9726cc1148f9e7
+  zh: e1a2acc49d3ed1ce
 /deepseek-ai-dsh-prompt-presets/model-experience/the-prompt-transform/kv-cache-effect:
-  en: fef11106bec56f40
-  zh: 69bdd2f70318545c
+  en: 20ead3bb6f8b7ffc
+  zh: 52af489c8f648e2c
 /deepseek-ai-dsh-prompt-presets/known-limitations-and-deferred-work:
-  en: ea95d282b074b21d
-  zh: 5f0b3590288fa944
+  en: ccc2d2ca0ce692cc
+  zh: b0615c366411663a
 /deepseek-ai-dsh-prompt-presets/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

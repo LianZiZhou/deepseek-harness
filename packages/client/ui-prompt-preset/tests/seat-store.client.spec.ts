@@ -9,9 +9,9 @@ const SESSION = SessionId('task')
 
 const ROSTER: PromptPresetRoster = {
   presets: [
-    { promptPreset: 'shout', name: 'Shout', rules: [], source: 'user', isDefault: false },
-    { promptPreset: 'terse', name: 'Terse', description: 'Short answers.', rules: [], source: 'user', isDefault: false },
-    { promptPreset: 'blank', name: 'Blank', description: '', rules: [], source: 'user', isDefault: false },
+    { promptPreset: 'shout', name: 'Shout', rules: [], source: 'user', isDefault: false, enabled: true, order: 0, exclusive: false },
+    { promptPreset: 'terse', name: 'Terse', description: 'Short answers.', rules: [], source: 'user', isDefault: false, enabled: true, order: 0, exclusive: false },
+    { promptPreset: 'blank', name: 'Blank', description: '', rules: [], source: 'user', isDefault: false, enabled: true, order: 0, exclusive: false },
   ],
   default: '',
   revision: 1,

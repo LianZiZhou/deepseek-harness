@@ -110,10 +110,98 @@ export function applyRules(
   options: RuleApplyOptions,
   observer?: RuleObserver,
 ): RuleApplyResult {
+  return applyRulesAs(sections, preset, options, observer, undefined)
+}
+
+/** One template of a stack, by id. */
+export interface ActiveTemplate {
+  /** The template id, which qualifies generated section names when several apply. */
+  readonly id: string
+  /** The template document. */
+  readonly preset: PromptPreset
+}
+
+/** Preview observations from one ordered application of a template stack. */
+export interface StackObserver {
+  /**
+   * Inspect the input to a rule, including disabled rules.
+   * @param template - the template the rule belongs to.
+   * @param index - zero-based position of the rule in its template.
+   * @param sections - sections present before the rule runs.
+   */
+  beforeRule(template: string, index: number, sections: readonly AssembledSection[]): void
+  /**
+   * Record the section a rule successfully created.
+   * @param template - the template the rule belongs to.
+   * @param index - zero-based position of the creating rule in its template.
+   * @param name - exact name of the new section.
+   */
+  created(template: string, index: number, name: string): void
+}
+
+/**
+ * Apply a stack of templates in order, each over the previous one's result.
+ *
+ * One template applies exactly as {@link applyRules} does. With two or more,
+ * each template's generated section names carry its id (see
+ * `ruleSectionName`) and every warning carries `template`; a `replace` rule
+ * that discards sections an earlier template created also warns
+ * `earlier-templates-replaced`.
+ * @param sections - the assembly's sections, left untouched.
+ * @param templates - the templates in application order.
+ * @param options - the deployment's protections and bounds.
+ * @param observer - optional preview consumer of rule inputs and successful creations.
+ * @returns the replacement sections and what did not happen as written.
+ */
+export function applyTemplates(
+  sections: readonly AssembledSection[],
+  templates: readonly ActiveTemplate[],
+  options: RuleApplyOptions,
+  observer?: StackObserver,
+): RuleApplyResult {
+  const [only] = templates
+  if (templates.length === 1 && only !== undefined) {
+    return applyRulesAs(sections, only.preset, options, observer && {
+      beforeRule: (index, input) => { observer.beforeRule(only.id, index, input) },
+      created: (index, name) => { observer.created(only.id, index, name) },
+    }, undefined)
+  }
+  const warnings: PromptPresetWarning[] = []
+  let current: readonly AssembledSection[] = sections
+  const createdByStack = new Set<string>()
+  for (const [position, { id, preset }] of templates.entries()) {
+    const result = applyRulesAs(current, preset, options, {
+      beforeRule: (index, input) => {
+        observer?.beforeRule(id, index, input)
+        const rule = preset.rules[index]
+        if (position > 0 && rule?.kind === 'replace' && rule.enabled !== false
+          && input.some(section => createdByStack.has(section.name) && !options.protectedSections.includes(section.name))) {
+          warnings.push({ code: 'earlier-templates-replaced', rule: index, template: id })
+        }
+      },
+      created: (index, name) => {
+        createdByStack.add(name)
+        observer?.created(id, index, name)
+      },
+    }, id)
+    for (const warning of result.warnings) warnings.push({ ...warning, template: id })
+    current = result.sections
+  }
+  return { sections: [...current], warnings }
+}
+
+/** {@link applyRules}, with generated names qualified by `template` when one is given. */
+function applyRulesAs(
+  sections: readonly AssembledSection[],
+  preset: PromptPreset,
+  options: RuleApplyOptions,
+  observer: RuleObserver | undefined,
+  template: string | undefined,
+): RuleApplyResult {
   const warnings: PromptPresetWarning[] = []
   let current: AssembledSection[] = sections.map(section => ({ ...section }))
 
-  const idIssues = sectionIdIssues(preset.rules, sections.map(section => section.name))
+  const idIssues = sectionIdIssues(preset.rules, sections.map(section => section.name), template)
   preset.rules.forEach((rule, index) => {
     observer?.beforeRule(index, current)
     if (rule.enabled === false) return
@@ -127,7 +215,7 @@ export function applyRules(
           warnings.push({ ...issue, rule: index })
           return
         }
-        const name = createdSectionName(rule, index)
+        const name = createdSectionName(rule, index, template)
         current = addSection(current, rule, index, options, warnings, name)
         observer?.created(index, name)
         return

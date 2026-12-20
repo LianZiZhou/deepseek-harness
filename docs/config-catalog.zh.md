@@ -4304,7 +4304,13 @@ export interface Config {
   maxTextBytes: number
 }
 
-/** An ordered transform stack a session applies to its assembled prompt. */
+/**
+ * An ordered transform stack a session applies to its assembled prompt.
+ *
+ * Several templates can apply to one session at once: every enabled template
+ * that matches the session's model, plus those turned on in that session by
+ * hand, in ascending `order`. An `exclusive` template that applies runs alone.
+ */
 export interface PromptPreset {
   /** Display name. */
   readonly name: string
@@ -4314,6 +4320,21 @@ export interface PromptPreset {
   readonly rules: readonly PromptRule[]
   /** Model patterns and agent scopes that select this preset automatically; absent selects it only by hand. */
   readonly autoSelect?: PromptPresetAutoSelect
+  /**
+   * Whether the template can apply at all. Absent means it can; `false` keeps
+   * it stored while no session runs it, automatically or by hand.
+   */
+  readonly enabled?: boolean
+  /** Position in the global template order, ascending; absent sorts as `0`, and a tie goes to the id that sorts first. */
+  readonly order?: number
+  /** Whether this template runs alone when it applies; among several, the first in order wins. */
+  readonly exclusive?: boolean
+  /**
+   * Selectors that apply this template automatically, any one sufficing.
+   * Joined with the patterns of `autoSelect`; absent or empty with no
+   * `autoSelect` applies it only by hand.
+   */
+  readonly match?: readonly PromptTemplateSelector[]
 }
 
 /** One transform in a preset's ordered stack. */
@@ -4343,6 +4364,35 @@ export interface PromptPresetAutoSelect {
   readonly models: readonly string[]
   /** Agents the selection applies to; both members mean every agent. */
   readonly scopes: readonly PromptPresetScope[]
+}
+
+/**
+ * One condition under which a template applies to a session by itself.
+ *
+ * Every field present must hold; an absent field holds for every model. A
+ * selector with no model field matches every model in its scopes. `vendor`,
+ * `family`, and `version` are facts of the models.dev catalog entry the
+ * session's route resolves to; without a mounted model catalog, or for a route
+ * the catalog does not know, a selector that names any of them does not match.
+ */
+export interface PromptTemplateSelector {
+  /** Model maker, the canonical id's prefix such as `anthropic`; compared case-insensitively. */
+  readonly vendor?: string
+  /**
+   * models.dev family or one of its `-`-separated prefixes, such as `claude`
+   * (every Claude family) or `claude-haiku`; compared case-insensitively.
+   */
+  readonly family?: string
+  /**
+   * Version requirement: a number such as `5` or `5.5`, which matches that
+   * version and every version it prefixes (`5` matches `5.5`), or
+   * space-separated comparisons that must all hold, such as `>=5 <6`.
+   */
+  readonly version?: string
+  /** Model pattern with the {@link PromptPresetAutoSelect.models} grammar. */
+  readonly model?: string
+  /** Agents the selector applies to; absent or empty means every agent. */
+  readonly scopes?: readonly PromptPresetScope[]
 }
 
 /** Put text ahead of every section the assembly produced. */

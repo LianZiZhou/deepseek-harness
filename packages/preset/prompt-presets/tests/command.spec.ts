@@ -38,7 +38,7 @@ describe('/prompt-preset', () => {
     const agent = bench.agent()
     // No outer brackets: front doors wrap the hint themselves.
     expect(bench.ctx.commands.list(agent).find(command => command.name === 'prompt-preset')?.input)
-      .toEqual({ hint: '<preset> | off | default <preset|off>' })
+      .toEqual({ hint: '<preset> | off | auto | +<preset> -<preset>… | default <preset|off>' })
     expect(bench.ctx.commands.find(agent, 'preset')).toBeUndefined()
   })
 
@@ -48,7 +48,7 @@ describe('/prompt-preset', () => {
     await bench.ctx.parallel('agent/created', { agent, source: 'startup' })
     expect(await run(bench, agent, '/prompt-preset')).toEqual({
       kind: 'success',
-      text: 'current terse, default terse (available: grok-break, terse)',
+      text: 'active terse, default terse (available: grok-break, terse)',
     })
   })
 
@@ -57,7 +57,7 @@ describe('/prompt-preset', () => {
     const agent = bench.agent()
     expect(await run(bench, agent, '/prompt-preset   ')).toEqual({
       kind: 'success',
-      text: 'current off, default off (none stored)',
+      text: 'active off, default off (none stored)',
     })
   })
 
@@ -86,7 +86,7 @@ describe('/prompt-preset', () => {
       kind: 'error',
       text: 'unknown preset "nope" (available: grok-break, terse)',
     })
-    const usage = { kind: 'error', text: 'usage: [<preset> | off | default <preset|off>]' }
+    const usage = { kind: 'error', text: 'usage: [<preset> | off | auto | +<preset> -<preset>… | default <preset|off>]' }
     expect(await run(bench, agent, '/prompt-preset terse extra')).toEqual(usage)
     expect(await run(bench, agent, '/prompt-preset default')).toEqual(usage)
     expect(await run(bench, agent, '/prompt-preset default terse extra')).toEqual(usage)
@@ -155,7 +155,7 @@ function fakeTrees() {
 }
 
 describe('/prompt-preset argument completion', () => {
-  it('offers presets, off, and default, then presets and off after default', async () => {
+  it('offers presets, off, auto, default, and toggles, then presets and off after default', async () => {
     const bench = await harness({
       ...ROSTER,
       presets: { ...ROSTER.presets, described: { name: 'Described', description: 'Says why.', rules: [] } },
@@ -176,14 +176,22 @@ describe('/prompt-preset argument completion', () => {
       ['grok-break', 'Grok break', undefined],
       ['terse', 'Terse', 'default'],
       ['off', 'Run this session without a preset', undefined],
+      ['auto', 'Let the model choose this session\'s presets again', undefined],
       ['default', 'Choose the preset new sessions start with', undefined],
+      ['+described', 'Turn on: Says why.', undefined],
+      ['-described', 'Turn off: Says why.', undefined],
+      ['+grok-break', 'Turn on: Grok break', undefined],
+      ['-grok-break', 'Turn off: Grok break', undefined],
+      ['+terse', 'Turn on: Terse', undefined],
+      ['-terse', 'Turn off: Terse', undefined],
     ])
-    expect(top.at(-1)?.descriptions?.zh).toBe('设置新会话的默认预设')
+    expect(top.find(node => node.name === 'default')?.descriptions?.zh).toBe('设置新会话的默认预设')
     expect(provider?.children(['prompt-preset', 'default']).map(node => node.name))
       .toEqual(['described', 'grok-break', 'terse', 'off'])
     expect(provider?.children(['prompt-preset', 'default']).at(-1)?.description)
       .toBe('New sessions start without a preset')
     expect(provider?.children(['prompt-preset', 'terse'])).toEqual([])
+    expect(provider?.children(['prompt-preset', '+terse']).map(node => node.name)).toContain('-grok-break')
     expect(provider?.children(['prompt-preset', 'default', 'terse'])).toEqual([])
   })
 

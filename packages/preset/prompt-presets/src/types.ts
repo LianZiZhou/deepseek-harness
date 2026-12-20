@@ -143,7 +143,42 @@ export interface PromptPresetAutoSelect {
   readonly scopes: readonly PromptPresetScope[]
 }
 
-/** An ordered transform stack a session applies to its assembled prompt. */
+/**
+ * One condition under which a template applies to a session by itself.
+ *
+ * Every field present must hold; an absent field holds for every model. A
+ * selector with no model field matches every model in its scopes. `vendor`,
+ * `family`, and `version` are facts of the models.dev catalog entry the
+ * session's route resolves to; without a mounted model catalog, or for a route
+ * the catalog does not know, a selector that names any of them does not match.
+ */
+export interface PromptTemplateSelector {
+  /** Model maker, the canonical id's prefix such as `anthropic`; compared case-insensitively. */
+  readonly vendor?: string
+  /**
+   * models.dev family or one of its `-`-separated prefixes, such as `claude`
+   * (every Claude family) or `claude-haiku`; compared case-insensitively.
+   */
+  readonly family?: string
+  /**
+   * Version requirement: a number such as `5` or `5.5`, which matches that
+   * version and every version it prefixes (`5` matches `5.5`), or
+   * space-separated comparisons that must all hold, such as `>=5 <6`.
+   */
+  readonly version?: string
+  /** Model pattern with the {@link PromptPresetAutoSelect.models} grammar. */
+  readonly model?: string
+  /** Agents the selector applies to; absent or empty means every agent. */
+  readonly scopes?: readonly PromptPresetScope[]
+}
+
+/**
+ * An ordered transform stack a session applies to its assembled prompt.
+ *
+ * Several templates can apply to one session at once: every enabled template
+ * that matches the session's model, plus those turned on in that session by
+ * hand, in ascending `order`. An `exclusive` template that applies runs alone.
+ */
 export interface PromptPreset {
   /** Display name. */
   readonly name: string
@@ -153,6 +188,58 @@ export interface PromptPreset {
   readonly rules: readonly PromptRule[]
   /** Model patterns and agent scopes that select this preset automatically; absent selects it only by hand. */
   readonly autoSelect?: PromptPresetAutoSelect
+  /**
+   * Whether the template can apply at all. Absent means it can; `false` keeps
+   * it stored while no session runs it, automatically or by hand.
+   */
+  readonly enabled?: boolean
+  /** Position in the global template order, ascending; absent sorts as `0`, and a tie goes to the id that sorts first. */
+  readonly order?: number
+  /** Whether this template runs alone when it applies; among several, the first in order wins. */
+  readonly exclusive?: boolean
+  /**
+   * Selectors that apply this template automatically, any one sufficing.
+   * Joined with the patterns of `autoSelect`; absent or empty with no
+   * `autoSelect` applies it only by hand.
+   */
+  readonly match?: readonly PromptTemplateSelector[]
+}
+
+/**
+ * The template ids one session turned on or off by hand.
+ *
+ * With `only`, the session runs exactly the `on` templates and ignores model
+ * matching and the deployment default; otherwise `on` joins the matched
+ * templates and `off` removes matched ones.
+ */
+export interface PromptTemplateToggles {
+  /** Templates the session runs whatever its model. */
+  readonly on: readonly string[]
+  /** Templates the session does not run even when its model matches them. */
+  readonly off: readonly string[]
+  /** Whether the session runs only the `on` templates. */
+  readonly only: boolean
+}
+
+/** One hand-made change to a session's toggles. */
+export type PromptTemplateToggleState =
+  /** Run the template whatever the model. */
+  | 'on'
+  /** Do not run the template even when the model matches it. */
+  | 'off'
+  /** Drop the hand-made choice, so the model decides. */
+  | 'auto'
+
+/** The templates one session runs, as its log records them. */
+export interface PromptTemplateStack {
+  /** Template ids that apply from the next step, in application order. */
+  readonly active: readonly string[]
+  /**
+   * The session's hand-made toggles; `null` when its last record is a
+   * `prompt-preset/selected` event written by an earlier build, which named a
+   * single preset without saying whether a person or the model chose it.
+   */
+  readonly manual: PromptTemplateToggles | null
 }
 
 /** One variable expansion in a preview section, measured in UTF-16 code units. */
@@ -183,6 +270,8 @@ export interface PromptPresetWarning {
   readonly section?: string
   /** Verbatim technical text from an engine, when there is one. */
   readonly detail?: string
+  /** Template at fault, when several templates applied together. */
+  readonly template?: string
 }
 
 /** The closed set of prompt-preset warnings. */
@@ -209,6 +298,8 @@ export type PromptPresetWarningCode =
   | 'unknown-preset'
   /** Every section rendered empty, so the model receives no system prompt. */
   | 'empty-prompt'
+  /** A `replace` rule discarded sections that earlier templates in the stack produced. */
+  | 'earlier-templates-replaced'
 
 /** One preset as a client reads it. */
 export interface PromptPresetRow {
@@ -222,6 +313,14 @@ export interface PromptPresetRow {
   readonly rules: readonly PromptRule[]
   /** Automatic selection by model and agent scope, when the preset has one. */
   readonly autoSelect?: PromptPresetAutoSelect
+  /** Whether the template can apply; `false` when stored disabled. */
+  readonly enabled: boolean
+  /** Position in the global template order. */
+  readonly order: number
+  /** Whether the template runs alone when it applies. */
+  readonly exclusive: boolean
+  /** Automatic selectors, when the template has any. */
+  readonly match?: readonly PromptTemplateSelector[]
   /** Where the preset came from; a `deployment` row cannot be deleted. */
   readonly source: PromptPresetSource
   /** Whether a session naming no preset uses this one. */
@@ -269,6 +368,22 @@ export interface PromptPresetInput {
   readonly rules: readonly PromptRule[]
   /** Automatic selection by model and agent scope; absent removes it. */
   readonly autoSelect?: PromptPresetAutoSelect
+  /** Whether the template can apply; absent stores it enabled. */
+  readonly enabled?: boolean
+  /** Position in the global template order; absent stores none, which sorts as `0`. */
+  readonly order?: number
+  /** Whether the template runs alone when it applies; absent stores `false`. */
+  readonly exclusive?: boolean
+  /** Automatic selectors; absent removes them. */
+  readonly match?: readonly PromptTemplateSelector[]
+}
+
+/** One template of a stack preview: a stored id with the document to apply under it. */
+export interface PromptPresetStackItem {
+  /** Template id, which names the sections its rules create when several apply. */
+  readonly promptPreset: string
+  /** The document to apply, such as an unsaved draft of that template. */
+  readonly document: PromptPresetInput
 }
 
 /** One section of a previewed assembly, already rendered. */
@@ -281,6 +396,8 @@ export interface PromptPresetPreviewSection {
   readonly variables?: readonly PromptPresetVariableSpan[]
   /** Index of the rule that created this section, when one did. */
   readonly fromRule?: number
+  /** Template whose rule created this section, in a stack preview. */
+  readonly fromTemplate?: string
   /** Whether the deployment protects this section from replacement. */
   readonly protectedSection?: true
 }
@@ -304,23 +421,34 @@ export interface PromptPresetPreview {
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionStateMap {
     promptPreset: string | null
+    promptTemplates: PromptTemplateStack
   }
   interface SessionProjectionMap {
-    /** Prompt preset the Session runs, or null when it overrides nothing. */
+    /** First template the Session runs, or null when it overrides nothing. */
     promptPreset: string | null
+    /** Every template the Session runs, in order, with its hand-made toggles. */
+    promptTemplates: PromptTemplateStack
   }
 }
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
-     * One session committed a different prompt preset to its durable log.
+     * One session committed a prompt-template selection to its durable log.
      * Consumers invalidate only state derived from that session's prompt.
      * @mode emit
      * @param sessionId - the session whose prompt override changed.
-     * @param promptPreset - the preset recorded by the committed selection, or null.
+     * @param promptPreset - the first template of the committed selection, or null.
      */
     'prompt-preset/selected'(sessionId: SessionId, promptPreset: string | null): void
+    /**
+     * One session committed a template stack to its durable log.
+     * Emitted together with `prompt-preset/selected`, which carries only the first template.
+     * @mode emit
+     * @param sessionId - the session whose prompt override changed.
+     * @param active - the template ids it runs from the next step, in order.
+     */
+    'prompt-preset/active'(sessionId: SessionId, active: readonly string[]): void
     /**
      * The stored roster changed: a preset was created, edited, deleted, or the
      * default moved. Payload-free because every consumer re-reads the roster.

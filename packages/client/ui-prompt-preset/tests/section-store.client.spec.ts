@@ -25,6 +25,9 @@ const SHOUT = {
   rules: [{ kind: 'append' as const, text: 'BE LOUD.' }],
   source: 'user' as const,
   isDefault: false,
+  enabled: true,
+  order: 0,
+  exclusive: false,
 }
 
 /** The Remote double, with every call recorded. */
@@ -137,6 +140,15 @@ describe('editing one preset', () => {
     // A stored draft is finished, so the editor closes on the updated row.
     expect(controller.store.getSnapshot()).toMatchObject({ draft: null, selectedId: null })
     expect(controller.store.getSnapshot().rows[0]).toMatchObject({ name: 'Louder' })
+  })
+
+  it('sends the stored stack fields back with the edited document', async () => {
+    const { controller, documents } = bench()
+    await controller.load()
+    controller.select('shout')
+    controller.setName('Louder')
+    await controller.save()
+    expect(documents.at(-1)).toMatchObject({ name: 'Louder', enabled: true, order: 0, exclusive: false })
   })
 
   it('refuses to save while a rule is unusable', async () => {

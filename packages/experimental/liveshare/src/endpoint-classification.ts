@@ -103,8 +103,12 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'promptPresets/update': 'owner-only', // writes an owner preset
   'promptPresets/deletePreset': 'owner-only', // deletes an owner preset
   'promptPresets/setDefault': 'owner-only', // changes the owner's default preset
+  'promptPresets/reorder': 'owner-only', // writes the owner's template order
   'promptPresets/select': 'owner-only', // changes the preset a Session runs
+  'promptPresets/toggle': 'owner-only', // changes the templates a Session runs
+  'promptPresets/resetToggles': 'owner-only', // changes the templates a Session runs
   'promptPresets/preview': 'owner-only', // renders an owner preset against a Session
+  'promptPresets/previewStack': 'owner-only', // renders owner templates against a Session
   'session/context': 'owner-only', // may activate a cold Session to read its model context
   'session/rewrite': 'owner-only', // destructively replaces a Session log
   'session/resume': 'owner-only', // starts a model request on the owner's Session

@@ -29,7 +29,7 @@ describe('assemblies that belong to no session', () => {
     const warn = vi.spyOn(bench.ctx.logger, 'warn').mockImplementation(() => {})
 
     const assembly = await bench.ctx.systemPrompt.assemble({
-      promptPresetOverride: { preset: PRESETS.picky },
+      promptPresetOverride: { templates: [{ id: 'picky', preset: PRESETS.picky }] },
     })
     expect(renderPrompt(assembly)).toBe(IDENTITY)
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('unknown-section'))
@@ -38,7 +38,7 @@ describe('assemblies that belong to no session', () => {
   it('applies a candidate that changes the prompt', async () => {
     const bench = await harness({ presets: PRESETS })
     const assembly = await bench.ctx.systemPrompt.assemble({
-      promptPresetOverride: { preset: PRESETS.shout },
+      promptPresetOverride: { templates: [{ id: 'shout', preset: PRESETS.shout }] },
     })
     expect(renderPrompt(assembly)).toBe(`${IDENTITY}\n\nBE LOUD.`)
   })

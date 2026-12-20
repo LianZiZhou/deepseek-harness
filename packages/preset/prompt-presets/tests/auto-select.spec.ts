@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { autoSelectedPreset, modelPatternMatches, modelRouteMatches } from '@deepseek-ai/dsh-prompt-presets'
-import type { PromptPreset } from '@deepseek-ai/dsh-prompt-presets'
+import {
+  modelPatternMatches,
+  modelRouteMatches,
+  parseVersionRequirement,
+  resolveTemplateStack,
+  templateSelectors,
+  versionMatches,
+} from '@deepseek-ai/dsh-prompt-presets'
+import type { PromptPreset, TemplateStackRequest } from '@deepseek-ai/dsh-prompt-presets'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { cleanup, harness } from './harness.ts'
 
@@ -48,32 +55,122 @@ describe('model patterns', () => {
     expect(modelPatternMatches('a.c', 'abc')).toBe(false)
   })
 
-  it('prefer the match with the most literal characters, then the lower id', () => {
-    const presets: Record<string, PromptPreset> = {
-      b: { name: 'B', rules: [], autoSelect: { models: ['deepseek-*'], scopes: ['main'] } },
-      a: { name: 'A', rules: [], autoSelect: { models: ['deepseek-*'], scopes: ['main'] } },
-      c: { name: 'C', rules: [], autoSelect: { models: ['x', 'deepseek-chat'], scopes: ['main'] } },
-      d: { name: 'D', rules: [], autoSelect: { models: ['*', 'deepseek-*'], scopes: ['main'] } },
-    }
-    const route = (model: string) => ({ provider: 'test', model })
-    expect(autoSelectedPreset(presets, route('deepseek-chat'), 'main')).toBe('c')
-    expect(autoSelectedPreset(presets, route('deepseek-coder'), 'main')).toBe('a')
-    expect(autoSelectedPreset(presets, route('deepseek-coder'), 'subagent')).toBeUndefined()
-  })
-
   it('match the bare model id or the provider-qualified id', () => {
-    const presets: Record<string, PromptPreset> = {
-      provider: { name: 'Provider', rules: [], autoSelect: { models: ['magpie/*'], scopes: ['main'] } },
-      exact: { name: 'Exact', rules: [], autoSelect: { models: ['magpie/kimi/k3.1-pro'], scopes: ['main'] } },
-      family: { name: 'Family', rules: [], autoSelect: { models: ['kimi/*'], scopes: ['main'] } },
-    }
     expect(modelRouteMatches('magpie/*', { provider: 'magpie', model: 'kimi/k3.1-pro' })).toBe(true)
     expect(modelRouteMatches('kimi/*', { provider: 'magpie', model: 'kimi/k3.1-pro' })).toBe(true)
     expect(modelRouteMatches('magpie/*', { provider: 'deepseek-account', model: 'deepseek-flash' })).toBe(false)
-    expect(autoSelectedPreset(presets, { provider: 'magpie', model: 'kimi/k3.1-pro' }, 'main')).toBe('exact')
-    expect(autoSelectedPreset(presets, { provider: 'other', model: 'kimi/k3' }, 'main')).toBe('family')
-    expect(autoSelectedPreset(presets, { provider: 'magpie', model: 'deepseek-flash' }, 'main')).toBe('provider')
-    expect(autoSelectedPreset(presets, { provider: 'other', model: 'deepseek-flash' }, 'main')).toBeUndefined()
+    expect(modelRouteMatches('magpie/kimi/k3.1-pro', { provider: 'magpie', model: 'kimi/k3.1-pro' })).toBe(true)
+  })
+})
+
+describe('the template stack', () => {
+  const route = (model: string) => ({ provider: 'test', model })
+  const stack = (
+    presets: Record<string, PromptPreset>,
+    model: string | undefined,
+    options: Partial<Pick<TemplateStackRequest, 'defaultTemplate' | 'manual' | 'scope' | 'facts'>> = {},
+  ) => resolveTemplateStack({
+    presets,
+    defaultTemplate: options.defaultTemplate ?? '',
+    manual: options.manual ?? { on: [], off: [], only: false },
+    scope: options.scope ?? 'main',
+    route: model === undefined ? undefined : route(model),
+    facts: options.facts,
+  })
+
+  it('stacks every matching template in global order, then by id', () => {
+    const presets: Record<string, PromptPreset> = {
+      b: { name: 'B', rules: [], autoSelect: { models: ['deepseek-*'], scopes: ['main'] } },
+      a: { name: 'A', rules: [], autoSelect: { models: ['deepseek-*'], scopes: ['main'] } },
+      first: { name: 'First', rules: [], order: -1, match: [{ model: 'deepseek-chat' }] },
+      other: { name: 'Other', rules: [], match: [{ model: 'qwen-*' }] },
+    }
+    expect(stack(presets, 'deepseek-chat')).toEqual(['first', 'a', 'b'])
+    expect(stack(presets, 'deepseek-coder')).toEqual(['a', 'b'])
+    expect(stack(presets, 'deepseek-coder', { scope: 'subagent' })).toEqual([])
+    expect(stack(presets, undefined)).toEqual([])
+  })
+
+  it('runs the first exclusive match alone', () => {
+    const presets: Record<string, PromptPreset> = {
+      shared: { name: 'Shared', rules: [], match: [{}] },
+      solo: { name: 'Solo', rules: [], order: 5, exclusive: true, match: [{ model: 'deepseek-*' }] },
+      later: { name: 'Later', rules: [], order: 9, exclusive: true, match: [{}] },
+    }
+    expect(stack(presets, 'deepseek-chat')).toEqual(['solo'])
+    expect(stack(presets, 'qwen')).toEqual(['later'])
+  })
+
+  it('leaves out disabled templates, even when turned on by hand', () => {
+    const presets: Record<string, PromptPreset> = {
+      off: { name: 'Off', rules: [], enabled: false, match: [{}] },
+      on: { name: 'On', rules: [], match: [{}] },
+    }
+    expect(stack(presets, 'any')).toEqual(['on'])
+    expect(stack(presets, 'any', { manual: { on: ['off'], off: [], only: true } })).toEqual([])
+  })
+
+  it('adds and removes templates by hand, and runs only the hand-picked ones with only', () => {
+    const presets: Record<string, PromptPreset> = {
+      auto: { name: 'Auto', rules: [], match: [{ model: 'deepseek-*' }] },
+      extra: { name: 'Extra', rules: [] },
+      dflt: { name: 'Default', rules: [] },
+    }
+    expect(stack(presets, 'deepseek-chat', { manual: { on: ['extra'], off: [], only: false } })).toEqual(['auto', 'extra'])
+    expect(stack(presets, 'deepseek-chat', { manual: { on: [], off: ['auto'], only: false } })).toEqual([])
+    expect(stack(presets, 'deepseek-chat', { manual: { on: ['extra'], off: [], only: true } })).toEqual(['extra'])
+    expect(stack(presets, 'deepseek-chat', { manual: { on: ['gone'], off: [], only: true } })).toEqual([])
+  })
+
+  it('falls back to the default only when nothing else applies and it is not turned off', () => {
+    const presets: Record<string, PromptPreset> = {
+      auto: { name: 'Auto', rules: [], match: [{ model: 'deepseek-*' }] },
+      dflt: { name: 'Default', rules: [] },
+    }
+    expect(stack(presets, 'qwen', { defaultTemplate: 'dflt' })).toEqual(['dflt'])
+    expect(stack(presets, 'deepseek-chat', { defaultTemplate: 'dflt' })).toEqual(['auto'])
+    expect(stack(presets, 'qwen', { defaultTemplate: 'dflt', manual: { on: [], off: ['dflt'], only: false } })).toEqual([])
+    expect(stack(presets, 'qwen', { defaultTemplate: 'dflt', manual: { on: [], off: [], only: true } })).toEqual([])
+  })
+
+  it('matches vendor, family, and version against catalog facts, and nothing without them', () => {
+    const sonnet = { vendor: 'anthropic', familyPath: ['claude', 'claude-sonnet'], version: '5.5' }
+    const presets: Record<string, PromptPreset> = {
+      vendor: { name: 'Vendor', rules: [], match: [{ vendor: 'Anthropic' }] },
+      family: { name: 'Family', rules: [], match: [{ family: 'claude' }] },
+      haiku: { name: 'Haiku', rules: [], match: [{ family: 'claude-haiku' }] },
+      five: { name: 'Five', rules: [], match: [{ family: 'claude', version: '5' }] },
+      range: { name: 'Range', rules: [], match: [{ version: '>=5.1 <6' }] },
+      six: { name: 'Six', rules: [], match: [{ version: '6' }] },
+    }
+    expect(stack(presets, 'claude-sonnet-5-5', { facts: sonnet })).toEqual(['family', 'five', 'range', 'vendor'])
+    expect(stack(presets, 'claude-sonnet-5-5')).toEqual([])
+  })
+
+  it('reads autoSelect patterns as model selectors scoped as autoSelect is', () => {
+    const preset: PromptPreset = {
+      name: 'P', rules: [], autoSelect: { models: ['a*', 'b*'], scopes: ['subagent'] }, match: [{ vendor: 'x' }],
+    }
+    expect(templateSelectors(preset)).toEqual([
+      { vendor: 'x' }, { model: 'a*', scopes: ['subagent'] }, { model: 'b*', scopes: ['subagent'] },
+    ])
+  })
+})
+
+describe('version requirements', () => {
+  it.each([
+    ['5', '5', true], ['5', '5.5', true], ['5', '50', false], ['5.5', '5.5.1', true], ['5.5', '5.4', false],
+    ['>=5 <6', '5.9', true], ['>=5 <6', '6', false], ['>5', '5', false], ['>5', '5.0.1', true], ['<=4.1', '4.1', true],
+    ['=4', '4.2', true], ['5', 'v5', false],
+  ] as const)('%s against %s is %s', (requirement, version, expected) => {
+    expect(versionMatches(requirement, version)).toBe(expected)
+  })
+
+  it('refuses text that is not a requirement', () => {
+    expect(parseVersionRequirement('')).toBeUndefined()
+    expect(parseVersionRequirement('~5')).toBeUndefined()
+    expect(parseVersionRequirement('>= 5')).toBeUndefined()
+    expect(versionMatches('five', '5')).toBe(false)
   })
 })
 

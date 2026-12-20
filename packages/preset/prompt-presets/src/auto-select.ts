@@ -1,10 +1,15 @@
 /**
- * Automatic preset selection by model id and agent scope, shared by the Host
- * store and the preset editor.
+ * Template matching by model and agent scope, and the resolution of the
+ * ordered template stack a session runs, shared by the Host store and the
+ * template editor.
+ *
+ * Everything here is pure: the catalog facts of a model are passed in, so the
+ * editor can evaluate a selector against a catalog entry it already shows.
  *
  * @module @deepseek-ai/dsh-prompt-presets/auto-select
  */
-import type { PromptPreset, PromptPresetScope } from './types.ts'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
+import type { PromptPreset, PromptPresetScope, PromptTemplateSelector, PromptTemplateToggles } from './types.ts'
 
 /** Every agent scope, in the order the editor lists them. */
 export const PROMPT_PRESET_SCOPES: readonly PromptPresetScope[] = ['main', 'subagent']
@@ -47,15 +52,6 @@ export function modelPatternMatches(pattern: string, model: string): boolean {
   return pi === p.length
 }
 
-/**
- * The number of literal characters in a pattern, which ranks competing matches.
- * @param pattern - the stored pattern.
- * @returns its length without `*` characters.
- */
-function literalLength(pattern: string): number {
-  return pattern.replaceAll('*', '').length
-}
-
 /** The provider route and provider-owned model id a session runs. */
 export interface AutoSelectModelRoute {
   /** Registered provider route, such as `deepseek-account`. */
@@ -81,31 +77,203 @@ export function modelRouteMatches(pattern: string, route: AutoSelectModelRoute):
 }
 
 /**
- * Choose the preset a session with this model route and scope selects automatically.
- *
- * Among presets whose scope includes `scope` and whose pattern matches
- * `route` (see {@link modelRouteMatches}), the one whose matching pattern has
- * the most literal characters wins; a tie goes to the preset id that sorts
- * first.
- * @param presets - every stored preset, keyed by id.
- * @param route - the provider and model id the session runs.
- * @param scope - the agent scope of the session.
- * @returns the winning preset id, or undefined when no preset matches.
+ * The models.dev facts a catalog selector is judged against. A
+ * `ModelCatalogEntry` of `@deepseek-ai/dsh-model-catalog-models-dev` carries them.
  */
-export function autoSelectedPreset(
-  presets: Readonly<Record<string, PromptPreset>>,
+export interface TemplateModelFacts {
+  /** Model maker, such as `anthropic`; absent for a provider-only model. */
+  readonly vendor?: string
+  /** The family and each of its `-`-separated prefixes, outermost first. */
+  readonly familyPath: readonly string[]
+  /** Version number such as `5` or `5.5`, when the model carries one. */
+  readonly version?: string
+}
+
+/** One comparison of a version requirement. */
+interface VersionComparison {
+  readonly operator: '=' | '>' | '>=' | '<' | '<='
+  readonly version: readonly number[]
+}
+
+const VERSION_TERM = /^(>=|<=|>|<|=)?(\d{1,6}(?:\.\d{1,6}){0,3})$/u
+
+/**
+ * Parse a selector's version requirement.
+ * @param requirement - such as `5`, `5.5`, or `>=5 <6`.
+ * @returns the comparisons that must all hold, or undefined when the text is not a requirement.
+ */
+export function parseVersionRequirement(requirement: string): readonly VersionComparison[] | undefined {
+  const terms = requirement.trim().split(/\s+/u).filter(term => term !== '')
+  if (terms.length === 0) return undefined
+  const comparisons: VersionComparison[] = []
+  for (const term of terms) {
+    const [, operator = '=', number] = VERSION_TERM.exec(term) ?? []
+    if (number === undefined) return undefined
+    comparisons.push({ operator: operator as VersionComparison['operator'], version: number.split('.').map(Number) })
+  }
+  return comparisons
+}
+
+/** Compare two dotted versions, reading a missing part as `0`. */
+function compareVersions(a: readonly number[], b: readonly number[]): number {
+  for (let index = 0; index < Math.max(a.length, b.length); index++) {
+    const difference = (a[index] ?? 0) - (b[index] ?? 0)
+    if (difference !== 0) return difference
+  }
+  return 0
+}
+
+/**
+ * Whether a model version meets a selector's version requirement.
+ *
+ * A bare or `=` number matches that version and every version it prefixes, so
+ * `5` matches `5` and `5.5` but not `50`; the other operators compare part by
+ * part, a missing part reading as `0`.
+ * @param requirement - the selector's requirement.
+ * @param version - the model's version, such as `5.5`.
+ * @returns whether every comparison holds; false for an unparseable requirement or version.
+ */
+export function versionMatches(requirement: string, version: string): boolean {
+  const comparisons = parseVersionRequirement(requirement)
+  if (comparisons === undefined || !/^\d+(?:\.\d+)*$/u.test(version)) return false
+  const actual = version.split('.').map(Number)
+  return comparisons.every(({ operator, version: wanted }) => {
+    switch (operator) {
+      case '=': return wanted.every((part, index) => actual[index] === part)
+      case '>': return compareVersions(actual, wanted) > 0
+      case '>=': return compareVersions(actual, wanted) >= 0
+      case '<': return compareVersions(actual, wanted) < 0
+      case '<=': return compareVersions(actual, wanted) <= 0
+      /* v8 ignore next 2 -- the operator union is closed and set by the parser above. */
+      default: return assertNever(operator, 'versionMatches')
+    }
+  })
+}
+
+/**
+ * Whether a selector needs catalog facts, because it names a vendor, family, or version.
+ * @param selector - the selector to inspect.
+ * @returns whether it can match only a model the catalog knows.
+ */
+export function selectorNeedsCatalog(selector: PromptTemplateSelector): boolean {
+  return selector.vendor !== undefined || selector.family !== undefined || selector.version !== undefined
+}
+
+/**
+ * Whether one selector matches a session's model and scope.
+ * @param selector - the selector.
+ * @param route - the provider and model the session runs.
+ * @param scope - the session's agent scope.
+ * @param facts - the catalog facts of that model, or undefined when no catalog knows it.
+ * @returns whether every field the selector carries holds.
+ */
+export function selectorMatches(
+  selector: PromptTemplateSelector,
   route: AutoSelectModelRoute,
   scope: PromptPresetScope,
-): string | undefined {
-  let best: { id: string; rank: number } | undefined
-  for (const [id, preset] of Object.entries(presets)) {
-    const auto = preset.autoSelect
-    if (auto === undefined || !auto.scopes.includes(scope)) continue
-    for (const pattern of auto.models) {
-      if (!modelRouteMatches(pattern, route)) continue
-      const rank = literalLength(pattern)
-      if (best === undefined || rank > best.rank || (rank === best.rank && id < best.id)) best = { id, rank }
+  facts: TemplateModelFacts | undefined,
+): boolean {
+  if (selector.scopes !== undefined && selector.scopes.length > 0 && !selector.scopes.includes(scope)) return false
+  if (selector.model !== undefined && !modelRouteMatches(selector.model, route)) return false
+  if (!selectorNeedsCatalog(selector)) return true
+  if (facts === undefined) return false
+  if (selector.vendor !== undefined && facts.vendor?.toLowerCase() !== selector.vendor.toLowerCase()) return false
+  if (selector.family !== undefined) {
+    const family = selector.family.toLowerCase()
+    if (!facts.familyPath.some(entry => entry.toLowerCase() === family)) return false
+  }
+  if (selector.version !== undefined && (facts.version === undefined || !versionMatches(selector.version, facts.version))) {
+    return false
+  }
+  return true
+}
+
+/**
+ * Every automatic selector of a template: its `match` list followed by one
+ * model selector per `autoSelect` pattern, scoped as `autoSelect` is.
+ * @param preset - the stored template.
+ * @returns the selectors, any one of which applies the template.
+ */
+export function templateSelectors(preset: PromptPreset): readonly PromptTemplateSelector[] {
+  const auto = preset.autoSelect
+  const fromAuto = auto === undefined ? [] : auto.models.map(model => ({ model, scopes: auto.scopes }))
+  return [...preset.match ?? [], ...fromAuto]
+}
+
+/**
+ * Whether a template applies by itself to a session's model and scope.
+ * @param preset - the stored template.
+ * @param route - the provider and model the session runs.
+ * @param scope - the session's agent scope.
+ * @param facts - the catalog facts of that model, when a catalog knows it.
+ * @returns whether the template is enabled and one of its selectors matches.
+ */
+export function templateMatches(
+  preset: PromptPreset,
+  route: AutoSelectModelRoute,
+  scope: PromptPresetScope,
+  facts: TemplateModelFacts | undefined,
+): boolean {
+  if (preset.enabled === false) return false
+  return templateSelectors(preset).some(selector => selectorMatches(selector, route, scope, facts))
+}
+
+/**
+ * Order template ids by the global template order: ascending `order`, absent
+ * reading as `0`, then by id.
+ * @param presets - every stored template, keyed by id.
+ * @param ids - the ids to order; each must be stored.
+ * @returns a new array in application order.
+ */
+export function orderTemplates(presets: Readonly<Record<string, PromptPreset>>, ids: Iterable<string>): string[] {
+  return [...ids].sort((a, b) => (presets[a]?.order ?? 0) - (presets[b]?.order ?? 0) || (a < b ? -1 : a > b ? 1 : 0))
+}
+
+/** What {@link resolveTemplateStack} resolves a session's stack from. */
+export interface TemplateStackRequest {
+  /** Every stored template, keyed by id. */
+  readonly presets: Readonly<Record<string, PromptPreset>>
+  /** The deployment default, applied when nothing else is; `''` for none. */
+  readonly defaultTemplate: string
+  /** The session's hand-made toggles. */
+  readonly manual: PromptTemplateToggles
+  /** The session's agent scope. */
+  readonly scope: PromptPresetScope
+  /** The session's model route, when it has one; without one nothing matches automatically. */
+  readonly route: AutoSelectModelRoute | undefined
+  /** The catalog facts of that route, when a catalog knows it. */
+  readonly facts: TemplateModelFacts | undefined
+}
+
+/**
+ * Resolve the ordered templates one session runs.
+ *
+ * Candidates are the enabled templates that match automatically plus those
+ * toggled on, minus those toggled off; with `only`, just the enabled ones
+ * toggled on. Without `only`, an empty candidate set takes the enabled
+ * deployment default unless it is toggled off. Candidates apply in the global
+ * order, except that the first exclusive candidate in that order, when there
+ * is one, applies alone. Unknown ids are dropped.
+ * @param request - the roster, toggles, and model facts.
+ * @returns the template ids in application order.
+ */
+export function resolveTemplateStack(request: TemplateStackRequest): string[] {
+  const { presets, manual } = request
+  const usable = (id: string): boolean => presets[id] !== undefined && presets[id].enabled !== false
+  const candidates = new Set<string>(manual.on.filter(usable))
+  if (!manual.only) {
+    if (request.route !== undefined) {
+      for (const [id, preset] of Object.entries(presets)) {
+        if (templateMatches(preset, request.route, request.scope, request.facts)) candidates.add(id)
+      }
+    }
+    for (const id of manual.off) candidates.delete(id)
+    const fallback = request.defaultTemplate
+    if (candidates.size === 0 && fallback !== '' && usable(fallback) && !manual.off.includes(fallback)) {
+      candidates.add(fallback)
     }
   }
-  return best?.id
+  const ordered = orderTemplates(presets, candidates)
+  const exclusive = ordered.find(id => presets[id]?.exclusive === true)
+  return exclusive === undefined ? ordered : [exclusive]
 }

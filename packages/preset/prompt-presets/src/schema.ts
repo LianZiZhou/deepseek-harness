@@ -14,7 +14,8 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { errorText, SUBSTITUTE_FLAGS } from './rules.ts'
 import { sectionIdIssues } from './section-id.ts'
 import type { RuleApplyOptions } from './rules.ts'
-import type { PromptPreset, PromptPresetAutoSelect, PromptRule } from './types.ts'
+import { parseVersionRequirement } from './auto-select.ts'
+import type { PromptPreset, PromptPresetAutoSelect, PromptPresetScope, PromptRule, PromptTemplateSelector } from './types.ts'
 
 /** The `[a-z0-9][a-z0-9-]*` grammar a preset id must match. */
 export const PRESET_ID = /^[a-z0-9][a-z0-9-]*$/
@@ -76,6 +77,15 @@ export const PromptPresetAutoSelectSchema: z<PromptPresetAutoSelect> = z.object(
   scopes: z.array(z.union([z.const('main'), z.const('subagent')])).required(),
 }) as z<PromptPresetAutoSelect>
 
+/** Runtime schema for one automatic template selector. */
+export const PromptTemplateSelectorSchema: z<PromptTemplateSelector> = z.object({
+  vendor: z.string(),
+  family: z.string(),
+  version: z.string(),
+  model: z.string(),
+  scopes: z.array(z.union([z.const('main'), z.const('subagent')])),
+}) as z<PromptTemplateSelector>
+
 /** Runtime schema for one stored preset. */
 export const PromptPresetSchema: z<PromptPreset> = z.object({
   name: z.string().required(),
@@ -83,6 +93,10 @@ export const PromptPresetSchema: z<PromptPreset> = z.object({
   rules: z.array(PromptRuleSchema).default([]),
   // An object schema defaults to `{}`; an absent selection must stay absent.
   autoSelect: (PromptPresetAutoSelectSchema as z<PromptPresetAutoSelect | undefined>).default(undefined),
+  enabled: z.boolean(),
+  order: z.number(),
+  exclusive: z.boolean(),
+  match: z.array(PromptTemplateSelectorSchema),
 }) as z<PromptPreset>
 
 /** The user-settings section this package owns. */
@@ -135,6 +149,13 @@ export function presetViolation(
     const violation = autoSelectViolation(preset.autoSelect, limits)
     if (violation !== undefined) return violation
   }
+  if (preset.order !== undefined && !Number.isSafeInteger(preset.order)) {
+    return { reason: 'a template order must be a whole number' }
+  }
+  for (const selector of preset.match ?? []) {
+    const violation = selectorViolation(selector, limits)
+    if (violation !== undefined) return violation
+  }
   const idIssues = sectionIdIssues(preset.rules)
   for (const [index, rule] of preset.rules.entries()) {
     const violation = ruleViolation(rule, limits)
@@ -160,7 +181,29 @@ function autoSelectViolation(auto: PromptPresetAutoSelect, limits: PresetLimits)
     }
   }
   if (auto.scopes.length === 0) return { reason: 'automatic selection needs at least one agent scope' }
-  if (new Set(auto.scopes).size !== auto.scopes.length) return { reason: 'an agent scope is repeated' }
+  return scopesViolation(auto.scopes)
+}
+
+/** Judge one automatic selector; it locates no rule. */
+function selectorViolation(selector: PromptTemplateSelector, limits: PresetLimits): { reason: string } | undefined {
+  for (const [field, value] of [['vendor', selector.vendor], ['family', selector.family]] as const) {
+    if (value !== undefined && value.trim() === '') return { reason: `a selector ${field} cannot be empty` }
+  }
+  if (selector.version !== undefined && parseVersionRequirement(selector.version) === undefined) {
+    return { reason: `version requirement ${JSON.stringify(selector.version)} is not a number such as 5 or 5.5, or comparisons such as >=5 <6` }
+  }
+  if (selector.model !== undefined) {
+    if (selector.model.trim() === '') return { reason: 'a model pattern cannot be empty' }
+    if (selector.model.length > limits.maxPatternLength) {
+      return { reason: `model pattern is ${selector.model.length} characters, over the ${limits.maxPatternLength}-character limit` }
+    }
+  }
+  return scopesViolation(selector.scopes ?? [])
+}
+
+/** Judge an agent-scope list for repeats. */
+function scopesViolation(scopes: readonly PromptPresetScope[]): { reason: string } | undefined {
+  if (new Set(scopes).size !== scopes.length) return { reason: 'an agent scope is repeated' }
   return undefined
 }
 
