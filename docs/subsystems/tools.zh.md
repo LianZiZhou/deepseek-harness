@@ -929,6 +929,16 @@ include(registry: Pick<ToolRegistry, 'get' | 'getAll'>): () => void
 restrict(filter: ToolRestriction): () => void
 
 /**
+ * Whether the restrictions across a scope's chain admit one inherited tool name, without resolving any
+ * contribution. An included registry may call it while it answers a query, so it can withhold entries, such as a
+ * catalog line, that the scope's restrictions would hide.
+ * @param name - the inherited tool name.
+ * @param scope - the viewing scope (the agent); omitted reads the unscoped view, which no restriction narrows.
+ * @returns `true` when no restriction in the scope chain removes the name.
+ */
+admits(name: string, scope?: ScopeKey): boolean
+
+/**
  * Resolve one entry of the root a scope selects: a native root resolves the
  * scope's registrations, a PTC root only its program entry.
  * @param name - entry name.

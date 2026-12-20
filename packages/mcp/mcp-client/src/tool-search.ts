@@ -237,6 +237,18 @@ export class McpToolSearch {
     return this.liveTools = tools
   }
 
+  /**
+   * The published tools one Agent may see: those its tool restrictions admit, so a server the Agent's restrictions
+   * hide stays out of its declarations, catalog, change report, and search results.
+   */
+  private visibleTo(agent: ScopeKey): ReadonlyMap<string, LiveTool> {
+    const live = this.live()
+    const tools = this.ctx.get('tools')
+    if (tools === undefined) return live
+    const visible = new Map([...live].filter(([name]) => tools.admits(name, agent)))
+    return visible.size === live.size ? live : visible
+  }
+
   private index(): SearchIndex {
     this.searchIndex ??= new SearchIndex([...this.live().values()].map(tool => ({
       id: tool.definition.name,
@@ -307,7 +319,7 @@ export class McpToolSearch {
   private advance(agent: Agent): AgentView {
     const generation = agent.session.surface.contentGeneration
     const previous = this.views.get(agent)
-    const live = this.live()
+    const live = this.visibleTo(agent)
     if (previous === undefined || previous.generation !== generation) {
       const view: AgentView = {
         generation, declared: new Map(), fingerprints: new Map(), loaded: new Set(), searching: false, catalog: '', catalogNames: new Set(),
@@ -402,8 +414,8 @@ export class McpToolSearch {
   /** The changes since an Agent's window fixed its declarations and catalog, bounded like the catalog. */
   private changesText(scope: ScopeKey | undefined): string {
     const view = scope === undefined ? undefined : this.views.get(scope)
-    if (view === undefined) return ''
-    const live = this.live()
+    if (view === undefined || scope === undefined) return ''
+    const live = this.visibleTo(scope)
     const lines: string[] = []
     for (const [name, declaredPrint] of view.fingerprints) {
       const tool = live.get(name)
@@ -446,9 +458,10 @@ export class McpToolSearch {
     if (agent === undefined) throw new Error(`${TOOL_SEARCH_NAME} requires an agent`)
     this.agents.add(agent)
     const view = this.advance(agent)
-    const live = this.live()
-    if (server !== undefined && !this.servers.has(server)) {
-      const names = [...this.servers.keys()].sort(byName)
+    const live = this.visibleTo(agent)
+    const servers = new Set([...live.values()].map(tool => tool.server))
+    if (server !== undefined && !servers.has(server)) {
+      const names = [...servers].sort(byName)
       throw new ToolArgsError([`server: no MCP server named "${server}" has deferred tools; servers: ${names.join(', ') || '(none)'}`])
     }
     const candidates = [...live.values()].filter(tool => server === undefined || tool.server === server)
