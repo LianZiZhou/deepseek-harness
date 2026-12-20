@@ -10,6 +10,7 @@ import type { ToolCallId, UserMessage } from '@deepseek-ai/dsh-llm'
 import type McpServerManager from '@deepseek-ai/dsh-mcp-manager'
 import type { McpManagedServerEntry, McpServerRegistration } from '@deepseek-ai/dsh-mcp-manager'
 import type { ApprovalOutcome, ApprovalService } from '@deepseek-ai/dsh-user-approval'
+import type { SettingsForms, SettingsPathOp } from '@deepseek-ai/dsh-settings'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
@@ -46,6 +47,10 @@ interface World {
   registered: Map<string, McpServerRegistration>
   /** Directory holding the `dsh` and `agents` homes the library's own Skill discovery scans. */
   home: string
+  /** The configured entries of the MCP manager double, which the settings double edits. */
+  servers: Record<string, Partial<McpManagedServerEntry>>
+  /** Path edits the settings double received, by namespace. */
+  settingsWrites: { ns: string; ops: readonly SettingsPathOp[] }[]
 }
 
 /** A tool that answers with its own name. */
@@ -67,6 +72,8 @@ interface SetupOptions {
   /** Answers of an approval service double; absent composes no approval service. */
   approve?: (request: Parameters<ApprovalService['request']>[0]) => Promise<ApprovalOutcome>
   config?: Partial<ConstructorParameters<typeof CapabilityLibrary>[1]>
+  /** Compose no settings service, so configured MCP servers cannot be switched. */
+  noSettings?: boolean
 }
 
 async function setup(options: SetupOptions = {}): Promise<World> {
@@ -94,7 +101,8 @@ async function setup(options: SetupOptions = {}): Promise<World> {
   ctx.provide('workspaceRegistry', registry as WorkspaceRegistry)
   const servers = options.servers ?? { github: {}, linear: {} }
   const registered = new Map<string, McpServerRegistration>()
-  const manager: Pick<McpServerManager, 'list' | 'entry' | 'register'> = {
+  const manager: Pick<McpServerManager, 'list' | 'entry' | 'register' | 'settingsNamespace'> = {
+    settingsNamespace: () => 'mcp-manager',
     list: () => [
       ...Object.keys(servers).map(name => ({ name, configured: true, status: { state: 'disabled' as const } })),
       ...[...registered.keys()].map(name => ({ name, configured: false, status: { state: 'connecting' as const, attempt: 0 } })),
@@ -110,13 +118,28 @@ async function setup(options: SetupOptions = {}): Promise<World> {
     },
   }
   ctx.provide('mcpManager', manager as McpServerManager)
+  const settingsWrites: { ns: string; ops: readonly SettingsPathOp[] }[] = []
+  const settings: Pick<SettingsForms, 'mutate'> = {
+    mutate: (ns, ops) => {
+      settingsWrites.push({ ns, ops })
+      for (const op of ops) {
+        const [root, name, field] = op.path
+        if (root !== 'servers' || name === undefined) continue
+        if (op.op === 'unset' && field === undefined) Reflect.deleteProperty(servers, name)
+        else if (op.op === 'set' && field === undefined) servers[name] = op.value as Partial<McpManagedServerEntry>
+        else if (op.op === 'set' && field !== undefined) servers[name] = { ...servers[name], [field]: op.value }
+      }
+      return Promise.resolve()
+    },
+  }
+  if (options.noSettings !== true) ctx.provide('settings', settings as SettingsForms)
   if (options.approve !== undefined) ctx.provide('approval', { request: options.approve } as Pick<ApprovalService, 'request'> as ApprovalService)
   const home = await tempDir('home')
   const skillDiscovery = { enabled: true, customSkillDirs: [], watch: false, dshHome: join(home, 'dsh'), agentsHome: join(home, 'agents') }
   await ctx.plugin(CapabilityLibrary, {
     usageRetentionDays: 30, projectMcpIdleMs: 0, projectMcpTrustPrompt: true, skillDiscovery, ...options.config,
   })
-  return { ctx, library: ctx.capabilityLibrary, workspace, root, registered, home }
+  return { ctx, library: ctx.capabilityLibrary, workspace, root, registered, home, servers, settingsWrites }
 }
 
 let sessionCounter = 0
@@ -210,12 +233,12 @@ describe('capability library', () => {
   it('keeps the private layer across a restart', async () => {
     const pool = new MemoryMediaPool()
     const first = await setup({ pool })
-    await first.library.setGlobalEnabled({ items: [mcp('github')], enabled: false })
+    await first.library.setGlobalEnabled({ items: [skill('beta')], enabled: false })
     await first.library.setProjectOverride({ workspaceId: first.workspace.id, items: [skill('alpha')], value: 'off', layer: 'private' })
     first.ctx.registry.delete(CapabilityLibrary)
     const second = await setup({ pool, root: first.root })
     const listed = await second.library.list({ workspaceId: second.workspace.id })
-    expect(listed.items.find(item => item.name === 'github')).toMatchObject({ globalEnabled: false, effective: false })
+    expect(listed.items.find(item => item.name === 'beta')).toMatchObject({ present: false, globalEnabled: false, effective: false })
     expect(listed.items.find(item => item.name === 'alpha')).toMatchObject({ present: false, overrides: { private: 'off' }, effective: false })
   })
 
@@ -226,8 +249,8 @@ describe('capability library', () => {
     const listed = await library.list({ workspaceId: workspace.id })
     expect(listed).toMatchObject({ workspaceId: workspace.id, projectRoot: root })
     expect(listed.items).toEqual([
-      { kind: 'mcp', name: 'github', source: { kind: 'npm', package: '@example/github' }, scope: 'global', bundled: false, removable: false, present: true, globalEnabled: true, overrides: { shared: 'off' }, effective: false, calls: 0 },
-      { kind: 'mcp', name: 'remote', source: { kind: 'url', url: 'https://mcp.example.com' }, scope: 'global', bundled: false, removable: false, present: true, globalEnabled: true, overrides: {}, effective: true, calls: 0 },
+      { kind: 'mcp', name: 'github', source: { kind: 'npm', package: '@example/github' }, scope: 'global', bundled: false, removable: false, present: true, globalSwitch: 'mcp-manager', globalEnabled: true, overrides: { shared: 'off' }, effective: false, calls: 0 },
+      { kind: 'mcp', name: 'remote', source: { kind: 'url', url: 'https://mcp.example.com' }, scope: 'global', bundled: false, removable: false, present: true, globalSwitch: 'mcp-manager', globalEnabled: true, overrides: {}, effective: true, calls: 0 },
       { kind: 'skill', name: 'runtime-skill', description: 'Runtime skill', source: { kind: 'provider', provider: 'runtime' }, scope: 'global', bundled: true, removable: false, present: true, globalEnabled: true, overrides: {}, effective: true, calls: 0 },
     ])
     await expect(library.list({ days: 31 })).rejects.toMatchObject({ code: 'capability-library/invalid-days', details: { days: 31, max: 30 } })
@@ -334,6 +357,41 @@ describe('capability library', () => {
     const second = await setup({ pool, root: first.root })
     vi.setSystemTime(new Date('2026-11-01T12:00:00Z'))
     expect(second.library.callCounts({})).toEqual([])
+  })
+})
+
+describe('MCP library-wide switches', () => {
+  it('switches a configured server through its MCP manager entry and lists the entry\'s switch', async () => {
+    const { library, servers, settingsWrites } = await setup()
+    await library.setGlobalEnabled({ items: [mcp('github')], enabled: false })
+    expect(settingsWrites).toEqual([{ ns: 'mcp-manager', ops: [{ op: 'set', path: ['servers', 'github', 'enabled'], value: false }] }])
+    expect(servers.github?.enabled).toBe(false)
+    servers.linear = { ...servers.linear, enabled: false }
+    const listed = await library.list({})
+    expect(listed.items.map(item => [item.name, item.globalSwitch, item.globalEnabled, item.effective])).toEqual([
+      ['github', 'mcp-manager', false, false], ['linear', 'mcp-manager', false, false],
+    ])
+    await library.setGlobalEnabled({ items: [mcp('github'), mcp('linear')], enabled: true })
+    expect(servers.github?.enabled).toBe(true)
+    expect((await library.list({})).items.every(item => item.globalEnabled)).toBe(true)
+  })
+
+  it('keeps its own switch for a server that a plugin registers', async () => {
+    const { ctx, library, settingsWrites } = await setup()
+    const dispose = ctx.mcpManager.register('plugged', { transport: 'stdio', command: 'plugged-server', args: [], env: {} })
+    await library.setGlobalEnabled({ items: [mcp('plugged')], enabled: false })
+    expect(settingsWrites).toEqual([])
+    expect((await library.list({})).items.find(item => item.name === 'plugged')).toMatchObject({ bundled: true, globalEnabled: false, effective: false })
+    expect('globalSwitch' in ((await library.list({})).items.find(item => item.name === 'plugged') ?? {})).toBe(false)
+    dispose()
+  })
+
+  it('refuses to switch a configured server without a settings service and writes nothing', async () => {
+    const { library, servers } = await setup({ noSettings: true })
+    await expect(library.setGlobalEnabled({ items: [skill('alpha'), mcp('github')], enabled: false }))
+      .rejects.toMatchObject({ code: 'capability-library/mcp-settings-unavailable', details: { names: ['github'] } })
+    expect(servers.github?.enabled).toBeUndefined()
+    expect((await library.list({})).items.find(item => item.name === 'alpha')).toBeUndefined()
   })
 })
 

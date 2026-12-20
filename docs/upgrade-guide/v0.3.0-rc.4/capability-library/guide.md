@@ -15,6 +15,8 @@ The Web and Desktop profiles now mount the [capability library](../../../../pack
 
 The Plugins page's Installed sidebar gains a **Skills and MCP** section that lists, filters, and bulk-switches these items. Its **Remove** deletes the folders of Skills in `~/.dsh/skills`, `~/.agents/skills`, and a project's `.dsh/skills` or `.agents/skills` from disk through the new `capabilityLibrary.removeSkills` method; bundled and plugin-provided Skills cannot be removed. The section lists Skills from `~/.dsh/skills`, `~/.agents/skills`, the selected project, and the Skills the shipped presets add, through a `skill-filesystem` provider the library mounts for its listings only; the row's `skillDiscovery` settings choose its roots, and Agent catalogs do not change.
 
+The library-wide switch of a server in the MCP manager's `servers` dictionary is that entry's `enabled`: switching it off in the library writes `enabled: false` through Settings and stops the connection, and a server switched off in Settings shows as off in the library. Servers that plugins, server rows, or projects register keep a library switch that only hides their tools. `ctx.mcpManager.settingsNamespace()` returns the manager's Settings namespace.
+
 `ctx.tools.restrict()` accepts `denyPrefixes`, and its error for an empty filter now names that field. `ctx.mcpManager.entry(name)` reads one server entry.
 
 Affected: users of the Web and Desktop profiles, teams whose repositories may now contain `.dsh/capabilities.json`, and profiles that compose their own rows.
@@ -30,4 +32,5 @@ Affected: users of the Web and Desktop profiles, teams whose repositories may no
      disabled: true
    ```
 
-4. Confirm the change by switching an MCP server off for a project with `setProjectOverride` and starting a Session there: the server's tools are absent from that Session and present in a Session of another project.
+4. Switch configured MCP servers off again if you switched them off in the library with an earlier build of this release: the library now ignores those stored switches and reads each entry's `enabled`.
+5. Confirm the change by switching an MCP server off for a project with `setProjectOverride` and starting a Session there: the server's tools are absent from that Session and present in a Session of another project.

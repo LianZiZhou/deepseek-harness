@@ -55,6 +55,7 @@ import type {
 } from './types.ts'
 // Side-effect type imports: declare the optional services this library reads through `ctx.get`.
 import type {} from '@deepseek-ai/dsh-mcp-manager'
+import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-working-directory'
 
@@ -347,6 +348,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
         bundled: !server.configured,
         removable: false,
         present: true,
+        ...server.configured ? { globalSwitch: 'mcp-manager' as const } : {},
       })
     }
     if (projectRoot !== undefined) {
@@ -394,13 +396,21 @@ export default class CapabilityLibrary extends TypertRemoteService {
   @Remote('setGlobalEnabled')
   async setGlobalEnabled(request: CapabilityGlobalRequest): Promise<void> {
     assertRefs(request.items)
+    const configured = new Set(this.configuredServers())
+    const managed = [...namesOf(request.items, 'mcp')].filter(name => configured.has(name))
+    const target = managed.length === 0 ? undefined : this.requireManagerSettings(managed)
     await this.write(async () => {
+      if (target !== undefined) {
+        await target.settings.mutate(target.ns, managed.map(name => ({ op: 'set', path: ['servers', name, 'enabled'], value: request.enabled })))
+      }
       const global = this.requireDomain().global
       const current = global.get()
       const value = request.enabled ? undefined : { enabled: false }
+      const libraryMcp = new Set([...namesOf(request.items, 'mcp')].filter(name => !configured.has(name)))
       await global.set({
         skills: withValue(current.skills, namesOf(request.items, 'skill'), value),
-        mcp: withValue(current.mcp, namesOf(request.items, 'mcp'), value),
+        // A configured server's switch is its MCP manager entry, so a value an earlier version stored here is dropped.
+        mcp: withValue(withValue<StoredGlobalState['mcp'][string]>(current.mcp, new Set(managed), undefined), libraryMcp, value),
       })
     })
     if (request.applyNow === true) await this.applyNow(request.items, () => true)
@@ -697,7 +707,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
   }
 
   private async layersFor(workspace: Workspace | undefined, projectRoot: string | undefined): Promise<Layers> {
-    const global = this.requireDomain().global.get()
+    const global = this.globalLayer()
     if (workspace === undefined || projectRoot === undefined) return { global }
     const stored = this.projects().get(workspace.id)
     const shared = await readSharedLayer(sharedLayerPath(projectRoot), validName)
@@ -910,6 +920,42 @@ export default class CapabilityLibrary extends TypertRemoteService {
     })
   }
 
+  /**
+   * The library-wide switches: stored switches for Skills and for MCP servers that plugins or rows register, and the
+   * MCP manager entry's `enabled` for each configured server, which replaces any value stored under its name.
+   */
+  private globalLayer(): StoredGlobalState {
+    const stored = this.requireDomain().global.get()
+    const manager = this.ctx.get('mcpManager')
+    const configured = this.configuredServers()
+    if (manager === undefined || configured.length === 0) return stored
+    const mcp = withValue<StoredGlobalState['mcp'][string]>(stored.mcp, new Set(configured), undefined)
+    for (const name of configured) {
+      if (manager.entry(name)?.enabled === false) mcp[name] = { enabled: false }
+    }
+    return { ...stored, mcp }
+  }
+
+  /** Names of the MCP manager's configured `servers` entries, whose switch is the entry's `enabled`. */
+  private configuredServers(): string[] {
+    return (this.ctx.get('mcpManager')?.list() ?? []).filter(server => server.configured).map(server => server.name)
+  }
+
+  /**
+   * The settings service and namespace that write the MCP manager's configured entries.
+   * @param names - the servers a request writes, named in the failure.
+   * @throws RemoteError `capability-library/mcp-settings-unavailable` without a settings service or manager entry id.
+   */
+  private requireManagerSettings(names: readonly string[]): { settings: NonNullable<Context['settings']>; ns: string } {
+    const settings = this.ctx.get('settings')
+    const ns = this.ctx.get('mcpManager')?.settingsNamespace()
+    if (settings === undefined || ns === undefined) {
+      throw new RemoteError('capability-library/mcp-settings-unavailable',
+        'capability-library: configured MCP servers are switched through Settings, which this Host does not provide', { names })
+    }
+    return { settings, ns }
+  }
+
   private liveAgents(): readonly Agent[] {
     return this.ctx.get('agents')?.list() ?? []
   }
@@ -1052,7 +1098,7 @@ function namesOf(items: readonly CapabilityRef[], kind: CapabilityKind): Readonl
 }
 
 /** A copy of one name map with the given names set to `value`, or removed when `value` is undefined. */
-function withValue<V>(record: Readonly<Record<string, V>>, names: ReadonlySet<string>, value: V | undefined): Record<string, V> {
+function withValue<V>(record: Readonly<Record<string, V>>, names: ReadonlySet<string>, value: NoInfer<V> | undefined): Record<string, V> {
   const kept = Object.entries(record).filter(([name]) => !names.has(name))
   return Object.fromEntries(value === undefined ? kept : [...kept, ...[...names].map(name => [name, value] as const)])
 }

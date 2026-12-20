@@ -29,7 +29,7 @@ Mount the library once per Host, beside the storage domain facility. The Web and
 
 ### When to choose it
 
-Choose it when users switch Skills or MCP servers on and off globally or per project. Keep [`excludedSkills`](../../skill/tool-skill/README.md#use-this-package) for a deployment that hides Skills from every user, and an MCP entry's `enabled` for a server that must not connect at all.
+Choose it when users switch Skills or MCP servers on and off globally or per project. Keep [`excludedSkills`](../../skill/tool-skill/README.md#use-this-package) for a deployment that hides Skills from every user.
 
 ### Mount and configure
 
@@ -70,7 +70,7 @@ An item is a Skill addressed by its skill name or an MCP server addressed by its
 
 | Layer | Stored in | Keyed by |
 |---|---|---|
-| Library-wide switch | DSH home, `capability_library` storage domain | item |
+| Library-wide switch | DSH home, `capability_library` storage domain; for a configured MCP manager server, the entry's `enabled` | item |
 | Private project override | DSH home, `capability_library` storage domain | Workspace id, then item |
 | Shared project override | `<projectRoot>/.dsh/capabilities.json` | item |
 
@@ -85,6 +85,11 @@ The project root is the nearest directory at or above the Workspace directory th
 ```
 
 A shared file that is not JSON, fails this form, or names an invalid item fails loud with `capability-library/invalid-shared-layer`, naming the file: listing the project, writing its shared layer, and starting a Session in it all reject until the file is fixed or deleted.
+
+<a id="mcp-library-wide-switches"></a>
+### MCP library-wide switches
+
+A server in the [MCP manager](../../mcp/mcp-manager/README.md)'s `servers` dictionary has one switch: the entry's `enabled`. The library reads it as the server's library-wide switch, and `setGlobalEnabled` writes it through the settings service under the manager's entry id, as a Settings form edit would; listings mark these servers `globalSwitch: 'mcp-manager'`. Switching such a server off stops its connection everywhere, so a project override `on` cannot bring it back; switch it off per project instead. A server a plugin, a server row, or a project registers keeps a switch of the library's own in DSH home, which hides its tools from Sessions while it stays connected. Without a settings service or a manager entry id, a write that names a configured server rejects with `capability-library/mcp-settings-unavailable` before any write.
 
 ### What changes for a Session
 
@@ -116,7 +121,7 @@ A trusted server registers with the MCP manager under its name while the project
 | Method | Remote | Effect |
 |---|---|---|
 | `list({ workspaceId?, days? })` | yes | Every Skill the registry and the library's own discovery report for the project's directory, every MCP manager server, and every item only stored settings name, with origin, scope, `bundled`, `removable`, `present`, library-wide switch, overrides by layer, effective state, and call counts |
-| `setGlobalEnabled({ items, enabled, applyNow? })` | yes | Set the library-wide switch of several items |
+| `setGlobalEnabled({ items, enabled, applyNow? })` | yes | Set the library-wide switch of several items; configured MCP servers through their manager entry |
 | `setProjectOverride({ workspaceId, items, value, layer, applyNow? })` | yes | Write `on`, `off`, or `inherit` for several items in the `private` or `shared` layer of one project |
 | `removeSkills({ names, workspaceId? })` | yes | Delete the directories of user-installed Skills, those the listing marks `removable`, and clear their library-wide switch; a missing, bundled, or refused Skill is reported per name |
 | `callCounts({ days? })` | yes | Calls per item over the last `days` UTC days, today included; default 7 |
@@ -237,7 +242,8 @@ A server that starts or stops mid-Session changes the tool list or appends a too
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **A hidden MCP server stays connected** — the library hides tools per Agent; an MCP entry's `enabled: false` is still the switch that stops a connection.
+- **A hidden MCP server stays connected** — a project override `off` and the library's own switch of a registered server hide tools per Agent; only a configured server's library-wide switch stops its connection.
+- **Switches stored for configured servers are ignored** — earlier builds of this release stored every MCP switch in DSH home; for a configured server the manager entry's `enabled` replaces that value, and the next write of the server deletes it.
 - **Prefix ambiguity across server names** — excluding server `a` also hides the tools of an enabled server whose name begins with `a__`.
 - **Sets are recomputed after a restart** — a resumed Session takes its set from the layers current when it next starts, and the skill catalog then appends a replacement if its Skills changed.
 - **User `/name` invocations are not counted** — only tool executions add to call counts.
