@@ -19,6 +19,9 @@ const SHOUT = {
   rules: [{ kind: 'append' as const, text: 'BE LOUD.' }],
   source: 'user' as const,
   isDefault: false,
+  enabled: true,
+  order: 0,
+  exclusive: false,
 }
 
 const ROSTER: PromptPresetRoster = {

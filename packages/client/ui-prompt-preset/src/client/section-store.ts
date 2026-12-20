@@ -416,9 +416,17 @@ export class PromptPresetSectionController {
     if (autoSelectBlocker(draft) !== undefined) return
     this.set({ saving: true, saveError: null })
     const autoSelect = wireAutoSelect(draft)
+    // The editor does not edit the stack fields yet; an update replaces the whole document, so send the stored ones back.
+    const row = state.rows.find(entry => entry.promptPreset === draft.id)
     const result = await this.ctx.remote.promptPresets.update(
       draft.id,
       {
+        ...row === undefined ? {} : {
+          enabled: row.enabled,
+          order: row.order,
+          exclusive: row.exclusive,
+          ...row.match === undefined ? {} : { match: row.match },
+        },
         name: draft.name,
         ...draft.description === '' ? {} : { description: draft.description },
         // Sent as written: `draftBlocker` above refuses a save while any

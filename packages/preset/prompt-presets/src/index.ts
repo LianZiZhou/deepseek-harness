@@ -1,6 +1,8 @@
 /**
- * Prompt presets: the user's own ordered transforms over the system prompt a
- * session assembles, selectable per session and switchable at any point in it.
+ * Prompt presets, also called prompt templates: the user's own ordered
+ * transforms over the system prompt a session assembles. Several templates can
+ * apply to one session at once, chosen by the session's model and by hand, and
+ * the choice can change at any point in the session.
  *
  * The transform is registered as the prompt registry's single final override
  * ({@link SystemPrompt.finalize}), which runs after the assembly waterfall,
@@ -9,7 +11,7 @@
  * dependent on which plugin registered a listener last: nothing the registry
  * admits can change the prompt after this package has.
  *
- * Which preset a session runs is read from its durable `promptPreset`
+ * Which templates a session runs is read from its durable `promptTemplates`
  * projection on every assembly, never from a cached per-agent value, so a
  * resumed or forked session rebuilds the same override with no seeding code.
  * @module @deepseek-ai/dsh-prompt-presets
@@ -30,15 +32,31 @@ import { SettingsConflictError } from '@deepseek-ai/dsh-settings'
 import type { SettingsDescriptor, SettingsPathOp } from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { CommandDefinitionId, CommandResult } from '@deepseek-ai/dsh-commands/types'
 // Type-only: declaration-merges the optional `ctx.commands` child.
 import type {} from '@deepseek-ai/dsh-commands'
 // Type-only: the Loader's Fiber.entry and `loader/volatile-update` merges.
 import type {} from '@deepseek-ai/cordis-plugin-loader'
-import { applyRules, errorText } from './rules.ts'
-import { autoSelectedPreset, type AutoSelectModelRoute } from './auto-select.ts'
-import type { PromptPreset, PromptPresetScope, PromptRule } from './types.ts'
-import type { RuleObserver } from './rules.ts'
+// Type-only: declaration-merges the optional `ctx.modelCatalog` service and its update event.
+import type {} from '@deepseek-ai/dsh-model-catalog-models-dev'
+import { applyTemplates, errorText } from './rules.ts'
+import type { ActiveTemplate, StackObserver } from './rules.ts'
+import {
+  resolveTemplateStack,
+  selectorNeedsCatalog,
+  templateSelectors,
+  type AutoSelectModelRoute,
+  type TemplateModelFacts,
+} from './auto-select.ts'
+import type {
+  PromptPreset,
+  PromptPresetScope,
+  PromptRule,
+  PromptTemplateStack,
+  PromptTemplateToggleState,
+  PromptTemplateToggles,
+} from './types.ts'
 import {
   PRESET_ID,
   PromptPresetSchema,
@@ -46,7 +64,7 @@ import {
   validatePresetSettings,
 } from './schema.ts'
 import type { PresetLimits, PromptPresetSettings } from './schema.ts'
-import { promptPresetProjectionDefinition } from './session.ts'
+import { promptPresetProjectionDefinition, promptTemplatesProjectionDefinition } from './session.ts'
 import {
   COMMAND_DESCRIPTION,
   COMMAND_DESCRIPTIONS,
@@ -62,6 +80,7 @@ import type {
   PromptPresetPreviewSection,
   PromptPresetRoster,
   PromptPresetRow,
+  PromptPresetStackItem,
   PromptPresetWarning,
 } from './types.ts'
 
@@ -69,7 +88,7 @@ export * from './rules.ts'
 export * from './auto-select.ts'
 export * from './types.ts'
 export { PRESET_ID, PromptPresetSchema } from './schema.ts'
-export { promptPresetProjectionDefinition } from './session.ts'
+export { promptPresetProjectionDefinition, promptTemplatesProjectionDefinition } from './session.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -129,11 +148,8 @@ export interface Config {
   maxTextBytes: number
 }
 
-/** The preset a session runs, resolved against the stored roster. */
-interface ResolvedPreset {
-  readonly id: string
-  readonly preset: PromptPreset
-}
+/** Toggles of a session that turned nothing on or off by hand. */
+const AUTOMATIC: PromptTemplateToggles = { on: [], off: [], only: false }
 
 /**
  * Store of the user's prompt presets, and the prompt registry's final override.
@@ -175,7 +191,7 @@ export default class PromptPresetStore extends TypertRemoteService {
   /** Apply-time warnings already logged, so one bad rule warns once per session. */
   private readonly warned = new Set<string>()
 
-  /** One queued selection per session, so a write and its log append stay paired. */
+  /** One queue of stack changes per session, so a resolution and its log append stay paired. */
   private readonly switches = new Map<string, Promise<unknown>>()
 
   /**
@@ -187,11 +203,14 @@ export default class PromptPresetStore extends TypertRemoteService {
 
   /** Sessions already reported as diverging, so one mismatch warns once. */
   private readonly diverged = new Set<string>()
-  /** Sessions with a live Agent, whose frozen system prompts a settings edit must refresh. */
-  private readonly liveSessions = new Set<Session>()
+  /** Sessions with a live Agent, which a roster or catalog change re-resolves, and that Agent. */
+  private readonly liveSessions = new Map<Session, Agent>()
 
-  /** Reads each Session's selected preset; assigned before the service starts. */
-  private presetProjection!: ProjectionHandle<string | null>
+  /** Whether the missing model catalog was already reported. */
+  private catalogWarned = false
+
+  /** Reads each Session's template stack; assigned before the service starts. */
+  private templatesProjection!: ProjectionHandle<PromptTemplateStack>
 
   constructor(ctx: Context, public config: Config) {
     super(ctx, 'promptPresets')
@@ -212,9 +231,13 @@ export default class PromptPresetStore extends TypertRemoteService {
     ctx.on('loader/volatile-update', () => {
       this.audit()
       // Edited rule text reaches every live Session at its next step, frozen system prompt or not.
-      for (const session of this.liveSessions) ctx.systemPrompt.invalidateSnapshot(session)
+      for (const session of this.liveSessions.keys()) ctx.systemPrompt.invalidateSnapshot(session)
+      // An edited match, order, or enabled flag can change which templates a live Session runs.
+      this.resolveLive()
       ctx.emit('prompt-preset/changed')
     })
+    // A refreshed catalog can change the vendor, family, or version a route resolves to.
+    ctx.on('model-catalog/updated', () => { this.resolveLive() })
     this.audit()
     // The front-door-neutral control: every interactive surface that dispatches
     // the command registry — the Web composer and terminal front doors alike —
@@ -226,7 +249,7 @@ export default class PromptPresetStore extends TypertRemoteService {
         definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-prompt-presets'),
         name: COMMAND_NAME,
         description: COMMAND_DESCRIPTION,
-        input: { hint: '<preset> | off | default <preset|off>' },
+        input: { hint: '<preset> | off | auto | +<preset> -<preset>… | default <preset|off>' },
         handler: ({ agent, rawInput }) => this.command(agent, rawInput),
       })
     })
@@ -243,7 +266,7 @@ export default class PromptPresetStore extends TypertRemoteService {
     ctx.systemPrompt.finalize((assembly, context) => this.finalize(assembly, context))
 
     ctx.on('agent/created', ({ agent }) => {
-      this.liveSessions.add(agent.session)
+      this.liveSessions.set(agent.session, agent)
       this.stampInitial(agent)
     })
     ctx.on('agent/disposed', ({ agent }) => { this.liveSessions.delete(agent.session) })
@@ -256,21 +279,27 @@ export default class PromptPresetStore extends TypertRemoteService {
         this.followModel(session, event.data)
         return
       }
-      if (event.type !== 'prompt-preset/selected') return
-      // A switched preset renders at the next step even while the system prompt is frozen.
+      if (event.type !== 'prompt-preset/selected' && event.type !== 'prompt-preset/active') return
+      // A switched stack renders at the next step even while the system prompt is frozen.
       ctx.systemPrompt.invalidateSnapshot(session)
-      ctx.emit('prompt-preset/selected', session.id, event.data.promptPreset)
+      const active = event.type === 'prompt-preset/active'
+        ? event.data.active
+        : event.data.promptPreset === null || event.data.promptPreset === '' ? [] : [event.data.promptPreset]
+      ctx.emit('prompt-preset/selected', session.id, active[0] ?? null)
+      ctx.emit('prompt-preset/active', session.id, active)
     })
   }
 
   protected async [Service.init](): Promise<void> {
-    this.presetProjection = await this.selfCtx.sessionProjections.register(promptPresetProjectionDefinition)
+    // Read by clients that show one template; the registration lives as long as this service's fiber.
+    await this.selfCtx.sessionProjections.register(promptPresetProjectionDefinition)
+    this.templatesProjection = await this.selfCtx.sessionProjections.register(promptTemplatesProjectionDefinition)
   }
 
   /**
-   * Replace an assembly's sections with what the session's preset produces.
+   * Replace an assembly's sections with what the session's templates produce.
    *
-   * The whole preset is discarded for one assembly when applying it would make
+   * The whole stack is discarded for one assembly when applying it would make
    * `renderPrompt` throw, because a rendering failure fails the turn and a
    * stored document must never be able to do that. Everything else is a
    * contained warning: the remaining rules still apply.
@@ -280,15 +309,14 @@ export default class PromptPresetStore extends TypertRemoteService {
     context: AssembleContext,
   ): PromptDraft {
     const override = context.promptPresetOverride
-    const resolved = override !== undefined
-      ? (override.preset === null ? null : { id: '', preset: override.preset })
-      : this.presetForAgent(context.agent)
-    if (resolved === null) return assembly
+    const templates = override !== undefined ? override.templates : this.templatesForAgent(context.agent)
+    const [first] = templates
+    if (first === undefined) return assembly
     const observer = override?.observer
-    const { sections, warnings } = applyRules(assembly.sections, resolved.preset, this.limits, observer)
+    const { sections, warnings } = applyTemplates(assembly.sections, templates, this.limits, observer)
     const report = (warning: PromptPresetWarning) => {
       if (observer) observer.warning(warning)
-      else this.warn(context.agent, resolved.id, warning)
+      else this.warn(context.agent, warning.template ?? first.id, warning)
     }
     for (const warning of warnings) report(warning)
     const next: PromptDraft = { ...assembly, sections }
@@ -342,17 +370,24 @@ export default class PromptPresetStore extends TypertRemoteService {
     )
   }
 
-  /** The preset one agent's session runs, or null when it overrides nothing. */
-  private presetForAgent(agent: Agent | undefined): ResolvedPreset | null {
-    if (agent === undefined) return null
-    const id = this.presetProjection.stateOf(agent.session)
-    if (id === null || id === '') return null
-    const preset = this.stored().presets[id]
-    if (preset === undefined) {
-      this.warn(agent, id, { code: 'unknown-preset' })
-      return null
-    }
-    return { id, preset }
+  /**
+   * The templates one agent's session runs, in order; empty when it overrides nothing.
+   *
+   * A recorded id the roster no longer supplies warns and is skipped. A
+   * disabled one is skipped silently: disabling re-resolves every live
+   * session, so it leaves a recorded stack only until that append lands.
+   */
+  private templatesForAgent(agent: Agent | undefined): ActiveTemplate[] {
+    if (agent === undefined) return []
+    const presets = this.stored().presets
+    return this.templatesProjection.stateOf(agent.session).active.flatMap((id) => {
+      const preset = presets[id]
+      if (preset === undefined) {
+        this.warn(agent, id, { code: 'unknown-preset' })
+        return []
+      }
+      return preset.enabled === false ? [] : [{ id, preset }]
+    })
   }
 
   /** Log one apply-time warning once per session, preset, code, and rule. */
@@ -369,97 +404,189 @@ export default class PromptPresetStore extends TypertRemoteService {
   }
 
   /**
-   * Stamp a session that has produced nothing with the preset it should run:
-   * the preset its model and agent scope select automatically, else its
-   * delegating parent's for a subagent child, else the deployment's default.
+   * Stamp a session that has produced nothing with the templates it should run:
+   * the templates its model and agent scope match, else its delegating
+   * parent's for a subagent child, else the deployment's default.
    *
-   * Applied and logged are the same operation here: the preset reaches the
-   * model only through a recorded selection, so a resumed session rebuilds it
-   * from the log rather than from whatever the default happens to be later.
+   * Applied and logged are the same operation here: templates reach the
+   * model only through a recorded stack, so a resumed session rebuilds them
+   * from the log rather than from whatever the roster happens to say later.
    * That is also what makes a child reconstructable — without the stamp, a
-   * cold read of it resolves the deployment default and rebuilds its turns
-   * under a prompt the child never actually ran.
+   * cold read of it resolves nothing and rebuilds its turns under a prompt the
+   * child never actually ran.
    */
   private stampInitial(agent: Agent): void {
     try {
-      const current = this.presetProjection.stateOf(agent.session)
-      if (current !== null) return
+      const current = this.templatesProjection.stateOf(agent.session)
+      if (current.active.length > 0 || current.manual !== null) return
       const boundary = this.selfCtx.get('agents')?.turnBoundaryOf(agent.session)
       if (boundary !== undefined && (boundary.openTurnStartSeq !== null || boundary.lastTurn > 0)) return
-      const stored = this.stored()
       const route = agent.model.current()
-      const automatic = route === undefined
-        ? undefined
-        : autoSelectedPreset(stored.presets, route, scopeOf(agent.session))
-      const wanted = automatic ?? this.inheritedPreset(agent) ?? stored.default
-      if (wanted === '' || !(wanted in stored.presets)) return
-      agent.session.append('prompt-preset/selected', { promptPreset: wanted })
+      const stored = this.stored()
+      const request = {
+        presets: stored.presets,
+        defaultTemplate: '',
+        manual: AUTOMATIC,
+        scope: scopeOf(agent.session),
+        route,
+        facts: this.facts(route),
+      }
+      const inherited = resolveTemplateStack(request).length === 0 ? this.inheritedTemplates(agent) : []
+      const manual = inherited.length === 0 ? AUTOMATIC : { on: inherited, off: [], only: false }
+      const active = resolveTemplateStack({ ...request, defaultTemplate: stored.default, manual })
+      if (active.length === 0 && manual === AUTOMATIC) return
+      agent.session.append('prompt-preset/active', { active, manual })
     } catch (error) {
       // A throw here would veto the agent's publication, and a session that
       // cannot start is a worse outcome than one that starts with no override.
-      this.selfCtx.logger.warn(`prompt-presets: could not stamp the initial preset: ${errorText(error)}`)
+      this.selfCtx.logger.warn(`prompt-presets: could not stamp the initial templates: ${errorText(error)}`)
     }
   }
 
   /**
-   * Re-select a session's preset after its model selection changes.
+   * Re-resolve a session's templates after its model selection changes.
    *
-   * Only a selection automatic resolution could have produced is replaced:
-   * none, the deployment default, or a preset that carries `autoSelect`. A
-   * preset chosen by hand without `autoSelect` stays. The new value is the
-   * preset the new model selects automatically; with no match, a session on an
-   * automatic preset falls back to the default or to none, and any other
-   * session keeps its selection.
-   *
-   * The append is deferred to a microtask because a Session refuses an append
-   * while it is publishing another event; it joins the session's switch queue
-   * so it cannot interleave with a concurrent {@link select}.
+   * The deferred append runs in the session's stack queue because a Session
+   * refuses an append while it is publishing another event, and so it cannot
+   * interleave with a concurrent {@link select} or {@link toggle}.
    * @param session - the session whose model selection was committed.
    * @param route - the newly selected provider and model id.
    */
   private followModel(session: Session, route: AutoSelectModelRoute): void {
-    const key = String(session.id)
-    const queued = this.switches.get(key) ?? Promise.resolve()
-    const turn = queued.then(() => {
-      const stored = this.stored()
-      const current = this.presetProjection.stateOf(session)
-      const currentPreset = current === null || current === '' ? undefined : stored.presets[current]
-      const isAutomatic = currentPreset?.autoSelect !== undefined
-      if (currentPreset !== undefined && !isAutomatic && current !== stored.default) return
-      const fallback = isAutomatic ? (stored.default === '' ? null : stored.default) : current
-      const wanted = autoSelectedPreset(stored.presets, route, scopeOf(session)) ?? fallback
-      if (wanted === current) return
-      session.append('prompt-preset/selected', { promptPreset: wanted })
-    }).catch((error: unknown) => {
+    this.enqueue(session, () => { this.settle(session, route) }).catch((error: unknown) => {
       this.selfCtx.logger.warn(`prompt-presets: could not follow the model change: ${errorText(error)}`)
     })
-    this.switches.set(key, turn)
-    void turn.finally(() => { if (this.switches.get(key) === turn) this.switches.delete(key) })
+  }
+
+  /** Re-resolve every live session after the roster or the model catalog changed. */
+  private resolveLive(): void {
+    for (const [session, agent] of this.liveSessions) {
+      this.enqueue(session, () => { this.settle(session, agent.model.current()) }).catch((error: unknown) => {
+        this.selfCtx.logger.warn(`prompt-presets: could not re-resolve the session's templates: ${errorText(error)}`)
+      })
+    }
   }
 
   /**
-   * The preset a delegating parent was running, for a subagent child to adopt.
+   * Run one stack change after every earlier one for the same session.
+   * @param session - the session whose stack the work changes.
+   * @param work - the change; it runs in a later microtask.
+   * @returns the work's settlement.
+   */
+  private enqueue<T>(session: Session, work: () => T): Promise<T> {
+    const key = String(session.id)
+    const queued = this.switches.get(key) ?? Promise.resolve()
+    const turn = queued.then(work)
+    const guard = turn.then(() => undefined, () => undefined)
+    this.switches.set(key, guard)
+    void guard.then(() => { if (this.switches.get(key) === guard) this.switches.delete(key) })
+    return turn
+  }
+
+  /**
+   * Resolve one session's stack and record it when it changed.
+   * @param session - the session to resolve.
+   * @param route - the model route it runs, when it has one.
+   * @param edit - a hand-made change to apply to its toggles first.
+   * @returns the stack the session runs from the next step.
+   */
+  private settle(
+    session: Session,
+    route: AutoSelectModelRoute | undefined,
+    edit?: (manual: PromptTemplateToggles) => PromptTemplateToggles,
+  ): PromptTemplateStack {
+    const stored = this.stored()
+    const state = this.templatesProjection.stateOf(session)
+    const derived = this.togglesOf(state, stored.presets, stored.default)
+    const manual = edit === undefined ? derived : edit(derived)
+    const active = resolveTemplateStack({
+      presets: stored.presets,
+      defaultTemplate: stored.default,
+      manual,
+      scope: scopeOf(session),
+      route,
+      facts: this.facts(route),
+    })
+    const sameManual = state.manual === null ? edit === undefined : sameToggles(manual, state.manual)
+    if (sameIds(active, state.active) && sameManual) return state
+    session.append('prompt-preset/active', { active, manual })
+    return { active, manual }
+  }
+
+  /**
+   * The toggles a recorded stack stands for.
+   *
+   * A stack an earlier build recorded names one preset without toggles. It is
+   * read the way that build re-selected: none, the default, a preset that is
+   * gone, or one with automatic selectors counts as chosen by the model; any
+   * other preset counts as chosen by hand, and the session keeps running it alone.
+   * @param state - the session's recorded stack.
+   * @param presets - every stored template.
+   * @param defaultTemplate - the deployment default.
+   * @returns the toggles to resolve from.
+   */
+  private togglesOf(
+    state: PromptTemplateStack,
+    presets: Readonly<Record<string, PromptPreset>>,
+    defaultTemplate: string,
+  ): PromptTemplateToggles {
+    if (state.manual !== null) return state.manual
+    const [legacy] = state.active
+    if (legacy === undefined || legacy === defaultTemplate) return AUTOMATIC
+    const preset = presets[legacy]
+    if (preset === undefined || templateSelectors(preset).length > 0) return AUTOMATIC
+    return { on: [legacy], off: [], only: true }
+  }
+
+  /**
+   * The catalog facts of one route, for vendor, family, and version selectors.
+   *
+   * The catalog is optional: without one, or for a route it does not know,
+   * those selectors do not match. A deployment without a catalog whose roster
+   * uses them logs one warning per store.
+   * @param route - the route to look up.
+   * @returns the catalog entry's facts, or undefined.
+   */
+  private facts(route: AutoSelectModelRoute | undefined): TemplateModelFacts | undefined {
+    if (route === undefined) return undefined
+    const catalog = this.selfCtx.get('modelCatalog')
+    if (catalog === undefined) {
+      if (!this.catalogWarned && this.usesCatalog()) {
+        this.catalogWarned = true
+        this.selfCtx.logger.warn(
+          'prompt-presets: a template matches by vendor, family, or version, but this deployment mounts no model catalog '
+          + '(@deepseek-ai/dsh-model-catalog-models-dev); such selectors match no model.',
+        )
+      }
+      return undefined
+    }
+    return catalog.lookup(route)?.entry
+  }
+
+  /** Whether any enabled template has a selector that needs catalog facts. */
+  private usesCatalog(): boolean {
+    return Object.values(this.stored().presets).some(preset =>
+      preset.enabled !== false && (preset.match ?? []).some(selectorNeedsCatalog))
+  }
+
+  /**
+   * The templates a delegating parent was running, for a subagent child to adopt.
    *
    * A child assembles its own prompt from its own session, so without this it
    * would silently fall back to the deployment default however deliberately
    * its parent was steered. The read is gated on `origin: 'subagent'`: a fork
    * also carries `parentSession`, but it inherits the parent's log prefix and
-   * therefore already replays the selection, which the caller's own check for
-   * an existing value catches first.
-   *
-   * A parent that selected nothing yields `undefined`, not `''`, so the
-   * deployment default still applies to the child exactly as it would to any
-   * other blank session.
+   * therefore already replays the stack, which the caller's own check for an
+   * existing value catches first.
    * @param agent - the freshly created agent.
-   * @returns the parent's preset id, or undefined when there is nothing to adopt.
+   * @returns the parent's template ids, empty when there is nothing to adopt.
    */
-  private inheritedPreset(agent: Agent): string | undefined {
+  private inheritedTemplates(agent: Agent): readonly string[] {
     const header = agent.session.header
-    if (header.origin !== 'subagent' || header.parentSession === undefined) return undefined
+    if (header.origin !== 'subagent' || header.parentSession === undefined) return []
     const parent = this.selfCtx.sessions.get(header.parentSession)
-    if (parent === undefined) return undefined
-    const inherited = this.presetProjection.stateOf(parent)
-    return inherited === null || inherited === '' ? undefined : inherited
+    if (parent === undefined) return []
+    return this.templatesProjection.stateOf(parent).active
   }
 
   /** The roster as a client reads it. */
@@ -476,7 +603,7 @@ export default class PromptPresetStore extends TypertRemoteService {
     }
     const presets: PromptPresetRow[] = Object.entries(value.presets)
       .map(([id, preset]) => this.rowFor(id, preset, value.default, deployment))
-      .sort((a, b) => rosterRank(a) - rosterRank(b) || a.promptPreset.localeCompare(b.promptPreset))
+      .sort((a, b) => a.order - b.order || rosterRank(a) - rosterRank(b) || a.promptPreset.localeCompare(b.promptPreset))
     return {
       presets,
       default: value.default,
@@ -500,6 +627,10 @@ export default class PromptPresetStore extends TypertRemoteService {
       ...preset.description === undefined ? {} : { description: preset.description },
       rules: preset.rules,
       ...preset.autoSelect === undefined ? {} : { autoSelect: preset.autoSelect },
+      enabled: preset.enabled !== false,
+      order: preset.order ?? 0,
+      exclusive: preset.exclusive === true,
+      ...preset.match === undefined || preset.match.length === 0 ? {} : { match: preset.match },
       source: deployment.has(id) ? 'deployment' : 'user',
       isDefault: defaultId === id,
     }
@@ -655,58 +786,132 @@ export default class PromptPresetStore extends TypertRemoteService {
   }
 
   /**
-   * Switch one session's prompt preset, at any point in that session.
+   * Set the global template order in one write.
+   * @param promptPresets - template ids in their new order; each gets its position as `order`, and unnamed templates keep theirs.
+   * @param expectedRevision - the roster `revision` the caller read, when fencing.
+   * @throws {RemoteError} `prompt-preset/not-found`, `prompt-preset/invalid` for a repeated id, or `prompt-preset/conflict`.
+   */
+  @Remote('reorder')
+  async reorder(promptPresets: readonly string[], expectedRevision?: number): Promise<void> {
+    for (const id of promptPresets) {
+      this.checkId(id)
+      this.checkExists(id)
+    }
+    const repeated = promptPresets.find((id, index) => promptPresets.indexOf(id) !== index)
+    if (repeated !== undefined) {
+      throw new RemoteError('prompt-preset/invalid', `prompt preset "${repeated}" is listed twice`, {
+        promptPreset: repeated, reason: 'repeated id',
+      })
+    }
+    const [first] = promptPresets
+    if (first === undefined) return
+    const ops = promptPresets.map((id, index) => ({ op: 'set' as const, path: ['presets', id, 'order'], value: index }))
+    await this.write(first, ops, expectedRevision)
+  }
+
+  /**
+   * Make one session run exactly one template, or none, at any point in that session.
    *
+   * The choice is recorded as toggles with `only` set, so model matching and
+   * the deployment default no longer add templates until {@link toggle} with
+   * `auto` or {@link resetToggles} hands the choice back to the model.
    * There is no blank-session lock: an agent preset is locked because swapping
    * tools would strand logged tool calls, while the system prompt is a
    * replaceable surface node the next step re-renders.
    * @param agent - the session's live agent, resolved from the wire identity.
-   * @param promptPreset - the preset to run, or `null` to override nothing.
-   * @returns the preset recorded, or `null`.
-   * @throws {RemoteError} `prompt-preset/not-found` when the roster has no such id.
+   * @param promptPreset - the template to run, or `null` to override nothing.
+   * @returns the first template the session runs, or `null`.
+   * @throws {RemoteError} `prompt-preset/not-found` when the roster has no such id, `prompt-preset/invalid` when it is disabled.
    */
   @Remote('select')
   async select(agent: Agent, promptPreset: string | null): Promise<string | null> {
-    if (promptPreset !== null) {
+    if (promptPreset !== null) this.checkUsable(promptPreset)
+    const stack = await this.change(agent, () => ({ on: promptPreset === null ? [] : [promptPreset], off: [], only: true }),
+      promptPreset)
+    return stack.active[0] ?? null
+  }
+
+  /**
+   * Turn one template on or off in one session, or hand it back to the model.
+   * @param agent - the session's live agent, resolved from the wire identity.
+   * @param promptPreset - the template to toggle.
+   * @param state - `on` runs it whatever the model, `off` suppresses it, `auto` drops the hand-made choice.
+   * @returns the session's stack from the next step.
+   * @throws {RemoteError} `prompt-preset/not-found` when the roster has no such id, `prompt-preset/invalid` when turning a disabled one on.
+   */
+  @Remote('toggle')
+  async toggle(agent: Agent, promptPreset: string, state: PromptTemplateToggleState): Promise<PromptTemplateStack> {
+    if (state === 'on') this.checkUsable(promptPreset)
+    else {
       this.checkId(promptPreset)
       this.checkExists(promptPreset)
     }
-    /* jscpd:ignore-start -- the per-agent switch queue matches the agent-preset
-       registry's; each service owns its own switch state and no shared package does. */
-    const queued = this.switches.get(agent.id) ?? Promise.resolve()
-    const turn = queued.then(() => this.swap(agent, promptPreset))
-    const guard = turn.catch(() => undefined)
-    this.switches.set(agent.id, guard)
-    try {
-      return await turn
-    } finally {
-      if (this.switches.get(agent.id) === guard) this.switches.delete(agent.id)
-    }
-    /* jscpd:ignore-end */
+    return this.change(agent, manual => withToggle(manual, promptPreset, state), state === 'on' ? promptPreset : null)
+  }
+
+  /**
+   * Drop every hand-made toggle of one session, so its model alone decides.
+   * @param agent - the session's live agent, resolved from the wire identity.
+   * @returns the session's stack from the next step.
+   */
+  @Remote('resetToggles')
+  async resetToggles(agent: Agent): Promise<PromptTemplateStack> {
+    return this.change(agent, () => AUTOMATIC, null)
+  }
+
+  /**
+   * Apply one hand-made toggle change in the session's queue.
+   * @param agent - the receiving agent.
+   * @param edit - the change to its toggles.
+   * @param required - a template the change turns on, re-checked when the change runs.
+   * @returns the session's stack from the next step.
+   */
+  private change(
+    agent: Agent,
+    edit: (manual: PromptTemplateToggles) => PromptTemplateToggles,
+    required: string | null,
+  ): Promise<PromptTemplateStack> {
+    return this.enqueue(agent.session, () => {
+      if (required !== null) this.checkUsable(required)
+      return this.settle(agent.session, agent.model.current(), edit)
+    })
   }
 
   /**
    * Run one `/prompt-preset` line against the receiving session.
    *
-   * Bare, it reports; `<preset>` and `off` switch the session exactly as
-   * {@link select} does; `default <preset|off>` changes the deployment default
-   * through the same write path as the editor, so it refuses the same way
-   * without a settings service. `off` and `default` are keywords here, so a
-   * preset stored under either id is reachable only through the Remote API.
-   * No text repeats the command's own name: surfaces render `name · text`.
+   * Bare, it reports; `<preset>` and `off` make the session run exactly that
+   * template or none, as {@link select} does; `+<preset>` and `-<preset>`, any
+   * number of them, toggle templates on or off as {@link toggle} does; `auto`
+   * drops every hand-made toggle; `default <preset|off>` changes the
+   * deployment default through the same write path as the editor, so it
+   * refuses the same way without a settings service. `off`, `auto`, and
+   * `default` are keywords here, so a preset stored under one of those ids is
+   * reachable only through the Remote API. No text repeats the command's own
+   * name: surfaces render `name · text`.
    * @param agent - the receiving agent.
    * @param rawInput - everything after the command name.
    * @returns the settled outcome.
    */
   private async command(agent: Agent, rawInput: string): Promise<CommandResult> {
-    const [verb, target, ...extra] = rawInput.trim().split(/\s+/).filter(word => word !== '')
+    const words = rawInput.trim().split(/\s+/).filter(word => word !== '')
+    const [verb, target, ...extra] = words
     const stored = this.stored()
     const ids = Object.keys(stored.presets)
     const roster = ids.length === 0 ? 'none stored' : `available: ${ids.join(', ')}`
     const unknown = (id: string): CommandResult => ({ kind: 'error', text: `unknown preset "${id}" (${roster})` })
+    const refused = (error: unknown): CommandResult => {
+      // A read-only deployment or a disabled template is an expected refusal, not a failed handler.
+      if (error instanceof RemoteError) return { kind: 'error', text: error.message }
+      throw error
+    }
     if (verb === undefined) {
-      const current = this.presetProjection.stateOf(agent.session) ?? ''
-      return { kind: 'success', text: `current ${current || 'off'}, default ${stored.default || 'off'} (${roster})` }
+      const state = this.templatesProjection.stateOf(agent.session)
+      const manual = this.togglesOf(state, stored.presets, stored.default)
+      return {
+        kind: 'success',
+        text: `active ${state.active.join(', ') || 'off'}${describeToggles(manual)}, default ${stored.default || 'off'} (${roster})`,
+      }
     }
     if (verb === 'default') {
       if (target === undefined || extra.length > 0) return usage()
@@ -715,30 +920,38 @@ export default class PromptPresetStore extends TypertRemoteService {
       try {
         await this.setDefault(id)
       } catch (error) {
-        // A read-only deployment is an expected refusal, not a failed handler.
-        if (error instanceof RemoteError) return { kind: 'error', text: error.message }
-        throw error
+        return refused(error)
       }
       return { kind: 'success', text: `default ${target}, for new sessions` }
     }
+    if (words.every(word => word.startsWith('+') || word.startsWith('-'))) {
+      const toggles = words.map(word => ({ id: word.slice(1), state: word.startsWith('+') ? 'on' as const : 'off' as const }))
+      const missing = toggles.find(({ id }) => !(id in stored.presets))
+      if (missing !== undefined) return missing.id === '' ? usage() : unknown(missing.id)
+      let stack: PromptTemplateStack | undefined
+      try {
+        for (const { id, state } of toggles) stack = await this.toggle(agent, id, state)
+      } catch (error) {
+        return refused(error)
+      }
+      return { kind: 'success', text: `active ${stack?.active.join(', ') || 'off'}, from the next step` }
+    }
     if (target !== undefined) return usage()
+    if (verb === 'auto') {
+      const stack = await this.resetToggles(agent)
+      return { kind: 'success', text: `active ${stack.active.join(', ') || 'off'}, chosen by the model, from the next step` }
+    }
     if (verb === 'off') {
       await this.select(agent, null)
       return { kind: 'success', text: 'off, from the next step' }
     }
     if (!(verb in stored.presets)) return unknown(verb)
-    await this.select(agent, verb)
+    try {
+      await this.select(agent, verb)
+    } catch (error) {
+      return refused(error)
+    }
     return { kind: 'success', text: `${verb}, from the next step` }
-  }
-
-  /** One queued switch: re-check the roster, then record what the session runs. */
-  private async swap(agent: Agent, promptPreset: string | null): Promise<string | null> {
-    await Promise.resolve()
-    if (promptPreset !== null) this.checkExists(promptPreset)
-    const current = this.presetProjection.stateOf(agent.session) ?? null
-    if (current === promptPreset) return promptPreset
-    agent.session.append('prompt-preset/selected', { promptPreset })
-    return promptPreset
   }
 
   /**
@@ -763,32 +976,66 @@ export default class PromptPresetStore extends TypertRemoteService {
     // No validation: every way a rule can fail is already contained in
     // `applyRules` and reported as a warning, and a draft mid-edit is exactly
     // what this call exists to show.
+    return this.previewOf(agent, document === null ? [] : [{ id: '', preset: document }], signal)
+  }
+
+  /**
+   * What a stack of templates would produce for one live session.
+   *
+   * The same assembly as {@link preview}, with every template applied in the
+   * given order. Each created section names the template and rule that made
+   * it, and each warning names its template; `ruleSectionNames` is reported
+   * only for a stack of one.
+   * @param agent - the session whose composition to preview against.
+   * @param stack - the templates in application order, such as drafts in front of the person;
+   *   `null` previews the stack the session currently runs.
+   * @param signal - cancels assembly or stops before applying the stack.
+   * @returns the rendered sections, the final prompt, and the baseline to compare.
+   */
+  @Remote('previewStack')
+  async previewStack(
+    agent: Agent,
+    stack: readonly PromptPresetStackItem[] | null,
+    signal: AbortSignal,
+  ): Promise<PromptPresetPreview> {
+    const templates = stack === null
+      ? this.templatesForAgent(agent)
+      : stack.map(item => ({ id: item.promptPreset, preset: item.document }))
+    return this.previewOf(agent, templates, signal)
+  }
+
+  /** Assemble the baseline and the candidate stack for one agent and compare them. */
+  private async previewOf(
+    agent: Agent,
+    templates: readonly ActiveTemplate[],
+    signal: AbortSignal,
+  ): Promise<PromptPresetPreview> {
     const base = assembleContextFor(agent)
     const warnings: PromptPresetWarning[] = []
     const baseline = await this.selfCtx.systemPrompt.assemble({
       ...base,
       preview: true,
       signal,
-      promptPresetOverride: { preset: null },
+      promptPresetOverride: { templates: [] },
     })
     signal.throwIfAborted()
-    const creators = new Map<string, number>()
+    const creators = new Map<string, { readonly template: string; readonly rule: number }>()
     const ruleSectionNames: string[][] = []
     let candidate = baseline
-    if (document !== null) {
+    if (templates.length > 0) {
+      const observer: PreviewObserver = {
+        beforeRule: (_template, index, sections) => {
+          if (templates.length === 1) ruleSectionNames[index] = sections.map(section => section.name)
+        },
+        created: (template, rule, name) => { creators.set(name, { template, rule }) },
+        warning: (warning) => {
+          warnings.push(warning)
+          if (warning.code === 'render-failed') creators.clear()
+        },
+      }
       candidate = await this.selfCtx.systemPrompt.assemble({
         ...base, preview: true, signal,
-        promptPresetOverride: {
-          preset: document,
-          observer: {
-            beforeRule: (index, sections) => { ruleSectionNames[index] = sections.map(section => section.name) },
-            created: (index, name) => { creators.set(name, index) },
-            warning: (warning) => {
-              warnings.push(warning)
-              if (warning.code === 'render-failed') creators.clear()
-            },
-          },
-        },
+        promptPresetOverride: { templates, observer },
       })
       // A baseline of exactly one section that the candidate did not keep is a
       // `complete: true` contribution the rules replaced.
@@ -813,14 +1060,19 @@ export default class PromptPresetStore extends TypertRemoteService {
   }
 
   /** One assembled section as the preview shows it: rendered, attributed, marked. */
-  private previewSection(section: AssembledSection, assembly: PromptAssembly, fromRule?: number): PromptPresetPreviewSection {
+  private previewSection(
+    section: AssembledSection,
+    assembly: PromptAssembly,
+    creator?: { readonly template: string; readonly rule: number },
+  ): PromptPresetPreviewSection {
     const variables: PromptVariableSpan[] = []
     const text = renderPromptSection(section, assembly.variables, (span) => { variables.push(span) })
     return {
       name: section.name,
       text,
       ...variables.length > 0 ? { variables } : {},
-      ...fromRule === undefined ? {} : { fromRule },
+      ...creator === undefined ? {} : { fromRule: creator.rule },
+      ...creator === undefined || creator.template === '' ? {} : { fromTemplate: creator.template },
       ...this.limits.protectedSections.includes(section.name) ? { protectedSection: true as const } : {},
     }
   }
@@ -838,6 +1090,17 @@ export default class PromptPresetStore extends TypertRemoteService {
   /** Refuse an id the roster does not supply. */
   private checkExists(promptPreset: string): void {
     this.requirePreset(promptPreset)
+  }
+
+  /** Refuse an id a session cannot turn on: invalid, absent, or disabled. */
+  private checkUsable(promptPreset: string): void {
+    this.checkId(promptPreset)
+    if (this.requirePreset(promptPreset).enabled !== false) return
+    throw new RemoteError(
+      'prompt-preset/invalid',
+      `prompt preset "${promptPreset}" is disabled`,
+      { promptPreset, reason: 'disabled' },
+    )
   }
 
   /** Resolve one stored preset, or refuse. */
@@ -858,6 +1121,10 @@ export default class PromptPresetStore extends TypertRemoteService {
       ...document.description === undefined ? {} : { description: document.description },
       rules: document.rules,
       ...document.autoSelect === undefined ? {} : { autoSelect: document.autoSelect },
+      ...document.enabled === undefined ? {} : { enabled: document.enabled },
+      ...document.order === undefined ? {} : { order: document.order },
+      ...document.exclusive === undefined ? {} : { exclusive: document.exclusive },
+      ...document.match === undefined ? {} : { match: document.match },
     }
     const violation = presetViolation(stored, this.limits)
     if (violation === undefined) return stored
@@ -923,7 +1190,57 @@ export default class PromptPresetStore extends TypertRemoteService {
 
 /** The refusal for a `/prompt-preset` line its grammar does not accept. */
 function usage(): CommandResult {
-  return { kind: 'error', text: 'usage: [<preset> | off | default <preset|off>]' }
+  return { kind: 'error', text: 'usage: [<preset> | off | auto | +<preset> -<preset>… | default <preset|off>]' }
+}
+
+/**
+ * The hand-made part of a report, such as ` (by hand +a -b)`; empty when the model alone decides.
+ * @param manual - the session's toggles.
+ * @returns the suffix.
+ */
+function describeToggles(manual: PromptTemplateToggles): string {
+  if (manual.only) return ` (by hand only${manual.on.map(id => ` +${id}`).join('')})`
+  const parts = [...manual.on.map(id => `+${id}`), ...manual.off.map(id => `-${id}`)]
+  return parts.length === 0 ? '' : ` (by hand ${parts.join(' ')})`
+}
+
+/**
+ * Toggles after one hand-made change; an `on` or `off` for one template replaces any earlier one for it.
+ * @param manual - the current toggles.
+ * @param id - the template.
+ * @param state - the change.
+ * @returns the new toggles.
+ */
+function withToggle(manual: PromptTemplateToggles, id: string, state: PromptTemplateToggleState): PromptTemplateToggles {
+  const on = manual.on.filter(entry => entry !== id)
+  const off = manual.off.filter(entry => entry !== id)
+  switch (state) {
+    case 'on': return { ...manual, on: [...on, id], off }
+    case 'off': return { ...manual, on, off: manual.only ? off : [...off, id] }
+    case 'auto': return { ...manual, on, off }
+    /* v8 ignore next 2 -- the state union is closed. */
+    default: return assertNever(state, 'withToggle')
+  }
+}
+
+/**
+ * Whether two id lists are equal in order.
+ * @param a - one list.
+ * @param b - the other.
+ * @returns whether they hold the same ids in the same order.
+ */
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => b[index] === id)
+}
+
+/**
+ * Whether two toggle records are equal.
+ * @param a - one record.
+ * @param b - the other.
+ * @returns whether they hold the same lists and flag.
+ */
+function sameToggles(a: PromptTemplateToggles, b: PromptTemplateToggles): boolean {
+  return a.only === b.only && sameIds(a.on, b.on) && sameIds(a.off, b.off)
 }
 
 /**
@@ -953,7 +1270,7 @@ function rosterRank(row: PromptPresetRow): number {
 export type { PromptRule, PromptPreset }
 
 /** Observations from the preset finalizer selected for this preview assembly. */
-interface PreviewObserver extends RuleObserver {
+interface PreviewObserver extends StackObserver {
   /**
    * Report a contained failure without consuming the live task's warning.
    * @param warning - rule or rendering problem found during this preview.
@@ -964,10 +1281,10 @@ interface PreviewObserver extends RuleObserver {
 declare module '@deepseek-ai/dsh-system-prompt' {
   interface AssembleContext {
     /**
-     * Apply this candidate instead of the session's own selection. Wrapped so
-     * an explicit `null` (assemble with no preset) stays distinct from an
-     * absent field (assemble with whatever the session selected).
+     * Apply these templates, in order, instead of the session's own stack.
+     * Wrapped so an explicit empty list (assemble with no template) stays
+     * distinct from an absent field (assemble with whatever the session runs).
      */
-    promptPresetOverride?: { readonly preset: PromptPreset | null; readonly observer?: PreviewObserver }
+    promptPresetOverride?: { readonly templates: readonly ActiveTemplate[]; readonly observer?: PreviewObserver }
   }
 }

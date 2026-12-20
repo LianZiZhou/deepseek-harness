@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-prompt-presets` 让人拥有自己会话所运行的系统提示词。一个预设是一组具名、有序的规则栈：在组装出的提示词之前或之后添加文本、整体替换、按名称移除小节，或改写匹配到的文本。会话可在任意时点切换预设。该变换是提示词注册表唯一的最终覆盖，在所有其他贡献之后、也在 `complete: true` 段被恢复之后运行，因此预设产出什么，模型就收到什么。写入会做边界校验；在组装时仍无法运行的规则会被跳过并给出警告，而不是让该轮失败。
+`dsh-prompt-presets` 让人拥有自己会话所运行的系统提示词。一个预设是一组具名、有序的规则栈：在组装出的提示词之前或之后添加文本、整体替换、按名称移除小节，或改写匹配到的文本。多个预设（也称模板）可以同时作用于一个会话，按全局顺序排列：既有其模型匹配到的，也有在会话中手动开启的，并且可在任意时点更改。该变换是提示词注册表唯一的最终覆盖，在所有其他贡献之后、也在 `complete: true` 段被恢复之后运行，因此预设产出什么，模型就收到什么。写入会做边界校验；在组装时仍无法运行的规则会被跳过并给出警告，而不是让该轮失败。
 
 ## 目录
 
@@ -78,21 +78,23 @@ kind: "package-reference"
 
 ### 为会话选择预设
 
-`select(agent, id)` 把该选择记录进会话日志，下一个组装出的步骤即在其之下渲染；`select(agent, null)` 回到未变换的提示词。与 agent 预设不同，这里没有空白会话锁——会话中途更换工具会让已记录的工具调用无所依托，而系统提示词只是下一步会重新渲染的 surface 节点。切换绝不会改写模型已经看到的内容；它自下一轮起生效。
+会话运行一个有序的预设栈，以 `prompt-preset/active` 事件记录在日志中：其中列出自下一步起生效的 id，以及解析它们所依据的手动开关。`toggle(agent, id, 'on')` 不论模型如何都加入一个预设，`toggle(agent, id, 'off')` 屏蔽一个模型匹配到的预设，`toggle(agent, id, 'auto')` 撤销该选择，`resetToggles(agent)` 撤销全部选择。`select(agent, id)` 让会话只运行该预设，并在选择交还之前忽略模型匹配；`select(agent, null)` 不运行任何预设。与 agent 预设不同，这里没有空白会话锁——会话中途更换工具会让已记录的工具调用无所依托，而系统提示词只是下一步会重新渲染的 surface 节点。切换绝不会改写模型已经看到的内容；它自下一轮起生效。
 
-自身没有做过选择的空白会话，会在其 agent 创建时被盖章，形式是一次普通的已记录选择：优先使用其模型自动选中的预设；子代理子会话其次采用委派父会话的预设；否则使用部署的 `default`。因此恢复或分叉后的会话重建的是它实际运行过的预设，而不是之后名册碰巧给出的结果。
+自身没有预设栈的空白会话，会在其 agent 创建时被盖章，形式是一次普通的已记录预设栈：优先使用其模型匹配到的预设；子代理子会话其次采用委派父会话的预设；否则使用部署的 `default`。因此恢复或分叉后的会话重建的是它实际运行过的预设，而不是之后名册碰巧给出的结果。早期构建以单个 `prompt-preset/selected` 事件记录的会话恢复时运行该预设；下次重新解析时，除非该预设是默认值或带有自动选择器，否则视为手动选择。
 
 任何分发命令注册表的前门——Web 输入框与终端前门都一样——在组合了 [`dsh-commands`](../../interaction/commands/README.zh.md) 时也会得到 `/prompt-preset`：
 
 | 输入 | 效果 |
 |---|---|
-| `/prompt-preset` | 报告该会话的预设、默认值与已存储的 id。 |
-| `/prompt-preset <id>` / `/prompt-preset off` | 切换接收命令的会话，与 `select` 完全一致。 |
+| `/prompt-preset` | 报告该会话生效的预设、手动开关、默认值与已存储的 id。 |
+| `/prompt-preset <id>` / `/prompt-preset off` | 让接收命令的会话只运行该预设或不运行预设，与 `select` 一致。 |
+| `/prompt-preset +<id> -<id>…` | 按顺序在接收命令的会话中开启或关闭预设，与 `toggle` 一致。 |
+| `/prompt-preset auto` | 撤销全部手动开关，与 `resetToggles` 一致。 |
 | `/prompt-preset default <id>` / `/prompt-preset default off` | 经由设置表单更改新会话的默认值；没有设置服务时为只读。 |
 
-会补全命令参数的终端前门可以 Tab 补全这些词——带描述的预设 id、`off` 与 `default`——由 [`src/completion.ts`](src/completion.ts) 提供：它在 dsh-TUI 的可选 `tuiCommandTrees` 服务存在时向其注册，并在每次请求时读取实时名册。
+会补全命令参数的终端前门可以 Tab 补全这些词——带描述的预设 id、`off`、`auto`、`default`，以及每个预设的 `+<id>` 与 `-<id>` 开关——由 [`src/completion.ts`](src/completion.ts) 提供：它在 dsh-TUI 的可选 `tuiCommandTrees` 服务存在时向其注册，并在每次请求时读取实时名册。
 
-`off` 与 `default` 是关键字，因此以这两个 id 存储的预设只能通过 Remote API 选择。命令名不是 `/preset`，因为终端前门已用该名字表示 agent 预设，而注册表命令会遮蔽它们的同名命令。
+`off`、`auto` 与 `default` 是关键字，因此以这些 id 存储的预设只能通过 Remote API 选择。命令名不是 `/preset`，因为终端前门已用该名字表示 agent 预设，而注册表命令会遮蔽它们的同名命令。
 
 <a id="select-by-model-automatically"></a>
 
@@ -117,13 +119,45 @@ presets:
 | `models` | 与完整模型 id 以及带提供方前缀的 id `<provider>/<model>` 做大小写不敏感比较的模式；匹配任一形式即选中，因此 `magpie/*` 指代某个提供方的全部模型，`magpie/kimi/k3.1-pro` 指代一条确切路由。`*` 匹配任意长度的字符，其他字符均按字面匹配。至少一个非空模式，每个不超过 `maxPatternLength` 个字符 |
 | `scopes` | `main` 表示所有非子代理子会话，`subagent` 表示 `origin: 'subagent'` 的会话；两者都列出即作用于全部代理。至少一个，且不可重复 |
 
-多个预设同时匹配时，字面字符最多的匹配模式胜出，平局时取排序靠前的预设 id。提交 `model/selection` 后，若会话当前没有选择、选择的是默认值、或选择的是携带 `autoSelect` 的预设，则重新解析；手动选择且不带 `autoSelect` 的预设保持不变。切换后若无匹配，处于自动预设上的会话回落到默认值或无预设。重新选择记录为普通的 `prompt-preset/selected` 事件，自下一步起生效。
+每个匹配的预设都会生效，顺序见[叠加多个预设](#stack-several-presets)中的全局顺序。提交 `model/selection` 后，会话的预设栈在保留其开关的前提下重新解析；没有任何匹配或手动开启的预设时，使用默认值。变化后的预设栈记录为普通的 `prompt-preset/active` 事件，自下一步起生效。名册编辑与模型目录更新也会以同样方式重新解析每个运行中的会话。
+
+<a id="stack-several-presets"></a>
+
+### 叠加多个预设
+
+四个可选字段决定预设如何加入预设栈：
+
+```yaml
+presets:
+  claude-house-style:
+    name: Claude house style
+    order: 10
+    match:
+      - family: claude
+        version: '>=5'
+      - vendor: anthropic
+        scopes: [subagent]
+    rules:
+      - kind: append
+        text: Prefer short paragraphs.
+```
+
+| 字段 | 含义 |
+|---|---|
+| `enabled` | `false` 保留预设但不让任何会话运行它，无论自动还是手动；缺省表示启用 |
+| `order` | 整数；预设按升序应用，缺省视为 `0`，平局时取排序靠前的 id。`reorder(ids)` 一次写入列出的每个预设的位置 |
+| `exclusive` | `true` 表示该预设生效时单独运行；多个时取顺序最靠前者 |
+| `match` | 选择器列表，满足任一即自动应用该预设。每个选择器的字段必须全部成立：`vendor`（models.dev 规范 id 的前缀，例如 `anthropic`）、`family`（models.dev 的家族或其以 `-` 分隔的前缀，因此 `claude` 覆盖 `claude-haiku`）、`version`（`5` 匹配 5 与 5.x；以空格分隔的比较如 `>=5 <6` 必须全部成立）、`model`（`autoSelect` 模式）与 `scopes`（缺省或为空表示全部代理）。不含模型字段的选择器匹配其作用范围内的所有模型 |
+
+`autoSelect` 仍然有效，读作每个模式一个 `model` 选择器，作用范围与 `autoSelect` 相同。会话的预设栈是匹配到的已启用预设加上手动开启的、减去手动关闭的，并按顺序排列；其中若有独占预设则单独运行；为空时，除非被手动关闭，否则使用已启用的 `default`。每个预设都在前一个的结果上应用。预设栈中有两个或更多预设时，预设生成的小节名带上其 id，形如 `prompt-preset:<id>:<kind>-<index>`，其警告也会指出它；`replace` 规则丢弃前面预设创建的小节时发出 `earlier-templates-replaced` 警告。若要锚定到另一个预设的小节，请使用该小节的显式 `sectionId`，它不会变化。
+
+`vendor`、`family` 与 `version` 通过可选的 `ctx.modelCatalog` 服务从 [models.dev 模型目录](../../llm/model-catalog-models-dev/README.zh.md)读取，该服务把会话的提供方与模型映射到目录条目。本包自身不发起任何网络请求。未挂载目录或目录不认识某条路由时，指定这些字段的选择器不匹配任何模型；没有目录的部署若有已启用预设使用这些字段，会记录一条警告。目录缺失是部署事实而不是预设配置错误，因此预设照常加载，其 `model` 选择器照常生效。
 
 设置编辑器按每行一个的形式显示模型模式，提供按提供方分组且可刷新的 Host 模型目录，其中提供方复选框切换 `<provider>/*`、模型复选框切换 `<provider>/<model>`，为每个作用范围提供一个复选框，并在卡片上为自动选择的预设加标签。
 
 ### 提交前先预览
 
-`preview(agent, document, signal)` 在同一任务中返回未应用预设与应用候选预设的两份渲染结果，使用该任务实际选择的最终处理器。它还返回变量展开范围、小节的创建规则，以及执行每条规则前可选的小节 ID。预览不会切换预设或记录模型消息。
+`previewStack(agent, stack, signal)` 预览按顺序排列的一组预设文档，传 `null` 时预览会话自身的预设栈，并用 `fromTemplate` 与 `fromRule` 标注每个新建小节的来源。`preview(agent, document, signal)` 在同一任务中返回未应用预设与应用候选预设的两份渲染结果，使用该任务实际选择的最终处理器。它还返回变量展开范围、小节的创建规则，以及执行每条规则前可选的小节 ID。预览不会切换预设或记录模型消息。
 
 ### 规则做不到的事
 
@@ -149,10 +183,10 @@ presets:
 |---|---|
 | [`src/index.ts`](src/index.ts) | 服务入口：带两个 volatile 字段的 `Config`、最终覆盖、空白会话盖章、`@Remote` 面、`/prompt-preset` 命令 |
 | [`src/completion.ts`](src/completion.ts) | 面向终端前门的 `/prompt-preset` 参数补全，按结构对接 dsh-TUI 的 `tuiCommandTrees` |
-| [`src/rules.ts`](src/rules.ts) | 规则词汇与 `applyRules`——对组装后小节的纯变换 |
-| [`src/auto-select.ts`](src/auto-select.ts) | 模型模式匹配与预设间的自动选择，与编辑器共用 |
+| [`src/rules.ts`](src/rules.ts) | 规则词汇、单个预设的 `applyRules` 与预设栈的 `applyTemplates`——对组装后小节的纯变换 |
+| [`src/auto-select.ts`](src/auto-select.ts) | 模型模式、选择器与版本匹配，以及 `resolveTemplateStack`，与编辑器共用 |
 | [`src/schema.ts`](src/schema.ts) | 运行时 schema，以及 schema 表达不了的边界与保护 |
-| [`src/session.ts`](src/session.ts) | `prompt-preset/selected` 事件与 `promptPreset` projection |
+| [`src/session.ts`](src/session.ts) | `prompt-preset/active` 事件、它所读取的早期 `prompt-preset/selected` 事件，以及 `promptTemplates` 与 `promptPreset` projection |
 | [`src/types.ts`](src/types.ts) | 客户端安全的 wire 载荷、失败码与声明合并 |
 | — | 不发布运行时 invariant（不变式）伴生包：诊断伴生包会把故障大声报出来，而本包唯一的交叉核对是有意只警告的（见[已提交提示词核对](#the-committed-prompt-check)）。 |
 
@@ -197,15 +231,15 @@ presets:
 
 #### 模型看到什么
 
-模型接收所选预设按顺序应用规则后的提示词；未选择预设时保留组装原文。规则因目标缺失或冲突而跳过时，其余规则继续生效。如果变换结果无法渲染，本次组装使用未变换的提示词。
+模型接收会话预设栈中各预设逐个按顺序应用规则后的提示词；未选择预设时保留组装原文。规则因目标缺失或冲突而跳过时，其余规则继续生效。如果变换结果无法渲染，本次组装使用未变换的提示词。
 
 #### Token 影响
 
-是替换而非追加：预设决定整个提示词，因此成本是它的结果而不是一个增量。规则添加的部分受部署的 `maxRules` 与 `maxTextBytes` 约束，而 `replace` 可以让提示词比原本更小。
+是替换而非追加：预设栈决定整个提示词，因此成本是它的结果而不是一个增量。规则添加的部分按每个预设受部署的 `maxRules` 与 `maxTextBytes` 约束，再乘以栈中预设的数量，而 `replace` 可以让提示词比原本更小。
 
 #### KV Cache 影响
 
-只要选择与所选预设的存储规则都不动，前缀就保持稳定：渲染未变时系统节点保持不动。选择变更、对所选预设的编辑、以及清除选择，都会重写渲染后的提示词，agent loop（智能体循环）将其作为 `system/message` 替换提交——从第一个变化的 token 起使复用失效，并开启一个新的请求序列。由于预设可以重写开头的小节，它的变更比只做追加的贡献更可能移动最靠前的 token。切换模型时若重新解析出不同的自动选择，提示词会在模型变化的同一步被重写。
+只要预设栈及其中预设的存储规则都不动，前缀就保持稳定：渲染未变时系统节点保持不动。选择变更、对所选预设的编辑、以及清除选择，都会重写渲染后的提示词，agent loop（智能体循环）将其作为 `system/message` 替换提交——从第一个变化的 token 起使复用失效，并开启一个新的请求序列。由于预设可以重写开头的小节，它的变更比只做追加的贡献更可能移动最靠前的 token。切换模型、编辑名册或更新目录使预设栈变化时，提示词在下一步被重写；切换模型时就在模型变化的同一步。
 
 ## 已知限制与延期工作
 
@@ -219,6 +253,7 @@ presets:
 - **模式没有执行预算**——长度、规则数与文本大小都有界，但 Node 无法为正则表达式设置超时，因此病态模式会拖住其作者自己那一轮。该论据只在预设仍属其作者本地时成立；导入或分享预设之前必须先有真正的预算。
 - **一次写入会把整张预设表钉进 profile**——Cordis 补丁替换的是完整的条目配置，因此首次编辑之后，后续 bundle 版本新增的预设不会抵达本 profile，直到重置该条目的覆盖。bundle 自带的预设仍拒绝删除，这一判断读取的是继承层而非实时值。
 - **home 级补丁里的名册就地编辑；`--patch` 覆盖层里的名册在此处只读**——一旦 `$DSH_HOME/cordis.patch.yml` 设置了本条目，设置编辑器与 `/prompt-preset default` 会写入该文件。命令行覆盖层的优先级高于编辑器写入的所有文件，因此编辑器会拒绝，store 以 `prompt-preset/read-only` 报告并指出需要手动编辑的文件。会话内切换不受影响。该拒绝是根据编辑器的报错信息识别的（这是它给出的唯一信号），在尝试写入之前名册仍报告 `writable: true`。
+- **设置编辑器尚不能编辑预设栈字段**——它显示并保存规则与 `autoSelect`，并把预设已存储的 `enabled`、`order`、`exclusive` 与 `match` 原样发回；请在 profile 补丁中或通过 Remote API 设置它们。
 - **规则触达的是提示词，绝非工具 schema**——隐藏工具用 `ctx.tools.restrict()`，它让呈现、查找与执行保持一致；删掉某工具指导小节的预设只会让该工具仍可被调用。
 
 <a id="dev-note"></a>

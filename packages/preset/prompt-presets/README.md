@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-prompt-presets` lets a person own the system prompt their sessions run under. A preset is a named, ordered rule stack: add text before or after the assembled prompt, replace it outright, remove sections by name, or rewrite matching text. A session switches presets at any point. The transform is the prompt registry's single final override, running after every other contribution and after a `complete: true` section is restored, so what a preset produces is what the model receives. Writes are bounds-checked; a rule that still cannot run at assembly is skipped with a warning rather than failing the turn.
+`dsh-prompt-presets` lets a person own the system prompt their sessions run under. A preset is a named, ordered rule stack: add text before or after the assembled prompt, replace it outright, remove sections by name, or rewrite matching text. Several presets, also called templates, can apply to one session at once, in a global order: those its model matches and those turned on in it by hand, and the choice can change at any point. The transform is the prompt registry's single final override, running after every other contribution and after a `complete: true` section is restored, so what a preset produces is what the model receives. Writes are bounds-checked; a rule that still cannot run at assembly is skipped with a warning rather than failing the turn.
 
 ## Table of Contents
 
@@ -76,23 +76,25 @@ A `prepend` or `append` rule may set a whitespace-free `sectionId`. Omit it or l
 
 Rule text is literal by default. Set `interpolate: true` on a text rule to resolve `{{provider}}`, `{{model}}`, and `{{cwd}}` in it; leaving it off is what keeps a pasted prompt containing braces from failing a turn. `enabled: false` keeps a rule stored without applying it.
 
-### Choose a preset for a session
+### Choose presets for a session
 
-`select(agent, id)` records the choice in the session log and the next assembled step renders under it; `select(agent, null)` goes back to the untransformed prompt. Unlike an agent preset there is no blank-session lock — swapping tools mid-conversation would strand logged tool calls, while the system prompt is a surface node the next step re-renders. A switch never rewrites what the model already saw; it applies from the next turn.
+A session runs an ordered stack of presets, recorded in its log as a `prompt-preset/active` event that lists the ids that apply from the next step and the hand-made toggles they were resolved from. `toggle(agent, id, 'on')` adds a preset whatever the model, `toggle(agent, id, 'off')` suppresses one the model matched, `toggle(agent, id, 'auto')` drops that choice, and `resetToggles(agent)` drops every one. `select(agent, id)` makes the session run exactly that preset and ignore model matching until the choice is handed back; `select(agent, null)` runs none. Unlike an agent preset there is no blank-session lock — swapping tools mid-conversation would strand logged tool calls, while the system prompt is a surface node the next step re-renders. A switch never rewrites what the model already saw; it applies from the next turn.
 
-A blank session with no choice of its own is stamped when its agent is created, as an ordinary recorded selection: with the preset its model selects automatically, else with its delegating parent's preset for a subagent child, else with the deployment `default`. A resumed or forked session therefore rebuilds the preset it actually ran rather than whatever the roster happens to say later.
+A blank session with no stack of its own is stamped when its agent is created, as an ordinary recorded stack: with the presets its model matches, else with its delegating parent's presets for a subagent child, else with the deployment `default`. A resumed or forked session therefore rebuilds the presets it actually ran rather than whatever the roster happens to say later. A session an earlier build recorded with a single `prompt-preset/selected` event resumes under that preset; on its next re-resolution the preset counts as chosen by hand unless it was the default or carries automatic selectors.
 
 Any front door that dispatches the command registry — the Web composer and terminal front doors alike — also gets `/prompt-preset` when [`dsh-commands`](../../interaction/commands/README.md) is composed:
 
 | Line | Effect |
 |---|---|
-| `/prompt-preset` | Reports the session's preset, the default, and the stored ids. |
-| `/prompt-preset <id>` / `/prompt-preset off` | Switches the receiving session, exactly as `select` does. |
+| `/prompt-preset` | Reports the session's active presets, its hand-made toggles, the default, and the stored ids. |
+| `/prompt-preset <id>` / `/prompt-preset off` | Makes the receiving session run exactly that preset, or none, as `select` does. |
+| `/prompt-preset +<id> -<id>…` | Turns presets on or off in the receiving session, in order, as `toggle` does. |
+| `/prompt-preset auto` | Drops every hand-made toggle, as `resetToggles` does. |
 | `/prompt-preset default <id>` / `/prompt-preset default off` | Changes the default for new sessions through the settings forms; read-only without a settings service. |
 
-Terminal front doors that complete command arguments get Tab completion of these words — preset ids with their descriptions, `off`, and `default` — from [`src/completion.ts`](src/completion.ts), which registers with dsh-TUI's optional `tuiCommandTrees` service when one is mounted and reads the live roster on every request.
+Terminal front doors that complete command arguments get Tab completion of these words — preset ids with their descriptions, `off`, `auto`, `default`, and a `+<id>` and `-<id>` toggle per preset — from [`src/completion.ts`](src/completion.ts), which registers with dsh-TUI's optional `tuiCommandTrees` service when one is mounted and reads the live roster on every request.
 
-`off` and `default` are keywords, so a preset stored under either id is reachable only through the Remote API. The command is not `/preset`, because terminal front doors already use that name for agent presets and a registry command would shadow theirs.
+`off`, `auto`, and `default` are keywords, so a preset stored under one of those ids is reachable only through the Remote API. The command is not `/preset`, because terminal front doors already use that name for agent presets and a registry command would shadow theirs.
 
 ### Select by model automatically
 
@@ -115,13 +117,45 @@ presets:
 | `models` | Patterns compared case-insensitively against the whole model id and against the provider-qualified id `<provider>/<model>`; matching either form selects, so `magpie/*` names every model of one provider and `magpie/kimi/k3.1-pro` one exact route. `*` matches any run of characters; every other character is literal. At least one non-empty pattern, each at most `maxPatternLength` characters |
 | `scopes` | `main` for every session that is not a subagent child, `subagent` for a session with `origin: 'subagent'`; list both for every agent. At least one, without repeats |
 
-When several presets match, the matching pattern with the most literal characters wins, and a tie goes to the preset id that sorts first. A committed `model/selection` re-resolves a session whose selection is none, the default, or a preset that carries `autoSelect`; a preset chosen by hand without `autoSelect` stays. With no match after the switch, a session on an automatic preset falls back to the default or to none. The re-selection is recorded as an ordinary `prompt-preset/selected` event and applies from the next step.
+Every preset that matches applies, in the global order described in [Stack several presets](#stack-several-presets). A committed `model/selection` re-resolves the session's stack with its toggles kept; with nothing matched or turned on, the default applies. A changed stack is recorded as an ordinary `prompt-preset/active` event and applies from the next step. An edit to the roster and an update of the model catalog re-resolve every live session the same way.
+
+<a id="stack-several-presets"></a>
+
+### Stack several presets
+
+Four optional fields decide how a preset joins a stack:
+
+```yaml
+presets:
+  claude-house-style:
+    name: Claude house style
+    order: 10
+    match:
+      - family: claude
+        version: '>=5'
+      - vendor: anthropic
+        scopes: [subagent]
+    rules:
+      - kind: append
+        text: Prefer short paragraphs.
+```
+
+| Field | Meaning |
+|---|---|
+| `enabled` | `false` keeps the preset stored while no session runs it, automatically or by hand; absent means enabled |
+| `order` | Whole number; presets apply in ascending order, absent reads as `0`, and a tie goes to the id that sorts first. `reorder(ids)` writes every listed preset's position in one write |
+| `exclusive` | `true` makes the preset run alone when it applies; among several, the first in order wins |
+| `match` | Selectors, any one of which applies the preset automatically. Each selector's fields must all hold: `vendor` (models.dev canonical id prefix, such as `anthropic`), `family` (a models.dev family or one of its `-`-separated prefixes, so `claude` covers `claude-haiku`), `version` (`5` matches 5 and 5.x; space-separated comparisons such as `>=5 <6` must all hold), `model` (an `autoSelect` pattern), and `scopes` (absent or empty means every agent). A selector with no model field matches every model in its scopes |
+
+`autoSelect` stays valid and reads as one `model` selector per pattern, scoped as `autoSelect` is. A session's stack is the enabled presets that match plus those toggled on, minus those toggled off, in order; an exclusive preset among them runs alone; with none, the enabled `default` applies unless it is toggled off. Each preset applies over the previous one's result. With two or more in the stack, a preset's generated section names carry its id, as `prompt-preset:<id>:<kind>-<index>`, and its warnings name it; a `replace` rule that discards sections an earlier preset created warns `earlier-templates-replaced`. Anchor a rule to another preset's section through that section's explicit `sectionId`, which never changes.
+
+`vendor`, `family`, and `version` are read from the [models.dev model catalog](../../llm/model-catalog-models-dev/README.md) through the optional `ctx.modelCatalog` service, which maps the session's provider and model to a catalog entry. This package makes no network request of its own. Where the catalog is not mounted, or does not know a route, selectors that name those fields match nothing; a deployment without a catalog whose enabled presets use them logs one warning. Catalog absence is a deployment fact rather than a misconfiguration of the preset, so the preset still loads and its `model` selectors still apply.
 
 The settings editor shows the model patterns one per line, offers the Host model catalog grouped by provider with a refresh action, where a provider checkbox toggles `<provider>/*` and a model checkbox toggles `<provider>/<model>`, shows a checkbox for each scope, and tags an automatically selected preset on its card.
 
 ### Preview before committing
 
-`preview(agent, document, signal)` returns the untransformed and candidate prompts using the finalizer the task would actually run. It includes variable expansion ranges, the rule that created each new section, and the IDs available before each applied or disabled rule. Previewing neither selects a preset nor records a model message.
+`previewStack(agent, stack, signal)` previews an ordered list of preset documents, or the session's own stack with `null`, and attributes each created section with `fromTemplate` and `fromRule`. `preview(agent, document, signal)` returns the untransformed and candidate prompts using the finalizer the task would actually run. It includes variable expansion ranges, the rule that created each new section, and the IDs available before each applied or disabled rule. Previewing neither selects a preset nor records a model message.
 
 ### What a rule cannot do
 
@@ -147,10 +181,10 @@ One registration covers every session: the override is global and unscoped, and 
 |---|---|
 | [`src/index.ts`](src/index.ts) | Service entry: `Config` with its two volatile fields, the final override, blank-session stamping, the `@Remote` face, the `/prompt-preset` command |
 | [`src/completion.ts`](src/completion.ts) | `/prompt-preset` argument completion for terminal front doors, typed structurally against dsh-TUI's `tuiCommandTrees` |
-| [`src/rules.ts`](src/rules.ts) | The rule vocabulary and `applyRules`, a pure transform over assembled sections |
-| [`src/auto-select.ts`](src/auto-select.ts) | Model-pattern matching and the automatic choice among presets, shared with the editor |
+| [`src/rules.ts`](src/rules.ts) | The rule vocabulary, `applyRules` for one preset, and `applyTemplates` for a stack; pure transforms over assembled sections |
+| [`src/auto-select.ts`](src/auto-select.ts) | Model-pattern, selector, and version matching, and `resolveTemplateStack`, shared with the editor |
 | [`src/schema.ts`](src/schema.ts) | Runtime schemas plus the bounds and protections a schema cannot express |
-| [`src/session.ts`](src/session.ts) | The `prompt-preset/selected` event and the `promptPreset` projection |
+| [`src/session.ts`](src/session.ts) | The `prompt-preset/active` event, the earlier `prompt-preset/selected` event it reads, and the `promptTemplates` and `promptPreset` projections |
 | [`src/types.ts`](src/types.ts) | Client-safe wire payloads, failure codes, and declaration merges |
 | — | No runtime invariant companion is published: the diagnostics companion reports faults loudly, and this package's one cross-check is deliberately warn-only (see [The committed-prompt check](#the-committed-prompt-check)). |
 
@@ -193,15 +227,15 @@ Read these when the package-level contract is not enough.
 
 #### What the model sees
 
-The model receives the assembled prompt after the selected preset’s rules run in order. With no preset, it receives the original assembly. A missing target or a collision skips the affected operation; if the resulting prompt cannot render, the model receives the untransformed prompt.
+The model receives the assembled prompt after the rules of each preset in the session's stack run in order, preset by preset. With no preset, it receives the original assembly. A missing target or a collision skips the affected operation; if the resulting prompt cannot render, the model receives the untransformed prompt.
 
 #### Token effect
 
-Replaced rather than added: a preset decides the whole prompt, so the cost is its result rather than a delta. It is bounded by the deployment's `maxRules` and `maxTextBytes` for what rules add, and a `replace` can make the prompt smaller than it would otherwise be.
+Replaced rather than added: a stack decides the whole prompt, so the cost is its result rather than a delta. It is bounded by the deployment's `maxRules` and `maxTextBytes` per preset for what rules add, times the number of presets in the stack, and a `replace` can make the prompt smaller than it would otherwise be.
 
 #### KV Cache effect
 
-Prefix-stable while the selection and the preset's stored rules both stay put: an unchanged rendering leaves the system node untouched. A selection change, an edit to the selected preset, and a cleared selection each rewrite the rendered prompt, which the loop commits as a `system/message` replacement — invalidating reuse from the first changed token, and starting a new request series. Because a preset can rewrite the opening section, a change is more likely to move the earliest tokens than a contribution that only appends. A model switch that re-resolves an automatic selection rewrites the prompt at the same step the model changes.
+Prefix-stable while the stack and its presets' stored rules all stay put: an unchanged rendering leaves the system node untouched. A selection change, an edit to the selected preset, and a cleared selection each rewrite the rendered prompt, which the loop commits as a `system/message` replacement — invalidating reuse from the first changed token, and starting a new request series. Because a preset can rewrite the opening section, a change is more likely to move the earliest tokens than a contribution that only appends. A model switch, a roster edit, or a catalog update that changes the stack rewrites the prompt at the next step; a model switch does so at the same step the model changes.
 
 ## Known Limitations and Deferred Work
 
@@ -215,6 +249,7 @@ These limits define when a prompt preset is a poor fit. They are current package
 - **No execution budget on a pattern** — length, rule count, and text size are bounded, but Node cannot time out a regular expression, so a pathological pattern hangs the turn of the person who wrote it. That argument holds only while presets stay local to their author; importing or sharing them needs a real budget first.
 - **A write pins the whole preset map into the profile** — a Cordis patch replaces a complete entry config, so after the first edit, presets a later bundle version adds do not reach this profile until the entry's override is reset. A bundle preset is still refused for deletion, read from the inherited layer rather than from the live value.
 - **A roster in the home patch is edited there; one in a `--patch` overlay is read-only here** — once `$DSH_HOME/cordis.patch.yml` sets this entry, the settings editor and `/prompt-preset default` write into that file. A command-line overlay outranks every file the editor writes, so the editor refuses and the store reports `prompt-preset/read-only`, naming the files to edit by hand. Session switching still works. The refusal is recognized from the editor's message, the only signal it gives, and the roster still reports `writable: true` until a write is attempted.
+- **The settings editor does not edit the stack fields yet** — it shows and saves rules and `autoSelect`, and sends a preset's stored `enabled`, `order`, `exclusive`, and `match` back unchanged; set them in the profile patch or through the Remote API.
 - **Rules reach the prompt, never the tool schemas** — hiding a tool is `ctx.tools.restrict()`, which keeps presentation, lookup, and execution aligned; a preset that removed a tool's guidance section would leave the tool callable.
 
 <a id="dev-note"></a>

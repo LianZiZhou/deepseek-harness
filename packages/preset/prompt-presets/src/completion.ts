@@ -65,6 +65,12 @@ const OFF_DEFAULT: CompletionNode = {
   descriptions: { en: 'New sessions start without a preset', zh: '新会话默认不使用预设' },
 }
 
+const AUTO: CompletionNode = {
+  name: 'auto',
+  description: 'Let the model choose this session\'s presets again',
+  descriptions: { en: 'Let the model choose this session\'s presets again', zh: '由模型重新决定本会话的预设' },
+}
+
 const DEFAULT: CompletionNode = {
   name: 'default',
   description: 'Choose the preset new sessions start with',
@@ -75,8 +81,10 @@ const DEFAULT: CompletionNode = {
  * The candidates for one position of a `/prompt-preset` line.
  *
  * The roster is read on every call, so a preset added in the Web editor or the
- * profile patch completes without re-registering. Positions the grammar does
- * not accept complete to nothing.
+ * profile patch completes without re-registering. After the command name come
+ * the presets, `off`, `auto`, `default`, and then a `+<preset>` and a
+ * `-<preset>` toggle per preset; after a toggle, only further toggles. Other
+ * positions the grammar does not accept complete to nothing.
  * @param path - the canonical path, the command name first.
  * @param stored - the live roster and default.
  * @returns the candidates, presets first in id order.
@@ -92,7 +100,12 @@ export function completions(
       description: preset.description ?? preset.name,
       ...id === stored.default ? { tag: 'default' } : {},
     }))
-  if (path.length === 1) return [...presets, OFF, DEFAULT]
+  const toggles = presets.flatMap(({ name, description }): CompletionNode[] => [
+    { name: `+${name}`, description: `Turn on: ${description}`, descriptions: { en: `Turn on: ${description}`, zh: `开启：${description}` } },
+    { name: `-${name}`, description: `Turn off: ${description}`, descriptions: { en: `Turn off: ${description}`, zh: `关闭：${description}` } },
+  ])
+  if (path.length === 1) return [...presets, OFF, AUTO, DEFAULT, ...toggles]
   if (path.length === 2 && path[1] === 'default') return [...presets, OFF_DEFAULT]
+  if (path.slice(1).every(word => word.startsWith('+') || word.startsWith('-'))) return toggles
   return []
 }

@@ -168,7 +168,7 @@ describe('the blank-session default', () => {
     const warn = vi.spyOn(bench.ctx.logger, 'warn').mockImplementation(() => {})
 
     await expect(bench.ctx.parallel('agent/created', { agent, source: 'startup' })).resolves.toBeUndefined()
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not stamp the initial preset'))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not stamp the initial templates'))
   })
 })
 

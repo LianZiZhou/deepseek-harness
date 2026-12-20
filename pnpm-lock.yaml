@@ -20008,6 +20008,9 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@deepseek-ai/dsh-model-catalog-models-dev':
+        specifier: workspace:*
+        version: link:../../llm/model-catalog-models-dev
       '@deepseek-ai/dsh-scope':
         specifier: workspace:*
         version: link:../../core/scope

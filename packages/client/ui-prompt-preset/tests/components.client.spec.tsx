@@ -48,13 +48,16 @@ const SECTION_READY: PromptPresetSectionState = {
   writable: true,
   protectedSections: [],
   rows: [
-    { promptPreset: 'shipped', name: 'Shipped', rules: [], source: 'deployment', isDefault: true },
+    { promptPreset: 'shipped', name: 'Shipped', rules: [], source: 'deployment', isDefault: true, enabled: true, order: 0, exclusive: false },
     {
       promptPreset: 'shout',
       name: 'Shout',
       rules: [{ kind: 'append', text: 'BE LOUD.' }],
       source: 'user',
       isDefault: false,
+      enabled: true,
+      order: 0,
+      exclusive: false,
     },
   ],
   defaultId: 'shipped',

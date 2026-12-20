@@ -4198,16 +4198,41 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{RemoteError} `prompt-preset/not-found` or `prompt-preset/conflict`.'],
       },
       {
+        signature: '@Remote(\'reorder\') async reorder(promptPresets: readonly string[], expectedRevision?: number): Promise<void>',
+        description: 'Set the global template order in one write.',
+        parameters: [{ name: 'promptPresets', description: 'template ids in their new order; each gets its position as `order`, and unnamed templates keep theirs.' }, { name: 'expectedRevision', description: 'the roster `revision` the caller read, when fencing.' }],
+        throws: ['{RemoteError} `prompt-preset/not-found`, `prompt-preset/invalid` for a repeated id, or `prompt-preset/conflict`.'],
+      },
+      {
         signature: '@Remote(\'select\') async select(agent: Agent, promptPreset: string | null): Promise<string | null>',
-        description: 'Switch one session\'s prompt preset, at any point in that session.\n\nThere is no blank-session lock: an agent preset is locked because swapping tools would strand logged tool calls, while the system prompt is a replaceable surface node the next step re-renders.',
-        parameters: [{ name: 'agent', description: 'the session\'s live agent, resolved from the wire identity.' }, { name: 'promptPreset', description: 'the preset to run, or `null` to override nothing.' }],
-        returns: 'the preset recorded, or `null`.',
-        throws: ['{RemoteError} `prompt-preset/not-found` when the roster has no such id.'],
+        description: 'Make one session run exactly one template, or none, at any point in that session.\n\nThe choice is recorded as toggles with `only` set, so model matching and the deployment default no longer add templates until toggle with `auto` or resetToggles hands the choice back to the model. There is no blank-session lock: an agent preset is locked because swapping tools would strand logged tool calls, while the system prompt is a replaceable surface node the next step re-renders.',
+        parameters: [{ name: 'agent', description: 'the session\'s live agent, resolved from the wire identity.' }, { name: 'promptPreset', description: 'the template to run, or `null` to override nothing.' }],
+        returns: 'the first template the session runs, or `null`.',
+        throws: ['{RemoteError} `prompt-preset/not-found` when the roster has no such id, `prompt-preset/invalid` when it is disabled.'],
+      },
+      {
+        signature: '@Remote(\'toggle\') async toggle(agent: Agent, promptPreset: string, state: PromptTemplateToggleState): Promise<PromptTemplateStack>',
+        description: 'Turn one template on or off in one session, or hand it back to the model.',
+        parameters: [{ name: 'agent', description: 'the session\'s live agent, resolved from the wire identity.' }, { name: 'promptPreset', description: 'the template to toggle.' }, { name: 'state', description: '`on` runs it whatever the model, `off` suppresses it, `auto` drops the hand-made choice.' }],
+        returns: 'the session\'s stack from the next step.',
+        throws: ['{RemoteError} `prompt-preset/not-found` when the roster has no such id, `prompt-preset/invalid` when turning a disabled one on.'],
+      },
+      {
+        signature: '@Remote(\'resetToggles\') async resetToggles(agent: Agent): Promise<PromptTemplateStack>',
+        description: 'Drop every hand-made toggle of one session, so its model alone decides.',
+        parameters: [{ name: 'agent', description: 'the session\'s live agent, resolved from the wire identity.' }],
+        returns: 'the session\'s stack from the next step.',
       },
       {
         signature: '@Remote(\'preview\') async preview( agent: Agent, document: PromptPresetInput | null, signal: AbortSignal, ): Promise<PromptPresetPreview>',
         description: 'What one candidate preset would produce for one live session.\n\nIt runs the real assembly for that agent\'s own scope, so the preview shows the same sections, tool guidance, and resolved variables a step would, and marks the assembly `preview` so no listener records a route from it. The candidate is a document rather than a stored id, so an editor previews the draft in front of the person instead of making them save first.',
         parameters: [{ name: 'agent', description: 'the session whose composition to preview against.' }, { name: 'document', description: 'the candidate, or `null` for the untransformed prompt.' }, { name: 'signal', description: 'cancels assembly or stops before applying the candidate.' }],
+        returns: 'the rendered sections, the final prompt, and the baseline to compare.',
+      },
+      {
+        signature: '@Remote(\'previewStack\') async previewStack( agent: Agent, stack: readonly PromptPresetStackItem[] | null, signal: AbortSignal, ): Promise<PromptPresetPreview>',
+        description: 'What a stack of templates would produce for one live session.\n\nThe same assembly as preview, with every template applied in the given order. Each created section names the template and rule that made it, and each warning names its template; `ruleSectionNames` is reported only for a stack of one.',
+        parameters: [{ name: 'agent', description: 'the session whose composition to preview against.' }, { name: 'stack', description: 'the templates in application order, such as drafts in front of the person; `null` previews the stack the session currently runs.' }, { name: 'signal', description: 'cancels assembly or stops before applying the stack.' }],
         returns: 'the rendered sections, the final prompt, and the baseline to compare.',
       },
     ],
@@ -7755,6 +7780,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'prompt-preset/active',
+    mode: 'emit',
+    signature: '\'prompt-preset/active\'(sessionId: SessionId, active: readonly string[]): void',
+    summary: 'One session committed a template stack to its durable log.',
+    description: 'One session committed a template stack to its durable log. Emitted together with `prompt-preset/selected`, which carries only the first template.',
+    parameters: [{ name: 'sessionId', description: 'the session whose prompt override changed.' }, { name: 'active', description: 'the template ids it runs from the next step, in order.' }],
+  },
+  {
     name: 'prompt-preset/changed',
     mode: 'emit',
     signature: '\'prompt-preset/changed\'(): void',
@@ -7766,9 +7799,9 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'prompt-preset/selected',
     mode: 'emit',
     signature: '\'prompt-preset/selected\'(sessionId: SessionId, promptPreset: string | null): void',
-    summary: 'One session committed a different prompt preset to its durable log.',
-    description: 'One session committed a different prompt preset to its durable log. Consumers invalidate only state derived from that session\'s prompt.',
-    parameters: [{ name: 'sessionId', description: 'the session whose prompt override changed.' }, { name: 'promptPreset', description: 'the preset recorded by the committed selection, or null.' }],
+    summary: 'One session committed a prompt-template selection to its durable log.',
+    description: 'One session committed a prompt-template selection to its durable log. Consumers invalidate only state derived from that session\'s prompt.',
+    parameters: [{ name: 'sessionId', description: 'the session whose prompt override changed.' }, { name: 'promptPreset', description: 'the first template of the committed selection, or null.' }],
   },
   {
     name: 'prompt-suggestion/updated',
@@ -12264,7 +12297,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PromptPresetInput',
-    declaration: 'export interface PromptPresetInput {\n    readonly name: string;\n    readonly description?: string;\n    readonly rules: readonly PromptRule[];\n    readonly autoSelect?: PromptPresetAutoSelect;\n}',
+    declaration: 'export interface PromptPresetInput {\n    readonly name: string;\n    readonly description?: string;\n    readonly rules: readonly PromptRule[];\n    readonly autoSelect?: PromptPresetAutoSelect;\n    readonly enabled?: boolean;\n    readonly order?: number;\n    readonly exclusive?: boolean;\n    readonly match?: readonly PromptTemplateSelector[];\n}',
   },
   {
     name: 'PromptPresetLimits',
@@ -12276,7 +12309,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PromptPresetPreviewSection',
-    declaration: 'export interface PromptPresetPreviewSection {\n    readonly name: string;\n    readonly text: string;\n    readonly variables?: readonly PromptPresetVariableSpan[];\n    readonly fromRule?: number;\n    readonly protectedSection?: true;\n}',
+    declaration: 'export interface PromptPresetPreviewSection {\n    readonly name: string;\n    readonly text: string;\n    readonly variables?: readonly PromptPresetVariableSpan[];\n    readonly fromRule?: number;\n    readonly fromTemplate?: string;\n    readonly protectedSection?: true;\n}',
   },
   {
     name: 'PromptPresetRoster',
@@ -12284,7 +12317,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PromptPresetRow',
-    declaration: 'export interface PromptPresetRow {\n    readonly promptPreset: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly rules: readonly PromptRule[];\n    readonly autoSelect?: PromptPresetAutoSelect;\n    readonly source: PromptPresetSource;\n    readonly isDefault: boolean;\n}',
+    declaration: 'export interface PromptPresetRow {\n    readonly promptPreset: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly rules: readonly PromptRule[];\n    readonly autoSelect?: PromptPresetAutoSelect;\n    readonly enabled: boolean;\n    readonly order: number;\n    readonly exclusive: boolean;\n    readonly match?: readonly PromptTemplateSelector[];\n    readonly source: PromptPresetSource;\n    readonly isDefault: boolean;\n}',
   },
   {
     name: 'PromptPresetScope',
@@ -12295,16 +12328,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PromptPresetSource = \'deployment\' | \'user\';',
   },
   {
+    name: 'PromptPresetStackItem',
+    declaration: 'export interface PromptPresetStackItem {\n    readonly promptPreset: string;\n    readonly document: PromptPresetInput;\n}',
+  },
+  {
     name: 'PromptPresetVariableSpan',
     declaration: 'export interface PromptPresetVariableSpan {\n    readonly start: number;\n    readonly end: number;\n    readonly token: string;\n}',
   },
   {
     name: 'PromptPresetWarning',
-    declaration: 'export interface PromptPresetWarning {\n    readonly code: PromptPresetWarningCode;\n    readonly rule?: number;\n    readonly section?: string;\n    readonly detail?: string;\n}',
+    declaration: 'export interface PromptPresetWarning {\n    readonly code: PromptPresetWarningCode;\n    readonly rule?: number;\n    readonly section?: string;\n    readonly detail?: string;\n    readonly template?: string;\n}',
   },
   {
     name: 'PromptPresetWarningCode',
-    declaration: 'export type PromptPresetWarningCode = \'invalid-pattern\' | \'pattern-too-long\' | \'unknown-section\' | \'duplicate-section\' | \'invalid-section-id\' | \'no-match\' | \'protected-section-kept\' | \'complete-section-overridden\' | \'render-failed\' | \'unknown-preset\' | \'empty-prompt\';',
+    declaration: 'export type PromptPresetWarningCode = \'invalid-pattern\' | \'pattern-too-long\' | \'unknown-section\' | \'duplicate-section\' | \'invalid-section-id\' | \'no-match\' | \'protected-section-kept\' | \'complete-section-overridden\' | \'render-failed\' | \'unknown-preset\' | \'empty-prompt\' | \'earlier-templates-replaced\';',
   },
   {
     name: 'PromptRule',
@@ -12361,6 +12398,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PromptSuggestion',
     declaration: 'export interface PromptSuggestion {\n    readonly turn: number;\n    readonly text: string;\n    readonly createdAt: number;\n}',
+  },
+  {
+    name: 'PromptTemplateSelector',
+    declaration: 'export interface PromptTemplateSelector {\n    readonly vendor?: string;\n    readonly family?: string;\n    readonly version?: string;\n    readonly model?: string;\n    readonly scopes?: readonly PromptPresetScope[];\n}',
+  },
+  {
+    name: 'PromptTemplateStack',
+    declaration: 'export interface PromptTemplateStack {\n    readonly active: readonly string[];\n    readonly manual: PromptTemplateToggles | null;\n}',
+  },
+  {
+    name: 'PromptTemplateToggles',
+    declaration: 'export interface PromptTemplateToggles {\n    readonly on: readonly string[];\n    readonly off: readonly string[];\n    readonly only: boolean;\n}',
+  },
+  {
+    name: 'PromptTemplateToggleState',
+    declaration: 'export type PromptTemplateToggleState = \'on\' | \'off\' | \'auto\';',
   },
   {
     name: 'ProviderRequestId',

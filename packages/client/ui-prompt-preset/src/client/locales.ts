@@ -55,7 +55,7 @@ export type PromptPresetKey =
   | 'preview.warn.protectedKept' | 'preview.warn.completeOverridden'
   | 'preview.warn.renderFailed' | 'preview.warn.unknownPreset'
   | 'preview.warn.duplicateSection' | 'preview.warn.invalidSectionId'
-  | 'preview.warn.emptyPrompt' | 'preview.warn.unknown'
+  | 'preview.warn.emptyPrompt' | 'preview.warn.earlierTemplatesReplaced' | 'preview.warn.unknown'
   // seat
   | 'seat.label' | 'seat.none' | 'seat.noneHint' | 'seat.hint' | 'seat.appliesNextTurn'
   | 'seat.switchFailed'
@@ -202,6 +202,7 @@ export const en: Record<PromptPresetKey, string> = {
   'preview.warn.invalidSectionId': 'The section ID “{section}” contains whitespace. This rule was skipped.',
   'preview.warn.duplicateSection': 'The section ID “{section}” is already in use. This rule was skipped.',
   'preview.warn.emptyPrompt': 'The task would receive no system prompt.',
+  'preview.warn.earlierTemplatesReplaced': 'A replace rule discards what earlier presets added.',
   'preview.warn.unknown': '{detail}',
 
   'seat.label': 'Prompt',
@@ -364,6 +365,7 @@ export const zh: Record<PromptPresetKey, string> = {
   'preview.warn.invalidSectionId': '小节 ID“{section}”包含空白字符，已跳过这条规则。',
   'preview.warn.duplicateSection': '小节 ID“{section}”已被使用，已跳过这条规则。',
   'preview.warn.emptyPrompt': '任务将收不到任何系统提示词。',
+  'preview.warn.earlierTemplatesReplaced': '替换规则会丢弃前面预设添加的内容。',
   'preview.warn.unknown': '{detail}',
 
   'seat.label': '提示词',
@@ -527,6 +529,7 @@ export const ja = {
   'preview.warn.invalidSectionId': 'セクション ID「{section}」に空白文字があるため、このルールをスキップしました。',
   'preview.warn.duplicateSection': 'セクション ID「{section}」は使用中のため、このルールをスキップしました。',
   'preview.warn.emptyPrompt': 'タスクにシステムプロンプトが渡されません。',
+  'preview.warn.earlierTemplatesReplaced': '置換ルールにより、前のプリセットが追加した内容が破棄されます。',
   'preview.warn.unknown': '{detail}',
 
   'seat.label': 'プロンプト',
@@ -690,6 +693,7 @@ export const es = {
   'preview.warn.invalidSectionId': 'El ID de sección «{section}» contiene espacios en blanco. Se omitió esta regla.',
   'preview.warn.duplicateSection': 'El ID de sección «{section}» ya está en uso. Se omitió esta regla.',
   'preview.warn.emptyPrompt': 'La tarea no recibiría ningún prompt del sistema.',
+  'preview.warn.earlierTemplatesReplaced': 'Una regla de reemplazo descarta lo que añadieron los ajustes anteriores.',
   'preview.warn.unknown': '{detail}',
 
   'seat.label': 'Prompt',
@@ -853,6 +857,7 @@ export const fr = {
   'preview.warn.invalidSectionId': 'L’identifiant de section « {section} » contient un espace. Cette règle a été ignorée.',
   'preview.warn.duplicateSection': 'L’identifiant de section « {section} » est déjà utilisé. Cette règle a été ignorée.',
   'preview.warn.emptyPrompt': 'La tâche ne recevrait aucun prompt système.',
+  'preview.warn.earlierTemplatesReplaced': 'Une règle de remplacement supprime ce que les préréglages précédents ont ajouté.',
   'preview.warn.unknown': '{detail}',
 
   'seat.label': 'Prompt',
@@ -1016,6 +1021,7 @@ export const de = {
   'preview.warn.invalidSectionId': 'Die Abschnitts-ID „{section}“ enthält Leerzeichen. Diese Regel wurde übersprungen.',
   'preview.warn.duplicateSection': 'Die Abschnitts-ID „{section}“ ist bereits vergeben. Diese Regel wurde übersprungen.',
   'preview.warn.emptyPrompt': 'Die Aufgabe würde keinen Systemprompt erhalten.',
+  'preview.warn.earlierTemplatesReplaced': 'Eine Ersetzungsregel verwirft, was frühere Vorlagen hinzugefügt haben.',
   'preview.warn.unknown': '{detail}',
 
   'seat.label': 'Prompt',
@@ -1179,6 +1185,7 @@ export const ru = {
   'preview.warn.invalidSectionId': 'ID раздела «{section}» содержит пробельные символы. Правило пропущено.',
   'preview.warn.duplicateSection': 'ID раздела «{section}» уже используется. Правило пропущено.',
   'preview.warn.emptyPrompt': 'Задача не получит системный промпт.',
+  'preview.warn.earlierTemplatesReplaced': 'Правило замены отбрасывает то, что добавили предыдущие пресеты.',
   'preview.warn.unknown': '{detail}',
 
   'seat.label': 'Промпт',
@@ -1342,6 +1349,7 @@ export const pt = {
   'preview.warn.invalidSectionId': 'O ID de seção “{section}” contém espaços em branco. Esta regra foi ignorada.',
   'preview.warn.duplicateSection': 'O ID de seção “{section}” já está em uso. Esta regra foi ignorada.',
   'preview.warn.emptyPrompt': 'A tarefa não receberia nenhum prompt do sistema.',
+  'preview.warn.earlierTemplatesReplaced': 'Uma regra de substituição descarta o que as predefinições anteriores adicionaram.',
   'preview.warn.unknown': '{detail}',
 
   'seat.label': 'Prompt',

@@ -24,6 +24,9 @@
       "path": "../../core/scope"
     },
     {
+      "path": "../../llm/model-catalog-models-dev"
+    },
+    {
       "path": "../../core/session"
     },
     {

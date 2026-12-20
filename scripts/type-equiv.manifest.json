@@ -2491,6 +2491,31 @@
     },
     {
       "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptTemplateSelector",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptTemplateToggleState",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptTemplateToggles",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptTemplateStack",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptPresetStackItem",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
       "symbol": "PromptPresetRow",
       "source": "packages/preset/prompt-presets/src/types.ts"
     },

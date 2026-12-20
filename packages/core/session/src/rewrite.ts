@@ -142,7 +142,7 @@ const RENUMBERABLE_TYPES: ReadonlySet<string> = new Set([
   'tool/ptc-dispatch-start', 'tool/ptc-dispatch', 'command/run', 'command/done',
   'todo/write', 'plan/mode', 'goal/change', 'schedule/change', 'sandbox/mode', 'permission/preset',
   'approval/policy', 'approval/asked', 'approval/decided', 'action-cards/decision',
-  'agent-preset/selected', 'prompt-preset/selected', 'working-directory/change', 'workspace-root/change',
+  'agent-preset/selected', 'prompt-preset/selected', 'prompt-preset/active', 'working-directory/change', 'workspace-root/change',
   'deliverables/presented', 'workspace/changes', 'job/registered', 'job/settled',
   'hook/invoked', 'hook/result', 'feedback/record', 'feedback/message-put', 'feedback/message-delete',
   'subagent/catalog', 'subagent/descriptor', 'subagent/model-selection-policy',

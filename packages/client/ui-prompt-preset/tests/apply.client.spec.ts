@@ -28,6 +28,9 @@ const SHOUT = {
   rules: [],
   source: 'user' as const,
   isDefault: false,
+  enabled: true,
+  order: 0,
+  exclusive: false,
 }
 
 /** The context, the slot registry, and every Remote call this apply makes. */
