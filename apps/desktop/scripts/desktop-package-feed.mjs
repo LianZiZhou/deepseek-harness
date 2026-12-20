@@ -20,7 +20,7 @@ export function resolveDesktopPackageDeployment(env) {
  * @param {NodeJS.Platform} platform Target platform.
  * @param {string} arch Target architecture.
  * @param {boolean} unsigned Whether the package lacks a release signature.
- * @returns {{ publicUrl: string, channel: 'nightly' | 'stable' } | undefined} Feed used for discovery and relative asset URLs, when supported.
+ * @returns {{ publicUrl: string, channel: 'nightly' | 'stable', useMultipleRangeRequest?: false } | undefined} Feed used for discovery and relative asset URLs, when supported; `useMultipleRangeRequest: false` marks asset storage that rejects multi-range requests.
  */
 export function resolveDesktopPackageFeed(env, platform, arch, unsigned = false) {
   // Squirrel.Mac requires a Developer ID signature. Unsigned Windows and Linux packages opt in explicitly.
@@ -29,5 +29,7 @@ export function resolveDesktopPackageFeed(env, platform, arch, unsigned = false)
   return {
     publicUrl: 'https://github.com/LianZiZhou/deepseek-harness/releases/download/fork-feed/',
     channel: resolveDesktopUpdateChannel(env),
+    // GitHub release asset storage answers multi-range requests with 501, so differential downloads use single ranges.
+    useMultipleRangeRequest: false,
   }
 }

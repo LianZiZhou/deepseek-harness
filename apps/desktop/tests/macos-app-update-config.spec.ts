@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -55,6 +55,19 @@ describe('macOS packaged updater configuration', () => {
     const paths = await fixture()
     if (contents !== undefined) await writeFile(join(paths.resourcesDir, 'app-update.yml'), contents)
     await expect(verifyMacOSAppUpdateConfig(paths.appPath, update)).rejects.toThrow(/macOS update config/u)
+  })
+
+  it('carries a disabled multi-range request option into the sealed file', async () => {
+    const paths = await fixture()
+    const single = resolveMacOSAppUpdateFeed([{ provider: 'generic', url: update.publicUrl, channel: 'nightly', useMultipleRangeRequest: false }])
+    expect(single).toEqual({ ...update, channel: 'nightly', useMultipleRangeRequest: false })
+    expect(() => resolveMacOSAppUpdateFeed([{ provider: 'generic', url: update.publicUrl, channel: 'nightly', useMultipleRangeRequest: true }]))
+      .toThrow(/useMultipleRangeRequest/u)
+    await writeMacOSAppUpdateConfig(paths.resourcesDir, single, 'fixture-updater')
+    await expect(readFile(join(paths.resourcesDir, 'app-update.yml'), 'utf8')).resolves.toContain('useMultipleRangeRequest: false')
+    await expect(verifyMacOSAppUpdateConfig(paths.appPath, single)).resolves.toBeUndefined()
+    await expect(verifyMacOSAppUpdateConfig(paths.appPath, { ...update, channel: 'nightly' }))
+      .rejects.toThrow(/does not match/u)
   })
 
   it('rejects another updater cache directory when the signed value is known', async () => {

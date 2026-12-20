@@ -36,7 +36,7 @@ it('derives checkout dirtiness from version alignment in the selected commit', (
 
 it('packages signed macOS updates from the fork by default', () => {
   const config = createElectronBuilderConfig({ ...appId, ...macSigning }, 'darwin', 'arm64')
-  expect(config.publish).toEqual([{ provider: 'generic', url: forkUrl, channel: 'stable' }])
+  expect(config.publish).toEqual([{ provider: 'generic', url: forkUrl, channel: 'stable', useMultipleRangeRequest: false }])
   expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
 })
 
@@ -46,7 +46,7 @@ it.each(['win32', 'linux'] as const)('packages an explicitly selected unsigned f
   validateDesktopPackageEnvironment(env, { platform, arch: 'x64' }, { unsigned: true })
   const config = createElectronBuilderConfig(env, platform, 'x64')
   if (platform === 'linux') expect(config.appId).toBe('com.deepseek.dsh')
-  expect(config.publish).toEqual([{ provider: 'generic', url: forkUrl, channel: 'stable' }])
+  expect(config.publish).toEqual([{ provider: 'generic', url: forkUrl, channel: 'stable', useMultipleRangeRequest: false }])
   expect(config.extraMetadata).toHaveProperty('dshDesktopUpdateChannel', 'stable')
   expect(config.extraMetadata).toHaveProperty('dshDesktopAutoUpdateEnv', 'fork')
   expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
@@ -70,7 +70,7 @@ it.each([
   const signed = createForkMacOSBuilderConfig(paths, runtime, version, '44.0.0',
     { ...unsigned, ...macSigning, DSH_DESKTOP_UNSIGNED: '0' })
   expect(signed.directories?.app).toBe(shell)
-  expect(signed.publish).toEqual([{ provider: 'generic', url: forkUrl, channel }])
+  expect(signed.publish).toEqual([{ provider: 'generic', url: forkUrl, channel, useMultipleRangeRequest: false }])
   expect(signed.extraMetadata).toMatchObject({
     dshDesktopAppId: 'com.deepseek.dsh', dshDesktopUpdateChannel: channel, dshDesktopAutoUpdateEnv: 'fork', version,
   })
