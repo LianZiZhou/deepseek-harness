@@ -176,6 +176,9 @@ describe('WorkspaceRegistry trash', () => {
 
   it('purges expired and interrupted entries and keeps the rest', async () => {
     const { registry, persistence } = await harness({ trashRetentionDays: 2 })
+    // The startup sweep would finish the interrupted purge marked below; once it has
+    // read the empty trash, the registry's operation queue orders every later call after it.
+    await vi.waitFor(() => { expect(persistence.listTrash).toHaveBeenCalledOnce() })
     await registry.trashSessions([id('other'), id('fork')])
     const fork = persistence.trash.get(id('fork')) as SessionTrashEntry
     persistence.trash.set(id('fork'), { ...fork, purging: true })
