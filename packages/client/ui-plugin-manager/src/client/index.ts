@@ -37,6 +37,8 @@ import { configLedgerSource } from './config-ledger.ts'
 import { tabLedgerSource } from './tab-ledger.ts'
 import { createSectionLedger, type PluginSectionRegistry } from './section-ledger.ts'
 import { PluginManagerController } from './manager-store.ts'
+import { installLibrary } from './library-section.ts'
+import type { LibraryLocaleKey } from './library-locales.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type PluginManagerLocaleKey } from './locales.ts'
 import { createNavigationStore, MINE_SIDEBAR_WIDTH_STORAGE_KEY } from './navigation-store.ts'
 import { followCompletedUpgrades, followRemovedPackages } from './removed-package-selection.ts'
@@ -85,6 +87,10 @@ export type { PluginManagerPageProps } from './PluginManagerPage.tsx'
 export type { ConfigLedger, OfficialItem, SettingsSectionItem } from './config-ledger.ts'
 export type { PluginManagerFace } from './manager-store.ts'
 export type { PluginManagerLocaleKey } from './locales.ts'
+export type { LibraryLocaleKey } from './library-locales.ts'
+export type {
+  LibraryFace, LibraryPreferences, LibrarySelection, LibraryState,
+} from './library-store.ts'
 export type { ContributedSection, PluginSectionRegistry, PluginSectionsFace } from './section-ledger.ts'
 export type {
   ConfigPageForm, PluginActivationOwnerProps, PluginAddActionsProps, PluginTabInstall, PluginTabProps, PluginTabUpdate,
@@ -98,6 +104,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Plugin manager tab copy. */
     'pluginManager': PluginManagerLocaleKey
+    /** Skills and MCP servers library copy. */
+    'capabilityLibrary': LibraryLocaleKey
   }
 }
 
@@ -131,6 +139,7 @@ export function apply(ctx: ClientContext): void {
   ctx.provide('pluginChanges', { bundle: packageName => controller.observeChanges(packageName) })
   const sectionLedger = createSectionLedger()
   ctx.provide('pluginSections', sectionLedger.registry)
+  installLibrary(ctx, sectionLedger.registry)
   // The page is a global panel: it belongs to the profile, not to a Session,
   // and the sidebar's entry selects it. What is installed and switched on is
   // the page's own; a plugin's configuration arrives through the slots the

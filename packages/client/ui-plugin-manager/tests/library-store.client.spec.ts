@@ -1,0 +1,109 @@
+import { Context } from '@deepseek-ai/cordis'
+import type { CapabilityListValue } from '@deepseek-ai/dsh-api-remotes/client'
+import type { WorkspaceId, WorkspaceSnapshot, WorkspaceSource } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { createLibraryPreferences, LibraryController } from '../src/client/library-store.ts'
+import { item } from './library-fixture.ts'
+
+type Refused = { ok: false; error: { code: string; message: string } }
+type Answer<T> = { ok: true; value: T } | Refused
+
+const APP = 'w-app' as WorkspaceId
+const workspaces: WorkspaceSource = createSnapshotStore<WorkspaceSnapshot>({
+  items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+})
+
+/** Resolves after every promise reaction queued so far has run. */
+const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve) })
+
+function bench(listed: CapabilityListValue = { items: [item('skill', 'pdf'), item('mcp', 'github')] }) {
+  const ctx = new Context()
+  onTestFinished(async () => { await ctx.fiber.dispose() })
+  const list = vi.fn((_request: unknown): Promise<Answer<CapabilityListValue>> => Promise.resolve({ ok: true, value: listed }))
+  const setGlobalEnabled = vi.fn((_request: unknown): Promise<Answer<void>> => Promise.resolve({ ok: true, value: undefined }))
+  const setProjectOverride = vi.fn((_request: unknown): Promise<Answer<void>> => Promise.resolve({ ok: true, value: undefined }))
+  const removeSkills = vi.fn((_request: unknown): Promise<Answer<{ removed: string[]; failures: { name: string; reason: string }[] }>> =>
+    Promise.resolve({ ok: true, value: { removed: ['pdf'], failures: [{ name: 'shipped', reason: 'not-removable' }] } }))
+  new TestRemote(ctx, { capabilityLibrary: { list, setGlobalEnabled, setProjectOverride, removeSkills } })
+  const controller = new LibraryController(ctx, createLibraryPreferences())
+  return { controller, face: controller.face(workspaces), list, setGlobalEnabled, setProjectOverride, removeSkills }
+}
+
+it('reads the listing once with seven days of call counts, for the chosen project', async () => {
+  const { face, list } = bench({ workspaceId: APP, projectRoot: '/work/app', items: [item('skill', 'pdf')] })
+  face.ensure()
+  face.ensure()
+  await settled()
+  expect(list).toHaveBeenCalledTimes(1)
+  expect(list).toHaveBeenLastCalledWith({ days: 7 })
+  face.setProject(APP)
+  await settled()
+  expect(list).toHaveBeenLastCalledWith({ workspaceId: APP, days: 7 })
+  expect(face.hooks.library.getSnapshot()).toMatchObject({ status: 'ready', workspaceId: APP, projectRoot: '/work/app' })
+})
+
+it('sends switches and overrides with the chosen layer and apply-now choice, then reads again', async () => {
+  const { face, list, setGlobalEnabled, setProjectOverride } = bench()
+  face.setGlobal([{ kind: 'skill', name: 'pdf' }], false)
+  await settled()
+  expect(setGlobalEnabled).toHaveBeenCalledWith({ items: [{ kind: 'skill', name: 'pdf' }], enabled: false, applyNow: false })
+  expect(list).toHaveBeenCalledTimes(1)
+
+  face.setOverride([{ kind: 'mcp', name: 'github' }], 'off')
+  expect(setProjectOverride).not.toHaveBeenCalled()
+  face.setProject(APP)
+  face.setLayer('shared')
+  face.setApplyNow(true)
+  face.setOverride([{ kind: 'mcp', name: 'github' }], 'off')
+  await settled()
+  expect(setProjectOverride).toHaveBeenCalledWith({ workspaceId: APP, items: [{ kind: 'mcp', name: 'github' }], value: 'off', layer: 'shared', applyNow: true })
+  expect(face.hooks.library.getSnapshot().busy).toBe(false)
+})
+
+it('keeps the listing and reports the Host message when a write is refused', async () => {
+  const { face, setGlobalEnabled } = bench()
+  face.ensure()
+  await settled()
+  setGlobalEnabled.mockResolvedValueOnce({ ok: false, error: { code: 'capability-library/invalid-name', message: 'bad name' } })
+  face.setGlobal([{ kind: 'skill', name: 'pdf' }], false)
+  await settled()
+  expect(face.hooks.library.getSnapshot()).toMatchObject({ status: 'ready', failure: 'bad name' })
+  face.dismissFailure()
+  expect(face.hooks.library.getSnapshot().failure).toBeNull()
+})
+
+it('drops removed Skills from the selection and keeps the names left in place', async () => {
+  const { face, removeSkills } = bench()
+  face.setSelecting('skill', true)
+  face.setSelected('skill', ['skill:pdf', 'skill:shipped'])
+  face.setSelected('mcp', ['mcp:github'])
+  face.removeSkills(['pdf', 'shipped'])
+  await settled()
+  expect(removeSkills).toHaveBeenCalledWith({ names: ['pdf', 'shipped'] })
+  expect(face.hooks.selection.getSnapshot().selected).toEqual(['skill:shipped', 'mcp:github'])
+  expect(face.hooks.library.getSnapshot().removeFailures).toEqual([{ name: 'shipped', reason: 'not-removable' }])
+  face.setSelecting('skill', false)
+  expect(face.hooks.selection.getSnapshot().selected).toEqual(['mcp:github'])
+})
+
+it('lists without a project when the remembered project no longer exists', async () => {
+  const { face, list } = bench()
+  list.mockResolvedValueOnce({ ok: false, error: { code: 'capability-library/unknown-workspace', message: 'gone' } })
+  face.setProject(APP)
+  await settled()
+  expect(list).toHaveBeenLastCalledWith({ days: 7 })
+  expect(face.hooks.preferences.getSnapshot().workspaceId).toBeNull()
+  expect(face.hooks.library.getSnapshot().status).toBe('ready')
+})
+
+it('renames and folds groups in the preferences', () => {
+  const { face } = bench()
+  face.renameGroup('source:npm:pkg', '  Tools ')
+  face.toggleGroup('skill', 'source:npm:pkg')
+  expect(face.hooks.preferences.getSnapshot()).toMatchObject({ groupNames: { 'source:npm:pkg': 'Tools' }, collapsed: ['skill|source:npm:pkg'] })
+  face.renameGroup('source:npm:pkg', '')
+  face.toggleGroup('skill', 'source:npm:pkg')
+  expect(face.hooks.preferences.getSnapshot()).toMatchObject({ groupNames: {}, collapsed: [] })
+})
