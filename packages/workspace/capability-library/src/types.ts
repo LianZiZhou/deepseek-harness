@@ -227,6 +227,25 @@ export interface EffectiveCapabilities {
 }
 
 /**
+ * One kind's list in a Session layer. `add` includes every listed item over the result of the lower layers. `only`
+ * includes every listed item, keeps the lower layers' result for `keep` items and for items the project's own files
+ * provide, and excludes every other item.
+ */
+export interface CapabilitySessionList {
+  readonly mode: 'only' | 'add'
+  /** Skill names or MCP `serverName`s. */
+  readonly items: readonly string[]
+  /** Items `only` does not exclude although unlisted. */
+  readonly keep?: readonly string[]
+}
+
+/** A per-Session layer above the project overrides, such as a scenario kit's Skill and MCP server lists. */
+export interface CapabilitySessionLayer {
+  readonly skills?: CapabilitySessionList
+  readonly mcp?: CapabilitySessionList
+}
+
+/**
  * One server a project's `.dsh/mcp.json` defines. A stdio `cwd` is relative to the project root, which is also the
  * default; values may use `${credential:REF}` templates.
  */

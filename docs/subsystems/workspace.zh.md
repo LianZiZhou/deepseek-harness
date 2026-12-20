@@ -338,6 +338,23 @@ async effective(session: Session): Promise<EffectiveCapabilities>
  *   `capability-library/mcp-refused` for an inherited or absent server or the first refused step.
  */
 @Remote('removeMcpServer') async removeMcpServer(request: ConfiguredMcpRemoveRequest): Promise<void>
+
+/**
+ * Add a per-Session layer above the project overrides, such as a scenario kit. A Session whose set is already fixed
+ * sees a provider's layer only after {@link refreshSession}.
+ * @param provider - reads one Session's layer when its set is computed.
+ * @returns the disposer that removes the provider.
+ */
+registerSessionLayer(provider: CapabilitySessionLayerProvider): () => void
+
+/**
+ * Recompute one Session's fixed set after its Session layer changed, and replace the MCP visibility masks of its
+ * Agents. A Session whose set was never computed is left alone: its first use computes the current layers.
+ * @param session - the Session.
+ * @param notify - items whose change its model is told about in one notice before its next request; empty tells nothing.
+ * @throws RemoteError `capability-library/invalid-shared-layer` when the project's shared layer is invalid.
+ */
+async refreshSession(session: Session, notify: readonly CapabilityRef[]): Promise<void>
 ```
 
 Types: [Session](session.zh.md)

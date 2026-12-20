@@ -110,6 +110,8 @@ A server in the [MCP manager](../../mcp/mcp-manager/README.md)'s `servers` dicti
 
 The [skill tool](../../skill/tool-skill/README.md) omits a Skill the Session's set excludes from the catalog, named loads, and `/name` invocations. Each Agent of the Session gets a tool restriction that removes every tool in an excluded server's `mcp__<serverName>__` namespace, including tools the server registers later; the server keeps its one shared connection. A Session's set is fixed when it is first computed, at Agent creation or the first catalog step. A write changes only new Sessions unless it passes `applyNow: true`; then each live Session whose set changes switches at once, its Agents' restrictions are replaced, and its model receives one notice before its next request.
 
+A Session layer sits above the project overrides. `registerSessionLayer(provider)` adds a provider, such as [scenario kits](../../preset/scenario-kits/README.md), that returns one Session's Skill and MCP server lists when its set is computed; the returned disposer removes it. An `add` list includes every listed item; an `only` list includes the listed items, keeps its `keep` items and the items the project's own files provide where the lower layers include them, and excludes every other item, including MCP servers no layer names. `refreshSession(session, notify)` recomputes a fixed set after its layer changed, replaces its Agents' restrictions, and tells its model which of the `notify` items changed.
+
 <a id="project-mcp-servers"></a>
 ### Project MCP servers
 
@@ -150,6 +152,8 @@ A trusted server registers with the MCP manager under its name while the project
 | `revokeProjectMcp({ workspaceId, names })` | yes | Withdraw trust and stop the servers |
 | `importProjectMcp({ workspaceId, names? })` | yes | Copy servers from `.mcp.json` into `.dsh/mcp.json`; returns imported and skipped names with reasons |
 | `effective(session)` | no | The Session's fixed set; `enabled({ kind, name })` answers per item |
+| `registerSessionLayer(provider)` | no | Add a Session layer provider; returns its disposer |
+| `refreshSession(session, notify)` | no | Recompute one Session's fixed set and notify its model about the named items that changed |
 
 Origins group items by where they come from: a Skill directory reports its enclosing `node_modules` package, else its enclosing repository and `origin` remote URL, else the directory; an MCP server reports the npm package an `npx`, `pnpx`, `bunx`, `pnpm dlx`, or `npm exec` launcher runs, else its executable, or the origin of its endpoint URL. Invalid names reject with `capability-library/invalid-name`, unknown Workspaces with `capability-library/unknown-workspace`, and a day count outside 1 to `usageRetentionDays` with `capability-library/invalid-days`, all before any write.
 

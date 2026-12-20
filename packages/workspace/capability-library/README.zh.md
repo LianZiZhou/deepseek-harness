@@ -110,6 +110,8 @@ kind: "package-reference"
 
 [skill 工具](../../skill/tool-skill/README.zh.md)会从目录、按名称加载和 `/name` 调用中省略会话集合所排除的 Skill。会话的每个 Agent 都会获得一个工具限制，移除被排除服务器 `mcp__<serverName>__` 命名空间中的所有工具，包括该服务器之后注册的工具；服务器仍保持其唯一的共享连接。会话集合在首次计算时固定，即在 Agent 创建时或首次目录步骤时。写入只影响新会话，除非传入 `applyNow: true`；此时每个集合发生变化的活动会话立即切换，其 Agent 的限制被替换，其模型会在下一次请求前收到一条通知。
 
+会话层位于项目覆盖之上。`registerSessionLayer(provider)` 添加一个提供者，例如[场景套装](../../preset/scenario-kits/README.zh.md)，它在计算会话集合时返回该会话的 Skill 和 MCP 服务器清单；返回的释放函数会移除它。`add` 清单包含每个列出的条目；`only` 清单包含列出的条目，在下层包含时保留其 `keep` 条目和项目自身文件提供的条目，并排除其他所有条目，包括没有任何层指定的 MCP 服务器。`refreshSession(session, notify)` 在会话层改变后重新计算已固定的集合，替换其 Agent 的限制，并告知其模型 `notify` 中哪些条目发生了变化。
+
 <a id="project-mcp-servers"></a>
 ### 项目 MCP 服务器
 
@@ -150,6 +152,8 @@ kind: "package-reference"
 | `revokeProjectMcp({ workspaceId, names })` | 是 | 撤销信任并停止这些服务器 |
 | `importProjectMcp({ workspaceId, names? })` | 是 | 把服务器从 `.mcp.json` 复制到 `.dsh/mcp.json`；返回已导入和已跳过的名称及原因 |
 | `effective(session)` | 否 | 会话的固定集合；`enabled({ kind, name })` 逐项作答 |
+| `registerSessionLayer(provider)` | 否 | 添加会话层提供者；返回其释放函数 |
+| `refreshSession(session, notify)` | 否 | 重新计算一个会话已固定的集合，并通知其模型指定条目中发生变化的项 |
 
 来源按出处对项分组：Skill 目录报告其所在的 `node_modules` 包，否则报告其所在仓库及 `origin` 远程 URL，否则报告该目录；MCP 服务器报告 `npx`、`pnpx`、`bunx`、`pnpm dlx` 或 `npm exec` 启动器运行的 npm 包，否则报告其可执行文件，或其端点 URL 的 origin。无效名称以 `capability-library/invalid-name` 拒绝，未知 Workspace 以 `capability-library/unknown-workspace` 拒绝，超出 1 到 `usageRetentionDays` 的天数以 `capability-library/invalid-days` 拒绝，均发生在任何写入之前。
 
