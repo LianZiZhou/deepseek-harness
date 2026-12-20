@@ -66,7 +66,7 @@ const turns: number = handle.stateOf(session.readonlyView())
 const entry = session.readonlyView().getState('turnCount')
 ```
 
-对不改变状态的事件，`apply` 应返回 `state` 本身。返回的状态按引用共享，且未被冻结；不要修改它。Session Store 把内核定义（`requestHeaderStateDefinition`、`requestContextStateDefinition`、`toolHistoryStateDefinition`）注册到 `sessionData` 上，它的 `Session.requestHeader()`、`Session.requestContext()` 与 `Session.toolHistory()` 按 key 读取它们。provider 的 `getStatesFromCache(header, keys?, options?)` 为某个 header 解码存储行，不运行转移函数、不打开日志（`options.acceptLowerFormatVersion: true` 也接受更低 Session 格式版本写下的记录）；基类服务不提供任何值。
+对不改变状态的事件，`apply` 应返回 `state` 本身。返回的状态按引用共享，且未被冻结；不要修改它。Session Store 把内核定义（`requestHeaderStateDefinition`、`requestContextStateDefinition`、`toolHistoryStateDefinition`）注册到 `sessionData` 上，它的 `Session.requestHeader()`、`Session.requestContext()` 与 `Session.toolHistory()` 按 key 读取它们。provider 的 `getStatesFromCache(header, keys?, options?)` 为某个 header 解码存储行，不运行转移函数、不打开日志（`options.acceptLowerFormatVersion: true` 也接受更低 Session 格式版本写下的记录）；基类服务不提供任何值。State Map 对每个存储行对象在每个注册代内只校验一次，之后的读取得到同一个已解码状态，因此 provider 要替换行对象，而不是修改它。
 
 ### fork 子数据
 

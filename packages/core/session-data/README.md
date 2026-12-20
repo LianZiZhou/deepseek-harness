@@ -66,7 +66,7 @@ const turns: number = handle.stateOf(session.readonlyView())
 const entry = session.readonlyView().getState('turnCount')
 ```
 
-`apply` should return `state` itself for events that do not change it. The returned state is shared by reference and is not frozen; do not mutate it. The Session Store registers its kernel definitions (`requestHeaderStateDefinition`, `requestContextStateDefinition`, `toolHistoryStateDefinition`) on `sessionData`, and its `Session.requestHeader()`, `Session.requestContext()`, and `Session.toolHistory()` read them by key. A provider's `getStatesFromCache(header, keys?, options?)` decodes the stored rows for a header, running no transition and opening no log (`options.acceptLowerFormatVersion: true` also accepts a record written under a lower Session format version); the base service serves nothing.
+`apply` should return `state` itself for events that do not change it. The returned state is shared by reference and is not frozen; do not mutate it. The Session Store registers its kernel definitions (`requestHeaderStateDefinition`, `requestContextStateDefinition`, `toolHistoryStateDefinition`) on `sessionData`, and its `Session.requestHeader()`, `Session.requestContext()`, and `Session.toolHistory()` read them by key. A provider's `getStatesFromCache(header, keys?, options?)` decodes the stored rows for a header, running no transition and opening no log (`options.acceptLowerFormatVersion: true` also accepts a record written under a lower Session format version); the base service serves nothing. The State Map validates each stored row object once per registration generation and serves the same decoded state to later reads, so a provider replaces a row object instead of changing it.
 
 ### Fork child data
 
