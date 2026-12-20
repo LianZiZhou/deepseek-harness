@@ -406,8 +406,28 @@ it('does not publish a queued form refresh after disposal', async () => {
   ctx.on('settings/document-updated', (ns) => { updates.push(ns) })
   ctx.emit('app-boot/config-reload')
   await settings.fiber!.dispose()
-  await Promise.resolve()
+  await ctx.loader.await()
+  await new Promise((resolve) => { setImmediate(resolve) })
   expect(updates).toEqual([])
+})
+
+it('publishes a queued form refresh once the Loader has settled', async () => {
+  const gate: { pending?: Promise<undefined> } = {}
+  const { ctx } = await fixture({ hmr: false, apply: () => gate.pending })
+  const entry = ctx.configEditor.entries().find(row => row.options.id === 'first')!
+  await entry.update({ disabled: true })
+  ctx.settings.describe()
+  const updates: string[] = []
+  ctx.on('settings/document-updated', (ns) => { updates.push(ns) })
+  const starting = Promise.withResolvers<undefined>()
+  gate.pending = starting.promise
+  const enabled = entry.update({ disabled: false })
+  ctx.emit('app-boot/config-reload')
+  await new Promise((resolve) => { setImmediate(resolve) })
+  expect(updates).toEqual([])
+  starting.resolve(undefined)
+  await enabled
+  await vi.waitFor(() => { expect(updates).toEqual(['first']) })
 })
 
 it('defaults to automatic pages and applies reversible presentation policy to only the caller instance', async () => {

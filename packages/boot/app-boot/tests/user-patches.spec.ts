@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { afterAll, afterEach, describe, expect, it, onTestFinished } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Include, { type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
@@ -16,6 +16,7 @@ import {
   boot,
   loadOptionalPatches,
   loadOverlayPatches,
+  PatchListCache,
   PROFILE_PATCH_FILENAME,
   reconcileProfilePatches,
   StartupError,
@@ -33,6 +34,32 @@ const tmp = (): string => {
   tempRoots.push(dir)
   return dir
 }
+
+describe('PatchListCache', () => {
+  it('returns what an uncached load returns, follows file edits, and hands out copies', () => {
+    const file = join(tmp(), PROFILE_PATCH_FILENAME)
+    writeFileSync(file, '- insert:\n    - id: local\n      name: ./plugin.js\n      config:\n        value: !!js 1 + 1\n')
+    const cache = new PatchListCache()
+    const first = loadOverlayPatches(NAME, file, cache)
+    expect(first).toEqual(loadOverlayPatches(NAME, file))
+    first[0]!.insert![0]!.id = 'mutated'
+    expect(loadOptionalPatches(NAME, file, cache)).toEqual(loadOverlayPatches(NAME, file))
+    writeFileSync(file, '- id: local\n  disabled: true\n')
+    expect(loadOverlayPatches(NAME, file, cache)).toEqual([{ id: 'local', disabled: true }])
+    writeFileSync(file, 'not: a list\n')
+    expect(() => loadOverlayPatches(NAME, file, cache)).toThrow('must be a top-level YAML array')
+  })
+
+  it('parses a file again only when its text changed', () => {
+    const cache = new PatchListCache()
+    const parse = vi.fn((): PatchOptions[] => [{ id: 'row' }])
+    cache.read('/patch.yml', 'a', parse)
+    cache.read('/patch.yml', 'a', parse)
+    expect(parse).toHaveBeenCalledTimes(1)
+    cache.read('/patch.yml', 'b', parse)
+    expect(parse).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe('loadOptionalPatches', () => {
   afterEach(() => {
