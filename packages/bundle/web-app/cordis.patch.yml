@@ -129,9 +129,10 @@
       name: '@deepseek-ai/dsh-session-turn-outline'
 
     # Performance snapshots: samples CPU and memory of the app's process tree and writes a snapshot with a Host CPU
-    # profile under state/perf-snapshot on sustained load or on /perf-snapshot.
+    # profile under state/perf-snapshot on sustained load or on /perf-snapshot. Off until switched on.
     - id: perf-snapshot
       name: '@deepseek-ai/dsh-perf-snapshot'
+      disabled: true
 
     # Resolve bind host, SSH launch, and display once at boot, mount the
     # matching directory-picker backend, and advertise the choice to every
