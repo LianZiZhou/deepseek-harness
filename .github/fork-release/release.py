@@ -431,7 +431,7 @@ def feeds():
         selected.append(nightly)
     if not selected:
         return
-    history = runtime_history(available)
+    manifests = runtime_history(available)
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         published = {a["name"]: a["digest"] for a in current["assets"]} if current else {}
@@ -440,7 +440,7 @@ def feeds():
             data = json.loads(gh_release("download", tag, "-p", "fork-release.json", "-O", "-"))
             if data["tag"] != tag or data["channel"] != ("nightly" if tag == nightly else "stable"):
                 raise ValueError(f"Unexpected manifest identity for {tag}")
-            for filename, content in update_files(data, history).items():
+            for filename, content in update_files(data, manifests).items():
                 path = directory / filename
                 path.write_bytes((json.dumps(content, indent=2) + "\n").encode())
                 if published.get(filename) != "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest():
