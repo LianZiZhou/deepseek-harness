@@ -291,6 +291,14 @@ describe('deriveGroups', () => {
     expect(groups[0]!.sessions.map(session => session.id)).toEqual([sid('older'), sid('newer')])
   })
 
+  it('leaves Sessions that a Workspace group holds out of Ungrouped', () => {
+    const sessions = list(summary('kept', 20), summary('grouped', 10))
+    const groups = deriveGroups(sessions, [workspace('first', [])], noRows, noAttention, {
+      ...view([UNGROUPED_KEY]), detachedSessionIds: new Set([sid('grouped')]),
+    })
+    expect(groups.find(group => group.key === UNGROUPED_KEY)?.sessions.map(session => session.id)).toEqual([sid('kept')])
+  })
+
   it('projects pending-interaction state into grouped and flat rows', () => {
     const awaiting = { ...summary('awaiting', 10), running: true }
     const sessions = list(awaiting)

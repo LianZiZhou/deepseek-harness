@@ -23,6 +23,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { DraftInitializationOptions } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { RowToast } from './contract/slots.ts'
+import type { WorkspaceGroupingProvider, WorkspaceGroupingState } from './grouping.ts'
 import { pinOrderAccounts, pinOrderSource } from './pin-order.ts'
 import { RecentSessionViews } from './recent-views.ts'
 import type { WorkspaceViewStoreActions } from './stores.ts'
@@ -159,6 +160,14 @@ export interface UiWorkspace {
    * @returns idempotent disposer that withdraws `exporter`.
    */
   registerSessionExport(exporter: SessionExporter): () => void
+  /**
+   * Show a grouping plugin's Workspace groups in the browser until the returned disposer runs. One provider is
+   * registered at a time; without one, the browser shows no groups and the provider's stored groups stay untouched.
+   * @param provider - group records and membership writes.
+   * @returns idempotent disposer that removes the groups from the browser.
+   * @throws when another provider is registered.
+   */
+  provideGrouping(provider: WorkspaceGroupingProvider): () => void
 }
 
 /** Download one Session's log for the All sessions page; settles when that download ends. */
@@ -198,6 +207,9 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   readonly sessionExporter = createSnapshotStore<{ readonly download: SessionExporter } | null>(null)
   private readonly recentViews: RecentSessionViews
   private restorationNavigation: AbortSignal | undefined
+  private groupingProvider: WorkspaceGroupingProvider | undefined
+  /** Groups of the registered grouping provider, or null while none is registered. */
+  readonly grouping = createSnapshotStore<WorkspaceGroupingState | null>(null)
 
   /**
    * @param ctx - Client root Context.
@@ -245,6 +257,24 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       this.exporters.splice(index, 1)
       const latest = this.exporters.at(-1)
       this.sessionExporter.set(latest === undefined ? null : { download: latest })
+    }
+  }
+
+  provideGrouping(provider: WorkspaceGroupingProvider): () => void {
+    if (this.groupingProvider !== undefined) throw new Error('uiWorkspace.provideGrouping: a grouping provider is already registered')
+    this.groupingProvider = provider
+    const publish = (): void => { this.grouping.set({
+      groups: provider.groups.getSnapshot(), assign: provider.assign, orderSessions: provider.orderSessions,
+    }) }
+    publish()
+    const unsubscribe = provider.groups.subscribe(publish)
+    let disposed = false
+    return () => {
+      if (disposed) return
+      disposed = true
+      unsubscribe()
+      this.groupingProvider = undefined
+      this.grouping.set(null)
     }
   }
 

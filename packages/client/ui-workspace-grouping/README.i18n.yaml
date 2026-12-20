@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/ui-workspace-grouping/README.md
+/:
+  en: c020e0872d0b08ef
+  zh: 3371cacde4d36988
+/deepseek-ai-dsh-client-ui-workspace-grouping:
+  en: c7b539940de6c371
+  zh: e91f51253b11d224
+/deepseek-ai-dsh-client-ui-workspace-grouping/summary:
+  en: 899cbcb6273d1f60
+  zh: 8e52a40e054e6057
+/deepseek-ai-dsh-client-ui-workspace-grouping/table-of-contents:
+  en: bfa7f829e041d7b9
+  zh: f3a08abd0173c4a5
+/deepseek-ai-dsh-client-ui-workspace-grouping/use-the-plugin:
+  en: f48ea311567e641d
+  zh: e8b14d6915ca8a4d
+/deepseek-ai-dsh-client-ui-workspace-grouping/manage-groups-in-settings:
+  en: 7885405bac0f2ecb
+  zh: 114247f2e22870ec
+/deepseek-ai-dsh-client-ui-workspace-grouping/storage:
+  en: 992b7185ced56d07
+  zh: 43393275e81d4a9f
+/deepseek-ai-dsh-client-ui-workspace-grouping/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-client-ui-workspace-grouping/model-experience/sidebar-groups:
+  en: ca9e848b3add47eb
+  zh: 7f22a87d7351dc14
+/deepseek-ai-dsh-client-ui-workspace-grouping/model-experience/sidebar-groups/what-the-model-sees:
+  en: abde5061e2a30b8b
+  zh: ed47b9e5eb9ab31b
+/deepseek-ai-dsh-client-ui-workspace-grouping/model-experience/sidebar-groups/token-effect:
+  en: e5ac7aceb155761f
+  zh: 607d3f31b3e3c4d1
+/deepseek-ai-dsh-client-ui-workspace-grouping/model-experience/sidebar-groups/kv-cache-effect:
+  en: 0a6fdaf5fee818e5
+  zh: 52570a393f428924
+/deepseek-ai-dsh-client-ui-workspace-grouping/known-limitations-and-deferred-work:
+  en: 2c67ea8b24eb6957
+  zh: ba1a8045a5acf7db
+/deepseek-ai-dsh-client-ui-workspace-grouping/known-limitations-and-deferred-work/dev-note:
+  en: 8c483138b547e0af
+  zh: 29cea1a10d4ae203

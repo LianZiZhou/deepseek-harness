@@ -62,6 +62,7 @@ The kernel packages boot and serve the page; the UI feature packages present it.
 | [`ui-sidebar-terminal/`](ui-sidebar-terminal/README.md) | Interactive shell tabs for the right Sidebar | — |
 | [`ui-brand-official/`](ui-brand-official/README.md) | Fills the generic browser-brand slots with the official name and marks | — |
 | [`ui-workspace/`](ui-workspace/README.md) | Provides workspace selection and creation surfaces | — |
+| [`ui-workspace-grouping/`](ui-workspace-grouping/README.md) | User-named sidebar groups of Workspaces and Ungrouped Sessions | — |
 | [`ui-conversation/`](ui-conversation/README.md) | Presents the active conversation and its input surface | — |
 | [`ui-chat/`](ui-chat/README.md) | Projects and renders the Chat conversation target | — |
 | [`ui-context-editor/`](ui-context-editor/README.md) | Inspects and edits the model context in the Context view and the Chat view | — |
