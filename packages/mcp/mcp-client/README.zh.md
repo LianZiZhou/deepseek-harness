@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-mcp-client` 让模型使用外部 MCP（Model Context Protocol）服务器的工具与资源。每台服务器配置一条记录；其工具使用 `mcp__github__create_issue` 这样的名称。默认不启用任何服务器。运行模型回合的随附 profile 提供[共享资源发现与读取](../mcp-resources/README.zh.md)。调用方作用域为空时，不添加 MCP 工具或提示词文本。服务器指令作为字面文本加入已记录的系统提示词；MCP 提示词模板不受支持。配置 `toolLoading: on-demand` 时，系统提示词列出这些工具，由各 agent 加载所需的工具。缓慢或崩溃的服务器可能延迟启动，或让调用失败直至恢复。
+`dsh-mcp-client` 让模型使用外部 MCP（Model Context Protocol）服务器的工具与资源。每台服务器配置一条记录；其工具使用 `mcp__github__create_issue` 这样的名称。默认不启用任何服务器。运行模型回合的随附 profile 提供[共享资源发现与读取](../mcp-resources/README.zh.md)。调用方作用域为空时，不添加 MCP 工具或提示词文本。服务器指令作为字面文本加入已记录的系统提示词；MCP 提示词模板不受支持。配置 `toolLoading: on-demand` 时，agent 加载所列出的工具；MCP 管理器把超出预算的工具延后到 `tool_search` 之后。缓慢或崩溃的服务器会延迟启动，或让调用失败直至恢复。
 
 ## 目录
 
@@ -68,8 +68,8 @@ kind: "package-reference"
 | `reconnect.initialDelayMs` | `500` | 首次重连延迟；每次连续失败尝试翻倍 |
 | `reconnect.maxDelayMs` | `30,000` | 退避上限；同时是重置尝试预算所需的正常运行时长 |
 | `reconnect.maxAttempts` | `10` | 每次中断内连续失败尝试次数上限，超出后放弃 |
-| `toolLoading` | `eager` | `on-demand` 让服务器的工具不进入任何工具列表，直到 agent 用 `mcp__<serverName>__load_tools` 加载 |
-| `catalogDescriptionMaxLength` | `160` | 按需服务器提示词目录中每个工具摘要的最大字符数 |
+| `toolLoading` | `auto` | `eager` 注册全部工具；`on-demand` 让服务器的工具不进入任何工具列表，直到 agent 用 `mcp__<serverName>__load_tools` 加载；`auto` 与 `eager` 一样注册，除非挂载它的宿主的[自动工具搜索](#automatic-tool-search)把它们延后 |
+| `catalogDescriptionMaxLength` | `160` | 按需服务器提示词目录以及工具搜索目录与结果中每个工具摘要的最大字符数 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-mcp-client)是每个受支持字段的穷尽式真源。
 
@@ -107,6 +107,13 @@ kind: "package-reference"
 ### 按需加载工具
 
 工具定义太大、不适合随每次请求发送的服务器，可以设置 `toolLoading: on-demand`。这样它的工具不进入工具列表：系统提示词列出每个工具的原始名称及其描述的第一行，模型用 `mcp__<serverName>__load_tools` 加载需要的工具。加载的工具只加入调用方 agent 的工具列表；子 agent、fork 和恢复的会话开始时都没有已加载的工具。之后的每次同步（包括重连后的同步）会重新注册服务器仍提供的已加载工具，并移除其余工具。服务器自己名为 `load_tools` 的工具不列入目录，并记录一条警告。能看到加载器的 agent 都能加载目录中的任何工具；工具限制见[已知限制](#known-limitations-and-deferred-work)。
+
+<a id="automatic-tool-search"></a>
+### 自动工具搜索
+
+用 `new McpClientHost(ctx, { toolSearch })` 创建且启用了 `toolSearch` 的宿主，会统计它以 `toolLoading: auto` 挂载的每台服务器的工具。[MCP 管理器](../mcp-manager/README.zh.md)以这种方式创建宿主并默认启用搜索；普通 `dsh-mcp-client` 行和没有 `toolSearch` 的宿主会像 `eager` 一样注册 `auto` 服务器。这些工具在预算之内时，每个 Agent 的工具列表声明全部工具。当它们超过 `maxInlineTools`（默认 64）或 `maxInlineToolTokens` 的估算值（默认 27,500，按每 token 四个字符估算）时，工具列表改为只声明一个 `tool_search` 工具，系统提示词在 `catalogMaxTokens`（默认 2,000）之内按服务器列出被延后的工具；放不下的服务器只列出其工具数量。一次搜索按 BM25 对工具名、服务器名、描述以及参数名与参数描述排序，每页返回 `pageSize`（默认 10）条匹配，并把排名最高的 `loadLimit`（默认 3）个工具加入调用方 Agent 的工具列表。由精确工具名组成的查询恰好加入这些工具，空查询加 `server` 则分页列出该服务器的工具。显式的 `eager` 与 `on-demand` 服务器既不计入预算，也不会被延后。
+
+每个 Agent 的声明与目录在一个上下文窗口内保持固定；会话的 surface 内容被替换时（例如压缩）窗口结束。窗口内工具列表只增不减：在集合仍处于预算之内时，服务器新增的工具加入列表；第一次超出预算的增长会加入 `tool_search` 和目录，同时保留已声明的工具。服务器不再提供的工具仍保持声明，调用它会以 `MCP_TOOL_UNAVAILABLE` 失败；定义发生变化的工具保留已声明的定义，而调用会到达服务器当前的工具。一个系统提示词段落列出这些变化，下一个窗口声明当前集合。由 `tool_search` 加入的工具只要其服务器仍提供，就会保留到之后的窗口。`tools/refresh` 钩子仍在每批工具调用之后同步服务器；同步后的集合按这些规则进入工具列表。调用由该搜索提供的工具之前，一个 `rewriteSource: mcp-argument-repair` 的 `tools/pre-execute` 改写会转换不符合其声明 JSON 类型、且转换不丢失信息的参数，并且只在修复后的参数满足 schema 时才生效：数字与布尔字符串、声明为字符串处的数字、数组与对象的 JSON 文本，以及唯一属性持有所声明数组的对象。
 
 <a id="runtime-templates-and-credentials"></a>
 ### 运行时模板与凭据
@@ -156,6 +163,9 @@ kind: "package-reference"
 | [`src/server-context.ts`](src/server-context.ts) | 资源提供方注册与字面服务器指令 |
 | [`src/tools.ts`](src/tools.ts) | 工具桥接：发现、命名、注册交换、执行、图片投影 |
 | [`src/tool-loading.ts`](src/tool-loading.ts) | 按需加载：加载器工具及其作为 `guidance` 的提示词目录，以及各 agent 已加载的工具 |
+| [`src/tool-search.ts`](src/tool-search.ts) | 自动工具搜索：宿主的预算、每个 Agent 按窗口固定的声明、`tool_search`、目录与变化段落 |
+| [`src/search-index.ts`](src/search-index.ts) | 被延后工具的 BM25 排序 |
+| [`src/argument-repair.ts`](src/argument-repair.ts) | 为工具搜索提供的工具做无损参数修复 |
 | [`src/transport.ts`](src/transport.ts) | 传输工厂：带清洗环境的 stdio spawn、Streamable HTTP |
 | [`src/status.ts`](src/status.ts) | 以 Fiber 为键的状态单元，保留最终清理结果 |
 | [`src/probe.ts`](src/probe.ts) | 一次性探测：连接、取身份、列工具、关闭——不注册任何东西 |
@@ -248,6 +258,20 @@ SDK 通过旧版通知或现代协议订阅接收工具列表变化。监督器�
 
 一次加载会改变该 agent 的工具列表。声明了工具更新的路由会追加这次添加并保留前缀；其他路由开始新的请求序列。服务器工具列表变化时追加更新后的目录段落，与服务器指令变化的情况相同。
 
+### 自动工具搜索
+
+#### 模型看到什么
+
+在预算之内，宿主的自动工具与已发现的 MCP 工具呈现方式相同。超出预算时，工具列表包含 `tool_search`，其描述为 `Find MCP tools that are not in your tool list and add them to it. The system prompt lists them under "Deferred MCP tools". Tools added by a call become callable in your next step.`，参数为 `query`、`server` 与 `page`；一个标题为 `Deferred MCP tools` 的系统提示词段落列出每台服务器的原始工具名与摘要，超出目录预算的服务器则在 `Other MCP servers` 下显示为 `- <server>: <n> tools`。搜索结果在加入了工具时以 `Added to your tool list: …` 开头，随后是 `Matches <first>-<last> of <total>` 和每条匹配一行（公开名称与摘要），并标出已在工具列表中的匹配。窗口内工具发生变化时，一个标题为 `MCP tool changes` 的段落列出每个被移除、改变、新增或撤回的工具名；调用被移除的工具会失败并返回 `Tool <name> is no longer offered by MCP server <server>. It stays in your tool list until the context is next compacted; do not call it again.`。修复后的参数发送给服务器，而助手历史保留模型写下的参数。
+
+#### Token 影响
+
+延后会用 `tool_search` 的定义以及估算不超过 `catalogMaxTokens` token 的目录（外加每台放不下的服务器一行）替代全部自动工具定义。每个加入的工具会把完整定义带入该 Agent 之后的请求。变化段落受同一预算约束，并用一行列出剩余数量。
+
+#### KV Cache 影响
+
+在一个窗口内，服务器变化不会改写工具列表：移除与定义变化保留已声明的条目，新增工具与 `tool_search` 追加在后，目录文本保持不变，因此声明支持工具更新的路由会保留请求前缀。变化段落会追加一条系统消息。新窗口本就开始于 surface 内容被替换之后，它声明当前集合与目录。
+
 ### 服务器指令
 
 #### 模型看到什么
@@ -276,6 +300,8 @@ SDK 通过旧版通知或现代协议订阅接收工具列表变化。监督器�
 - **无效的协议结果或输出 schema 由 SDK 拒绝**——桥接器不接受旧式 `toolResult` 替代结果，也不绕过已声明的 schema 校验。
 - **OAuth 授权需要浏览器能直接访问 Host Web 服务器**——回调地址是该服务器自身的源地址：监听地址加端口，启用 TLS 时使用 HTTPS。只能通过代理或 Web 应用的 `publicUrl` 访问 DSH 的浏览器无法完成授权。动态客户端注册以该回调地址区分，监听地址或端口改变、或端口随机分配时，下一次显式授权会注册新的客户端；退出登录会保留之前的注册记录。
 - **按需加载不受工具限制约束**——已加载的工具位于调用方 agent 自己的作用域，`tools.restrict()` 的 allow 与 deny 掩码不过滤它们，而且 `allow` 掩码会拒绝继承工具列表中不存在的名称。要按名称禁止可加载的工具，使用执行 guard（`tools.guard`）。PTC 模式下程序在开始时绑定工具，`run_code` 内加载的工具要到下一个程序才能调用。
+- **自动工具搜索只覆盖一个宿主的 `auto` 服务器**——普通行、`eager` 与 `on-demand` 服务器以及其他插件的工具既不计入预算，也不会被延后。工具限制作用于已声明的条目，但 `tool_search` 会列出并加入被 Agent 限制隐藏的工具，`allow` 掩码也无法指名被延后的工具。在宿主的工具搜索加载之前创建的 Agent，在调用 `tool_search` 之前看到的是不按窗口固定的当前集合。
+- **窗口内变化的工具保留已声明的定义**——输出 schema 发生变化的服务器，在下一个窗口之前可能因已声明的 schema 而无法通过结果校验；超出预算的新增工具只能通过 `tool_search` 获得。
 - **目录可能在重启后比其服务器存留更久**——只有当前进程见过的来源才会被检测为退役，因此在没有该服务器加载器的进程中恢复的会话会保留它见过的目录，且不会收到通知（[来源生命周期](../../core/system-prompt/README.zh.md#known-limitations-and-deferred-work)）。
 - **要求基于任务的 MCP 工具在调用时被拒绝**——要求使用基于任务的执行（task-based execution）扩展的工具会抛出异常而非被桥接；该扩展未实现。
 

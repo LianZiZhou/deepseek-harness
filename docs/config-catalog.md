@@ -3771,8 +3771,11 @@ export interface StdioConfig {
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` lists the server's tools for agents to load instead of registering them (default `eager`). */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `eager` registers every tool; `on-demand` lists the tools for agents to load with the server's loader; `auto`
+   * (default) registers them like `eager` unless the mounting host's tool search defers them.
+   */
+  toolLoading: 'auto' | 'eager' | 'on-demand'
   /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
   catalogDescriptionMaxLength: number
 }
@@ -3807,8 +3810,11 @@ export interface StreamableHttpConfig {
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` lists the server's tools for agents to load instead of registering them (default `eager`). */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `eager` registers every tool; `on-demand` lists the tools for agents to load with the server's loader; `auto`
+   * (default) registers them like `eager` unless the mounting host's tool search defers them.
+   */
+  toolLoading: 'auto' | 'eager' | 'on-demand'
   /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
   catalogDescriptionMaxLength: number
 }
@@ -3847,7 +3853,7 @@ export interface McpOAuthConfig {
 ## `@deepseek-ai/dsh-mcp-manager`
 
 - `inject`: `tools`
-- `refs`: [`McpOAuthConfigInput`](../packages/mcp/mcp-client/src/index.ts) · [`ReconnectConfig`](../packages/mcp/mcp-client/src/index.ts) · `Volatile` (`@deepseek-ai/cordis`)
+- `refs`: [`McpOAuthConfigInput`](../packages/mcp/mcp-client/src/index.ts) · [`McpToolSearchConfig`](../packages/mcp/mcp-client/src/index.ts) · [`ReconnectConfig`](../packages/mcp/mcp-client/src/index.ts) · `Volatile` (`@deepseek-ai/cordis`)
 - `source`: [`packages/mcp/mcp-manager/src/index.ts`](../packages/mcp/mcp-manager/src/index.ts)
 
 ```ts config-catalog
@@ -3855,6 +3861,8 @@ export interface McpOAuthConfig {
 export interface Config {
   /** Managed servers keyed by `serverName`. */
   servers: Volatile<Record<string, McpManagedServerEntry>>
+  /** Automatic tool search over the servers whose `toolLoading` is `auto`; a change reloads the manager. */
+  toolSearch: McpToolSearchConfig
 }
 
 /**
@@ -3890,8 +3898,11 @@ export interface McpManagedServerEntry {
   closeTimeoutMs?: number
   /** Reconnect policy; the MCP client host validates it, and omission uses the mcp-client defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` keeps the server's tools out of every tool list until an agent loads them; default `eager`. */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `auto` (default) lets the manager's tool search defer the server's tools when the automatic servers exceed its
+   * budget; `eager` always registers them; `on-demand` keeps them out of every tool list until an agent loads them.
+   */
+  toolLoading: 'auto' | 'eager' | 'on-demand'
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-mcp-manager -->

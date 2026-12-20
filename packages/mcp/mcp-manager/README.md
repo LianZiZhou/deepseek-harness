@@ -71,7 +71,11 @@ A profile’s `cordis.patch.yml` replaces the entry’s complete `servers` map. 
 | `url` / `headers` | — | streamable-http: endpoint URL and extra request headers |
 | `enabled` | `true` | Durable intent: `false` unmounts the instance and keeps the entry |
 | `startupTimeoutMs` | `30,000` | Budget for template resolution, negotiation, connection, and initial tool discovery |
-| `toolCallTimeoutMs` / `closeTimeoutMs` / `reconnect` / `toolLoading` | mcp-client defaults | Per-server overrides; `toolLoading: on-demand` lets agents [load the server's tools when they need them](../mcp-client/README.md#on-demand-tool-loading) |
+| `toolCallTimeoutMs` / `closeTimeoutMs` / `reconnect` | mcp-client defaults | Per-server overrides |
+| `toolLoading` | `auto` | `auto` lets the manager's tool search defer the server's tools; `eager` always registers them; `on-demand` lets agents [load the server's tools when they need them](../mcp-client/README.md#on-demand-tool-loading) |
+| `toolSearch.enabled` | `true` | Defer the `auto` servers' tools behind one `tool_search` tool when they exceed the budget ([automatic tool search](../mcp-client/README.md#automatic-tool-search)) |
+| `toolSearch.maxInlineTools` / `toolSearch.maxInlineToolTokens` | `64` / `27,500` | Budget of inline `auto` tools, by count and by estimated definition tokens |
+| `toolSearch.catalogMaxTokens` / `toolSearch.pageSize` / `toolSearch.loadLimit` | `2,000` / `10` / `3` | Estimated tokens of the deferred-tool catalog, matches per search page, and best matches one search adds |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-mcp-manager) is the exhaustive source for every accepted field.
 
@@ -222,11 +226,11 @@ Read these pages when the package-level contract is not enough.
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the `dsh-mcp-client` instances it mounts, whose server-qualified tools and schemas enter requests; the manager itself registers no prompt or tool content.
+Indirectly, through the `dsh-mcp-client` instances it mounts, whose server-qualified tools and schemas enter requests. With `toolSearch.enabled`, the manager's host contributes the `tool_search` tool, the deferred-tool catalog, and the tool-change section that the [mcp-client README](../mcp-client/README.md#model-experience) documents.
 
 #### KV Cache effect
 
-No direct invalidation; mounting, rebuilding, and unmounting instances changes tool definitions exactly as the mcp-client README documents, and the manager adds no request content of its own.
+No direct invalidation; mounting, rebuilding, and unmounting instances changes tool definitions and tool search content exactly as the mcp-client README documents.
 
 ## Known Limitations and Deferred Work
 

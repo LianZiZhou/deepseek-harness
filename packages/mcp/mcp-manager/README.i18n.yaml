@@ -21,8 +21,8 @@
   en: c6a69efec6b5bd8c
   zh: 63e39cf97578e09c
 /deepseek-ai-dsh-mcp-manager/use-this-package/minimal-configuration:
-  en: 1c7de82eda539390
-  zh: 73bfdffac41e5ae9
+  en: 776baaa7fb1ccc4b
+  zh: fe66121f682529b7
 /deepseek-ai-dsh-mcp-manager/use-this-package/declaring-a-server-as-its-own-row:
   en: 83b461b78fcfe43a
   zh: 9f8c48fe15c1a944
@@ -57,11 +57,11 @@
   en: 0fc8f5c5ed866749
   zh: ef4bdc7dd8d90a10
 /deepseek-ai-dsh-mcp-manager/model-experience:
-  en: 622033747c4c0066
-  zh: 821213fd61a98105
+  en: 4f9883e0764cd9aa
+  zh: cb645d29cb9852fe
 /deepseek-ai-dsh-mcp-manager/model-experience/kv-cache-effect:
-  en: 7a8d0bf11425040b
-  zh: b39181f89ba4fbe8
+  en: 3e98a0577ad40d10
+  zh: 052029999932ff64
 /deepseek-ai-dsh-mcp-manager/known-limitations-and-deferred-work:
   en: 723fd17f70901f57
   zh: a37ff8411e461520

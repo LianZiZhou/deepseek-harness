@@ -21,7 +21,8 @@ import { McpGeneration } from './generation.ts'
 import { McpTemplateBinding } from './credentials.ts'
 import { MissingTemplateValue } from './templates.ts'
 import { McpSessionRefused, McpToolRegistrationError, syncTools } from './tools.ts'
-import { McpToolLoader } from './tool-loading.ts'
+import { McpToolLoader, type McpToolPublisher } from './tool-loading.ts'
+import { toolSearchOf } from './tool-search.ts'
 import type { McpToolSend, ToolDisposers } from './tools.ts'
 import type { Config } from './index.ts'
 
@@ -117,6 +118,19 @@ export interface ConnectionHandle extends ServerContext {
 }
 
 /**
+ * Choose where a server's generations go: the on-demand loader, the mounting host's tool search for `auto`, or
+ * nowhere, which registers every tool.
+ */
+function selectPublisher(ctx: Context, config: Config, status: McpStatusCell): McpToolPublisher | undefined {
+  switch (config.toolLoading) {
+    case 'on-demand': return new McpToolLoader(ctx, config.serverName, config.catalogDescriptionMaxLength, status)
+    case 'auto': return toolSearchOf(ctx)?.server(ctx, config.serverName, config.catalogDescriptionMaxLength)
+    case 'eager': return undefined
+    default: return assertNever(config.toolLoading)
+  }
+}
+
+/**
  * Start the supervised connection for one MCP server and keep it alive per
  * the reconnect policy. The first attempt starts in a microtask; the caller
  * must register disposal before yielding.
@@ -136,9 +150,7 @@ export function startConnection(
   const diagnostic = (error: unknown, operation: string): string => binding.diagnostic(error, operation)
   const lifetime = new AbortController()
   const readiness = Promise.withResolvers<ConnectionOutcome>()
-  const loader = config.toolLoading === 'on-demand'
-    ? new McpToolLoader(ctx, config.serverName, config.catalogDescriptionMaxLength, status)
-    : undefined
+  const publisher = selectPublisher(ctx, config, status)
   type Generation = {
     wire: McpGeneration
     connectedAt?: number
@@ -227,7 +239,7 @@ export function startConnection(
           signal,
           recovery: { refusal: error => refusal(record, error), publish: (next) => { sends = next } },
           ...binding.redacting ? { redact: (text: string) => binding.redact(text) } : {},
-          ...loader === undefined ? {} : { loader },
+          ...publisher === undefined ? {} : { publisher },
           registrar: status,
         }, disposers, () => isCurrent(record))
       })
@@ -419,7 +431,7 @@ export function startConnection(
         await enqueueSync(record)
         // An expired generation stays `reconnecting`: calls the server rejected wait for the next `connected`.
         if (isCurrent(record) && record.expired === undefined && record.connectedAt !== undefined) {
-          status.update({ state: 'connected', toolCount: loader?.size ?? disposers.size, connectedAt: record.connectedAt })
+          status.update({ state: 'connected', toolCount: publisher?.size ?? disposers.size, connectedAt: record.connectedAt })
         }
       } catch (error) {
         if (error instanceof McpToolRegistrationError) lost(record, diagnostic(error, 'tool synchronization'))
@@ -455,7 +467,7 @@ export function startConnection(
       record.wire.assertOpen()
       serverInstructions = instructions
       record.connectedAt = Date.now()
-      status.update({ state: 'connected', toolCount: loader?.size ?? disposers.size, connectedAt: record.connectedAt })
+      status.update({ state: 'connected', toolCount: publisher?.size ?? disposers.size, connectedAt: record.connectedAt })
       readiness.resolve({})
       if (failedAttempts > 0) ctx.logger.info(`${label}: reconnected and re-synced tools (attempt ${failedAttempts}/${policy.maxAttempts})`)
     } catch (error) {

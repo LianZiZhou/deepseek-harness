@@ -71,7 +71,11 @@ profile 的 `cordis.patch.yml` 会替换条目的完整 `servers` 映射。需�
 | `url` / `headers` | — | streamable-http：端点 URL 与附加请求头 |
 | `enabled` | `true` | 持久意图：`false` 卸载实例但保留条目 |
 | `startupTimeoutMs` | `30,000` | 模板解析、协商、连接与初次工具发现的预算 |
-| `toolCallTimeoutMs` / `closeTimeoutMs` / `reconnect` / `toolLoading` | mcp-client 默认值 | 逐服务器覆盖；`toolLoading: on-demand` 让 agent [在需要时加载服务器的工具](../mcp-client/README.zh.md#on-demand-tool-loading) |
+| `toolCallTimeoutMs` / `closeTimeoutMs` / `reconnect` | mcp-client 默认值 | 逐服务器覆盖 |
+| `toolLoading` | `auto` | `auto` 允许管理器的工具搜索延后该服务器的工具；`eager` 始终注册它们；`on-demand` 让 agent [在需要时加载服务器的工具](../mcp-client/README.zh.md#on-demand-tool-loading) |
+| `toolSearch.enabled` | `true` | `auto` 服务器的工具超出预算时，把它们延后到单个 `tool_search` 工具之后（[自动工具搜索](../mcp-client/README.zh.md#automatic-tool-search)） |
+| `toolSearch.maxInlineTools` / `toolSearch.maxInlineToolTokens` | `64` / `27,500` | 内联 `auto` 工具的预算，分别按数量和按估算的定义 token 数计 |
+| `toolSearch.catalogMaxTokens` / `toolSearch.pageSize` / `toolSearch.loadLimit` | `2,000` / `10` / `3` | 被延后工具目录的估算 token 数、每页搜索匹配数，以及一次搜索加入的最佳匹配数 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-mcp-manager)是每个可接受字段的详尽出处。
 
@@ -222,11 +226,11 @@ export function apply(ctx: Context): void {
 <a id="model-experience"></a>
 ## 模型体验
 
-通过其挂载的 `dsh-mcp-client` 实例间接影响；进入请求的是那些实例的服务器限定工具与 schema，管理器自身不注册任何提示词或工具内容。
+通过其挂载的 `dsh-mcp-client` 实例间接影响；进入请求的是那些实例的服务器限定工具与 schema。启用 `toolSearch.enabled` 时，管理器的宿主会提供 [mcp-client README](../mcp-client/README.zh.md#model-experience) 所述的 `tool_search` 工具、被延后工具的目录以及工具变化段落。
 
 #### KV Cache 影响
 
-不会直接导致 KV Cache 失效；挂载、重建与卸载实例对工具定义的影响与 mcp-client README 所述完全一致，管理器自身不添加任何请求内容。
+不会直接导致 KV Cache 失效；挂载、重建与卸载实例对工具定义与工具搜索内容的影响与 mcp-client README 所述完全一致。
 
 ## 已知限制与延期工作
 

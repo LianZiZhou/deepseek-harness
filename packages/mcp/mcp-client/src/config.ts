@@ -22,6 +22,21 @@ const DEFAULT_CLOSE_TIMEOUT_MS = 5_000
 /** Default cap on each tool summary in an on-demand server's prompt catalog. */
 const DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH = 160
 
+/** Default estimated-token budget of inline tool definitions before automatic tool search defers them. */
+const DEFAULT_MAX_INLINE_TOOL_TOKENS = 27_500
+
+/** Default number of inline tools before automatic tool search defers them. */
+const DEFAULT_MAX_INLINE_TOOLS = 64
+
+/** Default estimated-token budget of the deferred-tool catalog in the system prompt. */
+const DEFAULT_CATALOG_MAX_TOKENS = 2_000
+
+/** Default number of matches one `tool_search` result page lists. */
+const DEFAULT_SEARCH_PAGE_SIZE = 10
+
+/** Default number of best matches one non-exact `tool_search` call adds to the tool list. */
+const DEFAULT_SEARCH_LOAD_LIMIT = 3
+
 /** Valid `serverName`, kept below the public tool-name budget. */
 export const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
 
@@ -64,7 +79,7 @@ export const StdioSchema = z.object({
   failOnStartupError: z.boolean().default(false),
   maxInstructionBytes: z.number().step(1).min(1).default(DEFAULT_MAX_INSTRUCTION_BYTES),
   reconnect: ReconnectSchema,
-  toolLoading: z.union(['eager', 'on-demand']).default('eager'),
+  toolLoading: z.union(['auto', 'eager', 'on-demand']).default('auto'),
   catalogDescriptionMaxLength: z.natural().min(4).default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
 }) as z<StdioConfigInput, StdioConfig>
 
@@ -82,7 +97,7 @@ export const StreamableHttpSchema = z.object({
   failOnStartupError: z.boolean().default(false),
   maxInstructionBytes: z.number().step(1).min(1).default(DEFAULT_MAX_INSTRUCTION_BYTES),
   reconnect: ReconnectSchema,
-  toolLoading: z.union(['eager', 'on-demand']).default('eager'),
+  toolLoading: z.union(['auto', 'eager', 'on-demand']).default('auto'),
   catalogDescriptionMaxLength: z.natural().min(4).default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
 }) as z<StreamableHttpConfigInput, StreamableHttpConfig>
 /* jscpd:ignore-end */
@@ -96,3 +111,32 @@ export function hasOAuthWithAuthorizationHeader(config: Config): boolean {
   return config.transport === 'streamable-http' && config.oauth !== undefined
     && Object.keys(config.headers).some(name => name.toLowerCase() === 'authorization')
 }
+
+/** Automatic tool search of the servers one MCP client host mounts with `toolLoading: auto`. */
+export interface McpToolSearchConfig {
+  /** Whether the host defers its automatic servers' tools behind `tool_search` when they exceed a budget. */
+  enabled: boolean
+  /** Estimated tokens of inline tool definitions above which every automatic tool is deferred. */
+  maxInlineToolTokens: number
+  /** Number of inline tools above which every automatic tool is deferred. */
+  maxInlineTools: number
+  /** Estimated tokens of the deferred-tool catalog; servers that do not fit list only their tool count. */
+  catalogMaxTokens: number
+  /** Matches listed on one `tool_search` result page. */
+  pageSize: number
+  /** Best matches one non-exact search adds to the calling Agent's tool list; 0 adds only exact names. */
+  loadLimit: number
+}
+
+/** {@link McpToolSearchConfig} before defaults. */
+export type McpToolSearchConfigInput = Partial<McpToolSearchConfig>
+
+/** Schema of {@link McpToolSearchConfig}. */
+export const McpToolSearchSchema = z.object({
+  enabled: z.boolean().default(true),
+  maxInlineToolTokens: z.natural().default(DEFAULT_MAX_INLINE_TOOL_TOKENS),
+  maxInlineTools: z.natural().default(DEFAULT_MAX_INLINE_TOOLS),
+  catalogMaxTokens: z.natural().min(1).default(DEFAULT_CATALOG_MAX_TOKENS),
+  pageSize: z.natural().min(1).max(100).default(DEFAULT_SEARCH_PAGE_SIZE),
+  loadLimit: z.natural().max(20).default(DEFAULT_SEARCH_LOAD_LIMIT),
+}) as z<McpToolSearchConfigInput, McpToolSearchConfig>

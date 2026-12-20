@@ -59,6 +59,8 @@ export class McpLocalError extends HarnessError {
  * - `MCP_SERVER_UNAVAILABLE`: the server was not connected, or refused the request because it no longer knows the
  *   session; the tool did not run.
  * - `MCP_REQUEST_FAILED`: any other protocol or SDK failure; `message` carries the JSON-RPC or SDK code.
+ * - `MCP_TOOL_UNAVAILABLE`: automatic tool search kept the tool declared until the next context compaction after
+ *   its server stopped offering it; the tool did not run.
  */
 export const MCP_TOOL_ERROR_CODES = [
   'MCP_TOOL_ERROR',
@@ -68,6 +70,7 @@ export const MCP_TOOL_ERROR_CODES = [
   'MCP_TIMEOUT',
   'MCP_SERVER_UNAVAILABLE',
   'MCP_REQUEST_FAILED',
+  'MCP_TOOL_UNAVAILABLE',
 ] as const
 
 /** One {@link McpToolError} code. */
