@@ -81,6 +81,11 @@ export interface DesktopQuitInspection {
 export const QUIT_INSPECTION_DEADLINE_MS = 2_000
 
 const MAX_HOST_DIAGNOSTIC_CHARS = 64 * 1024
+/**
+ * Limit of one V8 young-generation semi-space in the Host, in MiB. Without it the young generation grows to a limit
+ * V8 derives from the machine's memory during startup and stays committed while the Host is busy.
+ */
+const HOST_MAX_SEMI_SPACE_MIB = 16
 const runIdSchema = z.uuid()
 
 function isOwnedHostUrl(value: unknown): value is string {
@@ -257,6 +262,7 @@ export class DesktopHostProcess {
     const { inspectPort, primaryRuntime, packageManager, frameReceiverPath, environment = process.env, channels = [] } = this.options
     const child = spawn(this.node, [
       '--expose-internals',
+      `--max-semi-space-size=${String(HOST_MAX_SEMI_SPACE_MIB)}`,
       ...(inspectPort === undefined ? [] : [`--inspect=127.0.0.1:${String(inspectPort)}`]),
       entry,
       this.runtimeDir,
