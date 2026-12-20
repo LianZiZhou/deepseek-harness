@@ -49,7 +49,7 @@ const READS: { readonly [Id in ContextInjectionRowId]: (c: Config) => RowRead } 
   }),
   skillCatalog: c => ({ enabled: c.skillCatalogEnabled.get(), texts: [
     c.skillCatalogCatalogText.get(), c.skillCatalogCatalogPartialText.get(), c.skillCatalogChangedText.get(),
-    c.skillCatalogChangedPartialText.get(),
+    c.skillCatalogChangedPartialText.get(), c.skillCatalogDeltaText.get(),
   ] }),
   tmuxContext: c => ({ enabled: c.tmuxContextEnabled.get(), texts: [c.tmuxContextText.get()] }),
   workingDirectory: c => ({ enabled: true, texts: [c.workingDirectoryText.get()] }),

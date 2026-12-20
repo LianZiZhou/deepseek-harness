@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createUserMessage, type ToolCallId, type Message } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, LlmError, type ToolCallId, type Message } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed, MessageSource } from '@deepseek-ai/dsh-llm'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import {
@@ -189,6 +189,22 @@ function readableCatalog(event: Extract<SessionEvent, { type: 'user/message' }>)
     && entries.every(entry => typeof entry === 'object' && entry !== null
       && typeof (entry as { name?: unknown }).name === 'string'
       && typeof (entry as { description?: unknown }).description === 'string')
+}
+
+/** The exact change notice around its change lines. */
+function changeNotice(lines: string[]): string {
+  return [
+    '<system-reminder>',
+    'The available skill catalog changed. Apply these changes to the latest available-skills list in this session:',
+    '',
+    '<skill_catalog_changes>',
+    ...lines,
+    '</skill_catalog_changes>',
+    '',
+    'Use only names that remain available. A skill listed without a description can still be loaded with the `skill` tool by its exact name. If the user names an available skill, or the task clearly matches its description, call the `skill` tool with the exact name before acting.',
+    'A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.',
+    '</system-reminder>',
+  ].join('\n')
 }
 
 function catalogContent(entries: string[]): Message['content'] {
@@ -753,7 +769,7 @@ describe('dsh-tool-skill', () => {
     expect(decision).toEqual({ kind: 'enter', messages: [proposed] })
   })
 
-  it('injects complete replacement catalogs for additions and an empty tombstone for removals', async () => {
+  it('appends change notices for additions and removals instead of resending the catalog', async () => {
     const home = await tempDir('tool-dynamic-catalog')
     const ctx = await setup(home)
     const disposeFirst = ctx.skills.register({
@@ -780,8 +796,14 @@ describe('dsh-tool-skill', () => {
 
     const addition = catalogMessages(session)[1]
     if (addition?.type !== 'user/message') throw new Error('expected catalog addition')
-    expect(JSON.stringify(addition.data.content)).toContain('first-skill')
-    expect(JSON.stringify(addition.data.content)).toContain('second-skill')
+    expect(addition.data.content).toEqual([{ type: 'text', text: changeNotice(['Added:', '- `second-skill`: Second skill']) }])
+    expect(addition.data.source).toEqual({
+      kind: 'skill-catalog',
+      form: 'catalog',
+      update: true,
+      entries: [{ name: 'first-skill', description: 'First skill' }, { name: 'second-skill', description: 'Second skill' }],
+      changes: { added: ['second-skill'], removed: [], changed: [] },
+    })
 
     disposeSecond()
     disposeFirst()
@@ -789,12 +811,65 @@ describe('dsh-tool-skill', () => {
 
     const removal = catalogMessages(session)[2]
     if (removal?.type !== 'user/message') throw new Error('expected catalog removal')
-    expect(JSON.stringify(removal.data.content)).toContain('No skills are currently available')
-    expect(JSON.stringify(removal.data.content)).not.toContain('first-skill')
-    expect(JSON.stringify(removal.data.content)).not.toContain('second-skill')
+    expect(removal.data.content).toEqual([{
+      type: 'text',
+      text: changeNotice(['Removed, no longer available: `first-skill`, `second-skill`']),
+    }])
+    expect((removal.data.source as toolSkill.SkillCatalogSource).entries).toEqual([])
 
     await fireStep(ctx, agent, 1, 4)
     expect(catalogMessages(session)).toHaveLength(3)
+  })
+
+  it('reports a changed description by name and its new description', async () => {
+    const home = await tempDir('tool-changed-catalog')
+    const ctx = await setup(home)
+    const dispose = ctx.skills.register({ name: 'shifting', description: 'Before', source: 'runtime', content: 'Body.' })
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('changed-catalog') })
+    const agent = sessionAgent(session)
+    openMessageTurn(session)
+    await fireStep(ctx, agent, 1, 1)
+    dispose()
+    ctx.skills.register({ name: 'shifting', description: 'After', source: 'runtime', content: 'Body.' })
+    await fireStep(ctx, agent, 1, 2)
+
+    const notice = catalogMessages(session)[1]
+    if (notice?.type !== 'user/message') throw new Error('expected change notice')
+    expect(notice.data.content).toEqual([{ type: 'text', text: changeNotice(['Description changed:', '- `shifting`: After']) }])
+    expect((notice.data.source as toolSkill.SkillCatalogSource).changes).toEqual({ added: [], removed: [], changed: ['shifting'] })
+  })
+
+  it('publishes a full catalog once compaction removes the base of a change notice', async () => {
+    const home = await tempDir('tool-compacted-catalog')
+    const ctx = await setup(home)
+    ctx.skills.register({ name: 'first-skill', description: 'First skill', source: 'runtime', content: 'Body.' })
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('compacted-catalog') })
+    const agent = sessionAgent(session)
+    openMessageTurn(session)
+    await fireStep(ctx, agent, 1, 1)
+    ctx.skills.register({ name: 'second-skill', description: 'Second skill', source: 'runtime', content: 'Body.' })
+    await fireStep(ctx, agent, 1, 2)
+    const [base] = catalogMessages(session)
+    if (base === undefined) throw new Error('expected base catalog')
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'summary' }],
+      source: checkpointSource('compaction-1'),
+    }), {
+      surfaceOp: { op: 'replace', startSeq: base.seq, endSeq: base.seq },
+      sourceEventSeqs: [base.seq],
+    })
+    expect(session.surface.nodes).not.toContain(base.seq)
+
+    await fireStep(ctx, agent, 2, 1)
+    const rebuilt = catalogMessages(session)[2]
+    if (rebuilt?.type !== 'user/message') throw new Error('expected rebuilt catalog')
+    expect(rebuilt.data.source).toEqual({
+      kind: 'skill-catalog',
+      form: 'catalog',
+      update: true,
+      entries: [{ name: 'first-skill', description: 'First skill' }, { name: 'second-skill', description: 'Second skill' }],
+    })
+    expect(JSON.stringify(rebuilt.data.content)).toContain('This complete catalog replaces every earlier available-skills list')
   })
 
   it('resumes from the durable entries of the latest visible catalog', async () => {
@@ -1389,6 +1464,82 @@ describe('user-explicit invocation injection', () => {
       signal: testToolSignal, callId: brandString<ToolCallId>('disabled-load'), name: 'skill', arguments: { name: 'hidden' }, agent,
     })
     expect(JSON.stringify(refused.content)).toContain('skill \\"hidden\\" is unknown or no longer available')
+  })
+
+  it('lists every name and keeps the most used descriptions within the context-window budget', async () => {
+    const home = await tempDir('budget-catalog')
+    // 2% of a 10,000-token window is 200 estimated tokens, below the 5,000 ceiling.
+    const ctx = await setup(home)
+    const llm: Pick<Context['llm'], 'resolveModelInfo'> = {
+      resolveModelInfo: (provider, id) => Promise.resolve({ provider, id, name: id, context: { contextWindow: 10_000 } }),
+    }
+    ctx.provide('llm', llm as Context['llm'])
+    const counts = [{ kind: 'skill' as const, name: 'skill-c', calls: 9 }, { kind: 'mcp' as const, name: 'skill-a', calls: 50 }]
+    const library: Pick<CapabilityLibrary, 'effective' | 'callCounts'> = {
+      effective: () => Promise.resolve({ enabled: () => true }),
+      callCounts: ({ days }) => days === 30 ? counts : [],
+    }
+    ctx.provide('capabilityLibrary', library as CapabilityLibrary)
+    for (const name of ['skill-a', 'skill-b', 'skill-c']) {
+      ctx.skills.register({ name, description: `${name} ${'x'.repeat(380)}`, source: 'runtime', content: name })
+    }
+    const agent = await agentForCwd(ctx, home)
+    const decision = await proposeStep(ctx, agent, [])
+    if (decision.kind !== 'enter') throw new Error('expected enter')
+    const catalog = decision.messages.find(message => message.source.kind === 'skill-catalog')
+    if (catalog?.source.kind !== 'skill-catalog') throw new Error('expected catalog')
+    expect(catalog.source.omitted).toEqual(['skill-a', 'skill-b'])
+    expect(catalog.source.entries.map(entry => entry.name)).toEqual(['skill-a', 'skill-b', 'skill-c'])
+    const text = catalog.content[0]?.type === 'text' ? catalog.content[0].text : ''
+    expect(text).toContain(`- \`skill-c\`: skill-c ${'x'.repeat(380)}`)
+    expect(text).toContain('- Listed by name only to fit the catalog budget; call the `skill` tool with one of these names to read its instructions: `skill-a`, `skill-b`')
+    expect(text).not.toContain('skill-a x')
+  })
+
+  it('budgets with the ceiling when the step model route cannot be resolved', async () => {
+    const home = await tempDir('budget-unresolved')
+    const ctx = await setup(home, { catalogBudgetMaxTokens: 5000 })
+    const llm: Pick<Context['llm'], 'resolveModelInfo'> = {
+      resolveModelInfo: () => Promise.reject(new LlmError('unknown model', 'INVALID_MODEL_INFO')),
+    }
+    ctx.provide('llm', llm as Context['llm'])
+    ctx.skills.register({ name: 'only', description: 'Only skill', source: 'runtime', content: 'Only.' })
+    const decision = await proposeStep(ctx, await agentForCwd(ctx, home), [])
+    if (decision.kind !== 'enter') throw new Error('expected enter')
+    const catalog = decision.messages.find(message => message.source.kind === 'skill-catalog')
+    expect(catalog?.source).toEqual({ kind: 'skill-catalog', form: 'catalog', entries: [{ name: 'only', description: 'Only skill' }] })
+  })
+
+  it('ranks descriptions by this Session\'s own skill uses without the capability library', async () => {
+    const home = await tempDir('budget-session-usage')
+    const ctx = await setup(home, { catalogBudgetMaxTokens: 150 })
+    for (const name of ['skill-a', 'skill-b']) {
+      ctx.skills.register({ name, description: `${name} ${'y'.repeat(380)}`, source: 'runtime', content: name })
+    }
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('budget-session-usage') })
+    const agent = sessionAgent(session)
+    openMessageTurn(session)
+    session.append('tool/call', { turn: 1, step: 1, callId: brandString<ToolCallId>('use-b'), name: 'skill', arguments: '{"name":"skill-b"}' })
+    session.append('tool/call', { turn: 1, step: 1, callId: brandString<ToolCallId>('bad'), name: 'skill', arguments: '{not json' })
+    const decision = await proposeStep(ctx, agent, [])
+    if (decision.kind !== 'enter') throw new Error('expected enter')
+    const catalog = decision.messages.find(message => message.source.kind === 'skill-catalog')
+    if (catalog?.source.kind !== 'skill-catalog') throw new Error('expected catalog')
+    expect(catalog.source.omitted).toEqual(['skill-a'])
+    // A name listed without a description still loads.
+    const loaded = await executeToolFixture(ctx, {
+      signal: testToolSignal, callId: brandString<ToolCallId>('load-a'), name: 'skill', arguments: { name: 'skill-a' }, agent,
+    })
+    expect(JSON.stringify(loaded.content)).toContain('<skill_content name=\\"skill-a\\">')
+  })
+
+  it('rejects out-of-range catalog budget settings at startup', async () => {
+    await expect(setup(await tempDir('bad-ratio'), { catalogBudgetRatio: 0 }))
+      .rejects.toThrow('tool-skill: catalogBudgetRatio must be greater than 0 and at most 1')
+    await expect(setup(await tempDir('bad-max'), { catalogBudgetMaxTokens: 0.5 }))
+      .rejects.toThrow('tool-skill: catalogBudgetMaxTokens must be an integer greater than or equal to 1')
+    await expect(setup(await tempDir('bad-days'), { usageWindowDays: 0 }))
+      .rejects.toThrow('tool-skill: usageWindowDays must be an integer greater than or equal to 1')
   })
 
   it('rejects invalid excluded skill names at startup', async () => {

@@ -81,14 +81,16 @@ export interface Config {
   agentInstructionsUpdatedText: Volatile<string>
   /** Send the catalog of available skills. */
   skillCatalogEnabled: Volatile<boolean>
-  /** Template for the first skill catalog; `{{skills}}` is one line per skill. */
+  /** Template for the first skill catalog; `{{skills}}` lists described skills, then other names. */
   skillCatalogCatalogText: Volatile<string>
-  /** Template for the first skill catalog after incomplete discovery; `{{skills}}` is one line per confirmed skill. */
+  /** Template for the first skill catalog after incomplete discovery; `{{skills}}` lists described confirmed skills, then other names. */
   skillCatalogCatalogPartialText: Volatile<string>
-  /** Template for a changed skill catalog; `{{skills}}` is one line per skill. */
+  /** Template for a changed skill catalog; `{{skills}}` lists described skills, then other names. */
   skillCatalogChangedText: Volatile<string>
-  /** Template for a changed skill catalog after incomplete discovery; `{{skills}}` is one line per confirmed skill. */
+  /** Template for a changed skill catalog after incomplete discovery; `{{skills}}` lists described confirmed skills, then other names. */
   skillCatalogChangedPartialText: Volatile<string>
+  /** Template for a change notice that lists added, changed, and removed skills; `{{changes}}` is that list. */
+  skillCatalogDeltaText: Volatile<string>
   /** Send the tmux pane snapshot. */
   tmuxContextEnabled: Volatile<boolean>
   /** Template for the tmux location reading; its variables are the tmux session, window, and pane fields. */
@@ -154,6 +156,7 @@ export const Config = z.object({
   skillCatalogCatalogPartialText: z.string().default(shippedTemplate('skillCatalog', 'catalogPartial')).volatile(),
   skillCatalogChangedText: z.string().default(shippedTemplate('skillCatalog', 'changed')).volatile(),
   skillCatalogChangedPartialText: z.string().default(shippedTemplate('skillCatalog', 'changedPartial')).volatile(),
+  skillCatalogDeltaText: z.string().default(shippedTemplate('skillCatalog', 'delta')).volatile(),
   tmuxContextEnabled: z.boolean().default(true).volatile(),
   tmuxContextText: z.string().default(shippedTemplate('tmuxContext')).volatile(),
   workingDirectoryText: z.string().default(shippedTemplate('workingDirectory')).volatile(),

@@ -12,10 +12,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SessionSeq, type UserMessage } from '@deepseek-ai/dsh-session'
+import { createUserMessage, LlmError } from '@deepseek-ai/dsh-llm'
+import { SessionSeq, type SessionEvent, type UserMessage } from '@deepseek-ai/dsh-session'
 import {
-  escapeText,
   isModelInvocable,
   isSkillName,
   isUserInvocable,
@@ -26,11 +25,27 @@ import {
   type SkillSummary,
   type SkillViewOptions,
 } from '@deepseek-ai/dsh-skill'
+import {
+  catalogBudget,
+  catalogChanges,
+  fitsDescribed,
+  omittedChangeDescriptions,
+  omittedDescriptions,
+  renderCatalogLines,
+  renderChangeLines,
+  type CatalogChanges,
+} from './budget.ts'
+
+export type { CatalogChanges } from './budget.ts'
 
 export const name = 'tool-skill'
 export const inject = ['agents', 'tools', 'skills', 'workingDirectory']
 
 const DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH = 500
+const DEFAULT_CATALOG_BUDGET_RATIO = 0.02
+const DEFAULT_CATALOG_BUDGET_MAX_TOKENS = 5000
+const DEFAULT_USAGE_WINDOW_DAYS = 30
+const DAY_MS = 86_400_000
 /**
  * Durable provider and item records for one published session skill catalog. The catalog is a
  * `catalog`-form context, so it records the entries it published beside the
@@ -40,12 +55,20 @@ const DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH = 500
 export interface SkillCatalogSource {
   readonly kind: 'skill-catalog'
   readonly form: 'catalog'
-  /** Marks a replacement catalog rather than this session's first publication. */
+  /** Marks a replacement catalog or change notice rather than this session's first publication. */
   readonly update?: true
   /** Some discovery failed; entries contain only skills found in this observation. Absence means complete. */
   readonly incomplete?: true
-  /** Exactly the entries this message published, in catalog order. */
+  /**
+   * The complete catalog the model holds after this message, in catalog order, each with its capped description.
+   * A full catalog lists exactly these names; a change notice (`changes` present) applies its changes to the
+   * preceding catalog to reach this list.
+   */
   readonly entries: readonly { readonly name: string; readonly description: string }[]
+  /** Names the message lists without their description to fit the catalog budget. Absence means none. */
+  readonly omitted?: readonly string[]
+  /** Marks a change notice and names what changed since the preceding catalog. Absence marks a full catalog. */
+  readonly changes?: CatalogChanges
 }
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -82,12 +105,24 @@ export interface Config {
    * the capability library excludes from a Session's set.
    */
   excludedSkills?: string[]
+  /**
+   * Share of the step model's context window that the descriptions of one full catalog or change notice may use,
+   * greater than 0 and at most 1. Every name is listed whatever the budget.
+   */
+  catalogBudgetRatio?: number
+  /** Ceiling, in estimated tokens, of the description budget; also the budget when the model reports no window. */
+  catalogBudgetMaxTokens?: number
+  /** Days of recorded `skill` calls that rank which descriptions a budgeted catalog keeps. */
+  usageWindowDays?: number
 }
 
 /** Validate and default the model-facing skill catalog configuration. */
 export const Config: z<Config> = z.object({
   catalogDescriptionMaxLength: z.number().default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
   excludedSkills: z.array(z.string()).default([]),
+  catalogBudgetRatio: z.number().default(DEFAULT_CATALOG_BUDGET_RATIO),
+  catalogBudgetMaxTokens: z.number().default(DEFAULT_CATALOG_BUDGET_MAX_TOKENS),
+  usageWindowDays: z.number().default(DEFAULT_USAGE_WINDOW_DAYS),
 })
 
 /**
@@ -99,6 +134,14 @@ export const Config: z<Config> = z.object({
 export function apply(ctx: Context, config: Config = {}): void {
   const catalogDescriptionMaxLength = config.catalogDescriptionMaxLength ?? DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH
   assertPositiveInteger('catalogDescriptionMaxLength', catalogDescriptionMaxLength, 3)
+  const catalogBudgetRatio = config.catalogBudgetRatio ?? DEFAULT_CATALOG_BUDGET_RATIO
+  if (!Number.isFinite(catalogBudgetRatio) || catalogBudgetRatio <= 0 || catalogBudgetRatio > 1) {
+    throw new Error('tool-skill: catalogBudgetRatio must be greater than 0 and at most 1')
+  }
+  const catalogBudgetMaxTokens = config.catalogBudgetMaxTokens ?? DEFAULT_CATALOG_BUDGET_MAX_TOKENS
+  assertPositiveInteger('catalogBudgetMaxTokens', catalogBudgetMaxTokens)
+  const usageWindowDays = config.usageWindowDays ?? DEFAULT_USAGE_WINDOW_DAYS
+  assertPositiveInteger('usageWindowDays', usageWindowDays)
 
   const excludedSkills = new Set(config.excludedSkills)
   for (const name of excludedSkills) {
@@ -277,7 +320,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   // tool's registration scope: every Agent under it receives the catalog, including one whose
   // scope restricts or shadows the tool.
   ctx.on('agent/pre-step', async (
-    { agent, signal },
+    { agent, signal, modelSelection },
     next,
   ): Promise<PreStepDecision> => {
     const decision = await next()
@@ -293,20 +336,32 @@ export function apply(ctx: Context, config: Config = {}): void {
     const digest = digestCatalogEntries(entries, incomplete)
     const history = catalogHistory(agent)
     const existing = catalogMessage(decision.messages)
-    if (history.visibleDigest === digest) {
-      return existing === undefined
-        ? decision
-        : { ...decision, messages: decision.messages.filter(message => message.id !== existing.message.id) }
-    }
+    const withoutExisting = (): PreStepDecision => existing === undefined
+      ? decision
+      : { ...decision, messages: decision.messages.filter(message => message.id !== existing.message.id) }
+    if (history.held?.digest === digest) return withoutExisting()
     if (existing !== undefined && digestCatalogEntries(existing.entries, existing.incomplete) === digest) return decision
-    if (!history.published && skills.length === 0 && !incomplete) {
-      return existing === undefined
-        ? decision
-        : { ...decision, messages: decision.messages.filter(message => message.id !== existing.message.id) }
+    if (!history.published && skills.length === 0 && !incomplete) return withoutExisting()
+
+    const budget = catalogBudget(await contextWindowOf(modelSelection, signal), catalogBudgetRatio, catalogBudgetMaxTokens)
+    const held = history.held
+    let catalog: UserMessage
+    if (held !== undefined && !held.incomplete && !incomplete) {
+      const changes = catalogChanges(held.entries, entries)
+      // A reordering alone changes the digest but not what the model can load.
+      if (changes.added.length + changes.removed.length + changes.changed.length === 0) return withoutExisting()
+      const mentioned = new Set([...changes.added, ...changes.changed])
+      const fits = fitsDescribed(entries.filter(entry => mentioned.has(entry.name)), budget)
+      const omitted = omittedChangeDescriptions(changes, entries, budget, fits ? new Map() : await usageOf(agent))
+      catalog = renderCatalogChanges(changes, entries, omitted)
+    } else {
+      const fits = fitsDescribed(entries, budget)
+      const omitted = omittedDescriptions(entries, budget, fits ? new Map() : await usageOf(agent))
+      catalog = history.published
+        ? renderCatalogUpdate(entries, incomplete, omitted)
+        : renderCatalogMessage(entries, incomplete, omitted)
     }
-    const catalog = history.published
-      ? renderCatalogUpdate(entries, incomplete)
-      : renderCatalogMessage(entries, incomplete)
+    signal.throwIfAborted()
     return {
       ...decision,
       messages: existing === undefined
@@ -314,9 +369,44 @@ export function apply(ctx: Context, config: Config = {}): void {
         : decision.messages.map(message => message.id === existing.message.id ? catalog : message),
     }
   })
+
+  // The window of the step's model route; without the LLM service, a resolvable route, or a reported window the budget is its ceiling.
+  const contextWindowOf = async (
+    selection: Readonly<{ provider: string; model: string }>,
+    signal: AbortSignal,
+  ): Promise<number | undefined> => {
+    const llm = ctx.get('llm')
+    if (llm === undefined) return undefined
+    try {
+      return (await llm.resolveModelInfo(selection.provider, selection.model, signal)).context?.contextWindow
+    } catch (error: unknown) {
+      // The step's model request resolves the same route and reports this failure; the catalog must not preempt it.
+      if (error instanceof LlmError) return undefined
+      throw error
+    }
+  }
+
+  // Recorded `skill` uses over the usage window: the capability library's host-wide counts while it is mounted,
+  // otherwise this Session's own `skill` calls and `/name` invocations. Read only when a list exceeds its budget.
+  const usageOf = async (agent: Agent): Promise<ReadonlyMap<string, number>> => {
+    const library = ctx.get('capabilityLibrary')
+    if (library !== undefined) {
+      let counts: ReturnType<typeof library.callCounts>
+      try {
+        counts = library.callCounts({ days: usageWindowDays })
+      } catch (error: unknown) {
+        throw new Error(
+          `tool-skill: usageWindowDays (${String(usageWindowDays)}) must not exceed the capability library's usageRetentionDays`,
+          { cause: error },
+        )
+      }
+      return new Map(counts.filter(count => count.kind === 'skill').map(count => [count.name, count.calls]))
+    }
+    return sessionSkillUses(await agent.session.readEvents(), Date.now() - usageWindowDays * DAY_MS)
+  }
 }
 
-function renderCatalogMessage(entries: SkillCatalogSource['entries'], incomplete: boolean): UserMessage {
+function renderCatalogMessage(entries: SkillCatalogSource['entries'], incomplete: boolean, omitted: readonly string[]): UserMessage {
   return createUserMessage({
     content: [{
       type: 'text',
@@ -327,7 +417,7 @@ function renderCatalogMessage(entries: SkillCatalogSource['entries'], incomplete
           : 'A skill is a reusable set of task-specific instructions. The following skills are available in this session:',
         '',
         '<available_skills>',
-        ...renderCatalogEntries(entries),
+        ...renderCatalogLines(entries, new Set(omitted)),
         '</available_skills>',
         '',
         ...incomplete ? [incompleteCatalogNotice(), ''] : [],
@@ -342,12 +432,13 @@ function renderCatalogMessage(entries: SkillCatalogSource['entries'], incomplete
       kind: 'skill-catalog',
       form: 'catalog',
       entries,
+      ...omitted.length === 0 ? {} : { omitted },
       ...incomplete ? { incomplete: true } : {},
     },
   })
 }
 
-function renderCatalogUpdate(entries: SkillCatalogSource['entries'], incomplete: boolean): UserMessage {
+function renderCatalogUpdate(entries: SkillCatalogSource['entries'], incomplete: boolean, omitted: readonly string[]): UserMessage {
   const availability = entries.length === 0
     ? [
       incomplete
@@ -369,7 +460,7 @@ function renderCatalogUpdate(entries: SkillCatalogSource['entries'], incomplete:
           : 'The available skill catalog changed. This complete catalog replaces every earlier available-skills list in this session:',
         '',
         '<available_skills>',
-        ...renderCatalogEntries(entries),
+        ...renderCatalogLines(entries, new Set(omitted)),
         '</available_skills>',
         '',
         ...incomplete ? [incompleteCatalogNotice(), ''] : [],
@@ -382,6 +473,7 @@ function renderCatalogUpdate(entries: SkillCatalogSource['entries'], incomplete:
       form: 'catalog',
       update: true,
       entries,
+      ...omitted.length === 0 ? {} : { omitted },
       ...incomplete ? { incomplete: true } : {},
     },
   })
@@ -392,13 +484,35 @@ function incompleteCatalogNotice(): string {
 }
 
 /**
- * Model-facing catalog lines, projected from the same entries the source records.
- * The pseudo-XML escaping belongs to this frame, not to the published fact, so it
- * is applied here and never stored. Names are `isSkillName`-validated and carry
- * no escapable character.
+ * A change notice: the differences from the catalog the model holds, with the resulting catalog recorded as `entries`.
+ * The pseudo-XML escaping of descriptions belongs to the model-facing frame and is never stored.
  */
-function renderCatalogEntries(entries: SkillCatalogSource['entries']): string[] {
-  return entries.map(entry => `- \`${entry.name}\`: ${escapeText(entry.description)}`)
+function renderCatalogChanges(changes: CatalogChanges, entries: SkillCatalogSource['entries'], omitted: readonly string[]): UserMessage {
+  return createUserMessage({
+    content: [{
+      type: 'text',
+      text: [
+        '<system-reminder>',
+        'The available skill catalog changed. Apply these changes to the latest available-skills list in this session:',
+        '',
+        '<skill_catalog_changes>',
+        ...renderChangeLines(changes, entries, new Set(omitted)),
+        '</skill_catalog_changes>',
+        '',
+        'Use only names that remain available. A skill listed without a description can still be loaded with the `skill` tool by its exact name. If the user names an available skill, or the task clearly matches its description, call the `skill` tool with the exact name before acting.',
+        'A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.',
+        '</system-reminder>',
+      ].join('\n'),
+    }],
+    source: {
+      kind: 'skill-catalog',
+      form: 'catalog',
+      update: true,
+      entries,
+      ...omitted.length === 0 ? {} : { omitted },
+      changes,
+    },
+  })
 }
 
 /**
@@ -439,9 +553,22 @@ function readCatalogEntries(source: unknown): SkillCatalogSource['entries'] | un
   return readable
 }
 
-function catalogHistory(agent: Agent): { visibleDigest?: string; published: boolean } {
+/** The catalog the model holds: the newest visible catalog record, its entries, completeness, and digest. */
+interface HeldCatalog {
+  readonly entries: SkillCatalogSource['entries']
+  readonly incomplete: boolean
+  readonly digest: string
+}
+
+/**
+ * The catalog the model holds and whether any catalog was ever published. The newest visible record supplies the
+ * held entries only while a visible full catalog precedes it, so a change notice whose base catalog compaction
+ * removed from the surface yields no held catalog and the next step publishes a full one.
+ */
+function catalogHistory(agent: Agent): { held?: HeldCatalog; published: boolean } {
   const visible = new Set(agent.session.surface.nodes)
   let published = false
+  let held: HeldCatalog | undefined
   for (let index = agent.session.seq - 1; index >= 0; index -= 1) {
     // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     const event = agent.session.eventAt(SessionSeq(index))
@@ -451,11 +578,47 @@ function catalogHistory(agent: Agent): { visibleDigest?: string; published: bool
     if (event.type !== 'user/message' || event.data.source.kind !== 'skill-catalog') continue
     const entries = readCatalogEntries(event.data.source)
     if (entries === undefined) continue
-    const digest = digestCatalogEntries(entries, event.data.source.incomplete === true)
     published = true
-    if (visible.has(event.seq)) return { visibleDigest: digest, published }
+    if (!visible.has(event.seq)) continue
+    const incomplete = event.data.source.incomplete === true
+    held ??= { entries, incomplete, digest: digestCatalogEntries(entries, incomplete) }
+    if (event.data.source.changes === undefined) return { held, published }
   }
   return { published }
+}
+
+/**
+ * Uses of each skill in a Session's events since a time: `skill` tool calls naming it and `/name` invocations.
+ * @param events - the Session's events.
+ * @param since - epoch milliseconds of the oldest counted use.
+ * @returns use counts by skill name.
+ */
+function sessionSkillUses(events: readonly SessionEvent[], since: number): Map<string, number> {
+  const uses = new Map<string, number>()
+  const count = (name: string): void => { uses.set(name, (uses.get(name) ?? 0) + 1) }
+  for (const event of events) {
+    if (event.time < since) continue
+    if (event.type === 'tool/call' && event.data.name === 'skill') {
+      const name = calledSkillName(event.data.arguments)
+      if (name !== undefined) count(name)
+    } else if (event.type === 'user/message' && event.data.source.kind === 'skill-invocation') {
+      count(event.data.source.name)
+    }
+  }
+  return uses
+}
+
+/** The skill a `skill` call's JSON arguments name, or undefined when they name none. */
+function calledSkillName(json: string): string | undefined {
+  let value: unknown
+  try {
+    value = JSON.parse(json)
+  } catch (_malformed) {
+    // Model-written arguments may be malformed; such a call loaded no skill.
+    return undefined
+  }
+  if (typeof value !== 'object' || value === null || !('name' in value)) return undefined
+  return typeof value.name === 'string' && isSkillName(value.name) ? value.name : undefined
 }
 
 function catalogMessage(

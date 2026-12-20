@@ -38,7 +38,7 @@ The shipped `dsh` base mounts the row as `context-injections` and turns the mode
 | `planModeNotice` | messages from `plan-mode` | yes | `entered`, `left` |
 | `repeatToolReminder` | messages from `repeat-tool-reminder` | yes | `first`, `repeated` |
 | `agentInstructions` | messages from `agent-instructions` | yes | `loaded`, `trimmed`, `replaced`, `cleared`, `updated` |
-| `skillCatalog` | messages from `skill-catalog` | yes | `catalog`, `catalogPartial`, `changed`, `changedPartial` |
+| `skillCatalog` | messages from `skill-catalog` | yes | `catalog`, `catalogPartial`, `changed`, `changedPartial`, `delta` |
 | `tmuxContext` | messages from `tmux-context` | yes | one |
 | `workingDirectory` | section `working-directory:current` | no; the section is required | one |
 | `sandboxPolicy` | section `sandbox:policy` | yes | `readOnly`, `workspaceWrite`, `workspaceWriteRoots`, `fullAccess` |

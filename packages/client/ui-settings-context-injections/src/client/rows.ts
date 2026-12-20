@@ -42,6 +42,7 @@ export type ContextInjectionsVariantKey =
   | 'agentInstructions.loaded' | 'agentInstructions.trimmed' | 'agentInstructions.replaced'
   | 'agentInstructions.cleared' | 'agentInstructions.updated'
   | 'skillCatalog.catalog' | 'skillCatalog.catalogPartial' | 'skillCatalog.changed' | 'skillCatalog.changedPartial'
+  | 'skillCatalog.delta'
   | 'sandboxPolicy.readOnly' | 'sandboxPolicy.workspaceWrite' | 'sandboxPolicy.workspaceWriteRoots' | 'sandboxPolicy.fullAccess'
   | 'approvalPolicy.ask' | 'approvalPolicy.never'
 
@@ -97,6 +98,7 @@ export const PAGE_ROWS: readonly ContextInjectionsPageRow[] = [
       { id: 'catalogPartial', label: 'skillCatalog.catalogPartial', variables: ['skills'] },
       { id: 'changed', label: 'skillCatalog.changed', variables: ['skills'] },
       { id: 'changedPartial', label: 'skillCatalog.changedPartial', variables: ['skills'] },
+      { id: 'delta', label: 'skillCatalog.delta', variables: ['changes'] },
     ],
   },
   {

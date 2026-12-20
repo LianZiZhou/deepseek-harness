@@ -55,6 +55,10 @@ const SKILLS_UNCHECKED = 'Some skills could not be checked. Only confirmed skill
 const SKILL_CATALOG_USE = "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool "
   + 'with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. '
   + "This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded."
+const SKILLS_CHANGES = 'The available skill catalog changed. Apply these changes to the latest available-skills list in this session:'
+const SKILL_CHANGES_USE = 'Use only names that remain available. A skill listed without a description can still be loaded with the '
+  + '`skill` tool by its exact name. If the user names an available skill, or the task clearly matches its description, call '
+  + 'the `skill` tool with the exact name before acting.'
 const SKILL_CATALOG_UPDATE_USE = 'Use only names in this replacement catalog. If the user names a listed skill, or the task '
   + 'clearly matches its description, call the `skill` tool with the exact name before acting.'
 
@@ -183,6 +187,11 @@ export const CONTEXT_INJECTION_ROWS = [
       { id: 'catalogPartial', template: skillCatalog(SKILLS_AVAILABLE, [SKILLS_UNCHECKED, ''], SKILL_CATALOG_USE) },
       { id: 'changed', template: skillCatalog(SKILLS_CHANGED, [], SKILL_CATALOG_UPDATE_USE) },
       { id: 'changedPartial', template: skillCatalog(SKILLS_CHANGED_PARTIAL, [SKILLS_UNCHECKED, ''], SKILL_CATALOG_UPDATE_USE) },
+      {
+        id: 'delta',
+        template: lines('<system-reminder>', SKILLS_CHANGES, '', '<skill_catalog_changes>', '{{changes}}', '</skill_catalog_changes>', '',
+          SKILL_CHANGES_USE, SKILL_INVOCATION, '</system-reminder>'),
+      },
     ],
   },
   {
