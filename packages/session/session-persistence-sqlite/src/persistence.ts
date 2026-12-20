@@ -320,6 +320,7 @@ export class SqliteSessionPersistence extends SessionPersistence {
     await this.syncDirectory()
     this.publishedRoutes.delete(id)
     await this.sqlite.purge(id)
+    this.ctx.emit('session-persistence/purged', id)
   }
 
   /** Restore the retained JSONL history of a SQLite-trashed Session when the JSONL trash holds it. */

@@ -157,3 +157,45 @@ export interface Workspace {
    */
   status(): Promise<'ok' | 'missing-dir'>
 }
+
+/**
+ * One trashed Session as the registry reports it: a Session the caller
+ * trashed, with the subagent and side Sessions it owns that moved with it.
+ */
+export interface WorkspaceTrashedSession {
+  readonly sessionId: SessionId
+  /** Header recorded when the Session moved to the trash; absent only for an interrupted purge. */
+  readonly header?: SessionHeader
+  /** Unix milliseconds of the trash call. */
+  readonly trashedAt: number
+  /** Unix milliseconds after which the retention sweep purges it; absent when automatic purging is disabled. */
+  readonly purgeAt?: number
+  /** Whether a purge started and did not finish; the Session can no longer be restored. */
+  readonly purging: boolean
+  /** Owned subagent and side Sessions in the trash with it, purged and restored together. */
+  readonly descendantIds: readonly SessionId[]
+}
+
+/** Why one requested Session did not move to the trash. */
+export type SessionTrashFailureReason = 'not-found' | 'held' | 'failed'
+
+/** One requested Session that did not move to the trash, with its reason. */
+export interface SessionTrashFailure {
+  readonly sessionId: SessionId
+  /**
+   * `not-found`: no stored or live Session has the id; `held`: a write handle
+   * this process could not release, or another process, still owns its log;
+   * `failed`: storage refused the move.
+   */
+  readonly reason: SessionTrashFailureReason
+  /** Diagnostic text from the refusal. */
+  readonly message: string
+}
+
+/** Outcome of one trash request over several Sessions. */
+export interface TrashSessionsResult {
+  /** Sessions now in the trash, in request order. */
+  readonly trashed: readonly WorkspaceTrashedSession[]
+  /** Requested Sessions that stayed where they were. */
+  readonly failures: readonly SessionTrashFailure[]
+}

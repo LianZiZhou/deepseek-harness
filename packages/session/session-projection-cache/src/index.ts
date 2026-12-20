@@ -18,6 +18,7 @@ import type {
 } from '@deepseek-ai/dsh-session'
 import type { ReadonlySessionData, SessionStoredStateRows } from '@deepseek-ai/dsh-session-data'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
+import type {} from '@deepseek-ai/dsh-session-persistence'
 import { projectionCacheDomainSpec } from './spec.ts'
 import type { CheckpointIdentity, CheckpointRecord } from './spec.ts'
 
@@ -265,6 +266,13 @@ export class SessionProjectionCache extends Service {
     // on the cold list. The creation write captures the seed-derived cut.
     this.ctx.on('session/created', (session: Session) => {
       void this.flushSoft(session, 'create')
+    })
+
+    // A purged Session has no log left for its checkpoint to describe.
+    this.ctx.on('session-persistence/purged', (sessionId: SessionId) => {
+      this.invalidate(sessionId).catch((error: unknown) => {
+        this.ctx.logger.warn(`session projection cache could not drop purged session ${sessionId}: ${String(error)}`)
+      })
     })
 
     // Detach (the live-to-cold moment): the final mandatory point. After

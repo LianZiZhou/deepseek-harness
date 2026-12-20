@@ -182,6 +182,18 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     sessionPersistence: SessionPersistence
   }
+
+  interface Events {
+    /**
+     * A backend purged one trashed Session: its stored log is gone, so
+     * derived stores keyed by the Session id drop their records. Emitted after
+     * the removal is durable; a backend that keeps the Session's history in
+     * two storages may emit it once per storage.
+     * @param sessionId - the purged Session.
+     * @mode emit
+     */
+    'session-persistence/purged'(sessionId: SessionId): void
+  }
 }
 
 /**

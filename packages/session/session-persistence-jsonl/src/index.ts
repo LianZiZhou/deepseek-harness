@@ -806,6 +806,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
     } finally {
       this.tracker.releaseClaim(id)
     }
+    this.ctx.emit('session-persistence/purged', id)
   }
 
   /** Locate one trashed Session directory, preferring an unfinished purge. */

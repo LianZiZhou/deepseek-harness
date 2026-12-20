@@ -499,8 +499,9 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 @Remote('rename') rename(request: WorkspaceRenameRequest): Promise<WorkspaceValue>
 
 /**
- * Remove one Workspace registration while retaining files and Sessions.
- * @param request - Workspace identity to remove.
+ * Remove one Workspace registration while retaining its files; its
+ * Sessions stay unless `deleteSessions` moves them to the trash.
+ * @param request - Workspace identity to remove and whether its Sessions move to the trash.
  * @returns deletion confirmation.
  */
 @Remote('delete') delete(request: WorkspaceDeleteRequest): Promise<WorkspaceDeleteValue>
@@ -541,6 +542,36 @@ Host service backing the generated `ctx.remote.workspace` namespace.
  * @returns the complete resulting archive set and the Sessions this call archived.
  */
 @Remote('archiveAllSessions') archiveAllSessions( request: WorkspaceArchiveAllSessionsRequest, ): Promise<WorkspaceArchiveAllSessionsValue>
+
+/**
+ * Move Sessions to the trash, each with the subagent and side Sessions it
+ * owns; they stay restorable until the retention sweep or a purge removes
+ * them. Refused as `session-trash/active` without a move while any of them
+ * has running work, unless `stopActivity` is set.
+ * @param request - Sessions to move and whether running work is stopped.
+ * @returns the trashed Sessions and the ones that stayed, with reasons.
+ */
+@Remote('trashSessions') trashSessions(request: WorkspaceTrashSessionsRequest): Promise<WorkspaceTrashSessionsValue>
+
+/**
+ * List the trashed Sessions the caller may see, with retention deadlines.
+ * @returns trashed Sessions.
+ */
+@Remote('listTrash') listTrash(): Promise<WorkspaceTrashListValue>
+
+/**
+ * Restore one trashed Session with the Sessions trashed with it.
+ * @param request - trashed Session identity.
+ * @returns restore confirmation.
+ */
+@Remote('restoreSession') restoreSession(request: WorkspaceTrashedSessionRequest): Promise<WorkspaceRestoreSessionValue>
+
+/**
+ * Irreversibly purge one trashed Session with the Sessions trashed with it.
+ * @param request - trashed Session identity.
+ * @returns purge confirmation.
+ */
+@Remote('purgeSession') purgeSession(request: WorkspaceTrashedSessionRequest): Promise<WorkspacePurgeSessionValue>
 
 /**
  * Surface one known unarchived Session ahead of unpinned Sessions.
@@ -712,14 +743,77 @@ get(id: WorkspaceId): Workspace | undefined
 list(): Workspace[]
 
 /**
- * Delete one workspace registration while retaining its directory and every
- * session log. The durable order is updated before the table deletion; a
- * failed table write restores the prior order and keeps the entity
- * published. Unknown ids are an idempotent no-op for domain callers.
+ * Delete one workspace registration while retaining its directory. Without
+ * `deleteSessions` every session log is retained and its Sessions become
+ * ungrouped. With it, every Session the Workspace accounts, archived ones
+ * included, first moves to the trash as {@link trashSessions} moves it:
+ * running work refuses the whole call with
+ * {@link WorkspaceSessionsActiveError} unless `stopActivity` is set, and
+ * when any Session stays, the call rejects with
+ * {@link WorkspaceSessionsTrashError} and keeps the registration. The
+ * durable order is updated before the table deletion; a failed table write
+ * restores the prior order and keeps the entity published. Unknown ids are
+ * an idempotent no-op for domain callers.
  * @param id - Workspace registration to remove.
+ * @param options - whether the Workspace's Sessions move to the trash, and whether their work is stopped.
  * @returns `true` when a record was deleted, `false` when it was unknown.
  */
-delete(id: WorkspaceId): Promise<boolean>
+delete(id: WorkspaceId, options: DeleteWorkspaceOptions = {}): Promise<boolean>
+
+/**
+ * Move Sessions to the persistence trash, each with the subagent and side
+ * Sessions it owns. Unknown ids are reported as `not-found`. Without
+ * `stopActivity` the `workspace/session-activity` waterfall is asked for
+ * every Session that would move, and any activity rejects the whole call
+ * with {@link WorkspaceSessionsActiveError} before anything moves; with it,
+ * `workspace/session-stop` is dispatched for each requested Session. Every
+ * Session that would move is then released through
+ * `workspace/session-release` and trashed. A Session the backend refuses is
+ * reported in `failures` while the others still move. Trashed Sessions leave
+ * their Workspace accounts and the pin set; archive membership stays so a
+ * restore returns the Session archived.
+ * @param sessionIds - Sessions to trash; repeated ids count once.
+ * @param options - whether running work is stopped instead of refusing.
+ * @returns the Sessions now in the trash and the ones that stayed.
+ */
+trashSessions(sessionIds: readonly SessionId[], options: TrashSessionsOptions = {}): Promise<TrashSessionsResult>
+
+/**
+ * List the trashed Sessions a caller trashed, each with the owned Sessions
+ * that moved with it, including entries whose purge was interrupted.
+ * @returns one entry per trashed Session that no other trashed Session owns.
+ */
+async listTrashedSessions(): Promise<readonly WorkspaceTrashedSession[]>
+
+/**
+ * Return one trashed Session and the owned Sessions trashed with it to the
+ * stored set, then account it to the Workspace whose directory matches its
+ * cwd, when one exists.
+ * @param sessionId - the trashed Session to restore.
+ * @returns resolution once the Session is stored and accounted again.
+ * @throws {SessionPersistenceNotFoundError} when the trash holds no such Session.
+ * @throws {SessionAlreadyExistsError} when a stored Session already uses the id.
+ * @throws {SessionPurgeInProgressError} when its purge started.
+ */
+restoreSession(sessionId: SessionId): Promise<void>
+
+/**
+ * Irreversibly purge one trashed Session and the owned Sessions trashed
+ * with it, then drop the ids from the archive and pin sets. Derived stores
+ * observe `session-persistence/purged`.
+ * @param sessionId - the trashed Session to purge.
+ * @returns resolution once every purge is durable.
+ * @throws {WorkspaceUnknownSessionError} when the trash holds no such Session.
+ */
+purgeSession(sessionId: SessionId): Promise<void>
+
+/**
+ * Purge every trashed Session whose retention elapsed and finish every
+ * interrupted purge. A purge failure is logged and the sweep continues.
+ * @param now - Unix milliseconds the retention is measured against.
+ * @returns the ids purged by this sweep.
+ */
+purgeExpiredSessions(now: number = Date.now()): Promise<readonly SessionId[]>
 
 /**
  * Move one workspace within the durable display order, DOM-insertBefore-like.
@@ -851,6 +945,28 @@ Admit optional follow-up work after durable archival and any stop requests. Disp
  * @mode parallel
  */
 'workspace/session-archived'(request: SessionActivityRequest): Promise<void> | void
+```
+
+Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
+
+<a id="workspacesession-release--parallel"></a>
+
+#### `workspace/session-release` — parallel
+
+Release every live hold on a Session's stored log because the caller is moving it to the trash. Dispatched after the activity check passed or the stop requests went out; a provider that owns the Session's live Agent waits for it to become idle and disposes it, so its write handle closes. A Session still held when every listener settled stays where it was and is reported as `held`. A rejection is logged.
+
+```ts cordis-catalog
+/**
+ * Release every live hold on a Session's stored log because the caller is
+ * moving it to the trash. Dispatched after the activity check passed or
+ * the stop requests went out; a provider that owns the Session's live
+ * Agent waits for it to become idle and disposes it, so its write handle
+ * closes. A Session still held when every listener settled stays where it
+ * was and is reported as `held`. A rejection is logged.
+ * @param request - the Session about to move to the trash.
+ * @mode parallel
+ */
+'workspace/session-release'(request: SessionActivityRequest): Promise<void> | void
 ```
 
 Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)

@@ -323,6 +323,19 @@ describe('SessionProjectionCache write policy', () => {
     expect(await storedRows(root, id)).toBeUndefined()
   })
 
+  it('drops the record of a purged Session', async () => {
+    const { ctx, root } = await harness()
+    const id = brandString<SessionId>('purged')
+    const created = whenWritten(ctx, id)
+    const { owner } = await ownedSession(ctx, id)
+    await created
+    await owner.dispose()
+    ctx.emit('session-persistence/purged', id)
+    await vi.waitFor(async () => {
+      expect(await storedRows(root, id)).toBeUndefined()
+    })
+  })
+
   it('writes the last state of a unit released before the detach write', async () => {
     const { ctx, root } = await harness()
     const unitOwner = await releasableSecondaryUnit(ctx)

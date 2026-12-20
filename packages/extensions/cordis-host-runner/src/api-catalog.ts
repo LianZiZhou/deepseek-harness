@@ -4896,6 +4896,34 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'one snapshot per stored session.',
       },
       {
+        signature: 'trash(id: SessionId, options: SessionPersistenceTrashOptions): Promise<SessionTrashEntry>',
+        description: 'Move one stored Session to the trash. On resolution the Session is absent from every later `stat`, `list`, and `open` of every backend instance over the same storage, and listTrash reports it; its stored log, fork lineage, and derived storage stay until purge. The backend claims write ownership for the move, so an active writer in this or another process makes it reject without a change. Read handles already open are not closed; their later reads may fail as not found.',
+        parameters: [{ name: 'id', description: 'stored Session to trash.' }, { name: 'options', description: 'recorded trash time and optional cancellation.' }],
+        returns: 'the new trash entry.',
+        throws: ['{SessionDeletionUnsupportedError} from backends without trash support.', '{SessionPersistenceNotFoundError} when no stored Session has the id, including one already trashed.', '{SessionAlreadyOwnedError} when a write handle is active.'],
+      },
+      {
+        signature: 'restore(id: SessionId, options?: SessionPersistenceTrashAccessOptions): Promise<void>',
+        description: 'Return one trashed Session to the stored set unchanged: on resolution `stat`, `list`, and `open` observe it again and listTrash omits it.',
+        parameters: [{ name: 'id', description: 'trashed Session to restore.' }, { name: 'options', description: 'optional cancellation.' }],
+        returns: 'resolution once the restored Session is durable.',
+        throws: ['{SessionDeletionUnsupportedError} from backends without trash support.', '{SessionPersistenceNotFoundError} when the trash holds no such Session.', '{SessionAlreadyExistsError} when a stored Session already uses the id.', '{SessionPurgeInProgressError} when a purge of the entry started and did not finish.'],
+      },
+      {
+        signature: 'listTrash(options?: SessionPersistenceTrashAccessOptions): Promise<readonly SessionTrashEntry[]>',
+        description: 'List every Session in the trash, in no promised order, including entries whose purge was interrupted.',
+        parameters: [{ name: 'options', description: 'optional cancellation.' }],
+        returns: 'one entry per trashed Session.',
+        throws: ['{SessionDeletionUnsupportedError} from backends without trash support.'],
+      },
+      {
+        signature: 'purge(id: SessionId, options?: SessionPersistenceTrashAccessOptions): Promise<void>',
+        description: 'Irreversibly remove one trashed Session\'s stored log and the storage only it references. Storage shared with another stored or trashed Session, such as a fork prefix a backend shares, stays. Purge is idempotent across crashes: an interrupted purge leaves the entry in the trash marked `purging`, and a later call finishes it.',
+        parameters: [{ name: 'id', description: 'trashed Session to purge.' }, { name: 'options', description: 'optional cancellation observed before removal starts.' }],
+        returns: 'resolution once the removal is durable.',
+        throws: ['{SessionDeletionUnsupportedError} from backends without trash support.', '{SessionPersistenceNotFoundError} when the trash holds no such Session.'],
+      },
+      {
         signature: 'replace(storage: SessionInspection, options?: SessionPersistenceReplaceOptions): Promise<void>',
         description: 'Atomically replace one stored session\'s complete log and header under the same id. The caller must hold no write handle for the session; the backend claims write ownership for the duration of the swap, so a concurrent writer makes it reject instead of interleaving. On resolution every later `open`, `read`, `stat`, and `list` observes the new log and a changed `revision`; on rejection the stored log is unchanged. Backends that cannot replace a log keep this default refusal.',
         parameters: [{ name: 'storage', description: 'the replacement header, inherited cut, and complete event log from seq 0.' }, { name: 'options', description: 'optional cancellation observed before the replacement publishes.' }],
@@ -6753,8 +6781,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'delete\') delete(request: WorkspaceDeleteRequest): Promise<WorkspaceDeleteValue>',
-        description: 'Remove one Workspace registration while retaining files and Sessions.',
-        parameters: [{ name: 'request', description: 'Workspace identity to remove.' }],
+        description: 'Remove one Workspace registration while retaining its files; its Sessions stay unless `deleteSessions` moves them to the trash.',
+        parameters: [{ name: 'request', description: 'Workspace identity to remove and whether its Sessions move to the trash.' }],
         returns: 'deletion confirmation.',
       },
       {
@@ -6786,6 +6814,30 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Hide every unarchived Session of one Workspace from grouping surfaces, keeping the Workspace. Refused as `workspace/sessions-active` without a write while any of them has running work.',
         parameters: [{ name: 'request', description: 'Workspace identity.' }],
         returns: 'the complete resulting archive set and the Sessions this call archived.',
+      },
+      {
+        signature: '@Remote(\'trashSessions\') trashSessions(request: WorkspaceTrashSessionsRequest): Promise<WorkspaceTrashSessionsValue>',
+        description: 'Move Sessions to the trash, each with the subagent and side Sessions it owns; they stay restorable until the retention sweep or a purge removes them. Refused as `session-trash/active` without a move while any of them has running work, unless `stopActivity` is set.',
+        parameters: [{ name: 'request', description: 'Sessions to move and whether running work is stopped.' }],
+        returns: 'the trashed Sessions and the ones that stayed, with reasons.',
+      },
+      {
+        signature: '@Remote(\'listTrash\') listTrash(): Promise<WorkspaceTrashListValue>',
+        description: 'List the trashed Sessions the caller may see, with retention deadlines.',
+        parameters: [],
+        returns: 'trashed Sessions.',
+      },
+      {
+        signature: '@Remote(\'restoreSession\') restoreSession(request: WorkspaceTrashedSessionRequest): Promise<WorkspaceRestoreSessionValue>',
+        description: 'Restore one trashed Session with the Sessions trashed with it.',
+        parameters: [{ name: 'request', description: 'trashed Session identity.' }],
+        returns: 'restore confirmation.',
+      },
+      {
+        signature: '@Remote(\'purgeSession\') purgeSession(request: WorkspaceTrashedSessionRequest): Promise<WorkspacePurgeSessionValue>',
+        description: 'Irreversibly purge one trashed Session with the Sessions trashed with it.',
+        parameters: [{ name: 'request', description: 'trashed Session identity.' }],
+        returns: 'purge confirmation.',
       },
       {
         signature: '@Remote(\'pinSession\') pinSession(request: WorkspacePinSessionRequest): Promise<WorkspacePinValue>',
@@ -6888,10 +6940,42 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'a fresh ordered array of workspace entities.',
       },
       {
-        signature: 'delete(id: WorkspaceId): Promise<boolean>',
-        description: 'Delete one workspace registration while retaining its directory and every session log. The durable order is updated before the table deletion; a failed table write restores the prior order and keeps the entity published. Unknown ids are an idempotent no-op for domain callers.',
-        parameters: [{ name: 'id', description: 'Workspace registration to remove.' }],
+        signature: 'delete(id: WorkspaceId, options: DeleteWorkspaceOptions = {}): Promise<boolean>',
+        description: 'Delete one workspace registration while retaining its directory. Without `deleteSessions` every session log is retained and its Sessions become ungrouped. With it, every Session the Workspace accounts, archived ones included, first moves to the trash as trashSessions moves it: running work refuses the whole call with WorkspaceSessionsActiveError unless `stopActivity` is set, and when any Session stays, the call rejects with WorkspaceSessionsTrashError and keeps the registration. The durable order is updated before the table deletion; a failed table write restores the prior order and keeps the entity published. Unknown ids are an idempotent no-op for domain callers.',
+        parameters: [{ name: 'id', description: 'Workspace registration to remove.' }, { name: 'options', description: 'whether the Workspace\'s Sessions move to the trash, and whether their work is stopped.' }],
         returns: '`true` when a record was deleted, `false` when it was unknown.',
+      },
+      {
+        signature: 'trashSessions(sessionIds: readonly SessionId[], options: TrashSessionsOptions = {}): Promise<TrashSessionsResult>',
+        description: 'Move Sessions to the persistence trash, each with the subagent and side Sessions it owns. Unknown ids are reported as `not-found`. Without `stopActivity` the `workspace/session-activity` waterfall is asked for every Session that would move, and any activity rejects the whole call with WorkspaceSessionsActiveError before anything moves; with it, `workspace/session-stop` is dispatched for each requested Session. Every Session that would move is then released through `workspace/session-release` and trashed. A Session the backend refuses is reported in `failures` while the others still move. Trashed Sessions leave their Workspace accounts and the pin set; archive membership stays so a restore returns the Session archived.',
+        parameters: [{ name: 'sessionIds', description: 'Sessions to trash; repeated ids count once.' }, { name: 'options', description: 'whether running work is stopped instead of refusing.' }],
+        returns: 'the Sessions now in the trash and the ones that stayed.',
+      },
+      {
+        signature: 'async listTrashedSessions(): Promise<readonly WorkspaceTrashedSession[]>',
+        description: 'List the trashed Sessions a caller trashed, each with the owned Sessions that moved with it, including entries whose purge was interrupted.',
+        parameters: [],
+        returns: 'one entry per trashed Session that no other trashed Session owns.',
+      },
+      {
+        signature: 'restoreSession(sessionId: SessionId): Promise<void>',
+        description: 'Return one trashed Session and the owned Sessions trashed with it to the stored set, then account it to the Workspace whose directory matches its cwd, when one exists.',
+        parameters: [{ name: 'sessionId', description: 'the trashed Session to restore.' }],
+        returns: 'resolution once the Session is stored and accounted again.',
+        throws: ['{SessionPersistenceNotFoundError} when the trash holds no such Session.', '{SessionAlreadyExistsError} when a stored Session already uses the id.', '{SessionPurgeInProgressError} when its purge started.'],
+      },
+      {
+        signature: 'purgeSession(sessionId: SessionId): Promise<void>',
+        description: 'Irreversibly purge one trashed Session and the owned Sessions trashed with it, then drop the ids from the archive and pin sets. Derived stores observe `session-persistence/purged`.',
+        parameters: [{ name: 'sessionId', description: 'the trashed Session to purge.' }],
+        returns: 'resolution once every purge is durable.',
+        throws: ['{WorkspaceUnknownSessionError} when the trash holds no such Session.'],
+      },
+      {
+        signature: 'purgeExpiredSessions(now: number = Date.now()): Promise<readonly SessionId[]>',
+        description: 'Purge every trashed Session whose retention elapsed and finish every interrupted purge. A purge failure is logged and the sweep continues.',
+        parameters: [{ name: 'now', description: 'Unix milliseconds the retention is measured against.' }],
+        returns: 'the ids purged by this sweep.',
       },
       {
         signature: 'insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>',
@@ -7719,6 +7803,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'sessionId', description: 'Original Session receiving the reminder.' }],
   },
   {
+    name: 'session-persistence/purged',
+    mode: 'emit',
+    signature: '\'session-persistence/purged\'(sessionId: SessionId): void',
+    summary: 'A backend purged one trashed Session: its stored log is gone, so derived stores keyed by the Session id drop their records.',
+    description: 'A backend purged one trashed Session: its stored log is gone, so derived stores keyed by the Session id drop their records. Emitted after the removal is durable; a backend that keeps the Session\'s history in two storages may emit it once per storage.',
+    parameters: [{ name: 'sessionId', description: 'the purged Session.' }],
+  },
+  {
     name: 'session-telemetry/record',
     mode: 'waterfall',
     signature: '\'session-telemetry/record\'(record: SessionTelemetryRecord, next: () => SessionTelemetryRecord): SessionTelemetryRecord',
@@ -8037,6 +8129,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Admit optional follow-up work after durable archival and any stop requests.',
     description: 'Admit optional follow-up work after durable archival and any stop requests. Dispatched inside the registry\'s write queue: a listener registers its work and returns, and runs the work and any unbounded I/O afterwards. Listener failures are logged without undoing archival. Listeners own and drain their background work.',
     parameters: [{ name: 'request', description: 'newly archived Session; repeated archive requests do not dispatch.' }],
+  },
+  {
+    name: 'workspace/session-release',
+    mode: 'parallel',
+    signature: '\'workspace/session-release\'(request: SessionActivityRequest): Promise<void> | void',
+    summary: 'Release every live hold on a Session\'s stored log because the caller is moving it to the trash.',
+    description: 'Release every live hold on a Session\'s stored log because the caller is moving it to the trash. Dispatched after the activity check passed or the stop requests went out; a provider that owns the Session\'s live Agent waits for it to become idle and disposes it, so its write handle closes. A Session still held when every listener settled stays where it was and is reported as `held`. A rejection is logged.',
+    parameters: [{ name: 'request', description: 'the Session about to move to the trash.' }],
   },
   {
     name: 'workspace/session-stop',
@@ -9337,6 +9437,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DeepSeekLlmApiJson',
     declaration: 'export type DeepSeekLlmApiJson = null | boolean | number | string | DeepSeekLlmApiJson[] | {\n    [key: string]: DeepSeekLlmApiJson;\n};',
+  },
+  {
+    name: 'DeleteWorkspaceOptions',
+    declaration: 'export interface DeleteWorkspaceOptions {\n    readonly deleteSessions?: boolean;\n    readonly stopActivity?: boolean;\n}',
   },
   {
     name: 'DeliveryRetentionBounds',
@@ -13315,6 +13419,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionPersistenceStatOptions {\n    readonly signal?: AbortSignal;\n}',
   },
   {
+    name: 'SessionPersistenceTrashAccessOptions',
+    declaration: 'export interface SessionPersistenceTrashAccessOptions {\n    readonly signal?: AbortSignal;\n}',
+  },
+  {
+    name: 'SessionPersistenceTrashOptions',
+    declaration: 'export interface SessionPersistenceTrashOptions {\n    readonly trashedAt: number;\n    readonly signal?: AbortSignal;\n}',
+  },
+  {
     name: 'SessionProjectionBaseline',
     declaration: 'export interface SessionProjectionBaseline {\n    readonly asOfSeq: number;\n    readonly values: SessionProjectionValues;\n}',
   },
@@ -13621,6 +13733,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionTitleUserMessage',
     declaration: 'export interface SessionTitleUserMessage {\n    readonly seq: SessionSeq;\n    readonly text: string;\n}',
+  },
+  {
+    name: 'SessionTrashEntry',
+    declaration: 'export interface SessionTrashEntry {\n    readonly id: SessionId;\n    readonly header?: SessionHeader;\n    readonly trashedAt: number;\n    readonly purging: boolean;\n}',
+  },
+  {
+    name: 'SessionTrashFailure',
+    declaration: 'export interface SessionTrashFailure {\n    readonly sessionId: SessionId;\n    readonly reason: SessionTrashFailureReason;\n    readonly message: string;\n}',
+  },
+  {
+    name: 'SessionTrashFailureReason',
+    declaration: 'export type SessionTrashFailureReason = \'not-found\' | \'held\' | \'failed\';',
   },
   {
     name: 'SessionUpdateQueueRequest',
@@ -14831,6 +14955,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type Transport = \'streamable-http\' | \'stdio\';',
   },
   {
+    name: 'TrashSessionsOptions',
+    declaration: 'export interface TrashSessionsOptions {\n    readonly stopActivity?: boolean;\n}',
+  },
+  {
+    name: 'TrashSessionsResult',
+    declaration: 'export interface TrashSessionsResult {\n    readonly trashed: readonly WorkspaceTrashedSession[];\n    readonly failures: readonly SessionTrashFailure[];\n}',
+  },
+  {
     name: 'TurnBoundaryProjection',
     declaration: 'export interface TurnBoundaryProjection {\n    readonly openTurnStartSeq: OptionalSessionSeq;\n    readonly lastStepStartSeq: OptionalSessionSeq;\n    readonly lastStepBoundary: {\n        readonly kind: \'start\' | \'end\';\n        readonly seq: SessionSeq;\n    } | null;\n    readonly lastTurn: number;\n}',
   },
@@ -15312,7 +15444,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceDeleteRequest',
-    declaration: 'export interface WorkspaceDeleteRequest {\n    readonly workspaceId: WorkspaceId;\n}',
+    declaration: 'export interface WorkspaceDeleteRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly deleteSessions?: boolean;\n    readonly stopActivity?: boolean;\n}',
   },
   {
     name: 'WorkspaceDeleteValue',
@@ -15403,8 +15535,36 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspacePinValue {\n    readonly pinnedSessionIds: readonly SessionId[];\n}',
   },
   {
+    name: 'WorkspacePurgeSessionValue',
+    declaration: 'export interface WorkspacePurgeSessionValue {\n    readonly purged: true;\n}',
+  },
+  {
     name: 'WorkspaceRenameRequest',
     declaration: 'export interface WorkspaceRenameRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly title: string;\n}',
+  },
+  {
+    name: 'WorkspaceRestoreSessionValue',
+    declaration: 'export interface WorkspaceRestoreSessionValue {\n    readonly restored: true;\n}',
+  },
+  {
+    name: 'WorkspaceTrashedSession',
+    declaration: 'export interface WorkspaceTrashedSession {\n    readonly sessionId: SessionId;\n    readonly header?: SessionHeader;\n    readonly trashedAt: number;\n    readonly purgeAt?: number;\n    readonly purging: boolean;\n    readonly descendantIds: readonly SessionId[];\n}',
+  },
+  {
+    name: 'WorkspaceTrashedSessionRequest',
+    declaration: 'export interface WorkspaceTrashedSessionRequest {\n    readonly sessionId: SessionId;\n}',
+  },
+  {
+    name: 'WorkspaceTrashListValue',
+    declaration: 'export interface WorkspaceTrashListValue {\n    readonly items: readonly WorkspaceTrashedSession[];\n}',
+  },
+  {
+    name: 'WorkspaceTrashSessionsRequest',
+    declaration: 'export interface WorkspaceTrashSessionsRequest {\n    readonly sessionIds: readonly SessionId[];\n    readonly stopActivity?: boolean;\n}',
+  },
+  {
+    name: 'WorkspaceTrashSessionsValue',
+    declaration: 'export interface WorkspaceTrashSessionsValue {\n    readonly trashed: readonly WorkspaceTrashedSession[];\n    readonly failures: readonly SessionTrashFailure[];\n}',
   },
   {
     name: 'WorkspaceUnarchiveSessionRequest',

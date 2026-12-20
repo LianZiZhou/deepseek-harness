@@ -26,7 +26,13 @@ import type {
   WorkspaceOrderValue,
   WorkspacePinSessionRequest,
   WorkspacePinValue,
+  WorkspacePurgeSessionValue,
   WorkspaceRenameRequest,
+  WorkspaceRestoreSessionValue,
+  WorkspaceTrashedSessionRequest,
+  WorkspaceTrashListValue,
+  WorkspaceTrashSessionsRequest,
+  WorkspaceTrashSessionsValue,
   WorkspaceUnarchiveSessionRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
@@ -124,8 +130,9 @@ export class WorkspaceController extends TypertRemoteService {
   }
 
   /**
-   * Remove one Workspace registration while retaining files and Sessions.
-   * @param request - Workspace identity to remove.
+   * Remove one Workspace registration while retaining its files; its
+   * Sessions stay unless `deleteSessions` moves them to the trash.
+   * @param request - Workspace identity to remove and whether its Sessions move to the trash.
    * @returns deletion confirmation.
    */
   @Remote('delete')
@@ -185,6 +192,48 @@ export class WorkspaceController extends TypertRemoteService {
     request: WorkspaceArchiveAllSessionsRequest,
   ): Promise<WorkspaceArchiveAllSessionsValue> {
     return this.commands.archiveAllSessions(request)
+  }
+
+  /**
+   * Move Sessions to the trash, each with the subagent and side Sessions it
+   * owns; they stay restorable until the retention sweep or a purge removes
+   * them. Refused as `session-trash/active` without a move while any of them
+   * has running work, unless `stopActivity` is set.
+   * @param request - Sessions to move and whether running work is stopped.
+   * @returns the trashed Sessions and the ones that stayed, with reasons.
+   */
+  @Remote('trashSessions')
+  trashSessions(request: WorkspaceTrashSessionsRequest): Promise<WorkspaceTrashSessionsValue> {
+    return this.commands.trashSessions(request, sessionId => this.ctx.remoteAccess.allows({ kind: 'session', id: sessionId }))
+  }
+
+  /**
+   * List the trashed Sessions the caller may see, with retention deadlines.
+   * @returns trashed Sessions.
+   */
+  @Remote('listTrash')
+  listTrash(): Promise<WorkspaceTrashListValue> {
+    return this.commands.listTrash(sessionId => this.ctx.remoteAccess.allows({ kind: 'session', id: sessionId }))
+  }
+
+  /**
+   * Restore one trashed Session with the Sessions trashed with it.
+   * @param request - trashed Session identity.
+   * @returns restore confirmation.
+   */
+  @Remote('restoreSession')
+  restoreSession(request: WorkspaceTrashedSessionRequest): Promise<WorkspaceRestoreSessionValue> {
+    return this.commands.restoreSession(request)
+  }
+
+  /**
+   * Irreversibly purge one trashed Session with the Sessions trashed with it.
+   * @param request - trashed Session identity.
+   * @returns purge confirmation.
+   */
+  @Remote('purgeSession')
+  purgeSession(request: WorkspaceTrashedSessionRequest): Promise<WorkspacePurgeSessionValue> {
+    return this.commands.purgeSession(request)
   }
 
   /**
