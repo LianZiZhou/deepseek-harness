@@ -15,6 +15,8 @@ import sys
 import tempfile
 import zlib
 
+import runtime_pack
+
 FORK = "LianZiZhou/deepseek-harness"
 UPSTREAM = "deepseek-ai/deepseek-harness"
 FEED = "fork-feed"
@@ -26,6 +28,10 @@ MAC_ZIP = "dsh-desktop-mac-arm64.zip"
 APPIMAGE = "dsh-desktop-linux-x64.AppImage"
 SIGNED_MAC = {"dsh-desktop-mac-arm64.dmg", MAC_ZIP, MAC_ZIP + ".blockmap"}
 CLI = {"linux-x64": "tar.gz", "win-x64": "zip", "mac-arm64": "tar.gz"}
+# Update feed per Desktop target, and the installer the feed points to.
+FEED_PAYLOADS = (("win-x64", "dsh-desktop-win-x64.exe", ""), ("linux-x64", APPIMAGE, "-linux"), ("mac-arm64", MAC_ZIP, "-mac"))
+# Published manifests read when listing the versions whose shell can apply a new runtime pack.
+RUNTIME_HISTORY = 30
 SIGNING_NOTE = "The macOS DMG is signed by WWW LTD and notarized by Apple. Windows and Linux installers are unsigned."
 OLD_SIGNING_NOTE = "Packages are unsigned. macOS uses an ad-hoc signature and requires manual installation."
 
@@ -223,7 +229,8 @@ def unpublished(planned, tags, releases):
 
 def asset_names():
     return {f"dsh-{product}-{target}.{ext}" for product, formats in (("desktop", DESKTOP), ("cli", CLI))
-            for target, ext in formats.items()} | SIGNED_MAC
+            for target, ext in formats.items()} | SIGNED_MAC | {
+        name for target in DESKTOP for name in (runtime_pack.pack_name(target), runtime_pack.index_name(target))}
 
 
 def signing_digests(directory):
@@ -290,7 +297,22 @@ def assemble_distribution(item, directory, signed_dir, signed_digests):
             # AppImageUpdater reads the new blockmap from this many bytes before the file's 4-byte length trailer.
             asset["blockMapSize"] = embedded_blockmap_size(path)
         assets.append(asset)
-    return {"schemaVersion": 1, **item, "assets": assets}
+    return {"schemaVersion": 1, **item, "assets": assets, "runtime": runtime_keys(item, paths, assets)}
+
+
+def runtime_keys(item, paths, assets):
+    """Check each runtime index against its pack asset and return ``{target: shell key}``."""
+    by_name = {a["name"]: a for a in assets}
+    keys = {}
+    for target in sorted(DESKTOP):
+        index = json.loads(paths[runtime_pack.index_name(target)].read_bytes())
+        pack = by_name[runtime_pack.pack_name(target)]
+        if (index.get("schemaVersion") != runtime_pack.SCHEMA_VERSION or index.get("version") != item["version"]
+                or index.get("pack") != {"name": pack["name"], "bytes": pack["size"], "sha512": pack["sha512"]}
+                or not isinstance(index.get("shellKey"), str) or not re.fullmatch(r"[0-9a-f]{64}", index["shellKey"])):
+            raise ValueError(f"{runtime_pack.index_name(target)} does not describe this release's runtime pack")
+        keys[target] = index["shellKey"]
+    return keys
 
 
 def gh_release(*args):
@@ -343,22 +365,50 @@ def publish(item, signed_dir, signed_digests, tag_token=""):
            "-f", "make_latest=false" if item["prerelease"] else "make_latest=legacy")
 
 
-def update_files(release):
+def update_files(release, history=()):
+    """Return the feed files of ``release``.
+
+    A Desktop feed offers the release's runtime pack to every version in ``history`` whose shell key for that target
+    equals the release's, so those installations can replace only their dsh runtime.
+    """
     channel = release["channel"]
     files = {channel + ".json": release}
-    payloads = [("dsh-desktop-win-x64.exe", ""), (APPIMAGE, "-linux")]
-    if SIGNED_MAC <= {a["name"] for a in release["assets"]}:
-        payloads.append((MAC_ZIP, "-mac"))
-    for name, suffix in payloads:
+    names = {a["name"] for a in release["assets"]}
+    runtime = release.get("runtime", {})
+    for target, name, suffix in FEED_PAYLOADS:
+        if name not in names:
+            continue
         asset, = (a for a in release["assets"] if a["name"] == name)
         url = f"{BASE_URL}/{release['tag']}/{name}"
         entry = {"url": url, "size": asset["size"], "sha512": asset["sha512"]}
         if "blockMapSize" in asset:
             entry["blockMapSize"] = asset["blockMapSize"]
-        files[channel + suffix + ".yml"] = {
-            "version": release["version"], "path": url, "sha512": asset["sha512"], "files": [entry],
-        }
+        feed = {"version": release["version"], "path": url, "sha512": asset["sha512"], "files": [entry]}
+        if target in runtime:
+            index, = (a for a in release["assets"] if a["name"] == runtime_pack.index_name(target))
+            compatible = sorted({old["version"] for old in history if old["version"] != release["version"]
+                                 and old.get("runtime", {}).get(target) == runtime[target]}, key=version_key)
+            if compatible:
+                feed["runtime"] = {"url": f"{BASE_URL}/{release['tag']}/{index['name']}", "size": index["size"],
+                                   "sha512": index["sha512"], "compatibleFrom": compatible}
+        files[channel + suffix + ".yml"] = feed
     return files
+
+
+def runtime_history(available):
+    """Download the manifests of the most recently published fork builds that record runtime shell keys."""
+    builds = (tag for tag in available if tag.startswith(("fork-v", "fork-nightly-")))
+    recent = sorted(builds, key=lambda tag: available[tag]["published_at"] or "", reverse=True)[:RUNTIME_HISTORY]
+    manifests = []
+    for tag in recent:
+        try:
+            data = json.loads(gh_release("download", tag, "-p", "fork-release.json", "-O", "-"))
+        except subprocess.CalledProcessError:
+            # Releases published before CI3 have no manifest and cannot offer a shell key.
+            continue
+        if data.get("tag") == tag and "runtime" in data:
+            manifests.append(data)
+    return manifests
 
 
 def fetch_default_branch():
@@ -381,6 +431,7 @@ def feeds():
         selected.append(nightly)
     if not selected:
         return
+    history = runtime_history(available)
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         published = {a["name"]: a["digest"] for a in current["assets"]} if current else {}
@@ -389,7 +440,7 @@ def feeds():
             data = json.loads(gh_release("download", tag, "-p", "fork-release.json", "-O", "-"))
             if data["tag"] != tag or data["channel"] != ("nightly" if tag == nightly else "stable"):
                 raise ValueError(f"Unexpected manifest identity for {tag}")
-            for filename, content in update_files(data).items():
+            for filename, content in update_files(data, history).items():
                 path = directory / filename
                 path.write_bytes((json.dumps(content, indent=2) + "\n").encode())
                 if published.get(filename) != "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest():

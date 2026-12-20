@@ -167,6 +167,9 @@ export const en = {
   updateAvailable: 'New version available: {version}',
   updateDetail: 'Once the download is complete, you can install the update and restart the app.',
   installAndRestart: 'Install and Restart',
+  updateRuntimeReadyTitle: 'Version {version} is ready',
+  updateRuntimeReadyDetail: 'The workspace reloads to apply the update. The app stays open.',
+  applyRuntimeUpdate: 'Reload and update',
   later: 'Later',
   updateFailedTitle: 'Update Failed',
   mandatoryTitle: 'Update to continue',
@@ -373,6 +376,9 @@ export const zh = {
   updateAvailable: '发现新版本 {version}',
   updateDetail: '下载完成后，可安装并重启应用。',
   installAndRestart: '安装并重启',
+  updateRuntimeReadyTitle: '新版本 {version} 已准备就绪',
+  updateRuntimeReadyDetail: '工作区将重新加载以应用更新，应用不会关闭。',
+  applyRuntimeUpdate: '重新加载并更新',
   later: '稍后',
   updateFailedTitle: '更新失败',
   mandatoryTitle: '请更新后继续使用',
@@ -577,6 +583,9 @@ export const ja = {
   updateAvailable: '新しいバージョンがあります: {version}',
   updateDetail: 'ダウンロードが完了したら、アップデートをインストールしてアプリを再起動できます。',
   installAndRestart: 'インストールして再起動',
+  updateRuntimeReadyTitle: 'バージョン {version} の準備ができました',
+  updateRuntimeReadyDetail: '更新を適用するためにワークスペースを再読み込みします。アプリは閉じません。',
+  applyRuntimeUpdate: '再読み込みして更新',
   later: '後で',
   updateFailedTitle: 'アップデートに失敗しました',
   mandatoryTitle: '続行するにはアップデートしてください',
@@ -781,6 +790,9 @@ export const es = {
   updateAvailable: 'Nueva versión disponible: {version}',
   updateDetail: 'Una vez que se completa la descarga, puede instalar la actualización y reiniciar la aplicación.',
   installAndRestart: 'Instalar y reiniciar',
+  updateRuntimeReadyTitle: 'La versión {version} está lista',
+  updateRuntimeReadyDetail: 'El espacio de trabajo se recargará para aplicar la actualización. La aplicación seguirá abierta.',
+  applyRuntimeUpdate: 'Recargar y actualizar',
   later: 'Más tarde',
   updateFailedTitle: 'Actualización fallida',
   mandatoryTitle: 'Actualizar para continuar',
@@ -985,6 +997,9 @@ export const fr = {
   updateAvailable: 'Nouvelle version disponible : {version}',
   updateDetail: "Une fois le téléchargement terminé, vous pouvez installer la mise à jour et redémarrer l'application.",
   installAndRestart: 'Installer et redémarrer',
+  updateRuntimeReadyTitle: 'La version {version} est prête',
+  updateRuntimeReadyDetail: 'L’espace de travail se recharge pour appliquer la mise à jour. L’application reste ouverte.',
+  applyRuntimeUpdate: 'Recharger et mettre à jour',
   later: 'Plus tard',
   updateFailedTitle: 'Échec de la mise à jour',
   mandatoryTitle: 'Mettre à jour pour continuer',
@@ -1189,6 +1204,9 @@ export const de = {
   updateAvailable: 'Neue Version verfügbar: {version}',
   updateDetail: 'Sobald der Download abgeschlossen ist, können Sie das Update installieren und die App neu starten.',
   installAndRestart: 'Installieren und neu starten',
+  updateRuntimeReadyTitle: 'Die Version {version} ist bereit',
+  updateRuntimeReadyDetail: 'Der Arbeitsbereich wird neu geladen, um das Update anzuwenden. Die App bleibt geöffnet.',
+  applyRuntimeUpdate: 'Neu laden und aktualisieren',
   later: 'Später',
   updateFailedTitle: 'Aktualisierung fehlgeschlagen',
   mandatoryTitle: 'Aktualisieren, um fortzufahren',
@@ -1393,6 +1411,9 @@ export const ru = {
   updateAvailable: 'Доступна новая версия: {version}.',
   updateDetail: 'После завершения загрузки вы можете установить обновление и перезапустить приложение.',
   installAndRestart: 'Установить и перезапустить',
+  updateRuntimeReadyTitle: 'Версия {version} готова',
+  updateRuntimeReadyDetail: 'Рабочая область перезагрузится, чтобы применить обновление. Приложение останется открытым.',
+  applyRuntimeUpdate: 'Перезагрузить и обновить',
   later: 'Позже',
   updateFailedTitle: 'Обновление не выполнено',
   mandatoryTitle: 'Обновите, чтобы продолжить',
@@ -1597,6 +1618,9 @@ export const pt = {
   updateAvailable: 'Nova versão disponível: {version}',
   updateDetail: 'Assim que o download for concluído, você pode instalar a atualização e reiniciar o aplicativo.',
   installAndRestart: 'Instalar e reiniciar',
+  updateRuntimeReadyTitle: 'A versão {version} está pronta',
+  updateRuntimeReadyDetail: 'O espaço de trabalho será recarregado para aplicar a atualização. O aplicativo continua aberto.',
+  applyRuntimeUpdate: 'Recarregar e atualizar',
   later: 'Mais tarde',
   updateFailedTitle: 'Falha na atualização',
   mandatoryTitle: 'Atualizar para continuar',
@@ -1680,13 +1704,18 @@ export function formatDesktopMessage(
  * @param messages - Selected Desktop dictionary.
  * @param version - Prepared update version, including any prerelease suffix.
  * @param platform - Operating system presenting the confirmation.
+ * @param mode - `runtime` describes a reload of the workspace instead of an application restart.
  * @returns The versioned title and installation guidance.
  */
 export function desktopUpdateReadyConfirmation(
   messages: DesktopMessages,
   version: string,
   platform: string,
+  mode: 'installer' | 'runtime' = 'installer',
 ): { message: string; detail: string } {
+  if (mode === 'runtime') {
+    return { message: formatDesktopMessage(messages.updateRuntimeReadyTitle, { version }), detail: messages.updateRuntimeReadyDetail }
+  }
   return {
     message: formatDesktopMessage(messages.updateDownloadedTitle, { version }),
     detail: platform === 'win32' ? messages.updateDownloadedDetailWindows : messages.updateDownloadedDetail,

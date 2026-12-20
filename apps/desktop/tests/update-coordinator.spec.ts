@@ -463,3 +463,55 @@ it('does not diagnose a filesystem cause from error wording alone', async () => 
   f.downloadUpdate.mockRejectedValueOnce(new Error('ENOSPC or EACCES in a remote response'))
   expect((await f.coordinator.download('1.1.0-rc.2')).downloadFailure).toBeUndefined()
 })
+
+describe('desktop runtime-only updates', () => {
+  function runtimeFixture(prepare: () => Promise<void>) {
+    const f = fixture()
+    const runtime = {
+      offer: vi.fn(() => ({ version: '1.1.0-rc.2', index: { url: 'https://updates.example.com/index.json', bytes: 1, sha512: 'x' } })),
+      prepare: vi.fn(async (_offer: unknown, onProgress: (percent: number) => void) => { onProgress(40); await prepare() }),
+      apply: vi.fn(async () => {}),
+    }
+    const coordinator = new DesktopUpdateCoordinator(
+      (state) => { f.states.push(state); return state },
+      f.beforeRestart, f.updater, () => true, () => '1.1.0-alpha.1', f.downloadResult, 'nightly', undefined, undefined, runtime,
+    )
+    coordinators.push(coordinator)
+    return { ...f, coordinator, runtime }
+  }
+
+  it('applies a staged runtime after confirmation without handing off to the installer', async () => {
+    const f = runtimeFixture(async () => {})
+    await f.coordinator.check()
+    expect(await f.coordinator.download('1.1.0-rc.2')).toEqual({ phase: 'ready', version: '1.1.0-rc.2' })
+    expect(f.downloadUpdate).not.toHaveBeenCalled()
+    expect(f.states).toContainEqual({ phase: 'downloading', version: '1.1.0-rc.2', percent: 40 })
+    expect(await f.coordinator.install('1.1.0-rc.2')).toEqual({ phase: 'idle' })
+    expect(f.beforeRestart).toHaveBeenCalledWith('runtime')
+    expect(f.runtime.apply).toHaveBeenCalledWith('1.1.0-rc.2')
+    expect(f.quitAndInstall).not.toHaveBeenCalled()
+  })
+
+  it('downloads the installer when the runtime update fails', async () => {
+    const f = runtimeFixture(async () => { throw new Error('pack range request returned HTTP 403') })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await f.coordinator.check()
+    expect(await f.coordinator.download('1.1.0-rc.2')).toEqual({ phase: 'ready', version: '1.1.0-rc.2' })
+    expect(f.downloadUpdate).toHaveBeenCalledOnce()
+    await f.coordinator.install('1.1.0-rc.2')
+    expect(f.beforeRestart).toHaveBeenCalledWith('installer')
+    expect(f.quitAndInstall).toHaveBeenCalledWith(true, true)
+    expect(f.runtime.apply).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it('reports a failed runtime activation as a retryable installation failure', async () => {
+    const f = runtimeFixture(async () => {})
+    f.runtime.apply.mockRejectedValueOnce(new Error('desktop runtime update: the updated Host did not start'))
+    await f.coordinator.check()
+    await f.coordinator.download('1.1.0-rc.2')
+    expect(await f.coordinator.install('1.1.0-rc.2')).toMatchObject({ phase: 'error', failedOperation: 'install', version: '1.1.0-rc.2' })
+    expect(await f.coordinator.install('1.1.0-rc.2')).toEqual({ phase: 'idle' })
+    expect(f.runtime.apply).toHaveBeenCalledTimes(2)
+  })
+})

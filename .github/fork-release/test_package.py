@@ -26,6 +26,7 @@ class DesktopPackageTests(unittest.TestCase):
         artifacts = Path("apps/desktop/.desktop-build/targets") / target / folder
         artifacts.mkdir(parents=True)
         (artifacts / f"installer.{DESKTOP[target]}").write_bytes(b"fixture")
+        (artifacts / f"{target.split('-')[0]}-unpacked/resources").mkdir(parents=True)
 
     def test_runs_the_fork_signer_and_removes_private_inputs(self):
         settings = {
@@ -83,8 +84,14 @@ class DesktopPackageTests(unittest.TestCase):
 
         alignment = {"commit": "a" * 40, "manifests": ["packages/preset/prompt-presets/package.json"]}
         with patch.object(package, "run", side_effect=prepare) as builder, \
-                patch.object(package.subprocess, "check_output", return_value=json.dumps(alignment)) as verify:
+                patch.object(package.subprocess, "check_output", return_value=json.dumps(alignment)) as verify, \
+                patch.object(package.runtime_pack, "electron_version", return_value="44.0.0"), \
+                patch.object(package.runtime_pack, "shell_key", return_value="shell-key") as key, \
+                patch.object(package.runtime_pack, "build_pack") as pack:
             package.desktop("mac-arm64", {"version": "1.2.3"}, self.output, "pnpm")
+        resources = package.MAC_BUILD / "unsigned-artifacts/mac-arm64/DeepSeek Harness.app/Contents/Resources"
+        self.assertEqual(key.call_args.args, (resources, "44.0.0"))
+        self.assertEqual(pack.call_args.args, (resources, "mac-arm64", "1.2.3", "shell-key", self.output))
         self.assertIn("--dir", builder.call_args_list[0].args)
         self.assertEqual(verify.call_args.args[0][-1], "--verify-checkout")
         archive = (self.output / package.MAC_INPUT).resolve()
@@ -136,8 +143,14 @@ class DesktopPackageTests(unittest.TestCase):
         for target in ("win-x64", "linux-x64"):
             with self.subTest(target=target):
                 self.prepare_artifact(target, "unsigned-artifacts")
-                with patch.object(package, "run") as builder:
+                with patch.object(package, "run") as builder, \
+                        patch.object(package.runtime_pack, "electron_version", return_value="44.0.0"), \
+                        patch.object(package.runtime_pack, "shell_key", return_value="shell-key"), \
+                        patch.object(package.runtime_pack, "build_pack") as pack:
                     package.desktop(target, {"version": "1.2.3"}, self.output, "pnpm")
+                folder = Path("apps/desktop/.desktop-build/targets") / target / "unsigned-artifacts"
+                self.assertEqual(pack.call_args.args, (folder / f"{target.split('-')[0]}-unpacked/resources", target,
+                                                       "1.2.3", "shell-key", self.output))
                 self.assertEqual(builder.call_args.args, ("pnpm", "run",
                     "package:desktop:" + target.replace("-", ":") + ":unsigned",
                     "--build-version", "1.2.3", "--official-branding"))

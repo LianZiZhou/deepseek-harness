@@ -13,6 +13,7 @@ import tarfile
 import tempfile
 
 from release import CLI, DESKTOP
+import runtime_pack
 
 MAC_BUILD = Path("apps/desktop/.desktop-build/targets/mac-arm64")
 MAC_INPUT = "unsigned-macos.tar.gz"
@@ -51,6 +52,11 @@ def prepare_macos(pnpm, version, output):
     run(pnpm, "run", "package:desktop:mac:arm64:unsigned",
         "--build-version", version, "--official-branding", "--dir")
     application = MAC_BUILD / "unsigned-artifacts/mac-arm64/DeepSeek Harness.app/Contents"
+    # Signing adds timestamped signatures, so the shell key comes from the unsigned application. signIgnore leaves
+    # the dsh tree unsigned, so the unsigned application's runtime bodies equal the signed release's.
+    resources = application / "Resources"
+    key = runtime_pack.shell_key(resources, runtime_pack.electron_version("."))
+    runtime_pack.build_pack(resources, "mac-arm64", version, key, output)
     with tempfile.TemporaryDirectory(prefix="dsh-fork-macos-input-") as directory:
         shell = Path(directory) / "shell"
         run(str(application / "MacOS/DeepSeek Harness"), "--expose-internals",
@@ -124,6 +130,11 @@ def desktop(target, release, output, pnpm):
     blockmap = installer.with_name(installer.name + ".blockmap")
     if target == "win-x64" and blockmap.exists():
         shutil.move(blockmap, output / (name + ".blockmap"))
+    # Windows and Linux packages are unsigned, so the unpacked application holds the installed bytes.
+    unpacked, = folder.glob("*-unpacked")
+    resources = unpacked / "resources"
+    key = runtime_pack.shell_key(resources, runtime_pack.electron_version("."))
+    runtime_pack.build_pack(resources, target, release["version"], key, output)
 
 
 def cli(target, release, output, pnpm):
