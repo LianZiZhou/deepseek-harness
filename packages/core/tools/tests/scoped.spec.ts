@@ -219,6 +219,28 @@ describe('restrict()', () => {
     // The scope's own registration stays exempt from its own denial.
     expect(ctx.tools.getAll(key).map(t => t.name)).toEqual(['kept', 'local'])
   })
+
+  it('removes every inherited tool with a denied prefix, including one registered later, until lifted', async () => {
+    const ctx = await mount()
+    const { scope, key } = await mintAgentScope(ctx, 'prefix')
+    ctx.tools.register(tool('mcp__github__issues'))
+    ctx.tools.register(tool('mcp__linear__issues'))
+    const lift = scope.ctx.tools.restrict({ denyPrefixes: ['mcp__github__'] })
+    scope.ctx.tools.register(tool('mcp__github__local'))
+    ctx.tools.register(tool('mcp__github__later'))
+    expect(ctx.tools.getAll(key).map(t => t.name).sort()).toEqual(['mcp__github__local', 'mcp__linear__issues'])
+    expect(await run(ctx, 'mcp__github__later', key)).toBe('Error: unknown tool "mcp__github__later"')
+    lift()
+    expect(ctx.tools.getAll(key).map(t => t.name).sort())
+      .toEqual(['mcp__github__issues', 'mcp__github__later', 'mcp__github__local', 'mcp__linear__issues'])
+  })
+
+  it('refuses an empty denied prefix and a prefix of the reserved program entry', async () => {
+    const ctx = await mount()
+    const { scope } = await mintAgentScope(ctx, 'bad-prefix')
+    expect(() => scope.ctx.tools.restrict({ denyPrefixes: [''] })).toThrow(/empty prefix/)
+    expect(() => scope.ctx.tools.restrict({ denyPrefixes: ['run_'] })).toThrow(/reserved PTC program entry/)
+  })
 })
 
 describe('restrict() over an inherited scope layer', () => {

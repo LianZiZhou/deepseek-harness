@@ -582,6 +582,7 @@
       "@deepseek-ai/dsh-bash-sandbox": ["./packages/shell/bash-sandbox/src"],
       "@deepseek-ai/dsh-bg-supervisor": ["./packages/jobs/bg-supervisor/src"],
       "@deepseek-ai/dsh-brand": ["./packages/util/brand/src"],
+      "@deepseek-ai/dsh-capability-library": ["./packages/workspace/capability-library/src"],
       "@deepseek-ai/dsh-chunked-list": ["./packages/util/chunked-list/src"],
       "@deepseek-ai/dsh-client-ui-read-aloud": ["./packages/experimental/client-ui-read-aloud/src"],
       "@deepseek-ai/dsh-client-ui-slot-inspector": ["./packages/experimental/client-ui-slot-inspector/src"],

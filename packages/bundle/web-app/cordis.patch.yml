@@ -187,6 +187,11 @@
       name: '@deepseek-ai/dsh-mcp-manager'
       inject: [credentials]
 
+    # Skill and MCP server switches, global and per project, and each Session's
+    # set: the skill tool filters its catalog by it and each Agent's MCP tools follow it.
+    - id: capability-library
+      name: '@deepseek-ai/dsh-capability-library'
+
     # MCP connector accounts on the Plugins page; connectors register their
     # OAuth server with `ctx.mcpAccounts`.
     - id: mcp-account

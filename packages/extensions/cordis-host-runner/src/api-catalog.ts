@@ -620,6 +620,46 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'capabilityLibrary',
+    summary: 'The capability library service.',
+    description: 'The capability library service. Every write is serialized; reads see the layers as the last completed write left them. A Session\'s set is computed on first use and stays fixed until a write requests `applyNow`.',
+    methods: [
+      {
+        signature: 'async effective(session: Session): Promise<EffectiveCapabilities>',
+        description: 'The capability set one Session uses, computed from the Workspace that contains its working directory on first use and fixed afterwards. Consumers that filter Skills or MCP tools for a Session read it.',
+        parameters: [{ name: 'session', description: 'the Session.' }],
+        returns: 'the Session\'s set.',
+        throws: ['RemoteError `capability-library/invalid-shared-layer` when the project\'s shared layer is invalid.'],
+      },
+      {
+        signature: '@Remote(\'list\') async list(request: CapabilityListRequest): Promise<CapabilityListValue>',
+        description: 'List every Skill and MCP server the library knows with its state in one project or without a project. Skills come from the Skill registry as a Session in the project\'s directory would discover them; MCP servers come from the MCP manager; an item that only stored settings name is listed with `present: false`.',
+        parameters: [{ name: 'request', description: 'the project, when any, and the call-count window.' }],
+        returns: 'the project, its root, and the items sorted by kind and name.',
+        throws: ['RemoteError for an unknown Workspace, an invalid day count, or an invalid shared layer.'],
+      },
+      {
+        signature: '@Remote(\'setGlobalEnabled\') async setGlobalEnabled(request: CapabilityGlobalRequest): Promise<void>',
+        description: 'Set the library-wide switch of several items. New Sessions use the result; with `applyNow`, every live Session whose set changes switches now and its model receives one notice before its next request.',
+        parameters: [{ name: 'request', description: 'items, the switch value, and whether to apply now.' }],
+        throws: ['RemoteError `capability-library/invalid-name` before any write when an item name is invalid.'],
+      },
+      {
+        signature: '@Remote(\'setProjectOverride\') async setProjectOverride(request: CapabilityOverrideRequest): Promise<void>',
+        description: 'Write one override choice for several items of one project in the chosen layer; `inherit` removes the layer\'s override. The private layer is stored in DSH home; the shared layer is `<projectRoot>/.dsh/capabilities.json`, which an empty layer deletes. New Sessions of the project use the result; with `applyNow`, live Sessions of the project whose set changes switch now and their models receive one notice before their next request.',
+        parameters: [{ name: 'request', description: 'Workspace, items, choice, layer, and whether to apply now.' }],
+        throws: ['RemoteError for an unknown Workspace, an invalid item name, or an invalid existing shared layer, before any write.'],
+      },
+      {
+        signature: '@Remote(\'callCounts\') callCounts(request: CapabilityCallCountRequest): CapabilityCallCount[]',
+        description: 'Sum recorded calls per item over the last days, counting today as one day. A call is one execution of the `skill` tool naming a Skill, or of a tool in an MCP server\'s `mcp__<serverName>__` namespace.',
+        parameters: [{ name: 'request', description: 'the day count, when not the default.' }],
+        returns: 'items with at least one call, sorted by descending count and then name.',
+        throws: ['RemoteError `capability-library/invalid-days` when the day count is outside 1 to `usageRetentionDays`.'],
+      },
+    ],
+  },
+  {
     key: 'claudeCodeMods',
     summary: 'The bridge service: loaded mods, their hooks, and the harness listeners that raise their events.',
     description: 'The bridge service: loaded mods, their hooks, and the harness listeners that raise their events. Mods join through ClaudeCodeMods.add, which defineMod calls when a mod plugin mounts. The Remote methods let a Client draw each session\'s band above the prompt and press its buttons.',
@@ -3527,6 +3567,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'configured entries in document order, then registered entries, then retained records for removed entries.',
       },
       {
+        signature: 'entry(name: string): ResolvedEntry | undefined',
+        description: 'Read one configured or registered entry before template expansion, for Host consumers that describe a server\'s origin. Not a Remote method: entries can hold arguments and endpoints a management view must not echo.',
+        parameters: [{ name: 'name', description: 'the configured or registered server key.' }],
+        returns: 'the entry with `${credential:REF}` templates unexpanded, or undefined when no entry has the name.',
+      },
+      {
         signature: 'register(name: string, entry: McpServerRegistration): () => void',
         description: 'Contribute one server for the calling plugin\'s lifetime. A registered entry is enabled while registered; its removal awaits the instance\'s unmount, so plugin disposal withdraws the server\'s tools before settling.',
         parameters: [{ name: 'name', description: 'server key and tool namespace, unique across configured and registered servers.' }, { name: 'entry', description: 'transport, endpoint, and budgets, validated like a configured entry.' }],
@@ -6183,10 +6229,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'restrict(filter: ToolRestriction): () => void',
-        description: 'Restrict inherited tools for the calling scope. Restrictions intersect; the scope\'s own registrations and inclusions stay visible. `allow` names must be ones an inherited registration or inclusion can offer; an inclusion contributes its unscoped entries, so a tool a provider adds to Agents later can be allowed in advance. `deny` accepts any name, so a scope can deny a tool before anything offers it.',
-        parameters: [{ name: 'filter', description: 'inherited-tool mask: `allow` (keep only) and/or `deny` (remove).' }],
+        description: 'Restrict inherited tools for the calling scope. Restrictions intersect; the scope\'s own registrations and inclusions stay visible. `allow` names must be ones an inherited registration or inclusion can offer; an inclusion contributes its unscoped entries, so a tool a provider adds to Agents later can be allowed in advance. `deny` accepts any name, so a scope can deny a tool before anything offers it; `denyPrefixes` removes every inherited name that starts with one of its non-empty prefixes, including names registered later.',
+        parameters: [{ name: 'filter', description: 'inherited-tool mask: `allow` (keep only), `deny` (remove), and/or `denyPrefixes` (remove by name prefix).' }],
         returns: 'the exact disposer that lifts this restriction.',
-        throws: ['Error when the context is unscoped, the filter is empty, a name is `run_code`, or an `allow` name is not inherited.'],
+        throws: ['Error when the context is unscoped, the filter is empty, a name or prefix matches `run_code`, a prefix is empty, or an `allow` name is not inherited.'],
       },
       {
         signature: 'get(name: string, scope?: ScopeKey): ToolDefinition | undefined',
@@ -8537,6 +8583,58 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CanonicalModelId = Branded<\'ModelsDevCanonicalModelId\'>;',
   },
   {
+    name: 'CapabilityCallCount',
+    declaration: 'export interface CapabilityCallCount extends CapabilityRef {\n    readonly calls: number;\n}',
+  },
+  {
+    name: 'CapabilityCallCountRequest',
+    declaration: 'export interface CapabilityCallCountRequest {\n    readonly days?: number;\n}',
+  },
+  {
+    name: 'CapabilityGlobalRequest',
+    declaration: 'export interface CapabilityGlobalRequest {\n    readonly items: readonly CapabilityRef[];\n    readonly enabled: boolean;\n    readonly applyNow?: boolean;\n}',
+  },
+  {
+    name: 'CapabilityItemView',
+    declaration: 'export interface CapabilityItemView extends CapabilityRef {\n    readonly description?: string;\n    readonly source: CapabilitySource;\n    readonly scope: \'global\' | \'project\';\n    readonly bundled: boolean;\n    readonly present: boolean;\n    readonly globalEnabled: boolean;\n    readonly overrides: {\n        readonly private?: CapabilityOverride;\n        readonly shared?: CapabilityOverride;\n    };\n    readonly effective: boolean;\n    readonly calls: number;\n}',
+  },
+  {
+    name: 'CapabilityKind',
+    declaration: 'export type CapabilityKind = \'skill\' | \'mcp\';',
+  },
+  {
+    name: 'CapabilityLayer',
+    declaration: 'export type CapabilityLayer = \'private\' | \'shared\';',
+  },
+  {
+    name: 'CapabilityListRequest',
+    declaration: 'export interface CapabilityListRequest {\n    readonly workspaceId?: WorkspaceId;\n    readonly days?: number;\n}',
+  },
+  {
+    name: 'CapabilityListValue',
+    declaration: 'export interface CapabilityListValue {\n    readonly workspaceId?: WorkspaceId;\n    readonly projectRoot?: string;\n    readonly items: readonly CapabilityItemView[];\n}',
+  },
+  {
+    name: 'CapabilityOverride',
+    declaration: 'export type CapabilityOverride = \'on\' | \'off\';',
+  },
+  {
+    name: 'CapabilityOverrideChoice',
+    declaration: 'export type CapabilityOverrideChoice = CapabilityOverride | \'inherit\';',
+  },
+  {
+    name: 'CapabilityOverrideRequest',
+    declaration: 'export interface CapabilityOverrideRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly items: readonly CapabilityRef[];\n    readonly value: CapabilityOverrideChoice;\n    readonly layer: CapabilityLayer;\n    readonly applyNow?: boolean;\n}',
+  },
+  {
+    name: 'CapabilityRef',
+    declaration: 'export interface CapabilityRef {\n    readonly kind: CapabilityKind;\n    readonly name: string;\n}',
+  },
+  {
+    name: 'CapabilitySource',
+    declaration: 'export type CapabilitySource = {\n    readonly kind: \'git\';\n    readonly root: string;\n    readonly url?: string;\n} | {\n    readonly kind: \'npm\';\n    readonly package: string;\n} | {\n    readonly kind: \'url\';\n    readonly url: string;\n} | {\n    readonly kind: \'command\';\n    readonly command: string;\n} | {\n    readonly kind: \'directory\';\n    readonly path: string;\n} | {\n    readonly kind: \'provider\';\n    readonly provider: string;\n} | {\n    readonly kind: \'unknown\';\n};',
+  },
+  {
     name: 'ChangeRequestActivity',
     declaration: 'export interface ChangeRequestActivity {\n    readonly items: readonly ChangeRequestActivityItem[];\n    readonly truncated: boolean;\n    readonly viewerCanComment: boolean;\n}',
   },
@@ -9475,6 +9573,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'EditGoalRequest',
     declaration: 'export interface EditGoalRequest {\n    readonly objective?: string;\n    readonly maxGoalRounds?: number;\n}',
+  },
+  {
+    name: 'EffectiveCapabilities',
+    declaration: 'export interface EffectiveCapabilities {\n    readonly workspaceId?: WorkspaceId;\n    enabled(ref: CapabilityRef): boolean;\n}',
   },
   {
     name: 'EncodedFileAttachment',
@@ -14650,7 +14752,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolRestriction',
-    declaration: 'export interface ToolRestriction {\n    readonly allow?: readonly string[];\n    readonly deny?: readonly string[];\n}',
+    declaration: 'export interface ToolRestriction {\n    readonly allow?: readonly string[];\n    readonly deny?: readonly string[];\n    readonly denyPrefixes?: readonly string[];\n}',
   },
   {
     name: 'ToolResult',

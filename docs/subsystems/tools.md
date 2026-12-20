@@ -243,7 +243,7 @@ Registration is a trusted same-process contract. The registry borrows the typed 
 
 ## `ToolRestriction` — one scope's live filter over what it inherits
 
-`ToolRestriction` applies to the tools a scope inherits: the deployment-global layer plus every ancestor scope on its chain, including the entries those scopes include from other registries. The registry compiles readonly names into private sets, intersects multiple restrictions, then overlays the scope's OWN registrations and inclusions, which stay exempt so a delegated child keeps the tools it answers through. A deny-only filter admits later unlisted inherited tools, while an allow-list excludes them. An `allow` name must be one the scope inherits, including a tool listed by the unscoped view before an Agent sees it, so a provider can add the tool later under the restriction; `deny` accepts any name, so a scope can deny a tool before anything offers it.
+`ToolRestriction` applies to the tools a scope inherits: the deployment-global layer plus every ancestor scope on its chain, including the entries those scopes include from other registries. The registry compiles readonly names into private sets, intersects multiple restrictions, then overlays the scope's OWN registrations and inclusions, which stay exempt so a delegated child keeps the tools it answers through. A deny-only filter admits later unlisted inherited tools, while an allow-list excludes them. An `allow` name must be one the scope inherits, including a tool listed by the unscoped view before an Agent sees it, so a provider can add the tool later under the restriction; `deny` accepts any name, so a scope can deny a tool before anything offers it. `denyPrefixes` removes every inherited tool whose name starts with one of its prefixes, including tools registered after the restriction, such as every tool of one MCP server's `mcp__<serverName>__` namespace; an empty prefix and a prefix of `run_code` are refused.
 
 ```ts type-equiv
 /**
@@ -256,6 +256,8 @@ interface ToolRestriction {
   readonly allow?: readonly string[]
   /** Inherited tool names removed from visibility; a name nothing offers is accepted. */
   readonly deny?: readonly string[]
+  /** Non-empty name prefixes; every inherited tool whose name starts with one, including a later one, is removed. */
+  readonly denyPrefixes?: readonly string[]
 }
 ```
 
@@ -914,10 +916,13 @@ include(registry: Pick<ToolRegistry, 'get' | 'getAll'>): () => void
  * must be ones an inherited registration or inclusion can offer; an
  * inclusion contributes its unscoped entries, so a tool a provider adds to
  * Agents later can be allowed in advance. `deny` accepts any name, so a
- * scope can deny a tool before anything offers it.
- * @param filter - inherited-tool mask: `allow` (keep only) and/or `deny` (remove).
+ * scope can deny a tool before anything offers it; `denyPrefixes` removes
+ * every inherited name that starts with one of its non-empty prefixes,
+ * including names registered later.
+ * @param filter - inherited-tool mask: `allow` (keep only), `deny` (remove), and/or `denyPrefixes` (remove by name prefix).
  * @returns the exact disposer that lifts this restriction.
- * @throws Error when the context is unscoped, the filter is empty, a name is `run_code`, or an `allow` name is not inherited.
+ * @throws Error when the context is unscoped, the filter is empty, a name or prefix matches `run_code`, a prefix is
+ * empty, or an `allow` name is not inherited.
  */
 restrict(filter: ToolRestriction): () => void
 

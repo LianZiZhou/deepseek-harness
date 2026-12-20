@@ -37,6 +37,9 @@
     },
     {
       "path": "../../experimental/exec-host-policy"
+    },
+    {
+      "path": "../../workspace/capability-library"
     }
   ]
 }
