@@ -56,7 +56,6 @@ def prepare_macos(pnpm, version, output):
     # the dsh tree unsigned, so the unsigned application's runtime bodies equal the signed release's.
     resources = application / "Resources"
     key = runtime_pack.shell_key(resources, runtime_pack.electron_version("."))
-    runtime_pack.build_pack(resources, "mac-arm64", version, key, output)
     with tempfile.TemporaryDirectory(prefix="dsh-fork-macos-input-") as directory:
         shell = Path(directory) / "shell"
         run(str(application / "MacOS/DeepSeek Harness"), "--expose-internals",
@@ -70,6 +69,8 @@ def prepare_macos(pnpm, version, output):
         run("tar", "-czf", str((output / MAC_INPUT).resolve()), "-C", str(MAC_BUILD.resolve()),
             "dsh", "runtime", "electron", "-C", str(MAC_NATIVE.parent.resolve()), MAC_NATIVE.name, "-C", directory, "shell",
             env={**os.environ, "COPYFILE_DISABLE": "1"})
+    # The checkout alignment check rejects untracked files, so the pack is written after it.
+    runtime_pack.build_pack(resources, "mac-arm64", version, key, output)
 
 
 def unpack_macos(archive):
