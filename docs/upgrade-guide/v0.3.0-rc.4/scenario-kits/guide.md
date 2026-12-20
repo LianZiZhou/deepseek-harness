@@ -19,4 +19,4 @@ Affected: Web profiles, sessions that apply a kit, and plugins that compute a Se
 
 1. Nothing is required: no kit applies until a user picks one or sets a project default.
 2. To stop offering kits, disable the row in the profile patch: `- id: scenario-kits` with `disabled: true`.
-3. To share a project default with a team, commit `.dsh/scenario-kit.json` after choosing the shared layer on the kit picker or Settings page.
+3. To share a project default with a team, commit `.dsh/scenario-kit.json` after choosing **Share as project default in .dsh** on the kit picker.

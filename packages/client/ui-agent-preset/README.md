@@ -1,5 +1,5 @@
 ---
-description: "Choose Agent presets and the new-task default in Web, read what each mode does and what it declares. Authoring is guided to Creator mode."
+description: "Choose Agent presets and the new-task default in Web, read what each mode does and what it declares. Authoring is guided to Creator mode. Pick and edit scenario kits."
 kind: "package-reference"
 ---
 
@@ -9,11 +9,12 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Choose Agent presets and the new-task default in Web, read what each mode does and what it declares. Authoring is guided to Creator mode.
+Choose Agent presets and the new-task default in Web, read what each mode does and what it declares. Authoring is guided to Creator mode. Pick and edit scenario kits.
 
 ## Table of Contents
 
 - [Use this package](#use-this-package)
+- [Scenario kits](#scenario-kits)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
@@ -46,6 +47,15 @@ Entering Creator selects `cordis` for the receiving blank Session without changi
 On Desktop, the optional [product analytics](../product-analytics/README.md) service receives `agent_preset_switch` when a direct mode-picker choice moves to a different built-in preset: an unbound choice counts once it is staged for the next Session, and a choice for the bound Session counts once the Host applies it. The event carries the source and target categories mapped from the preset id (`cordis` is `creator`; `chat`, `ptc`, `minimal`, and `standard` keep their ids; any other id is `other`) and the Coding Tools setting known at the choice. Custom targets, refused choices, choices the Host settles on another preset, default changes and their blank-Session synchronization report nothing, and neither does a choice made while the source mode or Coding Tools setting is unknown. Custom preset ids and names are not collected.
 
 Parallel preset descriptions start at the same distance below their headings. Shorter descriptions leave spare space below, keeping the card footers aligned without vertically centering the descriptions.
+
+<a id="scenario-kits"></a>
+## Scenario kits
+
+While the Host serves [scenario kits](../../preset/scenario-kits/README.md), the new-task screen shows a kit picker before the prompt-template switcher, and Settings shows a **Scenario kits** page between Agent presets and Prompt templates. Without the `scenarioKits` Remote neither appears.
+
+The picker shows only on a blank task with at least one stored kit. It names the kit the task records, which is the project default when the Host applied one at creation. Choosing a kit applies it to that task at once; **No kit** clears it. A kit that names a mode, prompt template, Skill, or MCP server this deployment does not supply is listed but cannot be chosen, and its row names what is missing. When the task's working directory lies in a Workspace, the menu footer makes the chosen kit the project default in this profile or shares it in the project's `.dsh/scenario-kit.json`, and clears the current default. A refused apply shows a Toast with the Host's reason.
+
+The page lists each kit with its icon, whether it is shipped or custom, its parent, and its merged mode, prompt templates, Skill list, and MCP server list; a kit with missing referents says so on its card. **New kit** and **Edit** open an editor for the id, name, description, icon, parent kit, mode, prompt templates in the order they are checked, and the Skill and MCP server lists, each set to no list, **Add to the project**, or **Only these** with one name per line. Saving sends the namespace revision the page read. Custom kits can be deleted after confirmation. **Export** downloads one kit with its ancestors as YAML, **Export all** downloads every kit, and **Import** takes pasted YAML with an optional replace and shows which kits were imported, skipped, or are missing referents.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -81,6 +91,7 @@ Selection changes affect only later tasks; existing plugins and prompts remain u
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- The kit editor takes Skill names and MCP `serverName`s as typed text; it offers no picker from the capability library, and a misspelled name shows up as a missing referent after saving.
 - Web creates and edits no preset: the configuration viewer is read-only, and a bundle installed through Creator mode declares a new preset or overrides a shipped one by row id, replacing its complete child list.
 
 <a id="dev-note"></a>
