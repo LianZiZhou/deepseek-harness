@@ -68,6 +68,8 @@ The log leads and the cache follows: a live checkpoint flushes the session's buf
 
 `invalidate(id)` deletes a Session's record after its log was replaced in place, because rows record how far they folded by seq. The delete queues on the domain write chain behind the disposal checkpoint of the Agent released before the replacement, so callers invoke it after that release and before the next resume.
 
+A purged Session's record is deleted the same way when session persistence emits `session-persistence/purged`; a failed delete is logged.
+
 Upgrades never block startup or expose an unproven fold. Records stamped with a version in the spec's `compatibleVersions` remain structurally readable for a current checkpoint rewrite, but a missing or older `formatVersion` never matches a current Session and therefore cannot seed a read open. A lifecycle-matching predecessor record remains readable only through `checkpointRowsForHeader` with `acceptLowerFormatVersion: true`, where each served row still passes the current `stateVersion` and schema. Once the format matches, absent lineage fields decode as the unseeded lineage — exact for unseeded sessions, while a seeded caller fails the identity match and refolds cold. A stored record that still fails schema validation is moved aside as `<id>.json.bak.<stamp>` under the domain's `invalidRecords: 'backup-and-skip'` policy, logged with its cause, and rebuilt by the next checkpoint.
 
 -----
