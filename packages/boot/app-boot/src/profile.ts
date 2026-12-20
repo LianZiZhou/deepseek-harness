@@ -18,7 +18,7 @@ import { migrateCuaBundle } from './migrate-cua.ts'
 import { assertBundlePlatform } from './bundle-platform.ts'
 import { evaluatePluginCompatibility, pluginCompatibilityWarning } from './plugin-compatibility.ts'
 import { readProfileCompatibility } from './profile-compatibility.ts'
-import { loadOverlayPatches } from './index.ts'
+import { loadOverlayPatches, type PatchListCache } from './index.ts'
 import { realModuleDirectory } from './profile-resolution/legacy-links.ts'
 import { barePackageName } from './profile-resolution/resolver.ts'
 
@@ -762,14 +762,15 @@ export function resolveBundleDir(
  * @param binName - the diagnostic prefix on thrown errors.
  * @param dir - absolute profile package directory.
  * @param installAnchor - absolute path of the owning dsh app's package.json.
- * @param options - `userLayer: false` skips reading `cordis.patch.yml`.
+ * @param options - `userLayer: false` skips reading `cordis.patch.yml`; `patchLists` reuses the parsed list of each
+ * patch file whose text is unchanged.
  * @returns the successfully loaded bundle layers and optional user patch layer.
  */
 export function loadProfileDirectory(
   binName: string,
   dir: string,
   installAnchor: string,
-  options: { userLayer?: boolean } = {},
+  options: { userLayer?: boolean; patchLists?: PatchListCache } = {},
 ): Profile {
   const manifest = dropRetiredBundles(dir, migrateCuaBundle(dir, readProfileManifest(binName, dir),
     () => resolveBundleDir(binName, '@deepseek-ai/dsh-web-app', installAnchor, dir)))
@@ -792,7 +793,7 @@ export function loadProfileDirectory(
       const issue = evaluatePluginCompatibility(bundleManifest, exemptions, undefined, allowIncompatible)
       if (issue !== undefined && !issue.exempted) throw new Error(pluginCompatibilityWarning(issue))
       const patchPaths = bundlePatchPaths(packageDir, bundle)
-      const patches = patchPaths.flatMap(patchPath => loadOverlayPatches(binName, patchPath))
+      const patches = patchPaths.flatMap(patchPath => loadOverlayPatches(binName, patchPath, options.patchLists))
       layers.push({ packageName, packageDir, patchPaths, patches })
     } catch (error) {
       skippedBundles.push({ packageName, reason: String(error) })
@@ -800,7 +801,7 @@ export function loadProfileDirectory(
   }
   const patchPath = join(dir, PROFILE_PATCH_FILENAME)
   const patches = options.userLayer !== false && existsSync(patchPath)
-    ? loadOverlayPatches(binName, patchPath)
+    ? loadOverlayPatches(binName, patchPath, options.patchLists)
     : []
   return { name: basename(dir), dir, layers, patchPath, patches, skippedBundles }
 }
