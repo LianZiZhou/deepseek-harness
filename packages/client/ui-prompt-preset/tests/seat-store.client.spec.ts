@@ -142,7 +142,7 @@ describe('the switcher controller', () => {
 
   it('writes per-task toggles and a reset straight through', async () => {
     const { ctx, calls } = bench()
-    const seat = new PromptPresetSeatController(ctx, () => SESSION)
+    const seat = new PromptPresetSeatController(ctx, () => SESSION, new PromptPresetRosterReader(ctx))
     await seat.toggle('shout', 'on')
     await seat.toggle('terse', 'off')
     await seat.reset()
@@ -151,12 +151,12 @@ describe('the switcher controller', () => {
 
   it('surfaces a refused toggle, and writes nothing without a task', async () => {
     const refused = bench({ refuse: true })
-    const seat = new PromptPresetSeatController(refused.ctx, () => SESSION)
+    const seat = new PromptPresetSeatController(refused.ctx, () => SESSION, new PromptPresetRosterReader(refused.ctx))
     await seat.toggle('blank', 'on')
     expect(seat.store.getSnapshot()).toMatchObject({ switching: false, error: 'disabled' })
 
     const idle = bench()
-    await new PromptPresetSeatController(idle.ctx, () => undefined).reset()
+    await new PromptPresetSeatController(idle.ctx, () => undefined, new PromptPresetRosterReader(idle.ctx)).reset()
     expect(idle.calls).toEqual([])
   })
 })
