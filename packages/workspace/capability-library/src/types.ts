@@ -152,6 +152,54 @@ export interface CapabilityRemoveSkillsValue {
   readonly failures: readonly CapabilityRemoveFailure[]
 }
 
+/** Request that checks user-installed Skills cloned from git for updates; without names, every user Skill is checked. */
+export interface CapabilitySkillUpdatesRequest {
+  readonly names?: readonly string[]
+}
+
+/**
+ * Why a Skill cannot be updated from git: `not-user-installed` when it is not a removable Skill in `~/.dsh/skills` or
+ * `~/.agents/skills`, `not-checkout` when its directory is not the top level of a git working tree, `detached` when
+ * the checkout has no current branch, and `no-upstream` when that branch tracks no remote branch.
+ */
+export type CapabilitySkillNotUpdatableReason = 'not-user-installed' | 'not-checkout' | 'detached' | 'no-upstream'
+
+/**
+ * The update state of one Skill's git checkout. `update-available` means the upstream branch names a commit that the
+ * checkout's `HEAD` does not contain; `local-changes` means the working tree has uncommitted or untracked changes, so
+ * the library does not contact the remote or update it; `failed` carries git's message with URL credentials removed.
+ */
+export type CapabilitySkillUpdateState =
+  | { readonly state: 'up-to-date' }
+  | { readonly state: 'update-available' }
+  | { readonly state: 'local-changes' }
+  | { readonly state: 'not-updatable'; readonly reason: CapabilitySkillNotUpdatableReason }
+  | { readonly state: 'failed'; readonly message: string }
+
+/** One Skill's update state. */
+export type CapabilitySkillUpdate = { readonly name: string } & CapabilitySkillUpdateState
+
+/** Result of an update check, one entry per checked Skill in request or listing order. */
+export interface CapabilitySkillUpdatesValue {
+  readonly skills: readonly CapabilitySkillUpdate[]
+}
+
+/** Request that fast-forwards user-installed Skills to their upstream branch. */
+export interface CapabilityUpdateSkillsRequest {
+  readonly names: readonly string[]
+}
+
+/** One Skill an update request left unchanged: `missing` when discovery does not report it, or its check state. */
+export type CapabilityUpdateFailure =
+  | { readonly name: string; readonly state: 'missing' }
+  | ({ readonly name: string } & Exclude<CapabilitySkillUpdateState, { readonly state: 'update-available' }>)
+
+/** Result of an update request: fast-forwarded names in request order and the names left unchanged. */
+export interface CapabilityUpdateSkillsValue {
+  readonly updated: readonly string[]
+  readonly failures: readonly CapabilityUpdateFailure[]
+}
+
 /** Request of recorded call counts. */
 export interface CapabilityCallCountRequest {
   /** Days to sum, from 1 to the configured `usageRetentionDays`; omitted means 7. */

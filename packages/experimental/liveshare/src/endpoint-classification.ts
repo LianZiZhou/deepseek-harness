@@ -262,6 +262,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'mcpManager/restart': 'owner-only', // owner MCP server management
   'mcpManager/watch': 'owner-only', // owner MCP server management
   'capabilityLibrary/callCounts': 'owner-only', // owner Skill and MCP server switches
+  'capabilityLibrary/checkSkillUpdates': 'owner-only', // owner Skill checkouts; contacts their git remotes
   'capabilityLibrary/configuredMcp': 'owner-only', // owner MCP server entries, with commands and endpoints
   'capabilityLibrary/importProjectMcp': 'owner-only', // owner writes a project's .dsh/mcp.json
   'capabilityLibrary/list': 'owner-only', // owner Skill and MCP server switches
@@ -273,6 +274,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'capabilityLibrary/setGlobalEnabled': 'owner-only', // owner Skill and MCP server switches
   'capabilityLibrary/setProjectOverride': 'owner-only', // owner Skill and MCP server switches
   'capabilityLibrary/trustProjectMcp': 'owner-only', // owner trusts project MCP commands to run on the Host
+  'capabilityLibrary/updateSkills': 'owner-only', // owner pulls Skill checkouts on the Host
   'permissionPresets/catalog': 'owner-only', // owner permission presets
   'permissionPresets/set': 'owner-only', // owner switches the sandbox and approval preset; a viewer may not call it at any tier
   'llm/discoverModels': 'owner-only', // owner discovers models

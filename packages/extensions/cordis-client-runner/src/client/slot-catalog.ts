@@ -5136,6 +5136,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'main\' (client-ui-plugin-manager), so it exists while that entry is mounted',
     occupants: [
+      'client-ui-plugin-manager LibraryDetail',
       'client-ui-connectors ConnectorDetail',
     ],
     replaceRisk: 'none',

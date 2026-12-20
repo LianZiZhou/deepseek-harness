@@ -27,6 +27,7 @@ it('loads the web-app capability-library row and serves the library through its 
   expect(library?.config).toEqual({
     usageRetentionDays: 30, projectMcpIdleMs: 600_000, projectMcpTrustPrompt: true,
     skillDiscovery: { enabled: true, customSkillDirs: [], watch: true },
+    skillUpdates: { timeoutMs: 30_000, concurrency: 4 },
   })
   expect(library?.typertRemote).toBeDefined()
   expect(await library?.list({})).toEqual({ items: [] })

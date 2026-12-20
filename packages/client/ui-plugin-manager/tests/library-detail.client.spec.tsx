@@ -30,7 +30,7 @@ function setup(entryId = 'skill', state: Partial<LibraryState> = {}) {
   const library = createSnapshotStore<LibraryState>({
     status: 'ready', items: ITEMS, workspaceId: undefined, projectRoot: undefined, busy: false, failure: null, removeFailures: [],
     configured: { available: true, revision: 1, servers: [{ name: 'github', entry: { transport: 'stdio', command: 'npx', args: ['-y', '@acme/github'] }, enabled: true, inherited: false, removable: true }] },
-    projectMcp: undefined, projectMcpFailure: null, ...state,
+    projectMcp: undefined, projectMcpFailure: null, updates: {}, checkingUpdates: false, ...state,
   })
   const preferences = createLibraryPreferences()
   const selection = createSnapshotStore<LibrarySelection>({ filter: { skill: '', mcp: '' }, selecting: { skill: false, mcp: false }, selected: [] })
@@ -68,6 +68,8 @@ function setup(entryId = 'skill', state: Partial<LibraryState> = {}) {
     trustProjectServers: vi.fn(),
     revokeProjectServers: vi.fn(),
     importProjectServers: vi.fn(),
+    checkUpdates: vi.fn(),
+    updateSkill: vi.fn(),
   }
   const props: LibraryDetailProps = {
     entryId, install: vi.fn(), openPackage: vi.fn(), selectEntry: vi.fn(), clearSelection: vi.fn(), t,
@@ -215,5 +217,32 @@ describe('library detail', () => {
     expect(within(dialog).getByText('node db.js')).toBeDefined()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Trust and start' }))
     expect(face.trustProjectServers).toHaveBeenCalledWith([{ name: 'repo-db', hash: 'sha256:1' }])
+  })
+
+  it('checks Skills for updates and offers Update only where an update is available', () => {
+    const { face } = setup('skill', {
+      updates: {
+        pdf: { name: 'pdf', state: 'update-available' },
+        slides: { name: 'slides', state: 'local-changes' },
+        'builtin-docs': { name: 'builtin-docs', state: 'not-updatable', reason: 'not-user-installed' },
+      },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }))
+    expect(face.checkUpdates).toHaveBeenCalled()
+    const pdf = screen.getByText('pdf').closest('li') as HTMLElement
+    expect(within(pdf).getByText('Update available')).toBeDefined()
+    const slides = screen.getByText('slides').closest('li') as HTMLElement
+    expect(within(slides).getByText('Local changes')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for slides' }))
+    expect(screen.queryByRole('menuitem', { name: 'Update' })).toBeNull()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for pdf' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Update' }))
+    expect(face.updateSkill).toHaveBeenCalledWith('pdf')
+  })
+
+  it('disables the update check while one runs', () => {
+    setup('skill', { checkingUpdates: true })
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Checking for updates…' }).disabled).toBe(true)
   })
 })

@@ -28,6 +28,7 @@ import type WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import CapabilityLibrary from '../src/index.ts'
 import { mcpSource, skillDirectorySource } from '../src/sources.ts'
+import { cloneSkill, commitSkill, git as gitIn } from './helpers/git-fixture.ts'
 
 const tempDirs: string[] = []
 afterEach(async () => {
@@ -299,6 +300,33 @@ describe('capability library', () => {
 
     await expect(library.removeSkills({ names: ['user-made'] })).resolves.toEqual({ removed: ['user-made'], failures: [] })
     await expect(readFile(join(home, 'dsh', 'skills', 'user-made', 'SKILL.md'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('checks and fast-forwards user-installed Skills cloned from git and leaves other Skills alone', async () => {
+    const { library, root, home } = await setup()
+    const skills = join(home, 'dsh', 'skills')
+    await mkdir(skills, { recursive: true })
+    const { upstream } = await cloneSkill(await tempDir('remote'), join(skills, 'cloned'), 'cloned')
+    await mkdir(join(skills, 'copied'))
+    await writeFile(join(skills, 'copied', 'SKILL.md'), '---\nname: copied\ndescription: d\n---\nbody\n')
+    await mkdir(join(root, '.dsh', 'skills', 'in-project'), { recursive: true })
+    await writeFile(join(root, '.dsh', 'skills', 'in-project', 'SKILL.md'), '---\nname: in-project\ndescription: d\n---\nbody\n')
+
+    await expect(library.checkSkillUpdates({})).resolves.toEqual({ skills: [
+      { name: 'cloned', state: 'up-to-date' }, { name: 'copied', state: 'not-updatable', reason: 'not-checkout' },
+    ] })
+    await commitSkill(upstream, 'second', 'cloned')
+    await gitIn(upstream, 'push', '-q', 'origin', 'main')
+    await expect(library.checkSkillUpdates({ names: ['cloned', 'in-project'] })).resolves.toEqual({ skills: [
+      { name: 'cloned', state: 'update-available' }, { name: 'in-project', state: 'not-updatable', reason: 'not-user-installed' },
+    ] })
+
+    await expect(library.updateSkills({ names: ['cloned', 'copied', 'gone'] })).resolves.toEqual({
+      updated: ['cloned'],
+      failures: [{ name: 'copied', state: 'not-updatable', reason: 'not-checkout' }, { name: 'gone', state: 'missing' }],
+    })
+    expect(await readFile(join(skills, 'cloned', 'SKILL.md'), 'utf8')).toContain('second')
+    await expect(library.updateSkills({ names: ['Bad Name'] })).rejects.toMatchObject({ code: 'capability-library/invalid-name' })
   })
 
   it('lists no filesystem Skills when its own discovery is off', async () => {

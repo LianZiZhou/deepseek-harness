@@ -44,6 +44,9 @@ kind: "package-reference"
       enabled: true
       customSkillDirs: []
       watch: true
+    skillUpdates:
+      timeoutMs: 30000
+      concurrency: 4
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -56,6 +59,8 @@ kind: "package-reference"
 | `skillDiscovery.bundledSkillDir` | `$DSH_BUNDLED_SKILL_DIR` | 随 DSH 发布的 Skill 根目录，其中的 Skill 列为内置；Web profile 指向 `dsh-agent-preset` 的 Skill 目录 |
 | `skillDiscovery.dshHome` / `skillDiscovery.agentsHome` | `$DSH_HOME` 或 `~/.dsh` / `$DSH_AGENTS_HOME` 或 `~/.agents` | 扫描其 `skills` 目录的主目录 |
 | `skillDiscovery.watch` | `true` | 监视各根目录，使列表无需重启即可显示新增和删除的 Skill |
+| `skillUpdates.timeoutMs` | `30000` | Skill 更新检查或更新中每条 git 命令可运行的毫秒数，取值 1000 到 600000；超时的命令被终止，其 Skill 报告 `failed` |
+| `skillUpdates.concurrency` | `4` | 同时检查或更新的 Skill 数，取值 1 到 16 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-capability-library)是所有可接受字段的完整来源。
 
@@ -96,6 +101,11 @@ kind: "package-reference"
 
 `configuredMcp` 通过设置服务读取管理器的 `servers` 字典并隐去密钥，报告每个服务器的条目、`enabled`、是否来自继承的设置层，以及设置的 revision。`saveMcpServer` 对照其他已配置和已注册的名称校验 [MCP 管理器表单模型](../../mcp/mcp-manager/README.zh.md#server-form-model)的草稿，在所审阅的 revision 下写入条目，并把新的密钥值保存到凭据服务；`removeMcpServer` 删除用户自己的设置所定义的条目，并释放只有它引用的凭据。编辑保留条目的 `enabled`。revision 已变化时以 `capability-library/mcp-conflict` 拒绝，草稿无效时以 `capability-library/invalid-mcp-server` 拒绝并附带问题，删除继承的条目或设置、凭据写入被拒绝时以 `capability-library/mcp-refused` 拒绝。没有设置服务或管理器条目 id 时，`configuredMcp` 返回 `available: false`，写入以 `capability-library/mcp-settings-unavailable` 拒绝。
 
+<a id="skill-updates-from-git"></a>
+### 从 git 更新 Skill
+
+`checkSkillUpdates` 报告从 git 克隆的用户安装 Skill 是否有更新。只有 `list` 在 `~/.dsh/skills` 或 `~/.agents/skills` 中标为 `removable`、且目录本身就是 git 检出顶层的 Skill 才符合条件；项目、自定义、内置和插件提供的 Skill 报告 `not-updatable`。对于当前分支跟踪某个远程分支、且没有未提交或未跟踪修改的检出，能力库对该远程运行 `git ls-remote`，因此一次检查会使用用户的 git 配置和凭据助手联系每个符合条件的 Skill 的 git 主机；有本地修改的检出报告 `local-changes`，不联系远程。`update-available` 表示远程分支指向 `HEAD` 不包含的提交。`updateSkills` 再次检查每个指定的 Skill，只对有可用更新的干净检出用 `git pull --ff-only` 快进，因此本地修改和本地提交绝不会被覆盖或合并；已分叉的检出报告 `failed`。git 运行时不会弹出终端或 askpass 提示，受 `skillUpdates` 的时限约束，返回 git 的消息前会去掉 URL 中的凭据。能力库只在调用方请求时检查，从不按计划检查。
+
 ### 会话发生的变化
 
 [skill 工具](../../skill/tool-skill/README.zh.md)会从目录、按名称加载和 `/name` 调用中省略会话集合所排除的 Skill。会话的每个 Agent 都会获得一个工具限制，移除被排除服务器 `mcp__<serverName>__` 命名空间中的所有工具，包括该服务器之后注册的工具；服务器仍保持其唯一的共享连接。会话集合在首次计算时固定，即在 Agent 创建时或首次目录步骤时。写入只影响新会话，除非传入 `applyNow: true`；此时每个集合发生变化的活动会话立即切换，其 Agent 的限制被替换，其模型会在下一次请求前收到一条通知。
@@ -133,6 +143,8 @@ kind: "package-reference"
 | `configuredMcp()` | 是 | 已配置的 MCP 服务器及其隐去密钥的条目、`enabled`、`inherited`、`removable` 和设置 revision |
 | `saveMcpServer({ draft, revision, mode })` | 是 | 按表单草稿添加或编辑一个已配置的服务器，并把其密钥保存到凭据服务 |
 | `removeMcpServer({ name, revision })` | 是 | 删除用户设置所定义的一个已配置服务器，并释放其凭据 |
+| `checkSkillUpdates({ names? })` | 是 | 指定的或全部从 git 克隆的用户安装 Skill 的[更新状态](#skill-updates-from-git) |
+| `updateSkills({ names })` | 是 | 快进有可用更新的干净检出；返回已更新的名称以及其余名称及其状态 |
 | `projectMcp({ workspaceId })` | 是 | 项目 `.dsh/mcp.json` 中的服务器及其定义、摘要、信任、运行状态和冲突，以及导入可加入的 `.mcp.json` 名称 |
 | `trustProjectMcp({ workspaceId, servers })` | 是 | 按用户审阅过的摘要信任每个指定服务器，然后启动项目会话可用的服务器 |
 | `revokeProjectMcp({ workspaceId, names })` | 是 | 撤销信任并停止这些服务器 |
@@ -164,6 +176,7 @@ kind: "package-reference"
 | [`src/sources.ts`](src/sources.ts) | Skill 目录和 MCP 条目的来源推导 |
 | [`src/project-mcp.ts`](src/project-mcp.ts) | `.dsh/mcp.json` 读取、定义摘要、`.mcp.json` 转换以及项目服务器的管理器条目 |
 | [`src/configured-mcp.ts`](src/configured-mcp.ts) | 通过设置服务和凭据服务读取、保存和删除 MCP 管理器中已配置的服务器 |
+| [`src/skill-updates.ts`](src/skill-updates.ts) | Skill 检出的 git 更新检查与快进更新 |
 | [`src/locales.ts`](src/locales.ts) | 项目 MCP 信任询问的本地化文本 |
 
 ### 能力库的 Skill 发现
@@ -259,6 +272,7 @@ Tools of an MCP server that is no longer available cannot be called. Use only sk
 - **项目 MCP 文件被重新读取而非监视** — 对 `.dsh/mcp.json` 的编辑在项目的下一次 Agent 创建、信任写入或覆盖写入时生效。
 - **每个名称只运行一个服务器** — 两个项目都定义同名服务器时不能同时运行它；第二个项目列出 `conflict: 'project'`，直到第一个停止。
 - **信任按 Workspace 授予** — 同一仓库上的另一个 Workspace 会再次询问。
+- **Skill 更新检查按需进行** — 不会按计划检查更新；作为更大检出中子目录的 Skill（例如一个仓库中的多个 Skill 之一）报告 `not-checkout`，需直接用 git 更新。
 - **来源仅限本机** — 位于其他执行主机上的 Skill 报告其提供方，而不是仓库或包。
 
 <a id="dev-note"></a>

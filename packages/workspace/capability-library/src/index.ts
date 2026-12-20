@@ -30,6 +30,7 @@ import {
 import { trustDisplayReason } from './locales.ts'
 import { listConfiguredMcp, removeConfiguredMcp, saveConfiguredMcp } from './configured-mcp.ts'
 import { mcpSource, skillDirectorySource } from './sources.ts'
+import { checkSkillCheckout, updateSkillCheckout, type SkillGitOptions } from './skill-updates.ts'
 import type {
   CapabilityCallCount,
   CapabilityCallCountRequest,
@@ -43,7 +44,13 @@ import type {
   CapabilityRemoveFailure,
   CapabilityRemoveSkillsRequest,
   CapabilityRemoveSkillsValue,
+  CapabilitySkillUpdate,
+  CapabilitySkillUpdatesRequest,
+  CapabilitySkillUpdatesValue,
   CapabilitySource,
+  CapabilityUpdateFailure,
+  CapabilityUpdateSkillsRequest,
+  CapabilityUpdateSkillsValue,
   ConfiguredMcpList,
   ConfiguredMcpRemoveRequest,
   ConfiguredMcpSaveRequest,
@@ -76,6 +83,8 @@ const DEFAULT_COUNT_DAYS = 7
 const DAY_MS = 86_400_000
 /** Skill discovery sources whose roots are user-writable directories this library may delete Skills from. */
 const WRITABLE_SKILL_SOURCES: ReadonlySet<string> = new Set(['user-dsh', 'user-agents', 'project-dsh', 'project-agents'])
+/** Skill registry sources of user-installed Skills, the only ones an update may change. */
+const USER_SKILL_SOURCES: ReadonlySet<string> = new Set(['user-dsh', 'user-agents'])
 
 /** Provider name of the library's own Skill discovery in the Skill registry. */
 export const LIBRARY_SKILL_PROVIDER = 'capability-library'
@@ -99,6 +108,14 @@ export interface SkillDiscoveryConfig {
   watch: boolean
 }
 
+/** Bounds of the git commands that check and update user-installed Skills. */
+export interface SkillUpdatesConfig {
+  /** Milliseconds each git command may run before it is killed and the Skill reports `failed`. */
+  timeoutMs: number
+  /** Skills checked or updated at once. */
+  concurrency: number
+}
+
 /** Capability library configuration. */
 export interface Config {
   /** Days of daily call counts kept in the private layer; older days are deleted. */
@@ -112,6 +129,8 @@ export interface Config {
   projectMcpTrustPrompt: boolean
   /** The library's own Skill discovery for listings. */
   skillDiscovery: SkillDiscoveryConfig
+  /** Update checks and updates of user-installed Skills cloned from git. */
+  skillUpdates: SkillUpdatesConfig
 }
 
 /** One project MCP server the library registered with the MCP manager. */
@@ -217,6 +236,10 @@ export default class CapabilityLibrary extends TypertRemoteService {
       agentsHome: z.string().min(1),
       watch: z.boolean().default(true),
     }),
+    skillUpdates: z.object({
+      timeoutMs: z.natural().min(1_000).max(600_000).default(30_000),
+      concurrency: z.natural().min(1).max(16).default(4),
+    }),
   })
 
   static inject = ['storageDomain']
@@ -243,6 +266,8 @@ export default class CapabilityLibrary extends TypertRemoteService {
   private readonly asked = new Set<string>()
   /** Skill directories this service deleted that the Skill registry may still list until its next change. */
   private readonly removedDirectories = new Set<string>()
+  /** Cancels running git commands of Skill update checks and updates when the service stops. */
+  private readonly gitAbort = new AbortController()
   /** Registry scope of the library's own Skill discovery while it is mounted; no Agent's scope chain includes it. */
   private discoveryScope: object | undefined
 
@@ -259,6 +284,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const domain = await this.ctx.storageDomain.open(capabilityLibraryDomainSpec)
     this.domain = domain
     this.ctx.effect(() => () => {
+      this.gitAbort.abort()
       for (const timer of this.idleTimers.values()) clearTimeout(timer)
       this.idleTimers.clear()
       for (const mount of this.mounts.values()) mount.dispose?.()
@@ -500,6 +526,63 @@ export default class CapabilityLibrary extends TypertRemoteService {
         await global.set({ ...current, skills: withValue(current.skills, new Set(removed), undefined) })
       }
       return { removed, failures }
+    })
+  }
+
+  /**
+   * Check user-installed Skills cloned from git for updates. A Skill qualifies when it is a removable Skill in
+   * `~/.dsh/skills` or `~/.agents/skills` whose directory is the top level of a git checkout on a branch that tracks a
+   * remote branch; for each clean one, `git ls-remote` asks the remote for that branch's commit. Up to
+   * `skillUpdates.concurrency` Skills are checked at once, and each git command gets `skillUpdates.timeoutMs`.
+   * @param request - the Skill names; without them, every user-installed Skill.
+   * @returns one state per Skill in request order, or in listing order without names; a requested name discovery does
+   *   not report is `not-updatable` with `not-user-installed`.
+   * @throws RemoteError `capability-library/invalid-name` before any git command.
+   */
+  @Remote('checkSkillUpdates')
+  async checkSkillUpdates(request: CapabilitySkillUpdatesRequest): Promise<CapabilitySkillUpdatesValue> {
+    const names = request.names === undefined ? undefined : [...new Set(request.names)]
+    if (names !== undefined) assertRefs(names.map(name => ({ kind: 'skill', name })))
+    const checkouts = await this.userCheckouts()
+    const targets = names ?? [...checkouts.keys()]
+    const options = this.gitOptions()
+    const skills = await mapLimited(targets, this.config.skillUpdates.concurrency, async (name): Promise<CapabilitySkillUpdate> => {
+      const checkout = checkouts.get(name)
+      if (checkout === undefined) return { name, state: 'not-updatable', reason: 'not-user-installed' }
+      if ('reason' in checkout) return { name, state: 'not-updatable', reason: checkout.reason }
+      return { name, ...await checkSkillCheckout(checkout.directory, options) }
+    })
+    return { skills }
+  }
+
+  /**
+   * Fast-forward user-installed Skills to their upstream branch. Each Skill is checked again first, and only a clean
+   * checkout with an update available is pulled with `--ff-only`, so local changes and local commits are never
+   * overwritten or merged. A Session that already loaded a Skill keeps the text it read.
+   * @param request - the Skill names.
+   * @returns updated names in request order and the names left unchanged with their state.
+   * @throws RemoteError `capability-library/invalid-name` before any git command.
+   */
+  @Remote('updateSkills')
+  async updateSkills(request: CapabilityUpdateSkillsRequest): Promise<CapabilityUpdateSkillsValue> {
+    const names = [...new Set(request.names)]
+    assertRefs(names.map(name => ({ kind: 'skill', name })))
+    return await this.write(async () => {
+      const checkouts = await this.userCheckouts()
+      const options = this.gitOptions()
+      const { concurrency } = this.config.skillUpdates
+      const outcomes = await mapLimited(names, concurrency, async (name): Promise<CapabilityUpdateFailure | undefined> => {
+        const checkout = checkouts.get(name)
+        if (checkout === undefined) return { name, state: 'missing' }
+        if ('reason' in checkout) return { name, state: 'not-updatable', reason: checkout.reason }
+        const left = await updateSkillCheckout(checkout.directory, options)
+        if (left === undefined) return undefined
+        return left.state === 'update-available' ? { name, state: 'failed', message: 'the checkout did not change' } : { name, ...left }
+      })
+      return {
+        updated: names.filter((_, at) => outcomes[at] === undefined),
+        failures: outcomes.filter(outcome => outcome !== undefined),
+      }
     })
   }
 
@@ -1060,6 +1143,26 @@ export default class CapabilityLibrary extends TypertRemoteService {
     if (expired.length > 0) await this.usage().deleteMany(expired)
   }
 
+  /**
+   * The listed Skills an update may address, by name: each user-installed Skill's directory when that directory is
+   * the top level of its repository, or why it is not.
+   */
+  private async userCheckouts(): Promise<Map<string, { readonly directory: string } | { readonly reason: 'not-checkout' }>> {
+    const checkouts = new Map<string, { readonly directory: string } | { readonly reason: 'not-checkout' }>()
+    for (const skill of await this.listSkills(undefined)) {
+      if (!USER_SKILL_SOURCES.has(skill.source)) continue
+      const directory = removableDirectory(skill)
+      if (directory === undefined || this.removedDirectories.has(directory)) continue
+      const source = await this.skillSource(skill)
+      checkouts.set(skill.name, source.kind === 'git' && source.root === directory ? { directory } : { reason: 'not-checkout' })
+    }
+    return checkouts
+  }
+
+  private gitOptions(): SkillGitOptions {
+    return { timeoutMs: this.config.skillUpdates.timeoutMs, signal: this.gitAbort.signal }
+  }
+
   private skillSource(skill: SkillSummary): Promise<CapabilitySource> {
     const base = skill.resourceBase
     if (base?.kind !== 'directory' || base.host !== undefined) return Promise.resolve({ kind: 'provider', provider: skill.provider })
@@ -1195,4 +1298,18 @@ function renderChangeNotice(changes: readonly CapabilityChange[]): ReturnType<ty
     }],
     source,
   })
+}
+
+/** Map items with at most `limit` calls of `run` pending at once, keeping the results in item order. */
+async function mapLimited<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = Array.from({ length: items.length })
+  let next = 0
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const at = next++
+      results[at] = await run(items[at] as T)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return results
 }

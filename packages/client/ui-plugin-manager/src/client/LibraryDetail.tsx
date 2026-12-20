@@ -5,7 +5,8 @@
  */
 import { useCallback, useEffect, useId, useMemo, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type {
-  CapabilityItemView, CapabilityKind, CapabilityOverrideChoice, CapabilityRef, ConfiguredMcpServerView, ProjectMcpDefinitionHash,
+  CapabilityItemView, CapabilityKind, CapabilityOverrideChoice, CapabilityRef, CapabilitySkillUpdate, ConfiguredMcpServerView,
+  ProjectMcpDefinitionHash,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import { draftFromEntry, emptyDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -187,6 +188,8 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps & { readonly kind: C
         configured={configuredServers}
         onEditServer={editServer}
         onRemoveServer={setRemovingServer}
+        updates={library.updates}
+        onUpdate={props.updateSkill}
       />
     ))
   }
@@ -205,6 +208,15 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps & { readonly kind: C
           {library.status === 'ready' ? <span className={css.count}>{items.length}</span> : null}
         </h3>
         <p className={css.description}>{t(kind === 'skill' ? 'description.skill' : 'description.mcp')}</p>
+        {kind === 'skill' && library.status === 'ready'
+          ? (
+            <div className={css.headActions}>
+              <Button variant="outline" size="sm" disabled={library.busy || library.checkingUpdates} onClick={props.checkUpdates}>
+                {t(library.checkingUpdates ? 'update.checking' : 'update.check')}
+              </Button>
+            </div>
+          )
+          : null}
         {kind === 'mcp' && library.status === 'ready'
           ? (
             <div className={css.headActions}>
@@ -499,6 +511,8 @@ interface GroupBlockProps {
   readonly configured: ReadonlyMap<string, ConfiguredMcpServerView>
   readonly onEditServer: (server: ConfiguredMcpServerView) => void
   readonly onRemoveServer: (name: string) => void
+  readonly updates: Readonly<Record<string, CapabilitySkillUpdate>>
+  readonly onUpdate: (name: string) => void
 }
 
 function GroupBlock(props: GroupBlockProps): ReactNode {
@@ -535,6 +549,8 @@ function GroupBlock(props: GroupBlockProps): ReactNode {
           server={item.kind === 'mcp' && item.globalSwitch === 'mcp-manager' ? props.configured.get(item.name) : undefined}
           onEditServer={props.onEditServer}
           onRemoveServer={props.onRemoveServer}
+          update={item.kind === 'skill' ? props.updates[item.name] : undefined}
+          onUpdate={props.onUpdate}
         />
       ))}
     </ul>
@@ -598,6 +614,27 @@ function GroupBlock(props: GroupBlockProps): ReactNode {
   )
 }
 
+/** The tag of a Skill's latest update check: an available update, local changes that block it, or a failed check. */
+function UpdateTag({ update, t }: { readonly update: CapabilitySkillUpdate | undefined; readonly t: Translate }): ReactNode {
+  if (update?.state === 'update-available') return <Tag tone="info">{t('update.available')}</Tag>
+  if (update?.state === 'local-changes') {
+    return (
+      <Tooltip label={t('update.localChangesHint')} side="bottom" delayMs={300} portal>
+        <span className={css.updateTag}><Tag tone="quiet">{t('update.localChanges')}</Tag></span>
+      </Tooltip>
+    )
+  }
+  if (update?.state === 'failed') {
+    return (
+      <Tooltip label={update.message} side="bottom" delayMs={300} portal>
+        <span className={css.updateTag}><Tag tone="warning">{t('update.failed')}</Tag></span>
+      </Tooltip>
+    )
+  }
+  // A current Skill and one that cannot be updated show no tag.
+  return null
+}
+
 const OVERRIDE_BADGES = {
   on: { private: 'badge.on', shared: 'badge.onShared' },
   off: { private: 'badge.off', shared: 'badge.offShared' },
@@ -605,6 +642,7 @@ const OVERRIDE_BADGES = {
 
 function ItemRow({
   item, selecting, selected, project, busy, t, onSelect, onSetGlobal, onSetOverride, onRemove, server, onEditServer, onRemoveServer,
+  update, onUpdate,
 }: {
   readonly item: CapabilityItemView
   readonly selecting: boolean
@@ -620,6 +658,9 @@ function ItemRow({
   readonly server: ConfiguredMcpServerView | undefined
   readonly onEditServer: (server: ConfiguredMcpServerView) => void
   readonly onRemoveServer: (name: string) => void
+  /** The Skill's latest update check; undefined until one ran or for MCP servers. */
+  readonly update: CapabilitySkillUpdate | undefined
+  readonly onUpdate: (name: string) => void
 }): ReactNode {
   const override = project === undefined ? undefined : projectOverride(item)
   const actions: MenuEntry[] = useMemo(() => [
@@ -633,16 +674,21 @@ function ItemRow({
       { id: 'edit-server', label: t('mcp.edit') },
       ...server.removable ? [{ id: 'remove-server', label: t('mcp.remove'), danger: true }] : [],
     ],
+    ...update?.state === 'update-available' ? [
+      ...project === undefined ? [] : [{ type: 'separator' as const, id: 'update-separator' }],
+      { id: 'update', label: t('update.apply') },
+    ] : [],
     ...item.removable ? [{ type: 'separator' as const, id: 'remove-separator' }, { id: 'remove', label: t('bulk.remove'), danger: true }] : [],
-  ], [project, override, item.removable, server, t])
+  ], [project, override, item.removable, server, update, t])
   const select = useCallback((include: boolean): void => { onSelect([item], include) }, [onSelect, item])
   const setGlobal = useCallback((enabled: boolean): void => { onSetGlobal(item, enabled) }, [onSetGlobal, item])
   const act = useCallback((id: string): void => {
     if (id === 'remove') onRemove(item)
+    else if (id === 'update') onUpdate(item.name)
     else if (id === 'edit-server') { if (server !== undefined) onEditServer(server) }
     else if (id === 'remove-server') onRemoveServer(item.name)
     else onSetOverride(item, overrideChoice(id))
-  }, [onRemove, onSetOverride, onEditServer, onRemoveServer, server, item])
+  }, [onRemove, onUpdate, onSetOverride, onEditServer, onRemoveServer, server, item])
   const overrideBadge = override === undefined || project === undefined
     ? undefined
     : t(OVERRIDE_BADGES[override.value][override.layer], { project: project.title })
@@ -660,6 +706,7 @@ function ItemRow({
         {item.scope === 'project' ? <Tag tone="info">{t('badge.project')}</Tag> : null}
         {item.present ? null : <Tag tone="warning">{t('badge.missing')}</Tag>}
         {overrideBadge === undefined ? null : <Tag tone={override?.value === 'on' ? 'success' : 'quiet'}>{overrideBadge}</Tag>}
+        <UpdateTag update={update} t={t} />
         <span className={css.calls}>{t('calls', { count: String(item.calls) })}</span>
       </div>
       <div className={css.rowEnd}>

@@ -5,7 +5,7 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {
   CapabilityItemView, CapabilityKind, CapabilityLayer, CapabilityOverrideChoice, CapabilityRef,
-  CapabilityRemoveFailure, ConfiguredMcpList, ProjectMcpDefinitionHash, ProjectMcpListValue, RemoteResult,
+  CapabilityRemoveFailure, CapabilitySkillUpdate, ConfiguredMcpList, ProjectMcpDefinitionHash, ProjectMcpListValue, RemoteResult,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ServerDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { WorkspaceId, WorkspaceSource } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -36,6 +36,10 @@ export interface LibraryState {
   readonly projectMcp: ProjectMcpListValue | undefined
   /** The Host's message when the listed project's MCP servers cannot be read; null otherwise. */
   readonly projectMcpFailure: string | null
+  /** The latest update state of each checked Skill cloned from git, by name. */
+  readonly updates: Readonly<Record<string, CapabilitySkillUpdate>>
+  /** Whether an update check runs. */
+  readonly checkingUpdates: boolean
 }
 
 /** View choices kept across visits: the listing mode, project, layer, and group names and folds. */
@@ -110,6 +114,10 @@ export interface LibraryFace {
   revokeProjectServers: (names: readonly string[]) => void
   /** Copy every importable server of the project's `.mcp.json` into its `.dsh/mcp.json`. */
   importProjectServers: () => void
+  /** Check every user-installed Skill cloned from git against its upstream branch. */
+  checkUpdates: () => void
+  /** Fast-forward one Skill to its upstream branch, then list again. */
+  updateSkill: (name: string) => void
 }
 
 /**
@@ -130,7 +138,7 @@ export class LibraryController {
   /** Listing published to the detail view. */
   readonly store: SnapshotStore<LibraryState> = createSnapshotStore<LibraryState>({
     status: 'idle', items: [], workspaceId: undefined, projectRoot: undefined, busy: false, failure: null, removeFailures: [],
-    configured: undefined, projectMcp: undefined, projectMcpFailure: null,
+    configured: undefined, projectMcp: undefined, projectMcpFailure: null, updates: {}, checkingUpdates: false,
   })
 
   /** Filter and selection of the current visit. */
@@ -230,6 +238,21 @@ export class LibraryController {
         if (workspaceId === undefined) return
         void this.write(() => this.ctx.remote.capabilityLibrary.revokeProjectMcp({ workspaceId, names }))
       },
+      checkUpdates: () => { void this.checkUpdates() },
+      updateSkill: (name) => {
+        void this.write(async () => {
+          const answer = await this.ctx.remote.capabilityLibrary.updateSkills({ names: [name] })
+          if (!answer.ok) return answer
+          const updates = { ...this.store.getSnapshot().updates }
+          for (const updated of answer.value.updated) updates[updated] = { name: updated, state: 'up-to-date' }
+          for (const failure of answer.value.failures) {
+            if (failure.state === 'missing') Reflect.deleteProperty(updates, failure.name)
+            else updates[failure.name] = failure
+          }
+          this.patch({ updates })
+          return { ok: true, value: undefined }
+        })
+      },
       importProjectServers: () => {
         const workspaceId = this.store.getSnapshot().workspaceId
         if (workspaceId === undefined) return
@@ -299,6 +322,15 @@ export class LibraryController {
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- dispose() can run during the await.
     if (this.disposed) return
     this.patch({ busy: false })
+  }
+
+  private async checkUpdates(): Promise<void> {
+    this.patch({ checkingUpdates: true, failure: null })
+    const answer = await this.ctx.remote.capabilityLibrary.checkSkillUpdates({})
+    if (this.disposed) return
+    this.patch(answer.ok
+      ? { checkingUpdates: false, updates: Object.fromEntries(answer.value.skills.map(skill => [skill.name, skill])) }
+      : { checkingUpdates: false, failure: answer.error.message })
   }
 
   private patch(patch: Partial<LibraryState>): void {

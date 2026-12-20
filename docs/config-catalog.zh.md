@@ -578,6 +578,8 @@ export interface Config {
   projectMcpTrustPrompt: boolean
   /** The library's own Skill discovery for listings. */
   skillDiscovery: SkillDiscoveryConfig
+  /** Update checks and updates of user-installed Skills cloned from git. */
+  skillUpdates: SkillUpdatesConfig
 }
 
 /**
@@ -597,6 +599,14 @@ export interface SkillDiscoveryConfig {
   agentsHome?: string
   /** Watch the roots so a listing reflects added and deleted Skills without a restart. */
   watch: boolean
+}
+
+/** Bounds of the git commands that check and update user-installed Skills. */
+export interface SkillUpdatesConfig {
+  /** Milliseconds each git command may run before it is killed and the Skill reports `failed`. */
+  timeoutMs: number
+  /** Skills checked or updated at once. */
+  concurrency: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-capability-library -->

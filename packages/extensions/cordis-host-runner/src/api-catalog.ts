@@ -658,6 +658,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError `capability-library/invalid-name` or `capability-library/unknown-workspace` before any deletion.'],
       },
       {
+        signature: '@Remote(\'checkSkillUpdates\') async checkSkillUpdates(request: CapabilitySkillUpdatesRequest): Promise<CapabilitySkillUpdatesValue>',
+        description: 'Check user-installed Skills cloned from git for updates. A Skill qualifies when it is a removable Skill in `~/.dsh/skills` or `~/.agents/skills` whose directory is the top level of a git checkout on a branch that tracks a remote branch; for each clean one, `git ls-remote` asks the remote for that branch\'s commit. Up to `skillUpdates.concurrency` Skills are checked at once, and each git command gets `skillUpdates.timeoutMs`.',
+        parameters: [{ name: 'request', description: 'the Skill names; without them, every user-installed Skill.' }],
+        returns: 'one state per Skill in request order, or in listing order without names; a requested name discovery does not report is `not-updatable` with `not-user-installed`.',
+        throws: ['RemoteError `capability-library/invalid-name` before any git command.'],
+      },
+      {
+        signature: '@Remote(\'updateSkills\') async updateSkills(request: CapabilityUpdateSkillsRequest): Promise<CapabilityUpdateSkillsValue>',
+        description: 'Fast-forward user-installed Skills to their upstream branch. Each Skill is checked again first, and only a clean checkout with an update available is pulled with `--ff-only`, so local changes and local commits are never overwritten or merged. A Session that already loaded a Skill keeps the text it read.',
+        parameters: [{ name: 'request', description: 'the Skill names.' }],
+        returns: 'updated names in request order and the names left unchanged with their state.',
+        throws: ['RemoteError `capability-library/invalid-name` before any git command.'],
+      },
+      {
         signature: '@Remote(\'callCounts\') callCounts(request: CapabilityCallCountRequest): CapabilityCallCount[]',
         description: 'Sum recorded calls per item over the last days, counting today as one day. A call is one execution of the `skill` tool naming a Skill, or of a tool in an MCP server\'s `mcp__<serverName>__` namespace.',
         parameters: [{ name: 'request', description: 'the day count, when not the default.' }],
@@ -8855,8 +8869,40 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CapabilityRemoveSkillsValue {\n    readonly removed: readonly string[];\n    readonly failures: readonly CapabilityRemoveFailure[];\n}',
   },
   {
+    name: 'CapabilitySkillNotUpdatableReason',
+    declaration: 'export type CapabilitySkillNotUpdatableReason = \'not-user-installed\' | \'not-checkout\' | \'detached\' | \'no-upstream\';',
+  },
+  {
+    name: 'CapabilitySkillUpdate',
+    declaration: 'export type CapabilitySkillUpdate = {\n    readonly name: string;\n} & CapabilitySkillUpdateState;',
+  },
+  {
+    name: 'CapabilitySkillUpdatesRequest',
+    declaration: 'export interface CapabilitySkillUpdatesRequest {\n    readonly names?: readonly string[];\n}',
+  },
+  {
+    name: 'CapabilitySkillUpdateState',
+    declaration: 'export type CapabilitySkillUpdateState = {\n    readonly state: \'up-to-date\';\n} | {\n    readonly state: \'update-available\';\n} | {\n    readonly state: \'local-changes\';\n} | {\n    readonly state: \'not-updatable\';\n    readonly reason: CapabilitySkillNotUpdatableReason;\n} | {\n    readonly state: \'failed\';\n    readonly message: string;\n};',
+  },
+  {
+    name: 'CapabilitySkillUpdatesValue',
+    declaration: 'export interface CapabilitySkillUpdatesValue {\n    readonly skills: readonly CapabilitySkillUpdate[];\n}',
+  },
+  {
     name: 'CapabilitySource',
     declaration: 'export type CapabilitySource = {\n    readonly kind: \'git\';\n    readonly root: string;\n    readonly url?: string;\n} | {\n    readonly kind: \'npm\';\n    readonly package: string;\n} | {\n    readonly kind: \'url\';\n    readonly url: string;\n} | {\n    readonly kind: \'command\';\n    readonly command: string;\n} | {\n    readonly kind: \'directory\';\n    readonly path: string;\n} | {\n    readonly kind: \'provider\';\n    readonly provider: string;\n} | {\n    readonly kind: \'unknown\';\n};',
+  },
+  {
+    name: 'CapabilityUpdateFailure',
+    declaration: 'export type CapabilityUpdateFailure = {\n    readonly name: string;\n    readonly state: \'missing\';\n} | ({\n    readonly name: string;\n} & Exclude<CapabilitySkillUpdateState, {\n    readonly state: \'update-available\';\n}>);',
+  },
+  {
+    name: 'CapabilityUpdateSkillsRequest',
+    declaration: 'export interface CapabilityUpdateSkillsRequest {\n    readonly names: readonly string[];\n}',
+  },
+  {
+    name: 'CapabilityUpdateSkillsValue',
+    declaration: 'export interface CapabilityUpdateSkillsValue {\n    readonly updated: readonly string[];\n    readonly failures: readonly CapabilityUpdateFailure[];\n}',
   },
   {
     name: 'ChangeRequestActivity',
