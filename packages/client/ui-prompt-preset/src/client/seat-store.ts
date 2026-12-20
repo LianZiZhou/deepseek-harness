@@ -1,9 +1,10 @@
 /**
  * The per-session switcher's model.
  *
- * Unlike the agent-preset seat there is nothing to stage: a prompt preset may
- * change at any point in a task, so the control writes straight through and the
- * session's own projection reports the result.
+ * Unlike the agent-preset seat there is nothing to stage: the templates a task
+ * runs may change at any point, so each toggle writes straight through as a
+ * hand-made toggle of that task only, and the session's own projection reports
+ * the resulting stack.
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
@@ -11,6 +12,7 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { PromptTemplateToggleState } from '@deepseek-ai/dsh-prompt-presets/types'
 
 /** One option the switcher offers. */
 export interface PresetOption {
@@ -20,6 +22,8 @@ export interface PresetOption {
   name: string
   /** The preset's own one-sentence summary, shown under its name. */
   description?: string
+  /** Whether the template can apply; a disabled one can only be turned off. */
+  enabled: boolean
 }
 
 /** Everything the switcher renders. */
@@ -115,6 +119,7 @@ export class PromptPresetSeatController {
         id: row.promptPreset,
         name: row.name,
         ...row.description === undefined || row.description === '' ? {} : { description: row.description },
+        enabled: row.enabled,
       })),
     })
   }
@@ -125,10 +130,33 @@ export class PromptPresetSeatController {
    * @returns when the write has settled.
    */
   async select(id: string): Promise<void> {
+    await this.write(sessionId => this.ctx.remote.promptPresets.select(sessionId, id === '' ? null : id))
+  }
+
+  /**
+   * Turn one template on or off in this session only, or hand it back to the model.
+   * @param id - the template.
+   * @param state - `on`, `off`, or `auto`.
+   * @returns when the write has settled.
+   */
+  async toggle(id: string, state: PromptTemplateToggleState): Promise<void> {
+    await this.write(sessionId => this.ctx.remote.promptPresets.toggle(sessionId, id, state))
+  }
+
+  /**
+   * Drop every hand-made toggle of this session, so its model alone decides.
+   * @returns when the write has settled.
+   */
+  async reset(): Promise<void> {
+    await this.write(sessionId => this.ctx.remote.promptPresets.resetToggles(sessionId))
+  }
+
+  /** Run one write against the bound session, one at a time, keeping its refusal. */
+  private async write(call: (sessionId: SessionId) => Promise<{ ok: true } | { ok: false; error: { message: string } }>): Promise<void> {
     const sessionId = this.sessionId()
     if (sessionId === undefined || this.store.getSnapshot().switching) return
     this.set({ switching: true, error: null })
-    const result = await this.ctx.remote.promptPresets.select(sessionId, id === '' ? null : id)
+    const result = await call(sessionId)
     this.set({ switching: false, ...result.ok ? {} : { error: result.error.message } })
   }
 

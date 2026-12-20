@@ -106,3 +106,17 @@
   color: var(--dsw-alias-label-caption);
   white-space: normal;
 }
+
+.itemHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+/* The task's own toggle on a row: quieter than the name, never a second action. */
+.itemMark {
+  flex: none;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}

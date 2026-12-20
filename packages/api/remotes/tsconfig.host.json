@@ -48,6 +48,9 @@
       "path": "../../preset/prompt-presets"
     },
     {
+      "path": "../../llm/model-catalog-models-dev"
+    },
+    {
       "path": "../../extensions/cordis-host-runner"
     },
     {

@@ -56,7 +56,7 @@ Web 与 Desktop bundle（`dsh-web-app`）以 `model-catalog` 行挂载本服务�
 | `lookup(route)` | 包含 `ModelCatalogEntry` 与 `matchedBy` 的 `ModelCatalogMatch`，或 `null` |
 | `refresh()` | `ModelCatalogRefreshResult`：`updated` 或 `not-modified`，以及之后的状态；刷新进行中时的调用会加入该次刷新 |
 
-`enabled` 为 `false` 时 `refresh` 以 `model-catalog/refresh-disabled` 拒绝；网络失败、超时、200 与 304 以外的状态或响应体超过 `maxBytes` 时为 `model-catalog/fetch-failed`；响应体不是 JSON、不是提供方映射或没有任何带规范 id 的模型时为 `model-catalog/invalid-document`。任何失败都不改变当前提供的内容。`model-catalog/updated` 事件在当前内容被一次下载或另一进程存储的更新副本替换后携带新状态；`not-modified` 确认不发出事件。
+`enabled` 为 `false` 时 `refresh` 以 `model-catalog/refresh-disabled` 拒绝；网络失败、超时、200 与 304 以外的状态或响应体超过 `maxBytes` 时为 `model-catalog/fetch-failed`；响应体不是 JSON、不是提供方映射或没有任何带规范 id 的模型时为 `model-catalog/invalid-document`。任何失败都不改变当前提供的内容。`model-catalog/updated` 事件在当前内容被一次下载或另一进程存储的更新副本替换后携带新状态；`not-modified` 确认不发出事件。Web 应用会把它转发给浏览器，浏览器通过 `ctx.remote.$on('model-catalog/updated')` 接收。
 
 ### 条目与层级
 
@@ -105,7 +105,6 @@ Web 与 Desktop bundle（`dsh-web-app`）以 `model-catalog` 行挂载本服务�
 
 - **层级只含规范模型** —— 没有 models.dev 规范 id 的模型可通过 `lookup` 解析，但不出现在 `hierarchy` 的任何厂商下。
 - **版本为启发式解析** —— 名称或 id 中没有数字，或第一个数字不是版本时，`version` 缺失或错误；models.dev 不记录版本字段。
-- **没有浏览器事件** —— `model-catalog/updated` 是 Host 事件；浏览器客户端需再次读取 `status()` 才能观察到刷新。
 - **失败后等待一个间隔重试** —— 启动时失败的定时刷新（例如离线）要过一个 `refreshIntervalMs` 才会再次尝试，除非调用 `refresh`。
 
 <a id="dev-note"></a>

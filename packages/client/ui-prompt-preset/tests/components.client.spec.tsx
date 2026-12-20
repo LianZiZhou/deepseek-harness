@@ -8,7 +8,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { PromptRule } from '@deepseek-ai/dsh-prompt-presets/types'
+import type { PromptRule, PromptTemplateSelector } from '@deepseek-ai/dsh-prompt-presets/types'
+import type { CanonicalModelId, ModelCatalogEntry } from '@deepseek-ai/dsh-api-remotes/client'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { PromptPresetSeat } from '../src/client/PromptPresetSeat.tsx'
 import type { PromptPresetSeatProps } from '../src/client/PromptPresetSeat.tsx'
@@ -16,7 +17,7 @@ import { PromptPresetSection } from '../src/client/PromptPresetSection.tsx'
 import type { PromptPresetSectionProps } from '../src/client/PromptPresetSection.tsx'
 import { PromptPresetPreview } from '../src/client/PromptPreview.tsx'
 import { TextArea } from '../src/client/TextArea.tsx'
-import type { ModelCatalogState, PromptPresetSeatState, PromptPresetSectionState } from '../src/client/index.ts'
+import type { ModelCatalogState, ModelsDevState, PromptPresetSeatState, PromptPresetSectionState } from '../src/client/index.ts'
 import { mintRuleKey } from '../src/client/preset-model.ts'
 import { en } from '../src/client/locales.ts'
 
@@ -37,7 +38,7 @@ function translate(key: keyof typeof en, params?: Record<string, unknown>): stri
 
 const SEAT_READY: PromptPresetSeatState = {
   status: 'ready',
-  options: [{ id: 'shout', name: 'Shout' }, { id: 'terse', name: 'Terse' }],
+  options: [{ id: 'shout', name: 'Shout', enabled: true }, { id: 'terse', name: 'Terse', enabled: true }],
   switching: false,
   error: null,
 }
@@ -62,6 +63,8 @@ const SECTION_READY: PromptPresetSectionState = {
   ],
   defaultId: 'shipped',
   busy: false,
+  revision: 1,
+  previewScope: 'stack',
   selectedId: null,
   draft: null,
   saving: false,
@@ -78,6 +81,7 @@ const SECTION_READY: PromptPresetSectionState = {
     prompt: 'identity',
     baselinePrompt: 'identity',
     warnings: [],
+    templates: ['shout'],
   },
 }
 
@@ -90,6 +94,8 @@ function draftOf(...rules: PromptPresetSectionState['rows'][number]['rules']): P
     rules: rules.map(rule => ({ key: mintRuleKey(), rule })),
     autoModels: '',
     autoScopes: ['main', 'subagent'],
+    exclusive: false,
+    match: [],
     revision: undefined,
     dirty: true,
   }
@@ -98,6 +104,8 @@ function draftOf(...rules: PromptPresetSectionState['rows'][number]['rules']): P
 function renderSeat(state: Partial<PromptPresetSeatState> = {}, overrides: Partial<PromptPresetSeatProps> = {}) {
   const store = createSnapshotStore<PromptPresetSeatState>({ ...SEAT_READY, ...state })
   const select = vi.fn(() => Promise.resolve())
+  const toggle = vi.fn(() => Promise.resolve())
+  const reset = vi.fn(() => Promise.resolve())
   const props = {
     sessionId: SESSION,
     useSessions: <Selected,>(selector: (value: never) => Selected): Selected =>
@@ -105,13 +113,15 @@ function renderSeat(state: Partial<PromptPresetSeatState> = {}, overrides: Parti
     usePromptPresetSeat: bindSnapshotSelector(store),
     load: () => Promise.resolve(),
     select,
+    toggle,
+    reset,
     clearError: vi.fn(),
     variant: 'hero',
     t: translate,
     ...overrides,
   } as PromptPresetSeatProps
   render(<PromptPresetSeat {...props} />)
-  return { select, props }
+  return { select, toggle, reset, props }
 }
 
 const CATALOG_READY: ModelCatalogState = {
@@ -123,13 +133,55 @@ const CATALOG_READY: ModelCatalogState = {
   ],
 }
 
+const ENTRY = (id: string, name: string, family: string, version: string): ModelCatalogEntry => ({
+  canonicalId: `anthropic/${id}` as CanonicalModelId, vendor: 'anthropic', id, name, family,
+  familyPath: family.split('-').map((_, i, parts) => parts.slice(0, i + 1).join('-')), version,
+})
+
+const MODELS_DEV_READY: ModelsDevState = {
+  status: 'ready',
+  hierarchy: {
+    retrievedAt: '2026-12-01T00:00:00.000Z',
+    vendors: [{
+      vendor: 'anthropic',
+      models: [],
+      families: [{
+        family: 'claude',
+        versions: [],
+        families: [
+          {
+            family: 'claude-haiku',
+            families: [],
+            versions: [{ version: '4.5', models: [ENTRY('claude-haiku-4-5', 'Claude Haiku 4.5', 'claude-haiku', '4.5')] }],
+          },
+          {
+            family: 'claude-sonnet',
+            families: [],
+            versions: [{ version: '5.5', models: [ENTRY('claude-sonnet-5-5', 'Claude Sonnet 5.5', 'claude-sonnet', '5.5')] }],
+          },
+        ],
+      }],
+    }],
+  },
+  catalog: {
+    source: 'bundled', url: 'https://models.dev/api.json', retrievedAt: '2026-12-01T00:00:00.000Z',
+    checkedAt: '2026-12-01T00:00:00.000Z', modelCount: 2, networkEnabled: true, refreshing: false,
+  },
+  refreshing: false,
+  failure: null,
+  refreshed: null,
+}
+
 function renderSection(
   state: Partial<PromptPresetSectionState> = {},
   overrides: Record<string, unknown> = {},
   catalog: Partial<ModelCatalogState> = {},
+  modelsDev: Partial<ModelsDevState> = {},
 ) {
   const store = createSnapshotStore<PromptPresetSectionState>({ ...SECTION_READY, ...state })
   const catalogStore = createSnapshotStore<ModelCatalogState>({ ...CATALOG_READY, ...catalog })
+  const modelsDevStore = createSnapshotStore<ModelsDevState>({ ...MODELS_DEV_READY, ...modelsDev })
+  const localeStore = createSnapshotStore({ active: 'en' })
   const actions = {
     load: () => Promise.resolve(),
     select: vi.fn(),
@@ -146,6 +198,16 @@ function renderSection(
     setAutoScope: vi.fn(),
     ensureModelCatalog: vi.fn(),
     refreshModelCatalog: vi.fn(),
+    ensureModelsDev: vi.fn(),
+    refreshModelsDev: vi.fn(),
+    setEnabled: vi.fn(() => Promise.resolve()),
+    move: vi.fn(() => Promise.resolve()),
+    setExclusive: vi.fn(),
+    setMatch: vi.fn((match: PromptTemplateSelector[]) => {
+      const current = store.getSnapshot()
+      store.set({ ...current, draft: { ...current.draft!, match } })
+    }),
+    setPreviewScope: vi.fn(),
     addRule: vi.fn(),
     removeRule: vi.fn(),
     moveRule: vi.fn(),
@@ -169,6 +231,8 @@ function renderSection(
     close: vi.fn(),
     usePromptPresetSection: bindSnapshotSelector(store),
     usePromptPresetModelCatalog: bindSnapshotSelector(catalogStore),
+    usePromptPresetModelsDev: bindSnapshotSelector(modelsDevStore),
+    useLocale: bindSnapshotSelector(localeStore),
     t: translate,
     ...actions,
   } as PromptPresetSectionProps
@@ -177,13 +241,40 @@ function renderSection(
 }
 
 describe('the task switcher', () => {
-  it('names the preset the task runs, and offers the stored ones', () => {
-    const { select } = renderSeat()
+  it('names the preset the task runs, and toggles a stored one on for this task', () => {
+    const { toggle } = renderSeat()
     fireEvent.click(screen.getByRole('button', { name: SEAT_NAME }))
     expect(screen.getByText('Terse')).toBeTruthy()
 
     fireEvent.click(screen.getByText('Terse'))
-    expect(select).toHaveBeenCalledWith('terse')
+    expect(toggle).toHaveBeenCalledWith('terse', 'on')
+  })
+
+  it('shows the whole stack the task runs and turns a running preset off for this task', () => {
+    const { toggle, reset, select } = renderSeat({}, {
+      useSessions: <Selected,>(selector: (value: never) => Selected): Selected => selector({
+        byId: { [SESSION]: { projectionValues: { promptTemplates: { active: ['shout', 'terse'], manual: { on: ['terse'], off: [], only: false } } } } },
+      } as never),
+    })
+    const chip = screen.getByRole('button', { name: `${en['seat.label']}: Shout, Terse` })
+    expect(chip.textContent).toContain(translate('seat.stack', { first: 'Shout', more: '1' }))
+    fireEvent.click(chip)
+    expect(screen.getByText(en['seat.markOn'])).toBeTruthy()
+    fireEvent.click(screen.getByText('Shout'))
+    expect(toggle).toHaveBeenCalledWith('shout', 'off')
+    fireEvent.click(screen.getByText(en['seat.reset']))
+    expect(reset).toHaveBeenCalledOnce()
+    fireEvent.click(chip)
+    fireEvent.click(screen.getByText(en['seat.none']))
+    expect(select).toHaveBeenCalledWith('')
+  })
+
+  it('offers no reset without hand-made toggles, and no way to turn a disabled preset on', () => {
+    renderSeat({ options: [{ id: 'shout', name: 'Shout', enabled: true }, { id: 'off', name: 'Retired', enabled: false }] })
+    fireEvent.click(screen.getByRole('button', { name: SEAT_NAME }))
+    expect(screen.getByText(en['seat.reset']).closest('button')?.disabled).toBe(true)
+    expect(screen.getByText('Retired').closest('button')?.disabled).toBe(true)
+    expect(screen.getByText(en['seat.markDisabled'])).toBeTruthy()
   })
 
   it('says a change applies from the next turn', () => {
@@ -231,7 +322,7 @@ describe('the task switcher', () => {
   })
 
   it('names each preset over its summary, and says what no preset means', () => {
-    renderSeat({ options: [{ id: 'shout', name: 'Shout', description: 'Loud answers.' }, { id: 'terse', name: 'Terse' }] })
+    renderSeat({ options: [{ id: 'shout', name: 'Shout', description: 'Loud answers.', enabled: true }, { id: 'terse', name: 'Terse', enabled: true }] })
     fireEvent.click(screen.getByRole('button', { name: SEAT_NAME }))
     expect(screen.getByText('Loud answers.')).toBeTruthy()
     expect(screen.getByText(en.noDescription)).toBeTruthy()
@@ -433,6 +524,10 @@ describe('the preview pane', () => {
   it('asks for a task when none is open', () => {
     render(
       <PromptPresetPreview
+        scope="stack"
+        onScope={vi.fn()}
+        draftId="shout"
+        names={{}}
         preview={SECTION_READY.preview}
         hasSession={false}
         onRefresh={vi.fn()}
@@ -445,6 +540,10 @@ describe('the preview pane', () => {
   it('marks what the rules added, changed, and removed', () => {
     render(
       <PromptPresetPreview
+        scope="stack"
+        onScope={vi.fn()}
+        draftId="shout"
+        names={{}}
         preview={{
           ...SECTION_READY.preview,
           baseline: [
@@ -470,6 +569,10 @@ describe('the preview pane', () => {
     const onRefresh = vi.fn()
     render(
       <PromptPresetPreview
+        scope="stack"
+        onScope={vi.fn()}
+        draftId="shout"
+        names={{}}
         preview={{ ...SECTION_READY.preview, prompt: 'FINAL PROMPT' }}
         hasSession
         onRefresh={onRefresh}
@@ -487,6 +590,10 @@ describe('the preview pane', () => {
   it('words every warning the Host sent, and prints an unrecognized one verbatim', () => {
     render(
       <PromptPresetPreview
+        scope="stack"
+        onScope={vi.fn()}
+        draftId="shout"
+        names={{}}
         preview={{
           ...SECTION_READY.preview,
           status: 'loading',
@@ -510,6 +617,10 @@ describe('the preview pane', () => {
   it('reports a failed preview', () => {
     render(
       <PromptPresetPreview
+        scope="stack"
+        onScope={vi.fn()}
+        draftId="shout"
+        names={{}}
         preview={{ ...SECTION_READY.preview, status: 'error', error: 'boom' }}
         hasSession
         onRefresh={vi.fn()}
@@ -715,6 +826,10 @@ describe('closing menus and dialogs', () => {
   it('marks a protected section and locates a warning with no rule of its own', () => {
     render(
       <PromptPresetPreview
+        scope="stack"
+        onScope={vi.fn()}
+        draftId="shout"
+        names={{}}
         preview={{
           ...SECTION_READY.preview,
           sections: [{ name: 'tools:ptc-only', text: 'ptc', protectedSection: true }],
@@ -740,6 +855,10 @@ describe('reporting what is wrong', () => {
   it('reports a failed preview even when the Host named no reason', () => {
     render(
       <PromptPresetPreview
+        scope="stack"
+        onScope={vi.fn()}
+        draftId="shout"
+        names={{}}
         preview={{ ...SECTION_READY.preview, status: 'error', error: null }}
         hasSession
         onRefresh={vi.fn()}
@@ -945,11 +1064,11 @@ describe('picking sections', () => {
 })
 
 describe('automatic selection in the editor', () => {
-  it('tags an automatically selected preset on its card', () => {
+  it('lists an automatically selected preset\'s patterns on its card', () => {
     renderSection({
       rows: [{ ...SECTION_READY.rows[1]!, autoSelect: { models: ['deepseek-*'], scopes: ['main'] } }],
     })
-    expect(screen.getByText(en.autoTag)).toBeTruthy()
+    expect(screen.getByText(translate('match.mainOnly', { selector: 'deepseek-*' }))).toBeTruthy()
   })
 
   it('edits patterns and offers one checkbox per agent scope', () => {
@@ -957,8 +1076,9 @@ describe('automatic selection in the editor', () => {
     fireEvent.change(screen.getByRole('textbox', { name: en['autoSelect.models'] }), { target: { value: 'deepseek-*' } })
     expect(actions.setAutoModels).toHaveBeenCalledWith('deepseek-*')
 
-    const main = screen.getByRole('checkbox', { name: en['autoSelect.main'] }) as HTMLInputElement
-    const subagent = screen.getByRole('checkbox', { name: en['autoSelect.subagent'] }) as HTMLInputElement
+    const auto = within(screen.getByRole('group', { name: en['autoSelect.heading'] }))
+    const main = auto.getByRole('checkbox', { name: en['autoSelect.main'] }) as HTMLInputElement
+    const subagent = auto.getByRole('checkbox', { name: en['autoSelect.subagent'] }) as HTMLInputElement
     expect([main.checked, subagent.checked]).toEqual([true, false])
     fireEvent.click(subagent)
     expect(actions.setAutoScope).toHaveBeenCalledWith('subagent', true)
@@ -1007,5 +1127,184 @@ describe('automatic selection in the editor', () => {
     renderSection({ selectedId: 'shout', draft: { ...draftOf()!, autoModels: 'deepseek-*', autoScopes: [] } })
     expect(screen.getByText(en['autoSelect.error.scopeRequired'])).toBeTruthy()
     expect(screen.getByRole<HTMLButtonElement>('button', { name: en.save }).disabled).toBe(true)
+  })
+})
+
+describe('ordering and switching presets on the page', () => {
+  it('switches a preset off for every task from its card', () => {
+    const actions = renderSection()
+    fireEvent.click(screen.getByRole('switch', { name: translate('card.enabled', { name: 'Shout' }) }))
+    expect(actions.setEnabled).toHaveBeenCalledWith('shout', false)
+  })
+
+  it('marks a switched-off and an exclusive preset', () => {
+    renderSection({ rows: [{ ...SECTION_READY.rows[1]!, enabled: false, exclusive: true }] })
+    expect(screen.getByText(en['card.disabled'])).toBeTruthy()
+    expect(screen.getByText(en['card.exclusive'])).toBeTruthy()
+  })
+
+  it('moves a preset with the arrow keys on its handle', () => {
+    const actions = renderSection()
+    const grip = screen.getByRole('button', { name: translate('card.reorder', { name: 'Shout' }) })
+    fireEvent.keyDown(grip, { key: 'ArrowUp' })
+    expect(actions.move).toHaveBeenCalledWith('shout', 0)
+    fireEvent.keyDown(grip, { key: 'Enter' })
+    expect(actions.move).toHaveBeenCalledOnce()
+  })
+
+  it('drops a dragged preset behind the card under the pointer', () => {
+    const actions = renderSection()
+    const cards = screen.getAllByRole('listitem').filter(item => item.querySelector('[draggable]') !== null)
+    const [first, second] = cards
+    const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: '', dropEffect: '' }
+    fireEvent.dragStart(first!.querySelector('[draggable]')!, { dataTransfer })
+    // jsdom lays nothing out, so the pointer is on the lower half of every card.
+    fireEvent.dragOver(second!, { dataTransfer })
+    expect(second!.getAttribute('data-drop-target')).toBe('after')
+    fireEvent.drop(second!, { dataTransfer })
+    expect(actions.move).toHaveBeenCalledWith('shipped', 1)
+    expect(second!.getAttribute('data-drop-target')).toBeNull()
+  })
+
+  it('offers no reordering on a read-only roster or while its editor is open', () => {
+    renderSection({ writable: false })
+    expect(screen.queryByRole('button', { name: translate('card.reorder', { name: 'Shout' }) })).toBeNull()
+    cleanup()
+    renderSection({ selectedId: 'shout', draft: draftOf() })
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: translate('card.reorder', { name: 'Shout' }) }).disabled).toBe(true)
+  })
+
+  it('summarizes a preset\'s model selectors as chips, folding the rest into a count', () => {
+    renderSection({
+      rows: [{
+        ...SECTION_READY.rows[1]!,
+        match: [{ family: 'claude' }, { family: 'claude-haiku' }, { family: 'claude', version: '5.5' }, { vendor: 'openai' }, { model: 'gpt-*' }],
+      }],
+    })
+    expect(screen.getByText('Claude')).toBeTruthy()
+    expect(screen.getByText('Claude Haiku')).toBeTruthy()
+    expect(screen.getByText(`Claude ${translate('match.version', { version: '5.5' })}`)).toBeTruthy()
+    expect(screen.getByText(translate('match.more', { count: '1' }))).toBeTruthy()
+  })
+
+  it('makes the open preset exclusive', () => {
+    const actions = renderSection({ selectedId: 'shout', draft: draftOf() })
+    fireEvent.click(screen.getByRole('checkbox', { name: en['editor.exclusive'] }))
+    expect(actions.setExclusive).toHaveBeenCalledWith(true)
+  })
+})
+
+describe('the model selectors in the editor', () => {
+  const open = (match: PromptTemplateSelector[] = [], modelsDev: Partial<ModelsDevState> = {}) => {
+    const actions = renderSection({ selectedId: 'shout', draft: { ...draftOf()!, match } }, {}, {}, modelsDev)
+    return actions
+  }
+  const browse = () => { fireEvent.click(screen.getByRole('button', { name: en['match.browse'] })) }
+  const tree = () => within(screen.getByRole('list', { name: en['match.tree'] }))
+
+  it('reads the catalog when the tree opens and shows where it came from', () => {
+    const actions = open()
+    browse()
+    expect(actions.ensureModelsDev).toHaveBeenCalled()
+    expect(screen.getByRole('status').textContent).toContain('2')
+    fireEvent.click(screen.getByRole('button', { name: en['match.refresh'] }))
+    expect(actions.refreshModelsDev).toHaveBeenCalledOnce()
+  })
+
+  it('picks a family, which covers its sub-families and every model below it', () => {
+    const actions = open()
+    browse()
+    fireEvent.click(tree().getByRole('button', { name: translate('match.expand', { name: 'anthropic' }) }))
+    fireEvent.click(tree().getByRole('checkbox', { name: 'Claude' }))
+    expect(actions.setMatch).toHaveBeenLastCalledWith([{ family: 'claude' }])
+
+    fireEvent.click(tree().getByRole('button', { name: translate('match.expand', { name: 'Claude' }) }))
+    const haiku = tree().getByRole('checkbox', { name: 'Claude Haiku' }) as HTMLInputElement
+    expect([haiku.checked, haiku.disabled]).toEqual([true, true])
+    expect(screen.getByRole('list', { name: en['match.selected'] }).textContent).toContain('Claude')
+  })
+
+  it('picks a version and a single model, and unpicks with a second click', () => {
+    const actions = open([{ family: 'claude-sonnet', version: '5.5' }])
+    browse()
+    fireEvent.click(tree().getByRole('button', { name: translate('match.expand', { name: 'anthropic' }) }))
+    fireEvent.click(tree().getByRole('button', { name: translate('match.expand', { name: 'Claude' }) }))
+    fireEvent.click(tree().getByRole('button', { name: translate('match.expand', { name: 'Claude Haiku' }) }))
+    fireEvent.click(tree().getByRole('checkbox', { name: translate('match.version', { version: '4.5' }) }))
+    expect(actions.setMatch).toHaveBeenLastCalledWith([{ family: 'claude-sonnet', version: '5.5' }, { family: 'claude-haiku', version: '4.5' }])
+    fireEvent.click(tree().getByRole('checkbox', { name: translate('match.version', { version: '4.5' }) }))
+    expect(actions.setMatch).toHaveBeenLastCalledWith([{ family: 'claude-sonnet', version: '5.5' }])
+  })
+
+  it('narrows the tree to a search and unfolds the branches that hold hits', () => {
+    open()
+    browse()
+    fireEvent.change(screen.getByRole('textbox', { name: en['match.search'] }), { target: { value: 'haiku' } })
+    expect(tree().getByRole('checkbox', { name: 'Claude Haiku 4.5' })).toBeTruthy()
+    expect(tree().queryByRole('checkbox', { name: 'Claude Sonnet 5.5' })).toBeNull()
+    fireEvent.change(screen.getByRole('textbox', { name: en['match.search'] }), { target: { value: 'nothing-like-this' } })
+    expect(screen.getByText(en['match.noResults'])).toBeTruthy()
+  })
+
+  it('says when the deployment has no catalog, and shows a refused refresh', () => {
+    open([], { status: 'unavailable', hierarchy: null, catalog: null, failure: 'refresh is disabled' })
+    browse()
+    expect(screen.getByText(en['match.catalogUnavailable'])).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe(translate('match.catalogFailed', { message: 'refresh is disabled' }))
+  })
+
+  it('adds a version range by hand and refuses one that is not a requirement', () => {
+    const actions = open()
+    fireEvent.click(screen.getByRole('button', { name: en['match.custom'] }))
+    fireEvent.change(screen.getByRole('textbox', { name: en['match.field.family'] }), { target: { value: 'claude' } })
+    fireEvent.change(screen.getByRole('textbox', { name: en['match.field.version'] }), { target: { value: 'latest' } })
+    expect(screen.getByText(en['match.error.version'])).toBeTruthy()
+    fireEvent.change(screen.getByRole('textbox', { name: en['match.field.version'] }), { target: { value: '>=5 <6' } })
+    fireEvent.click(screen.getByRole('button', { name: en['match.add'] }))
+    expect(actions.setMatch).toHaveBeenLastCalledWith([{ family: 'claude', version: '>=5 <6' }])
+    expect(screen.getByText(`Claude ${translate('match.versionRange', { range: '>=5 <6' })}`)).toBeTruthy()
+  })
+
+  it('removes a chosen selector and narrows every selector to one agent kind', () => {
+    const actions = open([{ family: 'claude' }, { vendor: 'openai' }])
+    const scopes = within(screen.getByRole('group', { name: en['match.heading'] }))
+    fireEvent.click(scopes.getByRole('checkbox', { name: en['autoSelect.subagent'] }))
+    expect(actions.setMatch).toHaveBeenLastCalledWith([{ family: 'claude', scopes: ['main'] }, { vendor: 'openai', scopes: ['main'] }])
+    // The last checked kind cannot be unchecked: no kind would read as every agent.
+    expect(scopes.getByRole<HTMLInputElement>('checkbox', { name: en['autoSelect.main'] }).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: translate('match.remove', { selector: translate('match.mainOnly', { selector: 'Claude' }) }) }))
+    expect(actions.setMatch).toHaveBeenLastCalledWith([{ vendor: 'openai', scopes: ['main'] }])
+  })
+})
+
+describe('the stack preview', () => {
+  it('names the preset that made each section and words other presets\' warnings with their name', () => {
+    renderSection({
+      selectedId: 'shout',
+      draft: draftOf({ kind: 'replace', text: 'ALL' }),
+      preview: {
+        ...SECTION_READY.preview,
+        templates: ['shipped', 'shout'],
+        sections: [{ name: 'harness:identity', text: 'identity' }, { name: 'shout:1', text: 'ALL', fromTemplate: 'shout', fromRule: 0 }],
+        warnings: [
+          { code: 'earlier-templates-replaced', rule: 0, template: 'shout' },
+          { code: 'no-match', rule: 1, template: 'shipped' },
+        ],
+      },
+    })
+    expect(screen.getByText(translate('preview.fromTemplate', { name: 'Shout' }))).toBeTruthy()
+    // The replace warning stands beside the rule that caused it.
+    const rule = screen.getByRole('listitem', { name: `1. ${en['rule.replace.name']}` })
+    expect(within(rule).getByText(en['rule.replacedEarlier'])).toBeTruthy()
+    expect(screen.getByText(translate('preview.inTemplate', {
+      template: 'Shipped', warning: translate('preview.warn.noMatch', { position: '2' }),
+    }))).toBeTruthy()
+  })
+
+  it('switches between the task\'s stack and the preset alone', () => {
+    const actions = renderSection({ selectedId: 'shout', draft: draftOf() })
+    fireEvent.click(screen.getByRole('button', { name: en['preview.alone'] }))
+    expect(actions.setPreviewScope).toHaveBeenCalledWith('alone')
+    expect(screen.getByRole('button', { name: en['preview.withStack'] }).getAttribute('aria-pressed')).toBe('true')
   })
 })

@@ -208,3 +208,19 @@
   line-height: 18px;
   color: var(--dsw-alias-state-error-primary);
 }
+
+/* A preview fact about this rule in its stack: the preview pane's warning treatment, beside the rule it names. */
+.warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.warningIcon {
+  flex: none;
+  margin-top: 2px;
+}

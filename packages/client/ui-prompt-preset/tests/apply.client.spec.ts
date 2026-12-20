@@ -75,14 +75,41 @@ async function bench() {
       calls.push(`select:${String(id)}`)
       return Promise.resolve({ ok: true as const, value: id })
     },
-    preview: () => {
-      calls.push('preview')
+    previewStack: (_session: unknown, stack: readonly { promptPreset: string }[] | null) => {
+      calls.push(`preview:${stack?.map(item => item.promptPreset).join('+') ?? 'null'}`)
       return Promise.resolve({
         ok: true as const,
         value: {
           sections: [], prompt: '', baselineSections: [], baselinePrompt: '', warnings: [],
         },
       })
+    },
+    toggle: (_session: unknown, id: string, state: string) => {
+      calls.push(`toggle:${id}:${state}`)
+      return Promise.resolve({ ok: true as const, value: { active: [], manual: null } })
+    },
+    resetToggles: () => {
+      calls.push('resetToggles')
+      return Promise.resolve({ ok: true as const, value: { active: [], manual: null } })
+    },
+    reorder: (ids: readonly string[]) => {
+      calls.push(`reorder:${ids.join(',')}`)
+      return Promise.resolve({ ok: true as const, value: undefined })
+    },
+  }
+  const status = {
+    source: 'bundled' as const, url: 'https://models.dev/api.json', retrievedAt: '2026-12-01T00:00:00.000Z',
+    checkedAt: '2026-12-01T00:00:00.000Z', modelCount: 0, networkEnabled: true, refreshing: false,
+  }
+  const modelCatalog = {
+    status: () => { calls.push('catalogStatus'); return Promise.resolve({ ok: true as const, value: status }) },
+    hierarchy: () => {
+      calls.push('catalogHierarchy')
+      return Promise.resolve({ ok: true as const, value: { vendors: [], retrievedAt: status.retrievedAt } })
+    },
+    refresh: () => {
+      calls.push('catalogRefresh')
+      return Promise.resolve({ ok: true as const, value: { outcome: 'not-modified' as const, status } })
     },
   }
   const models = {
@@ -97,7 +124,8 @@ async function bench() {
   const remote = new TestRemote(ctx, {})
   ctx.provide('remote.promptPresets', promptPresets as never)
   ctx.provide('remote.models', models as never)
-  Object.assign(remote, { promptPresets, models })
+  ctx.provide('remote.modelCatalog', modelCatalog as never)
+  Object.assign(remote, { promptPresets, models, modelCatalog })
   return { ctx, slots: ctx.get('slots') as SlotRegistry, calls, remote }
 }
 
@@ -132,7 +160,9 @@ async function bindingOf(parent: Context, id: string) {
 }
 
 /** A sessions double whose list can be moved and whose changes are pushed. */
-function sessionsDouble(ctx: Context, state: { byId: Record<string, { id: string; mainView?: boolean }> }) {
+type SessionRow = { id: string; mainView?: boolean; projectionValues?: { promptTemplates?: { active: string[]; manual: null } } }
+
+function sessionsDouble(ctx: Context, state: { byId: Record<string, SessionRow> }) {
   const listeners = new Set<() => void>()
   const bindings = new Map<string, { sessionId: SessionId; ctx: Context }>()
   return {
@@ -165,7 +195,7 @@ function sessionsDouble(ctx: Context, state: { byId: Record<string, { id: string
 }
 
 /** Mount the plugin with both slot declarations and a sessions double in place. */
-async function mounted(options: { byId?: Record<string, { id: string; mainView?: boolean }> } = {}) {
+async function mounted(options: { byId?: Record<string, SessionRow> } = {}) {
   const stage = await bench()
   const root = declareRoot(stage.slots)
   const conversation = declareConversation(stage.slots)
@@ -198,7 +228,7 @@ describe('the plugin halves', () => {
   })
 
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'sessions', 'locale', 'remote', 'remote.promptPresets', 'remote.models'])
+    expect(inject).toEqual(['slots', 'sessions', 'locale', 'remote', 'remote.promptPresets', 'remote.models', 'remote.modelCatalog'])
   })
 })
 
@@ -314,11 +344,11 @@ describe('the section face', () => {
     await section.load()
     section.select('shout')
     section.refreshPreview()
-    await vi.waitFor(() => { expect(open.calls).toContain('preview') })
+    await vi.waitFor(() => { expect(open.calls).toContain('preview:shout') })
   })
 
   it('follows whichever task the main view shows', async () => {
-    const state: Record<string, { id: string; mainView?: boolean }> = {}
+    const state: Record<string, SessionRow> = {}
     const { slots, sessions, calls } = await mounted({ byId: state })
     const section = sectionFace(slots)
     await section.load()
@@ -326,12 +356,48 @@ describe('the section face', () => {
     section.refreshPreview()
     await Promise.resolve()
     // No retained task yet, so the preview has nothing to assemble against.
-    expect(calls).not.toContain('preview')
+    expect(calls.some(call => call.startsWith('preview'))).toBe(false)
 
     state['task'] = { id: 'task', mainView: true }
     sessions.notify()
     section.refreshPreview()
-    await vi.waitFor(() => { expect(calls).toContain('preview') })
+    await vi.waitFor(() => { expect(calls).toContain('preview:shout') })
+  })
+
+  it('previews the draft over the templates the shown task runs, and again when that stack moves', async () => {
+    const state: Record<string, SessionRow> = {
+      task: { id: 'task', mainView: true, projectionValues: { promptTemplates: { active: [], manual: null } } },
+    }
+    const { slots, sessions, calls } = await mounted({ byId: state })
+    const section = sectionFace(slots)
+    section.beginCreate()
+    section.patchCreate({ id: 'terse' })
+    await section.confirmCreate()
+    await vi.waitFor(() => { expect(calls).toContain('preview:terse') })
+
+    state['task'] = { id: 'task', mainView: true, projectionValues: { promptTemplates: { active: ['shout'], manual: null } } }
+    sessions.notify()
+    await vi.waitFor(() => { expect(calls).toContain('preview:shout+terse') })
+
+    section.setPreviewScope('alone')
+    await vi.waitFor(() => { expect(calls.at(-1)).toBe('preview:terse') })
+  })
+
+  it('writes the global order, a preset switch, and stack fields through the section', async () => {
+    const { slots, calls } = await mounted()
+    const section = sectionFace(slots)
+    section.beginCreate()
+    section.patchCreate({ id: 'terse' })
+    await section.confirmCreate()
+    await section.move('terse', 0)
+    expect(calls).toContain('reorder:terse,shout')
+
+    await section.setEnabled('shout', false)
+    expect(calls).toContain('update:shout')
+
+    section.setExclusive(true)
+    section.setMatch([{ family: 'claude' }])
+    expect(section.hooks.promptPresetSection.getSnapshot().draft).toMatchObject({ exclusive: true, match: [{ family: 'claude' }] })
   })
 })
 
@@ -345,8 +411,12 @@ describe('the switcher face', () => {
     expect(seatFace(slots, 'task', 'conversation.hero.controls').variant).toBe('hero')
     await seat.load()
     await seat.select('shout')
+    await seat.toggle('shout', 'off')
+    await seat.reset()
     seat.clearError()
     expect(calls).toContain('select:shout')
+    expect(calls).toContain('toggle:shout:off')
+    expect(calls).toContain('resetToggles')
     // The same binding gets the same controller, so its roster is read once.
     expect(seatFace(slots, 'task').hooks.promptPresetSeat).toBe(seat.hooks.promptPresetSeat)
 
@@ -458,6 +528,28 @@ describe('roster refresh', () => {
 
     ctx.emit('connection/reset')
     expect(section.hooks.promptPresetModelCatalog.getSnapshot().status).toBe('idle')
+  })
+
+  it('reads models.dev on demand, refreshes it, re-reads it on a Host update, and forgets it on reconnect', async () => {
+    const { ctx, slots, calls, remote } = await mounted()
+    const section = sectionFace(slots)
+    remote.emit('model-catalog/updated', [])
+    expect(calls).toEqual([])
+
+    section.ensureModelsDev()
+    await vi.waitFor(() => { expect(section.hooks.promptPresetModelsDev.getSnapshot().status).toBe('ready') })
+    expect(calls).toEqual(['catalogStatus', 'catalogHierarchy'])
+
+    section.refreshModelsDev()
+    await vi.waitFor(() => { expect(section.hooks.promptPresetModelsDev.getSnapshot().refreshed).toBe('not-modified') })
+    expect(calls).toContain('catalogRefresh')
+
+    calls.length = 0
+    remote.emit('model-catalog/updated', [])
+    await vi.waitFor(() => { expect(calls).toEqual(['catalogStatus', 'catalogHierarchy']) })
+
+    ctx.emit('connection/reset')
+    expect(section.hooks.promptPresetModelsDev.getSnapshot().status).toBe('idle')
   })
 
   it('re-reads a bound switcher after the section writes the roster', async () => {

@@ -56,7 +56,7 @@ With `enabled: true`, the Host sends an HTTPS `GET` to the configured URL at sta
 | `lookup(route)` | `ModelCatalogMatch` with the `ModelCatalogEntry` and `matchedBy`, or `null` |
 | `refresh()` | `ModelCatalogRefreshResult`: `updated` or `not-modified` with the status after it; a call during a refresh joins it |
 
-`refresh` rejects with `model-catalog/refresh-disabled` when `enabled` is `false`, `model-catalog/fetch-failed` for a network failure, timeout, status other than 200 or 304, or a body above `maxBytes`, and `model-catalog/invalid-document` for a body that is not JSON, not a provider map, or lists no model with a canonical id. Every failure leaves the served content unchanged. The `model-catalog/updated` event carries the status after the served content is replaced by a download or by a newer copy another process stored; a `not-modified` confirmation emits nothing.
+`refresh` rejects with `model-catalog/refresh-disabled` when `enabled` is `false`, `model-catalog/fetch-failed` for a network failure, timeout, status other than 200 or 304, or a body above `maxBytes`, and `model-catalog/invalid-document` for a body that is not JSON, not a provider map, or lists no model with a canonical id. Every failure leaves the served content unchanged. The `model-catalog/updated` event carries the status after the served content is replaced by a download or by a newer copy another process stored; a `not-modified` confirmation emits nothing. The Web application forwards it to browsers, where `ctx.remote.$on('model-catalog/updated')` receives it.
 
 ### Entries and the hierarchy
 
@@ -105,7 +105,6 @@ No direct invalidation: the package contributes no request tokens. A consumer th
 
 - **Canonical-only hierarchy** — models without a models.dev canonical id resolve through `lookup` but appear in no vendor of `hierarchy`.
 - **Heuristic versions** — a name or id without a number, or one whose first number is not its version, yields no or a wrong `version`; models.dev records no version field.
-- **No browser event** — `model-catalog/updated` is a Host event; browser clients read `status()` again to observe a refresh.
 - **Failure retry waits one interval** — a scheduled refresh that fails at startup, such as when offline, is next attempted one `refreshIntervalMs` later unless `refresh` is called.
 
 <a id="dev-note"></a>

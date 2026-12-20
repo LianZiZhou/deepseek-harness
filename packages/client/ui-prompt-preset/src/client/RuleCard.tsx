@@ -28,6 +28,8 @@ export interface RuleCardProps {
   shadowed: boolean
   /** The first save blocker, when it belongs to this card. */
   stackBlocker?: Blocker | undefined
+  /** A localized preview warning about this rule's effect on the stack it applies in. */
+  stackWarning?: string | undefined
   /** Whether a save is in flight. */
   disabled: boolean
   /** Section names the current preview offers. */
@@ -52,7 +54,7 @@ export interface RuleCardProps {
  * @returns the card.
  */
 export function RuleCard({
-  entry, position, total, shadowed, disabled, sectionNames, protectedSections, stackBlocker,
+  entry, position, total, shadowed, disabled, sectionNames, protectedSections, stackBlocker, stackWarning,
   onChange, onToggle, onMove, onDelete, t,
 }: RuleCardProps) {
   const enabled = entry.rule.enabled !== false
@@ -117,6 +119,14 @@ export function RuleCard({
           />
         </span>
       </div>
+      {stackWarning === undefined
+        ? null
+        : (
+          <p className={css.warning} role="status">
+            <IconWarningOutlineRegular size={14} className={css.warningIcon} />
+            {stackWarning}
+          </p>
+        )}
       <RuleFields
         rule={entry.rule}
         onChange={onChange}
