@@ -6314,6 +6314,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['Error when the context is unscoped, the filter is empty, a name or prefix matches `run_code`, a prefix is empty, or an `allow` name is not inherited.'],
       },
       {
+        signature: 'admits(name: string, scope?: ScopeKey): boolean',
+        description: 'Whether the restrictions across a scope\'s chain admit one inherited tool name, without resolving any contribution. An included registry may call it while it answers a query, so it can withhold entries, such as a catalog line, that the scope\'s restrictions would hide.',
+        parameters: [{ name: 'name', description: 'the inherited tool name.' }, { name: 'scope', description: 'the viewing scope (the agent); omitted reads the unscoped view, which no restriction narrows.' }],
+        returns: '`true` when no restriction in the scope chain removes the name.',
+      },
+      {
         signature: 'get(name: string, scope?: ScopeKey): ToolDefinition | undefined',
         description: 'Resolve one entry of the root a scope selects: a native root resolves the scope\'s registrations, a PTC root only its program entry.',
         parameters: [{ name: 'name', description: 'entry name.' }, { name: 'scope', description: 'the viewing scope (the agent); omitted reads the root the unscoped context selects.' }],
@@ -15035,7 +15041,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolsService',
-    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    setHosts(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    startStreamingBatch(options: StreamingToolBatchOptions): StreamingToolBatch;\n    async refresh(agent: Agent | undefined, signal: AbortSignal): Promise<boolean>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
+    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    admits(name: string, scope?: ScopeKey): boolean;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    setHosts(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    startStreamingBatch(options: StreamingToolBatchOptions): StreamingToolBatch;\n    async refresh(agent: Agent | undefined, signal: AbortSignal): Promise<boolean>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
   },
   {
     name: 'ToolStep',

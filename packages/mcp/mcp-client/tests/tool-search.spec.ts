@@ -137,6 +137,39 @@ it('ranks matches with BM25, adds the best ones, and loads exact names and serve
   expect(JSON.stringify(unknown.content)).toContain('no MCP server named \\"jira\\" has deferred tools; servers: github, mail')
 })
 
+it('leaves the tools an Agent\'s restrictions hide out of its budget, catalog, search, and loads', async () => {
+  const ctx = await host()
+  const search = await searching(ctx, { maxInlineTools: 1 })
+  await search.sync('github', [{ name: 'create_issue', description: 'Create a new issue.', inputSchema: object }])
+  await search.sync('mail', [{ name: 'send', description: 'Send an email message.', inputSchema: object }])
+  const open = await createAgent(ctx)
+  expect(names(ctx, open.agent)).toEqual(['tool_search'])
+  expect(await section(ctx, open.agent, TOOL_SEARCH_CATALOG_SECTION)).toContain('### MCP server mail')
+
+  const surface = { contentGeneration: 0 }
+  const agent = { session: { surface } } as Agent
+  await ctx.plugin({ inject: ['tools'], apply(inner: Context) { createScope(inner, agent).ctx.tools.restrict({ denyPrefixes: ['mcp__mail__'] }) } })
+  await ctx.serial('agent/created', { agent, source: 'fresh' } as never)
+  expect(names(ctx, agent)).toEqual(['mcp__github__create_issue'])
+
+  await search.sync('github', [
+    { name: 'create_issue', description: 'Create a new issue.', inputSchema: object },
+    { name: 'close_issue', description: 'Close an issue.', inputSchema: object },
+  ])
+  surface.contentGeneration++
+  expect(names(ctx, agent)).toEqual(['tool_search'])
+  const catalog = await section(ctx, agent, TOOL_SEARCH_CATALOG_SECTION)
+  expect(catalog).toContain('### MCP server github')
+  expect(catalog).not.toContain('mail')
+  expect((await call(ctx, agent, 'tool_search', { query: 'send email message' })).content)
+    .toEqual([{ type: 'text', text: 'No deferred MCP tool matches "send email message".' }])
+  expect((await call(ctx, agent, 'tool_search', { query: 'mcp__mail__send' })).content)
+    .toEqual([{ type: 'text', text: 'No deferred MCP tool matches "mcp__mail__send".' }])
+  const hidden = await call(ctx, agent, 'tool_search', { query: '', server: 'mail' })
+  expect(JSON.stringify(hidden.content)).toContain('no MCP server named \\"mail\\" has deferred tools; servers: github')
+  expect(names(ctx, agent)).toEqual(['tool_search'])
+})
+
 it('lists servers in full while the catalog budget allows and counts the rest', async () => {
   const ctx = await host()
   const search = await searching(ctx, { maxInlineTools: 0, catalogMaxTokens: 120 })

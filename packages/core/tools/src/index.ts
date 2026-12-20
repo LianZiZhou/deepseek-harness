@@ -310,6 +310,18 @@ export class ToolsService extends Service implements ToolRegistry {
   }
 
   /**
+   * Whether the restrictions across a scope's chain admit one inherited tool name, without resolving any
+   * contribution. An included registry may call it while it answers a query, so it can withhold entries, such as a
+   * catalog line, that the scope's restrictions would hide.
+   * @param name - the inherited tool name.
+   * @param scope - the viewing scope (the agent); omitted reads the unscoped view, which no restriction narrows.
+   * @returns `true` when no restriction in the scope chain removes the name.
+   */
+  admits(name: string, scope?: ScopeKey): boolean {
+    return this.layers.chainLayers(scope).every(layer => layer.admits(name))
+  }
+
+  /**
    * Resolve the deciding candidates a scope sees. Restrictions across the scope
    * chain intersect over inherited tools; the viewing scope's own contributions
    * remain exempt. The nearest place offering a name decides it.
