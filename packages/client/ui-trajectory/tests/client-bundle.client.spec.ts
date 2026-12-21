@@ -1,12 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Real tsdown artifact shape: lib/client.js hands off through
- * window.__ModuleLoader__.load, resolves externals through the injected
- * require, returns the exports (apply + inject), and a mounted apply
- * registers both conversation views in a real SlotRegistry. Skips when the
- * built `lib/client.js` is absent.
+ * 调用构建产物交给模块加载器的工厂，在真实的 SlotRegistry 中验证轨迹视图的注册与卸载。
+ * 未构建 lib/client.js 时跳过。
  */
-import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -75,11 +71,11 @@ describe('tsdown client artifact', () => {
     expect(handoff.id).toBe(PLUGIN_ID)
     expect(exports.apply).toBeTypeOf('function')
     expect(exports.inject).toEqual([
-      'slots', 'sessions', 'uiSession', 'uiConversation', 'locale', 'remote', 'remote.session', 'remote.toolResults',
+      'slots', 'sessions', 'uiSession', 'uiConversation', 'locale', 'remote', 'remote.toolResults',
     ])
   })
 
-  it.skipIf(code === undefined)('mounted as an object plugin, apply registers both conversation views', async () => {
+  it.skipIf(code === undefined)('registers only the trajectory view and removes it on disposal', async () => {
     const { exports } = await loadArtifact()
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
@@ -90,24 +86,19 @@ describe('tsdown client artifact', () => {
       name: 'root',
       children: { 'conversation.view': { kind: 'list', scope: 'session' } },
     }, (_p: { renderSlot?: unknown }) => null)
-    // Paging is session-owned; this registration-only probe never renders the
-    // entry, so the binding stays deliberately empty. The locale plugin backs
-    // the locale-aware view tab label (its settings scope needs a connection
-    // handle and the Host-facing settings/remote seams).
+    // 只注册视图，不渲染会话内容，因此无需绑定分页数据。
     const sessions = { binding: () => undefined }
     ctx.provide('sessions', sessions)
     const uiConversation = new UiConversation(ctx, sessions as never)
     const { events, views } = uiConversation
-    ctx.provide('connection', { api: { settings: {} }, isLoopback: false } as never)
     ctx.provide('remote', { $on: () => () => {} } as never)
-    ctx.provide('remote.session', {})
     ctx.provide('remote.toolResults', {})
-    ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
+    ctx.provide('configForms', { get: () => stubConfigForm().scope } as never)
     const locale = await import('@deepseek-ai/dsh-client-locale/client')
     await ctx.plugin({ inject: [...locale.inject], apply: locale.apply })
     const fiber = ctx.plugin(exports as { apply: (ctx: Context) => void })
     await fiber.await()
-    expect(slots.entries('conversation.view').map(e => e.options.id)).toEqual(['trajectory', 'trajectory-context-editor'])
+    expect(slots.entries('conversation.view').map(e => e.options.id)).toEqual(['trajectory'])
     expect(events.entries().length).toBeGreaterThan(0)
     expect(views.entries()).toHaveLength(1)
     await fiber.dispose()
