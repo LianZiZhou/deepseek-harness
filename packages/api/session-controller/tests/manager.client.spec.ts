@@ -929,8 +929,8 @@ describe('subagent catalogs', () => {
           mode: 'continuable',
         },
         activate: true, assistantStream: true,
-        maxMessages: 500,
-        turnWindow: { minMessages: 12, minTurns: 1 },
+        maxMessages: 12,
+        turnWindow: { minMessages: 1, minTurns: 1, maxEvents: 256, maxBytes: 524288 },
       },
     ])
     expect(mock.log.requests('session/events')).toEqual([])

@@ -524,6 +524,12 @@ export type SessionAddress =
     readonly mode: 'one-shot' | 'continuable' | 'unknown'
   }
 
+/** 只供载入期间临时展示的最近回复，不表示会话已打开。 */
+export interface SessionPreview {
+  readonly createdAt: number
+  readonly text: string
+}
+
 /** One non-activating Session projection read. */
 export interface SessionProjectionsRequest {
   readonly sessionId: SessionId
@@ -596,6 +602,10 @@ export interface SessionPageRequest {
     readonly minMessages: number
     /** Minimum Turn starts crossed, including the partial Turn at beforeSeq. */
     readonly minTurns: number
+    /** 软上限：保留最新消息及其来源，即使单个消息组已经超限。 */
+    readonly maxEvents?: number
+    /** 按事件 JSON 的 UTF-8 字节数计量，不含传输封装。 */
+    readonly maxBytes?: number
   }
 }
 

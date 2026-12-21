@@ -402,7 +402,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     open: openSession,
     prefetch: (sessionId) => {
       // refreshProjections reads through the Host's cold-read cache, which the follow-up open reuses.
-      sessions.refreshProjections(sessionId).catch((reason: unknown) => {
+      sessions.refreshProjections(sessionId, { preview: true }).catch((reason: unknown) => {
         console.warn('session prefetch failed:', reason)
       })
     },

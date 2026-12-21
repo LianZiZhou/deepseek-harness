@@ -18,6 +18,7 @@ import type {
 import type { SessionReferenceSource, SessionRetainFacet } from '../index.ts'
 import { createScope, scopeIdentityOf, scopeOf as scopeTagOf } from '../scope.ts'
 import { EMPTY_RETAIN_INFO, heldFacets, shiftRetention } from './facets.ts'
+import { OpeningPreview } from './opening-preview.ts'
 import { SessionManager } from './manager.ts'
 import type { SessionRemotes } from './remotes.ts'
 import type { SessionListPhase, SessionSearchOptions, SessionSearchResultItem, SessionProjectionSnapshot } from './manager.ts'
@@ -62,6 +63,8 @@ export interface SessionSummary {
 
 /** Catalog metadata and local source counts; catalog membership owns no Client generation. */
 export interface SessionListState {
+  /** 只在主视图等待正式历史时存在，不进入会话列表行或消息。 */
+  readonly openingPreview?: { readonly sessionId: SessionId; readonly text: string }
   /** Host list order; every id has a matching byId row in the same snapshot. */
   ids: SessionId[]
   /** Host/catalog rows plus retained subagent fallbacks; only `ids` expresses Host-list membership. */
@@ -266,6 +269,7 @@ export class ClientSessions implements ISessions {
   /** Catalog metadata and local reference-source projection. */
   readonly list: SnapshotStore<SessionListState>
   /** The object-layer instance cluster and frame dispatch entry. */
+  private readonly preview: OpeningPreview
   private readonly manager: SessionManager
   private readonly scopes = new Map<SessionId, ScopeRecord>()
   /** Stable per-id sources retained for the Client root lifetime, including across generation replacement. */
@@ -285,9 +289,11 @@ export class ClientSessions implements ISessions {
     this.list = createSnapshotStore<SessionListState>({
       ids: [], byId: {}, phase: 'pending', projectionsBySession: {},
     })
+    this.preview = new OpeningPreview(remote.session, this.list)
     const disposeManagerProjection = this.manager.subscribe(() => { this.projectList() })
     rootCtx.effect(() => async () => {
       this.closed = true
+      this.preview.clear()
       disposeManagerProjection()
       const scopes = [...this.scopes]
       this.scopes.clear()
@@ -314,6 +320,10 @@ export class ClientSessions implements ISessions {
     const id = this.manager.resolveTarget(target)
     const reference = this.retainScope(id, source, heldFacets(facets), connected)
     try {
+      if (options.preview && connected) {
+        if (reference.binding.session.getSnapshot().openState !== 'open') void this.preview.prepare(id, reference)
+        else this.preview.clear()
+      }
       reference.attachOpening(connected ? this.manager.get(id).open() : Promise.resolve(), signal)
       return reference
     } catch (error) {
@@ -369,9 +379,12 @@ export class ClientSessions implements ISessions {
   /**
    * Read projections without starting migration; retry failed or migration-deferred reads.
    * @param sessionId - Session to inspect without opening its conversation.
+   * @param options - 主视图悬停时，同时准备一个可随时丢弃的只读摘录。
    */
-  refreshProjections(sessionId: SessionId): Promise<void> {
-    return this.manager.refreshProjections(sessionId)
+  refreshProjections(sessionId: SessionId, options?: { preview?: boolean }): Promise<void> {
+    const loading = this.manager.refreshProjections(sessionId)
+    if (!options?.preview || this.closed) return loading
+    return Promise.all([loading, this.preview.prepare(sessionId)]).then(() => {})
   }
 
   /**
@@ -419,6 +432,7 @@ export class ClientSessions implements ISessions {
    * @param sessionId - removed Session identity.
    */
   handleSessionRemoved(sessionId: Parameters<SessionManager['handleSessionRemoved']>[0]): void {
+    this.preview.clear(sessionId)
     this.manager.handleSessionRemoved(sessionId)
   }
 
@@ -427,6 +441,7 @@ export class ClientSessions implements ISessions {
    * @param sessionId - rewritten Session identity.
    */
   handleSessionRewritten(sessionId: Parameters<SessionManager['handleSessionRewritten']>[0]): void {
+    this.preview.clear(sessionId)
     this.manager.handleSessionRewritten(sessionId)
   }
 
@@ -443,6 +458,7 @@ export class ClientSessions implements ISessions {
    * @param args - Session identity and durable activity timestamp.
    */
   handleSessionActivity(...args: Parameters<SessionManager['handleSessionActivity']>): void {
+    this.preview.clear(args[0])
     this.manager.handleSessionActivity(...args)
   }
 
@@ -454,8 +470,14 @@ export class ClientSessions implements ISessions {
     this.manager.handleSessionError(...args)
   }
 
+  /** 断开时立即撤下旧连接授予的预览。 */
+  handleDisconnected(): void {
+    this.preview.clear()
+  }
+
   /** Rebuild the Session baseline and every opened window after connection. */
   handleConnected(): void {
+    this.preview.clear()
     this.manager.handleConnected()
   }
 
@@ -740,7 +762,10 @@ export class ClientSessions implements ISessions {
         ...(title === undefined ? {} : { title, displayTitle: title }),
       }
     }
-    this.list.set({ ids, byId, phase, projectionsBySession })
+    const previous = this.list.getSnapshot().openingPreview
+    const keep = previous !== undefined && byId[previous.sessionId]?.createdAt === previousById[previous.sessionId]?.createdAt
+    if (previous !== undefined && !keep) this.preview.clear(previous.sessionId)
+    this.list.set({ ids, byId, phase, projectionsBySession, ...keep ? { openingPreview: previous } : {} })
   }
 
   private startScopeDrop(

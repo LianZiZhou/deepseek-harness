@@ -7,6 +7,7 @@ import type {
 } from '../contract/groups.ts'
 
 type Parts = Set<string | undefined>
+const EMPTY_ENTRIES: readonly RenderEntry[] = []
 
 interface GroupSource<Data> {
   readonly observable: ObservableSnapshot<GroupSnapshot<Data> | undefined>
@@ -46,20 +47,28 @@ export class ConversationGroupStore<Data> implements ConversationGroupedView<Dat
   private readonly placements = new Map<NodeKey, Parts>()
   private readonly sources = new Map<GroupKey, GroupSource<Data>>()
   private readonly dirty = new Set<GroupKey>()
+  private released = false
 
   /** @returns the identity-stable ordered root references. */
   get entries(): readonly RenderEntry[] {
-    return this.root
+    return this.released ? EMPTY_ENTRIES : this.root
+  }
+
+  /** @param released - 暂停展示时清空现有订阅者看到的分组，但不重建分组。 */
+  setReleased(released: boolean): void {
+    this.released = released
+    for (const key of this.sources.keys()) this.dirty.add(key)
   }
 
   groupSource(key: GroupKey): ObservableSnapshot<GroupSnapshot<Data> | undefined> {
     let source = this.sources.get(key)
     if (source === undefined) {
-      const publication = createSnapshotStore(this.groups.get(key))
+      const getSnapshot = () => this.released ? undefined : this.groups.get(key)
+      const publication = createSnapshotStore(getSnapshot())
       source = {
         publication,
         observable: {
-          getSnapshot: () => this.groups.get(key),
+          getSnapshot,
           subscribe: listener => publication.subscribe(listener),
         },
       }
@@ -169,7 +178,10 @@ export class ConversationGroupStore<Data> implements ConversationGroupedView<Dat
   publish(): void {
     const keys = [...this.dirty]
     this.dirty.clear()
-    for (const key of keys) this.sources.get(key)?.publication.set(this.groups.get(key))
+    for (const key of keys) {
+      const source = this.sources.get(key)
+      source?.publication.set(source.observable.getSnapshot())
+    }
   }
 
   /** Remove grouping without deleting its source Nodes; publication remains deferred. */

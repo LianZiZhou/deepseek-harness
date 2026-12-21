@@ -7,6 +7,7 @@ import { errorChain, type MessageSource } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-client-file-upload'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-projection-cache'
+import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
 import { Remote, RemoteError, TypertRemoteService, principalOf } from '@deepseek-ai/dsh-typert-protocol'
 import { canonicalClientTimeZone } from '@deepseek-ai/dsh-util-time'
@@ -22,6 +23,7 @@ import { SessionControlController } from './control.ts'
 import { HistoryController } from './history/controller.ts'
 import { StateController } from './state/controller.ts'
 import { WebController } from './web/controller.ts'
+import { tailPreview } from './tail-preview.ts'
 import { ApiSessionList } from './list.ts'
 import { SessionSkillCatalog } from './skill-catalog.ts'
 import { SessionMediaReferences } from './media-references.ts'
@@ -52,6 +54,7 @@ import type {
   SessionSearchValue,
   SessionSelectModelRequest,
   SessionSelectModelValue,
+  SessionPreview,
   SessionProjectionsRequest,
   SessionProjectionsValue,
   SessionUpdateQueueRequest,
@@ -111,6 +114,7 @@ export class SessionController extends TypertRemoteService {
     listWorkSliceMs: z.natural().min(1).default(16),
   })
 
+  private previewReader!: ProjectionHandle<string | null>
   private historyController!: HistoryController
   private stateController!: StateController
   private webController!: WebController
@@ -155,6 +159,8 @@ export class SessionController extends TypertRemoteService {
     this.webController = new WebController(ctx, this.historyController, (observation) => { this.promote(observation) })
     this.listState = new ApiSessionList(ctx, this.listWorkSliceMs)
     await this.commands.initialize()
+    ctx.fiber.assertActive()
+    this.previewReader = await ctx.sessionProjections.register(tailPreview)
     ctx.fiber.assertActive()
     await this.listState.initialize()
     ctx.fiber.assertActive()
@@ -488,6 +494,33 @@ export class SessionController extends TypertRemoteService {
   @Remote({ mode: 'stream' })
   follow(request: SessionFollowRequest, signal: AbortSignal): AsyncIterable<SessionFollowFrame> {
     return this.webController.follow(request, signal)
+  }
+
+  /**
+   * 只读取运行中会话或同一代次的已校验检查点。缺失时不读取历史正文。
+   * @param sessionId - 当前用户有权预览的会话。
+   * @param signal - 请求取消信号。
+   * @returns 有界的纯文本摘录；无匹配记录时返回空值。
+   */
+  @Remote
+  async preview(sessionId: SessionId, signal: AbortSignal): Promise<SessionPreview | null> {
+    if (sessionId.length === 0) throw new RemoteError('gateway/bad-request', 'sessionId must not be empty', {})
+    signal.throwIfAborted()
+    const ctx = this.ctx
+    const target = ctx.sessions.get(sessionId)
+    const stored = target === undefined ? await ctx.get('sessionPersistence')?.stat(sessionId, { signal }) : undefined
+    signal.throwIfAborted()
+    const live = target ?? ctx.sessions.get(sessionId)
+    const header = live?.header ?? stored?.header
+    if (header?.cwd === undefined || header.origin === 'subagent' || header.origin === 'side') return null
+    if (live !== undefined) {
+      const text = this.previewReader.stateOf(live)
+      return text === null ? null : { createdAt: header.createdAt, text }
+    }
+    if (stored?.formatStatus !== 'current') return null
+    const cached = ctx.get('sessionData')?.getStatesFromCache(header, [tailPreview.key])
+    const text = cached?.states[tailPreview.key]
+    return typeof text === 'string' ? { createdAt: header.createdAt, text } : null
   }
 
   /**

@@ -921,6 +921,28 @@ describe('Session history raw journal', () => {
     }
   })
 
+  it.each(['events', 'bytes', 'oversized'] as const)('keeps the latest message intact under a soft %s limit', async (mode) => {
+    const { ctx } = await harness()
+    onTestFinished(() => ctx.fiber.dispose())
+    const { history } = await controllers(ctx)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('bounded-tail'), meta: { cwd: '/workspace' } })
+    const address = { kind: 'session' as const, sessionId: session.id }
+    const first = appendUserText(session, 'previous')
+    const source = session.append('request/context', { provider: 'p', model: 'm' })
+    const reply = session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: '🌐'.repeat(128) }], source: { kind: 'user' },
+    }), { sourceEventSeqs: [source.seq], surfaceOp: 'append' })
+    const size = Buffer.byteLength(JSON.stringify(reply)) + Buffer.byteLength(JSON.stringify(source))
+    const turnWindow = { minMessages: 3, minTurns: 1 }
+    const limits = { events: { maxEvents: 2 }, bytes: { maxBytes: size }, oversized: { maxBytes: 1 } }
+    const tail = await history.events({ address, turnWindow: { ...turnWindow, ...limits[mode] } }, new AbortController().signal)
+    expect(pageEvents(tail).map(event => event.seq)).toEqual([source.seq, reply.seq])
+    expect(tail.hasMore).toBe(true)
+    const older = await history.events({ address, beforeSeq: source.seq }, new AbortController().signal)
+    expect(pageEvents(older).map(event => event.seq)).toEqual([first.seq])
+    expect(older.hasMore).toBe(false)
+  })
+
   it('keeps an earlier declared source on the same message-aligned page', async () => {
     const { ctx } = await harness()
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })

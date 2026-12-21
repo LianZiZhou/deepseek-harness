@@ -140,6 +140,7 @@ export function ChatView({
     return () => { clearTimeout(timer) }
   }, [running, deferCompletedTurns])
   const openState = useSession(s => s.openState)
+  const preview = useSessions(s => s.openingPreview?.sessionId === sessionId ? s.openingPreview.text : undefined)
   const openError = useSession(s => s.openError)
   const loadingOlder = useSession(s => s.loadingOlder)
   const historyLoadStatus = useSession(s => s.historyLoadStatus)
@@ -259,7 +260,14 @@ export function ChatView({
           <div ref={scroll.columnRef} className={css.column} data-chat-flow=""
             data-chat-motion={deferCompletedTurns && scroll.initialized
               && (running || motionTail || pendingInputs.length > 0) ? '' : undefined}>
-            {openState === 'loading' && <div className={css.hint}>{t('chat.loadingHistory')}</div>}
+            {openState === 'loading' && (
+              <div className={css.hint}>
+                {t('chat.loadingHistory')}
+                {preview !== undefined && order.length === 0 && !inheritedFolded && (
+                  <div data-session-preview="" dir="auto" className={css.preview}>{preview}</div>
+                )}
+              </div>
+            )}
             {openState === 'error' && openError !== null && (
               <div className={css.openError}>
                 {t('chat.loadError', { message: openError.message, code: openError.code })}

@@ -9,7 +9,7 @@ import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { UserMessage } from '@deepseek-ai/dsh-llm/types'
 import { SessionLogOffset, SessionSeq, type SessionId } from '@deepseek-ai/dsh-session/types'
 import { isDurableEntry, tailPageStart } from './buffered-pages.ts'
-import { SessionEventStream } from '../transport.ts'
+import { SessionWindowStream } from './window-stream.ts'
 import type { SessionJournalChange } from '../transport.ts'
 import type {
   PromptContentPart,
@@ -42,6 +42,27 @@ import {
   type ClientAssistantStreamResult,
 } from './assistant-stream.ts'
 
+/** 只为有视图订阅的窗口预读，单纯跟踪游标的会话无需加载历史。 */
+class ObservedEventSource extends MutableSessionEventSource {
+  private observers = 0
+
+  /** @returns 是否有事件窗口订阅者。 */
+  get observed(): boolean { return this.observers > 0 }
+
+  /** @inheritdoc */
+  override subscribe(listener: () => void): () => void {
+    this.observers++
+    const unsubscribe = super.subscribe(listener)
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      unsubscribe()
+      this.observers--
+    }
+  }
+}
+
 function projectionsBaseline(value: SessionProjectionBaseline): ProjectionsBaseline {
   return {
     ...value,
@@ -54,11 +75,14 @@ export const PAGE_MESSAGES = 50
 
 const HISTORY_PAGE_OPTIONS = { maxMessages: 500, turnWindow: { minMessages: PAGE_MESSAGES, minTurns: 2 } }
 
-/** Minimum message count for the opening tail window. */
+/** 首屏最多计入的追加消息数。 */
 export const OPEN_PAGE_MESSAGES = 12
 
-/** Opening window: the latest Turn, extended to OPEN_PAGE_MESSAGES; older pages load on demand. */
-const OPEN_PAGE_OPTIONS = { maxMessages: 500, turnWindow: { minMessages: OPEN_PAGE_MESSAGES, minTurns: 1 } }
+/** 首屏和空闲预读优先保留最近一轮；单组消息及其来源可以超过事件和字节预算。 */
+const OPEN_PAGE_OPTIONS = {
+  maxMessages: OPEN_PAGE_MESSAGES,
+  turnWindow: { minMessages: 1, minTurns: 1, maxEvents: 256, maxBytes: 524288 },
+}
 
 /** Minimum messages per page while a turn jump loops backwards. */
 export const JUMP_PAGE_MESSAGES = 200
@@ -164,7 +188,7 @@ export class Session implements SessionFace {
     retiring: boolean
   }>()
   /** Owns the addressed page/follow lifecycle while this Session is open. */
-  private events: SessionEventStream | undefined
+  private events: SessionWindowStream | undefined
 
   /**
    * Host projections for this Session ID. Managed values survive replacement of the Session object.
@@ -172,8 +196,9 @@ export class Session implements SessionFace {
    */
   readonly projections: ProjectionValueStore
 
+  private readonly observedFeed = new ObservedEventSource()
   /** Contiguous history and live tail consumed by Conversation assembly. */
-  readonly eventSource = new MutableSessionEventSource()
+  readonly eventSource: MutableSessionEventSource = this.observedFeed
   private snapshotCache: SessionSnapshot
   private readonly notifier: Notifier
   /**
@@ -698,8 +723,8 @@ export class Session implements SessionFace {
   }
 
   /**
-   * Keep only the last page visible and buffer the older entries in the event stream, so paging back returns them
-   * without a request. Applies only to an open window longer than one page with no paging in progress.
+   * Keep only the opening page visible and buffer the older entries in the event stream, so paging back returns
+   * them without a request. Applies only to an open window longer than one page with no paging in progress.
    */
   bufferOlder(): void {
     // A page that arrived but was not consumed joins the window first, so no remounted view finds it waiting.
@@ -707,10 +732,11 @@ export class Session implements SessionFace {
     const events = this.events
     if (this.openState !== 'open' || events === undefined || this.olderRequest !== null || this.pendingHistory !== null) return
     const { entries } = this.eventSource.getSnapshot()
-    const start = tailPageStart(entries, OPEN_PAGE_OPTIONS.turnWindow)
+    const start = tailPageStart(entries, OPEN_PAGE_OPTIONS)
     const first = entries[start]
     const older = entries.slice(0, start)
     if (first === undefined || older.length === 0 || !older.every(isDurableEntry)) return
+    events.discardPrefetch()
     events.bufferOlder(older, first.event.seq, this.hasMore)
     this.baseSeq = SessionLogOffset(first.event.seq)
     this.hasMore = true
@@ -766,20 +792,25 @@ export class Session implements SessionFace {
     this.openState = 'loading'
     this.openError = null
     this.notifier.markDirty()
-    const events = new SessionEventStream(this.remote, this.sessionAddress(), {
+    const events = new SessionWindowStream(this.remote, this.sessionAddress(), {
       publish: (change) => {
         if (generation !== this.openGeneration || this.events !== events) return
+        if (change.type === 'replace') events.discardPrefetch()
         this.acceptEventChange(change)
       },
       failed: (error) => {
         this.failEventStream(events, generation, error)
       },
+      carrierFailed: () => { events.discardPrefetch() },
     })
     this.events = events
     try {
       await events.open(OPEN_PAGE_OPTIONS)
       if (generation !== this.openGeneration || this.events !== events) return
       this.openState = 'open'
+      if (this.hasMore) {
+        events.prefetchAtIdle({ ...OPEN_PAGE_OPTIONS, beforeSeq: this.baseSeq }, () => this.observedFeed.observed)
+      }
     } catch (error) {
       if (generation !== this.openGeneration || this.events !== events) return
       if (!isRemoteFailure(error)) throw error
@@ -1044,7 +1075,7 @@ export class Session implements SessionFace {
   }
 
   /** Publish a terminal background failure only while this stream still owns the Session. */
-  private failEventStream(events: SessionEventStream, generation: number, error: unknown): void {
+  private failEventStream(events: SessionWindowStream, generation: number, error: unknown): void {
     if (generation !== this.openGeneration || this.events !== events) return
     if (!isRemoteFailure(error)) throw error
     this.openGeneration++

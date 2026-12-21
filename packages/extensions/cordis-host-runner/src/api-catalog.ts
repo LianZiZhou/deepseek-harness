@@ -4983,6 +4983,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'a complete opening snapshot followed by gap-free durable event frames and optional cursorless assistant-stream frames.',
       },
       {
+        signature: '@Remote async preview(sessionId: SessionId, signal: AbortSignal): Promise<SessionPreview | null>',
+        description: '只读取运行中会话或同一代次的已校验检查点。缺失时不读取历史正文。',
+        parameters: [{ name: 'sessionId', description: '当前用户有权预览的会话。' }, { name: 'signal', description: '请求取消信号。' }],
+        returns: '有界的纯文本摘录；无匹配记录时返回空值。',
+      },
+      {
         signature: '@Remote(\'projections\') projections(request: SessionProjectionsRequest, signal: AbortSignal): Promise<SessionProjectionsValue>',
         description: 'Read exact projections, returning cached hints only when migration is required.',
         parameters: [{ name: 'request', description: 'Session whose current values are required.' }, { name: 'signal', description: 'cancellation for the Session read.' }],
@@ -13963,7 +13969,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionPageRequest',
-    declaration: 'export interface SessionPageRequest {\n    readonly address: SessionAddress;\n    readonly throughSeq?: number;\n    readonly beforeSeq?: number;\n    readonly maxMessages?: number;\n    readonly turnWindow?: {\n        readonly minMessages: number;\n        readonly minTurns: number;\n    };\n}',
+    declaration: 'export interface SessionPageRequest {\n    readonly address: SessionAddress;\n    readonly throughSeq?: number;\n    readonly beforeSeq?: number;\n    readonly maxMessages?: number;\n    readonly turnWindow?: {\n        readonly minMessages: number;\n        readonly minTurns: number;\n        readonly maxEvents?: number;\n        readonly maxBytes?: number;\n    };\n}',
   },
   {
     name: 'SessionPendingInput',
@@ -14004,6 +14010,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionPersistenceTrashOptions',
     declaration: 'export interface SessionPersistenceTrashOptions {\n    readonly trashedAt: number;\n    readonly signal?: AbortSignal;\n}',
+  },
+  {
+    name: 'SessionPreview',
+    declaration: 'export interface SessionPreview {\n    readonly createdAt: number;\n    readonly text: string;\n}',
   },
   {
     name: 'SessionProjectionBaseline',

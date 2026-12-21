@@ -301,6 +301,15 @@ describe('Session Controller access', () => {
     expect(readImage).toHaveBeenCalledTimes(1)
   })
 
+  it('does not grant access to preview text through list or projection privileges', async () => {
+    const { ctx } = await harness()
+    await ctx.plugin(TypertGatewayService)
+    guestPolicy(ctx, READS_SHARED)
+    await expect(guestCall(ctx, 'preview', { sessionId: SHARED })).rejects.toMatchObject({
+      code: 'remote-access/denied', details: { action: 'session/preview', reason: 'no-allow' },
+    })
+  })
+
   it('lets a non-owner read projections only in a Session its Session role names', async () => {
     const { ctx } = await harness()
     await ctx.plugin(TypertGatewayService)
