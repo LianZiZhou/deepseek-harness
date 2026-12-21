@@ -993,6 +993,7 @@ describe('WorkspaceBrowser', () => {
       })),
       useWorkspaces: hook(workspaceState([workspace('alpha', items.map(item => item.id))])),
     })
+    expect(screen.getByRole('img', { name: '进行中' })).toBeTruthy()
     fireEvent.click(screen.getByText('alpha'))
     expect(screen.getByText('session-7')).toBeTruthy()
     expect(screen.queryByText('session-8')).toBeNull()
@@ -2880,7 +2881,9 @@ describe('Workspace tree grouping', () => {
       running, pendingInteraction: undefined, completionUnread: false, completionFailed: false,
     }]]))
     rerender(b, { useSessionStatus: status(true) })
+    expect(screen.getByTitle('进行中')).toBeTruthy()
     rerender(b, { useSessionStatus: status(false) })
+    expect(screen.queryByTitle('进行中')).toBeNull()
     fireEvent.click(screen.getByText('Projects'))
     expect(screen.getByText('child-5')).toBeTruthy()
     expect(screen.queryByText('child-6')).toBeNull()
@@ -3368,6 +3371,33 @@ describe('WorkspaceBrowser with Workspace groups', () => {
   }
   const row = (name: string) => screen.getAllByRole('treeitem')
     .find(item => item.querySelector('[class*="title"]')?.textContent === name) as HTMLElement
+
+  it('keeps simultaneous session signals on collapsed workspace and group headers until cleared', () => {
+    const b = groupedMount()
+    const idle = { running: false, pendingInteraction: undefined, completionUnread: false, completionFailed: false }
+    fireEvent.click(row('alpha'))
+    rerender(b, { useSessionStatus: hook<SessionStatusSnapshot>(new Map<SessionId, SessionStatus>([
+      [sid('alpha-s'), { ...idle, running: true, completionUnread: true }],
+      [sid('grouped'), { ...idle, pendingInteraction: {
+        key: 'question:1', kind: 'question', sessionId: sid('grouped'),
+      } as SessionPendingInteraction }],
+    ])) })
+    expect(within(row('alpha')).getByTitle('进行中')).toBeTruthy()
+    expect(within(row('alpha')).getByTitle('未读')).toBeTruthy()
+    expect(within(row('alpha')).queryByTitle('等待回答')).toBeNull()
+    expect(within(row('beta')).queryByTitle('进行中')).toBeNull()
+    fireEvent.click(row('工作'))
+    for (const label of ['进行中', '等待回答', '未读']) {
+      expect(within(row('工作')).getByTitle(label)).toBeTruthy()
+    }
+    rerender(b, { useSessionStatus: hook<SessionStatusSnapshot>(new Map([
+      [sid('alpha-s'), { ...idle, completionUnread: true, completionFailed: true }],
+    ])) })
+    expect(within(row('工作')).getByTitle('运行出错')).toBeTruthy()
+    expect(within(row('工作')).queryByTitle('进行中')).toBeNull()
+    rerender(b, { useSessionStatus: hook<SessionStatusSnapshot>(new Map()) })
+    expect(within(row('工作')).queryByTitle('运行出错')).toBeNull()
+  })
 
   it('shows each group above the other Workspaces with its Workspaces and chats inside', () => {
     groupedMount()

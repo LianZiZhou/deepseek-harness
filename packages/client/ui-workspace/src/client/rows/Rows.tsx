@@ -17,7 +17,7 @@ import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client
 import { abbreviateHomePath } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionDragType, WorkspaceBrowserProps } from '../contract/slots.ts'
-import type { GroupNode, SearchResultNode, SessionNode } from '../tree.ts'
+import type { GroupNode, HeaderSignal, SearchResultNode, SessionNode } from '../tree.ts'
 import css from './Rows.module.css'
 
 /** Pointer rest before a row warms its Session read; a pointer passing over the list warms nothing. */
@@ -160,6 +160,7 @@ function rowHalf(e: { clientY: number; currentTarget: HTMLElement }): 'before' |
 /** Owner props of one Workspace header row; the access Hooks are the browser root's own standard seats. */
 type ProjectRowItemProps = {
   group: GroupNode
+  signals?: ReadonlySet<HeaderSignal> | undefined
   newShortcut?: ShortcutCatalogEntry | undefined
   containsCurrentDescendant?: boolean
   onToggle: () => void
@@ -188,6 +189,7 @@ interface ProjectRowActions {
  * Create and drag follow the Workspace access snapshot. Menu providers own
  * their access checks; the ungrouped bucket has no Workspace menu.
  * @param props.group - derived group node.
+ * @param props.signals - 工作区及其嵌套工作区的状态。
  * @param props.containsCurrentDescendant - highlight an ancestor even when its subtree is collapsed.
  * @param props.onToggle - expand/collapse the group.
  * @param props.onCreate - start a frontend Session inside the given Workspace.
@@ -221,7 +223,7 @@ function WorkspaceProjectRow({ workspaceId, ...props }: ProjectRowItemProps & { 
 }
 
 function ProjectRow({
-  group, containsCurrentDescendant = false, onToggle, drag: offeredDrag, home, newShortcut, t, actions,
+  group, signals, containsCurrentDescendant = false, onToggle, drag: offeredDrag, home, newShortcut, t, actions,
   renderFactorySlot, useContextMenuOpener, useContextMenu, onReveal,
 }: Omit<ProjectRowItemProps, 'onCreate'> & { actions: ProjectRowActions }) {
   const rowRef = useRef<HTMLDivElement>(null)
@@ -279,6 +281,7 @@ function ProjectRow({
       <span className={css.projectText}>
         <span className={css.title}>{label}</span>
       </span>
+      <HeaderStatus signals={signals} t={t} />
       <span className={css.rowActions}>
         {menuTarget !== undefined && renderFactorySlot('contextMenu.button', {
           target: menuTarget,
@@ -326,6 +329,31 @@ function ProjectRow({
 /* v8 ignore next 3 -- closed-union backstop; only reached if the status is forged */
 function assertNever(value: never): never {
   throw new Error(`unknown pending interaction: ${String(value)}`)
+}
+
+/**
+ * 同类提醒共用一个状态点，悬停和读屏均可获取具体状态。
+ * @param props.signals - 当前标题下所有会话的状态。
+ * @param props.t - 侧栏翻译函数。
+ * @returns 按提醒、运行、未读顺序排列的状态点。
+ */
+export function HeaderStatus({ signals, t }: { signals: ReadonlySet<HeaderSignal> | undefined; t: RowTranslate }) {
+  if (!signals?.size) return null
+  const dots = new Map<StateDotState, string[]>()
+  const add = (signal: HeaderSignal, state: StateDotState, key: Parameters<RowTranslate>[0]) => {
+    if (signals.has(signal)) dots.set(state, [...(dots.get(state) ?? []), t(key)])
+  }
+  add('approval', 'warning', 'status.waitingApproval')
+  add('plan-review', 'warning', 'status.planReview')
+  add('question', 'warning', 'status.waitingAnswer')
+  add('running', 'ongoing', 'status.running')
+  add('failed', 'error', 'status.failed')
+  add('unread', 'done', 'status.unread')
+  return Array.from(dots, ([state, labels]) => (
+    <span key={state} className={css.slot} role="img" aria-label={labels.join(' ')} title={labels.join(' ')}>
+      <StateDot state={state} />
+    </span>
+  ))
 }
 
 interface SessionStatus {

@@ -110,6 +110,11 @@ it.skipIf(webSnapshotMode() === 'record')('links approved workspace tasks until 
   expect(ctx.agents.get(target)?.session.header.cwd).toBe(back.path)
   expect(ctx.agents.get(target)?.session.header.origin).toBeUndefined()
   await expect.poll(() => ctx.agents.get(source)?.status).toBe('idle')
+  const group = page.locator('[data-workspace-group=app]')
+  await page.getByRole('treeitem').filter({ hasText: /^backend$/ }).getByTitle('Running').waitFor()
+  await group.getByText('Application', { exact: true }).click()
+  await group.getByTitle('Running').waitFor()
+  await group.getByText('Application', { exact: true }).click()
   release.resolve(undefined)
 
   const completed = button('Delegated tasks: Completed')
