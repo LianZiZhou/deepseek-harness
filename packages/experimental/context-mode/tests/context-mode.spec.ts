@@ -1,9 +1,9 @@
 /** Stored results, per-directory search, short CJK terms, resume, sandbox approval, and the Remote, through the real Worker. */
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -12,6 +12,7 @@ import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { defineContentToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
@@ -41,13 +42,21 @@ interface Fixture {
   readonly call: (agent: Agent, name: string, args: Record<string, unknown>) => Promise<ToolExecutionResult>
 }
 
-async function fixture(options: { sandbox?: 'workspace-write' | 'danger-full-access'; executionTools?: boolean } = {}): Promise<Fixture> {
+interface FixtureOptions {
+  sandbox?: 'workspace-write' | 'danger-full-access'
+  executionTools?: boolean
+  enabledByDefault?: boolean
+  projectOverrides?: { directory: string; enabled: boolean }[]
+}
+
+async function fixture(options: FixtureOptions = {}): Promise<Fixture> {
   const ctx = new Context(); roots.push(ctx)
   const storageDir = await tempDir('dsh-context-mode-store-')
   const directories = new Map<string, string>()
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
+  await ctx.plugin(LocalSubprocessRuntime)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   ctx.provide('typert', {})
@@ -64,6 +73,8 @@ async function fixture(options: { sandbox?: 'workspace-write' | 'danger-full-acc
     async execute(args) { return [{ type: 'text', text: args.command === 'small' ? 'ok' : LOG }] },
   })))
   const plugin = ctx.plugin(ContextModeService, {
+    enabledByDefault: options.enabledByDefault ?? true, projectOverrides: options.projectOverrides ?? [],
+    executionMaxBytes: 1024 * 1024, executionGraceMs: 500, executionTimeoutMs: 15_000,
     storageDir, tools: ['bash', 'pwsh', 'read', 'grep', 'web_fetch'], gate: true, executionTools: options.executionTools ?? true,
     instructions: true, replaceTriggerBytes: 4096, timeoutMs: 10_000,
   })
@@ -89,6 +100,23 @@ function text(result: ToolExecutionResult): string {
 }
 
 describe('context-mode', () => {
+  it.each([true, false])('keeps project overrides separate from the default (%s)', async (enabledByDefault) => {
+    const specific = await tempDir('dsh-context-mode-override-', true)
+    const inherited = await tempDir('dsh-context-mode-inherit-', true)
+    const { agent, call, ctx } = await fixture({
+      enabledByDefault, projectOverrides: [{ directory: specific, enabled: !enabledByDefault }],
+    })
+    const off = await agent('off', enabledByDefault ? specific : inherited)
+    const on = await agent('on', enabledByDefault ? inherited : specific)
+    const prompt = await ctx.systemPrompt.assemble({ agent: off, session: off.session })
+    expect(prompt.sections.some(section => section.name === 'context-mode')).toBe(false)
+    expect(text(await call(off, 'bash', { command: 'cat data' }))).toEqual(LOG)
+    expect((await call(off, 'ctx_index', { content: 'should not be stored' })).isError).toBe(true)
+    expect(text(await call(on, 'bash', { command: 'cat data' }))).toContain('ctx_search')
+    const stored = (await ctx.contextMode.status(new AbortController().signal)).workspaces
+    expect(stored.filter(row => row.replaced > 0).map(row => row.directory)).toEqual([enabledByDefault ? inherited : specific])
+  })
+
   it('replaces a large result with a search pointer and leaves a small one as it is', async () => {
     const { agent, call } = await fixture()
     const session = await agent('s-pointer', await tempDir('dsh-context-mode-ws-', true))
@@ -135,15 +163,147 @@ describe('context-mode', () => {
     expect(ctx.tools.get('ctx_batch')).toBeUndefined()
   })
 
-  it('asks before ctx_execute runs outside a confining sandbox, and fails closed without an approver', async () => {
+  it('requires a one-time grant for another project and never merges its index with the caller', async () => {
+    const { ctx, agent, call } = await fixture({ sandbox: 'danger-full-access' })
+    const a = await realpath(await tempDir('dsh-cm-a-', true))
+    const b = await realpath(await tempDir('dsh-cm-b-', true))
+    const source = await agent('cm-source', a)
+    const target = await agent('cm-target', b)
+    const first = { id: 'first', path: a, sessionIds: [source.session.id] }
+    const second = { id: 'second', path: b, sessionIds: [target.session.id] }
+    const workspaces = [first, second]
+    ctx.provide('workspaceRegistry', { list: () => workspaces })
+    const query = { queries: ['apricotprojecttoken'] }
+    await call(target, 'ctx_index', { content: 'apricotprojecttoken in project B', source: 'example' })
+    expect(text(await call(source, 'ctx_search', query))).not.toContain('in project B')
+    const request = { ...query, workspace: 'second' }
+    expect((await call(source, 'ctx_search', request)).isError).toBe(true)
+    let grants = 0
+    ctx.provide('approval', { request: async () => ++grants === 1 ? 'allowed-once' : 'denied' })
+    expect(text(await call(source, 'ctx_search', request))).toContain('in project B')
+    expect((await call(source, 'ctx_search', request)).isError).toBe(true)
+    expect(grants).toBe(2)
+  })
+
+  it('resolves linked files and checks current membership independently of delegation', async () => {
+    const { ctx, agent, call } = await fixture({ sandbox: 'workspace-write' })
+    const a = await realpath(await tempDir('dsh-cm-origin-', true))
+    const b = await realpath(await tempDir('dsh-cm-peer-', true))
+    const source = await agent('cm-origin', a)
+    const first = { kind: 'workspace', id: 'first', path: a, sessionIds: [source.session.id] }
+    const second = { kind: 'workspace', id: 'second', path: b, sessionIds: [] }
+    ctx.provide('workspaceRegistry', { list: () => [first, second] })
+    await writeFile(join(b, 'data.md'), 'plumprojecttoken in another file')
+    await symlink(join(b, 'data.md'), join(a, 'link.md'))
+    const args = { path: 'link.md' }
+    expect((await call(source, 'ctx_index', args)).isError).toBe(true)
+    let grouped = true
+    ctx.provide('workspaceGroups', { forSession: async () => grouped
+      ? { groupId: 'group', source: first, collaboration: false, workspaces: [first, second] } : undefined })
+    expect((await call(source, 'ctx_index', args)).isError).toBe(false)
+    const query = { workspace: b, queries: ['plumprojecttoken'] }
+    expect(text(await call(source, 'ctx_search', query))).toContain('in another file')
+    grouped = false
+    expect((await call(source, 'ctx_search', query)).isError).toBe(true)
+  })
+
+  it('rejects a project changed while its grant was pending', async () => {
+    const { ctx, agent, call } = await fixture()
+    const a = await realpath(await tempDir('dsh-cm-source-', true))
+    const b = await realpath(await tempDir('dsh-cm-destination-', true))
+    const source = await agent('cm-source', a)
+    const workspaces = [{ id: 'destination', path: b, sessionIds: [] }]
+    ctx.provide('workspaceRegistry', { list: () => workspaces })
+    ctx.provide('approval', { request: async () => { workspaces.length = 0; return 'allowed-once' } })
+    expect((await call(source, 'ctx_index', { workspace: 'destination', content: 'not delivered' })).isError).toBe(true)
+    expect(workspaces).toHaveLength(0)
+    expect((await ctx.contextMode.status(new AbortController().signal)).workspaces).toEqual([])
+  })
+
+  it.skipIf(process.platform !== 'darwin')('indexes batch output without granting reads of another directory', async () => {
+    const { agent, call } = await fixture({ sandbox: 'workspace-write' })
+    const a = await realpath(await tempDir('dsh-cm-own-', true))
+    const b = await realpath(await tempDir('dsh-cm-other-', true))
+    await writeFile(join(b, 'outside'), 'bluepear secret')
+    const source = await agent('cm-batch', a)
+    const result = await call(source, 'ctx_batch', {
+      commands: ['echo bluepear local', `cat '${join(b, 'outside')}'`], queries: ['bluepear'],
+    })
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('bluepear local')
+    expect(text(result)).not.toContain('bluepear secret')
+  })
+
+  it.skipIf(process.platform !== 'darwin')('rejects stale indexes before launching a replacement project', async () => {
+    const { ctx, agent, call } = await fixture()
+    const base = await realpath(await tempDir('dsh-cm-replaced-'))
+    const directory = join(base, 'project')
+    await mkdir(directory)
+    const source = await agent('cm-bound', directory)
+    const spawn = vi.spyOn(ctx.subprocess, 'spawn')
+    const input = { language: 'shell', code: 'echo first' }
+    expect((await call(source, 'ctx_execute', input)).isError).toBe(false)
+    expect(spawn).toHaveBeenCalledTimes(1)
+    await rename(directory, join(base, 'old'))
+    await mkdir(directory)
+    expect((await call(source, 'ctx_execute', input)).isError).toBe(true)
+    expect(spawn).toHaveBeenCalledTimes(1)
+  })
+
+  it.skipIf(process.platform !== 'darwin')('names the target project in cross-project retrieval instructions', async () => {
+    const { ctx, agent, call } = await fixture()
+    const a = await realpath(await tempDir('dsh-cm-first-', true))
+    const b = await realpath(await tempDir('dsh-cm-second-', true))
+    const source = await agent('cm-query', a)
+    const first = { id: 'initial', path: a, sessionIds: [source.session.id] }
+    const second = { id: 'selected', path: b, sessionIds: [] }
+    ctx.provide('workspaceRegistry', { list: () => [first, second] })
+    const grant = vi.fn(async () => 'allowed-once')
+    ctx.provide('approval', { request: grant })
+    await writeFile(join(b, 'input'), LOG)
+    const result = await call(source, 'ctx_execute', { language: 'shell', file: join(b, 'input'), code: 'cat "$CTX_FILE"' })
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('workspace:"selected"')
+    const search = await call(source, 'ctx_search', { workspace: second.id, queries: ['ordinary output'] })
+    expect(text(search)).toContain('ordinary output')
+    expect(grant).toHaveBeenCalledTimes(2)
+  })
+
+  it.skipIf(process.platform !== 'darwin')('counts one analysis, not its internal index and search calls', async () => {
+    const { ctx, agent, call } = await fixture()
+    const directory = await realpath(await tempDir('dsh-cm-count-', true))
+    const source = await agent('cm-count', directory)
+    await writeFile(join(directory, 'log'), LOG)
+    const result = await call(source, 'ctx_execute', { language: 'shell', code: 'cat log', intent: 'ordinary output' })
+    expect(result.isError).toBe(false)
+    const { workspaces } = await ctx.contextMode.status(new AbortController().signal)
+    expect(workspaces).toMatchObject([{ calls: 1, replaced: 1, originalBytes: Buffer.byteLength(LOG),
+      pointerBytes: Buffer.byteLength(text(result)), days: [{ calls: 1, replaced: 1 }] }])
+  })
+
+  it.skipIf(process.platform !== 'darwin')('runs commands from the active subdirectory, not the workspace root', async () => {
+    const { ctx, agent, call } = await fixture()
+    const root = await realpath(await tempDir('dsh-cm-nested-', true))
+    const sub = join(root, 'frontend')
+    await mkdir(sub)
+    await writeFile(join(root, 'name'), 'root project')
+    await writeFile(join(sub, 'name'), 'active subdirectory')
+    const source = await agent('cm-child', sub)
+    ctx.provide('workspaceRegistry', { list: () => [{ id: 'root', path: root, sessionIds: [source.session.id] }] })
+    const result = await call(source, 'ctx_execute', { language: 'shell', code: 'cat name' })
+    expect(text(result)).toContain('active subdirectory')
+    expect(text(result)).not.toContain('root project')
+  })
+
+  it.skipIf(process.platform !== 'darwin')('runs a local read-only analysis without requesting approval', async () => {
     const { agent, call } = await fixture({ sandbox: 'workspace-write' })
     const session = await agent('s-confined', await tempDir('dsh-context-mode-ws-', true))
     const result = await call(session, 'ctx_execute', { language: 'shell', code: 'echo context-mode-ran' })
-    expect(result.isError).toBe(true)
-    expect(text(result)).not.toContain('context-mode-ran')
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('context-mode-ran')
   })
 
-  it('runs ctx_execute under full access', async () => {
+  it.skipIf(process.platform !== 'darwin')('keeps ctx_execute confined even when the session allows full access', async () => {
     const { agent, call } = await fixture({ sandbox: 'danger-full-access' })
     const session = await agent('s-full', await tempDir('dsh-context-mode-ws-', true))
     const result = await call(session, 'ctx_execute', { language: 'shell', code: 'echo context-mode-ran' })

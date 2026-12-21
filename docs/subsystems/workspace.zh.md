@@ -143,6 +143,8 @@ interface Workspace {
 
 归档是一个注册表全局的持久化集合，注册表拒绝把正在运行的工作藏在它后面。这条规则是本包声明并派发的两个宿主事件之上的能力接缝（[事件](#workspace-events)）：`workspace/session-activity`（waterfall）向已组合的提供方询问某会话还有什么在跑，`workspace/session-stop`（parallel）请它们停止这些工作。每个提供方像任何监听器一样在根上注册，因此本包不认识 agent、job 或 schedule 的词汇；各族是一个可合并扩展的 map 的键。
 
+`BatchActivityOptions.confirmedActivity` 将批量重试限制在已确认的会话、活动类型和任务标识内。注册表在首次写入或停止工作前检查所有候选会话。若出现未确认的活动，整批拒绝并返回当前活动清单。没有单项标识的活动按类型匹配。
+
 ```ts type-equiv
 /**
  * Activity families a `workspace/session-activity` listener may report. This
@@ -235,15 +237,32 @@ async effective(session: Session): Promise<EffectiveCapabilities>
 @Remote('setProjectOverride') async setProjectOverride(request: CapabilityOverrideRequest): Promise<void>
 
 /**
- * Delete user-installed Skills: each named Skill's directory, when its listing says `removable`, is deleted with
- * everything in it, and its library-wide switch is cleared. Project overrides that name it stay. A name discovery
- * does not report, a Skill that is not removable, and a deletion the file system refuses are reported per name and
- * do not stop the others. Sessions that already loaded a deleted Skill keep its text in their history.
- * @param request - the Skill names and the project whose directory selects project Skills.
- * @returns deleted names in request order and the names left in place with the reason.
- * @throws RemoteError `capability-library/invalid-name` or `capability-library/unknown-workspace` before any deletion.
+ * 按本次发现结果修改一个技能开关层，过滤已消失、同名、来源变化及无需写入的项。
+ * @param request - 已预览的技能和目标层。
+ * @returns 该层实际改动的名称和逐项跳过原因。
+ */
+@Remote('setSkillSwitch') async setSkillSwitch(request: CapabilitySkillSwitchRequest): Promise<CapabilitySkillSwitchValue>
+
+/**
+ * 回收可独立移动的技能。写入前重新核对工作区、同名项和磁盘上的目录。
+ * @param request - 技能名称、工作区和预览的来源。
+ * @returns 移入回收目录的名称和逐项失败原因。
  */
 @Remote('removeSkills') async removeSkills(request: CapabilityRemoveSkillsRequest): Promise<CapabilityRemoveSkillsValue>
+
+/**
+ * 列出当前范围可恢复的技能。
+ * @param request - 用户目录及可选的项目范围。
+ * @returns 按回收时间倒序排列的记录。
+ */
+@Remote('listSkillTrash') async listSkillTrash(request: CapabilitySkillTrashRequest): Promise<CapabilitySkillTrashValue>
+
+/**
+ * 将技能恢复到原目录。同名来源或原位置已被占用时保留回收记录。
+ * @param request - 回收记录标识及工作区。
+ * @returns 已恢复的名称和逐项失败原因。
+ */
+@Remote('restoreSkills') async restoreSkills(request: CapabilityRestoreSkillsRequest): Promise<CapabilityRestoreSkillsValue>
 
 /**
  * Check user-installed Skills cloned from git for updates. A Skill qualifies when it is a removable Skill in
@@ -815,6 +834,39 @@ Types: [SessionId](core.zh.md)
 
 Source: [`packages/api/workspace-files/src/index.ts`](../../packages/api/workspace-files/src/index.ts)
 
+<a id="ctxworkspacegroups--workspacegroups"></a>
+
+### `ctx.workspaceGroups` — `WorkspaceGroups`
+
+可选的分组查询。每次操作都应重新读取，不能复用之前的授权。
+
+```ts cordis-catalog
+/**
+ * 仅用于发现委派工具，不替代执行时的成员和目录核实。
+ * @param sessionId - 当前会话。
+ * @returns 所属工作区是否开启组内协作，且组内还登记有其他工作区。
+ */
+offersDelegation(sessionId: SessionId): boolean
+
+/**
+ * 查询会话所属的可用工作区或单独加入分组的会话。
+ * @param sessionId - 发起查询的会话。
+ * @returns 当前分组；会话不存在、已归档或没有可用分组时返回 `undefined`。
+ */
+forSession(sessionId: SessionId): Promise<WorkspaceGroupMembership | undefined>
+
+/**
+ * 按工作区标识查询当前组及可用成员。
+ * @param workspaceId - 发起查询的工作区。
+ * @returns 当前分组；工作区不存在、目录不可用或未分组时返回 `undefined`。
+ */
+forWorkspace(workspaceId: WorkspaceId): Promise<WorkspaceGroupMembership | undefined>
+```
+
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/workspace/workspace/src/types.ts`](../../packages/workspace/workspace/src/types.ts)
+
 <a id="ctxworkspaceregistry--workspaceregistry"></a>
 
 ### `ctx.workspaceRegistry` — `WorkspaceRegistry`
@@ -855,6 +907,13 @@ initializeDefault(resolveDirectory: () => Promise<string>): Promise<Workspace | 
  * @returns the workspace, or `undefined` when unknown.
  */
 get(id: WorkspaceId): Workspace | undefined
+
+/**
+ * 在注册表操作队列内核实会话，未命中活动会话或索引时从持久化层刷新。
+ * @param id - 待核实的会话标识。
+ * @returns 会话是否存在，包含已归档会话；读取失败时拒绝。
+ */
+hasSession(id: SessionId): Promise<boolean>
 
 /**
  * Synchronous workspace projection in durable registry order. Every
@@ -994,7 +1053,7 @@ archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[] | und
  * @param options - Whether running work is stopped instead of refusing.
  * @returns the newly archived Session ids in request order.
  */
-archiveSessions(sessionIds: readonly SessionId[], options: ArchiveSessionOptions = {}): Promise<readonly SessionId[]>
+archiveSessions(sessionIds: readonly SessionId[], options: BatchActivityOptions = {}): Promise<readonly SessionId[]>
 
 /**
  * Unarchive one session durably by dropping it from the registry-global

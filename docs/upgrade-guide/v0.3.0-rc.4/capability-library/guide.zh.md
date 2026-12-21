@@ -13,7 +13,7 @@ description: "Web 与 Desktop 的 Session 从能力库获取 Skill 和 MCP 工�
 
 Web 与 Desktop profile 现在把[能力库](../../../../packages/workspace/capability-library/README.zh.md)作为 `dsh-web-app` 的 `capability-library` 行挂载。每个 Skill 和 MCP 服务器都有一个库级开关，每个 Workspace 可以在存放于 DSH 主目录的私有层，或位于 `<projectRoot>/.dsh/capabilities.json` 的共享层中覆盖它。Session 会排除各层关闭的项：skill 工具省略该 Skill，每个 Agent 的工具列表省略该服务器的 `mcp__<serverName>__` 工具。在有人关闭某项之前，每个 Session 看到的 Skill 和工具与之前相同。
 
-侧栏面板行在**插件**与**自动化任务**之间新增**资源库**入口；其页面用于列出、筛选并批量开关这些项，也可打开提示词模板与场景套件的设置页。其**删除**通过新的 `capabilityLibrary.removeSkills` 方法，从磁盘删除用户安装的技能和项目技能的文件夹；内置技能和插件提供的技能保留。该页面通过能力库自己的发现列出用户、项目和预设的技能，由该行的 `skillDiscovery` 配置；Agent 目录不变。
+**资源库**位于**插件**和**自动化任务**之间，支持筛选、批量操作，也能打开提示词模板和场景套件。`skillDiscovery` 控制资源发现，不改变 Agent 目录。`capabilityLibrary.removeSkills` 将可移除的技能目录移到回收站。`restoreSkills` 恢复时不覆盖已有目录。内置和插件提供的技能保留在原处。
 
 已配置 MCP 服务器的库级开关就是其管理器条目的 `enabled`，通过 Settings 写入，因此关闭它会停止连接；其他服务器保留仅隐藏其工具的能力库开关。`ctx.mcpManager.settingsNamespace()` 返回管理器的 Settings 命名空间。
 

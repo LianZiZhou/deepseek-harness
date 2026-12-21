@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-scenario-kits` stores scenario kits and applies them to Sessions. A kit names an Agent preset, ordered prompt templates, a Skill list, and an MCP server list for one kind of work, such as Office, Coding · Frontend, or Coding · Backend. A kit can extend a parent kit, and a project can set a default kit. The package owns no capability itself: applying a kit records the kit in the Session log and hands each part to the service that owns it.
+`dsh-scenario-kits` stores scenario kits and applies them to Sessions. A kit names an Agent preset, ordered prompt templates, a Skill list, and an MCP server list for one kind of work, such as Office, Coding · Frontend, or Coding · Backend. A kit can include several kits in order, and a project can set a default kit. The package owns no capability itself: applying a kit records the kit in the Session log and hands each part to the service that owns it.
 
 ## Table of Contents
 
@@ -42,7 +42,7 @@ Mount the row where Agents run and a settings provider is composed; it provides 
         skills: { mode: add, items: [git-workflow] }
       coding-frontend:
         name: Coding · Frontend
-        extends: coding
+        includes: [coding]
         skills: { mode: only, items: [react-patterns] }
         mcp: { mode: only, items: [browser] }
     alwaysOn:
@@ -59,7 +59,7 @@ Mount the row where Agents run and a settings provider is composed; it provides 
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-scenario-kits) is the exhaustive source for every accepted field.
 
-Each kit has a `name` and optionally a `description`, an `icon` (`layers`, `code`, `globe`, `database`, `terminal`, `mail`, `plan`, or `users`), `extends`, `agentPreset`, `promptTemplates`, `skills`, and `mcp`. The settings page writes kits into the active profile's `cordis.patch.yml` through the settings forms, as prompt presets are stored; a kit a bundle ships cannot be deleted. The Coding examples above are not shipped because their Skills and templates are not part of any bundle: add them with the settings page or this Config once those Skills and templates exist.
+Each kit has a `name` and optionally a `description`, an `icon` (`layers`, `code`, `globe`, `database`, `terminal`, `mail`, `plan`, or `users`), `includes`, `extends`, `agentPreset`, `promptTemplates`, `skills`, and `mcp`. The settings page writes kits into the active profile's `cordis.patch.yml` through the settings forms, as prompt presets are stored; a kit a bundle ships cannot be deleted. The Coding examples above are not shipped because their Skills and templates are not part of any bundle: add them with the settings page or this Config once those Skills and templates exist.
 
 ### Choose a list mode
 
@@ -72,9 +72,13 @@ A Skill or MCP server list has a `mode` the author chooses; there is no default.
 
 Layers apply in this order, each over the previous result: the [capability library](../../workspace/capability-library/README.md)'s library-wide switch, the project override, the kit, and the Session's own temporary prompt-template toggles.
 
-### Extend a parent kit
+### Combine kits in order
 
-A kit with `extends` inherits each part of its parent chain. The nearest kit that names an Agent preset decides it. Prompt templates and list items join ancestors first, each once. A list's mode comes from the nearest kit that has that list. An `extends` that names an absent kit, or a chain that loops, fails the row at load and refuses the write that would cause it.
+Use `includes: [frontend, backend]` to combine kits. A legacy `extends` names the first parent, before `includes`. Each dependency contributes once, before its dependents. If both parents include `base`, the order is `base`, `frontend`, `backend`, then the current kit. The recorded `chain` lists these ids in reverse, starting with the selected kit.
+
+Prompt templates, Skills, and MCP servers each retain the first occurrence of every id or name. The last explicit Agent preset in expansion order wins. For each list, a kit can explicitly choose `only` or `add` without replacing inherited items. If its direct parents supply different modes, including inherited modes, the kit must choose one.
+
+Self-references, repeated direct references, missing kits, cycles, and unresolved list modes fail validation before saving or applying. Errors identify the affected path.
 
 ### Apply a kit
 
@@ -101,11 +105,11 @@ A shared file that is not JSON or fails this form fails loud with `scenario-kit/
 
 ### Missing referents
 
-A kit names Agent presets, prompt templates, Skills, and MCP servers that other services supply. The roster flags each missing one on its kit (`missing`), the store logs every kit with missing referents once the application has started, and `apply` refuses such a kit with `scenario-kit/missing-referent` before recording anything. A project default naming such a kit is not applied and logs a warning.
+A kit names Agent presets, prompt templates, Skills, and MCP servers that other services supply. The roster flags each missing one on its kit (`missing`), the store logs every kit with missing referents once the application has started, and `apply` refuses such a kit with `scenario-kit/missing-referent` before recording anything. A project default naming such a kit is not applied and logs a warning. Previews also distinguish items switched off in the library (`disabled`) and project MCP definitions that need trust (`untrusted`). Neither warning grants trust or prevents kit selection.
 
 ### Export and import
 
-`exportYaml(kits)` renders a YAML document whose `kits` mapping holds the named kits and their ancestors; an empty list exports every kit. `importYaml({ yaml, replace })` stores the document's kits in one write and reports the imported kits, the kits it skipped with the reason, and the imported kits whose referents this deployment lacks. A kit is skipped when its fields are invalid, its id belongs to a shipped kit, it is already stored and `replace` is off, or its parent chain cannot resolve.
+`exportYaml(kits)` renders a YAML document whose `kits` mapping holds the named kits and their ancestors; an empty list exports every kit. `importYaml({ yaml, replace })` stores the document's kits in one write and reports the imported kits, the kits it skipped with the reason, and the imported kits whose referents this deployment lacks. A kit is skipped when its fields are invalid, its id belongs to a shipped kit, it is already stored and `replace` is off, or its references or list modes fail the same checks as a save. When replacing stored kits, a validation error prevents the batch from overwriting any stored document.
 
 ### Remote API
 
@@ -113,13 +117,14 @@ A kit names Agent presets, prompt templates, Skills, and MCP servers that other 
 |---|---|
 | `list({ workspaceId? })` | Every kit with its expansion, missing referents, and source, and the project's default |
 | `get(kit, workspaceId?)` | One kit row |
+| `preview(kit, document, { workspaceId? })` | Check the draft in the same project as the list and the import report, without storing it |
 | `save(kit, document, expectedRevision?)` | Create a kit or replace one wholesale |
-| `deleteKit(kit)` | Delete a user kit that no other kit extends, and the private defaults that name it |
+| `deleteKit(kit)` | Delete a user kit that no other kit references, and the private defaults that name it |
 | `setProjectDefault(request)` | Set or clear a project's default in one layer |
 | `exportYaml(kits)` / `importYaml(request)` | YAML exchange |
 | `sessionState(agent)` / `apply(agent, kit)` | Read or change the receiving Session's kit |
 
-Writes fail with `scenario-kit/read-only` without a settings service or when a home patch or `--patch` overlay sets this entry, and with `scenario-kit/conflict` when `expectedRevision` is stale.
+Writes fail with `scenario-kit/read-only` without a settings service or when a home patch or `--patch` overlay sets this entry, and with `scenario-kit/conflict` when the supplied revision is stale or the settings change between validation and commit.
 
 -----
 
@@ -134,7 +139,7 @@ Writes fail with `scenario-kit/read-only` without a settings service or when a h
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Service entry: Config, writes, project defaults, application, the capability-library layer, the `@Remote` face |
-| [`src/expand.ts`](src/expand.ts) | `expandKit`, the parent-chain merge shared with the editor |
+| [`src/expand.ts`](src/expand.ts) | Dependency order and list modes shared by validation, preview, and application |
 | [`src/schema.ts`](src/schema.ts) | Runtime schema and the checks it cannot express |
 | [`src/session.ts`](src/session.ts) | The `scenario-kit/applied` event and the `scenarioKit` projection |
 | [`src/yaml.ts`](src/yaml.ts) | The YAML exchange document |

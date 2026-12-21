@@ -254,8 +254,8 @@ export class SessionController extends TypertRemoteService {
   }
 
   /**
-   * Select one Session-local model after explicitly resuming the Session; save the default in the background.
-   * @param request - Session identity and requested model selection.
+   * 恢复会话并记录模型选择，除非显式关闭，否则在后台更新默认模型。
+   * @param request - 会话标识、模型选择和是否更新默认模型。
    * @returns the normalized selection installed for the Session, without waiting for default persistence.
    */
   @Remote('selectModel')

@@ -15,6 +15,47 @@ import type { TypertResource } from '@deepseek-ai/dsh-typert-protocol'
  */
 export type WorkspaceId = Branded<'WorkspaceId'>
 
+/** 由分组提供方分配的稳定标识，与分组标题无关。 */
+export type WorkspaceGroupId = Branded<'WorkspaceGroupId'>
+
+/** 成员查询时目录可用的工作区，不含会话信息。 */
+export interface WorkspaceGroupWorkspace extends Pick<Workspace, 'id' | 'title' | 'path'> {
+  readonly kind: 'workspace'
+}
+
+/** 单次查询的成员快照，不代表访问或委派授权。 */
+export interface WorkspaceGroupMembership {
+  readonly groupId: WorkspaceGroupId
+  /** 该组是否开启协作。项目访问规则独立判断。 */
+  readonly collaboration: boolean
+  /** 属于工作区的会话按工作区归组；仅独立加入的会话按自身归组。 */
+  readonly source: WorkspaceGroupWorkspace | { readonly kind: 'session'; readonly id: SessionId }
+  /** 组内目录可用的工作区，包含来源工作区（如有）。 */
+  readonly workspaces: readonly WorkspaceGroupWorkspace[]
+}
+
+/** 可选的分组查询。每次操作都应重新读取，不能复用之前的授权。 */
+export interface WorkspaceGroups {
+  /**
+   * 仅用于发现委派工具，不替代执行时的成员和目录核实。
+   * @param sessionId - 当前会话。
+   * @returns 所属工作区是否开启组内协作，且组内还登记有其他工作区。
+   */
+  offersDelegation(sessionId: SessionId): boolean
+  /**
+   * 查询会话所属的可用工作区或单独加入分组的会话。
+   * @param sessionId - 发起查询的会话。
+   * @returns 当前分组；会话不存在、已归档或没有可用分组时返回 `undefined`。
+   */
+  forSession(sessionId: SessionId): Promise<WorkspaceGroupMembership | undefined>
+  /**
+   * 按工作区标识查询当前组及可用成员。
+   * @param workspaceId - 发起查询的工作区。
+   * @returns 当前分组；工作区不存在、目录不可用或未分组时返回 `undefined`。
+   */
+  forWorkspace(workspaceId: WorkspaceId): Promise<WorkspaceGroupMembership | undefined>
+}
+
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertResourceMap {
     /** One Workspace; the Workspace Controller registers its default `workspaceId` wire field. */
@@ -57,6 +98,17 @@ export interface SessionActivity {
   readonly kind: SessionActivityKind
   /** Active items of the family; absent for a family without per-item identity (`turn`). */
   readonly items?: readonly SessionActivityItem[]
+}
+
+/** 批量归档或移入回收站时，限定可停止的工作。 */
+export interface BatchActivityOptions {
+  /** 显式要求停止全部活动，提供确认清单时以清单为准。 */
+  readonly stopActivity?: boolean
+  /** 按会话、活动类型及可用的任务标识核对；新增活动需重新确认。 */
+  readonly confirmedActivity?: readonly {
+    readonly sessionId: SessionId
+    readonly activity: readonly SessionActivity[]
+  }[]
 }
 
 /**

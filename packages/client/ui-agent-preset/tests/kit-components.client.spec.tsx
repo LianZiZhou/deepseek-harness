@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The kit picker on the new-task screen and the Scenario kits settings page, fed plain props. */
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -12,6 +12,7 @@ import type { KitSeatProps } from '../src/client/KitSeat.tsx'
 import { KitSection } from '../src/client/KitSection.tsx'
 import type { KitSectionProps } from '../src/client/KitSection.tsx'
 import type { KitSeatState, KitSectionState } from '../src/client/kit-store.ts'
+import type { KitResource } from '../src/client/kit-store.ts'
 import { en } from '../src/client/kit-locales.ts'
 
 afterEach(cleanup)
@@ -36,7 +37,7 @@ const CODING: ScenarioKitRow = {
 const OFFICE: ScenarioKitRow = {
   kit: 'office',
   document: { name: 'Office', extends: 'coding', skills: { mode: 'add', items: ['office'] } },
-  expansion: { chain: ['coding', 'office'], promptTemplates: [], skills: { mode: 'add', items: ['git', 'office'] } },
+  expansion: { chain: ['office', 'coding'], promptTemplates: [], skills: { mode: 'add', items: ['git', 'office'] } },
   missing: [{ kind: 'skill', name: 'office' }],
   source: 'deployment',
 }
@@ -79,6 +80,14 @@ describe('the kit picker', () => {
     expect(select).toHaveBeenCalledWith(null)
   })
 
+  it('distinguishes library switches and project trust from missing resources', () => {
+    const row: ScenarioKitRow = { ...CODING, disabled: [{ kind: 'skill', name: 'git' }], untrusted: ['db'] }
+    const { select } = renderSeat({ blank: true, kit: null }, { rows: [row] })
+    fireEvent.click(screen.getByRole('button', { name: SEAT_NAME }))
+    fireEvent.click(screen.getByText('Off in the library before applying: Skill git · Project MCP servers awaiting trust: db'))
+    expect(select).toHaveBeenCalledWith('coding')
+  })
+
   it('sets and clears the project default from the menu footer', () => {
     const { setDefault } = renderSeat({ blank: true, kit: 'coding' })
     fireEvent.click(screen.getByRole('button', { name: SEAT_NAME }))
@@ -98,21 +107,31 @@ describe('the kit picker', () => {
   })
 })
 
+function resource(kind: KitResource['kind'], name: string, description = ''): KitResource {
+  return {
+    kind, name, description, source: { kind: 'unknown' }, scope: 'global', bundled: false, removable: false,
+    present: true, globalEnabled: true, overrides: {}, effective: true, calls: 0,
+  }
+}
+
 const SECTION_READY: KitSectionState = {
   status: 'ready', rows: [CODING, OFFICE], revision: 1, writable: true, error: null,
   agentPresets: [{ id: 'standard', name: 'Standard' }], promptTemplates: [{ id: 'terse', name: 'Terse' }],
-  draft: null, draftError: null, saving: false, pendingDelete: null, importer: null,
+  resources: { status: 'ready', skills: [resource('skill', 'git')], mcp: [resource('mcp', 'browser')] },
+  draft: null, draftError: null, preview: null, saving: false, pendingDelete: null, importer: null,
 }
 
 function renderSection(overrides: Partial<KitSectionState> = {}) {
   const store = createSnapshotStore<KitSectionState>({ ...SECTION_READY, ...overrides })
   const actions = {
     load: vi.fn(() => Promise.resolve()),
+    loadResources: vi.fn(() => Promise.resolve()),
     beginCreate: vi.fn(),
     edit: vi.fn(),
     patch: vi.fn(),
     cancelEdit: vi.fn(),
     blocker: vi.fn(() => undefined),
+    preview: vi.fn(() => Promise.resolve()),
     save: vi.fn(() => Promise.resolve()),
     confirmDelete: vi.fn(),
     remove: vi.fn(() => Promise.resolve()),
@@ -149,17 +168,91 @@ describe('the Scenario kits page', () => {
   it('edits a draft: icon, templates in order, and a list mode', () => {
     const actions = renderSection({
       draft: {
-        id: 'frontend', creating: true, name: 'Frontend', description: '', icon: '', extends: 'coding', agentPreset: '',
-        promptTemplates: [], skills: { mode: 'unset', text: '' }, mcp: { mode: 'add', text: 'browser' },
+        id: 'frontend', creating: true, name: 'Frontend', description: '', icon: '', includes: ['coding'], agentPreset: '',
+        promptTemplates: [], skills: { mode: 'unset', items: [] }, mcp: { mode: 'add', items: ['browser'] },
       },
     })
     fireEvent.click(screen.getByRole('radio', { name: en['icon.globe'] }))
     expect(actions.patch).toHaveBeenCalledWith({ icon: 'globe' })
     fireEvent.click(screen.getByLabelText('Terse'))
     expect(actions.patch).toHaveBeenCalledWith({ promptTemplates: ['terse'] })
-    expect(screen.getByLabelText<HTMLTextAreaElement>(`${en['part.mcp']}: ${en['field.items']}`).value).toBe('browser')
+    expect(screen.getByLabelText<HTMLInputElement>('browser').checked).toBe(true)
+    expect(screen.getAllByRole('searchbox')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: en.save }))
     expect(actions.save).toHaveBeenCalled()
+  })
+
+  it('limits both bulk actions to the matches and retains names outside the library', () => {
+    const actions = renderSection({
+      resources: { status: 'ready', skills: [
+        resource('skill', 'compact', 'Résumé helper'), resource('skill', 'compress', 'Other'), resource('skill', 'git'),
+      ], mcp: [] },
+      draft: { id: 'work', creating: false, name: 'Work', description: '', icon: '', includes: [], agentPreset: '',
+        promptTemplates: [], skills: { mode: 'only', items: ['external', 'git', 'compact'] }, mcp: { mode: 'add', items: [] } },
+    })
+    const group = within(screen.getByRole('group', { name: 'Skills' }))
+    expect(group.getByText(en['picker.missing'])).toBeTruthy()
+    const missing = group.getByLabelText<HTMLInputElement>('external')
+    expect(missing.checked).toBe(true)
+    fireEvent.click(missing)
+    expect(actions.patch).toHaveBeenCalledWith({ skills: { mode: 'only', items: ['git', 'compact'] } })
+    const query = group.getByRole('searchbox')
+    fireEvent.change(query, { target: { value: 'cpt resume' } })
+    expect(group.getAllByRole('checkbox')).toHaveLength(1)
+    expect(group.getByLabelText<HTMLInputElement>('compact').checked).toBe(true)
+    expect(fireEvent.keyDown(query, { key: 'Enter' })).toBe(false)
+    expect(actions.save).not.toHaveBeenCalled()
+    fireEvent.change(query, { target: { value: 'ＣＯＭ' } })
+    fireEvent.click(group.getByRole('button', { name: en['picker.select'] }))
+    expect(actions.patch).toHaveBeenLastCalledWith({ skills: { mode: 'only', items: ['external', 'git', 'compact', 'compress'] } })
+    fireEvent.click(group.getByRole('button', { name: en['picker.clear'] }))
+    expect(actions.patch).toHaveBeenLastCalledWith({ skills: { mode: 'only', items: ['external', 'git'] } })
+    fireEvent.change(query, { target: { value: 'no matches' } })
+    expect(group.getByText(en['picker.noMatch'])).toBeTruthy()
+    expect(group.getByRole<HTMLButtonElement>('button', { name: en['picker.select'] }).disabled).toBe(true)
+    expect(group.getByRole<HTMLButtonElement>('button', { name: en['picker.clear'] }).disabled).toBe(true)
+    expect(within(screen.getByRole('group', { name: 'MCP servers' })).getByText(en['picker.empty'])).toBeTruthy()
+  })
+
+  it('keeps the saved names visible and offers retry when the resource list fails', () => {
+    const actions = renderSection({
+      resources: { status: 'error', message: 'Access denied' },
+      draft: { id: 'work', creating: false, name: 'Work', description: '', icon: '', includes: [], agentPreset: '',
+        promptTemplates: [], skills: { mode: 'unset', items: [] }, mcp: { mode: 'add', items: ['browser'] } },
+    })
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByRole('alert').textContent).toContain('Access denied')
+    expect(dialog.getByText('browser')).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: en.retry }))
+    expect(actions.loadResources).toHaveBeenCalled()
+  })
+
+  it('reorders parents and shows the Host order, duplicate sources and missing references', () => {
+    const actions = renderSection({
+      draft: { id: 'full', creating: true, name: 'Full', description: '', icon: '', includes: ['coding', 'office'], agentPreset: '',
+        promptTemplates: [], skills: { mode: 'only', items: ['git'] }, mcp: { mode: 'unset', items: [] } },
+      preview: { expansion: { ...OFFICE.expansion, chain: ['full', 'office', 'coding'] }, missing: [{ kind: 'mcp', name: 'db' }] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Move up: Office' }))
+    expect(actions.patch).toHaveBeenCalledWith({ includes: ['office', 'coding'] })
+    fireEvent.click(screen.getByRole('button', { name: 'Remove: Office' }))
+    expect(actions.patch).toHaveBeenCalledWith({ includes: ['coding'] })
+    fireEvent.click(screen.getByRole('button', { name: en.preview }))
+    expect(actions.preview).toHaveBeenCalled()
+    expect(screen.getByText('Application order: coding → office → full')).toBeTruthy()
+    expect(screen.getByText('Skills: git counted once · Sources: coding, full')).toBeTruthy()
+    expect(screen.getByText('Cannot be applied. Missing: MCP server db')).toBeTruthy()
+  })
+
+  it('excludes the current kit and its descendants and lists dependents before deletion', () => {
+    renderSection({ draft: { id: 'coding', creating: false, name: 'Coding', description: '', icon: '', includes: [], agentPreset: '',
+      promptTemplates: [], skills: { mode: 'unset', items: [] }, mcp: { mode: 'unset', items: [] } } })
+    expect(screen.queryByRole('button', { name: en['field.addKit'] })).toBeNull()
+    cleanup()
+    const actions = renderSection({ pendingDelete: 'coding' })
+    expect(screen.getByText('Remove references from these kits first: office')).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.deleteKit }))
+    expect(actions.remove).not.toHaveBeenCalled()
   })
 
   it('reports an import with skipped and missing kits', () => {

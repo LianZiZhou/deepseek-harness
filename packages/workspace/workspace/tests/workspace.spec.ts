@@ -1146,6 +1146,21 @@ describe('registry-global session archive', () => {
     expect(result.registry.archivedSessionIds).toEqual(['gone', 'kept'])
   })
 
+  it('finds live, archived and newly stored sessions without opening their logs', async () => {
+    const live = header('live')
+    const stored = header('stored')
+    const result = await harness({ liveSessions: [live] })
+    expect(await result.registry.hasSession(live.id)).toBe(true)
+    result.setSessions([stored])
+    expect(await result.registry.hasSession(stored.id)).toBe(true)
+    await result.registry.archiveSession(stored.id)
+    expect(await result.registry.hasSession(stored.id)).toBe(true)
+    expect(await result.registry.hasSession(header('missing').id)).toBe(false)
+    result.list.mockRejectedValueOnce(new Error('storage unavailable'))
+    await expect(result.registry.hasSession(header('missing').id)).rejects.toThrow('storage unavailable')
+    expect(result.open).not.toHaveBeenCalled()
+  })
+
   it('accepts unaccounted and live sessions but rejects unknown ids without writing', async () => {
     const dir = await makeDir('archive-strays')
     const live = await makeDir('archive-live')
@@ -1746,6 +1761,25 @@ describe('archiving selected sessions', () => {
     expect(result.registry.pinnedSessionIds).toEqual(['kept'])
     expect(result.changes.filter(change => change.table === '').length).toBe(writesBefore + 1)
     await expect(result.registry.archiveSessions([sid('one')])).resolves.toEqual([])
+  })
+
+  it('checks the whole batch before stopping any confirmed work', async () => {
+    const dir = await makeDir('archive-many-confirmed')
+    const result = await harness({ sessions: [header('busy', dir, 100), header('quiet', dir, 200)] })
+    const ids = [sid('busy'), sid('quiet')]
+    const stopped: string[] = []
+    result.ctx.on('workspace/session-stop', ({ sessionId }) => { stopped.push(sessionId) })
+    result.ctx.on('workspace/session-activity', async ({ sessionId }, next) => [
+      { kind: 'probe', items: [{ id: sessionId }] }, ...await next(),
+    ])
+    const busy = { sessionId: sid('busy'), activity: [{ kind: 'probe' as const, items: [{ id: 'busy' }] }] }
+    const quiet = { sessionId: sid('quiet'), activity: [{ kind: 'probe' as const, items: [{ id: 'quiet' }] }] }
+    await expect(result.registry.archiveSessions(ids, { confirmedActivity: [busy] }))
+      .rejects.toMatchObject({ sessions: [busy, quiet] })
+    expect(stopped).toEqual([])
+    expect(result.registry.archivedSessionIds).toEqual([])
+    await expect(result.registry.archiveSessions(ids, { confirmedActivity: [busy, quiet] })).resolves.toEqual(ids)
+    expect(stopped).toEqual(ids)
   })
 
   it('refuses without writing while any requested Session is active, or stops the work when asked', async () => {

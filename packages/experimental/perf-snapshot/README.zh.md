@@ -24,7 +24,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-Web 组合以 `perf-snapshot` 行携带此插件，默认关闭；在插件页面开启后开始采样，并提供 `/perf-snapshot` 命令。
+安装包自带实验性插件**性能快照**，默认关闭。在**插件 → 更多**中开启后开始采样，并提供 `/perf-snapshot` 命令。关闭后停止采样，已保存的快照仍保留在磁盘上。
 
 ### 快照
 

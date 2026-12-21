@@ -16,7 +16,7 @@ This table connects model-visible tool names to the plugin package and service s
 | Tool package | Model-visible names | Requires | Writes / affects | Shipped aliases | Deployment note |
 | --- | --- | --- | --- | --- | --- |
 | `@deepseek-ai/dsh-im` | `im_history`, `im_members`, `im_read`, `im_read_file`, `im_read_image`, `im_reply`, `im_send`, `im_send_file` | `ctx.tools`, `ctx.im`, `ctx.systemPrompt`, `ctx.fs + ctx.workingDirectory (im_send_file)` | `tool/call`, `IM send receipts for publication`, `tool/result` | - | Read messages, history pages, and the media of the chats the caller may use, explicitly publish markdown messages, replies, or files, and read one image or one file of a message. `tools.readOnly` registers only the reads. Assistant output remains private unless the session streams replies; uncertain sends are never automatically repeated. |
-| `@deepseek-ai/dsh-tool-session-control` | `session_send_message` | `ctx.tools`, `ctx.sessionController`, `ctx.workspaceRegistry`, `a calling Agent` | `tool/call`, `agent/inbox/spliced in the recipient`, `tool/result` | - | The dsh-web-app bundle mounts this package on a disabled row; the Web Session controller activates each target. |
+| `@deepseek-ai/dsh-tool-session-control` | `session_send_message`, `workspace_delegate`, `workspace_message` | `ctx.tools`, `ctx.sessionController`, `ctx.workspaceRegistry`, `a calling Agent`, `ctx.workspaceGroups for delegation` | `tool/call`, `agent/inbox/spliced`, `approval/asked and approval/decided for delegation`, `tool/result` | - | Direct Session messaging is off by default. Workspace delegation is available to main Sessions in a group with collaboration enabled. Each new task requires approval. Task messages stay between the two linked Sessions. |
 | `@deepseek-ai/dsh-plugin-manager` | `plugin_manager` | `ctx.tools`, `ctx.pluginManager`, `ctx.sandboxPolicy` | `tool/call`, `tool/result`, `user/message` | - | - |
 | `@deepseek-ai/dsh-plugin-market` | `plugin_market` | `ctx.tools`, `ctx.pluginMarket` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-mcp-resources` | `list_mcp_resource_templates`, `list_mcp_resources`, `read_mcp_resource` | `ctx.tools`, `ctx.mcpResources` | `tool/call`, `tool/result` | - | - |
@@ -300,7 +300,78 @@ Send a message to an independent session. Use this tool only when the user expli
 
 Source: [`packages/session/tool-session-control/src/index.ts`](../packages/session/tool-session-control/src/index.ts)
 
-The dsh-web-app bundle mounts this package on a disabled row; the Web Session controller activates each target.
+### `workspace_delegate`
+
+Ask for approval to start an independent session in another workspace in this group. Returns acceptance, not completion. The final reply arrives separately.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "workspace_id": {
+      "type": "string",
+      "description": "Target workspace ID from the current group."
+    },
+    "request_id": {
+      "type": "string",
+      "description": "Unique task key in this session. Reuse it for retries."
+    },
+    "title": {
+      "type": "string",
+      "description": "Short task title visible to group members."
+    },
+    "task": {
+      "type": "string",
+      "description": "Complete instructions for the new session."
+    },
+    "agent_preset": {
+      "type": "string",
+      "description": "Agent preset ID. Omit for the current default."
+    }
+  },
+  "required": [
+    "workspace_id",
+    "request_id",
+    "title",
+    "task"
+  ]
+}
+```
+
+Source: [`packages/session/tool-session-control/src/delegation.ts`](../packages/session/tool-session-control/src/delegation.ts)
+
+### `workspace_message`
+
+Ask a follow-up or report progress to the other session of a workspace delegation. The receipt confirms delivery, not a reply. Do not echo acknowledgements.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "session_id": {
+      "type": "string",
+      "description": "The other session ID shown on the task."
+    },
+    "request_id": {
+      "type": "string",
+      "description": "Unique message key for this recipient. Reuse it for retries."
+    },
+    "message": {
+      "type": "string",
+      "description": "Text to send."
+    }
+  },
+  "required": [
+    "session_id",
+    "request_id",
+    "message"
+  ]
+}
+```
+
+Source: [`packages/session/tool-session-control/src/delegation.ts`](../packages/session/tool-session-control/src/delegation.ts)
+
+Direct Session messaging is off by default. Workspace delegation is available to main Sessions in a group with collaboration enabled. Each new task requires approval. Task messages stay between the two linked Sessions.
 
 <a id="deepseek-aidsh-plugin-manager"></a>
 

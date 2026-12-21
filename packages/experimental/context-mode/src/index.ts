@@ -2,20 +2,21 @@
  * Experimental context-mode for DeepSeek Harness. The published `context-mode` package runs unmodified in a Worker
  * through its OpenCode 2 plugin entry, one instance per Session and working directory: large `bash`, `pwsh`, `read`,
  * `grep`, and `web_fetch` results are stored and replaced by a search pointer, the model receives the `ctx_*` tools,
- * and upstream's instructions join the system prompt. `ctx_execute` and `ctx_batch` run outside the DSH sandbox, so
- * they need approval while a Session's sandbox confines commands.
+ * and upstream's instructions join the system prompt. 执行和路径索引先核对项目归属；代码只在受限进程中运行。
  * @see [Use this package](../README.md#use-this-package)
  * @module @deepseek-ai/dsh-context-mode
  */
+import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-compaction'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import type {} from '@deepseek-ai/dsh-workspace'
 
-import { isAbsolute, resolve } from 'node:path'
+import { dirname, isAbsolute, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { Context, Service } from '@deepseek-ai/cordis'
+import { Context, Service, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -24,6 +25,9 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import type { PostToolDecision, PreToolDecision, ToolDefinition, ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { ContextModeEngine } from './engine.ts'
+import { executeAnalysis } from './analysis.ts'
+import { indexInput } from './index-input.ts'
+import { projectAccess } from './project-access.ts'
 import { EXECUTION_TOOLS, GATED_TOOLS, INTERCEPTED_TOOLS, isIntercepted, sourceLabel, upstreamCall } from './mapping.ts'
 import type { UpstreamToolSchema } from './upstream.ts'
 import type { ContextModeStatus, InterceptedTool, ReportRequest, WorkspaceRequest } from './types.ts'
@@ -41,19 +45,37 @@ declare module '@deepseek-ai/cordis' {
 export interface Config {
   /** Absolute directory for context-mode's stores; the bundle row sets it under the DSH home. */
   storageDir: string
+  /** 未单独配置的项目是否参与上下文管理。 */
+  enabledByDefault: Volatile<boolean>
+  /** 项目的绝对路径和显式选择。删除条目后恢复全局默认值。 */
+  projectOverrides: Volatile<{
+    /** 项目所在的本地绝对路径。 */
+    directory: string
+    /** 是否为此项目采集上下文并替换较长的结果。 */
+    enabled: boolean
+  }[]>
   /** DSH tools whose large results are stored and replaced by a search pointer. */
   tools: InterceptedTool[]
   /** Let context-mode refuse whole-file reads above its limit and, with execution tools on, commands that flood the conversation. */
-  gate: boolean
-  /** Offer `ctx_execute` and `ctx_batch`, which run code outside the DSH sandbox and need approval while it confines commands. */
-  executionTools: boolean
+  gate: Volatile<boolean>
+  /** 启用只读的代码执行和批处理。无法隔离执行的主机不直接运行代码。 */
+  executionTools: Volatile<boolean>
+  /** 一次分析或一批命令可用的总毫秒数。 */
+  executionTimeoutMs: number
+  /** 结束受限进程时等待正常退出的毫秒数。 */
+  executionGraceMs: number
+  /** 单次执行的输出或路径索引的输入字节上限。 */
+  executionMaxBytes: number
   /** Add context-mode's instructions to the system prompt; they name `ctx_execute` and `ctx_batch`. */
-  instructions: boolean
+  instructions: Volatile<boolean>
   /** Result size, in UTF-8 bytes, from which a result is stored and replaced by a pointer. */
-  replaceTriggerBytes: number
+  replaceTriggerBytes: Volatile<number>
   /** Longest wait, in milliseconds, for one context-mode operation; a tool result that misses it stays as it is. */
   timeoutMs: number
 }
+
+/** 当前服务实例使用的同一批设置；字段变化后由加载器重启实例。 */
+type ResolvedConfig = { [K in keyof Config]: Config[K] extends Volatile<infer T> ? T : Config[K] }
 
 /** Section name of upstream's instructions in the system prompt. */
 const SECTION = 'context-mode'
@@ -79,32 +101,59 @@ function hasUrl(args: unknown): boolean {
 /** Stores large tool results through context-mode and serves the Plugins page. */
 export default class ContextModeService extends TypertRemoteService {
   static inject = ['tools', 'systemPrompt', 'workingDirectory', 'typert']
-  static Config: z<Config> = z.object({
+  static Config = z.object({
     storageDir: z.string().required(),
+    enabledByDefault: z.boolean().default(true).volatile(),
+    projectOverrides: z.array(z.object({ directory: z.string().required(), enabled: z.boolean().required() })).default([]).volatile(),
     tools: z.array(z.union(INTERCEPTED_TOOLS)).default([...INTERCEPTED_TOOLS]),
-    gate: z.boolean().default(true),
-    executionTools: z.boolean().default(true),
-    instructions: z.boolean().default(true),
-    replaceTriggerBytes: z.natural().min(256).default(4096),
+    gate: z.boolean().default(true).volatile(),
+    executionTools: z.boolean().default(true).volatile(),
+    executionTimeoutMs: z.natural().min(1).max(600_000).default(600_000),
+    executionGraceMs: z.natural().default(1_000),
+    executionMaxBytes: z.natural().min(1).default(8_388_608),
+    instructions: z.boolean().default(true).volatile(),
+    replaceTriggerBytes: z.natural().min(256).default(4096).volatile(),
     timeoutMs: z.natural().min(1000).default(10_000),
   })
 
+  private readonly config: ResolvedConfig
   private readonly engine: ContextModeEngine
+  private readonly overrides = new Map<string, boolean>()
   /** Upstream instructions per Session and directory, read once; a preview assembly reads only this cache. */
   private readonly instructions = new Map<string, string>()
   /** The latest compaction or release per Session id, so a release never overtakes the compaction it follows. */
   private readonly sessionWork = new Map<string, Promise<void>>()
 
-  constructor(ctx: Context, private readonly config: Config) {
+  constructor(ctx: Context, input: Config) {
     super(ctx, 'contextMode')
+    const config: ResolvedConfig = {
+      ...input,
+      enabledByDefault: input.enabledByDefault.get(),
+      projectOverrides: [...input.projectOverrides.get()],
+      gate: input.gate.get(),
+      executionTools: input.executionTools.get(),
+      instructions: input.instructions.get(),
+      replaceTriggerBytes: input.replaceTriggerBytes.get(),
+    }
+    this.config = config
     if (!isAbsolute(config.storageDir)) {
       throw new TypeError(`context-mode: storageDir must be an absolute path, got ${JSON.stringify(config.storageDir)}`)
     }
     const { storageDir, replaceTriggerBytes, timeoutMs } = config
+    for (const { directory, enabled } of config.projectOverrides) {
+      if (!isAbsolute(directory) || this.overrides.has(resolve(directory))) {
+        throw new TypeError(`context-mode: expected distinct absolute project directories, got ${JSON.stringify(directory)}`)
+      }
+      this.overrides.set(resolve(directory), enabled)
+    }
     this.engine = new ContextModeEngine({ storageDir, replaceTriggerBytes, timeoutMs })
     ctx.effect(() => () => this.engine.close().catch((error: unknown) => { ctx.logger.warn(`context-mode: Worker did not close cleanly: ${String(error)}`) }), 'context-mode Worker')
     // The Plugins page draws this configuration's form, so Settings builds none from the schema.
     ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
+    // Worker 阈值和工具注册在启动时确定，同一次保存的设置必须一起生效。
+    ctx.on('loader/volatile-update', () => {
+      void ctx.fiber.restart().catch((error: unknown) => { ctx.logger.error(error) })
+    })
     ctx.on('tools/pre-execute', (exec, next) => this.preExecute(exec, next))
     ctx.on('tools/post-execute', (exec, result, next) => this.postExecute(exec, result, next))
     ctx.on('agent/pre-step', async (payload, next) => {
@@ -148,7 +197,15 @@ export default class ContextModeService extends TypertRemoteService {
   @Remote
   async status(signal: AbortSignal): Promise<ContextModeStatus> {
     const status = await this.remote(() => this.engine.call('status', undefined, signal))
-    return { ...status, storageDir: this.config.storageDir }
+    const workspaces = [...status.workspaces]
+    const stored = new Set(workspaces.map(row => row.directory))
+    const projects = new Set(this.ctx.get('workspaceRegistry')?.list().map(workspace => workspace.path))
+    for (const directory of this.overrides.keys()) projects.add(directory)
+    for (const directory of projects) {
+      if (stored.has(directory)) continue
+      workspaces.push({ directory, replaced: 0, originalBytes: 0, pointerBytes: 0, updatedAt: 0, purgeBlocked: true })
+    }
+    return { ...status, workspaces, storageDir: this.config.storageDir }
   }
 
   /**
@@ -178,7 +235,7 @@ export default class ContextModeService extends TypertRemoteService {
   }
 
   private async known(request: WorkspaceRequest, signal: AbortSignal): Promise<void> {
-    const { workspaces } = await this.status(signal)
+    const { workspaces } = await this.remote(() => this.engine.call('status', undefined, signal))
     if (!workspaces.some(workspace => workspace.directory === request.directory)) {
       throw new RemoteError('contextMode/unknown-workspace', 'context-mode has stored nothing for this directory', { directory: request.directory })
     }
@@ -193,27 +250,76 @@ export default class ContextModeService extends TypertRemoteService {
     }
   }
 
+  /** 子目录继承最近项目的设置；嵌套的独立工作区有自己的默认值。 */
+  private enabled(directory: string): boolean {
+    if (!this.overrides.size) return this.config.enabledByDefault
+    let path = resolve(directory)
+    const workspaces = this.ctx.get('workspaceRegistry')?.list()
+    for (;;) {
+      const value = this.overrides.get(path)
+      if (value !== undefined) return value
+      const parent = dirname(path)
+      if (parent === path || workspaces?.some(workspace => workspace.path === path)) return this.config.enabledByDefault
+      path = parent
+    }
+  }
+
   /** A Session's local working directory; a Session on another execution host has none here. */
   private target(session: Session): Target | undefined {
     if (this.ctx.workingDirectory.host(session) !== undefined) return undefined
-    return { directory: this.ctx.workingDirectory.get(session), session: session.id }
+    const directory = this.ctx.workingDirectory.get(session)
+    if (!this.enabled(directory)) return undefined
+    return { directory, session: session.id }
   }
 
   private definition(schema: UpstreamToolSchema): ToolDefinition {
+    const { properties } = schema.parameters
+    const fields: Record<string, unknown> = typeof properties === 'object' && properties !== null ? { ...properties } : {}
+    if (schema.name !== 'ctx_purge') {
+      fields.workspace = { type: 'string', minLength: 1, description: 'Registered workspace ID or absolute root. Defaults to the current project. Other groups require one-time approval.' }
+    }
+    let description = schema.description
+    if (schema.name === 'ctx_execute') {
+      description = 'Run foreground analysis in a read-only project sandbox without network access. Print only the answer. Large results stay in the selected project index.'
+      fields.language = { type: 'string', enum: ['shell', 'javascript', 'typescript', 'python'] }
+      fields.file = { type: 'string', description: 'Local input file exposed as CTX_FILE. A path in another registered workspace selects that project.' }
+      delete fields.background
+      delete fields.summary
+    } else if (schema.name === 'ctx_batch') {
+      description = 'Run read-only shell commands without network access. Search their combined output in the selected project index.'
+    }
     return {
       name: schema.name,
-      description: schema.description,
-      parameters: schema.parameters,
+      description,
+      parameters: { ...schema.parameters, properties: fields },
       host: 'independent',
       output: {
         schema: { type: 'string' },
         render: (_args, value) => [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }],
       },
       execute: async (args, exec) => {
-        const target = exec.agent === undefined ? undefined : this.target(exec.agent.session)
-        if (target === undefined) throw new HarnessError(`${schema.name} needs a Session with a local working directory`, NO_WORKSPACE)
-        const input = typeof args === 'object' && args !== null && !Array.isArray(args) ? { ...args } : {}
-        return (await this.engine.call('tool', { ...target, name: schema.name, args: input, callId: exec.callId }, exec.signal)).text
+        if (!exec.agent || this.ctx.workingDirectory.host(exec.agent.session) !== undefined) {
+          throw new HarnessError(`${schema.name} needs a Session with a local working directory`, NO_WORKSPACE)
+        }
+        const target = this.target(exec.agent.session)
+        if (!target) throw new HarnessError('Context mode is off for this project.', 'CONTEXT_MODE_DISABLED')
+        const input: Record<string, unknown> = typeof args === 'object' && args !== null && !Array.isArray(args) ? { ...args } : {}
+        const access = await projectAccess(this.ctx, exec, exec.agent, input, this.config.storageDir)
+        if (!this.enabled(access.directory)) throw new HarnessError('Context mode is off for the target project.', 'CONTEXT_MODE_DISABLED')
+        delete input.workspace
+        if (access.file !== undefined || EXECUTION_TOOLS.has(schema.name)) {
+          await this.engine.call('verify', { directory: access.directory, session: target.session }, exec.signal)
+        }
+        if (EXECUTION_TOOLS.has(schema.name)) return executeAnalysis(this.ctx, this.engine, this.config, access, input, exec)
+        if (schema.name === 'ctx_index' && access.file !== undefined) {
+          if (input.url !== undefined || input.content !== undefined) {
+            throw new HarnessError('Provide only one of path, content, or url.', 'CONTEXT_MODE_INDEX_INPUT')
+          }
+          input.content = await indexInput(access, this.config.executionMaxBytes, exec.signal)
+          input.source ??= input.path
+          delete input.path
+        }
+        return (await this.engine.call('tool', { ...target, directory: access.directory, name: schema.name, args: input, callId: exec.callId }, exec.signal)).text
       },
     }
   }
@@ -228,7 +334,7 @@ export default class ContextModeService extends TypertRemoteService {
   }
 
   private async preExecute(exec: ToolExecution, next: () => Promise<PreToolDecision>): Promise<PreToolDecision> {
-    if (EXECUTION_TOOLS.has(exec.name) || (exec.name === 'ctx_index' && hasUrl(exec.arguments))) {
+    if (exec.name === 'ctx_index' && hasUrl(exec.arguments)) {
       const downstream = await next()
       const reason = this.confinedReason(exec)
       return downstream.kind === 'allow' && reason !== undefined ? { ...downstream, kind: 'ask', reason } : downstream
@@ -253,9 +359,7 @@ export default class ContextModeService extends TypertRemoteService {
     if (policy === undefined) return undefined
     const mode = policy.resolve(exec.agent === undefined ? {} : { session: exec.agent.session }).mode
     if (mode === 'danger-full-access') return undefined
-    return exec.name === 'ctx_index'
-      ? `${exec.name} fetches a URL from this computer outside the ${mode} sandbox.`
-      : `${exec.name} runs code on this computer outside the ${mode} sandbox.`
+    return `${exec.name} fetches a URL from this computer outside the ${mode} sandbox.`
   }
 
   private async postExecute(

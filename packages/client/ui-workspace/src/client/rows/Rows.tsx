@@ -245,8 +245,9 @@ function ProjectRow({
   const menuOpener = useId()
   const menuOpen = useContextMenuOpener(opener => opener === menuOpener)
   const dragPreview = useRowDragPreview(css.dragPreview as string, DRAG_PREVIEW_PROPERTIES)
-  const workspaceMenuTarget = row.workspaceId !== undefined && row.cwd !== undefined
-    ? { workspaceId: row.workspaceId, path: row.cwd } : undefined
+  const workspaceTarget = row.workspaceId !== undefined && row.cwd !== undefined
+    ? { kind: 'workspace' as const, value: { workspaceId: row.workspaceId, path: row.cwd, displayTitle: label } } : undefined
+  const menuTarget = row.workspaceId === undefined ? { kind: 'ungrouped' as const, value: {} } : workspaceTarget
   const ownRow = (
     <div
       ref={rowRef}
@@ -257,9 +258,7 @@ function ProjectRow({
       role="treeitem"
       aria-expanded={row.expanded}
       onClick={onToggle}
-      {...getTriggerProps(workspaceMenuTarget === undefined
-        ? undefined
-        : { kind: 'workspace', value: { ...workspaceMenuTarget, displayTitle: label } }, undefined, menuOpener)}
+      {...getTriggerProps(menuTarget, undefined, menuOpener)}
       draggable={drag !== undefined}
       onDragStart={drag === undefined
         ? undefined
@@ -281,14 +280,12 @@ function ProjectRow({
         <span className={css.title}>{label}</span>
       </span>
       <span className={css.rowActions}>
-        {workspaceMenuTarget !== undefined && (
-          renderFactorySlot('contextMenu.button', {
-            target: { kind: 'workspace', value: { ...workspaceMenuTarget, displayTitle: label } },
-            label: t('actions.workspace.aria', { name: label }),
-            size: 'row',
-            opener: menuOpener,
-          })
-        )}
+        {menuTarget !== undefined && renderFactorySlot('contextMenu.button', {
+          target: menuTarget,
+          label: t(row.workspaceId === undefined ? 'actions.workspaceGroup.aria' : 'actions.workspace.aria', { name: label }),
+          size: 'row',
+          opener: menuOpener,
+        })}
         {create !== undefined && (
           <Tooltip label={t('actions.newSession')} shortcutKeys={newShortcut?.keys} side="bottom" align="end" delayMs={500} portal>
             <button

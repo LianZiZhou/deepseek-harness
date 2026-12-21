@@ -25,9 +25,13 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用此包
 
-Bundle 启用这一行。Bundle 卡片显示一行摘要。详情中有 `gate`、`executionTools` 和 `instructions` 的开关，以及 `replaceTriggerBytes` 的输入框（从 256 起的整数）；保存控件写入该行、Host 重启插件之后更改生效。
+在插件页启用 Bundle 后打开设置。未单独设置的项目使用 `enabledByDefault`，初始值为开启。按目录搜索并选择项目后，可选**开启**、**关闭**或**跟随全局**。选择**跟随全局**只会从 `projectOverrides` 移除该目录。已注册但尚未使用的项目也可设置。关闭项目会停止新增索引和自动替换，不删除已有数据。
 
-Bundle 开启时，详情还显示上游版本和存储目录，并为每个工作目录显示一行：被替换的结果数、留在对话之外的字节数，以及它占原始大小的比例。每一行可以以文本形式打开上游的统计或诊断，并在第二次确认后清除该目录的存储。失败显示在相关的那一行。
+点击**保存**会一起提交所有待保存的项目设置和全局设置，包括 `gate`、`executionTools`、`instructions` 和 `replaceTriggerBytes`（不小于 256 的整数）。Host 随后使用保存的配置重启插件。
+
+**全部项目**和单项目都显示累计用量。调用次数统计处理过的工具结果和显式的 Context Mode 工具调用，自动替换次数另计。未进入对话的字节数等于原始大小减去指针大小，比例以汇总后的原始大小为分母。节省的 token 按未进入对话的字节数除以 4 估算，不是实测的模型用量。趋势图按 UTC 日期显示近 30 天、近 90 天或全部记录。缺失的计数和日期不按零处理。
+
+选择已有存储数据的项目后，可以查看统计、诊断或清理数据。确认目录后会永久清除该项目的当前索引、已存储输出和统计记录。没有独立索引或无法确认索引归属时，清理按钮不可用。旧版只读记录计入累计字节数和替换次数，不计入每日趋势和当前索引计数。清理会保留这些记录。
 
 -----
 
@@ -37,7 +41,7 @@ Bundle 开启时，详情还显示上游版本和存储目录，并为每个工�
 <details>
 <summary>维护者细节 — 点击展开</summary>
 
-表单以 `context-mode` 注册到 `ctx.configForms`，其视图以 Bundle 的键放入 `plugins.bundle.config`。状态区以 `context-mode-status` 注册到 `plugins.detail.section`，只在 Bundle 自己的页面且已启用时渲染。状态在该区挂载时读取，清除之后再次读取。
+`plugins.bundle.config` 入口通过 `ctx.configForms` 使用同一份 `context-mode` 表单。页面打开、手动刷新和清理成功后都会读取状态。报告和清理确认绑定到选中的目录。切换项目会关闭报告和清理确认，保留尚未保存的设置。
 
 </details>
 
@@ -73,6 +77,6 @@ Bundle 开启时，详情还显示上游版本和存储目录，并为每个工�
 <details>
 <summary>维护者细节 — 点击展开</summary>
 
-`tests/mount.client.spec.ts` 用 Remote 替身覆盖表单、摘要和状态区。
+`tests/mount.client.spec.ts` 覆盖注册和 Remote 调用。`tests/status.client.spec.tsx` 使用共享表单模型渲染设置页。
 
 </details>

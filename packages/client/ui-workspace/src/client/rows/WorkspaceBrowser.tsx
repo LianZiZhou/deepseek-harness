@@ -31,7 +31,7 @@ import {
 import { ProjectRowItem, SearchResultItem, SessionNodeItem, WorkspaceSearchResultItem } from './Rows.tsx'
 import { GroupHeaderRow, GroupSearchResultItem, type GroupHeaderNode } from './GroupRows.tsx'
 import {
-  GROUP_KEY_PREFIX, groupKeyOf, groupMembership, groupSearchIndex,
+  GROUP_KEY_PREFIX, groupDelegations, groupKeyOf, groupMembership, groupSearchIndex, looseSessions,
   type WorkspaceGroupId, type WorkspaceGroupingState, type WorkspaceGroupMember, type WorkspaceGroupView,
 } from '../grouping.ts'
 import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
@@ -296,6 +296,7 @@ type SessionTreeProps = Pick<
   onWorkspaceRevealed: (workspaceId: WorkspaceId) => void
   /** Groups of the registered grouping provider, or null to show no groups. */
   grouping: WorkspaceGroupingState | null
+  delegations: ReturnType<typeof groupDelegations>
   /** Group of each listed Session outside every Workspace that a group lists. */
   groupedSessions: ReadonlyMap<SessionId, WorkspaceGroupId>
   /** Selected Session order; group Sessions follow recency or their saved group order. */
@@ -379,7 +380,7 @@ function SessionTree({
   nestWorkspaces, groupExpansion, setGroupExpanded,
   setSessionOrder, home, t,
   revealSessionId, onSessionRevealed, revealWorkspaceId, onWorkspaceRevealed, shortcuts,
-  grouping, groupedSessions, orderBy, selectManualOrder, revealGroupId, onGroupRevealed,
+  grouping, groupedSessions, delegations, orderBy, selectManualOrder, revealGroupId, onGroupRevealed,
 }: SessionTreeProps) {
   const panelActive = usePanelInfo(info => info.activePanelId !== null)
   const statuses = useSessionStatus(s => s)
@@ -861,6 +862,8 @@ function SessionTree({
       >
         <GroupHeaderRow
           group={container}
+          delegations={delegations.get(container.id) ?? []}
+          onOpen={open}
           setGroupExpanded={setGroupExpanded}
           dropTarget={activeDropGroupKey === container.key}
           onReveal={container.id === revealGroupId ? revealContainer : undefined}
@@ -1307,20 +1310,14 @@ export function WorkspaceBrowser({
   const currentRowId = currentRowSessionId(list)
   const currentBlank = currentRowId !== undefined && list.byId[currentRowId]?.blank === true ? currentRowId : undefined
   const grouping = useWorkspaceGrouping(state => state)
-  // Grouped Sessions outside every Workspace leave Ungrouped; a listed member that is unknown or in a Workspace is not one.
-  const groupedSessions = useMemo(() => {
-    const grouped = new Map<SessionId, WorkspaceGroupId>()
-    if (grouping === null) return grouped
-    const accounted = new Set(workspaces.flatMap(workspace => workspace.sessionIds))
-    for (const [id, group] of groupMembership(grouping.groups).sessions) {
-      if (list.byId[id] !== undefined && !accounted.has(id)) grouped.set(id, group)
-    }
-    return grouped
-  }, [grouping, list.byId, workspaces])
-  const ungroupedMemberIds = useMemo(() => {
-    const accounted = new Set(workspaces.flatMap(workspace => workspace.sessionIds))
-    return list.ids.filter(id => list.byId[id] !== undefined && !accounted.has(id) && !groupedSessions.has(id))
-  }, [groupedSessions, list, workspaces])
+  const delegations = useMemo(() => {
+    const groups = workspaceRowsListed && workspaceReady && workspaceStreamState === 'idle' ? grouping?.groups : undefined
+    return groupDelegations(list, workspaces, groups ?? [], archivedSessionIds)
+  }, [archivedSessionIds, grouping, list, workspaceReady, workspaceRowsListed, workspaceStreamState, workspaces])
+  const { groupedSessions, ungroupedMemberIds } = useMemo(
+    () => looseSessions(list, workspaces, grouping),
+    [grouping, list, workspaces],
+  )
   const groupSearchEntries = useMemo(() => {
     if (grouping === null) return undefined
     const listedWorkspaces = new Set(workspaces.map(workspace => workspace.workspaceId))
@@ -1835,6 +1832,7 @@ export function WorkspaceBrowser({
                 revealWorkspaceId={revealWorkspaceId}
                 onWorkspaceRevealed={acknowledgeWorkspaceReveal}
                 grouping={grouping}
+                delegations={delegations}
                 groupedSessions={groupedSessions}
                 orderBy={orderBy}
                 selectManualOrder={selectManualOrder}

@@ -132,6 +132,23 @@ describe('WorkspaceRegistry trash', () => {
     expect(persistence.trash.size).toBe(0)
   })
 
+  it('refuses a replacement task in a descendant before stopping the root', async () => {
+    const { ctx, registry, persistence } = await harness()
+    const sessionId = id('grandchild')
+    const activity: SessionActivity[] = [{ kind: 'probe', items: [{ id: 'new' }] }]
+    ctx.on('workspace/session-activity', async (request, next) =>
+      request.sessionId === sessionId ? [...activity, ...await next()] : next())
+    const stops: string[] = []
+    ctx.on('workspace/session-stop', (request) => { stops.push(request.sessionId) })
+    await expect(registry.trashSessions([id('root')], {
+      confirmedActivity: [{ sessionId, activity: [{ kind: 'probe', items: [{ id: 'old' }] }] }],
+    })).rejects.toMatchObject({ sessions: [{ sessionId, activity }] })
+    expect(stops).toEqual([])
+    expect(persistence.trash.size).toBe(0)
+    await registry.trashSessions([id('root')], { confirmedActivity: [{ sessionId, activity }] })
+    expect(stops).toEqual(['root'])
+  })
+
   it('stops and releases running Sessions before moving them when asked to', async () => {
     const { ctx, registry, persistence } = await harness()
     const order: string[] = []

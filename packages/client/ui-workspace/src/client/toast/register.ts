@@ -58,9 +58,10 @@ export function registerToasts(
         display: (notice, t) => {
           const plural = (n: number): 'one' | 'other' => n === 1 ? 'one' : 'other'
           const done = t(`toast.sessions.${notice.action}.${plural(notice.count)}`, { n: notice.count })
-          return notice.failed === 0
-            ? { text: done, tone: 'success' }
-            : { text: t(`toast.sessions.failed.${plural(notice.failed)}`, { done, n: notice.failed }), tone: 'warning', holdMs: 6000 }
+          if (!notice.failed && !notice.listIncomplete) return { text: done, tone: 'success' }
+          const result = notice.failed === 0 ? done : t(`toast.sessions.failed.${plural(notice.failed)}`, { done, n: notice.failed })
+          const text = notice.listIncomplete ? t('toast.sessions.listIncomplete', { done: result }) : result
+          return { text, tone: 'warning', holdMs: 6000 }
         },
       }),
     }, ToastEntry<PropsRuntime<'workspace.toast', 'sessionsChanged'>>)

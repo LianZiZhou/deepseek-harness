@@ -3,7 +3,7 @@
 import { Service, type Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteFailure } from '@deepseek-ai/dsh-typert-protocol'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { BatchActivityOptions, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type {
   WorkspaceTrashListValue, WorkspaceTrashSessionsValue, WorkspaceView,
 } from '../types.ts'
@@ -137,7 +137,7 @@ export interface IWorkspaces {
    * @throws {WorkspaceArchiveError} when the Host refuses; without `stopActivity` any running work
    *   fails the whole call as `session-archive/active`, its details naming every active Session.
    */
-  archiveSessions(sessionIds: readonly SessionId[], options?: { readonly stopActivity?: boolean }): Promise<readonly SessionId[]>
+  archiveSessions(sessionIds: readonly SessionId[], options?: BatchActivityOptions): Promise<readonly SessionId[]>
   /**
    * Move Sessions to the trash, each with the subagent and side Sessions it owns.
    * @param sessionIds - Sessions to move.
@@ -145,7 +145,7 @@ export interface IWorkspaces {
    * @returns the trashed Sessions with their retention deadlines and the requested Sessions that stayed.
    * @throws {WorkspaceTrashError} without `stopActivity` while any of them runs, as `session-trash/active`.
    */
-  trashSessions(sessionIds: readonly SessionId[], options?: { readonly stopActivity?: boolean }): Promise<WorkspaceTrashSessionsValue>
+  trashSessions(sessionIds: readonly SessionId[], options?: BatchActivityOptions): Promise<WorkspaceTrashSessionsValue>
   /**
    * Read the trashed Sessions the caller may see.
    * @returns trashed Sessions with titles where the Host knows them, and the retention period in days.
@@ -247,7 +247,7 @@ export class WorkspaceController extends Service implements IWorkspaces {
   }
 
   async archiveSessions(
-    sessionIds: readonly SessionId[], options: { readonly stopActivity?: boolean } = {},
+    sessionIds: readonly SessionId[], options: BatchActivityOptions = {},
   ): Promise<readonly SessionId[]> {
     const result = await this.model.archiveSessions(sessionIds, options)
     if (!result.ok) throw new WorkspaceArchiveError(result.error)
@@ -255,7 +255,7 @@ export class WorkspaceController extends Service implements IWorkspaces {
   }
 
   async trashSessions(
-    sessionIds: readonly SessionId[], options: { readonly stopActivity?: boolean } = {},
+    sessionIds: readonly SessionId[], options: BatchActivityOptions = {},
   ): Promise<WorkspaceTrashSessionsValue> {
     const result = await this.model.trashSessions(sessionIds, options)
     if (!result.ok) throw new WorkspaceTrashError(result.error)

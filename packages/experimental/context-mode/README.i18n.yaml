@@ -15,11 +15,11 @@
   en: d152484eb41ac6b4
   zh: 364c80ee00a374ff
 /deepseek-ai-dsh-context-mode/use-this-package:
-  en: 6ae907e94fb555a5
-  zh: bedf4990ef608cea
+  en: 163d9d7580dc07f8
+  zh: 989a236672d85be3
 /deepseek-ai-dsh-context-mode/understand-the-implementation:
-  en: b274300112e1c183
-  zh: f5f893d04d5bd1f4
+  en: 3e48445e66208432
+  zh: c71970110b0e4e02
 /deepseek-ai-dsh-context-mode/further-exploration:
   en: 92110e2b2ad7de8e
   zh: f33c666ca0054a73
@@ -42,8 +42,8 @@
   en: 357fe8196b16b37a
   zh: b4c64672a0d30cd1
 /deepseek-ai-dsh-context-mode/model-experience/upstream-tools/what-the-model-sees:
-  en: 2931736d80b67b65
-  zh: 232e290b646061fb
+  en: b6a4dd014013bdff
+  zh: 8fe7d65b1dcb0f90
 /deepseek-ai-dsh-context-mode/model-experience/upstream-tools/token-effect:
   en: bdaf9e4cae823777
   zh: d74164f6ec14ba43
@@ -66,5 +66,5 @@
   en: 745c130680ee97e7
   zh: 60a4b2d60b490836
 /deepseek-ai-dsh-context-mode/known-limitations-and-deferred-work/dev-note:
-  en: d9128a5ada81f484
-  zh: 18d49ca8ebc9a6cf
+  en: 600fd88e4566f870
+  zh: f9d0ce8fa5cc9a45

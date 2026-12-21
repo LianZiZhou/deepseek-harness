@@ -111,6 +111,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'promptPresets/previewStack': 'owner-only', // renders owner templates against a Session
   'scenarioKits/list': 'owner-only', // the owner's scenario kits
   'scenarioKits/get': 'owner-only', // the owner's scenario kits
+  'scenarioKits/preview': 'owner-only', // 预览含资源目录和项目授权状态
   'scenarioKits/save': 'owner-only', // writes an owner scenario kit
   'scenarioKits/deleteKit': 'owner-only', // deletes an owner scenario kit
   'scenarioKits/setProjectDefault': 'owner-only', // changes a project's default scenario kit
@@ -276,13 +277,16 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'capabilityLibrary/configuredMcp': 'owner-only', // owner MCP server entries, with commands and endpoints
   'capabilityLibrary/importProjectMcp': 'owner-only', // owner writes a project's .dsh/mcp.json
   'capabilityLibrary/list': 'owner-only', // owner Skill and MCP server switches
+  'capabilityLibrary/listSkillTrash': 'owner-only', // 含已回收的本地技能目录
   'capabilityLibrary/projectMcp': 'owner-only', // owner project MCP definitions, with commands and endpoints
   'capabilityLibrary/removeMcpServer': 'owner-only', // owner MCP server management
   'capabilityLibrary/removeSkills': 'owner-only', // owner Skill and MCP server switches
+  'capabilityLibrary/restoreSkills': 'owner-only', // 还原主机上的技能目录
   'capabilityLibrary/revokeProjectMcp': 'owner-only', // owner project MCP trust
   'capabilityLibrary/saveMcpServer': 'owner-only', // owner MCP server management
   'capabilityLibrary/setGlobalEnabled': 'owner-only', // owner Skill and MCP server switches
   'capabilityLibrary/setProjectOverride': 'owner-only', // owner Skill and MCP server switches
+  'capabilityLibrary/setSkillSwitch': 'owner-only', // 批量改变技能的生效范围
   'capabilityLibrary/trustProjectMcp': 'owner-only', // owner trusts project MCP commands to run on the Host
   'capabilityLibrary/updateSkills': 'owner-only', // owner pulls Skill checkouts on the Host
   'modelCatalog/hierarchy': 'owner-only', // owner model catalog, read by the template editor

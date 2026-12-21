@@ -35,7 +35,7 @@ export const translate = ((key: LibraryLocaleKey, params?: Record<string, string
  */
 export function fakeLibrary(items: readonly CapabilityItemView[], state: Partial<LibraryState> = {}) {
   const library = createSnapshotStore<LibraryState>({
-    status: 'ready', items, workspaceId: undefined, projectRoot: undefined, busy: false, failure: null, removeFailures: [],
+    status: 'ready', items, workspaceId: undefined, projectRoot: undefined, busy: false, failure: null, report: undefined, trash: undefined,
     configured: { available: true, revision: 1, servers: [{ name: 'github', entry: { transport: 'stdio', command: 'npx', args: ['-y', '@acme/github'] }, enabled: true, inherited: false, removable: true }] },
     projectMcp: undefined, projectMcpFailure: null, updates: {}, checkingUpdates: false, ...state,
   })
@@ -61,6 +61,7 @@ export function fakeLibrary(items: readonly CapabilityItemView[], state: Partial
       preferences.set({ ...preferences.getSnapshot(), groupNames: { [groupId]: name } })
     }),
     toggleGroup: vi.fn(),
+    setGroupsCollapsed: vi.fn(),
     setFilter: vi.fn<Actions['setFilter']>((kind, filter) => { patchSelection({ filter: { ...selection.getSnapshot().filter, [kind]: filter } }) }),
     setSelecting: vi.fn<Actions['setSelecting']>((kind, selecting) => {
       patchSelection({ selecting: { ...selection.getSnapshot().selecting, [kind]: selecting } })
@@ -69,6 +70,7 @@ export function fakeLibrary(items: readonly CapabilityItemView[], state: Partial
     setGlobal: vi.fn(),
     setOverride: vi.fn(),
     removeSkills: vi.fn(),
+    restoreSkill: vi.fn(),
     dismissFailure: vi.fn(),
     saveServer: vi.fn<Actions['saveServer']>(() => Promise.resolve(true)),
     removeServer: vi.fn(),
@@ -76,7 +78,7 @@ export function fakeLibrary(items: readonly CapabilityItemView[], state: Partial
     revokeProjectServers: vi.fn(),
     importProjectServers: vi.fn(),
     checkUpdates: vi.fn(),
-    updateSkill: vi.fn(),
+    updateSkills: vi.fn(),
   }
   const hookProps = {
     useLibrary: bindSnapshotSelector(library),

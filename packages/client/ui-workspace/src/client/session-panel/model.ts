@@ -1,12 +1,31 @@
 /**
- * Pure list logic of the Workspace Sessions page: which Sessions one
- * Workspace lists, how the query, archive filter, and sort order narrow and
- * arrange them, and how a selection follows bulk gestures.
+ * 按标题所属范围推导会话目录、搜索范围、排序和选择。
  */
 import type { SessionListState, SessionSearchResultItem, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
+import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import { looseSessions, type WorkspaceGroupingState } from '../grouping.ts'
+import type { SessionsScope } from '../contract/session-panel.ts'
+
+/**
+ * 面板和命令使用同一份完整目录；工作区未同步时不把其成员误当作游离会话。
+ * @param scope - 打开面板的标题。
+ * @param list - 会话目录。
+ * @param workspaces - 工作区目录与同步状态。
+ * @param grouping - 自定义分组。
+ * @returns 可列出的会话标识。
+ */
+export function panelMembers(
+  scope: SessionsScope, list: SessionListState, workspaces: WorkspaceSnapshot, grouping: WorkspaceGroupingState | null,
+): SessionId[] {
+  if (list.phase !== 'ready' || workspaces.phase !== 'ready' || workspaces.state !== 'idle') return []
+  const ids = scope.kind === 'ungrouped'
+    ? looseSessions(list, workspaces.items, grouping).ungroupedMemberIds
+    : workspaces.items.find(row => row.workspaceId === scope.workspaceId)?.sessionIds ?? []
+  return workspaceSessions(ids, list).map(row => row.id)
+}
 
 /** Archive visibility of the page: unarchived only, every Session, or archived only. */
 export type PanelArchiveFilter = 'unarchived' | 'all' | 'archived'
@@ -32,7 +51,7 @@ export interface PanelRow {
 
 /** The inputs one page list derives from. */
 export interface PanelRowsInput {
-  /** The Workspace's accounted Sessions. */
+  /** 工作区或未分组的完整会话目录。 */
   readonly sessionIds: readonly SessionId[]
   readonly list: SessionListState
   readonly archived: ReadonlySet<SessionId>

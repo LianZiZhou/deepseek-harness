@@ -407,16 +407,19 @@ describe('WorkspaceController', () => {
     const controller = new WorkspaceController(client.ctx, new ClientWorkspaceModel(remote.workspace))
     const trashActive = new RemoteError('session-trash/active', 'busy', { sessions: [{ sessionId: sid('a'), activity: [{ kind: 'probe' }] }] })
     mock.remote.workspace.trashSessions.mockResolvedValueOnce(err(trashActive))
-    await expect(controller.trashSessions([sid('a')])).rejects.toMatchObject({
+    const confirmedActivity = [{ sessionId: sid('a'), activity: [{ kind: 'probe' as const }] }]
+    await expect(controller.trashSessions([sid('a')], { confirmedActivity })).rejects.toMatchObject({
       name: 'WorkspaceTrashError', rpcError: { code: 'session-trash/active', details: { sessions: [{ sessionId: 'a' }] } },
     })
+    expect(mock.log.requests('workspace/trashSessions')).toEqual([{ sessionIds: ['a'], confirmedActivity }])
     mock.remote.workspace.delete.mockResolvedValueOnce(err(trashActive))
     await expect(controller.delete(wid('one'), { deleteSessions: true })).rejects.toMatchObject({ name: 'WorkspaceTrashError' })
     const archiveActive = new RemoteError('session-archive/active', 'busy', { sessions: [{ sessionId: sid('a'), activity: [] }] })
     mock.remote.workspace.archiveSessions.mockResolvedValueOnce(err(archiveActive))
-    await expect(controller.archiveSessions([sid('a')])).rejects.toMatchObject({
+    await expect(controller.archiveSessions([sid('a')], { confirmedActivity })).rejects.toMatchObject({
       name: 'WorkspaceArchiveError', rpcError: { code: 'session-archive/active' },
     })
+    expect(mock.log.requests('workspace/archiveSessions')).toEqual([{ sessionIds: ['a'], confirmedActivity }])
     const missing = new RemoteError('session/not-found', 'gone', { sessionId: sid('a') })
     mock.remote.workspace.listTrash.mockResolvedValueOnce(err(missing))
     await expect(controller.listTrash()).rejects.toMatchObject({ name: 'WorkspaceTrashError' })

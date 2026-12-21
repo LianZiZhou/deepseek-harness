@@ -5,7 +5,7 @@
 import { useCallback, useMemo, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  Button, Checkbox, IconLayersOutlineRegular, IconSearchOutlineRegular, IconTriangleRightFillRegular, Input, Menu, Modal,
+  Button, Checkbox, IconLayersOutlineRegular, IconSearchOutlineRegular, IconTriangleRightFillRegular, Input, Menu, Modal, Switch,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -241,6 +241,9 @@ function GroupCard({
   const rename = useCallback(() => { onRename(record) }, [onRename, record])
   const add = useCallback(() => { onAdd(record) }, [onAdd, record])
   const remove = useCallback(() => { onDelete(record.id) }, [onDelete, record.id])
+  const setCollaboration = useCallback((collaboration: boolean) => {
+    run(current => current.map(group => group.id === record.id ? { ...group, collaboration } : group))
+  }, [record.id, run])
   const checkAll = useCallback((on: boolean) => {
     setChecked(on ? new Set(members.map(row => memberKey(row.ref))) : new Set())
   }, [members])
@@ -283,6 +286,10 @@ function GroupCard({
       </div>
       {expanded && (
         <div className={css.members}>
+          <label className={css.member}>
+            <Switch label={t('group.collaboration')} checked={record.collaboration} disabled={disabled} onChange={setCollaboration} />
+            <span>{t('group.collaboration')}</span>
+          </label>
           {members.length === 0
             ? <div className={css.empty}>{t('members.empty')}</div>
             : (

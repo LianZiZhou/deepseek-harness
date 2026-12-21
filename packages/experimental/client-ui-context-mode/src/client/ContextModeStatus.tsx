@@ -1,122 +1,145 @@
-/** The context-mode bundle's detail section: the engine, what each folder stored, its reports, and clearing it. */
-import type { PluginDetailProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-import { useCallback, useEffect, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+/** 项目筛选、覆盖草稿及仅针对选中项目的管理操作。 */
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type MouseEvent } from 'react'
+import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { HostObservable, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ContextModeReportKind, ContextModeStatus as Status, WorkspaceTotals } from '@deepseek-ai/dsh-context-mode/types'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { NS } from './locales.ts'
+import type { ContextModeFormInjected, ContextModeFormState } from './settings-form.ts'
+import { Usage } from './Usage.tsx'
 import css from './ContextMode.module.css'
 
-/** The Host's answer as the section shows it. */
+/** 日期取自刷新时的 UTC 日历，与 Host 的日统计一致。 */
 export type StatusView =
   | { readonly phase: 'loading' }
   | { readonly phase: 'failed' }
-  | { readonly phase: 'ready'; readonly status: Status }
+  | { readonly phase: 'ready'; readonly status: Status; readonly today: string }
 
-/** Entry-injected status and the section's verbs. */
+/** 设置页从 Host 获取数据，管理请求只接收单个项目路径。 */
 export interface ContextModeStatusInjected {
-  hooks: { contextModeStatus: HostObservable<StatusView> }
-  /** Ask the Host for the status again. */
+  hooks: { contextModeStatus: HostObservable<StatusView>; contextModeProject: HostObservable<string | undefined> }
+  /** 切换项目，undefined 表示显示所有项目。 */
+  selectProject: (directory: string | undefined) => void
   refresh: () => void
   /**
-   * @param directory - a folder the status lists.
-   * @param kind - which report.
-   * @returns the report text; rejects when the Host cannot produce it.
+   * @param directory - 项目目录。
+   * @param kind - 报告类型。
+   * @returns 报告正文，Host 无法生成时拒绝。
    */
   report: (directory: string, kind: ContextModeReportKind) => Promise<string>
   /**
-   * @param directory - a folder the status lists.
-   * @returns after the Host cleared it and the status was read again; rejects when the Host refused.
+   * @param directory - 已确认的项目目录。
+   * @returns 清理成功并发起刷新后完成，清理失败时拒绝。
    */
   purge: (directory: string) => Promise<void>
 }
 
-/** Props of the detail section entry. */
-export type ContextModeStatusProps = PluginDetailProps & PropsLocale<typeof NS> & InjectFace<ContextModeStatusInjected> & {
-  /** Package whose detail page carries this section. */
-  readonly bundle: string
+type StatusProps = Omit<ContextModeStatusInjected, 'hooks'> & {
+  readonly t: PropsLocale<typeof NS>['t']
+  readonly view: StatusView
+  readonly directory: string | undefined
+  readonly overrides: ContextModeFormState['projectOverrides']
+  readonly edit: ContextModeFormInjected['edit']
+  readonly disabled: boolean
 }
 
-function bytes(value: number): string {
-  if (value < 1024) return `${value} B`
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
-  return `${(value / 1024 / 1024).toFixed(1)} MB`
-}
+type Action = 'idle' | 'confirm' | 'busy' | 'reportFailed' | 'purgeFailed' | { text: string }
 
-/** One folder's totals, its report actions, and the two-step clear. */
-function WorkspaceRow({ workspace, t, report, purge }: {
+function ProjectActions({ workspace, t, report, purge }: Pick<StatusProps, 't' | 'report' | 'purge'> & {
   readonly workspace: WorkspaceTotals
-  readonly t: ContextModeStatusProps['t']
-  readonly report: ContextModeStatusInjected['report']
-  readonly purge: ContextModeStatusInjected['purge']
 }) {
   const { directory } = workspace
-  const [text, setText] = useState<string | undefined>(undefined)
-  const [busy, setBusy] = useState(false)
-  const [confirming, setConfirming] = useState(false)
-  const [failure, setFailure] = useState<'reportFailed' | 'purgeFailed' | undefined>(undefined)
-  const run = useCallback(async (kind: ContextModeReportKind): Promise<void> => {
-    setBusy(true); setFailure(undefined)
-    try { setText(await report(directory, kind)) } catch (_unavailable) {
-      // The Host's reason is in its log; the row says which action failed.
-      setFailure('reportFailed')
-    } finally { setBusy(false) }
-  }, [directory, report])
-  const onStats = useCallback((): void => { void run('stats') }, [run])
-  const onDoctor = useCallback((): void => { void run('doctor') }, [run])
-  const onClose = useCallback((): void => { setText(undefined) }, [])
-  const onAsk = useCallback((): void => { setConfirming(true) }, [])
-  const onKeep = useCallback((): void => { setConfirming(false) }, [])
-  const onPurge = useCallback((): void => {
-    setBusy(true); setFailure(undefined)
-    purge(directory).catch((_refused: unknown) => {
-      // The row stays listed while the Host keeps the folder's data.
-      setFailure('purgeFailed')
-    }).finally(() => { setBusy(false); setConfirming(false) })
-  }, [directory, purge])
-  const kept = Math.max(0, workspace.originalBytes - workspace.pointerBytes)
-  const percent = workspace.originalBytes === 0 ? 0 : Math.round(kept * 100 / workspace.originalBytes)
+  const hasData = workspace.updatedAt > 0
+  const purgeBlocked = !hasData || workspace.purgeBlocked
+  const [action, setAction] = useState<Action>('idle')
+  const busy = action === 'busy'
+  const confirming = action === 'confirm' && !purgeBlocked
+  const run = useCallback(async (kind: ContextModeReportKind | 'purge') => {
+    setAction('busy')
+    try {
+      if (kind === 'purge') {
+        await purge(directory)
+        setAction('idle')
+      } else {
+        setAction({ text: await report(directory, kind) })
+      }
+    } catch (_unavailable) {
+      // 错误只属于发起操作的项目，不影响其他项目的统计。
+      setAction(kind === 'purge' ? 'purgeFailed' : 'reportFailed')
+    }
+  }, [directory, purge, report])
+  const onStats = useCallback(() => { void run('stats') }, [run])
+  const onDoctor = useCallback(() => { void run('doctor') }, [run])
+  const onAsk = useCallback(() => { setAction('confirm') }, [])
+  const onPurge = useCallback(() => { void run('purge') }, [run])
+  const onClose = useCallback(() => { setAction('idle') }, [])
   return (
-    <li className={css.workspace}>
-      <div className={css.directory} title={directory}>{directory}</div>
-      <dl className={css.totals}>
-        <dt>{t('replaced')}</dt><dd>{workspace.replaced}</dd>
-        <dt>{t('keptOut')}</dt><dd>{t('keptOutValue', { kept: bytes(kept), original: bytes(workspace.originalBytes), percent: String(percent) })}</dd>
-      </dl>
+    <div className={css.group}>
       <div className={css.actions}>
-        <Button size="sm" disabled={busy} onClick={onStats}>{t('stats')}</Button>
-        <Button size="sm" disabled={busy} onClick={onDoctor}>{t('doctor')}</Button>
-        {!confirming && <Button size="sm" disabled={busy} onClick={onAsk}>{t('purge')}</Button>}
+        {hasData && <Button size="sm" disabled={busy} onClick={onStats}>{t('stats')}</Button>}
+        {hasData && <Button size="sm" disabled={busy} onClick={onDoctor}>{t('doctor')}</Button>}
+        {!confirming && <Button size="sm" disabled={busy || purgeBlocked} onClick={onAsk}>{t('purge')}</Button>}
       </div>
+      {purgeBlocked && <p className={css.muted}>{t('blocked')}</p>}
+      {busy && <p className={css.muted} role="status">{t('loading')}</p>}
       {confirming && (
-        <div className={css.confirm} role="group" aria-label={t('purgeConfirm')}>
-          <span>{t('purgeConfirm')}</span>
-          <Button size="sm" variant="outline" disabled={busy} onClick={onPurge}>{t('purgeYes')}</Button>
-          <Button size="sm" disabled={busy} onClick={onKeep}>{t('purgeNo')}</Button>
+        <div className={css.actions} role="group" aria-label={t('purge')}>
+          <p>{t('purgeConfirm', { directory })}</p>
+          <Button size="sm" variant="outline" onClick={onClose}>{t('purgeNo')}</Button>
+          <Button size="sm" onClick={onPurge}>{t('purgeYes')}</Button>
         </div>
       )}
-      {failure !== undefined && <p className={css.failure} role="alert">{t(failure)}</p>}
-      {text !== undefined && (
-        <div className={css.report}>
-          <pre>{text}</pre>
+      {(action === 'reportFailed' || action === 'purgeFailed') && <p className={css.failure} role="alert">{t(action)}</p>}
+      {typeof action === 'object' && (
+        <div className={css.group}>
+          <pre className={css.report}>{action.text}</pre>
           <Button size="sm" onClick={onClose}>{t('closeReport')}</Button>
         </div>
       )}
-    </li>
+    </div>
+  )
+}
+
+const modes = [['inherit', undefined], ['on', true], ['off', false]] as const
+
+function ProjectMode({ directory, t, overrides, edit, disabled }: Pick<StatusProps, 't' | 'overrides' | 'edit' | 'disabled'> & {
+  readonly directory: string
+}) {
+  const current = overrides.find(item => item.directory === directory)?.enabled
+  const select = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    const enabled = modes.find(([key]) => key === event.currentTarget.value)?.[1]
+    if (current === enabled) return
+    const next = overrides.filter(item => item.directory !== directory)
+    if (enabled !== undefined) next.push({ directory, enabled })
+    edit('projectOverrides', JSON.stringify(next))
+  }, [current, directory, overrides, edit])
+  return (
+    <div className={css.actions} role="group" aria-label={t('mode')}>
+      <span>{t('mode')}</span>
+      {modes.map(([label, value]) => (
+        <Button key={label} size="sm" variant={current === value ? 'primary' : 'outline'} aria-pressed={current === value}
+          disabled={disabled} value={label} onClick={select}>{t(label)}</Button>
+      ))}
+    </div>
   )
 }
 
 /**
- * Render the section on the context-mode bundle's page while the bundle is on.
- * @param props - the page subject, the injected status and verbs, and the translator.
- * @returns the section, or null on any other page.
+ * 项目搜索只过滤选择列表；选择项目才改变统计和操作目标。
+ * @param props - 状态、表单草稿与 Host 操作。
+ * @returns 设置页的项目统计区。
  */
-export function ContextModeStatus(props: ContextModeStatusProps) {
-  const { subject, bundle, t, refresh, report, purge } = props
-  const view = props.useContextModeStatus(value => value)
-  const shown = subject.kind === 'bundle' && subject.pkg.name === bundle && subject.pkg.enabled
-  useEffect(() => { if (shown) refresh() }, [shown, refresh])
-  if (!shown) return null
+export function ContextModeStatus({ view, directory, selectProject, refresh, t, overrides, disabled, edit, report, purge }: StatusProps) {
+  const [query, setQuery] = useState('')
+  const onQuery = useCallback((event: ChangeEvent<HTMLInputElement>) => { setQuery(event.currentTarget.value) }, [])
+  const onProject = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    selectProject(event.currentTarget.value || undefined)
+  }, [selectProject])
+  useEffect(() => { refresh() }, [refresh])
+  const projects = view.phase === 'ready' ? view.status.workspaces : undefined
+  const index = useMemo(() => new TextSearchIndex(projects ?? [], row => ({ substring: [row.directory] })), [projects])
+  const matches = index.search(query)
+  const selected = projects?.find(row => row.directory === directory)
   return (
     <section className={css.status} aria-label={t('statusTitle')}>
       <div className={css.header}>
@@ -128,15 +151,33 @@ export function ContextModeStatus(props: ContextModeStatusProps) {
       {view.phase === 'ready' && (
         <>
           <p className={css.muted}>{t('engine', { version: view.status.version, path: view.status.storageDir })}</p>
-          {view.status.workspaces.length === 0
-            ? <p className={css.muted}>{t('empty')}</p>
-            : (
-              <ul className={css.workspaces}>
-                {view.status.workspaces.map(workspace => (
-                  <WorkspaceRow key={workspace.directory} workspace={workspace} t={t} report={report} purge={purge} />
-                ))}
-              </ul>
-            )}
+          {view.status.workspaces.length === 0 ? <p className={css.muted}>{t('empty')}</p> : (
+            <>
+              <div className={css.group}>
+                <Input type="search" aria-label={t('search')} placeholder={t('search')} value={query}
+                  onChange={onQuery} />
+                <div className={css.projects} role="group" aria-label={t('directory')}>
+                  <Button size="sm" className={css.project} aria-pressed={!selected} onClick={onProject}>
+                    {t('allProjects')}
+                  </Button>
+                  {matches.map(row => (
+                    <Button size="sm" className={css.project} key={row.directory} aria-pressed={row === selected}
+                      value={row.directory} onClick={onProject}>{row.directory}</Button>
+                  ))}
+                  {matches.length === 0 && <p role="status" className={css.muted}>{t('noMatch')}</p>}
+                </div>
+              </div>
+              <div className={css.group}>
+                <h4>{selected?.directory ?? t('allProjects')}</h4>
+                {selected && <ProjectMode directory={selected.directory} t={t} overrides={overrides} edit={edit} disabled={disabled} />}
+                {selected?.indexError && <p className={css.failure} role="alert">{selected.indexError}</p>}
+              </div>
+              <Usage rows={selected ? [selected] : view.status.workspaces} today={view.today} t={t} />
+              {selected && (
+                <ProjectActions key={`${selected.directory}:${Boolean(selected.purgeBlocked)}`} workspace={selected} t={t} report={report} purge={purge} />
+              )}
+            </>
+          )}
         </>
       )}
     </section>

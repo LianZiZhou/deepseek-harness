@@ -29,6 +29,8 @@ Starting an app with this package is a small, explicit entry point: you give it 
 
 Profile loading removes retired installation-bundle selections from `dsh.profile.bundles` and rewrites the manifest only when needed, preserving other fields. [Team migration](../../../docs/upgrade-guide/v0.2.1-rc.2/session-team-mode/guide.md) describes the default composition and retained row overrides.
 
+For Web profiles, a literal switch for the former `perf-snapshot` row in the profile patch determines whether to select the optional [performance snapshots bundle](../../../docs/upgrade-guide/v0.3.0-rc.4/performance-snapshots/guide.md). The row keeps its id and sampling settings.
+
 ### When to use it
 
 Use it when implementing the shared `dsh` launcher or embedding its lower-level boot helpers. Product features belong in profile bundles instead of new application bins; code that only adds plugins to an already-running app mounts those plugins directly.

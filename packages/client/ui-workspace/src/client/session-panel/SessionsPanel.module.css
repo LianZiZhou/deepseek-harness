@@ -160,6 +160,13 @@
   --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary);
 }
 
+@media (hover: hover) {
+  .dangerFill:not(:disabled):hover {
+    background: var(--dsw-alias-state-error-primary);
+    color: var(--dsw-alias-label-primary-foreground);
+  }
+}
+
 .count {
   margin-bottom: 4px;
   font-size: 12px;

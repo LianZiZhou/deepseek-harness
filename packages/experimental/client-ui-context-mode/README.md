@@ -25,9 +25,13 @@ This Client plugin draws the [context-mode bundle](../context-mode-bundle/README
 <a id="use-this-package"></a>
 ## Use this package
 
-The bundle enables this row. The bundle's card shows one summary line. Its details hold switches for `gate`, `executionTools` and `instructions` and a field for `replaceTriggerBytes`, whole numbers from 256; the changes take effect after the save control writes the row and the Host restarts the plugin.
+Enable the bundle on the Plugins page to open its settings. `enabledByDefault` starts on for projects without an override. Search by directory, select a project and choose **On**, **Off** or **Use default**. The last option removes only that directory from `projectOverrides`. Registered projects are selectable before their first use. Turning a project off stops new indexing and automatic replacements without deleting its stored data.
 
-While the bundle is on, the details also show the upstream version and the store folder, and one row per working directory with the number of replaced results, the bytes kept out of the conversation, and that share of the original size. Each row opens upstream's statistics or diagnostics as text and clears the directory's stores after a second confirmation. A failure is reported in the row it concerns.
+**Save** applies all pending project and global changes together, including `gate`, `executionTools`, `instructions` and `replaceTriggerBytes` (an integer of at least 256). The Host restarts the plugin with the saved values.
+
+**All projects** and individual projects show cumulative usage. Calls count processed tool results and explicit Context Mode calls separately from automatic replacements. Bytes kept out are the original size minus pointer size. The percentage uses the combined original size. Estimated token savings divide the bytes kept out by four; this is not measured model usage. The trend shows recorded UTC days over the last 30 days, 90 days or all time. Missing counts and days are not treated as zero.
+
+Select a project with stored data for statistics, diagnostics or cleanup. Confirm the directory to permanently clear only its current index, stored output and usage. Cleanup is disabled if the index is missing or its ownership is uncertain. Older read-only records contribute to cumulative bytes and replacement counts but not daily trends or current index counts. Cleanup preserves those records.
 
 -----
 
@@ -37,7 +41,7 @@ While the bundle is on, the details also show the upstream version and the store
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-The form registers as `context-mode` in `ctx.configForms` and its view goes in `plugins.bundle.config` under the bundle's key. The status section registers as `context-mode-status` in `plugins.detail.section` and renders only on the bundle's own page while it is enabled. The status is read when the section mounts and again after a clear.
+The `plugins.bundle.config` entry owns one `context-mode` form through `ctx.configForms`. It reads status when the page opens, on refresh and after successful cleanup. The selected directory identifies the report and confirmation controls. Switching projects drops those controls without discarding pending settings.
 
 </details>
 
@@ -73,6 +77,6 @@ No effect; a saved setting reaches model requests only through the restarted ser
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-`tests/mount.client.spec.ts` covers the form, the summary, and the status section against a Remote double.
+`tests/mount.client.spec.ts` exercises registration and Remote calls. `tests/status.client.spec.tsx` renders the settings page with the shared form model.
 
 </details>

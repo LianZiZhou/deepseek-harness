@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { WorkspaceGroupRecord } from '../src/types.ts'
+import { normalizeGroups } from '../src/groups.ts'
 import {
-  assignMembers, createGroup, deleteGroups, moveGroups, normalizeGroups, orderSessions, pruneMembers, renameGroup,
+  assignMembers, createGroup, deleteGroups, moveGroups, orderSessions, pruneMembers, renameGroup,
 } from '../src/client/operations.ts'
 
 const record = (id: string, workspaceIds: string[] = [], sessionIds: string[] = []): WorkspaceGroupRecord => ({
-  id, title: id.toUpperCase(), workspaceIds, sessionIds,
+  id, title: id.toUpperCase(), collaboration: false, workspaceIds, sessionIds,
 })
 
 describe('workspace group operations', () => {
@@ -21,7 +22,7 @@ describe('workspace group operations', () => {
     const groups = createGroup([record('a', ['w1', 'w2'], ['s1'])], 'b', 'New', [
       { kind: 'workspace', id: 'w2' }, { kind: 'session', id: 's1' },
     ])
-    expect(groups).toEqual([record('a', ['w1']), { id: 'b', title: 'New', workspaceIds: ['w2'], sessionIds: ['s1'] }])
+    expect(groups).toEqual([record('a', ['w1']), { ...record('b', ['w2'], ['s1']), title: 'New' }])
   })
 
   it('renames and deletes groups without touching the others', () => {

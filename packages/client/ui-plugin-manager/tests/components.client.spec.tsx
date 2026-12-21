@@ -170,6 +170,7 @@ function renderTab(
     approveUpdateBuildsAndRetry: vi.fn(),
     closeUpdate: vi.fn(),
     toggleUpdateOutput: vi.fn(),
+    translation: { load: vi.fn(), save: vi.fn(), send: vi.fn() },
     loadDetail: vi.fn(),
     retryDetail: vi.fn(),
     detailImage: vi.fn((name: string, document: string, destination: string, _fromNpm: boolean): string | undefined =>
@@ -939,23 +940,85 @@ describe('PluginManagerPage', () => {
     })
   })
 
+  it('translates the original overview using a compatible effort and only opens the existing chat after uncertain delivery', async () => {
+    const b = renderTab({ packages: [pkg()] })
+    const name = 'dsh-better-sidebar'
+    const markdown = '# Sidebar\n\n[Guide](./guide.md)\n'
+    act(() => { b.navigation.actions.setView({ kind: 'package', name }) })
+    const key = bundleDetailKey(name, '0.16.0', 'en')
+    b.setDetails({ [key]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'DETAIL.md', markdown } } })
+    fireEvent.click(screen.getByRole('tab', { name: en.unifiedOverview }))
+    const { load, save, send } = b.actions.translation
+    const saved = { provider: 'p', model: 'm1', effort: 'high', language: '', instructions: 'Keep API names' }
+    load.mockResolvedValue({
+      preferences: { saved, revision: 3 },
+      catalog: { default: saved, groups: [{ id: 'p', name: 'Provider', models: [
+        { id: 'm1', name: 'One', reasoning: { efforts: [{ id: 'high', name: 'High' }] } },
+        { id: 'm2', name: 'Two', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'mid', name: 'Medium' }], defaultEffort: 'mid' } },
+        { id: 'm3', name: 'Three' },
+      ] }] },
+    })
+    const button = (label: string | RegExp) => screen.getByRole('button', { name: label })
+    const choose = (label: RegExp, item: string): void => {
+      fireEvent.click(button(label))
+      fireEvent.click(screen.getByRole('menuitem', { name: item }))
+      expect(screen.queryByRole('menuitem', { name: item })).toBeNull()
+    }
+    expect(load).not.toHaveBeenCalled()
+    fireEvent.click(button(en.translateOverview))
+    await screen.findByRole('dialog')
+    expect(screen.getByText(en.translationDisclosure)).toBeTruthy()
+    expect(screen.getByText(en.translationShared)).toBeTruthy()
+    expect(screen.getByDisplayValue('Keep API names')).toBeTruthy()
+    expect(screen.getByPlaceholderText(en.translationLanguageDefault)).toBeTruthy()
+    choose(/^Model:/u, 'Provider / Two')
+    expect(button(/Reasoning effort: Medium/u)).toBeTruthy()
+    choose(/^Reasoning effort:/u, 'Low')
+    const changed = { ...saved, model: 'm2', effort: 'low' }
+    save.mockResolvedValueOnce({ saved: changed, revision: 4 }).mockResolvedValueOnce({ revision: 5 })
+    await act(async () => { fireEvent.click(button(en.translationRemember)) })
+    expect(save).toHaveBeenCalledWith(changed, 3)
+    await act(async () => { fireEvent.click(button(en.translationClear)) })
+    expect(save).toHaveBeenLastCalledWith(undefined, 4)
+    expect(screen.queryByRole('button', { name: en.translationClear })).toBeNull()
+    choose(/^Model:/u, 'Provider / Three')
+    expect(screen.queryByRole('button', { name: /^Reasoning effort:/u })).toBeNull()
+    const open = vi.fn()
+    const pending = Promise.withResolvers<{ kind: 'unknown'; open: () => void }>()
+    send.mockReturnValueOnce(pending.promise)
+    fireEvent.click(button(en.translationSend))
+    fireEvent.click(button(en.translationSend))
+    expect(send).toHaveBeenCalledOnce()
+    expect(send).toHaveBeenCalledWith({ ...saved, model: 'm3', effort: '', language: 'English' }, name, markdown, `Translate overview: ${name}`)
+    await act(async () => { pending.resolve({ kind: 'unknown', open }) })
+    expect(screen.getByText(en.translationUnknown)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en.translationSend })).toBeNull()
+    fireEvent.click(button(en.translationOpen))
+    expect(open).toHaveBeenCalledOnce()
+    expect(send).toHaveBeenCalledOnce()
+  })
+
   it('renders loading and empty states when BundleDetailSection is mounted directly', () => {
     const load = vi.fn()
     const retry = vi.fn()
     const image = vi.fn(() => undefined)
     const key = bundleDetailKey('dsh-direct', '1.0.0', 'en')
+    const translation = { load: vi.fn(), save: vi.fn(), send: vi.fn() }
     const { rerender, container } = render(
-      <BundleDetailSection name="dsh-direct" version="1.0.0" fromNpm={false} language="en" details={{}} t={translate(en)} load={load} retry={retry} image={image} />,
+      <BundleDetailSection name="dsh-direct" version="1.0.0" fromNpm={false} language="en" details={{}}
+        translation={translation} t={translate(en)} load={load} retry={retry} image={image} />,
     )
     expect(screen.getByRole('status', { name: en.detailLoading })).toBeTruthy()
     rerender(
       <BundleDetailSection
+        translation={translation}
         name="dsh-direct" version="1.0.0" fromNpm={false} language="en"
         details={{ [key]: { status: 'ready', detail: { status: 'none' } } }}
         t={translate(en)} load={load} retry={retry} image={image}
       />,
     )
     expect(container.querySelector('[data-detail-document]')).toBeNull()
+    expect(screen.queryByRole('button', { name: en.translateOverview })).toBeNull()
   })
 
   it('says where a bundle comes from: the spec that installs it, or built in, with its version', () => {

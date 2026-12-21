@@ -66,6 +66,9 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../util/text-search"
+    },
+    {
       "path": "../../util/values"
     }
   ]

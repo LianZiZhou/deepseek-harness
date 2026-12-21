@@ -21,7 +21,7 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { SettingsConflictError } from '@deepseek-ai/dsh-settings'
 import type { SettingsDescriptor, SettingsPathOp } from '@deepseek-ai/dsh-settings'
-import { findProjectRoot, type CapabilityRef, type CapabilitySessionLayer, type CapabilitySessionList } from '@deepseek-ai/dsh-capability-library'
+import { findProjectRoot, type CapabilityItemView, type CapabilityRef, type CapabilitySessionLayer, type CapabilitySessionList } from '@deepseek-ai/dsh-capability-library'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 // Type-only: declaration-merges the optional services this package reads through `ctx.get`.
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
@@ -32,7 +32,7 @@ import type {} from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-cmdline'
 // Type-only: the Loader's Fiber.entry and `loader/volatile-update` merges.
 import type {} from '@deepseek-ai/cordis-plugin-loader'
-import { expandKit } from './expand.ts'
+import { expandKit, parentsOf } from './expand.ts'
 import { documentViolation, kitsViolation, ScenarioKitSchema, type KitLimits } from './schema.ts'
 import { scenarioKitProjectionDefinition } from './session.ts'
 import { exportKits, parseKits } from './yaml.ts'
@@ -45,6 +45,7 @@ import type {
   ScenarioKitImportRequest,
   ScenarioKitList,
   ScenarioKitListRequest,
+  ScenarioKitPreview,
   ScenarioKitProjectDefault,
   ScenarioKitProjectDefaultRequest,
   ScenarioKitRecord,
@@ -193,13 +194,16 @@ export default class ScenarioKitStore extends TypertRemoteService {
     if (workspaceId !== undefined) this.requireWorkspace(workspaceId)
     const kits = this.config.kits.get()
     const deployment = this.deploymentIds()
-    const rows = await Promise.all(Object.keys(kits).map(kit => this.rowFor(kit, deployment, workspaceId)))
+    const revision = this.revision()
+    const resources = await this.libraryItems(kits, workspaceId)
+    const rows = await Promise.all(Object.keys(kits).map(kit => this.rowFor(kit, deployment, workspaceId, resources)))
     const projectDefault = workspaceId === undefined ? undefined : await this.projectDefaultOf(workspaceId)
     return {
-      kits: rows.sort((left, right) => left.document.name.localeCompare(right.document.name) || left.kit.localeCompare(right.kit)),
+      kits: rows
+        .sort((left, right) => left.document.name.localeCompare(right.document.name) || left.kit.localeCompare(right.kit)),
       ...workspaceId === undefined ? {} : { workspaceId },
       ...projectDefault === undefined ? {} : { projectDefault },
-      revision: this.revision(),
+      revision,
       writable: this.selfCtx.get('settings') !== undefined,
       maxKits: this.limits.maxKits,
     }
@@ -219,6 +223,23 @@ export default class ScenarioKitStore extends TypertRemoteService {
   }
 
   /**
+   * 按保存时的规则校验草稿，返回应用时的资源顺序，不改动配置或会话。
+   * @param kit - 套件标识符。
+   * @param document - 暂存的完整套件。
+   * @param request - 与套件列表相同的项目范围。
+   * @returns 展开结果和缺失资源。
+   * @throws RemoteError `scenario-kit/invalid` 或 `scenario-kit/unknown-workspace`。
+   */
+  @Remote('preview')
+  async preview(kit: string, document: ScenarioKit, request: ScenarioKitListRequest): Promise<ScenarioKitPreview> {
+    const { workspaceId } = request
+    if (workspaceId !== undefined) this.requireWorkspace(workspaceId)
+    const parsed = this.parseDocument(kit, document)
+    const expansion = requireExpansion({ ...this.config.kits.get(), [kit]: parsed }, kit)
+    return this.inspectExpansion(expansion, workspaceId)
+  }
+
+  /**
    * Create a kit or replace a stored one wholesale.
    * @param kit - the kit id, matching `KIT_ID`.
    * @param document - the kit document.
@@ -229,7 +250,6 @@ export default class ScenarioKitStore extends TypertRemoteService {
   @Remote('save')
   async save(kit: string, document: ScenarioKit, expectedRevision?: number): Promise<ScenarioKitRow> {
     const parsed = this.parseDocument(kit, document)
-    this.checkKits({ ...this.config.kits.get(), [kit]: parsed }, kit)
     await this.write(kit, [{ op: 'set', path: ['kits', kit], value: parsed }], expectedRevision)
     return this.rowFor(kit, this.deploymentIds(), undefined)
   }
@@ -243,9 +263,9 @@ export default class ScenarioKitStore extends TypertRemoteService {
   async deleteKit(kit: string): Promise<void> {
     this.requireKit(kit)
     if (this.deploymentIds().has(kit)) throw readOnly(kit, `scenario kit "${kit}" comes from this deployment's composition`)
-    const children = Object.entries(this.config.kits.get()).flatMap(([id, document]) => document.extends === kit ? [id] : [])
+    const children = Object.entries(this.config.kits.get()).flatMap(([id, document]) => parentsOf(document).includes(kit) ? [id] : [])
     if (children.length > 0) {
-      throw new RemoteError('scenario-kit/in-use', `scenario kit "${kit}" is extended by ${children.join(', ')}`, { kit, children })
+      throw new RemoteError('scenario-kit/in-use', `scenario kit "${kit}" is referenced by ${children.join(', ')}`, { kit, children })
     }
     const defaults = Object.entries(this.config.projectDefaults.get()).flatMap(([id, value]) => value === kit ? [id] : [])
     await this.write(kit, [
@@ -289,17 +309,14 @@ export default class ScenarioKitStore extends TypertRemoteService {
     const out: Record<string, ScenarioKit> = {}
     for (const kit of wanted) {
       this.requireKit(kit)
-      for (let id: string | undefined = kit; id !== undefined && !(id in out); id = stored[id]?.extends) {
-        const document = stored[id]
-        if (document !== undefined) out[id] = document
-      }
+      for (const id of requireExpansion(stored, kit).chain) out[id] = this.requireKit(id)
     }
     return exportKits(out)
   }
 
   /**
    * Store the kits of a YAML exchange document. A kit is skipped when its fields are invalid, its id belongs to a
-   * deployment kit, it is already stored and `replace` is off, or its `extends` chain cannot resolve. Imported kits
+   * deployment kit, it is already stored and `replace` is off, or its references cannot resolve. Imported kits
    * may name referents this deployment does not supply; the report lists them and such kits cannot be applied.
    * @param request - the document and the replace choice.
    * @returns the report.
@@ -307,6 +324,7 @@ export default class ScenarioKitStore extends TypertRemoteService {
    */
   @Remote('importYaml')
   async importYaml(request: ScenarioKitImportRequest): Promise<ScenarioKitImportReport> {
+    if (request.workspaceId !== undefined) this.requireWorkspace(request.workspaceId)
     let entries
     try {
       entries = parseKits(request.yaml)
@@ -321,7 +339,7 @@ export default class ScenarioKitStore extends TypertRemoteService {
     for (const entry of entries) {
       if (!entry.ok) skipped.push({ kit: entry.kit, reason: entry.reason })
       else if (deployment.has(entry.kit)) skipped.push({ kit: entry.kit, reason: 'a deployment kit has this id' })
-      else if (entry.kit in stored && request.replace !== true) skipped.push({ kit: entry.kit, reason: 'a kit with this id is stored' })
+      else if (Object.hasOwn(stored, entry.kit) && request.replace !== true) skipped.push({ kit: entry.kit, reason: 'a kit with this id is stored' })
       else {
         const reason = documentViolation(entry.kit, entry.document, this.limits)
         if (reason === undefined) candidates.set(entry.kit, entry.document)
@@ -329,7 +347,7 @@ export default class ScenarioKitStore extends TypertRemoteService {
       }
     }
     // Drop the kit each violation names until the merged set is usable; a dropped parent drops its children next.
-    for (;;) {
+    while (candidates.size > 0) {
       const violation = kitsViolation({ ...stored, ...Object.fromEntries(candidates) }, this.limits)
       if (violation === undefined) break
       if (candidates.delete(violation.kit)) {
@@ -340,14 +358,21 @@ export default class ScenarioKitStore extends TypertRemoteService {
       for (const kit of candidates.keys()) skipped.push({ kit, reason: `stored kit "${violation.kit}" would become unusable: ${violation.reason}` })
       candidates.clear()
     }
+    // 部分导入允许新增独立套件，但一次替换不能只写回部分原有套件。
+    if (request.replace === true && skipped.some(entry => !deployment.has(entry.kit))
+      && [...candidates.keys()].some(kit => Object.hasOwn(stored, kit))) {
+      for (const kit of candidates.keys()) skipped.push({ kit, reason: 'another entry failed validation; no kits were replaced' })
+      candidates.clear()
+    }
     const imported = [...candidates.keys()]
     const [first] = imported
     if (first !== undefined) {
       await this.write(first, imported.map(kit => ({ op: 'set' as const, path: ['kits', kit], value: candidates.get(kit) })), undefined)
     }
+    const resources = await this.libraryItems(this.config.kits.get(), request.workspaceId)
     const missing = (await Promise.all(imported.map(async (kit) => {
       const expansion = expandKit(this.config.kits.get(), kit)
-      const referents = expansion === undefined ? [] : await this.missingReferents(expansion, undefined)
+      const referents = expansion === undefined ? [] : (await this.inspectExpansion(expansion, request.workspaceId, resources)).missing
       return referents.length === 0 ? [] : [{ kit, referents }]
     }))).flat()
     return { imported, skipped, missing }
@@ -391,9 +416,8 @@ export default class ScenarioKitStore extends TypertRemoteService {
     let expansion: ScenarioKitExpansion | null = null
     if (kit !== null) {
       this.requireKit(kit)
-      expansion = expandKit(this.config.kits.get(), kit) ?? null
-      if (expansion === null) throw invalid(kit, 'its extends chain cannot be resolved')
-      const missing = await this.missingReferents(expansion, await this.workspaceOf(agent.session))
+      expansion = requireExpansion(this.config.kits.get(), kit)
+      const { missing } = await this.inspectExpansion(expansion, await this.workspaceOf(agent.session))
       if (missing.length > 0) {
         throw new RemoteError('scenario-kit/missing-referent',
           `scenario kit "${kit}" names ${missing.map(ref => `${ref.kind} "${ref.name}"`).join(', ')}, which this deployment does not supply`,
@@ -445,7 +469,7 @@ export default class ScenarioKitStore extends TypertRemoteService {
     if (workspaceId === undefined) return
     const projectDefault = await this.projectDefaultOf(workspaceId)
     if (projectDefault === undefined) return
-    if (!(projectDefault.kit in this.config.kits.get())) {
+    if (!Object.hasOwn(this.config.kits.get(), projectDefault.kit)) {
       this.selfCtx.logger.warn(`scenario-kits: the ${projectDefault.layer} default kit "${projectDefault.kit}" of Workspace "${workspaceId}" is not stored`)
       return
     }
@@ -468,14 +492,17 @@ export default class ScenarioKitStore extends TypertRemoteService {
     }
   }
 
-  private async rowFor(kit: string, deployment: ReadonlySet<string>, workspaceId: WorkspaceId | undefined): Promise<ScenarioKitRow> {
+  private async rowFor(
+    kit: string, deployment: ReadonlySet<string>, workspaceId: WorkspaceId | undefined, resources?: readonly CapabilityItemView[],
+  ): Promise<ScenarioKitRow> {
     const document = this.requireKit(kit)
     const expansion = expandKit(this.config.kits.get(), kit)
     return {
       kit,
       document,
-      expansion: expansion ?? { chain: [kit], promptTemplates: [] },
-      missing: expansion === undefined ? [] : await this.missingReferents(expansion, workspaceId),
+      ...expansion === undefined
+        ? { expansion: { chain: [kit], promptTemplates: [] }, missing: [] }
+        : await this.inspectExpansion(expansion, workspaceId, resources),
       source: deployment.has(kit) ? 'deployment' : 'user',
     }
   }
@@ -484,8 +511,12 @@ export default class ScenarioKitStore extends TypertRemoteService {
    * The names an expansion refers to that this deployment does not supply. Skills and MCP servers of the project's own
    * files count as supplied when a Workspace is named; a service the deployment does not compose supplies nothing.
    */
-  private async missingReferents(expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined): Promise<ScenarioKitReferent[]> {
+  private async inspectExpansion(
+    expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined, resources?: readonly CapabilityItemView[],
+  ): Promise<ScenarioKitPreview> {
+    const items = resources ?? await this.libraryItems([expansion], workspaceId)
     const missing: ScenarioKitReferent[] = []
+    const untrusted: string[] = []
     const workspace = workspaceId === undefined ? undefined : this.selfCtx.get('workspaceRegistry')?.get(workspaceId)
     if (expansion.agentPreset !== undefined) {
       const presets = await this.selfCtx.get('agentPresets')?.list() ?? []
@@ -497,6 +528,8 @@ export default class ScenarioKitStore extends TypertRemoteService {
     }
     if (expansion.skills !== undefined) {
       const skills = new Set((await this.selfCtx.get('skills')?.list(workspace === undefined ? {} : { cwd: workspace.path }) ?? []).map(skill => skill.name))
+      // 项目文件技能可能只在预设的私有注册表中，管理视图另有按工作区的发现结果。
+      for (const item of items) if (item.kind === 'skill') skills.add(item.name)
       for (const name of expansion.skills.items) if (!skills.has(name)) missing.push({ kind: 'skill', name })
     }
     if (expansion.mcp !== undefined) {
@@ -504,7 +537,10 @@ export default class ScenarioKitStore extends TypertRemoteService {
       const library = this.selfCtx.get('capabilityLibrary')
       if (workspaceId !== undefined && library !== undefined) {
         try {
-          for (const server of (await library.projectMcp({ workspaceId })).servers) servers.add(server.name)
+          for (const server of (await library.projectMcp({ workspaceId })).servers) {
+            servers.add(server.name)
+            if (server.trust !== 'trusted' && expansion.mcp.items.includes(server.name)) untrusted.push(server.name)
+          }
         } catch (error) {
           // An unreadable `.dsh/mcp.json` supplies no server; the library reports the file itself.
           this.selfCtx.logger.debug(error)
@@ -512,17 +548,39 @@ export default class ScenarioKitStore extends TypertRemoteService {
       }
       for (const name of expansion.mcp.items) if (!servers.has(name)) missing.push({ kind: 'mcp', name })
     }
-    return missing
+    const disabled = items.filter((item) => {
+      const list = item.kind === 'skill' ? expansion.skills : expansion.mcp
+      return list?.items.includes(item.name) && (!item.effective || (item.globalSwitch === 'mcp-manager' && !item.globalEnabled))
+    }).map(({ kind, name }) => ({ kind, name }))
+    return { expansion, missing, ...untrusted.length ? { untrusted } : {}, ...disabled.length ? { disabled } : {} }
+  }
+
+  /** 一次列表、导入或审计操作共用一份可用资源快照。已关闭和不存在是两种不同的状态。 */
+  private async libraryItems(
+    kits: Readonly<Record<string, ScenarioKit>> | readonly ScenarioKitExpansion[], workspaceId: WorkspaceId | undefined,
+  ): Promise<readonly CapabilityItemView[]> {
+    const library = this.selfCtx.get('capabilityLibrary')
+    if (!library) return []
+    const values: readonly (ScenarioKit | ScenarioKitExpansion)[] = Object.values<ScenarioKit | ScenarioKitExpansion>(kits)
+    if (!values.some(kit => kit.skills !== undefined || kit.mcp !== undefined)) return []
+    try {
+      const { items } = await library.list(workspaceId === undefined ? {} : { workspaceId })
+      return items.filter(item => item.present)
+    } catch (error) {
+      this.selfCtx.logger.warn(`scenario-kits: could not read capability switches: ${errorText(error)}`)
+      return []
+    }
   }
 
   /** Log every stored kit that names a referent this deployment does not supply, once the composition is ready. */
   private async auditReferents(): Promise<void> {
     const kits = this.config.kits.get()
+    const resources = await this.libraryItems(kits, undefined)
     for (const kit of Object.keys(kits)) {
       const expansion = expandKit(kits, kit)
       if (expansion === undefined) continue
       try {
-        const missing = await this.missingReferents(expansion, undefined)
+        const { missing } = await this.inspectExpansion(expansion, undefined, resources)
         if (missing.length === 0) continue
         this.selfCtx.logger.warn(`scenario-kits: kit "${kit}" names ${missing.map(ref => `${ref.kind} "${ref.name}"`).join(', ')}, `
           + 'which this deployment does not supply; it cannot be applied until they exist')
@@ -585,7 +643,7 @@ export default class ScenarioKitStore extends TypertRemoteService {
     const violation = kitsViolation(kits, this.limits)
     if (violation !== undefined) return `kit "${violation.kit}": ${violation.reason}`
     for (const [workspaceId, kit] of Object.entries(this.config.projectDefaults.get())) {
-      if (!(kit in kits)) return `the default kit "${kit}" of Workspace "${workspaceId}" is not stored`
+      if (!Object.hasOwn(kits, kit)) return `the default kit "${kit}" of Workspace "${workspaceId}" is not stored`
     }
     return undefined
   }
@@ -597,19 +655,15 @@ export default class ScenarioKitStore extends TypertRemoteService {
     } catch (error) {
       throw invalid(kit, errorText(error))
     }
-    const reason = documentViolation(kit, parsed, this.limits)
-    if (reason !== undefined) throw invalid(kit, reason)
+    const violation = kitsViolation({ ...this.config.kits.get(), [kit]: parsed }, this.limits)
+    if (violation !== undefined) throw invalid(violation.kit === '' ? kit : violation.kit, violation.reason)
     return parsed
   }
 
-  private checkKits(kits: Readonly<Record<string, ScenarioKit>>, kit: string): void {
-    const violation = kitsViolation(kits, this.limits)
-    if (violation !== undefined) throw invalid(violation.kit === '' ? kit : violation.kit, violation.reason)
-  }
-
   private requireKit(kit: string): ScenarioKit {
-    const document = this.config.kits.get()[kit]
-    if (document === undefined) {
+    const kits = this.config.kits.get()
+    const document = kits[kit]
+    if (document === undefined || !Object.hasOwn(kits, kit)) {
       throw new RemoteError('scenario-kit/not-found', `scenario kit "${kit}" is not stored`, { kit, available: Object.keys(this.config.kits.get()) })
     }
     return document
@@ -642,7 +696,8 @@ export default class ScenarioKitStore extends TypertRemoteService {
     const settings = this.selfCtx.get('settings')
     if (settings === undefined) throw readOnly(kit, 'this deployment composes no settings service, so scenario kits cannot be edited here')
     try {
-      await settings.mutate(this.entryId, ops, expectedRevision)
+      // 设置服务在写入队列内核对版本，避免并发删除使已校验的引用失效。
+      await settings.mutate(this.entryId, ops, expectedRevision ?? this.revision())
     } catch (error) {
       if (error instanceof SettingsConflictError) {
         throw new RemoteError('scenario-kit/conflict', `scenario kit "${kit}" changed since it was read`,
@@ -681,6 +736,12 @@ function listedRefs(previous: ScenarioKitExpansion | null, next: ScenarioKitExpa
     ...(expansion?.skills?.items ?? []).map(name => ({ kind: 'skill' as const, name })),
     ...(expansion?.mcp?.items ?? []).map(name => ({ kind: 'mcp' as const, name })),
   ])
+}
+
+function requireExpansion(kits: Readonly<Record<string, ScenarioKit>>, kit: string): ScenarioKitExpansion {
+  const expansion = expandKit(kits, kit)
+  if (expansion === undefined) throw invalid(kit, 'its references or list modes cannot be resolved')
+  return expansion
 }
 
 function invalid(kit: string, reason: string): RemoteError {

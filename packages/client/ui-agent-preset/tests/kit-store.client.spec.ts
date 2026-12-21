@@ -41,6 +41,10 @@ function bench(options: { unavailable?: boolean; refuse?: boolean } = {}) {
       calls.push(`default:${String(request.kit)}:${request.layer}`)
       return ok(undefined)
     },
+    preview: (kit: string, _document: unknown, scope: { workspaceId?: string }) => {
+      calls.push(`preview:${kit}:${scope.workspaceId ?? ''}`)
+      return options.refuse === true ? Promise.resolve(fail('scenario-kit/invalid', 'choose skills.mode')) : ok(CODING)
+    },
     save: (kit: string, document: unknown, revision: number) => {
       calls.push(`save:${kit}:${String(revision)}:${JSON.stringify(document)}`)
       return options.refuse === true ? Promise.resolve(fail('scenario-kit/invalid', 'bad kit')) : ok(CODING)
@@ -60,7 +64,7 @@ function bench(options: { unavailable?: boolean; refuse?: boolean } = {}) {
   const remote = new TestRemote(ctx, {})
   Object.assign(remote, { scenarioKits, agentPresets })
   ctx.provide('remote.promptPresets', promptPresets as never)
-  return { ctx, calls }
+  return { ctx, calls, remote }
 }
 
 describe('the kit picker controller', () => {
@@ -117,6 +121,60 @@ describe('the kit picker controller', () => {
 })
 
 describe('the Scenario kits page controller', () => {
+  it('offers discovered resources for the selected project without losing saved names', async () => {
+    const { ctx, remote } = bench()
+    ctx.provide('librarySelection', { workspaceId: WORKSPACE })
+    const requests: object[] = []
+    remote.provideNamespaces({ capabilityLibrary: { list: (request: object) => {
+      requests.push(request)
+      return Promise.resolve({ ok: true, value: { items: [
+        { kind: 'skill', name: 'review', description: 'Read drafts', present: true, effective: false },
+        { kind: 'skill', name: 'obsolete', present: false },
+        { kind: 'mcp', name: 'reports', present: true },
+      ] } })
+    } } })
+    const section = new KitSectionController(ctx)
+    await section.load()
+    expect(requests).toEqual([])
+    await section.edit('coding')
+    expect(requests).toEqual([{ workspaceId: WORKSPACE }])
+    expect(section.store.getSnapshot()).toMatchObject({
+      resources: { status: 'ready', skills: [{ name: 'review', description: 'Read drafts' }], mcp: [{ name: 'reports' }] },
+      draft: { skills: { mode: 'only', items: ['git'] } },
+    })
+  })
+
+  it('ignores a late resource list from a closed editor', async () => {
+    const { ctx, remote } = bench()
+    const delayed = Promise.withResolvers<object>()
+    let first = true
+    remote.provideNamespaces({ capabilityLibrary: { list: () => {
+      if (!first) return Promise.resolve({ ok: false, error: { message: 'Permission denied' } })
+      first = false
+      return delayed.promise
+    } } })
+    const section = new KitSectionController(ctx)
+    const pending = section.beginCreate()
+    section.cancel()
+    await section.beginCreate()
+    section.patch({ name: 'New kit' })
+    delayed.resolve({ ok: true, value: { items: [] } })
+    await pending
+    expect(section.store.getSnapshot()).toMatchObject({
+      resources: { status: 'error', message: 'Permission denied' }, draft: { name: 'New kit' },
+    })
+  })
+
+  it('previews a draft using the project selected in the library', async () => {
+    const { ctx, calls } = bench()
+    ctx.provide('librarySelection', { workspaceId: WORKSPACE })
+    const section = new KitSectionController(ctx)
+    await section.load()
+    await section.edit('coding')
+    await section.preview()
+    expect(calls).toEqual(['list:w1', 'preview:coding:w1'])
+  })
+
   it('reads kits with the presets and templates the editor offers', async () => {
     const { ctx } = bench()
     const section = new KitSectionController(ctx)
@@ -139,30 +197,51 @@ describe('the Scenario kits page controller', () => {
     const { ctx, calls } = bench()
     const section = new KitSectionController(ctx)
     await section.load()
-    section.beginCreate()
+    await section.beginCreate()
     section.patch({ id: 'Bad id' })
     expect(section.blocker()).toBe('field.idInvalid')
     section.patch({ id: 'coding' })
     expect(section.blocker()).toBe('field.idTaken')
     section.patch({ id: 'frontend' })
     expect(section.blocker()).toBe('field.name')
-    section.patch({ name: 'Frontend', extends: 'coding', skills: { mode: 'add', text: 'react\n\nreact\n vite ' } })
+    section.patch({ name: 'Frontend', includes: ['coding'], skills: { mode: 'add', items: ['react', 'vite'] } })
     expect(section.blocker()).toBeUndefined()
     await section.save()
-    expect(calls).toContain('save:frontend:3:{"name":"Frontend","extends":"coding","skills":{"mode":"add","items":["react","vite"]}}')
+    expect(calls).toContain('save:frontend:3:{"name":"Frontend","includes":["coding"],"skills":{"mode":"add","items":["react","vite"]}}')
     expect(section.store.getSnapshot().draft).toBeNull()
+  })
+
+  it('edits mixed references in one ordered list and ignores a preview of a previous draft', async () => {
+    const { ctx, calls } = bench()
+    const section = new KitSectionController(ctx)
+    await section.load()
+    const row = { ...CODING, document: { ...CODING.document, extends: 'base', includes: ['extra'] } }
+    section.store.set({ ...section.store.getSnapshot(), rows: [row] })
+    await section.edit('coding')
+    expect(section.store.getSnapshot().draft?.includes).toEqual(['base', 'extra'])
+    const stale = section.preview()
+    section.patch({ includes: ['extra', 'base'] })
+    await stale
+    expect(section.store.getSnapshot().preview).toBeNull()
+    await section.preview()
+    expect(section.store.getSnapshot().preview).toMatchObject({ expansion: CODING.expansion })
+    await section.save()
+    expect(calls.find(call => call.startsWith('save:'))).toContain('"includes":["extra","base"]')
+    expect(calls.join(' ')).not.toContain('extends')
   })
 
   it('keeps the draft open with the refusal when the Host rejects it', async () => {
     const { ctx } = bench({ refuse: true })
     const section = new KitSectionController(ctx)
     await section.load()
-    section.edit('coding')
+    await section.edit('coding')
     expect(section.store.getSnapshot().draft).toMatchObject({
-      id: 'coding', creating: false, agentPreset: 'standard', skills: { mode: 'only', text: 'git' },
+      id: 'coding', creating: false, agentPreset: 'standard', skills: { mode: 'only', items: ['git'] },
     })
     await section.save()
     expect(section.store.getSnapshot()).toMatchObject({ draftError: 'bad kit', saving: false })
+    await section.preview()
+    expect(section.store.getSnapshot()).toMatchObject({ draftError: 'choose skills.mode', preview: null })
     section.cancel()
     expect(section.store.getSnapshot().draft).toBeNull()
   })
@@ -188,8 +267,8 @@ describe('the Scenario kits page controller', () => {
 
   it('leaves blank optional fields out of the stored document', () => {
     expect(documentOf({
-      id: 'x', creating: true, name: ' Office ', description: ' ', icon: '', extends: '', agentPreset: '',
-      promptTemplates: [], skills: { mode: 'unset', text: 'ignored' }, mcp: { mode: 'only', text: '' },
+      id: 'x', creating: true, name: ' Office ', description: ' ', icon: '', includes: [], agentPreset: '',
+      promptTemplates: [], skills: { mode: 'unset', items: ['ignored'] }, mcp: { mode: 'only', items: [] },
     })).toEqual({ name: 'Office', mcp: { mode: 'only', items: [] } })
   })
 })

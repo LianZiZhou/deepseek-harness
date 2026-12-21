@@ -1,7 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import type {
   CapabilityListValue, CapabilitySkillUpdatesValue, CapabilityUpdateSkillsValue, ConfiguredMcpList, ProjectMcpDefinitionHash,
-  ProjectMcpListValue,
+  CapabilityRestoreSkillsValue, CapabilitySkillSwitchValue, CapabilitySkillTrashValue, ProjectMcpListValue, SkillTrashId,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import { emptyDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { WorkspaceId, WorkspaceSnapshot, WorkspaceSource } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -27,6 +27,12 @@ function bench(listed: CapabilityListValue = { items: [item('skill', 'pdf'), ite
   onTestFinished(async () => { await ctx.fiber.dispose() })
   const list = vi.fn((_request: unknown): Promise<Answer<CapabilityListValue>> => Promise.resolve({ ok: true, value: listed }))
   const setGlobalEnabled = vi.fn((_request: unknown): Promise<Answer<void>> => Promise.resolve({ ok: true, value: undefined }))
+  const setSkillSwitch = vi.fn((_request: unknown): Promise<Answer<CapabilitySkillSwitchValue>> =>
+    Promise.resolve({ ok: true, value: { changed: ['pdf'], skipped: [] } }))
+  const listSkillTrash = vi.fn((_request: unknown): Promise<Answer<CapabilitySkillTrashValue>> =>
+    Promise.resolve({ ok: true, value: { skills: [] } }))
+  const restoreSkills = vi.fn((_request: unknown): Promise<Answer<CapabilityRestoreSkillsValue>> =>
+    Promise.resolve({ ok: true, value: { restored: ['pdf'], failures: [] } }))
   const setProjectOverride = vi.fn((_request: unknown): Promise<Answer<void>> => Promise.resolve({ ok: true, value: undefined }))
   const removeSkills = vi.fn((_request: unknown): Promise<Answer<{ removed: string[]; failures: { name: string; reason: string }[] }>> =>
     Promise.resolve({ ok: true, value: { removed: ['pdf'], failures: [{ name: 'shipped', reason: 'not-removable' }] } }))
@@ -53,12 +59,14 @@ function bench(listed: CapabilityListValue = { items: [item('skill', 'pdf'), ite
   const updateSkills = vi.fn((_request: unknown): Promise<Answer<CapabilityUpdateSkillsValue>> =>
     Promise.resolve({ ok: true, value: { updated: ['pdf'], failures: [] } }))
   new TestRemote(ctx, { capabilityLibrary: {
+    setSkillSwitch, listSkillTrash, restoreSkills,
     list, setGlobalEnabled, setProjectOverride, removeSkills, configuredMcp, projectMcp, saveMcpServer, removeMcpServer,
     trustProjectMcp, revokeProjectMcp, importProjectMcp, checkSkillUpdates, updateSkills,
   } })
   const controller = new LibraryController(ctx, createLibraryPreferences())
   return {
     controller, face: controller.face(workspaces), list, setGlobalEnabled, setProjectOverride, removeSkills, configuredMcp, projectMcp,
+    setSkillSwitch, listSkillTrash, restoreSkills,
     saveMcpServer, removeMcpServer, trustProjectMcp, revokeProjectMcp, importProjectMcp, checkSkillUpdates, updateSkills,
   }
 }
@@ -77,10 +85,10 @@ it('reads the listing once with seven days of call counts, for the chosen projec
 })
 
 it('sends switches and overrides with the chosen layer and apply-now choice, then reads again', async () => {
-  const { face, list, setGlobalEnabled, setProjectOverride } = bench()
+  const { face, list, setSkillSwitch, setProjectOverride } = bench()
   face.setGlobal([{ kind: 'skill', name: 'pdf' }], false)
   await settled()
-  expect(setGlobalEnabled).toHaveBeenCalledWith({ items: [{ kind: 'skill', name: 'pdf' }], enabled: false, applyNow: false })
+  expect(setSkillSwitch).toHaveBeenCalledWith({ names: ['pdf'], directories: {}, change: { layer: 'global', enabled: false }, applyNow: false })
   expect(list).toHaveBeenCalledTimes(1)
 
   face.setOverride([{ kind: 'mcp', name: 'github' }], 'off')
@@ -99,7 +107,7 @@ it('keeps the listing and reports the Host message when a write is refused', asy
   face.ensure()
   await settled()
   setGlobalEnabled.mockResolvedValueOnce({ ok: false, error: { code: 'capability-library/invalid-name', message: 'bad name' } })
-  face.setGlobal([{ kind: 'skill', name: 'pdf' }], false)
+  face.setGlobal([{ kind: 'mcp', name: 'github' }], false)
   await settled()
   expect(face.hooks.library.getSnapshot()).toMatchObject({ status: 'ready', failure: 'bad name' })
   face.dismissFailure()
@@ -113,9 +121,9 @@ it('drops removed Skills from the selection and keeps the names left in place', 
   face.setSelected('mcp', ['mcp:github'])
   face.removeSkills(['pdf', 'shipped'])
   await settled()
-  expect(removeSkills).toHaveBeenCalledWith({ names: ['pdf', 'shipped'] })
+  expect(removeSkills).toHaveBeenCalledWith({ names: ['pdf', 'shipped'], directories: {} })
   expect(face.hooks.selection.getSnapshot().selected).toEqual(['skill:shipped', 'mcp:github'])
-  expect(face.hooks.library.getSnapshot().removeFailures).toEqual([{ name: 'shipped', reason: 'not-removable' }])
+  expect(face.hooks.library.getSnapshot().report).toEqual({ changed: 1, skipped: [{ name: 'shipped', reason: 'not-removable' }] })
   face.setSelecting('skill', false)
   expect(face.hooks.selection.getSnapshot().selected).toEqual(['mcp:github'])
 })
@@ -128,6 +136,27 @@ it('lists without a project when the remembered project no longer exists', async
   expect(list).toHaveBeenLastCalledWith({ days: 7 })
   expect(face.hooks.preferences.getSnapshot().workspaceId).toBeNull()
   expect(face.hooks.library.getSnapshot().status).toBe('ready')
+})
+
+it('publishes one fold change per batch and preserves other views and selected skills', () => {
+  const { face } = bench()
+  const ids = ['source:npm:a', 'source:npm:b']
+  face.toggleGroup('mcp', 'source:npm:a')
+  face.toggleGroup('skill', 'project:provided')
+  face.toggleGroup('skill', 'source:npm:hidden')
+  face.setSelected('skill', ['skill:pdf'])
+  const { preferences } = face.hooks
+  const before = preferences.getSnapshot().collapsed
+  const changed = vi.fn()
+  const unsubscribe = preferences.subscribe(changed)
+  face.setGroupsCollapsed('skill', ids, true)
+  expect(changed).toHaveBeenCalledTimes(1)
+  expect(preferences.getSnapshot().collapsed).toEqual([...before, ...ids.map(id => `skill|${id}`)])
+  face.setGroupsCollapsed('skill', ids, false)
+  expect(changed).toHaveBeenCalledTimes(2)
+  expect(preferences.getSnapshot().collapsed).toEqual(before)
+  expect(face.hooks.selection.getSnapshot().selected).toEqual(['skill:pdf'])
+  unsubscribe()
 })
 
 it('renames and folds groups in the preferences', () => {
@@ -177,15 +206,116 @@ it('keeps the latest update check per Skill and marks a Skill current after upda
   face.checkUpdates()
   expect(face.hooks.library.getSnapshot().checkingUpdates).toBe(true)
   await settled()
-  expect(checkSkillUpdates).toHaveBeenCalledWith({})
+  expect(checkSkillUpdates).toHaveBeenCalledWith({ directories: {} })
   expect(face.hooks.library.getSnapshot()).toMatchObject({
     checkingUpdates: false,
     updates: { pdf: { state: 'update-available' }, notes: { state: 'failed', message: 'git ls-remote exited with code 128' } },
   })
   const reads = list.mock.calls.length
-  face.updateSkill('pdf')
+  face.updateSkills(['pdf'])
   await settled()
-  expect(updateSkills).toHaveBeenCalledWith({ names: ['pdf'] })
+  expect(updateSkills).toHaveBeenCalledWith({ names: ['pdf'], directories: {} })
   expect(face.hooks.library.getSnapshot().updates.pdf).toEqual({ name: 'pdf', state: 'up-to-date' })
   expect(list.mock.calls.length).toBe(reads + 1)
+})
+
+it('binds skill actions to the reviewed directories and returns partial results per name', async () => {
+  const pdf = item('skill', 'pdf', { skill: { origin: 'project-dsh', directory: '/app/pdf', conflicts: [] } })
+  const notes = item('skill', 'notes', { skill: { origin: 'user-agents', directory: '/home/notes', conflicts: ['/app/notes'] } })
+  const { face, setSkillSwitch, checkSkillUpdates, updateSkills } = bench({ workspaceId: APP, items: [pdf, notes] })
+  face.setProject(APP)
+  await settled()
+  face.setLayer('shared')
+  const result = { changed: ['pdf'], skipped: [{ name: 'notes', reason: 'conflict' }] } as const
+  setSkillSwitch.mockResolvedValueOnce({ ok: true, value: result })
+  face.setOverride([pdf, notes], 'off')
+  await settled()
+  const scope = { names: ['pdf', 'notes'], directories: { pdf: '/app/pdf', notes: '/home/notes' }, workspaceId: APP }
+  expect(setSkillSwitch).toHaveBeenCalledWith({ ...scope, change: { layer: 'shared', value: 'off' }, applyNow: false })
+  expect(face.hooks.library.getSnapshot().report).toEqual({ changed: 1, skipped: result.skipped })
+  face.checkUpdates(scope.names)
+  await settled()
+  expect(checkSkillUpdates).toHaveBeenCalledWith(scope)
+  updateSkills.mockResolvedValueOnce({ ok: true, value: { updated: [], failures: [{ name: 'pdf', state: 'local-changes' }] } })
+  face.updateSkills(scope.names)
+  await settled()
+  expect(updateSkills).toHaveBeenCalledWith({ workspaceId: APP, names: ['pdf'], directories: { pdf: '/app/pdf' } })
+  expect(face.hooks.library.getSnapshot().report).toEqual({ changed: 0, skipped: [{ name: 'pdf', reason: 'local-changes' }] })
+})
+
+it('drops selection, trash and late checks on a project change even for the same name', async () => {
+  const { face, list, listSkillTrash, checkSkillUpdates, restoreSkills } = bench({ workspaceId: APP, items: [item('skill', 'pdf')] })
+  const id = 'old-pdf' as SkillTrashId
+  const record = { id, name: 'pdf', directory: '/app/pdf', removedAt: 1 }
+  listSkillTrash.mockResolvedValueOnce({ ok: true, value: { skills: [record] } })
+  face.setProject(APP)
+  await settled()
+  face.setSelected('skill', ['skill:pdf'])
+  const pending = Promise.withResolvers<Answer<CapabilitySkillUpdatesValue>>()
+  checkSkillUpdates.mockReturnValueOnce(pending.promise)
+  face.checkUpdates()
+  const other = 'w-other' as WorkspaceId
+  list.mockResolvedValueOnce({ ok: true, value: { workspaceId: other, items: [item('skill', 'pdf')] } })
+  face.setProject(other)
+  expect(face.hooks.selection.getSnapshot().selected).toEqual([])
+  expect(face.hooks.library.getSnapshot().items).toEqual([])
+  await settled()
+  pending.resolve({ ok: true, value: { skills: [{ name: 'pdf', state: 'update-available' }] } })
+  await settled()
+  expect(face.hooks.library.getSnapshot()).toMatchObject({ workspaceId: other, updates: {}, checkingUpdates: false })
+  face.restoreSkill(id)
+  expect(restoreSkills).not.toHaveBeenCalled()
+})
+
+it('forgets checked updates and selection when a different source wins the same name', async () => {
+  const skill = (directory: string) => item('skill', 'pdf', { skill: { origin: 'custom', directory, conflicts: [] } })
+  const { face, list, updateSkills, checkSkillUpdates } = bench({ items: [skill('/home/first')] })
+  checkSkillUpdates.mockResolvedValueOnce({ ok: true, value: { skills: [{ name: 'pdf', state: 'update-available' }] } })
+  face.ensure()
+  await settled()
+  face.setSelected('skill', ['skill:pdf'])
+  face.checkUpdates()
+  await settled()
+  expect(face.hooks.library.getSnapshot().updates.pdf?.state).toBe('update-available')
+  list.mockResolvedValueOnce({ ok: true, value: { items: [skill('/home/other')] } })
+  face.reload()
+  await settled()
+  expect(face.hooks.selection.getSnapshot().selected).toEqual([])
+  expect(face.hooks.library.getSnapshot().updates).toEqual({})
+  face.updateSkills(['pdf'])
+  expect(updateSkills).not.toHaveBeenCalled()
+})
+
+it('ignores an old write after switching away and back to the same project', async () => {
+  const { face, setSkillSwitch, list } = bench({ workspaceId: APP, items: [item('skill', 'pdf')] })
+  face.setProject(APP)
+  await settled()
+  const pending = Promise.withResolvers<Answer<CapabilitySkillSwitchValue>>()
+  setSkillSwitch.mockReturnValueOnce(pending.promise)
+  face.setGlobal([{ kind: 'skill', name: 'pdf' }], false)
+  const other = 'w-other' as WorkspaceId
+  list.mockResolvedValueOnce({ ok: true, value: { workspaceId: other, items: [item('skill', 'pdf')] } })
+  face.setProject(other)
+  await settled()
+  face.setProject(APP)
+  await settled()
+  pending.resolve({ ok: true, value: { changed: ['pdf'], skipped: [] } })
+  await settled()
+  expect(face.hooks.library.getSnapshot()).toMatchObject({ workspaceId: APP, busy: false, report: undefined })
+})
+
+it('restores by record id and reports a conflict without losing the record', async () => {
+  const { face, listSkillTrash, restoreSkills } = bench({ workspaceId: APP, items: [] })
+  const id = 'old-pdf' as SkillTrashId
+  const record = { id, name: 'pdf', directory: '/app/pdf', removedAt: 1 }
+  listSkillTrash.mockResolvedValue({ ok: true, value: { skills: [record] } })
+  restoreSkills.mockResolvedValueOnce({ ok: true, value: { restored: [], failures: [{ id, reason: 'conflict' }] } })
+  face.setProject(APP)
+  await settled()
+  face.restoreSkill(id)
+  await settled()
+  expect(restoreSkills).toHaveBeenCalledWith({ workspaceId: APP, ids: [id] })
+  expect(face.hooks.library.getSnapshot()).toMatchObject({
+    report: { changed: 0, skipped: [{ name: 'pdf', reason: 'conflict' }] }, trash: { value: { skills: [record] } },
+  })
 })

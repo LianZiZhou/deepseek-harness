@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useId, useMemo, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type {
   CapabilityItemView, CapabilityKind, CapabilityOverrideChoice, CapabilityRef, CapabilitySkillUpdate, ConfiguredMcpServerView,
-  ProjectMcpDefinitionHash,
+  ProjectMcpDefinitionHash, ProjectMcpServerView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import { draftFromEntry, emptyDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -17,10 +17,11 @@ import {
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   filterItems, groupByProject, groupBySource, invertSelection, itemKey, projectOverride, selectAll, selectedItems,
-  toggleItems, type LibraryGroup, type LibraryItemKey, type LibraryView,
+  locallyDiscovered, sourceIdentity, toggleItems, usable, type LibraryGroup, type LibraryItemKey, type LibraryView,
 } from './library-model.ts'
 import type { LibraryFace } from './library-store.ts'
 import { ProjectServers, RemoveServerDialog, ServerDialog, type ServerDialogState } from './LibraryMcp.tsx'
+import { ResourceStatus, SkillReport, SkillTrash } from './LibraryStatus.tsx'
 import css from './LibraryDetail.module.css'
 import pageCss from './PluginManagerPage.module.css'
 
@@ -40,8 +41,9 @@ const SKELETON_ROWS = 4
  */
 export function LibraryDetail(props: LibraryDetailProps): ReactNode {
   const { ensure } = props
+  const workspaceId = props.usePreferences(state => state.workspaceId)
   useEffect(() => { ensure() }, [ensure])
-  return <LibraryPage key={props.kind} {...props} />
+  return <LibraryPage key={`${props.kind}:${workspaceId ?? ''}`} {...props} />
 }
 
 function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
@@ -52,6 +54,11 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
   const workspaces = props.useWorkspaces(state => state.items)
   const viewId = useId()
   const layerId = useId()
+  const collectionId = useId()
+  const [collection, setCollection] = useState<'all' | 'library' | 'local'>('all')
+  const [source, setSource] = useState('')
+  const [status, setStatus] = useState('')
+  const busy = library.busy || library.checkingUpdates
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [serverDialog, setServerDialog] = useState<ServerDialogState | undefined>(undefined)
   const [removingServer, setRemovingServer] = useState<string | undefined>(undefined)
@@ -69,11 +76,47 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
   const listedProject = library.workspaceId !== undefined && library.workspaceId === prefs.workspaceId ? project : undefined
   const items = useMemo(() => library.items.filter(item => item.kind === kind), [library.items, kind])
   const filter = selection.filter[kind]
-  const matching = useMemo(() => filterItems(items, filter, t('source.unknown')), [items, filter, t])
+  const projectServers = useMemo(() => new Map(library.projectMcp?.servers.map(server => [server.name, server])), [library.projectMcp])
+  const sources = useMemo(() => [
+    { id: '', label: t('view.all') },
+    ...groupBySource(items, prefs.groupNames, t('source.unknown')).map(group => ({
+      id: group.id, label: group.detail === undefined ? group.label : `${group.label} · ${group.detail}`,
+    })),
+  ], [items, prefs.groupNames, t])
+  const statuses = [
+    { id: '', label: t('view.all') },
+    { id: 'active', label: t('status.active') },
+    { id: 'inactive', label: t('status.inactive') },
+    { id: 'missing', label: t('badge.missing') },
+    ...kind === 'skill' ? [
+      { id: 'update', label: t('update.available') },
+      { id: 'conflict', label: t('status.conflict') },
+    ] : [{ id: 'untrusted', label: t('project.untrusted') }],
+  ]
+  const matching = useMemo(() => {
+    const bySource = source !== '' && sources.some(entry => entry.id === source)
+    return filterItems(items, filter, t('source.unknown')).filter((item) => {
+      if (collection !== 'all' && locallyDiscovered(item) !== (collection === 'local')) return false
+      if (bySource && `source:${sourceIdentity(item.source).key}` !== source) return false
+      const server = item.scope === 'project' ? projectServers.get(item.name) : undefined
+      if (status === 'active') return usable(item, server)
+      if (status === 'inactive') return !usable(item, server)
+      if (status === 'untrusted') return server !== undefined && server.trust !== 'trusted'
+      if (status === 'missing') return !item.present
+      if (status === 'conflict') return (item.skill?.conflicts.length ?? 0) > 0
+      if (status === 'update') return library.updates[item.name]?.state === 'update-available'
+      return true
+    })
+  }, [items, filter, t, collection, source, sources, status, projectServers, library.updates])
   const selecting = selection.selecting[kind]
+  const visibleServers = useMemo(() => {
+    if (kind !== 'mcp' || (filter.trim() === '' && source === '' && status === '')) return undefined
+    return new Set(matching.map(item => item.name))
+  }, [kind, matching, filter, source, status])
   const selected = useMemo(() => selectedItems(items, selection.selected), [items, selection.selected])
   const selectedKeys = useMemo(() => new Set(selection.selected), [selection.selected])
   const removable = useMemo(() => selected.filter(item => item.removable), [selected])
+  const updatable = useMemo(() => selected.filter(item => library.updates[item.name]?.state === 'update-available'), [selected, library.updates])
   const view: LibraryView = prefs.view === 'project' && listedProject === undefined ? 'all' : prefs.view
 
   const groups: readonly LibraryGroup[] = useMemo(() => {
@@ -87,6 +130,15 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
     }
     return [{ id: 'all', label: '', renamable: false, items: matching }]
   }, [view, matching, prefs.groupNames, listedProject, kind, t])
+  const collapsed = useMemo(() => {
+    const prefix = `${kind}|`
+    return new Set(prefs.collapsed.filter(id => id.startsWith(prefix)).map(id => id.slice(prefix.length)))
+  }, [kind, prefs.collapsed])
+  const groupIds = useMemo(() => groups.map(group => group.id), [groups])
+  const { setGroupsCollapsed } = props
+  const foldGroups = useCallback((fold: boolean) => {
+    setGroupsCollapsed(kind, groupIds, fold)
+  }, [setGroupsCollapsed, kind, groupIds])
 
   const firstWorkspace = workspaces[0]?.workspaceId
   const chooseView = useCallback((next: LibraryView): void => {
@@ -101,6 +153,10 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
   }, [setFilter, kind])
   const toggleSelecting = useCallback((): void => { setSelecting(kind, !selecting) }, [setSelecting, kind, selecting])
   const setSelected = useCallback((next: readonly LibraryItemKey[]): void => { setSelectedOf(kind, next) }, [setSelectedOf, kind])
+  const chooseCollection = useCallback((next: 'all' | 'library' | 'local'): void => {
+    setSelected([])
+    setCollection(next)
+  }, [setSelected])
   const selectItems = useCallback((list: readonly CapabilityItemView[], include: boolean): void => {
     setSelected(toggleItems(selection.selected, list, include))
   }, [setSelected, selection.selected])
@@ -114,6 +170,12 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
     setSelected(toggleItems(selection.selected.filter(key => !key.startsWith(`${kind}:`)), [item], true))
     setConfirmRemove(true)
   }, [setSelected, selection.selected, kind])
+  const { checkUpdates, updateSkills } = props
+  const check = useCallback((): void => {
+    checkUpdates(selecting ? selected.map(item => item.name) : undefined)
+  }, [checkUpdates, selecting, selected])
+  const chooseSource = useCallback((id: string): void => { setSelected([]); setSource(id) }, [setSelected])
+  const chooseStatus = useCallback((id: string): void => { setSelected([]); setStatus(id) }, [setSelected])
   const bulk = useMemo(() => ({
     all: () => { setSelected(selectAll(selection.selected, matching)) },
     invert: () => { setSelected(invertSelection(selection.selected, matching)) },
@@ -121,8 +183,9 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
     on: () => { setGlobal(selected.map(refOf), true) },
     off: () => { setGlobal(selected.map(refOf), false) },
     override: (id: string) => { setOverride(selected.map(refOf), overrideChoice(id)) },
+    update: () => { updateSkills(updatable.map(item => item.name)) },
     remove: () => { setConfirmRemove(true) },
-  }), [setSelected, setGlobal, setOverride, selection.selected, matching, selected])
+  }), [setSelected, setGlobal, setOverride, selection.selected, matching, selected, updateSkills, updatable])
   const { saveServer, removeServer, trustProjectServers, revokeProjectServers } = props
   const openAdd = useCallback((): void => { setServerDialog({ mode: 'add', initial: emptyDraft() }) }, [])
   const editServer = useCallback((server: ConfiguredMcpServerView): void => {
@@ -167,11 +230,12 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
         kind={kind}
         group={group}
         grouped={view !== 'all'}
-        collapsed={prefs.collapsed.includes(`${kind}|${group.id}`)}
+        collapsed={collapsed.has(group.id)}
         selecting={selecting}
         selectedKeys={selectedKeys}
         project={listedProject}
-        busy={library.busy}
+        projectServers={projectServers}
+        busy={busy}
         t={t}
         onToggle={props.toggleGroup}
         onRename={props.renameGroup}
@@ -183,7 +247,7 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
         onEditServer={editServer}
         onRemoveServer={setRemovingServer}
         updates={library.updates}
-        onUpdate={props.updateSkill}
+        onUpdate={updateSkills}
       />
     ))
   }
@@ -205,7 +269,7 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
         {kind === 'skill' && library.status === 'ready'
           ? (
             <div className={css.headActions}>
-              <Button variant="outline" size="sm" disabled={library.busy || library.checkingUpdates} onClick={props.checkUpdates}>
+              <Button variant="outline" size="sm" disabled={busy || (selecting && selected.length === 0)} onClick={check}>
                 {t(library.checkingUpdates ? 'update.checking' : 'update.check')}
               </Button>
             </div>
@@ -236,6 +300,7 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
           ]}
         />
         <ChoiceMenu label={t('project.label')} value={project?.title ?? t('project.none')} items={projectChoices} onSelect={chooseProject} />
+        <Button variant="ghost" size="sm" disabled={busy} onClick={props.reload}>{t('refresh')}</Button>
       </div>
 
       {listedProject === undefined
@@ -260,22 +325,43 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
         )}
       <Checkbox className={css.applyNow} label={t('applyNow')} checked={prefs.applyNow} onChange={props.setApplyNow} />
 
-      {library.failure === null && library.removeFailures.length === 0
-        ? null
-        : (
-          <p className={css.notice} role="alert" data-library-failure>
-            {library.failure === null
-              ? t('remove.failed', {
-                count: String(library.removeFailures.length),
-                names: library.removeFailures.map(failure => failure.message === undefined ? failure.name : `${failure.name} (${failure.message})`).join(', '),
-              })
-              : t('writeFailed', { reason: library.failure })}
-            <Button variant="ghost" size="sm" onClick={props.dismissFailure}>{t('dismiss')}</Button>
-          </p>
-        )}
+      {library.failure === null ? null : (
+        <p className={css.notice} role="alert" data-library-failure>
+          {t('operationFailed', { reason: library.failure })}
+          <Button variant="ghost" size="sm" onClick={props.dismissFailure}>{t('dismiss')}</Button>
+        </p>
+      )}
+      {kind === 'skill' && library.report !== undefined
+        ? <SkillReport report={library.report} onDismiss={props.dismissFailure} t={t} />
+        : null}
+
+      <div className={css.controls}>
+        <SegmentedControl
+          id={collectionId}
+          className={css.collections}
+          label={t('filter.collection')}
+          value={collection}
+          onChange={chooseCollection}
+          options={[
+            { value: 'all', label: t('view.all') },
+            { value: 'library', label: t('filter.library') },
+            { value: 'local', label: t('filter.local') },
+          ]}
+        />
+        <ChoiceMenu label={t('filter.source')} value={sources.find(item => item.id === source)?.label ?? t('view.all')}
+          items={sources} onSelect={chooseSource} />
+        <ChoiceMenu label={t('filter.status')} value={statuses.find(item => item.id === status)?.label ?? t('view.all')}
+          items={statuses} onSelect={chooseStatus} />
+      </div>
+      {collection === 'local' ? (
+        <span className={css.description}>{t(kind === 'skill' ? 'local.hint' : 'local.mcpHint')}</span>
+      ) : null}
 
       <div className={css.filterRow}>
         <Input type="search" className={css.filter as string} placeholder={filterLabel} aria-label={filterLabel} value={filter} onChange={changeFilter} />
+        {kind === 'skill' && view === 'source' && library.status === 'ready' && (
+          <GroupFoldActions ids={groupIds} collapsed={collapsed} onFold={foldGroups} t={t} />
+        )}
         <Button variant="outline" size="sm" aria-pressed={selecting} onClick={toggleSelecting}>
           {t(selecting ? 'select.done' : 'select.start')}
         </Button>
@@ -287,8 +373,9 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
             kind={kind}
             count={selected.length}
             removable={removable.length}
+            updatable={updatable.length}
             project={listedProject}
-            busy={library.busy}
+            busy={busy}
             t={t}
             actions={bulk}
           />
@@ -296,10 +383,14 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
         : null}
 
       <div className={css.list}>{body}</div>
+      {kind === 'skill' && library.trash !== undefined
+        ? <SkillTrash trash={library.trash} busy={busy} onRestore={props.restoreSkill} t={t} />
+        : null}
 
-      {kind === 'mcp' && listedProject !== undefined
+      {kind === 'mcp' && listedProject !== undefined && collection !== 'library'
         ? (
-          <ProjectServers project={library.projectMcp} failure={library.projectMcpFailure} busy={library.busy} t={t}
+          <ProjectServers project={library.projectMcp} visible={visibleServers} failure={library.projectMcpFailure}
+            busy={library.busy} t={t}
             onTrust={trustServer} onRevoke={revokeServer} onImport={props.importProjectServers} />
         )
         : null}
@@ -328,7 +419,7 @@ function LibraryPage({ kind, ...props }: LibraryDetailProps): ReactNode {
         )}
       >
         <ul className={css.removeList}>
-          {removable.map(item => <li key={item.name}><code>{item.name}</code></li>)}
+          {removable.map(item => <li key={item.name}><code>{item.skill?.directory ?? item.name}</code></li>)}
         </ul>
         {selected.length > removable.length
           ? <p className={css.removeSkipped}>{t('remove.skipped', { count: String(selected.length - removable.length) })}</p>
@@ -350,13 +441,15 @@ interface BulkActions {
   readonly on: () => void
   readonly off: () => void
   readonly override: (id: string) => void
+  readonly update: () => void
   readonly remove: () => void
 }
 
-function SelectionBar({ kind, count, removable, project, busy, t, actions }: {
+function SelectionBar({ kind, count, removable, updatable, project, busy, t, actions }: {
   readonly kind: CapabilityKind
   readonly count: number
   readonly removable: number
+  readonly updatable: number
   readonly project: WorkspaceView | undefined
   readonly busy: boolean
   readonly t: Translate
@@ -380,6 +473,11 @@ function SelectionBar({ kind, count, removable, project, busy, t, actions }: {
         {project === undefined
           ? null
           : <ActionMenu label={t('bulk.project')} disabled={count === 0 || busy} items={overrideItems} onSelect={actions.override} />}
+        {kind === 'skill' && updatable > 0 ? (
+          <Button variant="outline" size="sm" disabled={busy} onClick={actions.update}>
+            {t('update.selected', { count: String(updatable) })}
+          </Button>
+        ) : null}
         {kind === 'skill'
           ? (
             <Button variant="outline" size="sm" className={css.removeButton} disabled={removable === 0 || busy} onClick={actions.remove}>
@@ -426,8 +524,33 @@ function useMenuState(onSelect: (id: string) => void): {
   return { open, toggle, close, select }
 }
 
-/** A button that opens a menu of choices and shows the current one. */
-function ChoiceMenu({ label, value, items, onSelect }: {
+/**
+ * 只切换当前筛选下的分组，折叠不改变选择范围。
+ * @param props - 可见组、已折叠的组及本视图的写入动作。
+ * @returns 禁用无效操作的展开与折叠按钮。
+ */
+export function GroupFoldActions({ ids, collapsed, onFold, t }: {
+  ids: readonly string[]
+  collapsed: ReadonlySet<string>
+  onFold: (fold: boolean) => void
+  t: Translate
+}) {
+  const collapse = useCallback(() => { onFold(true) }, [onFold])
+  const expand = useCallback(() => { onFold(false) }, [onFold])
+  return (
+    <>
+      <Button size="sm" disabled={ids.every(id => collapsed.has(id))} onClick={collapse}>{t('group.collapseAll')}</Button>
+      <Button size="sm" disabled={!ids.some(id => collapsed.has(id))} onClick={expand}>{t('group.expandAll')}</Button>
+    </>
+  )
+}
+
+/**
+ * 资源库及资源选择器使用的筛选菜单。
+ * @param props - 筛选名称、当前值、候选项与选择回调。
+ * @returns 当前筛选按钮及其菜单。
+ */
+export function ChoiceMenu({ label, value, items, onSelect }: {
   readonly label: string
   readonly value: string
   readonly items: readonly MenuEntry[]
@@ -503,10 +626,11 @@ interface GroupBlockProps {
   readonly onSetOverride: (item: CapabilityItemView, value: CapabilityOverrideChoice) => void
   readonly onRemove: (item: CapabilityItemView) => void
   readonly configured: ReadonlyMap<string, ConfiguredMcpServerView>
+  readonly projectServers: ReadonlyMap<string, ProjectMcpServerView>
   readonly onEditServer: (server: ConfiguredMcpServerView) => void
   readonly onRemoveServer: (name: string) => void
   readonly updates: Readonly<Record<string, CapabilitySkillUpdate>>
-  readonly onUpdate: (name: string) => void
+  readonly onUpdate: LibraryFace['updateSkills']
 }
 
 function GroupBlock(props: GroupBlockProps): ReactNode {
@@ -541,6 +665,7 @@ function GroupBlock(props: GroupBlockProps): ReactNode {
           onSetOverride={props.onSetOverride}
           onRemove={props.onRemove}
           server={item.kind === 'mcp' && item.globalSwitch === 'mcp-manager' ? props.configured.get(item.name) : undefined}
+          projectServer={item.kind === 'mcp' && item.scope === 'project' ? props.projectServers.get(item.name) : undefined}
           onEditServer={props.onEditServer}
           onRemoveServer={props.onRemoveServer}
           update={item.kind === 'skill' ? props.updates[item.name] : undefined}
@@ -625,7 +750,8 @@ function UpdateTag({ update, t }: { readonly update: CapabilitySkillUpdate | und
       </Tooltip>
     )
   }
-  // A current Skill and one that cannot be updated show no tag.
+  if (update?.state === 'up-to-date') return <Tag tone="quiet">{t('update.current')}</Tag>
+  if (update?.state === 'not-updatable') return <Tag tone="quiet">{t('update.unsupported')}</Tag>
   return null
 }
 
@@ -636,7 +762,7 @@ const OVERRIDE_BADGES = {
 
 function ItemRow({
   item, selecting, selected, project, busy, t, onSelect, onSetGlobal, onSetOverride, onRemove, server, onEditServer, onRemoveServer,
-  update, onUpdate,
+  update, onUpdate, projectServer,
 }: {
   readonly item: CapabilityItemView
   readonly selecting: boolean
@@ -650,15 +776,17 @@ function ItemRow({
   readonly onRemove: (item: CapabilityItemView) => void
   /** The configured MCP manager entry the row's server edits; undefined for other items. */
   readonly server: ConfiguredMcpServerView | undefined
+  readonly projectServer: ProjectMcpServerView | undefined
   readonly onEditServer: (server: ConfiguredMcpServerView) => void
   readonly onRemoveServer: (name: string) => void
   /** The Skill's latest update check; undefined until one ran or for MCP servers. */
   readonly update: CapabilitySkillUpdate | undefined
-  readonly onUpdate: (name: string) => void
+  readonly onUpdate: LibraryFace['updateSkills']
 }): ReactNode {
   const override = project === undefined ? undefined : projectOverride(item)
+  const blocked = item.kind === 'skill' && (!item.present || (item.skill?.conflicts.length ?? 0) > 0)
   const actions: MenuEntry[] = useMemo(() => [
-    ...project === undefined ? [] : [
+    ...project === undefined || blocked ? [] : [
       { id: 'on', label: t('bulk.projectOn', { project: project.title }) },
       { id: 'off', label: t('bulk.projectOff', { project: project.title }) },
       { id: 'inherit', label: t('bulk.projectInherit', { project: project.title }), disabled: override === undefined },
@@ -673,12 +801,12 @@ function ItemRow({
       { id: 'update', label: t('update.apply') },
     ] : [],
     ...item.removable ? [{ type: 'separator' as const, id: 'remove-separator' }, { id: 'remove', label: t('bulk.remove'), danger: true }] : [],
-  ], [project, override, item.removable, server, update, t])
+  ], [project, blocked, override, item.removable, server, update, t])
   const select = useCallback((include: boolean): void => { onSelect([item], include) }, [onSelect, item])
   const setGlobal = useCallback((enabled: boolean): void => { onSetGlobal(item, enabled) }, [onSetGlobal, item])
   const act = useCallback((id: string): void => {
     if (id === 'remove') onRemove(item)
-    else if (id === 'update') onUpdate(item.name)
+    else if (id === 'update') onUpdate([item.name])
     else if (id === 'edit-server') { if (server !== undefined) onEditServer(server) }
     else if (id === 'remove-server') onRemoveServer(item.name)
     else onSetOverride(item, overrideChoice(id))
@@ -687,24 +815,25 @@ function ItemRow({
     ? undefined
     : t(OVERRIDE_BADGES[override.value][override.layer], { project: project.title })
   return (
-    <li className={css.row} data-capability-item={item.name} data-state={item.effective ? 'on' : 'off'} data-selected={selected || undefined}>
+    <li className={css.row} data-capability-item={item.name} data-state={usable(item, projectServer) ? 'on' : 'off'} data-selected={selected || undefined}>
       {selecting ? <Checkbox className={css.check} label={t('select.item', { name: item.name })} checked={selected} onChange={select} /> : null}
       <div className={css.main}>
         <span className={css.name}>{item.name}</span>
         {item.description === undefined || item.description === ''
           ? null
           : <span className={css.itemDescription} title={item.description}>{item.description}</span>}
+        <ResourceStatus item={item} project={project?.title} server={projectServer} t={t} />
       </div>
       <div className={css.meta}>
         {item.bundled ? <Tag tone="neutral">{t('badge.bundled')}</Tag> : null}
         {item.scope === 'project' ? <Tag tone="info">{t('badge.project')}</Tag> : null}
         {item.present ? null : <Tag tone="warning">{t('badge.missing')}</Tag>}
-        {overrideBadge === undefined ? null : <Tag tone={override?.value === 'on' ? 'success' : 'quiet'}>{overrideBadge}</Tag>}
+        {overrideBadge === undefined ? null : <Tag tone={usable(item, projectServer) ? 'success' : 'quiet'}>{overrideBadge}</Tag>}
         <UpdateTag update={update} t={t} />
         <span className={css.calls}>{t('calls', { count: String(item.calls) })}</span>
       </div>
       <div className={css.rowEnd}>
-        <Switch checked={item.globalEnabled} disabled={busy} label={t('switch', { name: item.name })} onChange={setGlobal} />
+        <Switch checked={item.globalEnabled} disabled={busy || blocked} label={t('switch', { name: item.name })} onChange={setGlobal} />
         {actions.length === 0
           ? <span className={css.moreSpace} aria-hidden="true" />
           : <ActionMenu iconOnly label={t('more', { name: item.name })} disabled={busy} items={actions} onSelect={act} />}

@@ -143,6 +143,8 @@ The controller's [transport types](../../packages/api/workspace-controller/src/t
 
 Archiving is a registry-global durable set, and the registry refuses to hide running work behind it. The rule is a capability seam over two Host events the package declares and dispatches ([events](#workspace-events)): `workspace/session-activity` (waterfall) asks the composed providers what still runs for a Session, and `workspace/session-stop` (parallel) asks them to stop it. Each provider registers on the root like any listener, so the package knows no agent, job, or schedule vocabulary; the families are keys of a merge-extensible map.
 
+`BatchActivityOptions.confirmedActivity` limits a batch retry to previously confirmed Sessions, activity kinds, and item IDs. The registry checks all candidates before the first write or stop. If an unconfirmed activity appears, the entire batch returns the current activity list. A family without per-item identity is matched by kind.
+
 ```ts type-equiv
 /**
  * Activity families a `workspace/session-activity` listener may report. This
@@ -235,15 +237,32 @@ async effective(session: Session): Promise<EffectiveCapabilities>
 @Remote('setProjectOverride') async setProjectOverride(request: CapabilityOverrideRequest): Promise<void>
 
 /**
- * Delete user-installed Skills: each named Skill's directory, when its listing says `removable`, is deleted with
- * everything in it, and its library-wide switch is cleared. Project overrides that name it stay. A name discovery
- * does not report, a Skill that is not removable, and a deletion the file system refuses are reported per name and
- * do not stop the others. Sessions that already loaded a deleted Skill keep its text in their history.
- * @param request - the Skill names and the project whose directory selects project Skills.
- * @returns deleted names in request order and the names left in place with the reason.
- * @throws RemoteError `capability-library/invalid-name` or `capability-library/unknown-workspace` before any deletion.
+ * 按本次发现结果修改一个技能开关层，过滤已消失、同名、来源变化及无需写入的项。
+ * @param request - 已预览的技能和目标层。
+ * @returns 该层实际改动的名称和逐项跳过原因。
+ */
+@Remote('setSkillSwitch') async setSkillSwitch(request: CapabilitySkillSwitchRequest): Promise<CapabilitySkillSwitchValue>
+
+/**
+ * 回收可独立移动的技能。写入前重新核对工作区、同名项和磁盘上的目录。
+ * @param request - 技能名称、工作区和预览的来源。
+ * @returns 移入回收目录的名称和逐项失败原因。
  */
 @Remote('removeSkills') async removeSkills(request: CapabilityRemoveSkillsRequest): Promise<CapabilityRemoveSkillsValue>
+
+/**
+ * 列出当前范围可恢复的技能。
+ * @param request - 用户目录及可选的项目范围。
+ * @returns 按回收时间倒序排列的记录。
+ */
+@Remote('listSkillTrash') async listSkillTrash(request: CapabilitySkillTrashRequest): Promise<CapabilitySkillTrashValue>
+
+/**
+ * 将技能恢复到原目录。同名来源或原位置已被占用时保留回收记录。
+ * @param request - 回收记录标识及工作区。
+ * @returns 已恢复的名称和逐项失败原因。
+ */
+@Remote('restoreSkills') async restoreSkills(request: CapabilityRestoreSkillsRequest): Promise<CapabilityRestoreSkillsValue>
 
 /**
  * Check user-installed Skills cloned from git for updates. A Skill qualifies when it is a removable Skill in
@@ -815,6 +834,39 @@ Types: [SessionId](core.md)
 
 Source: [`packages/api/workspace-files/src/index.ts`](../../packages/api/workspace-files/src/index.ts)
 
+<a id="ctxworkspacegroups--workspacegroups"></a>
+
+### `ctx.workspaceGroups` — `WorkspaceGroups`
+
+可选的分组查询。每次操作都应重新读取，不能复用之前的授权。
+
+```ts cordis-catalog
+/**
+ * 仅用于发现委派工具，不替代执行时的成员和目录核实。
+ * @param sessionId - 当前会话。
+ * @returns 所属工作区是否开启组内协作，且组内还登记有其他工作区。
+ */
+offersDelegation(sessionId: SessionId): boolean
+
+/**
+ * 查询会话所属的可用工作区或单独加入分组的会话。
+ * @param sessionId - 发起查询的会话。
+ * @returns 当前分组；会话不存在、已归档或没有可用分组时返回 `undefined`。
+ */
+forSession(sessionId: SessionId): Promise<WorkspaceGroupMembership | undefined>
+
+/**
+ * 按工作区标识查询当前组及可用成员。
+ * @param workspaceId - 发起查询的工作区。
+ * @returns 当前分组；工作区不存在、目录不可用或未分组时返回 `undefined`。
+ */
+forWorkspace(workspaceId: WorkspaceId): Promise<WorkspaceGroupMembership | undefined>
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/workspace/workspace/src/types.ts`](../../packages/workspace/workspace/src/types.ts)
+
 <a id="ctxworkspaceregistry--workspaceregistry"></a>
 
 ### `ctx.workspaceRegistry` — `WorkspaceRegistry`
@@ -855,6 +907,13 @@ initializeDefault(resolveDirectory: () => Promise<string>): Promise<Workspace | 
  * @returns the workspace, or `undefined` when unknown.
  */
 get(id: WorkspaceId): Workspace | undefined
+
+/**
+ * 在注册表操作队列内核实会话，未命中活动会话或索引时从持久化层刷新。
+ * @param id - 待核实的会话标识。
+ * @returns 会话是否存在，包含已归档会话；读取失败时拒绝。
+ */
+hasSession(id: SessionId): Promise<boolean>
 
 /**
  * Synchronous workspace projection in durable registry order. Every
@@ -994,7 +1053,7 @@ archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[] | und
  * @param options - Whether running work is stopped instead of refusing.
  * @returns the newly archived Session ids in request order.
  */
-archiveSessions(sessionIds: readonly SessionId[], options: ArchiveSessionOptions = {}): Promise<readonly SessionId[]>
+archiveSessions(sessionIds: readonly SessionId[], options: BatchActivityOptions = {}): Promise<readonly SessionId[]>
 
 /**
  * Unarchive one session durably by dropping it from the registry-global

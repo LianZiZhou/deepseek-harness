@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { CapabilityItemView } from '@deepseek-ai/dsh-api-remotes/client'
+import type { CapabilityItemView, ProjectMcpDefinitionHash, SkillTrashId } from '@deepseek-ai/dsh-api-remotes/client'
 import { LibraryDetail } from '../src/client/LibraryDetail.tsx'
 import type { LibraryState } from '../src/client/library-store.ts'
 import { APP, fakeLibrary, item, translate as t } from './library-fixture.client.ts'
@@ -34,6 +34,29 @@ describe('library detail', () => {
     expect(screen.getByPlaceholderText('Filter 3 skills…')).toBeTruthy()
   })
 
+  it('folds only the filtered skill series without clearing the selection', () => {
+    const { face, preferences } = setup()
+    const id = 'source:git:https://github.com/acme/skills'
+    const collapse = screen.getByRole<HTMLButtonElement>('button', { name: t('group.collapseAll') })
+    const expand = screen.getByRole<HTMLButtonElement>('button', { name: t('group.expandAll') })
+    expect(expand.disabled).toBe(true)
+    const filter = screen.getByPlaceholderText('Filter 3 skills…')
+    fireEvent.change(filter, { target: { value: 'pdf' } })
+    fireEvent.click(collapse)
+    expect(face.setGroupsCollapsed).toHaveBeenCalledWith('skill', [id], true)
+    act(() => { preferences.set({ ...preferences.getSnapshot(), collapsed: [`skill|${id}`] }) })
+    expect(screen.queryByText('pdf')).toBeNull()
+    expect(collapse.disabled).toBe(true)
+    fireEvent.click(expand)
+    expect(face.setGroupsCollapsed).toHaveBeenCalledWith('skill', [id], false)
+    fireEvent.change(filter, { target: { value: '' } })
+    expect(collapse.disabled).toBe(false)
+    expect(expand.disabled).toBe(false)
+    fireEvent.change(filter, { target: { value: 'no-such-skill' } })
+    expect(collapse.disabled).toBe(true)
+    expect(expand.disabled).toBe(true)
+  })
+
   it('switches an item for all projects from its row', () => {
     const { face } = setup()
     fireEvent.click(screen.getByRole('switch', { name: 'Turn pdf on or off for all projects' }))
@@ -52,7 +75,7 @@ describe('library detail', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
     expect(screen.getByText('3 selected')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Set in project' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Follow all projects in app' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear this layer in app' }))
     expect(face.setOverride).toHaveBeenCalledWith([
       { kind: 'skill', name: 'pdf' }, { kind: 'skill', name: 'slides' }, { kind: 'skill', name: 'builtin-docs' },
     ], 'inherit')
@@ -176,7 +199,76 @@ describe('library detail', () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
     fireEvent.click(screen.getByRole('button', { name: 'More actions for pdf' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Update' }))
-    expect(face.updateSkill).toHaveBeenCalledWith('pdf')
+    expect(face.updateSkills).toHaveBeenCalledWith(['pdf'])
+  })
+
+  it('previews local directories and blocked same-name sources before making a change', () => {
+    const local = item('skill', 'notes', { removable: false, globalEnabled: false, effective: false,
+      source: { kind: 'directory', path: '/home/.agents/skills/notes' },
+      skill: { origin: 'user-agents', directory: '/home/.agents/skills/notes', conflicts: ['/app/notes/SKILL.md'] },
+    })
+    const { face } = setup('skill', { items: [local, ...ITEMS] })
+    fireEvent.click(screen.getByText('Found locally'))
+    expect(screen.getByText('/home/.agents/skills/notes')).toBeTruthy()
+    expect(screen.getByText(/Name or location conflict: .*SKILL.md/)).toBeTruthy()
+    expect(screen.queryByText('pdf')).toBeNull()
+    expect(screen.getByText('All projects: Unavailable')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Status: All' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Available' }))
+    expect(screen.queryByText('notes')).toBeNull()
+    expect(face.setGlobal).not.toHaveBeenCalled()
+  })
+
+  it('checks one source and updates only the selected skills with available updates', () => {
+    const { face } = setup('skill', { updates: {
+      pdf: { name: 'pdf', state: 'update-available' }, slides: { name: 'slides', state: 'local-changes' },
+    } })
+    fireEvent.click(screen.getByRole('button', { name: 'Source: All' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /acme\/skills/ }))
+    expect(screen.queryByText('builtin-docs')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }))
+    expect(face.checkUpdates).toHaveBeenCalledWith(['pdf', 'slides'])
+    fireEvent.click(screen.getByRole('button', { name: 'Update selected (1)' }))
+    expect(face.updateSkills).toHaveBeenCalledWith(['pdf'])
+  })
+
+  it('reports partial changes and restores the reviewed original location', () => {
+    const id = 'record' as SkillTrashId
+    const { face } = setup('skill', {
+      report: { changed: 1, skipped: [{ name: 'slides', reason: 'unchanged' }, { name: 'notes', reason: 'conflict' }] },
+      trash: { ok: true, value: { skills: [{ id, name: 'drawing', directory: '/home/drawing', removedAt: 1 }] } },
+    })
+    expect(screen.getByText('Changed: 1. Skipped: 2.')).toBeTruthy()
+    expect(screen.getByText('slides: Already set')).toBeTruthy()
+    expect(screen.getByText('notes: Name or location conflict')).toBeTruthy()
+    fireEvent.click(screen.getByText('Trash 1'))
+    expect(screen.getByText('/home/drawing')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    expect(face.restoreSkill).toHaveBeenCalledWith(id)
+  })
+
+  it('distinguishes a private override from MCP connection and project trust', () => {
+    const { face } = setup('mcp', { items: [
+      item('mcp', 'github', { globalSwitch: 'mcp-manager', globalEnabled: false, mcpStatus: 'disabled', overrides: { private: 'on', shared: 'off' } }),
+      item('mcp', 'local', { scope: 'project', overrides: { private: 'on' } }),
+      item('mcp', 'online', { mcpStatus: 'connected' }),
+    ], projectMcp: {
+      workspaceId: APP, projectRoot: '/app', path: '/app/.dsh/mcp.json', importPath: '/app/.mcp.json', importable: [],
+      servers: [{ name: 'local', definition: { transport: 'stdio', command: 'node', args: [], env: {} },
+        hash: 'sha256:2' as ProjectMcpDefinitionHash, trust: 'untrusted', mounted: false }],
+    } })
+    act(() => { face.setProject(APP) })
+    expect(screen.getByText('Private: On · Shared: Off')).toBeTruthy()
+    expect(screen.getByText(/Disconnected globally/)).toBeTruthy()
+    expect(screen.getAllByText('app: Unavailable')).toHaveLength(2)
+    expect(screen.getByText('app: Available')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Status: All' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Not trusted' }))
+    expect(screen.queryByText('online')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Trust' })).toBeTruthy()
+    expect(face.trustProjectServers).not.toHaveBeenCalled()
   })
 
   it('disables the update check while one runs', () => {

@@ -34,6 +34,18 @@ describe('Workspace controller trash commands', () => {
     expect(result.failures).toEqual([expect.objectContaining({ sessionId: sessionId('hidden'), reason: 'not-found' })])
   })
 
+  it('passes the confirmed activity list without granting blanket stop permission', async () => {
+    const sessionIds = [sessionId('a')]
+    const confirmedActivity = [{ sessionId: sessionId('a'), activity: [] }]
+    const trashSessions = vi.fn(() => Promise.resolve({ trashed: [], failures: [] }))
+    const archiveSessions = vi.fn(() => Promise.resolve(sessionIds))
+    const host = commands({ trashSessions, archiveSessions, archivedSessionIds: [] })
+    await host.trashSessions({ sessionIds, confirmedActivity }, () => true)
+    await host.archiveSessions({ sessionIds, confirmedActivity })
+    expect(trashSessions).toHaveBeenCalledWith(sessionIds, { confirmedActivity })
+    expect(archiveSessions).toHaveBeenCalledWith(sessionIds, { confirmedActivity })
+  })
+
   it('reports running work as session-trash/active', async () => {
     const trashSessions = vi.fn(() => Promise.reject(new WorkspaceSessionsActiveError([])))
     await expect(remoteCode(commands({ trashSessions }).trashSessions({ sessionIds: [sessionId('a')] }, () => true)))

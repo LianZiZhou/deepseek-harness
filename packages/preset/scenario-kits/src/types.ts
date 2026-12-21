@@ -24,8 +24,7 @@ export interface ScenarioKitList {
 export type ScenarioKitIcon = 'layers' | 'code' | 'globe' | 'database' | 'terminal' | 'mail' | 'plan' | 'users'
 
 /**
- * One stored scenario kit: an Agent preset, ordered prompt templates, and Skill and MCP server lists that a Session
- * starts with. Every part is optional; a kit that `extends` another inherits each part it leaves out.
+ * 套件可以组合多个父项，显式指定的预设与列表模式优先于继承值。
  */
 export interface ScenarioKit {
   /** Display name. */
@@ -34,21 +33,23 @@ export interface ScenarioKit {
   readonly description?: string
   /** Card and picker glyph; absent shows `layers`. */
   readonly icon?: ScenarioKitIcon
-  /** Parent kit whose parts this kit inherits. */
+  /** 旧格式的父项，在 includes 之前展开。 */
   readonly extends?: string
+  /** 按顺序引用的套件，不能重复或与 extends 重叠。 */
+  readonly includes?: readonly string[]
   /** Agent preset id a blank Session is composed under. */
   readonly agentPreset?: string
-  /** Prompt template ids turned on in the Session, after the parent's. */
+  /** 当前套件开启的提示词模板，在依赖项之后去重。 */
   readonly promptTemplates?: readonly string[]
-  /** Skill list; its items join the parent's, and its mode replaces the parent's. */
+  /** Skill 与继承项合并，模式以当前套件为准。 */
   readonly skills?: ScenarioKitList
-  /** MCP server list; its items join the parent's, and its mode replaces the parent's. */
+  /** MCP 服务器与继承项合并，模式以当前套件为准。 */
   readonly mcp?: ScenarioKitList
 }
 
-/** What one kit resolves to after its `extends` chain is merged; this is what a Session records. */
+/** 会话记录的实际展开结果，不依赖后续的套件配置。 */
 export interface ScenarioKitExpansion {
-  /** The kit, then each ancestor up to the root. */
+  /** 展开顺序的逆序，首项始终是当前套件。 */
   readonly chain: readonly string[]
   readonly agentPreset?: string
   /** Prompt template ids, ancestors first, each once. */
@@ -64,6 +65,16 @@ export type ScenarioKitReferentKind = 'agent-preset' | 'prompt-template' | 'skil
 export interface ScenarioKitReferent {
   readonly kind: ScenarioKitReferentKind
   readonly name: string
+}
+
+/** 未保存套件的展开结果及当前环境缺少的资源。 */
+export interface ScenarioKitPreview {
+  readonly expansion: ScenarioKitExpansion
+  readonly missing: readonly ScenarioKitReferent[]
+  /** 套件生效前能力库关闭的资源，与完全缺失的资源区分。 */
+  readonly disabled?: readonly ScenarioKitReferent[]
+  /** 项目中的 MCP 定义尚未获信任或已更改。 */
+  readonly untrusted?: readonly string[]
 }
 
 /** Which layer supplied a kit; a `deployment` kit cannot be deleted. */
@@ -82,15 +93,11 @@ export interface ScenarioKitProjectDefault {
 }
 
 /** One kit as a client reads it. */
-export interface ScenarioKitRow {
+export interface ScenarioKitRow extends ScenarioKitPreview {
   /** Stable identifier, also the storage key. */
   readonly kit: string
   /** The stored document. */
   readonly document: ScenarioKit
-  /** The merged parts, empty when the kit cannot be expanded. */
-  readonly expansion: ScenarioKitExpansion
-  /** Names the expansion refers to that this deployment does not supply; a kit with any cannot be applied. */
-  readonly missing: readonly ScenarioKitReferent[]
   readonly source: ScenarioKitSource
 }
 
@@ -154,8 +161,8 @@ export interface ScenarioKitApplyResult {
   readonly agentPreset: ScenarioKitAgentPresetOutcome
 }
 
-/** Request of a YAML import. */
-export interface ScenarioKitImportRequest {
+/** 仅按所选项目检查缺失资源，导入的套件仍保存在用户配置中。 */
+export interface ScenarioKitImportRequest extends ScenarioKitListRequest {
   /** A YAML document whose top-level `kits` mapping holds kits keyed by id. */
   readonly yaml: string
   /** Replace a stored user kit with the same id; otherwise such a kit is skipped. */
@@ -215,7 +222,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'scenario-kit/invalid': { readonly kit: string; readonly reason: string }
     /** The kit comes from the deployment's composition, or the deployment composes no settings service. */
     'scenario-kit/read-only': { readonly kit: string }
-    /** Another stored kit extends the kit a request deletes. */
+    /** 删除前必须先移除其他套件对该项的直接引用。 */
     'scenario-kit/in-use': { readonly kit: string; readonly children: readonly string[] }
     /** The stored document moved past the revision the caller read. */
     'scenario-kit/conflict': { readonly kit: string; readonly revision: number }

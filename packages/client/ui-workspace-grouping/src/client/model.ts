@@ -9,7 +9,7 @@ import type { WorkspaceGroupId, WorkspaceGroupView } from '@deepseek-ai/dsh-clie
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceGroupingConfig, WorkspaceGroupRecord } from '../types.ts'
-import { normalizeGroups } from './operations.ts'
+import { normalizeGroups } from '../groups.ts'
 
 /** Accepted settings value of the plugin's namespace, as the browser receives it. */
 export type GroupingSettings = { [K in keyof WorkspaceGroupingConfig]: WorkspaceGroupRecord[] }
@@ -31,10 +31,11 @@ export class GroupingWriteError extends Error {
   override readonly name = 'GroupingWriteError'
 }
 
-function viewOf(record: WorkspaceGroupRecord): WorkspaceGroupView {
+function viewOf(record: WorkspaceGroupRecord, confirmed: boolean): WorkspaceGroupView {
   return {
     id: brandString<WorkspaceGroupId>(record.id),
     title: record.title,
+    collaboration: confirmed && record.collaboration,
     workspaceIds: record.workspaceIds.map(id => brandString<WorkspaceId>(id)),
     sessionIds: record.sessionIds.map(id => brandString<SessionId>(id)),
   }
@@ -102,9 +103,11 @@ export class GroupingModel {
   private compute(): GroupingState {
     const snapshot = this.form.getSnapshot()
     const records = this.pending?.records ?? normalizeGroups(snapshot.value?.groups ?? [])
+    // 侧栏可以预览成员移动，委派摘要只能使用 Host 确认的成员关系。
+    const confirmed = this.pending === undefined && snapshot.status === 'ready'
     return {
       records,
-      groups: records.map(viewOf),
+      groups: records.map(record => viewOf(record, confirmed)),
       editable: snapshot.status === 'ready' && snapshot.writable,
       loading: snapshot.status === 'loading',
     }
@@ -114,6 +117,7 @@ export class GroupingModel {
     const previous = this.store.getSnapshot()
     const next = this.compute()
     if (previous.editable === next.editable && previous.loading === next.loading
+      && previous.groups.every((group, index) => group.collaboration === next.groups[index]?.collaboration)
       && JSON.stringify(previous.records) === JSON.stringify(next.records)) return
     this.store.set(next)
   }

@@ -340,7 +340,8 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     }
   }
   registerSessionsPanel(ctx, {
-    sessions, workspaces, openSession, notify, exporter: uiWorkspace.sessionExporter, t: key => ctx.locale.bind(NS)(key),
+    sessions, workspaces, openSession, notify, exporter: uiWorkspace.sessionExporter,
+    pins: uiWorkspace, grouping: uiWorkspace.grouping, t: key => ctx.locale.bind(NS)(key),
   })
   ctx.slots.inject('contextMenu.icon', function* () {
     for (const [key, Icon] of Object.entries({

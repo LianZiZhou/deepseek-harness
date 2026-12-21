@@ -77,6 +77,16 @@ const steeringData: SteeringMessageNode = {
 }
 
 describe('official user renderer origin seat', () => {
+  it('labels only the revised bubble and keeps the marker out of its message text', () => {
+    const view = render(<UserMessageNodeView {...viewProps(userData)} {...userSlots} />)
+    expect(view.queryByText('(已编辑)')).toBeNull()
+    const updated = { ...userData, revisedText: 'new wording' }
+    view.rerender(<UserMessageNodeView {...viewProps(updated)} {...userSlots} />)
+    expect(view.getByText('(已编辑)')).toBeTruthy()
+    expect(view.container.querySelector('[data-message-bubble]')?.textContent).toBe('new wording')
+    expect(view.queryByText('hello')).toBeNull()
+  })
+
   it('renders the source chain above the bubble and passes the durable source', () => {
     const renderSlotChain = vi.fn(() => <span data-test-origin="">来自会话分享</span>)
     const view = render(<UserMessageNodeView {...viewProps(userData)} {...userSlots} renderSlotChain={renderSlotChain} />)

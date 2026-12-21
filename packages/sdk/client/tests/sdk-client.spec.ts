@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import {
   DeepSeekHarness,
   HarnessClient,
@@ -109,6 +110,35 @@ describe('DeepSeekHarness', () => {
     })
     expect(session.id).toBe('saved-session')
     expect((await session.run([{ type: 'text', text: 'continue' }])).sessionId).toBe('saved-session')
+  })
+
+  it('keeps kit records and workspace replies on the requester without subscribing to the sender', async () => {
+    const fixture = new URL('../../../../scripts/snapshots/python-sdk-single-exe/workspace-resume.json', import.meta.url)
+    // 脚本运行时为当前轮次分配序号和时间。
+    const metadata = (events: readonly SessionEvent[]) => events
+      .filter(event => ['scenario-kit/applied', 'user/message'].includes(event.type))
+      .map(({ type, data, surfaceOp }) => ({ type, data, surfaceOp }))
+    const records = metadata(JSON.parse(await readFile(fixture, 'utf8')) as SessionEvent[])
+    const harness = harnessWith({ FAKE_SESSION_EVENTS: JSON.stringify(records), FAKE_TEXT: 'Main response' })
+    const result = await harness.run('Summarize', { sessionId: 'requester' })
+    expect(result.finalResponse).toBe('Main response')
+    const received = metadata(result.events)
+    expect(received).toEqual(records)
+    expect(received).toMatchObject([
+      { type: 'scenario-kit/applied', data: { expansion: { chain: ['frontend', 'base'] } } },
+      { type: 'scenario-kit/applied', data: { expansion: { chain: ['review', 'backend', 'frontend', 'base'] } } },
+      { type: 'user/message', data: { source: { workspaceMessage: { key: 'progress-key' } } } },
+      { type: 'user/message', data: { source: { workspaceDelegation: { status: 'completed' } } } },
+    ])
+
+    const requester = harness.client.subscribeSessionTree('requester')
+    try {
+      const recipient = await harness.session('recipient').run('/compact')
+      expect(recipient.events.map(event => event.type)).toEqual(['command/run', 'command/done'])
+      expect(requester.tryNext()).toBeUndefined()
+    } finally {
+      requester.close()
+    }
   })
 
   it('propagates resume failures', async () => {

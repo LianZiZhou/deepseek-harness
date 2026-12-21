@@ -1,7 +1,5 @@
 /**
- * The Workspace Sessions page: every Session of one Workspace with search,
- * sort, archive filter, selection, and bulk actions, and the Trash view that
- * restores or permanently deletes trashed Sessions.
+ * 工作区或未分组的会话管理面板，以及共享回收站。
  * @see [All sessions](../../../README.md#all-sessions)
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -14,11 +12,12 @@ import type { WorkspaceTrashListItem } from '@deepseek-ai/dsh-api-workspace-cont
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
-  SessionBulkAction, SessionBulkActiveEntry, SessionsPanelProps, SessionsPanelView,
+  SessionBulkAction, SessionBulkActiveEntry, SessionBulkIssue, SessionBulkPlan,
+  SessionsPanelProps, SessionsPanelTarget, SessionsPanelView,
 } from '../contract/session-panel.ts'
 import { activityLine } from '../activity.ts'
 import {
-  contentSearchScope, invertSelection, panelRows, pruneSelection,
+  contentSearchScope, invertSelection, panelMembers, panelRows, pruneSelection,
   type PanelArchiveFilter, type PanelRow, type PanelSortDirection, type PanelSortKey,
 } from './model.ts'
 import css from './SessionsPanel.module.css'
@@ -32,11 +31,10 @@ const SEARCH_QUERY_MAX_CODE_UNITS = 500
 
 type T = SessionsPanelProps['t']
 
-/** A bulk action awaiting confirmation because its Sessions still run work. */
-interface StopRequest {
-  readonly action: Extract<SessionBulkAction, 'archive' | 'trash'>
-  readonly sessionIds: readonly SessionId[]
-  readonly sessions: readonly SessionBulkActiveEntry[]
+interface Confirmation {
+  readonly plan: SessionBulkPlan
+  readonly mode: 'selected' | 'matching' | 'all'
+  readonly active?: readonly SessionBulkActiveEntry[]
 }
 
 function dateLabel(at: number, t: T): string {
@@ -62,14 +60,17 @@ export function SessionsPanel(props: SessionsPanelProps) {
   const { usePanelTarget, useWorkspaces, setView, closePanel, t } = props
   const target = usePanelTarget(value => value)
   const workspaces = useWorkspaces(state => state.items)
-  const workspace = target === null ? undefined : workspaces.find(item => item.workspaceId === target.workspaceId)
-  const title = workspace === undefined ? '' : workspaceDisplayTitle(workspace.title, t('workspace.defaultName'))
+  const scope = target?.scope
+  const workspace = scope?.kind === 'workspace' ? workspaces.find(item => item.workspaceId === scope.workspaceId) : undefined
+  const workspaceTitle = workspace === undefined ? '' : workspaceDisplayTitle(workspace.title, t('workspace.defaultName'))
+  const title = scope?.kind === 'ungrouped' ? t('group.ungrouped') : workspaceTitle
   const view: SessionsPanelView = target?.view ?? 'sessions'
+  const sessionsTitle = scope?.kind === 'ungrouped' ? t('menu.allChats') : t('panel.title')
   return (
     <div className={css.page}>
       <header className={css.head}>
         <div className={css.heading}>
-          <h1 className={css.title}>{t(view === 'trash' ? 'panel.trashTitle' : 'panel.title')}</h1>
+          <h1 className={css.title}>{view === 'trash' ? t('panel.trashTitle') : sessionsTitle}</h1>
           {view === 'sessions' && title !== '' && <div className={css.subtitle}>{title}</div>}
         </div>
         <SegmentedControl
@@ -92,23 +93,27 @@ export function SessionsPanel(props: SessionsPanelProps) {
         id={`workspace-sessions-view-${view}-panel`}
         aria-labelledby={`workspace-sessions-view-${view}`}
       >
-        {view === 'trash'
-          ? <TrashView {...props} />
-          : workspace === undefined
-            ? <p className={css.empty}>{t('panel.workspaceMissing')}</p>
-            : <SessionsView key={workspace.workspaceId} {...props} sessionIds={workspace.sessionIds} />}
+        {view === 'trash' && <TrashView {...props} ungrouped={scope?.kind === 'ungrouped'} />}
+        {view === 'sessions' && (target === null || (scope?.kind === 'workspace' && workspace === undefined)
+          ? <p className={css.empty}>{t('panel.workspaceMissing')}</p>
+          : <SessionsView key={target.opening} {...props} target={target} />)}
       </div>
     </div>
   )
 }
 
-/** The Sessions view of one Workspace; its query, filter, and selection die with the Workspace. */
+/** 每次从标题菜单重新打开时重置查询、筛选和选择。 */
 function SessionsView({
-  sessionIds, useSessions, useWorkspaces, useSessionStatus, useExportAvailable,
-  searchContent, searchScopeMaxSessions, runBulk, open, t,
-}: SessionsPanelProps & { sessionIds: readonly SessionId[] }) {
+  target, setView, useSessions, useWorkspaces, useWorkspaceGrouping, useSessionStatus, useExportAvailable,
+  searchContent, searchScopeMaxSessions, prepareBulk, runBulk, open, t,
+}: SessionsPanelProps & { target: SessionsPanelTarget }) {
+  const { scope } = target
   const list = useSessions(state => state)
-  const archivedIds = useWorkspaces(state => state.archivedSessionIds)
+  const snapshot = useWorkspaces(state => state)
+  const grouping = useWorkspaceGrouping(state => state)
+  const sessionIds = useMemo(() => panelMembers(scope, list, snapshot, grouping), [scope, list, snapshot, grouping])
+  const pinned = useMemo(() => new Set(snapshot.pinnedSessionIds), [snapshot.pinnedSessionIds])
+  const archivedIds = snapshot.archivedSessionIds
   const archived = useMemo(() => new Set(archivedIds), [archivedIds])
   const statuses = useSessionStatus(state => state)
   const exportAvailable = useExportAvailable(value => value)
@@ -123,7 +128,9 @@ function SessionsView({
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [stopRequest, setStopRequest] = useState<StopRequest | null>(null)
+  const [issues, setIssues] = useState<readonly SessionBulkIssue[]>([])
+  const [confirm, setConfirm] = useState<Confirmation | null>(() =>
+    target.confirm === undefined ? null : { plan: target.confirm, mode: 'all' })
   const [optionsOpen, setOptionsOpen] = useState(false)
 
   const trimmed = query.trim()
@@ -170,20 +177,22 @@ function SessionsView({
     })
   }, [])
 
-  const perform = useCallback((action: SessionBulkAction, ids: readonly SessionId[], stopActivity: boolean): void => {
+  const perform = useCallback((request: Confirmation): void => {
     setBusy(true)
     setError(null)
-    runBulk(action, ids, stopActivity ? { stopActivity: true } : {}).then((outcome) => {
+    setIssues([])
+    runBulk(request.plan, request.active).then((outcome) => {
       setBusy(false)
       if (outcome.kind === 'active') {
-        // Only archive and trash check running work.
-        if (action === 'archive' || action === 'trash') setStopRequest({ action, sessionIds: ids, sessions: outcome.sessions })
+        setConfirm({ mode: request.mode, plan: outcome.plan, active: outcome.sessions })
         return
       }
-      setStopRequest(null)
-      if (action !== 'export') setSelected(new Set())
+      setConfirm(null)
+      setIssues(outcome.issues)
+      if (request.plan.action !== 'export') setSelected(new Set())
     }).catch((reason: unknown) => {
       setBusy(false)
+      setConfirm(null)
       setError(messageOf(reason))
     })
   }, [runBulk])
@@ -208,15 +217,33 @@ function SessionsView({
   const selectAll = useCallback((on: boolean): void => { setSelected(on ? new Set(rows.map(row => row.id)) : new Set()) }, [rows])
   const invert = useCallback((): void => { setSelected(invertSelection(liveSelection, rows)) }, [liveSelection, rows])
   const clear = useCallback((): void => { setSelected(new Set()) }, [])
-  const archiveSelected = useCallback((): void => { perform('archive', selectedUnarchived, false) }, [perform, selectedUnarchived])
-  const unarchiveSelected = useCallback((): void => { perform('unarchive', selectedArchived, false) }, [perform, selectedArchived])
-  const exportSelected = useCallback((): void => { perform('export', selectedIds, false) }, [perform, selectedIds])
-  const trashSelected = useCallback((): void => { perform('trash', selectedIds, false) }, [perform, selectedIds])
+  const act = useCallback((action: SessionBulkAction, ids: readonly SessionId[]): void => {
+    const plan = prepareBulk(scope, action, ids)
+    const mode = allSelected && (trimmed !== '' || filter !== 'all') ? 'matching' : 'selected'
+    if (scope.kind === 'ungrouped' && (action === 'archive' || action === 'trash')) {
+      setConfirm({ plan, mode })
+    } else perform({ plan, mode })
+  }, [allSelected, filter, perform, prepareBulk, scope, trimmed])
+  const selectedPinned = selectedIds.filter(id => pinned.has(id))
+  const selectedUnpinned = selectedUnarchived.filter(id => !pinned.has(id))
   const showMore = useCallback((): void => { setVisibleCount(count => count + PAGE_SIZE) }, [])
-  const cancelStop = useCallback((): void => { setStopRequest(null) }, [])
-  const confirmStop = useCallback((): void => {
-    if (stopRequest !== null) perform(stopRequest.action, stopRequest.sessionIds, true)
-  }, [perform, stopRequest])
+  const cancelConfirm = useCallback((): void => {
+    if (busy) return
+    if (target.confirm !== undefined) setView('sessions')
+    setConfirm(null)
+  }, [busy, setView, target.confirm])
+  const running = useCallback((id: SessionId) => statuses.get(id)?.running ?? list.byId[id]?.running ?? false, [statuses, list])
+  const submit = useCallback(() => {
+    if (confirm === null) return
+    if (target.confirm !== undefined) setView('sessions')
+    perform(confirm)
+  }, [confirm, perform, setView, target.confirm])
+  const pinSelected = useCallback(() => { act('pin', selectedUnpinned) }, [act, selectedUnpinned])
+  const unpinSelected = useCallback(() => { act('unpin', selectedPinned) }, [act, selectedPinned])
+  const archiveSelected = useCallback(() => { act('archive', selectedUnarchived) }, [act, selectedUnarchived])
+  const unarchiveSelected = useCallback(() => { act('unarchive', selectedArchived) }, [act, selectedArchived])
+  const exportSelected = useCallback(() => { act('export', selectedIds) }, [act, selectedIds])
+  const trashSelected = useCallback(() => { act('trash', selectedIds) }, [act, selectedIds])
 
   return (
     <>
@@ -287,6 +314,18 @@ function SessionsView({
           </Button>
           <span className={css.selectedCount} aria-live="polite">{t('panel.selected', { n: selectedIds.length })}</span>
           <div className={css.bulkActions}>
+            {scope.kind === 'ungrouped' && (
+              <>
+                <Button variant="outline" size="sm" disabled={selectedUnpinned.length === 0 || busy}
+                  onClick={pinSelected}>
+                  {t('actions.pin')}
+                </Button>
+                <Button variant="outline" size="sm" disabled={selectedPinned.length === 0 || busy}
+                  onClick={unpinSelected}>
+                  {t('actions.unpin')}
+                </Button>
+              </>
+            )}
             <Button variant="outline" size="sm" disabled={selectedUnarchived.length === 0 || busy}
               onClick={archiveSelected}>
               {t('actions.archive')}
@@ -309,6 +348,7 @@ function SessionsView({
         </div>
       )}
       {error !== null && <div className={css.error} role="alert">{t('panel.actionFailed', { message: error })}</div>}
+      <BulkIssues issues={issues} t={t} />
       {searchFailed && trimmed !== '' && <div className={css.notice} role="status">{t('panel.searchFailed')}</div>}
       <div className={css.count}>{t(rows.length === 1 ? 'sessions.count.one' : 'sessions.count.other', { n: rows.length })}</div>
       {rows.length === 0
@@ -320,7 +360,8 @@ function SessionsView({
                 key={row.id}
                 row={row}
                 now={now}
-                running={statuses.get(row.id)?.running ?? list.byId[row.id]?.running ?? false}
+                running={running(row.id)}
+                pinned={pinned.has(row.id)}
                 selecting={selecting}
                 selected={liveSelection.has(row.id)}
                 onToggle={toggle}
@@ -335,13 +376,14 @@ function SessionsView({
           {t('panel.showMore', { n: Math.min(PAGE_SIZE, rows.length - visible.length) })}
         </Button>
       )}
-      {stopRequest !== null && (
-        <StopConfirmDialog
-          request={stopRequest}
+      {confirm !== null && (
+        <BulkConfirmDialog
+          request={confirm}
+          running={running}
           busy={busy}
           titleOf={titleOf}
-          onCancel={cancelStop}
-          onConfirm={confirmStop}
+          onCancel={cancelConfirm}
+          onConfirm={submit}
           t={t}
         />
       )}
@@ -350,10 +392,11 @@ function SessionsView({
 }
 
 /** One listed Session; an unarchived row opens on click outside select mode. */
-function SessionRow({ row, now, running, selecting, selected, onToggle, onOpen, t }: {
+function SessionRow({ row, now, running, pinned, selecting, selected, onToggle, onOpen, t }: {
   row: PanelRow
   now: number
   running: boolean
+  pinned: boolean
   selecting: boolean
   selected: boolean
   onToggle: (id: SessionId, on: boolean) => void
@@ -369,6 +412,7 @@ function SessionRow({ row, now, running, selecting, selected, onToggle, onOpen, 
       </span>
       <span className={css.rowMeta}>
         {running && <span className={css.running} title={t('status.running')}><StateDot state="ongoing" /></span>}
+        {pinned && <Tag tone="neutral">{t('row.pinned')}</Tag>}
         {row.archived && <Tag tone="neutral">{t('panel.archivedTag')}</Tag>}
         <span>{t('panel.updated', { time: agoLabel(row.updatedAt, now, t) })}</span>
         <span>{t('panel.created', { date: dateLabel(row.createdAt, t) })}</span>
@@ -397,35 +441,45 @@ function SessionRow({ row, now, running, selecting, selected, onToggle, onOpen, 
   )
 }
 
-/** One confirmation listing every selected Session that still runs work, and what stops. */
-function StopConfirmDialog({ request, busy, titleOf, onCancel, onConfirm, t }: {
-  request: StopRequest
+function BulkConfirmDialog({ request, running, busy, titleOf, onCancel, onConfirm, t }: {
+  request: Confirmation
+  running: (id: SessionId) => boolean
   busy: boolean
   titleOf: (id: SessionId) => string
   onCancel: () => void
   onConfirm: () => void
   t: T
 }) {
-  const n = request.sessions.length
-  const close = useCallback((): void => { if (!busy) onCancel() }, [busy, onCancel])
+  const { plan, active, mode } = request
+  const trash = plan.action === 'trash'
+  const runningIds = plan.sessionIds.filter(running)
+  const action = t(trash ? 'panel.action.trash' : 'actions.archive')
+  const title = t(trash ? 'panel.stop.title.trash' : 'panel.stop.title.archive')
+  const stop = t(trash ? 'panel.stop.confirm.trash' : 'panel.stop.confirm.archive')
   return (
     <Modal
       open
-      onClose={close}
+      onClose={onCancel}
       closeLabel={t('close')}
-      title={t(request.action === 'trash' ? 'panel.stop.title.trash' : 'panel.stop.title.archive')}
-      description={t(n === 1 ? 'panel.stop.desc.one' : 'panel.stop.desc.other', { n })}
+      title={active === undefined ? action : title}
+      description={t(`panel.confirm.${mode}`, { n: plan.sessionIds.length })}
       footer={(
         <>
           <Button variant="outline" disabled={busy} onClick={onCancel}>{t('cancel')}</Button>
-          <Button variant="outline" className={css.danger} disabled={busy} onClick={onConfirm}>
-            {t(request.action === 'trash' ? 'panel.stop.confirm.trash' : 'panel.stop.confirm.archive')}
+          <Button variant="outline" className={css.danger} disabled={busy || plan.sessionIds.length === 0} onClick={onConfirm}>
+            {active === undefined ? action : stop}
           </Button>
         </>
       )}
     >
+      {trash && mode === 'all' && <p>{t('panel.confirm.includesArchived')}</p>}
+      {active === undefined && <p>{t('panel.confirm.running', { n: runningIds.length })}</p>}
+      {active !== undefined && (
+        <p>{t(active.length === 1 ? 'panel.stop.desc.one' : 'panel.stop.desc.other', { n: active.length })}</p>
+      )}
       <ul className={css.activity} aria-label={t('archive.confirm.activity')}>
-        {request.sessions.map(entry => (
+        {active === undefined && runningIds.map(id => <li key={id}>{titleOf(id)}</li>)}
+        {active?.map(entry => (
           <li key={entry.sessionId}>
             <span className={css.activityTitle}>{titleOf(entry.sessionId)}</span>
             <ul>
@@ -434,35 +488,63 @@ function StopConfirmDialog({ request, busy, titleOf, onCancel, onConfirm, t }: {
           </li>
         ))}
       </ul>
+      <BulkIssues issues={plan.skipped.map(id => ({ kind: 'skipped', id }))} t={t} />
       {busy && <div className={css.status} role="status">{t('panel.pending')}</div>}
     </Modal>
   )
 }
 
+function BulkIssues({ issues, t }: { issues: readonly SessionBulkIssue[]; t: T }) {
+  if (issues.length === 0) return null
+  return (
+    <ul role="alert" className={css.activity}>
+      {issues.map(issue => (
+        <li key={issue.id}>
+          {issue.kind === 'skipped'
+            ? t('panel.skipped', { id: issue.id })
+            : t('panel.failed', { id: issue.id, message: issue.message })}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** The Trash view: every trashed Session the caller may see, with restore and permanent deletion. */
-function TrashView({ useTrash, refreshTrash, restoreSession, purgeSession, t }: SessionsPanelProps) {
+function TrashView({ useTrash, refreshTrash, restoreSession, restoreRecent, purgeSession, ungrouped, t }:
+  SessionsPanelProps & { ungrouped: boolean }) {
   const state = useTrash(value => value)
-  const [pending, setPending] = useState<SessionId | null>(null)
+  const [issues, setIssues] = useState<readonly SessionBulkIssue[]>([])
+  const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [purgeTarget, setPurgeTarget] = useState<WorkspaceTrashListItem | null>(null)
   const act = useCallback((sessionId: SessionId, operation: (id: SessionId) => Promise<void>): void => {
-    setPending(sessionId)
+    setIssues([])
+    setPending(true)
     setError(null)
     operation(sessionId).then(() => {
-      setPending(null)
+      setPending(false)
       setPurgeTarget(null)
     }).catch((reason: unknown) => {
-      setPending(null)
+      setPending(false)
       setError(messageOf(reason))
     })
   }, [])
   const restore = useCallback((sessionId: SessionId): void => { act(sessionId, restoreSession) }, [act, restoreSession])
-  const closePurge = useCallback((): void => { if (pending === null) setPurgeTarget(null) }, [pending])
+  const closePurge = useCallback((): void => { if (!pending) setPurgeTarget(null) }, [pending])
   const cancelPurge = useCallback((): void => { setPurgeTarget(null) }, [])
   const confirmPurge = useCallback((): void => {
     if (purgeTarget !== null) act(purgeTarget.sessionId, purgeSession)
   }, [act, purgeSession, purgeTarget])
   const titleOf = (item: WorkspaceTrashListItem): string => item.title ?? t('session.untitled')
+  const restoreBatch = useCallback(() => {
+    if (state.phase !== 'ready') return
+    setPending(true)
+    setIssues([])
+    setError(null)
+    restoreRecent(state.recent).then((result) => { setIssues(result.issues) })
+      .catch((reason: unknown) => { setError(messageOf(reason)) })
+      .finally(() => { setPending(false) })
+  }, [restoreRecent, state])
 
   if (state.phase === 'loading') return <div className={css.skeleton} aria-busy="true" />
   if (state.phase === 'error') {
@@ -479,6 +561,12 @@ function TrashView({ useTrash, refreshTrash, restoreSession, purgeSession, t }: 
         {state.retentionDays > 0 ? t('trash.desc', { days: state.retentionDays }) : t('trash.descNoPurge')}
       </p>
       {error !== null && <div className={css.error} role="alert">{t('panel.actionFailed', { message: error })}</div>}
+      <BulkIssues issues={issues} t={t} />
+      {ungrouped && state.recent.length > 0 && (
+        <Button variant="outline" size="sm" disabled={pending} onClick={restoreBatch}>
+          {t('panel.restoreRecent', { n: state.recent.length })}
+        </Button>
+      )}
       {state.items.length === 0
         ? <p className={css.empty}>{t('trash.empty')}</p>
         : (
@@ -488,7 +576,7 @@ function TrashView({ useTrash, refreshTrash, restoreSession, purgeSession, t }: 
                 key={item.sessionId}
                 item={item}
                 title={titleOf(item)}
-                disabled={pending !== null}
+                disabled={pending}
                 onRestore={restore}
                 onPurge={setPurgeTarget}
                 t={t}
@@ -505,15 +593,15 @@ function TrashView({ useTrash, refreshTrash, restoreSession, purgeSession, t }: 
           description={t('trash.delete.desc', { title: titleOf(purgeTarget) })}
           footer={(
             <>
-              <Button variant="outline" disabled={pending !== null} onClick={cancelPurge}>{t('cancel')}</Button>
-              <Button variant="primary" className={css.dangerFill} disabled={pending !== null}
+              <Button variant="outline" disabled={pending} onClick={cancelPurge}>{t('cancel')}</Button>
+              <Button variant="primary" className={css.dangerFill} disabled={pending}
                 onClick={confirmPurge}>
                 {t('trash.delete')}
               </Button>
             </>
           )}
         >
-          {pending !== null && <div className={css.status} role="status">{t('trash.delete.pending')}</div>}
+          {pending && <div className={css.status} role="status">{t('trash.delete.pending')}</div>}
           {error !== null && <div className={css.error} role="alert">{t('panel.actionFailed', { message: error })}</div>}
         </Modal>
       )}

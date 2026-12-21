@@ -21,7 +21,7 @@ const list = (...items: SessionSummary[]): SessionListState => ({
   phase: 'ready', projectionsBySession: {},
 })
 const group = (id: string, workspaceIds: string[], sessionIds: string[]): WorkspaceGroupRecord => ({
-  id, title: id, workspaceIds, sessionIds,
+  id, title: id, collaboration: false, workspaceIds, sessionIds,
 })
 
 describe('group members', () => {

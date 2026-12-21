@@ -248,6 +248,8 @@ export interface SessionCreateValue {
 /** Session model-selection request. */
 export interface SessionSelectModelRequest extends ModelSelection {
   readonly sessionId: SessionId
+  /** 省略或为 true 时在后台更新默认模型；false 只记录本会话的选择。 */
+  readonly saveDefault?: boolean
 }
 
 /** Accepted model selection after Host resolution. */

@@ -2,6 +2,7 @@
   "name": "@deepseek-ai/dsh-perf-snapshot",
   "description": "Records CPU and memory use of the running dsh process tree and writes diagnostic snapshots under sustained load or on /perf-snapshot",
   "version": "0.3.0-rc.4",
+  "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
   },
@@ -20,17 +21,25 @@
     },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
+    "icon.svg",
     "locale/*.json",
     "lib/index.js",
+    "cordis.patch.yml",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
     "src"
   ],
   "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
   "dependencies": {
     "@deepseek-ai/dsh-home-paths": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~"

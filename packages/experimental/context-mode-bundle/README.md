@@ -25,7 +25,7 @@ This optional bundle composes the [context-mode service](../context-mode/README.
 <a id="use-this-package"></a>
 ## Use this package
 
-Turn the bundle on in **Plugins**, in the More list. The bundle's details hold the settings and, per working directory, what was stored, upstream's statistics and diagnostics, and a clear action. While the Session's sandbox confines commands, the model's `ctx_execute`, `ctx_batch`, and URL indexing ask for approval because they run outside it.
+Turn on **Context mode** in **Plugins → More**. Use the settings page for project overrides, usage trends, diagnostics and per-project cleanup. The [Host plugin](../context-mode/README.md#use-this-package) checks the workspace before a tool reads another project.
 
 -----
 

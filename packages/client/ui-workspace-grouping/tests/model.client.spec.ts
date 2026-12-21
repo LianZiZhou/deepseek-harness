@@ -37,7 +37,9 @@ function fakeForm(initial: ConfigFormSnapshot<GroupingSettings>): FakeForm {
 const ready = (groups: WorkspaceGroupRecord[]): ConfigFormSnapshot<GroupingSettings> => ({
   status: 'ready', value: { groups }, base: undefined, user: undefined, revision: 1, writable: true,
 })
-const group = (id: string, workspaceIds: string[] = []): WorkspaceGroupRecord => ({ id, title: id, workspaceIds, sessionIds: [] })
+const group = (id: string, workspaceIds: string[] = []): WorkspaceGroupRecord => ({
+  id, title: id, collaboration: false, workspaceIds, sessionIds: [],
+})
 
 describe('GroupingModel', () => {
   it('follows the accepted value and brands nothing beyond the stored ids', () => {
@@ -45,9 +47,27 @@ describe('GroupingModel', () => {
     const model = new GroupingModel(form)
     onTestFinished(model.start())
     expect(model.state.getSnapshot()).toMatchObject({ editable: true, loading: false })
-    expect(model.groups.getSnapshot()).toEqual([{ id: 'a', title: 'a', workspaceIds: ['w1'], sessionIds: [] }])
+    expect(model.groups.getSnapshot()).toEqual([group('a', ['w1'])])
     form.accept([group('b')])
     expect(model.groups.getSnapshot().map(view => view.id)).toEqual(['b'])
+  })
+
+  it('only exposes collaboration on confirmed membership, including after a refused move', async () => {
+    const enabled = { ...group('a', ['w1', 'w2']), collaboration: true }
+    const form = fakeForm(ready([group('a', ['w1', 'w2'])]))
+    const model = new GroupingModel(form)
+    onTestFinished(model.start())
+    const enable = model.edit(() => [enabled])
+    expect(model.groups.getSnapshot()[0]?.collaboration).toBe(false)
+    form.accept([enabled])
+    form.settle(true)
+    await enable
+    expect(model.groups.getSnapshot()[0]?.collaboration).toBe(true)
+    const move = model.edit(() => [{ ...enabled, workspaceIds: ['w1', 'w3'] }])
+    expect(model.groups.getSnapshot()[0]?.collaboration).toBe(false)
+    form.settle(false)
+    await expect(move).rejects.toBeInstanceOf(GroupingWriteError)
+    expect(model.groups.getSnapshot()[0]).toEqual(enabled)
   })
 
   it('builds a second edit on the first while the Host has not settled it', async () => {

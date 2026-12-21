@@ -1,7 +1,7 @@
-/** The Host's handle on the context-mode Worker: started on first use, started again after it exits. */
+/** 每个工作目录独占 Worker 的环境变量；主存储的 Worker 提供工具定义和状态。 */
 import { Worker } from 'node:worker_threads'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import type { WorkerArgs, WorkerBoot, WorkerMethod, WorkerResults } from './protocol.ts'
+import { projectRoot, type WorkerArgs, type WorkerBoot, type WorkerMethod, type WorkerResults } from './protocol.ts'
 import { request, WORKER_FAILED } from './rpc.ts'
 
 /** Claude Code's variables would make upstream resolve a project, host, or session other than the one this plugin names. */
@@ -29,8 +29,11 @@ export function workerEnv(spec: EngineSpec): NodeJS.ProcessEnv {
   }
 }
 
-function spawn(spec: EngineSpec): Worker {
-  const options = { workerData: { storageDir: spec.storageDir } satisfies WorkerBoot, execArgv: [], env: workerEnv(spec) }
+function spawn(spec: EngineSpec, directory: string): Worker {
+  const env = workerEnv(spec)
+  if (directory !== '') env.CONTEXT_MODE_DATA_DIR = projectRoot(spec.storageDir, directory)
+  const workerData = { storageDir: spec.storageDir, timeoutMs: spec.timeoutMs } satisfies WorkerBoot
+  const options = { workerData, execArgv: [], env }
   /* v8 ignore next -- built packages start the bundled Worker; tests run from source. */
   if (!import.meta.url.endsWith('.ts')) return new Worker(new URL('./worker.js', import.meta.url), options)
   const source = new URL('./worker.ts', import.meta.url)
@@ -38,9 +41,15 @@ function spawn(spec: EngineSpec): Worker {
   return new Worker(new URL(`data:text/javascript,${encodeURIComponent(bootstrap)}`), options)
 }
 
-/** Sends requests to one Worker at a time; a Worker that exits is replaced on the next request. */
+interface ActiveWorker {
+  readonly worker: Worker
+  readonly sessions: Set<string>
+  pending: number
+}
+
+/** 管理页请求结束或最后一个会话释放后，关闭对应的项目 Worker。 */
 export class ContextModeEngine {
-  private worker: Worker | undefined
+  private readonly workers = new Map<string, ActiveWorker>()
   private closed = false
 
   /** @param spec - Worker settings, fixed for this engine's lifetime. */
@@ -59,7 +68,17 @@ export class ContextModeEngine {
     const timeout = AbortSignal.timeout(this.spec.timeoutMs)
     const combined = signal === undefined ? timeout : AbortSignal.any([signal, timeout])
     try {
-      return await request(this.start(), method, args, combined) as WorkerResults[M]
+      if (method === 'release' && args && 'session' in args) {
+        const releases = [...this.workers].map(async ([directory, active]) => {
+          if (active.sessions.delete(args.session)) await this.send(directory, active, method, args, combined)
+        })
+        await Promise.all(releases)
+        return undefined as WorkerResults[M]
+      }
+      const directory = args && 'directory' in args ? args.directory : ''
+      const active = this.start(directory)
+      if (args && 'session' in args) active.sessions.add(args.session)
+      return await this.send(directory, active, method, args, combined) as WorkerResults[M]
     } catch (error) {
       if (timeout.aborted && !(signal?.aborted ?? false)) {
         throw new HarnessError(`context-mode ${method} did not finish within ${this.spec.timeoutMs} ms`, WORKER_FAILED, { cause: error })
@@ -71,9 +90,27 @@ export class ContextModeEngine {
   /** Close every upstream instance, then stop the Worker. */
   async close(): Promise<void> {
     this.closed = true
-    const worker = this.worker
-    this.worker = undefined
-    if (worker === undefined) return
+    const closing = [...this.workers.values()]
+    this.workers.clear()
+    await Promise.all(closing.map(active => this.stop(active.worker)))
+  }
+
+  private async send(
+    directory: string, active: ActiveWorker, method: WorkerMethod, args: WorkerArgs<WorkerMethod>, signal: AbortSignal,
+  ): Promise<unknown> {
+    active.pending++
+    try {
+      return await request(active.worker, method, args, signal)
+    } finally {
+      active.pending--
+      if (directory !== '' && !active.pending && !active.sessions.size && this.workers.get(directory) === active) {
+        this.workers.delete(directory)
+        await this.stop(active.worker)
+      }
+    }
+  }
+
+  private async stop(worker: Worker): Promise<void> {
     try {
       await request(worker, 'close', undefined, AbortSignal.timeout(this.spec.timeoutMs))
     } finally {
@@ -81,14 +118,16 @@ export class ContextModeEngine {
     }
   }
 
-  private start(): Worker {
-    if (this.worker !== undefined) return this.worker
-    const worker = spawn(this.spec)
-    // A Worker that exits takes its instances with it; the next request starts a new one.
-    worker.once('exit', () => { if (this.worker === worker) this.worker = undefined })
-    worker.once('error', () => { if (this.worker === worker) this.worker = undefined })
+  private start(directory: string): ActiveWorker {
+    const existing = this.workers.get(directory)
+    if (existing) return existing
+    const worker = spawn(this.spec, directory)
+    const active = { worker, sessions: new Set<string>(), pending: 0 }
+    const remove = () => { if (this.workers.get(directory) === active) this.workers.delete(directory) }
+    worker.once('exit', remove)
+    worker.once('error', remove)
     worker.unref()
-    this.worker = worker
-    return worker
+    this.workers.set(directory, active)
+    return active
   }
 }

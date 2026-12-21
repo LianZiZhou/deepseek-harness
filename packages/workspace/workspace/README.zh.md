@@ -76,6 +76,8 @@ ctx.workspaceRegistry.list() // shows the project, newest first
 
 会话加入它运行目录所在的项目：在项目目录中创建会话，它就会出现在该项目下，新到旧排列。一个会话只能属于一个项目。新会话必须记录可解析为项目目录的工作目录。已记账会话的完整绝对路径缺失时（包括悬空符号链接），仍保留原项目与顺序；重命名或排序项目不会移除该归属。头部缺失、无效记录路径、现存但不匹配的目录，以及 ENOENT 以外的文件系统错误仍会被排除。保留归属不会重建目录，也不放宽新会话挂接要求，因此目录缺失时 Fork 仍可能挂接失败。
 
+`ctx.workspaceRegistry.hasSession(id)` 检查活动和已存储的会话，包括已归档会话。读取存储失败时，查询会被拒绝。可选的[分组插件](../../client/ui-workspace-grouping/README.zh.md#storage)提供 `ctx.get('workspaceGroups')`。用 `forSession` 或 `forWorkspace` 获取当前成员快照，不能把快照当作审批结果。`offersDelegation` 只控制工具可见性，不检查目录是否可用。
+
 ### 隐藏、恢复会话与移除项目
 
 当会话不应再出现在分组中时隐藏它：它会从可见列表中消失，但其会话、历史与在项目中的位置都保持不变。仍有工作在跑的会话——它自己的回合、运行中的子代理、后台任务或活跃提醒——不会被藏在这些工作之下：注册表会拒绝并列出还在跑的内容；调用方若要求先停止这些工作，注册表会按用户自己的停止操作同样的方式停掉它们，然后再隐藏。当被隐藏的会话应重新出现时恢复它：它会回到其项目下记录的位置；不属于任何项目时则回到 Ungrouped，并从一份正常收尾的日志继续对话。项目不再需要时移除它：它离开列表，而其文件夹、文件与会话历史绝不受影响——这些会话变成 Ungrouped。之后再次添加同一目录会从空项目开始，不会带回旧会话。同时要求删除项目会话的移除会先把它们移入回收站；任一会话无法移入时，项目保持不变。
@@ -110,6 +112,8 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 归档准入是本包声明并派发的两个宿主事件之上的能力接缝：`workspace/session-activity`（waterfall）向已组合的提供方询问某会话还有什么在跑，`workspace/session-stop`（parallel）请它们停止这些工作。`archiveSession(sessionId)` 只询问一次活动 waterfall，对非空答案以 `WorkspaceActiveSessionError` 拒绝，其 `activity` 按族列出各项——键由各提供方自己合并进本包留空的 `SessionActivityKindMap`；`archiveSession(sessionId, { stopActivity: true })` 跳过活动检查，先写入归档，再派发停止事件，因此持久化的归档集合已经拦住停止所引发的每一次唤醒；提供方抛错只记日志，归档保留。调用在每个提供方的停止请求都已发出后返回，被停止的工作自行收敛。两种询问都在存在性检查之后进行，对已归档 id 从不发生。随附的提供方是 Agent 注册表（运行中的回合）、任务注册表接缝（所属任务）、Subagent runtime（运行中的子孙）与 Schedule 插件（活跃提醒）；没有提供方的组合可自由归档。`archiveAllSessions(workspaceId)` 以一次同时取消置顶的写入归档工作区名下所有未归档会话；它对每个候选询问活动 waterfall，只要有任一活跃就以列出全部活跃会话的 `WorkspaceActiveSessionsError` 拒绝且不写入，从不停止工作，并保留工作区及所有账目位置。`archiveSessions(sessionIds, { stopActivity })` 对指定集合应用同样的规则：跳过已归档 id，对未知 id 以 `WorkspaceUnknownSessionError` 拒绝，只要任一候选仍活跃就以 `WorkspaceArchiveActiveSessionsError` 拒绝且不写入；设置 `stopActivity` 时先写入归档，再为每个候选派发停止事件；它返回新归档的 id。
 
 `workspace/session-archived` 在归档持久化并发出停止请求后，接纳可选的后续工作。它在注册表的写队列内派发，因此监听器只登记工作并返回；工作本身及其所需的无界 I/O 在之后执行。提供方负责取消、失败报告和释放；准入失败会记录日志，但不撤销归档。`workspace/session-unarchiving` 让提供方在移除归档标记前取消或结束后续工作。注册表不包含 Git 清理策略。
+
+`archiveSessions` 和 `trashSessions` 接受上次拒绝时返回的活动清单 `confirmedActivity`。注册表在操作队列内复核会话、活动类型及可用的任务标识。若发现新活动，会在停止任何会话前拒绝整批并返回最新清单。回合没有单项标识。显式确认清单优先于 `stopActivity`。
 
 `trashSessions(sessionIds, { stopActivity })` 把每个会话，以及其 header 记为子会话的子代理与旁路会话，移入持久化回收站。它对每个成员询问活动 waterfall，任一成员仍活跃时以 `WorkspaceSessionsActiveError` 拒绝整个请求；设置 `stopActivity` 时则改为派发 `workspace/session-stop`。每次移动之前，它派发 `workspace/session-release`（parallel），让在用 Agent 的所有者取消并关闭它，释放写所有权。它返回已移入的 id 与 `failures` 列表（`not-found`、`held` 或 `failed`），把已移入的 id 从 Workspace 记账与置顶集合中移除，但保留在归档集合中。`listTrashedSessions()` 返回每个回收站根会话及其后代与清除期限，`restoreSession(id)` 恢复根会话及其后代并按目录重新归入项目，`purgeSession(id)` 先清除后代再清除根会话，并移除它们的归档条目。`delete(workspaceId, { deleteSessions: true })` 先把 Workspace 的会话移入回收站，任一会话未能移入时以 `WorkspaceSessionsTrashError` 拒绝，且不删除登记。
 
@@ -159,7 +163,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 
 #### 模型看到什么
 
-没有。`ctx.workspaceRegistry` 只向宿主侧消费方提供 workspace 记录：此包不注册工具、不注入提示词、不写入会话事件，因此没有请求字段会携带此包数据。
+注册表本身不添加工具、提示词或会话事件。模型能看到哪些分组信息由[分组插件](../../client/ui-workspace-grouping/README.zh.md#model-experience)决定。
 
 #### Token 影响
 

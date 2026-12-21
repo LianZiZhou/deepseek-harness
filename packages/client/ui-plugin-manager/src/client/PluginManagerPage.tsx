@@ -2150,6 +2150,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         returnCrumb={returnTab !== undefined}
         document={{
           name: openPkg.name,
+          translation: props.translation,
           version: openPkg.version,
           fromNpm: openPkg.availability === 'missing',
           language,

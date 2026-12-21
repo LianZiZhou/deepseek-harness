@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/context-mode-workspaces/guide.md
+/:
+  en: b3630217e2d32c76
+  zh: 05a6ad7c6728f909
+/rebuild-context-mode-indexes-by-project:
+  en: 96000096d480a399
+  zh: dfe3b3edf0f7cc2d
+/rebuild-context-mode-indexes-by-project/change:
+  en: f00c9f774849a316
+  zh: c350e4b760e8c554
+/rebuild-context-mode-indexes-by-project/migration:
+  en: d92f418ae50a3459
+  zh: fee24af9c2327460

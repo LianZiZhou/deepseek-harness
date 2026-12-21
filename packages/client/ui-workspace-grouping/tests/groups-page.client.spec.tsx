@@ -33,7 +33,7 @@ const sessions: SessionListState = {
   phase: 'ready', projectionsBySession: {},
 }
 const record = (id: string, title: string, workspaceIds: string[] = [], sessionIds: string[] = []): WorkspaceGroupRecord => ({
-  id, title, workspaceIds, sessionIds,
+  id, title, collaboration: false, workspaceIds, sessionIds,
 })
 
 function mount(initial: WorkspaceGroupRecord[], editable = true, view: GroupsPageProps['view'] = 'page') {
@@ -65,6 +65,19 @@ describe('GroupsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '新建分组' }))
     expect(page.state.getSnapshot().records).toEqual([record('new-1', '分组 1')])
     expect(within(card('new-1')).getByText(zh['members.empty'])).toBeTruthy()
+  })
+
+  it('changes collaboration for the expanded group only', () => {
+    const groups = [record('a', 'A', ['alpha']), record('b', 'B')]
+    const page = mount(groups)
+    fireEvent.click(screen.getByRole('button', { name: '展开 A' }))
+    const toggle = screen.getByRole('switch', { name: zh['group.collaboration'] })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    expect(page.state.getSnapshot().records).toEqual([{ ...groups[0], collaboration: true }, groups[1]])
+    fireEvent.click(toggle)
+    expect(page.state.getSnapshot().records).toEqual(groups)
   })
 
   it('moves and deletes the selected groups together', () => {
@@ -107,6 +120,8 @@ describe('GroupsPage', () => {
     mount([record('a', 'A')], false)
     expect(screen.getByRole('alert').textContent).toBe(zh['error.unavailable'])
     expect(screen.getByRole('button', { name: '新建分组' })).toHaveProperty('disabled', true)
+    fireEvent.click(screen.getByRole('button', { name: '展开 A' }))
+    expect(screen.getByRole('switch')).toHaveProperty('disabled', true)
   })
 
   it('reports a refused save', async () => {

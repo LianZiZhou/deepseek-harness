@@ -55,7 +55,15 @@ While the Host serves [scenario kits](../../preset/scenario-kits/README.md), the
 
 The picker shows only on a blank task with at least one stored kit. It names the kit the task records, which is the project default when the Host applied one at creation. Choosing a kit applies it to that task at once; **No kit** clears it. A kit that names a mode, prompt template, Skill, or MCP server this deployment does not supply is listed but cannot be chosen, and its row names what is missing. When the task's working directory lies in a Workspace, the menu footer makes the chosen kit the project default in this profile or shares it in the project's `.dsh/scenario-kit.json`, and clears the current default. A refused apply shows a Toast with the Host's reason.
 
-The page lists each kit with its icon, whether it is shipped or custom, its parent, and its merged mode, prompt templates, Skill list, and MCP server list; a kit with missing referents says so on its card. **New kit** and **Edit** open an editor for the id, name, description, icon, parent kit, mode, prompt templates in the order they are checked, and the Skill and MCP server lists, each set to no list, **Add to the project**, or **Only these** with one name per line. Saving sends the namespace revision the page read. Custom kits can be deleted after confirmation. **Export** downloads one kit with its ancestors as YAML, **Export all** downloads every kit, and **Import** takes pasted YAML with an optional replace and shows which kits were imported, skipped, or are missing referents.
+**New kit** and **Edit** let you choose an ordered list of kits, a mode, prompt templates, Skills, and MCP servers. The editor excludes the current kit and kits that already depend on it. Use **Move up** and **Move down** to change the order. If included kits disagree on a list mode, choose **Add to the project** or **Only these** for that list.
+
+Choose **Add to the project** or **Only these** to search and select multiple Skills or MCP servers for the project selected in Library. Search by name or Skill description. **Select all results** and **Deselect results** affect only the matching rows. Other selections stay checked. The editor keeps references missing from this project until you deselect them.
+
+**Full screen** opens the editor as a page. Choose **Skills** or **MCP servers** in the navigation, or expand either picker directly from the dialog. Filter by source, browse local discoveries, show selected items only, and check a whole group or invert the matching selection. **Back to dialog** and Escape keep the draft and search text. Selections change only the kit, not library switches or server trust.
+
+**Preview** checks a draft without saving. The kit list, preview and import report use the project selected in Library. The preview shows order, merged resources, duplicate sources, missing or disabled items and project servers awaiting trust. Saving sends the roster revision. Remove references from the named kits before deleting a custom kit.
+
+**Export** downloads a kit and all its dependencies as YAML. **Export all** downloads every kit. **Import** accepts pasted YAML with an optional replace and reports imported kits, skipped kits, and missing resources.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -91,7 +99,7 @@ Selection changes affect only later tasks; existing plugins and prompts remain u
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- The kit editor takes Skill names and MCP `serverName`s as typed text; it offers no picker from the capability library, and a misspelled name shows up as a missing referent after saving.
+- The editor accepts Skill names and MCP `serverName`s as text. Preview checks the deployment, while the task picker also checks the current project.
 - Web creates and edits no preset: the configuration viewer is read-only, and a bundle installed through Creator mode declares a new preset or overrides a shipped one by row id, replacing its complete child list.
 
 <a id="dev-note"></a>

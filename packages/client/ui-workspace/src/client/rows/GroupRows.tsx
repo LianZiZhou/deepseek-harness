@@ -3,11 +3,11 @@
  * geometry; the menu target `workspaceGroup` carries the group's identity to the grouping plugin's actions.
  * @see [Workspace groups](../../../README.md#workspace-groups)
  */
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { type MouseEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { IconLayersOutlineRegular, IconTriangleRightFillRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconLayersOutlineRegular, IconTriangleRightFillRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceBrowserProps } from '../contract/slots.ts'
-import type { WorkspaceGroupId, WorkspaceGroupView } from '../grouping.ts'
+import type { DelegationLink, WorkspaceGroupId, WorkspaceGroupView } from '../grouping.ts'
 import css from './Rows.module.css'
 
 /** Facts of one rendered group header. */
@@ -23,9 +23,74 @@ export interface GroupHeaderNode {
   readonly memberCount: number
 }
 
+type DelegationMenuProps = {
+  delegations: readonly DelegationLink[]
+  onOpen: WorkspaceBrowserProps['open']
+  t: WorkspaceBrowserProps['t']
+}
+
+function DelegationMenu({ delegations, onOpen, t }: DelegationMenuProps) {
+  const [expanded, setExpanded] = useState(false)
+  const close = useCallback(() => { setExpanded(false) }, [])
+  const toggle = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
+    setExpanded(value => !value)
+  }, [])
+  const labels = {
+    accepted: t('workspaceGroup.delegation.accepted'),
+    completed: t('workspaceGroup.delegation.completed'),
+    failed: t('workspaceGroup.delegation.failed'),
+  }
+  const primary = delegations.find(link => link.task.status === 'failed')
+    ?? delegations.find(link => link.task.status === 'accepted')
+  const status = labels[primary?.task.status ?? 'completed']
+  const summary = delegations.length === 1 ? status : `${status} +${delegations.length - 1}`
+  const items = expanded ? delegations.flatMap(({ task, source, target }) => [
+    { type: 'label' as const, id: task.targetSessionId, text: `${labels[task.status]} · ${task.title}` },
+    {
+      id: `source:${task.targetSessionId}`, label: t('workspaceGroup.delegation.source', { name: source }),
+      sessionId: task.sourceSessionId,
+    },
+    {
+      id: `target:${task.targetSessionId}`, label: t('workspaceGroup.delegation.target', { name: target }),
+      sessionId: task.targetSessionId,
+    },
+  ]) : []
+  const select = useCallback((id: string) => {
+    const item = items.find(entry => entry.id === id)
+    close()
+    if (item && 'sessionId' in item) onOpen(item.sessionId)
+  }, [close, items, onOpen])
+  return (
+    <Menu
+      open={expanded}
+      onClose={close}
+      items={items}
+      onSelect={select}
+      align="end"
+      dense
+      portal
+      listClassName={css.delegationMenu}
+      anchor={(
+        <Button
+          size="sm"
+          aria-haspopup="menu"
+          aria-expanded={expanded}
+          aria-label={t('workspaceGroup.delegation.aria', { status: summary })}
+          onClick={toggle}
+        >
+          {summary}
+        </Button>
+      )}
+    />
+  )
+}
+
 /**
  * Header row of one Workspace group: icon, title, member count, and the shared context menu.
  * @param props.group - rendered header facts.
+ * @param props.delegations - 本组当前可见的委派。
+ * @param props.onOpen - 打开发起或接收会话。
  * @param props.setGroupExpanded - expand or collapse a row by its key.
  * @param props.dropTarget - a dragged member is over the group and joins it on release.
  * @param props.onReveal - scroll the row into view and flash it after a search pick, then acknowledge it.
@@ -33,13 +98,12 @@ export interface GroupHeaderNode {
  * @returns the header row.
  */
 export function GroupHeaderRow({
-  group, setGroupExpanded, dropTarget, onReveal, renderFactorySlot, useContextMenu, useContextMenuOpener, t,
-}: {
+  group, delegations, onOpen, setGroupExpanded, dropTarget, onReveal, renderFactorySlot, useContextMenu, useContextMenuOpener, t,
+}: DelegationMenuProps & {
   group: GroupHeaderNode
   setGroupExpanded: (key: string, expanded: boolean) => void
   dropTarget: boolean
   onReveal?: (() => void) | undefined
-  t: WorkspaceBrowserProps['t']
 } & Pick<WorkspaceBrowserProps, 'renderFactorySlot' | 'useContextMenu' | 'useContextMenuOpener'>) {
   const rowRef = useRef<HTMLDivElement>(null)
   const [flashing, setFlashing] = useState(false)
@@ -78,6 +142,7 @@ export function GroupHeaderRow({
       <span className={css.projectText}>
         <span className={css.title}>{group.title}</span>
       </span>
+      {delegations.length > 0 && <DelegationMenu delegations={delegations} onOpen={onOpen} t={t} />}
       <span className={css.groupCount} aria-label={t('workspaceGroup.members.aria', { n: group.memberCount })}>
         {group.memberCount}
       </span>

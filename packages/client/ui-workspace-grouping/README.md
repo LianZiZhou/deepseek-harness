@@ -29,27 +29,29 @@ The default Web app ships the plugin turned on as the `ui-workspace-grouping` ro
 
 The plugin's **Workspace grouping** page under **Plugins** lists every group in sidebar order. Create a group, select several groups to move them up or down or delete them together, and rename or delete one group from its row. Expand a group to check members, then remove them, move them to another group, or clear members whose Workspace or Session no longer exists. **Add members** opens a searchable list of Workspaces and Ungrouped Sessions; choosing a member of another group moves it.
 
+Expand a group and turn on collaboration to let the model see other available Workspaces in the group. Collaboration is off by default, including for saved groups without `collaboration`. A Session added on its own is not a Workspace and cannot delegate through the group. Enabling collaboration does not approve a task.
+
 <a id="storage"></a>
 ## Storage
 
-Groups are the volatile `groups` field of the plugin's Host configuration, written to the profile's Cordis patch through the settings form. A plugin toggle changes only the row's `disabled` flag, so the stored groups survive turning the plugin off. Each group records an opaque `id`, a `title`, `workspaceIds`, and `sessionIds`. A member listed by several groups belongs to the first, and the browser drops later listings on its next write. Members are kept when their Workspace or Session is deleted, archived, or joins a Workspace; the sidebar skips them and the settings page marks them missing.
+Groups are the volatile `groups` field of the plugin's Host configuration, written to the profile's Cordis patch through the settings form. A plugin toggle changes only the row's `disabled` flag, so the stored groups survive turning the plugin off. Each group records an opaque `id`, a `title`, `workspaceIds`, `sessionIds`, and `collaboration`. A member listed by several groups belongs to the first, and the browser drops later listings on its next write. Members are kept when their Workspace or Session is deleted, archived, or joins a Workspace; the sidebar skips them and the settings page marks them missing.
 
 <a id="model-experience"></a>
 ## Model Experience
 
-### Sidebar groups
+### Workspace collaboration
 
 #### What the model sees
 
-The stored `groups` field changes only the sidebar layout and adds no model messages, tools, or prompt fields.
+With collaboration on, the runtime context lists the IDs and titles of other available Workspaces in the same group. It includes titles and statuses only for delegations this Session sent or received whose two Workspaces still belong to that group. It omits directory paths, other Session IDs, and message bodies.
 
 #### Token effect
 
-Grouping adds no tokens to a model request.
+The Session log records runtime context updates when the list or a task changes, including when this contribution disappears. With collaboration off, the plugin contributes no new group details.
 
 #### KV Cache effect
 
-Grouping does not modify model request prefixes or cache keys.
+The list is runtime context, not a change to the cached system prompt.
 
 ## Known Limitations and Deferred Work
 

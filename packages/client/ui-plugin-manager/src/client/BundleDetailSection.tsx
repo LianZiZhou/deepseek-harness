@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { DetailDocument, detailDocumentState, useDetailDocumentLabels, type MarkdownPathImages } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { bundleDetailKey, type BundleDetailFailure, type BundleDetailsState } from './detail-store.ts'
+import { OverviewTranslation } from './OverviewTranslation.tsx'
+import type { TranslationActions } from './translation.ts'
 
 type Translate = PropsLocale<'pluginManager'>['t']
 
@@ -18,6 +20,7 @@ const FAILURE_KEYS = {
 /** What the section reads and calls; the page passes them from its injected face. */
 export interface BundleDetailSectionProps {
   readonly name: string
+  readonly translation: TranslationActions
   readonly version: string | undefined
   /** Whether the bundle's files are unavailable, so the Host reads its offered version from the npm file CDNs. */
   readonly fromNpm: boolean
@@ -92,5 +95,12 @@ export function BundleDetailSection(props: BundleDetailSectionProps): ReactNode 
     : state === undefined || state.status === 'loading' ? state : { status: 'ready', markdown: detail?.status === 'found' ? detail.markdown : undefined })
   const retryDetail = useCallback((): void => { retry(name, version, language, fromNpm) },
     [fromNpm, language, name, retry, version])
-  return <DetailDocument state={shown} labels={labels} images={images} onRetry={retryDetail} />
+  return (
+    <>
+      {detail?.status === 'found' && detail.markdown.trim() && (
+        <OverviewTranslation key={key} name={name} markdown={detail.markdown} actions={props.translation} t={t} />
+      )}
+      <DetailDocument state={shown} labels={labels} images={images} onRetry={retryDetail} />
+    </>
+  )
 }

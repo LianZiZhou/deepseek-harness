@@ -7,6 +7,8 @@ export interface WorkspaceGroupRecord {
   id: string
   /** Non-blank display title. */
   title: string
+  /** 仅显式开启时允许组内工作区协作。 */
+  collaboration: boolean
   /** Member Workspace ids. */
   workspaceIds: string[]
   /** Member Session ids of Sessions outside every Workspace, in the group's saved order. */

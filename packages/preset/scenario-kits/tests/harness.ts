@@ -24,8 +24,9 @@ import PromptPresetStore from '@deepseek-ai/dsh-prompt-presets'
 import type { PromptPreset } from '@deepseek-ai/dsh-prompt-presets'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type AgentPresetRegistry from '@deepseek-ai/dsh-agent-preset-registry'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type CapabilityLibrary from '@deepseek-ai/dsh-capability-library'
-import type { CapabilityRef, CapabilitySessionLayer, CapabilitySessionLayerProvider, EffectiveCapabilities } from '@deepseek-ai/dsh-capability-library'
+import type { CapabilityRef, CapabilitySessionLayer, CapabilitySessionLayerProvider, EffectiveCapabilities, ProjectMcpDefinitionHash } from '@deepseek-ai/dsh-capability-library'
 import type SkillRegistry from '@deepseek-ai/dsh-skill'
 import type McpServerManager from '@deepseek-ai/dsh-mcp-manager'
 import { WorkspaceId, type Workspace } from '@deepseek-ai/dsh-workspace'
@@ -57,6 +58,8 @@ export interface Supplied {
   promptTemplates?: Record<string, PromptPreset>
   skills?: string[]
   mcp?: string[]
+  disabled?: CapabilityRef[]
+  untrusted?: string[]
 }
 
 /** The capability library double's observations. */
@@ -165,7 +168,11 @@ export async function harness(config: RawConfig = {}, supplied: Supplied = {}, o
         return Promise.resolve(id)
       },
     } as Pick<AgentPresetRegistry, 'list' | 'presetForSession' | 'select'> as AgentPresetRegistry)
-    root.provide('capabilityLibrary', {
+    const library: Pick<CapabilityLibrary, 'registerSessionLayer' | 'refreshSession' | 'effective' | 'projectMcp' | 'list'> = {
+      list: () => Promise.resolve({ items: (supplied.disabled ?? []).map(ref => ({
+        ...ref, source: { kind: 'provider', provider: 'fixture' }, scope: 'global', bundled: true, removable: false,
+        present: true, globalEnabled: false, overrides: {}, effective: false, calls: 0,
+      })) }),
       registerSessionLayer: (provider: CapabilitySessionLayerProvider) => {
         providers.add(provider)
         return () => { providers.delete(provider) }
@@ -182,11 +189,15 @@ export async function harness(config: RawConfig = {}, supplied: Supplied = {}, o
         workspaceId: workspace.id,
         projectRoot: project,
         path: join(project, '.dsh', 'mcp.json'),
-        servers: [],
+        servers: (supplied.untrusted ?? []).map(name => ({
+          name, trust: 'untrusted', mounted: false, hash: brandString<ProjectMcpDefinitionHash>(`sha256:${'0'.repeat(64)}`),
+          definition: { transport: 'stdio', command: 'fixture', args: [], env: {} },
+        })),
         importPath: join(project, '.mcp.json'),
         importable: [],
       }),
-    } as Pick<CapabilityLibrary, 'registerSessionLayer' | 'refreshSession' | 'effective' | 'projectMcp'> as CapabilityLibrary)
+    }
+    root.provide('capabilityLibrary', library as CapabilityLibrary)
     Object.assign(root.loader.builtins, {
       sessionData: PersistedSessionDataService,
       sessions: SessionStore,

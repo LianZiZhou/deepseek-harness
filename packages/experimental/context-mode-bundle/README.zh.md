@@ -25,7 +25,7 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用此包
 
-在**插件**的“更多”列表中开启此 Bundle。Bundle 详情中有设置，以及每个工作目录存储的内容、上游的统计和诊断、清除操作。Session 的沙箱限制命令时，模型的 `ctx_execute`、`ctx_batch` 和 URL 索引会请求批准，因为它们在沙箱之外运行。
+在**插件 → 更多**中打开**上下文模式**。设置页提供项目开关、用量趋势、诊断和单项目清理。工具访问其他项目前，[主机插件](../context-mode/README.zh.md#use-this-package)会核对所属工作区。
 
 -----
 

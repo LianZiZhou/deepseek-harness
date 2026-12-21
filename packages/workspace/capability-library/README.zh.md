@@ -69,6 +69,14 @@ kind: "package-reference"
 
 在 Web 与 Desktop profile 中，每个 Agent 预设挂载自己的 [`skill-filesystem`](../../skill/skill-filesystem/README.zh.md)，Host 行被禁用，因此 Host Skill 注册表本身只报告运行时 Skill。为此能力库在自己的注册表作用域中再挂载一个名为 `capability-library` 的 `skill-filesystem` 提供方，列表读取注册表全局层与该作用域合并后的 Skill。它按预设扫描的根目录和优先级扫描：所列 Workspace 的 `<projectRoot>/.dsh/skills` 与 `<projectRoot>/.agents/skills`、`customSkillDirs`、`~/.dsh/skills`、`~/.agents/skills` 以及 `bundledSkillDir`。没有任何 Agent 的作用域链包含能力库的作用域，因此 Agent 目录仍只含其预设发现的 Skill，skill 工具也仍按每个会话的集合过滤这些目录。预设从 `skillDiscovery` 未列出的根目录添加的 Skill，只有在其名称被存储后才会出现，且 `present: false`。
 
+本地发现的 Skill 已可按名称使用。`list` 通过 `skill.origin` 标明优先来源，通过 `skill.directory` 给出已知的本地目录，通过 `skill.conflicts` 列出其他同名路径或提供方。管理界面可在启用前预览这些字段和 `scope`。能力库既不复制发现的目录，也不另建安装记录。[提示词预设](../../preset/prompt-presets/README.zh.md)和[场景套件](../../preset/scenario-kits/README.zh.md)单独管理。套件按名称引用 Skill 和 MCP 服务器，不管理其文件。
+
+`setSkillSwitch` 批量修改所选名称在某一层的开关。修改开关、回收、检查或安装更新时，传入列表的 `workspaceId`，并通过 `directories` 把每个本地 Skill 名映射到预览时的目录。Host 会重新解析路径，来源缺失、同名冲突或目录变化时不会转而操作其他文件。库级开关按名称作用于所有项目，私有或共享开关仅影响当前项目。结果只统计目标层的实际写入，不统计最终生效状态的变化。
+
+只有用户或项目 Skill 根目录下的独立目录可以回收。目录或指令文件为符号链接、目录内含其他 Skill，或存在同名来源时，不能回收。回收会将整个目录移至与 `skills` 同级的 `skill-trash`，清除库级开关并保留项目覆盖。恢复只写回原位置；原路径被占用或当前范围已存在同名 Skill 时拒绝恢复。移动失败时原件留在原处。
+
+对于 MCP 服务器，`present` 表示已发现，`effective` 描述各层开关的结果，二者都不能证明已连接。只有 `mcpStatus: connected` 才表示已连接。项目信任、注册和名称冲突需另查 `projectMcp`；切换项目开关既不会授予信任，也不会重新连接全局已停用的服务器。
+
 ### 层与优先级
 
 一项是按 skill 名称寻址的 Skill，或按 `serverName` 寻址的 MCP 服务器。能力库为会话解析某一项时，采用第一个提及该项的层：项目私有覆盖、项目共享覆盖、库级开关；没有任何层提及的项为启用。
@@ -104,7 +112,7 @@ kind: "package-reference"
 <a id="skill-updates-from-git"></a>
 ### 从 git 更新 Skill
 
-`checkSkillUpdates` 报告从 git 克隆的用户安装 Skill 是否有更新。只有 `list` 在 `~/.dsh/skills` 或 `~/.agents/skills` 中标为 `removable`、且目录本身就是 git 检出顶层的 Skill 才符合条件；项目、自定义、内置和插件提供的 Skill 报告 `not-updatable`。对于当前分支跟踪某个远程分支、且没有未提交或未跟踪修改的检出，能力库对该远程运行 `git ls-remote`，因此一次检查会使用用户的 git 配置和凭据助手联系每个符合条件的 Skill 的 git 主机；有本地修改的检出报告 `local-changes`，不联系远程。`update-available` 表示远程分支指向 `HEAD` 不包含的提交。`updateSkills` 再次检查每个指定的 Skill，只对有可用更新的干净检出用 `git pull --ff-only` 快进，因此本地修改和本地提交绝不会被覆盖或合并；已分叉的检出报告 `failed`。git 运行时不会弹出终端或 askpass 提示，受 `skillUpdates` 的时限约束，返回 git 的消息前会去掉 URL 中的凭据。能力库只在调用方请求时检查，从不按计划检查。
+`checkSkillUpdates` 报告从 git 克隆的用户安装 Skill 是否有更新。只有 `list` 在 `~/.dsh/skills` 或 `~/.agents/skills` 中标为 `removable`、且目录本身就是 git 检出顶层的 Skill 才符合条件；项目、自定义、内置和插件提供的 Skill 报告 `not-updatable`。对于当前分支跟踪某个远程分支、且没有未提交的修改、未跟踪文件或被忽略的文件的检出，能力库对该远程运行 `git ls-remote`，因此一次检查会使用用户的 git 配置和凭据助手联系每个符合条件的 Skill 的 git 主机；有本地修改的检出报告 `local-changes`，不联系远程。`update-available` 表示远程分支指向 `HEAD` 不包含的提交。`updateSkills` 再次检查每个指定的 Skill，只对有可用更新的干净检出用 `git pull --ff-only` 快进，因此本地修改和本地提交绝不会被覆盖或合并；已分叉的检出报告 `failed`。git 运行时不会弹出终端或 askpass 提示，受 `skillUpdates` 的时限约束，返回 git 的消息前会去掉 URL 中的凭据。能力库只在调用方请求时检查，从不按计划检查。
 
 ### 会话发生的变化
 
@@ -140,13 +148,16 @@ kind: "package-reference"
 | `list({ workspaceId?, days? })` | 是 | 注册表与能力库自身发现为项目目录报告的每个 Skill、MCP 管理器中的每个服务器，以及仅存储设置中提及的每一项，附带来源、范围、`bundled`、`removable`、`present`、库级开关、各层覆盖、生效状态和调用次数 |
 | `setGlobalEnabled({ items, enabled, applyNow? })` | 是 | 设置多个项的库级开关；已配置的 MCP 服务器通过其管理器条目设置 |
 | `setProjectOverride({ workspaceId, items, value, layer, applyNow? })` | 是 | 在一个项目的 `private` 或 `shared` 层中为多个项写入 `on`、`off` 或 `inherit` |
-| `removeSkills({ names, workspaceId? })` | 是 | 删除用户安装的 Skill（列表标为 `removable` 的项）的目录并清除其库级开关；不存在、内置或被文件系统拒绝的 Skill 按名称报告 |
+| `setSkillSwitch({ names, change, workspaceId?, directories?, applyNow? })` | 是 | 设置库级、私有或共享开关，返回已修改的名称、跳过的名称和原因 |
+| `removeSkills({ names, workspaceId?, directories? })` | 是 | 回收可移除的 Skill 目录并按名称报告失败原因 |
+| `listSkillTrash({ workspaceId? })` | 是 | 列出用户和所选项目中回收的 Skill、原目录和回收时间 |
+| `restoreSkills({ ids, workspaceId? })` | 是 | 恢复所选记录，不覆盖已有目录或同名 Skill |
 | `callCounts({ days? })` | 是 | 最近 `days` 个 UTC 日（含今天）每项的调用次数；默认 7 |
 | `configuredMcp()` | 是 | 已配置的 MCP 服务器及其隐去密钥的条目、`enabled`、`inherited`、`removable` 和设置 revision |
 | `saveMcpServer({ draft, revision, mode })` | 是 | 按表单草稿添加或编辑一个已配置的服务器，并把其密钥保存到凭据服务 |
 | `removeMcpServer({ name, revision })` | 是 | 删除用户设置所定义的一个已配置服务器，并释放其凭据 |
-| `checkSkillUpdates({ names? })` | 是 | 指定的或全部从 git 克隆的用户安装 Skill 的[更新状态](#skill-updates-from-git) |
-| `updateSkills({ names })` | 是 | 快进有可用更新的干净检出；返回已更新的名称以及其余名称及其状态 |
+| `checkSkillUpdates({ names?, workspaceId?, directories? })` | 是 | 指定的或全部从 git 克隆的用户安装 Skill 的[更新状态](#skill-updates-from-git) |
+| `updateSkills({ names, workspaceId?, directories? })` | 是 | 快进有可用更新的干净检出；返回已更新的名称以及其余名称及其状态 |
 | `projectMcp({ workspaceId })` | 是 | 项目 `.dsh/mcp.json` 中的服务器及其定义、摘要、信任、运行状态和冲突，以及导入可加入的 `.mcp.json` 名称 |
 | `trustProjectMcp({ workspaceId, servers })` | 是 | 按用户审阅过的摘要信任每个指定服务器，然后启动项目会话可用的服务器 |
 | `revokeProjectMcp({ workspaceId, names })` | 是 | 撤销信任并停止这些服务器 |
@@ -181,11 +192,13 @@ kind: "package-reference"
 | [`src/project-mcp.ts`](src/project-mcp.ts) | `.dsh/mcp.json` 读取、定义摘要、`.mcp.json` 转换以及项目服务器的管理器条目 |
 | [`src/configured-mcp.ts`](src/configured-mcp.ts) | 通过设置服务和凭据服务读取、保存和删除 MCP 管理器中已配置的服务器 |
 | [`src/skill-updates.ts`](src/skill-updates.ts) | Skill 检出的 git 更新检查与快进更新 |
+| [`src/skill-management.ts`](src/skill-management.ts) | 解析选中的 Skill 来源并检查其目录是否包含其他 Skill |
+| [`src/skill-trash.ts`](src/skill-trash.ts) | 移动独立 Skill 目录并按记录标识恢复 |
 | [`src/locales.ts`](src/locales.ts) | 项目 MCP 信任询问的本地化文本 |
 
 ### 能力库的 Skill 发现
 
-能力库在 Skill 注册表存在时，于自己创建的作用域内用 `ctx.plugin` 挂载 `skill-filesystem`，而不是重新实现根目录解析和 frontmatter 解析：注册表对该层照常执行合并、失效和缓存。读取时传入作用域键，只有能力库持有该键。再加一个 Host 行会注册到每个 Agent 都读取的全局层，从而改变 Agent 目录。
+Skill 注册表存在时，能力库注册私有的 `FileSystemSkillProvider`。管理列表先把按优先级排序的候选项与注册表的全局快照合并，再按名称去重。操作文件前重新扫描，不依赖注册表缓存。
 
 ### 写入与会话集合
 

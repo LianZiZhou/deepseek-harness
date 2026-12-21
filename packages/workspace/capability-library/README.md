@@ -69,6 +69,14 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 
 In the Web and Desktop profiles each agent preset mounts its own [`skill-filesystem`](../../skill/skill-filesystem/README.md) and the Host row is disabled, so the Host Skill registry alone reports only runtime Skills. The library therefore mounts one more `skill-filesystem` provider, named `capability-library`, in a registry scope of its own and lists Skills from the registry's global layer merged with that scope. It scans the roots and ranks that the presets scan: `<projectRoot>/.dsh/skills` and `<projectRoot>/.agents/skills` of the listed Workspace, `customSkillDirs`, `~/.dsh/skills`, `~/.agents/skills`, and `bundledSkillDir`. No Agent's scope chain includes the library's scope, so Agent catalogs keep exactly the Skills their presets discover, and the skill tool still filters those catalogs by each Session's set. A Skill a preset adds from a root that `skillDiscovery` does not name appears only after its name is stored, with `present: false`.
 
+A discovered Skill is already available by name. `list` shows the winning source in `skill.origin`, the local `skill.directory` when known, and other same-name paths or providers in `skill.conflicts`. A management view can preview these fields and `scope` before enabling a selection. The library does not copy a discovered directory or create a second installation record. Manage [prompt presets](../../preset/prompt-presets/README.md) and [scenario kits](../../preset/scenario-kits/README.md) separately. Kits reference Skill names and MCP server names, not their files.
+
+`setSkillSwitch` changes one layer for the selected names. Pass the displayed `workspaceId` and a `directories` map from each local Skill name to its previewed directory when changing switches, removing Skills, or checking and installing updates. The Host resolves the paths again. A missing, ambiguous, or replaced source cannot redirect a file operation. A global switch applies by name across projects; a private or shared switch affects only its project. The result counts writes to that layer, not changes to the effective switch.
+
+Only an independent directory under a user or project Skill root can be recycled. A linked directory or instruction file, a directory containing another Skill, or a name with conflicting sources is not removable. Recycling moves the entire directory into `skill-trash` beside its `skills` root, clears the library-wide switch, and keeps project overrides. Restoring uses the original location and refuses both an occupied path and a same-name Skill in the selected scope. When a move fails, the source stays in place.
+
+For MCP servers, `present` means discovered and `effective` describes the switch layers, not a connection. Only `mcpStatus: connected` confirms a connection. Check `projectMcp` separately for trust, registration, and name conflicts; changing a switch neither grants trust nor reconnects a globally disabled server.
+
 ### Layers and precedence
 
 An item is a Skill addressed by its skill name or an MCP server addressed by its `serverName`. The library resolves an item for a Session from the first layer that names it: the project's private override, the project's shared override, the library-wide switch; an item no layer names is enabled.
@@ -104,7 +112,7 @@ A server in the [MCP manager](../../mcp/mcp-manager/README.md)'s `servers` dicti
 <a id="skill-updates-from-git"></a>
 ### Skill updates from git
 
-`checkSkillUpdates` reports whether user-installed Skills cloned from git have an update. Only a Skill that `list` marks `removable` in `~/.dsh/skills` or `~/.agents/skills`, whose directory is the top level of its git checkout, qualifies; project, custom, bundled, and plugin Skills report `not-updatable`. For a checkout on a branch that tracks a remote branch and has no uncommitted or untracked changes, the library runs `git ls-remote` against that remote, so a check contacts each qualifying Skill's git host with the user's git configuration and credential helpers; a checkout with local changes reports `local-changes` without contacting it. `update-available` means the remote branch names a commit that `HEAD` does not contain. `updateSkills` checks each named Skill again and fast-forwards only a clean checkout with an update available, with `git pull --ff-only`, so local changes and local commits are never overwritten or merged; a diverged checkout reports `failed`. Git runs without terminal or askpass prompts, under the `skillUpdates` deadline, and git's messages lose URL credentials before they are returned. The library checks only when a caller asks; it never checks on a schedule.
+`checkSkillUpdates` reports whether user-installed Skills cloned from git have an update. Only a Skill that `list` marks `removable` in `~/.dsh/skills` or `~/.agents/skills`, whose directory is the top level of its git checkout, qualifies; project, custom, bundled, and plugin Skills report `not-updatable`. For a checkout on a branch that tracks a remote branch and has no uncommitted changes, untracked files, or ignored files, the library runs `git ls-remote` against that remote, so a check contacts each qualifying Skill's git host with the user's git configuration and credential helpers; a checkout with local changes reports `local-changes` without contacting it. `update-available` means the remote branch names a commit that `HEAD` does not contain. `updateSkills` checks each named Skill again and fast-forwards only a clean checkout with an update available, with `git pull --ff-only`, so local changes and local commits are never overwritten or merged; a diverged checkout reports `failed`. Git runs without terminal or askpass prompts, under the `skillUpdates` deadline, and git's messages lose URL credentials before they are returned. The library checks only when a caller asks; it never checks on a schedule.
 
 ### What changes for a Session
 
@@ -140,13 +148,16 @@ A trusted server registers with the MCP manager under its name while the project
 | `list({ workspaceId?, days? })` | yes | Every Skill the registry and the library's own discovery report for the project's directory, every MCP manager server, and every item only stored settings name, with origin, scope, `bundled`, `removable`, `present`, library-wide switch, overrides by layer, effective state, and call counts |
 | `setGlobalEnabled({ items, enabled, applyNow? })` | yes | Set the library-wide switch of several items; configured MCP servers through their manager entry |
 | `setProjectOverride({ workspaceId, items, value, layer, applyNow? })` | yes | Write `on`, `off`, or `inherit` for several items in the `private` or `shared` layer of one project |
-| `removeSkills({ names, workspaceId? })` | yes | Delete the directories of user-installed Skills, those the listing marks `removable`, and clear their library-wide switch; a missing, bundled, or refused Skill is reported per name |
+| `setSkillSwitch({ names, change, workspaceId?, directories?, applyNow? })` | yes | Set the global, private, or shared switch and report changed and skipped names with reasons |
+| `removeSkills({ names, workspaceId?, directories? })` | yes | Recycle removable Skill directories and report failures per name |
+| `listSkillTrash({ workspaceId? })` | yes | List recycled Skills in user roots and the selected project with their original directories and removal times |
+| `restoreSkills({ ids, workspaceId? })` | yes | Restore selected records without overwriting an existing directory or a same-name Skill |
 | `callCounts({ days? })` | yes | Calls per item over the last `days` UTC days, today included; default 7 |
 | `configuredMcp()` | yes | Configured MCP servers with redacted entries, `enabled`, `inherited`, `removable`, and the settings revision |
 | `saveMcpServer({ draft, revision, mode })` | yes | Add or edit one configured server from a form draft, storing its secrets in the credentials service |
 | `removeMcpServer({ name, revision })` | yes | Delete one configured server the user's settings define and release its credentials |
-| `checkSkillUpdates({ names? })` | yes | The [update state](#skill-updates-from-git) of each named or every user-installed Skill cloned from git |
-| `updateSkills({ names })` | yes | Fast-forward clean checkouts with an update available; returns updated names and the others with their state |
+| `checkSkillUpdates({ names?, workspaceId?, directories? })` | yes | The [update state](#skill-updates-from-git) of each named or every user-installed Skill cloned from git |
+| `updateSkills({ names, workspaceId?, directories? })` | yes | Fast-forward clean checkouts with an update available; returns updated names and the others with their state |
 | `projectMcp({ workspaceId })` | yes | The project's `.dsh/mcp.json` servers with definition, digest, trust, running state, and conflict, and the `.mcp.json` names an import can add |
 | `trustProjectMcp({ workspaceId, servers })` | yes | Trust each named server at the digest the user reviewed, then start those the project's Sessions can use |
 | `revokeProjectMcp({ workspaceId, names })` | yes | Withdraw trust and stop the servers |
@@ -181,11 +192,13 @@ A call is one execution of a `skill` tool that names a Skill, or of a tool in a 
 | [`src/project-mcp.ts`](src/project-mcp.ts) | `.dsh/mcp.json` reading, definition digests, `.mcp.json` conversion, and manager entries of project servers |
 | [`src/configured-mcp.ts`](src/configured-mcp.ts) | Reads, saves, and removes the MCP manager's configured servers through the settings and credentials services |
 | [`src/skill-updates.ts`](src/skill-updates.ts) | Git update checks and fast-forward updates of Skill checkouts |
+| [`src/skill-management.ts`](src/skill-management.ts) | Resolves the selected Skill source and checks that its directory contains no other Skills |
+| [`src/skill-trash.ts`](src/skill-trash.ts) | Moves independent Skill directories and restores them by record id |
 | [`src/locales.ts`](src/locales.ts) | Localized text of the project MCP trust question |
 
 ### Library Skill discovery
 
-The library mounts `skill-filesystem` with `ctx.plugin` inside a scope it creates while the Skill registry is present, instead of reimplementing root resolution and frontmatter parsing: the registry then applies its usual merge, invalidation, and cache to that layer. Reads pass the scope key, and only the library holds the key. A second Host row would register into the global layer that every Agent reads, which would change Agent catalogs.
+The library registers a private `FileSystemSkillProvider` while the Skill registry is present. Management reads merge its ranked candidates with the global registry snapshot before discarding duplicate names. File operations scan again rather than relying on the registry cache.
 
 ### Writes and Session sets
 

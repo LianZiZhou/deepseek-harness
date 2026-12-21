@@ -24,7 +24,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-The Web composition carries this plugin as the `perf-snapshot` row, switched off; switch it on from the Plugins page to start sampling and to make `/perf-snapshot` available.
+The installation includes **Performance snapshots** as an optional experimental bundle. In **Plugins → More**, turn it on to start sampling and register `/perf-snapshot`. It is off by default. Turning it off stops sampling and leaves saved snapshots on disk.
 
 ### Snapshots
 

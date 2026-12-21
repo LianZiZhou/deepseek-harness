@@ -42,6 +42,12 @@ async function tempDir(name: string): Promise<string> {
   return dir
 }
 
+/** 在指定位置写入一个可发现的技能；目录名可以与技能名不同。 */
+async function putSkill(directory: string, name: string): Promise<void> {
+  await mkdir(directory, { recursive: true })
+  await writeFile(join(directory, 'SKILL.md'), ['---', `name: ${name}`, `description: ${name} skill`, '---', 'body', ''].join('\n'))
+}
+
 interface World {
   ctx: Context
   library: CapabilityLibrary
@@ -273,9 +279,9 @@ describe('capability library', () => {
     const listed = await library.list({ workspaceId: workspace.id })
     expect(listed).toMatchObject({ workspaceId: workspace.id, projectRoot: root })
     expect(listed.items).toEqual([
-      { kind: 'mcp', name: 'github', source: { kind: 'npm', package: '@example/github' }, scope: 'global', bundled: false, removable: false, present: true, globalSwitch: 'mcp-manager', globalEnabled: true, overrides: { shared: 'off' }, effective: false, calls: 0 },
-      { kind: 'mcp', name: 'remote', source: { kind: 'url', url: 'https://mcp.example.com' }, scope: 'global', bundled: false, removable: false, present: true, globalSwitch: 'mcp-manager', globalEnabled: true, overrides: {}, effective: true, calls: 0 },
-      { kind: 'skill', name: 'runtime-skill', description: 'Runtime skill', source: { kind: 'provider', provider: 'runtime' }, scope: 'global', bundled: true, removable: false, present: true, globalEnabled: true, overrides: {}, effective: true, calls: 0 },
+      { kind: 'mcp', name: 'github', source: { kind: 'npm', package: '@example/github' }, scope: 'global', bundled: false, removable: false, present: true, mcpStatus: 'disabled', globalSwitch: 'mcp-manager', globalEnabled: true, overrides: { shared: 'off' }, effective: false, calls: 0 },
+      { kind: 'mcp', name: 'remote', source: { kind: 'url', url: 'https://mcp.example.com' }, scope: 'global', bundled: false, removable: false, present: true, mcpStatus: 'disabled', globalSwitch: 'mcp-manager', globalEnabled: true, overrides: {}, effective: true, calls: 0 },
+      { kind: 'skill', name: 'runtime-skill', description: 'Runtime skill', source: { kind: 'provider', provider: 'runtime' }, skill: { origin: 'runtime', conflicts: [] }, scope: 'global', bundled: true, removable: false, present: true, globalEnabled: true, overrides: {}, effective: true, calls: 0 },
     ])
     await expect(library.list({ days: 31 })).rejects.toMatchObject({ code: 'capability-library/invalid-days', details: { days: 31, max: 30 } })
   })
@@ -329,6 +335,28 @@ describe('capability library', () => {
     await expect(library.updateSkills({ names: ['Bad Name'] })).rejects.toMatchObject({ code: 'capability-library/invalid-name' })
   })
 
+  it('skips a shadowed or replaced checkout and still updates the other selected checkout', async () => {
+    const { library, home, workspace, root } = await setup()
+    const userRoot = join(home, 'dsh', 'skills')
+    await mkdir(userRoot, { recursive: true })
+    for (const name of ['current', 'shadowed', 'replaced']) {
+      const { upstream } = await cloneSkill(await tempDir('remote'), join(userRoot, name), name)
+      await commitSkill(upstream, 'second', name)
+      await gitIn(upstream, 'push', '-q', 'origin', 'main')
+    }
+    await putSkill(join(root, '.dsh', 'skills', 'project'), 'shadowed')
+    const names = ['current', 'shadowed', 'replaced']
+    const directories = { current: join(userRoot, 'current'), shadowed: join(userRoot, 'shadowed'), replaced: join(userRoot, 'old') }
+    const request = { names, directories, workspaceId: workspace.id }
+    expect((await library.checkSkillUpdates(request)).skills.map(item => item.state)).toEqual(['update-available', 'not-updatable', 'not-updatable'])
+    expect(await library.updateSkills(request)).toEqual({
+      updated: ['current'],
+      failures: [{ name: 'shadowed', state: 'missing' }, { name: 'replaced', state: 'not-updatable', reason: 'not-user-installed' }],
+    })
+    expect(await readFile(join(userRoot, 'current', 'SKILL.md'), 'utf8')).toContain('second')
+    for (const name of ['shadowed', 'replaced']) expect(await readFile(join(userRoot, name, 'SKILL.md'), 'utf8')).toContain('first')
+  })
+
   it('lists no filesystem Skills when its own discovery is off', async () => {
     const { library, home } = await setup({ config: { skillDiscovery: { enabled: false, customSkillDirs: [], watch: false } } })
     await mkdir(join(home, 'dsh', 'skills', 'user-made'), { recursive: true })
@@ -336,35 +364,122 @@ describe('capability library', () => {
     expect((await library.list({})).items.filter(item => item.kind === 'skill')).toEqual([])
   })
 
-  it('deletes user-installed Skill directories and refuses bundled and missing Skills', async () => {
-    const { ctx, library } = await setup()
-    const home = await tempDir('home')
-    const root = join(home, '.dsh', 'skills')
-    const candidate = async (name: string, source: string) => {
-      const directory = join(root, name)
-      await mkdir(directory, { recursive: true })
-      await writeFile(join(directory, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name}\n---\nbody\n`)
-      return {
-        name, description: name, invocation: { modelInvocable: true, userInvocable: true }, source, provider: 'disk',
-        rank: 100, locator: directory, path: join(directory, 'SKILL.md'), resourceBase: { kind: 'directory' as const, path: directory },
-      }
-    }
-    const candidates = [await candidate('mine', 'user-dsh'), await candidate('shipped', 'bundled')]
-    ctx.skills.registerProvider(() => ({ name: 'disk', list: () => Promise.resolve(candidates), get: () => Promise.resolve(undefined) }))
+  it('recycles only user-owned directories and leaves unrelated provider paths, bundled and missing Skills alone', async () => {
+    const { ctx, library, home } = await setup()
+    const root = join(home, 'dsh', 'skills')
+    await putSkill(join(root, 'mine'), 'mine')
+    const outside = join(home, 'elsewhere', 'skills', 'foreign')
+    await putSkill(outside, 'foreign')
+    ctx.skills.register({ name: 'shipped', description: 'Shipped', source: 'bundled', content: 'body' })
+    ctx.skills.registerProvider(() => ({ name: 'disk', get: () => Promise.resolve(undefined), list: () => Promise.resolve([{
+      name: 'foreign', description: 'foreign', invocation: { modelInvocable: true, userInvocable: true }, source: 'user-dsh', provider: 'disk',
+      rank: 100, locator: outside, path: join(outside, 'SKILL.md'), resourceBase: { kind: 'directory' as const, path: outside },
+    }]) }))
     await library.setGlobalEnabled({ items: [skill('mine')], enabled: false })
-    const before = await library.list({})
-    expect(before.items.filter(item => item.kind === 'skill').map(item => [item.name, item.removable])).toEqual([['mine', true], ['shipped', false]])
-
-    await expect(library.removeSkills({ names: ['mine', 'shipped', 'absent', 'mine'] })).resolves.toEqual({
+    await expect(library.removeSkills({ names: ['mine', 'shipped', 'absent', 'foreign', 'mine'] })).resolves.toEqual({
       removed: ['mine'],
-      failures: [{ name: 'shipped', reason: 'not-removable' }, { name: 'absent', reason: 'missing' }],
+      failures: [{ name: 'shipped', reason: 'not-removable' }, { name: 'absent', reason: 'missing' }, { name: 'foreign', reason: 'not-removable' }],
     })
-    await expect(readFile(join(root, 'mine', 'SKILL.md'))).rejects.toMatchObject({ code: 'ENOENT' })
-    await expect(readFile(join(root, 'shipped', 'SKILL.md'), 'utf8')).resolves.toContain('shipped')
-    const after = await library.list({})
-    expect(after.items.filter(item => item.kind === 'skill').map(item => item.name)).toEqual(['shipped'])
+    expect((await library.list({})).items.filter(item => item.kind === 'skill').map(item => item.name)).toEqual(['foreign', 'shipped'])
+    await expect(readFile(join(outside, 'SKILL.md'), 'utf8')).resolves.toContain('foreign')
     await expect(library.removeSkills({ names: ['mine'] })).resolves.toEqual({ removed: [], failures: [{ name: 'mine', reason: 'missing' }] })
     await expect(library.removeSkills({ names: ['Not A Name'] })).rejects.toMatchObject({ code: 'capability-library/invalid-name' })
+  })
+
+  it('reports every same-name location and skips ambiguous or replaced Skill selections', async () => {
+    const { library, workspace, root, home } = await setup()
+    const personal = join(home, 'dsh', 'skills', 'one')
+    const shared = join(home, 'agents', 'skills', 'two')
+    const project = join(root, '.dsh', 'skills', 'third')
+    for (const directory of [personal, shared, project]) await putSkill(directory, 'same')
+    const request = { workspaceId: workspace.id, names: ['same'], directories: { same: project } }
+    const row = (await library.list(request)).items.find(item => item.name === 'same')
+    expect(row).toMatchObject({ scope: 'project', removable: false, skill: {
+      origin: 'project-dsh', directory: project, conflicts: [join(personal, 'SKILL.md'), join(shared, 'SKILL.md')],
+    } })
+    await expect(library.removeSkills({ names: ['same'] })).resolves.toEqual({ removed: [], failures: [{ name: 'same', reason: 'not-removable' }] })
+    await expect(library.setSkillSwitch({ ...request, change: { layer: 'global', enabled: false } })).resolves.toEqual({
+      changed: [], skipped: [{ name: 'same', reason: 'conflict' }],
+    })
+    await rm(project, { recursive: true })
+    await rm(personal, { recursive: true })
+    await expect(library.removeSkills(request)).resolves.toEqual({ removed: [], failures: [{ name: 'same', reason: 'not-removable' }] })
+    await expect(readFile(join(shared, 'SKILL.md'), 'utf8')).resolves.toContain('same')
+  })
+
+  it('reports committed layer changes and keeps private overrides above shared and global switches', async () => {
+    const { library, workspace, home } = await setup()
+    const directory = join(home, 'dsh', 'skills', 'one')
+    await putSkill(directory, 'one')
+    const request = { names: ['one', 'gone', 'one'], workspaceId: workspace.id, directories: { one: directory } }
+    const off = { layer: 'global', enabled: false } as const
+    await expect(library.setSkillSwitch({ ...request, change: off })).resolves.toEqual({ changed: ['one'], skipped: [{ name: 'gone', reason: 'missing' }] })
+    await expect(library.setSkillSwitch({ names: ['one'], change: off })).resolves.toEqual({ changed: [], skipped: [{ name: 'one', reason: 'unchanged' }] })
+    await library.setSkillSwitch({ ...request, change: { layer: 'shared', value: 'on' } })
+    await library.setSkillSwitch({ ...request, change: { layer: 'private', value: 'off' } })
+    const row = async () => (await library.list(request)).items.find(item => item.name === 'one')
+    expect(await row()).toMatchObject({ globalEnabled: false, overrides: { private: 'off', shared: 'on' }, effective: false })
+    await library.setSkillSwitch({ ...request, change: { layer: 'private', value: 'inherit' } })
+    expect(await row()).toMatchObject({ globalEnabled: false, effective: true })
+    await expect(library.setSkillSwitch({ names: ['one'], change: { layer: 'shared', value: 'off' } })).rejects.toMatchObject({ code: 'capability-library/project-required' })
+  })
+
+  it('restores the original directory after restart only when neither the Skill name nor its path is occupied', async () => {
+    const { library, home, ctx } = await setup()
+    const directory = join(home, 'agents', 'skills', 'folder')
+    await putSkill(directory, 'named')
+    await writeFile(join(directory, 'extra.txt'), 'preserved')
+    const config = library.config
+    await library.removeSkills({ names: ['named'] })
+    await ctx.fiber.dispose()
+    const restarted = (await setup({ config })).library
+    const { skills } = await restarted.listSkillTrash({})
+    expect(skills).toMatchObject([{ name: 'named', directory }])
+    const id = skills[0]!.id
+    const restore = () => restarted.restoreSkills({ ids: [id] })
+    const conflict = { restored: [], failures: [{ id, reason: 'conflict' }] }
+    await mkdir(directory)
+    await expect(restore()).resolves.toEqual(conflict)
+    await rm(directory, { recursive: true })
+    const other = join(home, 'dsh', 'skills', 'other')
+    await putSkill(other, 'named')
+    await expect(restore()).resolves.toEqual(conflict)
+    await rm(other, { recursive: true })
+    await expect(restore()).resolves.toEqual({ restored: ['named'], failures: [] })
+    expect(await readFile(join(directory, 'extra.txt'), 'utf8')).toBe('preserved')
+    expect((await restarted.list({})).items.some(item => item.name === 'named')).toBe(true)
+    expect(await restarted.listSkillTrash({})).toEqual({ skills: [] })
+    await expect(restore()).resolves.toEqual({ restored: [], failures: [{ id, reason: 'missing' }] })
+  })
+
+  it('refuses to move a directory that another registered Skill uses for resources', async () => {
+    const { library, ctx, home } = await setup()
+    const directory = join(home, 'dsh', 'skills', 'shared')
+    await putSkill(directory, 'primary')
+    ctx.skills.register({ name: 'alias', description: 'Alias', source: 'runtime', content: 'body', resourceBase: { kind: 'directory', path: directory } })
+    expect((await library.list({})).items.find(item => item.name === 'primary')?.removable).toBe(false)
+    expect(await library.removeSkills({ names: ['primary'] })).toEqual({ removed: [], failures: [{ name: 'primary', reason: 'not-removable' }] })
+    expect(await readFile(join(directory, 'SKILL.md'), 'utf8')).toContain('primary')
+  })
+
+  it('leaves shared Skill trees intact and moves only an independent project directory', async () => {
+    const { library, root, workspace } = await setup()
+    const parent = join(root, '.agents', 'skills', 'parent')
+    const sibling = join(root, '.agents', 'skills', 'sibling')
+    await putSkill(parent, 'parent')
+    await putSkill(join(parent, 'sub'), 'nested')
+    await putSkill(sibling, 'sibling')
+    const project = { workspaceId: workspace.id }
+    await expect(library.removeSkills({ ...project, names: ['parent', 'sibling'] })).resolves.toEqual({
+      removed: ['sibling'], failures: [{ name: 'parent', reason: 'not-removable' }],
+    })
+    expect(await readFile(join(parent, 'sub', 'SKILL.md'), 'utf8')).toContain('nested')
+    expect(await library.listSkillTrash({})).toEqual({ skills: [] })
+    const { skills } = await library.listSkillTrash(project)
+    expect(skills).toMatchObject([{ name: 'sibling', directory: sibling }])
+    const ids = skills.map(skill => skill.id)
+    expect((await library.restoreSkills({ ids })).restored).toEqual([])
+    expect((await library.restoreSkills({ ...project, ids })).restored).toEqual(['sibling'])
   })
 
   it('counts skill loads and MCP tool calls by UTC day and sums the requested window', async () => {
@@ -620,6 +735,13 @@ describe('item origins', () => {
     expect(mcpSource({ transport: 'streamable-http', command: '', args: [], url: 'https://host.example:8443/mcp' })).toEqual({ kind: 'url', url: 'https://host.example:8443' })
   })
 
+  it('strips embedded credentials and query data from the displayed git origin', async () => {
+    const root = await tempDir('remote')
+    await mkdir(join(root, '.git'))
+    await writeFile(join(root, '.git', 'config'), '[remote "origin"]\n  url = https://user:secret@example.com/skills.git?token=private\n')
+    expect(await skillDirectorySource(root)).toEqual({ kind: 'git', root, url: 'https://example.com/skills.git' })
+  })
+
   it('names the package, repository remote, or directory that holds a Skill', async () => {
     const root = await tempDir('origins')
     const packaged = join(root, 'node_modules', '@scope', 'skills', 'skills', 'pdf')
@@ -662,9 +784,9 @@ describe('project MCP servers', () => {
 
     await library.trustProjectMcp({ workspaceId: workspace.id, servers: [{ name: 'repo', hash: before.servers[0]!.hash }] })
     expect(registered.get('repo')).toEqual({ transport: 'stdio', command: 'node', args: ['server.js'], env: { TOKEN: '${credential:REPO_TOKEN}' }, cwd: join(root, 'tools') })
-    expect((await library.projectMcp({ workspaceId: workspace.id })).servers[0]).toMatchObject({ trust: 'trusted', mounted: true })
+    expect((await library.projectMcp({ workspaceId: workspace.id })).servers[0]).toMatchObject({ trust: 'trusted', mounted: true, mcpStatus: 'connecting' })
     expect((await library.list({ workspaceId: workspace.id })).items.find(item => item.name === 'repo'))
-      .toMatchObject({ kind: 'mcp', scope: 'project', bundled: false, present: true, source: { kind: 'command', command: 'node' }, effective: true })
+      .toMatchObject({ kind: 'mcp', scope: 'project', mcpStatus: 'connecting', bundled: false, present: true, source: { kind: 'command', command: 'node' }, effective: true })
 
     await library.revokeProjectMcp({ workspaceId: workspace.id, names: ['repo'] })
     expect(registered.size).toBe(0)
