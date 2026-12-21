@@ -1439,6 +1439,14 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
 @Remote({ mode: 'stream' }) follow(request: SessionFollowRequest, signal: AbortSignal): AsyncIterable<SessionFollowFrame>
 
 /**
+ * 只读取运行中会话或同一代次的已校验检查点。缺失时不读取历史正文。
+ * @param sessionId - 当前用户有权预览的会话。
+ * @param signal - 请求取消信号。
+ * @returns 有界的纯文本摘录；无匹配记录时返回空值。
+ */
+@Remote async preview(sessionId: SessionId, signal: AbortSignal): Promise<SessionPreview | null>
+
+/**
  * Read exact projections, returning cached hints only when migration is required.
  * @param request - Session whose current values are required.
  * @param signal - cancellation for the Session read.

@@ -236,9 +236,9 @@ const compaction = (over: Partial<CompactionSummaryNode> = {}): CompactionSummar
 })
 
 /** Sessions-list hook for the global standard-kit seat: empty, or the rows a test lists. */
-function listedSessions(byId: SessionListState['byId'] = {}) {
+function listedSessions(byId: SessionListState['byId'] = {}, openingPreview?: SessionListState['openingPreview']) {
   const store = createSnapshotStore<SessionListState>(
-    { ids: Object.keys(byId) as SessionId[], byId, phase: 'ready', projectionsBySession: {} })
+    { ids: Object.keys(byId) as SessionId[], byId, phase: 'ready', projectionsBySession: {}, ...openingPreview === undefined ? {} : { openingPreview } })
   return bindSnapshotSelector(store)
 }
 
@@ -666,6 +666,38 @@ function makeHarness(
   }
 }
 
+function installFlowObserver() {
+  const watchers = new Map<Element, Observer>()
+  class Observer implements IntersectionObserver {
+    readonly root = null
+    readonly rootMargin = ''
+    readonly scrollMargin = ''
+    readonly thresholds = [0]
+    constructor(readonly callback: IntersectionObserverCallback) {}
+    observe(target: Element) { watchers.set(target, this) }
+    unobserve(target: Element) { watchers.delete(target) }
+    takeRecords() { return [] }
+    disconnect() {
+      for (const [target, observer] of watchers) if (observer === this) watchers.delete(target)
+    }
+  }
+  vi.stubGlobal('IntersectionObserver', Observer)
+  return {
+    watchers,
+    intersect(target: Element, isIntersecting: boolean) {
+      const observer = watchers.get(target)
+      if (observer === undefined) return
+      const box = new DOMRect(0, isIntersecting ? 0 : -2_000, 400, 182.5)
+      act(() => {
+        observer.callback([{
+          target, time: 0, rootBounds: null, boundingClientRect: box, isIntersecting,
+          intersectionRect: isIntersecting ? box : new DOMRect(), intersectionRatio: isIntersecting ? 1 : 0,
+        }], observer)
+      })
+    },
+  }
+}
+
 function makeCompletionHarness(mode: TranscriptViewMode, timing: CollapseTiming = 'completion') {
   const nodes = [
     userInTurn(1, 'old question', 1), reasoningAssistant(2, 'old analysis', 1, 1),
@@ -951,6 +983,93 @@ describe('ChatView', () => {
     expect(view.getByText('included')).toBeTruthy()
     expect(view.queryByText('omitted')).toBeNull()
     expect(snapshot.nodes.get(omitted)).toBeDefined()
+  })
+
+  it.each(['find', 'select all', 'beforematch'])('preserves offscreen height and text, then restores the same anchor for %s', (gesture) => {
+    const observer = installFlowObserver()
+    const h = makeCompletionHarness('standard')
+    const view = render(<h.ChatView {...h.props} />)
+    const row = view.getByText('old question').closest<HTMLElement>('[data-chat-anchor-key]')!
+    const current = view.getByText('current question').closest<HTMLElement>('[data-chat-anchor-key]')!
+    Object.defineProperty(row, 'innerText', { value: 'old question' })
+    Object.defineProperty(current, 'innerText', { value: 'current question' })
+    observer.intersect(row, false)
+    observer.intersect(current, false)
+    expect(row.querySelector('[data-message-bubble]')).toBeNull()
+    expect(row.textContent).toBe('old question')
+    expect(view.getByText('old question').style.height).toBe('182.5px')
+    expect(current.querySelector('[data-message-bubble]')).not.toBeNull()
+    observer.intersect(row, true)
+    expect(view.getByText('old question').closest('[data-chat-anchor-key]')).toBe(row)
+    expect(row.querySelector('[data-message-bubble]')).not.toBeNull()
+    observer.intersect(row, false)
+    if (gesture === 'beforematch') {
+      const body = view.container.querySelector('[data-step-process-body][hidden]')!
+      fireEvent(body, new Event('beforematch'))
+      expect(body.hasAttribute('hidden')).toBe(false)
+    } else fireEvent.keyDown(document, { key: gesture === 'find' ? 'f' : 'a', metaKey: true })
+    expect(row.querySelector('[data-message-bubble]')).not.toBeNull()
+    view.unmount()
+    expect(observer.watchers.size).toBe(0)
+  })
+
+  it('keeps selected and focused messages mounted outside the buffer', () => {
+    const observer = installFlowObserver()
+    const h = makeCompletionHarness('standard')
+    const view = render(<h.ChatView {...h.props} />)
+    const text = view.getByText('old question')
+    const row = text.closest<HTMLElement>('[data-chat-anchor-key]')!
+    Object.defineProperty(row, 'innerText', { value: 'old question' })
+    const selection = document.getSelection()!
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    try {
+      expect(selection.toString()).toBe('old question')
+      observer.intersect(row, false)
+      expect(selection.toString()).toBe('old question')
+    } finally { selection.removeAllRanges() }
+    observer.intersect(row, true)
+    text.tabIndex = 0
+    text.focus()
+    observer.intersect(row, false)
+    expect(document.activeElement).toBe(text)
+  })
+
+  it('mounts folded work on demand and keeps it mounted for later disclosures and native find', () => {
+    installFlowObserver()
+    const snapshot = chatSnapshotFixture({ nodes: Array.from({ length: 40 }, (_, index) => toolResult(index + 1, `call-${index}`)) })
+    const h = makeHarness({}, {}, snapshot)
+    const store = new ConversationGroupStore<ProcessGroupData>()
+    const groups = snapshot.order.map((nodeKey, index): GroupSnapshot<ProcessGroupData> => ({
+      key: `process-${index}` as GroupKey,
+      data: { turn: 1, closed: true, summary: { counts: [], running: undefined, runningDetail: '' } },
+      members: [{ kind: 'node', key: nodeKey as NodeKey }],
+    }))
+    store.prepareAndInstall({
+      entries: groups.map(group => ({ kind: 'group', key: group.key })),
+      groups: { kind: 'replace', snapshots: groups },
+    }, key => snapshot.nodes.get(key))
+    h.setGrouped(store)
+    const view = render(<h.ChatView {...h.props} />)
+    const headers = view.container.querySelectorAll('[data-process-activity]')
+    expect(headers).toHaveLength(40)
+    expect(view.container.querySelectorAll('[data-chat-call-id]')).toHaveLength(0)
+    expect(view.container.textContent).not.toContain('cmd-call-')
+    fireEvent.click(headers[0]!)
+    const first = view.getByTestId('tool-seat-call-0')
+    expect(view.container.querySelectorAll('[data-chat-call-id]')).toHaveLength(1)
+    fireEvent.click(headers[0]!)
+    fireEvent.click(headers[0]!)
+    expect(view.getByTestId('tool-seat-call-0')).toBe(first)
+    fireEvent.keyDown(document, { key: 'f', ctrlKey: true })
+    const last = view.getByTestId('tool-seat-call-39')
+    const body = last.closest('[data-step-process-body]')!
+    expect(body.getAttribute('hidden')).toBe('until-found')
+    fireEvent(body, new Event('beforematch'))
+    expect(body.hasAttribute('hidden')).toBe(false)
+    expect(view.container.textContent).not.toContain('cmd-call-')
   })
 
   it('keeps grouped Node instances mounted across presentation modes and group data updates', () => {
@@ -5058,6 +5177,22 @@ describe('ChatView', () => {
     fireEvent.click(loading)
     await historyFrame()
     expect(h.loadOlder).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows an inert preview only for the opening session and retires it with loading', () => {
+    const loading = makeHarness({}, { openState: 'loading' })
+    const text = '<em>cached</em>'
+    const pending = listedSessions({}, { sessionId: SID, text })
+    const view = render(<loading.ChatView {...loading.props} useSessions={pending} />)
+    expect(view.container.querySelector('[data-session-preview]')?.textContent).toBe(text)
+    expect(view.container.querySelector('[data-session-preview] em')).toBeNull()
+    const other = listedSessions({}, { sessionId: 'other' as SessionId, text })
+    view.rerender(<loading.ChatView {...loading.props} useSessions={other} />)
+    expect(view.queryByText(text)).toBeNull()
+    const settled = makeHarness({ nodes: [user(1, 'Actual message')] })
+    view.rerender(<settled.ChatView {...settled.props} useSessions={pending} />)
+    expect(view.queryByText(text)).toBeNull()
+    expect(view.getByText('Actual message')).toBeTruthy()
   })
 
   it('shows open error and loading states', () => {

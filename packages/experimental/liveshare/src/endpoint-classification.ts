@@ -119,6 +119,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'scenarioKits/importYaml': 'owner-only', // writes owner scenario kits
   'scenarioKits/sessionState': 'owner-only', // the scenario kit a Session runs
   'scenarioKits/apply': 'owner-only', // changes the scenario kit a Session runs
+  'session/preview': 'owner-only', // 缓存摘要可能早于当前分享，不向访客额外披露。
   'session/context': 'owner-only', // may activate a cold Session to read its model context
   'session/rewrite': 'owner-only', // destructively replaces a Session log
   'session/resume': 'owner-only', // starts a model request on the owner's Session

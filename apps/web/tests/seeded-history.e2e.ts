@@ -29,7 +29,10 @@ import {
   launchWebScaffold, parseSeedFixture, realizeSeedFixture, recordFixture, renderSeedFixture, seedSession, watchConsole,
   webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { expandOwningTurnProcess, isOlderSessionEventsRequest, newEnglishPage, pinBrowserClock, pinHostClock, saveFailureShot, WEB_FIXTURE_TIME } from './support.ts'
+import {
+  expandOwningTurnProcess, expandTurnProcesses, isOlderSessionEventsRequest, newEnglishPage,
+  pinBrowserClock, pinHostClock, saveFailureShot, WEB_FIXTURE_TIME,
+} from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -220,6 +223,15 @@ function compactionMarker(page: Page): Locator {
   return page.getByRole('button', { name: /^compact Compacted \d+ history items .*View compaction summary in the sidebar$/ })
 }
 
+/** 重载仅恢复尾页；会话末尾的新指令可能把压缩记录推到上一页。 */
+async function reopenCompaction(page: Page): Promise<void> {
+  const marker = compactionMarker(page)
+  const older = page.getByRole('button', { name: 'Load earlier', exact: true })
+  await marker.or(older).first().waitFor()
+  if (!await marker.isVisible()) await older.click()
+  await marker.click()
+}
+
 /** Close the checkpoint tab when present, leaving the other Sidebar tabs. */
 async function closeCheckpointTab(column: Locator): Promise<void> {
   const tab = column.locator('[data-dockkit-tab]').filter({ hasText: CHECKPOINT_TITLE })
@@ -363,18 +375,22 @@ describe('web e2e: seeded history renders through cold resume', () => {
     await groupRow.click()
     const sessionRow = page.locator('[role="treeitem"]').nth(1)
     await sessionRow.waitFor({ timeout: 10_000 })
-    await sessionRow.click()
-    // Settled barrier for history: the recorded final assistant text renders.
-    await expect.poll(() => page.getByText('DONE', { exact: true }).count(), { timeout: 15_000 }).toBe(1)
-    expect(openingWindow).toMatchObject({ maxMessages: 500, turnWindow: { minMessages: 50, minTurns: 2 } })
-    expect(await page.getByText(PROMPT, { exact: true }).count()).toBe(0)
+    const opening = { maxMessages: 12, turnWindow: { minMessages: 1, minTurns: 1, maxEvents: 256, maxBytes: 524288 } }
+    // 预读可能早于用户回看。只检查正式回复，不能把缓存文字当成已加载的历史。
     const [paging] = await Promise.all([
       page.waitForRequest(isOlderSessionEventsRequest),
-      page.getByRole('button', { name: 'Load earlier', exact: true }).click(),
+      (async () => {
+        await sessionRow.click()
+        const answer = page.locator('[data-chat-flow-key]').getByText('DONE', { exact: true })
+        await expect.poll(() => answer.count(), { timeout: 15_000 }).toBe(1)
+        expect(openingWindow).toMatchObject(opening)
+        expect(await page.getByText(PROMPT, { exact: true }).count()).toBe(0)
+        await page.getByRole('button', { name: 'Load earlier', exact: true }).click()
+      })(),
     ])
-    expect(paging.postDataJSON()).toMatchObject({
-      payload: { args: { request: { maxMessages: 500, turnWindow: { minMessages: 50, minTurns: 2 } } } },
-    })
+    const { request } = paging.postDataJSON().payload.args
+    expect([opening, { maxMessages: 500, turnWindow: { minMessages: 50, minTurns: 2 } }])
+      .toContainEqual({ maxMessages: request.maxMessages, turnWindow: request.turnWindow })
     await expect.poll(() => page.getByText(PROMPT, { exact: true }).count(), { timeout: 10_000 }).toBe(1)
     const history = page.locator('[data-chat-history]')
     await expect.poll(() => history.getAttribute('data-chat-history'), { timeout: 10_000 }).toBe('idle')
@@ -394,8 +410,8 @@ describe('web e2e: seeded history renders through cold resume', () => {
     // Hidden process rows separate the folded control from the answer, so it keeps the 12px reply gap.
     expect(answerTop).toBe(processBottom + 12)
     expect(await page.getByText('Context compacted', { exact: true }).count()).toBe(0)
-    // Tool cards render from logged tool/call + tool/result alone (views are
-    // host-recomputed per page; the generic card is the documented default).
+    // 浏览器查找须能访问尚未展开的工具详情；只检查已加载的历史。
+    await page.keyboard.press('ControlOrMeta+f')
     const toolRows = page.locator('[data-variant], [data-sample]')
     await expect.poll(() => toolRows.count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(2)
     expect(await page.getByText('a.txt', { exact: false }).count()).toBeGreaterThan(0)
@@ -540,7 +556,7 @@ describe('web e2e: seeded history renders through cold resume', () => {
     // that open a text-preview tab in the right Sidebar (not expand-in-place).
     // Runs after the golden capture; still zero model calls.
     const fileLink = page.locator('[data-variant="read"] button').first()
-    await expandOwningTurnProcess(page, fileLink)
+    await expandTurnProcesses(page)
     await fileLink.waitFor({ timeout: 10_000 })
     const frame = page.locator('[style*="grid-template-columns"]').first()
     expect(await frame.getAttribute('data-rightbar-collapsed')).toBe('true')
@@ -719,7 +735,7 @@ describe('web e2e: seeded history renders through cold resume', () => {
     const column = page.locator('[data-rightbar-col]')
     const rendered = column.locator(`${SUMMARY_PREVIEW} [data-document-markdown]`)
     try {
-      await compactionMarker(page).click()
+      await reopenCompaction(page)
       await rendered.waitFor({ state: 'visible', timeout: 10_000 })
       const before = await captureStableAria(page, SUMMARY_PREVIEW, scaffold.workspaceCwd)
       const warningStart = tripwire.warnings.length
@@ -728,7 +744,7 @@ describe('web e2e: seeded history renders through cold resume', () => {
       await column.locator('[data-textpreview-line="1"]').waitFor()
       expect(await column.locator('[data-dockkit-tab-title]').allTextContents()).toEqual(['a.txt'])
       expect(await rendered.count()).toBe(0)
-      await compactionMarker(page).click()
+      await reopenCompaction(page)
       await rendered.waitFor({ state: 'visible', timeout: 15_000 })
       expect(await column.locator('[data-dockkit-tab-title]').allTextContents()).toEqual(['a.txt', CHECKPOINT_TITLE])
       expect(await captureStableAria(page, SUMMARY_PREVIEW, scaffold.workspaceCwd)).toBe(before)

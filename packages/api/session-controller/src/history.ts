@@ -41,6 +41,12 @@ export function validateHistoryWindow(request: Pick<SessionPageRequest, 'maxMess
       || window.minMessages > (request.maxMessages ?? DEFAULT_MAX_MESSAGES)) {
       throw new RemoteError('gateway/bad-request', 'turnWindow.minMessages must be a positive safe integer no greater than maxMessages', {})
     }
+    for (const field of ['maxEvents', 'maxBytes'] as const) {
+      const value = window[field]
+      if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) {
+        throw new RemoteError('gateway/bad-request', `turnWindow.${field} must be a positive safe integer`, {})
+      }
+    }
     if (!Number.isSafeInteger(window.minTurns) || window.minTurns <= 0) {
       throw new RemoteError('gateway/bad-request', 'turnWindow.minTurns must be a positive safe integer', {})
     }
@@ -139,9 +145,19 @@ export function paginate(
   const end = SessionLogOffset(Math.min(throughSeq + 1, beforeSeq ?? throughSeq + 1))
   let count = 0
   let turns = 0
+  const maxEvents = turnWindow?.maxEvents
+  let remaining = turnWindow?.maxBytes
+  let acceptedStart: number | undefined
   let cut = SessionLogOffset(0)
   for (let index = end - 1; index >= 0; index--) {
     const event = events[index] as SessionEvent
+    // 超出预算时从已纳入的完整消息组开始。最新一组再大也必须前进。
+    if (remaining !== undefined && remaining >= 0) remaining -= Buffer.byteLength(JSON.stringify(event))
+    if (acceptedStart !== undefined && ((maxEvents !== undefined && end - index > maxEvents)
+      || (remaining !== undefined && remaining < 0))) {
+      cut = SessionLogOffset(acceptedStart)
+      break
+    }
     if (turnWindow !== undefined && event.type === 'turn/start') {
       turns++
       if (count >= turnWindow.minMessages && turns >= turnWindow.minTurns) {
@@ -158,8 +174,9 @@ export function paginate(
         if (source < groupStart) groupStart = source
       }
     }
+    acceptedStart = Math.min(acceptedStart ?? groupStart, groupStart)
     if (count >= maxMessages) {
-      cut = SessionLogOffset(groupStart)
+      cut = SessionLogOffset(acceptedStart)
       break
     }
   }

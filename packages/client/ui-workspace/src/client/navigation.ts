@@ -628,7 +628,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     beforeOpen?: (sessionId: SessionId) => void,
   ): void {
     signal.throwIfAborted()
-    const reference = this.sessions.retain(target, { source: 'mainView', facets: { conversation: true } })
+    const reference = this.sessions.retain(target, { source: 'mainView', facets: { conversation: true }, preview: true })
     try {
       signal.throwIfAborted()
       beforeOpen?.(reference.sessionId)

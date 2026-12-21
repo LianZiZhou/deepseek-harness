@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
+import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -25,7 +26,7 @@ import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import { subagentCatalogProjectionDefinition } from '@deepseek-ai/dsh-subagent/src/catalog.ts'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import { attachStoredSession, createSessionTestController } from './test-remote.ts'
+import { attachStoredSession, createSessionTestController, storeSession } from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const contexts: Context[] = []
@@ -102,10 +103,12 @@ async function seedCache(
   header: SessionHeader,
   catalog: 'child' | 'empty' | 'absent',
   matchingIdentity = true,
+  preview?: CheckpointRecord['rows'][string],
 ) {
   const rows: CheckpointRecord['rows'] = {
     title: { ver: titleProjectionDefinition.stateVersion, seq: SessionSeq(50), val: 'cached title' },
   }
+  if (preview !== undefined) rows.sessionTailPreview = preview
   if (catalog !== 'absent') {
     const empty = subagentCatalogProjectionDefinition.init(header, SessionLogOffset(0))
     const state = catalog === 'empty' ? empty : subagentCatalogProjectionDefinition.apply(empty, {
@@ -155,6 +158,65 @@ async function seedCache(
   })
   return { path, bytes }
 }
+
+describe('read-only session previews', () => {
+  const signal = new AbortController().signal
+
+  function previewSession(fixture: Harness, name: string): Promise<SessionHeader> {
+    return storeSession(fixture.ctx, {
+      id: brandString<SessionId>(name), createdAt: 10, version: SESSION_FORMAT_VERSION,
+      delegationDepth: 0, isSeeded: false, cwd: fixture.root,
+    }, [{ type: 'turn/start', seq: SessionSeq(0), time: 12, data: { turn: 1 } }])
+  }
+
+  it('does not serve a preview for a log outside the workspace history surface', async () => {
+    const fixture = await harness()
+    const { header } = await stored(fixture, brandString<SessionId>('unlisted-preview'))
+    await seedCache(fixture, header, 'absent', true, { ver: 1, seq: SessionSeq(50), val: 'Hidden' })
+    await expect(fixture.controller.preview(header.id, signal)).resolves.toBeNull()
+  })
+
+  it('reads only a matching checkpoint and never opens the stored body on a hit or miss', async () => {
+    const fixture = await harness()
+    const { ctx, controller } = fixture
+    const header = await previewSession(fixture, 'cold-preview')
+    const open = vi.spyOn(ctx.sessionPersistence, 'open')
+    await expect(controller.preview(header.id, signal)).resolves.toBeNull()
+    await seedCache(fixture, header, 'absent', true, { ver: 1, seq: SessionSeq(50), val: 'A saved answer' })
+    await expect(controller.preview(header.id, signal)).resolves.toEqual({ createdAt: header.createdAt, text: 'A saved answer' })
+    expect(open).not.toHaveBeenCalled()
+    expect(ctx.sessions.get(header.id)).toBeUndefined()
+  })
+
+  it.each([false, true])('discards an unrelated or incompatible checkpoint (matching identity: %s)', async (matching) => {
+    const fixture = await harness()
+    const header = await previewSession(fixture, 'discarded-preview')
+    await seedCache(fixture, header, 'absent', matching, { ver: matching ? 2 : 1, seq: SessionSeq(50), val: 'Do not show' })
+    await expect(fixture.controller.preview(header.id, signal)).resolves.toBeNull()
+  })
+
+  it('keeps visible text separate from reasoning, tools and other projection consumers', async () => {
+    const fixture = await harness(false)
+    const { ctx, controller } = fixture
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('preview'), meta: { cwd: fixture.root } })
+    const append = (text: string) => session.append('assistant/message', {
+      turn: 1, step: 1, stream: [],
+      message: createAssistantMessage({
+        source: { provider: 'test', model: 'model' },
+        content: [{ type: 'reasoning', text: 'internal' }, { type: 'text', text }],
+      }),
+    }, { surfaceOp: 'append' })
+    session.append('turn/start', { turn: 1 })
+    append('Readable response')
+    await expect(controller.preview(session.id, signal)).resolves.toMatchObject({ text: 'Readable response' })
+    expect(ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('sessionTailPreview')
+    append('a'.repeat(383) + '🌐'.repeat(200))
+    const preview = await controller.preview(session.id, signal)
+    expect(preview?.text).toBe('a'.repeat(383) + '…')
+    session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Next' }] }), { surfaceOp: 'append' })
+    await expect(controller.preview(session.id, signal)).resolves.toBeNull()
+  })
+})
 
 describe('Session projection discovery', () => {
   it('defers V3 migration without reading child bodies or publishing a successor', async () => {

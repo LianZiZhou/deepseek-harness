@@ -79,6 +79,61 @@ async function feedList(b: Bench, rows: FeedRow[]): Promise<void> {
   await Promise.resolve() // manager notifier flush
 }
 
+describe('single-session opening preview', () => {
+  const id = sid('waiting')
+  async function listed(b: Bench) {
+    b.mock.remote.session.list.mockResolvedValue(ok({ items: [{
+      sessionId: id, createdAt: 12, updatedAt: 23, agentAvailable: false, running: false, blank: false, formatStatus: 'current',
+    }] }))
+    await b.svc.refresh()
+    await Promise.resolve()
+  }
+
+  it('reuses the hovered preview only until the main view acquires its history', async ({ bench }) => {
+    const b = bench()
+    await listed(b)
+    b.mock.remote.session.preview.mockResolvedValue(ok({ createdAt: 12, text: 'Recent reply' }))
+    await b.svc.refreshProjections(id, { preview: true })
+    expect(b.svc.list.getSnapshot().openingPreview).toBeUndefined()
+    expect(b.mock.log.requests(FOLLOW)).toHaveLength(0)
+    using _sidebar = b.svc.retain(id, { source: 'controllerOperation' })
+    using reference = b.svc.retain(id, { source: 'controllerOperation', preview: true })
+    expect(b.svc.list.getSnapshot().openingPreview).toEqual({ sessionId: id, text: 'Recent reply' })
+    await reference.ready
+    expect(b.svc.list.getSnapshot().openingPreview).toBeUndefined()
+    expect(b.mock.remote.session.preview).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops a pending preview across disconnect even when the reader completes late', async ({ bench }) => {
+    const b = bench()
+    await listed(b)
+    const delayed = Promise.withResolvers<Awaited<ReturnType<typeof b.mock.remote.session.preview>>>()
+    b.mock.remote.session.preview.mockReturnValueOnce(delayed.promise).mockResolvedValue(ok(null))
+    const pending = b.svc.refreshProjections(id, { preview: true })
+    b.svc.handleDisconnected()
+    delayed.resolve(ok({ createdAt: 12, text: 'Stale reply' }))
+    await pending
+    using reference = b.svc.retain(id, { source: 'controllerOperation', preview: true })
+    expect(b.svc.list.getSnapshot().openingPreview).toBeUndefined()
+    await reference.ready
+    expect(b.mock.remote.session.preview).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects a stale lifecycle and forgets the cached reply after a rewrite', async ({ bench }) => {
+    const b = bench()
+    await listed(b)
+    b.mock.remote.session.preview.mockResolvedValueOnce(ok({ createdAt: 12, text: 'Retired' }))
+      .mockResolvedValue(ok({ createdAt: 11, text: 'Wrong incarnation' }))
+    await b.svc.refreshProjections(id, { preview: true })
+    b.svc.handleSessionRewritten(id)
+    await b.svc.refreshProjections(id, { preview: true })
+    using reference = b.svc.retain(id, { source: 'controllerOperation', preview: true })
+    expect(b.svc.list.getSnapshot().openingPreview).toBeUndefined()
+    await reference.ready
+    expect(b.mock.remote.session.preview).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('list store projection', () => {
   it('publishes format-status changes and preserves a newer update over an in-flight list', async ({ bench }) => {
     const b = bench()

@@ -745,6 +745,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   PendingRemoteEventInfo: 'typert.md',
   SessionPromptRequest: 'session.md',
   SessionPromptValue: 'session.md',
+  SessionPreview: 'session.md',
   SessionRenameRequest: 'session.md',
   SessionRenameValue: 'session.md',
   SessionRespondReceipt: 'session.md',

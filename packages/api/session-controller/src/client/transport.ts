@@ -264,7 +264,7 @@ export class SessionEventStream extends RemoteJournalStream<
     const buffered = this.buffered.records
     // Only a page before the window reads the buffer; a gap repair without beforeSeq reads the Host.
     if (request.beforeSeq !== undefined && buffered.length > 0) {
-      const start = tailPageStart(buffered, request.turnWindow)
+      const start = tailPageStart(buffered, request)
       this.buffered.records = buffered.slice(0, start)
       return { records: buffered.slice(start), hasMore: start > 0 || this.buffered.hostHasMore }
     }
