@@ -17,6 +17,9 @@ export type DesktopUpdateFailureKind =
   | 'tasks-unavailable'
   | 'fullscreen-timeout'
 
+/** 桌面壳保存的热更新策略：手动、仅自动下载，或自动下载并应用。 */
+export type DesktopRuntimePolicy = 'manual' | 'download' | 'automatic'
+
 /** Public semantic preload fields consumed by the settings row. */
 export interface DesktopUpdatePresentation {
   readonly phase: 'idle' | 'checking' | 'available' | 'downloading' | 'verifying' | 'installing' | 'ready' | 'error'
@@ -24,11 +27,20 @@ export interface DesktopUpdatePresentation {
   readonly percent?: number
   readonly failure?: DesktopUpdateFailureKind
   readonly configurationError?: DesktopChannelState['error']
+  /** 旧版桌面壳不提供此字段，设置面板不显示热更新选项。 */
+  readonly runtimePolicy?: DesktopRuntimePolicy
+  /** 热更新补丁在普通更新阶段中的操作状态；常规版本更新不提供。 */
+  readonly runtime?: 'available' | 'downloading' | 'ready' | 'waiting'
 }
 
 /** Optional carrier API; it cannot select artifacts or authorize installation. */
 export interface DesktopUpdateBridge {
   readonly channels?: DesktopChannelBridge
+  /**
+   * @param policy - 用户选择的热更新策略。
+   * @returns 桌面壳保存后完成，生效策略由订阅推送。
+   */
+  setRuntimePolicy?(policy: DesktopRuntimePolicy): Promise<void>
   status(): Promise<DesktopUpdatePresentation>
   open(): Promise<void>
   subscribe(listener: (state: DesktopUpdatePresentation) => void): () => void
@@ -39,6 +51,8 @@ export interface DesktopUpdateView {
   readonly presentation?: DesktopUpdatePresentation
   readonly failed: boolean
   readonly opening: boolean
+  /** 设置保存结果独立于补丁下载或应用失败。 */
+  readonly runtimeSave?: 'saving' | 'failed' | 'saved'
 }
 
 /** Shell-owned channel choices exposed through the isolated preload. */

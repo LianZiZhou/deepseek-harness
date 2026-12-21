@@ -55,13 +55,16 @@ it('routes original-file requests through the trusted application bridge', async
   ])
 })
 
-it('limits product documents to update status and a native confirmation action', async () => {
+it('lets product documents set the runtime policy and request confirmation but not install directly', async () => {
   vi.stubGlobal('location', new URL('dsh-app://app/index.html'))
   await import('../src/preload-app.ts')
   const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
   await api.updates.status()
+  await api.updates.setRuntimePolicy('download')
   await api.updates.open()
-  expect(electron.ipcRenderer.invoke.mock.calls).toEqual([[DESKTOP_IPC.updatesStatus], [DESKTOP_IPC.updatesOpen]])
+  expect(electron.ipcRenderer.invoke.mock.calls).toEqual([
+    [DESKTOP_IPC.updatesStatus], [DESKTOP_IPC.updatesRuntimePolicySet, 'download'], [DESKTOP_IPC.updatesOpen],
+  ])
   expect(api).not.toHaveProperty('plugins')
   expect(api).not.toHaveProperty('backend')
   expect(api.updates).not.toHaveProperty('install')
@@ -69,8 +72,9 @@ it('limits product documents to update status and a native confirmation action',
   const dispose = api.updates.subscribe(listener)
   const handler = electron.ipcRenderer.on.mock.calls.find(([channel]) => channel === DESKTOP_IPC.updatesPresentation)?.[1] as
     (event: unknown, state: unknown) => void
-  handler({}, { visible: false })
-  expect(listener).toHaveBeenCalledWith({ visible: false })
+  const state = { phase: 'ready', runtime: 'waiting', runtimePolicy: 'automatic' }
+  handler({}, state)
+  expect(listener).toHaveBeenCalledWith(state)
   dispose()
   expect(electron.ipcRenderer.off).toHaveBeenCalledWith(DESKTOP_IPC.updatesPresentation, handler)
 })

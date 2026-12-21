@@ -167,6 +167,12 @@ export abstract class SubprocessRuntime extends Service {
    * @returns the live terminal handle after allocation succeeds.
    */
   abstract spawnTerminal(spec: SubprocessTerminalSpawnSpec): Promise<SubprocessTerminalHandle>
+
+  /**
+   * 检查此提供方在本机启动的 PTY。非本地提供方可以省略此方法。
+   * @returns 至少一个 PTY 的顶层进程尚未退出时为 true，包括等待输入的 shell。
+   */
+  hasRunningTerminals?(): boolean
 }
 
 export default SubprocessRuntime

@@ -34,17 +34,18 @@ def write_asar(path, files, unpacked=()):
     path.write_bytes(struct.pack("<II", 4, len(pickle)) + pickle + payload)
 
 
-def application(root, runtime, shell="shell", version="1.0.0"):
+def application(root, runtime, shell="shell", version="1.0.0", platform="linux", arch="x64"):
     """Create a packaged ``resources`` directory whose runtime descriptor records ``runtime``."""
-    resources = Path(root) / "resources"
+    resources = Path(root) / ("Resources" if platform == "darwin" else "resources")
     (resources / "runtime/primary-runtime").mkdir(parents=True)
-    (resources / "runtime/primary-runtime/runtime.json").write_text("{}")
+    (resources / "runtime/primary-runtime/runtime.json").write_text(json.dumps({"payloadDigest": "1" * 64}))
     (resources / "runtime/primary-runtime/python").write_text("build " + version)
     (resources / "app-update.yml").write_text("provider: generic\n")
-    descriptor = {"platform": "linux", "arch": "x64", "files": [
+    descriptor = {"platform": platform, "arch": arch, "files": [
         {"path": path, "bytes": len(body), "sha256": hashlib.sha256(body).hexdigest(), "executable": False}
         for path, body in sorted(runtime.items())]}
-    files = {"main.js": shell.encode(), "package.json": json.dumps({"name": "app", "version": version}).encode(),
+    metadata = {"name": "app", "version": version, "dshBuildCommit": version, "dshBuildDirty": version == "1.0.0"}
+    files = {"main.js": shell.encode(), "package.json": json.dumps(metadata).encode(),
              "dsh/desktop-runtime.json": json.dumps(descriptor).encode(),
              **{"dsh/" + path: body for path, body in runtime.items()}}
     write_asar(resources / "app.asar", files, unpacked={"dsh/native.node"} & files.keys())
@@ -62,8 +63,17 @@ class RuntimePackTests(unittest.TestCase):
         self.assertNotEqual(runtime_pack.shell_key(first, "44.0.0"), runtime_pack.shell_key(first, "44.0.1"))
         changed = application(self.root / "c", {"a.js": b"one"}, shell="other shell")
         self.assertNotEqual(runtime_pack.shell_key(first, "44.0.0"), runtime_pack.shell_key(changed, "44.0.0"))
-        (first / "runtime/primary-runtime/runtime.json").write_text('{"locked": 2}')
+        (first / "runtime/primary-runtime/runtime.json").write_text(json.dumps({"payloadDigest": "2" * 64}))
         self.assertNotEqual(runtime_pack.shell_key(first, "44.0.0"), runtime_pack.shell_key(second, "44.0.0"))
+
+    def test_shell_key_compares_unlocked_interpreters_and_installer_resources(self):
+        resources = application(self.root, {"a.js": b"one"})
+        (resources / "runtime/primary-runtime/runtime.json").write_text("{}")
+        for path in ("runtime/primary-runtime/python", "app-update.yml", "elevate.exe"):
+            with self.subTest(path=path):
+                before = runtime_pack.shell_key(resources, "44.0.0")
+                (resources / path).write_bytes(b"changed")
+                self.assertNotEqual(runtime_pack.shell_key(resources, "44.0.0"), before)
 
     def test_pack_stores_each_distinct_body_once_and_indexes_its_range(self):
         runtime = {"a.js": b"same", "copy.js": b"same", "native.node": b"addon" * 100}

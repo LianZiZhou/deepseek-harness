@@ -3,11 +3,12 @@ import { officePackageDirectories } from '../../../scripts/libreoffice-packages.
 import { sharedTextureAddonNames, verifySharedTextureAddons } from './verify-shared-texture.mjs'
 import { X509Certificate } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { dump } from 'js-yaml'
 import {
   resolveDesktopAppId,
   resolveMacOSNotarizationEnvironment,
@@ -220,6 +221,17 @@ export function createElectronBuilderConfig(
       if (resolvedPlatform === 'darwin' && update !== undefined) {
         await writeMacOSAppUpdateConfig(resourcesDir, resolveMacOSAppUpdateFeed(context.packager.config.publish),
           context.packager.appInfo.updaterCacheDirName)
+      }
+      if (packagesWindows && unsigned && deployment === 'fork' && update !== undefined && context.targets.length === 0) {
+        // Windows 的 --dir 不走 NSIS。补齐整包写入的两个壳文件，不能在兼容性比较时忽略它们。
+        const { getAppUpdatePublishConfiguration } = await import('app-builder-lib/out/publish/PublishManager.js')
+        const { getNsisElevatePath } = await import('app-builder-lib/out/toolsets/windows.js')
+        const { packager, arch } = context
+        const feed = await getAppUpdatePublishConfiguration(packager, null, arch, false)
+        if (feed == null) throw new Error('desktop package: missing fork update configuration')
+        await writeFile(join(resourcesDir, 'app-update.yml'), dump(feed, { lineWidth: -1 }))
+        const helper = await getNsisElevatePath(packager.config.toolsets?.nsis, packager.config.nsis?.customNsisBinary)
+        await copyFile(helper, join(resourcesDir, 'elevate.exe'))
       }
       await verifyDesktopRuntime(buildPaths.dsh, productVersion, { platform: resolvedPlatform, arch: resolvedArch })
       // Unsigned Windows builds skip electron-builder's afterSign hook.

@@ -79,6 +79,7 @@ function createProductApi(): DshDesktopProductApi {
         },
       },
       status: () => ipcRenderer.invoke(DESKTOP_IPC.updatesStatus) as Promise<DesktopUpdatePresentation>,
+      setRuntimePolicy: policy => ipcRenderer.invoke(DESKTOP_IPC.updatesRuntimePolicySet, policy) as Promise<void>,
       open: () => ipcRenderer.invoke(DESKTOP_IPC.updatesOpen) as Promise<void>,
       subscribe(listener) {
         const handle = (_event: Electron.IpcRendererEvent, state: DesktopUpdatePresentation): void => { listener(state) }

@@ -1,6 +1,9 @@
 import { SHIPPED_LOCALE_IDS } from '../../../scripts/shipped-locales.ts'
 import { describe, expect, it } from 'vitest'
-import { en, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale, ja, zh, es, fr, de, ru, pt } from '../src/locale.ts'
+import {
+  de, desktopUpdateReadyConfirmation, en, es, formatDesktopMessage, fr, ja, pt,
+  resolveDesktopLocale, resolveDesktopStartupLocale, ru, zh,
+} from '../src/locale.ts'
 
 describe('desktop locale dictionaries', () => {
   it('uses the same concise Chinese configuration error in the toast and details', () => {
@@ -52,4 +55,50 @@ describe('desktop locale dictionaries', () => {
     expect(resolveDesktopStartupLocale('ja', ['zh-CN']).id).toBe('ja')
   })
 
+})
+
+describe('desktop update confirmation', () => {
+  const version = '1.2.3-beta.4'
+
+  it('asks whether to reload the workspace now without restarting the app', () => {
+    expect(desktopUpdateReadyConfirmation(zh, version, 'win32', 'runtime')).toEqual({
+      message: '新版本 1.2.3-beta.4 已准备就绪',
+      detail: '是否立即应用更新？更新会重新加载工作区，无需重启应用。',
+    })
+  })
+
+  it.each([
+    ['en', 'Update now', 'Update later', 'unsaved'],
+    ['zh', '立即更新', '稍后更新', '未保存'],
+    ['ja', '今すぐアップデート', '後でアップデート', '未保存'],
+    ['es', 'Actualizar ahora', 'Actualizar más tarde', 'sin guardar'],
+    ['fr', 'Mettre à jour maintenant', 'Mettre à jour plus tard', 'non enregistrées'],
+    ['de', 'Jetzt aktualisieren', 'Später aktualisieren', 'nicht gespeicherte'],
+    ['ru', 'Обновить сейчас', 'Обновить позже', 'несохранённые'],
+    ['pt', 'Atualizar agora', 'Atualizar mais tarde', 'não salvas'],
+  ])('offers both choices in %s and warns about unsaved work only when active', (id, now, later, risk) => {
+    const { messages } = resolveDesktopLocale(id)
+    const idle = desktopUpdateReadyConfirmation(messages, version, 'darwin', 'runtime')
+    const active = desktopUpdateReadyConfirmation(messages, version, 'darwin', 'runtime', true)
+    expect(messages.applyRuntimeUpdate).toBe(now)
+    expect(messages.updateLater).toBe(later)
+    expect(active.message).toContain(version)
+    expect(active.detail).toContain(idle.detail)
+    expect(active.detail.toLowerCase()).toContain(risk)
+    expect(idle.detail.toLowerCase()).not.toContain(risk)
+  })
+
+  it('warns that running agents, tasks and terminals may be interrupted', () => {
+    const ready = desktopUpdateReadyConfirmation(zh, version, 'win32', 'runtime', true)
+    expect(ready.detail).toContain('正在运行的 Agent、任务和终端可能会中断，未保存的状态可能会丢失。')
+  })
+
+  it.each(['win32', 'darwin'])('keeps installer guidance on %s even with active work', (platform) => {
+    const expected = {
+      message: 'Version 1.2.3-beta.4 is ready to install',
+      detail: platform === 'win32' ? en.updateDownloadedDetailWindows : en.updateDownloadedDetail,
+    }
+    expect(desktopUpdateReadyConfirmation(en, version, platform)).toEqual(expected)
+    expect(desktopUpdateReadyConfirmation(en, version, platform, 'installer', true)).toEqual(expected)
+  })
 })

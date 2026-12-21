@@ -35,6 +35,7 @@ import type { DesktopUpdateBridge } from '../types.ts'
 import { DesktopChannelSource, type DesktopChannelSnapshot } from './desktop-channel-source.ts'
 import { DesktopChannelRow, DesktopChannelToast } from './DesktopChannelRow.tsx'
 import { DesktopUpdateSource } from './desktop-update-source.ts'
+import { DesktopRuntimeRows, type DesktopRuntimeRowsInjected } from './DesktopRuntimeRows.tsx'
 import { CloseLabel, HeaderContent, TriggerContent } from './chrome.tsx'
 import { GeneralSection, type GeneralSectionInjected } from './GeneralSection.tsx'
 import { SettingsSectionView } from './SettingsSectionView.tsx'
@@ -115,9 +116,20 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-settings-general: dictionaries')
   const connection = ctx.get('connection') as ConnectionHandle
   const carrier = (globalThis as typeof globalThis & { dshDesktop?: { protocolVersion: number; updates?: DesktopUpdateBridge } }).dshDesktop
-  const desktopUpdate = new DesktopUpdateSource(carrier?.protocolVersion === 1 ? carrier.updates : undefined)
+  const updates = carrier?.protocolVersion === 1 ? carrier.updates : undefined
+  const desktopUpdate = new DesktopUpdateSource(updates)
   ctx.effect(() => () => { desktopUpdate.dispose() }, 'ui-settings-general: desktop update carrier')
-  const channelBridge = carrier?.protocolVersion === 1 ? carrier.updates?.channels : undefined
+  if (updates?.setRuntimePolicy !== undefined) {
+    ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register({
+      name: 'settings.general.group.updates.item', id: 'desktop-runtime', order: 99, locale: NS,
+      inject: (): DesktopRuntimeRowsInjected => ({
+        hooks: { desktopUpdate: desktopUpdate.store },
+        setRuntimePolicy: (policy) => { desktopUpdate.setRuntimePolicy(policy) },
+        openDesktopUpdate: () => { desktopUpdate.open() },
+      }),
+    }, DesktopRuntimeRows))
+  }
+  const channelBridge = updates?.channels
   if (channelBridge !== undefined) {
     const desktopChannel = new DesktopChannelSource(channelBridge)
     channel = desktopChannel

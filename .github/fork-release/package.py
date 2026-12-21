@@ -47,15 +47,8 @@ def prepare_native(native):
         run("/usr/bin/xcrun", "python3", str(native / "build_app.py"), "--arch", architecture, "--identity", "-")
 
 
-def prepare_macos(pnpm, version, output):
-    prepare_macos_helpers()
-    run(pnpm, "run", "package:desktop:mac:arm64:unsigned",
-        "--build-version", version, "--official-branding", "--dir")
-    application = MAC_BUILD / "unsigned-artifacts/mac-arm64/DeepSeek Harness.app/Contents"
-    # Signing adds timestamped signatures, so the shell key comes from the unsigned application. signIgnore leaves
-    # the dsh tree unsigned, so the unsigned application's runtime bodies equal the signed release's.
-    resources = application / "Resources"
-    key = runtime_pack.shell_key(resources, runtime_pack.electron_version("."))
+def stage_macos(application, output):
+    """只为整包构建准备独立签名任务的输入。"""
     with tempfile.TemporaryDirectory(prefix="dsh-fork-macos-input-") as directory:
         shell = Path(directory) / "shell"
         run(str(application / "MacOS/DeepSeek Harness"), "--expose-internals",
@@ -69,8 +62,6 @@ def prepare_macos(pnpm, version, output):
         run("tar", "-czf", str((output / MAC_INPUT).resolve()), "-C", str(MAC_BUILD.resolve()),
             "dsh", "runtime", "electron", "-C", str(MAC_NATIVE.parent.resolve()), MAC_NATIVE.name, "-C", directory, "shell",
             env={**os.environ, "COPYFILE_DISABLE": "1"})
-    # The checkout alignment check rejects untracked files, so the pack is written after it.
-    runtime_pack.build_pack(resources, "mac-arm64", version, key, output)
 
 
 def unpack_macos(archive):
@@ -115,25 +106,39 @@ def sign_macos(pnpm, output):
         run(pnpm, "exec", "tsx", "apps/desktop/scripts/sign-fork-macos.ts", str(output.resolve()), env=environment)
 
 
-def desktop(target, release, output, pnpm):
-    if target == "mac-arm64":
-        prepare_macos(pnpm, release["version"], output)
-        return
-    if target == "win-x64":
-        Path("apps/desktop/.env.windows").write_text(
-            "DSH_DESKTOP_APP_ID=io.github.lianzizhou.dsh-desktop\nDSH_DESKTOP_AUTO_UPDATE_ENV=fork\n", encoding="utf-8")
-    run(pnpm, "run", "package:desktop:" + target.replace("-", ":") + ":unsigned",
-        "--build-version", release["version"], "--official-branding")
-    folder = Path("apps/desktop/.desktop-build/targets") / target / "unsigned-artifacts"
+def collect_installer(folder, target, output):
     installer, = folder.glob("*." + DESKTOP[target])
     name = f"dsh-desktop-{target}.{DESKTOP[target]}"
     shutil.move(installer, output / name)
     blockmap = installer.with_name(installer.name + ".blockmap")
     if target == "win-x64" and blockmap.exists():
         shutil.move(blockmap, output / (name + ".blockmap"))
-    # Windows and Linux packages are unsigned, so the unpacked application holds the installed bytes.
-    unpacked, = folder.glob("*-unpacked")
-    resources = unpacked / "resources"
+
+
+def desktop(target, release, output, pnpm, *, runtime_only=False):
+    """整包和增量包共用未签名应用；增量包只生成运行时索引和数据。"""
+    if target not in DESKTOP:
+        raise ValueError(f"Unsupported desktop target: {target}")
+    if target == "mac-arm64":
+        prepare_macos_helpers()
+    elif target == "win-x64":
+        Path("apps/desktop/.env.windows").write_text(
+            "DSH_DESKTOP_APP_ID=io.github.lianzizhou.dsh-desktop\nDSH_DESKTOP_AUTO_UPDATE_ENV=fork\n", encoding="utf-8")
+    options = ["--dir"] if runtime_only or target == "mac-arm64" else []
+    run(pnpm, "run", "package:desktop:" + target.replace("-", ":") + ":unsigned",
+        "--build-version", release["version"], "--official-branding", *options)
+    folder = Path("apps/desktop/.desktop-build/targets") / target / "unsigned-artifacts"
+    if target == "mac-arm64":
+        # 分发签名含时间戳，但不修改 dsh。签名前的源码校验必须先于未跟踪的增量文件。
+        application = folder / "mac-arm64/DeepSeek Harness.app/Contents"
+        resources = application / "Resources"
+        if not runtime_only:
+            stage_macos(application, output)
+    else:
+        unpacked, = folder.glob("*-unpacked")
+        resources = unpacked / "resources"
+        if not runtime_only:
+            collect_installer(folder, target, output)
     key = runtime_pack.shell_key(resources, runtime_pack.electron_version("."))
     runtime_pack.build_pack(resources, target, release["version"], key, output)
 
@@ -183,5 +188,9 @@ if __name__ == "__main__":
         if target != "mac-arm64":
             raise SystemExit("The isolated signer accepts only mac-arm64")
         sign_macos(pnpm, output)
+    elif product in ("desktop", "runtime"):
+        desktop(target, json.loads(os.environ["FORK_RELEASE"]), output, pnpm, runtime_only=product == "runtime")
+    elif product == "cli":
+        cli(target, json.loads(os.environ["FORK_RELEASE"]), output, pnpm)
     else:
-        {"desktop": desktop, "cli": cli}[product](target, json.loads(os.environ["FORK_RELEASE"]), output, pnpm)
+        sys.exit(f"Unknown product: {product}")

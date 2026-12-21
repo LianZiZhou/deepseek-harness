@@ -8,7 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installDesktopUpdateTaskControl } from '../../desktop-host/src/update-tasks.ts'
 
-type AgentState = { id: SessionId; status: 'idle' | 'running'; inbox: { nextTurn: object[]; nextStep: object[] } }
+type AgentState = { id: SessionId; ctx: Context; status: 'idle' | 'running'; inbox: { nextTurn: object[]; nextStep: object[] } }
 
 let ctx: Context
 let inspect: ReturnType<typeof installDesktopUpdateTaskControl>
@@ -51,7 +51,9 @@ beforeEach(() => {
 
 afterEach(async () => { await ctx.fiber.dispose() })
 
-function idleAgent(): AgentState { return { id: brandString<SessionId>('update-task-owner'), status: 'idle', inbox: { nextTurn: [], nextStep: [] } } }
+function idleAgent(id = 'update-task-owner', scope = ctx): AgentState {
+  return { id: brandString<SessionId>(id), ctx: scope, status: 'idle', inbox: { nextTurn: [], nextStep: [] } }
+}
 
 function request(next: () => Promise<void>) {
   const incoming = Readable.from([]) as IncomingMessage
@@ -83,6 +85,25 @@ describe('Desktop Host update task protection', () => {
     }
   })
 
+  it('counts local shells even without a loaded agent and stops counting them on exit', async () => {
+    let running = true
+    ctx.provide('subprocess', { hasRunningTerminals: () => running })
+    expect(await inspect('inspect')).toBe(true)
+    expect(await inspect('lock')).toBe(true)
+    running = false
+    expect(await inspect('unlock')).toBe(false)
+  })
+
+  it('checks the execution provider of each live agent, including children', async () => {
+    const scope = ctx.isolate('subprocess')
+    ctx.provide('subprocess', {})
+    scope.provide('subprocess', { hasRunningTerminals: () => true })
+    agents.push(idleAgent())
+    expect(await inspect('inspect')).toBe(false)
+    agents.push(idleAgent('child', scope))
+    expect(await inspect('inspect')).toBe(true)
+  })
+
   it('does not warn for reads but drains admitted requests before completing the lock', async () => {
     const entered = Promise.withResolvers<undefined>()
     const finish = Promise.withResolvers<undefined>()
@@ -112,12 +133,16 @@ describe('Desktop Host update task protection', () => {
     expect(await inspect('inspect')).toBe(false)
   })
 
-  it('detects task creation by an admitted write before handing off the lock', async () => {
+  it.each(['message', 'terminal'])('detects a %s created by an admitted write before handing off the lock', async (kind) => {
     const entered = Promise.withResolvers<undefined>()
     const finish = Promise.withResolvers<undefined>()
     const pending = request(async () => {
       entered.resolve(undefined)
       await finish.promise
+      if (kind === 'terminal') {
+        ctx.provide('subprocess', { hasRunningTerminals: () => true })
+        return
+      }
       const agent = idleAgent()
       agent.inbox.nextTurn.push({ queued: true })
       agents.push(agent)

@@ -4,7 +4,7 @@ import * as atomic from '@deepseek-ai/dsh-atomic-write'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
-import { DESKTOP_SETTINGS_VERSION, DesktopSettingsFile, isDesktopUpdateChannel } from '../src/settings-file.ts'
+import { DESKTOP_SETTINGS_VERSION, DesktopSettingsFile, isDesktopRuntimePolicy, isDesktopUpdateChannel } from '../src/settings-file.ts'
 import { readDesktopSettings } from '../src/settings.ts'
 import { DesktopUpdateSettings } from '../src/update-settings.ts'
 
@@ -198,6 +198,35 @@ it.each([null, false, 1, 'alpha', ''])('rejects an explicit invalid channel with
   const { file } = await fixture(JSON.stringify({ version: '1', updates: { channel } }))
   expect(isDesktopUpdateChannel(channel)).toBe(false)
   expect(await file.read()).toMatchObject({ kind: 'ready', fields: { channel: { kind: 'invalid' } } })
+})
+
+it.each(['manual', 'download', 'automatic'] as const)('persists a runtime policy accepted by IPC: %s', async (policy) => {
+  const { root, file } = await fixture()
+  expect(isDesktopRuntimePolicy(policy)).toBe(true)
+  await new DesktopUpdateSettings(root).saveRuntimePolicy(policy)
+  expect(JSON.parse(await readFile(file.path, 'utf8'))).toEqual({ version: '1', updates: { runtimePolicy: policy } })
+  expect(await new DesktopUpdateSettings(root).loadRuntimePolicy()).toBe(policy)
+})
+
+it.each([null, false, 1, 'auto', ''])('rejects invalid runtime policies in IPC and storage without migrating them: %s', async (runtimePolicy) => {
+  const raw = JSON.stringify({ updates: { runtimePolicy } })
+  const { file } = await fixture(raw)
+  expect(isDesktopRuntimePolicy(runtimePolicy)).toBe(false)
+  expect(await file.initialize()).toMatchObject({ kind: 'ready', fields: { runtimePolicy: { kind: 'invalid' } } })
+  expect(await readFile(file.path, 'utf8')).toBe(raw)
+})
+
+it('merges concurrent runtime policy and channel changes without replacing unrelated fields', async () => {
+  const { root, file } = await fixture('{"version":"1","other":4,"updates":{"future":3,"allowTestAuthPopupWindow":true}}')
+  const saves = await Promise.allSettled([
+    new DesktopUpdateSettings(root).save('nightly', true),
+    new DesktopUpdateSettings(root).saveRuntimePolicy('download'),
+  ])
+  expect(saves.map(save => save.status)).toEqual(['fulfilled', 'fulfilled'])
+  expect(JSON.parse(await readFile(file.path, 'utf8'))).toEqual({
+    version: '1', other: 4,
+    updates: { channel: 'nightly', channelUnlocked: true, runtimePolicy: 'download', future: 3, allowTestAuthPopupWindow: true },
+  })
 })
 
 it('reports a partial initialization write as uncertain and preserves it for diagnosis', async () => {

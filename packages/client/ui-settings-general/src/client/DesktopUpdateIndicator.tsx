@@ -11,17 +11,29 @@ const BUSY_PHASES: ReadonlySet<DesktopUpdatePresentation['phase']> = new Set([
   'checking', 'downloading', 'verifying', 'installing',
 ])
 
+function hideUpdate(state: DesktopUpdatePresentation | undefined): boolean {
+  if (state === undefined) return true
+  if (state.configurationError !== undefined) return false
+  return state.phase === 'idle' || (state.runtime === 'downloading'
+    && (state.runtimePolicy === 'download' || state.runtimePolicy === 'automatic'))
+}
+
 function updateCopy(state: DesktopUpdatePresentation, t: SettingsTranslate): { label: string; detail: string } {
   if (state.configurationError !== undefined) return { label: t('desktop.channel.unavailable'), detail: t(`desktop.update.configuration.${state.configurationError}`) }
   const labels: Readonly<Record<DesktopUpdatePresentation['phase'], string>> = {
     idle: '',
     checking: t('desktop.update.checking'),
-    available: t('desktop.update.available'),
+    available: t(state.runtime === 'available' ? 'desktop.runtime.download' : 'desktop.update.available'),
     downloading: t('desktop.update.progress', { percent: state.percent ?? 0 }),
     verifying: t('desktop.update.verifying'),
     installing: t('desktop.update.installing'),
-    ready: t('desktop.update.ready'),
+    ready: t(state.runtime === 'ready' ? 'desktop.runtime.apply' : 'desktop.update.ready'),
     error: t('desktop.update.retry'),
+  }
+  if (state.runtime === 'waiting') {
+    const label = t('desktop.runtime.waiting')
+    const title = state.version === undefined ? label : t('desktop.update.versionDetail', { label, version: state.version })
+    return { label, detail: `${title}\n${t('desktop.runtime.waitingHint')}` }
   }
   const label = labels[state.phase]
   if (state.phase === 'checking' || state.phase === 'verifying' || state.phase === 'installing') {
@@ -67,7 +79,7 @@ export function DesktopUpdateIndicator({ wide, hidden, t, view, onOpen }: {
   onOpen: () => void
 }) {
   const { presentation: state, failed, opening } = view
-  if (!wide || hidden || (!failed && (state === undefined || (state.phase === 'idle' && state.configurationError === undefined)))) return null
+  if (!wide || hidden || (!failed && hideUpdate(state))) return null
   const retryLabel = t('desktop.update.retry')
   const copy = state === undefined ? { label: retryLabel, detail: retryLabel } : updateCopy(state, t)
   const label = failed ? retryLabel : copy.label
@@ -76,7 +88,8 @@ export function DesktopUpdateIndicator({ wide, hidden, t, view, onOpen }: {
   const disabled = opening || (busy && state?.phase !== 'downloading')
   return <Tooltip label={failed ? retryLabel : copy.detail} side="top">
     <button type="button" className={css.indicator}
-      aria-label={label} aria-disabled={disabled} onClick={() => { if (!disabled) onOpen() }}>
+      aria-label={label} aria-description={state?.runtime === undefined || failed ? undefined : copy.detail}
+      aria-disabled={disabled} onClick={() => { if (!disabled) onOpen() }}>
       <span className={css.icon} aria-hidden="true">
         {error ? <span className={css.errorDot} />
           : busy ? <IconLoadingOutlineRegular className={css.spinner} size={14} /> : <IconDownloadOutlineRegular size={14} />}
@@ -97,11 +110,11 @@ export function DesktopUpdateBadge({ useDesktopUpdate, useConnectionState, t }: 
   const { presentation: state, failed } = useDesktopUpdate(value => value)
   const connection = useConnectionState(value => value)
   if (((connection === 'disconnected' || connection === 'connecting') && state?.phase !== 'installing')
-    || (!failed && (state === undefined || (state.phase === 'idle' && state.configurationError === undefined)))) return null
+    || (!failed && hideUpdate(state))) return null
   const retryLabel = t('desktop.update.retry')
   const copy = state === undefined ? { label: retryLabel, detail: retryLabel } : updateCopy(state, t)
   const label = failed ? retryLabel : copy.label
   return <Tooltip label={failed ? label : copy.detail} side="right">
-    <span role="img" aria-label={label} className={css.badge} />
+    <span role="img" aria-label={label} aria-description={state?.runtime === undefined || failed ? undefined : copy.detail} className={css.badge} />
   </Tooltip>
 }

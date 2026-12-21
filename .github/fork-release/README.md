@@ -1,6 +1,12 @@
 # Fork releases
 
-[Fork nightly](../workflows/fork-nightly.yml) builds the default-branch head after the branch stays unchanged for 15 minutes (`NIGHTLY_QUIET_MINUTES`). Every push to the default branch requests it, and every successful sync requests it again for its head, because a sync that pushes with the built-in workflow token starts no push workflows; that request also retries a failed nightly of an unchanged head. The quiet period starts at the push that moved the branch to that commit, so a repeated request for the same head does not extend it. A newer request cancels the waiting one, and a newer head cancels nightly builds of earlier commits unless they are already publishing a release or feed. When the period ends with the head unchanged and no published or running nightly for it, Fork nightly dispatches `fork-desktop-release.yml` with `sync_sha` set to the head and `upstream_sha` set to the upstream master commit its newest checkpoint integrated. That run is titled `Fork nightly <sha>`, which identifies it for cancellation. Dispatch the Fork nightly workflow to request a nightly manually; the release workflow rejects SHAs supplied by other actors.
+默认分支每次推送和同步成功时都会请求 [Fork nightly](../workflows/fork-nightly.yml)。同步使用内置令牌推送时不会触发推送工作流，因此同步任务还会显式派发请求。也可手动运行 Fork nightly，省略 `sha` 即选择当前分支头。入口跳过过期提交、已在构建的提交和已有公开整包或补丁的提交。同一提交的失败任务可以重试。
+
+[Fork desktop release](../workflows/fork-desktop-release.yml) 收到 `sync_sha` 和 `upstream_sha` 后，立即在 Linux x64、Windows x64 和 Apple Silicon 上运行 `package.py runtime <target>`。三个任务使用与整包相同的版本和更新通道，不构建 CLI、分发安装包或公证产物。新的运行时构建按分支取消旧矩阵，发布任务按提交排队。整包和补丁都在公开草稿前复核默认分支头和上传文件摘要。
+
+发布任务沿默认分支第一父链找到最新完整 nightly，对比三个运行时索引的 `shellKey`。缺少基座、安装包不全、任一壳键不匹配或版本未递增时，整包构建等待分支自本次推送起静默 15 分钟（`NIGHTLY_QUIET_MINUTES`），然后仅为仍在分支头的提交构建。索引、包摘要或目标平台校验失败时任务报错，不用整包掩盖损坏的构建。
+
+壳键全部匹配时，`fork-runtime-<完整提交 SHA>` 预发布只包含三对 `dsh-runtime-<target>.json` 和 `.pack`、`fork-release.json` 及 `SHA256SUMS`。每次刷新更新源时，`release.py feeds` 选择基座之后最新的同壳补丁，在三个 nightly 平台 YAML 顶层添加 `runtimePatch`。其中 `version` 是补丁版本，`url`、`size` 和 `sha512` 描述补丁索引，`compatibleFrom` 包含整包版本和匹配当前平台壳键的历史版本。安装包版本、下载地址、`runtime`、CLI JSON 和稳定通道仍取自完整发布。后续完整 nightly 会取代之前的补丁。
 
 Each packaging runner aligns the DSH release family to the selected checkout’s root package version before building. Fork-only packages therefore use the selected upstream release version even when their manifests in that checkpoint carry an earlier version. Apple Silicon preparation verifies that the checkout changes only those manifest versions. The signer checks the alignment record against the selected commit and the unsigned shell’s checkout metadata.
 

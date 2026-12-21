@@ -3,7 +3,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { act, fireEvent, screen, within } from '@testing-library/react'
-import { afterAll, beforeAll, expect, vi } from 'vitest'
+import { afterAll, beforeAll, expect, onTestFinished, vi } from 'vitest'
+import type { DesktopUpdateBridge, DesktopUpdatePresentation } from '../src/types.ts'
 import {
   ClientRoster, createClientTest, webApp, type TestClient,
 } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
@@ -32,6 +33,7 @@ afterAll(() => {
   else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
 })
 
+const COLD_BOOT_TIMEOUT_MS = 60_000
 const GROUP_OWNER = 'test-settings-group-owner'
 const ROW_OWNER = 'test-settings-group-rows'
 const CUSTOM_SLOT = 'settings.general.group.custom.item'
@@ -97,6 +99,60 @@ function groupsOf(client: TestClient) {
   if (face?.hooks === undefined) throw new Error('General section did not inject its group source')
   return face.hooks.groups
 }
+
+it('keeps patch settings in sync with Desktop and leaves manual downloads and updates to the shell', async ({ mock, start }) => {
+  let publish!: (state: DesktopUpdatePresentation) => void
+  const save = Promise.withResolvers<undefined>()
+  const open = vi.fn(async () => {})
+  const setRuntimePolicy = vi.fn(async () => {}).mockRejectedValueOnce(new Error('save failed')).mockReturnValueOnce(save.promise)
+  const updates: DesktopUpdateBridge = {
+    status: async () => ({ phase: 'idle' }), open, setRuntimePolicy,
+    subscribe: (listener) => { publish = listener; return () => {} },
+  }
+  vi.stubGlobal('dshDesktop', { protocolVersion: 1, updates })
+  onTestFinished(() => { vi.unstubAllGlobals(); save.resolve(undefined) })
+  mock.remote.settings.describe.mockResolvedValue(ok({ writable: true, hasDocument: false, namespaces: [localeView('zh')] }))
+  const client = await start()
+  await client.ctx.configForms.describe().ensure()
+  fireEvent.click(screen.getByRole('button', { name: '账号菜单' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '设置' }))
+  const panel = within(screen.getByRole('region', { name: '版本与更新' }))
+  expect(panel.queryByRole('switch')).toBeNull()
+  act(() => { publish({ phase: 'idle', runtimePolicy: 'automatic' }) })
+  const download = panel.getByRole('switch', { name: '自动下载热更新补丁' })
+  const apply = panel.getByRole('switch', { name: '自动更新热更新补丁' })
+  expect(download.getAttribute('aria-checked')).toBe('true')
+  expect(apply.getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(download)
+  expect((await panel.findByRole('alert')).textContent).toContain('请重试')
+  expect(download.getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(download)
+  expect(download.hasAttribute('disabled')).toBe(true)
+  expect(apply.hasAttribute('disabled')).toBe(true)
+  await act(async () => { save.resolve(undefined) })
+  expect(download.getAttribute('aria-checked')).toBe('true')
+  act(() => { publish({ phase: 'available', runtimePolicy: 'manual', runtime: 'available' }) })
+  expect(download.getAttribute('aria-checked')).toBe('false')
+  expect(apply.getAttribute('aria-checked')).toBe('false')
+  expect(apply.hasAttribute('disabled')).toBe(true)
+  expect(open).not.toHaveBeenCalled()
+  await act(async () => { fireEvent.click(panel.getByRole('button', { name: '下载补丁' })) })
+  expect(open).toHaveBeenCalledOnce()
+  await act(async () => { fireEvent.click(download) })
+  expect(setRuntimePolicy).toHaveBeenLastCalledWith('download')
+  act(() => { publish({ phase: 'ready', runtimePolicy: 'download', runtime: 'ready', version: '1.2.3' }) })
+  expect(panel.getByText('热更新补丁：1.2.3')).toBeTruthy()
+  expect(apply.getAttribute('aria-checked')).toBe('false')
+  await act(async () => { fireEvent.click(panel.getByRole('button', { name: '立即应用' })) })
+  expect(open).toHaveBeenCalledTimes(2)
+  await act(async () => { fireEvent.click(apply) })
+  act(() => { publish({ phase: 'ready', runtimePolicy: 'automatic', runtime: 'waiting' }) })
+  expect(panel.getByRole('button', { name: '立即应用', description: /Agent、任务或终端结束/ })).toBeTruthy()
+  await act(async () => { fireEvent.click(panel.getByRole('button', { name: '立即应用' })) })
+  expect(open).toHaveBeenCalledTimes(3)
+  await act(async () => { fireEvent.click(apply) })
+  expect(setRuntimePolicy.mock.calls).toEqual([['manual'], ['manual'], ['download'], ['automatic'], ['download']])
+}, COLD_BOOT_TIMEOUT_MS)
 
 it('assembles ordered localized groups, legacy and targeted rows, and restores children after owner reload', async ({ mock, start }) => {
   const welcome: SettingsNamespaceView = {
@@ -205,4 +261,4 @@ it('assembles ordered localized groups, legacy and targeted rows, and restores c
   } finally {
     off()
   }
-}, 60_000)
+}, COLD_BOOT_TIMEOUT_MS)

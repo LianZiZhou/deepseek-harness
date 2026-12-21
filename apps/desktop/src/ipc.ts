@@ -1,8 +1,8 @@
 import type { DesktopFileActions } from '@deepseek-ai/dsh-client-ui-file-actions/types'
 /** Typed preload operations exposed only by the Electron shell. */
 
-export type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-ai/dsh-client-ui-settings-general/types'
-import type { DesktopChannelBridge, DesktopChannelState } from '@deepseek-ai/dsh-client-ui-settings-general/types'
+export type { DesktopChannelState, DesktopChannelChangeResult, DesktopRuntimePolicy } from '@deepseek-ai/dsh-client-ui-settings-general/types'
+import type { DesktopChannelBridge, DesktopChannelState, DesktopRuntimePolicy } from '@deepseek-ai/dsh-client-ui-settings-general/types'
 import type { DesktopKeyboardApi, DesktopShortcutsApi } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import type { IpcMainInvokeEvent } from 'electron'
 import type { DesktopBrowserBridge } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
@@ -39,6 +39,7 @@ export const DESKTOP_IPC = {
   updatesChannelSet: 'dsh-desktop:updates-channel-set',
   updatesChannelUnlock: 'dsh-desktop:updates-channel-unlock',
   updatesChannelChanged: 'dsh-desktop:updates-channel-changed',
+  updatesRuntimePolicySet: 'dsh-desktop:updates-runtime-policy-set',
   updatesStatus: 'dsh-desktop:updates-status',
   updatesOpen: 'dsh-desktop:updates-open',
   updatesPresentation: 'dsh-desktop:updates-presentation',
@@ -57,7 +58,11 @@ export const DESKTOP_IPC = {
 /** Desktop release update state rendered by desktop-owned UI. */
 export type DesktopUpdatePreparationFailureKind = 'stop-failed' | 'tasks-changed' | 'tasks-unavailable' | 'fullscreen-timeout'
 
+type DesktopRuntimeStatus = 'available' | 'downloading' | 'ready' | 'waiting'
+
 export interface DesktopUpdateState {
+  /** 仅运行时更新提供此状态。 */
+  readonly runtime?: DesktopRuntimeStatus
   readonly phase: 'idle' | 'checking' | 'available' | 'downloading' | 'verifying' | 'installing' | 'ready' | 'error'
   readonly version?: string
   readonly message?: string
@@ -65,6 +70,8 @@ export interface DesktopUpdateState {
   readonly technicalDetails?: string
   readonly percent?: number
   readonly failedOperation?: 'check' | 'download' | 'install' | 'configuration'
+  /** 后台补丁失败只保留重试入口，不主动打开原生对话框。 */
+  readonly backgroundFailure?: true
   /** Main-owned preparation cause; UI wording is selected by the active locale. */
   readonly preparationFailure?: DesktopUpdatePreparationFailureKind
   /** Current filesystem failure, independent of previous cache cleanup attempts. */
@@ -91,6 +98,9 @@ export type DesktopUpdateFailureKind =
 /** Semantic status content; actions open main-process confirmation dialogs only. */
 export interface DesktopUpdatePresentation {
   readonly phase: DesktopUpdateState['phase']
+  readonly runtime?: DesktopRuntimeStatus
+  /** 主进程提供的当前策略；缺失时渲染器不推断默认值。 */
+  readonly runtimePolicy?: DesktopRuntimePolicy
   readonly version?: string
   readonly percent?: number
   readonly failure?: DesktopUpdateFailureKind
@@ -118,6 +128,11 @@ export interface DshDesktopProductApi {
   readonly updates: {
     readonly channels: DesktopChannelBridge
     status(): Promise<DesktopUpdatePresentation>
+    /**
+     * @param policy - 要持久化的运行时更新策略。
+     * @returns 主进程确认保存后完成，保存失败时拒绝。
+     */
+    setRuntimePolicy(policy: DesktopRuntimePolicy): Promise<void>
     open(): Promise<void>
     subscribe(listener: (state: DesktopUpdatePresentation) => void): () => void
   }

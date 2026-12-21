@@ -82,6 +82,12 @@ describe('Desktop collapsed update badge', () => {
     state = { failed: false, opening: false, presentation: { phase: 'idle', configurationError: 'format' } }
     view.rerender(<DesktopUpdateBadge {...props} />)
     expect(screen.getByRole('img', { name: en['desktop.channel.unavailable'] })).toBeTruthy()
+    state = { ...state, presentation: { phase: 'ready', runtime: 'waiting', runtimePolicy: 'automatic' } }
+    view.rerender(<DesktopUpdateBadge {...props} />)
+    expect(screen.getByRole('img', { name: 'Update pending' }).getAttribute('aria-description')).toContain('agent, task, or terminal')
+    state = { ...state, presentation: { phase: 'downloading', runtime: 'downloading', runtimePolicy: 'download' } }
+    view.rerender(<DesktopUpdateBadge {...props} />)
+    expect(screen.queryByRole('img')).toBeNull()
     state = { ...state, presentation: { phase: 'idle' } }
     view.rerender(<DesktopUpdateBadge {...props} />)
     expect(screen.queryByRole('img')).toBeNull()

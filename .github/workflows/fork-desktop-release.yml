@@ -3,7 +3,7 @@ name: Fork desktop release
 run-name: ${{ inputs.sync_sha && format('Fork nightly {0}', inputs.sync_sha) || 'Fork desktop release' }}
 
 on:
-  # Fork nightly dispatches after the default branch stays unchanged for its quiet period.
+  # Fork nightly 立即派发。未提供 SHA 的任务只协调正式版本和更新源。
   workflow_dispatch:
     inputs:
       sync_sha:
@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       releases: ${{ steps.plan.outputs.releases }}
+      nightly: ${{ steps.plan.outputs.nightly }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -36,11 +37,73 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SYNC_SHA: ${{ inputs.sync_sha }}
           UPSTREAM_SHA: ${{ inputs.upstream_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: python3 .github/fork-release/release.py plan
 
-  build:
+  runtime:
     needs: plan
-    if: needs.plan.outputs.releases != '[]'
+    if: needs.plan.outputs.nightly != ''
+    uses: ./.github/workflows/fork-build-release.yml
+    with:
+      release: ${{ needs.plan.outputs.nightly }}
+      runtime_only: true
+    permissions:
+      contents: read
+
+  publish-runtime:
+    needs: [plan, runtime]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: fork-publish-fork-nightly-${{ inputs.sync_sha }}
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    outputs:
+      full: ${{ steps.route.outputs.full }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: patch-runtime-*
+          digest-mismatch: error
+          path: fork-dist
+          merge-multiple: true
+      - id: route
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORK_SYNC_TOKEN: ${{ secrets.FORK_SYNC_TOKEN }}
+          FORK_RELEASE: ${{ needs.plan.outputs.nightly }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: python3 -B .github/fork-release/release.py publish-runtime
+
+  quiet:
+    needs: publish-runtime
+    if: needs.publish-runtime.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      build: ${{ steps.quiet.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: quiet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          NIGHTLY_SHA: ${{ inputs.sync_sha }}
+          NIGHTLY_QUIET_MINUTES: '15'
+        run: python3 -B .github/fork-release/nightly.py quiet
+
+  build:
+    needs: [plan, quiet]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.releases != '[]' &&
+          (!inputs.sync_sha || needs.quiet.outputs.build == 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -59,9 +122,10 @@ jobs:
   feeds:
     # A retry also repairs interrupted feed updates when all builds already exist.
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
-    needs: [plan, build]
+    needs: [plan, build, publish-runtime]
     concurrency:
       group: fork-release-feeds
+      queue: max
       cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:

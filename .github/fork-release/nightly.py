@@ -1,4 +1,4 @@
-"""Request a fork nightly for the default-branch head after the branch stays unchanged for a quiet period."""
+"""立即请求运行时构建，仅在需要整包时等待默认分支的静默期。"""
 
 from datetime import datetime, timedelta, timezone
 import json
@@ -13,7 +13,7 @@ import release
 RELEASE_WORKFLOW = "fork-desktop-release.yml"
 NIGHTLY_TITLE = re.compile(r"Fork nightly ([0-9a-f]{40})")
 # Cancelling these jobs can leave a draft release or a partly replaced feed behind.
-FINISHING_JOBS = {"publish", "feeds"}
+FINISHING_JOBS = {"publish-runtime", "publish", "feeds"}
 
 
 def api(path, *args):
@@ -62,40 +62,54 @@ def supersede(sha):
             print(f"Letting run {run['html_url']} finish publishing {target}")
         else:
             print(f"Cancelling superseded nightly build {run['html_url']} of {target}")
-            release.output("gh", "api", "-X", "POST", f"repos/{release.FORK}/actions/runs/{run['id']}/cancel")
+            path = f"actions/runs/{run['id']}"
+            try:
+                release.output("gh", "api", "-X", "POST", f"repos/{release.FORK}/{path}/cancel")
+            except subprocess.CalledProcessError:
+                # 旧任务可能在列出任务与提交取消请求之间完成。
+                if api(path)["status"] != "completed":
+                    raise
     return building
 
 
-def main():
-    branch, sha = os.environ["DEFAULT_BRANCH"], os.environ["NIGHTLY_SHA"]
-    quiet = timedelta(minutes=int(os.environ["NIGHTLY_QUIET_MINUTES"]))
+def request(branch, sha):
     if not release.SHA.fullmatch(sha):
         sys.exit("NIGHTLY_SHA must be a full commit SHA")
     if branch_head(branch) != sha:
         print(f"{sha} is no longer the head of {branch}; its successor requests the nightly")
         return
-    upstream = release.integrated(sha)
     if supersede(sha):
         print(f"A nightly build of {sha} is already queued or running")
         return
-    published = release.release_list(release.FORK).get(f"fork-nightly-{sha}")
-    if published and not published["draft"]:
-        print(f"fork-nightly-{sha} is already published")
+    if release.nightly_published(sha, release.release_list(release.FORK)):
+        print(f"A nightly or runtime patch for {sha} is already published")
         return
+    upstream = release.integrated(sha)
+    if branch_head(branch) == sha:
+        subprocess.run(["gh", "workflow", "run", RELEASE_WORKFLOW, "--repo", release.FORK, "--ref", branch,
+                        "-f", f"sync_sha={sha}", "-f", f"upstream_sha={upstream}"], check=True)
+
+
+def ready_for_full_build(branch, sha, quiet):
+    if branch_head(branch) != sha:
+        return False
     activities = api(f"activity?ref=refs/heads/{branch}&per_page=10")
     deadline = quiet_deadline(activities, sha, datetime.now(timezone.utc), quiet)
     remaining = (deadline - datetime.now(timezone.utc)).total_seconds()
     if remaining > 0:
         print(f"Waiting until {deadline.isoformat()} for further pushes to {branch}")
         time.sleep(remaining)
-    if branch_head(branch) != sha:
-        print(f"{branch} moved during the quiet period; its new head requests the nightly")
-        return
-    subprocess.run(["gh", "workflow", "run", RELEASE_WORKFLOW, "--repo", release.FORK, "--ref", branch,
-                    "-f", f"sync_sha={sha}", "-f", f"upstream_sha={upstream}"], check=True)
+    return branch_head(branch) == sha and not release.nightly_published(sha, release.release_list(release.FORK))
 
 
 if __name__ == "__main__":
     if os.environ["GITHUB_REPOSITORY"].lower() != release.FORK.lower():
         sys.exit("Fork nightlies run only in the fork")
-    main()
+    branch, sha = os.environ["DEFAULT_BRANCH"], os.environ["NIGHTLY_SHA"]
+    if sys.argv[1:] == ["quiet"]:
+        quiet = timedelta(minutes=int(os.environ["NIGHTLY_QUIET_MINUTES"]))
+        if ready_for_full_build(branch, sha, quiet):
+            with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
+                print("build=true", file=stream)
+    else:
+        request(branch, sha)

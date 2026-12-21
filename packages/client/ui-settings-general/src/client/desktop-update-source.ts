@@ -1,6 +1,6 @@
 /** Client-owned observation of the optional Desktop preload. */
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { DesktopUpdateBridge, DesktopUpdateView } from '../types.ts'
+import type { DesktopRuntimePolicy, DesktopUpdateBridge, DesktopUpdateView } from '../types.ts'
 
 /** Owns one preload subscription across both sidebar locations. */
 export class DesktopUpdateSource {
@@ -25,6 +25,22 @@ export class DesktopUpdateSource {
       if (this.live && !this.received) this.store.set({ ...this.store.getSnapshot(), presentation })
     }, () => {
       if (this.live && !this.received) this.store.set({ ...this.store.getSnapshot(), failed: true })
+    })
+  }
+
+  /**
+   * 保存期间禁用两个开关，勾选状态只取自桌面壳推送的策略。
+   * @param policy - 用户选择的下载与应用方式。
+   */
+  setRuntimePolicy(policy: DesktopRuntimePolicy): void {
+    const state = this.store.getSnapshot()
+    if (!this.live || this.bridge?.setRuntimePolicy === undefined || state.runtimeSave === 'saving'
+      || state.presentation?.runtimePolicy === undefined || state.presentation.runtimePolicy === policy) return
+    this.store.set({ ...state, runtimeSave: 'saving' })
+    void this.bridge.setRuntimePolicy(policy).then(() => {
+      if (this.live) this.store.set({ ...this.store.getSnapshot(), runtimeSave: 'saved' })
+    }, () => {
+      if (this.live) this.store.set({ ...this.store.getSnapshot(), runtimeSave: 'failed' })
     })
   }
 

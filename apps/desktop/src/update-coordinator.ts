@@ -1,11 +1,11 @@
-/** User-authorized downloads and separate installation of one version-bound Desktop release. */
+/** 桌面更新按版本暂存，只有兼容的运行时补丁允许在空闲时自动应用。 */
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import electronUpdater, { type AppUpdater, type ProgressInfo, type UpdateInfo, type UpdateCheckResult } from 'electron-updater'
 import { gt, valid } from 'semver'
-import type { DesktopUpdateState } from './ipc.ts'
+import type { DesktopRuntimePolicy, DesktopUpdateState } from './ipc.ts'
 import { DesktopUpdateHttpExecutor } from './updates/electron-updater/http-executor.ts'
 import { installDesktopUpdateProvider } from './updates/electron-updater/provider.ts'
 import { DesktopUpdatePreparationError, downloadFailureDetails } from './update-error.ts'
@@ -22,6 +22,11 @@ export type DesktopUpdateMode = 'installer' | 'runtime'
 
 /** Runtime-only update path that replaces the dsh runtime of a compatible shell without reinstalling. */
 export interface DesktopRuntimeUpdatePath {
+  /** 仅支持独立补丁的发行渠道提供自动化策略。 */
+  readonly automation?: {
+    policy(): DesktopRuntimePolicy
+    busy(): Promise<boolean>
+  }
   /**
    * Read the runtime offer of a checked release for the installed version.
    * @param info - Feed release returned by the updater check.
@@ -59,7 +64,9 @@ export class DesktopUpdateCoordinator {
   private installOperation: Promise<DesktopUpdateState> | undefined
   private runtimeOffer: DesktopRuntimeOffer | undefined
   private runtimePrepared: string | undefined
+  private installerVersion: string | undefined
   private runtimeAbort: AbortController | undefined
+  private idleRetry: ReturnType<typeof setTimeout> | undefined
 
   private readonly onProgress = (progress: ProgressInfo): void => {
     if (this.downloadGeneration !== this.generation || this.downloadOperation === undefined || this.downloaded) return
@@ -94,7 +101,7 @@ export class DesktopUpdateCoordinator {
    */
   constructor(
     private readonly publish: (state: DesktopUpdateState) => DesktopUpdateState,
-    private readonly beforeRestart: (mode: DesktopUpdateMode) => Promise<boolean>,
+    private readonly beforeRestart: (mode: DesktopUpdateMode, authorization?: 'automatic') => Promise<boolean>,
     private readonly updater: AppUpdater = autoUpdater,
     private readonly enabled: () => boolean = () => app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml')),
     private readonly currentVersion: () => string = () => app.getVersion(),
@@ -182,6 +189,7 @@ export class DesktopUpdateCoordinator {
       if (channel === this.channel && this.configurationError === undefined) return 'unchanged' as const
       await persist()
       this.generation++
+      clearTimeout(this.idleRetry)
       this.cancellation?.cancel()
       this.runtimeAbort?.abort()
       await Promise.allSettled([this.checkOperation, this.downloadOperation])
@@ -207,7 +215,7 @@ export class DesktopUpdateCoordinator {
   }
 
   /**
-   * Check metadata without downloading, joining any current check.
+   * 合并并发检查。定时检查只允许按当前策略下载兼容补丁。
    * @param manual - Whether a failed check must remain visible in the status indicator.
    * @returns The check result, including a silent automatic failure when applicable.
    */
@@ -215,31 +223,79 @@ export class DesktopUpdateCoordinator {
     this.assertLive()
     if (this.configurationError !== undefined || this.switching > 0
       || this.downloadOperation !== undefined || this.installOperation !== undefined || this.downloaded) return this.current
-    if (!manual && this.current.phase === 'error' && this.current.failedOperation === 'download') return this.current
+    if (!manual && this.current.phase === 'error' && this.current.failedOperation === 'download' && !this.runtimeOffer) return this.current
     const generation = this.generation
     this.checkOperation ??= Promise.resolve().then(() => this.doCheck())
       .finally(() => { this.checkOperation = undefined })
     const result = await this.checkOperation
     if (generation !== this.generation) return this.current
     if (manual && result.phase === 'error') this.setState(result)
+    if (!manual && result.runtime === 'available') return this.resumeRuntime()
     return result
+  }
+
+  /**
+   * 根据最新偏好继续处理兼容补丁。定时检查、偏好变化和忙碌重试共用一次操作。
+   * @returns 最新的更新状态。
+   */
+  async resumeRuntime(): Promise<DesktopUpdateState> {
+    const automation = this.runtime?.automation
+    if (!automation || this.disposed || this.configurationError !== undefined || this.switching > 0
+      || this.installOperation !== undefined || this.downloadOperation !== undefined) return this.current
+    const revision = this.generation
+    const version = this.candidate
+    if (version === undefined) return this.current
+    if (this.current.runtime === 'available' && automation.policy() !== 'manual') {
+      await this.download(version, revision, 'automatic')
+    }
+    if (!this.canActivate(version, revision)) return this.current
+    if (automation.policy() !== 'automatic') {
+      clearTimeout(this.idleRetry)
+      if (this.current.runtime === 'waiting') this.setState({ phase: 'ready', runtime: 'ready', version })
+      return this.current
+    }
+    const target = this.current
+    let busy: boolean
+    try { busy = await automation.busy() } catch (error) {
+      console.warn('desktop runtime update: could not inspect activity', error)
+      busy = true
+    }
+    if (target !== this.current || !this.canActivate(version, revision) || automation.policy() !== 'automatic') return this.current
+    if (busy) return this.waitForIdle(version)
+    return this.install(version, revision, 'automatic')
+  }
+
+  private canActivate(version: string, revision: number): boolean {
+    return !this.disposed && revision === this.generation && this.switching === 0 && this.installOperation === undefined
+      && this.current.phase === 'ready' && this.runtimePrepared === version
+  }
+
+  private waitForIdle(version: string): DesktopUpdateState {
+    clearTimeout(this.idleRetry)
+    this.idleRetry = setTimeout(() => {
+      void this.resumeRuntime().catch((error: unknown) => { console.error(error) })
+    }, 10_000)
+    return this.current.runtime === 'waiting' ? this.current : this.setState({ phase: 'ready', runtime: 'waiting', version })
   }
 
   /**
    * @param version - Version shown in the user's download confirmation.
    * @param revision - Revision captured by the download confirmation; omitted uses the current target.
+   * @param authorization - 自动下载只能沿用本次检查确认的补丁与当前策略。
    * @returns Download readiness or failure, without authorizing installation.
    */
-  async download(version: string, revision = this.generation): Promise<DesktopUpdateState> {
+  async download(version: string, revision = this.generation, authorization?: 'automatic'): Promise<DesktopUpdateState> {
     this.assertLive()
     if (revision !== this.generation || this.configurationError !== undefined || this.switching > 0) return this.current
     if (this.downloaded || this.installOperation !== undefined) return this.current
     const generation = this.generation
     this.downloadGeneration = generation
     this.downloadOperation ??= Promise.resolve().then(async () => {
-      await this.checkOperation
+      const checked = await this.checkOperation
       if (generation !== this.generation) return this.current
       this.assertLive()
+      if (authorization === 'automatic' && (checked?.phase === 'error' || this.switching > 0 || this.runtimeOffer?.version !== version
+        || !this.runtime?.automation || this.runtime.automation.policy() === 'manual')) return this.current
       if (this.candidate === undefined) throw new Error('desktop update: no checked update is available')
       if (version !== this.candidate) throw new Error('desktop update: download confirmation is stale')
       this.setState({ phase: 'downloading', version, percent: 0 })
@@ -259,28 +315,38 @@ export class DesktopUpdateCoordinator {
         if (generation !== this.generation || this.disposed) return this.current
         this.release = { kind: 'checked', version }
         this.downloadResult?.(false, error instanceof DesktopUpdatePreparationError ? error.kind : 'download_failed')
-        return this.setState(this.failure(error, 'download'))
+        return this.setState(this.failure(error, 'download', authorization))
       }
     }).finally(() => { this.downloadOperation = undefined })
     return this.downloadOperation
   }
 
   /**
-   * Install a prepared target after a separate user confirmation.
+   * 仅兼容补丁允许空闲自动安装，其他更新始终需要用户确认。
+   * @param authorization - 自动模式还须在锁定任务后重新核实空闲状态。
    * @param version - Exact version displayed in the confirmation, never a renderer-selected URL.
    * @param revision - Revision captured when the confirmation began; omitted uses the current target.
    * @returns Installation handoff or a recoverable preparation error.
    */
-  async install(version: string, revision = this.generation): Promise<DesktopUpdateState> {
+  async install(version: string, revision = this.generation, authorization?: 'automatic'): Promise<DesktopUpdateState> {
     this.assertLive()
     if (revision !== this.generation) return this.current
+    if (authorization === 'automatic' && (this.runtimePrepared !== version || this.runtime?.automation?.policy() !== 'automatic')) return this.current
     if (this.configurationError !== undefined || this.switching > 0) throw new Error('desktop update: channel selection is not ready')
     if (!this.downloaded || this.downloadOperation !== undefined || version !== this.candidate) throw new Error('desktop update: confirmed target is not ready')
+    const waiting = this.current.runtime === 'waiting'
+    clearTimeout(this.idleRetry)
     this.installOperation ??= Promise.resolve().then(async () => {
       this.setState({ phase: 'installing', version })
       try {
         const mode: DesktopUpdateMode = this.runtimePrepared === version ? 'runtime' : 'installer'
-        if (!await this.beforeRestart(mode)) return this.setState({ phase: 'ready', version })
+        const approved = authorization === 'automatic' ? await this.beforeRestart(mode, authorization) : await this.beforeRestart(mode)
+        if (!approved) {
+          if ((waiting || authorization === 'automatic') && !this.disposed && this.runtime?.automation?.policy() === 'automatic') {
+            return this.waitForIdle(version)
+          }
+          return this.setState({ phase: 'ready', version })
+        }
         this.assertLive()
         if (mode === 'runtime') {
           await (this.runtime as DesktopRuntimeUpdatePath).apply(version)
@@ -294,7 +360,7 @@ export class DesktopUpdateCoordinator {
         return this.current
       } catch (error) {
         if (this.current.phase === 'error' && this.current.failedOperation === 'install') return this.current
-        return this.setState(this.failure(error, 'install'))
+        return this.setState(this.failure(error, 'install', authorization))
       }
     }).finally(() => { this.installOperation = undefined })
     return this.installOperation
@@ -303,6 +369,8 @@ export class DesktopUpdateCoordinator {
   /** Remove owned listeners and prevent pending library operations from publishing into closed UI. */
   dispose(): void {
     this.disposed = true
+    clearTimeout(this.idleRetry)
+    this.runtimeAbort?.abort()
     this.updater.off('download-progress', this.onProgress)
     this.updater.off('update-downloaded', this.onDownloaded)
     // Pending updater promises can still emit EventEmitter errors during shutdown.
@@ -328,6 +396,8 @@ export class DesktopUpdateCoordinator {
       }, abort.signal)
     } catch (error) {
       if (abort.signal.aborted || generation !== this.generation || this.disposed) return 'stale'
+      // 独立补丁与安装包版本不同，自动下载也不能替用户授权整包下载。
+      if (this.runtime.automation !== undefined || offer.version !== this.installerVersion) throw error
       // The platform installer remains a complete update, so a failed runtime download falls back to it.
       console.warn('desktop update: runtime update failed; downloading the installer instead', error)
       this.runtimeOffer = undefined
@@ -351,6 +421,10 @@ export class DesktopUpdateCoordinator {
   }
 
   private setState(state: DesktopUpdateState): DesktopUpdateState {
+    if (this.runtime?.automation && this.runtimeOffer && state.runtime === undefined) {
+      if (state.phase === 'available' || state.phase === 'ready') state = { ...state, runtime: state.phase }
+      if (state.phase === 'downloading' || state.phase === 'verifying') state = { ...state, runtime: 'downloading' }
+    }
     if (!this.disposed) {
       this.current = state
       this.publish(state)
@@ -358,8 +432,9 @@ export class DesktopUpdateCoordinator {
     return state
   }
 
-  private failure(error: unknown, failedOperation: 'check' | 'download' | 'install'): DesktopUpdateState {
+  private failure(error: unknown, failedOperation: 'check' | 'download' | 'install', authorization?: 'automatic'): DesktopUpdateState {
     return { phase: 'error', ...this.target(), failedOperation,
+      ...authorization === 'automatic' ? { backgroundFailure: true } : {},
       message: error instanceof Error ? error.message : String(error),
       ...(failedOperation === 'download' ? downloadFailureDetails(error) : {}),
       ...(error instanceof DesktopUpdatePreparationError ? {
@@ -393,11 +468,15 @@ export class DesktopUpdateCoordinator {
       this.cancellation = result.cancellationToken
       const version = result.updateInfo.version
       if (valid(version) === null) throw new Error('desktop update: feed version is invalid')
-      this.release = result.isUpdateAvailable && gt(version, this.currentVersion())
-        ? { kind: 'checked', version } : { kind: 'none' }
+      const installer = result.isUpdateAvailable && gt(version, this.currentVersion())
+      const offer = this.readRuntimeOffer(result.updateInfo)
+      this.installerVersion = installer ? version : undefined
+      this.runtimeOffer = offer && gt(offer.version, this.currentVersion())
+        && (gt(offer.version, version) || (installer && offer.version === version)) ? offer : undefined
+      const candidate = this.runtimeOffer?.version ?? this.installerVersion
+      this.release = candidate === undefined ? { kind: 'none' } : { kind: 'checked', version: candidate }
       this.runtimePrepared = undefined
-      this.runtimeOffer = this.candidate === undefined ? undefined : this.readRuntimeOffer(result.updateInfo)
-      return this.setState(this.candidate === undefined ? { phase: 'idle' } : { phase: 'available', version })
+      return this.setState(candidate === undefined ? { phase: 'idle' } : { phase: 'available', version: candidate })
     } catch (error) {
       if (generation !== this.generation || this.disposed) return this.current
       return this.failure(error, 'check')

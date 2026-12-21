@@ -4,6 +4,7 @@ import base64
 from contextlib import chdir
 from fnmatch import fnmatchcase
 import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 import shutil
@@ -204,6 +205,8 @@ class ReleaseTests(unittest.TestCase):
             pack = directory / runtime_pack.pack_name(target)
             pack.write_bytes(b"pack " + target.encode())
             index = {"schemaVersion": 1, "version": version, "shellKey": (keys or {}).get(target, SHELL_KEY),
+                     "target": {"platform": {"mac-arm64": "darwin", "win-x64": "win32", "linux-x64": "linux"}[target],
+                                "arch": target.split("-")[1]},
                      "pack": {"name": pack.name, "bytes": pack.stat().st_size,
                               "sha512": base64.b64encode(hashlib.sha512(pack.read_bytes()).digest()).decode()}}
             (directory / runtime_pack.index_name(target)).write_text(json.dumps(index))
@@ -332,8 +335,124 @@ class ReleaseTests(unittest.TestCase):
               patch.object(release, "gh_release", side_effect=download)):
             release.feeds()
         runtime_history.assert_called_once()
-        update_files.assert_called_once_with(manifest, [manifest])
+        update_files.assert_called_once_with(manifest, [manifest], None)
         self.assertEqual(calls, [("download", tag)])
+
+    def prepare_patch(self):
+        rows = release.history("HEAD")
+        captured = [(self.next, self.new_master), (self.tip, self.new_master)]
+        item = self.select(sync=self.tip, upstream=self.new_master)[0]
+        old = self.select(sync=self.next, upstream=self.new_master)[0]
+        directory, signed, digests = self.package_downloads()
+        self.write_runtime(directory, old["version"])
+        base = release.assemble_distribution(old, directory, signed, digests)
+        shutil.rmtree(directory)
+        directory.mkdir()
+        self.write_runtime(directory, item["version"])
+        patch_tag = f"fork-runtime-{self.tip}"
+        draft, gh, api = self.mock_draft({**item, "tag": patch_tag}, "")
+        releases = release.release_list.return_value
+        releases[base["tag"]] = {"draft": False, "published_at": "2026-12-01",
+                                  "assets": [*base["assets"], {"name": "fork-release.json"}]}
+        upload = gh.side_effect
+
+        def exchange(command, tag, *args):
+            if command == "download" and tag == base["tag"]:
+                return json.dumps(base)
+            return upload(command, tag, *args)
+
+        gh.side_effect = exchange
+        self.enterContext(patch.object(release, "fork_history", return_value=(rows, captured, {})))
+        self.enterContext(patch.object(release, "history", return_value=rows))
+        self.enterContext(patch.object(release, "current_head", return_value=True))
+        return item, base, draft, api
+
+    def test_patch_only_publishes_three_runtime_pairs_and_reconciliation_keeps_installer_metadata(self):
+        item, base, draft, api = self.prepare_patch()
+        self.assertFalse(release.publish_runtime(item))
+        self.assertIn("draft=false", api.call_args.args)
+        manifest = json.loads(Path("fork-dist/fork-release.json").read_text())
+        self.assertEqual(manifest["tag"], f"fork-runtime-{self.tip}")
+        self.assertEqual({a["name"] for a in draft["assets"]},
+                         release.runtime_assets() | {"SHA256SUMS", "fork-release.json"})
+        draft.update(draft=False, published_at="2026-12-02")
+        self.assertFalse(release.publish_runtime(item))
+        api.assert_called_once()
+        self.assertFalse(release.unpublished([item], {manifest["tag"]: self.tip}, release.release_list.return_value))
+
+        published = release.release_list.return_value
+        published[release.FEED] = {"draft": False, "assets": []}
+        uploaded = {}
+        manifests = {base["tag"]: base, manifest["tag"]: manifest}
+
+        def reconcile(command, tag, *args):
+            if command == "download":
+                return json.dumps(manifests[tag])
+            self.assertEqual((command, tag), ("upload", release.FEED))
+            for path in map(Path, args[:-1]):
+                uploaded[path.name] = path.read_bytes()
+
+        release.gh_release.side_effect = reconcile
+        with patch.object(release, "urlopen") as urlopen:
+            urlopen.side_effect = lambda url, timeout: BytesIO(uploaded[url.split("/")[-1]])
+            release.feeds()
+        files = {name: json.loads(data) for name, data in uploaded.items()}
+        for target, _, suffix in release.FEED_PAYLOADS:
+            offer = files["nightly" + suffix + ".yml"].pop("runtimePatch")
+            index, = (a for a in manifest["assets"] if a["name"] == runtime_pack.index_name(target))
+            self.assertEqual(offer, {"version": item["version"], "url": index["url"], "size": index["size"],
+                                     "sha512": index["sha512"], "compatibleFrom": [base["version"]]})
+        self.assertEqual(files, release.update_files(base))
+        stable = {**base, "channel": "stable"}
+        self.assertEqual(release.update_files(stable, (), manifest), release.update_files(stable))
+
+    def test_any_changed_shell_or_missing_base_routes_to_full_without_publishing(self):
+        item, base, _, api = self.prepare_patch()
+        for target in release.DESKTOP:
+            with self.subTest(target=target):
+                self.write_runtime(Path("fork-dist"), item["version"], {target: "9" * 64})
+                self.assertTrue(release.publish_runtime(item))
+        self.write_runtime(Path("fork-dist"), item["version"])
+        base["runtime"] = {}
+        self.assertTrue(release.publish_runtime(item))
+        release.release_list.return_value[base["tag"]]["draft"] = True
+        self.assertTrue(release.publish_runtime(item))
+        api.assert_not_called()
+
+    def test_old_base_without_a_manifest_or_an_installer_needs_a_full_release(self):
+        item, base, _, api = self.prepare_patch()
+        published = release.release_list.return_value[base["tag"]]
+        assets = published["assets"]
+        for missing in ("fork-release.json", release.APPIMAGE):
+            with self.subTest(missing=missing):
+                published["assets"] = [a for a in assets if a["name"] != missing]
+                self.assertTrue(release.publish_runtime(item))
+        api.assert_not_called()
+
+    def test_first_build_rejects_corrupt_runtime_files_before_the_full_release(self):
+        item, base, _, api = self.prepare_patch()
+        del release.release_list.return_value[base["tag"]]
+        (Path("fork-dist") / runtime_pack.pack_name("linux-x64")).write_bytes(b"wrong")
+        with self.assertRaisesRegex(ValueError, "runtime pack"):
+            release.publish_runtime(item)
+        api.assert_not_called()
+
+    def test_corrupt_patch_aborts_and_head_change_during_upload_leaves_a_private_draft(self):
+        item, _, draft, api = self.prepare_patch()
+        (Path("fork-dist") / runtime_pack.pack_name("linux-x64")).write_bytes(b"wrong")
+        with self.assertRaisesRegex(ValueError, "runtime pack"):
+            release.publish_runtime(item)
+        self.write_runtime(Path("fork-dist"), item["version"])
+        release.current_head.side_effect = lambda commit: not draft["assets"]
+        self.assertFalse(release.publish_runtime(item))
+        self.assertTrue(draft["assets"])
+        api.assert_not_called()
+
+    def test_newer_full_nightly_supersedes_earlier_patches_and_side_branches(self):
+        latest = f"fork-nightly-{self.next}"
+        patch_tag = f"fork-runtime-{self.tip}"
+        available = {latest, patch_tag, f"fork-runtime-{self.rc}", f"fork-runtime-{self.repair}"}
+        self.assertEqual(release.nightly_line(release.history("HEAD"), available), (latest, [patch_tag]))
 
     def test_rejects_incomplete_packages(self):
         directory, signed_dir, digests = self.package_downloads()

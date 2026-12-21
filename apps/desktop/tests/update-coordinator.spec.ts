@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AppUpdater } from 'electron-updater'
 import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
 import { parseDesktopRelease } from '../src/release.ts'
-import type { DesktopUpdateState } from '../src/ipc.ts'
+import type { DesktopRuntimePolicy, DesktopUpdateState } from '../src/ipc.ts'
+import type { DesktopRuntimeUpdatePath } from '../src/update-coordinator.ts'
 import { DesktopUpdatePreparationError } from '../src/update-error.ts'
 import { zh } from '../src/locale.ts'
 
@@ -465,10 +466,13 @@ it('does not diagnose a filesystem cause from error wording alone', async () => 
 })
 
 describe('desktop runtime-only updates', () => {
-  function runtimeFixture(prepare: () => Promise<void>) {
+  function runtimeFixture(prepare: () => Promise<void>, automation?: DesktopRuntimeUpdatePath['automation'], version = '1.1.0-rc.2') {
     const f = fixture()
     const runtime = {
-      offer: vi.fn(() => ({ version: '1.1.0-rc.2', index: { url: 'https://updates.example.com/index.json', bytes: 1, sha512: 'x' } })),
+      ...automation === undefined ? {} : { automation },
+      offer: vi.fn<DesktopRuntimeUpdatePath['offer']>(() => ({
+        version, index: { url: 'https://updates.example.com/index.json', bytes: 1, sha512: 'x' },
+      })),
       prepare: vi.fn(async (_offer: unknown, onProgress: (percent: number) => void) => { onProgress(40); await prepare() }),
       apply: vi.fn(async () => {}),
     }
@@ -479,6 +483,96 @@ describe('desktop runtime-only updates', () => {
     coordinators.push(coordinator)
     return { ...f, coordinator, runtime }
   }
+
+  it('stages a newer patch on an unchanged installer and waits for idle before applying it once', async () => {
+    vi.useFakeTimers()
+    try {
+      const busy = vi.fn<() => Promise<boolean>>().mockResolvedValueOnce(true).mockResolvedValue(false)
+      const f = runtimeFixture(async () => {}, { policy: () => 'automatic', busy }, '1.1.0-rc.3')
+      f.checkForUpdates.mockResolvedValue({ isUpdateAvailable: false, updateInfo: { version: '1.1.0-alpha.1' } })
+      await Promise.all([f.coordinator.check(), f.coordinator.check()])
+      expect(f.coordinator.state).toMatchObject({ phase: 'ready', runtime: 'waiting', version: '1.1.0-rc.3' })
+      expect(f.runtime.prepare).toHaveBeenCalledOnce()
+      expect(f.beforeRestart).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(f.beforeRestart).toHaveBeenCalledWith('runtime', 'automatic')
+      expect(f.runtime.apply).toHaveBeenCalledOnce()
+      expect(f.downloadUpdate).not.toHaveBeenCalled()
+      expect(f.quitAndInstall).not.toHaveBeenCalled()
+      expect(f.coordinator.state.phase).toBe('idle')
+    } finally { vi.useRealTimers() }
+  })
+
+  it('stays manual until download is enabled, then leaves activation to an explicit confirmation', async () => {
+    let policy: DesktopRuntimePolicy = 'manual'
+    const f = runtimeFixture(async () => {}, { policy: () => policy, busy: async () => false })
+    expect(await f.coordinator.check()).toMatchObject({ phase: 'available', runtime: 'available' })
+    expect(f.runtime.prepare).not.toHaveBeenCalled()
+    policy = 'download'
+    await f.coordinator.resumeRuntime()
+    expect(f.coordinator.state).toMatchObject({ phase: 'ready', runtime: 'ready' })
+    expect(f.beforeRestart).not.toHaveBeenCalled()
+    f.beforeRestart.mockResolvedValueOnce(false)
+    await f.coordinator.install('1.1.0-rc.2')
+    expect(f.runtime.apply).not.toHaveBeenCalled()
+    await f.coordinator.install('1.1.0-rc.2')
+    expect(f.runtime.apply).toHaveBeenCalledOnce()
+  })
+
+  it.each(['manual', 'installer'] as const)('rechecks automatic download authorization when a pending check selects %s', async (choice) => {
+    let policy: DesktopRuntimePolicy = 'manual'
+    const f = runtimeFixture(async () => {}, { policy: () => policy, busy: async () => false })
+    await f.coordinator.check()
+    const requested = Promise.withResolvers<undefined>()
+    const next = Promise.withResolvers<Awaited<ReturnType<typeof f.checkForUpdates>>>()
+    f.checkForUpdates.mockImplementationOnce(() => { requested.resolve(undefined); return next.promise })
+    const checking = f.coordinator.check()
+    await requested.promise
+    policy = 'download'
+    const saving = f.coordinator.resumeRuntime()
+    if (choice === 'manual') policy = 'manual'
+    else f.runtime.offer.mockReturnValueOnce(undefined)
+    next.resolve({ isUpdateAvailable: true, updateInfo: { version: '1.1.0-rc.2' } })
+    await Promise.all([saving, checking])
+    expect(f.runtime.prepare).not.toHaveBeenCalled()
+    expect(f.downloadUpdate).not.toHaveBeenCalled()
+  })
+
+  it('does not download a platform installer after an automatic patch failure', async () => {
+    const f = runtimeFixture(async () => { throw new Error('offline') }, { policy: () => 'automatic', busy: async () => false })
+    expect(await f.coordinator.check()).toMatchObject({ phase: 'error', failedOperation: 'download', backgroundFailure: true })
+    expect(f.downloadUpdate).not.toHaveBeenCalled()
+    expect(f.beforeRestart).not.toHaveBeenCalled()
+    f.runtime.prepare.mockResolvedValueOnce(undefined)
+    expect(await f.coordinator.check()).toEqual({ phase: 'idle' })
+    expect(f.runtime.apply).toHaveBeenCalledOnce()
+  })
+
+  it('retains a staged patch when work starts at the lock, and a click requires confirmation', async () => {
+    const f = runtimeFixture(async () => {}, { policy: () => 'automatic', busy: async () => false })
+    f.beforeRestart.mockResolvedValueOnce(false)
+    expect(await f.coordinator.check()).toMatchObject({ phase: 'ready', runtime: 'waiting' })
+    expect(f.runtime.apply).not.toHaveBeenCalled()
+    await f.coordinator.install('1.1.0-rc.2')
+    expect(f.beforeRestart).toHaveBeenLastCalledWith('runtime')
+    expect(f.runtime.apply).toHaveBeenCalledOnce()
+  })
+
+  it('rechecks the policy after staging and ignores an old pending check after a channel change', async () => {
+    let policy: DesktopRuntimePolicy = 'automatic'
+    const gate = Promise.withResolvers<boolean>()
+    const f = runtimeFixture(async () => { policy = 'download' }, { policy: () => policy, busy: () => gate.promise })
+    await f.coordinator.check()
+    expect(f.coordinator.state.runtime).toBe('ready')
+    policy = 'automatic'
+    const pending = f.coordinator.resumeRuntime()
+    f.checkForUpdates.mockResolvedValue({ isUpdateAvailable: false, updateInfo: { version: '1.1.0-rc.2' } })
+    await f.coordinator.switchChannel('stable', async () => {})
+    gate.resolve(false)
+    await pending
+    expect(f.runtime.apply).not.toHaveBeenCalled()
+    expect(f.coordinator.state.phase).toBe('idle')
+  })
 
   it('applies a staged runtime after confirmation without handing off to the installer', async () => {
     const f = runtimeFixture(async () => {})
