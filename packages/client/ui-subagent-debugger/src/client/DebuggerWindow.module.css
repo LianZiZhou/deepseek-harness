@@ -8,14 +8,18 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.iconButton:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
+@media (hover: hover) {
+  .iconButton:hover:not(:disabled),
+  .row:hover:not(.rowSelected),
+  .editor :global(.cm-panel.cm-search button:hover) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
 .iconButton:focus-visible,
 .row:focus-visible,
 .launcher:focus-visible {
-  outline: 2px solid var(--dsw-focus-ring-color);
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
 }
 
@@ -27,6 +31,8 @@
 }
 
 .list {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   margin: 0;
   padding: 4px 0;
   overflow-y: auto;
@@ -47,12 +53,7 @@
   cursor: pointer;
 }
 
-.row:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.rowSelected,
-.rowSelected:hover {
+.rowSelected {
   background: var(--dsw-alias-interactive-bg-active);
 }
 
@@ -273,7 +274,7 @@
 }
 
 .editor:focus-within {
-  outline: 2px solid var(--dsw-focus-ring-color);
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -1px;
 }
 
@@ -374,10 +375,6 @@
   cursor: pointer;
 }
 
-.editor :global(.cm-panel.cm-search button:hover) {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
 .editor :global(.cm-panel.cm-search button[name='close']) {
   position: absolute;
   top: 6px;
@@ -387,7 +384,7 @@
 }
 
 .editor :global(.cm-search) :is(input, button):focus-visible {
-  outline: 1px solid var(--dsw-focus-ring-color);
+  outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -1px;
 }
 
@@ -424,8 +421,9 @@
   bottom: 20px;
   z-index: 900;
   padding: 8px 14px;
-  border: 0.5px solid var(--dsw-alias-border-l3);
+  border: 0;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-bg-layer-2);
   box-shadow: var(--dsw-elevation-panel);
   color: var(--dsw-alias-label-primary);
@@ -434,6 +432,6 @@
 }
 
 .launcherPending {
-  border-color: var(--dsw-alias-state-warn-primary);
+  --dsw-elevation-stroke-color: var(--dsw-alias-state-warn-primary);
   color: var(--dsw-alias-state-warn-primary);
 }

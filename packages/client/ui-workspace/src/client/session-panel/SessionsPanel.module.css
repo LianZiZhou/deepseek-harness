@@ -74,7 +74,7 @@
 }
 
 .iconButton:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
 
 @media (hover: hover) {
@@ -111,7 +111,7 @@
 }
 
 .search:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
 
 @media (pointer: coarse) {
@@ -121,6 +121,8 @@
 }
 
 .selectionBar {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -153,10 +155,9 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
-.dangerFill:not(:disabled),
-.dangerFill:not(:disabled):hover {
-  background: var(--dsw-alias-state-error-primary);
-  color: var(--dsw-alias-label-primary-foreground);
+.dangerFill:not(:disabled) {
+  --dsw-alias-button-primary-fill: var(--dsw-alias-state-error-primary);
+  --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary);
 }
 
 .count {
@@ -235,7 +236,7 @@ label.rowButton {
 
 .rowButton:focus-visible,
 .rowButton:has(.rowCheck:focus-visible) {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
 
 @media (hover: hover) {
