@@ -23,9 +23,9 @@ import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DirectoryFlowOwnerProps, WorkspaceBrowserProps } from '../contract/slots.ts'
-import type { ArchivedFilter, GroupNode, SessionNode, SessionOrderBy, SessionRowState } from '../tree.ts'
+import type { ArchivedFilter, GroupNode, HeaderSignal, SessionNode, SessionOrderBy, SessionRowState } from '../tree.ts'
 import {
-  currentRowSessionId, deriveFlat, deriveGroups, deriveSearchResults, orderByRecency, sessionSearchIndex, owningGroupKey,
+  currentRowSessionId, deriveFlat, deriveGroups, deriveSearchResults, headerSignals, orderByRecency, sessionSearchIndex, owningGroupKey,
   owningParentFolder, pinCurrentBlank, reconcileManualOrder, sessionMemberIds, UNGROUPED_KEY, workspaceSearchIndex,
 } from '../tree.ts'
 import { ProjectRowItem, SearchResultItem, SessionNodeItem, WorkspaceSearchResultItem } from './Rows.tsx'
@@ -577,6 +577,18 @@ function SessionTree({
     }
     return children
   }, [groups, parents])
+  const workspaceSignals = useMemo(() => {
+    const signals = new Map<string, Set<HeaderSignal>>()
+    for (const group of groups) {
+      if (!group.signals) continue
+      for (let key: string | undefined = group.key; key !== undefined; key = parents.get(key)) {
+        const combined = signals.get(key) ?? new Set<HeaderSignal>()
+        for (const signal of group.signals) combined.add(signal)
+        signals.set(key, combined)
+      }
+    }
+    return signals
+  }, [groups, parents])
   const listedRootGroups = childrenByParent.get(undefined) ?? []
   const currentRootKey = useMemo(() => {
     let root = currentGroup
@@ -589,6 +601,10 @@ function SessionTree({
     const memberSessionIds = record.sessionIds.filter(id => groupedSessions.get(id) === record.id)
     const sessionIds = orderBy === 'updated' ? orderByRecency(memberSessionIds, list.byId) : memberSessionIds
     const sessions = deriveFlat(list, sessionIds, rowState, statuses)
+    const signals = headerSignals(sessions)
+    for (const member of members) {
+      for (const signal of workspaceSignals.get(member.key) ?? []) signals.add(signal)
+    }
     // The archived-only view lists archives, so a group without archived members contributes no header.
     if (rowState.archivedFilter === 'only' && members.length === 0 && sessions.length === 0) return []
     return [{
@@ -598,12 +614,13 @@ function SessionTree({
       expanded: groupExpansion[key] ?? true,
       containsCurrent: currentGroup === key || members.some(member => member.key === currentRootKey),
       memberCount: members.length + sessions.length,
+      signals,
       members,
       sessions,
       sessionIds,
     }]
   }), [currentGroup, currentRootKey, groupExpansion, groupedSessions, grouping, list, listedRootGroups, orderBy, rowState,
-    statuses, workspaceGroupOf])
+    statuses, workspaceGroupOf, workspaceSignals])
   const groupedRootKeys = new Set(containers.flatMap(container => container.members.map(member => member.key)))
   const rootGroups = listedRootGroups.filter(group => !groupedRootKeys.has(group.key))
   const [dropGroupKey, setDropGroupKey] = useState<string | null>(null)
@@ -778,6 +795,7 @@ function SessionTree({
         <GroupProjectRow
           newShortcut={shortcuts.find(row => row.id === 'session.new')}
           group={group}
+          signals={workspaceSignals.get(group.key)}
           renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu} useContextMenuOpener={useContextMenuOpener}
           useWorkspaceAccess={useWorkspaceAccess}
           containsCurrentDescendant={currentAncestors.has(group.key)}

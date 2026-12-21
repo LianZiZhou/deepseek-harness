@@ -8,6 +8,8 @@ import clsx from 'clsx'
 import { Button, IconLayersOutlineRegular, IconTriangleRightFillRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceBrowserProps } from '../contract/slots.ts'
 import type { DelegationLink, WorkspaceGroupId, WorkspaceGroupView } from '../grouping.ts'
+import type { HeaderSignal } from '../tree.ts'
+import { HeaderStatus } from './Rows.tsx'
 import css from './Rows.module.css'
 
 /** Facts of one rendered group header. */
@@ -21,6 +23,7 @@ export interface GroupHeaderNode {
   readonly containsCurrent: boolean
   /** Number of member Workspaces and Sessions the header counts. */
   readonly memberCount: number
+  readonly signals?: ReadonlySet<HeaderSignal>
 }
 
 type DelegationMenuProps = {
@@ -142,6 +145,7 @@ export function GroupHeaderRow({
       <span className={css.projectText}>
         <span className={css.title}>{group.title}</span>
       </span>
+      <HeaderStatus signals={group.signals} t={t} />
       {delegations.length > 0 && <DelegationMenu delegations={delegations} onOpen={onOpen} t={t} />}
       <span className={css.groupCount} aria-label={t('workspaceGroup.members.aria', { n: group.memberCount })}>
         {group.memberCount}
