@@ -650,10 +650,9 @@
 }
 
 /* A deletion that also trashes Sessions takes the filled danger treatment. */
-.dangerAction:not(:disabled),
-.dangerAction:not(:disabled):hover {
-  background: var(--dsw-alias-state-error-primary);
-  color: var(--dsw-alias-label-primary-foreground);
+.dangerAction:not(:disabled) {
+  --dsw-alias-button-primary-fill: var(--dsw-alias-state-error-primary);
+  --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary);
 }
 
 .deleteStatus {

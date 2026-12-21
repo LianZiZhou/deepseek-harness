@@ -71,8 +71,10 @@
   cursor: pointer;
 }
 
-.expand:hover {
-  background-color: var(--dsw-alias-interactive-bg-hover);
+@media (hover: hover) {
+  .expand:hover {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
 .arrow {
