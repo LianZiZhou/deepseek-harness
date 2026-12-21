@@ -202,6 +202,37 @@ it('localizes fullscreen timeout guidance and preserves the retry action', async
 })
 
 
+it('keeps patch downloads quiet unless manual and offers a native confirmation while waiting', async () => {
+  const f = fixture()
+  try {
+    await f.emit({ phase: 'available', runtimePolicy: 'manual', runtime: 'available' })
+    fireEvent.click(screen.getByRole('button', { name: '下载补丁' }))
+    expect(f.open).toHaveBeenCalledOnce()
+    await f.emit({ phase: 'downloading', runtimePolicy: 'manual', runtime: 'downloading', percent: 17 })
+    expect(screen.getByRole('button', { name: '17%' })).toBeTruthy()
+    await f.emit({ phase: 'downloading', runtimePolicy: 'download', runtime: 'downloading', percent: 17 })
+    expect(screen.queryByRole('button')).toBeNull()
+    await f.emit({ phase: 'verifying', runtimePolicy: 'automatic', runtime: 'downloading' })
+    expect(screen.queryByRole('button')).toBeNull()
+    await f.emit({ phase: 'ready', runtimePolicy: 'download', runtime: 'ready' })
+    fireEvent.click(screen.getByRole('button', { name: '立即应用' }))
+    expect(f.open).toHaveBeenCalledTimes(2)
+    await f.emit({ phase: 'ready', runtimePolicy: 'automatic', runtime: 'waiting', version: '1.2.3-rc.1' })
+    const pending = screen.getByRole('button', { name: '待更新' })
+    fireEvent.focus(pending)
+    const detail = (await screen.findByRole('tooltip')).textContent
+    expect(pending.getAttribute('aria-description')).toBe(detail)
+    expect(detail).toMatchInlineSnapshot(`
+      "待更新：1.2.3-rc.1
+      正在等待当前 Agent、任务或终端结束。点击可确认是否立即更新。"
+    `)
+    fireEvent.click(pending)
+    expect(f.open).toHaveBeenCalledTimes(3)
+    f.view.rerender(<f.Indicator dictionary={en} />)
+    expect(screen.getByRole('button', { name: 'Update pending' }).getAttribute('aria-description')).toContain('agent, task, or terminal')
+  } finally { f.view.unmount(); f.status.resolve({ phase: 'idle' }) }
+})
+
 it('keeps a configuration error actionable while download progress continues', async () => {
   const f = fixture()
   await f.emit({ phase: 'idle', configurationError: 'format' })

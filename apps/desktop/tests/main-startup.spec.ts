@@ -1,5 +1,6 @@
 import { parsePluginOperationRecord } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
 import type { DesktopHostProcessOptions } from '../src/host-process.ts'
+import type { DesktopRuntimeUpdatePath } from '../src/update-coordinator.ts'
 import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -55,7 +56,8 @@ const harness = await vi.hoisted(async () => {
   const hosts: FakeHost[] = []
   const handlers = new Map<string, InvokeHandler>()
   let pluginsEnabled = false
-  let prepareUpdate: (() => Promise<boolean>) | undefined
+  type PrepareUpdate = (mode?: 'runtime' | 'installer', authorization?: 'automatic') => Promise<boolean>
+  let prepareUpdate: PrepareUpdate | undefined
   let publishUpdate: ((state: DesktopUpdateState) => DesktopUpdateState) | undefined
   let feedStateOnSwitch: {
     readonly configVersion: string
@@ -260,7 +262,7 @@ const harness = await vi.hoisted(async () => {
     get updateState() { return updateState },
     set updateState(value: DesktopUpdateState) { updateState = value },
     get prepareUpdate() { return prepareUpdate! },
-    set prepareUpdate(value: () => Promise<boolean>) { prepareUpdate = value },
+    set prepareUpdate(value: PrepareUpdate) { prepareUpdate = value },
     get publishUpdate() { return publishUpdate! },
     set publishUpdate(value: (state: DesktopUpdateState) => DesktopUpdateState) { publishUpdate = value },
     get feedStateOnSwitch() { return feedStateOnSwitch },
@@ -283,6 +285,8 @@ const harness = await vi.hoisted(async () => {
     get dialogShown() { return dialogShown }, get quitCompleted() { return quitCompleted },
     get policyBlocked() { return policyBlocked },
     packageChannel: undefined as string | undefined,
+    fork: false,
+    runtime: undefined as DesktopRuntimeUpdatePath | undefined,
     get embeddedPolicy() { return embeddedPolicy },
     set embeddedPolicy(value: unknown) { embeddedPolicy = value },
     nextNavigation() { navigated = deferred(); return navigated.promise },
@@ -318,6 +322,7 @@ const harness = await vi.hoisted(async () => {
       navigated = deferred(); dialogShown = deferred(); quitCompleted = deferred()
       policyBlocked = deferred()
       harness.packageChannel = undefined
+      harness.fork = false
       embeddedPolicy = undefined
       fileDrag.install.mockReset()
       fileDrag.dispose.mockReset().mockResolvedValue(undefined)
@@ -372,6 +377,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return { ...original, readFile: vi.fn((path: Parameters<typeof original.readFile>[0], encoding?: 'utf8') => {
     if (path === join('desktop-test-app', 'package.json')) {
       return Promise.resolve(JSON.stringify({ dshDesktopAppId: 'com.deepseek.dsh', dshMandatoryUpdatePolicy: harness.embeddedPolicy,
+        dshDesktopAutoUpdateEnv: harness.fork ? 'fork' : undefined,
         dshDesktopUpdateChannel: harness.packageChannel }))
     }
     return encoding === undefined ? original.readFile(path) : original.readFile(path, encoding)
@@ -413,16 +419,18 @@ vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class
     readonly unlocked: boolean
     readonly bundledDshVersion?: string
   }) | undefined
-  constructor(publish: (state: DesktopUpdateState) => DesktopUpdateState, beforeRestart: () => Promise<boolean>,
+  constructor(publish: (state: DesktopUpdateState) => DesktopUpdateState,
+    beforeRestart: (mode: 'runtime' | 'installer', authorization?: 'automatic') => Promise<boolean>,
     _updater: unknown, _enabled: unknown, _version: unknown, _downloadResult: unknown, channel: 'nightly' | 'stable' | 'develop',
     _discard?: unknown, feedState?: () => {
       readonly configVersion: string
       readonly unlocked: boolean
       readonly bundledDshVersion?: string
-    }) {
+    }, runtime?: DesktopRuntimeUpdatePath) {
+    harness.runtime = runtime
     this.selectedChannel = channel
     this.feedState = feedState
-    harness.prepareUpdate = beforeRestart
+    harness.prepareUpdate = (mode = 'installer', authorization) => beforeRestart(mode, authorization)
     harness.publishUpdate = publish
   }
   async switchChannel(channel: 'nightly' | 'stable' | 'develop', persist: () => Promise<void>) {
@@ -441,6 +449,7 @@ vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class
   }
   get state() { return harness.updateState }
   readonly check = harness.updateCheck
+  readonly resumeRuntime = vi.fn(async () => this.state)
   readonly download = harness.updateDownload
   readonly install = harness.updateInstall
   readonly dispose = vi.fn()
@@ -2737,6 +2746,87 @@ describe('desktop main startup', () => {
     move('/tmp/retry.AppImage')
     await vi.advanceTimersByTimeAsync(0)
     expect(process.env.APPIMAGE).toBe('/tmp/retry.AppImage')
+  })
+
+  it('publishes only saved fork runtime policies and rejects unknown values and unowned senders', async () => {
+    harness.fork = true
+    await readyForUpdate()
+    expect(await invoke(DESKTOP_IPC.updatesStatus, 'app')).toMatchObject({ runtimePolicy: 'automatic' })
+    expect(() => invoke(DESKTOP_IPC.updatesRuntimePolicySet, 'shell', 'manual')).toThrow('unowned renderer')
+    expect(() => invoke(DESKTOP_IPC.updatesRuntimePolicySet, 'app', 'disabled')).toThrow('unsupported runtime policy')
+    await Promise.all([
+      invoke(DESKTOP_IPC.updatesRuntimePolicySet, 'app', 'manual'),
+      invoke(DESKTOP_IPC.updatesRuntimePolicySet, 'app', 'download'),
+    ])
+    expect(await invoke(DESKTOP_IPC.updatesStatus, 'app')).toMatchObject({ runtimePolicy: 'download' })
+    const path = join(harness.app.getPath('userData'), 'desktop', 'settings.json')
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ updates: { runtimePolicy: 'download' } })
+  })
+
+  it('defers an automatic runtime switch if activity begins during admission, without interrupting the Host', async () => {
+    harness.fork = true
+    const host = await readyForUpdate()
+    host.updateTasks.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    await expect(harness.prepareUpdate('runtime', 'automatic')).resolves.toBe(false)
+    expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['unlock']])
+    expect(host.stop).not.toHaveBeenCalled()
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('switches an idle runtime without a confirmation or an application restart', async () => {
+    harness.fork = true
+    const host = await readyForUpdate()
+    const preparing = harness.prepareUpdate('runtime', 'automatic')
+    await host.stopping.promise
+    expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock']])
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    host.exited.resolve()
+    await expect(preparing).resolves.toBe(true)
+  })
+
+  it('recovers the previous Host if both confirming and restoring the runtime record fail', async () => {
+    harness.fork = true
+    const { DesktopRuntimeUpdates } = await import('../src/runtime-update.ts')
+    const host = await readyForUpdate()
+    const version = '1.2.4'
+    vi.spyOn(DesktopRuntimeUpdates.prototype, 'prepare').mockResolvedValue({ version, root: 'patch-runtime' })
+    const restore = vi.fn(async () => { throw new Error('restore failed') })
+    vi.spyOn(DesktopRuntimeUpdates.prototype, 'activate').mockResolvedValue(restore)
+    vi.spyOn(DesktopRuntimeUpdates.prototype, 'confirm').mockRejectedValue(new Error('commit failed'))
+    const runtime = harness.runtime!
+    await runtime.prepare({ version, index: { url: 'https://updates.example.com/patch', bytes: 1, sha512: 'test' } },
+      () => {}, new AbortController().signal)
+    const preparing = harness.prepareUpdate('runtime', 'automatic')
+    await host.stopping.promise
+    host.exited.resolve()
+    await expect(preparing).resolves.toBe(true)
+    const starting = harness.nextHostStart()
+    const activated = expect(runtime.apply(version)).rejects.toThrow('commit failed')
+    await starting
+    const replacement = harness.hosts[1]!
+    expect(replacement.runtime).toBe('patch-runtime')
+    replacement.ready.resolve()
+    await replacement.stopping.promise
+    replacement.exited.resolve()
+    await activated
+    expect(restore).toHaveBeenCalledOnce()
+    const recovering = harness.nextHostStart()
+    harness.publishUpdate({ phase: 'error', version, failedOperation: 'install', message: 'commit failed', backgroundFailure: true })
+    await recovering
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(harness.hosts[2]!.runtime).toBe(host.runtime)
+    harness.hosts[2]!.ready.resolve()
+  })
+
+  it('warns before manually interrupting busy agents, tasks and terminals for a runtime patch', async () => {
+    const host = await readyForUpdate()
+    host.updateTasks.mockResolvedValue(true)
+    harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 1 })
+    await expect(harness.prepareUpdate('runtime')).resolves.toBe(false)
+    const prompt = harness.dialog.showMessageBox.mock.calls[0]![0] as MessageBoxOptions
+    expect(prompt.detail).toContain(en.updateRuntimeActiveWarning)
+    expect(prompt).toMatchObject({ buttons: [en.applyRuntimeUpdate, en.updateLater], cancelId: 1 })
+    expect(host.stop).not.toHaveBeenCalled()
   })
 
   it('does not lock or stop tasks when restart confirmation is dismissed', async () => {

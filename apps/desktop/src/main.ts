@@ -4,7 +4,7 @@ import { installFileActions } from './file-actions.ts'
 import { configurationFailure, channelSaveFailure, configurationMessage } from './update-configuration.ts'
 import type { DesktopChannelState, DesktopChannelChangeResult, DesktopUpdateChannel } from '@deepseek-ai/dsh-client-ui-settings-general/types'
 import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update-settings.ts'
-import { isDesktopUpdateChannel } from './settings-file.ts'
+import { isDesktopRuntimePolicy, isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { access, readFile, writeFile } from 'node:fs/promises'
@@ -38,7 +38,7 @@ import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import { DesktopBackendController } from './backend-controller.ts'
-import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
+import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopRuntimePolicy, type DesktopUpdateState } from './ipc.ts'
 import { readDeviceInfo } from './device-info.ts'
 import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
 import type { DesktopMessages } from './locale.ts'
@@ -488,7 +488,9 @@ async function main(): Promise<void> {
   let appImagePathLocked = false
   canMoveImage = () => !quitting && !shellInstallerOwnsQuit && !appImagePathLocked
   let channelState: DesktopChannelState | undefined
+  let runtimePolicy: DesktopRuntimePolicy | undefined
   const updatePresentation = (state: DesktopUpdateState) => ({ ...presentDesktopUpdate(state),
+    ...(runtimePolicy === undefined ? {} : { runtimePolicy }),
     ...(channelState?.error === undefined ? {} : { configurationError: channelState.error }) })
   const systemLanguages = app.getPreferredSystemLanguages()
   let locale = windowsLanguage === undefined
@@ -718,7 +720,7 @@ async function main(): Promise<void> {
         shellInstallerOwnsQuit = false
         updateStoppedHost = false
       }
-      void showUpdateFailure(state).catch((error: unknown) => { console.error(error) })
+      if (!state.backgroundFailure) void showUpdateFailure(state).catch((error: unknown) => { console.error(error) })
     }
     return state
   }
@@ -771,18 +773,18 @@ async function main(): Promise<void> {
     try {
       await resumeAfterUpdateStop()
       if (backend.host === undefined) throw new Error('desktop runtime update: the updated Host did not start')
+      await runtimeUpdates.confirm()
     } catch (error) {
       await backend.stop().catch((stopError: unknown) => { console.error('desktop runtime update: Host stop failed', stopError) })
       resources.dsh = previousRoot
       cachedBundledDshVersion = undefined
-      await restore()
-      // Update failure recovery then starts the previous runtime's Host.
+      // 即使磁盘空间不足，仍需从内存中的旧路径恢复 Host。
       updateStoppedHost = true
+      await restore().catch((restoreError: unknown) => { console.error('desktop runtime update: cannot restore active record', restoreError) })
       throw error
     } finally {
       applyingRuntime = false
     }
-    await runtimeUpdates.confirm()
     stagedRuntimes.delete(version)
     installedVersion = version
   }
@@ -819,12 +821,17 @@ async function main(): Promise<void> {
     && 'dshDesktopAutoUpdateEnv' in manifest && manifest.dshDesktopAutoUpdateEnv === 'fork'
   const availableChannels: readonly DesktopUpdateChannel[] | undefined = forkUpdates ? ['stable', 'nightly'] : undefined
   const defaultChannel: DesktopUpdateChannel = forkUpdates
-    ? (typeof manifest === 'object' && manifest !== null
-      && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'nightly' ? 'nightly' : 'stable')
+    ? ('dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'nightly' ? 'nightly' : 'stable')
     : (typeof manifest === 'object' && manifest !== null
       && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable')
   const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), defaultChannel, availableChannels)
   const initialChannel = await channelSettings.load()
+  if (forkUpdates && runtimeUpdates !== undefined) {
+    runtimePolicy = await channelSettings.loadRuntimePolicy().catch((error: unknown) => {
+      console.error('desktop runtime update: cannot load policy, automatic updates paused', error)
+      return 'manual' as const
+    })
+  }
   let configVersion: DesktopUpdateConfigVersion = initialChannel.kind === 'ready' ? initialChannel.configVersion : '0'
   channelState = {
     channel: initialChannel.kind === 'ready' ? initialChannel.channel : null,
@@ -836,40 +843,53 @@ async function main(): Promise<void> {
   const updateChannel = initialChannel.kind === 'ready' ? initialChannel.channel : 'stable'
   const readBundledDshVersion = (): string =>
     cachedBundledDshVersion ??= app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : app.getVersion()
+  let policyWrites = 0
+  const mayApplyRuntime = () => runtimePolicy === 'automatic' && policyWrites === 0 && !quitting && !shuttingDown
+    && !sessionEnding && !isMandatory() && !recovery.active && enteredWorkspace && !updateDialog.isOpen
+    && promptOperation === undefined && ordinaryDialogs.size === 0 && backend.state.phase === 'ready'
   const updates = new DesktopUpdateCoordinator(
     publishUpdate,
-    async (mode: DesktopUpdateMode) => {
+    async (mode: DesktopUpdateMode, authorization?: 'automatic') => {
       await commandManager.idle()
       await workspaceRecovery
       await startup?.catch(() => undefined)
       const host = backend.host
       if (host === undefined) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
       const active = await host.updateTasks('inspect')
-      const parent = currentDialogWindow()
-      if (parent === undefined || !await prepareDesktopUpdateWindow(parent, locale.messages.updateFullscreenTimeout)) return false
-      const ready = desktopUpdateReadyConfirmation(locale.messages, updates.state.version ?? '', process.platform, mode)
-      const confirmation: Electron.MessageBoxOptions = {
-        type: active ? 'warning' : 'info', title: locale.messages.updateTitle,
-        message: active ? locale.messages.updateActiveTasks : ready.message,
-        detail: active ? locale.messages.updateActiveTasksDetail : ready.detail,
-        buttons: active ? [locale.messages.updateStopTasks, locale.messages.updateLater]
-          : [mode === 'runtime' ? locale.messages.applyRuntimeUpdate : locale.messages.installAndRestart],
-        defaultId: 1, cancelId: 1,
-      }
-      if (isMandatory()) {
-        if (!await mandatoryUI?.confirm(updates.state.version ?? '', active)) return false
+      if (authorization === 'automatic') {
+        if (mode !== 'runtime' || active || !mayApplyRuntime()) return false
       } else {
-        const result = await updateDialog.show(parent, confirmation)
-        if (result.response !== 0 || isMandatory()) return false
+        const parent = currentDialogWindow()
+        if (parent === undefined || !await prepareDesktopUpdateWindow(parent, locale.messages.updateFullscreenTimeout)) return false
+        const messages = locale.messages
+        const ready = desktopUpdateReadyConfirmation(messages, updates.state.version ?? '', process.platform, mode, active)
+        const runtime = mode === 'runtime'
+        const confirmation: Electron.MessageBoxOptions = {
+          type: active ? 'warning' : 'info', title: messages.updateTitle,
+          message: active && !runtime ? messages.updateActiveTasks : ready.message,
+          detail: active && !runtime ? messages.updateActiveTasksDetail : ready.detail,
+          buttons: runtime ? [messages.applyRuntimeUpdate, messages.updateLater]
+            : active ? [messages.updateStopTasks, messages.updateLater] : [messages.installAndRestart],
+          defaultId: 1, cancelId: 1,
+        }
+        if (isMandatory()) {
+          if (!await mandatoryUI?.confirm(updates.state.version ?? '', active)) return false
+        } else {
+          const result = await updateDialog.show(parent, confirmation)
+          if (result.response !== 0 || isMandatory()) return false
+        }
+        await track('desktop_upgrade_install_restart_click', {})
       }
-      // The update lock rejects new HTTP requests, including analytics intake.
-      await track('desktop_upgrade_install_restart_click', {})
       if (backend.host !== host) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
       // Freeze new moves only after confirmation and drain moves accepted while the dialog was open.
       appImagePathLocked = true
       try {
         if (launchIdentity) await appImageWork
         const stillActive = await host.updateTasks('lock')
+        if (authorization === 'automatic' && (stillActive || !mayApplyRuntime() || backend.host !== host)) {
+          await host.updateTasks('unlock')
+          return false
+        }
         if (stillActive && !active) throw new DesktopUpdatePreparationError('tasks-changed', locale.messages.updateTasksChanged)
         mandatoryUI?.preparingRestart(stillActive)
         // The embedded Platform document holds credentials issued by the Host that is about to stop.
@@ -903,8 +923,13 @@ async function main(): Promise<void> {
     undefined,
     () => ({ configVersion, unlocked: channelState?.unlocked ?? false, bundledDshVersion: readBundledDshVersion() }),
     runtimeUpdates === undefined ? undefined : {
-      offer: info => parseDesktopRuntimeOffer(info, installedVersion),
+      offer: info => parseDesktopRuntimeOffer(info, app.getVersion()),
+      ...forkUpdates ? { automation: {
+        policy: () => policyWrites > 0 || isMandatory() ? 'manual' : runtimePolicy ?? 'manual',
+        busy: async () => !mayApplyRuntime() || (await backend.host?.updateTasks('inspect')) !== false,
+      } } : {},
       prepare: async (offer, onProgress, signal) => {
+        stagedRuntimes.clear()
         stagedRuntimes.set(offer.version, await runtimeUpdates.prepare(offer, resources.dsh, onProgress, signal))
       },
       apply: applyRuntimeUpdate,
@@ -929,6 +954,7 @@ async function main(): Promise<void> {
     updateJournal?.action('download-requested')
     const state = await updates.download(version, revision)
     if (state.phase !== 'ready' || quitting) return state
+    if (state.runtime === 'ready' && !isMandatory() && runtimePolicy !== 'automatic') return state
     // Only a completed user-driven download opens this prompt; cancelling installation does not reopen it.
     // A confirmation on a hidden window would go unseen, so it waits for the next show; the mandatory
     // flow keeps its own taskbar and Dock attention instead.
@@ -1056,6 +1082,30 @@ async function main(): Promise<void> {
     windowsLanguage = locale.id
     refreshApplicationMenu()
   })
+  let policyTail = Promise.resolve()
+  ipcMain.handle(DESKTOP_IPC.updatesRuntimePolicySet, (event, policy: unknown) => {
+    assertProductSender(event)
+    if (runtimePolicy === undefined || !isDesktopRuntimePolicy(policy)) throw new Error('desktop update: unsupported runtime policy')
+    policyWrites++
+    const operation = policyTail.then(async () => {
+      try {
+        await channelSettings.saveRuntimePolicy(policy)
+        runtimePolicy = policy
+        configVersion = '1'
+      } catch (error) {
+        if (channelSaveFailure(error) === 'uncertain') runtimePolicy = 'manual'
+        throw error
+      } finally {
+        policyWrites--
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send(DESKTOP_IPC.updatesPresentation, updatePresentation(updates.state))
+        }
+        if (policyWrites === 0) void updates.resumeRuntime().catch((error: unknown) => { console.error(error) })
+      }
+    })
+    policyTail = operation.catch(() => { /* 由发起保存的设置页报告错误，后续选择仍可重试。 */ })
+    return operation
+  })
   ipcMain.handle(DESKTOP_IPC.updatesChannelGet, (event) => {
     assertProductSender(event)
     return channelState
@@ -1093,6 +1143,7 @@ async function main(): Promise<void> {
         }
       })
       if (kind === 'applied') void mandatoryPolicy?.check('channel-change', true).catch((error: unknown) => { console.error(error) })
+      if (kind === 'applied' && runtimePolicy !== undefined) void updates.resumeRuntime().catch((error: unknown) => { console.error(error) })
       return {
         kind,
         state: publishChannel({

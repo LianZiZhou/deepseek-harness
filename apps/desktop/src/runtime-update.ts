@@ -12,7 +12,7 @@ import { chmod, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { valid } from 'semver'
+import { gt, valid } from 'semver'
 import { DESKTOP_RUNTIME_FILE, readDesktopRuntime, runtimePath, verifyDesktopRuntime, type DesktopRuntimeFile } from './runtime-tree.ts'
 
 /** Runtime update advertised by a feed release for the installed version. */
@@ -66,24 +66,35 @@ function sha256(body: Uint8Array): string {
 }
 
 /**
- * Read the runtime offer of a checked feed release for one installed version.
- * @param info - Parsed feed YAML (`UpdateInfo`), whose `runtime` field is untrusted JSON.
- * @param installedVersion - Effective installed version: the active runtime's version or the shell's.
+ * 优先选择独立补丁。安装包版本不随补丁变化，连续更新仍按同一个壳判断兼容性。
+ * @param info - 已解析的更新源，补丁字段仍需校验。
+ * @param shellVersion - 已安装的 Electron 应用版本。
  * @param feedUrl - Feed file URL that relative index URLs resolve against.
  * @returns The offer when the release lists the installed version as runtime-compatible, otherwise undefined.
  */
-export function parseDesktopRuntimeOffer(info: unknown, installedVersion: string, feedUrl?: string): DesktopRuntimeOffer | undefined {
-  if (!record(info) || typeof info.version !== 'string' || valid(info.version) === null || !record(info.runtime)) return undefined
-  const { url, size, sha512, compatibleFrom } = info.runtime
+export function parseDesktopRuntimeOffer(info: unknown, shellVersion: string, feedUrl?: string): DesktopRuntimeOffer | undefined {
+  if (!record(info) || typeof info.version !== 'string' || valid(info.version) === null) return undefined
+  const patch = info.runtimePatch
+  if (record(patch) && typeof patch.version === 'string' && valid(patch.version) !== null && gt(patch.version, info.version)) {
+    const offer = readOffer(patch, patch.version, shellVersion, feedUrl)
+    if (offer !== undefined) return offer
+  }
+  return record(info.runtime) ? readOffer(info.runtime, info.version, shellVersion, feedUrl) : undefined
+}
+
+function readOffer(
+  entry: Record<string, unknown>, version: string, shellVersion: string, feedUrl?: string,
+): DesktopRuntimeOffer | undefined {
+  const { url, size, sha512, compatibleFrom } = entry
   if (typeof url !== 'string' || typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0
     || typeof sha512 !== 'string' || !SHA512.test(sha512)
     || !Array.isArray(compatibleFrom) || !compatibleFrom.every(entry => typeof entry === 'string')) {
     throw new Error('desktop runtime update: invalid runtime offer in the update feed')
   }
-  if (!compatibleFrom.includes(installedVersion)) return undefined
+  if (!compatibleFrom.includes(shellVersion)) return undefined
   const resolved = new URL(url, feedUrl)
   if (resolved.protocol !== 'https:' && resolved.protocol !== 'http:') throw new Error('desktop runtime update: unsupported index URL')
-  return { version: info.version, index: { url: resolved.href, bytes: size, sha512 } }
+  return { version, index: { url: resolved.href, bytes: size, sha512 } }
 }
 
 function parseIndex(body: Uint8Array, offer: DesktopRuntimeOffer, target: { platform: string; arch: string }): RuntimeIndex {

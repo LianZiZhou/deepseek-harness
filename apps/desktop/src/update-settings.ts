@@ -1,6 +1,7 @@
-/** Channel-specific unlock, default, and failure policy over the shared shell settings document. */
+/** 桌面更新通道与运行时更新策略独立读取，共用设置文件和保存失败处理。 */
 import { appendFileSync } from 'node:fs'
-import { DESKTOP_SETTINGS_VERSION, DesktopSettingsFile, DesktopSettingsFileError } from './settings-file.ts'
+import type { DesktopRuntimePolicy } from './ipc.ts'
+import { DESKTOP_SETTINGS_VERSION, DesktopSettingsFile, DesktopSettingsFileError, type DesktopUpdatePreferences } from './settings-file.ts'
 import type { DesktopUpdateChannel } from './update-channel.ts'
 
 /** Config generation reported on feed metadata requests; 0 denotes missing, unmigrated, or suspended settings. */
@@ -35,6 +36,26 @@ export class DesktopUpdateSettings {
     this.path = this.file.path
   }
 
+  /**
+   * @returns 文件或策略字段缺失时返回 automatic；读取失败或策略无效时拒绝，调用方须暂停自动更新。
+   */
+  async loadRuntimePolicy(): Promise<DesktopRuntimePolicy> {
+    const result = await this.file.read()
+    if (result.kind === 'error') throw result.error
+    if (result.kind === 'missing' || result.fields.runtimePolicy.kind === 'absent') return 'automatic'
+    const policy = result.fields.runtimePolicy
+    if (policy.kind === 'invalid') throw policy.error
+    return policy.value
+  }
+
+  /**
+   * @param policy - 已验证的运行时更新策略，可覆盖损坏的策略字段。
+   * @returns 确认写入后完成；文件损坏或无法确认写入时拒绝。
+   */
+  async saveRuntimePolicy(policy: DesktopRuntimePolicy): Promise<void> {
+    await this.saveUpdates({ runtimePolicy: policy })
+  }
+
   /** @returns Effective startup channel and unlock state, or an error requiring suspension; never creates a missing file. */
   async load(): Promise<DesktopUpdateSettingsResult> {
     const nightlyPublic = this.availableChannels?.includes('nightly') === true
@@ -63,7 +84,11 @@ export class DesktopUpdateSettings {
    * Uncertain writes reject without retry; diagnostics are appended to settings.json.save.jsonl.
    */
   async save(channel: DesktopUpdateChannel, unlocked: boolean): Promise<void> {
-    try { await this.file.saveUpdates({ channel, channelUnlocked: unlocked }) } catch (error) {
+    await this.saveUpdates({ channel, channelUnlocked: unlocked })
+  }
+
+  private async saveUpdates(updates: Partial<DesktopUpdatePreferences>): Promise<void> {
+    try { await this.file.saveUpdates(updates) } catch (error) {
       if (!(error instanceof DesktopSettingsFileError) || error.problem.kind !== 'write') throw error
       const entry = {
         time: new Date().toISOString(),

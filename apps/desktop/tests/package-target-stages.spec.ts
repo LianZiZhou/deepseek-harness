@@ -251,6 +251,14 @@ it.each(['preflight:windows-signing', 'run build:official', 'run build:native --
   expect(writeFileSync).not.toHaveBeenCalled()
 })
 
+it.each([false, true])('links reproducible shell addons only for unsigned fork Windows packages with dir=%s', async (directory) => {
+  const { run } = supervisor()
+  const flags = ['win-x64', '--unsigned', '--official-branding', ...(directory ? ['--dir'] : [])]
+  await packageTarget(parseDesktopPackageInvocation(flags, 'win32', 'x64'), { DSH_DESKTOP_AUTO_UPDATE_ENV: 'fork' }, run)
+  const linked = run.run.mock.calls.filter(call => call[3].env.LINK === '/Brepro').map(call => call[0])
+  expect(linked).toEqual(['run build:native --arch x64'])
+})
+
 it.each(['--unsigned', '--prepare-only'])('keeps %s hardware-free and creates no release record', async (mode) => {
   const { run, stages } = supervisor()
   await packageTarget(parseDesktopPackageInvocation(['win-x64', mode], 'win32', 'x64'), environment, run)

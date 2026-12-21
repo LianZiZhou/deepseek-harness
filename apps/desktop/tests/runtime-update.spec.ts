@@ -85,6 +85,15 @@ describe('runtime update offers', () => {
     expect(parseDesktopRuntimeOffer({ version: '1.0.1' }, '1.0.0')).toBeUndefined()
   })
 
+  it('uses the shell version for successive patches without advertising a newer installer', () => {
+    const runtimePatch = { ...info.runtime, version: '1.0.3', url: 'https://updates.example.com/3.json' }
+    const feed = { version: '1.0.0', runtimePatch }
+    expect(parseDesktopRuntimeOffer(feed, '1.0.0')?.version).toBe('1.0.3')
+    expect(parseDesktopRuntimeOffer(feed, '0.9.0')).toBeUndefined()
+    expect(parseDesktopRuntimeOffer({ ...feed, version: '1.0.4' }, '1.0.0')).toBeUndefined()
+    expect(() => parseDesktopRuntimeOffer({ ...feed, runtimePatch: { ...runtimePatch, size: -1 } }, '1.0.0')).toThrow(/invalid runtime offer/u)
+  })
+
   it('rejects malformed runtime offers', () => {
     expect(() => parseDesktopRuntimeOffer({ ...info, runtime: { ...info.runtime, size: -1 } }, '1.0.0')).toThrow(/invalid runtime offer/u)
     expect(() => parseDesktopRuntimeOffer({ ...info, runtime: { ...info.runtime, url: 'file:///etc/passwd' } }, '1.0.0'))

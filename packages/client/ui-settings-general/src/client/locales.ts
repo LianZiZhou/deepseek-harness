@@ -2,6 +2,16 @@
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
+  'desktop.runtime.autoDownload': '自动下载热更新补丁',
+  'desktop.runtime.downloadHint': '发现补丁后在后台下载。关闭后可手动下载。',
+  'desktop.runtime.autoApply': '自动更新热更新补丁',
+  'desktop.runtime.applyHint': '需开启自动下载。空闲时自动应用补丁并重新加载工作区，无需重启应用。',
+  'desktop.runtime.saveFailed': '未能保存热更新设置，请重试。',
+  'desktop.runtime.patch': '热更新补丁',
+  'desktop.runtime.download': '下载补丁',
+  'desktop.runtime.apply': '立即应用',
+  'desktop.runtime.waiting': '待更新',
+  'desktop.runtime.waitingHint': '正在等待当前 Agent、任务或终端结束。点击可确认是否立即更新。',
   'desktop.channel.title': '更新渠道',
   'desktop.channel.description': '正式版适合日常使用；开发版可提前体验新功能，但可能不稳定。',
   'desktop.channel.stable': '正式版',
@@ -85,6 +95,16 @@ export type SettingsKey = keyof typeof zh
 
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
+  'desktop.runtime.autoDownload': 'Download hot patches automatically',
+  'desktop.runtime.downloadHint': 'Download patches in the background as they become available. Turn off to download manually.',
+  'desktop.runtime.autoApply': 'Apply hot patches automatically',
+  'desktop.runtime.applyHint': 'Requires automatic downloads. When idle, apply patches and reload the workspace without restarting the app.',
+  'desktop.runtime.saveFailed': 'Could not save patch settings. Try again.',
+  'desktop.runtime.patch': 'Hot patch',
+  'desktop.runtime.download': 'Download patch',
+  'desktop.runtime.apply': 'Apply now',
+  'desktop.runtime.waiting': 'Update pending',
+  'desktop.runtime.waitingHint': 'Waiting for the current agent, task, or terminal to finish. Select to confirm whether to update now.',
   'desktop.channel.title': 'Update channel',
   'desktop.channel.description': 'Stable is suitable for everyday use. Development offers early access to new features but may be unstable.',
   'desktop.channel.stable': 'Stable',
@@ -165,6 +185,16 @@ export const en = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  'desktop.runtime.autoDownload': '修正パッチを自動ダウンロード',
+  'desktop.runtime.downloadHint': '新しいパッチをバックグラウンドでダウンロードします。オフにすると手動でダウンロードできます。',
+  'desktop.runtime.autoApply': '修正パッチを自動適用',
+  'desktop.runtime.applyHint': '自動ダウンロードが必要です。アイドル時にパッチを適用し、アプリを再起動せずにワークスペースを再読み込みします。',
+  'desktop.runtime.saveFailed': 'パッチ設定を保存できませんでした。もう一度お試しください。',
+  'desktop.runtime.patch': '修正パッチ',
+  'desktop.runtime.download': 'パッチを取得',
+  'desktop.runtime.apply': '今すぐ適用',
+  'desktop.runtime.waiting': '更新待ち',
+  'desktop.runtime.waitingHint': '実行中のエージェント、タスク、またはターミナルの終了を待っています。選択すると、今すぐ更新するか確認できます。',
   'desktop.channel.title': '更新チャンネル',
   'desktop.channel.description': '安定版は日常的な使用に適しています。開発版では新機能をいち早く試せますが、不安定な場合があります。',
   'desktop.channel.stable': '安定版',
@@ -245,6 +275,16 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  'desktop.runtime.autoDownload': 'Descargar parches automáticamente',
+  'desktop.runtime.downloadHint': 'Descarga los parches en segundo plano cuando estén disponibles. Desactiva esta opción para descargarlos manualmente.',
+  'desktop.runtime.autoApply': 'Aplicar parches automáticamente',
+  'desktop.runtime.applyHint': 'Requiere descargas automáticas. Aplica los parches y recarga el espacio de trabajo cuando no hay actividad, sin reiniciar la aplicación.',
+  'desktop.runtime.saveFailed': 'No se pudieron guardar los ajustes de los parches. Inténtalo de nuevo.',
+  'desktop.runtime.patch': 'Parche',
+  'desktop.runtime.download': 'Descargar parche',
+  'desktop.runtime.apply': 'Aplicar ahora',
+  'desktop.runtime.waiting': 'Actualización pendiente',
+  'desktop.runtime.waitingHint': 'Esperando a que termine el agente, la tarea o el terminal en curso. Selecciona para confirmar si quieres actualizar ahora.',
   'desktop.channel.title': 'Canal de actualizaciones',
   'desktop.channel.description': 'Estable es adecuado para el uso diario. Desarrollo permite probar nuevas funciones antes, pero puede ser inestable.',
   'desktop.channel.stable': 'Estable',
@@ -325,6 +365,16 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  'desktop.runtime.autoDownload': 'Télécharger les correctifs automatiquement',
+  'desktop.runtime.downloadHint': 'Télécharger les correctifs en arrière-plan dès leur disponibilité. Désactivez cette option pour les télécharger manuellement.',
+  'desktop.runtime.autoApply': 'Appliquer les correctifs automatiquement',
+  'desktop.runtime.applyHint': 'Nécessite le téléchargement automatique. En l’absence d’activité, appliquer les correctifs et recharger l’espace de travail sans redémarrer l’application.',
+  'desktop.runtime.saveFailed': 'Impossible d’enregistrer les paramètres des correctifs. Réessayez.',
+  'desktop.runtime.patch': 'Correctif',
+  'desktop.runtime.download': 'Télécharger',
+  'desktop.runtime.apply': 'Appliquer',
+  'desktop.runtime.waiting': 'Mise à jour en attente',
+  'desktop.runtime.waitingHint': 'En attente de la fin de l’agent, de la tâche ou du terminal en cours. Sélectionnez pour confirmer la mise à jour immédiate.',
   'desktop.channel.title': 'Canal de mise à jour',
   'desktop.channel.description': 'Stable convient à un usage quotidien. Développement permet de découvrir les nouveautés en avance, mais peut être instable.',
   'desktop.channel.stable': 'Stable',
@@ -405,6 +455,16 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  'desktop.runtime.autoDownload': 'Patches automatisch herunterladen',
+  'desktop.runtime.downloadHint': 'Neue Patches im Hintergrund herunterladen. Für manuelle Downloads deaktivieren.',
+  'desktop.runtime.autoApply': 'Patches automatisch anwenden',
+  'desktop.runtime.applyHint': 'Erfordert automatische Downloads. Bei Inaktivität Patches anwenden und den Arbeitsbereich ohne App-Neustart neu laden.',
+  'desktop.runtime.saveFailed': 'Patch-Einstellungen konnten nicht gespeichert werden. Versuche es erneut.',
+  'desktop.runtime.patch': 'Patch',
+  'desktop.runtime.download': 'Patch laden',
+  'desktop.runtime.apply': 'Jetzt anwenden',
+  'desktop.runtime.waiting': 'Update ausstehend',
+  'desktop.runtime.waitingHint': 'Warten, bis der aktive Agent, die Aufgabe oder das Terminal beendet ist. Zum Bestätigen des sofortigen Updates auswählen.',
   'desktop.channel.title': 'Update-Kanal',
   'desktop.channel.description': 'Stabil eignet sich für den Alltag. Entwicklung bietet frühzeitigen Zugang zu neuen Funktionen, kann aber instabil sein.',
   'desktop.channel.stable': 'Stabil',
@@ -485,6 +545,16 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  'desktop.runtime.autoDownload': 'Автоматически скачивать исправления',
+  'desktop.runtime.downloadHint': 'Скачивать новые исправления в фоновом режиме. Отключите для загрузки вручную.',
+  'desktop.runtime.autoApply': 'Автоматически применять исправления',
+  'desktop.runtime.applyHint': 'Требуется автоматическая загрузка. Во время простоя применять исправления и перезагружать рабочую область без перезапуска приложения.',
+  'desktop.runtime.saveFailed': 'Не удалось сохранить настройки исправлений. Повторите попытку.',
+  'desktop.runtime.patch': 'Исправление',
+  'desktop.runtime.download': 'Скачать',
+  'desktop.runtime.apply': 'Применить',
+  'desktop.runtime.waiting': 'Ожидание',
+  'desktop.runtime.waitingHint': 'Ожидание завершения работы агента, задачи или терминала. Нажмите, чтобы подтвердить обновление сейчас.',
   'desktop.channel.title': 'Канал обновлений',
   'desktop.channel.description': 'Стабильный канал подходит для повседневного использования. Канал разработки позволяет раньше попробовать новые функции, но может быть нестабильным.',
   'desktop.channel.stable': 'Стабильный',
@@ -565,6 +635,16 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  'desktop.runtime.autoDownload': 'Baixar patches automaticamente',
+  'desktop.runtime.downloadHint': 'Baixar novos patches em segundo plano. Desative para baixar manualmente.',
+  'desktop.runtime.autoApply': 'Aplicar patches automaticamente',
+  'desktop.runtime.applyHint': 'Requer downloads automáticos. Aplicar patches e recarregar o espaço de trabalho quando não houver atividade, sem reiniciar o aplicativo.',
+  'desktop.runtime.saveFailed': 'Não foi possível salvar as configurações dos patches. Tente novamente.',
+  'desktop.runtime.patch': 'Patch',
+  'desktop.runtime.download': 'Baixar patch',
+  'desktop.runtime.apply': 'Aplicar agora',
+  'desktop.runtime.waiting': 'Atualização pendente',
+  'desktop.runtime.waitingHint': 'Aguardando a conclusão do agente, tarefa ou terminal em execução. Selecione para confirmar se deseja atualizar agora.',
   'desktop.channel.title': 'Canal de atualização',
   'desktop.channel.description': 'Estável é adequado para o uso diário. Desenvolvimento oferece acesso antecipado a novos recursos, mas pode ser instável.',
   'desktop.channel.stable': 'Estável',

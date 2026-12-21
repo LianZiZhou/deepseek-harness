@@ -12,6 +12,7 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 
 SCHEMA_VERSION = 1
@@ -73,17 +74,22 @@ def sha256(body):
 
 
 def shell_key(resources, electron_version):
-    """Hash the packaged shell files of one application ``resources`` directory.
+    """计算实际应用资源的壳摘要，排除可替换的 app.asar/dsh。
 
-    Files under ``app.asar/dsh`` and the primary-runtime payload, except its ``runtime.json`` record, are excluded.
+    仅在 runtime.json 记录了锁定的解释器摘要时，才用该记录代表含编译时间的解释器文件。
     """
     resources = Path(resources)
+    record = resources / PRIMARY_RUNTIME_RECORD
+    locked = False
+    if record.is_file() and not record.is_symlink():
+        digest = json.loads(record.read_bytes()).get("payloadDigest")
+        locked = isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest) is not None
     records = []
     for path in sorted(resources.rglob("*")):
         relative = path.relative_to(resources).as_posix()
         if relative == "app.asar" or relative.startswith("app.asar.unpacked/"):
             continue
-        if relative.startswith(PRIMARY_RUNTIME) and relative != PRIMARY_RUNTIME_RECORD:
+        if locked and relative.startswith(PRIMARY_RUNTIME) and relative != PRIMARY_RUNTIME_RECORD:
             continue
         if path.is_symlink():
             records.append([relative, "link:" + str(path.readlink())])

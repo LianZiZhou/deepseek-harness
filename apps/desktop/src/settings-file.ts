@@ -11,6 +11,7 @@ const preferencesSchema = z.object({
   allowTestAuthPopupWindow: z.boolean(),
   channel: z.enum(['nightly', 'stable', 'develop']),
   channelUnlocked: z.boolean(),
+  runtimePolicy: z.enum(['manual', 'download', 'automatic']),
 })
 const documentSchema = z.looseObject({
   version: z.literal(DESKTOP_SETTINGS_VERSION).optional(),
@@ -67,10 +68,7 @@ function field<T>(schema: z.ZodType<T>, value: unknown, name: keyof DesktopSetti
 }
 
 function hasInvalidField(fields: DesktopSettingsFields): boolean {
-  return fields.linuxTrayEnabled.kind === 'invalid'
-    || fields.allowTestAuthPopupWindow.kind === 'invalid'
-    || fields.channel.kind === 'invalid'
-    || fields.channelUnlocked.kind === 'invalid'
+  return Object.values(fields).some(entry => entry.kind === 'invalid')
 }
 
 function migrateLegacyDocument(document: DesktopSettingsDocument): DesktopSettingsDocument {
@@ -87,6 +85,14 @@ function migrateLegacyDocument(document: DesktopSettingsDocument): DesktopSettin
  */
 export function isDesktopUpdateChannel(value: unknown): value is DesktopUpdatePreferences['channel'] {
   return preferencesSchema.shape.channel.safeParse(value).success
+}
+
+/**
+ * @param value - 来自渲染进程的未验证值。
+ * @returns 是否为设置文件支持的运行时更新策略。
+ */
+export function isDesktopRuntimePolicy(value: unknown): value is DesktopUpdatePreferences['runtimePolicy'] {
+  return preferencesSchema.shape.runtimePolicy.safeParse(value).success
 }
 
 /**
@@ -131,6 +137,7 @@ export class DesktopSettingsFile {
       channel: field(preferencesSchema.shape.channel, document.updates?.channel, 'channel', this.path),
       channelUnlocked: field(preferencesSchema.shape.channelUnlocked,
         document.updates?.channelUnlocked, 'channelUnlocked', this.path),
+      runtimePolicy: field(preferencesSchema.shape.runtimePolicy, document.updates?.runtimePolicy, 'runtimePolicy', this.path),
     } }
   }
 

@@ -19,6 +19,27 @@ it('forces stable with config version 0 for missing settings without recreating 
   await expect(readFile(settings.path)).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
+it('defaults to automatic runtime updates only for absent preferences without creating a file', async () => {
+  const settings = await fixture()
+  expect(await settings.loadRuntimePolicy()).toBe('automatic')
+  await expect(readFile(settings.path)).rejects.toMatchObject({ code: 'ENOENT' })
+  await settings.save('stable', false)
+  expect(await settings.loadRuntimePolicy()).toBe('automatic')
+})
+
+it('rejects a corrupt runtime policy until an explicit save repairs it independently of the channel', async () => {
+  const settings = await fixture()
+  await writeFile(settings.path, '{"version":"1","updates":{"runtimePolicy":null,"channel":"develop"}}')
+  expect(await settings.load()).toMatchObject({ kind: 'ready', channel: 'develop' })
+  await settings.save('nightly', true)
+  await expect(settings.loadRuntimePolicy()).rejects.toMatchObject({
+    problem: { kind: 'invalid', reason: 'field', field: 'runtimePolicy' },
+  })
+  await settings.saveRuntimePolicy('manual')
+  expect(await settings.loadRuntimePolicy()).toBe('manual')
+  expect(await settings.load()).toMatchObject({ kind: 'ready', channel: 'nightly', unlocked: true })
+})
+
 it('uses the develop package default only while no channel is selected', async () => {
   const settings = await fixture('develop')
   expect(await settings.load()).toMatchObject({ channel: 'develop', unlocked: false, configVersion: '0' })
@@ -84,6 +105,8 @@ it('refuses to replace malformed user JSON during a UI save', async () => {
   const settings = await fixture()
   await writeFile(settings.path, '{')
   await expect(settings.save('nightly', true)).rejects.toBeInstanceOf(DesktopSettingsFileError)
+  await expect(settings.loadRuntimePolicy()).rejects.toBeInstanceOf(DesktopSettingsFileError)
+  await expect(settings.saveRuntimePolicy('manual')).rejects.toBeInstanceOf(DesktopSettingsFileError)
   expect(await readFile(settings.path, 'utf8')).toBe('{')
 })
 

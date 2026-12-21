@@ -218,6 +218,12 @@ def unpublished(planned, tags, releases):
     pending = []
     for item in planned:
         tag = item["tag"]
+        if item["channel"] == "nightly":
+            patch_tag = f"fork-runtime-{item['commit']}"
+            if patch_tag in releases and not releases[patch_tag]["draft"]:
+                if tags.get(patch_tag) != item["commit"]:
+                    raise ValueError(f"Published patch {patch_tag} has no matching tag")
+                continue
         if tag in tags and tags[tag] != item["commit"]:
             raise ValueError(f"Existing fork tag {tag} points at a different commit")
         if tag not in releases or releases[tag]["draft"]:
@@ -227,10 +233,18 @@ def unpublished(planned, tags, releases):
     return pending
 
 
+def nightly_published(sha, releases):
+    return any(tag in releases and not releases[tag]["draft"]
+               for tag in (f"fork-nightly-{sha}", f"fork-runtime-{sha}"))
+
+
+def runtime_assets():
+    return {name for target in DESKTOP for name in (runtime_pack.pack_name(target), runtime_pack.index_name(target))}
+
+
 def asset_names():
     return {f"dsh-{product}-{target}.{ext}" for product, formats in (("desktop", DESKTOP), ("cli", CLI))
-            for target, ext in formats.items()} | SIGNED_MAC | {
-        name for target in DESKTOP for name in (runtime_pack.pack_name(target), runtime_pack.index_name(target))}
+            for target, ext in formats.items()} | SIGNED_MAC | runtime_assets()
 
 
 def signing_digests(directory):
@@ -275,6 +289,10 @@ def assemble_distribution(item, directory, signed_dir, signed_digests):
     required = asset_names()
     if not required <= paths.keys() or paths.keys() - required - {"dsh-desktop-win-x64.exe.blockmap"}:
         raise ValueError(f"Incomplete or unexpected distribution files: {sorted(paths.keys() ^ required)}")
+    return distribution_manifest(item, paths, signed_digests)
+
+
+def distribution_manifest(item, paths, signed_digests):
     assets = []
     for name, path in sorted(paths.items()):
         sha256, sha512 = hashlib.sha256(), hashlib.sha512()
@@ -307,7 +325,10 @@ def runtime_keys(item, paths, assets):
     for target in sorted(DESKTOP):
         index = json.loads(paths[runtime_pack.index_name(target)].read_bytes())
         pack = by_name[runtime_pack.pack_name(target)]
+        platform, arch = target.split("-")
+        platform = {"win": "win32", "mac": "darwin"}.get(platform, platform)
         if (index.get("schemaVersion") != runtime_pack.SCHEMA_VERSION or index.get("version") != item["version"]
+                or index.get("target") != {"platform": platform, "arch": arch}
                 or index.get("pack") != {"name": pack["name"], "bytes": pack["size"], "sha512": pack["sha512"]}
                 or not isinstance(index.get("shellKey"), str) or not re.fullmatch(r"[0-9a-f]{64}", index["shellKey"])):
             raise ValueError(f"{runtime_pack.index_name(target)} does not describe this release's runtime pack")
@@ -329,9 +350,16 @@ def publish(item, signed_dir, signed_digests, tag_token=""):
         return
     directory = Path("fork-dist")
     release = assemble_distribution(item, directory, signed_dir, signed_digests)
+    upload_distribution(release, directory, tag_token, [signed_dir / name for name in SIGNED_MAC])
+
+
+def upload_distribution(release, directory, tag_token, signed=()):
+    tag, commit = release["tag"], release["commit"]
+    nightly = release["channel"] == "nightly"
+    if nightly and not current_head(commit):
+        return
     (directory / "fork-release.json").write_text(json.dumps(release, indent=2) + "\n")
     (directory / "SHA256SUMS").write_text("".join(f"{a['sha256']}  {a['name']}\n" for a in release["assets"]))
-    tag, commit = item["tag"], item["commit"]
     if tag not in remote_tags(FORK, tag):
         tag_env = {**os.environ, "GH_TOKEN": tag_token} if tag_token else None
         output("gh", "api", "-X", "POST", f"repos/{FORK}/git/refs",
@@ -340,13 +368,15 @@ def publish(item, signed_dir, signed_digests, tag_token=""):
         raise ValueError(f"Fork tag {tag} no longer points to {commit}")
     existing = release_list(FORK).get(tag)
     if existing is None:
-        notes = (f"Fork {commit}, upstream {item['upstreamCommit']}.\n\n"
-                 "Download the Desktop installer or extract the CLI archive and run dsh (dsh.cmd on Windows). "
-                 f"{SIGNING_NOTE}")
+        notes = f"Fork {commit}, upstream {release['upstreamCommit']}.\n\n"
+        if tag.startswith("fork-runtime-"):
+            notes += "Nightly Desktop runtime patch. Install the full nightly before applying runtime updates."
+        else:
+            notes += f"Download the Desktop installer or extract the CLI archive and run dsh (dsh.cmd on Windows). {SIGNING_NOTE}"
         gh_release("create", tag, "--verify-tag", "--draft", "--title", tag, "--notes", notes)
     elif not existing["draft"]:
         raise ValueError(f"Fork release {tag} is already public")
-    uploads = [*directory.iterdir(), *(signed_dir / name for name in SIGNED_MAC)]
+    uploads = [*directory.iterdir(), *signed]
     gh_release("upload", tag, *map(str, sorted(uploads)), "--clobber")
     draft = release_list(FORK)[tag]
     expected = {a["name"]: "sha256:" + a["sha256"] for a in release["assets"]}
@@ -359,18 +389,87 @@ def publish(item, signed_dir, signed_digests, tag_token=""):
     body = draft.get("body") or ""
     if OLD_SIGNING_NOTE in body:
         output("gh", "api", "-X", "PATCH", endpoint, "-f", "body=" + body.replace(OLD_SIGNING_NOTE, SIGNING_NOTE, 1))
-    # Publication makes the complete build visible in one operation.
+    if nightly and not current_head(commit):
+        return
     output("gh", "api", "-X", "PATCH", endpoint,
-           "-F", "draft=false", "-F", f"prerelease={str(item['prerelease']).lower()}",
-           "-f", "make_latest=false" if item["prerelease"] else "make_latest=legacy")
+           "-F", "draft=false", "-F", f"prerelease={str(release['prerelease']).lower()}",
+           "-f", "make_latest=false" if release["prerelease"] else "make_latest=legacy")
 
 
-def update_files(release, history=()):
-    """Return the feed files of ``release``.
+def current_head(commit):
+    branch = os.environ["DEFAULT_BRANCH"]
+    head = output("gh", "api", f"repos/{FORK}/branches/{branch}", "--jq", ".commit.sha")
+    if head != commit:
+        print(f"Skipping superseded nightly {commit}; {branch} now points to {head}")
+        return False
+    return True
 
-    A Desktop feed offers the release's runtime pack to every version in ``history`` whose shell key for that target
-    equals the release's, so those installations can replace only their dsh runtime.
-    """
+
+def nightly_line(rows, available):
+    """按第一父链返回最新整包和它之后的补丁，排除分支外的发布。"""
+    patches = []
+    for commit, *_ in rows:
+        full = f"fork-nightly-{commit}"
+        if full in available:
+            return full, patches
+        patch = f"fork-runtime-{commit}"
+        if patch in available:
+            patches.append(patch)
+    return None, []
+
+
+def download_manifest(tag):
+    data = json.loads(gh_release("download", tag, "-p", "fork-release.json", "-O", "-"))
+    channel = "stable" if tag.startswith("fork-v") else "nightly"
+    if data.get("tag") != tag or data.get("channel") != channel:
+        raise ValueError(f"Unexpected manifest identity for {tag}")
+    return data
+
+
+def compatible_patch(base, patch):
+    """三平台共享一个补丁版本。任一壳键变化、缺少安装包或版本倒退都需要整包。"""
+    keys = base.get("runtime", {})
+    return (base["channel"] == patch["channel"] == "nightly"
+            and base["tag"] == f"fork-nightly-{base['commit']}"
+            and patch["tag"] == f"fork-runtime-{patch['commit']}"
+            and keys.keys() == DESKTOP.keys() and keys == patch["runtime"]
+            and all(re.fullmatch(r"[0-9a-f]{64}", key) for key in keys.values())
+            and {name for _, name, _ in FEED_PAYLOADS} <= {a["name"] for a in base["assets"]}
+            and {a["name"] for a in patch["assets"]} == runtime_assets()
+            and version_key(base["version"]) < version_key(patch["version"]))
+
+
+def publish_runtime(item, tag_token=""):
+    """仅在当前提交仍需完整安装包时返回 True；无效构建必须失败而不是触发整包。"""
+    commit = item["commit"]
+    if not current_head(commit):
+        return False
+    rows, captured, _ = fork_history(fetch_default_branch())
+    if rows[0][0] != commit:
+        return False
+    if [item] != select(rows, captured, {}, {}, {}, commit, item["upstreamCommit"]):
+        raise ValueError("Nightly version or checkpoint changed during the runtime build")
+    releases = release_list(FORK)
+    if nightly_published(commit, releases):
+        return False
+    available = {tag for tag, r in releases.items() if not r["draft"]}
+    base, _ = nightly_line(rows, available)
+    directory = Path("fork-dist")
+    paths = {p.name: p for p in directory.iterdir()}
+    if paths.keys() != runtime_assets():
+        raise ValueError(f"Incomplete or unexpected runtime files: {sorted(paths.keys() ^ runtime_assets())}")
+    patch = distribution_manifest({**item, "tag": f"fork-runtime-{commit}"}, paths, {})
+    required = {"fork-release.json", *(name for _, name, _ in FEED_PAYLOADS)}
+    if not base or not required.issubset(a["name"] for a in releases[base]["assets"]):
+        return True
+    if not compatible_patch(download_manifest(base), patch):
+        return True
+    upload_distribution(patch, directory, tag_token)
+    return False
+
+
+def update_files(release, history=(), patch=None):
+    """整包决定安装包、CLI 和同壳历史版本；只有 nightly 平台元数据会附加已匹配的补丁。"""
     channel = release["channel"]
     files = {channel + ".json": release}
     names = {a["name"] for a in release["assets"]}
@@ -391,6 +490,12 @@ def update_files(release, history=()):
             if compatible:
                 feed["runtime"] = {"url": f"{BASE_URL}/{release['tag']}/{index['name']}", "size": index["size"],
                                    "sha512": index["sha512"], "compatibleFrom": compatible}
+            if patch is not None and channel == "nightly":
+                index, = (a for a in patch["assets"] if a["name"] == runtime_pack.index_name(target))
+                feed["runtimePatch"] = {"version": patch["version"],
+                                        "url": f"{BASE_URL}/{patch['tag']}/{index['name']}",
+                                        "size": index["size"], "sha512": index["sha512"],
+                                        "compatibleFrom": [release["version"], *compatible]}
         files[channel + suffix + ".yml"] = feed
     return files
 
@@ -424,9 +529,7 @@ def feeds():
     available = {tag: r for tag, r in releases.items() if not r["draft"]}
     stable = [tag for tag in available if tag.startswith("fork-v") and VERSION.fullmatch(tag[6:])]
     selected = [max(stable, key=lambda tag: version_key(tag[6:]))] if stable else []
-    # Fully synced fork heads, including fork-only commits, are ordered by first-parent history.
-    nightly = next((f"fork-nightly-{row[0]}" for row in history(default)
-                    if f"fork-nightly-{row[0]}" in available), None)
+    nightly, patches = nightly_line(history(default), available)
     if nightly:
         selected.append(nightly)
     if not selected:
@@ -437,10 +540,15 @@ def feeds():
         published = {a["name"]: a["digest"] for a in current["assets"]} if current else {}
         changes = []
         for tag in selected:
-            data = json.loads(gh_release("download", tag, "-p", "fork-release.json", "-O", "-"))
-            if data["tag"] != tag or data["channel"] != ("nightly" if tag == nightly else "stable"):
-                raise ValueError(f"Unexpected manifest identity for {tag}")
-            for filename, content in update_files(data, manifests).items():
+            data = download_manifest(tag)
+            patch = None
+            if tag == nightly:
+                for candidate in patches:
+                    manifest = download_manifest(candidate)
+                    if compatible_patch(data, manifest):
+                        patch = manifest
+                        break
+            for filename, content in update_files(data, manifests, patch).items():
                 path = directory / filename
                 path.write_bytes((json.dumps(content, indent=2) + "\n").encode())
                 if published.get(filename) != "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest():
@@ -466,14 +574,22 @@ if __name__ == "__main__":
     if mode == "plan":
         if (os.getenv("SYNC_SHA") or os.getenv("UPSTREAM_SHA")) and os.environ["GITHUB_ACTOR"] != "github-actions[bot]":
             sys.exit("Run Fork nightly to request a nightly. Manual release reconciliation takes no SHAs.")
-        _, pending = inventory("HEAD", os.getenv("SYNC_SHA", ""), os.getenv("UPSTREAM_SHA", ""))
+        sync = os.getenv("SYNC_SHA", "")
+        _, pending = inventory("HEAD", sync, os.getenv("UPSTREAM_SHA", ""))
+        nightly = next((item for item in pending if item["channel"] == "nightly"), None)
         with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
             print("releases=" + json.dumps(pending, separators=(",", ":")), file=stream)
+            if nightly and current_head(sync):
+                print("nightly=" + json.dumps(nightly, separators=(",", ":")), file=stream)
     elif mode == "signing-digests":
         print("sha256=" + json.dumps(signing_digests(Path("fork-dist")), separators=(",", ":")))
     elif mode == "publish":
         publish(json.loads(os.environ["FORK_RELEASE"]), Path(os.environ["FORK_SIGNED_DIR"]),
                 json.loads(os.environ["FORK_SIGNED_SHA256"]), os.environ.pop("FORK_SYNC_TOKEN", ""))
+    elif mode == "publish-runtime":
+        if publish_runtime(json.loads(os.environ["FORK_RELEASE"]), os.environ.pop("FORK_SYNC_TOKEN", "")):
+            with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
+                print("full=true", file=stream)
     elif mode == "feeds":
         feeds()
     else:

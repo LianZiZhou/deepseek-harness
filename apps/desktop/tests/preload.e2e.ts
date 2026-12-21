@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
+import type { DshDesktopProductApi } from '../src/ipc.ts'
 
 const preload = (name: string): string => fileURLToPath(new URL(`../lib/${name}.cjs`, import.meta.url))
 
@@ -78,7 +79,10 @@ describe.skipIf(!existsSync(preload('preload-app')))('built sandboxed Desktop pr
       expect(Object.keys((exposed.get('dshDesktop') as { textures: object }).textures)).toEqual(['onFrame'])
       // Frame forwarding offers fullscreen to plugins through the document's Fullscreen API; Desktop exposes no window control.
       expect(exposed.get('dshDesktop')).not.toHaveProperty('window')
-      const product = exposed.get('dshDesktop') as { deviceInfo(): Promise<string> }
+      const product = exposed.get('dshDesktop') as Pick<DshDesktopProductApi, 'deviceInfo' | 'updates'>
+      invoke.mockResolvedValueOnce(undefined)
+      await expect(product.updates.setRuntimePolicy('manual')).resolves.toBeUndefined()
+      expect(invoke).toHaveBeenCalledWith('dsh-desktop:updates-runtime-policy-set', 'manual')
       invoke.mockResolvedValueOnce('platform=darwin; memory_gib=32.0')
       await expect(product.deviceInfo()).resolves.toBe('platform=darwin; memory_gib=32.0')
       expect(invoke).toHaveBeenCalledWith('dsh-desktop:device-info')

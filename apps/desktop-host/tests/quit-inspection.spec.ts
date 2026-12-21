@@ -7,7 +7,7 @@ import type { SessionActivity } from '@deepseek-ai/dsh-workspace'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { installDesktopQuitInspection } from '../src/quit-inspection.ts'
 
-type AgentState = { id: SessionId; status: 'idle' | 'running'; inbox: { nextTurn: object[]; nextStep: object[] } }
+type AgentState = { id: SessionId; ctx: Context; status: 'idle' | 'running'; inbox: { nextTurn: object[]; nextStep: object[] } }
 
 let ctx: Context
 let inspect: ReturnType<typeof installDesktopQuitInspection>
@@ -41,7 +41,7 @@ class RosterOnlyJobRegistry extends JobRegistry {
 }
 
 function agent(id: string, status: 'idle' | 'running' = 'idle'): AgentState {
-  return { id: brandString<SessionId>(id), status, inbox: { nextTurn: [], nextStep: [] } }
+  return { id: brandString<SessionId>(id), ctx, status, inbox: { nextTurn: [], nextStep: [] } }
 }
 
 beforeEach(() => {
@@ -71,6 +71,11 @@ describe('Desktop Host quit inspection', () => {
     else if (kind === 'job') jobs.set(owner.id, ['stopping'])
     else owner.inbox[kind].push({ queued: true })
     agents.push(owner)
+    expect(await inspect()).toEqual({ activeTasks: true, scheduledTasks: false })
+  })
+
+  it('reports a live local shell even with no loaded session', async () => {
+    ctx.provide('subprocess', { hasRunningTerminals: () => true })
     expect(await inspect()).toEqual({ activeTasks: true, scheduledTasks: false })
   })
 

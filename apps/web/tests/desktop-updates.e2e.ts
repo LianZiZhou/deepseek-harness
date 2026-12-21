@@ -6,6 +6,7 @@ import { chromium } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import { presentDesktopUpdate } from '../../desktop/src/update-presentation.ts'
 import { launchWebScaffold, watchConsole } from './scaffold.ts'
+import { openSettings } from './support.ts'
 
 // Mirrors the preload's presentation-only API; importing Client projects would mix compiler faces.
 type Presentation = ReturnType<typeof presentDesktopUpdate>
@@ -34,6 +35,9 @@ describe('web e2e: Desktop update workspace chrome', () => {
             updateFixture: fixture,
             dshDesktop: { protocolVersion: 1, updates: {
               status: async () => current,
+              setRuntimePolicy: async (runtimePolicy: NonNullable<Presentation['runtimePolicy']>) => {
+                fixture.publish({ ...current, runtimePolicy })
+              },
               open: async () => { fixture.opens += 1 },
               subscribe(listener: (state: Presentation) => void) { listeners.add(listener); return () => listeners.delete(listener) },
             } },
@@ -127,11 +131,45 @@ describe('web e2e: Desktop update workspace chrome', () => {
           await page.screenshot({ path: join(evidence, 'ready.png') })
           await ready.click()
           await expect.poll(opens).toBe(4)
+
+          const zh = locale === 'zh-CN'
+          await page.mouse.move(640, 400)
+          await publish({ version, phase: 'ready', runtime: 'waiting', runtimePolicy: 'automatic' })
+          const waiting = page.getByRole('button', { name: zh ? '待更新' : 'Update pending', exact: true })
+          await waiting.hover()
+          const reason = page.getByRole('tooltip').filter({ hasText: zh ? 'Agent、任务或终端' : 'agent, task, or terminal' })
+          await expect.poll(() => reason.evaluateAll(items => items.map(item => getComputedStyle(item).opacity))).toEqual(['1'])
+          await page.screenshot({ path: join(evidence, 'pending.png') })
+          await waiting.click()
+          await expect.poll(opens).toBe(5)
+          await openSettings(page, zh ? 'zh' : 'en')
+          const panel = page.getByRole('region', { name: zh ? '版本与更新' : 'Version and updates' })
+          const download = page.getByRole('switch', { name: zh ? '自动下载热更新补丁' : 'Download hot patches automatically' })
+          const apply = page.getByRole('switch', { name: zh ? '自动更新热更新补丁' : 'Apply hot patches automatically' })
+          await download.scrollIntoViewIfNeeded()
+          expect(await download.isChecked()).toBe(true)
+          expect(await apply.isChecked()).toBe(true)
+          await page.screenshot({ path: join(evidence, 'patch-settings.png') })
+          await download.click()
+          await expect.poll(() => apply.isDisabled()).toBe(true)
+          expect(await apply.isChecked()).toBe(false)
+          await publish({ phase: 'available', runtimePolicy: 'manual', version, runtime: 'available' })
+          const manual = panel.getByRole('button', { name: zh ? '下载补丁' : 'Download patch', exact: true })
+          await page.setViewportSize({ width: 860, height: 700 })
+          await manual.scrollIntoViewIfNeeded()
+          await page.screenshot({ path: join(evidence, 'manual-patch.png') })
+          await manual.click()
+          await expect.poll(opens).toBe(6)
+          await download.click()
+          await expect.poll(() => apply.isEnabled()).toBe(true)
+          expect(await apply.isChecked()).toBe(false)
+          await apply.click()
+          await expect.poll(() => apply.isChecked()).toBe(true)
           expect(tripwire.pageErrors).toEqual([])
           expect(tripwire.warnings).toEqual([])
           expect(await page.evaluate(() => (window as FixtureWindow).updateFixture.listeners.size)).toBe(1)
           await writeFile(join(evidence, 'result.json'), JSON.stringify({ locale, geometry, updateBackground, failedBackground,
-            passed: true, explicitActions: 4, carrier: 'substituted', host: 'real Web composition',
+            passed: true, explicitActions: 6, carrier: 'substituted', host: 'real Web composition',
             electron: false, installerExecuted: false }, null, 2) + '\n')
           console.log(`Desktop workspace chrome evidence: ${evidence}`)
         } catch (error) {

@@ -495,7 +495,11 @@ export async function packageTarget(
   }
   const unsignedProfile = invocation.officialBranding ? 'official' : 'local'
   await execute(invocation.unsigned ? ['run', 'build', '--profile', unsignedProfile] : ['run', 'build:official'], buildEnv, REPOSITORY_ROOT)
-  if (target.platform === 'darwin' || target.platform === 'win32') await execute(['run', 'build:native', '--arch', target.arch], buildEnv)
+  if (target.platform === 'darwin' || target.platform === 'win32') {
+    // MSVC 默认写入链接时间，插件和随包附带的插件摘要都会随之变化。
+    const reproducible = target.platform === 'win32' && invocation.unsigned && buildEnv.DSH_DESKTOP_AUTO_UPDATE_ENV === 'fork'
+    await execute(['run', 'build:native', '--arch', target.arch], reproducible ? { ...buildEnv, LINK: '/Brepro' } : buildEnv)
+  }
   let preparationFailure: { error: unknown } | undefined
   const executePreparation = async (args: readonly string[], env: NodeJS.ProcessEnv, cwd?: string): Promise<void> => {
     if (preparationFailure !== undefined) throw preparationFailure.error

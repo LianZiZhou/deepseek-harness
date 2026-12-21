@@ -6097,6 +6097,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'spec', description: 'fully specified argv, cwd, environment, dimensions, grace, and allocation cancellation.' }],
         returns: 'the live terminal handle after allocation succeeds.',
       },
+      {
+        signature: 'hasRunningTerminals?(): boolean',
+        description: '检查此提供方在本机启动的 PTY。非本地提供方可以省略此方法。',
+        parameters: [],
+        returns: '至少一个 PTY 的顶层进程尚未退出时为 true，包括等待输入的 shell。',
+      },
     ],
   },
   {

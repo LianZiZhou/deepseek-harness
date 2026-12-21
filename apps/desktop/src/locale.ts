@@ -168,8 +168,9 @@ export const en = {
   updateDetail: 'Once the download is complete, you can install the update and restart the app.',
   installAndRestart: 'Install and Restart',
   updateRuntimeReadyTitle: 'Version {version} is ready',
-  updateRuntimeReadyDetail: 'The workspace reloads to apply the update. The app stays open.',
-  applyRuntimeUpdate: 'Reload and update',
+  updateRuntimeReadyDetail: 'Apply the update now? The workspace will reload without restarting the app.',
+  updateRuntimeActiveWarning: 'Running agents, tasks, and terminal sessions may be interrupted. You may lose unsaved work.',
+  applyRuntimeUpdate: 'Update now',
   later: 'Later',
   updateFailedTitle: 'Update Failed',
   mandatoryTitle: 'Update to continue',
@@ -377,8 +378,9 @@ export const zh = {
   updateDetail: '下载完成后，可安装并重启应用。',
   installAndRestart: '安装并重启',
   updateRuntimeReadyTitle: '新版本 {version} 已准备就绪',
-  updateRuntimeReadyDetail: '工作区将重新加载以应用更新，应用不会关闭。',
-  applyRuntimeUpdate: '重新加载并更新',
+  updateRuntimeReadyDetail: '是否立即应用更新？更新会重新加载工作区，无需重启应用。',
+  updateRuntimeActiveWarning: '正在运行的 Agent、任务和终端可能会中断，未保存的状态可能会丢失。',
+  applyRuntimeUpdate: '立即更新',
   later: '稍后',
   updateFailedTitle: '更新失败',
   mandatoryTitle: '请更新后继续使用',
@@ -584,8 +586,9 @@ export const ja = {
   updateDetail: 'ダウンロードが完了したら、アップデートをインストールしてアプリを再起動できます。',
   installAndRestart: 'インストールして再起動',
   updateRuntimeReadyTitle: 'バージョン {version} の準備ができました',
-  updateRuntimeReadyDetail: '更新を適用するためにワークスペースを再読み込みします。アプリは閉じません。',
-  applyRuntimeUpdate: '再読み込みして更新',
+  updateRuntimeReadyDetail: '今すぐアップデートを適用しますか？アプリを再起動せずにワークスペースを再読み込みします。',
+  updateRuntimeActiveWarning: '実行中のエージェント、タスク、ターミナルセッションが中断され、未保存の変更が失われる可能性があります。',
+  applyRuntimeUpdate: '今すぐアップデート',
   later: '後で',
   updateFailedTitle: 'アップデートに失敗しました',
   mandatoryTitle: '続行するにはアップデートしてください',
@@ -791,8 +794,9 @@ export const es = {
   updateDetail: 'Una vez que se completa la descarga, puede instalar la actualización y reiniciar la aplicación.',
   installAndRestart: 'Instalar y reiniciar',
   updateRuntimeReadyTitle: 'La versión {version} está lista',
-  updateRuntimeReadyDetail: 'El espacio de trabajo se recargará para aplicar la actualización. La aplicación seguirá abierta.',
-  applyRuntimeUpdate: 'Recargar y actualizar',
+  updateRuntimeReadyDetail: '¿Aplicar la actualización ahora? El espacio de trabajo se recargará sin reiniciar la aplicación.',
+  updateRuntimeActiveWarning: 'Los agentes, las tareas y las sesiones de terminal en curso podrían interrumpirse. Podrías perder los cambios sin guardar.',
+  applyRuntimeUpdate: 'Actualizar ahora',
   later: 'Más tarde',
   updateFailedTitle: 'Actualización fallida',
   mandatoryTitle: 'Actualizar para continuar',
@@ -998,8 +1002,9 @@ export const fr = {
   updateDetail: "Une fois le téléchargement terminé, vous pouvez installer la mise à jour et redémarrer l'application.",
   installAndRestart: 'Installer et redémarrer',
   updateRuntimeReadyTitle: 'La version {version} est prête',
-  updateRuntimeReadyDetail: 'L’espace de travail se recharge pour appliquer la mise à jour. L’application reste ouverte.',
-  applyRuntimeUpdate: 'Recharger et mettre à jour',
+  updateRuntimeReadyDetail: 'Appliquer la mise à jour maintenant ? L’espace de travail sera rechargé sans redémarrer l’application.',
+  updateRuntimeActiveWarning: 'Les agents, les tâches et les sessions de terminal en cours risquent d’être interrompus. Vous risquez de perdre les modifications non enregistrées.',
+  applyRuntimeUpdate: 'Mettre à jour maintenant',
   later: 'Plus tard',
   updateFailedTitle: 'Échec de la mise à jour',
   mandatoryTitle: 'Mettre à jour pour continuer',
@@ -1205,8 +1210,9 @@ export const de = {
   updateDetail: 'Sobald der Download abgeschlossen ist, können Sie das Update installieren und die App neu starten.',
   installAndRestart: 'Installieren und neu starten',
   updateRuntimeReadyTitle: 'Die Version {version} ist bereit',
-  updateRuntimeReadyDetail: 'Der Arbeitsbereich wird neu geladen, um das Update anzuwenden. Die App bleibt geöffnet.',
-  applyRuntimeUpdate: 'Neu laden und aktualisieren',
+  updateRuntimeReadyDetail: 'Update jetzt anwenden? Der Arbeitsbereich wird neu geladen, ohne die App neu zu starten.',
+  updateRuntimeActiveWarning: 'Laufende Agenten, Aufgaben und Terminalsitzungen können unterbrochen werden. Nicht gespeicherte Änderungen können verloren gehen.',
+  applyRuntimeUpdate: 'Jetzt aktualisieren',
   later: 'Später',
   updateFailedTitle: 'Aktualisierung fehlgeschlagen',
   mandatoryTitle: 'Aktualisieren, um fortzufahren',
@@ -1412,8 +1418,9 @@ export const ru = {
   updateDetail: 'После завершения загрузки вы можете установить обновление и перезапустить приложение.',
   installAndRestart: 'Установить и перезапустить',
   updateRuntimeReadyTitle: 'Версия {version} готова',
-  updateRuntimeReadyDetail: 'Рабочая область перезагрузится, чтобы применить обновление. Приложение останется открытым.',
-  applyRuntimeUpdate: 'Перезагрузить и обновить',
+  updateRuntimeReadyDetail: 'Применить обновление сейчас? Рабочая область перезагрузится без перезапуска приложения.',
+  updateRuntimeActiveWarning: 'Работа агентов, выполнение задач и сеансы терминала могут прерваться. Несохранённые изменения могут быть потеряны.',
+  applyRuntimeUpdate: 'Обновить сейчас',
   later: 'Позже',
   updateFailedTitle: 'Обновление не выполнено',
   mandatoryTitle: 'Обновите, чтобы продолжить',
@@ -1619,8 +1626,9 @@ export const pt = {
   updateDetail: 'Assim que o download for concluído, você pode instalar a atualização e reiniciar o aplicativo.',
   installAndRestart: 'Instalar e reiniciar',
   updateRuntimeReadyTitle: 'A versão {version} está pronta',
-  updateRuntimeReadyDetail: 'O espaço de trabalho será recarregado para aplicar a atualização. O aplicativo continua aberto.',
-  applyRuntimeUpdate: 'Recarregar e atualizar',
+  updateRuntimeReadyDetail: 'Aplicar a atualização agora? O espaço de trabalho será recarregado sem reiniciar o aplicativo.',
+  updateRuntimeActiveWarning: 'Os agentes, as tarefas e as sessões de terminal em andamento podem ser interrompidos. Você pode perder as alterações não salvas.',
+  applyRuntimeUpdate: 'Atualizar agora',
   later: 'Mais tarde',
   updateFailedTitle: 'Falha na atualização',
   mandatoryTitle: 'Atualizar para continuar',
@@ -1700,21 +1708,25 @@ export function formatDesktopMessage(
 }
 
 /**
- * Select localized copy for an ordinary downloaded-update confirmation.
- * @param messages - Selected Desktop dictionary.
- * @param version - Prepared update version, including any prerelease suffix.
- * @param platform - Operating system presenting the confirmation.
- * @param mode - `runtime` describes a reload of the workspace instead of an application restart.
- * @returns The versioned title and installation guidance.
+ * 生成非强制更新下载完成后的确认文案。
+ * @param messages - 桌面端当前使用的语言字典。
+ * @param version - 已下载的版本号，含预发布后缀。
+ * @param platform - 显示确认框的操作系统。
+ * @param mode - 热更新重载工作区，整包更新重启应用。
+ * @param active - 是否有活动任务，仅热更新时追加中断和未保存状态丢失的风险提示。
+ * @returns 包含版本号的标题和更新说明。
  */
 export function desktopUpdateReadyConfirmation(
   messages: DesktopMessages,
   version: string,
   platform: string,
   mode: 'installer' | 'runtime' = 'installer',
+  active = false,
 ): { message: string; detail: string } {
   if (mode === 'runtime') {
-    return { message: formatDesktopMessage(messages.updateRuntimeReadyTitle, { version }), detail: messages.updateRuntimeReadyDetail }
+    let detail = messages.updateRuntimeReadyDetail
+    if (active) detail += `\n\n${messages.updateRuntimeActiveWarning}`
+    return { message: formatDesktopMessage(messages.updateRuntimeReadyTitle, { version }), detail }
   }
   return {
     message: formatDesktopMessage(messages.updateDownloadedTitle, { version }),

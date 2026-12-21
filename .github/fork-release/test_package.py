@@ -4,6 +4,8 @@ from contextlib import chdir
 import json
 import os
 from pathlib import Path
+import runpy
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -11,6 +13,7 @@ from unittest.mock import patch
 
 import package
 from release import DESKTOP
+from test_runtime_pack import application
 
 
 class DesktopPackageTests(unittest.TestCase):
@@ -142,6 +145,40 @@ class DesktopPackageTests(unittest.TestCase):
             output.addfile(entry)
         with self.assertRaises(tarfile.FilterError):
             package.unpack_macos(archive)
+
+    def test_runtime_command_builds_only_the_matching_directory_pack(self):
+        version = "1.2.3-nightly.20261001.2"
+        release = {"version": version, "channel": "nightly", "commit": "c" * 40}
+        electron = Path("apps/desktop/node_modules/electron/package.json")
+        electron.parent.mkdir(parents=True)
+        electron.write_text(json.dumps({"version": "44.0.0"}))
+        for target, platform, arch, directory in (
+                ("win-x64", "win32", "x64", "win-unpacked"),
+                ("linux-x64", "linux", "x64", "linux-unpacked"),
+                ("mac-arm64", "darwin", "arm64", "mac-arm64/DeepSeek Harness.app/Contents")):
+            with self.subTest(target=target):
+                folder = Path("apps/desktop/.desktop-build/targets") / target / "unsigned-artifacts" / directory
+                previous = application(self.output / target, {"a.js": b"old"}, version="1.2.3-nightly.20261001.1",
+                                       platform=platform, arch=arch)
+                application(folder, {"native.node": b"updated"}, version=version, platform=platform, arch=arch)
+                with (
+                    patch.object(sys, "argv", [package.__file__, "runtime", target]),
+                    patch.object(sys, "platform", platform),
+                    patch.object(package.platform, "machine", return_value="x86_64" if arch == "x64" else arch),
+                    patch.dict(os.environ, FORK_RELEASE=json.dumps(release)),
+                    patch.object(package.shutil, "which", return_value="pnpm"),
+                    patch.object(package.subprocess, "run") as builder,
+                ):
+                    runpy.run_path(package.__file__, run_name="__main__")
+                builder.assert_called_once_with(("pnpm", "run", "package:desktop:" + target.replace("-", ":") + ":unsigned",
+                                                 "--build-version", version, "--official-branding", "--dir"), check=True)
+                output = Path("fork-dist")
+                self.assertEqual({p.name for p in output.iterdir()}, {f"dsh-runtime-{target}.{ext}" for ext in ("json", "pack")})
+                index = json.loads((output / f"dsh-runtime-{target}.json").read_text())
+                self.assertEqual(index["version"], version)
+                self.assertEqual(index["shellKey"], package.runtime_pack.shell_key(previous, "44.0.0"))
+                self.assertEqual(index["target"], {"platform": platform, "arch": arch})
+                output.rename(self.output / target / "published")
 
     def test_packages_windows_and_linux_with_the_fork_feed(self):
         for target in ("win-x64", "linux-x64"):
