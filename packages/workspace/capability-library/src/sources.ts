@@ -103,7 +103,8 @@ async function originUrl(gitDir: string): Promise<string | undefined> {
   const config = await readText(join(configDir, 'config'))
   if (config === undefined) return undefined
   const section = /\[remote "origin"\]([^[]*)/.exec(config)?.[1]
-  return section === undefined ? undefined : /^\s*url\s*=\s*(.+?)\s*$/m.exec(section)?.[1]
+  const url = section === undefined ? undefined : /^\s*url\s*=\s*(.+?)\s*$/m.exec(section)?.[1]
+  return url?.replace(/(\/\/)[^/@\s]+@/g, '$1').split(/[?#]/, 1)[0]
 }
 
 async function readText(path: string): Promise<string | undefined> {

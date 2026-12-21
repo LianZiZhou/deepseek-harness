@@ -1939,9 +1939,22 @@ def smoke_sdk_v3_resume(base_url: str, executable: Path) -> None:
         (published,) = latest_persisted_session_paths(sessions)
         migrated = published.read_bytes()
 
+        # 套件事件不属于 V3。另建当前代测试会话，保留原历史和迁移结果。
+        workspace = sessions / "_no-cwd" / "requester"
+        workspace.mkdir()
+        version = assert_persisted_session_version(published, migrated.decode("utf-8"))
+        events = json.loads((ADVANCED_SNAPSHOT_ROOT / "workspace-resume.json").read_text(encoding="utf-8"))
+        records = [{**header, "id": "requester", "version": version}, *events]
+        (workspace / published.name).write_text(render_jsonl(records), encoding="utf-8", newline="\n")
+
         with connect() as harness:
             session = harness.resume_session(session_id)
             assert session.id == session_id, f"restart resumed {session.id!r}"
+            requester = harness.resume_session("requester")
+            assert requester.id == "requester"
+        logs = read_session_logs(sessions)
+        assert set(logs) == {session_id, "requester"}, "workspace reply opened a sender session"
+        assert logs["requester"][:len(records)] == records, "resume changed saved kits or workspace reply metadata"
         assert published.read_bytes().startswith(migrated), "restart rewrote the published session history"
         assert source.read_bytes() == original, "resuming changed the original V3 log"
         assert len(MockModelHandler.requests) == request_count, "resuming sent a model request"

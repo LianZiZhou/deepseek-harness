@@ -7,6 +7,7 @@
 
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
+  BatchActivityOptions,
   SessionActivity, SessionTrashFailure, WorkspaceId, WorkspaceTrashedSession,
 } from '@deepseek-ai/dsh-workspace/types'
 
@@ -203,11 +204,9 @@ export interface WorkspaceArchiveAllSessionsValue extends WorkspaceArchiveValue 
 }
 
 /** Sessions requested for archival, from any Workspace. */
-export interface WorkspaceArchiveSessionsRequest {
+export interface WorkspaceArchiveSessionsRequest extends BatchActivityOptions {
   /** Sessions to archive; already archived and repeated ids count once. */
   readonly sessionIds: readonly SessionId[]
-  /** Stop running work instead of refusing the whole request as `session-archive/active`. */
-  readonly stopActivity?: boolean
 }
 
 /** Session requested for pinning ahead of unpinned Sessions on grouping surfaces. */
@@ -252,11 +251,9 @@ export type WorkspaceFollowFrame =
   | WorkspaceFollowIncrement
 
 /** Sessions requested for the trash. */
-export interface WorkspaceTrashSessionsRequest {
+export interface WorkspaceTrashSessionsRequest extends BatchActivityOptions {
   /** Sessions to move; each moves with the subagent and side Sessions it owns. */
   readonly sessionIds: readonly SessionId[]
-  /** Stop running work instead of refusing the whole request as `session-trash/active`. */
-  readonly stopActivity?: boolean
 }
 
 /** Outcome of a trash request. */

@@ -6,6 +6,7 @@
 
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { DraftProblem, ServerDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
+import type { McpManagedServerStatus } from '@deepseek-ai/dsh-mcp-manager/types'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
@@ -54,6 +55,14 @@ export interface CapabilityOverrides {
 
 /** One item in a management listing, with its state in the requested project. */
 export interface CapabilityItemView extends CapabilityRef {
+  /** 管理器最近一次报告的连接状态，不含认证信息和错误详情。 */
+  readonly mcpStatus?: McpManagedServerStatus['state']
+  /** 注册器选中的技能来源和被遮蔽的其他路径或提供方。 */
+  readonly skill?: {
+    readonly origin: string
+    readonly directory?: string
+    readonly conflicts: readonly string[]
+  }
   /** Description the Skill registry reports; absent for MCP servers. */
   readonly description?: string
   /** Origin used for grouping. */
@@ -65,11 +74,7 @@ export interface CapabilityItemView extends CapabilityRef {
    * so management surfaces must not delete it.
    */
   readonly bundled: boolean
-  /**
-   * Whether `removeSkills` can delete the item: a Skill whose directory lies directly in a user skill root
-   * (`~/.dsh/skills`, `~/.agents/skills`) or a project skill root (`.dsh/skills`, `.agents/skills`) on this machine.
-   * Always `false` for MCP servers.
-   */
+  /** 仅用户或项目技能根目录中来源明确、未与其他技能共用的普通目录可回收。 */
   readonly removable: boolean
   /** Whether discovery currently reports the item; `false` for an item that only stored settings still name. */
   readonly present: boolean
@@ -124,21 +129,68 @@ export interface CapabilityOverrideRequest {
   readonly applyNow?: boolean
 }
 
-/** Request that deletes user-installed Skills from disk. */
-export interface CapabilityRemoveSkillsRequest {
-  /** Skill names to delete. */
+/** 目录只用于核对本次发现结果，不提供文件操作的目标路径。 */
+export interface CapabilitySkillSelection {
+  readonly workspaceId?: WorkspaceId
+  readonly directories?: Readonly<Record<string, string>>
+}
+
+/** 按来源批量修改一个开关层。项目层须指定工作区。 */
+export interface CapabilitySkillSwitchRequest extends CapabilitySkillSelection {
   readonly names: readonly string[]
-  /** Project whose directory selects the project Skills the names may address. */
+  readonly change:
+    | { readonly layer: 'global'; readonly enabled: boolean }
+    | { readonly layer: CapabilityLayer; readonly value: CapabilityOverrideChoice }
+  readonly applyNow?: boolean
+}
+
+/** 写入该层的名称及未写入的原因。 */
+export interface CapabilitySkillSwitchValue {
+  readonly changed: readonly string[]
+  readonly skipped: readonly { readonly name: string; readonly reason: 'missing' | 'conflict' | 'unchanged' }[]
+}
+
+/** 回收一批可独立移动的技能目录。 */
+export interface CapabilityRemoveSkillsRequest extends CapabilitySkillSelection {
+  readonly names: readonly string[]
+}
+
+/** 单次回收产生的记录标识。 */
+export type SkillTrashId = Branded<'SkillTrashId'>
+
+/** 原目录及回收时的 Unix 毫秒时间戳。 */
+export interface RecycledSkill {
+  readonly id: SkillTrashId
+  readonly name: string
+  readonly directory: string
+  readonly removedAt: number
+}
+
+/** 列出用户及指定项目的回收记录。 */
+export interface CapabilitySkillTrashRequest {
   readonly workspaceId?: WorkspaceId
 }
 
-/**
- * Why one Skill was not deleted: `missing` when discovery does not report it, `not-removable` when its listing says
- * `removable: false`, and `failed` when the file system refused the deletion.
- */
+/** 按回收时间倒序排列的可恢复技能。 */
+export interface CapabilitySkillTrashValue {
+  readonly skills: readonly RecycledSkill[]
+}
+
+/** 只允许将选中的记录恢复到原目录。 */
+export interface CapabilityRestoreSkillsRequest extends CapabilitySkillTrashRequest {
+  readonly ids: readonly SkillTrashId[]
+}
+
+/** 已恢复的技能名，及仍留在回收目录中的记录或缺失的标识。 */
+export interface CapabilityRestoreSkillsValue {
+  readonly restored: readonly string[]
+  readonly failures: readonly { readonly id: SkillTrashId; readonly reason: 'missing' | 'conflict' | 'failed' }[]
+}
+
+/** 未发现、不可独立回收或来源变化、文件系统移动失败。 */
 export type CapabilityRemoveFailureReason = 'missing' | 'not-removable' | 'failed'
 
-/** One Skill a removal request did not delete. */
+/** 回收失败的技能及原因。 */
 export interface CapabilityRemoveFailure {
   readonly name: string
   readonly reason: CapabilityRemoveFailureReason
@@ -146,14 +198,14 @@ export interface CapabilityRemoveFailure {
   readonly message?: string
 }
 
-/** Result of a removal request: deleted names in request order and the names left in place. */
+/** 按请求顺序列出已回收的技能名及未回收的项。 */
 export interface CapabilityRemoveSkillsValue {
   readonly removed: readonly string[]
   readonly failures: readonly CapabilityRemoveFailure[]
 }
 
 /** Request that checks user-installed Skills cloned from git for updates; without names, every user Skill is checked. */
-export interface CapabilitySkillUpdatesRequest {
+export interface CapabilitySkillUpdatesRequest extends CapabilitySkillSelection {
   readonly names?: readonly string[]
 }
 
@@ -185,7 +237,7 @@ export interface CapabilitySkillUpdatesValue {
 }
 
 /** Request that fast-forwards user-installed Skills to their upstream branch. */
-export interface CapabilityUpdateSkillsRequest {
+export interface CapabilityUpdateSkillsRequest extends CapabilitySkillSelection {
   readonly names: readonly string[]
 }
 
@@ -286,6 +338,8 @@ export interface ProjectMcpServerView {
   readonly trust: ProjectMcpTrust
   /** Whether the MCP manager currently runs the server for this project. */
   readonly mounted: boolean
+  /** 仅在当前定义已挂载且管理器提供了状态时可用。 */
+  readonly mcpStatus?: McpManagedServerStatus['state']
   /** Present when the name is held elsewhere, so the server cannot start. */
   readonly conflict?: ProjectMcpConflict
 }
@@ -378,6 +432,8 @@ export interface ConfiguredMcpRemoveRequest {
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
+    /** 项目层开关缺少工作区。 */
+    'capability-library/project-required': Record<string, never>
     /** A request names an item whose name its kind does not accept. */
     'capability-library/invalid-name': { readonly kind: CapabilityKind; readonly name: string }
     /** A request names a Workspace that no registration carries. */

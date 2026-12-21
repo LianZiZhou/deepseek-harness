@@ -18,26 +18,26 @@
   en: f48ea311567e641d
   zh: e8b14d6915ca8a4d
 /deepseek-ai-dsh-client-ui-workspace-grouping/manage-groups-in-settings:
-  en: 7885405bac0f2ecb
-  zh: 114247f2e22870ec
+  en: fa568d780a0d91be
+  zh: 818ffaac0fa944c3
 /deepseek-ai-dsh-client-ui-workspace-grouping/storage:
-  en: 992b7185ced56d07
-  zh: 43393275e81d4a9f
+  en: 0f9467bd46007494
+  zh: f5287fe73168e761
 /deepseek-ai-dsh-client-ui-workspace-grouping/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
-/deepseek-ai-dsh-client-ui-workspace-grouping/model-experience/sidebar-groups:
-  en: ca9e848b3add47eb
-  zh: 7f22a87d7351dc14
-/deepseek-ai-dsh-client-ui-workspace-grouping/model-experience/sidebar-groups/what-the-model-sees:
-  en: abde5061e2a30b8b
-  zh: ed47b9e5eb9ab31b
-/deepseek-ai-dsh-client-ui-workspace-grouping/model-experience/sidebar-groups/token-effect:
-  en: e5ac7aceb155761f
-  zh: 607d3f31b3e3c4d1
-/deepseek-ai-dsh-client-ui-workspace-grouping/model-experience/sidebar-groups/kv-cache-effect:
-  en: 0a6fdaf5fee818e5
-  zh: 52570a393f428924
+/deepseek-ai-dsh-client-ui-workspace-grouping/model-experience/workspace-collaboration:
+  en: deb22b007e9d6f1a
+  zh: 4735f9b39a72c997
+/deepseek-ai-dsh-client-ui-workspace-grouping/model-experience/workspace-collaboration/what-the-model-sees:
+  en: 0723c70b75837657
+  zh: 5fbeafb39aedee0d
+/deepseek-ai-dsh-client-ui-workspace-grouping/model-experience/workspace-collaboration/token-effect:
+  en: 3acc816ca6e1e4bd
+  zh: 5ce1740374cf0298
+/deepseek-ai-dsh-client-ui-workspace-grouping/model-experience/workspace-collaboration/kv-cache-effect:
+  en: 43a7887a493dfdcb
+  zh: f3025e6f26272044
 /deepseek-ai-dsh-client-ui-workspace-grouping/known-limitations-and-deferred-work:
   en: 2c67ea8b24eb6957
   zh: ba1a8045a5acf7db

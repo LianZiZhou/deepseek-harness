@@ -6,7 +6,8 @@
  */
 
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { BundleInfo } from '@deepseek-ai/dsh-api-remotes/client'
+import type { BundleInfo, CapabilityItemView } from '@deepseek-ai/dsh-api-remotes/client'
+import type { LibraryFace } from './library-store.ts'
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 
 /** The view the page asks a configuration entry for. */
@@ -267,8 +268,25 @@ export interface PluginSectionDetailProps {
   readonly clearSelection: () => void
 }
 
+interface LibraryPickerInput {
+  items: readonly CapabilityItemView[]
+  missing: readonly string[]
+  selected: readonly string[]
+  searchLabel: string
+  query: string
+  onQuery: (query: string) => void
+  onSelect: (names: readonly string[], action: boolean | 'invert') => void
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotFactoryMap {
+    /** 资源库的受控多选页面；折叠和筛选只在本次选择中生效。 */
+    'library.picker': {
+      scope: 'root'
+      locale: 'capabilityLibrary'
+      props: LibraryPickerInput
+      inject: { hooks: Pick<LibraryFace['hooks'], 'preferences'> }
+    }
     /**
      * Reusable unified detail shell (hero identity, optional 16:9 feature preview, and optional facts block)
      * shared by plugin detail views contributed through `plugins.section.detail`.

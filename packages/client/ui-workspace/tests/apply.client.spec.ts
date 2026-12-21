@@ -6,7 +6,8 @@ import type {
   ISessions, SessionListState, SessionReference, SessionSnapshot, SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import { SessionForkError } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { WorkspaceId, WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { IWorkspaces, WorkspaceId, WorkspaceSnapshot, WorkspaceTrashListValue, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { WorkspaceGroupId } from '../src/client/grouping.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { HostObservable, PropsRenderSlots, StoredEntry } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -136,7 +137,9 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   const trashSessions = vi.fn(async (ids: readonly SessionId[]) => ({
     trashed: ids.map(sessionId => ({ sessionId, descendantIds: [], trashedAt: 1, purgeAt: 2 })), failures: [],
   }))
-  const listTrash = vi.fn(async () => ({ items: [], retentionDays: 30 }))
+  const listTrash = vi.fn(async (): Promise<WorkspaceTrashListValue> => ({ items: [], retentionDays: 30 }))
+  const restoreSession = vi.fn<IWorkspaces['restoreSession']>(async () => undefined)
+  const refresh = vi.fn<ISessions['refresh']>(async () => undefined)
   ctx.provide('workspaces', {
     list: { getSnapshot: () => workspaceSnapshot, subscribe: workspacesSubscribe },
     create,
@@ -150,7 +153,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
     archiveSessions,
     trashSessions,
     listTrash,
-    restoreSession: vi.fn(async () => undefined),
+    restoreSession,
     purgeSession: vi.fn(async () => undefined),
     pinSession,
     unpinSession,
@@ -168,6 +171,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
     scope,
     sessionOf,
     subagentAddress: vi.fn(() => undefined),
+    refresh,
     refreshProjections: vi.fn(() => Promise.resolve()),
     fork,
   } as never)
@@ -185,7 +189,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
     ctx, slots: ctx.get('slots') as SlotRegistry, locale, create, rename, commands, accessSource,
     whenResourceAccess, stopGuard, status,
     retain, using, selectPanel, search, renameSession, binding, fork, pickDirectory, pinSession, unpinSession,
-    workspacesSubscribe, initializeDefault, history, scope, sessionOf, archiveSessions, trashSessions, listTrash,
+    workspacesSubscribe, initializeDefault, history, scope, sessionOf, archiveSessions, trashSessions, listTrash, restoreSession, refresh,
     setWorkspaces: (snapshot: WorkspaceSnapshot): void => { workspaceSnapshot = snapshot },
     setSessions: (snapshot: SessionListState): void => { sessionSnapshot = snapshot },
   }
@@ -1197,9 +1201,12 @@ it('archives a Workspace\'s Sessions from its menu and reports the outcome', asy
 })
 
 describe('All sessions page', () => {
+  const scope = { kind: 'workspace', workspaceId: 'alpha' as WorkspaceId } as const
+  const ungrouped = { kind: 'ungrouped', value: {} } as const
   async function mounted() {
     const b = await bench()
     b.setWorkspaces(workspaceState([workspace('alpha', ['one', 'two'])]))
+    b.setSessions(sessionState([summary('one', 2), summary('two', 1)]))
     declare(b.slots, 'sidebar.workspaces', 'shell.overlay', 'main')
     const fiber = b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))
     await fiber.await()
@@ -1218,9 +1225,9 @@ describe('All sessions page', () => {
     expect(menu.source.getSnapshot()[0]).toMatchObject({ id: 'workspace.allSessions/allSessions', label: '所有会话' })
     menu.select('workspace.allSessions/allSessions')
     expect(b.selectPanel).toHaveBeenLastCalledWith('workspace-sessions')
-    expect(page.hooks.panelTarget.getSnapshot()).toEqual({ workspaceId: 'alpha', view: 'sessions' })
+    expect(page.hooks.panelTarget.getSnapshot()).toMatchObject({ scope, view: 'sessions' })
     page.setView('trash')
-    await vi.waitFor(() => { expect(page.hooks.trash.getSnapshot()).toEqual({ phase: 'ready', items: [], retentionDays: 30 }) })
+    await vi.waitFor(() => { expect(page.hooks.trash.getSnapshot()).toMatchObject({ phase: 'ready', items: [], retentionDays: 30 }) })
     page.closePanel()
     expect(b.selectPanel).toHaveBeenLastCalledWith(null)
 
@@ -1234,12 +1241,15 @@ describe('All sessions page', () => {
     const { b, page, toast } = await mounted()
     const announced = vi.fn()
     b.ctx.on('workspace/sessions-archived', announced)
-    await expect(page.runBulk('archive', [sid('one')])).resolves.toEqual({ kind: 'done', count: 1, failed: 0 })
+    await expect(page.runBulk(page.prepareBulk(scope, 'archive', [sid('one')]))).resolves.toEqual({ kind: 'done', count: 1, issues: [] })
     expect(b.archiveSessions).toHaveBeenCalledWith([sid('one')], {})
     expect(announced).toHaveBeenCalledWith([sid('one')])
     expect(toast.hooks.toast.getSnapshot()).toMatchObject({ kind: 'sessionsChanged', action: 'archive', count: 1, failed: 0 })
-    await page.runBulk('trash', [sid('one'), sid('two')], { stopActivity: true })
-    expect(b.trashSessions).toHaveBeenCalledWith([sid('one'), sid('two')], { stopActivity: true })
+    await page.runBulk(page.prepareBulk(scope, 'trash', [sid('one'), sid('two')]),
+      [{ sessionId: sid('one'), activity: [{ kind: 'turn' }] }])
+    expect(b.trashSessions).toHaveBeenCalledWith([sid('one'), sid('two')], {
+      confirmedActivity: [{ sessionId: sid('one'), activity: [{ kind: 'turn' }] }],
+    })
     expect(toast.hooks.toast.getSnapshot()).toMatchObject({ kind: 'sessionsChanged', action: 'trash', count: 2 })
   })
 
@@ -1249,24 +1259,195 @@ describe('All sessions page', () => {
     b.archiveSessions.mockRejectedValueOnce(Object.assign(new Error('refused'), {
       name: 'WorkspaceArchiveError', rpcError: new RemoteError('session-archive/active', 'active', { sessions }),
     }))
-    await expect(page.runBulk('archive', [sid('one')])).resolves.toEqual({ kind: 'active', sessions })
+    await expect(page.runBulk(page.prepareBulk(scope, 'archive', [sid('one')]))).resolves.toMatchObject({ kind: 'active', sessions })
     expect(toast.hooks.toast.getSnapshot()).toBeNull()
     b.trashSessions.mockRejectedValueOnce(new Error('storage unavailable'))
-    await expect(page.runBulk('trash', [sid('one')])).rejects.toThrow('storage unavailable')
+    await expect(page.runBulk(page.prepareBulk(scope, 'trash', [sid('one')]))).resolves.toMatchObject({
+      count: 0, issues: [{ kind: 'failed', id: 'one', message: 'storage unavailable' }],
+    })
   })
 
   it('offers Export while an exporter is registered and downloads each Session in turn', async () => {
     const { b, page } = await mounted()
     expect(page.hooks.exportAvailable.getSnapshot()).toBe(false)
-    await expect(page.runBulk('export', [sid('one')])).rejects.toThrow('no Session exporter is registered')
+    await expect(page.runBulk(page.prepareBulk(scope, 'export', [sid('one')]))).resolves.toMatchObject({
+      count: 0, issues: [{ id: 'one', message: 'no Session exporter is registered' }],
+    })
     const exporter = vi.fn(async () => {})
     const withdraw = b.ctx.uiWorkspace.registerSessionExport(exporter)
     expect(page.hooks.exportAvailable.getSnapshot()).toBe(true)
-    await page.runBulk('export', [sid('one'), sid('two')])
+    await page.runBulk(page.prepareBulk(scope, 'export', [sid('one'), sid('two')]))
     expect(exporter.mock.calls).toEqual([[sid('one')], [sid('two')]])
     withdraw()
     withdraw()
     expect(page.hooks.exportAvailable.getSnapshot()).toBe(false)
+  })
+
+  it('does not stop a newly active session when retrying after the original consent', async () => {
+    const { b, page } = await mounted()
+    b.setWorkspaces(workspaceState([]))
+    const active = [{ sessionId: sid('one'), activity: [{ kind: 'turn' as const }] }]
+    const plan = page.prepareBulk(ungrouped, 'archive', [sid('one'), sid('two')])
+    b.setSessions(sessionState([summary('one', 2), { ...summary('two', 1), running: true }]))
+    await page.runBulk(plan, active)
+    expect(b.archiveSessions).toHaveBeenCalledWith(['one', 'two'], {})
+  })
+
+  it('checks the next session again after each asynchronous pin', async () => {
+    const { b, page } = await mounted()
+    b.setWorkspaces(workspaceState([]))
+    const plan = page.prepareBulk(ungrouped, 'pin', [sid('one'), sid('two')])
+    b.pinSession.mockImplementationOnce(async () => {
+      b.setWorkspaces(workspaceState([workspace('alpha', ['one'])]))
+      return undefined
+    })
+    await expect(page.runBulk(plan)).resolves.toMatchObject({
+      count: 1, issues: [{ kind: 'skipped', id: 'one' }],
+    })
+    expect(b.pinSession).toHaveBeenCalledExactlyOnceWith('two')
+  })
+
+  it('limits both header commands to loose sessions and rechecks membership and permission after confirmation', async () => {
+    const { b, page } = await mounted()
+    const ids = ['one', 'two', 'loose', 'moved', 'denied', 'grouped', 'old']
+    b.setSessions(sessionState(ids.map((id, i) => summary(id, i))))
+    b.setWorkspaces(workspaceState([workspace('alpha', ['one', 'two'])], [sid('old')]))
+    const group = { id: 'custom' as WorkspaceGroupId, title: 'Custom', workspaceIds: [], sessionIds: [sid('grouped')] }
+    const groups = createSnapshotStore([group])
+    const dispose = b.ctx.uiWorkspace.provideGrouping({ groups, assign: vi.fn(), orderSessions: vi.fn() })
+    onTestFinished(dispose)
+    const menu = b.ctx.contextMenus.resolve(ungrouped)
+    await menu.ready
+    expect(menu.source.getSnapshot().map(item => item.label)).toEqual(['所有对话', '全部归档', '全部移到回收站'])
+    menu.select('workspace.ungrouped/archive')
+    const archive = page.hooks.panelTarget.getSnapshot()?.confirm
+    if (!archive) throw new Error('missing archive confirmation')
+    expect(archive.sessionIds).toEqual(['loose', 'moved', 'denied'])
+    expect(b.archiveSessions).not.toHaveBeenCalled()
+    groups.set([{ ...group, sessionIds: [sid('grouped'), sid('moved')] }])
+    b.accessSource.mockImplementation((_kind, id) => createSnapshotStore(id !== 'denied'))
+    await expect(page.runBulk(archive)).resolves.toEqual({
+      kind: 'done', count: 1, issues: [{ id: 'moved', kind: 'skipped' }, { id: 'denied', kind: 'skipped' }],
+    })
+    expect(b.archiveSessions).toHaveBeenCalledWith(['loose'], {})
+    const more = b.ctx.contextMenus.resolve(ungrouped)
+    await more.ready
+    more.select('workspace.ungrouped/trash')
+    const trash = page.hooks.panelTarget.getSnapshot()?.confirm
+    if (!trash) throw new Error('missing trash confirmation')
+    expect(trash.sessionIds).toEqual(['loose', 'old'])
+    expect(trash.skipped).toEqual(['denied'])
+    b.setWorkspaces(workspaceState([workspace('alpha', ['one', 'two', 'loose'])], [sid('old')]))
+    await page.runBulk(trash)
+    expect(b.trashSessions).toHaveBeenCalledWith(['old'], {})
+  })
+
+  it('keeps the list available but disables all destructive actions for empty or unavailable accounts', async () => {
+    const { b, page } = await mounted()
+    const menu = b.ctx.contextMenus.resolve(ungrouped)
+    await menu.ready
+    expect(menu.source.getSnapshot().slice(1).map(item => item.disabled)).toEqual([true, true])
+    menu.select('workspace.ungrouped/allSessions')
+    expect(page.hooks.panelTarget.getSnapshot()).toMatchObject({ scope: { kind: 'ungrouped' }, view: 'sessions' })
+    b.setWorkspaces({ ...workspaceState([]), state: 'loading' })
+    const plan = page.prepareBulk(ungrouped, 'trash', [sid('one')])
+    expect(plan.skipped).toEqual(['one'])
+    await page.runBulk(plan)
+    expect(b.trashSessions).not.toHaveBeenCalled()
+  })
+
+  it('pins once in panel order, keeps saved positions on unpin and reports individual failures', async () => {
+    const { b, page } = await mounted()
+    b.setSessions(sessionState(['a', 'b', 'c', 'old'].map((id, i) => summary(id, i))))
+    b.setWorkspaces(workspaceState([], [sid('old')]))
+    const ids = ['b', 'a', 'b', 'old'].map(sid)
+    await page.runBulk(page.prepareBulk(ungrouped, 'pin', ids))
+    expect(b.pinSession.mock.calls.flat()).toEqual(['a', 'b'])
+    const view = viewInstance(b.slots)
+    expect(view.getSnapshot().sessionOrderByAccount[UNGROUPED_KEY]).toEqual(['b', 'a', 'c', 'old'])
+    b.setWorkspaces(workspaceState([], [sid('old')], [sid('b'), sid('a')]))
+    await page.runBulk(page.prepareBulk(ungrouped, 'pin', ids))
+    expect(b.pinSession).toHaveBeenCalledTimes(2)
+    b.unpinSession.mockRejectedValueOnce(new Error('offline'))
+    await expect(page.runBulk(page.prepareBulk(ungrouped, 'unpin', ids))).resolves.toMatchObject({
+      count: 1, issues: [{ kind: 'skipped', id: 'old' }, { kind: 'failed', id: 'b', message: 'offline' }],
+    })
+    expect(b.unpinSession.mock.calls.flat()).toEqual(['b', 'a'])
+    expect(view.getSnapshot().sessionOrderByAccount[UNGROUPED_KEY]).toEqual(['b', 'a', 'c', 'old'])
+  })
+
+  async function trashedUngrouped() {
+    const { b, page, toast } = await mounted()
+    const ids = [sid('one'), sid('two')]
+    b.setWorkspaces(workspaceState([], ids))
+    const menu = b.ctx.contextMenus.resolve(ungrouped)
+    await menu.ready
+    menu.select('workspace.ungrouped/trash')
+    const plan = page.hooks.panelTarget.getSnapshot()?.confirm
+    if (!plan) throw new Error('missing trash confirmation')
+    await page.runBulk(plan)
+    b.setSessions(sessionState([]))
+    const items = ids.map(sessionId => ({ sessionId, trashedAt: 1, purging: false, descendantIds: [] }))
+    const stored: SessionSummary[] = []
+    b.listTrash.mockImplementation(async () => ({
+      items: items.filter(item => !stored.some(row => row.id === item.sessionId)), retentionDays: 30,
+    }))
+    b.restoreSession.mockImplementation(async (id) => { stored.push(summary(id, 1)) })
+    b.refresh.mockImplementation(async () => { b.setSessions(sessionState(stored)) })
+    page.setView('trash')
+    return { b, page, toast, ids }
+  }
+
+  it.each(['batch', 'single'])('makes archived ungrouped sessions selectable again after a %s restore', async (mode) => {
+    const { b, page, ids } = await trashedUngrouped()
+    if (mode === 'batch') await page.restoreRecent(ids)
+    else await page.restoreSession(sid('one'))
+    page.setView('sessions')
+    expect(page.prepareBulk(ungrouped, 'unarchive', ids).sessionIds).toEqual(mode === 'batch' ? ids : ['one'])
+    expect(b.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['rejected', 'stale'])('keeps the batch restored and warns about a %s session list read', async (mode) => {
+    const { b, page, toast, ids } = await trashedUngrouped()
+    if (mode === 'rejected') {
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      onTestFinished(() => { warning.mockRestore() })
+      b.refresh.mockRejectedValueOnce(new Error('offline'))
+    } else {
+      b.refresh.mockResolvedValueOnce(undefined)
+    }
+    await expect(page.restoreRecent(ids)).resolves.toMatchObject({ count: 2, issues: [] })
+    expect(b.restoreSession).toHaveBeenCalledTimes(2)
+    expect(page.hooks.trash.getSnapshot()).toMatchObject({ phase: 'ready', items: [] })
+    const notice = toast.hooks.toast.getSnapshot()
+    if (notice?.kind !== 'sessionsChanged') throw new Error('missing restore notice')
+    const registration = b.slots.entries('workspace.toast').find(row => row.options.key === 'sessionsChanged')
+    if (!registration) throw new Error('missing sessions toast')
+    const view = faceOf(registration) as ToastDisplayInjected<'sessionsChanged'>
+    expect(view.display(notice, b.locale.bind('workspace'), toast.dismissToast)).toMatchObject({
+      tone: 'warning', text: '已恢复 2 个会话。会话列表可能未更新，请刷新页面。',
+    })
+  })
+
+  it('restores only entries from the same ungrouped batch and skips a later deletion of the same id', async () => {
+    const { b, page } = await mounted()
+    b.setWorkspaces(workspaceState([]))
+    const menu = b.ctx.contextMenus.resolve(ungrouped)
+    await menu.ready
+    menu.select('workspace.ungrouped/trash')
+    const plan = page.hooks.panelTarget.getSnapshot()?.confirm
+    if (!plan) throw new Error('missing trash confirmation')
+    await page.runBulk(plan)
+    b.setSessions(sessionState([]))
+    const items = ['one', 'two', 'other'].map(id => ({ sessionId: sid(id), trashedAt: 1, purging: false, descendantIds: [] }))
+    b.listTrash.mockResolvedValue({ items, retentionDays: 30 })
+    page.setView('trash')
+    await vi.waitFor(() => { expect(page.hooks.trash.getSnapshot()).toMatchObject({ recent: ['one', 'two'] }) })
+    b.listTrash.mockResolvedValue({ items: items.map(item => item.sessionId === 'two' ? { ...item, trashedAt: 2 } : item), retentionDays: 30 })
+    await expect(page.restoreRecent(items.map(item => item.sessionId))).resolves.toMatchObject({
+      count: 1, issues: [{ id: 'two', kind: 'skipped' }, { id: 'other', kind: 'skipped' }],
+    })
+    expect(b.restoreSession).toHaveBeenCalledExactlyOnceWith('one')
   })
 
   it('withdraws the page and its menu entry on unload', async () => {

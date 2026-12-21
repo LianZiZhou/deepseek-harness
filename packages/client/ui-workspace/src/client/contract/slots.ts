@@ -27,6 +27,8 @@ import type { createWorkspaceViewStore } from '../stores.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
   interface ContextMenuTargetMap {
+    /** 未分组标题不对应任何工作区。 */
+    ungrouped: Record<string, never>
     /** Registered Workspace header; path and title belong to the clicked row. */
     workspace: { readonly workspaceId: WorkspaceId; readonly path: string; readonly displayTitle: string }
     /** Header of one Workspace group a grouping plugin provides; the title belongs to the clicked row. */
@@ -427,7 +429,14 @@ export type RowToast =
    * A Workspace Sessions page action finished: `count` Sessions changed and
    * `failed` stayed as they were. Export counts the downloads it started.
    */
-  | { kind: 'sessionsChanged'; action: 'archive' | 'unarchive' | 'trash' | 'export' | 'restore' | 'purge'; count: number; failed: number }
+  | {
+    kind: 'sessionsChanged'
+    action: 'archive' | 'unarchive' | 'trash' | 'export' | 'restore' | 'purge' | 'pin' | 'unpin'
+    count: number
+    failed: number
+    /** 恢复已提交，但列表未确认包含所有已恢复的会话。 */
+    listIncomplete?: boolean
+  }
   | { kind: 'sessionIdCopied' }
   | { kind: 'sessionIdCopyFailed' }
   | { kind: 'pinFailed' }

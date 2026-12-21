@@ -480,6 +480,16 @@ Writes go through the settings forms into the active profile's patch, the way pr
 @Remote('get') async get(kit: string, workspaceId?: WorkspaceId): Promise<ScenarioKitRow>
 
 /**
+ * 按保存时的规则校验草稿，返回应用时的资源顺序，不改动配置或会话。
+ * @param kit - 套件标识符。
+ * @param document - 暂存的完整套件。
+ * @param request - 与套件列表相同的项目范围。
+ * @returns 展开结果和缺失资源。
+ * @throws RemoteError `scenario-kit/invalid` 或 `scenario-kit/unknown-workspace`。
+ */
+@Remote('preview') async preview(kit: string, document: ScenarioKit, request: ScenarioKitListRequest): Promise<ScenarioKitPreview>
+
+/**
  * Create a kit or replace a stored one wholesale.
  * @param kit - the kit id, matching `KIT_ID`.
  * @param document - the kit document.
@@ -513,7 +523,7 @@ Writes go through the settings forms into the active profile's patch, the way pr
 
 /**
  * Store the kits of a YAML exchange document. A kit is skipped when its fields are invalid, its id belongs to a
- * deployment kit, it is already stored and `replace` is off, or its `extends` chain cannot resolve. Imported kits
+ * deployment kit, it is already stored and `replace` is off, or its references cannot resolve. Imported kits
  * may name referents this deployment does not supply; the report lists them and such kits cannot be applied.
  * @param request - the document and the replace choice.
  * @returns the report.

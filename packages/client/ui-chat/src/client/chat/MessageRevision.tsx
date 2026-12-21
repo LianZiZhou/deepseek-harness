@@ -9,39 +9,25 @@ import type { ChatNodeStore } from '../contract/snapshot.ts'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import css from './MessageIconActions.module.css'
 
-/** Source kind of a Host revision notice for a sent message. */
-const MESSAGE_EDIT_SOURCE = 'message-edit'
-
 /** Joined text blocks of wire content. */
 function textOf(content: readonly ContentBlock[]): string {
   return content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
 }
 
 /**
- * Current text of one sent human message among the loaded Chat Nodes: the
- * latest revision notice for it, or the message's own text.
- * @param nodes - materialized Chat Nodes.
- * @param messageId - durable identity of the sent message.
- * @returns the current text, or undefined when the message is not loaded.
+ * 从气泡对应的节点读取当前正文，避免把通知文本或展示标签放入编辑框。
+ * @param nodes - 当前已加载的聊天节点。
+ * @param messageId - 被编辑消息的持久标识。
+ * @returns 最新正文，消息尚未加载时返回 undefined。
  */
 export function currentMessageText(nodes: Pick<ChatNodeStore, 'values'>, messageId: MessageId): string | undefined {
-  let original: string | undefined
-  let revised: { readonly seq: number; readonly text: string } | undefined
   for (const value of nodes.values()) {
-    // Every materialized Node is a registered Chat Node; its kind selects its payload.
     const node = value as ChatNode
-    if (node.kind === 'user' || node.kind === 'steering') {
-      if (node.data.messageId === messageId) original = textOf(node.data.content)
-      continue
+    if ((node.kind === 'user' || node.kind === 'steering') && node.data.messageId === messageId) {
+      return node.data.revisedText ?? textOf(node.data.content)
     }
-    if (node.kind !== 'context') continue
-    const data = node.data
-    // The source is durable wire data; only a well-formed revision notice for this message counts.
-    const source = data.source as { readonly kind?: unknown; readonly messageId?: unknown; readonly text?: unknown }
-    if (source.kind !== MESSAGE_EDIT_SOURCE || source.messageId !== messageId || typeof source.text !== 'string') continue
-    if (revised === undefined || data.seq > revised.seq) revised = { seq: data.seq, text: source.text }
   }
-  return original === undefined ? undefined : revised?.text ?? original
+  return undefined
 }
 
 /** Pencil button shared by pending steering and sent-message rows. */

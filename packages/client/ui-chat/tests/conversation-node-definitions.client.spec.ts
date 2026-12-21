@@ -24,7 +24,7 @@ import { compactionDefinition } from '../src/client/conversation-nodes/compactio
 import { unknownFallbackDefinition } from '../src/client/conversation-nodes/fallback.ts'
 import { nextStepInboxDefinition, nextTurnInboxDefinition } from '../src/client/conversation-nodes/inbox.ts'
 import { inheritedHistoryDefinition } from '../src/client/conversation-nodes/inherited-history.ts'
-import { developerMessageDefinition, messageDefinition } from '../src/client/conversation-nodes/message.ts'
+import { developerMessageDefinition, messageDefinition, revisionNoticeDefinition } from '../src/client/conversation-nodes/message.ts'
 import { inspectRequestPrompt } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { requestPromptDefinition, systemMessageDefinition } from '../src/client/conversation-nodes/request-prompt.ts'
 import { retryDefinition } from '../src/client/conversation-nodes/retry.ts'
@@ -41,6 +41,7 @@ const DEFINITIONS: readonly ConversationNodeDefinition[] = [
   nextStepInboxDefinition,
   nextTurnInboxDefinition,
   messageDefinition,
+  revisionNoticeDefinition,
   developerMessageDefinition,
   systemMessageDefinition(inspectSystemPrompt),
   requestPromptDefinition(inspectRequestPrompt),
@@ -240,6 +241,32 @@ function toolResult(callId: string, text: string, isError = false) {
 }
 
 describe('built-in conversation node Definitions', () => {
+  it.each(['replay', 'live', 'prepend'] as const)('attaches admitted revisions to the original row and keeps notices (%s)', (mode) => {
+    const user = at(1, 'user/message', textMessage('sent', 'original'), { surfaceOp: 'append' })
+    const edit = (seq: number, messageId: string, text: unknown) => at(seq, 'user/message', {
+      ...textMessage(`notice-${seq}`, 'revision'),
+      source: { kind: 'message-edit', messageId, text, form: 'notice', summary: 'Edited' },
+    }, { surfaceOp: 'append' })
+    const edits = [edit(2, 'sent', 'second'), edit(3, 'sent', 'latest'), edit(4, 'other', 'unrelated'), edit(5, 'sent', null)]
+    const value = assembler()
+    if (mode === 'live') {
+      value.append(user)
+      value.flush()
+      expect(node(snapshot(value), 'user')?.data).not.toHaveProperty('revisedText')
+      for (const entry of edits) value.append(entry)
+    } else if (mode === 'prepend') {
+      value.replaceWindow(edits, true)
+      expect(node(snapshot(value), 'user')).toBeUndefined()
+      value.prepend([user], false)
+    } else {
+      value.replaceWindow([user, ...edits], false)
+    }
+    value.flush()
+    const result = snapshot(value)
+    expect(node(result, 'user')?.data).toMatchObject({ messageId: 'sent', seq: 1, revisedText: 'latest' })
+    expect(result.nodes.values().filter(entry => entry.kind === 'context')).toHaveLength(edits.length)
+  })
+
   it.each(['replay', 'live', 'prepend'] as const)('shows ordinary Context and developer tool changes in Chat order (%s)', (mode) => {
     const entries = [
       at(0, 'request/header', { reason: 'initial', header: {

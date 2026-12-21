@@ -23,14 +23,17 @@ import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize }
 import { workspaceDomainSpec } from './spec.ts'
 import type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
 import type {
+  BatchActivityOptions,
   SessionActivity, SessionTrashFailure, TrashSessionsResult, Workspace, WorkspaceId as WorkspaceIdBrand,
   WorkspaceTrashedSession,
 } from './types.ts'
 import { ownedDescendants, trashFailure } from './trash.ts'
 
 export type {
+  BatchActivityOptions,
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, SessionTrashFailure,
-  SessionTrashFailureReason, TrashSessionsResult, Workspace, WorkspaceTrashedSession,
+  SessionTrashFailureReason, TrashSessionsResult, Workspace, WorkspaceGroupId, WorkspaceGroupMembership,
+  WorkspaceGroups, WorkspaceGroupWorkspace, WorkspaceTrashedSession,
 } from './types.ts'
 export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './spec.ts'
 export type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
@@ -171,7 +174,7 @@ export class WorkspaceSessionsTrashError extends Error {
 }
 
 /** Caller choices for {@link WorkspaceRegistry.trashSessions}. */
-export interface TrashSessionsOptions {
+export interface TrashSessionsOptions extends BatchActivityOptions {
   /**
    * Stop the Sessions' running work instead of refusing the request because
    * of it. Stops are requested before the move, then each Session's live
@@ -207,6 +210,8 @@ export interface ArchiveSessionOptions {
 declare module '@deepseek-ai/cordis' {
   interface Context {
     workspaceRegistry: WorkspaceRegistry
+    /** 由分组插件提供；通过 `ctx.get('workspaceGroups')` 查询是否已启用。 */
+    workspaceGroups: import('./types.ts').WorkspaceGroups
   }
 
   interface Events {
@@ -488,6 +493,15 @@ export class WorkspaceRegistry extends Service {
   }
 
   /**
+   * 在注册表操作队列内核实会话，未命中活动会话或索引时从持久化层刷新。
+   * @param id - 待核实的会话标识。
+   * @returns 会话是否存在，包含已归档会话；读取失败时拒绝。
+   */
+  hasSession(id: SessionId): Promise<boolean> {
+    return this.enqueueOperation(() => this.sessionKnown(id))
+  }
+
+  /**
    * Synchronous workspace projection in durable registry order. Every
    * entity's `sessionIds` getter is already filtered by the startup/live
    * canonical-cwd header index; this method performs no persistence reads.
@@ -524,7 +538,7 @@ export class WorkspaceRegistry extends Service {
       if (options.deleteSessions === true) {
         const entity = this.entities.get(id)
         if (entity === undefined) return false
-        const result = await this.trashWithin(entity.sessionIds, options.stopActivity === true)
+        const result = await this.trashWithin(entity.sessionIds, { stopActivity: options.stopActivity === true })
         if (result.failures.length > 0) throw new WorkspaceSessionsTrashError(id, result.failures)
       }
       return this.deleteKnown(id)
@@ -548,7 +562,7 @@ export class WorkspaceRegistry extends Service {
    * @returns the Sessions now in the trash and the ones that stayed.
    */
   trashSessions(sessionIds: readonly SessionId[], options: TrashSessionsOptions = {}): Promise<TrashSessionsResult> {
-    return this.enqueueOperation(() => this.trashWithin(sessionIds, options.stopActivity === true))
+    return this.enqueueOperation(() => this.trashWithin(sessionIds, options))
   }
 
   /**
@@ -780,7 +794,7 @@ export class WorkspaceRegistry extends Service {
    * @param options - Whether running work is stopped instead of refusing.
    * @returns the newly archived Session ids in request order.
    */
-  archiveSessions(sessionIds: readonly SessionId[], options: ArchiveSessionOptions = {}): Promise<readonly SessionId[]> {
+  archiveSessions(sessionIds: readonly SessionId[], options: BatchActivityOptions = {}): Promise<readonly SessionId[]> {
     return this.enqueueOperation(async () => {
       const archived = new Set(this.requireState().archivedSessionIds)
       const candidates = [...new Set(sessionIds)].filter(id => !archived.has(id))
@@ -788,16 +802,7 @@ export class WorkspaceRegistry extends Service {
       for (const sessionId of candidates) {
         if (!(await this.sessionKnown(sessionId))) throw new WorkspaceUnknownSessionError(sessionId, 'archive')
       }
-      if (options.stopActivity !== true) {
-        const active: ActiveWorkspaceSession[] = []
-        for (const sessionId of candidates) {
-          const activity = await this.ctx.waterfall(
-            'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
-          )
-          if (activity.length > 0) active.push({ sessionId, activity })
-        }
-        if (active.length > 0) throw new WorkspaceArchiveActiveSessionsError(active)
-      }
+      const stops = await this.batchStops(candidates, options, WorkspaceArchiveActiveSessionsError)
       const state = this.requireState()
       const added = new Set(candidates)
       await this.setState({
@@ -805,9 +810,7 @@ export class WorkspaceRegistry extends Service {
         archivedSessionIds: [...state.archivedSessionIds, ...candidates],
         pinnedSessionIds: state.pinnedSessionIds.filter(id => !added.has(id)),
       })
-      if (options.stopActivity === true) {
-        for (const sessionId of candidates) await this.stopSessionActivity(sessionId)
-      }
+      for (const sessionId of stops) await this.stopSessionActivity(sessionId)
       await Promise.all(candidates.map(sessionId => this.admitArchiveFollowUp(sessionId)))
       return candidates
     })
@@ -915,6 +918,30 @@ export class WorkspaceRegistry extends Service {
     }
   }
 
+  /** 在注册表的操作队列内核对整批工作，出现未确认的活动时整批拒绝。 */
+  private async batchStops(
+    ids: readonly SessionId[], options: BatchActivityOptions,
+    Refusal: new (sessions: readonly ActiveWorkspaceSession[]) => Error,
+  ): Promise<ReadonlySet<SessionId>> {
+    if (options.confirmedActivity === undefined && options.stopActivity === true) return new Set(ids)
+    const confirmed = new Map(options.confirmedActivity?.map(entry => [entry.sessionId, entry.activity] as const))
+    const active: ActiveWorkspaceSession[] = []
+    for (const sessionId of ids) {
+      const activity = await this.ctx.waterfall('workspace/session-activity', { sessionId }, () => Promise.resolve([]))
+      if (activity.length > 0) active.push({ sessionId, activity })
+    }
+    for (const { sessionId, activity } of active) {
+      const known = confirmed.get(sessionId)
+      const allowed = activity.every(current => known?.some((previous) => {
+        if (previous.kind !== current.kind) return false
+        if (current.items === undefined) return previous.items === undefined
+        return current.items.every(item => previous.items?.some(old => old.id === item.id))
+      }))
+      if (!allowed) throw new Refusal(active)
+    }
+    return new Set(active.map(entry => entry.sessionId))
+  }
+
   /** Request every provider's stop; a failing provider is logged, never a reason to keep the session visible. */
   private async stopSessionActivity(sessionId: SessionId): Promise<void> {
     try {
@@ -930,7 +957,7 @@ export class WorkspaceRegistry extends Service {
   }
 
   /** Move Sessions with their owned Sessions to the trash inside the caller's operation slot. */
-  private async trashWithin(sessionIds: readonly SessionId[], stopActivity: boolean): Promise<TrashSessionsResult> {
+  private async trashWithin(sessionIds: readonly SessionId[], options: BatchActivityOptions): Promise<TrashSessionsResult> {
     const failures: SessionTrashFailure[] = []
     await this.indexHeaders(await this.listStoredHeaders())
     const groups: Array<{ readonly root: SessionId; readonly members: readonly SessionId[] }> = []
@@ -947,15 +974,9 @@ export class WorkspaceRegistry extends Service {
       const group = groups[index] as (typeof groups)[number]
       if (groups.some(other => other !== group && other.members.includes(group.root))) groups.splice(index, 1)
     }
-    if (!stopActivity) {
-      const active: ActiveWorkspaceSession[] = []
-      for (const sessionId of groups.flatMap(group => group.members)) {
-        const activity = await this.ctx.waterfall('workspace/session-activity', { sessionId }, () => Promise.resolve([]))
-        if (activity.length > 0) active.push({ sessionId, activity })
-      }
-      if (active.length > 0) throw new WorkspaceSessionsActiveError(active)
-    } else {
-      for (const group of groups) await this.stopSessionActivity(group.root)
+    const stops = await this.batchStops(groups.flatMap(group => group.members), options, WorkspaceSessionsActiveError)
+    for (const group of groups) {
+      if (group.members.some(id => stops.has(id))) await this.stopSessionActivity(group.root)
     }
     const trashedAt = Date.now()
     const trashed: WorkspaceTrashedSession[] = []

@@ -5,9 +5,11 @@
  * @see [Workspace groups](../../README.md#workspace-groups)
  */
 import type { Branded } from '@deepseek-ai/dsh-brand'
-import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { WorkspaceDelegation } from '@deepseek-ai/dsh-tool-session-control/types'
 import { TextSearchIndex, type SearchKeys } from '@deepseek-ai/dsh-util-text-search'
 
 /** Opaque identity of one user-defined Workspace group. */
@@ -18,6 +20,8 @@ export interface WorkspaceGroupView {
   readonly id: WorkspaceGroupId
   /** Non-blank display title chosen by the user. */
   readonly title: string
+  /** 仅在分组提供方已确认开启协作时显示委派，缺省为关闭。 */
+  readonly collaboration?: boolean
   /** Member Workspaces; the browser lists them in the Host Workspace order. */
   readonly workspaceIds: readonly WorkspaceId[]
   /** Member Sessions outside every Workspace, in the group's saved order. */
@@ -87,6 +91,85 @@ export function groupMembership(groups: readonly WorkspaceGroupView[]): GroupMem
     for (const id of group.sessionIds) if (!sessions.has(id)) sessions.set(id, group.id)
   }
   return { workspaces, sessions }
+}
+
+/** 侧栏中的任务摘要与双方当前的工作区和会话名称。 */
+export interface DelegationLink {
+  readonly task: WorkspaceDelegation
+  readonly source: string
+  readonly target: string
+}
+
+/**
+ * 仅保留两端仍在原协作分组、原工作区且可打开的主会话。每个接收会话只对应一项任务。
+ * @param list - 主机列出的会话及其摘要。
+ * @param workspaces - 当前工作区目录。
+ * @param groups - 提供方确认的分组。
+ * @param archivedSessionIds - 不能直接打开的归档会话。
+ * @returns 按分组索引的可见委派，双端摘要先后更新时保留终态。
+ */
+export function groupDelegations(
+  list: SessionListState,
+  workspaces: readonly WorkspaceView[],
+  groups: readonly WorkspaceGroupView[],
+  archivedSessionIds: readonly SessionId[],
+): ReadonlyMap<WorkspaceGroupId, readonly DelegationLink[]> {
+  const result = new Map<WorkspaceGroupId, DelegationLink[]>()
+  const enabled = new Set(groups.filter(group => group.collaboration).map(group => group.id))
+  if (enabled.size === 0 || list.phase !== 'ready') return result
+
+  const membership = groupMembership(groups).workspaces
+  const archived = new Set(archivedSessionIds)
+  const listed = new Set(list.ids)
+  const endpoints = new Map<SessionId, { workspace: WorkspaceView; title: string }>()
+  const tasks = new Map<SessionId, WorkspaceDelegation>()
+  for (const workspace of workspaces) {
+    const groupId = membership.get(workspace.workspaceId)
+    if (groupId === undefined || !enabled.has(groupId)) continue
+    for (const id of workspace.sessionIds) {
+      const session = list.byId[id]
+      if (!listed.has(id) || archived.has(id) || !session || session.blank
+        || session.origin === 'subagent' || session.origin === 'side') continue
+      endpoints.set(id, { workspace, title: session.displayTitle })
+      for (const task of session.projectionValues?.workspaceDelegations ?? []) {
+        if (task.groupId !== groupId || (task.sourceSessionId !== id && task.targetSessionId !== id)) continue
+        if (!tasks.has(task.targetSessionId) || task.status !== 'accepted') tasks.set(task.targetSessionId, task)
+      }
+    }
+  }
+  for (const task of tasks.values()) {
+    const source = endpoints.get(task.sourceSessionId)
+    const target = endpoints.get(task.targetSessionId)
+    if (source?.workspace.workspaceId !== task.sourceWorkspaceId || target?.workspace.workspaceId !== task.targetWorkspaceId
+      || membership.get(task.sourceWorkspaceId) !== task.groupId || membership.get(task.targetWorkspaceId) !== task.groupId) continue
+    const links = result.get(task.groupId) ?? []
+    links.push({
+      task,
+      source: `${source.workspace.title} · ${source.title}`,
+      target: `${target.workspace.title} · ${target.title}`,
+    })
+    result.set(task.groupId, links)
+  }
+  return result
+}
+
+/**
+ * 按工作区和自定义分组划分侧栏中的游离会话，不受归档筛选和折叠状态影响。
+ * @param list - 会话目录。
+ * @param workspaces - 当前工作区。
+ * @param grouping - 已注册的分组；没有分组插件时为空。
+ * @returns 已分组的游离会话及未分组成员。
+ */
+export function looseSessions(
+  list: SessionListState, workspaces: readonly WorkspaceView[], grouping: WorkspaceGroupingState | null,
+): { groupedSessions: ReadonlyMap<SessionId, WorkspaceGroupId>; ungroupedMemberIds: readonly SessionId[] } {
+  const accounted = new Set(workspaces.flatMap(workspace => workspace.sessionIds))
+  const groupedSessions = new Map<SessionId, WorkspaceGroupId>()
+  for (const [id, group] of groupMembership(grouping?.groups ?? []).sessions) {
+    if (list.byId[id] !== undefined && !accounted.has(id)) groupedSessions.set(id, group)
+  }
+  const ungroupedMemberIds = list.ids.filter(id => list.byId[id] !== undefined && !accounted.has(id) && !groupedSessions.has(id))
+  return { groupedSessions, ungroupedMemberIds }
 }
 
 /**

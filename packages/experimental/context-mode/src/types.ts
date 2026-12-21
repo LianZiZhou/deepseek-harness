@@ -25,8 +25,28 @@ export interface WorkspaceTotals {
   readonly originalBytes: number
   /** UTF-8 bytes of the pointers the model received instead. */
   readonly pointerBytes: number
-  /** Epoch milliseconds of the latest replacement. */
+  /** 最近一次处理工具结果或调用上游工具的时间（Unix 毫秒）。 */
   readonly updatedAt: number
+  /** 已处理的宿主工具结果和显式工具调用数；缺少历史计数时省略。 */
+  readonly calls?: number
+  /** 按 UTC 自然日记录的增量。没有记录的日期不补零。 */
+  readonly days?: readonly {
+    readonly date: string
+    readonly calls?: number
+    readonly replaced: number
+    readonly originalBytes: number
+    readonly pointerBytes: number
+  }[]
+  /** 当前独立索引的来源数；无法验证索引时省略。 */
+  readonly sources?: number
+  /** 当前独立索引的分块数；无法验证索引时省略。 */
+  readonly chunks?: number
+  /** 无法确认存储归属或没有可清理的独立索引时为真。 */
+  readonly purgeBlocked?: boolean
+  /** 仅此项目的目录或索引读取失败时提供原因。 */
+  readonly indexError?: string
+  /** 累计值包含只读的旧版记录；查询和清理不访问旧版索引。 */
+  readonly legacy?: boolean
 }
 
 /** The engine and every working directory it has stored results for. */

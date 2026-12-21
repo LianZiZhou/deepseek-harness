@@ -1,0 +1,32 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.scope {
+  max-width: 100%;
+}
+
+.scope [role='tab'] {
+  min-width: 0;
+  height: auto;
+  min-height: 28px;
+  padding: 4px 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.toggle.toggle {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.description {
+  margin-inline-start: 24px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}

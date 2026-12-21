@@ -13,6 +13,7 @@ import type {
 import type { SessionStatus, SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { SessionPendingInteraction } from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { WorkspaceDelegation } from '@deepseek-ai/dsh-tool-session-control/types'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import type {
@@ -3263,6 +3264,91 @@ describe('Sidebar header actions', () => {
 
 describe('WorkspaceBrowser with Workspace groups', () => {
   const groupId = 'work' as WorkspaceGroupId
+
+  const task: WorkspaceDelegation = {
+    groupId, title: '接口联调', status: 'accepted',
+    sourceSessionId: sid('request'), targetSessionId: sid('reply'),
+    sourceWorkspaceId: wid('frontend'), targetWorkspaceId: wid('backend'),
+  }
+  const source = summary('request', 10, { projectionValues: { workspaceDelegations: [task] } })
+  const target = summary('reply', 20, { projectionValues: { workspaceDelegations: [{ ...task, status: 'completed' }] } })
+  const frontend = workspace('frontend', ['request'])
+  const backend = workspace('backend', ['reply'])
+  const team = { id: groupId, title: '工作', workspaceIds: [wid('frontend'), wid('backend')], sessionIds: [], collaboration: true }
+  const grouping: WorkspaceGroupingState = { groups: [team], assign: vi.fn(), orderSessions: vi.fn() }
+  const delegated = {
+    useSessions: hook(sessionState([source, target], { main: source.id })),
+    useWorkspaces: hook(workspaceState([frontend, backend])),
+    useWorkspaceGrouping: hook<WorkspaceGroupingState | null>(grouping),
+  }
+
+  it('counts a mirrored task once and opens either session from the folded group without expanding it', () => {
+    const b = mount(delegated)
+    fireEvent.click(row('工作'))
+    const trigger = screen.getByRole('button', { name: '委派任务：已完成' })
+    fireEvent.click(trigger)
+    expect(screen.getAllByText('已完成 · 接口联调')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('menuitem', { name: '接收方：backend · reply' }))
+    expect(b.props.open).toHaveBeenCalledExactlyOnceWith(target.id)
+    expect(row('工作').getAttribute('aria-expanded')).toBe('false')
+    rerender(b, { useSessions: hook(sessionState([source, target], { main: target.id })) })
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('menuitem', { name: '发起方：frontend · request' }))
+    expect(b.props.open).toHaveBeenLastCalledWith(source.id)
+    expect(b.props.prefetch).not.toHaveBeenCalled()
+  })
+
+  it('keeps multiple destinations distinct when only the source summary has arrived', () => {
+    const failed = { ...task, targetSessionId: sid('another'), title: '迁移', status: 'failed' } as const
+    const b = mount({
+      ...delegated,
+      useWorkspaces: hook(workspaceState([frontend, workspace('backend', ['reply', 'another'])])),
+      useSessions: hook(sessionState([
+        { ...source, projectionValues: { workspaceDelegations: [task, failed] } },
+        summary('reply', 20), summary('another', 30),
+      ])),
+    })
+    fireEvent.click(screen.getByRole('button', { name: '委派任务：失败 +1' }))
+    expect(screen.getByText('已接收 · 接口联调')).toBeTruthy()
+    expect(screen.getByText('失败 · 迁移')).toBeTruthy()
+    fireEvent.click(screen.getByRole('menuitem', { name: '接收方：backend · another' }))
+    expect(b.props.open).toHaveBeenCalledExactlyOnceWith(failed.targetSessionId)
+  })
+
+  it.each<[string, Partial<WorkspaceBrowserProps>]>([
+    ['disabled collaboration', { useWorkspaceGrouping: hook({ ...grouping, groups: [{ ...team, collaboration: false }] }) }],
+    ['unconfirmed collaboration', { useWorkspaceGrouping: hook({ ...grouping, groups: [
+      { id: groupId, title: team.title, workspaceIds: team.workspaceIds, sessionIds: [] },
+    ] }) }],
+    ['disabled provider', { useWorkspaceGrouping: hook(null) }],
+    ['moved target', { useWorkspaceGrouping: hook({ ...grouping, groups: [
+      { ...team, workspaceIds: [frontend.workspaceId] }, { ...team, id: 'other' as WorkspaceGroupId, workspaceIds: [backend.workspaceId] },
+    ] }) }],
+    ['replaced group', { useWorkspaceGrouping: hook({ ...grouping, groups: [{ ...team, id: 'other' as WorkspaceGroupId }] }) }],
+    ['deleted workspace', { useWorkspaces: hook(workspaceState([frontend])) }],
+    ['separately grouped target session', {
+      useWorkspaces: hook(workspaceState([frontend, workspace('backend', [])])),
+      useWorkspaceGrouping: hook({ ...grouping, groups: [{ ...team, sessionIds: [target.id] }] }),
+    }],
+    ['reassigned target session', { useWorkspaces: hook(workspaceState([
+      workspace('frontend', ['request', 'reply']), workspace('backend', []),
+    ])) }],
+    ['lost workspace stream', { useWorkspaces: hook({ ...workspaceState([frontend, backend]), state: 'error' as const }) }],
+    ['pending session catalog', { useSessions: hook(sessionState([source, target], { phase: 'pending' })) }],
+    ['archived source', { useWorkspaces: hook(workspaceState([frontend, backend], [source.id])) }],
+    ['unlisted target', { useSessions: hook(sessionState([source, target], { ids: [source.id] })) }],
+    ['unavailable target', { useSessions: hook(sessionState([source])) }],
+  ])('removes the open delegation menu and both links on %s', (_, overrides) => {
+    const b = mount(delegated)
+    fireEvent.click(screen.getByRole('button', { name: '委派任务：已完成' }))
+    expect(screen.getByText('已完成 · 接口联调')).toBeTruthy()
+    rerender(b, overrides)
+    expect(screen.queryByRole('button', { name: /委派任务/ })).toBeNull()
+    expect(screen.queryByText(/接口联调/)).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: /发起方|接收方/ })).toBeNull()
+    expect(b.props.open).not.toHaveBeenCalled()
+  })
+
   function groupedMount() {
     const preferences = createWorkspaceViewStore().create()
     preferences.actions.setGroupExpanded(UNGROUPED_KEY, true)

@@ -5,11 +5,11 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-context-mode/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { ContextModeSettings } from './ContextModeSettings.tsx'
-import { ContextModeStatus, type ContextModeStatusInjected, type StatusView } from './ContextModeStatus.tsx'
+import type { ContextModeStatusInjected, StatusView } from './ContextModeStatus.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { ContextModeSettingsForm, type ContextModeSettingsValues } from './settings-form.ts'
 
@@ -21,7 +21,7 @@ export const BUNDLE = '@deepseek-ai/dsh-context-mode-bundle'
 /** Row id of the Host plugin in the bundle's patch, which names its settings entry. */
 const ROW = 'context-mode'
 
-function registerUi(ctx: Context): void {
+function registerUi(ctx: Context, selection: SnapshotStore<string | undefined>): void {
   ctx.effect(() => ctx.locale.register(NS, { en, zh, ja, es, fr, de, ru, pt }))
   const form = new ContextModeSettingsForm(ctx.configForms.get<ContextModeSettingsValues>(ROW))
   ctx.effect(() => () => { form.dispose() })
@@ -32,11 +32,18 @@ function registerUi(ctx: Context): void {
   const refresh = (): void => {
     const turn = ++reading
     void ctx.remote.contextMode.status(lifetime.signal).then((result) => {
-      if (turn === reading && !lifetime.signal.aborted) status.set(result.ok ? { phase: 'ready', status: result.value } : { phase: 'failed' })
+      if (turn !== reading || lifetime.signal.aborted) return
+      if (!result.ok) {
+        status.set({ phase: 'failed' })
+        return
+      }
+      if (!result.value.workspaces.some(row => row.directory === selection.getSnapshot())) selection.set(undefined)
+      status.set({ phase: 'ready', status: result.value, today: new Date().toISOString().slice(0, 10) })
     }, () => { if (turn === reading && !lifetime.signal.aborted) status.set({ phase: 'failed' }) })
   }
   const section: ContextModeStatusInjected = {
-    hooks: { contextModeStatus: status },
+    hooks: { contextModeStatus: status, contextModeProject: selection },
+    selectProject: (directory) => { selection.set(directory) },
     refresh,
     report: async (directory, kind) => {
       const result = await ctx.remote.contextMode.report({ directory, kind }, lifetime.signal)
@@ -45,16 +52,15 @@ function registerUi(ctx: Context): void {
     },
     purge: async (directory) => {
       const result = await ctx.remote.contextMode.purge({ directory }, lifetime.signal)
-      refresh()
       if (!result.ok) throw result.error
+      refresh()
     },
   }
+  const config = form.inject()
   ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
-    name: 'plugins.bundle.config', key: BUNDLE, locale: NS, inject: () => form.inject(),
+    name: 'plugins.bundle.config', key: BUNDLE, locale: NS,
+    inject: () => ({ ...config, ...section, hooks: { ...config.hooks, ...section.hooks } }),
   }, ContextModeSettings))
-  ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
-    name: 'plugins.detail.section', id: 'context-mode-status', locale: NS, inject: () => ({ ...section, bundle: BUNDLE }),
-  }, ContextModeStatus))
 }
 
 /**
@@ -65,7 +71,9 @@ function registerUi(ctx: Context): void {
  */
 export async function mountContextMode(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const unmountRemote = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote.contextMode', ...inject.slice(1)], registerUi)
+  // 远程服务在保存后可能重挂。保留当前项目，不保留旧报告或清理确认，也不把路径写进浏览器存储。
+  const selection = createSnapshotStore<string | undefined>(undefined)
+  const ui = ctx.inject(['remote.contextMode', ...inject.slice(1)], (child) => { registerUi(child, selection) })
   try { await ui } catch (error) { await ui.dispose(); await unmountRemote(); throw error }
   return async () => { await ui.dispose(); await unmountRemote() }
 }

@@ -64,6 +64,9 @@
       "path": "../../subagent/subagent"
     },
     {
+      "path": "../../session/tool-session-control"
+    },
+    {
       "path": "../../jobs/jobs"
     },
     {

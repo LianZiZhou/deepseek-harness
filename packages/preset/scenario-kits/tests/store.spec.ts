@@ -49,11 +49,120 @@ describe('kit expansion', () => {
 
   it('rejects an unknown parent, a loop, a repeated item, and a bad id', () => {
     const limits = { maxKits: 8, maxItems: 4 }
-    expect(kitsViolation({ frontend: FRONTEND }, limits)).toEqual({ kit: 'frontend', reason: 'extends "coding", which is not stored' })
-    expect(kitsViolation({ a: { name: 'A', extends: 'b' }, b: { name: 'B', extends: 'a' } }, limits)?.reason).toBe('extends chain loops: a > b > a')
+    expect(kitsViolation({ frontend: FRONTEND }, limits)).toEqual({ kit: 'frontend', reason: 'kit not stored: frontend > coding' })
+    expect(kitsViolation({ a: { name: 'A', extends: 'b' }, b: { name: 'B', extends: 'a' } }, limits)?.reason).toBe('kit cycle: a > b > a')
     expect(kitsViolation({ a: { name: 'A', skills: { mode: 'add', items: ['x', 'x'] } } }, limits)?.reason).toBe('skills lists "x" twice')
     expect(kitsViolation({ 'Bad Id': { name: 'A' } }, limits)?.reason).toMatch(/must match/)
     expect(kitsViolation({ a: { name: 'A', mcp: { mode: 'add', items: ['1', '2', '3', '4', '5'] } } }, limits)?.reason).toBe('mcp holds more than 4 entries')
+  })
+})
+
+describe('ordered kit references', () => {
+  const base = { ...CODING, agentPreset: 'chat' }
+  const client = { ...FRONTEND, extends: 'base', agentPreset: 'standard' }
+  const server: ScenarioKit = {
+    name: 'Server', includes: ['base'], agentPreset: 'chat', promptTemplates: ['house-style'],
+    skills: { mode: 'only', items: ['git', 'office'] }, mcp: { mode: 'only', items: ['browser', 'github'] },
+  }
+  const full = { name: 'Full', extends: 'client', includes: ['server'] }
+  const kits = { base, client, server, full }
+
+  it('reports the failing path across both reference fields and rejects direct repeats', () => {
+    const check = (document: ScenarioKit) => kitsViolation({ ...kits, full: document }, { maxKits: 8, maxItems: 8 })?.reason
+    expect(check({ ...full, includes: ['client'] })).toContain('full > client')
+    expect(check({ name: 'Full', includes: ['server', 'server'] })).toContain('full > server')
+    expect(check({ ...full, includes: ['full'] })).toContain('full > full')
+    expect(check({ ...full, includes: ['constructor'] })).toContain('full > constructor')
+    const cycle = { a: { name: 'A', includes: ['b'] }, b: { name: 'B', extends: 'c' }, c: { name: 'C', includes: ['a'] } }
+    expect(kitsViolation(cycle, { maxKits: 8, maxItems: 8 })?.reason).toContain('a > b > c > a')
+    expect(expandKit(cycle, 'a')).toBeUndefined()
+  })
+
+  it('previews exactly the deduplicated resources applied and preserves the recorded order after an edit', async () => {
+    const bench = await harness({ kits: { base, client, server } }, SUPPLIED)
+    const preview = await bench.store.preview('full', full, {})
+    expect(preview).toEqual({
+      expansion: { chain: ['full', 'server', 'client', 'base'], agentPreset: 'chat', promptTemplates: ['house-style', 'frontend-notes'],
+        skills: { mode: 'only', items: ['git', 'react', 'office'] }, mcp: { mode: 'only', items: ['browser', 'github'] } },
+      missing: [],
+    })
+    expect(await refusal(bench.store.get('full'))).toMatchObject({ code: 'scenario-kit/not-found' })
+    await bench.store.save('full', full)
+    const agent = bench.agent()
+    expect((await bench.store.apply(agent, 'full')).expansion).toEqual(preview.expansion)
+    const reordered = { name: 'Full', includes: ['server', 'client'] }
+    const row = await bench.store.save('full', reordered)
+    expect(row.expansion).toMatchObject({ chain: ['full', 'client', 'server', 'base'], agentPreset: 'standard', skills: { items: ['git', 'office', 'react'] } })
+    expect((await bench.store.sessionState(agent)).expansion).toEqual(preview.expansion)
+    expect((await bench.store.preview('full', { ...reordered, agentPreset: 'chat' }, {})).expansion.agentPreset).toBe('chat')
+  })
+
+  it.each(['skills', 'mcp'] as const)('requires a %s mode when siblings disagree, including through an inherited branch', async (field) => {
+    const other = { ...server, [field]: { mode: 'add', items: [] } }
+    const parents = { base, client, server: other, nested: { name: 'Nested', includes: ['server'] } }
+    const conflict = { ...full, includes: ['nested'] }
+    const bench = await harness({ kits: parents }, SUPPLIED)
+    const rejected = { code: 'scenario-kit/invalid', details: { reason: `full: choose ${field}.mode explicitly (client: only, nested: add)` } }
+    expect(await refusal(bench.store.preview('full', conflict, {}))).toMatchObject(rejected)
+    expect(await refusal(bench.store.save('full', conflict))).toMatchObject(rejected)
+    expect(expandKit({ ...parents, full: conflict }, 'full')).toBeUndefined()
+    for (const mode of ['only', 'add'] as const) {
+      const result = await bench.store.save('full', { ...conflict, [field]: { mode, items: [] } })
+      expect(result.expansion[field]?.mode).toBe(mode)
+    }
+  })
+
+  it('refuses an unresolved mode before appending any event even after an external settings edit', async () => {
+    const bench = await harness({ kits }, SUPPLIED)
+    await bench.ctx.settings.mutate('scenario-kits', [{ op: 'set', path: ['kits', 'server', 'skills', 'mode'], value: 'add' }])
+    const agent = bench.agent()
+    expect(await refusal(bench.store.apply(agent, 'full'))).toMatchObject({ code: 'scenario-kit/invalid' })
+    expect(agent.session.snapshotEvents().some(event => event.type === 'scenario-kit/applied')).toBe(false)
+    expect(bench.library.refreshes).toEqual([])
+  })
+
+  it('distinguishes missing, switched off and untrusted resources on the expanded project kit', async () => {
+    const disabled = [{ kind: 'skill' as const, name: 'git' }]
+    const resources = { ...SUPPLIED, skills: ['office', 'react'], mcp: [], untrusted: ['browser'], disabled }
+    const bench = await harness({ kits }, resources)
+    const expected = { missing: [{ kind: 'mcp', name: 'github' }], untrusted: ['browser'], disabled }
+    expect(await bench.store.preview('full', full, { workspaceId: bench.workspace.id })).toMatchObject(expected)
+    const target = await harness({}, resources)
+    const imported = await target.store.importYaml({ yaml: exportKits(kits), workspaceId: target.workspace.id })
+    expect(imported.missing.find(row => row.kit === 'full')?.referents).toEqual(expected.missing)
+    const roster = await bench.store.list({ workspaceId: bench.workspace.id })
+    expect(roster.kits.find(row => row.kit === 'full')).toMatchObject(expected)
+    expect((await bench.store.get('full')).untrusted).toBeUndefined()
+  })
+
+  it('keeps a complete graph when a concurrent edit adds a reference to a kit being deleted', async () => {
+    const bench = await harness({}, SUPPLIED)
+    await bench.store.save('base', base)
+    const results = await Promise.allSettled([bench.store.save('client', client), bench.store.deleteKit('base')])
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+    const rows = (await bench.store.list({})).kits
+    expect(rows.map(row => row.kit)).toEqual(rows.length === 0 ? [] : ['base', 'client'])
+  })
+
+  it('preserves old and mixed documents across export, rejects invalid replacements and reports every direct dependent', async () => {
+    const bench = await harness({}, SUPPLIED)
+    await bench.store.importYaml({ yaml: exportKits(kits) })
+    const before = await bench.store.get('full')
+    const yaml = bench.store.exportYaml(['full'])
+    const target = await harness({}, SUPPLIED)
+    expect((await target.store.importYaml({ yaml })).skipped).toEqual([])
+    expect(await target.store.get('full')).toEqual(before)
+    expect(await refusal(target.store.deleteKit('base'))).toMatchObject({ code: 'scenario-kit/in-use', details: { children: ['server', 'client'] } })
+    const invalid = { ...full, includes: ['client'] }
+    const report = await target.store.importYaml({ yaml: exportKits({ full: invalid, base: { name: 'Overwritten' } }), replace: true })
+    expect(report.skipped[0]?.reason).toContain('full > client')
+    expect(report.imported).toEqual([])
+    expect((await target.store.get('base')).document.name).toBe(base.name)
+    expect(await target.store.get('full')).toEqual(before)
+    const replacement = { ...server, skills: { mode: 'add' as const, items: [] } }
+    const incompatible = await target.store.importYaml({ yaml: exportKits({ server: replacement }), replace: true })
+    expect(incompatible.imported).toEqual([])
+    expect(await target.store.get('full')).toEqual(before)
   })
 })
 
@@ -77,7 +186,7 @@ describe('the kit roster', () => {
 
   it('refuses an invalid document, deleting a deployment kit, and deleting a kit another extends', async () => {
     const bench = await harness({ kits: { coding: CODING } }, SUPPLIED)
-    expect(await refusal(bench.store.save('loop', { name: 'Loop', extends: 'loop' }))).toMatchObject({ code: 'scenario-kit/invalid', details: { reason: 'extends itself' } })
+    expect(await refusal(bench.store.save('loop', { name: 'Loop', extends: 'loop' }))).toMatchObject({ code: 'scenario-kit/invalid', details: { reason: 'kit cycle: loop > loop' } })
     expect(await refusal(bench.store.save('orphan', { name: 'Orphan', extends: 'absent' }))).toMatchObject({ code: 'scenario-kit/invalid' })
     expect(await refusal(bench.store.deleteKit('coding'))).toMatchObject({ code: 'scenario-kit/read-only' })
     await bench.store.save('base', { name: 'Base' })

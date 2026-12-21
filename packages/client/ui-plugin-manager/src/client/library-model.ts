@@ -4,6 +4,7 @@
  */
 import type {
   CapabilityItemView, CapabilityKind, CapabilityLayer, CapabilityOverride, CapabilitySource,
+  ProjectMcpServerView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 
@@ -23,6 +24,46 @@ export type LibraryItemKey = `${CapabilityKind}:${string}`
  */
 export function itemKey(item: { readonly kind: CapabilityKind; readonly name: string }): LibraryItemKey {
   return `${item.kind}:${item.name}`
+}
+
+/**
+ * 同名资源的来源发生改变时，不能沿用之前的选择或更新检查结果。
+ * @param previous - 上次清单中的资源。
+ * @param next - 同一项目、类型和名称的新条目。
+ * @returns 来源和同名冲突列表是否仍然匹配。
+ */
+export function sameTarget(previous: CapabilityItemView, next: CapabilityItemView | undefined): boolean {
+  if (!next || previous.present !== next.present || previous.scope !== next.scope) return false
+  if (previous.skill?.directory !== next.skill?.directory || previous.skill?.origin !== next.skill?.origin) return false
+  const conflicts = previous.skill?.conflicts ?? []
+  return conflicts.length === (next.skill?.conflicts.length ?? 0)
+    && conflicts.every((source, i) => source === next.skill?.conflicts[i])
+    && sourceIdentity(previous.source).key === sourceIdentity(next.source).key
+}
+
+/**
+ * 区分 DSH 管理的条目与其他本地目录或项目文件中发现的条目。
+ * @param item - 注册器当前选中的资源。
+ * @returns 是否属于本地发现。
+ */
+export function locallyDiscovered(item: CapabilityItemView): boolean {
+  if (item.kind === 'mcp') return item.scope === 'project'
+  const origin = item.skill?.origin
+  return origin === 'user-agents' || origin === 'project-agents' || origin === 'custom'
+}
+
+/**
+ * 项目覆盖只影响会话是否包含资源，不授予信任或恢复连接。
+ * @param item - 项目清单中的资源。
+ * @param server - 同名项目服务器及其信任记录。
+ * @returns 当前资源在新会话中是否可用。
+ */
+export function usable(item: CapabilityItemView, server?: ProjectMcpServerView): boolean {
+  if (!item.present || !item.effective) return false
+  if (item.kind === 'skill') return true
+  if (item.globalSwitch === 'mcp-manager' && !item.globalEnabled) return false
+  if (item.scope === 'project' && (server?.trust !== 'trusted' || server.conflict !== undefined || !server.mounted)) return false
+  return item.mcpStatus === 'connected'
 }
 
 /** One group of rows: origin groups carry their source, project groups their role. */
@@ -129,7 +170,7 @@ export function filterItems(items: readonly CapabilityItemView[], query: string,
     const origin = sourceIdentity(item.source)
     return {
       fuzzy: [item.name, origin.label ?? unknownLabel],
-      substring: [item.description, origin.detail],
+      substring: [item.description, origin.detail, item.skill?.directory, ...(item.skill?.conflicts ?? [])],
     }
   })
   return index.search(query)

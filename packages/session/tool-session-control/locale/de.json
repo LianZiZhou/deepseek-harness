@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Sitzungssteuerung",
-    "description": "Nachrichten an andere Sitzungen senden und Annahmebestätigungen erhalten."
+    "description": "Genehmigte Aufgaben innerhalb einer Arbeitsbereichsgruppe delegieren oder Direktnachrichten zwischen Sitzungen aktivieren."
   }
 }

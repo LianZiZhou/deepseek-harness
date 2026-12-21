@@ -720,7 +720,6 @@ describe('workspace browser rows', () => {
       useWorkspaceAccess={useWorkspaceAccess} />)
     expect(useWorkspaceAccess).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: /新建会话/ })).toBeNull()
-    expect(fireEvent.contextMenu(screen.getByRole('treeitem'))).toBe(true)
   })
 
   it('session row drags and renames from its title only while its access snapshot allows each', () => {
@@ -894,13 +893,18 @@ describe('workspace browser rows', () => {
     }
   })
 
-  it('ungrouped bucket renders no workspace menu', () => {
+  it('shares the ungrouped target across the menu button and context gesture without a workspace id', () => {
     const group: GroupNode = {
       key: '', workspaceId: undefined, cwd: undefined, createdAt: undefined, label: 'Ungrouped',
       sessionCount: 0, expanded: false, containsCurrent: false, sessions: [],
     }
-    render(<ProjectRowItem group={group} onToggle={vi.fn()} onCreate={vi.fn()} t={t} />)
-    expect(screen.queryByRole('button', { name: /工作区/ })).toBeNull()
+    const open = vi.fn()
+    render(<ProjectRowItem group={group} onToggle={vi.fn()} onCreate={vi.fn()} t={t}
+      useContextMenu={contextMenuHook(open)} />)
+    fireEvent.contextMenu(screen.getByRole('treeitem'), { clientX: 33, clientY: 21 })
+    const target = { kind: 'ungrouped', value: {} }
+    expect(open).toHaveBeenCalledWith(target, { x: 33, y: 21 }, expect.any(String))
+    expect(screen.getByRole('button', { name: /未分组/ })).toBeTruthy()
   })
 
   it('blank New Session rows carry no menu, no time label, and no hover-card time', () => {

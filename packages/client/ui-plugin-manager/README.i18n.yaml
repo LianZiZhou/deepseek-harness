@@ -15,8 +15,8 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-client-ui-plugin-manager/use-this-package:
-  en: 2866da93297173ef
-  zh: fcad3995d2b5427a
+  en: 40af85be99496c8a
+  zh: 7c08844d5cd69b90
 /deepseek-ai-dsh-client-ui-plugin-manager/use-this-package/installing-a-bundle:
   en: 1fc6c5c2a54d8db4
   zh: 9e53f5164e2b7161
@@ -36,8 +36,8 @@
   en: 16dbfb0ab558c951
   zh: adf098c0751a7144
 /deepseek-ai-dsh-client-ui-plugin-manager/use-this-package/library:
-  en: ef3c4b0e42e2c793
-  zh: 5ec111b434e463a2
+  en: ebfe50677c304220
+  zh: 03310797f1a01046
 /deepseek-ai-dsh-client-ui-plugin-manager/use-this-package/page-tabs:
   en: 11c020bb023f4776
   zh: 11188238b8be372e
@@ -57,14 +57,14 @@
   en: f9a42dfed0360d6a
   zh: 455a70bcb6c69624
 /deepseek-ai-dsh-client-ui-plugin-manager/model-experience:
-  en: 8dcc6c6fbfb567d2
-  zh: 43690ae350f1d6a7
+  en: b47dba4a204e5ba5
+  zh: b230ee9a5832f19c
 /deepseek-ai-dsh-client-ui-plugin-manager/model-experience/kv-cache-effect:
-  en: ca75c51c89c2c9b0
-  zh: 2064958b0754647e
+  en: 3e93fa13e2298e34
+  zh: 07d6746cb6f9ffb8
 /deepseek-ai-dsh-client-ui-plugin-manager/known-limitations-and-deferred-work:
-  en: 8a2816a650927608
-  zh: f7986592603d0379
+  en: 283dcca62d4c2a0e
+  zh: 095997d8007f35b0
 /deepseek-ai-dsh-client-ui-plugin-manager/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

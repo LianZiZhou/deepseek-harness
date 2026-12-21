@@ -1,10 +1,10 @@
 /**
- * Runtime schemas for stored kits and the checks a schema cannot express: id grammar, list bounds, repeated items,
- * and `extends` chains that name an absent kit or loop.
+ * 套件结构、标识符、列表长度、重复项与引用关系校验。
  * @module @deepseek-ai/dsh-scenario-kits/schema
  */
 
 import z from '@deepseek-ai/schemastery'
+import { scanKits } from './expand.ts'
 import type { ScenarioKit, ScenarioKitIcon, ScenarioKitList } from './types.ts'
 
 /** The `[a-z0-9][a-z0-9-]*` grammar a kit id must match. */
@@ -24,6 +24,7 @@ export const ScenarioKitSchema: z<ScenarioKit> = z.object({
   description: z.string(),
   icon: z.union(SCENARIO_KIT_ICONS.map(icon => z.const(icon))),
   extends: z.string(),
+  includes: (z.array(z.string()) as z<string[] | undefined>).default(undefined),
   agentPreset: z.string(),
   promptTemplates: z.array(z.string()),
   // An object schema defaults to `{}`; an absent list must stay absent, because a list without a mode is meaningless.
@@ -57,14 +58,9 @@ export function kitsViolation(kits: Readonly<Record<string, ScenarioKit>>, limit
   for (const [kit, document] of Object.entries(kits)) {
     const reason = documentViolation(kit, document, limits)
     if (reason !== undefined) return { kit, reason }
-    if (document.extends !== undefined && !(document.extends in kits)) return { kit, reason: `extends "${document.extends}", which is not stored` }
-    const seen = [kit]
-    for (let parent = document.extends; parent !== undefined; parent = kits[parent]?.extends) {
-      if (seen.includes(parent)) return { kit, reason: `extends chain loops: ${[...seen, parent].join(' > ')}` }
-      seen.push(parent)
-    }
   }
-  return undefined
+  const result = scanKits(kits, ids)
+  return 'reason' in result ? result : undefined
 }
 
 /**
@@ -77,7 +73,6 @@ export function kitsViolation(kits: Readonly<Record<string, ScenarioKit>>, limit
 export function documentViolation(kit: string, document: ScenarioKit, limits: KitLimits): string | undefined {
   if (!KIT_ID.test(kit)) return `id "${kit}" must match ${KIT_ID.source}`
   if (document.name.trim() === '') return 'name is empty'
-  if (document.extends === kit) return 'extends itself'
   const lists: [string, readonly string[] | undefined][] = [
     ['promptTemplates', document.promptTemplates],
     ['skills', document.skills?.items],

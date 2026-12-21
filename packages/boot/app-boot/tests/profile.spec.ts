@@ -467,6 +467,81 @@ describe('loadProfile', () => {
     })
   })
 
+  it('ships a single performance sampler only when the optional bundle is selected', () => {
+    const anchor = join(import.meta.dirname, '../../../../apps/cli/package.json')
+    const sampler = '@deepseek-ai/dsh-perf-snapshot'
+    const dir = join(tmp(), 'web')
+    const { bundles } = PROFILE_TEMPLATES.web
+    initProfile(dir, bundles)
+    const samplers = (): string[] => {
+      const profile = loadProfileDirectory('t', dir, anchor)
+      expect(profile.skippedBundles).toEqual([])
+      return composeEntries(profile.layers.map(layer => layer.patches))
+        .filter(entry => entry.name === sampler).map(entry => `${entry.id}:${entry.disabled === true ? 'off' : 'on'}`)
+    }
+    expect(samplers()).toEqual([])
+    writeProfileManifest(dir, { dsh: { profile: { bundles: [...bundles, sampler] } } })
+    expect(samplers()).toEqual(['perf-snapshot:on'])
+    writeProfileManifest(dir, { dsh: { profile: { bundles: [...bundles] } } })
+    expect(samplers()).toEqual([])
+  })
+
+  it('keeps an explicitly enabled snapshot sampler through the switch to an optional bundle', () => {
+    const web = '@deepseek-ai/dsh-web-app'
+    const sampler = '@deepseek-ai/dsh-perf-snapshot'
+    const anchor = stageInstallation({
+      [web]: { patch: '[]' },
+      [sampler]: { patch: `- insert: [{id: perf-snapshot, name: '${sampler}'}]` },
+    })
+    const dir = join(tmp(), 'profile')
+    initProfile(dir, [web])
+    const path = join(dir, PROFILE_PATCH_FILENAME)
+    writeFileSync(path, `- id: perf-snapshot
+  disabled: false
+  config: {maxSnapshots: 7} # keep me
+- id: unrelated
+  disabled: !!js process.platform === 'linux'
+`)
+    expect(loadProfileDirectory('t', dir, anchor, { userLayer: false }).layers).toHaveLength(1)
+    const first = loadProfileDirectory('t', dir, anchor)
+    expect(first.patches[0]).toEqual({ id: 'perf-snapshot', config: { maxSnapshots: 7 } })
+    const rows = composeEntries([...first.layers.map(layer => layer.patches), first.patches])
+    expect(rows.filter(entry => entry.id === 'perf-snapshot')).toMatchObject([{ config: { maxSnapshots: 7 } }])
+    expect(readProfileManifest('t', dir).dsh?.profile?.bundles).toEqual([web, sampler])
+    const saved = readFileSync(path, 'utf8')
+    expect(saved).toContain('# keep me')
+    expect(saved).toContain('!!js')
+    expect(loadProfileDirectory('t', dir, anchor).layers).toHaveLength(2)
+    writeProfileManifest(dir, { dsh: { profile: { bundles: [web] } } })
+    expect(loadProfileDirectory('t', dir, anchor).layers).toHaveLength(1)
+    expect(readFileSync(path, 'utf8')).toBe(saved)
+  })
+
+  it('finishes an interrupted migration without selecting the sampler a second time', () => {
+    const web = '@deepseek-ai/dsh-web-app'
+    const sampler = '@deepseek-ai/dsh-perf-snapshot'
+    const dir = join(tmp(), 'profile')
+    const anchor = stageInstallation({ [web]: { patch: '[]' }, [sampler]: { patch: '[]' } })
+    initProfile(dir, [web, sampler])
+    writeFileSync(join(dir, PROFILE_PATCH_FILENAME), '- {id: perf-snapshot, disabled: false}\n')
+    const profile = loadProfileDirectory('t', dir, anchor)
+    expect(profile.patches).toEqual([])
+    expect(profile.layers.map(layer => layer.packageName)).toEqual([web, sampler])
+  })
+
+  it.each(['false', 'true'])('does not select the sampler based on an unrelated or superseded override (%s)', (last) => {
+    const web = '@deepseek-ai/dsh-web-app'
+    const anchor = stageInstallation({ [web]: { patch: '[]' } })
+    const dir = join(tmp(), 'profile')
+    initProfile(dir, [web])
+    const text = last === 'false'
+      ? '- {id: perf-snapshot, name: custom, disabled: false}\n'
+      : '- {id: perf-snapshot, disabled: false}\n- {id: perf-snapshot, disabled: true}\n'
+    writeFileSync(join(dir, PROFILE_PATCH_FILENAME), text)
+    expect(loadProfileDirectory('t', dir, anchor).skippedBundles).toEqual([])
+    expect(readProfileManifest('t', dir).dsh?.profile?.bundles).toEqual([web])
+  })
+
   it.each([true, false])('migrates Computer use once and retains profile permissions (Web=%s)', (web) => {
     const old = '@deepseek-ai/dsh-cua-bundle'
     const name = '@deepseek-ai/dsh-web-app'

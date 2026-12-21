@@ -20,37 +20,6 @@ function without(record: WorkspaceGroupRecord, members: readonly GroupMemberRef[
 }
 
 /**
- * Keep the first listing of every group id and member, dropping later duplicates.
- * @param records - stored groups, possibly edited by hand.
- * @returns groups in which every id and member appears once.
- */
-export function normalizeGroups(records: readonly WorkspaceGroupRecord[]): WorkspaceGroupRecord[] {
-  const ids = new Set<string>()
-  const workspaces = new Set<string>()
-  const sessions = new Set<string>()
-  const firstListings = (members: readonly string[], seen: Set<string>): string[] => {
-    const kept: string[] = []
-    for (const id of members) {
-      if (seen.has(id)) continue
-      seen.add(id)
-      kept.push(id)
-    }
-    return kept
-  }
-  const result: WorkspaceGroupRecord[] = []
-  for (const record of records) {
-    if (ids.has(record.id)) continue
-    ids.add(record.id)
-    result.push({
-      ...record,
-      workspaceIds: firstListings(record.workspaceIds, workspaces),
-      sessionIds: firstListings(record.sessionIds, sessions),
-    })
-  }
-  return result
-}
-
-/**
  * Append a group.
  * @param records - current groups.
  * @param id - new group identity.
@@ -67,6 +36,7 @@ export function createGroup(
   return [...records.map(record => without(record, members)), {
     id,
     title,
+    collaboration: false,
     workspaceIds: members.flatMap(member => member.kind === 'workspace' ? [member.id] : []),
     sessionIds: members.flatMap(member => member.kind === 'session' ? [member.id] : []),
   }]

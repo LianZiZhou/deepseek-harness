@@ -41,6 +41,7 @@ import type { PluginTabInstall, PluginTabUpdate } from './slot-contract.ts'
 import type { PluginTab } from './tab-ledger.ts'
 import { shortName } from './presentation.ts'
 import { BundleDetailController, type BundleDetailsState } from './detail-store.ts'
+import { translationActions, type TranslationActions } from './translation.ts'
 import type { LocaleSnapshot } from '@deepseek-ai/dsh-client-locale/client'
 
 /**
@@ -442,6 +443,8 @@ export interface PluginManagerState {
 
 /** The registration-side face the tab's slot entry injects. */
 export interface PluginManagerFace {
+  /** 按用户确认的设置在新会话中翻译概述。 */
+  translation: TranslationActions
   /** Resolve local package text in the current Client locale at render time. */
   resolveText: (text: LocalizedText) => string
   /** Resolve a configuration form by the Host entry id. */
@@ -784,6 +787,7 @@ export class PluginManagerController {
   ): PluginManagerFace {
     const details = this.details
     return {
+      translation: translationActions(this.ctx),
       resolveText,
       hooks: {
         pluginManager: this.store, configLedger, pluginTabs, configurations: this.ctx.configForms.describe(),

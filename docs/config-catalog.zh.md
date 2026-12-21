@@ -908,6 +908,7 @@ export type OfficeRenderBackend = 'ganesh' | 'graphite'
 
 ## `@deepseek-ai/dsh-client-ui-plugin-manager`
 
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
 - `source`: [`packages/client/ui-plugin-manager/src/index.ts`](../packages/client/ui-plugin-manager/src/index.ts)
 
 ```ts config-catalog
@@ -919,6 +920,24 @@ export interface Config {
   registryProbeTimeoutMs: number
   /** Lifetime of a winning registry or unavailable result. */
   registryProbeCacheTtlMs: number
+  /** 概述翻译请求的 UTF-8 内联上限，超出后把原文作为附件发送。 */
+  overviewInlineBytes: Volatile<number>
+  /** 此主机设置下各客户端共用的概述翻译偏好。 */
+  overviewTranslation: Volatile<TranslationSettings>
+}
+
+/** 模型标识为空时没有保存偏好；空语言跟随界面，空强度沿用模型默认值。 */
+export interface TranslationSettings {
+  /** 翻译所用的模型提供方标识。 */
+  provider: string
+  /** 模型标识。空字符串表示没有已保存的偏好。 */
+  model: string
+  /** 推理强度，留空使用模型默认值。 */
+  effort: string
+  /** 目标语言，留空跟随界面语言。 */
+  language: string
+  /** 每次请求附加的翻译要求。 */
+  instructions: string
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-plugin-manager -->
@@ -1083,6 +1102,40 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-trajectory -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-workspace-grouping -->
+<a id="deepseek-aidsh-client-ui-workspace-grouping"></a>
+
+## `@deepseek-ai/dsh-client-ui-workspace-grouping`
+
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/client/ui-workspace-grouping/src/index.ts`](../packages/client/ui-workspace-grouping/src/index.ts)
+
+```ts config-catalog
+/** Stored Workspace groups. */
+export type Config = WorkspaceGroupingConfig
+
+/** Stored Workspace groups; the browser reads and writes them through the plugin's settings form. */
+export interface WorkspaceGroupingConfig {
+  /** Groups in display order; each member belongs to at most one group. */
+  groups: Volatile<WorkspaceGroupRecord[]>
+}
+
+/** One stored Workspace group; the browser brands the identities when it reads them. */
+export interface WorkspaceGroupRecord {
+  /** Opaque group identity the browser mints. */
+  id: string
+  /** Non-blank display title. */
+  title: string
+  /** 仅显式开启时允许组内工作区协作。 */
+  collaboration: boolean
+  /** Member Workspace ids. */
+  workspaceIds: string[]
+  /** Member Session ids of Sessions outside every Workspace, in the group's saved order. */
+  sessionIds: string[]
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-workspace-grouping -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-compaction-basic -->
 <a id="deepseek-aidsh-compaction-basic"></a>
@@ -1290,6 +1343,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-context-mode`
 
 - `inject`: `tools` · `systemPrompt` · `workingDirectory` · `typert`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
 - `source`: [`packages/experimental/context-mode/src/index.ts`](../packages/experimental/context-mode/src/index.ts)
 
 ```ts config-catalog
@@ -1297,16 +1351,31 @@ export interface Config {
 export interface Config {
   /** Absolute directory for context-mode's stores; the bundle row sets it under the DSH home. */
   storageDir: string
+  /** 未单独配置的项目是否参与上下文管理。 */
+  enabledByDefault: Volatile<boolean>
+  /** 项目的绝对路径和显式选择。删除条目后恢复全局默认值。 */
+  projectOverrides: Volatile<{
+    /** 项目所在的本地绝对路径。 */
+    directory: string
+    /** 是否为此项目采集上下文并替换较长的结果。 */
+    enabled: boolean
+  }[]>
   /** DSH tools whose large results are stored and replaced by a search pointer. */
   tools: InterceptedTool[]
   /** Let context-mode refuse whole-file reads above its limit and, with execution tools on, commands that flood the conversation. */
-  gate: boolean
-  /** Offer `ctx_execute` and `ctx_batch`, which run code outside the DSH sandbox and need approval while it confines commands. */
-  executionTools: boolean
+  gate: Volatile<boolean>
+  /** 启用只读的代码执行和批处理。无法隔离执行的主机不直接运行代码。 */
+  executionTools: Volatile<boolean>
+  /** 一次分析或一批命令可用的总毫秒数。 */
+  executionTimeoutMs: number
+  /** 结束受限进程时等待正常退出的毫秒数。 */
+  executionGraceMs: number
+  /** 单次执行的输出或路径索引的输入字节上限。 */
+  executionMaxBytes: number
   /** Add context-mode's instructions to the system prompt; they name `ctx_execute` and `ctx_batch`. */
-  instructions: boolean
+  instructions: Volatile<boolean>
   /** Result size, in UTF-8 bytes, from which a result is stored and replaced by a pointer. */
-  replaceTriggerBytes: number
+  replaceTriggerBytes: Volatile<number>
   /** Longest wait, in milliseconds, for one context-mode operation; a tool result that misses it stays as it is. */
   timeoutMs: number
 }
@@ -4144,6 +4213,50 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-otel -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-perf-snapshot -->
+<a id="deepseek-aidsh-perf-snapshot"></a>
+
+## `@deepseek-ai/dsh-perf-snapshot`
+
+- `source`: [`packages/experimental/perf-snapshot/src/index.ts`](../packages/experimental/perf-snapshot/src/index.ts)
+
+```ts config-catalog
+/** Plugin configuration. */
+export interface Config {
+  /**
+   * `parent` samples the Host's parent and all its descendants, which on Desktop is the whole application;
+   * `host` samples the Host and its descendants.
+   */
+  readonly processTree: ProcessTreeRoot
+  /** 两次进程树采样之间的间隔，单位为毫秒。 */
+  readonly sampleIntervalMs: number
+  /** Samples kept and written to `history.json`. */
+  readonly historySamples: number
+  /** Whether sustained load writes a snapshot without a command. */
+  readonly autoCapture: boolean
+  /** Tree CPU in percent of one core at or above which a sample counts as high. */
+  readonly cpuThresholdPercent: number
+  /** Tree resident memory in MiB at or above which a sample counts as high. */
+  readonly memoryThresholdMiB: number
+  /** Consecutive high samples that write an automatic snapshot. */
+  readonly sustainedSamples: number
+  /** Minimum time between automatic snapshots. */
+  readonly cooldownMs: number
+  /** Host CPU profile length in each snapshot; 0 records none. */
+  readonly cpuProfileMs: number
+  /** Whether automatic snapshots include a Host heap snapshot. */
+  readonly autoHeapSnapshot: boolean
+  /** Snapshot directories kept; older ones are deleted. */
+  readonly maxSnapshots: number
+  /** Snapshot root; empty uses `state/perf-snapshot` under the Harness home. */
+  readonly directory: string
+}
+
+/** Which process tree the samples cover. */
+export type ProcessTreeRoot = 'parent' | 'host'
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-perf-snapshot -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-permission-presets -->
 <a id="deepseek-aidsh-permission-presets"></a>
 
@@ -4916,8 +5029,7 @@ export interface Config {
 }
 
 /**
- * One stored scenario kit: an Agent preset, ordered prompt templates, and Skill and MCP server lists that a Session
- * starts with. Every part is optional; a kit that `extends` another inherits each part it leaves out.
+ * 套件可以组合多个父项，显式指定的预设与列表模式优先于继承值。
  */
 export interface ScenarioKit {
   /** Display name. */
@@ -4926,15 +5038,17 @@ export interface ScenarioKit {
   readonly description?: string
   /** Card and picker glyph; absent shows `layers`. */
   readonly icon?: ScenarioKitIcon
-  /** Parent kit whose parts this kit inherits. */
+  /** 旧格式的父项，在 includes 之前展开。 */
   readonly extends?: string
+  /** 按顺序引用的套件，不能重复或与 extends 重叠。 */
+  readonly includes?: readonly string[]
   /** Agent preset id a blank Session is composed under. */
   readonly agentPreset?: string
-  /** Prompt template ids turned on in the Session, after the parent's. */
+  /** 当前套件开启的提示词模板，在依赖项之后去重。 */
   readonly promptTemplates?: readonly string[]
-  /** Skill list; its items join the parent's, and its mode replaces the parent's. */
+  /** Skill 与继承项合并，模式以当前套件为准。 */
   readonly skills?: ScenarioKitList
-  /** MCP server list; its items join the parent's, and its mode replaces the parent's. */
+  /** MCP 服务器与继承项合并，模式以当前套件为准。 */
   readonly mcp?: ScenarioKitList
 }
 
@@ -6685,6 +6799,23 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-registry-ptc -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-session-control -->
+<a id="deepseek-aidsh-tool-session-control"></a>
+
+## `@deepseek-ai/dsh-tool-session-control`
+
+- `inject`: `tools` · `sessionController` · `workspaceRegistry`
+- `source`: [`packages/session/tool-session-control/src/index.ts`](../packages/session/tool-session-control/src/index.ts)
+
+```ts config-catalog
+/** 受限委派与跨会话直发分别配置，不会互相启用。 */
+export interface Config {
+  /** session-message 提供独立会话消息，workspace-delegation 仅提供组内委派和任务消息。 */
+  mode?: 'session-message' | 'workspace-delegation'
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-session-control -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-session-query -->
 <a id="deepseek-aidsh-tool-session-query"></a>
 
@@ -7471,7 +7602,6 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-tool` | — | [`packages/client/ui-tool/src/index.ts`](../packages/client/ui-tool/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-user-questions` | — | [`packages/client/ui-user-questions/src/index.ts`](../packages/client/ui-user-questions/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-workspace` | — | [`packages/client/ui-workspace/src/index.ts`](../packages/client/ui-workspace/src/index.ts) |
-| `@deepseek-ai/dsh-client-ui-workspace-grouping` | — | [`packages/client/ui-workspace-grouping/src/index.ts`](../packages/client/ui-workspace-grouping/src/index.ts) |
 | `@deepseek-ai/dsh-command-compact` | `commands` · `compaction` | [`packages/compaction/command-compact/src/index.ts`](../packages/compaction/command-compact/src/index.ts) |
 | `@deepseek-ai/dsh-command-continue` | `commands` | [`packages/interaction/command-continue/src/index.ts`](../packages/interaction/command-continue/src/index.ts) |
 | `@deepseek-ai/dsh-command-feedback` | `commands` | [`packages/feedback/command-feedback/src/index.ts`](../packages/feedback/command-feedback/src/index.ts) |
@@ -7527,7 +7657,6 @@ export interface Config {
 | `@deepseek-ai/dsh-tool-call-timeout-policy` | `tools` | [`packages/guard/timeout-policy/src/index.ts`](../packages/guard/timeout-policy/src/index.ts) |
 | `@deepseek-ai/dsh-tool-cordis` | `tools` · `cordisInspect` | [`packages/extensions/tool-cordis/src/index.ts`](../packages/extensions/tool-cordis/src/index.ts) |
 | `@deepseek-ai/dsh-tool-schedule` | `tools` · `systemPrompt` | [`packages/schedule/tool-schedule/src/index.ts`](../packages/schedule/tool-schedule/src/index.ts) |
-| `@deepseek-ai/dsh-tool-session-control` | `tools` · `sessionController` · `workspaceRegistry` | [`packages/session/tool-session-control/src/index.ts`](../packages/session/tool-session-control/src/index.ts) |
 | `@deepseek-ai/dsh-tool-session-list` | `tools` · `sessions` · `sessionQuery` · `workspaceRegistry` · `sessionProjections` | [`packages/session-query/tool-session-list/src/index.ts`](../packages/session-query/tool-session-list/src/index.ts) |
 | `@deepseek-ai/dsh-tools` | `systemPrompt` | [`packages/core/tools/src/index.ts`](../packages/core/tools/src/index.ts) |
 | `@deepseek-ai/dsh-webhook` | `agents` · `agentDefaultModel` · `agentPresets` · `permissionPresets` · `sessionTitle` · `workspaceRegistry` | [`packages/experimental/webhook/src/index.ts`](../packages/experimental/webhook/src/index.ts) |

@@ -49,6 +49,18 @@ describe('Skill checkout updates', () => {
     expect(await readFile(join(checkout, 'notes.txt'), 'utf8')).toBe('mine\n')
   })
 
+  it('protects ignored and untracked files even if git status normally hides them', async () => {
+    const base = await tempDir()
+    const checkout = join(base, 'skill')
+    await cloneSkill(base, checkout, 'skill')
+    await git(checkout, 'config', 'status.showUntrackedFiles', 'no')
+    await writeFile(join(checkout, 'notes.txt'), 'mine')
+    await expect(checkSkillCheckout(checkout, options)).resolves.toEqual({ state: 'local-changes' })
+    await writeFile(join(checkout, '.git', 'info', 'exclude'), 'notes.txt\n')
+    await expect(updateSkillCheckout(checkout, options)).resolves.toEqual({ state: 'local-changes' })
+    expect(await readFile(join(checkout, 'notes.txt'), 'utf8')).toBe('mine')
+  })
+
   it('treats local commits as current and refuses to merge a diverged checkout', async () => {
     const base = await tempDir()
     const checkout = join(base, 'skill')

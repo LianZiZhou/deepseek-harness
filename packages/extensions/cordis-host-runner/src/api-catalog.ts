@@ -651,11 +651,28 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError for an unknown Workspace, an invalid item name, or an invalid existing shared layer, before any write.'],
       },
       {
+        signature: '@Remote(\'setSkillSwitch\') async setSkillSwitch(request: CapabilitySkillSwitchRequest): Promise<CapabilitySkillSwitchValue>',
+        description: '按本次发现结果修改一个技能开关层，过滤已消失、同名、来源变化及无需写入的项。',
+        parameters: [{ name: 'request', description: '已预览的技能和目标层。' }],
+        returns: '该层实际改动的名称和逐项跳过原因。',
+      },
+      {
         signature: '@Remote(\'removeSkills\') async removeSkills(request: CapabilityRemoveSkillsRequest): Promise<CapabilityRemoveSkillsValue>',
-        description: 'Delete user-installed Skills: each named Skill\'s directory, when its listing says `removable`, is deleted with everything in it, and its library-wide switch is cleared. Project overrides that name it stay. A name discovery does not report, a Skill that is not removable, and a deletion the file system refuses are reported per name and do not stop the others. Sessions that already loaded a deleted Skill keep its text in their history.',
-        parameters: [{ name: 'request', description: 'the Skill names and the project whose directory selects project Skills.' }],
-        returns: 'deleted names in request order and the names left in place with the reason.',
-        throws: ['RemoteError `capability-library/invalid-name` or `capability-library/unknown-workspace` before any deletion.'],
+        description: '回收可独立移动的技能。写入前重新核对工作区、同名项和磁盘上的目录。',
+        parameters: [{ name: 'request', description: '技能名称、工作区和预览的来源。' }],
+        returns: '移入回收目录的名称和逐项失败原因。',
+      },
+      {
+        signature: '@Remote(\'listSkillTrash\') async listSkillTrash(request: CapabilitySkillTrashRequest): Promise<CapabilitySkillTrashValue>',
+        description: '列出当前范围可恢复的技能。',
+        parameters: [{ name: 'request', description: '用户目录及可选的项目范围。' }],
+        returns: '按回收时间倒序排列的记录。',
+      },
+      {
+        signature: '@Remote(\'restoreSkills\') async restoreSkills(request: CapabilityRestoreSkillsRequest): Promise<CapabilityRestoreSkillsValue>',
+        description: '将技能恢复到原目录。同名来源或原位置已被占用时保留回收记录。',
+        parameters: [{ name: 'request', description: '回收记录标识及工作区。' }],
+        returns: '已恢复的名称和逐项失败原因。',
       },
       {
         signature: '@Remote(\'checkSkillUpdates\') async checkSkillUpdates(request: CapabilitySkillUpdatesRequest): Promise<CapabilitySkillUpdatesValue>',
@@ -4657,6 +4674,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError `scenario-kit/not-found`.'],
       },
       {
+        signature: '@Remote(\'preview\') async preview(kit: string, document: ScenarioKit, request: ScenarioKitListRequest): Promise<ScenarioKitPreview>',
+        description: '按保存时的规则校验草稿，返回应用时的资源顺序，不改动配置或会话。',
+        parameters: [{ name: 'kit', description: '套件标识符。' }, { name: 'document', description: '暂存的完整套件。' }, { name: 'request', description: '与套件列表相同的项目范围。' }],
+        returns: '展开结果和缺失资源。',
+        throws: ['RemoteError `scenario-kit/invalid` 或 `scenario-kit/unknown-workspace`。'],
+      },
+      {
         signature: '@Remote(\'save\') async save(kit: string, document: ScenarioKit, expectedRevision?: number): Promise<ScenarioKitRow>',
         description: 'Create a kit or replace a stored one wholesale.',
         parameters: [{ name: 'kit', description: 'the kit id, matching `KIT_ID`.' }, { name: 'document', description: 'the kit document.' }, { name: 'expectedRevision', description: 'the roster `revision` the caller read, when fencing.' }],
@@ -4684,7 +4708,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'importYaml\') async importYaml(request: ScenarioKitImportRequest): Promise<ScenarioKitImportReport>',
-        description: 'Store the kits of a YAML exchange document. A kit is skipped when its fields are invalid, its id belongs to a deployment kit, it is already stored and `replace` is off, or its `extends` chain cannot resolve. Imported kits may name referents this deployment does not supply; the report lists them and such kits cannot be applied.',
+        description: 'Store the kits of a YAML exchange document. A kit is skipped when its fields are invalid, its id belongs to a deployment kit, it is already stored and `replace` is off, or its references cannot resolve. Imported kits may name referents this deployment does not supply; the report lists them and such kits cannot be applied.',
         parameters: [{ name: 'request', description: 'the document and the replace choice.' }],
         returns: 'the report.',
         throws: ['RemoteError `scenario-kit/invalid-import`, `scenario-kit/read-only`, or `scenario-kit/conflict`.'],
@@ -4845,8 +4869,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'selectModel\') selectModel(request: SessionSelectModelRequest): Promise<SessionSelectModelValue>',
-        description: 'Select one Session-local model after explicitly resuming the Session; save the default in the background.',
-        parameters: [{ name: 'request', description: 'Session identity and requested model selection.' }],
+        description: '恢复会话并记录模型选择，除非显式关闭，否则在后台更新默认模型。',
+        parameters: [{ name: 'request', description: '会话标识、模型选择和是否更新默认模型。' }],
         returns: 'the normalized selection installed for the Session, without waiting for default persistence.',
       },
       {
@@ -7129,6 +7153,31 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'workspaceGroups',
+    summary: '可选的分组查询。每次操作都应重新读取，不能复用之前的授权。',
+    description: '可选的分组查询。每次操作都应重新读取，不能复用之前的授权。',
+    methods: [
+      {
+        signature: 'offersDelegation(sessionId: SessionId): boolean',
+        description: '仅用于发现委派工具，不替代执行时的成员和目录核实。',
+        parameters: [{ name: 'sessionId', description: '当前会话。' }],
+        returns: '所属工作区是否开启组内协作，且组内还登记有其他工作区。',
+      },
+      {
+        signature: 'forSession(sessionId: SessionId): Promise<WorkspaceGroupMembership | undefined>',
+        description: '查询会话所属的可用工作区或单独加入分组的会话。',
+        parameters: [{ name: 'sessionId', description: '发起查询的会话。' }],
+        returns: '当前分组；会话不存在、已归档或没有可用分组时返回 `undefined`。',
+      },
+      {
+        signature: 'forWorkspace(workspaceId: WorkspaceId): Promise<WorkspaceGroupMembership | undefined>',
+        description: '按工作区标识查询当前组及可用成员。',
+        parameters: [{ name: 'workspaceId', description: '发起查询的工作区。' }],
+        returns: '当前分组；工作区不存在、目录不可用或未分组时返回 `undefined`。',
+      },
+    ],
+  },
+  {
     key: 'workspaceRegistry',
     summary: 'Durable workspace registry.',
     description: 'Durable workspace registry. Startup waits for `sessionPersistence`, builds one canonical-cwd header index, and completes the one-time history bootstrap before the service becomes active. The persistence dependency is mandatory so an unavailable peer can never be mistaken for an empty history and commit the initialized marker.',
@@ -7150,6 +7199,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Look up a workspace by id.',
         parameters: [{ name: 'id', description: 'Workspace id.' }],
         returns: 'the workspace, or `undefined` when unknown.',
+      },
+      {
+        signature: 'hasSession(id: SessionId): Promise<boolean>',
+        description: '在注册表操作队列内核实会话，未命中活动会话或索引时从持久化层刷新。',
+        parameters: [{ name: 'id', description: '待核实的会话标识。' }],
+        returns: '会话是否存在，包含已归档会话；读取失败时拒绝。',
       },
       {
         signature: 'list(): Workspace[]',
@@ -7214,7 +7269,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the newly archived Session ids in Workspace order (empty when none remained), or `undefined` when no Workspace has that id.',
       },
       {
-        signature: 'archiveSessions(sessionIds: readonly SessionId[], options: ArchiveSessionOptions = {}): Promise<readonly SessionId[]>',
+        signature: 'archiveSessions(sessionIds: readonly SessionId[], options: BatchActivityOptions = {}): Promise<readonly SessionId[]>',
         description: 'Archive several Sessions in one durable write that also drops their pins. Already archived ids and repeated ids count once; an id no live or stored Session has rejects with WorkspaceUnknownSessionError before anything is written. Without `stopActivity` the `workspace/session-activity` waterfall is asked once per candidate, and when any candidate is active the call rejects with WorkspaceArchiveActiveSessionsError and writes nothing. With `stopActivity` the archive is written first and each candidate\'s work is then stopped as archiveSession stops it.',
         parameters: [{ name: 'sessionIds', description: 'Sessions to archive, from any Workspace or none.' }, { name: 'options', description: 'Whether running work is stopped instead of refusing.' }],
         returns: 'the newly archived Session ids in request order.',
@@ -8871,6 +8926,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface BashEnvVariableInfo extends BashEnvVariable {\n    contributor: string;\n    key: DshEnvironmentKey;\n}',
   },
   {
+    name: 'BatchActivityOptions',
+    declaration: 'export interface BatchActivityOptions {\n    readonly stopActivity?: boolean;\n    readonly confirmedActivity?: readonly {\n        readonly sessionId: SessionId;\n        readonly activity: readonly SessionActivity[];\n    }[];\n}',
+  },
+  {
     name: 'BindingOrigin',
     declaration: 'export type BindingOrigin = \'created\' | \'referenced\' | \'discovered\' | \'tracked\';',
   },
@@ -8944,7 +9003,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CapabilityItemView',
-    declaration: 'export interface CapabilityItemView extends CapabilityRef {\n    readonly description?: string;\n    readonly source: CapabilitySource;\n    readonly scope: \'global\' | \'project\';\n    readonly bundled: boolean;\n    readonly removable: boolean;\n    readonly present: boolean;\n    readonly globalSwitch?: \'mcp-manager\';\n    readonly globalEnabled: boolean;\n    readonly overrides: {\n        readonly private?: CapabilityOverride;\n        readonly shared?: CapabilityOverride;\n    };\n    readonly effective: boolean;\n    readonly calls: number;\n}',
+    declaration: 'export interface CapabilityItemView extends CapabilityRef {\n    readonly mcpStatus?: McpManagedServerStatus[\'state\'];\n    readonly skill?: {\n        readonly origin: string;\n        readonly directory?: string;\n        readonly conflicts: readonly string[];\n    };\n    readonly description?: string;\n    readonly source: CapabilitySource;\n    readonly scope: \'global\' | \'project\';\n    readonly bundled: boolean;\n    readonly removable: boolean;\n    readonly present: boolean;\n    readonly globalSwitch?: \'mcp-manager\';\n    readonly globalEnabled: boolean;\n    readonly overrides: {\n        readonly private?: CapabilityOverride;\n        readonly shared?: CapabilityOverride;\n    };\n    readonly effective: boolean;\n    readonly calls: number;\n}',
   },
   {
     name: 'CapabilityKind',
@@ -8988,11 +9047,19 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CapabilityRemoveSkillsRequest',
-    declaration: 'export interface CapabilityRemoveSkillsRequest {\n    readonly names: readonly string[];\n    readonly workspaceId?: WorkspaceId;\n}',
+    declaration: 'export interface CapabilityRemoveSkillsRequest extends CapabilitySkillSelection {\n    readonly names: readonly string[];\n}',
   },
   {
     name: 'CapabilityRemoveSkillsValue',
     declaration: 'export interface CapabilityRemoveSkillsValue {\n    readonly removed: readonly string[];\n    readonly failures: readonly CapabilityRemoveFailure[];\n}',
+  },
+  {
+    name: 'CapabilityRestoreSkillsRequest',
+    declaration: 'export interface CapabilityRestoreSkillsRequest extends CapabilitySkillTrashRequest {\n    readonly ids: readonly SkillTrashId[];\n}',
+  },
+  {
+    name: 'CapabilityRestoreSkillsValue',
+    declaration: 'export interface CapabilityRestoreSkillsValue {\n    readonly restored: readonly string[];\n    readonly failures: readonly {\n        readonly id: SkillTrashId;\n        readonly reason: \'missing\' | \'conflict\' | \'failed\';\n    }[];\n}',
   },
   {
     name: 'CapabilitySessionLayer',
@@ -9011,12 +9078,32 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CapabilitySkillNotUpdatableReason = \'not-user-installed\' | \'not-checkout\' | \'detached\' | \'no-upstream\';',
   },
   {
+    name: 'CapabilitySkillSelection',
+    declaration: 'export interface CapabilitySkillSelection {\n    readonly workspaceId?: WorkspaceId;\n    readonly directories?: Readonly<Record<string, string>>;\n}',
+  },
+  {
+    name: 'CapabilitySkillSwitchRequest',
+    declaration: 'export interface CapabilitySkillSwitchRequest extends CapabilitySkillSelection {\n    readonly names: readonly string[];\n    readonly change: {\n        readonly layer: \'global\';\n        readonly enabled: boolean;\n    } | {\n        readonly layer: CapabilityLayer;\n        readonly value: CapabilityOverrideChoice;\n    };\n    readonly applyNow?: boolean;\n}',
+  },
+  {
+    name: 'CapabilitySkillSwitchValue',
+    declaration: 'export interface CapabilitySkillSwitchValue {\n    readonly changed: readonly string[];\n    readonly skipped: readonly {\n        readonly name: string;\n        readonly reason: \'missing\' | \'conflict\' | \'unchanged\';\n    }[];\n}',
+  },
+  {
+    name: 'CapabilitySkillTrashRequest',
+    declaration: 'export interface CapabilitySkillTrashRequest {\n    readonly workspaceId?: WorkspaceId;\n}',
+  },
+  {
+    name: 'CapabilitySkillTrashValue',
+    declaration: 'export interface CapabilitySkillTrashValue {\n    readonly skills: readonly RecycledSkill[];\n}',
+  },
+  {
     name: 'CapabilitySkillUpdate',
     declaration: 'export type CapabilitySkillUpdate = {\n    readonly name: string;\n} & CapabilitySkillUpdateState;',
   },
   {
     name: 'CapabilitySkillUpdatesRequest',
-    declaration: 'export interface CapabilitySkillUpdatesRequest {\n    readonly names?: readonly string[];\n}',
+    declaration: 'export interface CapabilitySkillUpdatesRequest extends CapabilitySkillSelection {\n    readonly names?: readonly string[];\n}',
   },
   {
     name: 'CapabilitySkillUpdateState',
@@ -9036,7 +9123,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CapabilityUpdateSkillsRequest',
-    declaration: 'export interface CapabilityUpdateSkillsRequest {\n    readonly names: readonly string[];\n}',
+    declaration: 'export interface CapabilityUpdateSkillsRequest extends CapabilitySkillSelection {\n    readonly names: readonly string[];\n}',
   },
   {
     name: 'CapabilityUpdateSkillsValue',
@@ -12592,7 +12679,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectMcpServerView',
-    declaration: 'export interface ProjectMcpServerView {\n    readonly name: string;\n    readonly definition: ProjectMcpServerDefinition;\n    readonly hash: ProjectMcpDefinitionHash;\n    readonly trust: ProjectMcpTrust;\n    readonly mounted: boolean;\n    readonly conflict?: ProjectMcpConflict;\n}',
+    declaration: 'export interface ProjectMcpServerView {\n    readonly name: string;\n    readonly definition: ProjectMcpServerDefinition;\n    readonly hash: ProjectMcpDefinitionHash;\n    readonly trust: ProjectMcpTrust;\n    readonly mounted: boolean;\n    readonly mcpStatus?: McpManagedServerStatus[\'state\'];\n    readonly conflict?: ProjectMcpConflict;\n}',
   },
   {
     name: 'ProjectMcpTrust',
@@ -12895,6 +12982,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type RecurringScheduleRecord = EveryScheduleRecord | DailyScheduleRecord | WeeklyScheduleRecord | CronScheduleRecord | RRuleScheduleRecord;',
   },
   {
+    name: 'RecycledSkill',
+    declaration: 'export interface RecycledSkill {\n    readonly id: SkillTrashId;\n    readonly name: string;\n    readonly directory: string;\n    readonly removedAt: number;\n}',
+  },
+  {
     name: 'RedactedSecret',
     declaration: 'export interface RedactedSecret {\n    path: string[];\n    set: boolean;\n}',
   },
@@ -13188,7 +13279,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ScenarioKit',
-    declaration: 'export interface ScenarioKit {\n    readonly name: string;\n    readonly description?: string;\n    readonly icon?: ScenarioKitIcon;\n    readonly extends?: string;\n    readonly agentPreset?: string;\n    readonly promptTemplates?: readonly string[];\n    readonly skills?: ScenarioKitList;\n    readonly mcp?: ScenarioKitList;\n}',
+    declaration: 'export interface ScenarioKit {\n    readonly name: string;\n    readonly description?: string;\n    readonly icon?: ScenarioKitIcon;\n    readonly extends?: string;\n    readonly includes?: readonly string[];\n    readonly agentPreset?: string;\n    readonly promptTemplates?: readonly string[];\n    readonly skills?: ScenarioKitList;\n    readonly mcp?: ScenarioKitList;\n}',
   },
   {
     name: 'ScenarioKitAgentPresetOutcome',
@@ -13216,7 +13307,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ScenarioKitImportRequest',
-    declaration: 'export interface ScenarioKitImportRequest {\n    readonly yaml: string;\n    readonly replace?: boolean;\n}',
+    declaration: 'export interface ScenarioKitImportRequest extends ScenarioKitListRequest {\n    readonly yaml: string;\n    readonly replace?: boolean;\n}',
   },
   {
     name: 'ScenarioKitList',
@@ -13229,6 +13320,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ScenarioKitListRequest',
     declaration: 'export interface ScenarioKitListRequest {\n    readonly workspaceId?: WorkspaceId;\n}',
+  },
+  {
+    name: 'ScenarioKitPreview',
+    declaration: 'export interface ScenarioKitPreview {\n    readonly expansion: ScenarioKitExpansion;\n    readonly missing: readonly ScenarioKitReferent[];\n    readonly disabled?: readonly ScenarioKitReferent[];\n    readonly untrusted?: readonly string[];\n}',
   },
   {
     name: 'ScenarioKitProjectDefault',
@@ -13252,7 +13347,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ScenarioKitRow',
-    declaration: 'export interface ScenarioKitRow {\n    readonly kit: string;\n    readonly document: ScenarioKit;\n    readonly expansion: ScenarioKitExpansion;\n    readonly missing: readonly ScenarioKitReferent[];\n    readonly source: ScenarioKitSource;\n}',
+    declaration: 'export interface ScenarioKitRow extends ScenarioKitPreview {\n    readonly kit: string;\n    readonly document: ScenarioKit;\n    readonly source: ScenarioKitSource;\n}',
   },
   {
     name: 'ScenarioKitSessionState',
@@ -14076,7 +14171,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionSelectModelRequest',
-    declaration: 'export interface SessionSelectModelRequest extends ModelSelection {\n    readonly sessionId: SessionId;\n}',
+    declaration: 'export interface SessionSelectModelRequest extends ModelSelection {\n    readonly sessionId: SessionId;\n    readonly saveDefault?: boolean;\n}',
   },
   {
     name: 'SessionSelectModelValue',
@@ -14493,6 +14588,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SkillSummary',
     declaration: 'export interface SkillSummary {\n    readonly path?: string;\n    readonly name: string;\n    readonly description: string;\n    readonly whenToUse?: string;\n    readonly invocation: SkillInvocationPolicy;\n    readonly source: SkillSource;\n    readonly provider: string;\n    readonly resourceBase?: SkillResourceBase;\n}',
+  },
+  {
+    name: 'SkillTrashId',
+    declaration: 'export type SkillTrashId = Branded<\'SkillTrashId\'>;',
   },
   {
     name: 'SkillViewOptions',
@@ -15440,7 +15539,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TrashSessionsOptions',
-    declaration: 'export interface TrashSessionsOptions {\n    readonly stopActivity?: boolean;\n}',
+    declaration: 'export interface TrashSessionsOptions extends BatchActivityOptions {\n    readonly stopActivity?: boolean;\n}',
   },
   {
     name: 'TrashSessionsResult',
@@ -15896,7 +15995,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceArchiveSessionsRequest',
-    declaration: 'export interface WorkspaceArchiveSessionsRequest {\n    readonly sessionIds: readonly SessionId[];\n    readonly stopActivity?: boolean;\n}',
+    declaration: 'export interface WorkspaceArchiveSessionsRequest extends BatchActivityOptions {\n    readonly sessionIds: readonly SessionId[];\n}',
   },
   {
     name: 'WorkspaceArchiveValue',
@@ -16003,6 +16102,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type WorkspaceFollowIncrement = {\n    readonly type: \'replace\';\n    readonly value: WorkspaceBaseline;\n} | {\n    readonly type: \'upsert\';\n    readonly workspace: WorkspaceView;\n} | {\n    readonly type: \'remove\';\n    readonly workspaceId: WorkspaceId;\n} | {\n    readonly type: \'order\';\n    readonly workspaceIds: readonly WorkspaceId[];\n} | {\n    readonly type: \'archived\';\n    readonly archivedSessionIds: readonly SessionId[];\n} | {\n    readonly type: \'pinned\';\n    readonly pinnedSessionIds: readonly SessionId[];\n};',
   },
   {
+    name: 'WorkspaceGroupId',
+    declaration: 'export type WorkspaceGroupId = Branded<\'WorkspaceGroupId\'>;',
+  },
+  {
+    name: 'WorkspaceGroupMembership',
+    declaration: 'export interface WorkspaceGroupMembership {\n    readonly groupId: WorkspaceGroupId;\n    readonly collaboration: boolean;\n    readonly source: WorkspaceGroupWorkspace | {\n        readonly kind: \'session\';\n        readonly id: SessionId;\n    };\n    readonly workspaces: readonly WorkspaceGroupWorkspace[];\n}',
+  },
+  {
+    name: 'WorkspaceGroupWorkspace',
+    declaration: 'export interface WorkspaceGroupWorkspace extends Pick<Workspace, \'id\' | \'title\' | \'path\'> {\n    readonly kind: \'workspace\';\n}',
+  },
+  {
     name: 'WorkspaceInsertBeforeRequest',
     declaration: 'export interface WorkspaceInsertBeforeRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly beforeWorkspaceId?: WorkspaceId;\n}',
   },
@@ -16040,7 +16151,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceTotals',
-    declaration: 'export interface WorkspaceTotals {\n    readonly directory: string;\n    readonly replaced: number;\n    readonly originalBytes: number;\n    readonly pointerBytes: number;\n    readonly updatedAt: number;\n}',
+    declaration: 'export interface WorkspaceTotals {\n    readonly directory: string;\n    readonly replaced: number;\n    readonly originalBytes: number;\n    readonly pointerBytes: number;\n    readonly updatedAt: number;\n    readonly calls?: number;\n    readonly days?: readonly {\n        readonly date: string;\n        readonly calls?: number;\n        readonly replaced: number;\n        readonly originalBytes: number;\n        readonly pointerBytes: number;\n    }[];\n    readonly sources?: number;\n    readonly chunks?: number;\n    readonly purgeBlocked?: boolean;\n    readonly indexError?: string;\n    readonly legacy?: boolean;\n}',
   },
   {
     name: 'WorkspaceTrashedSession',
@@ -16060,7 +16171,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceTrashSessionsRequest',
-    declaration: 'export interface WorkspaceTrashSessionsRequest {\n    readonly sessionIds: readonly SessionId[];\n    readonly stopActivity?: boolean;\n}',
+    declaration: 'export interface WorkspaceTrashSessionsRequest extends BatchActivityOptions {\n    readonly sessionIds: readonly SessionId[];\n}',
   },
   {
     name: 'WorkspaceTrashSessionsValue',

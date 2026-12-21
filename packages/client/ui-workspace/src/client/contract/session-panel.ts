@@ -1,7 +1,5 @@
 /**
- * The Workspace Sessions page and its Trash view: the main panel the
- * Workspace header menu opens, its injected Host actions, and the outcome of
- * one bulk action.
+ * 工作区和未分组标题共用的会话管理面板、回收站及批量命令。
  * @see [All sessions](../../../README.md#all-sessions)
  */
 import type {
@@ -10,20 +8,48 @@ import type {
 import type { SessionActivity, WorkspaceId, WorkspaceTrashListItem } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionSearchResultItem } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { WorkspaceGroupingState } from '../grouping.ts'
 // Type-only: the `main` slot declaration this page registers into.
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 
 /** Which list the page shows. */
 export type SessionsPanelView = 'sessions' | 'trash'
 
-/** The Workspace whose Sessions the page shows, and the selected view. */
+/** 未分组不使用工作区标识。 */
+export type SessionsScope =
+  | { readonly kind: 'workspace'; readonly workspaceId: WorkspaceId }
+  | { readonly kind: 'ungrouped' }
+
+/** 每次从标题菜单打开面板时重置搜索、选择和待确认的命令。 */
 export interface SessionsPanelTarget {
-  readonly workspaceId: WorkspaceId
+  readonly scope: SessionsScope
   readonly view: SessionsPanelView
+  readonly opening: number
+  readonly confirm?: SessionBulkPlan
 }
 
-/** One bulk action over selected Sessions. */
-export type SessionBulkAction = 'archive' | 'unarchive' | 'trash' | 'export'
+/** 面板批量操作。 */
+export type SessionBulkAction = 'archive' | 'unarchive' | 'trash' | 'export' | 'pin' | 'unpin'
+
+/** 确认时固定作用域和候选项，执行时只可缩小范围。 */
+export interface SessionBulkPlan {
+  readonly scope: SessionsScope
+  readonly action: SessionBulkAction
+  readonly sessionIds: readonly SessionId[]
+  readonly skipped: readonly SessionId[]
+}
+
+/** 逐项列出未改变的会话；失败时保留主机诊断。 */
+export type SessionBulkIssue =
+  | { readonly kind: 'skipped'; readonly id: SessionId }
+  | { readonly kind: 'failed'; readonly id: SessionId; readonly message: string }
+
+/** 一次批量操作的最终结果。 */
+export interface SessionBulkResult {
+  readonly kind: 'done'
+  readonly count: number
+  readonly issues: readonly SessionBulkIssue[]
+}
 
 /** One Session a bulk action found running, with the work that would stop. */
 export interface SessionBulkActiveEntry {
@@ -31,15 +57,10 @@ export interface SessionBulkActiveEntry {
   readonly activity: readonly SessionActivity[]
 }
 
-/**
- * What one bulk action did. `active` means the Host refused the whole request
- * because these Sessions still run work, and nothing changed; repeating the
- * action with `stopActivity` stops that work first. `done` counts the Sessions
- * the action changed and those that stayed.
- */
+/** 活动拒绝不会产生写入，只有再次确认才允许停止工作。 */
 export type SessionBulkOutcome =
-  | { readonly kind: 'done'; readonly count: number; readonly failed: number }
-  | { readonly kind: 'active'; readonly sessions: readonly SessionBulkActiveEntry[] }
+  | SessionBulkResult
+  | { readonly kind: 'active'; readonly sessions: readonly SessionBulkActiveEntry[]; readonly plan: SessionBulkPlan }
 
 /** The trash as the page last read it. */
 export type SessionsTrashState =
@@ -49,6 +70,8 @@ export type SessionsTrashState =
     readonly phase: 'ready'
     /** Trashed Sessions, most recently trashed first. */
     readonly items: readonly WorkspaceTrashListItem[]
+    /** 本次未分组操作移入且仍匹配时间戳的记录。 */
+    readonly recent: readonly SessionId[]
     /** Whole days a trashed Session stays restorable; `0` when automatic purging is disabled. */
     readonly retentionDays: number
   }
@@ -56,8 +79,9 @@ export type SessionsTrashState =
 /** Host actions and plugin-private state the page reads through its registration. */
 export type SessionsPanelInjected = {
   hooks: {
-    /** The Workspace the page shows, or none before the menu first opened it. */
+    /** 菜单首次打开面板前没有目标。 */
     panelTarget: HostObservable<SessionsPanelTarget | null>
+    workspaceGrouping: HostObservable<WorkspaceGroupingState | null>
     /** Whether a Session exporter is registered through `UiWorkspace.registerSessionExport`. */
     exportAvailable: HostObservable<boolean>
     /** The trash, read again each time the Trash view opens and after each restore or purge. */
@@ -76,18 +100,15 @@ export type SessionsPanelInjected = {
   searchContent: (query: string, sessionIds: readonly SessionId[], signal: AbortSignal) => Promise<readonly SessionSearchResultItem[]>
   /** The most Sessions one content search may name. */
   searchScopeMaxSessions: number
-  /**
-   * Run one bulk action over the selected Sessions. Archive and trash refuse
-   * as `active` while any of them runs work unless `stopActivity` is set; the
-   * outcome notice is shown by the action itself.
-   * @returns what the action did; rejects when the Host request fails.
-   */
-  runBulk: (
-    action: SessionBulkAction, sessionIds: readonly SessionId[], options?: { readonly stopActivity?: boolean },
-  ) => Promise<SessionBulkOutcome>
+  /** 固定本次选择及已知不可执行的项目。 */
+  prepareBulk: (scope: SessionsScope, action: SessionBulkAction, ids: readonly SessionId[]) => SessionBulkPlan
+  /** 执行前重新校验会话归属和权限。 */
+  runBulk: (plan: SessionBulkPlan, stopActivity?: readonly SessionBulkActiveEntry[]) => Promise<SessionBulkOutcome>
+  /** 仅恢复仍与本次未分组移入记录相符的条目。刷新列表失败不改变已恢复的数量。 */
+  restoreRecent: (ids: readonly SessionId[]) => Promise<SessionBulkResult>
   /** Read the trash again after a failed read. */
   refreshTrash: () => void
-  /** Restore one trashed Session and reread the trash; rejects with the Host refusal. */
+  /** 恢复一条会话并重新读取回收站和会话列表。主机拒绝恢复时才报告写入失败。 */
   restoreSession: (sessionId: SessionId) => Promise<void>
   /** Permanently delete one trashed Session and reread the trash; rejects with the Host refusal. */
   purgeSession: (sessionId: SessionId) => Promise<void>

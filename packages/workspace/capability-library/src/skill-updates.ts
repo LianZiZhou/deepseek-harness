@@ -66,7 +66,7 @@ async function inspect(directory: string, options: SkillGitOptions): Promise<Ups
   if (tracking.exitCode !== 0) return failure('for-each-ref', tracking)
   const [remote = '', ref = ''] = tracking.stdout.trim().split('\0')
   if (remote === '' || ref === '') return { state: 'not-updatable', reason: 'no-upstream' }
-  const status = await git(directory, ['--no-optional-locks', 'status', '--porcelain'], options)
+  const status = await git(directory, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal', '--ignored'], options)
   if (status.exitCode !== 0) return failure('status', status)
   if (status.stdout.trim() !== '') return { state: 'local-changes' }
   return { remote, ref }

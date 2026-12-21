@@ -10,7 +10,7 @@ import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: pulls the ui-conversation SlotMap merge (the hero controls).
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { ScenarioKitDefaultLayer, ScenarioKitReferent } from '@deepseek-ai/dsh-scenario-kits/types'
+import type { ScenarioKitDefaultLayer, ScenarioKitPreview, ScenarioKitReferent } from '@deepseek-ai/dsh-scenario-kits/types'
 import type { KitSeatState } from './kit-store.ts'
 import type { ScenarioKitKey } from './kit-locales.ts'
 import { KitIcon } from './KitIcon.tsx'
@@ -52,6 +52,24 @@ export function missingNames(
   t: (key: ScenarioKitKey, params?: Record<string, string>) => string,
 ): string {
   return missing.map(ref => t(`referent.${ref.kind}`, { name: ref.name })).join(', ')
+}
+
+/**
+ * @param row - 套件预览与能力库状态。
+ * @param t - 当前语言字典。
+ * @param missingKey - 所在页面的缺失提示。
+ * @returns 仅缺失资源阻止应用，其他提示说明当前的开关或信任状态。
+ */
+export function kitWarnings(
+  row: ScenarioKitPreview,
+  t: (key: ScenarioKitKey, params?: Record<string, string>) => string,
+  missingKey: 'seat.missing' | 'missingTitle',
+): string | undefined {
+  const warnings: string[] = []
+  if (row.missing.length > 0) warnings.push(t(missingKey, { names: missingNames(row.missing, t) }))
+  if (row.disabled !== undefined) warnings.push(t('disabled', { names: missingNames(row.disabled, t) }))
+  if (row.untrusted !== undefined) warnings.push(t('untrusted', { names: row.untrusted.join(', ') }))
+  return warnings.length === 0 ? undefined : warnings.join(' · ')
 }
 
 /**
@@ -132,7 +150,7 @@ export function KitSeat({ sessionId, useSessions, useKitSeat, load, select, setD
             label: item(
               projectDefault?.kit === row.kit ? `${row.document.name} · ${t('seat.projectDefault')}` : row.document.name,
               row.document.description ?? t('noDescription'),
-              row.missing.length > 0 ? t('seat.missing', { names: missingNames(row.missing, t) }) : undefined,
+              kitWarnings(row, t, 'seat.missing'),
             ),
           })),
         ]}

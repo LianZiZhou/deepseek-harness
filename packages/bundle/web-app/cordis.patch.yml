@@ -128,12 +128,6 @@
     - id: session-turn-outline
       name: '@deepseek-ai/dsh-session-turn-outline'
 
-    # Performance snapshots: samples CPU and memory of the app's process tree and writes a snapshot with a Host CPU
-    # profile under state/perf-snapshot on sustained load or on /perf-snapshot. Off until switched on.
-    - id: perf-snapshot
-      name: '@deepseek-ai/dsh-perf-snapshot'
-      disabled: true
-
     # Resolve bind host, SSH launch, and display once at boot, mount the
     # matching directory-picker backend, and advertise the choice to every
     # page; the package's browser half then fills the workspace directory flows
@@ -155,6 +149,12 @@
     - id: tool-session-control
       name: '@deepseek-ai/dsh-tool-session-control'
       disabled: true
+
+    # 仅对已开启协作的同组工作区提供委派工具，不开放任意会话消息。
+    - id: workspace-delegation
+      name: '@deepseek-ai/dsh-tool-session-control'
+      config:
+        mode: workspace-delegation
 
     # One background job's observation record streamed over Typert Remote;
     # the roster rides the session control stream above.

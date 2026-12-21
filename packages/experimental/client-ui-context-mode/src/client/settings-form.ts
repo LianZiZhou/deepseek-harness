@@ -8,14 +8,27 @@ export const MIN_TRIGGER_BYTES = 256
 
 /** The fields this form edits; `tools`, `storageDir`, and `timeoutMs` stay in the profile. */
 export interface ContextModeSettingsValues {
+  enabledByDefault: boolean
+  projectOverrides: { directory: string; enabled: boolean }[]
   gate: boolean
   executionTools: boolean
   instructions: boolean
   replaceTriggerBytes: number
 }
 
+type Overrides = ContextModeSettingsValues['projectOverrides']
+
+function readOverrides(text: string): Overrides {
+  const rows: unknown = JSON.parse(text)
+  if (Array.isArray(rows) && rows.every((item: unknown): item is Overrides[number] => typeof item === 'object' && item !== null
+    && 'directory' in item && typeof item.directory === 'string' && 'enabled' in item && typeof item.enabled === 'boolean')) return rows
+  throw new TypeError('Invalid project override draft')
+}
+
 /** Current drafts and the shared form status. */
 export interface ContextModeFormState extends SettingsFormShell {
+  enabledByDefault: SettingsFieldState
+  projectOverrides: ContextModeSettingsValues['projectOverrides']
   gate: SettingsFieldState
   executionTools: SettingsFieldState
   instructions: SettingsFieldState
@@ -36,6 +49,13 @@ export class ContextModeSettingsForm {
   constructor(scope: SettingsFormScope<ContextModeSettingsValues>) {
     const bytes = settingsNumberField('replaceTriggerBytes')
     this.form = new SettingsFormModel(scope, [
+      settingsBooleanField('enabledByDefault'),
+      {
+        field: 'projectOverrides',
+        // 只有项目选择器写入该字段，表单用文本表示草稿，保存时还原为数组。
+        format: value => JSON.stringify(value ?? []),
+        parse: text => ({ kind: 'set', value: readOverrides(text) }),
+      },
       settingsBooleanField('gate'),
       settingsBooleanField('executionTools'),
       settingsBooleanField('instructions'),
@@ -49,6 +69,8 @@ export class ContextModeSettingsForm {
     ])
     this.state = this.form.bind(() => ({
       ...this.form.shell(),
+      enabledByDefault: this.form.field('enabledByDefault'),
+      projectOverrides: readOverrides(this.form.field('projectOverrides').text),
       gate: this.form.field('gate'),
       executionTools: this.form.field('executionTools'),
       instructions: this.form.field('instructions'),

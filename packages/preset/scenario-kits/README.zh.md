@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-scenario-kits` 存储场景套装并把它们应用到会话。一个套装为某类工作指定 Agent 预设、有序的提示词模板、Skill 清单和 MCP 服务器清单，例如“办公”、“编程 · 前端”或“编程 · 后端”。套装可以继承父套装，项目可以设置默认套装。本包自身不拥有任何能力：应用套装时，它把套装记录到会话日志，再把各部分交给拥有它们的服务。
+`dsh-scenario-kits` 存储场景套装并把它们应用到会话。一个套装为某类工作指定 Agent 预设、有序的提示词模板、Skill 清单和 MCP 服务器清单，例如“办公”、“编程 · 前端”或“编程 · 后端”。套装可以按顺序引用多个套装，项目可以设置默认套装。本包自身不拥有任何能力：应用套装时，它把套装记录到会话日志，再把各部分交给拥有它们的服务。
 
 ## 目录
 
@@ -42,7 +42,7 @@ kind: "package-reference"
         skills: { mode: add, items: [git-workflow] }
       coding-frontend:
         name: Coding · Frontend
-        extends: coding
+        includes: [coding]
         skills: { mode: only, items: [react-patterns] }
         mcp: { mode: only, items: [browser] }
     alwaysOn:
@@ -59,7 +59,7 @@ kind: "package-reference"
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-scenario-kits)是所有可接受字段的完整来源。
 
-每个套装都有 `name`，并可选 `description`、`icon`（`layers`、`code`、`globe`、`database`、`terminal`、`mail`、`plan` 或 `users`）、`extends`、`agentPreset`、`promptTemplates`、`skills` 和 `mcp`。设置页通过设置表单把套装写入当前配置档的 `cordis.patch.yml`，与提示词预设的存储方式相同；包附带的套装不能删除。上面的编程示例没有随包提供，因为它们的 Skill 和模板不属于任何包：等这些 Skill 和模板存在后，再通过设置页或此 Config 添加。
+每个套装都有 `name`，并可选 `description`、`icon`（`layers`、`code`、`globe`、`database`、`terminal`、`mail`、`plan` 或 `users`）、`includes`、`extends`、`agentPreset`、`promptTemplates`、`skills` 和 `mcp`。设置页通过设置表单把套装写入当前配置档的 `cordis.patch.yml`，与提示词预设的存储方式相同；包附带的套装不能删除。上面的编程示例没有随包提供，因为它们的 Skill 和模板不属于任何包：等这些 Skill 和模板存在后，再通过设置页或此 Config 添加。
 
 ### 选择清单模式
 
@@ -72,9 +72,13 @@ Skill 或 MCP 服务器清单的 `mode` 由作者选择，没有默认值。
 
 各层按以下顺序依次作用于前一层的结果：[能力库](../../workspace/capability-library/README.zh.md)的全库开关、项目覆盖、套装，以及会话自身的临时提示词模板开关。
 
-### 继承父套装
+### 按顺序组合套装
 
-带 `extends` 的套装继承其父链的每个部分。最近一个指定了 Agent 预设的套装决定预设。提示词模板和清单条目按祖先在前的顺序合并，每项只出现一次。清单的模式取自最近一个拥有该清单的套装。`extends` 指向不存在的套装或继承链成环时，该行在加载时失败，导致这种情况的写入也会被拒绝。
+用 `includes: [frontend, backend]` 组合套装。旧格式的 `extends` 指定第一个父套装，排在 `includes` 之前。每个依赖只展开一次，先于引用它的套装。如果两个父套装都引用 `base`，展开顺序是 `base`、`frontend`、`backend`、当前套装。会话记录的 `chain` 按反序列出这些 ID，首项为所选套装。
+
+提示词模板、Skill 和 MCP 服务器分别按 ID 或名称去重，保留首次出现的顺序。按展开顺序，最后显式指定的 Agent 预设生效。每个清单都可以显式选择 `only` 或 `add`，不会替换继承的条目。如果直接父套装的清单模式不同，当前套装必须明确选择一种，即使父套装的模式也是继承的。
+
+保存或应用前，校验会拒绝自引用、重复直接引用、缺失套装、循环引用和未解决的清单模式冲突，并指出出错路径。
 
 ### 应用套装
 
@@ -101,11 +105,11 @@ Skill 或 MCP 服务器清单的 `mode` 由作者选择，没有默认值。
 
 ### 缺失的引用
 
-套装引用由其他服务提供的 Agent 预设、提示词模板、Skill 和 MCP 服务器。名册在套装上标出每个缺失项（`missing`），应用启动后存储会为每个存在缺失引用的套装记录一次日志，`apply` 在记录任何内容之前以 `scenario-kit/missing-referent` 拒绝这样的套装。指向这类套装的项目默认值不会被应用，并记录一条警告。
+套装引用由其他服务提供的 Agent 预设、提示词模板、Skill 和 MCP 服务器。名册在套装上标出每个缺失项（`missing`），应用启动后存储会为每个存在缺失引用的套装记录一次日志，`apply` 在记录任何内容之前以 `scenario-kit/missing-referent` 拒绝这样的套装。指向这类套装的项目默认值不会被应用，并记录一条警告。预览还会区分能力库已关闭的资源（`disabled`）和需要信任的项目 MCP 定义（`untrusted`）。这两种提示都不阻止选择套装，选择套装也不会授予信任。
 
 ### 导出和导入
 
-`exportYaml(kits)` 生成一个 YAML 文档，其 `kits` 映射包含指定的套装及其祖先；空列表导出所有套装。`importYaml({ yaml, replace })` 在一次写入中存储文档中的套装，并报告已导入的套装、被跳过的套装及原因，以及引用在本部署中缺失的已导入套装。字段无效、id 属于附带套装、已存储且 `replace` 关闭，或父链无法解析的套装会被跳过。
+`exportYaml(kits)` 生成一个 YAML 文档，其 `kits` 映射包含指定的套装及其祖先；空列表导出所有套装。`importYaml({ yaml, replace })` 在一次写入中存储文档中的套装，并报告已导入的套装、被跳过的套装及原因，以及引用在本部署中缺失的已导入套装。字段无效、id 属于附带套装、已存储且 `replace` 关闭，或引用关系和清单模式未通过保存校验的套装会被跳过。替换已有套装时，校验失败的批次不会覆盖任何原文档。
 
 ### Remote API
 
@@ -113,13 +117,14 @@ Skill 或 MCP 服务器清单的 `mode` 由作者选择，没有默认值。
 |---|---|
 | `list({ workspaceId? })` | 所有套装及其展开结果、缺失引用和来源，以及项目的默认值 |
 | `get(kit, workspaceId?)` | 一行套装 |
+| `preview(kit, document, { workspaceId? })` | 按列表和导入报告使用的项目检查草稿，不写入配置 |
 | `save(kit, document, expectedRevision?)` | 创建套装或整体替换一个套装 |
-| `deleteKit(kit)` | 删除没有被其他套装继承的用户套装，以及指向它的私有默认值 |
+| `deleteKit(kit)` | 删除没有被其他套装引用的用户套装，以及指向它的私有默认值 |
 | `setProjectDefault(request)` | 在一个层中设置或清除项目的默认值 |
 | `exportYaml(kits)` / `importYaml(request)` | YAML 交换 |
 | `sessionState(agent)` / `apply(agent, kit)` | 读取或更改接收会话的套装 |
 
-没有设置服务，或者家目录补丁或 `--patch` 覆盖层设置了此条目时，写入以 `scenario-kit/read-only` 失败；`expectedRevision` 过期时以 `scenario-kit/conflict` 失败。
+没有设置服务，或者家目录补丁或 `--patch` 覆盖层设置了此条目时，写入以 `scenario-kit/read-only` 失败；传入的修订号过期，或配置在校验后、写入前发生变化时以 `scenario-kit/conflict` 失败。
 
 -----
 
@@ -134,7 +139,7 @@ Skill 或 MCP 服务器清单的 `mode` 由作者选择，没有默认值。
 | 文件 | 作用 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 服务入口：Config、写入、项目默认值、应用、能力库层、`@Remote` 接口 |
-| [`src/expand.ts`](src/expand.ts) | `expandKit`，与编辑器共享的父链合并 |
+| [`src/expand.ts`](src/expand.ts) | 校验、预览和应用共用的依赖顺序及清单模式 |
 | [`src/schema.ts`](src/schema.ts) | 运行时 schema 及其无法表达的检查 |
 | [`src/session.ts`](src/session.ts) | `scenario-kit/applied` 事件和 `scenarioKit` 投影 |
 | [`src/yaml.ts`](src/yaml.ts) | YAML 交换文档 |

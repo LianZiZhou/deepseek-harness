@@ -20,7 +20,7 @@
 | 工具包 | 模型可见名称 | 依赖 | 写入／影响 | 随产品发布的别名 | 部署说明 |
 | --- | --- | --- | --- | --- | --- |
 | `@deepseek-ai/dsh-im` | `im_history`, `im_members`, `im_read`, `im_read_file`, `im_read_image`, `im_reply`, `im_send`, `im_send_file` | `ctx.tools`, `ctx.im`, `ctx.systemPrompt`, `ctx.fs + ctx.workingDirectory (im_send_file)` | `tool/call`, `IM send receipts for publication`, `tool/result` | - | 读取调用方可使用的聊天中的消息、历史页与媒体，显式发布 markdown 消息、回复或文件，并读取消息中的一张图片或一个文件。`tools.readOnly` 只注册读取工具。除非会话以流式方式回复，否则助手输出保持私有；结果不确定的发送绝不会自动重试。 |
-| `@deepseek-ai/dsh-tool-session-control` | `session_send_message` | `ctx.tools`、`ctx.sessionController`、`ctx.workspaceRegistry`、调用 Agent | `tool/call`、接收方的 `agent/inbox/spliced`、`tool/result` | - | dsh-web-app bundle 以禁用行挂载本包；Web Session controller 负责激活每个目标。 |
+| `@deepseek-ai/dsh-tool-session-control` | `session_send_message`、`workspace_delegate`、`workspace_message` | `ctx.tools`、`ctx.sessionController`、`ctx.workspaceRegistry`、发起调用的 Agent，委派还需要 `ctx.workspaceGroups` | `tool/call`、`agent/inbox/spliced`、委派的 `approval/asked` 和 `approval/decided`、`tool/result` | - | 独立会话直发消息默认关闭。开启分组协作后，组内工作区的主会话可委派任务。每次新建委派任务都需要批准。任务消息仅在这两个关联会话之间传递。 |
 | `@deepseek-ai/dsh-plugin-manager` | `plugin_manager` | `ctx.tools`, `ctx.pluginManager`, `ctx.sandboxPolicy` | `tool/call`, `tool/result`, `user/message` | - | - |
 | `@deepseek-ai/dsh-plugin-market` | `plugin_market` | `ctx.tools`, `ctx.pluginMarket` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-mcp-resources` | `list_mcp_resource_templates`, `list_mcp_resources`, `read_mcp_resource` | `ctx.tools`, `ctx.mcpResources` | `tool/call`, `tool/result` | - | - |
@@ -304,7 +304,78 @@
 
 来源：[`packages/session/tool-session-control/src/index.ts`](../packages/session/tool-session-control/src/index.ts)
 
-dsh-web-app bundle 以禁用行挂载本包；Web Session controller 负责激活每个目标。
+### `workspace_delegate`
+
+请求批准后，在同组的另一个工作区启动独立会话。回执仅表示对方已接受任务，最终答复将单独送达。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "workspace_id": {
+      "type": "string",
+      "description": "Target workspace ID from the current group."
+    },
+    "request_id": {
+      "type": "string",
+      "description": "Unique task key in this session. Reuse it for retries."
+    },
+    "title": {
+      "type": "string",
+      "description": "Short task title visible to group members."
+    },
+    "task": {
+      "type": "string",
+      "description": "Complete instructions for the new session."
+    },
+    "agent_preset": {
+      "type": "string",
+      "description": "Agent preset ID. Omit for the current default."
+    }
+  },
+  "required": [
+    "workspace_id",
+    "request_id",
+    "title",
+    "task"
+  ]
+}
+```
+
+来源：[`packages/session/tool-session-control/src/delegation.ts`](../packages/session/tool-session-control/src/delegation.ts)
+
+### `workspace_message`
+
+向委派关联的另一个会话追问或报告进度。回执只确认投递，不代表对方已答复。无需回复回执。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "session_id": {
+      "type": "string",
+      "description": "The other session ID shown on the task."
+    },
+    "request_id": {
+      "type": "string",
+      "description": "Unique message key for this recipient. Reuse it for retries."
+    },
+    "message": {
+      "type": "string",
+      "description": "Text to send."
+    }
+  },
+  "required": [
+    "session_id",
+    "request_id",
+    "message"
+  ]
+}
+```
+
+来源：[`packages/session/tool-session-control/src/delegation.ts`](../packages/session/tool-session-control/src/delegation.ts)
+
+独立会话直发消息默认关闭。开启分组协作后，组内工作区的主会话可委派任务。每次新建委派任务都需要批准。任务消息仅在这两个关联会话之间传递。
 
 <a id="deepseek-aidsh-plugin-manager"></a>
 

@@ -16,17 +16,12 @@ function store(nodes: readonly { kind: string; data: unknown }[]): Pick<ChatNode
 }
 
 const user = { kind: 'user', data: { messageId: SENT, seq: 1, content: [{ type: 'text', text: 'first' }], source: { kind: 'user' } } }
-const edit = (seq: number, text: string, messageId: string = SENT) => ({
-  kind: 'context', data: { seq, content: [], source: { kind: 'message-edit', form: 'notice', summary: '', messageId, text } },
-})
-
-it('reads the newest revision of the message, ignoring other messages and malformed notices', () => {
+it('puts the displayed revision back in the composer instead of the original text', () => {
   expect(currentMessageText(store([user]), SENT)).toBe('first')
-  expect(currentMessageText(store([edit(5, 'third'), user, edit(3, 'second'), edit(9, 'other', 'elsewhere')]), SENT)).toBe('third')
-  expect(currentMessageText(store([user, { kind: 'context', data: { seq: 4, source: { kind: 'message-edit', messageId: SENT } } }]), SENT))
-    .toBe('first')
+  const updated = { ...user, data: { ...user.data, revisedText: 'third' } }
+  expect(currentMessageText(store([updated]), SENT)).toBe('third')
 })
 
-it('reports a message outside the loaded window as unknown', () => {
-  expect(currentMessageText(store([edit(5, 'third')]), SENT)).toBeUndefined()
+it('does not edit a message outside the loaded window', () => {
+  expect(currentMessageText(store([]), SENT)).toBeUndefined()
 })

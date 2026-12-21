@@ -52,6 +52,11 @@ import type {
   WorkspaceValue,
 } from './types.ts'
 
+function batchOptions(request: WorkspaceArchiveSessionsRequest | WorkspaceTrashSessionsRequest) {
+  if (request.confirmedActivity !== undefined) return { confirmedActivity: request.confirmedActivity }
+  return request.stopActivity === true ? { stopActivity: true } : {}
+}
+
 /**
  * Map a trash refusal from the registry to its stable Remote failure.
  * @param error - the registry rejection.
@@ -168,7 +173,7 @@ export class WorkspaceCommands {
     const denied = request.sessionIds.filter(sessionId => !allows(sessionId))
     let result: WorkspaceTrashSessionsValue
     try {
-      result = await this.ctx.workspaceRegistry.trashSessions(permitted, request.stopActivity === true ? { stopActivity: true } : {})
+      result = await this.ctx.workspaceRegistry.trashSessions(permitted, batchOptions(request))
     } catch (error) {
       throw trashRemoteError(error)
     }
@@ -357,7 +362,7 @@ export class WorkspaceCommands {
     try {
       archived = await this.ctx.workspaceRegistry.archiveSessions(
         request.sessionIds,
-        request.stopActivity === true ? { stopActivity: true } : {},
+        batchOptions(request),
       )
     } catch (error) {
       if (error instanceof WorkspaceUnknownSessionError) {

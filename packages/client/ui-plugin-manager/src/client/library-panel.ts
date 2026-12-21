@@ -3,7 +3,7 @@
  * the Skills and MCP servers lists and the settings pages of prompt templates and scenario kits.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
@@ -11,9 +11,17 @@ import {
   libraryDe, libraryEn, libraryEs, libraryFr, libraryJa, libraryPt, libraryRu, libraryZh,
 } from './library-locales.ts'
 import { LibraryPanel } from './LibraryPanel.tsx'
+import { LibraryPicker } from './LibraryPicker.tsx'
 import { LibraryPanelIcon } from './LibraryPanelIcon.tsx'
 import { librarySettingsPagesSource, type LibraryPageId, type LibraryPanelFace } from './library-pages.ts'
 import { createLibraryPreferences, LibraryController } from './library-store.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** 资源库中当前选中的项目，供嵌入的设置页读取。 */
+    librarySelection: { readonly workspaceId: WorkspaceId | null }
+  }
+}
 
 /** Dictionary namespace of the library. */
 export const LIBRARY_NS = 'capabilityLibrary'
@@ -38,6 +46,13 @@ export function installLibrary(ctx: ClientContext): void {
   const t = ctx.locale.bind(LIBRARY_NS)
   ctx.inject(['remote.capabilityLibrary', 'workspaces', 'remoteAccess', 'slots'], (scope) => {
     const controller = new LibraryController(scope, createLibraryPreferences(PREFERENCES_STORAGE_KEY))
+    scope.effect(() => scope.slots.registerFactory({
+      name: 'library.picker', scope: 'root', locale: LIBRARY_NS,
+      inject: () => ({ hooks: { preferences: controller.preferences } }),
+    }, LibraryPicker), 'ui-plugin-manager: resource picker')
+    scope.provide('librarySelection', {
+      get workspaceId() { return controller.preferences.getSnapshot().workspaceId },
+    })
     scope.effect(() => () => { controller.dispose() }, 'ui-plugin-manager: library controller')
     const library = controller.face(scope.workspaces.list)
     const page = createSnapshotStore<LibraryPageId>('skill', { persist: { name: PAGE_STORAGE_KEY } })

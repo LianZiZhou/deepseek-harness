@@ -271,11 +271,12 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
    */
   async archiveSessions(
     sessionIds: WorkspaceArchiveSessionsRequest['sessionIds'],
-    options: Pick<WorkspaceArchiveSessionsRequest, 'stopActivity'> = {},
+    options: Pick<WorkspaceArchiveSessionsRequest, 'stopActivity' | 'confirmedActivity'> = {},
   ): Promise<RemoteResult<WorkspaceArchiveAllSessionsValue>> {
     const requestSeq = ++this.archiveRequestSeq
     const result = await this.remote.archiveSessions({
       sessionIds,
+      ...options.confirmedActivity === undefined ? {} : { confirmedActivity: options.confirmedActivity },
       ...options.stopActivity === true ? { stopActivity: true } : {},
     })
     if (result.ok && requestSeq === this.archiveRequestSeq) {
@@ -294,10 +295,11 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
    */
   trashSessions(
     sessionIds: WorkspaceTrashSessionsRequest['sessionIds'],
-    options: Pick<WorkspaceTrashSessionsRequest, 'stopActivity'> = {},
+    options: Pick<WorkspaceTrashSessionsRequest, 'stopActivity' | 'confirmedActivity'> = {},
   ): Promise<RemoteResult<WorkspaceTrashSessionsValue>> {
     return this.remote.trashSessions({
       sessionIds,
+      ...options.confirmedActivity === undefined ? {} : { confirmedActivity: options.confirmedActivity },
       ...options.stopActivity === true ? { stopActivity: true } : {},
     })
   }

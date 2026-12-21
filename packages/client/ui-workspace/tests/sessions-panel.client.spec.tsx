@@ -9,7 +9,7 @@ import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-s
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import type {
-  SessionBulkOutcome, SessionsPanelInjected, SessionsPanelProps, SessionsPanelTarget, SessionsTrashState,
+  SessionBulkOutcome, SessionBulkPlan, SessionsPanelInjected, SessionsPanelProps, SessionsPanelTarget, SessionsTrashState,
 } from '../src/client/contract/session-panel.ts'
 import { SessionsPanel } from '../src/client/session-panel/SessionsPanel.tsx'
 import { en } from '../src/client/locales.ts'
@@ -40,16 +40,32 @@ function hook<T>(snapshot: T) {
   return function select<S>(selector: (state: T) => S): S { return selector(snapshot) }
 }
 
-function mount(overrides: Partial<SessionsPanelInjected> & { view?: SessionsPanelTarget['view']; trash?: SessionsTrashState } = {}) {
-  const target = createSnapshotStore<SessionsPanelTarget | null>({ workspaceId: WID, view: overrides.view ?? 'sessions' })
+function mount(overrides: Partial<SessionsPanelInjected> & {
+  view?: SessionsPanelTarget['view']
+  trash?: SessionsTrashState
+  ungrouped?: boolean
+  grouped?: boolean
+  sessions?: SessionListState
+  confirm?: SessionBulkPlan
+} = {}) {
+  const target = createSnapshotStore<SessionsPanelTarget | null>({
+    scope: overrides.ungrouped ? { kind: 'ungrouped' } : { kind: 'workspace', workspaceId: WID },
+    view: overrides.view ?? 'sessions', opening: 1,
+    ...overrides.confirm === undefined ? {} : { confirm: overrides.confirm },
+  })
   const trash = createSnapshotStore<SessionsTrashState>(overrides.trash ?? { phase: 'loading' })
-  const runBulk = vi.fn(async (): Promise<SessionBulkOutcome> => ({ kind: 'done', count: 1, failed: 0 }))
+  const runBulk = vi.fn(async (): Promise<SessionBulkOutcome> => ({ kind: 'done', count: 1, issues: [] }))
   const props = {
     usePanelTarget: bindSnapshotSelector(target),
     useExportAvailable: bindSnapshotSelector(createSnapshotStore(true)),
     useTrash: bindSnapshotSelector(trash),
-    useSessions: hook(list),
-    useWorkspaces: hook(workspaces),
+    useSessions: hook(overrides.sessions ?? list),
+    useWorkspaces: hook(overrides.ungrouped ? { ...workspaces, items: [] } : workspaces),
+    useWorkspaceGrouping: hook(overrides.grouped ? {
+      groups: [{ id: 'custom', title: 'Custom', workspaceIds: [], sessionIds: [sid('two')] }],
+      assign: vi.fn(), orderSessions: vi.fn(),
+    } : null),
+    prepareBulk: ((scope, action, sessionIds) => ({ scope, action, sessionIds, skipped: [] })) satisfies SessionsPanelInjected['prepareBulk'],
     useSessionStatus: hook<SessionStatusSnapshot>(new Map()),
     setView: vi.fn(),
     closePanel: vi.fn(),
@@ -119,12 +135,13 @@ describe('Workspace Sessions page', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select “Bug triage”' }))
     fireEvent.click(within(bar).getByRole('button', { name: 'Archive' }))
     await waitFor(() => { expect(within(bar).getByText('0 selected')).toBeTruthy() })
-    expect(props.runBulk).toHaveBeenCalledWith('archive', ['two'], {})
+    expect(props.runBulk).toHaveBeenCalledWith(expect.objectContaining({ action: 'archive', sessionIds: ['two'] }), undefined)
   })
 
   it('asks once to stop running work and repeats the action with stopActivity', async () => {
-    const runBulk = vi.fn(async (): Promise<SessionBulkOutcome> => ({ kind: 'done', count: 2, failed: 0 }))
-      .mockResolvedValueOnce({ kind: 'active', sessions: [{ sessionId: sid('one'), activity: [{ kind: 'turn' }] }] })
+    const runBulk = vi.fn(async (): Promise<SessionBulkOutcome> => ({ kind: 'done', count: 2, issues: [] }))
+      .mockResolvedValueOnce({ kind: 'active', sessions: [{ sessionId: sid('one'), activity: [{ kind: 'turn' }] }],
+        plan: { scope: { kind: 'workspace', workspaceId: WID }, action: 'trash', sessionIds: [sid('one'), sid('two')], skipped: [] } })
     mount({ runBulk })
     fireEvent.click(screen.getByRole('button', { name: 'Select' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all 2 matching' }))
@@ -133,7 +150,87 @@ describe('Workspace Sessions page', () => {
     expect(dialog.textContent).toContain('Release notes')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Stop and move to trash' }))
     await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
-    expect(runBulk).toHaveBeenLastCalledWith('trash', ['one', 'two'], { stopActivity: true })
+    expect(runBulk).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'trash', sessionIds: ['one', 'two'] }),
+      [{ sessionId: 'one', activity: [{ kind: 'turn' }] }])
+  })
+
+  it('keeps checked rows across pages and asks about the exact selection before moving it', async () => {
+    const rows = Array.from({ length: 52 }, (_, i) => summary(`id-${i}`, 52 - i, `Chat ${i}`))
+    rows[0] = { ...rows[0]!, running: true }
+    const { props } = mount({ ungrouped: true, sessions: {
+      ...list, ids: rows.map(row => row.id), byId: Object.fromEntries(rows.map(row => [row.id, row])),
+    } })
+    expect(screen.getByText('Ungrouped')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select “Chat 0”' }))
+    expect(screen.queryByText('Chat 51')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Show.*2/i }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select “Chat 51”' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toContain('Selected chats only. Chats affected: 2.')
+    expect(dialog.textContent).toContain('Running: 1')
+    expect(within(dialog).getByText('Chat 0')).toBeTruthy()
+    expect(props.runBulk).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(props.runBulk).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Pin' }))
+    await waitFor(() => { expect(screen.getByText('0 selected')).toBeTruthy() })
+    expect(props.runBulk).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'pin', sessionIds: ['id-0', 'id-51'],
+    }), undefined)
+  })
+
+  it('distinguishes matching rows from the header command and lists skips and errors by session', async () => {
+    const runBulk = vi.fn(async (): Promise<SessionBulkOutcome> => ({ kind: 'done', count: 0, issues: [
+      { kind: 'skipped', id: sid('one') }, { kind: 'failed', id: sid('two'), message: 'busy' },
+    ] }))
+    mount({ ungrouped: true, runBulk })
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all 2 matching' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toContain('All matching chats across all pages. Chats affected: 2.')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Skipped one')
+    expect(alert.textContent).toContain('Failed for two: busy')
+  })
+
+  it('shows the header scope and includes hidden archived chats only after explicit confirmation', async () => {
+    const confirm: SessionBulkPlan = { action: 'trash', scope: { kind: 'ungrouped' }, sessionIds: list.ids, skipped: [] }
+    const { props } = mount({ ungrouped: true, confirm })
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toContain('All ungrouped chats. Chats affected: 3.')
+    expect(dialog.textContent).toContain('This includes archived ungrouped chats.')
+    expect(props.runBulk).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Move to trash' }))
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+    expect(props.runBulk).toHaveBeenCalledWith(confirm, undefined)
+  })
+
+  it('confines ungrouped counts, matching rows and message search to the same sidebar members', async () => {
+    const searchContent = vi.fn(async () => ['one', 'two', 'other'].map(id => ({ sessionId: sid(id), snippet: `hit ${id}` })))
+    mount({ ungrouped: true, searchContent, grouped: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+    expect(screen.getByRole('checkbox', { name: 'Select all 1 matching' })).toBeTruthy()
+    expect(screen.queryByText('Bug triage')).toBeNull()
+    expect(screen.queryByText('Old plan')).toBeNull()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'deploy' } })
+    await screen.findByText('hit one')
+    expect(searchContent).toHaveBeenCalledWith('deploy', ['one'], expect.any(AbortSignal))
+    expect(screen.queryByText('hit two')).toBeNull()
+    expect(screen.queryByText('hit other')).toBeNull()
+  })
+
+  it('does not offer a batch restore for unrelated trash items', async () => {
+    const restoreRecent = vi.fn(async () => ({ kind: 'done' as const, count: 1, issues: [] }))
+    const items = ['mine', 'theirs'].map(id => ({ sessionId: sid(id), descendantIds: [], trashedAt: 1, purging: false }))
+    mount({ view: 'trash', ungrouped: true, restoreRecent, trash: {
+      phase: 'ready', items, retentionDays: 30, recent: [sid('mine')],
+    } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Restore last ungrouped batch (1)' })) })
+    expect(restoreRecent).toHaveBeenCalledExactlyOnceWith(['mine'])
   })
 
   it('reports a failed bulk action and keeps the selection', async () => {
@@ -153,7 +250,7 @@ describe('Trash view', () => {
   }
 
   it('lists trashed Sessions with their purge date and restores one', async () => {
-    const { props } = mount({ view: 'trash', trash: { phase: 'ready', items: [item], retentionDays: 30 } })
+    const { props } = mount({ view: 'trash', trash: { phase: 'ready', items: [item], recent: [], retentionDays: 30 } })
     expect(screen.getByText('Sessions in the trash are deleted permanently after 30 days.')).toBeTruthy()
     expect(screen.getByText(/Deleted permanently on 2026/).textContent).toContain('Includes 1 child session')
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
@@ -161,7 +258,7 @@ describe('Trash view', () => {
   })
 
   it('deletes permanently only after confirmation', async () => {
-    const { props } = mount({ view: 'trash', trash: { phase: 'ready', items: [item], retentionDays: 30 } })
+    const { props } = mount({ view: 'trash', trash: { phase: 'ready', items: [item], recent: [], retentionDays: 30 } })
     fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
     const dialog = screen.getByRole('dialog', { name: 'Delete this session permanently?' })
     expect(props.purgeSession).not.toHaveBeenCalled()
@@ -174,7 +271,7 @@ describe('Trash view', () => {
     const { props, trash } = mount({ view: 'trash', trash: { phase: 'error', message: 'offline' } })
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(props.refreshTrash).toHaveBeenCalledOnce()
-    act(() => { trash.set({ phase: 'ready', items: [], retentionDays: 0 }) })
+    act(() => { trash.set({ phase: 'ready', items: [], recent: [], retentionDays: 0 }) })
     expect(screen.getByText('The trash is empty')).toBeTruthy()
     expect(screen.getByText('Sessions stay in the trash until you delete them permanently.')).toBeTruthy()
   })

@@ -76,6 +76,7 @@
 
 .identity {
   display: inline-flex;
+  flex-wrap: wrap;
   flex: 1 1 auto;
   align-items: center;
   gap: 6px;
@@ -177,6 +178,199 @@
   cursor: default;
 }
 
+.kitDialog {
+  max-height: 100%;
+}
+
+.kitDialog.editDialog {
+  width: min(520px, 100%);
+}
+
+.editDialog.editDialog {
+  gap: 0;
+  padding: 0;
+  color: var(--dsw-alias-label-primary);
+}
+
+.editDialog.fullPage {
+  position: absolute;
+  inset: var(--dsh-frame-chrome-top, 0px) 0 0;
+  width: auto;
+  padding-top: var(--dsh-frame-top-clearance, 0px);
+  border-radius: 0;
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: none;
+}
+
+.editorHeader,
+.editorFooter,
+.listHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.editorHeader {
+  padding: 16px 18px 12px 24px;
+}
+
+.editorHeader h2 {
+  margin: 0;
+  flex: 1 1 120px;
+  min-width: 0;
+  max-height: 3lh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.editorBody {
+  display: flex;
+  min-height: 0;
+}
+
+.editorBody > form {
+  flex: 1;
+  min-width: 0;
+}
+
+.editorPage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 24px;
+}
+
+.editorFooter {
+  justify-content: flex-end;
+  padding: 16px 24px 20px;
+}
+
+.editorFooter .error {
+  flex: 1 1 200px;
+  max-height: 5lh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.listHeading {
+  justify-content: space-between;
+}
+
+.pageTitle {
+  margin: 0 0 8px;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
+}
+
+.fullPage .editorHeader {
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.fullPage .editorBody {
+  flex: 1;
+}
+
+.fullPage .editorFooter {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.fullPage .editorPage {
+  box-sizing: border-box;
+  max-width: 1040px;
+  margin-inline: auto;
+  padding: 24px 32px;
+  gap: 20px;
+}
+
+.fullPage .fields {
+  max-width: 680px;
+  gap: 18px;
+}
+
+.fullPage .listMode {
+  max-width: 480px;
+  margin-bottom: 12px;
+}
+
+.editorRail {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 208px;
+  padding: 24px 12px;
+  gap: 4px;
+  overflow-y: auto;
+  border-right: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.editorRail > button {
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 36px;
+  height: auto;
+  padding: 6px 10px;
+  text-align: start;
+  font-size: 13px;
+}
+
+.editorRail > button > span {
+  margin-inline-start: auto;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.editorRail [aria-current='page'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+@media (max-width: 760px) {
+  .fullPage .editorBody {
+    flex-direction: column;
+  }
+
+  .editorRail {
+    flex: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    border: 0;
+    border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  }
+
+  .editorRail > button {
+    flex: 1 1 140px;
+  }
+
+  .editorHeader,
+  .editorFooter,
+  .fullPage .editorPage {
+    padding: 12px 16px;
+  }
+}
+
+.listMode [role='tab'] {
+  min-width: 0;
+  min-height: 28px;
+  height: auto;
+  padding: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.kitContent {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 /* Editing surface: the Models page's filled module inside the card. */
 .fields {
   display: flex;
@@ -187,6 +381,7 @@
 .field {
   display: flex;
   flex-direction: column;
+  overflow-wrap: anywhere;
   gap: 6px;
 }
 
@@ -240,10 +435,11 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+.includedName {
+  flex: 1 1 100px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary);
 }
 
 .icons {
@@ -292,6 +488,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.resourceSkeleton {
+  height: 32px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 .textarea {

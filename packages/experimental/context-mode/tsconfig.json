@@ -15,6 +15,9 @@
       "path": "../../../vendor/cordis"
     },
     {
+      "path": "../../../vendor/loader"
+    },
+    {
       "path": "../../../vendor/schemastery"
     },
     {
@@ -33,6 +36,15 @@
       "path": "../../sandbox/sandbox-policy"
     },
     {
+      "path": "../../subprocess/subprocess"
+    },
+    {
+      "path": "../../subprocess/subprocess-local"
+    },
+    {
+      "path": "../../interaction/user-approval"
+    },
+    {
       "path": "../../core/session"
     },
     {
@@ -46,6 +58,9 @@
     },
     {
       "path": "../../session/working-directory"
+    },
+    {
+      "path": "../../workspace/workspace"
     },
     {
       "path": "../../util/values"

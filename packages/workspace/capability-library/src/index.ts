@@ -5,8 +5,7 @@
  * @module @deepseek-ai/dsh-capability-library
  */
 
-import { rm } from 'node:fs/promises'
-import { basename, dirname, sep } from 'node:path'
+import { sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -14,7 +13,7 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
-import { isSkillName, type SkillSummary } from '@deepseek-ai/dsh-skill'
+import { isSkillName } from '@deepseek-ai/dsh-skill'
 import * as skillFilesystem from '@deepseek-ai/dsh-skill-filesystem'
 import { SERVER_NAME_PATTERN } from '@deepseek-ai/dsh-mcp-client'
 import type { Session } from '@deepseek-ai/dsh-session'
@@ -30,6 +29,8 @@ import {
 import { trustDisplayReason } from './locales.ts'
 import { listConfiguredMcp, removeConfiguredMcp, saveConfiguredMcp } from './configured-mcp.ts'
 import { mcpSource, skillDirectorySource } from './sources.ts'
+import { managedSkills, matchesSelection, skillRoots, standaloneSkill } from './skill-management.ts'
+import { listRecycledSkills, recycleSkill, restoreSkill } from './skill-trash.ts'
 import { checkSkillCheckout, updateSkillCheckout, type SkillGitOptions } from './skill-updates.ts'
 import type {
   CapabilityCallCount,
@@ -44,12 +45,18 @@ import type {
   CapabilityRemoveFailure,
   CapabilityRemoveSkillsRequest,
   CapabilityRemoveSkillsValue,
+  CapabilityRestoreSkillsRequest,
+  CapabilityRestoreSkillsValue,
+  CapabilitySkillSelection,
+  CapabilitySkillSwitchRequest,
+  CapabilitySkillSwitchValue,
+  CapabilitySkillTrashRequest,
+  CapabilitySkillTrashValue,
   CapabilitySkillUpdate,
   CapabilitySkillUpdatesRequest,
   CapabilitySkillUpdatesValue,
   CapabilitySessionLayer,
   CapabilitySessionList,
-  CapabilitySource,
   CapabilityUpdateFailure,
   CapabilityUpdateSkillsRequest,
   CapabilityUpdateSkillsValue,
@@ -83,8 +90,6 @@ export const PROJECT_MCP_TRUST_TOOL = 'project-mcp-trust'
 /** Days of call counts a listing or count request sums when it names none. */
 const DEFAULT_COUNT_DAYS = 7
 const DAY_MS = 86_400_000
-/** Skill discovery sources whose roots are user-writable directories this library may delete Skills from. */
-const WRITABLE_SKILL_SOURCES: ReadonlySet<string> = new Set(['user-dsh', 'user-agents', 'project-dsh', 'project-agents'])
 /** Skill registry sources of user-installed Skills, the only ones an update may change. */
 const USER_SKILL_SOURCES: ReadonlySet<string> = new Set(['user-dsh', 'user-agents'])
 
@@ -288,8 +293,6 @@ export default class CapabilityLibrary extends TypertRemoteService {
   private writes: Promise<unknown> = Promise.resolve()
   /** Settled tail serializing call-count writes. */
   private counts: Promise<unknown> = Promise.resolve()
-  /** Origins of Skill directories by path, derived once per directory. */
-  private readonly directorySources = new Map<string, Promise<CapabilitySource>>()
   /** The Workspace of each live Agent whose Session is in one. */
   private readonly agentWorkspaces = new Map<Agent, WorkspaceId>()
   /** Pending stops of projects whose last Agent ended. */
@@ -300,12 +303,10 @@ export default class CapabilityLibrary extends TypertRemoteService {
   private projectTail: Promise<unknown> = Promise.resolve()
   /** Trust questions already put in this process, by Workspace, server, and digest. */
   private readonly asked = new Set<string>()
-  /** Skill directories this service deleted that the Skill registry may still list until its next change. */
-  private readonly removedDirectories = new Set<string>()
   /** Cancels running git commands of Skill update checks and updates when the service stops. */
   private readonly gitAbort = new AbortController()
-  /** Registry scope of the library's own Skill discovery while it is mounted; no Agent's scope chain includes it. */
-  private discoveryScope: object | undefined
+  /** 直接读取候选项，保留注册器按名称合并前的其他来源。 */
+  private discovery: skillFilesystem.FileSystemSkillProvider | undefined
   /** Providers of per-Session layers, in registration order. */
   private readonly sessionLayers = new Set<CapabilitySessionLayerProvider>()
 
@@ -357,7 +358,6 @@ export default class CapabilityLibrary extends TypertRemoteService {
       return { ...decision, messages: [...decision.messages, renderChangeNotice(changes)] }
     })
     this.ctx.on('tools/result', (exec) => { this.countCall(exec) })
-    this.ctx.on('skills/change', () => { this.removedDirectories.clear() })
     if (this.config.skillDiscovery.enabled) this.mountSkillDiscovery()
     for (const agent of this.liveAgents()) {
       await this.refreshMask(agent)
@@ -391,26 +391,32 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const projectRoot = workspace === undefined ? undefined : await findProjectRoot(workspace.path)
     const layers = await this.layersFor(workspace, projectRoot)
     const items = new Map<string, Omit<CapabilityItemView, 'globalEnabled' | 'overrides' | 'effective' | 'calls'>>()
-    for (const skill of await this.listSkills(workspace)) {
-      if (skill.resourceBase?.kind === 'directory' && this.removedDirectories.has(skill.resourceBase.path)) continue
+    const { skills } = await this.skillCatalog(workspace, projectRoot)
+    for (const { summary: skill, identity, writable } of skills.values()) {
       items.set(itemKey({ kind: 'skill', name: skill.name }), {
         kind: 'skill',
         name: skill.name,
         description: skill.description,
-        source: await this.skillSource(skill),
+        source: identity.directory === undefined
+          ? { kind: 'provider', provider: skill.provider }
+          : await skillDirectorySource(identity.directory),
+        skill: identity,
         scope: skill.source.startsWith('project-') ? 'project' : 'global',
         bundled: skill.source === 'bundled' || skill.source === 'runtime',
-        removable: removableDirectory(skill) !== undefined,
+        removable: writable !== undefined && await standaloneSkill(writable),
         present: true,
       })
     }
     const manager = this.ctx.get('mcpManager')
-    for (const server of manager?.list() ?? []) {
+    const managed = manager?.list() ?? []
+    const states = new Map(managed.map(server => [server.name, server.status.state]))
+    for (const server of managed) {
       if (this.mounts.has(server.name)) continue
       const entry = manager?.entry(server.name)
       items.set(itemKey({ kind: 'mcp', name: server.name }), {
         kind: 'mcp',
         name: server.name,
+        mcpStatus: server.status.state,
         source: entry === undefined ? { kind: 'unknown' } : mcpSource(entry),
         scope: 'global',
         bundled: !server.configured,
@@ -427,7 +433,10 @@ export default class CapabilityLibrary extends TypertRemoteService {
         const source = mcpSource(definition.transport === 'stdio'
           ? { transport: 'stdio', command: definition.command, args: definition.args, url: '' }
           : { transport: 'streamable-http', command: '', args: [], url: definition.url })
-        items.set(key, { kind: 'mcp', name, source, scope: 'project', bundled: false, removable: false, present: true })
+        items.set(key, {
+          kind: 'mcp', name, source, scope: 'project', bundled: false, removable: false, present: true,
+          ...this.mountedStatus(name, server, workspace?.id, states),
+        })
       }
     }
     for (const ref of storedRefs(layers)) {
@@ -504,58 +513,113 @@ export default class CapabilityLibrary extends TypertRemoteService {
       skills: withValue(current.skills, namesOf(request.items, 'skill'), value),
       mcp: withValue(current.mcp, namesOf(request.items, 'mcp'), value),
     })
-    await this.write(async () => {
-      if (request.layer === 'shared') {
-        const path = sharedLayerPath(await findProjectRoot(workspace.path))
-        await writeSharedLayer(path, apply(await readSharedLayer(path, validName)))
-        return
-      }
-      const projects = this.projects()
-      const next = apply(projects.get(workspace.id) ?? { skills: {}, mcp: {} })
-      if (Object.keys(next.skills).length === 0 && Object.keys(next.mcp).length === 0) await projects.delete(workspace.id)
-      else await projects.put(workspace.id, next)
-    })
+    await this.write(() => this.writeProjectLayer(workspace, request.layer, apply))
     if (request.applyNow === true) await this.applyNow(request.items, effective => effective.workspaceId === workspace.id)
     if (request.items.some(item => item.kind === 'mcp')) await this.reconcileProject(workspace.id)
   }
 
+  private async writeProjectLayer(
+    workspace: Workspace, layer: CapabilityOverrideRequest['layer'],
+    apply: (current: StoredOverrides) => StoredOverrides | undefined,
+  ): Promise<void> {
+    if (layer === 'shared') {
+      const path = sharedLayerPath(await findProjectRoot(workspace.path))
+      const next = apply(await readSharedLayer(path, validName))
+      if (next !== undefined) await writeSharedLayer(path, next)
+      return
+    }
+    const projects = this.projects()
+    const next = apply(projects.get(workspace.id) ?? { skills: {}, mcp: {} })
+    if (next === undefined) return
+    if (Object.keys(next.skills).length === 0 && Object.keys(next.mcp).length === 0) await projects.delete(workspace.id)
+    else await projects.put(workspace.id, next)
+  }
+
   /**
-   * Delete user-installed Skills: each named Skill's directory, when its listing says `removable`, is deleted with
-   * everything in it, and its library-wide switch is cleared. Project overrides that name it stay. A name discovery
-   * does not report, a Skill that is not removable, and a deletion the file system refuses are reported per name and
-   * do not stop the others. Sessions that already loaded a deleted Skill keep its text in their history.
-   * @param request - the Skill names and the project whose directory selects project Skills.
-   * @returns deleted names in request order and the names left in place with the reason.
-   * @throws RemoteError `capability-library/invalid-name` or `capability-library/unknown-workspace` before any deletion.
+   * 按本次发现结果修改一个技能开关层，过滤已消失、同名、来源变化及无需写入的项。
+   * @param request - 已预览的技能和目标层。
+   * @returns 该层实际改动的名称和逐项跳过原因。
+   */
+  @Remote('setSkillSwitch')
+  async setSkillSwitch(request: CapabilitySkillSwitchRequest): Promise<CapabilitySkillSwitchValue> {
+    const names = [...new Set(request.names)]
+    assertRefs(names.map(name => ({ kind: 'skill', name })))
+    const { workspaceId, change } = request
+    if (change.layer !== 'global' && workspaceId === undefined) {
+      throw new RemoteError('capability-library/project-required', 'Choose a project to change Skill overrides', {})
+    }
+    const result = await this.write(async () => {
+      const { skills, complete } = await this.selectedSkills(request)
+      const changed: string[] = []
+      const skipped: CapabilitySkillSwitchValue['skipped'][number][] = []
+      const selected = new Set<string>()
+      for (const name of names) {
+        const skill = skills.get(name)
+        if (!skill) skipped.push({ name, reason: 'missing' })
+        else if (!complete || !matchesSelection(skill, request)) skipped.push({ name, reason: 'conflict' })
+        else selected.add(name)
+      }
+      if (change.layer === 'global') {
+        const global = this.requireDomain().global
+        const current: StoredGlobalState = global.get()
+        for (const name of selected) {
+          if ((current.skills[name]?.enabled ?? true) === change.enabled) skipped.push({ name, reason: 'unchanged' })
+          else changed.push(name)
+        }
+        if (changed.length > 0) {
+          const value = change.enabled ? undefined : { enabled: false }
+          await global.set({ ...current, skills: withValue(current.skills, new Set(changed), value) })
+        }
+      } else if (workspaceId !== undefined) {
+        const value = change.value === 'inherit' ? undefined : change.value
+        await this.writeProjectLayer(this.requireWorkspace(workspaceId), change.layer, (current) => {
+          for (const name of selected) {
+            if (current.skills[name] === value) skipped.push({ name, reason: 'unchanged' })
+            else changed.push(name)
+          }
+          if (changed.length === 0) return undefined
+          return { ...current, skills: withValue(current.skills, new Set(changed), value) }
+        })
+      }
+      return { changed, skipped }
+    })
+    if (request.applyNow && result.changed.length > 0) {
+      const items = result.changed.map((name): CapabilityRef => ({ kind: 'skill', name }))
+      await this.applyNow(items, effective => change.layer === 'global' || effective.workspaceId === workspaceId)
+    }
+    return result
+  }
+
+  /**
+   * 回收可独立移动的技能。写入前重新核对工作区、同名项和磁盘上的目录。
+   * @param request - 技能名称、工作区和预览的来源。
+   * @returns 移入回收目录的名称和逐项失败原因。
    */
   @Remote('removeSkills')
   async removeSkills(request: CapabilityRemoveSkillsRequest): Promise<CapabilityRemoveSkillsValue> {
     const names = [...new Set(request.names)]
     assertRefs(names.map(name => ({ kind: 'skill', name })))
-    const workspace = request.workspaceId === undefined ? undefined : this.requireWorkspace(request.workspaceId)
     return await this.write(async () => {
-      const skills = await this.listSkills(workspace)
-      const listed = new Map(skills.map(skill => [skill.name, skill]))
+      const { skills } = await this.selectedSkills(request)
       const removed: string[] = []
       const failures: CapabilityRemoveFailure[] = []
       for (const name of names) {
-        const skill = listed.get(name)
-        if (skill === undefined || (skill.resourceBase?.kind === 'directory' && this.removedDirectories.has(skill.resourceBase.path))) {
+        const skill = skills.get(name)
+        if (skill === undefined) {
           failures.push({ name, reason: 'missing' })
           continue
         }
-        const directory = removableDirectory(skill)
-        if (directory === undefined) {
+        const directory = skill.writable
+        if (directory === undefined || !matchesSelection(skill, request) || !await standaloneSkill(directory)) {
           failures.push({ name, reason: 'not-removable' })
           continue
         }
         try {
-          await rm(directory, { recursive: true })
+          await recycleSkill(name, directory)
         } catch (error) {
           failures.push({ name, reason: 'failed', message: error instanceof Error ? error.message : String(error) })
           continue
         }
-        this.removedDirectories.add(directory)
         removed.push(name)
       }
       if (removed.length > 0) {
@@ -564,6 +628,49 @@ export default class CapabilityLibrary extends TypertRemoteService {
         await global.set({ ...current, skills: withValue(current.skills, new Set(removed), undefined) })
       }
       return { removed, failures }
+    })
+  }
+
+  /**
+   * 列出当前范围可恢复的技能。
+   * @param request - 用户目录及可选的项目范围。
+   * @returns 按回收时间倒序排列的记录。
+   */
+  @Remote('listSkillTrash')
+  async listSkillTrash(request: CapabilitySkillTrashRequest): Promise<CapabilitySkillTrashValue> {
+    const workspace = request.workspaceId === undefined ? undefined : this.requireWorkspace(request.workspaceId)
+    const root = workspace === undefined ? undefined : await findProjectRoot(workspace.path)
+    return { skills: await listRecycledSkills(skillRoots(this.config.skillDiscovery, root)) }
+  }
+
+  /**
+   * 将技能恢复到原目录。同名来源或原位置已被占用时保留回收记录。
+   * @param request - 回收记录标识及工作区。
+   * @returns 已恢复的名称和逐项失败原因。
+   */
+  @Remote('restoreSkills')
+  async restoreSkills(request: CapabilityRestoreSkillsRequest): Promise<CapabilityRestoreSkillsValue> {
+    return this.write(async () => {
+      const { skills, roots, complete } = await this.selectedSkills(request)
+      const records = new Map((await listRecycledSkills(roots)).map(skill => [skill.id, skill]))
+      const restored: string[] = []
+      const failures: CapabilityRestoreSkillsValue['failures'][number][] = []
+      for (const id of new Set(request.ids)) {
+        const skill = records.get(id)
+        if (!skill) failures.push({ id, reason: 'missing' })
+        else if (!complete || skills.has(skill.name) || restored.includes(skill.name)) failures.push({ id, reason: 'conflict' })
+        else {
+          try {
+            const outcome = await restoreSkill(skill)
+            if (outcome === 'restored') restored.push(skill.name)
+            else failures.push({ id, reason: outcome })
+          } catch (error) {
+            this.ctx.logger.warn(error)
+            failures.push({ id, reason: 'failed' })
+          }
+        }
+      }
+      return { restored, failures }
     })
   }
 
@@ -581,7 +688,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
   async checkSkillUpdates(request: CapabilitySkillUpdatesRequest): Promise<CapabilitySkillUpdatesValue> {
     const names = request.names === undefined ? undefined : [...new Set(request.names)]
     if (names !== undefined) assertRefs(names.map(name => ({ kind: 'skill', name })))
-    const checkouts = await this.userCheckouts()
+    const checkouts = await this.userCheckouts(request)
     const targets = names ?? [...checkouts.keys()]
     const options = this.gitOptions()
     const skills = await mapLimited(targets, this.config.skillUpdates.concurrency, async (name): Promise<CapabilitySkillUpdate> => {
@@ -606,7 +713,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const names = [...new Set(request.names)]
     assertRefs(names.map(name => ({ kind: 'skill', name })))
     return await this.write(async () => {
-      const checkouts = await this.userCheckouts()
+      const checkouts = await this.userCheckouts(request)
       const options = this.gitOptions()
       const { concurrency } = this.config.skillUpdates
       const outcomes = await mapLimited(names, concurrency, async (name): Promise<CapabilityUpdateFailure | undefined> => {
@@ -651,6 +758,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const path = projectMcpPath(projectRoot)
     const servers = await readProjectMcp(path)
     const grants = this.trust().get(workspace.id)?.servers ?? {}
+    const states = new Map(this.ctx.get('mcpManager')?.list().map(server => [server.name, server.status.state]))
     const views = [...servers].map(([name, server]): ProjectMcpServerView => {
       const grant = grants[name]
       const mounted = this.mounts.get(name)?.workspaceId === workspace.id
@@ -661,6 +769,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
         hash: server.hash,
         trust: grant === undefined ? 'untrusted' : grant.hash === server.hash ? 'trusted' : 'changed',
         mounted,
+        ...this.mountedStatus(name, server, workspace.id, states),
         ...conflict === undefined ? {} : { conflict },
       }
     })
@@ -767,31 +876,48 @@ export default class CapabilityLibrary extends TypertRemoteService {
   private mountSkillDiscovery(): void {
     const { customSkillDirs, bundledSkillDir, dshHome, agentsHome, watch } = this.config.skillDiscovery
     this.ctx.inject(['skills'], (inner) => {
-      const key = {}
-      const scope = createScope(inner, key)
-      scope.ctx.plugin(skillFilesystem, {
-        providerName: LIBRARY_SKILL_PROVIDER,
-        includeDefaultRoots: true,
-        customSkillDirs,
-        watch,
-        ...bundledSkillDir === undefined ? {} : { bundledSkillDir },
-        ...dshHome === undefined ? {} : { dshHome },
-        ...agentsHome === undefined ? {} : { agentsHome },
+      const scope = createScope(inner, {})
+      scope.ctx.skills.registerProvider((control) => {
+        const provider = new skillFilesystem.FileSystemSkillProvider(scope.ctx, control, {
+          providerName: LIBRARY_SKILL_PROVIDER, customSkillDirs, watch,
+          ...bundledSkillDir === undefined ? {} : { bundledSkillDir },
+          ...dshHome === undefined ? {} : { dshHome },
+          ...agentsHome === undefined ? {} : { agentsHome },
+        })
+        this.discovery = provider
+        inner.effect(() => () => {
+          if (this.discovery === provider) this.discovery = undefined
+          return provider.dispose()
+        }, 'capabilityLibrary.skillDiscovery')
+        return provider
       })
-      this.discoveryScope = key
-      inner.effect(() => () => {
-        if (this.discoveryScope === key) this.discoveryScope = undefined
-      }, 'capabilityLibrary.skillDiscovery')
     })
   }
 
-  /** Skills as a Session in the Workspace's directory would discover them, with the library's own discovery. */
-  private async listSkills(workspace: Workspace | undefined): Promise<SkillSummary[]> {
-    const scope = this.discoveryScope
-    return await this.ctx.get('skills')?.list({
-      ...workspace === undefined ? {} : { cwd: workspace.path },
-      ...scope === undefined ? {} : { scope },
-    }) ?? []
+  private mountedStatus(
+    name: string, server: ProjectMcpServer, workspaceId: WorkspaceId | undefined,
+    states: ReadonlyMap<string, CapabilityItemView['mcpStatus']>,
+  ): Pick<CapabilityItemView, 'mcpStatus'> {
+    const mount = this.mounts.get(name)
+    const mcpStatus = states.get(name)
+    if (!mount || mount.workspaceId !== workspaceId || mount.hash !== server.hash || mcpStatus === undefined) return {}
+    return { mcpStatus }
+  }
+
+  private async skillCatalog(workspace: Workspace | undefined, projectRoot: string | undefined) {
+    const options = { cwd: workspace?.path }
+    const registered = await this.ctx.get('skills')?.snapshot(options) ?? { skills: [], complete: false }
+    const found = await this.discovery?.list(options) ?? []
+    const complete = registered.complete && (Array.isArray(found) || found.complete)
+    const roots = skillRoots(this.config.skillDiscovery, projectRoot)
+    const skills = managedSkills({ ...registered, complete }, Array.isArray(found) ? found : found.candidates, roots)
+    return { skills, complete, roots }
+  }
+
+  private async selectedSkills(request: CapabilitySkillSelection) {
+    const workspace = request.workspaceId === undefined ? undefined : this.requireWorkspace(request.workspaceId)
+    const root = workspace === undefined ? undefined : await findProjectRoot(workspace.path)
+    return this.skillCatalog(workspace, root)
   }
 
   /**
@@ -1247,31 +1373,24 @@ export default class CapabilityLibrary extends TypertRemoteService {
    * The listed Skills an update may address, by name: each user-installed Skill's directory when that directory is
    * the top level of its repository, or why it is not.
    */
-  private async userCheckouts(): Promise<Map<string, { readonly directory: string } | { readonly reason: 'not-checkout' }>> {
-    const checkouts = new Map<string, { readonly directory: string } | { readonly reason: 'not-checkout' }>()
-    for (const skill of await this.listSkills(undefined)) {
-      if (!USER_SKILL_SOURCES.has(skill.source)) continue
-      const directory = removableDirectory(skill)
-      if (directory === undefined || this.removedDirectories.has(directory)) continue
-      const source = await this.skillSource(skill)
-      checkouts.set(skill.name, source.kind === 'git' && source.root === directory ? { directory } : { reason: 'not-checkout' })
+  private async userCheckouts(request: CapabilitySkillSelection) {
+    const checkouts = new Map<string, { readonly directory: string } | { readonly reason: 'not-checkout' | 'not-user-installed' }>()
+    const { skills } = await this.selectedSkills(request)
+    for (const [name, skill] of skills) {
+      if (!USER_SKILL_SOURCES.has(skill.summary.source)) continue
+      const directory = skill.writable
+      if (!matchesSelection(skill, request) || directory === undefined || !await standaloneSkill(directory)) {
+        checkouts.set(name, { reason: 'not-user-installed' })
+        continue
+      }
+      const source = await skillDirectorySource(directory)
+      checkouts.set(name, source.kind === 'git' && source.root === directory ? { directory } : { reason: 'not-checkout' })
     }
     return checkouts
   }
 
   private gitOptions(): SkillGitOptions {
     return { timeoutMs: this.config.skillUpdates.timeoutMs, signal: this.gitAbort.signal }
-  }
-
-  private skillSource(skill: SkillSummary): Promise<CapabilitySource> {
-    const base = skill.resourceBase
-    if (base?.kind !== 'directory' || base.host !== undefined) return Promise.resolve({ kind: 'provider', provider: skill.provider })
-    let source = this.directorySources.get(base.path)
-    if (source === undefined) {
-      source = skillDirectorySource(base.path)
-      this.directorySources.set(base.path, source)
-    }
-    return source
   }
 
   private requireWorkspace(id: WorkspaceId): Workspace {
@@ -1309,17 +1428,6 @@ export default class CapabilityLibrary extends TypertRemoteService {
 /** Whether one name is acceptable for its kind: a skill name, or an MCP `serverName`. */
 function validName(kind: CapabilityKind, name: string): boolean {
   return kind === 'skill' ? isSkillName(name) : SERVER_NAME_PATTERN.test(name)
-}
-
-/**
- * The directory `removeSkills` may delete for one Skill: a local directory directly inside a user or project skill
- * root, holding the Skill's instruction file.
- */
-function removableDirectory(skill: SkillSummary): string | undefined {
-  const base = skill.resourceBase
-  if (!WRITABLE_SKILL_SOURCES.has(skill.source) || base?.kind !== 'directory' || base.host !== undefined) return undefined
-  if (skill.path === undefined || dirname(skill.path) !== base.path || basename(dirname(base.path)) !== 'skills') return undefined
-  return base.path
 }
 
 function assertRefs(items: readonly CapabilityRef[]): void {

@@ -14,7 +14,7 @@ import { applyEntryPatches, type PatchOptions } from '@deepseek-ai/cordis-plugin
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import type { DshBundleManifest, DshPackageManifest } from '@deepseek-ai/dsh-package-manifest'
 import { INSTALLATION_OWNED_PROFILE_TUPLES, PROFILE_TEMPLATES, RETIRED_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
-import { migrateCuaBundle } from './migrate-cua.ts'
+import { migrateCuaBundle, migrateSnapshotBundle } from './profile-migrations.ts'
 import { assertBundlePlatform } from './bundle-platform.ts'
 import { evaluatePluginCompatibility, pluginCompatibilityWarning } from './plugin-compatibility.ts'
 import { readProfileCompatibility } from './profile-compatibility.ts'
@@ -772,9 +772,15 @@ export function loadProfileDirectory(
   installAnchor: string,
   options: { userLayer?: boolean; patchLists?: PatchListCache } = {},
 ): Profile {
-  const manifest = dropRetiredBundles(dir, migrateCuaBundle(dir, readProfileManifest(binName, dir),
+  const current = dropRetiredBundles(dir, migrateCuaBundle(dir, readProfileManifest(binName, dir),
     () => resolveBundleDir(binName, '@deepseek-ai/dsh-web-app', installAnchor, dir)))
-  const bundles = manifest.dsh?.profile?.bundles ?? []
+  const patchPath = join(dir, PROFILE_PATCH_FILENAME)
+  let patches = options.userLayer !== false && existsSync(patchPath)
+    ? loadOverlayPatches(binName, patchPath, options.patchLists)
+    : []
+  const migrated = migrateSnapshotBundle(dir, current, patches)
+  if (migrated) patches = loadOverlayPatches(binName, patchPath, options.patchLists)
+  const bundles = (migrated ?? current).dsh?.profile?.bundles ?? []
   const layers: ProfileLayer[] = []
   const skippedBundles: SkippedBundle[] = []
   const { exemptions, allowIncompatible } = bundles.length === 0
@@ -799,10 +805,6 @@ export function loadProfileDirectory(
       skippedBundles.push({ packageName, reason: String(error) })
     }
   }
-  const patchPath = join(dir, PROFILE_PATCH_FILENAME)
-  const patches = options.userLayer !== false && existsSync(patchPath)
-    ? loadOverlayPatches(binName, patchPath, options.patchLists)
-    : []
   return { name: basename(dir), dir, layers, patchPath, patches, skippedBundles }
 }
 

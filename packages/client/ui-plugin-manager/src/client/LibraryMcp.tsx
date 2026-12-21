@@ -9,6 +9,7 @@ import type {
 import { Button, Modal, RiskConfirmation, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { validateDraft, type ServerDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import { McpServerFields } from './McpServerFields.tsx'
+import { ConnectionTag } from './LibraryStatus.tsx'
 import type { LibraryDetailProps } from './LibraryDetail.tsx'
 import css from './LibraryDetail.module.css'
 import pageCss from './PluginManagerPage.module.css'
@@ -138,6 +139,7 @@ function ProjectServerRow({ server, busy, t, onRevoke, onReview }: {
       <div className={css.meta}>
         <Tag tone={TRUST_TONES[server.trust]}>{t(TRUST_LABELS[server.trust])}</Tag>
         {server.mounted ? <Tag tone="info">{t('project.running')}</Tag> : null}
+        <ConnectionTag state={server.mcpStatus} t={t} />
         {server.conflict === undefined ? null : <Tag tone="warning">{t('project.conflict')}</Tag>}
       </div>
       <div className={css.rowEnd}>
@@ -155,8 +157,9 @@ function ProjectServerRow({ server, busy, t, onRevoke, onReview }: {
  * @param props - the project's servers or the read failure, whether a write runs, the translator, and the callbacks.
  * @returns the section.
  */
-export function ProjectServers({ project, failure, busy, t, onTrust, onRevoke, onImport }: {
+export function ProjectServers({ project, visible, failure, busy, t, onTrust, onRevoke, onImport }: {
   readonly project: ProjectMcpListValue | undefined
+  readonly visible: ReadonlySet<string> | undefined
   readonly failure: string | null
   readonly busy: boolean
   readonly t: Translate
@@ -179,6 +182,7 @@ export function ProjectServers({ project, failure, busy, t, onTrust, onRevoke, o
     )
   }
   if (project === undefined) return null
+  const servers = visible === undefined ? project.servers : project.servers.filter(server => visible.has(server.name))
   return (
     <section className={css.projectServers} data-library-project-servers="">
       <div className={css.projectServersHead}>
@@ -195,11 +199,11 @@ export function ProjectServers({ project, failure, busy, t, onTrust, onRevoke, o
       {project.importError === undefined
         ? null
         : <p className={css.notice} role="alert">{t('project.importFailed', { reason: project.importError })}</p>}
-      {project.servers.length === 0
-        ? <p className={css.empty}>{t('project.serversEmpty')}</p>
+      {servers.length === 0
+        ? <p className={css.empty}>{t(project.servers.length === 0 ? 'project.serversEmpty' : 'filter.empty')}</p>
         : (
           <ul className={css.rows}>
-            {project.servers.map(server => (
+            {servers.map(server => (
               <ProjectServerRow key={server.name} server={server} busy={busy} t={t} onRevoke={onRevoke} onReview={setReviewing} />
             ))}
           </ul>

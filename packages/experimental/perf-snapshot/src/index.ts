@@ -41,6 +41,7 @@ export interface Config {
    * `host` samples the Host and its descendants.
    */
   readonly processTree: ProcessTreeRoot
+  /** 两次进程树采样之间的间隔，单位为毫秒。 */
   readonly sampleIntervalMs: number
   /** Samples kept and written to `history.json`. */
   readonly historySamples: number

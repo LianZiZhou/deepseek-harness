@@ -68,6 +68,7 @@ export const MORE_BUNDLES: readonly string[] = [
   '@deepseek-ai/dsh-session-auto-resume',
   '@deepseek-ai/dsh-llm-audio-input',
   '@deepseek-ai/dsh-context-mode-bundle',
+  '@deepseek-ai/dsh-perf-snapshot',
   '@deepseek-ai/dsh-subagent-codex',
   '@deepseek-ai/dsh-subagent-claude-code',
 ]
@@ -79,6 +80,7 @@ export const EXPERIMENTAL_BUNDLES: ReadonlySet<string> = new Set([
   '@deepseek-ai/dsh-experimental-voice-input-bundle',
   '@deepseek-ai/dsh-read-aloud-bundle',
   '@deepseek-ai/dsh-context-mode-bundle',
+  '@deepseek-ai/dsh-perf-snapshot',
   '@deepseek-ai/dsh-experimental-auto-review',
   '@deepseek-ai/dsh-experimental-inspector-profile',
   '@deepseek-ai/dsh-experimental-forge-bundle',

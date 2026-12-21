@@ -198,7 +198,7 @@ function TurnMaxTokensItem({ t }: {
  */
 interface DecoratedRow {
   readonly kind: 'user' | 'steering'
-  readonly data: { readonly source: unknown }
+  readonly data: { readonly source: unknown; readonly revisedText?: string }
 }
 
 /** Pending and local-echo rows carry no durable source for the seat to elect. */
@@ -238,11 +238,11 @@ function UserStyleBubble({
 } & Pick<ChatNodeOwnerProps, 'loadImage'> & Pick<UserContentInput, 'interactive'>): ReactNode {
   const parts = useMemo(() => contentParts(content), [content])
   const prepared = useMemo<UserContentData>(() => ({
-    text: parts.text,
+    text: node.data.revisedText ?? parts.text,
     attachments: previewAttachments ?? parts.attachments,
     extraBlocks: parts.rest,
     ...(referenceLabels === undefined ? {} : { referenceLabels }),
-  }), [parts, previewAttachments, referenceLabels])
+  }), [node.data.revisedText, parts, previewAttachments, referenceLabels])
   const facts = useMemo<Readonly<Partial<UserTextFacts>>>(() => ({
     ...inputFacts,
     ...(referenceLabels === undefined ? {} : { sessionLabels: referenceLabels }),
@@ -392,15 +392,18 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
     ? renderSlot('conversation.chat.user-actions', { messageId: data.messageId })
     : null
   const renderActions = useCallback((text: string) => (
-    <MessageIconActions
-      text={text}
-      time={data.time}
-      clock="start"
-      className={css.actions}
-      extraActions={userActions}
-      t={t}
-    />
-  ), [data.time, t, userActions])
+    <>
+      {data.revisedText !== undefined && <span className={css.edited}>{t('message.edited')}</span>}
+      <MessageIconActions
+        text={text}
+        time={data.time}
+        clock="start"
+        className={css.actions}
+        extraActions={userActions}
+        t={t}
+      />
+    </>
+  ), [data.time, data.revisedText, t, userActions])
   return (
     <UserStyleBubble
       node={node}

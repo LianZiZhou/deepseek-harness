@@ -25,6 +25,18 @@
       "path": "../../api/remotes/tsconfig.client.json"
     },
     {
+      "path": "../../api/session-controller/tsconfig.client.json"
+    },
+    {
+      "path": "../../api/settings-controller"
+    },
+    {
+      "path": "../file-upload/tsconfig.client.json"
+    },
+    {
+      "path": "../ui-workspace/tsconfig.client.json"
+    },
+    {
       "path": "../../api/workspace-controller/tsconfig.client.json"
     },
     {
@@ -78,6 +90,7 @@
   ],
   "include": [
     "src/client",
+    "src/translation-settings.ts",
     "src/css-modules.d.ts"
   ]
 }

@@ -508,6 +508,10 @@
   50% { background-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, transparent); }
 }
 
+.delegationMenu {
+  overflow-wrap: anywhere;
+}
+
 /* Group header: the member count rests where Workspace rows show nothing and yields to the actions on hover. */
 .groupCount {
   flex: none;

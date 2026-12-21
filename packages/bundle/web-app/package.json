@@ -183,7 +183,6 @@
     "@deepseek-ai/dsh-message-quotes": "workspace:*",
     "@deepseek-ai/dsh-model-catalog-models-dev": "workspace:*",
     "@deepseek-ai/dsh-office-kit": "workspace:*",
-    "@deepseek-ai/dsh-perf-snapshot": "workspace:*",
     "@deepseek-ai/dsh-persona": "workspace:*",
     "@deepseek-ai/dsh-plan-mode": "workspace:*",
     "@deepseek-ai/dsh-plugin-manager": "workspace:*",

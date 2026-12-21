@@ -518,6 +518,20 @@ describe('Web session model selection', () => {
     expect(saves).toHaveLength(2)
   })
 
+  it('records an isolated model and effort without changing the default for other Sessions', async () => {
+    const { ctx, sessionId } = await harness()
+    onTestFinished(() => ctx.fiber.dispose())
+    const saveDefaultModelSelection = vi.fn()
+    const remote = await createSessionTestRemote(ctx, {
+      defaultModelSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }),
+      saveDefaultModelSelection, cwd: '/tmp',
+    })
+    const selection = { provider: 'deepseek-official', model: 'deepseek-reasoner', reasoningEffort: 'max' }
+    expect(expectValue(await remote.selectModel({ sessionId, ...selection, saveDefault: false })).selected).toEqual(selection)
+    expect(currentSelection(ctx, sessionId)).toEqual(selection)
+    expect(saveDefaultModelSelection).not.toHaveBeenCalled()
+  })
+
   it('saves an accepted selection as the default and survives a storage failure', async () => {
     const { ctx, sessionId } = await harness()
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})

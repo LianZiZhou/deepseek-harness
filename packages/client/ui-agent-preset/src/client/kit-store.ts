@@ -5,13 +5,12 @@
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-// Type-only: pulls the ctx.remote merge into this program.
-import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type { CapabilityItemView } from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
   ScenarioKit, ScenarioKitDefaultLayer, ScenarioKitIcon, ScenarioKitImportReport, ScenarioKitList,
-  ScenarioKitProjectDefault, ScenarioKitRoster, ScenarioKitRow,
+  ScenarioKitListRequest, ScenarioKitPreview, ScenarioKitProjectDefault, ScenarioKitRoster, ScenarioKitRow,
 } from '@deepseek-ai/dsh-scenario-kits/types'
 
 /** Id grammar the Host enforces; the editor flags a violating id before the save round trip. */
@@ -115,10 +114,18 @@ export class KitSeatController {
   }
 }
 
-/** One Skill or MCP server list as the editor stages it: the mode, or `unset` for none, and one name per line. */
+/** 选择器按资源类型分组，套装只存储名称。 */
+export type KitResource = CapabilityItemView
+
+type KitResources =
+  | { status: 'loading' }
+  | { status: 'error'; message?: string }
+  | { status: 'ready'; skills: readonly KitResource[]; mcp: readonly KitResource[] }
+
+/** 切回继承时保留草稿中的选择，但不写入套装。 */
 export interface KitListDraft {
   mode: ScenarioKitList['mode'] | 'unset'
-  text: string
+  items: readonly string[]
 }
 
 /** A kit document as the editor stages it. */
@@ -130,7 +137,7 @@ export interface KitDraft {
   name: string
   description: string
   icon: ScenarioKitIcon | ''
-  extends: string
+  includes: readonly string[]
   agentPreset: string
   /** Prompt template ids in the order they apply. */
   promptTemplates: readonly string[]
@@ -166,9 +173,13 @@ export interface KitSectionState {
   agentPresets: readonly KitOption[]
   /** Prompt templates the editor offers. */
   promptTemplates: readonly KitOption[]
+  /** 当前编辑器打开时读取的项目资源。 */
+  resources: KitResources | null
   /** The open editor. */
   draft: KitDraft | null
-  /** The refusal of the last save, shown in the editor. */
+  /** 只显示与当前草稿匹配的预览。 */
+  preview: ScenarioKitPreview | 'loading' | null
+  /** 预览或保存失败时保留草稿。 */
   draftError: string | null
   saving: boolean
   /** The kit awaiting delete confirmation. */
@@ -178,7 +189,8 @@ export interface KitSectionState {
 
 const SECTION_INITIAL: KitSectionState = {
   status: 'idle', rows: [], revision: 0, writable: false, error: null, agentPresets: [], promptTemplates: [],
-  draft: null, draftError: null, saving: false, pendingDelete: null, importer: null,
+  resources: null,
+  draft: null, draftError: null, preview: null, saving: false, pendingDelete: null, importer: null,
 }
 
 /** Why the open draft cannot be saved yet, as a dictionary key. */
@@ -192,6 +204,11 @@ export class KitSectionController {
   private generation = 0
 
   constructor(private readonly ctx: ClientContext) {}
+
+  private project(): ScenarioKitListRequest {
+    const workspaceId = this.ctx.get('librarySelection')?.workspaceId
+    return workspaceId ? { workspaceId } : {}
+  }
 
   private set(patch: Partial<KitSectionState>): void {
     this.store.set({ ...this.store.getSnapshot(), ...patch })
@@ -208,7 +225,7 @@ export class KitSectionController {
     // `ctx.get` types nested Remote keys as `any`; the value is the `ctx.remote.promptPresets` namespace when present.
     const promptPresets = this.ctx.get('remote.promptPresets') as ClientContext['remote']['promptPresets'] | undefined
     const [roster, presets, templates] = await Promise.all([
-      this.ctx.remote.scenarioKits.list({}),
+      this.ctx.remote.scenarioKits.list(this.project()),
       this.ctx.remote.agentPresets.list(),
       promptPresets?.list(),
     ])
@@ -222,6 +239,7 @@ export class KitSectionController {
       status: 'ready',
       rows: roster.value.kits,
       revision: roster.value.revision,
+      preview: null,
       writable: roster.value.writable,
       error: null,
       // Either roster may be absent from a deployment; the editor then offers only names already stored.
@@ -232,26 +250,61 @@ export class KitSectionController {
     })
   }
 
-  /** Open an empty draft. */
-  beginCreate(): void {
-    this.set({
-      draftError: null,
-      draft: {
-        id: '', creating: true, name: '', description: '', icon: '', extends: '', agentPreset: '', promptTemplates: [],
-        skills: { mode: 'unset', text: '' }, mcp: { mode: 'unset', text: '' },
-      },
-    })
+  /**
+   * 新建和编辑共用一次项目资源读取；关闭或重新打开后忽略旧请求的结果。
+   * @returns 读取完成时保留现有草稿及其选择。
+   */
+  async loadResources(): Promise<void> {
+    const library = this.ctx.get('remote.capabilityLibrary') as ClientContext['remote']['capabilityLibrary'] | undefined
+    if (library === undefined) {
+      this.set({ resources: { status: 'error' } })
+      return
+    }
+    const pending: KitResources = { status: 'loading' }
+    this.set({ resources: pending })
+    const result = await library.list(this.project())
+    if (this.store.getSnapshot().resources !== pending) return
+    if (!result.ok) {
+      this.set({ resources: { status: 'error', message: result.error.message } })
+      return
+    }
+    const skills: KitResource[] = []
+    const mcp: KitResource[] = []
+    for (const item of result.value.items) {
+      if (!item.present) continue
+      const list = item.kind === 'skill' ? skills : mcp
+      list.push(item)
+    }
+    this.set({ resources: { status: 'ready', skills, mcp } })
   }
 
   /**
-   * Open a stored kit's document in the editor.
-   * @param kit - the kit id.
+   * 打开空白草稿。
+   * @returns 当前项目的资源读取完成。
    */
-  edit(kit: string): void {
+  beginCreate(): Promise<void> {
+    this.set({
+      preview: null,
+      draftError: null,
+      draft: {
+        id: '', creating: true, name: '', description: '', icon: '', includes: [], agentPreset: '', promptTemplates: [],
+        skills: { mode: 'unset', items: [] }, mcp: { mode: 'unset', items: [] },
+      },
+    })
+    return this.loadResources()
+  }
+
+  /**
+   * 编辑已有套装，保留当前项目中找不到的引用。
+   * @param kit - 套装标识。
+   * @returns 资源读取完成，或套装已不存在。
+   */
+  async edit(kit: string): Promise<void> {
     const row = this.store.getSnapshot().rows.find(candidate => candidate.kit === kit)
     if (row === undefined) return
     const document = row.document
-    this.set({ draftError: null, draft: { ...draftOf(document), id: kit, creating: false } })
+    this.set({ draftError: null, preview: row, draft: { ...draftOf(document), id: kit, creating: false } })
+    await this.loadResources()
   }
 
   /**
@@ -260,12 +313,12 @@ export class KitSectionController {
    */
   patch(patch: Partial<Omit<KitDraft, 'creating'>>): void {
     const draft = this.store.getSnapshot().draft
-    if (draft !== null) this.set({ draft: { ...draft, ...patch } })
+    if (draft !== null) this.set({ draft: { ...draft, ...patch }, draftError: null, preview: null })
   }
 
   /** Close the editor without saving. */
   cancel(): void {
-    this.set({ draft: null, draftError: null })
+    this.set({ draft: null, draftError: null, preview: null, resources: null })
   }
 
   /**
@@ -282,19 +335,33 @@ export class KitSectionController {
   }
 
   /**
+   * 让 Host 在未保存的草稿上执行与应用相同的展开。
+   * @returns 仅在草稿和列表仍匹配时更新预览。
+   */
+  async preview(): Promise<void> {
+    const { draft, saving, preview, rows } = this.store.getSnapshot()
+    if (draft === null || saving || preview === 'loading' || this.blocker() !== undefined) return
+    this.set({ preview: 'loading', draftError: null })
+    const result = await this.ctx.remote.scenarioKits.preview(draft.id, documentOf(draft), this.project())
+    const current = this.store.getSnapshot()
+    if (current.draft !== draft || current.rows !== rows || current.saving) return
+    this.set(result.ok ? { preview: result.value } : { preview: null, draftError: result.error.message })
+  }
+
+  /**
    * Write the open draft.
    * @returns when the Host answered; a refusal stays in the editor.
    */
   async save(): Promise<void> {
     const { draft, revision, saving } = this.store.getSnapshot()
     if (draft === null || saving || this.blocker() !== undefined) return
-    this.set({ saving: true, draftError: null })
+    this.set({ saving: true, draftError: null, preview: null })
     const result = await this.ctx.remote.scenarioKits.save(draft.id, documentOf(draft), revision)
     if (!result.ok) {
       this.set({ saving: false, draftError: result.error.message })
       return
     }
-    this.set({ saving: false, draft: null })
+    this.set({ saving: false, draft: null, resources: null })
     await this.load()
   }
 
@@ -353,7 +420,7 @@ export class KitSectionController {
     const importer = this.store.getSnapshot().importer
     if (importer === null || importer.busy) return
     this.set({ importer: { ...importer, busy: true, error: null, report: null } })
-    const result = await this.ctx.remote.scenarioKits.importYaml({ yaml: importer.yaml, replace: importer.replace })
+    const result = await this.ctx.remote.scenarioKits.importYaml({ ...this.project(), yaml: importer.yaml, replace: importer.replace })
     const current = this.store.getSnapshot().importer
     if (current === null) return
     this.set({
@@ -372,8 +439,19 @@ export class KitSectionController {
   }
 }
 
+/**
+ * 将旧版父套件和显式引用显示为同一条有序列表。
+ * @param document - 可能包含旧格式父项的存储文档。
+ * @returns 与 Host 顺序一致的直接引用列表。
+ */
+export function includedKits(document: ScenarioKit): readonly string[] {
+  const includes = document.includes ?? []
+  return document.extends === undefined ? includes : [document.extends, ...includes]
+}
+
 function listDraft(list: ScenarioKitList | undefined): KitListDraft {
-  return list === undefined ? { mode: 'unset', text: '' } : { mode: list.mode, text: list.items.join('\n') }
+  if (list === undefined) return { mode: 'unset', items: [] }
+  return { mode: list.mode, items: [...new Set(list.items)] }
 }
 
 function draftOf(document: ScenarioKit): Omit<KitDraft, 'id' | 'creating'> {
@@ -381,7 +459,7 @@ function draftOf(document: ScenarioKit): Omit<KitDraft, 'id' | 'creating'> {
     name: document.name,
     description: document.description ?? '',
     icon: document.icon ?? '',
-    extends: document.extends ?? '',
+    includes: includedKits(document),
     agentPreset: document.agentPreset ?? '',
     promptTemplates: document.promptTemplates ?? [],
     skills: listDraft(document.skills),
@@ -391,8 +469,7 @@ function draftOf(document: ScenarioKit): Omit<KitDraft, 'id' | 'creating'> {
 
 function listOf(draft: KitListDraft): ScenarioKitList | undefined {
   if (draft.mode === 'unset') return undefined
-  const items = [...new Set(draft.text.split('\n').map(line => line.trim()).filter(line => line !== ''))]
-  return { mode: draft.mode, items }
+  return { mode: draft.mode, items: draft.items }
 }
 
 /**
@@ -408,7 +485,7 @@ export function documentOf(draft: KitDraft): ScenarioKit {
     name: draft.name.trim(),
     ...description === '' ? {} : { description },
     ...draft.icon === '' ? {} : { icon: draft.icon },
-    ...draft.extends === '' ? {} : { extends: draft.extends },
+    ...draft.includes.length === 0 ? {} : { includes: draft.includes },
     ...draft.agentPreset === '' ? {} : { agentPreset: draft.agentPreset },
     ...draft.promptTemplates.length === 0 ? {} : { promptTemplates: draft.promptTemplates },
     ...skills === undefined ? {} : { skills },
