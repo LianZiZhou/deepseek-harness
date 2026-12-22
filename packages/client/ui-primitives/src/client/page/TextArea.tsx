@@ -43,8 +43,13 @@ export function TextArea({
     if (element === null) return
     // Collapse first, so shrinking text shrinks the field too.
     element.style.height = 'auto'
-    const line = Number.parseFloat(getComputedStyle(element).lineHeight) || 20
-    element.style.height = `${String(Math.min(element.scrollHeight, line * maxRows))}px`
+    const style = getComputedStyle(element)
+    const px = (value: string): number => Number.parseFloat(value) || 0
+    // `scrollHeight` counts the padding but not the border, which the border-box height includes.
+    const padding = px(style.paddingTop) + px(style.paddingBottom)
+    const border = px(style.borderTopWidth) + px(style.borderBottomWidth)
+    const most = (px(style.lineHeight) || 20) * maxRows + padding
+    element.style.height = `${String(Math.min(element.scrollHeight, most) + border)}px`
   }, [value, maxRows])
 
   return (
