@@ -132,7 +132,7 @@ describe('Workspace Sessions page', () => {
     expect(within(bar).getByText('2 selected')).toBeTruthy()
     fireEvent.click(within(bar).getByRole('button', { name: 'Invert' }))
     expect(within(bar).getByText('0 selected')).toBeTruthy()
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select “Bug triage”' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Bug triage' }))
     fireEvent.click(within(bar).getByRole('button', { name: 'Archive' }))
     await waitFor(() => { expect(within(bar).getByText('0 selected')).toBeTruthy() })
     expect(props.runBulk).toHaveBeenCalledWith(expect.objectContaining({ action: 'archive', sessionIds: ['two'] }), undefined)
@@ -162,10 +162,10 @@ describe('Workspace Sessions page', () => {
     } })
     expect(screen.getByText('Ungrouped')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Select' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select “Chat 0”' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Chat 0' }))
     expect(screen.queryByText('Chat 51')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Show.*2/i }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select “Chat 51”' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Chat 51' }))
     fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }))
     const dialog = screen.getByRole('dialog')
     expect(dialog.textContent).toContain('Selected chats only. Chats affected: 2.')
@@ -236,7 +236,7 @@ describe('Workspace Sessions page', () => {
   it('reports a failed bulk action and keeps the selection', async () => {
     mount({ runBulk: vi.fn(async () => { throw new Error('storage unavailable') }) })
     fireEvent.click(screen.getByRole('button', { name: 'Select' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select “Release notes”' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Release notes' }))
     fireEvent.click(screen.getByRole('button', { name: 'Export' }))
     await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('The action failed: storage unavailable') })
     expect(screen.getByText('1 selected')).toBeTruthy()
@@ -265,6 +265,13 @@ describe('Trash view', () => {
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Delete permanently' })) })
     expect(props.purgeSession).toHaveBeenCalledWith('gone')
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('shows row placeholders while the trash loads', () => {
+    mount({ view: 'trash' })
+    const panel = screen.getByRole('tabpanel')
+    expect(panel.querySelector('[aria-busy="true"]')?.childElementCount).toBe(3)
+    expect(panel.textContent).toBe('')
   })
 
   it('offers a retry after a failed read and shows an empty trash', () => {

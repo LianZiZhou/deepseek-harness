@@ -10,6 +10,8 @@ import { describe, expect, it } from 'vitest'
 const css = readFileSync(fileURLToPath(new URL('../src/client/rows/WorkspaceBrowser.module.css', import.meta.url)), 'utf8')
 const rowsCss = readFileSync(fileURLToPath(new URL('../src/client/rows/Rows.module.css', import.meta.url)), 'utf8')
 
+const sessionsCss = readFileSync(fileURLToPath(new URL('../src/client/session-panel/SessionsPanel.module.css', import.meta.url)), 'utf8')
+
 /**
  * Declarations of one selector rule, keyed by property with whitespace collapsed.
  * Declaration order and trailing semicolons are normalized away.
@@ -233,5 +235,31 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(declarations('.rail .sectionHeader')?.get('justify-content')).toBe('flex-start')
     expect(declarations('.rail .iconButton')?.get('width')).toBe('36px')
     expect(declarations('.rail .search')?.get('width')).toBe('36px')
+  })
+})
+
+describe('SessionsPanel.module.css column', () => {
+  const page = declarationsFrom(sessionsCss, '.page')
+  const head = declarationsFrom(sessionsCss, '.head')
+
+  it('scrolls head and list in one container, so the scrollbar never shifts one against the other', () => {
+    expect(page?.get('overflow')).toBe('auto')
+    expect(page?.get('scrollbar-gutter')).toBe('stable')
+    expect(sessionsCss.match(/overflow(?:-y)?: auto/g)).toHaveLength(1)
+    expect(head?.get('position')).toBe('sticky')
+    expect(head?.get('top')).toBe('0')
+  })
+
+  it('centers one column that holds the head and every part below it', () => {
+    const content = declarationsFrom(sessionsCss, '.content')
+    expect(content?.get('max-width')).toBe('calc(960px + 2 * var(--sessions-page-inset))')
+    expect(content?.get('margin')).toBe('0 auto')
+    expect(sessionsCss.match(/960px/g)).toHaveLength(1)
+  })
+
+  it('adds the window clearance on macOS only', () => {
+    expect(page?.get('--sessions-head-top')).toBe('26px')
+    expect(declarationsFrom(sessionsCss, ":global([data-platform='darwin']) .page")?.get('--sessions-head-top'))
+      .toBe('calc(26px + var(--dsh-frame-top-clearance, 0px))')
   })
 })
