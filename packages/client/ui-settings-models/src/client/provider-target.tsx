@@ -84,7 +84,8 @@ export function keyConfiguredOf(row: ProviderRow): boolean {
 /** The directory facts and page callbacks {@link renderProviderEditor} takes. */
 export interface ProviderEditorRenderProps extends Pick<
   ProviderEditorProps,
-  | 'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'signIn' | 'runtime' | 'onDirtyChange' | 'autoFocusCredential'
+  | 'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'signIn' | 'runtime' | 'onDirtyChange' | 'kept'
+  | 'autoFocusCredential'
 > {
   target: EditorTarget
   row: ProviderRow

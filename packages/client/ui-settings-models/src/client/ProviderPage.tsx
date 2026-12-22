@@ -7,9 +7,11 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
+import type { KeptEdit } from './kept-edit.ts'
 import type { ModelsKey } from './locales.ts'
 import { ModelsGuideLink } from './ModelsGuideLink.tsx'
 import type { ModelsOperations } from './operations.ts'
+import type { StagedEdit } from './ProviderEditor.tsx'
 import { providerAuth, providerHost } from './provider-groups.ts'
 import { renderProviderEditor, targetOf } from './provider-target.tsx'
 import type { EditorTarget } from './provider-target.tsx'
@@ -58,6 +60,8 @@ export interface ProviderPageProps {
   onDelete: (target: EditorTarget) => void
   /** Called once per change with whether the page holds a staged change. */
   onDirtyChange: (dirty: boolean) => void
+  /** Where the page keeps its staged changes while another panel is shown. */
+  kept: KeptEdit<StagedEdit> | undefined
   /** Called after a save. */
   onSaved: (row: ProviderRow) => void
   /** Called when a provider that is not added yet is given up. */
@@ -197,6 +201,7 @@ export function ProviderPage(props: ProviderPageProps): ReactNode {
           ? {}
           : { signIn: <ProviderSignIn controller={signIn} flowKey={`${PI_AI_ADAPTER_NS}/${entry.provider}`} t={t} /> },
         onDirtyChange,
+        ...props.kept === undefined ? {} : { kept: props.kept },
         onClose: (changed) => {
           if (changed) onSaved(row)
           else onDiscarded()

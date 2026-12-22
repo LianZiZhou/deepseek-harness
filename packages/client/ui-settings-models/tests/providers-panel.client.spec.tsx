@@ -160,6 +160,42 @@ describe('one provider’s page', () => {
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.cacheCustomAmount }).value).toBe('45')
   })
 
+  it('keeps staged changes while another panel is shown, and nothing once they are dropped or saved', async () => {
+    const { mutate, refresh, reopen } = await mountPanel({ view: { page: 'provider', provider: 'anthropic', kept: { current: undefined } } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Off' }))
+    fireEvent.change(screen.getByRole('textbox', { name: en.baseUrl }), { target: { value: 'https://proxy.example' } })
+    reopen()
+    expect(screen.getByRole('radio', { name: 'Off' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl }).value).toBe('https://proxy.example')
+    expect(screen.getByText('Unsaved changes: 2')).toBeTruthy()
+    // The page guards the resumed changes like those of the mount that staged them.
+    click(en.providers)
+    click(en.leaveStay)
+    click(en.cancel)
+    reopen()
+    expect(screen.getByRole('radio', { name: /5 minutes/ }).getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('radio', { name: 'Off' }))
+    reopen()
+    click(en.apply)
+    await waitFor(() => { expect(screen.queryByRole('button', { name: en.apply })).toBeNull() })
+    expect(mutate).toHaveBeenCalledTimes(1)
+    await refresh()
+    reopen()
+    expect(screen.getByRole('radio', { name: 'Off' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByRole('button', { name: en.apply })).toBeNull()
+  })
+
+  it('reports a change made elsewhere while kept changes were not shown', async () => {
+    const { write, refresh, reopen } = await mountPanel({ view: { page: 'provider', provider: 'anthropic', kept: { current: undefined } } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Off' }))
+    write([{ op: 'set', path: ['providers', 'anthropic', 'cacheRetention'], value: '45m' }])
+    await refresh()
+    reopen()
+    expect(screen.getByRole('radio', { name: 'Off' }).getAttribute('aria-checked')).toBe('true')
+    click(en.apply)
+    await waitFor(() => { expect(screen.getByText(en.conflict)).toBeTruthy() })
+  })
+
   it('asks before a staged change is lost to another page', async () => {
     const { view } = await mountPanel({ view: { page: 'provider', provider: 'anthropic' } })
     fireEvent.click(screen.getByRole('radio', { name: 'Off' }))
@@ -258,6 +294,16 @@ describe('adding a provider', () => {
     click(en.create)
     await waitFor(() => { expect(view.getSnapshot()).toEqual({ page: 'provider', provider: 'acme' }) })
     expect(providers['acme']).toMatchObject({ api: 'openai-completions', baseURL: 'https://acme.example/v1' })
+  })
+
+  it('keeps the typed values of a custom endpoint while another panel is shown', async () => {
+    const { reopen } = await mountPanel({ view: { page: 'custom', kept: { current: undefined } } })
+    fireEvent.change(screen.getByRole('textbox', { name: en.customRoute }), { target: { value: 'acme' } })
+    click(en.addModel)
+    fireEvent.change(screen.getByRole('textbox', { name: `${en.modelId} 1` }), { target: { value: 'acme-1' } })
+    reopen()
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.customRoute }).value).toBe('acme')
+    expect(screen.getByRole('region', { name: en.models }).textContent).toContain('acme-1')
   })
 
   it('returns to the gallery when the custom form is cancelled', async () => {

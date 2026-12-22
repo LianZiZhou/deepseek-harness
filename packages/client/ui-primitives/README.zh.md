@@ -74,7 +74,7 @@ kind: "package-reference"
 | `ImageLightbox` | 共享图片浮层，支持焦点恢复与 Esc 关闭。 |
 | `usePointerGrace` | 可取消的延迟关闭，让指针能够跨越触发控件与卡片间的空隙；卸载时清除待执行定时器。 |
 | `Toast` | 顶部居中的瞬时横幅，保持时长由所有者的 `holdMs` 决定。 |
-| `PageHeading`、`PageCreateButton`、`PageCrumb`、`PageSection`、`PageCard`、`PageField`、`HintMark` | 列出条目并为每个条目打开一页的页面部件：带数量和操作的标题行、新建条目的 32px 按钮、返回列表的链接，以及标签与控件同行的设置卡片。带 `hint` 或设置了 `group` 的 `PageField` 是带标签的分组而不是 `label`，因为信息标记本身是按钮；`stacked` 把控件放到标签下方，`compact` 让控件只占自身宽度，标签旁放不下时移到标签下方。`HintMark` 接收简短的 `label`，在悬停、聚焦或按下时显示文本；设置 `warning` 时，`label` 显示为可见的标签。 |
+| `PageHeading`、`PageCreateButton`、`PageCrumb`、`PageSection`、`PageCard`、`PageField`、`HintMark` | 列出条目并为每个条目打开一页的页面部件：带数量和操作的标题行、新建条目的 32px 按钮（可设 `disabled`）、返回列表的链接，以及标签与控件同行的设置卡片。带 `hint` 或设置了 `group` 的 `PageField` 是带标签的分组而不是 `label`，因为信息标记本身是按钮；`stacked` 把控件放到标签下方，`compact` 让控件只占自身宽度，标签旁放不下时移到标签下方。`HintMark` 接收简短的 `label`，在悬停、聚焦或按下时显示文本；设置 `warning` 时，`label` 显示为可见的标签。 |
 | `PageRows`、`PageRow`、`PageRowsSkeleton`、`PageBlank` | 这类页面的列表：点击行内其他控件以外的位置即打开条目；`meta` 中的信息依次缩短；列表较窄时，`column` 的文本接在同一行的信息之后。骨架在列表加载时占位，`PageBlank` 居中显示空状态或失败状态及其唯一操作。 |
 | `useRowOrder`、`OrderedRow` | 可通过拖动手柄，或在手柄聚焦时按上、下方向键调整顺序的行。hook 报告被移动的行及其在新顺序中的位置，由调用方存储。`PageRow` 以 `grip` 接收同一状态。 |
 | `PageRoot` | 包裹列表和条目页面。打开条目时滚动到顶部并聚焦其标题，关闭时焦点回到对应的行；获得焦点的控件离开页面时，焦点移到标题。它不参与布局。 |

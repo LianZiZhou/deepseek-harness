@@ -14,6 +14,8 @@
   height: 100%;
   overflow: auto;
   scrollbar-gutter: stable;
+  --dsh-scrollbar-width: 9px;
+  --dsh-scrollbar-thumb-border: 2px;
 }
 
 .content {
@@ -69,8 +71,8 @@
 }
 
 .count {
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 12px;
+  line-height: 18px;
   font-weight: 400;
   color: var(--dsw-alias-label-tertiary);
   font-variant-numeric: tabular-nums;
@@ -176,7 +178,7 @@
   width: 100%;
   min-height: 60px;
   box-sizing: border-box;
-  padding: 10px 16px 10px 14px;
+  padding: 10px 16px;
   border: 0;
   background: transparent;
   color: inherit;
