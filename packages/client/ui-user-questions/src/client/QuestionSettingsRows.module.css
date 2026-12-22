@@ -3,8 +3,7 @@
 .row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 24px;
+  gap: 8px;
   padding: 16px 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
@@ -12,16 +11,25 @@
 .text {
   flex: 1;
   min-width: 0;
+  padding-inline-end: 48px;
+}
+
+/* Narrow settings panel: the 48px gutter separates the label from its control
+   across a wide row and only squeezes the label here. */
+@media (max-width: 767px) {
+  :global(html:not([data-windows-titlebar]):not([data-platform='darwin'])) .text {
+    padding-inline-end: 16px;
+  }
 }
 
 .title {
   font-size: 14px;
-  line-height: 20px;
+  line-height: 22px;
 }
 
 .description {
   margin-top: 4px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
 }
