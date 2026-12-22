@@ -22,12 +22,12 @@ kind: "package-reference"
 <a id="use-the-plugin"></a>
 ## 使用插件
 
-默认 Web 应用以 `ui-workspace-grouping` 行附带本插件并默认开启；可在**插件**中关闭或开启。插件运行时，Workspace 浏览器会把每个分组显示在其他 Workspace 和“未分组”上方，详见 [Workspace 分组](../ui-workspace/README.zh.md#workspace-groups)。把顶层 Workspace 或“未分组”中的 Session 拖到分组上即可加入，把成员拖出所有分组即可移出。Workspace 行菜单提供**移到分组**（列出现有分组和**新建分组**），成员还会多出**移出分组**；“未分组”中的 Session 行菜单提供相同操作。分组行菜单提供**重命名分组**和**删除分组**；删除分组后，其成员回到列表中。侧边栏搜索会把匹配的分组、Workspace 和 Session 分别列在各自的标题下。
+默认 Web 应用以 `ui-workspace-grouping` 行附带本插件并默认开启；可在**插件**中关闭或开启。插件运行时，Workspace 浏览器会把每个分组显示在其他 Workspace 和“未分组”上方，详见 [Workspace 分组](../ui-workspace/README.zh.md#workspace-groups)。把顶层 Workspace 或“未分组”中的 Session 拖到分组上即可加入，把成员拖出所有分组即可移出。Workspace 行菜单提供**移到分组**（列出现有分组和**新建分组**），成员还会多出**移出分组**；“未分组”中的 Session 行菜单提供相同操作。分组行菜单提供**重命名分组**和**删除分组**；删除前会先确认，删除后其成员回到列表中。侧边栏搜索会把匹配的分组、Workspace 和 Session 分别列在各自的标题下。
 
 <a id="manage-groups-in-settings"></a>
 ## 在设置中管理分组
 
-**插件**中的**工作区分组**页面按侧边栏顺序列出所有分组。可以新建分组，选择多个分组一起上移、下移或删除，也可以在单个分组行上重命名或删除。展开分组后勾选成员，可以移出、移到其他分组，或清除其 Workspace 或 Session 已不存在的成员。**添加成员**会打开可搜索的 Workspace 与未分组 Session 列表；选择其他分组的成员会把它移过来。
+**插件**中的**工作区分组**页面按侧边栏顺序列出所有分组。可以新建分组，选择多个分组一起上移、下移或删除，也可以在单个分组行上重命名或删除。每次删除都会先确认，Host 拒绝时对话框保持打开并显示原因。展开分组后勾选成员，可以移出、移到其他分组，或清除其 Workspace 或 Session 已不存在的成员。**添加成员**会打开可搜索的 Workspace 与未分组 Session 列表；选择其他分组的成员会把它移过来。
 
 展开分组并打开协作开关，模型就能看到同组其他可用的工作区。协作默认关闭，未设置 `collaboration` 的已有分组也一样。单独加入分组的会话不是工作区，不能通过分组发起委派。打开协作不代表批准任务。
 
@@ -63,4 +63,4 @@ kind: "package-reference"
 
 ### 开发备注
 
-[Host 入口](src/index.ts)声明已保存的配置。[分组操作](src/client/operations.ts)是对列表的纯函数编辑，[分组模型](src/client/model.ts)经设置表单串行写入。[客户端入口](src/client/index.ts)通过 `uiWorkspace.provideGrouping` 注册 provider，并注册右键菜单项、重命名浮层和[设置页面](src/client/GroupsPage.tsx)。
+[Host 入口](src/index.ts)声明已保存的配置。[分组操作](src/client/operations.ts)是对列表的纯函数编辑，[分组模型](src/client/model.ts)经设置表单串行写入。[客户端入口](src/client/index.ts)通过 `uiWorkspace.provideGrouping` 注册 provider，并注册右键菜单项、重命名与删除对话框，以及[设置页面](src/client/GroupsPage.tsx)。

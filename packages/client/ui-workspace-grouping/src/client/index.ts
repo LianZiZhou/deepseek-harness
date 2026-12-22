@@ -4,12 +4,16 @@
  * @see [Workspace grouping](../../README.md)
  */
 import type { Context } from '@deepseek-ai/cordis'
-import { IconEditOutlineRegular, IconLayersOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  IconCloseOutlineRegular, IconEditOutlineRegular, IconLayersOutlineRegular, IconTrashOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import type { MenuAction } from '@deepseek-ai/dsh-client-ui-context-menu/client'
+import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { IWorkspaces } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { WorkspaceGroupingProvider, WorkspaceGroupMember } from '@deepseek-ai/dsh-client-ui-workspace/client'
 // Type-only: the Context merges of the services the plugin injects.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -18,18 +22,18 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 // Type-only: the SlotMap rows the plugin registers into.
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+import { GroupDialogOverlay, type GroupDialogOverlayInjected, type GroupDialogRequest } from './GroupDialogOverlay.tsx'
 import { GroupsPage, type GroupsPageInjected } from './GroupsPage.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type WorkspaceGroupingKey } from './locales.ts'
 import { GroupingModel, type GroupingSettings } from './model.ts'
 import {
   assignMembers, createGroup, deleteGroups, orderSessions, renameGroup, type GroupMemberRef,
 } from './operations.ts'
-import { RenameOverlay, type GroupRenameRequest, type RenameOverlayInjected } from './RenameOverlay.tsx'
 
 export type { WorkspaceGroupingKey } from './locales.ts'
 export type { GroupingState } from './model.ts'
+export type { GroupDialogOverlayInjected, GroupDialogOverlayProps, GroupDialogRequest } from './GroupDialogOverlay.tsx'
 export type { GroupsPageInjected, GroupsPageProps } from './GroupsPage.tsx'
-export type { GroupRenameRequest, RenameOverlayInjected, RenameOverlayProps } from './RenameOverlay.tsx'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -41,8 +45,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 /** Settings namespace served by this plugin's Host half: its cordis row id in the shipped bundle. */
 const SETTINGS_NAMESPACE = 'ui-workspace-grouping'
 
-/** Required services: slots, locale, configuration forms, the Workspace browser, context menus, and both lists. */
-export const inject = ['slots', 'locale', 'configForms', 'uiWorkspace', 'contextMenus', 'workspaces', 'sessions']
+/** Required services: slots, locale, configuration forms, the Workspace browser, context menus, both lists, and the Host connection. */
+export const inject = ['slots', 'locale', 'configForms', 'uiWorkspace', 'contextMenus', 'workspaces', 'sessions', 'remote']
 
 function refOf(member: WorkspaceGroupMember): GroupMemberRef {
   return member.kind === 'workspace'
@@ -104,15 +108,17 @@ export function apply(ctx: Context): void {
       ...owner === undefined ? [] : [{
         id: 'removeFromGroup',
         label: t('menu.removeFromGroup'),
+        icon: { key: 'workspaceGrouping.remove' },
         failureLabel: failureLabel(),
         run: () => model.edit(records => assignMembers(records, [member], null)),
       }],
     ]
   }
 
-  const renameRequest = createSnapshotStore<GroupRenameRequest | null>(null)
+  const dialogRequest = createSnapshotStore<GroupDialogRequest | null>(null)
   ctx.slots.inject('contextMenu.icon', function* () {
     yield ctx.slots.register({ name: 'contextMenu.icon', key: 'workspaceGrouping.group' }, IconLayersOutlineRegular)
+    yield ctx.slots.register({ name: 'contextMenu.icon', key: 'workspaceGrouping.remove' }, IconCloseOutlineRegular)
     yield ctx.slots.register({ name: 'contextMenu.icon', key: 'workspaceGrouping.rename' }, IconEditOutlineRegular)
     yield ctx.slots.register({ name: 'contextMenu.icon', key: 'workspaceGrouping.delete' }, IconTrashOutlineRegular)
   })
@@ -139,32 +145,40 @@ export function apply(ctx: Context): void {
     resolve: ({ groupId, title }) => {
       if (!model.state.getSnapshot().editable) return []
       return [
-        { id: 'rename', label: t('menu.rename'), icon: { key: 'workspaceGrouping.rename' }, run: () => { renameRequest.set({ groupId, title }) } },
+        {
+          id: 'rename', label: t('menu.rename'), icon: { key: 'workspaceGrouping.rename' },
+          run: () => { dialogRequest.set({ action: 'rename', groupId, title }) },
+        },
         {
           id: 'delete', label: t('menu.delete'), icon: { key: 'workspaceGrouping.delete' }, danger: true, separatorBefore: true,
-          failureLabel: failureLabel(), run: () => model.edit(records => deleteGroups(records, [groupId])),
+          run: () => { dialogRequest.set({ action: 'delete', groupId, title }) },
         },
       ]
     },
   }), 'ui-workspace-grouping: group menu')
 
-  const renameInjected = (): RenameOverlayInjected => ({
-    hooks: { renameRequest },
-    settleRename: () => { renameRequest.set(null) },
+  const dialogInjected = (): GroupDialogOverlayInjected => ({
+    hooks: { dialogRequest },
+    settleDialog: () => { dialogRequest.set(null) },
     renameGroup: (groupId, title) => {
       model.edit(records => renameGroup(records, groupId, title)).catch((reason: unknown) => {
         console.warn('workspace group rename rejected:', reason)
       })
     },
+    deleteGroup: groupId => model.edit(records => deleteGroups(records, [groupId])),
   })
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-    name: 'shell.overlay', id: 'workspace-grouping.rename', locale: NS, inject: renameInjected,
-  }, RenameOverlay))
+    name: 'shell.overlay', id: 'workspace-grouping.dialog', locale: NS, inject: dialogInjected,
+  }, GroupDialogOverlay))
 
+  const hostInfo: HostObservable<RemoteHostFacts> = {
+    getSnapshot: () => ctx.remote.$host,
+    subscribe: listener => ctx.on('connection/reset', listener),
+  }
   ctx.effect(() => ctx.configForms.whileServed([SETTINGS_NAMESPACE], () => ctx.slots.inject('plugins.item', () => ctx.slots.register({
     name: 'plugins.item', id: 'workspace-grouping', order: 40, label: () => t('title'), locale: NS,
     inject: (): GroupsPageInjected => ({
-      hooks: { grouping: model.state, workspaceList: workspaces.list, sessionList: sessions.list },
+      hooks: { grouping: model.state, workspaceList: workspaces.list, sessionList: sessions.list, hostInfo },
       edit: change => model.edit(change),
       newGroupId,
     }),

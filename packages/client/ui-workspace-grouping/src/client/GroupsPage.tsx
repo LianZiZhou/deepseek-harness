@@ -7,11 +7,13 @@ import clsx from 'clsx'
 import {
   Button, Checkbox, IconLayersOutlineRegular, IconSearchOutlineRegular, IconTriangleRightFillRegular, Input, Menu, Modal, Switch,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
+import { abbreviateHomePath } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceGroupRecord } from '../types.ts'
 import { groupMemberRows, memberCandidates, memberKey, type MemberRow } from './members.ts'
 import type { GroupingState } from './model.ts'
@@ -20,12 +22,14 @@ import {
 } from './operations.ts'
 import css from './GroupsPage.module.css'
 
-/** Group state, the Workspace and Session lists, and the group editor supplied by the plugin. */
+/** Group state, the Workspace and Session lists, Host facts, and the group editor supplied by the plugin. */
 export interface GroupsPageInjected {
   hooks: {
     grouping: HostObservable<GroupingState>
     workspaceList: HostObservable<WorkspaceSnapshot>
     sessionList: HostObservable<SessionListState>
+    /** Host account home, for paths shown as `~/…`. */
+    hostInfo: HostObservable<RemoteHostFacts>
   }
   /**
    * Queue one edit of the group list.
@@ -55,15 +59,19 @@ function toggled(current: ReadonlySet<string>, key: string, on: boolean): Readon
  * @param props - the view, group state, lists, editor, and locale.
  * @returns the summary text or the page.
  */
-export function GroupsPage({ view, useGrouping, useWorkspaceList, useSessionList, edit, newGroupId, t }: GroupsPageProps): ReactNode {
+export function GroupsPage({
+  view, useGrouping, useWorkspaceList, useSessionList, useHostInfo, edit, newGroupId, t,
+}: GroupsPageProps): ReactNode {
   const state = useGrouping(value => value)
   const workspaces = useWorkspaceList(value => value)
   const sessions = useSessionList(value => value)
+  const home = useHostInfo(info => info.home)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [failed, setFailed] = useState(false)
   const [renaming, setRenaming] = useState<WorkspaceGroupRecord | null>(null)
   const [adding, setAdding] = useState<WorkspaceGroupRecord | null>(null)
+  const [deleting, setDeleting] = useState<readonly WorkspaceGroupRecord[]>([])
   const records = state.records
   const liveSelection = useMemo(() => records.filter(record => selected.has(record.id)).map(record => record.id), [records, selected])
   const run = useCallback((change: (records: readonly WorkspaceGroupRecord[]) => WorkspaceGroupRecord[]): void => {
@@ -81,12 +89,17 @@ export function GroupsPage({ view, useGrouping, useWorkspaceList, useSessionList
   const moveUp = useCallback(() => { run(current => moveGroups(current, liveSelection, -1)) }, [liveSelection, run])
   const moveDown = useCallback(() => { run(current => moveGroups(current, liveSelection, 1)) }, [liveSelection, run])
   const deleteSelected = useCallback(() => {
-    run(current => deleteGroups(current, liveSelection))
-    setSelected(new Set())
-  }, [liveSelection, run])
+    setDeleting(records.filter(record => liveSelection.includes(record.id)))
+  }, [liveSelection, records])
   const selectGroup = useCallback((id: string, on: boolean) => { setSelected(current => toggled(current, id, on)) }, [])
   const toggleGroup = useCallback((id: string) => { setExpanded(current => toggled(current, id, !current.has(id))) }, [])
-  const deleteGroup = useCallback((id: string) => { run(current => deleteGroups(current, [id])) }, [run])
+  const deleteGroup = useCallback((record: WorkspaceGroupRecord) => { setDeleting([record]) }, [])
+  const closeDelete = useCallback(() => { setDeleting([]) }, [])
+  const deletingTitles = useMemo(() => deleting.map(record => record.title), [deleting])
+  const confirmDelete = useCallback(
+    () => edit(current => deleteGroups(current, deleting.map(record => record.id))),
+    [deleting, edit],
+  )
   const closeRename = useCallback(() => { setRenaming(null) }, [])
   const saveRename = useCallback((title: string) => {
     if (renaming === null) return
@@ -106,11 +119,15 @@ export function GroupsPage({ view, useGrouping, useWorkspaceList, useSessionList
   return (
     <div className={css.page}>
       <div className={css.toolbar}>
-        <Button variant="primary" size="sm" disabled={disabled} onClick={addGroup}>{t('group.new')}</Button>
+        <Button variant="primary" size="sm" className={css.newGroup} disabled={disabled} onClick={addGroup}>{t('group.new')}</Button>
+      </div>
+      {!state.loading && !state.editable && <div className={css.error} role="alert">{t('error.unavailable')}</div>}
+      {failed && <div className={css.error} role="alert">{t('error.save')}</div>}
+      {records.length === 0 && !state.loading && <div className={css.empty}>{t('groups.empty')}</div>}
+      <div className={css.groups}>
         {records.length > 0 && (
-          <>
+          <div className={clsx(css.toolbar, css.listToolbar)}>
             <Checkbox
-              className={css.selectAll}
               label={t('groups.selectAll')}
               checked={allSelected}
               indeterminate={liveSelection.length > 0 && !allSelected}
@@ -126,13 +143,8 @@ export function GroupsPage({ view, useGrouping, useWorkspaceList, useSessionList
             </Button>
             <Button variant="outline" size="sm" className={css.danger} disabled={disabled || liveSelection.length === 0}
               onClick={deleteSelected}>{t('groups.deleteSelected', { n: liveSelection.length })}</Button>
-          </>
+          </div>
         )}
-      </div>
-      {!state.loading && !state.editable && <div className={css.error} role="alert">{t('error.unavailable')}</div>}
-      {failed && <div className={css.error} role="alert">{t('error.save')}</div>}
-      {records.length === 0 && !state.loading && <div className={css.empty}>{t('groups.empty')}</div>}
-      <div className={css.groups}>
         {records.map(record => (
           <GroupCard
             key={record.id}
@@ -142,6 +154,7 @@ export function GroupsPage({ view, useGrouping, useWorkspaceList, useSessionList
             selected={selected.has(record.id)}
             expanded={expanded.has(record.id)}
             disabled={disabled}
+            home={home}
             onSelect={selectGroup}
             onToggle={toggleGroup}
             onRename={setRenaming}
@@ -162,11 +175,13 @@ export function GroupsPage({ view, useGrouping, useWorkspaceList, useSessionList
           records={records}
           workspaces={workspaces}
           sessions={sessions}
+          home={home}
           onClose={closeAdd}
           onAdd={addMembers}
           t={t}
         />
       )}
+      {deleting.length > 0 && <DeleteDialog titles={deletingTitles} onClose={closeDelete} onDelete={confirmDelete} t={t} />}
     </div>
   )
 }
@@ -184,14 +199,16 @@ function rowTitle(row: MemberRow, t: Translate): string {
 
 /**
  * One checkable member or candidate row.
- * @param props - the row, whether it is checked or disabled, its marker and detail, the toggle, and the locale seat.
+ * @param props - the row, whether it is checked or disabled, its marker, the Host home its path is shown under, the toggle,
+ * and the locale seat.
  * @returns the row.
  */
-function MemberCheckRow({ row, checked, disabled = false, marker, onToggle, t }: {
+function MemberCheckRow({ row, checked, disabled = false, marker, home, onToggle, t }: {
   row: MemberRow
   checked: boolean
   disabled?: boolean
   marker?: string | undefined
+  home: string | undefined
   onToggle: (key: string, on: boolean) => void
   t: Translate
 }): ReactNode {
@@ -203,7 +220,7 @@ function MemberCheckRow({ row, checked, disabled = false, marker, onToggle, t }:
       <Checkbox className={css.memberTitle} label={title} checked={checked} disabled={disabled}
         title={t('members.select', { name: title })} onChange={change} />
       {marker !== undefined && <span className={css.memberKind}>{marker}</span>}
-      {row.detail !== undefined && <span className={css.memberDetail}>{row.detail}</span>}
+      {row.detail !== undefined && <span className={css.memberDetail}>{abbreviateHomePath(row.detail, home)}</span>}
     </div>
   )
 }
@@ -214,7 +231,7 @@ function MemberCheckRow({ row, checked, disabled = false, marker, onToggle, t }:
  * @returns the card.
  */
 function GroupCard({
-  record, records, members, selected, expanded, disabled, onSelect, onToggle, onRename, onAdd, onDelete, run, t,
+  record, records, members, selected, expanded, disabled, home, onSelect, onToggle, onRename, onAdd, onDelete, run, t,
 }: {
   record: WorkspaceGroupRecord
   records: readonly WorkspaceGroupRecord[]
@@ -222,11 +239,12 @@ function GroupCard({
   selected: boolean
   expanded: boolean
   disabled: boolean
+  home: string | undefined
   onSelect: (id: string, on: boolean) => void
   onToggle: (id: string) => void
   onRename: (record: WorkspaceGroupRecord) => void
   onAdd: (record: WorkspaceGroupRecord) => void
-  onDelete: (id: string) => void
+  onDelete: (record: WorkspaceGroupRecord) => void
   run: (change: (records: readonly WorkspaceGroupRecord[]) => WorkspaceGroupRecord[]) => void
   t: Translate
 }): ReactNode {
@@ -240,7 +258,8 @@ function GroupCard({
   const select = useCallback((on: boolean) => { onSelect(record.id, on) }, [onSelect, record.id])
   const rename = useCallback(() => { onRename(record) }, [onRename, record])
   const add = useCallback(() => { onAdd(record) }, [onAdd, record])
-  const remove = useCallback(() => { onDelete(record.id) }, [onDelete, record.id])
+  const remove = useCallback(() => { onDelete(record) }, [onDelete, record])
+  const toggle = useCallback(() => { onToggle(record.id) }, [onToggle, record.id])
   const setCollaboration = useCallback((collaboration: boolean) => {
     run(current => current.map(group => group.id === record.id ? { ...group, collaboration } : group))
   }, [record.id, run])
@@ -267,22 +286,25 @@ function GroupCard({
   return (
     <div className={clsx(css.group, selected && css.groupSelected)} data-group-id={record.id}>
       <div className={css.groupHeader}>
+        <Checkbox className={css.groupCheck} label={record.title} checked={selected} disabled={disabled} onChange={select}
+          title={t('group.select', { name: record.title })} />
         <button
           type="button"
           className={css.expand}
           aria-expanded={expanded}
           aria-label={expanded ? t('group.collapse', { name: record.title }) : t('group.expand', { name: record.title })}
-          onClick={() => { onToggle(record.id) }}
+          onClick={toggle}
         >
-          <IconTriangleRightFillRegular className={clsx(css.arrow, expanded && css.arrowOpen)} />
+          <span className={css.expandIcon}><IconTriangleRightFillRegular className={clsx(css.arrow, expanded && css.arrowOpen)} /></span>
+          <span className={css.expandIcon}><IconLayersOutlineRegular /></span>
+          <span className={css.groupTitle}>{record.title}</span>
         </button>
-        <span className={css.groupIcon}><IconLayersOutlineRegular /></span>
-        <Checkbox className={css.groupTitle} label={record.title} checked={selected} disabled={disabled} onChange={select}
-          title={t('group.select', { name: record.title })} />
-        <span className={css.count}>{t('group.members', { n: members.length })}</span>
-        <Button variant="ghost" size="sm" disabled={disabled} onClick={add}>{t('group.addMembers')}</Button>
-        <Button variant="ghost" size="sm" disabled={disabled} onClick={rename}>{t('group.rename')}</Button>
-        <Button variant="ghost" size="sm" className={css.danger} disabled={disabled} onClick={remove}>{t('group.delete')}</Button>
+        <span className={css.groupActions}>
+          <span className={css.count}>{t('group.members', { n: members.length })}</span>
+          <Button variant="ghost" size="sm" disabled={disabled} onClick={add}>{t('group.addMembers')}</Button>
+          <Button variant="ghost" size="sm" disabled={disabled} onClick={rename}>{t('group.rename')}</Button>
+          <Button variant="ghost" size="sm" className={css.danger} disabled={disabled} onClick={remove}>{t('group.delete')}</Button>
+        </span>
       </div>
       {expanded && (
         <div className={css.members}>
@@ -334,6 +356,7 @@ function GroupCard({
                     checked={checked.has(memberKey(row.ref))}
                     disabled={disabled}
                     marker={memberLabel(row, t)}
+                    home={home}
                     onToggle={checkMember}
                     t={t}
                   />
@@ -398,15 +421,59 @@ export function RenameDialog({ title, onClose, onSave, t }: {
 }
 
 /**
- * Choose Workspaces and Sessions outside every Workspace to add to one group; members of other groups move.
- * @param props - the target group, every group, the lists, the close and add callbacks, and the locale seat.
+ * Confirm the deletion of one or several groups. The dialog stays open with the reason when the Host refuses it.
+ * @param props - titles of the groups, the close callback, the deletion, and the locale seat.
  * @returns the dialog.
  */
-function AddMembersDialog({ target, records, workspaces, sessions, onClose, onAdd, t }: {
+export function DeleteDialog({ titles, onClose, onDelete, t }: {
+  titles: readonly string[]
+  onClose: () => void
+  onDelete: () => Promise<void>
+  t: Translate
+}): ReactNode {
+  const [pending, setPending] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const close = useCallback((): void => { if (!pending) onClose() }, [onClose, pending])
+  const confirm = useCallback((): void => {
+    setPending(true)
+    setFailed(false)
+    onDelete().then(onClose, () => {
+      setPending(false)
+      setFailed(true)
+    })
+  }, [onClose, onDelete])
+  return (
+    <Modal
+      open
+      onClose={close}
+      closeLabel={t('close')}
+      title={t('menu.delete')}
+      description={titles.length === 1
+        ? t('delete.desc.named', { name: titles[0] ?? '' })
+        : t('delete.desc.count', { n: titles.length })}
+      footer={(
+        <>
+          <Button variant="outline" disabled={pending} onClick={close}>{t('cancel')}</Button>
+          <Button variant="outline" className={css.danger} disabled={pending} onClick={confirm}>{t('group.delete')}</Button>
+        </>
+      )}
+    >
+      {failed && <div className={css.error} role="alert">{t('error.save')}</div>}
+    </Modal>
+  )
+}
+
+/**
+ * Choose Workspaces and Sessions outside every Workspace to add to one group; members of other groups move.
+ * @param props - the target group, every group, the lists, the Host home, the close and add callbacks, and the locale seat.
+ * @returns the dialog.
+ */
+function AddMembersDialog({ target, records, workspaces, sessions, home, onClose, onAdd, t }: {
   target: WorkspaceGroupRecord
   records: readonly WorkspaceGroupRecord[]
   workspaces: WorkspaceSnapshot
   sessions: SessionListState
+  home: string | undefined
   onClose: () => void
   onAdd: (members: readonly GroupMemberRef[]) => void
   t: Translate
@@ -443,6 +510,7 @@ function AddMembersDialog({ target, records, workspaces, sessions, onClose, onAd
           row={row}
           checked={checked.has(memberKey(row.ref))}
           marker={row.groupId === undefined ? undefined : t('add.inGroup', { name: titles.get(row.groupId) ?? '' })}
+          home={home}
           onToggle={toggle}
           t={t}
         />
