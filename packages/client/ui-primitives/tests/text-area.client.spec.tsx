@@ -17,6 +17,26 @@ describe('the multi-line field', () => {
     expect(field.getAttribute('style')).toContain('height')
   })
 
+  it('leaves room for its padding and border, so text within maxRows does not scroll', () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(76)
+    const style = document.createElement('style')
+    style.textContent = 'textarea { box-sizing: border-box; padding: 5px 10px; border: 1px solid; line-height: 22px }'
+    document.head.append(style)
+    try {
+      const { rerender } = render(<TextArea value={'a\nb\nc'} onChange={vi.fn()} ariaLabel="body" rows={1} maxRows={4} />)
+      const field = screen.getByLabelText('body')
+      expect(field.style.height).toBe('78px')
+      // Four whole rows of 22px, 10px of padding, and 2px of border.
+      height.mockReturnValue(500)
+      rerender(<TextArea value={'a\n'.repeat(20)} onChange={vi.fn()} ariaLabel="body" rows={1} maxRows={4} />)
+      expect(field.style.height).toBe('100px')
+    }
+    finally {
+      height.mockRestore()
+      style.remove()
+    }
+  })
+
   it('marks itself rejected and refuses edits when disabled', () => {
     render(<TextArea value="" onChange={vi.fn()} ariaLabel="body" invalid monospace disabled />)
     const field = screen.getByLabelText('body')
