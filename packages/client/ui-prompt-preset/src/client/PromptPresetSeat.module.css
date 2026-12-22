@@ -9,6 +9,13 @@
   max-width: 100%;
 }
 
+/* On the new-task screen the chip takes a shortage of the row before the
+   workspace and mode chips do, and keeps the 4px between those two. */
+.heroAnchor {
+  flex-shrink: 1000;
+  margin-inline-start: 2px;
+}
+
 .seat {
   display: inline-flex;
   align-items: center;
@@ -85,6 +92,36 @@
 .chevron {
   flex: none;
   color: var(--dsw-alias-label-caption);
+}
+
+/* Narrow window: the icon alone, so the mode chip keeps its label. The
+   button's accessible name still states the preset. */
+@media (max-width: 480px) {
+  .heroAnchor {
+    min-width: 32px;
+  }
+
+  .heroAnchor .seatLabel,
+  .heroAnchor .chevron {
+    display: none;
+  }
+}
+
+/* Narrow title row (the enclosing inline-size container): the task title keeps
+   its room, at the width where the agent-preset label beside it gives way. */
+@container (max-width: 540px) {
+  .headerAnchor {
+    min-width: 22px;
+  }
+
+  .header {
+    padding: 0 4px;
+  }
+
+  .header .seatLabel,
+  .header .chevron {
+    display: none;
+  }
 }
 
 .item {

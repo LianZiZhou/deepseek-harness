@@ -8,7 +8,8 @@
  * sent. The copy says exactly that.
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import clsx from 'clsx'
 import {
   IconChevronDownOutlineRegular, IconContextInjectionOutlineRegular, IconWarningOutlineRegular, Menu, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -89,6 +90,17 @@ export function PromptPresetSeat({
 
   useEffect(() => { void load() }, [load])
 
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const choose = useCallback((id: string): void => {
+    if (id === ROW_NONE || id === ROW_RESET) {
+      setOpen(false)
+      void (id === ROW_NONE ? select('') : reset())
+      return
+    }
+    // The menu stays open, so several templates can be switched in one visit.
+    void toggle(id, active.includes(id) ? 'off' : 'on')
+  }, [active, reset, select, toggle])
+
   if (state.status === 'unavailable' || state.options.length === 0) return null
 
   const names = active.map(id => state.options.find(option => option.id === id)?.name ?? id)
@@ -119,11 +131,11 @@ export function PromptPresetSeat({
         open={open}
         align="start"
         portal
-        className={css.menuAnchor}
+        className={clsx(css.menuAnchor, variant === 'hero' ? css.heroAnchor : css.headerAnchor)}
         anchor={(
           <button
             type="button"
-            className={variant === 'header' ? `${css.seat} ${css.header}` : css.seat}
+            className={clsx(css.seat, variant === 'header' && css.header)}
             aria-haspopup="menu"
             aria-expanded={open}
             aria-label={`${t('seat.label')}: ${names.length === 0 ? t('seat.none') : names.join(', ')}`}
@@ -136,7 +148,7 @@ export function PromptPresetSeat({
             <IconChevronDownOutlineRegular size={variant === 'header' ? 12 : 14} className={css.chevron} />
           </button>
         )}
-        selectedIds={active}
+        selectedIds={active.length === 0 ? [ROW_NONE] : active}
         items={[
           { type: 'label' as const, id: ':heading', text: t('seat.heading') },
           ...state.options.map(option => ({
@@ -149,16 +161,8 @@ export function PromptPresetSeat({
           { id: ROW_NONE, label: item(t('seat.none'), t('seat.noneHint')) },
         ]}
         footer={[{ type: 'label' as const, id: 'note', text: t('seat.appliesNextTurn') }]}
-        onSelect={(id) => {
-          if (id === ROW_NONE || id === ROW_RESET) {
-            setOpen(false)
-            void (id === ROW_NONE ? select('') : reset())
-            return
-          }
-          // The menu stays open, so several templates can be switched in one visit.
-          void toggle(id, active.includes(id) ? 'off' : 'on')
-        }}
-        onClose={() => { setOpen(false) }}
+        onSelect={choose}
+        onClose={close}
       />
       {state.error !== null && (
         <Toast
