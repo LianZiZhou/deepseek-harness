@@ -132,6 +132,16 @@ describe('repairs', () => {
     expect(shown(await fire(handler(first, 'Slider', 'onChange'), 5))).toBe('Slider[]Text[5]')
   })
 
+  it('lets a program declare names that the runtime also provides', async () => {
+    const reply = await program().load(`const h = 170 / 100
+const send = 65 / (h * h)
+const Badge = ({ children }) => <Text>[{children}]</Text>
+<Badge>{send.toFixed(1)}</Badge>
+<Text>end</Text>`)
+    expect(reply.frame?.problems).toEqual([])
+    expect(shown(reply)).toBe('Text[[22.5]]Text[end]')
+  })
+
   it('runs a React page with imports, a component, and DOM-style handlers', async () => {
     const { load, fire } = program()
     const first = await load(`import React, { useState } from 'react'

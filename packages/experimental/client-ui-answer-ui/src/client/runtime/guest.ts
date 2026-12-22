@@ -143,7 +143,7 @@ export function installGuest(components: readonly string[], maxNodes: number): v
   }
 
   const library: Record<string, unknown> = {
-    h, Fragment, useState, useMemo, useRef, useCallback, useEffect, send,
+    $h: h, Fragment, useState, useMemo, useRef, useCallback, useEffect, send,
     openSession, useSessions: listOf('sessions'), usePlugins: listOf('plugins'),
     React: { useState, useMemo, useRef, useCallback, useEffect, Fragment, createElement: h },
     $g: guarded,
@@ -182,7 +182,8 @@ export function installGuest(components: readonly string[], maxNodes: number): v
   }
   Object.assign(globalThis, {
     dshLoad: (script: string): string => {
-      const run = (0, eval)(`(function(${names.join(',')},$root){"use strict";${script}\n})`) as (...values: unknown[]) => void
+      // The inner function lets a program declare a name that the library also provides.
+      const run = (0, eval)(`(function(${names.join(',')},$root){"use strict";(()=>{${script}\n})()})`) as (...values: unknown[]) => void
       program = (root) => { run(...Object.values(library), root) }
       asks.clear()
       return render()

@@ -41,13 +41,16 @@ function childNodes(node: SyntaxNode): SyntaxNode[] {
   return found.toSorted((left, right) => left.start - right.start)
 }
 
+/** Function that JSX compiles to; `guest.ts` provides it. A program is unlikely to declare a name with `$`. */
+const ELEMENT = '$h'
+
 const nameOf = (value: unknown): string | undefined =>
   isNode(value) && value.type === 'Identifier' && typeof value.name === 'string' ? value.name : undefined
 
 /** Values that cannot throw, or whose own parts are guarded. */
 function isSafe(node: SyntaxNode): boolean {
   return node.type === 'Literal' || node.type.includes('Function') || node.type === 'SpreadElement'
-    || node.type === 'CallExpression' && nameOf(node.callee) === 'h'
+    || node.type === 'CallExpression' && nameOf(node.callee) === ELEMENT
 }
 
 /**
@@ -58,7 +61,7 @@ function guard(code: string): string {
   const guarded = new Set<SyntaxNode>()
   const components = new Map<SyntaxNode, string>()
   const inspect = (node: SyntaxNode): void => {
-    if (node.type === 'CallExpression' && nameOf(node.callee) === 'h' && Array.isArray(node.arguments)) {
+    if (node.type === 'CallExpression' && nameOf(node.callee) === ELEMENT && Array.isArray(node.arguments)) {
       const [type, attributes, ...children] = node.arguments.filter(isNode)
       const name = nameOf(type)
       if (type !== undefined && name !== undefined && name !== 'Fragment') components.set(type, name)
@@ -110,7 +113,7 @@ function compileCell(cell: Cell): CompiledCell {
     : cell.code.replace(/^export\s+(?:default\s+)?/, '')
   try {
     const { code } = transform(source, {
-      transforms: ['jsx', 'typescript'], jsxPragma: 'h', jsxFragmentPragma: 'Fragment',
+      transforms: ['jsx', 'typescript'], jsxPragma: ELEMENT, jsxFragmentPragma: 'Fragment',
       production: true, keepUnusedImports: true, disableESTransforms: true,
     })
     const child = cell.kind === 'js' ? childExpression(code) : undefined
@@ -162,7 +165,7 @@ export class ProgramCompiler {
       else if (root) script += `$root(${roots++},()=>${code.trim().replace(/;$/, '')});\n`
       else script += `${code}\n`
     }
-    if (application !== undefined && roots === 0) script += `$root(${roots++},()=>h(${application},null));`
+    if (application !== undefined && roots === 0) script += `$root(${roots++},()=>${ELEMENT}(${application},null));`
     return { script, roots, problems }
   }
 

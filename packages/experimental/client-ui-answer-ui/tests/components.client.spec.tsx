@@ -127,6 +127,23 @@ describe('layout', () => {
     expect(screen.getAllByRole('separator')).toHaveLength(2)
   })
 
+  it('draws no second line beside one the program wrote', () => {
+    show(ui('Slider', { label: 'A' }), ui('Divider', {}), ui('Stat', { label: 'B', value: 1 }), ui('hr', {}), ui('Slider', { label: 'C' }))
+    expect(screen.getAllByRole('separator')).toHaveLength(2)
+  })
+
+  it('keeps buttons with the inputs around them and reads the content of a plain layout', () => {
+    const presets = ui('Row', {}, ui('Button', {}, '10%'), ui('Button', {}, '20%'))
+    show(ui('Slider', { label: 'Tip' }), presets, ui('Slider', { label: 'People' }))
+    expect(screen.queryByRole('separator')).toBeNull()
+    cleanup()
+    show(ui('Grid', { columns: 2 }, ui('Slider', { label: 'A' }), ui('Slider', { label: 'B' })), presets, ui('Stat', { label: 'C', value: 1 }))
+    expect(screen.getAllByRole('separator')).toHaveLength(1)
+    cleanup()
+    show(ui('Row', {}, ui('Slider', { label: 'A' }), ui('Button', {}, 'Reset')), ui('Row', {}, ui('Stat', { label: 'B', value: 1 }), ui('Text', {}, 'note')))
+    expect(screen.getAllByRole('separator')).toHaveLength(1)
+  })
+
   it('leaves out layouts without content and keeps those with a title', () => {
     const { container } = show(ui('Row', {}, ui('Column', {}, ' ')), ui('Card', { title: 'Empty' }), [null, '', ' '])
     expect(container.querySelector(`.${css.row}`)).toBeNull()
@@ -189,11 +206,19 @@ describe('text and data', () => {
     expect(screen.getByText(text)).toBeTruthy()
   })
 
-  it('aligns numeric table columns and writes lists and numbers as text', () => {
+  it('aligns columns of figures and keeps the first column as the name of its row', () => {
     show(ui('Table', { columns: ['Name', { field: 'n', header: 'Count' }, { id: 'tags' }], rows: [{ Name: 'a', n: 12000, tags: ['x', 'y'] }, { Name: 'b', n: '$3.5' }] }),
       ui('Table', { data: [['p', 1], ['q', 2]], columns: ['Key', 'Value'] }), ui('Table', { rows: [1] }))
     expect(screen.getByText('Count').getAttribute('data-numeric')).toBe('true')
     expect(screen.getByText('Name').getAttribute('data-numeric')).toBeNull()
+    cleanup()
+    show(ui('Table', { columns: ['Held', 'Break', 'Verdict'], rows: [['5 yr', '5 min', 'gas'], ['8 yr', '—', '3'], ['9 yr', '6 min', 'electric']] }))
+    expect(['Held', 'Break', 'Verdict'].map(name => screen.getByText(name).getAttribute('data-numeric'))).toEqual([null, 'true', null])
+  })
+
+  it('writes lists and numbers as text and names an empty table', () => {
+    show(ui('Table', { columns: ['Name', { field: 'n', header: 'Count' }, { id: 'tags' }], rows: [{ Name: 'a', n: 12000, tags: ['x', 'y'] }, { Name: 'b', n: '$3.5' }] }),
+      ui('Table', { data: [['p', 1], ['q', 2]], columns: ['Key', 'Value'] }), ui('Table', { rows: [1] }))
     for (const text of ['12,000', 'x, y', 'q']) expect(screen.getByText(text)).toBeTruthy()
     expect(screen.getByText(en.noData)).toBeTruthy()
   })

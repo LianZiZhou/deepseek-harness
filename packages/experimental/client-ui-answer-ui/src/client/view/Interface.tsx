@@ -209,7 +209,11 @@ function DataTable({ attributes, emptyLabel }: { readonly attributes: Attributes
   const rows = listOf(attributes.rows ?? attributes.data)
   const columns = columnsOf(attributes.columns, rows)
   if (rows.length === 0 || columns.length === 0) return <p className={css.text} data-tone="muted">{emptyLabel}</p>
-  const numeric = columns.map((column, index) => rows.every(row => NUMERIC.test(cellText(fieldOf(row, column.key, index)))))
+  // The first column names the row. In the others, a dash or a word among figures does not change the alignment.
+  const numeric = columns.map((column, index) => {
+    const filled = rows.map(row => cellText(fieldOf(row, column.key, index)).trim()).filter(text => /[\p{L}\p{N}]/u.test(text))
+    return index > 0 && filled.filter(text => NUMERIC.test(text)).length * 2 > filled.length
+  })
   return <div className={css.tableScroll}>
     <table className={css.table}>
       <thead><tr>{columns.map((column, index) => <th key={column.key} scope="col" data-numeric={numeric[index] || undefined}>{column.label}</th>)}</tr></thead>

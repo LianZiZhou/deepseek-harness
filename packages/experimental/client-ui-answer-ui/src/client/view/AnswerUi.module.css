@@ -146,7 +146,11 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(var(--answer-ui-columns), minmax(0, 1fr));
-  gap: 12px;
+  gap: 12px 28px;
+}
+
+.grid:has(> .card) {
+  column-gap: 12px;
 }
 
 .surface .divider {

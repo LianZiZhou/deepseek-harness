@@ -67,7 +67,7 @@ kind: "package-reference"
 
 #### Token 影响
 
-每个请求约 3,600 个字符，固定不变。
+每个请求约 4,000 个字符，固定不变。
 
 #### KV Cache 影响
 
@@ -105,7 +105,7 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- 界面用脚本化的回答测试过。DeepSeek 模型写出有效程序的比例尚未测量。
+- 模型写的程序可能有错。2026-12-22，DeepSeek-V4-Pro 和 DeepSeek-V4.1-Flash 各回答了一遍 25 个适合用界面的问题。V4-Pro 写出 25 个界面，其中一个在利率为 0% 时显示 `NaN`。V4.1-Flash 写出 18 个，运行均无错误；另外七个问题它先调用了其他工具。对十个不需要界面的问题，两个模型都没有写界面。
 - 在 CPU 上运行的模型编写一个界面需要几分钟。四个服务器核心每秒约生成三个 token。
 - GPU 内存检测覆盖通过 `nvidia-smi` 读取的 NVIDIA 显卡和 Apple 芯片。其他 GPU 显示为未找到，但 llama.cpp 仍可能使用它们。
 - 只有用户发送后，模型才能看到控件的值。
