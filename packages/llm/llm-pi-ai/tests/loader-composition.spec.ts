@@ -113,7 +113,7 @@ describe('llm-pi-ai real dormant composition', () => {
     expect(directory.find(entry => entry.provider === 'radius')?.defaultBaseURL).toBe('https://radius.pi.dev/v1')
     expect(directory.find(entry => entry.provider === 'opencode')?.defaultBaseURL).toBeUndefined()
 
-    // Exactly what the web Models page leaves on disk.
+    // Exactly what the web Providers page leaves on disk.
     await writeFile(settingsPath, [
       '- id: llm-pi-ai',
       '  config:',

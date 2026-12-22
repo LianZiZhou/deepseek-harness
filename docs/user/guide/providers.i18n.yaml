@@ -6,15 +6,15 @@
   en: b1631dcf25e805a1
   zh: 8ded02e2ae87f00b
 /configure-models/configure-deepseek:
-  en: 2dbcf2b118d86e56
-  zh: 73f4f7d79b90c060
+  en: dcded8d0cf907973
+  zh: 6a88a2669ff0ee88
 /configure-models/add-a-third-party-provider:
-  en: 1043fe672fc51d1a
-  zh: 79b7466d8341ca31
-/configure-models/add-a-custom-model-api:
-  en: 1f55d7d94cbfbd80
-  zh: 3605f5fac321066d
-/configure-models/add-a-custom-model-api/discover-models:
+  en: 9a079f9a21ec3bd6
+  zh: 770d0aa45a54c88e
+/configure-models/add-a-custom-endpoint:
+  en: d3206bae4d30a1db
+  zh: fd87b8ceff6e1f71
+/configure-models/add-a-custom-endpoint/discover-models:
   en: e0caf0279fcf62c9
   zh: dda0aa058c1f6d66
 /configure-models/use-several-keys-or-accounts:
@@ -27,29 +27,29 @@
   en: d6015591f3e02610
   zh: 5af144af79a8e432
 /configure-models/set-the-prompt-cache-lifetime-and-request-options:
-  en: a3fcb093acf51c94
-  zh: 4ba2f240f6689bd7
+  en: 1b2f1a4f951736bd
+  zh: 142c46ff171bd768
 /configure-models/select-a-model:
-  en: e92ca9bb46f87505
-  zh: 6d44835852df8146
+  en: 2cc05269a1b27165
+  zh: 2f7f4e4b5d056fca
 /configure-models/advanced-configuration:
-  en: 56b3e44a5a8a0c93
-  zh: 1c243107b5d0342a
+  en: e6bb6671184c0297
+  zh: 7a3f45d7a435eff2
 /configure-models/advanced-configuration/image-input:
-  en: d63be1ec041236b7
-  zh: 80dc1e05b64e071d
+  en: 8ef28c6ec8973497
+  zh: d5c6ea600ad5aae5
 /configure-models/advanced-configuration/deepseek-account-models:
-  en: fc09d02a89b211a7
-  zh: e0f23a8912a24178
+  en: 4d7ed1c0e391f331
+  zh: 8692dff484fd266f
 /configure-models/advanced-configuration/reasoning-effort:
-  en: 3ac917be81974595
-  zh: 619a945f924c0fda
+  en: 63e768faf589aee0
+  zh: b9c1688007ec1d88
 /configure-models/advanced-configuration/request-compatibility:
-  en: cf531ba5fa83ecea
-  zh: 131cd734cfc06091
+  en: 7bc4dd7b8a019869
+  zh: c4c20dba5e5fb697
 /configure-models/advanced-configuration/providers-supplied-by-a-deployment:
-  en: 0b73233f039e4818
-  zh: 55abdd3aadd89379
+  en: 9a5445cd4dbee0a6
+  zh: 44142442e2c2de85
 /configure-models/troubleshooting:
-  en: e62f0e35bbab6efc
-  zh: 5c1cc59b27b15a86
+  en: 40415a4eb2a365f9
+  zh: 0b92a9cf7ca9492b

@@ -35,6 +35,6 @@ pi-ai 从 1.10.0 升级到 1.11.0 后，内置聊天模型目录移除了下列�
 
 ## 迁移
 
-1. 在设置 → 模型中检查受影响的提供商。替换默认模型、预设和受影响 Session 中已移除的 ID。DSH 不会自动替换模型。
+1. 在侧栏的供应商页检查受影响的供应商。替换默认模型、预设和受影响 Session 中已移除的 ID。DSH 不会自动替换模型。
 2. 在 `cordis.patch.yml` 和其他 profile 补丁中删除失效的 `providers.<provider>.modelOverrides.<id>` 条目，并更新 `providers.<provider>.models`。若要保留端点仍提供的模型，请确认其协议和能力，必要时[配置自定义路由](../../../../packages/llm/llm-pi-ai/README.zh.md)。
 3. 对照所选模型检查显式配置的 `maxTokens`、`contextWindow` 和 `reasoning`。重新启动 profile，检查有无模型配置诊断，并通过每条受影响的路由发送一条简短提示词。

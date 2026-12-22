@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Provider retry-policy fields of the Models editor card. */
+/** Provider retry-policy fields of a provider's page. */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Schema from '@deepseek-ai/schemastery'
@@ -59,7 +59,7 @@ function piAiNamespace(): SettingsNamespaceView {
   }
 }
 
-/** Render the editor as it first appears, with its advanced settings folded. */
+/** Render the editor as it first appears, with its request groups folded. */
 function mount(namespace: SettingsNamespaceView, settingsPath: string[] = []) {
   const writeSettings = vi.fn<ModelsOperations['writeSettings']>(() => Promise.resolve({ kind: 'written', view: namespace }))
   const operations: ModelsOperations = {
@@ -70,18 +70,19 @@ function mount(namespace: SettingsNamespaceView, settingsPath: string[] = []) {
     testConnection: vi.fn(),
   }
   const onClose = vi.fn()
-  render(<ProviderEditor provider="route" displayName="Route" namespace={namespace} schema={settingsSchema}
+  render(<ProviderEditor provider="route" namespace={namespace} schema={settingsSchema}
     settingsPath={settingsPath} operations={operations} t={key => en[key]} readOnly={false} onClose={onClose} />)
   return { writeSettings, onClose }
 }
 
-/** Render the editor and unfold its advanced settings, where the retry fields live. */
+/** Render the editor and unfold the retry policy's group. */
 function setup(namespace: SettingsNamespaceView, settingsPath: string[] = []) {
   const mounted = mount(namespace, settingsPath)
-  fireEvent.click(screen.getByRole('button', { name: en.customized }))
+  fireEvent.click(group())
   return mounted
 }
 
+const group = () => screen.getByRole('button', { name: new RegExp(`^${en.retryPolicy}`) })
 const mode = () => screen.getByRole<HTMLSelectElement>('combobox', { name: en.retryPolicy })
 const input = (label: string) => screen.getByLabelText<HTMLInputElement>(label)
 const CODE_LABELS: Record<string, string> = {
@@ -97,13 +98,15 @@ const customCode = () => screen.getByRole<HTMLInputElement>('textbox', { name: e
 const addCode = () => screen.getByRole<HTMLButtonElement>('button', { name: en.retryCodeAdd })
 const code_ = (code: string) => screen.getByRole<HTMLInputElement>('checkbox', { name: CODE_LABELS[code] ?? code })
 const apply = () => screen.getByText<HTMLButtonElement>(en.apply)
-const advanced = () => screen.getByRole('button', { name: en.customized })
 /** The retry failure message a reader can see: the one outside a folded section. */
 const failure = () => {
   const message = document.getElementById('route-retry-failure')
   return message?.closest('[hidden]') === null ? message : null
 }
-/** Let an accepted Apply run to its close, so a card that is still open was refused. */
+/** Stage a change outside the retry policy, since the save bar shows only while there is one. */
+const editEndpoint = () => { fireEvent.change(input(en.baseUrl), { target: { value: 'https://moved.example' } }) }
+const ENDPOINT_OP = { op: 'set', path: ['baseURL'], value: 'https://moved.example' }
+/** Let an accepted Apply run to its close, so an editor that reports nothing was refused. */
 const settled = () => act(() => new Promise<void>((resolve) => { setTimeout(resolve, 0) }))
 
 describe('retry policy fields', () => {
@@ -167,13 +170,13 @@ describe('retry policy fields', () => {
     expect(writeSettings.mock.calls[0]?.[1]).toEqual([{ op: 'set', path: ['retryPolicy', 'mode'], value: 'normal' }])
   })
 
-  it('unfolds the advanced settings when Apply is refused for a stored policy, and explains it beside the fields', async () => {
+  it('unfolds the retry group when Apply is refused for a stored policy, and explains it beside the fields', async () => {
     const { writeSettings, onClose } = mount(deepSeekNamespace({ user: { retryPolicy: { mode: 'sometimes' } } }))
-    const section = screen.getByRole('region', { name: en.customized })
-    const notes = apply().closest('[class*="editorFooter"]')?.querySelector('[class*="editorNotes"]')
+    const section = screen.getByRole('region', { name: en.retryPolicy })
+    editEndpoint()
 
-    // The folded card names no failure, and Apply is what finds it.
-    expect(advanced().getAttribute('aria-expanded')).toBe('false')
+    // The folded group names no failure, and Apply is what finds it.
+    expect(group().getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('combobox', { name: en.retryPolicy })).toBeNull()
     expect(failure()).toBeNull()
     expect(apply().disabled).toBe(false)
@@ -182,24 +185,25 @@ describe('retry policy fields', () => {
     await settled()
     expect(onClose).not.toHaveBeenCalled()
     expect(writeSettings).not.toHaveBeenCalled()
-    expect(advanced().getAttribute('aria-expanded')).toBe('true')
+    expect(group().getAttribute('aria-expanded')).toBe('true')
     expect(mode().getAttribute('aria-describedby')).toBe('route-retry-failure')
     expect(failure()?.textContent).toBeTruthy()
     expect(section.contains(failure())).toBe(true)
-    expect(notes?.textContent).toBe('')
 
-    // Folding the section hides the message with its fields; the next refused Apply unfolds it again.
-    fireEvent.click(advanced())
+    // Folding the group hides the message with its fields; the next refused Apply unfolds it again.
+    fireEvent.click(group())
     expect(failure()).toBeNull()
     fireEvent.click(apply())
-    expect(advanced().getAttribute('aria-expanded')).toBe('true')
+    expect(group().getAttribute('aria-expanded')).toBe('true')
     expect(section.contains(failure())).toBe(true)
 
     fireEvent.change(mode(), { target: { value: 'always' } })
     expect(failure()).toBeNull()
     fireEvent.click(apply())
     await waitFor(() => { expect(onClose).toHaveBeenCalledWith(true) })
-    expect(writeSettings.mock.calls[0]?.[1]).toEqual([{ op: 'set', path: ['retryPolicy', 'mode'], value: 'always' }])
+    expect(writeSettings.mock.calls[0]?.[1]).toEqual(expect.arrayContaining([
+      ENDPOINT_OP, { op: 'set', path: ['retryPolicy', 'mode'], value: 'always' },
+    ]))
   })
 
   it.each([
@@ -212,9 +216,14 @@ describe('retry policy fields', () => {
     }))
     expect(mode().value).toBe(expected)
     expect(input(en.retryMaxDelay).value).toBe('2000')
+    // Naming the mode is no change of its own; the next save stores it.
+    expect(screen.queryByText(en.apply)).toBeNull()
+    editEndpoint()
     fireEvent.click(apply())
     await waitFor(() => { expect(writeSettings).toHaveBeenCalled() })
-    expect(writeSettings.mock.calls[0]?.[1]).toEqual([{ op: 'set', path: ['retryPolicy', 'mode'], value: expected }])
+    expect(writeSettings.mock.calls[0]?.[1]).toEqual(expect.arrayContaining([
+      ENDPOINT_OP, { op: 'set', path: ['retryPolicy', 'mode'], value: expected },
+    ]))
   })
 
   it('removes a stored policy without a mode when Default is chosen', async () => {
@@ -244,12 +253,13 @@ describe('retry policy fields', () => {
     ['a repeated code', ['SERVER', 'SERVER'], en.retryCodesDuplicate],
   ])('refuses a stored policy with %s', async (_name, codes, message) => {
     const { onClose } = mount(deepSeekNamespace({ user: { retryPolicy: { mode: 'normal', retryableCodes: codes } } }))
-    // The message waits with its fields inside the folded section.
+    // The message waits with its fields inside the folded group.
     expect(failure()).toBeNull()
+    editEndpoint()
     fireEvent.click(apply())
     await settled()
     expect(onClose).not.toHaveBeenCalled()
-    expect(advanced().getAttribute('aria-expanded')).toBe('true')
+    expect(group().getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByText(message)).toBeTruthy()
     expect(screen.getByRole('group', { name: en.retryCodes }).getAttribute('aria-invalid')).toBe('true')
     expect(screen.getByRole('group', { name: en.retryCodes }).getAttribute('aria-describedby')).toBe('route-retry-failure')
@@ -280,6 +290,7 @@ describe('retry policy fields', () => {
     const { onClose } = setup(deepSeekNamespace({ user: { retryPolicy: 'sometimes' } }))
     expect(mode().value).toBe('')
     expect(failure()?.textContent).toBeTruthy()
+    editEndpoint()
     fireEvent.click(apply())
     await settled()
     expect(onClose).not.toHaveBeenCalled()
@@ -289,6 +300,7 @@ describe('retry policy fields', () => {
     const { onClose } = setup(deepSeekNamespace({ user: { retryPolicy: null } }))
     expect(mode().value).toBe('')
     expect(failure()).toBeNull()
+    editEndpoint()
     fireEvent.click(apply())
     await waitFor(() => { expect(onClose).toHaveBeenCalledWith(true) })
   })
@@ -296,10 +308,9 @@ describe('retry policy fields', () => {
   it('offers no retry fields on a namespace without a curated editor', () => {
     const namespace = deepSeekNamespace({ user: { retryPolicy: { mode: 'sometimes' } } })
     mount({ ...namespace, ns: 'llm-plain' })
-    // Such a card has no advanced settings to unfold, only the pointer to `cordis.patch.yml`.
+    // Such a page has no settings, only the pointer to `cordis.patch.yml`.
     expect(screen.getByText(`${en.advancedHint} (llm-plain)`)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: en.customized })).toBeNull()
-    expect(screen.queryByRole('group', { name: en.retryPolicy })).toBeNull()
+    expect(screen.queryByRole('region', { name: en.retryPolicy })).toBeNull()
     expect(failure()).toBeNull()
   })
 
@@ -447,6 +458,7 @@ describe('retry policy fields', () => {
     const { onClose } = setup(deepSeekNamespace({ user: { retryPolicy: { mode: 5 } } }))
     expect(mode().value).toBe('')
     expect(failure()?.textContent).toBeTruthy()
+    editEndpoint()
     fireEvent.click(apply())
     await settled()
     expect(onClose).not.toHaveBeenCalled()
@@ -468,7 +480,7 @@ describe('retry policy fields', () => {
 
   it('renders no retry fields when the namespace schema has no retry policy', () => {
     const namespace = deepSeekNamespace()
-    setup({ ...namespace, schema: json(Schema.object({ baseURL: Schema.string() })) })
-    expect(screen.queryByRole('group', { name: en.retryPolicy })).toBeNull()
+    mount({ ...namespace, schema: json(Schema.object({ baseURL: Schema.string() })) })
+    expect(screen.queryByRole('region', { name: en.retryPolicy })).toBeNull()
   })
 })

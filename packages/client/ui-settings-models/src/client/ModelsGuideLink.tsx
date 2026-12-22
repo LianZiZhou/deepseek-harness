@@ -1,5 +1,5 @@
 /**
- * Link to the user guide for the Models page, shown below a provider
+ * Link to the model configuration guide, shown below a provider
  * configuration failure that the guide explains how to correct.
  *
  * The locale dictionary owns both the label and the address, so each language

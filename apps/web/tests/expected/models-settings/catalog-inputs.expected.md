@@ -1,123 +1,87 @@
-- dialog "设置":
-  - text: 设置
-  - navigation:
-    - button "通用设置"
-    - button "模型"
-    - button "Agent 预设"
-    - button "上下文注入"
-    - button "远程连接"
-  - button "打开配置文件"
-  - button "关闭"
-  - heading "模型" [level=2]
-  - paragraph: 填入各供应商的 API 密钥即可使用其模型。
-  - list:
-    - listitem:
-      - text: minimax-cn
-      - img "API 密钥已配置"
-      - button "编辑 minimax-cn": 编辑
-      - button "删除 minimax-cn": 删除
-    - listitem:
-      - text: openai
-      - button "删除 openai": 删除
-      - text: API 密钥
-      - button "认证说明": "?"
-      - textbox "API 密钥":
-        - /placeholder: 留空使用环境认证（OPENAI_API_KEY）
-      - paragraph: 已检测到环境变量（OPENAI_API_KEY）
-      - group "提示词缓存":
-        - text: 提示词缓存
-        - radiogroup "缓存有效期":
-          - radio "关闭"
-          - radio "30 分钟默认" [checked]
-          - radio "12 小时"
-          - radio "自定义"
-        - list:
-          - listitem: 1 个模型 30 分钟 写入价 1.25×
-      - region "模型":
-        - button "模型" [expanded]
-        - text: 已自定义
-        - button "恢复默认"
-        - button "获取可用模型"
-        - textbox "模型 ID 1":
-          - /placeholder: 模型 ID
-          - text: gpt-6-astra
-        - textbox "显示名称 1":
-          - /placeholder: 显示名称
-          - text: GPT-6 Astra
-        - button "模型选项 1" [expanded]
-        - button "删除模型 1"
-        - text: 上下文窗口
-        - textbox "上下文窗口 1":
-          - /placeholder: 1M
-          - text: 272K
-        - text: 最大输出 token 数
-        - textbox "最大输出 token 数 1":
-          - /placeholder: 128K
-          - text: 128K
-        - group "输入类型 1":
-          - text: 输入类型
-          - checkbox "文本" [checked]
-          - text: 文本
-          - checkbox "图片" [checked]
-          - text: 图片
-        - group "推理等级 1":
-          - text: 推理等级
-          - button "推理等级说明": "?"
-          - tablist "推理等级 1":
-            - tab "自动" [selected]
-            - tab "不推理"
-            - tab "自定义"
-          - tabpanel "自动":
-            - paragraph: 沿用内置目录中该模型 ID 的档位；目录中没有时，沿用同名内置模型的档位。都没有匹配时，该模型不推理。
-        - button "添加模型"
-      - region "高级设置":
-        - button "高级设置"
-      - button "取消"
-      - button "保存"
-    - listitem:
-      - text: Acme 网关 自定义
-      - button "编辑 Acme 网关 (acme-gateway)": 编辑
-      - button "删除 Acme 网关 (acme-gateway)": 删除
-  - button "添加模型供应商"
-  - region "登录":
-    - heading "登录" [level=3]
-    - paragraph: 以下供应商通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。
+- region "供应商":
+  - button "供应商"
+  - heading "OpenAI" [level=1]:
+    - button "OpenAI"
+  - paragraph: api.openai.com ·openai
+  - button "更多操作"
+  - region "连接":
+    - heading "连接" [level=3]
+    - button "测试连接"
+    - text: API 密钥
+    - button "认证说明": "?"
+    - textbox "API 密钥":
+      - /placeholder: 留空使用环境认证（OPENAI_API_KEY）
+    - paragraph: 已检测到环境变量（OPENAI_API_KEY）
+    - button "添加密钥"
+    - text: API 地址
+    - textbox "API 地址":
+      - /placeholder: https://api.openai.com/v1
+    - text: 代理
+    - radiogroup "代理":
+      - radio "默认" [checked]
+      - radio "直连"
+      - radio "自定义"
+  - region "提示词缓存":
+    - heading "提示词缓存" [level=3]
+    - paragraph: 有效期内重复的上下文按折扣价计费，每次命中都会续期。
+    - radiogroup "缓存有效期":
+      - radio "关闭"
+      - radio "30 分钟默认" [checked]
+      - radio "12 小时"
+      - radio "自定义"
     - list:
-      - listitem:
-        - text: DeepSeek deepseek-account-platform/default
-        - button "DeepSeek"
-      - listitem:
-        - text: Anthropic llm-pi-ai/anthropic
-        - button "Anthropic (Claude Pro/Max)"
-        - button "Anthropic API key"
-      - listitem:
-        - text: GitHub Copilot llm-pi-ai/github-copilot
-        - button "GitHub Copilot"
-        - button "GitHub Copilot token"
-      - listitem:
-        - text: Kimi For Coding llm-pi-ai/kimi-coding
-        - button "Sign in with Kimi Code"
-        - button "Kimi API key"
-      - listitem:
-        - text: Meta llm-pi-ai/meta
-        - button "Sign in with Meta"
-        - button "Meta Model API key"
-      - listitem:
-        - text: OpenAI Codex llm-pi-ai/openai-codex
-        - button "OpenAI (ChatGPT Plus/Pro)"
-      - listitem:
-        - text: OpenRouter llm-pi-ai/openrouter
-        - button "Sign in with OpenRouter"
-        - button "OpenRouter API key"
-      - listitem:
-        - text: Radius llm-pi-ai/radius
-        - button "Radius"
-        - button "Radius API key"
-      - listitem:
-        - text: xAI llm-pi-ai/xai
-        - button "Sign in with SuperGrok or X Premium"
-        - button "xAI API key"
-      - listitem:
-        - text: Z.AI llm-pi-ai/zai
-        - button "Sign in with Z.AI (GLM Coding Plan)"
-        - button "Z.AI API key"
+      - listitem: 1 个模型 30 分钟 写入价 1.25×
+  - region "模型":
+    - button "模型" [expanded]
+    - text: 已自定义
+    - button "恢复默认"
+    - button "获取可用模型"
+    - paragraph:
+      - status: 补上内置列表里还没有的新模型。
+      - button "从 models.dev 同步"
+    - textbox "模型 ID 1":
+      - /placeholder: 模型 ID
+      - text: gpt-6-astra
+    - textbox "显示名称 1":
+      - /placeholder: 显示名称
+      - text: GPT-6 Astra
+    - button "模型选项 1" [expanded]
+    - button "删除模型 1"
+    - text: 上下文窗口
+    - textbox "上下文窗口 1":
+      - /placeholder: 1M
+      - text: 272K
+    - text: 最大输出 token 数
+    - textbox "最大输出 token 数 1":
+      - /placeholder: 128K
+      - text: 128K
+    - group "输入类型 1":
+      - text: 输入类型
+      - checkbox "文本" [checked]
+      - text: 文本
+      - checkbox "图片" [checked]
+      - text: 图片
+    - group "推理等级 1":
+      - text: 推理等级
+      - button "推理等级说明": "?"
+      - tablist "推理等级 1":
+        - tab "自动" [selected]
+        - tab "不推理"
+        - tab "自定义"
+      - tabpanel "自动":
+        - paragraph: 沿用内置目录中该模型 ID 的档位；目录中没有时，沿用同名内置模型的档位。都没有匹配时，该模型不推理。
+    - button "添加模型"
+  - region "请求选项":
+    - heading "请求选项" [level=3]
+    - region "推理":
+      - button "推理"
+    - region "传输、超时与请求头":
+      - button "传输、超时与请求头"
+    - region "未注明参数的模型默认值":
+      - button "未注明参数的模型默认值"
+    - region "图片":
+      - button "图片"
+    - region "重试策略":
+      - button "重试策略"
+    - region "兼容开关":
+      - button "兼容开关"

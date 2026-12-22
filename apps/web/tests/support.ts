@@ -532,7 +532,7 @@ export function conversationContextKey(kind: string, id: string): string {
  * read. The Settings onboarding coordinator mounts that step only after the
  * first Session-list pull lands and the welcome step finishes, and from then
  * on it leaves an open Settings panel in place (#9234). Arm it before the
- * navigation it observes; a page whose Models settings already loaded sends
+ * navigation it observes; a page whose provider list already loaded sends
  * no such read.
  * @param page - page about to load an application with automatic credential onboarding.
  * @returns the read request.

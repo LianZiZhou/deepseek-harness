@@ -1,5 +1,5 @@
 /**
- * Constraints a wire protocol places on a hand-declared route that the Models
+ * Constraints a wire protocol places on a hand-declared route that the provider
  * forms check before a write, because the adapter accepts the profile and only
  * the first request would fail.
  */

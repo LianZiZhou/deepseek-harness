@@ -242,18 +242,18 @@ export function apply(ctx: Context, config: Config): void {
       // reference to fix can be named, instead of inside `fetch`.
       const checked = normalizeApiKey(hit)
       if (checked.ok) return checked.value
-      // The key never enters the text. The Models page is named as its usual writer; a hand-edited `.env` or a shell
+      // The key never enters the text. The Providers page is named as its usual writer; a hand-edited `.env` or a shell
       // export can supply the same value.
       const defect: Record<ApiKeyRejection, string> = {
-        empty: `is blank; set ${ref} to the raw key (the web Models page writes it) or export it in the launching environment`,
+        empty: `is blank; set ${ref} to the raw key (the web Providers page writes it) or export it in the launching environment`,
         illegalCharacters: 'contains characters no HTTP header can carry;'
-          + ` set ${ref} to the raw key alone (the web Models page writes it)`,
+          + ` set ${ref} to the raw key alone (the web Providers page writes it)`,
       }
       throw new LlmError(`llm-pi-ai: the API key resolved from ${ref} ${defect[checked.reason]}`, INVALID_CREDENTIAL_CODE)
     }
     throw new LlmError(
       `llm-pi-ai: no credential for provider route "${provider}"; its profile resolves ${ref}, which is not`
-      + ` set — store ${ref} through the credentials service (the web Models page writes it) or export it,`
+      + ` set — store ${ref} through the credentials service (the web Providers page writes it) or export it,`
       + ' and remove apiKeyEnv only if this provider should authenticate from pi-ai\'s own environment discovery',
       'MISSING_CREDENTIAL',
     )
@@ -333,8 +333,8 @@ export function apply(ctx: Context, config: Config): void {
     if (deepEqualJson(entries, directoryFacts)) return
     // Atomic replace, never dispose-then-register: a route another adapter
     // family already declares (a profile keyed `deepseek-official`) would
-    // otherwise leave this plugin's whole directory withdrawn and the Models
-    // page empty. The candidate set is validated first, so a collision keeps
+    // otherwise leave this plugin's whole directory withdrawn and the
+    // Providers page empty. The candidate set is validated first, so a collision keeps
     // the previous entries serving and only costs a diagnostic.
     if (directory === undefined) {
       directory = ctx.llm.registerConfigurableProviders(entries)

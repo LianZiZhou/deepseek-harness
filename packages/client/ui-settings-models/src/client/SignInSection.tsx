@@ -1,9 +1,10 @@
 /**
- * The Models page's sign-in rows: one per flow this composition offers.
+ * The providers page's sign-in rows: one per flow this composition offers.
  *
  * A provider whose credential is obtained by talking to the human — an OAuth
- * grant, a code minted in a browser — cannot be configured by typing a key into
- * the card above, so it gets a row of its own here. The row is the whole
+ * grant, a code minted in a browser — cannot be configured by typing a key, so
+ * its flow gets a row, on the provider's own page or, when the flow belongs to
+ * no provider page, below the list of providers. The row is the whole
  * conversation: the button that starts it, the page the flow asks the human to
  * open, the question it asks about what they found there, and how it ended.
  *
@@ -28,15 +29,15 @@ export interface SignInSectionProps {
   controller: SignInStore
   /** Localizer for this section's copy. */
   t: (key: keyof typeof en) => string
-  /** Whether another part of the page shows a flow; omission shows every flow here. */
-  shownElsewhere?: (flowKey: string) => boolean
+  /** Whether a provider's own page shows a flow, which leaves it out here. */
+  shownElsewhere: (flowKey: string) => boolean
 }
 
 /**
  * Whether a flow belongs in this section at all.
  *
  * Every provider that collects a key interactively registers a flow, and for
- * those the flow is the key field the card above already shows — a row here
+ * those the flow is the key field the provider's page already shows — a row here
  * would ask for the same secret twice. A row earns its place only when the
  * flow offers something the field cannot do: a conversation the human has to
  * leave the page for.
@@ -182,15 +183,13 @@ function SignInRow(props: {
   t: (key: keyof typeof en) => string
   /** Whether the row belongs to a provider's own page, which already names the provider and shows its key field. */
   own?: boolean
-  /** Whether the row is on the providers page, which also shows and ends a stored sign-in. */
-  page?: boolean
 }): ReactNode {
-  const { controller, flow, state, t, page = props.own === true } = props
+  const { controller, flow, state, t } = props
   const methods = props.own === true ? flow.methods.filter(method => method.id !== 'api-key') : flow.methods
   const running = state.busy || state.prompt !== undefined
-  const signedIn = page && flow.signedIn
+  const { signedIn } = flow
   // One method needs no name beside the row that names its flow.
-  const unnamed = page && props.own !== true && methods.length === 1
+  const unnamed = props.own !== true && methods.length === 1
   const offered = signedIn ? [] : methods.map(method => unnamed ? { ...method, label: t('accountSignIn') } : method)
   const [refused, setRefused] = useState<string | undefined>(undefined)
   const signOut = useCallback((): void => { void controller.signOut(flow.key).then(setRefused) }, [controller, flow.key])
@@ -200,8 +199,7 @@ function SignInRow(props: {
         <div className={styles['rowIdentity']}>
           {props.own === true
             ? <span className={styles['fieldLabel']}>{t('signInTitle')}</span>
-            : <span className={styles['rowName']} {...page && { title: flow.key }}>{flow.label}</span>}
-          {!page && <span className={styles['rowTag']}>{flow.key}</span>}
+            : <span className={styles['rowName']} title={flow.key}>{flow.label}</span>}
           {signedIn && (
             <span className={styles['accountStatus']}>
               <span className={`${styles['credentialDot']} ${styles['credentialDotConfigured']}`} aria-hidden="true" />
@@ -243,7 +241,7 @@ function SignInRow(props: {
 }
 
 /**
- * Render every sign-in this composition offers.
+ * Render the sign-ins this composition offers beyond the providers' own pages.
  * @param props - the controller and the localizer.
  * @returns the section, or nothing when no flow is registered.
  */
@@ -258,13 +256,11 @@ export function SignInSection(props: SignInSectionProps): ReactNode {
   // usually loaded before this section ever mounts, so hanging the read off
   // that snapshot's idle state would leave it unread forever.
   if (state.status === 'idle') void controller.load()
-  const flows = state.flows.filter(flow => isSignIn(flow) && props.shownElsewhere?.(flow.key) !== true)
+  const flows = state.flows.filter(flow => isSignIn(flow) && !props.shownElsewhere(flow.key))
   if (flows.length === 0 && state.error === undefined) return null
-  const page = props.shownElsewhere !== undefined
   return (
     <section className={own['group']} aria-label={t('signInTitle')}>
       <h3 className={styles['title']}>{t('signInTitle')}</h3>
-      {page ? null : <p className={styles['intro']}>{t('signInIntro')}</p>}
       {state.error === undefined
         ? null
         : <p className={styles['error']} role="alert">{`${t('signInLoadFailed')}: ${state.error}`}</p>}
@@ -272,7 +268,6 @@ export function SignInSection(props: SignInSectionProps): ReactNode {
         {flows.map(flow => (
           <SignInRow
             key={flow.key}
-            page={page}
             flow={flow}
             state={controller.attempt(flow.key)}
             controller={controller}
@@ -285,7 +280,7 @@ export function SignInSection(props: SignInSectionProps): ReactNode {
 }
 
 /** Props of {@link ProviderSignIn}. */
-export interface ProviderSignInProps extends SignInSectionProps {
+export interface ProviderSignInProps extends Omit<SignInSectionProps, 'shownElsewhere'> {
   /** Key of the provider's flow, in `<scope>/<id>` form. */
   flowKey: string
 }

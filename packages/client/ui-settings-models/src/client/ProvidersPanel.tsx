@@ -1,6 +1,7 @@
 /**
  * The providers page: every configured model provider as a row, a page of its own for each, and a gallery of the ones
- * that can be added. It edits through the same store, operations, and editor as the Models settings section.
+ * that can be added.
+ * @see [Adding and deleting providers](../../README.md#adding-and-deleting-providers)
  */
 
 import { useCallback, useRef, useState } from 'react'
@@ -8,19 +9,24 @@ import type { ReactNode } from 'react'
 import { Button, IconChevronLeftOutlineRegular, Modal, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { GlobalStandardProps, InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { GlobalStandardProps, InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
 import { DeleteProviderDialog } from './DeleteProviderDialog.tsx'
 import type { ModelsKey } from './locales.ts'
-import type { ModelsSectionInjected } from './ModelsSection.tsx'
+import type { ModelsOperations } from './operations.ts'
+import { keyConfiguredOf } from './provider-target.tsx'
 import type { EditorTarget } from './provider-target.tsx'
 import { ProviderGallery } from './ProviderGallery.tsx'
 import { ProviderList } from './ProviderList.tsx'
 import { providerName } from './ProviderMark.tsx'
 import { ProviderPage } from './ProviderPage.tsx'
 import type { ProviderStatusStore } from './provider-status-store.ts'
+import type { SettingsSchemaOperations } from './schema-operations.ts'
+import type { SignInStore } from './sign-in-store.ts'
+// Type-only: pulls this package's SlotMap merge (the page's two extension areas).
+import type {} from './slot-contract.ts'
 import { PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, reasoningLevelChoices } from './store.ts'
-import type { ProviderRow } from './store.ts'
+import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import styles from './ModelsSection.module.css'
 import css from './ProvidersPanel.module.css'
 
@@ -36,19 +42,37 @@ export type ProvidersView =
   | { readonly page: 'custom'; readonly name?: string }
 
 /** Injected dependencies of {@link ProvidersPanel}. */
-export interface ProvidersPanelInjected extends Omit<ModelsSectionInjected, 'hooks'> {
-  hooks: ModelsSectionInjected['hooks'] & {
+export interface ProvidersPanelInjected {
+  hooks: {
+    /** The directory joined with settings and credentials. */
+    snapshot: ModelsSettingsStore['store']
     /** The page shown, kept while another panel is selected. */
     view: SnapshotStore<ProvidersView>
   }
+  /** The page store, read on first display and refreshed on pushed invalidations. */
+  controller: ModelsSettingsStore
+  /** The sign-in controller for the providers whose credential is obtained by conversation. */
+  signIn: SignInStore
   /** Account and models.dev states. */
   status: ProviderStatusStore
+  /** The Host operations the page invokes. */
+  operations: ModelsOperations
+  /** Settings schema and immutable path callbacks. */
+  schema: SettingsSchemaOperations
+  /** Page copy. */
+  t: (key: ModelsKey) => string
   /** Show another page of the panel. */
   openView: (view: ProvidersView) => void
 }
 
+/** The page's extension areas; see ./slot-contract.ts. */
+export type ProvidersSlots = 'settings.models.provider-card' | 'settings.models.footer'
+
 /** Props of {@link ProvidersPanel}. */
-export type ProvidersPanelProps = InjectFace<ProvidersPanelInjected> & Pick<GlobalStandardProps, 'useRemoteAccess'>
+export type ProvidersPanelProps =
+  & InjectFace<ProvidersPanelInjected>
+  & Pick<GlobalStandardProps, 'useRemoteAccess'>
+  & PropsRenderSlots<ProvidersSlots>
 
 /** The crumb that returns to the page above. */
 function Crumb({ label, onOpen }: { readonly label: string; readonly onOpen: () => void }): ReactNode {
@@ -62,11 +86,11 @@ function Crumb({ label, onOpen }: { readonly label: string; readonly onOpen: () 
 
 /**
  * Render the providers page and read the directory on first display.
- * @param props - the page store, Host operations, copy, and the shown view.
+ * @param props - the page store, Host operations, copy, extension areas, and the shown view.
  * @returns the page.
  */
 export function ProvidersPanel(props: ProvidersPanelProps): ReactNode {
-  const { controller, operations, schema, signIn, status, t, openView } = props
+  const { controller, operations, schema, signIn, status, t, openView, renderSlot } = props
   const mayWrite = props.useRemoteAccess('settings/mutate')
   const state = props.useSnapshot(value => value)
   const view = props.useView(value => value)
@@ -202,8 +226,14 @@ export function ProvidersPanel(props: ProvidersPanelProps): ReactNode {
             operations={operations}
             signIn={signIn}
             status={status}
+            extension={renderSlot(
+              'settings.models.provider-card',
+              { provider: current.entry, configured: current.configured, keyConfigured: keyConfiguredOf(current) },
+              { entryKey: current.adapterNs },
+            )}
             t={t}
             readOnly={!writable}
+            current={state.status === 'ready'}
             onOpen={openProvider}
             onAdd={openAdd}
             onDelete={setDeleting}
@@ -224,6 +254,7 @@ export function ProvidersPanel(props: ProvidersPanelProps): ReactNode {
         signIn={signIn}
         t={t}
         writable={writable}
+        footer={renderSlot('settings.models.footer', {})}
         onOpen={openProvider}
         onAdd={openAdd}
       />

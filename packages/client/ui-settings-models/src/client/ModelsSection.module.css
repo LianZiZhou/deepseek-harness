@@ -3,27 +3,12 @@
  * render the light-mode literals written as their fallbacks and stay light
  * under the dark theme. */
 
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  max-width: 720px;
-  color: var(--dsw-alias-label-primary);
-}
-
 .title {
   margin: 0;
   font-size: 16px;
   line-height: 24px;
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
-}
-
-.intro {
-  margin: 0;
-  font-size: 14px;
-  line-height: 22px;
-  color: var(--dsw-alias-label-tertiary);
 }
 
 .notice {
@@ -58,15 +43,6 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-
-/* A row whose editor is open is the editing surface: the module fill of the
-   add and setup cards, under the row's own name. The hairline stays, cleared,
-   so opening a row does not move its content. */
-.rowCardOpen {
-  border-color: transparent;
-  background: var(--dsw-alias-bg-module-platform);
-  padding: 14px 16px;
 }
 
 .rowHead {
@@ -123,17 +99,6 @@
   background: var(--dsw-alias-state-error-primary);
 }
 
-/* The missing-key state in words beside its dot, at caption size like the row tag. */
-.credentialMissing {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-state-error-primary);
-}
-
 .accountStatus {
   display: inline-flex;
   flex: none;
@@ -155,8 +120,7 @@
    so without it the outlined variants stand 2px taller than the filled ones
    they sit beside (Cancel next to Apply, Edit next to Delete). */
 .primaryButton,
-.secondaryButton,
-.addButton {
+.secondaryButton {
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -183,16 +147,14 @@
   }
 }
 
-.secondaryButton,
-.addButton {
+.secondaryButton {
   border: 0.5px solid var(--dsw-alias-border-l3);
   background: transparent;
   color: var(--dsw-alias-label-primary);
 }
 
 @media (hover: hover) {
-  .secondaryButton:hover:not(:disabled),
-  .addButton:hover:not(:disabled) {
+  .secondaryButton:hover:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 
@@ -201,32 +163,8 @@
   }
 }
 
-.dangerButton {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 36px;
-  padding: 0 14px;
-  border: none;
-  border-radius: var(--dsw-radius-md);
-  background: transparent;
-  color: var(--dsw-alias-state-error-primary);
-  font: inherit;
-  font-size: 14px;
-  line-height: 22px;
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .dangerButton:hover:not(:disabled) {
-    background: var(--dsw-alias-interactive-bg-hover-danger);
-  }
-}
-
 /* Provider-row controls use the compact Button size. */
-.rowActions .secondaryButton,
-.rowActions .dangerButton {
+.rowActions .secondaryButton {
   height: 28px;
   padding: 0 10px;
   border-radius: var(--dsw-radius-sm);
@@ -236,8 +174,6 @@
 
 .primaryButton:disabled,
 .secondaryButton:disabled,
-.dangerButton:disabled,
-.addButton:disabled,
 .textAction:disabled,
 .addModelButton:disabled {
   opacity: 0.4;
@@ -246,8 +182,6 @@
 
 .primaryButton:focus-visible,
 .secondaryButton:focus-visible,
-.dangerButton:focus-visible,
-.addButton:focus-visible,
 .textAction:focus-visible,
 .addModelButton:focus-visible,
 .iconButton:focus-visible,
@@ -286,25 +220,6 @@
   .fieldPair {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-
-.editorHeader {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.editorTitle {
-  font-size: 14px;
-  line-height: 22px;
-  font-weight: 500;
-  color: var(--dsw-alias-label-primary);
-}
-
-.editorRoute {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
 }
 
 .field {
@@ -464,71 +379,7 @@
   gap: 12px;
 }
 
-/* The one entry to the add card, spanning the same width as the rows above. */
-.addActions {
-  display: flex;
-}
-
-.addButton {
-  /* Overrides the shared button base above: this is not a pill sitting in a
-     footer but the last slot of the provider list, so it fills the row and
-     repeats the row cards' corner. Dashed, like every other "nothing here yet"
-     affordance on this page, to read as a place rather than a command. */
-  flex: 1 1 0;
-  min-width: 180px;
-  gap: 6px;
-  height: 44px;
-  border: 1px dashed var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-xl);
-}
-
-/* The add card's mode switch with the one-line purpose of the chosen mode
-   beneath it; the switch hugs its labels rather than spanning the card. */
-.addModes {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-/* One panel per mode. Both stay mounted while the card is open; the hidden
-   attribute must win over the panel's own display, or the inactive draft
-   would show beneath the active one. */
-.addPanel {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.addPanel[hidden] {
-  display: none;
-}
-
-.addCard,
-.setupCard {
-  border-radius: var(--dsw-radius-xl);
-  background: var(--dsw-alias-bg-module-platform);
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  list-style: none;
-}
-
-/* The three editing surfaces. Each tells the editor's action row how far its
-   edges are, and clips what that row paints past the card's end. */
-.rowCardOpen,
-.addCard,
-.setupCard {
-  --editor-inset: 16px;
-  --editor-end: 14px;
-  overflow: clip;
-}
-
 /* Nested in a card that already carries the module chrome. */
-.rowCardOpen .editor,
-.addCard .editor,
-.setupCard .editor,
 .pageForm .editor {
   background: none;
   padding: 0;
@@ -1254,20 +1105,8 @@ select.input {
   }
 }
 
-/* Icon-button label seat: named for assistive tech and for the tests that
-   query these controls by their text. */
-.hiddenLabel {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .customizedSummary::before,
-  .switchThumb {
+  .customizedSummary::before {
     transition: none;
   }
 }
@@ -1334,12 +1173,6 @@ select.input {
   font-size: 13px;
   line-height: 20px;
   text-align: center;
-}
-
-.sectionHeader {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 
 @media (pointer: coarse) {

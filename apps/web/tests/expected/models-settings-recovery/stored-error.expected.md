@@ -1,76 +1,16 @@
-- dialog "设置":
-  - text: 设置
-  - navigation:
-    - button "通用设置"
-    - button "模型"
-    - button "Agent 预设"
-    - button "上下文注入"
-    - button "远程连接"
-  - button "打开配置文件"
-  - button "关闭"
-  - heading "模型" [level=2]
-  - paragraph: 填入各供应商的 API 密钥即可使用其模型。
+- region "供应商":
+  - heading "供应商 3" [level=1]
+  - button "添加"
   - list:
     - listitem:
-      - text: openrouter
-      - button "编辑 openrouter": 编辑
-      - button "删除 openrouter": 删除
-      - alert: "llm-pi-ai: provider \"openrouter\" cannot serve model \"111\"; the installed catalog does not list it, and this provider's models use more than one API protocol, so its protocol cannot be inferred; add the model through a custom model API instead"
-      - paragraph:
-        - link "模型配置指南":
-          - /url: https://deepseek-harness.github.io/deepseek-harness/guide/providers
+      - 'button "OpenRouter openrouter.ai ·0 个模型 llm-pi-ai: provider \"openrouter\" cannot serve model \"111\"; the installed catalog does not list it, and this provider''s models use more than one API protocol, so its protocol cannot be inferred; add the model through a custom model API instead 自动缓存 账号登录"'
     - listitem:
-      - text: zai
-      - button "编辑 zai": 编辑
-      - button "删除 zai": 删除
+      - button "Z.AI api.z.ai ·3 个模型 自动缓存"
     - listitem:
-      - text: acme-gateway 自定义
-      - button "编辑 acme-gateway": 编辑
-      - button "删除 acme-gateway": 删除
-      - alert: "llm-pi-ai: provider \"acme-gateway\" model \"custom-model\" needs an api; the installed catalog does not describe it, so set the route's api to the wire protocol its endpoint speaks"
-      - paragraph:
-        - link "模型配置指南":
-          - /url: https://deepseek-harness.github.io/deepseek-harness/guide/providers
-  - button "添加模型供应商"
+      - 'button "acme-gateway 自定义 gateway.example ·1 个模型 llm-pi-ai: provider \"acme-gateway\" model \"custom-model\" needs an api; the installed catalog does not describe it, so set the route''s api to the wire protocol its endpoint speaks 自动缓存 无密钥"'
   - region "登录":
     - heading "登录" [level=3]
-    - paragraph: 以下供应商通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。
     - list:
       - listitem:
-        - text: DeepSeek deepseek-account-platform/default
-        - button "DeepSeek"
-      - listitem:
-        - text: Anthropic llm-pi-ai/anthropic
-        - button "Anthropic (Claude Pro/Max)"
-        - button "Anthropic API key"
-      - listitem:
-        - text: GitHub Copilot llm-pi-ai/github-copilot
-        - button "GitHub Copilot"
-        - button "GitHub Copilot token"
-      - listitem:
-        - text: Kimi For Coding llm-pi-ai/kimi-coding
-        - button "Sign in with Kimi Code"
-        - button "Kimi API key"
-      - listitem:
-        - text: Meta llm-pi-ai/meta
-        - button "Sign in with Meta"
-        - button "Meta Model API key"
-      - listitem:
-        - text: OpenAI Codex llm-pi-ai/openai-codex
-        - button "OpenAI (ChatGPT Plus/Pro)"
-      - listitem:
-        - text: OpenRouter llm-pi-ai/openrouter
-        - button "Sign in with OpenRouter"
-        - button "OpenRouter API key"
-      - listitem:
-        - text: Radius llm-pi-ai/radius
-        - button "Radius"
-        - button "Radius API key"
-      - listitem:
-        - text: xAI llm-pi-ai/xai
-        - button "Sign in with SuperGrok or X Premium"
-        - button "xAI API key"
-      - listitem:
-        - text: Z.AI llm-pi-ai/zai
-        - button "Sign in with Z.AI (GLM Coding Plan)"
-        - button "Z.AI API key"
+        - text: DeepSeek
+        - button "登录"

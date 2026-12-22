@@ -6045,8 +6045,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     key: 'settings.models.footer',
     kind: 'list',
     scope: 'root',
-    summary: 'Ordered extension area after the provider rows and the add controls.',
-    doc: 'Ordered extension area after the provider rows and the add controls.\nWithout a registrant the area renders nothing.',
+    summary: 'Ordered extension area below the list of providers and its sign-ins.',
+    doc: 'Ordered extension area below the list of providers and its sign-ins.\nWithout a registrant the area renders nothing.',
     registerOptions: [
       {
         name: 'id',
@@ -6068,7 +6068,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       },
     ],
     ownerProps: [
-      '/** Owner share of the footer area (the section supplies nothing). */\nexport interface ModelsFooterOwnerProps {\n  /** Marker field: footer owner props are intentionally empty. */\n  children?: never\n}',
+      '/** Owner share of the footer area (the page supplies nothing). */\nexport interface ModelsFooterOwnerProps {\n  /** Marker field: footer owner props are intentionally empty. */\n  children?: never\n}',
     ],
     ownerPropsReferences: [],
     standardProps: [
@@ -6091,18 +6091,18 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     keyDomain: '',
     hookContext: '',
     slotInject: '',
-    declaredBy: 'an entry in \'settings.section\' (client-ui-settings-models), so it exists while that entry is mounted',
+    declaredBy: 'an entry in \'main\' (client-ui-settings-models), so it exists while that entry is mounted',
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'settings.models.footer\', () => ctx.slots.register(\n      { name: \'settings.models.footer\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-settings-models/src/client/slot-contract.ts:27',
+    source: 'packages/client/ui-settings-models/src/client/slot-contract.ts:26',
   },
   {
     key: 'settings.models.provider-card',
     kind: 'keyed',
     scope: 'root',
-    summary: 'One provider card\'s adapter extension area, dispatched with the serving adapter\'s namespace as `entryKey` on every card that renders a directory row: a saved row\'s card (its first-run setup posture included) and the add-provider draft card.',
-    doc: 'One provider card\'s adapter extension area, dispatched with the serving\nadapter\'s namespace as `entryKey` on every card that renders a directory row: a\nsaved row\'s card (its first-run setup posture included) and the\nadd-provider draft card. The hand-declared draft card has no directory\nrow yet, so it dispatches nothing until saved. Without a registrant the\narea renders nothing.',
+    summary: 'One provider\'s adapter extension area, above the settings on the provider\'s own page and dispatched with the serving adapter\'s namespace as `entryKey`.',
+    doc: 'One provider\'s adapter extension area, above the settings on the provider\'s own page and\ndispatched with the serving adapter\'s namespace as `entryKey`. A provider that is not added\nyet has the area too. The form that declares a custom provider has no directory row, so it\ndispatches nothing until the provider is created. Without a registrant the area renders nothing.',
     registerOptions: [
       {
         name: 'key',
@@ -6112,7 +6112,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       },
     ],
     ownerProps: [
-      '/** Owner share of one provider-card extension occurrence. */\nexport interface ProviderCardExtrasOwnerProps {\n  /** The card\'s directory row (route id, display name, settings address, live state). */\n  provider: ProviderDirectoryEntry\n  /** Whether any layer configures this provider (its profile resolves); `false` while the add-provider draft edits a dormant row. */\n  configured: boolean\n  /** Whether the row\'s referenced api-key credential is confirmed configured (the page\'s credential join). */\n  keyConfigured: boolean\n}',
+      '/** Owner share of one provider\'s extension area. */\nexport interface ProviderCardExtrasOwnerProps {\n  /** The provider\'s directory row (route id, display name, settings address, live state). */\n  provider: ProviderDirectoryEntry\n  /** Whether any layer configures this provider (its profile resolves); `false` while the provider is not added yet. */\n  configured: boolean\n  /** Whether the api-key credential that the page uses for the provider is confirmed configured. */\n  keyConfigured: boolean\n}',
     ],
     ownerPropsReferences: [
       'ProviderDirectoryEntry',
@@ -6137,11 +6137,11 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     keyDomain: 'open: any string the owner dispatches (no compile-time key set), none are taken yet',
     hookContext: '',
     slotInject: '',
-    declaredBy: 'an entry in \'settings.section\' (client-ui-settings-models), so it exists while that entry is mounted',
+    declaredBy: 'an entry in \'main\' (client-ui-settings-models), so it exists while that entry is mounted',
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'settings.models.provider-card\', () => ctx.slots.register(\n      { name: \'settings.models.provider-card\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-settings-models/src/client/slot-contract.ts:20',
+    source: 'packages/client/ui-settings-models/src/client/slot-contract.ts:19',
   },
   {
     key: 'settings.models.sign-in',
@@ -6178,7 +6178,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'settings.models.sign-in\', () => ctx.slots.register(\n      { name: \'settings.models.sign-in\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-settings-models/src/client/slot-contract.ts:22',
+    source: 'packages/client/ui-settings-models/src/client/slot-contract.ts:21',
   },
   {
     key: 'settings.notice',
@@ -6432,7 +6432,6 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-settings-account AccountSection id \'account\'',
       'client-ui-settings-context-injections ContextInjectionsSection id \'context-injections\'',
       'client-ui-settings-general GeneralSection id \'general\'',
-      'client-ui-settings-models ModelsSection id \'models\'',
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'settings.section\', () => ctx.slots.register(\n      { name: \'settings.section\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',

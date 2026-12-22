@@ -1,0 +1,38 @@
+- region "供应商":
+  - button "供应商"
+  - heading "DeepSeek API" [level=1]:
+    - button "DeepSeek API"
+  - paragraph: deepseek-official
+  - button "更多操作"
+  - region "连接":
+    - heading "连接" [level=3]
+    - button "测试连接"
+    - text: API 密钥
+    - button "认证说明": "?"
+    - textbox "API 密钥":
+      - /placeholder: 留空使用环境认证（DEEPSEEK_API_KEY）
+    - paragraph: 未检测到环境变量。请填写 API 密钥，或设置环境变量 DEEPSEEK_API_KEY。
+    - text: API 地址
+    - textbox "API 地址":
+      - /placeholder: https://api.deepseek.com/anthropic（默认使用环境 DEEPSEEK_BASE_URL）
+    - text: 请填写兼容 Anthropic Messages 协议的 API 地址。 代理
+    - radiogroup "代理":
+      - radio "默认" [checked]
+      - radio "直连"
+      - radio "自定义"
+  - region "提示词缓存":
+    - heading "提示词缓存" [level=3]
+    - paragraph: 供应商会自动缓存重复的上下文，没有可调的有效期。
+  - region "模型":
+    - button "模型" [expanded]
+    - text: deepseek-flash DeepSeek-V4.1-Flash
+    - button "模型选项 1"
+    - button "删除模型 1"
+    - text: deepseek-v4-pro DeepSeek-V4-Pro
+    - button "模型选项 2"
+    - button "删除模型 2"
+    - button "添加模型"
+  - region "请求选项":
+    - heading "请求选项" [level=3]
+    - region "重试策略":
+      - button "重试策略"

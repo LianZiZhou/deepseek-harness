@@ -1,7 +1,7 @@
 /**
- * The Host reads and writes the Models cards perform, as callbacks built in the
- * plugin body. Cards receive these instead of a context: the outcomes name what
- * a card renders — a stored view, a stale revision, a refusal message — so the
+ * The Host reads and writes the provider forms perform, as callbacks built in the
+ * plugin body. Forms receive these instead of a context: the outcomes name what
+ * a form renders — a stored view, a stale revision, a refusal message — so the
  * failure codes and Remote namespaces stay in the apply world.
  */
 
@@ -37,7 +37,7 @@ export type ConnectionTestOutcome =
   /** The draft cannot be tested, with the Host's own diagnostic. */
   | { readonly kind: 'refused'; readonly message: string }
 
-/** The Host operations the Models page and its cards invoke. */
+/** The Host operations the providers page and its editors invoke. */
 export interface ModelsOperations {
   /**
    * Store one credential literal under its reference.

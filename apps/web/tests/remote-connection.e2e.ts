@@ -588,7 +588,7 @@ describe('web e2e: one-use QR browser login', () => {
     }
   })
 
-  it('matches Models heading typography across Remote connection and Agent presets', async () => {
+  it('uses the same heading typography on Remote connection as on Agent presets', async () => {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: ZH_BROWSER_LOCALE })
     try {
       const page = await context.newPage()
@@ -606,25 +606,20 @@ describe('web e2e: one-use QR browser login', () => {
         await page.setViewportSize(viewport)
         await page.emulateMedia({ colorScheme })
         await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(colorScheme)
-        await dialog.getByRole('button', { name: '模型', exact: true }).click()
-        const modelsHeading = dialog.getByRole('heading', { name: '模型', level: 2, exact: true })
-        await modelsHeading.locator('..').locator('..').locator(':scope > ul').waitFor({ state: 'attached' })
-        const models = await headingTypography(modelsHeading, 4)
-        expect(models.title).toMatchObject({ fontSize: '16px', lineHeight: '24px', fontWeight: '500' })
-        expect(models.intro).toMatchObject({ fontSize: '14px', lineHeight: '22px' })
+        await dialog.getByRole('button', { name: 'Agent 预设', exact: true }).click()
+        await dialog.locator('[data-agent-preset-id]').first().waitFor()
+        const presets = await headingTypography(dialog.getByRole('heading', { name: 'Agent 预设', level: 2, exact: true }), 4)
+        expect(presets.title).toMatchObject({ fontSize: '16px', lineHeight: '24px', fontWeight: '500' })
+        expect(presets.intro).toMatchObject({ fontSize: '14px', lineHeight: '22px' })
         const screenshots = process.env['DSH_REMOTE_CONNECTION_SCREENSHOTS']
         if (screenshots !== undefined) {
           await mkdir(screenshots, { recursive: true })
-          await page.screenshot({ path: join(screenshots, `typography-models-${suffix}.png`) })
+          await page.screenshot({ path: join(screenshots, `typography-presets-${suffix}.png`) })
         }
-        await dialog.getByRole('button', { name: 'Agent 预设', exact: true }).click()
-        await dialog.locator('[data-agent-preset-id]').first().waitFor()
-        expect(await headingTypography(dialog.getByRole('heading', { name: 'Agent 预设', level: 2, exact: true }), 4)).toEqual(models)
-        if (screenshots !== undefined) await page.screenshot({ path: join(screenshots, `typography-presets-${suffix}.png`) })
         await dialog.getByRole('button', { name: '远程连接', exact: true }).click()
         const section = dialog.getByRole('region', { name: '远程连接', exact: true })
         await section.getByText('通过以下方式，在其他设备上登录并使用 DeepSeek Harness。', { exact: true }).waitFor()
-        expect(await headingTypography(section.getByRole('heading', { name: '远程连接', level: 2, exact: true }), 12)).toEqual(models)
+        expect(await headingTypography(section.getByRole('heading', { name: '远程连接', level: 2, exact: true }), 12)).toEqual(presets)
         await assertAddressLayout(section, true)
         if (screenshots !== undefined) await page.screenshot({ path: join(screenshots, `typography-remote-${suffix}.png`) })
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width)

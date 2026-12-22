@@ -1,75 +1,41 @@
-- dialog "设置":
-  - text: 设置
-  - navigation:
-    - button "通用设置"
-    - button "模型"
-    - button "Agent 预设"
-    - button "上下文注入"
-    - button "远程连接"
-  - button "打开配置文件"
-  - button "关闭"
-  - heading "模型" [level=2]
-  - paragraph: 填入各供应商的 API 密钥即可使用其模型。
-  - list:
-    - listitem:
-      - text: DeepSeek API deepseek-official
-      - img "API 密钥已配置"
-      - text: API 密钥
-      - button "认证说明": "?"
-      - textbox "API 密钥":
-        - /placeholder: 留空使用环境认证（DEEPSEEK_API_KEY）
-      - region "模型":
-        - button "模型" [expanded]
-        - text: 已自定义
-        - button "恢复默认"
-        - text: clear-model
-        - button "模型选项 1"
-        - button "删除模型 1"
-        - button "添加模型"
-      - region "高级设置":
-        - button "高级设置"
-      - button "取消"
-      - button "保存"
-  - button "添加模型供应商"
-  - region "登录":
-    - heading "登录" [level=3]
-    - paragraph: 以下供应商通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。
-    - list:
-      - listitem:
-        - text: DeepSeek deepseek-account-platform/default
-        - button "DeepSeek"
-      - listitem:
-        - text: Anthropic llm-pi-ai/anthropic
-        - button "Anthropic (Claude Pro/Max)"
-        - button "Anthropic API key"
-      - listitem:
-        - text: GitHub Copilot llm-pi-ai/github-copilot
-        - button "GitHub Copilot"
-        - button "GitHub Copilot token"
-      - listitem:
-        - text: Kimi For Coding llm-pi-ai/kimi-coding
-        - button "Sign in with Kimi Code"
-        - button "Kimi API key"
-      - listitem:
-        - text: Meta llm-pi-ai/meta
-        - button "Sign in with Meta"
-        - button "Meta Model API key"
-      - listitem:
-        - text: OpenAI Codex llm-pi-ai/openai-codex
-        - button "OpenAI (ChatGPT Plus/Pro)"
-      - listitem:
-        - text: OpenRouter llm-pi-ai/openrouter
-        - button "Sign in with OpenRouter"
-        - button "OpenRouter API key"
-      - listitem:
-        - text: Radius llm-pi-ai/radius
-        - button "Radius"
-        - button "Radius API key"
-      - listitem:
-        - text: xAI llm-pi-ai/xai
-        - button "Sign in with SuperGrok or X Premium"
-        - button "xAI API key"
-      - listitem:
-        - text: Z.AI llm-pi-ai/zai
-        - button "Sign in with Z.AI (GLM Coding Plan)"
-        - button "Z.AI API key"
+- region "供应商":
+  - button "供应商"
+  - heading "DeepSeek API" [level=1]:
+    - button "DeepSeek API"
+  - paragraph: 127.0.0.1:<port> ·deepseek-official
+  - button "更多操作"
+  - region "连接":
+    - heading "连接" [level=3]
+    - button "测试连接"
+    - text: API 密钥
+    - button "认证说明": "?"
+    - textbox "API 密钥":
+      - /placeholder: 留空使用环境认证（DEEPSEEK_API_KEY）
+    - button "添加密钥"
+    - text: API 地址
+    - textbox "API 地址":
+      - /placeholder: https://api.deepseek.com/anthropic（默认使用环境 DEEPSEEK_BASE_URL）
+      - text: http://127.0.0.1:<port>/configured
+    - text: 请填写兼容 Anthropic Messages 协议的 API 地址。 代理
+    - radiogroup "代理":
+      - radio "默认" [checked]
+      - radio "直连"
+      - radio "自定义"
+  - region "提示词缓存":
+    - heading "提示词缓存" [level=3]
+    - paragraph: 供应商会自动缓存重复的上下文，没有可调的有效期。
+  - region "模型":
+    - button "模型" [expanded]
+    - text: 已自定义
+    - button "恢复默认"
+    - text: clear-model
+    - button "模型选项 1"
+    - button "删除模型 1"
+    - button "添加模型"
+  - region "请求选项":
+    - heading "请求选项" [level=3]
+    - region "重试策略":
+      - button "重试策略"
+  - status: 1 项更改未保存
+  - button "取消"
+  - button "保存"

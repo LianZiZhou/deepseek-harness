@@ -38,14 +38,18 @@ export interface ProviderPageProps {
   schema: SettingsSchemaOperations
   /** The page's Host operations. */
   operations: ModelsOperations
-  /** The sign-in controller, when the shell has one. */
-  signIn: SignInStore | undefined
+  /** The sign-in controller. */
+  signIn: SignInStore
   /** Account and models.dev states. */
   status: ProviderStatusStore
+  /** What plugins add for the provider's adapter, between the header and the settings. */
+  extension: ReactNode
   /** Section copy. */
   t: (key: ModelsKey) => string
   /** Disable writes. */
   readOnly: boolean
+  /** Whether the rows are the last read's answer. Deleting waits for it: the row names the stored keys that go too. */
+  current: boolean
   /** Open another provider's page. */
   onOpen: (provider: string) => void
   /** Open the add page. */
@@ -103,19 +107,19 @@ function TitleMenu({ row, rows, t, onOpen, onAdd }: Pick<ProviderPageProps, 'row
 }
 
 /** The page's further actions. */
-function ActionsMenu({ row, t, readOnly, onDelete }: Pick<ProviderPageProps, 'row' | 't' | 'readOnly' | 'onDelete'>): ReactNode {
+function ActionsMenu({ row, t, readOnly, current, onDelete }: Pick<ProviderPageProps, 'row' | 't' | 'readOnly' | 'current' | 'onDelete'>): ReactNode {
   const [open, setOpen] = useState(false)
   const close = useCallback((): void => { setOpen(false) }, [])
   const toggle = useCallback((): void => { setOpen(shown => !shown) }, [])
   const select = useCallback((id: string): void => {
     setOpen(false)
-    if (id === 'delete') onDelete(targetOf(row))
+    if (id === 'delete') onDelete({ ...targetOf(row), displayName: providerName(row.entry) })
     else window.open(t('modelsGuideUrl'), '_blank', 'noopener,noreferrer')
   }, [onDelete, row, t])
   const items: MenuEntry[] = [
     { id: 'guide', label: t('modelsGuide') },
     ...row.removable
-      ? [{ type: 'separator' as const, id: 'danger' }, { id: 'delete', label: t('providerDelete'), danger: true, disabled: readOnly }]
+      ? [{ type: 'separator' as const, id: 'danger' }, { id: 'delete', label: t('providerDelete'), danger: true, disabled: readOnly || !current }]
       : [],
   ]
   return (
@@ -173,6 +177,7 @@ export function ProviderPage(props: ProviderPageProps): ReactNode {
             <ModelsGuideLink t={t} />
           </div>
         )}
+      {props.extension}
       {renderProviderEditor({
         target: targetOf(row),
         row,
@@ -181,7 +186,6 @@ export function ProviderPage(props: ProviderPageProps): ReactNode {
         operations,
         t,
         readOnly,
-        presentation: 'page',
         autoFocusCredential: needsKey,
         runtime: {
           status,
@@ -189,7 +193,7 @@ export function ProviderPage(props: ProviderPageProps): ReactNode {
           credentials: row.accountCredentials ?? {},
           syncedModels: entry.syncedModels ?? [],
         },
-        ...signIn === undefined || !signsIn
+        ...!signsIn
           ? {}
           : { signIn: <ProviderSignIn controller={signIn} flowKey={`${PI_AI_ADAPTER_NS}/${entry.provider}`} t={t} /> },
         onDirtyChange,

@@ -9,6 +9,7 @@ import type {} from '@deepseek-ai/dsh-deepseek-account'
 import {
   captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode,
 } from './scaffold.ts'
+import { openProviderList, openProviders } from './providers-page.ts'
 import { openSettings, ZH_BROWSER_LOCALE } from './support.ts'
 
 const EXPECTED = fileURLToPath(new URL('./expected/settings-appearance', import.meta.url))
@@ -289,15 +290,21 @@ it('shares settings card materials and control sizes in both palettes', async ()
     await preset.waitFor()
     expect((await appearance(preset)).radius).toBe('20px')
 
-    await dialog.getByRole('button', { name: '模型', exact: true }).click()
-    await dialog.getByRole('button', { name: '添加模型供应商', exact: true }).click()
-    const field = dialog.getByLabel('供应商', { exact: true })
+    // The form of a custom endpoint uses the same control sizes outside Settings.
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'detached' })
+    const providers = await openProviders(page)
+    await providers.getByRole('button', { name: '添加', exact: true }).click()
+    await providers.getByRole('button', { name: /^自定义接口/ }).click()
+    const field = providers.getByLabel('API 协议', { exact: true })
     await field.waitFor()
     expect(await appearance(field)).toMatchObject({ radius: '12px', height: 32 })
-    const save = await appearance(dialog.getByRole('button', { name: '保存', exact: true }))
+    const save = await appearance(providers.getByRole('button', { name: '创建供应商', exact: true }))
     expect(save).toMatchObject({ radius: '12px', height: 36 })
     await compareOrRefreshGolden(join(EXPECTED, `${palette}.expected.md`),
       JSON.stringify({ card: material, selector, selectedChoice, unselectedChoice, usage, topUp, save }, null, 2), webSnapshotMode())
-    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    await providers.getByRole('button', { name: '取消', exact: true }).click()
+    await openProviderList(providers)
+    await openSettings(page, 'zh')
   }
 })

@@ -1,7 +1,7 @@
 /**
- * Models section stylesheet contract, asserted against the CSS text on disk.
+ * Providers page stylesheet contract, asserted against the CSS text on disk.
  *
- * The section paints in both themes, and a `--dsw-*` name the theme does not
+ * The page paints in both themes, and a `--dsw-*` name the theme does not
  * declare fails silently: the browser takes the `var()` fallback, so the sheet
  * still renders and only the dark theme looks wrong. Checking the names against
  * the sheet that declares them is what turns that into a test failure.
@@ -28,11 +28,11 @@ function block(selector: string): string {
   return match[1] ?? ''
 }
 
-describe('ModelsSection theme styles', () => {
+describe('providers page theme styles', () => {
   it('names only theme variables the token sheet defines', () => {
     // A `--dsw-*` name the sheet never declares is not a near miss: it silently
     // resolves to whatever literal sits in its fallback slot, which is how this
-    // section stayed light under the dark theme before. Undeclared names have
+    // page stayed light under the dark theme before. Undeclared names have
     // no fallback at all and inherit, so both spellings must fail here.
     // Every theme-variable prefix the sheets actually use, not just `--dsw-`:
     // a `--dsh-` name reads as a plausible sibling and would otherwise slip

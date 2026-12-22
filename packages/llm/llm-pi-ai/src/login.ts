@@ -46,7 +46,7 @@ function loginMethods(ctx: Context, provider: Provider): AuthorizationMethod[] {
  *
  * A stored credential is not a route: this adapter mounts dormant and registers
  * only what the settings section declares, so a sign-in that stopped at the
- * credential would leave the human looking at a Models page that gained
+ * credential would leave the human looking at a Providers page that gained
  * nothing and a picker with no new model. The empty profile is the whole
  * declaration a signed-in catalog route needs — endpoint, protocol, and models
  * come from the installed catalog, and the credential comes from the record the
@@ -72,7 +72,7 @@ async function declareRoute(ctx: Context, ns: string | undefined, provider: stri
     await settings.mutate(ns, [{ op: 'set', path: ['providers', provider], value: {} }], descriptor.revision)
   } catch (error: unknown) {
     ctx.logger.warn(
-      'llm-pi-ai: signed in to "%s" but could not declare its route; add it on the Models page to use its models',
+      'llm-pi-ai: signed in to "%s" but could not declare its route; add it on the Providers page to use its models',
       provider)
     ctx.logger.warn(error)
   }

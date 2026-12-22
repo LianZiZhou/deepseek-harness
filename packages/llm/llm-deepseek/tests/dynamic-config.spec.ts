@@ -182,7 +182,7 @@ describe('request-level dynamic configuration', () => {
     const { ctx } = await boot(dir, { baseURL: 'http://127.0.0.1:1' })
     const secret = 'sk-\u{1F600}supersecret'
 
-    // The real credentials seam (the path the web Models page writes through),
+    // The real credentials seam (the path the web Providers page writes through),
     // not a hand-built stub: this package's own dynamic-config harness already
     // boots one, and round-tripping the value through its actual store/read
     // path is stronger evidence than a canned in-memory return would be.

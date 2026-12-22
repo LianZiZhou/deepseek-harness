@@ -176,7 +176,7 @@ describe.each(OPERATIONS)('%s in a conversation on the DeepSeek account route', 
       code: 'WEB_PROVIDER_CREDENTIAL_MISSING',
       message: `DeepSeek ${subject} API uses the DeepSeek account sign-in of this conversation, then the DeepSeek API key,`
         + ' and neither is available: no signed-in DeepSeek account is available, and no key is configured for'
-        + ' "DEEPSEEK_API_KEY". Guide the user to sign in to DeepSeek, or to add the DeepSeek API key on the Models page or'
+        + ' "DEEPSEEK_API_KEY". Guide the user to sign in to DeepSeek, or to add the DeepSeek API key on the Providers page or'
         + ' export "DEEPSEEK_API_KEY" in the launching environment.',
     })
     expect(sent()).toEqual([])
@@ -204,7 +204,7 @@ describe.each(OPERATIONS)('%s in a conversation on the DeepSeek account route', 
       message: `DeepSeek ${subject} API sends the DeepSeek account sign-in to the origin of the DeepSeek account model`
         + ' provider, and that provider\'s settings do not resolve: llm-deepseek: only reasoningEffort "off" can be configured'
         + ` when thinking is disabled. ${subject} did not send the request. Guide the user to correct that provider's settings`
-        + ' on the Models page or in the deployment configuration, or to set'
+        + ' on the Providers page or in the deployment configuration, or to set'
         + ` web-deepseek-api.${operation}BaseURL and web-deepseek-api.${operation}ApiKeyEnv so ${subject} uses its own endpoint.`,
     })
     expect(sent()).toEqual([])
@@ -264,7 +264,7 @@ describe.each(OPERATIONS)('%s in any other conversation', (operation) => {
     await expect(operate(ctx, operation, 'deepseek-official')).rejects.toMatchObject({
       code: 'WEB_PROVIDER_CREDENTIAL_MISSING',
       message: `DeepSeek ${subject} API uses the DeepSeek API key, as this conversation's model provider does, and no key is`
-        + ' configured for "DEEPSEEK_API_KEY". Guide the user to add the DeepSeek API key on the Models page or export'
+        + ' configured for "DEEPSEEK_API_KEY". Guide the user to add the DeepSeek API key on the Providers page or export'
         + ' "DEEPSEEK_API_KEY" in the launching environment, or to sign in to DeepSeek and set'
         + ` web-deepseek-api.${operation}Billing to "account" on the Web search and fetch settings page.`,
     })
@@ -323,7 +323,7 @@ describe.each(OPERATIONS)('%s in any other conversation', (operation) => {
         code: 'WEB_PROVIDER_CREDENTIAL_MISSING',
         message: `DeepSeek ${subject} API uses the DeepSeek API key, then the DeepSeek account sign-in, and neither is available:`
           + ' no key is configured for "DEEPSEEK_API_KEY", and no signed-in DeepSeek account is available. Guide the user to'
-          + ' add the DeepSeek API key on the Models page or export "DEEPSEEK_API_KEY" in the launching environment, or to'
+          + ' add the DeepSeek API key on the Providers page or export "DEEPSEEK_API_KEY" in the launching environment, or to'
           + ' sign in to DeepSeek.',
       })
       expect(sent()).toEqual([])
@@ -345,7 +345,7 @@ describe.each(OPERATIONS)('%s in any other conversation', (operation) => {
       message: `DeepSeek ${subject} API sends the DeepSeek account sign-in to the origin of the DeepSeek account model`
         + ' provider, and that provider\'s settings do not resolve: llm-deepseek: only reasoningEffort "off" can be configured'
         + ` when thinking is disabled. ${subject} did not send the request. Guide the user to correct that provider's settings`
-        + ' on the Models page or in the deployment configuration, or to set'
+        + ' on the Providers page or in the deployment configuration, or to set'
         + ` web-deepseek-api.${operation}BaseURL and web-deepseek-api.${operation}ApiKeyEnv so ${subject} uses its own endpoint.`,
     })
     expect(withoutKey.sent()).toEqual([])
@@ -412,7 +412,7 @@ describe.each(OPERATIONS)('%s in any other conversation', (operation) => {
         code: 'WEB_PROVIDER_MISCONFIGURED',
         message: `DeepSeek ${subject} API sends that provider's API key to the origin of the DeepSeek API-key model provider,`
           + ` and that provider's settings do not resolve: ${reason}. ${subject} did not send the request. Guide the user to`
-          + ' correct that provider\'s settings on the Models page or in the deployment configuration, or to set'
+          + ' correct that provider\'s settings on the Providers page or in the deployment configuration, or to set'
           + ` web-deepseek-api.${operation}BaseURL and web-deepseek-api.${operation}ApiKeyEnv so ${subject} uses its own endpoint.`,
       })
     }
@@ -450,7 +450,7 @@ describe.each(OPERATIONS)('%s in any other conversation', (operation) => {
       message: 'DeepSeek API error (HTTP 404)\n\n'
         + `The web request used endpoint "${ROUTE}/${operation}". ${subject} derives this endpoint from the base URL of the`
         + ' DeepSeek model provider whose credential it uses. If that endpoint is not intended, guide the user to check that'
-        + ` provider's base URL on the Models page, or to set web-deepseek-api.${operation}BaseURL to a trusted DeepSeek`
+        + ` provider's base URL on the Providers page, or to set web-deepseek-api.${operation}BaseURL to a trusted DeepSeek`
         + ` endpoint and web-deepseek-api.${operation}ApiKeyEnv to the credential reference of its API key. Only the user`
         + ' should choose or change the endpoint.',
     })
@@ -582,7 +582,7 @@ describe.each(OPERATIONS)('%s billed to the DeepSeek API key', (operation) => {
       await expect(operate(ctx, operation, route)).rejects.toMatchObject({
         code: 'WEB_PROVIDER_CREDENTIAL_MISSING',
         message: `DeepSeek ${subject} API bills only the DeepSeek API key, and no key is configured for "DEEPSEEK_API_KEY".`
-          + ' Guide the user to add the DeepSeek API key on the Models page or export "DEEPSEEK_API_KEY" in the launching'
+          + ' Guide the user to add the DeepSeek API key on the Providers page or export "DEEPSEEK_API_KEY" in the launching'
           + ` environment, or to set web-deepseek-api.${operation}Billing to "account" or "auto" on the Web search and fetch`
           + ' settings page.',
       })

@@ -1,95 +1,57 @@
-- dialog "设置":
-  - text: 设置
-  - navigation:
-    - button "通用设置"
-    - button "模型"
-    - button "Agent 预设"
-    - button "上下文注入"
-    - button "远程连接"
-  - button "打开配置文件"
-  - button "关闭"
-  - heading "模型" [level=2]
-  - paragraph: 填入各供应商的 API 密钥即可使用其模型。
-  - list:
-    - listitem:
-      - text: DeepSeek API deepseek-official
-      - img "API 密钥已配置"
-      - text: API 密钥
-      - button "认证说明": "?"
-      - text: dsh_onboa•••••••••••••••••••••••••••••••test
-      - button "更换 API 密钥"
-      - button "清除 API 密钥"
-      - region "模型":
-        - button "模型" [expanded]
-        - textbox "模型 ID 1":
-          - /placeholder: 模型 ID
-          - text: deepseek-flash
-        - textbox "显示名称 1":
-          - /placeholder: 显示名称
-          - text: DeepSeek-V4.1-Flash
-        - button "模型选项 1" [expanded]
-        - button "删除模型 1"
-        - text: 上下文窗口
-        - textbox "上下文窗口 1":
-          - /placeholder: 1M
-          - text: "1048576"
-        - text: 最大输出 token 数
-        - textbox "最大输出 token 数 1":
-          - /placeholder: 256K
-        - group "输入类型 1":
-          - text: 输入类型
-          - checkbox "文本" [checked]
-          - text: 文本
-          - checkbox "图片" [checked]
-          - text: 图片
-        - text: deepseek-v4-pro DeepSeek-V4-Pro
-        - button "模型选项 2"
-        - button "删除模型 2"
-        - button "添加模型"
-      - region "高级设置":
-        - button "高级设置"
-      - button "取消"
-      - button "保存"
-  - button "添加模型供应商"
-  - region "登录":
-    - heading "登录" [level=3]
-    - paragraph: 以下供应商通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。
-    - list:
-      - listitem:
-        - text: DeepSeek deepseek-account-platform/default
-        - button "DeepSeek"
-      - listitem:
-        - text: Anthropic llm-pi-ai/anthropic
-        - button "Anthropic (Claude Pro/Max)"
-        - button "Anthropic API key"
-      - listitem:
-        - text: GitHub Copilot llm-pi-ai/github-copilot
-        - button "GitHub Copilot"
-        - button "GitHub Copilot token"
-      - listitem:
-        - text: Kimi For Coding llm-pi-ai/kimi-coding
-        - button "Sign in with Kimi Code"
-        - button "Kimi API key"
-      - listitem:
-        - text: Meta llm-pi-ai/meta
-        - button "Sign in with Meta"
-        - button "Meta Model API key"
-      - listitem:
-        - text: OpenAI Codex llm-pi-ai/openai-codex
-        - button "OpenAI (ChatGPT Plus/Pro)"
-      - listitem:
-        - text: OpenRouter llm-pi-ai/openrouter
-        - button "Sign in with OpenRouter"
-        - button "OpenRouter API key"
-      - listitem:
-        - text: Radius llm-pi-ai/radius
-        - button "Radius"
-        - button "Radius API key"
-      - listitem:
-        - text: xAI llm-pi-ai/xai
-        - button "Sign in with SuperGrok or X Premium"
-        - button "xAI API key"
-      - listitem:
-        - text: Z.AI llm-pi-ai/zai
-        - button "Sign in with Z.AI (GLM Coding Plan)"
-        - button "Z.AI API key"
+- region "供应商":
+  - button "供应商"
+  - heading "DeepSeek API" [level=1]:
+    - button "DeepSeek API"
+  - paragraph: deepseek-official
+  - button "更多操作"
+  - region "连接":
+    - heading "连接" [level=3]
+    - button "测试连接"
+    - text: API 密钥
+    - button "认证说明": "?"
+    - text: dsh_onboa•••••••••••••••••••••••••••••••test
+    - button "更换 API 密钥"
+    - button "清除 API 密钥"
+    - button "添加密钥"
+    - text: API 地址
+    - textbox "API 地址":
+      - /placeholder: https://api.deepseek.com/anthropic（默认使用环境 DEEPSEEK_BASE_URL）
+    - text: 请填写兼容 Anthropic Messages 协议的 API 地址。 代理
+    - radiogroup "代理":
+      - radio "默认" [checked]
+      - radio "直连"
+      - radio "自定义"
+  - region "提示词缓存":
+    - heading "提示词缓存" [level=3]
+    - paragraph: 供应商会自动缓存重复的上下文，没有可调的有效期。
+  - region "模型":
+    - button "模型" [expanded]
+    - textbox "模型 ID 1":
+      - /placeholder: 模型 ID
+      - text: deepseek-flash
+    - textbox "显示名称 1":
+      - /placeholder: 显示名称
+      - text: DeepSeek-V4.1-Flash
+    - button "模型选项 1" [expanded]
+    - button "删除模型 1"
+    - text: 上下文窗口
+    - textbox "上下文窗口 1":
+      - /placeholder: 1M
+      - text: "1048576"
+    - text: 最大输出 token 数
+    - textbox "最大输出 token 数 1":
+      - /placeholder: 256K
+    - group "输入类型 1":
+      - text: 输入类型
+      - checkbox "文本" [checked]
+      - text: 文本
+      - checkbox "图片" [checked]
+      - text: 图片
+    - text: deepseek-v4-pro DeepSeek-V4-Pro
+    - button "模型选项 2"
+    - button "删除模型 2"
+    - button "添加模型"
+  - region "请求选项":
+    - heading "请求选项" [level=3]
+    - region "重试策略":
+      - button "重试策略"

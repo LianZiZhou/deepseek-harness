@@ -105,13 +105,6 @@ export interface ModelListEditorProps {
   t: (key: keyof typeof en) => string
   /** Disable every control (read-only deployment or a pending write). */
   disabled: boolean
-  /**
-   * Called once per change with whether an endpoint interrogation is in
-   * flight. The owning card folds it into its own busy state so the surface
-   * around the card — a mode switch, say — can refuse to move while the
-   * answer, and the picker it opens, is still bound for this list.
-   */
-  onBusyChange: (busy: boolean) => void
 }
 
 /**
@@ -226,10 +219,9 @@ function ModelRowItem({
  * @returns the model-list editor.
  */
 export function ModelListEditor(props: ModelListEditorProps): ReactNode {
-  const { models, onChange, probe, operations, t, disabled, onBusyChange } = props
+  const { models, onChange, probe, operations, t, disabled } = props
   const { catalogProvider } = props
   const [busy, setBusy] = useState(false)
-  useEffect(() => { onBusyChange(busy) }, [busy, onBusyChange])
   const [failure, setFailure] = useState<string | undefined>(undefined)
   const [inheritedCatalog, setInheritedCatalog] = useState<{
     provider: string

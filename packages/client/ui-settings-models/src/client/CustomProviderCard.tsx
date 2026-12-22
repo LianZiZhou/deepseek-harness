@@ -114,11 +114,6 @@ export interface CustomProviderCardProps {
   onCreated?: (route: string) => void
   /** Called once per change with whether the card holds typed values. */
   onDirtyChange?: (dirty: boolean) => void
-  /**
-   * Called once per change with whether the create or the list's endpoint
-   * interrogation is in flight, so the owner can hold its surface still.
-   */
-  onBusyChange?: (busy: boolean) => void
 }
 
 /**
@@ -127,7 +122,7 @@ export interface CustomProviderCardProps {
  * @returns the creation card.
  */
 export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
-  const { taken, protocols, reasoningLevels, operations, t, onBusyChange, onClose, onDirtyChange } = props
+  const { taken, protocols, reasoningLevels, operations, t, onClose, onDirtyChange } = props
   // The write is checked against the revision on which this draft was opened.
   const [openedAt] = useState(() => props.revision)
   const [typedRoute, setRoute] = useState('')
@@ -140,8 +135,6 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const [moreOpen, setMoreOpen] = useState(false)
   const [models, setModels] = useState<readonly ModelDraft[]>([])
   const [busy, setBusy] = useState(false)
-  const [listBusy, setListBusy] = useState(false)
-  useEffect(() => { onBusyChange?.(busy || listBusy) }, [busy, listBusy, onBusyChange])
   const keys = keysOf(keyDraft)
   const suggested = suggestRoute(displayName, baseURL, taken)
   const dirty = [typedRoute, displayName, baseURL, keyDraft.typed].some(value => value.length > 0) || keys.length > 0 || models.length > 0
@@ -396,7 +389,6 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         operations={operations}
         t={t}
         disabled={profileDisabled}
-        onBusyChange={setListBusy}
       />
       <FoldSection title={t('customMore')} open={moreOpen} onToggle={setMoreOpen}>
         <div className={styles['field']}>

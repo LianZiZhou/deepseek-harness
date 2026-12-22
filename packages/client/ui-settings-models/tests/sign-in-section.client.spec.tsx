@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The Models page's sign-in rows: the whole conversation, rendered. */
+/** The providers page's sign-in rows: the whole conversation, rendered. */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
@@ -22,6 +22,9 @@ const FLOW: AuthorizationEntryView = {
 }
 
 const t = (key: keyof typeof en): string => en[key]
+
+/** No provider page shows any of these flows. */
+const nowhere = (): boolean => false
 
 /** A remote whose `begin` stays open until the test settles it. */
 function remote(flows: AuthorizationEntryView[] = [FLOW]): SignInRemote & {
@@ -53,7 +56,7 @@ function prompt(id: string, extra: Partial<AuthorizationPromptEvent> = {}): Auth
 async function mount(api: ReturnType<typeof remote>): Promise<SignInStore> {
   const store = new SignInStore(api)
   await act(async () => { await store.load() })
-  render(<SignInSection controller={store} t={t} />)
+  render(<SignInSection controller={store} t={t} shownElsewhere={nowhere} />)
   return store
 }
 
@@ -63,11 +66,18 @@ describe('the sign-in rows', () => {
   it('renders nothing when this composition offers no sign-in', async () => {
     const store = new SignInStore(remote([]))
     await act(async () => { await store.load() })
-    const { container } = render(<SignInSection controller={store} t={t} />)
+    const { container } = render(<SignInSection controller={store} t={t} shownElsewhere={nowhere} />)
     expect(container.firstChild).toBeNull()
   })
 
-  it('leaves out a flow whose only method is the key field shown above', async () => {
+  it('leaves out a flow that a provider\'s own page shows', async () => {
+    const store = new SignInStore(remote())
+    await act(async () => { await store.load() })
+    const { container } = render(<SignInSection controller={store} t={t} shownElsewhere={key => key === KEY} />)
+    expect(container.firstChild).toBeNull()
+  })
+
+  it('leaves out a flow whose only method is the key field of the provider\'s page', async () => {
     const keyOnly: AuthorizationEntryView = {
       key: 'llm-pi-ai/groq',
       label: 'Groq',
@@ -77,7 +87,7 @@ describe('the sign-in rows', () => {
     }
     const store = new SignInStore(remote([keyOnly]))
     await act(async () => { await store.load() })
-    const { container } = render(<SignInSection controller={store} t={t} />)
+    const { container } = render(<SignInSection controller={store} t={t} shownElsewhere={nowhere} />)
     expect(container.firstChild).toBeNull()
   })
 
@@ -88,7 +98,7 @@ describe('the sign-in rows', () => {
     }) as never as SignInRemote
     const store = new SignInStore(failing)
     await act(async () => { await store.load() })
-    render(<SignInSection controller={store} t={t} />)
+    render(<SignInSection controller={store} t={t} shownElsewhere={nowhere} />)
     expect(screen.getByText(`${en.signInLoadFailed}: no seam`)).toBeTruthy()
   })
 
@@ -96,7 +106,7 @@ describe('the sign-in rows', () => {
     const api = remote()
     await mount(api)
     expect(screen.getByText(en.signInTitle)).toBeTruthy()
-    expect(screen.getByText(KEY)).toBeTruthy()
+    expect(screen.getByText('Z.AI').title).toBe(KEY)
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Z.AI' }))
     expect(api.begin).toHaveBeenCalledWith(KEY, 'oauth')
   })
@@ -205,7 +215,7 @@ describe('the sign-in rows', () => {
     const other = new SignInStore(cancelled)
     await act(async () => { await other.load() })
     cleanup()
-    render(<SignInSection controller={other} t={t} />)
+    render(<SignInSection controller={other} t={t} shownElsewhere={nowhere} />)
     act(() => { other.begin(KEY, 'oauth').catch(() => {}) })
     await act(async () => { cancelled.settle('cancelled') })
     expect(screen.getByText('The Z.AI sign-in was cancelled.')).toBeTruthy()

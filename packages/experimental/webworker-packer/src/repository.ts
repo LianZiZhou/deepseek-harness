@@ -42,13 +42,13 @@ const PREVIEW_MOCK_ROW = {
   name: '@deepseek-ai/dsh-llm-mock',
   config: {
     // The first line doubles as the generated Session title, which this route also answers.
-    reply: 'Mock model reply\n\nThis Preview starts on a mock model that needs no API key. To chat with a real model, add an API key in Settings → Models, then select its model.',
+    reply: 'Mock model reply\n\nThis Preview starts on a mock model that needs no API key. To chat with a real model, add an API key on the Providers page, then select its model.',
   },
 }
 
 /**
  * Config fields the preview's profile patch sets over composed rows, by row id: new Agents start on the mock route,
- * and the first-run credential prompt stays closed while Models settings remain available.
+ * and the first-run credential prompt stays closed while the Providers page remains available.
  */
 const PREVIEW_ENTRY_CONFIG: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   'agent-default-model': { provider: 'mock', model: 'mock' },

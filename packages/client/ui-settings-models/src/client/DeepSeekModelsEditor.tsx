@@ -77,7 +77,7 @@ function capacityPlaceholder(
 export interface DeepSeekModelsValidationFailure {
   /** Zero-based model position. */
   index: number
-  /** Message key owned by the Models settings section. */
+  /** Message key owned by the providers page. */
   key: 'modelIdRequired' | 'modelIdDuplicate' | 'modelNameInvalid' | 'modelContextInvalid'
   | 'modelMaxTokensInvalid'
 }

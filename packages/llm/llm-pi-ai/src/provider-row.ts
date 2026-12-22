@@ -29,6 +29,6 @@ export function apply(ctx: Context, config: ProviderRowConfig): void {
   }, { prepend: true })
   const registration = ctx.piAiProviders.register(config.provider, rowProfile(config))
   ctx.on('loader/volatile-update', () => { registration.replace(rowProfile(config)) })
-  // The Models page shows this row's route, so settings generates no page of its own for the row.
+  // The Providers page shows this row's route, so settings generates no page of its own for the row.
   ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
 }

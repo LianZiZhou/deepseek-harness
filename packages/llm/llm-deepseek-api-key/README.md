@@ -43,7 +43,7 @@ The first access waits for the listing up to `modelsTimeoutMs`. After first use,
 
 Listed models are offered, merged with this build's entries, and refused before network I/O with `CLIENT_UPGRADE_REQUIRED` or `MODEL_UNSUPPORTED` by the [account route's rules](../llm-deepseek-account/README.md#use-this-package); model ids the listing does not name pass through unchanged.
 
-A `models` list that differs from the built-in catalog replaces the catalog and stops listing requests; the Models page stores an edited catalog there. Removing that list, as **Restore defaults** on the Models page does, returns the route to the listing, and the next access loads the listing again even when the cached one is still fresh. A list identical to the built-in catalog counts as uncustomized.
+A `models` list that differs from the built-in catalog replaces the catalog and stops listing requests; the Providers page stores an edited catalog there. Removing that list, as **Restore defaults** on the Providers page does, returns the route to the listing, and the next access loads the listing again even when the cached one is still fresh. A list identical to the built-in catalog counts as uncustomized.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -86,7 +86,7 @@ Credentials and catalog availability do not enter model input; the protocol tran
 <a id="known-limitations-and-deferred-work"></a>
 
 - A configured catalog is configuration metadata, not remote validation that a model is accepted; actual calls can still fail.
-- The Models page shows the built-in catalog while the route follows the listing, so a model only the listing offers appears only in model selectors. Editing that catalog on the page stores the rows the page shows, which drops such a model until **Restore defaults**.
+- The Providers page shows the built-in catalog while the route follows the listing, so a model only the listing offers appears only in model selectors. Editing that catalog on the page stores the rows the page shows, which drops such a model until **Restore defaults**.
 - A customized catalog does not receive models the listing adds later.
 - Customization is judged against the running version's built-in catalog, so a saved `models` list equal to an earlier version's built-in catalog counts as customized once the built-in catalog changes and stops following the listing until **Restore defaults**.
 - The listing cache lives in memory; a start without network serves the built-in catalog until a listing loads.

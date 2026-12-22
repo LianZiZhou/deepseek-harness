@@ -1,0 +1,100 @@
+- region "供应商":
+  - button "供应商"
+  - heading "添加供应商" [level=1]
+  - searchbox "搜索供应商"
+  - region "自定义":
+    - heading "自定义" [level=2]
+    - button "自定义接口 任何兼容 OpenAI、Anthropic 或 Gemini 协议的地址。"
+  - region "官方接口":
+    - heading "官方接口" [level=2]
+    - list:
+      - listitem:
+        - button "Ant Ling api.ant-ling.com"
+      - listitem:
+        - button "Anthropic api.anthropic.com"
+      - listitem:
+        - button "DeepSeek api.deepseek.com"
+      - listitem:
+        - button "Google generativelanguage.googleapis.com"
+      - listitem:
+        - button "Meta api.meta.ai"
+      - listitem:
+        - button "MiniMax api.minimax.io"
+      - listitem:
+        - button "MiniMax CN api.minimaxi.com"
+      - listitem:
+        - button "Mistral api.mistral.ai"
+      - listitem:
+        - button "Moonshot AI api.moonshot.ai"
+      - listitem:
+        - button "Moonshot AI CN api.moonshot.cn"
+      - listitem:
+        - button "OpenAI api.openai.com"
+      - listitem:
+        - button "xAI api.x.ai"
+      - listitem:
+        - button "Xiaomi api.xiaomimimo.com"
+  - region "订阅与编程套餐":
+    - heading "订阅与编程套餐" [level=2]
+    - list:
+      - listitem:
+        - button "GitHub Copilot api.individual.githubcopilot.com"
+      - listitem:
+        - button "Kimi For Coding api.kimi.com"
+      - listitem:
+        - button "OpenAI Codex chatgpt.com"
+      - listitem:
+        - button "OpenCode Go opencode-go"
+      - listitem:
+        - button "Qwen Token Plan Individual token-plan.maas.qwencloudapi.com"
+      - listitem:
+        - button "Qwen Token Plan Individual CN token-plan.maas.qianwenaiapi.com"
+      - listitem:
+        - button "Qwen Token Plan Team token-plan.maas.qwencloudapi.com"
+      - listitem:
+        - button "Qwen Token Plan Team CN token-plan.maas.qianwenaiapi.com"
+      - listitem:
+        - button "Xiaomi Token Plan AMS token-plan-ams.xiaomimimo.com"
+      - listitem:
+        - button "Xiaomi Token Plan CN token-plan-cn.xiaomimimo.com"
+      - listitem:
+        - button "Xiaomi Token Plan SGP token-plan-sgp.xiaomimimo.com"
+      - listitem:
+        - button "Z.AI api.z.ai"
+      - listitem:
+        - button "Z.AI Coding CN open.bigmodel.cn"
+  - region "聚合与云平台":
+    - heading "聚合与云平台" [level=2]
+    - list:
+      - listitem:
+        - button "Amazon Bedrock amazon-bedrock"
+      - listitem:
+        - button "Azure azure"
+      - listitem:
+        - button "Baseten inference.baseten.co"
+      - listitem:
+        - button "Cerebras api.cerebras.ai"
+      - listitem:
+        - button "Cloudflare AI Gateway cloudflare-ai-gateway"
+      - listitem:
+        - button "Cloudflare Workers AI cloudflare-workers-ai"
+      - listitem:
+        - button "Fireworks api.fireworks.ai"
+      - listitem:
+        - button "Google Vertex AI google-vertex"
+      - listitem:
+        - button "Groq api.groq.com"
+      - listitem:
+        - button "Hugging Face router.huggingface.co"
+      - listitem:
+        - button "NVIDIA integrate.api.nvidia.com"
+      - listitem:
+        - button "OpenCode Zen opencode"
+      - listitem:
+        - button "OpenRouter openrouter.ai"
+      - listitem:
+        - button "Radius radius.pi.dev"
+      - listitem:
+        - button "Together api.together.ai"
+      - listitem:
+        - button "Vercel AI Gateway ai-gateway.vercel.sh"

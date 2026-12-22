@@ -8,7 +8,7 @@ export const INSTALL_PATH_EXAMPLE = '/Users/name/my-plugin'
 /** Simplified Chinese dictionary and key source of truth. */
 export const zh = {
   translateOverview: '翻译概述',
-  translationNoModels: '没有可用的模型。请检查模型设置后重试。',
+  translationNoModels: '没有可用的模型。请检查供应商后重试',
   translationTitle: '翻译概述：{name}',
   translationDisclosure: '将概述全文和补充说明发给所选模型，译文直接显示在概述中。翻译对话保存在未分组列表。',
   translationOriginal: '原文',
@@ -364,7 +364,7 @@ export type PluginManagerLocaleKey = keyof typeof zh
 /** English dictionary checked against the Chinese key set. */
 export const en = {
   translateOverview: 'Translate overview',
-  translationNoModels: 'No models available. Check model settings and try again.',
+  translationNoModels: 'No models available. Check the Providers page and try again.',
   translationTitle: 'Translate overview: {name}',
   translationDisclosure: 'Send the full overview and any additional instructions to the selected model. The translation appears in the overview, and its chat is kept in the ungrouped list.',
   translationOriginal: 'Original',
@@ -717,7 +717,7 @@ export const en = {
 /** Japanese copy, checked against the English keys. */
 export const ja = {
   translateOverview: '概要を翻訳',
-  translationNoModels: '利用できるモデルがありません。モデル設定を確認してください。',
+  translationNoModels: '利用できるモデルがありません。「プロバイダー」ページを確認してください。',
   translationTitle: '概要を翻訳：{name}',
   translationDisclosure: '概要の全文と追加の指示を選択したモデルに送信します。訳文は概要に表示され、チャットはグループなしの一覧に残ります。',
   translationOriginal: '原文',
@@ -1070,7 +1070,7 @@ export const ja = {
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
   translateOverview: 'Traducir resumen',
-  translationNoModels: 'No hay modelos disponibles. Revisa la configuración.',
+  translationNoModels: 'No hay modelos disponibles. Revisa la página Proveedores.',
   translationTitle: 'Traducir resumen: {name}',
   translationDisclosure: 'Se enviarán el resumen completo y las instrucciones al modelo elegido. La traducción aparecerá en el resumen y su chat quedará en la lista sin grupo.',
   translationOriginal: 'Original',
@@ -1423,7 +1423,7 @@ export const es = {
 /** French dictionary, checked against the English keys. */
 export const fr = {
   translateOverview: 'Traduire la présentation',
-  translationNoModels: 'Aucun modèle disponible. Vérifiez les paramètres des modèles.',
+  translationNoModels: 'Aucun modèle disponible. Vérifiez la page Fournisseurs.',
   translationTitle: 'Traduire la présentation : {name}',
   translationDisclosure: 'La présentation complète et les consignes seront envoyées au modèle choisi. La traduction s’affiche dans la présentation et sa discussion reste dans la liste sans groupe.',
   translationOriginal: 'Original',
@@ -1776,7 +1776,7 @@ export const fr = {
 /** German dictionary, checked against the English keys. */
 export const de = {
   translateOverview: 'Übersicht übersetzen',
-  translationNoModels: 'Keine Modelle verfügbar. Modelleinstellungen prüfen.',
+  translationNoModels: 'Keine Modelle verfügbar. Prüfen Sie die Seite Anbieter.',
   translationTitle: 'Übersicht übersetzen: {name}',
   translationDisclosure: 'Die gesamte Übersicht und zusätzliche Anweisungen werden an das gewählte Modell gesendet. Die Übersetzung erscheint in der Übersicht, ihr Chat bleibt in der Liste ohne Gruppe.',
   translationOriginal: 'Original',
@@ -2129,7 +2129,7 @@ export const de = {
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   translateOverview: 'Перевести обзор',
-  translationNoModels: 'Нет доступных моделей. Проверьте настройки.',
+  translationNoModels: 'Нет доступных моделей. Проверьте страницу «Провайдеры».',
   translationTitle: 'Перевести обзор: {name}',
   translationDisclosure: 'Весь обзор и инструкции будут отправлены выбранной модели. Перевод появится в обзоре, а его чат останется в списке без группы.',
   translationOriginal: 'Оригинал',
@@ -2482,7 +2482,7 @@ export const ru = {
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
   translateOverview: 'Traduzir visão geral',
-  translationNoModels: 'Nenhum modelo disponível. Verifique os ajustes do modelo.',
+  translationNoModels: 'Nenhum modelo disponível. Verifique a página Provedores.',
   translationTitle: 'Traduzir visão geral: {name}',
   translationDisclosure: 'A visão geral completa e as instruções serão enviadas ao modelo escolhido. A tradução aparece na visão geral e a conversa fica na lista sem grupo.',
   translationOriginal: 'Original',

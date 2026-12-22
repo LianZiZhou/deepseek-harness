@@ -163,7 +163,7 @@ describe('WebSearchCard billing', () => {
   it('explains API-key billing', () => {
     renderPage({ ...shipped(), searchBilling: { value: 'api-key', overridden: true, advancedOverride: [] } })
     expect(billingMenu(en.searchSection).textContent).toBe('DeepSeek API key')
-    expect(region(en.searchSection).getByText('Uses the API key from the Models page; set one first.', { exact: true }))
+    expect(region(en.searchSection).getByText('Uses the API key from the Providers page; set one first.', { exact: true }))
       .toBeTruthy()
   })
 
@@ -192,13 +192,13 @@ describe('WebSearchCard billing', () => {
     expect([zh.billingAutoHint, zh.billingAccountHint, zh.billingApiKeyHint, zh.billingAdvancedOverride]).toEqual([
       '跟随当前会话的 DeepSeek 账号或 API Key；会话用其他模型时，优先用 API Key，没有则用已登录账号。',
       '需要先登录 DeepSeek 账号。',
-      '使用「模型」页配置的 API Key，需要先配置。',
+      '使用「供应商」页配置的 API Key，需要先配置。',
       '已被 {fields} 覆盖',
     ])
     expect([en.billingAutoHint, en.billingAccountHint, en.billingApiKeyHint, en.billingAdvancedOverride]).toEqual([
       "Follows the conversation's DeepSeek account or API key; with other models, uses the API key first, then the signed-in account.",
       'Requires signing in to DeepSeek.',
-      'Uses the API key from the Models page; set one first.',
+      'Uses the API key from the Providers page; set one first.',
       'Overridden by {fields}',
     ])
   })
