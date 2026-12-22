@@ -3,7 +3,7 @@
 
 .frame {
   /* The theme's chart colors, in their order there; the gray third keeps three series calm. */
-  --answer-ui-series-0: var(--dsw-static-deepseek-500);
+  --answer-ui-series-0: var(--dsw-alias-state-business-primary);
   --answer-ui-series-1: var(--dsw-alias-chart-tools);
   --answer-ui-series-2: var(--dsw-alias-label-tertiary);
   --answer-ui-series-3: var(--dsw-alias-state-warn-primary);
@@ -17,6 +17,9 @@
 }
 
 .surface {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
@@ -354,7 +357,7 @@
 }
 
 .slider {
-  --answer-ui-track: linear-gradient(var(--dsw-static-deepseek-500) 0 0) 0 / var(--answer-ui-fill) 100% no-repeat var(--dsw-alias-border-l2);
+  --answer-ui-track: linear-gradient(var(--dsw-alias-state-business-primary) 0 0) 0 / var(--answer-ui-fill) 100% no-repeat var(--dsw-alias-border-l2);
 
   width: 100%;
   height: 20px;
@@ -387,7 +390,7 @@
   border: 0;
   border-radius: 50%;
   corner-shape: round;
-  background: var(--dsw-static-neutral-00);
+  background: var(--dsw-alias-switch-thumb);
   box-shadow: 0 0 0 0.5px var(--dsw-alias-border-l4), 0 1px 3px rgb(0 0 0 / 16%);
 }
 
@@ -397,7 +400,7 @@
   border: 0;
   border-radius: 50%;
   corner-shape: round;
-  background: var(--dsw-static-neutral-00);
+  background: var(--dsw-alias-switch-thumb);
   box-shadow: 0 0 0 0.5px var(--dsw-alias-border-l4), 0 1px 3px rgb(0 0 0 / 16%);
 }
 
@@ -530,7 +533,7 @@
   height: 4px;
   border-radius: 999px;
   corner-shape: round;
-  background: linear-gradient(var(--dsw-static-deepseek-500) 0 0) 0 / var(--answer-ui-fill) 100% no-repeat var(--dsw-alias-border-l2);
+  background: linear-gradient(var(--dsw-alias-state-business-primary) 0 0) 0 / var(--answer-ui-fill) 100% no-repeat var(--dsw-alias-border-l2);
 }
 
 .tableScroll {
