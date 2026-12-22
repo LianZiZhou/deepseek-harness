@@ -104,6 +104,11 @@ function row(seq: number): HTMLElement {
   return item
 }
 
+/** The menu field that names the call an inserted tool result answers. */
+function answeredCall(): HTMLElement {
+  return within(row(2)).getByText(t('insert.answers')).parentElement!.querySelector('button')!
+}
+
 async function confirm(): Promise<void> {
   fireEvent.click(await screen.findByRole('checkbox', { name: t('confirm.acknowledge') }))
   const dialog = screen.getByRole('dialog')
@@ -504,7 +509,12 @@ describe('ContextView editing', () => {
 
     fireEvent.click(within(row(2)).getByRole('button', { name: t('insertAfter') }))
     fireEvent.click(screen.getByRole('menuitem', { name: t('insert.toolResult') }))
-    fireEvent.change(within(row(2)).getByRole('combobox'), { target: { value: 'call-1' } })
+    fireEvent.click(answeredCall())
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.click(answeredCall())
+    fireEvent.click(screen.getByRole('menuitem', { name: /call-1/ }))
+    expect(answeredCall().textContent).toContain('call-1')
     fireEvent.change(within(row(2)).getByRole('textbox', { name: t('block.text') }), { target: { value: 'again' } })
     fireEvent.click(within(row(2)).getByRole('button', { name: t('stage') }))
 
@@ -531,13 +541,22 @@ describe('ContextView editing', () => {
     fireEvent.click(within(row(6)).getByRole('button', { name: t('delete') }))
     fireEvent.click(within(row(2)).getByRole('button', { name: t('insertAfter') }))
     fireEvent.click(screen.getByRole('menuitem', { name: t('insert.toolResult') }))
-    expect(within(row(2)).getByRole('combobox')).toHaveProperty('value', 'call-1')
-    expect(within(row(2)).getByRole('option', { name: t('insert.openCall', { name: 'bash', id: 'call-1' }) })).toBeTruthy()
+    expect(answeredCall()).toBe(within(row(2)).getByRole('button', { name: new RegExp(`^${t('insert.answers')} `) }))
+    expect(answeredCall().textContent).toBe(t('insert.openCall', { name: 'bash', id: 'call-1' }))
     fireEvent.click(within(row(2)).getByRole('button', { name: t('cancel') }))
-    expect(within(row(2)).queryByRole('combobox')).toBeNull()
+    expect(within(row(2)).queryByText(t('insert.answers'))).toBeNull()
     insertUser(2, 'note')
     fireEvent.click(within(row(2)).getByRole('button', { name: t('insert.remove') }))
     expect(within(row(2)).queryByText('note')).toBeNull()
+  })
+
+  it('leaves the answered call open while the context has none', async () => {
+    const messages = CONTEXT.messages.filter(message => message.seq === 2)
+    await editing({ load: () => Promise.resolve({ ok: true, value: { ...CONTEXT, messages } }) })
+    fireEvent.click(within(row(2)).getByRole('button', { name: t('insertAfter') }))
+    fireEvent.click(screen.getByRole('menuitem', { name: t('insert.toolResult') }))
+    expect(answeredCall()).toHaveProperty('disabled', true)
+    expect(answeredCall().textContent).toBe(t('insert.pickCall'))
   })
 
   it('edits a call’s arguments and reorders the blocks of a message', async () => {

@@ -128,7 +128,7 @@ function TargetFrame({ flowKey, groupPart, children, useStore, actions, useSetti
         {movedStaged && <Tag tone="info">{t('tag.moved')}</Tag>}
         <span className={css.barActions}>
           {placeable && (
-            <>
+            <span className={css.actionGroup}>
               <button
                 type="button"
                 className={css.textAction}
@@ -145,40 +145,42 @@ function TargetFrame({ flowKey, groupPart, children, useStore, actions, useSetti
               >
                 {t('placeAfter')}
               </button>
-            </>
+            </span>
           )}
-          {!deleted && (
-            <IconAction label={t('edit')} value={undefined} onAction={edit}>
-              <IconEditOutlineRegular size={14} />
-            </IconAction>
-          )}
-          {movable && (
-            <MoveActions
-              canUp={shiftTarget(snapshot, draft, [moved.seq], -1) !== undefined}
-              canDown={shiftTarget(snapshot, draft, [moved.seq], 1) !== undefined}
-              onMove={move}
+          <span className={css.actionGroup}>
+            {!deleted && (
+              <IconAction label={t('edit')} value={undefined} onAction={edit}>
+                <IconEditOutlineRegular size={14} />
+              </IconAction>
+            )}
+            {movable && (
+              <MoveActions
+                canUp={shiftTarget(snapshot, draft, [moved.seq], -1) !== undefined}
+                canDown={shiftTarget(snapshot, draft, [moved.seq], 1) !== undefined}
+                onMove={move}
+                t={t}
+              />
+            )}
+            <InsertMenu
+              label={t('insertAfter')}
+              onPick={pick}
               t={t}
             />
-          )}
-          <InsertMenu
-            label={t('insertAfter')}
-            onPick={pick}
-            t={t}
-          />
-          {deletable && (
-            <DeleteAction
-              label={target.kind === 'call' ? t('deleteCall') : t('delete')}
-              results={resultCount}
-              policy={policy}
-              onDelete={remove}
-              t={t}
-            />
-          )}
-          {(deleted || replaced || movedStaged) && (
-            <button type="button" className={css.textAction} onClick={() => { actions.restore(rowSeqs) }}>
-              {t('restore')}
-            </button>
-          )}
+            {deletable && (
+              <DeleteAction
+                label={target.kind === 'call' ? t('deleteCall') : t('delete')}
+                results={resultCount}
+                policy={policy}
+                onDelete={remove}
+                t={t}
+              />
+            )}
+            {(deleted || replaced || movedStaged) && (
+              <button type="button" className={css.textAction} onClick={() => { actions.restore(rowSeqs) }}>
+                {t('restore')}
+              </button>
+            )}
+          </span>
         </span>
       </div>
       {editor !== null
