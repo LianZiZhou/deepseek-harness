@@ -18,7 +18,7 @@ import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 
 /** The authorization Remote methods this page drives. */
-export type SignInRemote = Pick<ClientRemote['authorization'], 'answer' | 'begin' | 'cancel' | 'decline' | 'list'>
+export type SignInRemote = Pick<ClientRemote['authorization'], 'answer' | 'begin' | 'cancel' | 'decline' | 'list' | 'signOut'>
 
 /** One sign-in's live state, as its row renders it. */
 export interface SignInAttempt {
@@ -125,6 +125,19 @@ export class SignInStore {
       ? { ...current, attempt: undefined, prompt: undefined, busy: false, outcome: outcome.value.status }
       : { ...current, attempt: undefined, prompt: undefined, busy: false, error: messageOf(outcome.error) })
     await this.load()
+  }
+
+  /**
+   * Delete the sign-in stored for one flow.
+   * @param key - the flow whose stored sign-in should go.
+   * @returns the refusal message, or undefined once it is deleted and the list is read again.
+   */
+  async signOut(key: string): Promise<string | undefined> {
+    const answer = await this.api.signOut(key)
+    if (!answer.ok) return messageOf(answer.error)
+    this.patch(key, () => IDLE)
+    await this.load()
+    return undefined
   }
 
   /**

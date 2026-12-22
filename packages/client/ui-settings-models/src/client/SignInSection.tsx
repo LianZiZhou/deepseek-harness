@@ -15,7 +15,7 @@
  */
 
 import type { ReactNode } from 'react'
-import { useSyncExternalStore } from 'react'
+import { useCallback, useState, useSyncExternalStore } from 'react'
 import type { AuthorizationEntryView } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { SignInAttempt, SignInStore } from './sign-in-store.ts'
 import type { en } from './locales.ts'
@@ -28,6 +28,8 @@ export interface SignInSectionProps {
   controller: SignInStore
   /** Localizer for this section's copy. */
   t: (key: keyof typeof en) => string
+  /** Whether another part of the page shows a flow; omission shows every flow here. */
+  shownElsewhere?: (flowKey: string) => boolean
 }
 
 /**
@@ -41,7 +43,7 @@ export interface SignInSectionProps {
  * @param flow - one registered flow.
  * @returns whether to render a row for it.
  */
-function isSignIn(flow: AuthorizationEntryView): boolean {
+export function isSignIn(flow: AuthorizationEntryView): boolean {
   return flow.methods.some(method => method.id !== 'api-key')
 }
 
@@ -119,59 +121,26 @@ function Question(props: {
   )
 }
 
-/**
- * Render one flow's row.
- * @param props - the flow, its live state, the controller, and the localizer.
- * @returns the row.
- */
-function SignInRow(props: {
+/** Props of {@link SignInProgress}. */
+export interface SignInProgressProps {
+  /** The flow whose conversation is shown. */
   flow: AuthorizationEntryView
+  /** Its live state. */
   state: SignInAttempt
+  /** The page's sign-in controller. */
   controller: SignInStore
+  /** Localizer for this section's copy. */
   t: (key: keyof typeof en) => string
-  /** Whether the row belongs to a provider's own page, which already names the provider and shows its key field. */
-  own?: boolean
-}): ReactNode {
-  const { controller, flow, state, t } = props
-  const methods = props.own === true ? flow.methods.filter(method => method.id !== 'api-key') : flow.methods
-  const running = state.busy || state.prompt !== undefined
+}
+
+/**
+ * Render what one flow has said and asked, and how it ended.
+ * @param props - the flow, its live state, the controller, and the localizer.
+ * @returns the conversation; nothing before the flow starts.
+ */
+export function SignInProgress({ flow, state, controller, t }: SignInProgressProps): ReactNode {
   return (
-    <li className={styles['rowCard']}>
-      <div className={`${styles['rowHead']} ${own['head']}`}>
-        <div className={styles['rowIdentity']}>
-          {props.own === true
-            ? <span className={styles['fieldLabel']}>{t('signInTitle')}</span>
-            : (
-              <>
-                <span className={styles['rowName']}>{flow.label}</span>
-                <span className={styles['rowTag']}>{flow.key}</span>
-              </>
-            )}
-        </div>
-        <div className={styles['rowActions']}>
-          {running
-            ? (
-              <button
-                type="button"
-                className={styles['secondaryButton']}
-                onClick={() => { void controller.cancel(flow.key) }}
-              >
-                {t('signInCancel')}
-              </button>
-            )
-            : methods.map(method => (
-              <button
-                key={method.id}
-                type="button"
-                className={styles['secondaryButton']}
-                disabled={flow.inFlight}
-                onClick={() => { void controller.begin(flow.key, method.id) }}
-              >
-                {method.label}
-              </button>
-            ))}
-        </div>
-      </div>
+    <>
       {state.notices.map((notice, index) => (
         <p key={`${notice.attempt}-${index}`} className={own['notice']}>
           {notice.message}
@@ -197,6 +166,77 @@ function SignInRow(props: {
           </p>
         )}
       {state.error === undefined ? null : <p className={styles['error']} role="alert">{state.error}</p>}
+    </>
+  )
+}
+
+/**
+ * Render one flow's row.
+ * @param props - the flow, its live state, the controller, and the localizer.
+ * @returns the row.
+ */
+function SignInRow(props: {
+  flow: AuthorizationEntryView
+  state: SignInAttempt
+  controller: SignInStore
+  t: (key: keyof typeof en) => string
+  /** Whether the row belongs to a provider's own page, which already names the provider and shows its key field. */
+  own?: boolean
+  /** Whether the row is on the providers page, which also shows and ends a stored sign-in. */
+  page?: boolean
+}): ReactNode {
+  const { controller, flow, state, t, page = props.own === true } = props
+  const methods = props.own === true ? flow.methods.filter(method => method.id !== 'api-key') : flow.methods
+  const running = state.busy || state.prompt !== undefined
+  const signedIn = page && flow.signedIn
+  const [refused, setRefused] = useState<string | undefined>(undefined)
+  const signOut = useCallback((): void => { void controller.signOut(flow.key).then(setRefused) }, [controller, flow.key])
+  return (
+    <li className={styles['rowCard']}>
+      <div className={`${styles['rowHead']} ${own['head']}`}>
+        <div className={styles['rowIdentity']}>
+          {props.own === true
+            ? <span className={styles['fieldLabel']}>{t('signInTitle')}</span>
+            : <span className={styles['rowName']} title={page ? flow.key : undefined}>{flow.label}</span>}
+          {page ? null : <span className={styles['rowTag']}>{flow.key}</span>}
+          {signedIn
+            ? (
+              <span className={styles['accountStatus']}>
+                <span className={`${styles['credentialDot']} ${styles['credentialDotConfigured']}`} aria-hidden="true" />
+                {t('accountSignedIn')}
+              </span>
+            )
+            : null}
+        </div>
+        <div className={styles['rowActions']}>
+          {signedIn && !running
+            ? <button type="button" className={styles['secondaryButton']} onClick={signOut}>{t('accountSignOut')}</button>
+            : null}
+          {running
+            ? (
+              <button
+                type="button"
+                className={styles['secondaryButton']}
+                onClick={() => { void controller.cancel(flow.key) }}
+              >
+                {t('signInCancel')}
+              </button>
+            )
+            : (signedIn ? [] : methods).map(method => (
+              <button
+                key={method.id}
+                type="button"
+                className={styles['secondaryButton']}
+                disabled={flow.inFlight}
+                onClick={() => { void controller.begin(flow.key, method.id) }}
+              >
+                {page && props.own !== true && methods.length === 1 ? t('accountSignIn') : method.label}
+              </button>
+            ))}
+        </div>
+      </div>
+      <SignInProgress flow={flow} state={state} controller={controller} t={t} />
+      {refused === undefined ? null : <p className={styles['error']} role="alert">{refused}</p>}
     </li>
   )
 }
@@ -217,12 +257,13 @@ export function SignInSection(props: SignInSectionProps): ReactNode {
   // usually loaded before this section ever mounts, so hanging the read off
   // that snapshot's idle state would leave it unread forever.
   if (state.status === 'idle') void controller.load()
-  const flows = state.flows.filter(isSignIn)
+  const flows = state.flows.filter(flow => isSignIn(flow) && props.shownElsewhere?.(flow.key) !== true)
   if (flows.length === 0 && state.error === undefined) return null
+  const page = props.shownElsewhere !== undefined
   return (
     <section className={own['group']} aria-label={t('signInTitle')}>
       <h3 className={styles['title']}>{t('signInTitle')}</h3>
-      <p className={styles['intro']}>{t('signInIntro')}</p>
+      {page ? null : <p className={styles['intro']}>{t('signInIntro')}</p>}
       {state.error === undefined
         ? null
         : <p className={styles['error']} role="alert">{`${t('signInLoadFailed')}: ${state.error}`}</p>}
@@ -230,8 +271,9 @@ export function SignInSection(props: SignInSectionProps): ReactNode {
         {flows.map(flow => (
           <SignInRow
             key={flow.key}
+            page={page}
             flow={flow}
-            state={state.attempts[flow.key] ?? { notices: [], draft: '', busy: false }}
+            state={controller.attempt(flow.key)}
             controller={controller}
             t={t}
           />
@@ -263,7 +305,7 @@ export function ProviderSignIn({ controller, flowKey, t }: ProviderSignInProps):
   if (flow === undefined) return null
   return (
     <ul className={own['page']}>
-      <SignInRow own flow={flow} state={state.attempts[flow.key] ?? { notices: [], draft: '', busy: false }} controller={controller} t={t} />
+      <SignInRow own flow={flow} state={controller.attempt(flow.key)} controller={controller} t={t} />
     </ul>
   )
 }

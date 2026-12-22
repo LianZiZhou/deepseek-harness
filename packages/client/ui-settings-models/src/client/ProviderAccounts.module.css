@@ -1,0 +1,279 @@
+/* Keys, sign-ins, and proxies of a provider: rows of the connection card and the account dialog. */
+
+.accounts,
+.accountActions {
+  display: flex;
+  min-width: 0;
+}
+
+.accounts {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.accountsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 32px;
+}
+
+.accountRows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.account + .account {
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.accountHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 32px;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-label-tertiary);
+}
+
+.account:is([data-state='ready'], [data-first]) .dot {
+  background: var(--dsw-alias-state-success-primary);
+}
+
+.account[data-state='missing'] .dot {
+  background: var(--dsw-alias-state-error-primary);
+}
+
+.account[data-state='resting'] .dot {
+  background: var(--dsw-alias-state-warn-primary);
+}
+
+.accountText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.accountTitle,
+.accountDetail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accountTitle {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.accountTitle[data-key],
+.accountDetail {
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+}
+
+.accountDetail {
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.account[data-state='off'] .accountTitle {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.accountState {
+  flex: none;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.account[data-first] .accountState {
+  color: var(--dsw-alias-label-primary);
+}
+
+.account[data-state='missing'] .accountState,
+.rowNote[data-tone='error'],
+.outcome[data-tone='error'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.rowNote,
+.outcome {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* A note starts under the account's name, past the dot. */
+.rowNote {
+  padding-inline-start: 20px;
+}
+
+.accountActions {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+/* The buttons' own padding would indent their labels from the text above them. */
+.accountActions > button:first-child {
+  margin-inline-start: -8px;
+}
+
+.accounts > .accountActions {
+  padding-block-start: 8px;
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+/* Beside a single credential the actions continue its control column (1fr of 1fr + 1.4fr, past half the 24px gap). */
+.accountActions[data-own] {
+  margin: -4px 0 0;
+  padding: 0 0 8px calc((100% - 24px) / 2.4 + 24px);
+}
+
+.accountActions[data-own] + * {
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.test {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+/* In a heading line the outcome stands before the button, which keeps its place at the end. */
+.test[data-inline] {
+  flex-direction: row-reverse;
+}
+
+.outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.outcome:empty {
+  display: none;
+}
+
+.outcomeDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-state-success-primary);
+}
+
+.outcome[data-tone='warning'] .outcomeDot {
+  background: var(--dsw-alias-state-warn-primary);
+}
+
+.outcome[data-tone='error'] .outcomeDot {
+  background: var(--dsw-alias-state-error-primary);
+}
+
+.proxy,
+.proxyInputs,
+.form {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.proxy {
+  gap: 8px;
+}
+
+.proxyInputs {
+  gap: 6px;
+}
+
+.proxyModes {
+  align-self: flex-start;
+}
+
+.form {
+  gap: 16px;
+}
+
+.dialog {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.several {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.severalKeys {
+  min-width: 0;
+  max-height: 120px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+/* The models.dev line under the heading of the model list. */
+.sync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+@container (max-width: 560px) {
+  .accountActions[data-own] {
+    padding-inline-start: 0;
+  }
+
+  /* The state moves under the name, so a narrow row keeps its switch and menu. */
+  .accountHead {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .accountState {
+    flex: 1 0 100%;
+    order: 1;
+    padding-inline-start: 20px;
+  }
+}

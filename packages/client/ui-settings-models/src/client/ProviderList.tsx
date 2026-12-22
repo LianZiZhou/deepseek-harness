@@ -9,6 +9,9 @@ import { modelCountLabel, providerAuth, providerCacheSetting, providerHost, prov
 import type { ProviderAuth } from './provider-groups.ts'
 import { providerName, ProviderMark } from './ProviderMark.tsx'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
+import type { SignInStore } from './sign-in-store.ts'
+import { SignInSection } from './SignInSection.tsx'
+import { PI_AI_ADAPTER_NS } from './store.ts'
 import type { ProviderRow } from './store.ts'
 import styles from './ModelsSection.module.css'
 import css from './ProvidersPanel.module.css'
@@ -28,6 +31,8 @@ export interface ProviderListProps {
   loading: boolean
   /** The provider whose row takes the keyboard, because its page was just left. */
   focused: string | undefined
+  /** The sign-in controller, when the shell has one. */
+  signIn: SignInStore | undefined
   /** Section copy. */
   t: Translate
   /** Whether settings accept writes. */
@@ -43,8 +48,13 @@ const AUTH_LABELS = {
   'signed-in': 'accountSignedIn', 'environment': 'providerKeyEnvironment', 'none': 'providerKeyNone', 'missing': 'credentialMissing', 'account': 'providerAccount',
 } as const satisfies Partial<Record<ProviderAuth['kind'], ModelsKey>>
 
+/** Whether a provider's own page shows a sign-in, which holds for every route of the pi-ai adapter. */
+function isPiAiFlow(flowKey: string): boolean {
+  return flowKey.startsWith(`${PI_AI_ADAPTER_NS}/`)
+}
+
 /** The dot of a credential state; an account's state is not known here, so it has none. */
-function authDot(kind: Exclude<ProviderAuth['kind'], 'unknown'>): string | undefined {
+function authDot(kind: Exclude<ProviderAuth['kind'], 'unknown' | 'accounts'>): string | undefined {
   switch (kind) {
     case 'missing': return styles['credentialDotMissing']
     case 'none': return css.dotNone
@@ -58,6 +68,17 @@ function authDot(kind: Exclude<ProviderAuth['kind'], 'unknown'>): string | undef
 /** The credential column: a dot for a known state, then the key's preview or the state in words. */
 function AuthCell({ auth, t }: { readonly auth: ProviderAuth; readonly t: Translate }): ReactNode {
   if (auth.kind === 'unknown') return <span className={css.auth} />
+  if (auth.kind === 'accounts') {
+    return (
+      <span className={css.auth} data-kind={auth.usable === 0 ? 'missing' : 'accounts'}>
+        <span className={`${styles['credentialDot']} ${styles[auth.usable === 0 ? 'credentialDotMissing' : 'credentialDotConfigured']}`} aria-hidden="true" />
+        <span className={css.authText}>
+          {t(auth.usable === auth.total ? 'providerAccounts' : 'providerAccountsUsable')
+            .replace('{count}', () => String(auth.total)).replace('{usable}', () => String(auth.usable))}
+        </span>
+      </span>
+    )
+  }
   const dot = authDot(auth.kind)
   return (
     <span className={css.auth} data-kind={auth.kind}>
@@ -108,7 +129,7 @@ function RowCells({ row, namespace, schema, t }: {
  * @returns the list view.
  */
 export function ProviderList(props: ProviderListProps): ReactNode {
-  const { rows, namespaces, schema, loading, focused, t, writable, onOpen, onAdd } = props
+  const { rows, namespaces, schema, loading, focused, signIn, t, writable, onOpen, onAdd } = props
   const blank = loading
     ? null
     : (
@@ -152,6 +173,7 @@ export function ProviderList(props: ProviderListProps): ReactNode {
             })}
           </ul>
         )}
+      {signIn === undefined || loading ? null : <SignInSection controller={signIn} t={t} shownElsewhere={isPiAiFlow} />}
     </>
   )
 }

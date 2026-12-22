@@ -6,8 +6,9 @@
 import { useCallback, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button, IconChevronLeftOutlineRegular, Modal, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { GlobalStandardProps, InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
 import { DeleteProviderDialog } from './DeleteProviderDialog.tsx'
 import type { ModelsKey } from './locales.ts'
@@ -17,6 +18,7 @@ import { ProviderGallery } from './ProviderGallery.tsx'
 import { ProviderList } from './ProviderList.tsx'
 import { providerName } from './ProviderMark.tsx'
 import { ProviderPage } from './ProviderPage.tsx'
+import type { ProviderStatusStore } from './provider-status-store.ts'
 import { PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, reasoningLevelChoices } from './store.ts'
 import type { ProviderRow } from './store.ts'
 import styles from './ModelsSection.module.css'
@@ -31,7 +33,7 @@ export type ProvidersView =
   /** The providers that can be added. */
   | { readonly page: 'add' }
   /** The form that declares a provider by its endpoint. */
-  | { readonly page: 'custom' }
+  | { readonly page: 'custom'; readonly name?: string }
 
 /** Injected dependencies of {@link ProvidersPanel}. */
 export interface ProvidersPanelInjected extends Omit<ModelsSectionInjected, 'hooks'> {
@@ -39,9 +41,14 @@ export interface ProvidersPanelInjected extends Omit<ModelsSectionInjected, 'hoo
     /** The page shown, kept while another panel is selected. */
     view: SnapshotStore<ProvidersView>
   }
+  /** Account and models.dev states. */
+  status: ProviderStatusStore
   /** Show another page of the panel. */
   openView: (view: ProvidersView) => void
 }
+
+/** Props of {@link ProvidersPanel}. */
+export type ProvidersPanelProps = InjectFace<ProvidersPanelInjected> & Pick<GlobalStandardProps, 'useRemoteAccess'>
 
 /** The crumb that returns to the page above. */
 function Crumb({ label, onOpen }: { readonly label: string; readonly onOpen: () => void }): ReactNode {
@@ -58,8 +65,9 @@ function Crumb({ label, onOpen }: { readonly label: string; readonly onOpen: () 
  * @param props - the page store, Host operations, copy, and the shown view.
  * @returns the page.
  */
-export function ProvidersPanel(props: InjectFace<ProvidersPanelInjected>): ReactNode {
-  const { controller, operations, schema, signIn, t, openView } = props
+export function ProvidersPanel(props: ProvidersPanelProps): ReactNode {
+  const { controller, operations, schema, signIn, status, t, openView } = props
+  const mayWrite = props.useRemoteAccess('settings/mutate')
   const state = props.useSnapshot(value => value)
   const view = props.useView(value => value)
   /** Whether the shown page holds a change that leaving it would drop. */
@@ -70,6 +78,7 @@ export function ProvidersPanel(props: InjectFace<ProvidersPanelInjected>): React
   /** The route the custom form created, whose page opens when the form closes. */
   const created = useRef<string | undefined>(undefined)
   if (state.status === 'idle') void controller.load()
+  const writable = state.writable && mayWrite
 
   const go = useCallback((next: ProvidersView): void => {
     if (dirty) setLeaving(next)
@@ -87,7 +96,7 @@ export function ProvidersPanel(props: InjectFace<ProvidersPanelInjected>): React
   const from = view.page === 'provider' ? view.provider : undefined
   const openList = useCallback((): void => { go(from === undefined ? { page: 'list' } : { page: 'list', from }) }, [from, go])
   const openAdd = useCallback((): void => { go({ page: 'add' }) }, [go])
-  const openCustom = useCallback((): void => { go({ page: 'custom' }) }, [go])
+  const openCustom = useCallback((name?: string): void => { go({ page: 'custom', ...name === undefined ? {} : { name } }) }, [go])
   const openProvider = useCallback((provider: string): void => { go({ page: 'provider', provider }) }, [go])
 
   const rows = state.rows.map((row): ProviderRow => row.entry.provider === 'deepseek-account'
@@ -170,7 +179,8 @@ export function ProvidersPanel(props: InjectFace<ProvidersPanelInjected>): React
               revision={piAi.revision}
               operations={operations}
               t={t}
-              readOnly={!state.writable}
+              readOnly={!writable}
+              {...view.name === undefined ? {} : { initialName: view.name }}
               onDirtyChange={setDirty}
               onCreated={onCreated}
               onClose={closeCustom}
@@ -191,8 +201,9 @@ export function ProvidersPanel(props: InjectFace<ProvidersPanelInjected>): React
             schema={schema}
             operations={operations}
             signIn={signIn}
+            status={status}
             t={t}
-            readOnly={!state.writable}
+            readOnly={!writable}
             onOpen={openProvider}
             onAdd={openAdd}
             onDelete={setDeleting}
@@ -210,8 +221,9 @@ export function ProvidersPanel(props: InjectFace<ProvidersPanelInjected>): React
         schema={schema}
         loading={state.status !== 'ready' && rows.length === 0}
         focused={view.page === 'list' ? view.from : undefined}
+        signIn={signIn}
         t={t}
-        writable={state.writable}
+        writable={writable}
         onOpen={openProvider}
         onAdd={openAdd}
       />
@@ -231,7 +243,7 @@ export function ProvidersPanel(props: InjectFace<ProvidersPanelInjected>): React
               </p>
             )
             : null}
-          {!state.writable && state.status === 'ready' ? <p className={styles['notice']}>{t('readOnly')}</p> : null}
+          {!writable && state.status === 'ready' ? <p className={styles['notice']}>{t('readOnly')}</p> : null}
           {body()}
         </div>
       </div>

@@ -14,19 +14,28 @@ export interface EditorPageSectionProps {
   title: string
   /** One line under the heading. */
   hint?: string
+  /** Action on the whole group, at the end of the heading line. */
+  action?: ReactNode
   /** The card's rows; without any, the section is its heading and hint. */
   children?: ReactNode
 }
 
 /**
  * Render one titled group of settings.
- * @param props - heading, hint, and rows.
+ * @param props - heading, hint, action, and rows.
  * @returns the section.
  */
-export function EditorPageSection({ title, hint, children }: EditorPageSectionProps): ReactNode {
+export function EditorPageSection({ title, hint, action, children }: EditorPageSectionProps): ReactNode {
   return (
     <section className={styles['pageSection']} aria-label={title}>
-      <h3 className={styles['pageHeading']}>{title}</h3>
+      {action === undefined
+        ? <h3 className={styles['pageHeading']}>{title}</h3>
+        : (
+          <div className={styles['pageHeadingLine']}>
+            <h3 className={styles['pageHeading']}>{title}</h3>
+            {action}
+          </div>
+        )}
       {hint === undefined ? null : <p className={styles['pageHint']}>{hint}</p>}
       {children === undefined || children === null ? null : <div className={styles['pageCard']}>{children}</div>}
     </section>

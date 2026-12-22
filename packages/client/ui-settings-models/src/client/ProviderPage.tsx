@@ -14,6 +14,7 @@ import { providerAuth, providerHost } from './provider-groups.ts'
 import { renderProviderEditor, targetOf } from './provider-target.tsx'
 import type { EditorTarget } from './provider-target.tsx'
 import { providerName, ProviderMark } from './ProviderMark.tsx'
+import type { ProviderStatusStore } from './provider-status-store.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { SignInStore } from './sign-in-store.ts'
 import { ProviderSignIn } from './SignInSection.tsx'
@@ -39,6 +40,8 @@ export interface ProviderPageProps {
   operations: ModelsOperations
   /** The sign-in controller, when the shell has one. */
   signIn: SignInStore | undefined
+  /** Account and models.dev states. */
+  status: ProviderStatusStore
   /** Section copy. */
   t: (key: ModelsKey) => string
   /** Disable writes. */
@@ -143,9 +146,10 @@ function ActionsMenu({ row, t, readOnly, onDelete }: Pick<ProviderPageProps, 'ro
  * @returns the page below its crumb.
  */
 export function ProviderPage(props: ProviderPageProps): ReactNode {
-  const { row, namespace, schema, operations, signIn, t, readOnly, onDirtyChange, onSaved, onDiscarded } = props
+  const { row, namespace, schema, operations, signIn, status, t, readOnly, onDirtyChange, onSaved, onDiscarded } = props
   const { entry } = row
   const host = providerHost(row, namespace, schema)
+  const signsIn = row.adapterNs === PI_AI_ADAPTER_NS
   // The key field takes the keyboard where a key is the missing step.
   const [needsKey] = useState(() => !row.configured || providerAuth(row).kind === 'missing')
   return (
@@ -179,7 +183,13 @@ export function ProviderPage(props: ProviderPageProps): ReactNode {
         readOnly,
         presentation: 'page',
         autoFocusCredential: needsKey,
-        ...signIn === undefined || row.adapterNs !== PI_AI_ADAPTER_NS
+        runtime: {
+          status,
+          signIn: signsIn ? signIn : undefined,
+          credentials: row.accountCredentials ?? {},
+          syncedModels: entry.syncedModels ?? [],
+        },
+        ...signIn === undefined || !signsIn
           ? {}
           : { signIn: <ProviderSignIn controller={signIn} flowKey={`${PI_AI_ADAPTER_NS}/${entry.provider}`} t={t} /> },
         onDirtyChange,

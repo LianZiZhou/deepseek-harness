@@ -27,6 +27,7 @@ import type { WelcomeNoticeInjected } from './WelcomeNotice.tsx'
 import { WelcomeNoticeStore } from './welcome-store.ts'
 import { SignInStore } from './sign-in-store.ts'
 import { ModelsSettingsStore } from './store.ts'
+import { ProviderStatusStore } from './provider-status-store.ts'
 import { installProvidersPanel } from './providers-panel.ts'
 import { createModelsOperations } from './operations.ts'
 import { createSettingsSchemaOperations } from './schema-operations.ts'
@@ -75,7 +76,7 @@ export function refreshIfLoaded(controller: ModelsSettingsStore): void {
  */
 export const inject = [
   'slots', 'locale', 'remote', 'remote.authorization', 'remote.credentials', 'remote.llm', 'remote.settings', 'remote.models',
-  'configForms', 'settingsSchema',
+  'remote.modelCatalog',  'configForms', 'settingsSchema',
 ]
 
 /**
@@ -103,6 +104,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
   // events, so it keeps a store of its own rather than widening the page
   // snapshot with state no provider row reads.
   const signIn = new SignInStore(ctx.remote.authorization)
+  const status = new ProviderStatusStore(ctx.remote)
   // Registration-time text (the nav label thunk) and the inject faces share
   // one bound translate; copy freshness rides the locale revision.
   const t = ctx.locale.bind(NS) as ModelsSectionInjected['t']
@@ -148,6 +150,12 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
       ctx.remote.$on('credentials/reference-updated', refreshModels),
       ctx.remote.$on('llm/adapters-updated', refreshModels),
       ctx.remote.$on('llm/adapters-updated', refreshSignIn),
+      ctx.remote.$on('llm/accounts-updated', () => { void status.reloadAccounts() }),
+      ctx.remote.$on('model-catalog/updated', () => {
+        void status.reloadCatalog()
+        refreshModels()
+      }),
+      ctx.on('connection/reset', () => { void status.reload() }),
       ctx.on('connection/reset', refreshModels),
       ctx.on('connection/reset', refreshSignIn),
     ]
@@ -168,7 +176,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
       'settings.models.footer': { kind: 'list', scope: 'root' },
     },
   }, ModelsSection))
-  installProvidersPanel(ctx, injected)
+  installProvidersPanel(ctx, injected, status)
   if (!nativeShell) ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
     name: 'settings.onboarding',
     id: 'welcome-notice',

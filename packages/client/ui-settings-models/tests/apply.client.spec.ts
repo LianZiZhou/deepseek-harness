@@ -41,6 +41,11 @@ async function bench(mock = RemoteMock.create().load(remoteDefaultResponses), se
       answer: vi.fn(),
       decline: vi.fn(),
       cancel: vi.fn(),
+      signOut: vi.fn(),
+    },
+    modelCatalog: {
+      status: vi.fn(() => Promise.resolve({ ok: true, value: {} })),
+      refresh: vi.fn(),
     },
     credentials: {
       describe: vi.fn(() => Promise.resolve({ ok: true, value: {} })),
@@ -140,11 +145,12 @@ describe('ui-settings-models apply', () => {
   it('declares the services it uses', () => {
     expect(inject).toEqual([
       'slots', 'locale', 'remote', 'remote.authorization', 'remote.credentials', 'remote.llm', 'remote.settings', 'remote.models',
+      'remote.modelCatalog',
       'configForms', 'settingsSchema',
     ])
   })
 
-  it('offers the providers page only to a client that may write settings, and removes it with the plugin', async () => {
+  it('offers the providers page only to a client that may read settings, and removes it with the plugin', async () => {
     const { ctx, slots, locale } = await bench()
     slots.register({
       name: 'root',
@@ -163,7 +169,7 @@ describe('ui-settings-models apply', () => {
     try {
       const plugin = ctx.plugin({ inject: [...inject], apply }, syncedConfig({}))
       await plugin.await()
-      expect(requested).toEqual(['settings/mutate'])
+      expect(requested).toEqual(['settings/describe'])
       expect(slots.entries('sidebar.panellist')).toEqual([])
       expect(slots.entries('main')).toEqual([])
 

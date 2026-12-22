@@ -4,7 +4,8 @@ import type { ReactNode } from 'react'
 import type { LlmNativeAuth, LlmPromptCacheGroup } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ModelsOperations } from './operations.ts'
 import { ProviderEditor, type ProviderEditorProps } from './ProviderEditor.tsx'
-import { deriveKeyRef } from './store.ts'
+import { deriveKeyRef } from './key-ref.ts'
+import { isPageRef } from './provider-accounts.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 
 /** Provider identity shared by row actions and confirmation copy. */
@@ -21,6 +22,8 @@ export interface EditorTarget extends ProviderIdentity {
   settingsPath: readonly string[]
   /** Writable credential identified under this page's conventional reference. */
   credentialRef?: string
+  /** Writable credentials that this page stored for the provider's other accounts and proxies. */
+  accountRefs?: readonly string[]
   /** The adapter reports this route as one it does not ship (see {@link ProviderEditorProps.declared}). */
   declared?: boolean
   /** The route's catalog endpoint (see {@link ProviderEditorProps.defaultBaseURL}). */
@@ -47,12 +50,15 @@ export function targetOf(row: ProviderRow): EditorTarget {
     && row.credential.writable
     ? managedRef
     : undefined
+  const accountRefs = Object.entries(row.accountCredentials ?? {})
+    .flatMap(([ref, info]) => info.configured && info.writable && isPageRef(row.entry.provider, ref) ? [ref] : [])
   return {
     provider: row.entry.provider,
     displayName: row.entry.displayName,
     settingsNs: row.entry.settingsNs,
     settingsPath: row.entry.settingsPath,
     ...credentialRef === undefined ? {} : { credentialRef },
+    ...accountRefs.length === 0 ? {} : { accountRefs },
     // Only declared routes may expose route-owned fields.
     ...row.entry.declared === true ? { declared: true } : {},
     ...row.entry.defaultBaseURL === undefined ? {} : { defaultBaseURL: row.entry.defaultBaseURL },
@@ -67,7 +73,7 @@ export function targetOf(row: ProviderRow): EditorTarget {
 export interface ProviderEditorRenderProps extends Pick<
   ProviderEditorProps,
   | 'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'hideTitle'
-  | 'presentation' | 'signIn' | 'onDirtyChange' | 'autoFocusCredential'
+  | 'presentation' | 'signIn' | 'runtime' | 'onDirtyChange' | 'autoFocusCredential'
 > {
   target: EditorTarget
   row: ProviderRow
@@ -136,10 +142,10 @@ export function providerCopy(template: string, target: ProviderIdentity): string
 export async function removeProviderProfile(
   operations: ModelsOperations,
   controller: ModelsSettingsStore,
-  target: { settingsNs: string; settingsPath: readonly string[]; credentialRef?: string },
+  target: { settingsNs: string; settingsPath: readonly string[]; credentialRef?: string; accountRefs?: readonly string[] },
 ): Promise<string | undefined> {
-  if (target.credentialRef !== undefined) {
-    const credential = await operations.removeCredential(target.credentialRef)
+  for (const ref of [...target.credentialRef === undefined ? [] : [target.credentialRef], ...target.accountRefs ?? []]) {
+    const credential = await operations.removeCredential(ref)
     if (credential !== undefined) return credential
   }
   const written = await operations.writeSettings(

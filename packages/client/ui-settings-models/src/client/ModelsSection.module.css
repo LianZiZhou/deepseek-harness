@@ -1367,6 +1367,17 @@ select.input {
   margin: 0;
 }
 
+.pageHeadingLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.pageHeadingLine > .pageHeading {
+  flex: none;
+}
+
 .pageHeading,
 .editorPage > .fold .foldToggle,
 .editorPage > .fold .foldTitle {
