@@ -95,6 +95,13 @@ kind: "package-reference"
 | `maxRequestImages` | `50` | 保留请求图片数量上限，保留图片超过时请求以 `IMAGE_OFFLOAD_REQUIRED` 失败。默认值取 Azure OpenAI 的 50 张上限；提供方接受更多图片的路由应调高 |
 | `imageOffloadCountQuantum` | `10`，不超过 `maxRequestImages` | 每次数量超限时省略的最老图片数 |
 | `cacheRetention` | `short` | [提示词缓存有效期](#choose-the-prompt-cache-lifetime)：`none`、`short`、`long`，或 `45m` 这样的时长 |
+| `accounts` | 路由自身的凭据 | [更多密钥与登录](#use-several-accounts-and-proxies)，按使用顺序排列 |
+| `accountRouting` | `in-order` | `in-order` 一直使用第一个可用账号；`rotate` 让每个对话从下一个账号开始 |
+| `accountRestMs` | `300,000` | 提供方未给出时长时，失败账号被跳过多久 |
+| `accountStickyMs` | `300,000` | 对话继续使用上次应答它的账号多久 |
+| `proxy` | 进程代理策略 | `direct`、`host:port`，或不带密码的 `http://`、`https://`、`socks5://` 地址 |
+| `proxyPasswordEnv` | 无 | 代理密码的凭据引用 |
+| `syncModels` | `false` | 是否由 [models.dev 补全已安装目录](#sync-models-with-modelsdev) |
 | `retryPolicy` | normal，5 次重试 | 由 `dsh-llm-retry` 执行的提供方自有重试策略 |
 
 适配器按所选提供商和模型读取 `inputLimits.images.resize`。未设置 `requestImageMaxDimension` 时，宽度和高度分别采用目录中的上限，缺少哪一项就将该项设为 2000 像素。`requestImagePixelBudget` 仍限制总像素数。
@@ -132,6 +139,28 @@ Settings 以条目 id 为每个提供方条目提供独立表单；对由 home p
 
 pi-ai 提供登录的提供方可以通过 harness 授权 seam 登录：流程提供 OAuth 或交互式密钥提示（密钥键入 pi-ai 自己的登录提示，而非设置表单），得到的凭据存储在 harness 凭据存储的 `llm-pi-ai/<provider id>` 记录中。登录成功还会声明它所登录的那条路由——在 `llm-pi-ai:` settings 分节里写入一个空的 `providers.<id>` profile——因为存储的凭据并不是一条路由，而本适配器只注册该分节声明的内容；已经存在的 profile 会被原样保留。存储的登录在其路由的 `apiKeyEnv` 覆盖之下完成认证，并在存储的跨进程锁下自行刷新；退出登录会删除存储记录，但保留已声明的路由。落在记录文法之外——小写连字符标识符——的手工声明路由键无法登录，因为对它的记录写入会以 `LlmError('UNSTORABLE_PROVIDER_ID')` 拒绝；这类路由改用 `apiKeyEnv` 或提供方 ambient 设置认证。
 
+路由的每个额外登录账号都有自己的流程和 `llm-pi-ai/<provider id>--<account id>` 记录，在 `accounts` 列出它期间提供；登录其中一个不影响其他账号。
+
+<a id="use-several-accounts-and-proxies"></a>
+### 使用多个账号与代理
+
+`accounts` 列出可以应答路由请求的账号。id `main` 是路由自身的凭据，无论它来自 `apiKeyEnv`、登录还是环境；列表没有安排它的位置时排在最前。其他条目带有 `apiKeyEnv` 时是一个 API 密钥，否则是一个独立的登录：
+
+```yaml
+providers:
+  openai:
+    apiKeyEnv: OPENAI_API_KEY
+    proxy: socks5://127.0.0.1:1080
+    accounts:
+      - id: main
+      - id: work
+        name: Work
+        apiKeyEnv: OPENAI_API_KEY_WORK
+        proxy: direct
+```
+
+由哪个账号应答、何时由另一个账号接替，遵循[共享的账号规则](../llm/README.zh.md#use-this-package)。Responses 协议的加密推理只有收到它的账号能读取，因此转到另一个账号的轮次以文本发送先前的推理。账号的 `proxy` 取代路由的 `proxy`，两者都只针对该路由的模型请求、模型发现、连接测试与登录刷新取代进程策略。地址中带有密码会在配置加载时被拒绝；`proxyPasswordEnv` 指明密码的存放位置。
+
 ### 贡献 pi-ai 未提供的登录
 
 pi-ai 尚未实现其登录的厂商由另一个插件添加，而不是靠改动本插件：`contributePiAiLogin(ctx, contribution)` 在本包已为某条已安装路由注册的 flow 上再加一个**方法**，贡献方交回一个密钥而不是写入记录——本包仍是每条 `llm-pi-ai/<provider id>` 记录的唯一写入方，而一次贡献无需了解 pi-ai 自己的 auth 模型。
@@ -156,6 +185,11 @@ contributePiAiLogin(ctx, {
 ### 解析模型目录
 
 profile 的 `models` 列表会替换而非扩展路由的已安装目录；每个条目从同 id 已安装模型取未设置字段的默认值，因此把路由收窄到两个模型、修正一个容量或添加比已安装目录更新的模型都是一行编辑。`modelOverrides` 无需该代价即可重塑个别已安装目录模型——修正一个模型，保留其余三十七个——当它与 `models` 列表并存、位于手工声明路由上、或点名目录未描述的模型时会被拒绝，因为静默不变的模型会成为别人日后寻找的拼写错误。
+
+<a id="sync-models-with-modelsdev"></a>
+### 与 models.dev 同步模型
+
+设置 `syncModels: true` 的路由从 [models.dev 目录](../model-catalog-models-dev/README.zh.md)读取其提供方的列表，该目录只下载并保存开启同步的路由的列表。已安装的 pi-ai 目录始终优先：它自带的每个模型都保留自己的字段。models.dev 只补充 pi-ai 缺少的两类内容。没有 `models` 的路由还会提供其提供方在最新已安装模型之后发布的模型，每个模型由同系列的已安装模型以及列表中的上限、模态与推理强度描述。路由手工声明、而 pi-ai 不认识的模型，留空的上限、模态与推理等级取自 models.dev，并以 `defaultContextWindow` 与 `defaultMaxTokens` 为上界。新增的模型在模型列表中带有 models.dev 标记。没有已下载的列表或关闭 `syncModels` 时，路由只提供已安装目录。
 
 <a id="choose-the-prompt-cache-lifetime"></a>
 ### 选择提示词缓存有效期
@@ -242,6 +276,7 @@ Config 更新严格验证发生变化的 provider。初始加载将已存储的�
 | [`src/provider-row.ts`](src/provider-row.ts) | 提供方条目插件，以 `@deepseek-ai/dsh-llm-pi-ai/provider` 导出 |
 | [`src/config.ts`](src/config.ts) | Profile schema、解析与可服务性校验 |
 | [`src/catalog.ts`](src/catalog.ts) | 已安装目录集成与漂移门禁 |
+| [`src/synced-models.ts`](src/synced-models.ts) | 已安装目录缺少的、来自 models.dev 的模型与参数 |
 | [`src/provider-data.ts`](src/provider-data.ts) | 配置界面使用的认证与端点生成数据 |
 | [`src/models.ts`](src/models.ts) | 基于 pi-ai 窄入口的 model collection、静态 provider 与 reasoning level |
 | [`src/provider.ts`](src/provider.ts) | 受支持协议表与提供方构建 |

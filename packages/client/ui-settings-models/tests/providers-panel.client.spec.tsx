@@ -89,10 +89,10 @@ describe('what the list adds to the rows', () => {
   it('shows a client without write access every page, without an action that writes', async () => {
     await mountPanel({ mayWrite: false })
     expect(screen.getByText(t('readOnly'))).toBeTruthy()
-    expect((screen.getByRole('button', { name: en.providerAdd })).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.providerAdd }).disabled).toBe(true)
     click(/^Anthropic/)
-    expect((screen.getByLabelText(en.baseUrl)).disabled).toBe(true)
-    expect((screen.getByRole('button', { name: en.accountAddTitle })).disabled).toBe(true)
+    expect(screen.getByLabelText<HTMLInputElement>(en.baseUrl).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.accountAddTitle }).disabled).toBe(true)
   })
 })
 

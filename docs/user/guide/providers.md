@@ -38,6 +38,26 @@ Under **Models**, choose **Fetch available models** to ask the endpoint which mo
 
 Discovery reads the listing formats common gateways publish, but not every endpoint answers in one of them, so treat it as a convenience rather than a guarantee: when it fails or lists nothing, add the model ids by hand and they work just the same. A built-in provider is always answered from the installed catalog, even when its base URL points at a gateway, so fetch through a custom provider to see what the gateway really serves.
 
+## Use several keys or accounts
+
+Open **Providers** in the sidebar and select a provider. **Add key** stores another API key; you can paste several at once, one per line. **Sign in to another account** adds a second subscription for providers that offer a sign-in.
+
+The provider answers with the first usable key or account in the list. When a request is refused because of a rate limit, a used-up quota, or a rejected key, the next one takes over and the refused one rests; its row shows why and when it returns. **Order** can take turns instead, so that each new conversation starts on the next one. An ongoing conversation stays on the account that last answered it for five minutes, which keeps its prompt cache useful. A row's switch turns it off, and its menu tests, reorders, edits, or removes it.
+
+A reply that has started is never repeated on another account. An account that rests is still tried last, when no other can answer.
+
+## Use a proxy
+
+**Proxy** on a provider's page applies to that provider alone. **Default** follows the [proxy of the whole app](network-proxy.md), **Direct** connects without one, and **Custom** takes an HTTP, HTTPS, or SOCKS5 address, which may include a user name and password. A key or account can have a proxy of its own: choose **Edit** in its row's menu. When an account cannot connect, only an account with a different proxy takes over.
+
+**Test connection** sends one small request with what the page shows, before you save it, and reports the time it took or why it failed. The request may be billed like any other.
+
+## Sync models from models.dev
+
+dsh ships each built-in provider's model list with its release. To use a model a provider released later, choose **Sync from models.dev** under **Models** on that provider's page. dsh then downloads the public [models.dev](https://models.dev) list, stores the part for the providers you sync on your computer, and refreshes it daily. Nothing is synced until you choose it.
+
+The built-in list always wins for the models it contains; syncing only adds newer ones, marked **models.dev**, and fills in the context size and input types that a hand-entered model leaves blank. **Stop syncing** returns to the built-in list.
+
 ## Set the prompt-cache lifetime and request options
 
 Open **Providers** in the sidebar and select a provider. Its page holds the same settings as its card in **Settings → Models**, and a bar at the bottom saves or discards what you changed.

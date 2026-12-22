@@ -25,7 +25,7 @@ This service keeps a trimmed copy of the public [models.dev](https://models.dev)
 <a id="use-this-package"></a>
 ## Use this package
 
-The Web and Desktop bundle (`dsh-web-app`) mounts the service as the `model-catalog` row. Other compositions mount `@deepseek-ai/dsh-model-catalog-models-dev`; it injects no other service.
+The base bundle mounts the service as the `model-catalog` row with downloads off, and the Web and Desktop bundle (`dsh-web-app`) turns them on. Other compositions mount `@deepseek-ai/dsh-model-catalog-models-dev`; it injects no other service.
 
 ### Configuration
 
@@ -42,7 +42,7 @@ To keep a deployment offline, set `enabled: false` on the `model-catalog` row in
 
 ### Network access and stored data
 
-With `enabled: true`, the Host sends an HTTPS `GET` to the configured URL at startup when the served copy is older than `refreshIntervalMs`, then once per interval, and on each `refresh` call. The request carries only `Accept` and, when a downloaded copy is held, `If-None-Match`; it carries no user, Session, or model-selection data. It goes through the process proxy policy of [`dsh-http-proxy`](../../util/http-proxy/README.md). The stored file holds model ids, names, families, release dates, canonical ids, the response's entity tag, and two timestamps; it is rebuilt by the next download when deleted. models.dev data is published under the MIT license.
+With `enabled: true`, the Host sends an HTTPS `GET` to the configured URL at startup when the served copy is older than `refreshIntervalMs`, then once per interval, and on each `refresh` call. The request carries only `Accept` and, when a downloaded copy is held, `If-None-Match`; it carries no user, Session, or model-selection data. It goes through the process proxy policy of [`dsh-http-proxy`](../../util/http-proxy/README.md). The stored file holds model ids, names, families, release dates, canonical ids, the context window, output limit, image input, and reasoning efforts of the canonical models an agent can use, the full model lists of only the providers a plugin [asked to keep](#service-api), the response's entity tag, and two timestamps; it is rebuilt by the next download when deleted. models.dev data is published under the MIT license.
 
 <a id="service-api"></a>
 ## Service API
@@ -56,11 +56,13 @@ With `enabled: true`, the Host sends an HTTPS `GET` to the configured URL at sta
 | `lookup(route)` | `ModelCatalogMatch` with the `ModelCatalogEntry` and `matchedBy`, or `null` |
 | `refresh()` | `ModelCatalogRefreshResult`: `updated` or `not-modified` with the status after it; a call during a refresh joins it |
 
+Host plugins also have `keepListings(providers)`, which keeps the full model lists of those models.dev providers in the stored copy until its disposer runs and downloads at once when one is missing, and `listings(provider)`, which returns such a list. A list holds the models that take tools, answer in text, and are not deprecated. [`dsh-llm-pi-ai`](../llm-pi-ai/README.md#sync-models-with-modelsdev) uses both for the providers the user chose to sync.
+
 `refresh` rejects with `model-catalog/refresh-disabled` when `enabled` is `false`, `model-catalog/fetch-failed` for a network failure, timeout, status other than 200 or 304, or a body above `maxBytes`, and `model-catalog/invalid-document` for a body that is not JSON, not a provider map, or lists no model with a canonical id. Every failure leaves the served content unchanged. The `model-catalog/updated` event carries the status after the served content is replaced by a download or by a newer copy another process stored; a `not-modified` confirmation emits nothing. The Web application forwards it to browsers, where `ctx.remote.$on('model-catalog/updated')` receives it.
 
 ### Entries and the hierarchy
 
-A `ModelCatalogEntry` has `id`, `name`, `familyPath`, and optional `family`, `version`, and `releaseDate`. A canonical model also has `canonicalId` (branded `CanonicalModelId`, such as `anthropic/claude-sonnet-5-5`) and `vendor`, the part before `/`. A model that models.dev links to no canonical id has `provider` instead and appears in lookups but not in the hierarchy.
+A `ModelCatalogEntry` has `id`, `name`, `familyPath`, and optional `family`, `version`, and `releaseDate`. A downloaded copy adds `parameters`: context window, output limit, image input, and reasoning efforts. A canonical model also has `canonicalId` (branded `CanonicalModelId`, such as `anthropic/claude-sonnet-5-5`) and `vendor`, the part before `/`. A model that models.dev links to no canonical id has `provider` instead and appears in lookups but not in the hierarchy.
 
 `familyPath` lists the family and each of its `-`-separated prefixes, outermost first, so `claude-haiku` sits under `claude`. `version` is the first number in the name outside parentheses, such as `5.5` in `Claude Sonnet 5.5`, else the first in the id with a following one- or two-digit part read as its minor version, such as `4.5` in `claude-haiku-4-5-20251001`. Parameter sizes such as `70B`, multi-digit dates, and trailing `.0` parts are not part of a version.
 
@@ -73,7 +75,7 @@ A `ModelCatalogEntry` has `id`, `name`, `familyPath`, and optional `family`, `ve
 
 ### Trimmed document
 
-The stored and bundled copies use format 1: `models` maps each canonical id to its name, family, and release date, and `providers` maps each provider's model ids that canonical ids cannot recover under normalization, either to a canonical id or to the model's own record. A canonical model takes its record from the vendor's own listing when models.dev has one; otherwise its name is the one most listings share once a `Vendor: ` prefix and trailing parenthesized qualifiers are removed. A downloaded document's malformed model entries are left out and counted in a warning. The bundled copy omits provider-only models to stay small; run `pnpm run gen-model-catalog-snapshot` to regenerate it.
+The stored and bundled copies use format 2: `models` maps each canonical id to its name, family, and release date, and `providers` maps each provider's model ids that canonical ids cannot recover under normalization, either to a canonical id or to the model's own record; `parameters` holds the limits and capabilities by canonical id, and `listings` the model lists that plugins keep. A canonical model takes its record from the vendor's own listing when models.dev has one; otherwise its name is the one most listings share once a `Vendor: ` prefix and trailing parenthesized qualifiers are removed. A downloaded document's malformed model entries are left out and counted in a warning. The bundled copy omits provider-only models, parameters, and listings to stay small; run `pnpm run gen-model-catalog-snapshot` to regenerate it.
 
 ### Refresh and storage
 

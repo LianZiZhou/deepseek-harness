@@ -50,6 +50,8 @@ kind: "package-reference"
 | `modelsTimeoutMs` | `5,000` | 单次列表请求以及首次访问等待的上限 |
 | `modelsMaxAgeMs` | `600,000` | 首次使用后的自动刷新间隔，失败后也按此间隔重试；`0` 表示只在访问时刷新 |
 
+`accounts` 添加更多 API 密钥，各自使用自己的 `apiKeyEnv`；`accountRouting`、`accountRestMs` 与 `accountStickyMs` 决定[由哪一个应答](../llm/README.zh.md#use-this-package)。`proxy` 与 `proxyPasswordEnv` 决定该提供方的模型、文件与列表请求经过哪个代理，账号也可以指定自己的代理。模型列表使用第一个密钥可用的账号。[供应商页](../../client/ui-settings-models/README.zh.md#providers-page)编辑这些字段，并可在保存前测试密钥。
+
 设置命名空间采用 Cordis entry id，没有 entry 时采用插件名。产品保留 official 的 `llm-deepseek` entry id，账号使用 `llm-deepseek-account`。
 
 <a id="understand-the-implementation"></a>

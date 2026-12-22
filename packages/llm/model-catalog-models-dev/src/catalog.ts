@@ -165,7 +165,11 @@ export function trimApiDocument(value: unknown, options: TrimOptions): TrimmedAp
     const [issue] = parsed.error.issues
     throw ModelCatalogError.invalidDocument(['$', ...issue?.path.map(String) ?? []].join('.'), issue?.message ?? 'invalid')
   }
-  interface Listing { readonly provider: string; readonly model: z.infer<typeof API_MODEL>; readonly parameters: ParameterRecord | undefined }
+  interface Listing {
+    readonly provider: string
+    readonly model: z.infer<typeof API_MODEL>
+    readonly parameters: ParameterRecord | undefined
+  }
   const byCanonical = new Map<string, [Listing, ...Listing[]]>()
   const providers: Record<string, Record<string, string | ModelRecord>> = {}
   const providerListings: Record<string, Record<string, ListingRecord>> = Object.fromEntries([...options.listings].map(id => [id, {}]))

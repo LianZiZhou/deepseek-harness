@@ -21,20 +21,26 @@
   en: f3b761c7c7ecb82f
   zh: e10d999aa348ef86
 /deepseek-ai-dsh-llm-pi-ai/use-this-package/configure-provider-routes:
-  en: 4e28ca61833e877c
-  zh: 8c31f3c35820e88c
+  en: 7ed30d73405ecce5
+  zh: 8784499b447984ee
 /deepseek-ai-dsh-llm-pi-ai/use-this-package/add-a-route-from-another-composition-layer:
   en: 78c8cd4f901dedbc
   zh: ea57ceceb461f934
 /deepseek-ai-dsh-llm-pi-ai/use-this-package/sign-in-to-a-provider:
-  en: 1115c6d626fd9e42
-  zh: 89854821b3c6ba96
+  en: 7be74ee4788fdc67
+  zh: 2838bc0b7cb64aea
+/deepseek-ai-dsh-llm-pi-ai/use-this-package/use-several-accounts-and-proxies:
+  en: 3c4ab22e94d2436b
+  zh: 13367dec1e3defa6
 /deepseek-ai-dsh-llm-pi-ai/use-this-package/contribute-a-login-pi-ai-does-not-ship:
   en: 2c122b8b3a491539
   zh: 9ade7484f3d0f60a
 /deepseek-ai-dsh-llm-pi-ai/use-this-package/resolve-the-model-catalog:
-  en: 58336e7b0e49feac
-  zh: 629e897562e694d1
+  en: c05da8c688c29770
+  zh: 0169ee0af240fc8a
+/deepseek-ai-dsh-llm-pi-ai/use-this-package/sync-models-with-models-dev:
+  en: ffd12127ba5734f0
+  zh: 0a78e0be86d4fd99
 /deepseek-ai-dsh-llm-pi-ai/use-this-package/choose-the-prompt-cache-lifetime:
   en: 4e13dd210f0ba04f
   zh: b5efac1e438b4d3b
@@ -63,8 +69,8 @@
   en: fe4cc62231c081b3
   zh: 9ada07b460544dd7
 /deepseek-ai-dsh-llm-pi-ai/understand-the-implementation/source-map:
-  en: 06d92fc532ded422
-  zh: d0f0d4232634ee1c
+  en: e9c921f29d575034
+  zh: 7139d9d1fd9a311e
 /deepseek-ai-dsh-llm-pi-ai/understand-the-implementation/registration-and-directory:
   en: 0ad663b4670808b0
   zh: 7d3c996ff2dacdb6

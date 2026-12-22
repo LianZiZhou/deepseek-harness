@@ -177,7 +177,7 @@ describe('the account list', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Use sk-a…4f2a' }))
     await waitFor(() => { expect(accountRows()[0]?.textContent).toContain(en.accountOff) })
     // The last account that is on stays on.
-    expect((screen.getByRole('switch', { name: 'Use sk-b…9c1d' })).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('switch', { name: 'Use sk-b…9c1d' }).disabled).toBe(true)
     fireEvent.click(screen.getByRole('switch', { name: 'Use sk-a…4f2a' }))
     await waitFor(() => { expect(accountRows()[0]?.textContent).toContain(en.accountInUse) })
     choose('sk-b…9c1d', en.accountMakeFirst)
@@ -222,6 +222,7 @@ describe('the account list', () => {
       id: 'key-2', name: 'Work', apiKeyEnv: 'ANTHROPIC_API_KEY_2', proxy: 'http://me@127.0.0.1:7890', proxyPasswordEnv: 'ANTHROPIC_PROXY_PASSWORD_KEY_2',
     }] })
     expect(remote.credentials.set).toHaveBeenCalledWith('ANTHROPIC_PROXY_PASSWORD_KEY_2', 'secret')
+    expect(await screen.findByText('sk-b…9c1d · http://me@127.0.0.1:7890')).toBeTruthy()
   })
 
   it('tests one account with its stored key and proxy', async () => {
@@ -358,7 +359,7 @@ describe('a custom provider', () => {
     const { view, mutate, providers, remote, testConnection } = await mountPanel({ view: { page: 'add' } })
     fireEvent.change(screen.getByRole('searchbox', { name: en.providerSearch }), { target: { value: 'Acme Gateway' } })
     click(en.providerCustomNamed.replace('{name}', 'Acme Gateway'))
-    expect((screen.getByLabelText(en.customDisplayName)).value).toBe('Acme Gateway')
+    expect(screen.getByLabelText<HTMLInputElement>(en.customDisplayName).value).toBe('Acme Gateway')
     expect(screen.getByLabelText(en.customRoute).getAttribute('placeholder')).toBe('acme-gateway')
     fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://acme.example/v1' } })
     fireEvent.paste(screen.getByLabelText(en.keyInput), { clipboardData: { getData: () => 'sk-first-key-0001\nsk-second-key-0002' } })

@@ -18,6 +18,7 @@ const FLOW: AuthorizationEntryView = {
   label: 'Z.AI',
   methods: [{ id: 'oauth', label: 'Sign in with Z.AI' }, { id: 'api-key', label: 'Z.AI API key' }],
   inFlight: false,
+  signedIn: false,
 }
 
 const t = (key: keyof typeof en): string => en[key]
@@ -72,6 +73,7 @@ describe('the sign-in rows', () => {
       label: 'Groq',
       methods: [{ id: 'api-key', label: 'Groq API key' }],
       inFlight: false,
+      signedIn: false,
     }
     const store = new SignInStore(remote([keyOnly]))
     await act(async () => { await store.load() })

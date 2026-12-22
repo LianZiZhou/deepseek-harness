@@ -26,6 +26,7 @@ const FLOW: AuthorizationEntryView = {
   label: 'Z.AI',
   methods: [{ id: 'oauth', label: 'Sign in with Z.AI' }, { id: 'api-key', label: 'Z.AI API key' }],
   inFlight: false,
+  signedIn: false,
 }
 
 /** A notice as the carrier delivers it. */
@@ -53,6 +54,7 @@ function remote(overrides: Partial<SignInRemote> = {}): SignInRemote & {
     answer: vi.fn((...args: string[]) => { calls.answer.push(args); return Promise.resolve(remoteOk(undefined)) }),
     decline: vi.fn((...args: string[]) => { calls.decline.push(args); return Promise.resolve(remoteOk(undefined)) }),
     cancel: vi.fn((...args: string[]) => { calls.cancel.push(args); return Promise.resolve(remoteOk(undefined)) }),
+    signOut: vi.fn(() => Promise.resolve(remoteOk(undefined))),
     ...overrides,
   }
   return Object.assign(api, { settle: (outcome: Parameters<typeof settle>[0]) => { settle(outcome) }, calls })

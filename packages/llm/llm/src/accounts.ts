@@ -492,7 +492,7 @@ async function* firstContent(
 }
 
 /** Raise or replay a recorded failure exactly as the adapter produced it. */
-async function* deliver(failed: FailedAttempt): AsyncGenerator<StreamChunk> {
+function* deliver(failed: FailedAttempt): Generator<StreamChunk> {
   if ('thrown' in failed.deliver) throw failed.deliver.thrown
   yield* failed.deliver.chunks
 }

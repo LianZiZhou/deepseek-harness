@@ -297,7 +297,7 @@ const ACCOUNT_BOUND_APIS: ReadonlySet<string> = new Set(['azure-openai-responses
 export function replayableBy(messages: RequestMessage[], account: string): RequestMessage[] {
   const replayable = messages.map((message) => {
     if (message.role !== 'assistant' || message.source.replayState === undefined) return message
-    const envelope = message.source.replayState as Partial<ReplayEnvelope> | null
+    const envelope = message.source.replayState as ReplayEnvelope | null
     const response = envelope?.response as Partial<PiAiReplayResponse> | null | undefined
     if (!ACCOUNT_BOUND_APIS.has(response?.api ?? '') || (response?.account ?? MAIN_ACCOUNT) === account) return message
     const { replayState: _otherAccount, ...source } = message.source

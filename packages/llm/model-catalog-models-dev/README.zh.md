@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-Web 与 Desktop bundle（`dsh-web-app`）以 `model-catalog` 行挂载本服务。其他组合挂载 `@deepseek-ai/dsh-model-catalog-models-dev` 即可；它不注入其他服务。
+基础 bundle 以 `model-catalog` 行挂载本服务并关闭下载，Web 与 Desktop bundle（`dsh-web-app`）打开下载。其他组合挂载 `@deepseek-ai/dsh-model-catalog-models-dev` 即可；它不注入其他服务。
 
 ### 配置
 
@@ -42,7 +42,7 @@ Web 与 Desktop bundle（`dsh-web-app`）以 `model-catalog` 行挂载本服务�
 
 ### 网络访问与存储的数据
 
-`enabled: true` 时，若当前副本早于 `refreshIntervalMs`，Host 在启动时向配置的 URL 发送一次 HTTPS `GET`，之后每个间隔一次，每次调用 `refresh` 也会发送。请求只携带 `Accept`，持有已下载副本时还携带 `If-None-Match`；不携带任何用户、Session 或模型选择数据。请求遵循 [`dsh-http-proxy`](../../util/http-proxy/README.zh.md) 的进程代理策略。存储文件包含模型 id、名称、系列、发布日期、规范 id、响应的实体标签和两个时间戳；删除后由下一次下载重建。models.dev 数据以 MIT 许可证发布。
+`enabled: true` 时，若当前副本早于 `refreshIntervalMs`，Host 在启动时向配置的 URL 发送一次 HTTPS `GET`，之后每个间隔一次，每次调用 `refresh` 也会发送。请求只携带 `Accept`，持有已下载副本时还携带 `If-None-Match`；不携带任何用户、Session 或模型选择数据。请求遵循 [`dsh-http-proxy`](../../util/http-proxy/README.zh.md) 的进程代理策略。存储文件包含模型 id、名称、系列、发布日期、规范 id，可供 agent 使用的规范模型的上下文窗口、输出上限、图片输入与推理强度，仅限插件[要求保留](#service-api)的提供方的完整模型列表，以及响应的实体标签和两个时间戳；删除后由下一次下载重建。models.dev 数据以 MIT 许可证发布。
 
 <a id="service-api"></a>
 ## 服务 API
@@ -56,11 +56,13 @@ Web 与 Desktop bundle（`dsh-web-app`）以 `model-catalog` 行挂载本服务�
 | `lookup(route)` | 包含 `ModelCatalogEntry` 与 `matchedBy` 的 `ModelCatalogMatch`，或 `null` |
 | `refresh()` | `ModelCatalogRefreshResult`：`updated` 或 `not-modified`，以及之后的状态；刷新进行中时的调用会加入该次刷新 |
 
+Host 插件还可调用 `keepListings(providers)`：在其 disposer 运行之前，把这些 models.dev 提供方的完整模型列表保留在存储副本中，缺少时立即下载；`listings(provider)` 返回这样一份列表。列表只含接受工具、以文本应答且未弃用的模型。[`dsh-llm-pi-ai`](../llm-pi-ai/README.zh.md#sync-models-with-modelsdev) 为用户选择同步的提供方使用这两个方法。
+
 `enabled` 为 `false` 时 `refresh` 以 `model-catalog/refresh-disabled` 拒绝；网络失败、超时、200 与 304 以外的状态或响应体超过 `maxBytes` 时为 `model-catalog/fetch-failed`；响应体不是 JSON、不是提供方映射或没有任何带规范 id 的模型时为 `model-catalog/invalid-document`。任何失败都不改变当前提供的内容。`model-catalog/updated` 事件在当前内容被一次下载或另一进程存储的更新副本替换后携带新状态；`not-modified` 确认不发出事件。Web 应用会把它转发给浏览器，浏览器通过 `ctx.remote.$on('model-catalog/updated')` 接收。
 
 ### 条目与层级
 
-`ModelCatalogEntry` 含 `id`、`name`、`familyPath`，以及可选的 `family`、`version` 和 `releaseDate`。规范模型还含 `canonicalId`（品牌类型 `CanonicalModelId`，如 `anthropic/claude-sonnet-5-5`）和 `vendor`，即 `/` 之前的部分。models.dev 未关联规范 id 的模型改含 `provider`，可被查找到，但不出现在层级中。
+`ModelCatalogEntry` 含 `id`、`name`、`familyPath`，以及可选的 `family`、`version` 和 `releaseDate`。下载副本另有 `parameters`：上下文窗口、输出上限、图片输入与推理强度。规范模型还含 `canonicalId`（品牌类型 `CanonicalModelId`，如 `anthropic/claude-sonnet-5-5`）和 `vendor`，即 `/` 之前的部分。models.dev 未关联规范 id 的模型改含 `provider`，可被查找到，但不出现在层级中。
 
 `familyPath` 列出系列本身及其每个以 `-` 分隔的前缀，外层在前，因此 `claude-haiku` 位于 `claude` 之下。`version` 取名称中括号外的第一个数字，如 `Claude Sonnet 5.5` 中的 `5.5`；否则取 id 中的第一个数字，其后的一到两位数字段作为次版本，如 `claude-haiku-4-5-20251001` 中的 `4.5`。`70B` 之类的参数规模、多位日期以及末尾的 `.0` 段都不算版本。
 
@@ -73,7 +75,7 @@ Web 与 Desktop bundle（`dsh-web-app`）以 `model-catalog` 行挂载本服务�
 
 ### 精简文档
 
-存储副本与随包副本使用格式 1：`models` 把每个规范 id 映射到名称、系列和发布日期；`providers` 映射每个提供方中无法通过规范化从规范 id 恢复的模型 id，值为规范 id 或该模型自身的记录。models.dev 有厂商自身条目时，规范模型取该条目的记录；否则名称取去掉 `Vendor: ` 前缀和末尾括号限定语后多数条目共有的那个。下载文档中格式错误的模型条目会被略去，并在一条警告中计数。随包副本略去仅属提供方的模型以保持体积小；运行 `pnpm run gen-model-catalog-snapshot` 重新生成。
+存储副本与随包副本使用格式 2：`models` 把每个规范 id 映射到名称、系列和发布日期；`providers` 映射每个提供方中无法通过规范化从规范 id 恢复的模型 id，值为规范 id 或该模型自身的记录；`parameters` 按规范 id 保存上限与能力，`listings` 保存插件要求保留的模型列表。models.dev 有厂商自身条目时，规范模型取该条目的记录；否则名称取去掉 `Vendor: ` 前缀和末尾括号限定语后多数条目共有的那个。下载文档中格式错误的模型条目会被略去，并在一条警告中计数。随包副本略去仅属提供方的模型、参数与列表以保持体积小；运行 `pnpm run gen-model-catalog-snapshot` 重新生成。
 
 ### 刷新与存储
 

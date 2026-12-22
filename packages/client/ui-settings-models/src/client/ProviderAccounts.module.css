@@ -93,6 +93,7 @@
 }
 
 .accountDetail {
+  font-variant-ligatures: none;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
 }
