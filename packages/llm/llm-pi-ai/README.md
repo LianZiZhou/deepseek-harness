@@ -95,6 +95,13 @@ Each profile may set a `retryPolicy`; omission uses normal mode with five retrie
 | `maxRequestImages` | `50` | Retained request-image count bound; a request whose retained images exceed it fails with `IMAGE_OFFLOAD_REQUIRED`. The default follows Azure OpenAI's 50-image limit; raise it on routes whose provider accepts more images |
 | `imageOffloadCountQuantum` | `10`, capped at `maxRequestImages` | Oldest images offloaded per count overflow |
 | `cacheRetention` | `short` | [Prompt-cache lifetime](#choose-the-prompt-cache-lifetime): `none`, `short`, `long`, or a duration such as `45m` |
+| `accounts` | the route's own credential | [Further keys and sign-ins](#use-several-accounts-and-proxies) in the order they are used |
+| `accountRouting` | `in-order` | `in-order` keeps to the first usable account; `rotate` starts each conversation on the next one |
+| `accountRestMs` | `300,000` | How long a failed account is passed over when the provider names no delay |
+| `accountStickyMs` | `300,000` | How long a conversation keeps the account that last answered it |
+| `proxy` | process proxy policy | `direct`, `host:port`, or an `http://`, `https://`, or `socks5://` address without a password |
+| `proxyPasswordEnv` | absent | Credential reference of the proxy's password |
+| `syncModels` | `false` | Whether [models.dev completes the installed catalog](#sync-models-with-modelsdev) |
 | `retryPolicy` | normal, 5 retries | Provider-owned retry policy executed by `dsh-llm-retry` |
 
 The adapter reads `inputLimits.images.resize` from the selected provider and model. Without a `requestImageMaxDimension` override, it uses the catalog width and height independently and defaults each missing limit to 2000 pixels. `requestImagePixelBudget` still limits total pixels.
@@ -132,6 +139,28 @@ Settings gives each provider row a form of its own under the row's id, and the c
 
 A provider pi-ai ships a login for can be signed into through the harness authorization seam: the flow offers OAuth or an interactive key prompt (a key is typed into pi-ai's own login prompt, not into the settings form), and the resulting credential is stored in the harness credential store at `llm-pi-ai/<provider id>`. A successful sign-in also declares the route it signed into — an empty `providers.<id>` profile in the `llm-pi-ai:` settings section — because a stored credential is not a route and this adapter registers only what that section declares; a profile that already exists is left exactly as it is. The stored sign-in authenticates its route beneath any `apiKeyEnv` override and refreshes itself under the store's cross-process lock; signing out deletes the stored record but leaves the route declared. A hand-declared route key outside the record grammar — a lowercase hyphenated identifier — cannot be signed into, because a record write for it refuses with `LlmError('UNSTORABLE_PROVIDER_ID')`; such a route authenticates through `apiKeyEnv` or ambient provider settings instead.
 
+Each further sign-in account of the route has a flow and a record of its own at `llm-pi-ai/<provider id>--<account id>`, offered while `accounts` lists it; signing into one changes no other.
+
+<a id="use-several-accounts-and-proxies"></a>
+### Use several accounts and proxies
+
+`accounts` lists what may answer a route's requests. The id `main` is the route's own credential, whether that is `apiKeyEnv`, a sign-in, or the ambient environment; it comes first when the list does not place it. Every other entry is an API key when it has `apiKeyEnv`, and a sign-in of its own otherwise:
+
+```yaml
+providers:
+  openai:
+    apiKeyEnv: OPENAI_API_KEY
+    proxy: socks5://127.0.0.1:1080
+    accounts:
+      - id: main
+      - id: work
+        name: Work
+        apiKeyEnv: OPENAI_API_KEY_WORK
+        proxy: direct
+```
+
+The [shared account rules](../llm/README.md#use-this-package) decide which account answers and when another one takes over. Encrypted reasoning of the Responses protocols can be read only by the account that received it, so a turn that moves to another account sends the earlier reasoning as text. An account's `proxy` replaces the route's, and either replaces the process policy for that route's model requests, model discovery, connection tests, and sign-in refreshes only. A password in either address is refused when the configuration loads; `proxyPasswordEnv` names where it is stored.
+
 ### Contribute a login pi-ai does not ship
 
 A vendor whose sign-in pi-ai has not implemented is added by a separate plugin rather than by editing this one: `contributePiAiLogin(ctx, contribution)` puts one more *method* on the flow this package already registers for an installed route, and the contributor hands back a key instead of writing a record — this package stays the single writer of every `llm-pi-ai/<provider id>` record, and a contribution needs to know nothing about pi-ai's own auth model.
@@ -156,6 +185,11 @@ The contribution lives as long as the contributing fiber; the route's flow is re
 ### Resolve the model catalog
 
 A profile's `models` list replaces the route's installed catalog rather than extending it; each entry defaults its unset fields from the installed model of the same id, so narrowing a route to two models, correcting one capacity, or adding a model newer than the installed catalog are one-line edits. `modelOverrides` reshapes individual installed-catalog models without that cost — correct one model, keep the other thirty-seven — and is refused when set beside a `models` list, on a hand-declared route, or naming a model the catalog does not describe, because a silently unchanged model would be a typo someone hunts for later.
+
+<a id="sync-models-with-modelsdev"></a>
+### Sync models with models.dev
+
+A route with `syncModels: true` reads its provider's list from the [models.dev catalog](../model-catalog-models-dev/README.md), which downloads and stores the lists of only the routes that sync. The installed pi-ai catalog stays authoritative: every model it ships keeps its own fields. models.dev supplies two things that pi-ai lacks. A route without `models` also serves the models its provider released after the newest installed one, each described by an installed model of the same family and by the listed limits, modalities, and effort levels. A model the route declares by hand, which pi-ai does not know, takes the limits, modalities, and thinking levels it leaves blank from models.dev, with `defaultContextWindow` and `defaultMaxTokens` as upper bounds. Added models carry a models.dev badge in the model list. Without a downloaded list, or with `syncModels` off, the route serves the installed catalog alone.
 
 <a id="choose-the-prompt-cache-lifetime"></a>
 ### Choose the prompt-cache lifetime
@@ -242,6 +276,7 @@ Plugins can inspect or replace the provider payload of each inference attempt th
 | [`src/provider-row.ts`](src/provider-row.ts) | The provider row plugin, exported as `@deepseek-ai/dsh-llm-pi-ai/provider` |
 | [`src/config.ts`](src/config.ts) | Profile schema, resolution, and serviceability checks |
 | [`src/catalog.ts`](src/catalog.ts) | Installed-catalog integration and drift gates |
+| [`src/synced-models.ts`](src/synced-models.ts) | Models and parameters from models.dev that the installed catalog lacks |
 | [`src/provider-data.ts`](src/provider-data.ts) | Generated authentication and endpoint metadata for configuration surfaces |
 | [`src/models.ts`](src/models.ts) | Model collections, static providers, and reasoning levels over narrow pi-ai entry points |
 | [`src/provider.ts`](src/provider.ts) | The supported-protocol table and provider construction |

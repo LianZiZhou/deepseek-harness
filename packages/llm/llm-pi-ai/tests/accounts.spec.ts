@@ -51,7 +51,7 @@ afterEach(async () => {
 })
 
 /** The adapter over a real credential store holding `keys`. */
-async function harness(providers: Options['providers'], keys: Record<string, string> = {}): Promise<Context> {
+async function harness(providers: NonNullable<Options['providers']>, keys: Record<string, string> = {}): Promise<Context> {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-pi-accounts-'))
   dirs.push(dir)
   const ctx = new Context()
@@ -114,7 +114,7 @@ describe('several API keys on one provider', () => {
 
 describe('several sign-ins on one provider', () => {
   const signedIn = async (server: { url: string }, accounts: object[], records: Record<string, string>): Promise<Context> => {
-    const ctx = await harness({ deepseek: { baseURL: server.url, accounts } } as Options['providers'])
+    const ctx = await harness({ deepseek: { baseURL: server.url, accounts } } as NonNullable<Options['providers']>)
     for (const [account, key] of Object.entries(records)) {
       await credentialStoreFrom(ctx, account).modify('deepseek', () => Promise.resolve({ type: 'api_key', key }))
     }

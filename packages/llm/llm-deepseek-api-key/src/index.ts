@@ -11,8 +11,7 @@ import { ProxyTransports } from '@deepseek-ai/dsh-http-proxy'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import {
   catalogModelInfo, createModelListingCache, DEFAULT_MODELS_TIMEOUT_MS, modelListingURL, refuseListedModel, registerDeepSeekProvider,
-  requestModelListing,
-  resolveListedCatalog,
+  requestModelListing, resolveListedCatalog,
 } from '@deepseek-ai/dsh-llm-deepseek'
 import type { CatalogRefusal, DeepSeekCatalogModel, DeepSeekRequestAuth, ListingView, ModelListing } from '@deepseek-ai/dsh-llm-deepseek'
 import { Config, plainOptions, resolveAdapterOptions } from './config.ts'

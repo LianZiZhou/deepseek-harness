@@ -13594,7 +13594,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'Role',
-    declaration: 'export type Role = \'control\' | \'stat\' | \'item\' | \'plugin\' | \'action\' | \'inline\' | \'text\' | \'block\';',
+    declaration: 'export type Role = \'control\' | \'stat\' | \'item\' | \'plugin\' | \'action\' | \'inline\' | \'text\' | \'rule\' | \'block\';',
   },
   {
     name: 'RpcId',

@@ -17,6 +17,15 @@
 /configure-models/add-a-custom-model-api/discover-models:
   en: e0caf0279fcf62c9
   zh: dda0aa058c1f6d66
+/configure-models/use-several-keys-or-accounts:
+  en: 4440489a65739ce6
+  zh: 605c6e6be25bea2c
+/configure-models/use-a-proxy:
+  en: ad4b196253c15070
+  zh: 622bdea858faae1b
+/configure-models/sync-models-from-models-dev:
+  en: d6015591f3e02610
+  zh: 5af144af79a8e432
 /configure-models/set-the-prompt-cache-lifetime-and-request-options:
   en: a3fcb093acf51c94
   zh: 4ba2f240f6689bd7

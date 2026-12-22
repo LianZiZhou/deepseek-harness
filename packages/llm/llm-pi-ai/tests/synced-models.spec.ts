@@ -160,16 +160,18 @@ describe('an installed route', () => {
   })
 })
 
+const LISTED = [{ id: 'gpt-5.4', released: '2026-07-01' }, { id: 'gpt-99', released: '2099-01-01' }]
+
 /** models.dev `api.json` with one OpenAI model that pi-ai ships and one it does not. */
 const DOCUMENT = {
-  openai: { models: Object.fromEntries([['gpt-5.4', '2026-07-01'], ['gpt-99', '2099-01-01']].map(([id, released]) => [id, {
-    id, name: `Listed ${id ?? ''}`, family: 'gpt', release_date: released, canonical_model_id: `openai/${id ?? ''}`, tool_call: true, reasoning: true,
+  openai: { models: Object.fromEntries(LISTED.map(({ id, released }) => [id, {
+    id, name: `Listed ${id}`, family: 'gpt', release_date: released, canonical_model_id: `openai/${id}`, tool_call: true, reasoning: true,
     modalities: { input: ['text', 'image'], output: ['text'] }, limit: { context: 300_000, output: 30_000 },
   }])) },
 }
 
 /** The adapter beside the real models.dev catalog, whose downloads answer with `DOCUMENT`. */
-async function harness(providers: Options['providers']): Promise<{ ctx: Context; updated: string[]; file: string }> {
+async function harness(providers: NonNullable<Options['providers']>): Promise<{ ctx: Context; updated: string[]; file: string }> {
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(DOCUMENT))))
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-pi-sync-'))
   dirs.push(dshHome)

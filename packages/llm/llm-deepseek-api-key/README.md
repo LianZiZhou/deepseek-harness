@@ -50,6 +50,8 @@ A `models` list that differs from the built-in catalog replaces the catalog and 
 | `modelsTimeoutMs` | `5,000` | Deadline of one listing request and of a first-access wait |
 | `modelsMaxAgeMs` | `600,000` | Automatic refresh interval after first use, also used after failure; `0` refreshes on access only |
 
+`accounts` adds further API keys, each under its own `apiKeyEnv`, and `accountRouting`, `accountRestMs`, and `accountStickyMs` decide [which one answers](../llm/README.md#use-this-package). `proxy` and `proxyPasswordEnv` route the provider's model, file, and listing requests, and an account may name its own. The model listing uses the first account with a usable key. The [Providers page](../../client/ui-settings-models/README.md#providers-page) edits these fields and tests a key before it is saved.
+
 The settings namespace is the Cordis entry id, or the plugin name without an entry. Product profiles retain the official entry id `llm-deepseek` and use `llm-deepseek-account` for the account route.
 
 <a id="understand-the-implementation"></a>

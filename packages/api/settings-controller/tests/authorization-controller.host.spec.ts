@@ -122,7 +122,8 @@ describe('the authorization Remote namespace', () => {
     })
     await ctx.credentials.modifyRecord(credentialKey('llm-pi-ai', 'zai--account-2'), () => Promise.resolve({ kind: 'api-key', key: 'second' }))
     await ctx.authorizationController.signOut(account)
-    await expect(ctx.authorizationController.list()).resolves.toMatchObject([{ key: KEY, signedIn: true }, { key: account, signedIn: false }])
+    await expect(ctx.authorizationController.list()).resolves
+      .toMatchObject([{ key: KEY, signedIn: true }, { key: account, signedIn: false }])
     await ctx.authorizationController.signOut(KEY)
     await expect(ctx.authorizationController.list()).resolves.toMatchObject([{ signedIn: false }, { signedIn: false }])
     await expect(ctx.authorizationController.signOut('Not A Key')).rejects.toThrow(RemoteError)

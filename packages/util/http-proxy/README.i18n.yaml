@@ -18,8 +18,8 @@
   en: bc67087b571aa603
   zh: 264ac9bb95c8efe8
 /deepseek-ai-dsh-http-proxy/use-this-package/writing-a-new-outbound-call:
-  en: 240e713b0128cc98
-  zh: 9519a53790f5d49a
+  en: 50c686f85094750b
+  zh: 005803434f336128
 /deepseek-ai-dsh-http-proxy/use-this-package/what-the-policy-reads:
   en: a1f74dd3a34ed97e
   zh: d9440a0666caccb6
@@ -30,11 +30,11 @@
   en: ee4615a04fa6503d
   zh: ee2c5fb2204a43cf
 /deepseek-ai-dsh-http-proxy/understand-the-implementation/design-philosophy:
-  en: 088869e5506be864
-  zh: e5825c994cd38644
+  en: 2b87d9f9c7d45415
+  zh: bbcfec77d91aba33
 /deepseek-ai-dsh-http-proxy/understand-the-implementation/source-map:
-  en: 5b4db22bf563515b
-  zh: 0d5e116b95387654
+  en: 2d9a73717842ee43
+  zh: 55b057b69aafcb7d
 /deepseek-ai-dsh-http-proxy/understand-the-implementation/bypass-matching:
   en: e9ad6c2e8ee2fc21
   zh: c10de6995cf594bc
@@ -48,8 +48,8 @@
   en: 7f12ca92e7722f98
   zh: 97fa75de6a3f6a3f
 /deepseek-ai-dsh-http-proxy/known-limitations-and-deferred-work:
-  en: cc1dec22f64d8447
-  zh: dc3e6891f23c34b5
+  en: 5764288e5d26f80e
+  zh: 3cce5e6faf0a93ec
 /deepseek-ai-dsh-http-proxy/known-limitations-and-deferred-work/dev-note:
   en: 8f915ac6f4fc1525
   zh: 29b06e0aae5a30ec

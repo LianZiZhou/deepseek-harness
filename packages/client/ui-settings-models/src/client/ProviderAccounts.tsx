@@ -24,6 +24,7 @@ import {
 } from './provider-accounts.ts'
 import type { AccountConfig, AccountState, CredentialStates, ProfileChange } from './provider-accounts.ts'
 import type { ProviderStatusStore } from './provider-status-store.ts'
+import { DIRECT } from './proxy-address.ts'
 import { isSignIn, SignInProgress } from './SignInSection.tsx'
 import type { SignInStore } from './sign-in-store.ts'
 import { PI_AI_ADAPTER_NS } from './store.ts'
@@ -122,8 +123,8 @@ function useRestEnds(statuses: readonly LlmAccountStatus[]): void {
 interface AccountView {
   readonly account: AccountConfig
   readonly title: string
-  /** The credential's preview, shown under a name. */
-  readonly detail: string | undefined
+  /** The credential's preview under a name, and the account's own proxy. */
+  readonly detail: readonly string[]
   readonly state: AccountState
   /** Whether the next request starts with it. */
   readonly first: boolean
@@ -230,7 +231,7 @@ function AccountRow(props: AccountRowProps): ReactNode {
         <span className={css.dot} aria-hidden="true" />
         <span className={css.accountText}>
           <span className={css.accountTitle} data-key={account.name === undefined && !view.signsIn || undefined}>{view.title}</span>
-          {view.detail === undefined ? null : <span className={css.accountDetail}>{view.detail}</span>}
+          {view.detail.length === 0 ? null : <span className={css.accountDetail}>{view.detail.join(' · ')}</span>}
         </span>
         <span className={css.accountState} title={state.kind === 'resting' ? state.message : undefined}>{stateText(view, routing, t)}</span>
         {signing && flow !== undefined
@@ -326,7 +327,10 @@ export function ProviderAccounts(props: ProviderAccountsProps): ReactNode {
     return {
       account, signsIn, signedIn, flow, masked,
       title: account.name ?? credential,
-      detail: account.name === undefined ? undefined : credential,
+      detail: [
+        ...account.name === undefined ? [] : [credential],
+        ...account.proxy === undefined ? [] : [account.proxy === DIRECT ? t('proxyDirect') : account.proxy],
+      ],
       state: accountState(account, configured, statuses.find(entry => entry.account === account.id)),
     }
   })

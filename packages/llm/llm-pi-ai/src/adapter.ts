@@ -520,13 +520,14 @@ export class PiAiAdapter extends LlmAdapter {
    * @throws LlmError of the first unusable key when no account has a usable one.
    */
   private async hasCredential(provider: string, profile: ResolvedPiAiProviderProfile): Promise<boolean> {
-    let unusable: unknown
+    let unusable: Error | undefined
     for (const account of profile.accounts.accounts) {
       if (account.disabled) continue
       try {
         await this.config.resolveApiKey(provider, account)
         if (await this.signedIn(provider, account)) return true
       } catch (error) {
+        if (!(error instanceof Error)) throw error
         if (!(error instanceof LlmError && error.code === 'MISSING_CREDENTIAL')) unusable ??= error
       }
     }
