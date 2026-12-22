@@ -25,7 +25,7 @@ import {
   webSnapshotMode,
   type WebScaffold,
 } from './scaffold.ts'
-import { expandOwningTurnProcess, isOlderSessionEventsRequest, newEnglishPage, openSettings, saveFailureShot } from './support.ts'
+import { expandOwningTurnProcess, isOlderSessionEventsRequest, newEnglishPage, openingWindowFilled, openSettings, saveFailureShot } from './support.ts'
 
 const MODE = webSnapshotMode()
 const HISTORY_SESSION_ID = 'chat-scroll-history-e2e'
@@ -340,16 +340,6 @@ async function openSeed(page: Page, fixture: ChatScrollFixture, tailMarker?: str
     await page.getByText(tailMarker, { exact: false }).last().waitFor({ timeout: 30_000 })
   }
   await openingWindowFilled(page)
-}
-
-/** Wait until the opening window has completed itself: the row count stays the same for 500 ms. */
-async function openingWindowFilled(page: Page): Promise<void> {
-  let rows = -1
-  await expect.poll(async () => {
-    const before = rows
-    rows = await loadedFlowRows(page)
-    return rows > 0 && rows === before
-  }, { timeout: 30_000, interval: 500 }).toBe(true)
   await nextPaint(page)
 }
 

@@ -67,7 +67,7 @@ export async function openShippedProvider(providers: Locator, provider: string):
  * @param providers - the Providers page, showing a provider that is being saved.
  */
 export async function waitForSaved(providers: Locator): Promise<void> {
-  await providers.getByText(/^\d+ 项更改未保存$/).waitFor({ state: 'detached', timeout: 15_000 })
+  await providers.getByText(/^\d+ 项修改未保存$/).waitFor({ state: 'detached', timeout: 15_000 })
 }
 
 /**

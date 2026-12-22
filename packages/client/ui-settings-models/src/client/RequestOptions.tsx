@@ -255,15 +255,18 @@ function fieldAt(draft: Readonly<Record<string, unknown>>, path: readonly string
   return path.reduce<unknown>((node, key) => typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[key] : undefined, draft)
 }
 
+/** The names of the stored transports, keyed by their schema identifier. */
+const TRANSPORT_LABEL_KEYS: Readonly<Record<string, ModelsKey>> = {
+  auto: 'optionAutomatic',
+  sse: 'optionTransportSse',
+  websocket: 'optionTransportWebSocket',
+  'websocket-cached': 'optionTransportCached',
+}
+
 /** The name of a stored transport; other stored values are shown as they are. */
 function choiceLabel(choice: string, t: Translate): string {
-  switch (choice) {
-    case 'auto': return t('optionAutomatic')
-    case 'sse': return 'SSE'
-    case 'websocket': return 'WebSocket'
-    case 'websocket-cached': return t('optionTransportCached')
-    default: return choice
-  }
+  const key = TRANSPORT_LABEL_KEYS[choice]
+  return key === undefined ? choice : t(key)
 }
 
 /** One field of a group, by the kind its option names. */

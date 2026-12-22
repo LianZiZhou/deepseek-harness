@@ -23,7 +23,7 @@
       - radio "自定义"
   - region "提示词缓存":
     - heading "提示词缓存" [level=3]
-    - paragraph: 供应商会自动缓存重复的上下文，没有可调的有效期。
+    - paragraph: 供应商会自动缓存重复的上下文，没有可调的有效期
   - region "模型":
     - button "模型" [expanded]
     - text: 已自定义
@@ -55,6 +55,6 @@
     - heading "请求选项" [level=3]
     - region "重试策略":
       - button "重试策略"
-  - status: 1 项更改未保存
+  - status: 1 项修改未保存
   - button "取消"
   - button "保存"
