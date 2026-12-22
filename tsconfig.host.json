@@ -108,6 +108,8 @@
     { "path": "./packages/experimental/text-to-speech-deepseek" },
     { "path": "./packages/experimental/context-mode" },
     { "path": "./packages/experimental/context-mode-bundle" },
+    { "path": "./packages/experimental/answer-ui" },
+    { "path": "./packages/experimental/answer-ui-bundle" },
     { "path": "./packages/experimental/read-aloud" },
     { "path": "./packages/experimental/read-aloud-bundle" },
     { "path": "./packages/experimental/plugin-market-bundle" },

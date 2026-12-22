@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Interactive answers",
+    "description": "The agent can put a small working interface in an answer: sliders, tables, and charts that respond as you use them. A local model can write them instead.",
+    "detail": "docs/DETAIL.md"
+  }
+}

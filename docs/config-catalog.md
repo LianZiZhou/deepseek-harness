@@ -224,6 +224,50 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-agent-tool-presentation -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-answer-ui -->
+<a id="deepseek-aidsh-answer-ui"></a>
+
+## `@deepseek-ai/dsh-answer-ui`
+
+- `inject`: `tools` · `systemPrompt` · `subprocess` · `typert`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/experimental/answer-ui/src/index.ts`](../packages/experimental/answer-ui/src/index.ts)
+
+```ts config-catalog
+/** Plugin configuration. */
+export interface Config {
+  /** Absolute directory for downloaded model weights; the bundle row sets it under the DSH home. */
+  storageDir: string
+  /** `agent`: the main model writes interfaces in its answers. `local`: it calls `render_ui` and a local model writes them. */
+  generator: Volatile<Generator>
+  /** Hugging Face `repository:quantization` or an absolute GGUF path; empty selects weights by this machine's memory. */
+  localModel: Volatile<string>
+  /** llama.cpp server program: a PATH name or an absolute path. */
+  localServer: Volatile<string>
+  /** Base URL of a running OpenAI-compatible server; empty starts llama.cpp here. */
+  localEndpoint: Volatile<string>
+  /** Minutes without a request before the local server stops. */
+  idleMinutes: Volatile<number>
+  /**
+   * Let interfaces read the user's session titles and plugin list, open sessions, and suggest plugins. Model-written
+   * programs receive that data, so the Plugins page asks the user to accept the risks first.
+   */
+  harnessAccess: Volatile<boolean>
+  /** Context window of the local server, in tokens. */
+  contextTokens: number
+  /** Longest interface program the local model may write, in tokens. */
+  maxOutputTokens: number
+  /** Longest wait for prepared weights to load, in milliseconds. */
+  startTimeoutMs: number
+  /** Longest `render_ui` call, in milliseconds, including loading. */
+  generateTimeoutMs: number
+}
+
+/** Which model writes the interfaces. */
+export type Generator = 'agent' | 'local'
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-answer-ui -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-api-gateway -->
 <a id="deepseek-aidsh-api-gateway"></a>
 
@@ -7595,6 +7639,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-action-cards` | — | [`packages/client/ui-action-cards/src/index.ts`](../packages/client/ui-action-cards/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-agent-preset` | — | [`packages/client/ui-agent-preset/src/index.ts`](../packages/client/ui-agent-preset/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-agent-team` | — | [`packages/client/ui-agent-team/src/index.ts`](../packages/client/ui-agent-team/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-answer-ui` | — | [`packages/experimental/client-ui-answer-ui/src/index.ts`](../packages/experimental/client-ui-answer-ui/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-approval` | — | [`packages/client/ui-approval/src/index.ts`](../packages/client/ui-approval/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-attachment` | — | [`packages/client/ui-attachment/src/index.ts`](../packages/client/ui-attachment/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-brand-official` | — | [`packages/client/ui-brand-official/src/index.ts`](../packages/client/ui-brand-official/src/index.ts) |
@@ -7754,6 +7799,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | --- | --- | --- |
 | `@deepseek-ai/dsh-agent-loop-testkit` | — | [`packages/test-support/agent-loop-testkit/src/index.ts`](../packages/test-support/agent-loop-testkit/src/index.ts) |
 | `@deepseek-ai/dsh-anonymous-user-id` | — | [`packages/identity/anonymous-user-id/src/index.ts`](../packages/identity/anonymous-user-id/src/index.ts) |
+| `@deepseek-ai/dsh-answer-ui-bundle` | — | [`packages/experimental/answer-ui-bundle/src/index.ts`](../packages/experimental/answer-ui-bundle/src/index.ts) |
 | `@deepseek-ai/dsh-app-boot` | — | [`packages/boot/app-boot/src/index.ts`](../packages/boot/app-boot/src/index.ts) |
 | `@deepseek-ai/dsh-atomic-write` | — | [`packages/util/atomic-write/src/index.ts`](../packages/util/atomic-write/src/index.ts) |
 | `@deepseek-ai/dsh-base` | — | [`packages/bundle/base/src/index.ts`](../packages/bundle/base/src/index.ts) |

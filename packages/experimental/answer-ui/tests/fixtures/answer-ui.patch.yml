@@ -1,0 +1,34 @@
+# Test-only patch over the shipped headless profile: the answer-ui row as the bundle inserts it, with its store in the run's directory.
+- id: headless-startup
+  disabled: true
+
+- id: headless-runner
+  disabled: true
+
+- id: session-persistence-jsonl
+  config:
+    root: './.sessions'
+    compression: none
+
+- insert:
+    - id: answer-ui-mock-llm
+      name: './mock-llm.ts'
+
+    - id: answer-ui
+      name: '@deepseek-ai/dsh-answer-ui'
+      config:
+        storageDir: !!js process.cwd() + '/.answer-ui'
+        generator: !!js process.env.ANSWER_UI_GENERATOR
+
+    - id: fixture-root-agent
+      name: '../../../../test-support/loader-smoke/tests/fixtures/fixture-root-agent.ts'
+      config:
+        provider: answer-ui-mock
+        model: answer-ui-mock
+        cwd: !!js process.cwd()
+
+- id: sandbox-policy
+  inject: []
+  config:
+    mode: workspace-write
+    workspaceRoot: !!js process.cwd()

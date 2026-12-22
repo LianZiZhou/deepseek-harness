@@ -80,6 +80,8 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/experimental/client-ui-read-aloud': { kind: 'none', reason: 'The read-aloud action plays transient audio in the browser without modifying model context.' },
   'packages/experimental/read-aloud-bundle': { kind: 'none', reason: 'The bundle composes read-aloud plugins that leave model context unchanged.' },
   'packages/experimental/client-ui-context-mode': { kind: 'none', reason: 'The settings form and statistics view edit configuration and read stores in the browser without adding model input.' },
+  'packages/experimental/client-ui-answer-ui': { kind: 'none', reason: 'The browser half runs and draws programs; text from a program reaches the model only after the user sends it.' },
+  'packages/experimental/answer-ui-bundle': { kind: 'indirect', reason: 'The bundle mounts the interactive-answers service, which owns the prompt section and the tool.' },
   'packages/experimental/context-mode-bundle': { kind: 'indirect', reason: 'The bundle mounts the context-mode service, which owns the tools, prompt section and replaced results.' },
   'packages/experimental/client-ui-voice-input': { kind: 'none', reason: 'Inserts reviewable text into the unsent draft without submitting to the Agent.' },
   'packages/experimental/exec-host-local': { kind: 'indirect', reason: 'Carries local execution for tools; those tools own model input and results.' },

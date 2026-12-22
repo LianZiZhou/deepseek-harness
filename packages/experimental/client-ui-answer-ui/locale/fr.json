@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Affichage des réponses interactives",
+    "description": "Exécute les interfaces dans un bac à sable, les affiche dans le chat et permet de modifier les réglages dans les détails du lot."
+  }
+}

@@ -478,6 +478,12 @@ export interface PluginManagerFace {
   refresh: () => void
   openInstall: () => void
   /**
+   * Open the install dialog with a spec another plugin suggested. Nothing is checked or installed until the person asks
+   * for it there. A hidden installation reopens instead.
+   * @param spec - the suggested install spec.
+   */
+  suggestInstall: (spec: string) => void
+  /**
    * Open the install dialog with a version the person confirmed elsewhere, such as a Discover entry, and start
    * checking it; the dialog shows no spec form. A hidden installation reopens instead. The registry is asked first for
    * this dialog only and never remembered.
@@ -808,6 +814,7 @@ export class PluginManagerController {
         this.ctx.get('productAnalytics')?.track('plugin_add_button_click', {})
         this.openDialog()
       },
+      suggestInstall: (spec) => { if (this.openDialog()) this.patchInstall({ spec }) },
       installFrom: ({ spec, registry, title, version }) => {
         // A hidden installation reopens as it is; only one installation runs at a time.
         if (!this.openDialog()) return

@@ -184,7 +184,7 @@ Host 入口通过生成的 Remote 接口暴露 `pluginRegistryProbe.fastest()`�
 
 添加控件复用 `Button`、`Menu` 和 `MenuItemButton`。两个安装入口调用同一个 `openInstall` 回调，使用 `InstallDialog` 与 `PluginManagerController`。root 作用域的 list slot `plugins.add.actions` 接受贡献的 `MenuItemButton` 行，放在安装项之后；每个贡献者接收 `onDismiss()` 回调，在开始动作前关闭菜单。
 
-插件页有权限时，其他 Client 插件可读取 `pluginNavigation` 并调用 `openList()`，选中插件主列表，已打开详情页时也如此。此浏览操作保留当前 Session，不打开安装对话框。安装仍需在插件页显式发起。
+插件页有权限时，其他 Client 插件可读取 `pluginNavigation` 并调用 `openList()`，选中插件主列表，已打开详情页时也如此。此浏览操作保留当前 Session，不打开安装对话框。`openInstall(spec)` 还会打开安装对话框并填入建议的 spec。检查和安装仍需在该对话框中显式发起。
 
 扩展分组的标题动作可以提供本地化的 `items`，以显示菜单而非选择 `entryId`。每个选项调用自己的 `onSelect`；打开或关闭菜单保留所选详情。`pluginNavigation.openSection(sectionId, entryId)` 选中已有扩展条目，不改变当前 Session。
 

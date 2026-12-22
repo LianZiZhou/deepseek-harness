@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for interactive-answers.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/subsystems/interactive-answers.md
+/interactive-answers:
+  en: 98d7f2debd6b6ca6
+  zh: 6569242beb17e854
+/interactive-answers/who-writes-the-program:
+  en: 1f2cb213d1bd7b63
+  zh: 075ba5e98408532b
+/interactive-answers/the-program:
+  en: 89af0e6309b8a411
+  zh: c98ce7cdae8a5321
+/interactive-answers/access-to-deepseek-harness:
+  en: 2d8424345f28b866
+  zh: 7b8fc83832795f9d
+/interactive-answers/the-local-model:
+  en: 706df82f361a3ebc
+  zh: 249f6ea908562cd6

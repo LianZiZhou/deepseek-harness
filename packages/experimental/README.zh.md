@@ -77,6 +77,9 @@ kind: "package-group"
 | [`context-mode`](context-mode/README.zh.md) | 在 Worker 中运行 context-mode npm 包；存储大段工具结果并提供 `ctx_*` 工具 | `ctx.contextMode` |
 | [`client-ui-context-mode`](client-ui-context-mode/README.zh.md) | 插件页上的 context-mode 设置和按目录统计 | — |
 | [`context-mode-bundle`](context-mode-bundle/README.zh.md) | 默认禁用的可选 context-mode 组合 | — |
+| [`answer-ui`](answer-ui/README.zh.md) | 告诉主模型如何在回答中编写小界面，或由本地模型编写 | `ctx.answerUi` |
+| [`client-ui-answer-ui`](client-ui-answer-ui/README.zh.md) | 在沙箱中运行界面程序，在对话中绘制，并编辑其设置 | — |
+| [`answer-ui-bundle`](answer-ui-bundle/README.zh.md) | 默认禁用的可选交互式回答组合 | — |
 | [`client-ui-stats`](client-ui-stats/README.zh.md) | Web 端按轮次与步骤展示上下文、耗时、缓存与工具成本 | — |
 | [`client-ui-sidechat`](client-ui-sidechat/README.zh.md) | `/side` 把对话分出为右侧栏中的侧栏对话 | — |
 | [`auto-review`](auto-review/README.zh.md) | 显式 Web 层，在每个原生或 PTC inner 工具调用前使用同一模型审查 | — |

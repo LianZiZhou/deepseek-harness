@@ -143,6 +143,7 @@ function renderTab(
     refresh: vi.fn(),
     openInstall: vi.fn(),
     installFrom: vi.fn(),
+    suggestInstall: vi.fn(),
     closeInstall: vi.fn(),
     editInstallSpec: vi.fn(),
     runInstall: vi.fn(),
