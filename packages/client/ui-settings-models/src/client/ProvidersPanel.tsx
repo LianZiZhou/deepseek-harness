@@ -11,9 +11,12 @@ import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { GlobalStandardProps, InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
+import type { CustomProviderDraft } from './CustomProviderCard.tsx'
 import { DeleteProviderDialog } from './DeleteProviderDialog.tsx'
+import type { KeptEdit } from './kept-edit.ts'
 import type { ModelsKey } from './locales.ts'
 import type { ModelsOperations } from './operations.ts'
+import type { StagedEdit } from './ProviderEditor.tsx'
 import { keyConfiguredOf } from './provider-target.tsx'
 import type { EditorTarget } from './provider-target.tsx'
 import { ProviderGallery } from './ProviderGallery.tsx'
@@ -30,16 +33,16 @@ import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import styles from './ModelsSection.module.css'
 import css from './ProvidersPanel.module.css'
 
-/** What the providers page shows. */
+/** What the providers page shows. `kept` holds the page's unsaved changes until another page replaces it. */
 export type ProvidersView =
   /** The configured providers; `from` is the provider whose page was left. */
   | { readonly page: 'list'; readonly from?: string }
   /** One provider's page, also for a provider that is not configured yet. */
-  | { readonly page: 'provider'; readonly provider: string }
+  | { readonly page: 'provider'; readonly provider: string; readonly kept?: KeptEdit<StagedEdit> }
   /** The providers that can be added. */
   | { readonly page: 'add' }
   /** The form that declares a provider by its endpoint. */
-  | { readonly page: 'custom'; readonly name?: string }
+  | { readonly page: 'custom'; readonly name?: string; readonly kept?: KeptEdit<CustomProviderDraft> }
 
 /** Injected dependencies of {@link ProvidersPanel}. */
 export interface ProvidersPanelInjected {
@@ -206,6 +209,7 @@ export function ProvidersPanel(props: ProvidersPanelProps): ReactNode {
               readOnly={!writable}
               {...view.name === undefined ? {} : { initialName: view.name }}
               onDirtyChange={setDirty}
+              {...view.kept === undefined ? {} : { kept: view.kept }}
               onCreated={onCreated}
               onClose={closeCustom}
             />
@@ -238,6 +242,7 @@ export function ProvidersPanel(props: ProvidersPanelProps): ReactNode {
             onAdd={openAdd}
             onDelete={setDeleting}
             onDirtyChange={setDirty}
+            kept={view.page === 'provider' ? view.kept : undefined}
             onSaved={onSaved}
             onDiscarded={onDiscarded}
           />

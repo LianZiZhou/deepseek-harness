@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { ProvidersPanel } from './ProvidersPanel.tsx'
 import type { ProvidersPanelInjected, ProvidersView } from './ProvidersPanel.tsx'
 import { ProvidersPanelIcon } from './ProvidersPanelIcon.tsx'
@@ -18,6 +19,17 @@ export type ProvidersPanelFace = Omit<ProvidersPanelInjected, 'hooks' | 'openVie
 
 /** Panel row position: after the Library (5) and before Automations (10). */
 const PROVIDERS_PANEL_ORDER = 8
+
+/** Give a page with an editor its own holder, so its unsaved changes last exactly as long as the page is the shown one. */
+function withKeptEdit(view: ProvidersView): ProvidersView {
+  switch (view.page) {
+    case 'provider':
+    case 'custom': return { ...view, kept: { current: undefined } }
+    case 'list':
+    case 'add': return view
+    default: return assertNever(view)
+  }
+}
 
 /**
  * Offer the providers page to a client that may read settings; one that may not write them gets it read-only.
@@ -34,7 +46,7 @@ export function installProvidersPanel(ctx: ClientContext, face: ProvidersPanelFa
         inject: (): ProvidersPanelInjected => ({
           ...face,
           hooks: { snapshot: face.controller.store, view },
-          openView: (next) => { view.set(next) },
+          openView: (next) => { view.set(withKeptEdit(next)) },
         }),
         children: {
           'settings.models.provider-card': { kind: 'keyed', scope: 'root' },

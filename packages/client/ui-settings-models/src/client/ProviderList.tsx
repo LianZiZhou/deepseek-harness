@@ -1,7 +1,7 @@
 /** The configured providers as rows: what each serves, its prompt-cache lifetime, and its credential. */
 
 import type { ReactNode } from 'react'
-import { Button, IconChevronRightOutlineRegular, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconChevronRightOutlineRegular, PageCreateButton } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ModelsKey } from './locales.ts'
 import { cacheSummary } from './prompt-cache.ts'
@@ -138,7 +138,7 @@ export function ProviderList(props: ProviderListProps): ReactNode {
       <div className={css.blank}>
         <p className={css.blankTitle}>{t('providersEmpty')}</p>
         <p className={css.blankHint}>{t('providersEmptyHint')}</p>
-        <Button variant="primary" disabled={!writable} onClick={onAdd}>{t('providerAddTitle')}</Button>
+        <PageCreateButton label={t('providerAddTitle')} disabled={!writable} onClick={onAdd} />
       </div>
     )
   return (
@@ -148,9 +148,7 @@ export function ProviderList(props: ProviderListProps): ReactNode {
           {t('providers')}
           {rows.length === 0 ? null : <span className={css.count}>{rows.length}</span>}
         </h1>
-        <Button variant="primary" icon={<IconPlusOutlineRegular size={14} />} disabled={!writable || loading} onClick={onAdd}>
-          {t('providerAdd')}
-        </Button>
+        <PageCreateButton label={t('providerAdd')} disabled={!writable || loading} onClick={onAdd} />
       </header>
       {rows.length === 0
         ? blank

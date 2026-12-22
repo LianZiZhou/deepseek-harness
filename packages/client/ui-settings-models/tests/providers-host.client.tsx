@@ -246,11 +246,11 @@ export interface PanelParts {
 /**
  * Render the providers page over a scripted Host's stores.
  * @param parts - the stores and operations, the page shown first, and what plugins contribute.
- * @returns the page's view store and the rendered tree.
+ * @returns the page's view store, the rendered tree, and `reopen`, which leaves the page and comes back.
  */
 export function renderPanel(parts: PanelParts) {
   const view = createSnapshotStore<ProvidersView>(parts.view ?? { page: 'list' })
-  const rendered = render(
+  const page = (
     <ProvidersPanel
       controller={parts.controller}
       signIn={parts.signIn ?? new SignInStore({ list: () => Promise.resolve({ ok: true, value: [] }) } as never)}
@@ -263,9 +263,16 @@ export function renderPanel(parts: PanelParts) {
       useSnapshot={bindSnapshotSelector(parts.controller.store)} useView={bindSnapshotSelector(view)}
       openView={(next) => { view.set(next) }}
       useRemoteAccess={() => parts.mayWrite ?? true}
-    />,
+    />
   )
-  return { view, rendered }
+  const rendered = render(page)
+  let shown = rendered
+  /** Show another panel of the client and come back, which mounts the page again over the same stores. */
+  const reopen = (): void => {
+    shown.unmount()
+    shown = render(page)
+  }
+  return { view, rendered, reopen }
 }
 
 /** What the shown page's save bar says about a refused save, beside its count of staged changes. */
@@ -296,7 +303,7 @@ export async function mountPanel(options: MountOptions = {}) {
   if (options.load !== false) await controller.load()
   const signIn = new SignInStore(host.authorization as never)
   const status = new ProviderStatusStore(ctx.remote)
-  const { view } = renderPanel({
+  const { view, reopen } = renderPanel({
     controller, signIn, status, operations: createModelsOperations(ctx),
     ...options.view !== undefined && { view: options.view },
     ...options.mayWrite !== undefined && { mayWrite: options.mayWrite },
@@ -308,5 +315,5 @@ export async function mountPanel(options: MountOptions = {}) {
       await controller.load()
     })
   }
-  return { ...host, sync: host.refresh, controller, view, signIn, status, refresh }
+  return { ...host, sync: host.refresh, controller, view, signIn, status, refresh, reopen }
 }

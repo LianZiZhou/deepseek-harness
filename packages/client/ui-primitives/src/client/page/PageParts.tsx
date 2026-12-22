@@ -48,12 +48,19 @@ export function PageHeading({ title, count, meta, icon, children }: PageHeadingP
  * Render the button that adds an entry: the primary action of a page's title line, as tall as the buttons in the
  * Plugins and Automations headers.
  * @param props.label - localized text.
+ * @param props.disabled - whether no entry can be added now (default false).
  * @param props.onClick - starts the new entry.
  * @returns the button.
  */
-export function PageCreateButton({ label, onClick }: { readonly label: string; readonly onClick: () => void }): ReactNode {
+export function PageCreateButton({ label, disabled = false, onClick }: {
+  readonly label: string
+  readonly disabled?: boolean
+  readonly onClick: () => void
+}): ReactNode {
   return (
-    <Button variant="primary" className={css.create} icon={<IconPlusOutlineRegular size={14} />} onClick={onClick}>{label}</Button>
+    <Button variant="primary" className={css.create} icon={<IconPlusOutlineRegular size={14} />} disabled={disabled} onClick={onClick}>
+      {label}
+    </Button>
   )
 }
 

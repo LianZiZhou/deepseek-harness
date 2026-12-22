@@ -190,6 +190,9 @@ describe('ui-settings-models apply', () => {
       expect(injected.hooks.view.getSnapshot()).toEqual({ page: 'list' })
       injected.openView({ page: 'add' })
       expect(injected.hooks.view.getSnapshot()).toEqual({ page: 'add' })
+      // Every opened editor page starts without unsaved changes of the page before it.
+      injected.openView({ page: 'provider', provider: 'anthropic' })
+      expect(injected.hooks.view.getSnapshot()).toEqual({ page: 'provider', provider: 'anthropic', kept: { current: undefined } })
 
       for (const dispose of disposers) dispose()
       expect(slots.entries('sidebar.panellist')).toEqual([])

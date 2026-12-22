@@ -5,13 +5,15 @@
  * @see [Adding and deleting providers](../../README.md#adding-and-deleting-providers)
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { ConnectionTest } from './ConnectionTest.tsx'
 import { EditorFooter } from './EditorFooter.tsx'
 import { validateDeepSeekModels } from './DeepSeekModelsEditor.tsx'
 import { FoldSection } from './FoldSection.tsx'
+import { useKeptEdit } from './kept-edit.ts'
+import type { KeptEdit } from './kept-edit.ts'
 import { keysFailure, KeysInput, keysOf, NO_KEYS } from './KeysInput.tsx'
 import type { KeysDraft } from './KeysInput.tsx'
 import { ModelListEditor } from './ModelListEditor.tsx'
@@ -86,6 +88,20 @@ export function suggestRoute(name: string, baseURL: string, taken: readonly stri
 /** A requirement of the card that no field reports until a create is refused for it. */
 type Requirement = 'route' | 'baseURL' | 'models' | 'key'
 
+/** The typed values of a provider that is not created yet. */
+export interface CustomProviderDraft {
+  /** Revision of the settings the draft was opened on. */
+  readonly openedAt: number
+  readonly typedRoute: string
+  readonly displayName: string
+  readonly baseURL: string
+  readonly protocol: string
+  readonly keyDraft: KeysDraft
+  readonly proxy: ProxyDraft
+  readonly headers: unknown
+  readonly models: readonly ModelDraft[]
+}
+
 /** Props of {@link CustomProviderCard}. */
 export interface CustomProviderCardProps {
   /** Route ids already declared, so the card refuses to shadow one. */
@@ -114,6 +130,8 @@ export interface CustomProviderCardProps {
   onCreated?: (route: string) => void
   /** Called once per change with whether the card holds typed values. */
   onDirtyChange?: (dirty: boolean) => void
+  /** Where the owner's page keeps the typed values while it is not shown. */
+  kept?: KeptEdit<CustomProviderDraft>
 }
 
 /**
@@ -124,16 +142,17 @@ export interface CustomProviderCardProps {
 export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const { taken, protocols, reasoningLevels, operations, t, onClose, onDirtyChange } = props
   // The write is checked against the revision on which this draft was opened.
-  const [openedAt] = useState(() => props.revision)
-  const [typedRoute, setRoute] = useState('')
-  const [displayName, setDisplayName] = useState(() => props.initialName ?? '')
-  const [baseURL, setBaseURL] = useState('')
-  const [protocol, setProtocol] = useState(protocols[0] ?? '')
-  const [keyDraft, setKeyDraft] = useState<KeysDraft>(NO_KEYS)
-  const [proxy, setProxy] = useState<ProxyDraft>({ address: undefined })
-  const [headers, setHeaders] = useState<unknown>(undefined)
+  const [resumed] = useState(() => props.kept?.current)
+  const [openedAt] = useState(() => resumed?.openedAt ?? props.revision)
+  const [typedRoute, setRoute] = useState(resumed?.typedRoute ?? '')
+  const [displayName, setDisplayName] = useState(() => resumed?.displayName ?? props.initialName ?? '')
+  const [baseURL, setBaseURL] = useState(resumed?.baseURL ?? '')
+  const [protocol, setProtocol] = useState(resumed?.protocol ?? protocols[0] ?? '')
+  const [keyDraft, setKeyDraft] = useState<KeysDraft>(resumed?.keyDraft ?? NO_KEYS)
+  const [proxy, setProxy] = useState<ProxyDraft>(resumed?.proxy ?? { address: undefined })
+  const [headers, setHeaders] = useState<unknown>(resumed?.headers)
   const [moreOpen, setMoreOpen] = useState(false)
-  const [models, setModels] = useState<readonly ModelDraft[]>([])
+  const [models, setModels] = useState<readonly ModelDraft[]>(resumed?.models ?? [])
   const [busy, setBusy] = useState(false)
   const keys = keysOf(keyDraft)
   const suggested = suggestRoute(displayName, baseURL, taken)
@@ -148,6 +167,9 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
    */
   const [created, setCreated] = useState<string | undefined>(undefined)
   const committed = created !== undefined
+  useKeptEdit(props.kept, useMemo((): CustomProviderDraft | undefined => dirty && !busy && !committed
+    ? { openedAt, typedRoute, displayName, baseURL, protocol, keyDraft, proxy, headers, models }
+    : undefined, [baseURL, busy, committed, dirty, displayName, headers, keyDraft, models, openedAt, protocol, proxy, typedRoute]))
   const route = created ?? (typedRoute === '' ? suggested : typedRoute)
   /** Refused creates so far, and the requirements the last one found unmet. */
   const [refused, setRefused] = useState<{ attempt: number; unmet: ReadonlySet<Requirement> }>({ attempt: 0, unmet: new Set() })

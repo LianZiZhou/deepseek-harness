@@ -22,6 +22,8 @@ import { EditorPageSection, EditorSaveBar } from './EditorPage.tsx'
 import { ModelListEditor } from './ModelListEditor.tsx'
 import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
 import type { ReasoningEffortsFailure } from './ModelReasoningEfforts.tsx'
+import { useKeptEdit } from './kept-edit.ts'
+import type { KeptEdit } from './kept-edit.ts'
 import { deriveKeyRef } from './key-ref.ts'
 import { protocolChoices, reasoningLevelChoices } from './store.ts'
 import { useInvalidFocus } from './useInvalidFocus.ts'
@@ -66,6 +68,21 @@ const RETRY_GROUP = 'retry'
 /** Style of the hint below an empty key field that has nothing to warn about. */
 function undetectedHintStyle(detectedRef: string | undefined): 'advancedHint' | 'savedNotice' {
   return detectedRef === undefined ? 'advancedHint' : 'savedNotice'
+}
+
+/** A key field's text, or the reference whose stored key a save removes; `removed` once that has happened. */
+type KeyDraft = string | { readonly ref: string; readonly removed?: true }
+
+/** The staged changes of one provider page and what they were made against. */
+export interface StagedEdit {
+  /** The settings address the draft belongs to. */
+  readonly address: string
+  readonly draft: Record<string, unknown>
+  readonly pristine: Record<string, unknown>
+  readonly keyDraft: KeyDraft | undefined
+  readonly proxyPassword: string | undefined
+  readonly committedOriginal: unknown
+  readonly expectedRevision: number
 }
 
 /** The page's live facts and controllers beside the stored settings. */
@@ -121,6 +138,8 @@ export interface ProviderEditorProps {
   runtime?: ProviderRuntime
   /** Called once per change with whether the editor holds a staged change. */
   onDirtyChange?: (dirty: boolean) => void
+  /** Where the page keeps its staged changes while it is not shown. */
+  kept?: KeptEdit<StagedEdit>
   /** Redacted state of the profile's named credential reference, from the page snapshot. */
   credential?: CredentialInfo
   /** Redacted checks for the profile's named reference or the provider's native variables. */
@@ -244,15 +263,18 @@ function refFor(
  */
 export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const { namespace, schema, settingsPath, operations, t } = props
-  const [draft, setDraft] = useState(() => openingDraft(schema, namespace, settingsPath))
+  const address = [namespace.ns, ...settingsPath].join('\n')
+  // Read once, on the mount that may resume it; afterwards the editor only writes the holder.
+  const [resumed] = useState(() => props.kept?.current?.address === address ? props.kept.current : undefined)
+  const [draft, setDraft] = useState(() => resumed?.draft ?? openingDraft(schema, namespace, settingsPath))
   /** The draft without a staged change, which the save bar compares with to count the changes. */
-  const [pristine, setPristine] = useState(draft)
+  const [pristine, setPristine] = useState(resumed?.pristine ?? draft)
   // Undefined is untouched; strings hold new input and a reference stages removal.
-  const [keyDraft, setKeyDraft] = useState<string | { readonly ref: string; readonly removed?: true }>()
+  const [keyDraft, setKeyDraft] = useState<KeyDraft | undefined>(resumed?.keyDraft)
   const keyText = typeof keyDraft === 'string' ? keyDraft : ''
   const keyRemoval = typeof keyDraft === 'object' ? keyDraft : undefined
   /** Password typed for the drafted proxy; `undefined` keeps the stored one. */
-  const [proxyPassword, setProxyPassword] = useState<string | undefined>(undefined)
+  const [proxyPassword, setProxyPassword] = useState<string | undefined>(resumed?.proxyPassword)
   const [busy, setBusy] = useState(false)
   /** Whether a change outside the staged ones, such as an added account, is being stored. */
   const [writing, setWriting] = useState(false)
@@ -272,9 +294,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   // derived fields in the draft prevents a pushed namespace refresh from
   // turning them into deletions when the following credential write is retried.
   const [committedOriginal, setCommittedOriginal] = useState<unknown>(
-    () => schema.getPath(namespace.user, settingsPath),
+    () => resumed === undefined ? schema.getPath(namespace.user, settingsPath) : resumed.committedOriginal,
   )
-  const [expectedRevision, setExpectedRevision] = useState(() => namespace.revision)
+  const [expectedRevision, setExpectedRevision] = useState(() => resumed?.expectedRevision ?? namespace.revision)
   const [seenRevision, setSeenRevision] = useState(() => namespace.revision)
   const proxyChanged = draft['proxy'] !== pristine['proxy']
   const staged = pathOps([], pristine, draft).length + (keyText.trim().length > 0 || keyRemoval !== undefined ? 1 : 0)
@@ -299,6 +321,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   }
   const dirty = staged > 0
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
+  useKeptEdit(props.kept, useMemo((): StagedEdit | undefined => dirty && !busy
+    ? { address, draft, pristine, keyDraft, proxyPassword, committedOriginal, expectedRevision }
+    : undefined, [address, busy, committedOriginal, dirty, draft, expectedRevision, keyDraft, pristine, proxyPassword]))
   const root = useMemo(() => schema.rehydrate(namespace.schema), [namespace.schema, schema])
   const node = useMemo(() => schema.nodeAtPath(root, settingsPath), [root, schema, settingsPath])
   const fallback = schema.getPath(namespace.value, settingsPath)
