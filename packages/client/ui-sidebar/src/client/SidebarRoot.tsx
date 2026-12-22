@@ -17,7 +17,6 @@ import type {
   SidebarPanelActionsOwnerProps, SidebarPanelMetadata, SidebarRootComponentProps, SidebarRootInjected, SidebarSectionHookContext,
   SidebarSectionOwnerProps,
 } from './contract/slots.ts'
-import { FIXED_PANEL_ID } from './panel-pins.ts'
 import { createScrollHandoff } from './scroll-handoff.ts'
 import css from './SidebarRoot.module.css'
 
@@ -150,7 +149,7 @@ export function SidebarRoot({
   trackEntryClick,
   useRemoteAccess,
   usePanels,
-  useEntryPins,
+  usePanelLayout,
   useEntryActions,
   useShortcuts,
   usePanelInfo,
@@ -159,9 +158,11 @@ export function SidebarRoot({
   renderFactorySlot,
 }: SidebarRootComponentProps) {
   const panels = usePanels(snapshot => snapshot)
-  const unpinned = useEntryPins(ids => ids)
+  const hidden = usePanelLayout(layout => layout.hiddenPanels)
+  const showMore = usePanelLayout(layout => layout.showMore)
   const activePanelId = usePanelInfo(info => info.activePanelId)
-  const hasEntryActions = useEntryActions(registered => registered)
+  const hasMore = useEntryActions(registered => registered) && showMore
+  const shownPanels = panels.filter(({ id }) => !hidden.includes(id))
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))
   const newShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.new'))
   // A page whose access snapshot excludes starting a Session offers no New Session affordance.
@@ -389,9 +390,9 @@ export function SidebarRoot({
           className={css.scrollArea}
           data-sidebar-scrollport={wide ? '' : undefined}
         >
-          {panels.length > 0 && (
+          {(shownPanels.length > 0 || (hasMore && panels.length > 0)) && (
             <nav className={css.panelList} aria-label={t('panels.label')}>
-              {panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
+              {shownPanels.map(({ id, label }) => (
                 <PanelRow
                   key={id}
                   id={id}
@@ -399,7 +400,7 @@ export function SidebarRoot({
                   wide={wide}
                   unpinLabel={t('panels.unpin', { name: label })}
                   unpinTooltip={t('panels.unpinTooltip')}
-                  canUnpin={hasEntryActions && id !== FIXED_PANEL_ID}
+                  canUnpin={hasMore}
                   setPinned={setPinned}
                   usePanelInfo={usePanelInfo}
                   selectPanel={selectPanel}
@@ -407,12 +408,11 @@ export function SidebarRoot({
                   renderFactorySlot={renderFactorySlot}
                 />
               ))}
-              {hasEntryActions && (
+              {hasMore && (
                 <PanelMoreMenu
                   wide={wide}
                   label={t('panels.more')}
-                  entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
-                    .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
+                  entries={panels.map(({ id, label }) => ({ id, label, pinned: !hidden.includes(id), active: id === activePanelId }))}
                   onOpen={openPanel}
                   onPinnedChange={setPinned}
                   trackEntryClick={trackEntryClick}

@@ -4,6 +4,9 @@
     - button "通用设置"
     - button "模型"
     - button "Agent 预设"
+    - button "场景套装"
+    - button "提示词预设"
+    - button "上下文注入"
   - button "打开配置文件"
   - button "关闭"
   - heading "通用设置" [level=2]
@@ -36,6 +39,30 @@
     - button "详细"
     - text: 启用新版文件预览
     - switch "启用新版文件预览"
+  - region "侧边栏入口":
+    - heading "侧边栏入口" [level=3]
+    - text: 拖动可调整顺序。关闭的入口会收进“更多”菜单；“更多”也关闭时，只能在这里重新打开。
+    - button "恢复默认" [disabled]
+    - list "侧边栏入口":
+      - listitem:
+        - button "调整插件的顺序，第 1 项，共 4 项"
+        - text: 插件
+        - switch "在侧边栏显示插件" [checked]
+      - listitem:
+        - button "调整资源库的顺序，第 2 项，共 4 项"
+        - text: 资源库
+        - switch "在侧边栏显示资源库" [checked]
+      - listitem:
+        - button "调整供应商的顺序，第 3 项，共 4 项"
+        - text: 供应商
+        - switch "在侧边栏显示供应商" [checked]
+      - listitem:
+        - button "调整自动化任务的顺序，第 4 项，共 4 项"
+        - text: 自动化任务
+        - switch "在侧边栏显示自动化任务" [checked]
+      - listitem:
+        - text: 更多
+        - switch "在侧边栏显示更多" [checked]
   - region "交互与快捷键":
     - heading "交互与快捷键" [level=3]
     - text: 繁忙时的发送行为 智能体运行时 Enter 键和发送按钮的行为；Cmd/Ctrl+Enter 使用另一行为
@@ -43,6 +70,10 @@
     - text: 快捷键
     - paragraph: 查看和编辑当前可用的快捷键和输入操作
     - button "编辑快捷键"
+    - text: 问题等待时长 智能体等待你回答的时长，到时后继续其他工作，之后仍可回答。始终等待回答的问题不受影响。
+    - button "问题等待时长": 默认
+    - text: 允许子智能体提问 子智能体的问题会交给委派它的智能体：能回答时直接回答，否则向你提问，再把你的回答转交回去。
+    - switch "允许子智能体提问"
   - region "数据管理":
     - heading "数据管理" [level=3]
     - text: 在使用官方模型 API 时上传 Session Log 帮助改进 DeepSeek 模型与产品

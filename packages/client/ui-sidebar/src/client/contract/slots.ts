@@ -14,6 +14,7 @@ import type {
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
+import type { PanelLayoutState } from '../panel-layout.ts'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { ProductEventMap } from '@deepseek-ai/dsh-client-product-analytics/client'
 
@@ -59,7 +60,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * `aria-hidden`, and it holds no interactive elements.
      */
     'sidebar.panellist.trailing': { kind: 'list'; scope: 'root'; inline: true; owner: SidebarPanelTrailingOwnerProps }
-    /** Rows of the panel list's More menu; the sidebar shows More only while this list has registrations. */
+    /** Rows of the panel list's More menu; the sidebar shows More only while this list has registrations and the user keeps More on. */
     'sidebar.panellist.actions': { kind: 'list'; scope: 'root'; owner: SidebarPanelActionsOwnerProps }
     /**
      * The workspace/session browsing region: section header, search, the
@@ -132,13 +133,13 @@ export interface SidebarPanelTrailingOwnerProps {
 export interface SidebarPanelMetadata {
   /** List id and matching main panel key. */
   id: MainPanelId
-  /** Ascending row order; ties retain registration order. */
+  /** Registered row order; ties retain registration order. The user's own order takes precedence. */
   order: number
   /** Row title and accessible name: resolved label, or the id when omitted. */
   label: string
 }
 
-/** One customizable panel launcher listed in the More menu. */
+/** One panel launcher offered to the More menu. */
 export interface SidebarPanelActionEntry {
   /** Panel id. */
   readonly id: string
@@ -152,7 +153,7 @@ export interface SidebarPanelActionEntry {
 
 /** Owner share of the panel list's More menu rows. */
 export interface SidebarPanelActionsOwnerProps {
-  /** Customizable panels in registration order; Plugins is never listed. */
+  /** Registered panels in sidebar order, including the ones the sidebar shows. */
   readonly entries: readonly SidebarPanelActionEntry[]
   /**
    * Open a panel without changing its pin state.
@@ -243,7 +244,7 @@ export type SidebarRootInjected = {
   /** Select the global panel addressed by a sidebar row. */
   selectPanel: (id: MainPanelId) => void
   /**
-   * Show or unpin one panel launcher; Plugins is ignored.
+   * Show or unpin one panel launcher and store the choice.
    * @param id - Panel id.
    * @param pinned - Whether the launcher shows in the sidebar.
    */
@@ -254,8 +255,8 @@ export type SidebarRootInjected = {
   hooks: {
     panels: ObservableSnapshot<readonly SidebarPanelMetadata[]>
     shortcuts: ObservableSnapshot<readonly ShortcutCatalogEntry[]>
-    /** Ids of unpinned panel launchers held in memory until plugin reload. */
-    entryPins: ObservableSnapshot<readonly string[]>
+    /** Stored order and visibility of the panel launchers. */
+    panelLayout: ObservableSnapshot<PanelLayoutState>
     /** Whether `sidebar.panellist.actions` has registrations. */
     entryActions: ObservableSnapshot<boolean>
   }
