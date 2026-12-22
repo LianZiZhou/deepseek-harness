@@ -35,6 +35,8 @@ import type {
   PiAiReasoningEfforts,
   RouteCatalog,
 } from './catalog.ts'
+import { PROMPT_CACHE_DURATION } from './prompt-cache.ts'
+import type { PromptCacheDuration } from './prompt-cache.ts'
 import { buildProvider, supportedProtocols } from './provider.ts'
 
 /** Default maximum idle interval while an adapter stream read is outstanding. */
@@ -164,8 +166,12 @@ export interface PiAiProviderProfile {
   reasoning?: ModelThinkingLevel
   /** Token budgets used by reasoning providers that support them. */
   thinkingBudgets?: ThinkingBudgets
-  /** Prompt-cache retention preference. */
-  cacheRetention?: CacheRetention
+  /**
+   * How long the provider keeps a cached prompt prefix. `none` turns the cache off where a request can, `short` is
+   * the provider's default, and `long` is the longest lifetime each model documents. A duration such as `45m` is
+   * sent exactly as written to the models that take one; the others keep their default. Omission is `short`.
+   */
+  cacheRetention?: CacheRetention | PromptCacheDuration
   /** Streaming transport preference. */
   transport?: Transport
   /** HTTP/provider SDK timeout in milliseconds. */
@@ -348,6 +354,9 @@ const reasoningEfforts = z.dict(
   z.union(THINKING_LEVELS),
 ) as unknown as z<PiAiReasoningEfforts>
 
+/** Asserts the template type that the pattern checks. */
+const promptCacheDuration = z.string().pattern(PROMPT_CACHE_DURATION) as z<PromptCacheDuration>
+
 /** The fields a `models` entry and a `modelOverrides` value share; only the id's home differs. */
 const modelFields = {
   name: z.string(),
@@ -386,7 +395,7 @@ const profile = z.object({
   headers: z.dict(z.string()),
   reasoning: z.union(THINKING_LEVELS),
   thinkingBudgets,
-  cacheRetention: z.union(['none', 'short', 'long']),
+  cacheRetention: z.union([z.const('none'), z.const('short'), z.const('long'), promptCacheDuration]),
   transport: z.union(['sse', 'websocket', 'websocket-cached', 'auto']),
   timeoutMs: z.natural(),
   websocketConnectTimeoutMs: z.natural(),

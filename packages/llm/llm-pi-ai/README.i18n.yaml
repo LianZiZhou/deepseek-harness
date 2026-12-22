@@ -21,8 +21,8 @@
   en: f3b761c7c7ecb82f
   zh: e10d999aa348ef86
 /deepseek-ai-dsh-llm-pi-ai/use-this-package/configure-provider-routes:
-  en: 081a1eaf2255077f
-  zh: 94ffaf9194094f5a
+  en: 4e28ca61833e877c
+  zh: 8c31f3c35820e88c
 /deepseek-ai-dsh-llm-pi-ai/use-this-package/add-a-route-from-another-composition-layer:
   en: 78c8cd4f901dedbc
   zh: ea57ceceb461f934
@@ -33,8 +33,11 @@
   en: 2c122b8b3a491539
   zh: 9ade7484f3d0f60a
 /deepseek-ai-dsh-llm-pi-ai/use-this-package/resolve-the-model-catalog:
-  en: 376f83206858b601
-  zh: 38bb6993609c96a6
+  en: 58336e7b0e49feac
+  zh: 629e897562e694d1
+/deepseek-ai-dsh-llm-pi-ai/use-this-package/choose-the-prompt-cache-lifetime:
+  en: 4e13dd210f0ba04f
+  zh: b5efac1e438b4d3b
 /deepseek-ai-dsh-llm-pi-ai/use-this-package/run-with-reasoning-and-wire-compatibility:
   en: 30add5d4ded546ce
   zh: 222f57dcf0086e60
@@ -87,8 +90,8 @@
   en: 72daf05b3616b38a
   zh: a8ec79b19befd7b6
 /deepseek-ai-dsh-llm-pi-ai/model-experience/provider-request-through-pi-ai/kv-cache-effect:
-  en: c0fd11162e393727
-  zh: c4ebcdf7049ae677
+  en: 4e80ccc966d33dfb
+  zh: 20ba6d8b58cc523a
 /deepseek-ai-dsh-llm-pi-ai/model-experience/provider-response:
   en: 802d7ff60a1d03ff
   zh: c41c56e28f3e8680

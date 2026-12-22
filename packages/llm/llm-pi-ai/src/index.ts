@@ -18,12 +18,13 @@ import type {} from '@deepseek-ai/dsh-fs'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import { PiAiAdapter } from './adapter.ts'
 import { authContextFrom, credentialStoreFrom } from './auth.ts'
-import { catalogProvider, catalogProviderIds } from './catalog.ts'
+import { catalogModels, catalogProvider, catalogProviderIds, offeredCompatFields } from './catalog.ts'
 import { assertServiceable, Config, resolveProfiles } from './config.ts'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { discoverModels } from './discovery.ts'
 import type { StoredModelDiscoveryProfile } from './discovery.ts'
 import { registerPiAiFlows } from './login.ts'
+import { promptCacheGroups } from './prompt-cache.ts'
 import { providerDefaultsOf } from './provider-data.ts'
 import { PiAiProviderRegistry, routesInEffect } from './registry.ts'
 import type { PiAiRowRoutes } from './registry.ts'
@@ -117,9 +118,10 @@ function registrationFacts(profiles: ReadonlyMap<string, ResolvedPiAiProviderPro
  * provider row serves is addressed by that row, whose whole config section is
  * the profile; every other route by its entry of this plugin's dict, where a
  * configuration surface adds a catalog route. A catalog route also
- * carries its catalog endpoint and native authentication, which a settings
- * editor shows while the profile leaves the endpoint or the credential
- * reference unset.
+ * carries its vendor name, its catalog endpoint, and native authentication,
+ * which a settings editor shows while the profile leaves the endpoint or the
+ * credential reference unset. Every route describes the prompt-cache lifetimes
+ * its models accept and the compatibility switches they read.
  * @param profiles - the currently resolved provider profiles.
  * @param rows - entry id of the provider row in effect for each route that one serves.
  * @param settingsNs - entry id of this plugin's row.
@@ -131,23 +133,29 @@ function directoryEntries(
   settingsNs: string,
 ): LlmConfigurableProvider[] {
   const entries = new Map<string, LlmConfigurableProvider>()
-  const declare = (provider: string, displayName: string, error?: string): void => {
+  const declare = (provider: string, profile?: ResolvedPiAiProviderProfile): void => {
     const installed = catalogProvider(provider)
+    const models = profile === undefined ? [...catalogModels(provider).values()] : profile.piProvider?.getModels()
     const row = rows.get(provider)
     entries.set(provider, {
       provider,
-      displayName,
+      // The route key names a route without a profile, as it does in every selector.
+      displayName: profile?.displayName ?? provider,
       ...row === undefined ? { settingsNs, settingsPath: ['providers', provider] } : { settingsNs: row, settingsPath: [] },
       // Membership of the installed catalog, not of the settings document:
       // narrowing a shipped provider's models stores a profile too, and that
       // route is still one pi-ai knows.
       declared: installed === undefined,
-      ...installed === undefined ? {} : providerDefaultsOf(installed),
-      ...error === undefined ? {} : { error },
+      ...installed === undefined ? {} : { ...providerDefaultsOf(installed), catalogName: installed.name },
+      ...models === undefined ? {} : {
+        promptCache: promptCacheGroups(models),
+        compatSwitches: [...new Set(models.flatMap(model => offeredCompatFields(model.api)))],
+      },
+      ...profile?.catalogError === undefined ? {} : { error: profile.catalogError },
     })
   }
-  for (const provider of catalogProviderIds()) declare(provider, provider)
-  for (const [provider, profile] of profiles) declare(provider, profile.displayName, profile.catalogError)
+  for (const provider of catalogProviderIds()) declare(provider)
+  for (const [provider, profile] of profiles) declare(provider, profile)
   return [...entries.values()]
 }
 

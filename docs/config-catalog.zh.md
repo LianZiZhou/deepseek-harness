@@ -3473,8 +3473,12 @@ export interface PiAiProviderProfile {
   reasoning?: ModelThinkingLevel
   /** Token budgets used by reasoning providers that support them. */
   thinkingBudgets?: ThinkingBudgets
-  /** Prompt-cache retention preference. */
-  cacheRetention?: CacheRetention
+  /**
+   * How long the provider keeps a cached prompt prefix. `none` turns the cache off where a request can, `short` is
+   * the provider's default, and `long` is the longest lifetime each model documents. A duration such as `45m` is
+   * sent exactly as written to the models that take one; the others keep their default. Omission is `short`.
+   */
+  cacheRetention?: CacheRetention | PromptCacheDuration
   /** Streaming transport preference. */
   transport?: Transport
   /** HTTP/provider SDK timeout in milliseconds. */
@@ -3713,6 +3717,9 @@ export interface PiAiCompatProfile {
 
 /** One request modality a pi-ai model may accept. */
 export type PiAiModality = Model<Api>['input'][number]
+
+/** A lifetime such as `45m` or `12h`, sent to the endpoint exactly as written. */
+export type PromptCacheDuration = `${number}${'s' | 'm' | 'h' | 'd'}`
 
 /**
  * Selectable reasoning efforts for one model: each key is a level the model

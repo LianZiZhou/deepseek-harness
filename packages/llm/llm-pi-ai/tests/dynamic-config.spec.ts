@@ -10,6 +10,8 @@ import { LocalCredentialProvider } from '@deepseek-ai/dsh-credentials-local'
 import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import { recordKeyFor } from '../src/auth.ts'
+import { catalogModels, offeredCompatFields } from '../src/catalog.ts'
+import { promptCacheGroups } from '../src/prompt-cache.ts'
 import AuthorizationService from '@deepseek-ai/dsh-authorization'
 import { assemble } from './assemble.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
@@ -97,6 +99,8 @@ describe('request-level dynamic profiles', () => {
       provider: 'openrouter', displayName: 'openrouter', settingsNs: 'llm-pi-ai',
       settingsPath: ['providers', 'openrouter'], declared: false,
       defaultBaseURL: 'https://openrouter.ai/api/v1', nativeAuth: { env: ['OPENROUTER_API_KEY'], oauth: true },
+      catalogName: 'OpenRouter', promptCache: [{ family: 'other', models: 1, custom: false, optional: false }],
+      compatSwitches: offeredCompatFields('openai-completions'),
       error: failure,
     })
     expect((await ctx.llm.listModels('openrouter')).map(model => model.id)).toEqual([known.id])
@@ -170,6 +174,9 @@ describe('request-level dynamic profiles', () => {
       declared: false,
       defaultBaseURL: 'https://api.openai.com/v1',
       nativeAuth: { env: ['OPENAI_API_KEY'], oauth: true },
+      catalogName: 'OpenAI',
+      promptCache: promptCacheGroups(catalogModels('openai').values()),
+      compatSwitches: offeredCompatFields('openai-responses'),
     })
     await configurations.get(ctx)!.update({
       providers: { deepseek: { apiKeyEnv: 'PI_DYNAMIC_KEY', baseURL: server.url } },
