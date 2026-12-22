@@ -224,7 +224,7 @@ it('keeps patch downloads quiet unless manual and offers a native confirmation w
     expect(pending.getAttribute('aria-description')).toBe(detail)
     expect(detail).toMatchInlineSnapshot(`
       "待更新：1.2.3-rc.1
-      正在等待当前 Agent、任务或终端结束。点击可确认是否立即更新。"
+      正在等待当前 Agent、任务或终端结束。点击可确认是否立即更新"
     `)
     fireEvent.click(pending)
     expect(f.open).toHaveBeenCalledTimes(3)
