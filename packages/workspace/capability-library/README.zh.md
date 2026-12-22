@@ -1,5 +1,5 @@
 ---
-description: "Skill 与 MCP 服务器的开关及按项目覆盖，面向决定会话可用能力的用户与维护者，以及基于该能力库构建管理视图的开发者。"
+description: "安装、更新并在全局或按项目开关 Skill 与 MCP 服务器，面向决定会话可用能力的用户，以及基于该能力库构建管理视图的维护者。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-能力库（capability library）决定每个会话可以使用哪些 Skill 和 MCP 服务器。每一项都有一个库级开关，每个项目都可以用开启、关闭或继承覆盖它。项目覆盖私有地存放在 DSH 主目录中，或存放在项目中可提交的 `.dsh/capabilities.json` 中；私有覆盖优先。会话在首次需要时，从包含其工作目录的 Workspace 取得能力集合，并保持该集合，直到某次写入要求立即生效，此时也会告知其模型。项目还可以在 `.dsh/mcp.json` 中定义自己的 MCP 服务器；每个服务器只有在用户信任其确切定义之后才会启动，并且只在项目有活动会话时运行。`ctx.capabilityLibrary` 为管理视图列出各项的来源、项目状态和近期调用次数。
+能力库（capability library）管理会话可以使用的 Skill 和 MCP 服务器。你可以对所有项目开关每一项，也可以按项目设置，保存在私有层或项目中可提交的 `.dsh/capabilities.json`。你可以从 git 仓库、文件夹和 skills.sh 目录安装 Skill，复制本机其他 Agent 的 Skill 和 MCP 服务器，并让已安装的 Skill 保持最新。会话保持启动时的能力集合，直到你立即应用某次更改。项目可以在 `.dsh/mcp.json` 中定义自己的 MCP 服务器；每个服务器只有在你信任其确切定义之后才会启动。`ctx.capabilityLibrary` 列出每一项及其来源和调用次数。
 
 ## 目录
 
@@ -47,6 +47,14 @@ kind: "package-reference"
     skillUpdates:
       timeoutMs: 30000
       concurrency: 4
+      autoHours: 12
+    skillInstall:
+      defaultTarget: user-agents
+    discover:
+      enabled: true
+      remoteIcons: true
+    agentFolders:
+      enabled: true
 ```
 
 | 字段 | 默认值 | 含义 |
@@ -60,7 +68,17 @@ kind: "package-reference"
 | `skillDiscovery.dshHome` / `skillDiscovery.agentsHome` | `$DSH_HOME` 或 `~/.dsh` / `$DSH_AGENTS_HOME` 或 `~/.agents` | 扫描其 `skills` 目录的主目录 |
 | `skillDiscovery.watch` | `true` | 监视各根目录，使列表无需重启即可显示新增和删除的 Skill |
 | `skillUpdates.timeoutMs` | `30000` | Skill 更新检查或更新中每条 git 命令可运行的毫秒数，取值 1000 到 600000；超时的命令被终止，其 Skill 报告 `failed` |
-| `skillUpdates.concurrency` | `4` | 同时检查或更新的 Skill 数，取值 1 到 16 |
+| `skillUpdates.concurrency` | `4` | 同时检查或更新的 Skill 和仓库数，取值 1 到 16 |
+| `skillUpdates.autoHours` | `12` | 用户开启自动更新后，两次自动更新之间的小时数，取值 1 到 720 |
+| `skillInstall.defaultTarget` | `user-agents` | 用户未另选时安装写入的文件夹：`user-agents` 为 `~/.agents/skills`，`user-dsh` 为 `~/.dsh/skills` |
+| `skillInstall.timeoutMs` | `120000` | 安装时每条 git 命令可运行的毫秒数，包括下载 |
+| `skillInstall.maxBytes` / `skillInstall.maxFiles` / `skillInstall.maxSkills` | 64 MiB / `5000` / `1000` | 一个 Skill 文件夹最多包含的字节数和文件数，以及一个来源最多列出的 Skill 数 |
+| `skillInstall.probeTtlMs` | `1800000` | 已读取的来源及其临时文件在最后一次使用后保留的毫秒数 |
+| `discover.enabled` | `true` | 响应目录请求；`false` 时以 `capability-library/discover-disabled` 拒绝，Host 不联系任何目录 |
+| `discover.skillsUrl` / `discover.registryUrl` | `https://www.skills.sh` / `https://registry.modelcontextprotocol.io` | Skill 目录和 MCP 注册表的源地址 |
+| `discover.timeoutMs` / `discover.cacheMs` | `60000` / `21600000` | 一次目录请求可用的毫秒数，以及热门 Skill 列表在重新读取前的使用时长 |
+| `discover.remoteIcons` | `true` | 允许界面从公开主机加载仓库头像和目录图标 |
+| `agentFolders.enabled` / `agentFolders.home` | `true` / 用户主目录 | 在该目录下查找其他 Agent 的 Skill 和 MCP 服务器 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-capability-library)是所有可接受字段的完整来源。
 
@@ -69,7 +87,7 @@ kind: "package-reference"
 
 在 Web 与 Desktop profile 中，每个 Agent 预设挂载自己的 [`skill-filesystem`](../../skill/skill-filesystem/README.zh.md)，Host 行被禁用，因此 Host Skill 注册表本身只报告运行时 Skill。为此能力库在自己的注册表作用域中再挂载一个名为 `capability-library` 的 `skill-filesystem` 提供方，列表读取注册表全局层与该作用域合并后的 Skill。它按预设扫描的根目录和优先级扫描：所列 Workspace 的 `<projectRoot>/.dsh/skills` 与 `<projectRoot>/.agents/skills`、`customSkillDirs`、`~/.dsh/skills`、`~/.agents/skills` 以及 `bundledSkillDir`。没有任何 Agent 的作用域链包含能力库的作用域，因此 Agent 目录仍只含其预设发现的 Skill，skill 工具也仍按每个会话的集合过滤这些目录。预设从 `skillDiscovery` 未列出的根目录添加的 Skill，只有在其名称被存储后才会出现，且 `present: false`。
 
-本地发现的 Skill 已可按名称使用。`list` 通过 `skill.origin` 标明优先来源，通过 `skill.directory` 给出已知的本地目录，通过 `skill.conflicts` 列出其他同名路径或提供方。管理界面可在启用前预览这些字段和 `scope`。能力库既不复制发现的目录，也不另建安装记录。[提示词预设](../../preset/prompt-presets/README.zh.md)和[场景套件](../../preset/scenario-kits/README.zh.md)单独管理。套件按名称引用 Skill 和 MCP 服务器，不管理其文件。
+本地发现的 Skill 已可按名称使用。`list` 通过 `skill.origin` 标明优先来源，通过 `skill.directory` 给出已知的本地目录，通过 `skill.conflicts` 列出其他同名路径或提供方。管理界面可在启用前预览这些字段和 `scope`。能力库就地使用发现的目录；只有[安装](#installing-skills)才会复制。[提示词预设](../../preset/prompt-presets/README.zh.md)和[场景套件](../../preset/scenario-kits/README.zh.md)单独管理。套件按名称引用 Skill 和 MCP 服务器，不管理其文件。
 
 `setSkillSwitch` 批量修改所选名称在某一层的开关。修改开关、回收、检查或安装更新时，传入列表的 `workspaceId`，并通过 `directories` 把每个本地 Skill 名映射到预览时的目录。Host 会重新解析路径，来源缺失、同名冲突或目录变化时不会转而操作其他文件。库级开关按名称作用于所有项目，私有或共享开关仅影响当前项目。结果只统计目标层的实际写入，不统计最终生效状态的变化。
 
@@ -107,12 +125,36 @@ kind: "package-reference"
 <a id="configured-mcp-servers"></a>
 ### 已配置的 MCP 服务器
 
-`configuredMcp` 通过设置服务读取管理器的 `servers` 字典并隐去密钥，报告每个服务器的条目、`enabled`、是否来自继承的设置层，以及设置的 revision。`saveMcpServer` 对照其他已配置和已注册的名称校验 [MCP 管理器表单模型](../../mcp/mcp-manager/README.zh.md#server-form-model)的草稿，在所审阅的 revision 下写入条目，并把新的密钥值保存到凭据服务；`removeMcpServer` 删除用户自己的设置所定义的条目，并释放只有它引用的凭据。编辑保留条目的 `enabled`。revision 已变化时以 `capability-library/mcp-conflict` 拒绝，草稿无效时以 `capability-library/invalid-mcp-server` 拒绝并附带问题，删除继承的条目或设置、凭据写入被拒绝时以 `capability-library/mcp-refused` 拒绝。没有设置服务或管理器条目 id 时，`configuredMcp` 返回 `available: false`，写入以 `capability-library/mcp-settings-unavailable` 拒绝。
+`configuredMcp` 通过设置服务读取管理器的 `servers` 字典并隐去密钥，报告每个服务器的条目、`enabled`、是否来自继承的设置层，以及设置的 revision。`saveMcpServer` 对照其他已配置和已注册的名称校验 [MCP 管理器表单模型](../../mcp/mcp-manager/README.zh.md#server-form-model)的草稿，在所审阅的 revision 下写入条目，并把新的密钥值保存到凭据服务；`removeMcpServer` 删除用户自己的设置所定义的条目，并释放只有它引用的凭据；`removeMcpServers` 对多个名称执行相同操作，并按名称报告失败。编辑保留条目的 `enabled`。revision 已变化时以 `capability-library/mcp-conflict` 拒绝，草稿无效时以 `capability-library/invalid-mcp-server` 拒绝并附带问题，删除继承的条目或设置、凭据写入被拒绝时以 `capability-library/mcp-refused` 拒绝。没有设置服务或管理器条目 id 时，`configuredMcp` 返回 `available: false`，写入以 `capability-library/mcp-settings-unavailable` 拒绝。
+
+`readMcpConfig` 读取粘贴文本所定义的 MCP 服务器：可以是 Claude Code、VS Code、OpenCode 和 Zed 所用格式的 JSON，注释和外层花括号可有可无，也可以是 Codex 的 TOML。每个服务器都附带表单草稿，以及用户仍需填写的值，例如 `<YOUR_API_KEY>`。`importMcpConfig` 保存指定的服务器：把看似密钥的值存入凭据服务，把环境变量替换为当前值，并为已占用的名称加上编号。
+
+`mcpTools` 列出已连接服务器的工具，`setMcpTools` 为新会话关闭单个工具，服务器保持连接。`signInMcpServer` 启动使用 OAuth 的服务器的浏览器登录，并返回要打开的页面。`setItemIcon` 保存界面为某一项显示的 PNG、JPEG、WebP 或 GIF 图片。
+
+<a id="installing-skills"></a>
+### 安装 Skill
+
+`probeSkills` 读取某个地址中的 Skill 供用户选择：`owner/repo`、GitHub、GitLab、Gitea 或 skills.sh 的页面、任意 git URL、本机文件夹，或粘贴的 `npx skills add` 命令。能力库使用用户的 git 配置和凭据助手，把仓库的一个提交获取到临时文件夹；其中的内容不会运行。携带密码的地址会被拒绝。`checkProbe` 读取所选 Skill 的文件，指出值得先看的行，例如下载并运行代码、读取已存凭据，或在渲染后的页面中隐藏文字。规则只在本机匹配文本，因此没有发现并不表示该 Skill 安全。
+
+`installSkills` 把所选 Skill 复制到用户或项目的 Skill 文件夹，并记录仓库、提交和文件摘要。链接以及嵌套在其他 Skill 之下的 Skill 不会复制。已占用该名称的文件夹保持原样，除非 `replace` 把它移入回收目录。`createSkill` 写入带 `SKILL.md` 的新文件夹，`skillDetail` 返回一个已列出 Skill 的正文、文件和检查结果。
+
+<a id="catalogs"></a>
+### 目录
+
+`discoverSkills` 列出 skills.sh 上安装最多的 Skill，或搜索该站点；`skillSummaries` 读取每个 Skill 页面上的描述。热门列表和描述缓存在 DSH 主目录中，因此站点无法访问时仍可打开。`discoverMcp` 不发请求即可列出随 [`data/`](data/) 发布的精选和热门 MCP 服务器，搜索时还会查询官方 MCP 注册表。无法得出启动命令的服务器不会列出。这些请求只发送搜索文字。
+
+### 其他 Agent 的 Skill 和 MCP 服务器
+
+`agentSkills` 在其他编程 Agent 的用户文件夹（例如 `~/.claude/skills` 或 `~/.codex/skills`）中查找 Skill，`agentMcp` 读取它们的用户级 MCP 配置文件。两者都只读取。这样找到的 Skill 与仓库中的 Skill 安装方式相同，`importAgentMcp` 按与粘贴文本相同的规则把服务器复制为已配置的服务器。使用 server-sent events 的服务器标为 `unsupported`。
 
 <a id="skill-updates-from-git"></a>
 ### 从 git 更新 Skill
 
-`checkSkillUpdates` 报告从 git 克隆的用户安装 Skill 是否有更新。只有 `list` 在 `~/.dsh/skills` 或 `~/.agents/skills` 中标为 `removable`、且目录本身就是 git 检出顶层的 Skill 才符合条件；项目、自定义、内置和插件提供的 Skill 报告 `not-updatable`。对于当前分支跟踪某个远程分支、且没有未提交的修改、未跟踪文件或被忽略的文件的检出，能力库对该远程运行 `git ls-remote`，因此一次检查会使用用户的 git 配置和凭据助手联系每个符合条件的 Skill 的 git 主机；有本地修改的检出报告 `local-changes`，不联系远程。`update-available` 表示远程分支指向 `HEAD` 不包含的提交。`updateSkills` 再次检查每个指定的 Skill，只对有可用更新的干净检出用 `git pull --ff-only` 快进，因此本地修改和本地提交绝不会被覆盖或合并；已分叉的检出报告 `failed`。git 运行时不会弹出终端或 askpass 提示，受 `skillUpdates` 的时限约束，返回 git 的消息前会去掉 URL 中的凭据。能力库只在调用方请求时检查，从不按计划检查。
+`checkSkillUpdates` 报告已安装的 Skill 是否有更新。符合条件的有两类：由能力库或 `skills` 命令行工具从仓库复制的 Skill（后者的锁文件 `~/.agents/.skill-lock.json` 只读取，不写入），以及本身是 git 检出的 Skill。
+
+复制的 Skill 与其仓库当前的文件比较。`update-available` 表示两者不同，`edited` 标记安装后被修改过的副本，`removed` 表示仓库中已没有该 Skill。`updateSkills` 替换副本，并把原文件夹移入回收目录；除非设置 `replaceEdited`，否则保留被修改过的副本。返回结果还列出这些仓库自上次读取以来新增的 Skill。
+
+对于检出，只有 `list` 在 `~/.dsh/skills` 或 `~/.agents/skills` 中标为 `removable`、且目录本身就是 git 检出顶层的 Skill 才符合条件；项目、自定义、内置和插件提供的 Skill 报告 `not-updatable`。对于当前分支跟踪某个远程分支、且没有未提交的修改、未跟踪文件或被忽略的文件的检出，能力库对该远程运行 `git ls-remote`，因此一次检查会使用用户的 git 配置和凭据助手联系每个符合条件的 Skill 的 git 主机；有本地修改的检出报告 `local-changes`，不联系远程。`update-available` 表示远程分支指向 `HEAD` 不包含的提交。`updateSkills` 再次检查每个指定的 Skill，只对有可用更新的干净检出用 `git pull --ff-only` 快进，因此本地修改和本地提交绝不会被覆盖或合并；已分叉的检出报告 `failed`。git 运行时不会弹出终端或 askpass 提示，受 `skillUpdates` 的时限约束，返回 git 的消息前会去掉 URL 中的凭据。能力库在调用方请求时检查。用 `setSkillAutoUpdate` 开启自动更新后，Host 运行期间还会每隔 `skillUpdates.autoHours` 更新一次，不替换被修改过的副本。
 
 ### 会话发生的变化
 
@@ -145,7 +187,7 @@ kind: "package-reference"
 
 | 方法 | Remote | 作用 |
 |---|---|---|
-| `list({ workspaceId?, days? })` | 是 | 注册表与能力库自身发现为项目目录报告的每个 Skill、MCP 管理器中的每个服务器，以及仅存储设置中提及的每一项，附带来源、范围、`bundled`、`removable`、`present`、库级开关、各层覆盖、生效状态和调用次数 |
+| `list({ workspaceId?, days? })` | 是 | 注册表与能力库自身发现为项目目录报告的每个 Skill、MCP 管理器中的每个服务器，以及仅存储设置中提及的每一项，附带来源、范围、`bundled`、`removable`、`present`、库级开关、各层覆盖、生效状态、调用次数和图标；同时返回安装文件夹，以及是否开启自动更新 |
 | `setGlobalEnabled({ items, enabled, applyNow? })` | 是 | 设置多个项的库级开关；已配置的 MCP 服务器通过其管理器条目设置 |
 | `setProjectOverride({ workspaceId, items, value, layer, applyNow? })` | 是 | 在一个项目的 `private` 或 `shared` 层中为多个项写入 `on`、`off` 或 `inherit` |
 | `setSkillSwitch({ names, change, workspaceId?, directories?, applyNow? })` | 是 | 设置库级、私有或共享开关，返回已修改的名称、跳过的名称和原因 |
@@ -153,11 +195,24 @@ kind: "package-reference"
 | `listSkillTrash({ workspaceId? })` | 是 | 列出用户和所选项目中回收的 Skill、原目录和回收时间 |
 | `restoreSkills({ ids, workspaceId? })` | 是 | 恢复所选记录，不覆盖已有目录或同名 Skill |
 | `callCounts({ days? })` | 是 | 最近 `days` 个 UTC 日（含今天）每项的调用次数；默认 7 |
+| `usage()` | 是 | 每项在最近 24 小时每小时、最多 30 天每天的调用次数，以及已知 30 天且从未被调用的已启用服务器 |
 | `configuredMcp()` | 是 | 已配置的 MCP 服务器及其隐去密钥的条目、`enabled`、`inherited`、`removable` 和设置 revision |
 | `saveMcpServer({ draft, revision, mode })` | 是 | 按表单草稿添加或编辑一个已配置的服务器，并把其密钥保存到凭据服务 |
-| `removeMcpServer({ name, revision })` | 是 | 删除用户设置所定义的一个已配置服务器，并释放其凭据 |
-| `checkSkillUpdates({ names?, workspaceId?, directories? })` | 是 | 指定的或全部从 git 克隆的用户安装 Skill 的[更新状态](#skill-updates-from-git) |
-| `updateSkills({ names, workspaceId?, directories? })` | 是 | 快进有可用更新的干净检出；返回已更新的名称以及其余名称及其状态 |
+| `removeMcpServer({ name, revision })`、`removeMcpServers({ names, revision })` | 是 | 删除用户设置所定义的已配置服务器，并释放其凭据 |
+| `readMcpConfig({ text })`、`importMcpConfig({ text, names, revision })` | 是 | 读取粘贴文本所定义的服务器；添加其中指定的服务器 |
+| `agentMcp()`、`importAgentMcp({ servers, revision })` | 是 | 列出并复制本机其他 Agent 的 MCP 服务器 |
+| `mcpTools({ server })`、`setMcpTools({ server, tools, enabled })` | 是 | 列出一个服务器的工具；为新会话开关单个工具 |
+| `signInMcpServer({ name })` | 是 | 启动一个服务器的浏览器登录并返回其页面 |
+| `setItemIcon({ kind, name, image })` | 是 | 设置某一项的图片，或以 `null` 恢复默认 |
+| `probeSkills({ address, workspaceId? })`、`checkProbe({ id, paths })` | 是 | [读取来源中的 Skill](#installing-skills)；检查所选 Skill 的文件 |
+| `installSkills({ id, paths, target, workspaceId?, replace? })` | 是 | 把已读取来源中的 Skill 复制到 Skill 文件夹；按名称报告失败 |
+| `createSkill({ name, description, instructions, target, workspaceId? })` | 是 | 写入新的 Skill 文件夹 |
+| `skillDetail({ name, workspaceId?, directories? })` | 是 | 一个已列出 Skill 的正文、文件和检查结果 |
+| `agentSkills()` | 是 | 本机其他 Agent 的 Skill，作为 `installSkills` 可接受的来源 |
+| `discoverSkills({ query })`、`skillSummaries({ ids })`、`discoverMcp({ query })` | 是 | 搜索[目录](#catalogs)；查询为空时列出热门条目 |
+| `checkSkillUpdates({ names?, workspaceId?, directories? })` | 是 | 指定的或全部已安装 Skill 的[更新状态](#skill-updates-from-git)，以及其仓库新增的 Skill |
+| `updateSkills({ names, workspaceId?, directories?, replaceEdited? })` | 是 | 更新有可用更新的副本和干净检出；返回已更新的名称以及其余名称及其状态 |
+| `setSkillAutoUpdate({ enabled })` | 是 | 开关自动更新；开启时立即更新一次 |
 | `projectMcp({ workspaceId })` | 是 | 项目 `.dsh/mcp.json` 中的服务器及其定义、摘要、信任、运行状态和冲突，以及导入可加入的 `.mcp.json` 名称 |
 | `trustProjectMcp({ workspaceId, servers })` | 是 | 按用户审阅过的摘要信任每个指定服务器，然后启动项目会话可用的服务器 |
 | `revokeProjectMcp({ workspaceId, names })` | 是 | 撤销信任并停止这些服务器 |
@@ -166,11 +221,11 @@ kind: "package-reference"
 | `registerSessionLayer(provider)` | 否 | 添加会话层提供者；返回其释放函数 |
 | `refreshSession(session, notify)` | 否 | 重新计算一个会话已固定的集合，并通知其模型指定条目中发生变化的项 |
 
-来源按出处对项分组：Skill 目录报告其所在的 `node_modules` 包，否则报告其所在仓库及 `origin` 远程 URL，否则报告该目录；MCP 服务器报告 `npx`、`pnpx`、`bunx`、`pnpm dlx` 或 `npm exec` 启动器运行的 npm 包，否则报告其可执行文件，或其端点 URL 的 origin。无效名称以 `capability-library/invalid-name` 拒绝，未知 Workspace 以 `capability-library/unknown-workspace` 拒绝，超出 1 到 `usageRetentionDays` 的天数以 `capability-library/invalid-days` 拒绝，均发生在任何写入之前。
+来源按出处对项分组：复制的 Skill 报告安装它的仓库；其他 Skill 目录报告其所在的 `node_modules` 包，否则报告其所在仓库及 `origin` 远程 URL，否则报告该目录；MCP 服务器报告 `npx`、`pnpx`、`bunx`、`pnpm dlx` 或 `npm exec` 启动器运行的 npm 包，否则报告其可执行文件，或其端点 URL 的 origin。无效名称以 `capability-library/invalid-name` 拒绝，未知 Workspace 以 `capability-library/unknown-workspace` 拒绝，超出 1 到 `usageRetentionDays` 的天数以 `capability-library/invalid-days` 拒绝，均发生在任何写入之前。
 
 ### 调用次数
 
-一次调用是指一次执行指定了 Skill 的 `skill` 工具，或执行已知 MCP 服务器命名空间中的工具；工具归属于匹配的最长 `serverName`。次数按 UTC 日保存在 DSH 主目录中，从不发送到任何地方。
+一次调用是指一次执行指定了 Skill 的 `skill` 工具，或执行已知 MCP 服务器命名空间中的工具；工具归属于匹配的最长 `serverName`。次数按 UTC 日保存在 DSH 主目录中，最近一天另按小时保存，从不发送到任何地方。
 
 -----
 
@@ -191,6 +246,16 @@ kind: "package-reference"
 | [`src/sources.ts`](src/sources.ts) | Skill 目录和 MCP 条目的来源推导 |
 | [`src/project-mcp.ts`](src/project-mcp.ts) | `.dsh/mcp.json` 读取、定义摘要、`.mcp.json` 转换以及项目服务器的管理器条目 |
 | [`src/configured-mcp.ts`](src/configured-mcp.ts) | 通过设置服务和凭据服务读取、保存和删除 MCP 管理器中已配置的服务器 |
+| [`src/mcp-endpoint.ts`](src/mcp-endpoint.ts) | 比较 MCP 条目运行或访问的目标，并在显示的行中隐去密钥 |
+| [`src/agent-mcp.ts`](src/agent-mcp.ts) | 从其他 Agent 的文件和粘贴文本读取 MCP 服务器 |
+| [`src/agent-skills.ts`](src/agent-skills.ts) | 在其他 Agent 的用户文件夹中查找 Skill |
+| [`src/mcp-catalog.ts`](src/mcp-catalog.ts)、[`src/mcp-launch.ts`](src/mcp-launch.ts) | 随包发布的和注册表中的 MCP 服务器，以及启动各个包的命令 |
+| [`src/skill-catalog.ts`](src/skill-catalog.ts) | skills.sh 的列表、搜索和描述及其缓存 |
+| [`src/skill-address.ts`](src/skill-address.ts)、[`src/skill-repository.ts`](src/skill-repository.ts) | 解析地址；获取一个提交并查找其中的 Skill |
+| [`src/skill-installer.ts`](src/skill-installer.ts) | 来源读取、安装记录和已复制 Skill 的更新 |
+| [`src/skill-files.ts`](src/skill-files.ts)、[`src/skill-check.ts`](src/skill-check.ts) | 列出 Skill 的文件并计算摘要；找出值得阅读的行 |
+| [`src/skill-lock.ts`](src/skill-lock.ts) | 读取 `skills` 命令行工具的锁文件 |
+| [`src/usage.ts`](src/usage.ts) | 调用次数的小时与日序列 |
 | [`src/skill-updates.ts`](src/skill-updates.ts) | Skill 检出的 git 更新检查与快进更新 |
 | [`src/skill-management.ts`](src/skill-management.ts) | 解析选中的 Skill 来源并检查其目录是否包含其他 Skill |
 | [`src/skill-trash.ts`](src/skill-trash.ts) | 移动独立 Skill 目录并按记录标识恢复 |
@@ -289,7 +354,9 @@ Tools of an MCP server that is no longer available cannot be called. Use only sk
 - **项目 MCP 文件被重新读取而非监视** — 对 `.dsh/mcp.json` 的编辑在项目的下一次 Agent 创建、信任写入或覆盖写入时生效。
 - **每个名称只运行一个服务器** — 两个项目都定义同名服务器时不能同时运行它；第二个项目列出 `conflict: 'project'`，直到第一个停止。
 - **信任按 Workspace 授予** — 同一仓库上的另一个 Workspace 会再次询问。
-- **Skill 更新检查按需进行** — 不会按计划检查更新；作为更大检出中子目录的 Skill（例如一个仓库中的多个 Skill 之一）报告 `not-checkout`，需直接用 git 更新。
+- **不更新更大检出中的 Skill** — 位于用户所克隆检出的子目录中的 Skill 报告 `not-checkout`；请用 git 更新，或从其仓库安装。
+- **Skill 目录没有公开的列表接口** — 热门列表读取自 skills.sh 的页面，页面改版后在读取逻辑更新之前只能使用缓存的列表，或没有列表；搜索使用该站点的接口。
+- **单个工具的开关对所有项目生效** — 项目覆盖作用于整个服务器。
 - **来源仅限本机** — 位于其他执行主机上的 Skill 报告其提供方，而不是仓库或包。
 
 <a id="dev-note"></a>

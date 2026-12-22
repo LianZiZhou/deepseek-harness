@@ -273,23 +273,43 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'mcpManager/probe': 'owner-only', // owner MCP server management
   'mcpManager/restart': 'owner-only', // owner MCP server management
   'mcpManager/watch': 'owner-only', // owner MCP server management
+  'capabilityLibrary/agentMcp': 'owner-only', // owner MCP servers of other agents on this computer
+  'capabilityLibrary/agentSkills': 'owner-only', // owner Skill folders of other agents on this computer
   'capabilityLibrary/callCounts': 'owner-only', // owner Skill and MCP server switches
+  'capabilityLibrary/checkProbe': 'owner-only', // reads files of a repository or folder the owner named
   'capabilityLibrary/checkSkillUpdates': 'owner-only', // owner Skill checkouts; contacts their git remotes
   'capabilityLibrary/configuredMcp': 'owner-only', // owner MCP server entries, with commands and endpoints
+  'capabilityLibrary/createSkill': 'owner-only', // writes a Skill folder on the Host
+  'capabilityLibrary/discoverMcp': 'owner-only', // starts an outbound catalog request from the owner's Host
+  'capabilityLibrary/discoverSkills': 'owner-only', // starts an outbound catalog request from the owner's Host
+  'capabilityLibrary/importAgentMcp': 'owner-only', // owner MCP server management, with secrets of other agents
+  'capabilityLibrary/importMcpConfig': 'owner-only', // owner MCP server management, with secrets of a pasted text
   'capabilityLibrary/importProjectMcp': 'owner-only', // owner writes a project's .dsh/mcp.json
+  'capabilityLibrary/installSkills': 'owner-only', // writes Skill folders on the Host
   'capabilityLibrary/list': 'owner-only', // owner Skill and MCP server switches
   'capabilityLibrary/listSkillTrash': 'owner-only', // 含已回收的本地技能目录
+  'capabilityLibrary/mcpTools': 'owner-only', // owner MCP server tools
+  'capabilityLibrary/probeSkills': 'owner-only', // fetches a repository or reads a folder on the owner's Host
   'capabilityLibrary/projectMcp': 'owner-only', // owner project MCP definitions, with commands and endpoints
+  'capabilityLibrary/readMcpConfig': 'owner-only', // owner MCP server entries of a pasted text
   'capabilityLibrary/removeMcpServer': 'owner-only', // owner MCP server management
+  'capabilityLibrary/removeMcpServers': 'owner-only', // owner MCP server management
   'capabilityLibrary/removeSkills': 'owner-only', // owner Skill and MCP server switches
   'capabilityLibrary/restoreSkills': 'owner-only', // 还原主机上的技能目录
   'capabilityLibrary/revokeProjectMcp': 'owner-only', // owner project MCP trust
   'capabilityLibrary/saveMcpServer': 'owner-only', // owner MCP server management
   'capabilityLibrary/setGlobalEnabled': 'owner-only', // owner Skill and MCP server switches
+  'capabilityLibrary/setItemIcon': 'owner-only', // owner icon of a Skill or MCP server
+  'capabilityLibrary/setMcpTools': 'owner-only', // owner Skill and MCP server switches
   'capabilityLibrary/setProjectOverride': 'owner-only', // owner Skill and MCP server switches
+  'capabilityLibrary/setSkillAutoUpdate': 'owner-only', // lets the Host update Skills unattended
   'capabilityLibrary/setSkillSwitch': 'owner-only', // 批量改变技能的生效范围
+  'capabilityLibrary/signInMcpServer': 'owner-only', // starts an authorization with the owner's account
+  'capabilityLibrary/skillDetail': 'owner-only', // owner Skill text and files
+  'capabilityLibrary/skillSummaries': 'owner-only', // starts outbound catalog requests from the owner's Host
   'capabilityLibrary/trustProjectMcp': 'owner-only', // owner trusts project MCP commands to run on the Host
   'capabilityLibrary/updateSkills': 'owner-only', // owner pulls Skill checkouts on the Host
+  'capabilityLibrary/usage': 'owner-only', // owner Skill and MCP server call counts
   'modelCatalog/hierarchy': 'owner-only', // owner model catalog, read by the template editor
   'modelCatalog/lookup': 'owner-only', // owner model catalog, read by the template editor
   'modelCatalog/refresh': 'owner-only', // starts an outbound models.dev download on the owner's Host

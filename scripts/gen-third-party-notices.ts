@@ -861,6 +861,10 @@ pnpm applies local patches to the following packages at install time, so shipped
 
 ${patchedLines.join('\n')}
 
+## magpie library
+
+The [capability library](packages/workspace/capability-library/README.md) carries code and catalog data ported from [magpie](https://github.com/yetone/magpie), Copyright (c) 2026 yetone, under the MIT license: the Skill file rules, the MCP package launch rules, and the lists of featured and popular MCP servers. The package ships the [license text](packages/workspace/capability-library/data/magpie.LICENSE).
+
 ## Chrome DevTools frontend
 
 The optional experimental Inspector distributes a locally compiled copy of [chrome-devtools-frontend ${DEVTOOLS_NPM_VERSION}](https://www.npmjs.com/package/chrome-devtools-frontend/v/${DEVTOOLS_NPM_VERSION}), from upstream revision [${DEVTOOLS_SOURCE_REVISION}](https://chromium.googlesource.com/devtools/devtools-frontend/+/${DEVTOOLS_SOURCE_REVISION}). The build includes the Chromium [BSD-3-Clause license](packages/experimental/inspector/assets/devtools/LICENSE) and the third-party license and notice files supplied by the npm source. The Chromium root license does not replace those dependencies' licenses.

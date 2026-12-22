@@ -169,10 +169,13 @@ export async function harness(config: RawConfig = {}, supplied: Supplied = {}, o
       },
     } as Pick<AgentPresetRegistry, 'list' | 'presetForSession' | 'select'> as AgentPresetRegistry)
     const library: Pick<CapabilityLibrary, 'registerSessionLayer' | 'refreshSession' | 'effective' | 'projectMcp' | 'list'> = {
-      list: () => Promise.resolve({ items: (supplied.disabled ?? []).map(ref => ({
-        ...ref, source: { kind: 'provider', provider: 'fixture' }, scope: 'global', bundled: true, removable: false,
-        present: true, globalEnabled: false, overrides: {}, effective: false, calls: 0,
-      })) }),
+      list: () => Promise.resolve({
+        installTargets: [], remoteIcons: false, autoUpdate: false,
+        items: (supplied.disabled ?? []).map(ref => ({
+          ...ref, source: { kind: 'provider', provider: 'fixture' }, scope: 'global', bundled: true, removable: false,
+          present: true, globalEnabled: false, overrides: {}, effective: false, calls: 0,
+        })),
+      }),
       registerSessionLayer: (provider: CapabilitySessionLayerProvider) => {
         providers.add(provider)
         return () => { providers.delete(provider) }

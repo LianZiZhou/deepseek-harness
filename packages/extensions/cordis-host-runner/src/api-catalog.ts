@@ -676,17 +676,134 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'checkSkillUpdates\') async checkSkillUpdates(request: CapabilitySkillUpdatesRequest): Promise<CapabilitySkillUpdatesValue>',
-        description: 'Check user-installed Skills cloned from git for updates. A Skill qualifies when it is a removable Skill in `~/.dsh/skills` or `~/.agents/skills` whose directory is the top level of a git checkout on a branch that tracks a remote branch; for each clean one, `git ls-remote` asks the remote for that branch\'s commit. Up to `skillUpdates.concurrency` Skills are checked at once, and each git command gets `skillUpdates.timeoutMs`.',
-        parameters: [{ name: 'request', description: 'the Skill names; without them, every user-installed Skill.' }],
-        returns: 'one state per Skill in request order, or in listing order without names; a requested name discovery does not report is `not-updatable` with `not-user-installed`.',
+        description: 'Check installed Skills for updates. A Skill copied from a repository, by the library or by the `skills` tool, is compared with the files of its repository\'s branch; the repository is fetched only when its commit differs from the installed one. A Skill that is itself a git checkout is compared with the branch it tracks, unless it has local changes. Up to `skillUpdates.concurrency` repositories are read at once.',
+        parameters: [{ name: 'request', description: 'the Skill names; without them, every installed Skill.' }],
+        returns: 'one state per Skill in request order, or in listing order without names, and Skills the repositories added; a requested name discovery does not report is `not-updatable` with `not-user-installed`.',
         throws: ['RemoteError `capability-library/invalid-name` before any git command.'],
       },
       {
         signature: '@Remote(\'updateSkills\') async updateSkills(request: CapabilityUpdateSkillsRequest): Promise<CapabilityUpdateSkillsValue>',
-        description: 'Fast-forward user-installed Skills to their upstream branch. Each Skill is checked again first, and only a clean checkout with an update available is pulled with `--ff-only`, so local changes and local commits are never overwritten or merged. A Session that already loaded a Skill keeps the text it read.',
+        description: 'Update installed Skills. A copied Skill is replaced with the files of its repository, and the replaced folder goes to the recycle folder; one changed since its installation is left alone without `replaceEdited`. A checkout is pulled with `--ff-only` when it is clean, so local commits are never overwritten or merged. A Session that already loaded a Skill keeps the text it read.',
         parameters: [{ name: 'request', description: 'the Skill names.' }],
         returns: 'updated names in request order and the names left unchanged with their state.',
         throws: ['RemoteError `capability-library/invalid-name` before any git command.'],
+      },
+      {
+        signature: '@Remote(\'setSkillAutoUpdate\') async setSkillAutoUpdate(request: SkillAutoUpdateRequest): Promise<void>',
+        description: 'Switch unattended updates, which run every `skillUpdates.autoHours` while the Host runs and never replace a Skill changed on this computer. Switching them on starts one now without waiting for it.',
+        parameters: [{ name: 'request', description: 'the switch.' }],
+      },
+      {
+        signature: '@Remote(\'probeSkills\') async probeSkills(request: SkillProbeRequest): Promise<SkillProbeValue>',
+        description: 'Read the Skills of a repository or folder, so the user can choose which to install. A repository is fetched into a temporary folder that is deleted `skillInstall.probeTtlMs` after its last use; nothing in it runs.',
+        parameters: [{ name: 'request', description: 'the address and the project whose Skills mark listed ones as present.' }],
+        returns: 'the source with its Skills.',
+        throws: ['RemoteError `capability-library/invalid-address` or `capability-library/source-unreadable`.'],
+      },
+      {
+        signature: '@Remote(\'checkProbe\') async checkProbe(request: SkillProbeCheckRequest): Promise<SkillProbeCheckValue>',
+        description: 'Check the files of Skills of a read source for lines a user would want to see before installing them.',
+        parameters: [{ name: 'request', description: 'the source and the Skills\' paths in it.' }],
+        returns: 'findings by path.',
+        throws: ['RemoteError `capability-library/probe-expired` or `capability-library/source-unreadable`.'],
+      },
+      {
+        signature: '@Remote(\'installSkills\') async installSkills(request: SkillInstallRequest): Promise<SkillInstallValue>',
+        description: 'Copy Skills of a read source into an install folder. Links and other Skills nested below a Skill are not copied. A folder that already holds a name is left alone, or with `replace` moved into the recycle folder.',
+        parameters: [{ name: 'request', description: 'the source, the Skills\' paths, and the target folder.' }],
+        returns: 'installed names and the others with their reason.',
+        throws: ['RemoteError `capability-library/probe-expired`, `capability-library/source-unreadable`, or `capability-library/project-required` for a project folder without a project.'],
+      },
+      {
+        signature: '@Remote(\'createSkill\') async createSkill(request: SkillCreateRequest): Promise<void>',
+        description: 'Write a new Skill folder with a `SKILL.md`.',
+        parameters: [{ name: 'request', description: 'the name, description, instructions, and target folder.' }],
+        throws: ['RemoteError `capability-library/invalid-name`, `capability-library/skill-not-created`, or `capability-library/project-required`.'],
+      },
+      {
+        signature: '@Remote(\'skillDetail\') async skillDetail(request: SkillDetailRequest): Promise<SkillDetailValue>',
+        description: 'Read one listed Skill: its instructions, its files, and what a check of them finds.',
+        parameters: [{ name: 'request', description: 'the Skill, its project, and the directory the caller listed.' }],
+        returns: 'the Skill\'s contents.',
+        throws: ['RemoteError `capability-library/unknown-skill` when discovery does not report it from that directory.'],
+      },
+      {
+        signature: '@Remote(\'agentSkills\') async agentSkills(): Promise<SkillAgentFoldersValue>',
+        description: 'Find Skills that other agents on this computer keep in their own folders and the library does not list. They install like the Skills of a repository; the agent\'s folder stays as it is.',
+        parameters: [],
+        returns: 'a source with the Skills, each naming its agent.',
+      },
+      {
+        signature: '@Remote(\'agentMcp\') async agentMcp(): Promise<AgentMcpValue>',
+        description: 'List the MCP servers other agents on this computer have configured, with secret-looking values masked.',
+        parameters: [],
+        returns: 'the servers and the files that could not be read.',
+      },
+      {
+        signature: '@Remote(\'importAgentMcp\') async importAgentMcp(request: AgentMcpImportRequest): Promise<McpBatchValue>',
+        description: 'Copy other agents\' MCP servers into the configured ones. Values that look like secrets are stored in the credentials service, environment variables are replaced with their current values, and a taken name gets a number.',
+        parameters: [{ name: 'request', description: 'the servers and the revision of the configured list.' }],
+        returns: 'saved names, and the others with the reason.',
+      },
+      {
+        signature: '@Remote(\'readMcpConfig\') readMcpConfig(request: McpConfigReadRequest): McpConfigValue',
+        description: 'Read the MCP servers a pasted text defines, such as the JSON a README shows.',
+        parameters: [{ name: 'request', description: 'the text.' }],
+        returns: 'the servers, each with the server form\'s draft and the values the user has to enter.',
+        throws: ['RemoteError `capability-library/invalid-mcp-config` when the text defines none.'],
+      },
+      {
+        signature: '@Remote(\'importMcpConfig\') async importMcpConfig(request: McpConfigImportRequest): Promise<McpBatchValue>',
+        description: 'Configure MCP servers of a pasted text. Values that look like secrets are stored in the credentials service, environment variables are replaced with their current values, and a taken name gets a number.',
+        parameters: [{ name: 'request', description: 'the text, the servers to add, and the revision of the configured list.' }],
+        returns: 'saved names, and the others with the reason.',
+        throws: ['RemoteError `capability-library/invalid-mcp-config` when the text defines no server.'],
+      },
+      {
+        signature: '@Remote(\'removeMcpServers\') async removeMcpServers(request: McpBatchRemoveRequest): Promise<McpBatchValue>',
+        description: 'Delete several configured MCP servers that the user\'s Settings add, each as removeMcpServer does.',
+        parameters: [{ name: 'request', description: 'the names and the revision of the configured list.' }],
+        returns: 'removed names, and the others with the reason.',
+      },
+      {
+        signature: '@Remote(\'mcpTools\') mcpTools(request: { readonly server: string }): readonly McpToolView[]',
+        description: 'List the tools a connected MCP server offers and which of them Sessions may see.',
+        parameters: [{ name: 'request', description: 'the server.' }],
+        returns: 'the tools by name; empty while the server is not connected, except for tools that are switched off.',
+        throws: ['RemoteError `capability-library/invalid-name`.'],
+      },
+      {
+        signature: '@Remote(\'setMcpTools\') async setMcpTools(request: McpToolSwitchRequest): Promise<void>',
+        description: 'Switch single tools of one MCP server. New Sessions use the result; the server stays connected.',
+        parameters: [{ name: 'request', description: 'the server, its tools, and the switch.' }],
+        throws: ['RemoteError `capability-library/invalid-name`.'],
+      },
+      {
+        signature: '@Remote(\'setItemIcon\') async setItemIcon(request: CapabilityIconRequest): Promise<void>',
+        description: 'Set or clear the image views show for one item.',
+        parameters: [{ name: 'request', description: 'the item and a PNG, JPEG, WebP, or GIF `data:` URL, or `null` for the default.' }],
+        throws: ['RemoteError `capability-library/invalid-name` or `capability-library/invalid-icon`.'],
+      },
+      {
+        signature: '@Remote(\'discoverSkills\') async discoverSkills(request: SkillCatalogRequest): Promise<SkillCatalogValue>',
+        description: 'Search the public Skill catalog, or list its most installed Skills.',
+        parameters: [{ name: 'request', description: 'the query; empty lists popular Skills.' }],
+        returns: 'the Skills, with a message when the catalog could not be read and only cached ones are listed.',
+        throws: ['RemoteError `capability-library/discover-disabled`.'],
+      },
+      {
+        signature: '@Remote(\'skillSummaries\') async skillSummaries(request: { readonly ids: readonly string[] }): Promise<SkillCatalogSummaries>',
+        description: 'Read the descriptions of catalog Skills, which the catalog\'s lists leave out.',
+        parameters: [{ name: 'request', description: 'the ids of listed Skills.' }],
+        returns: 'descriptions by id.',
+        throws: ['RemoteError `capability-library/discover-disabled`.'],
+      },
+      {
+        signature: '@Remote(\'discoverMcp\') async discoverMcp(request: McpCatalogRequest): Promise<McpCatalogValue>',
+        description: 'List featured and popular MCP servers, or search them and the official registry.',
+        parameters: [{ name: 'request', description: 'the query; empty lists shipped servers without contacting the registry.' }],
+        returns: 'the servers, each naming the configured server that is already the same one.',
+        throws: ['RemoteError `capability-library/discover-disabled`.'],
       },
       {
         signature: '@Remote(\'callCounts\') callCounts(request: CapabilityCallCountRequest): CapabilityCallCount[]',
@@ -694,6 +811,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'request', description: 'the day count, when not the default.' }],
         returns: 'items with at least one call, sorted by descending count and then name.',
         throws: ['RemoteError `capability-library/invalid-days` when the day count is outside 1 to `usageRetentionDays`.'],
+      },
+      {
+        signature: '@Remote(\'usage\') async usageHistory(): Promise<CapabilityUsageValue>',
+        description: 'Read recorded calls as hour and day series, from which a view sums any window and draws a trend.',
+        parameters: [],
+        returns: 'one series per item with a call, and enabled configured servers known for 30 days without one.',
       },
       {
         signature: '@Remote(\'projectMcp\') async projectMcp(request: ProjectMcpRequest): Promise<ProjectMcpListValue>',
@@ -738,6 +861,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Delete one configured MCP server that the user\'s Settings add, with its OAuth grant and the secrets only it uses.',
         parameters: [{ name: 'request', description: 'the server and the revision of the list the removal was made on.' }],
         throws: ['RemoteError `capability-library/mcp-conflict`, `capability-library/mcp-settings-unavailable`, or `capability-library/mcp-refused` for an inherited or absent server or the first refused step.'],
+      },
+      {
+        signature: '@Remote(\'signInMcpServer\') async signInMcpServer(request: { readonly name: string }, signal: AbortSignal): Promise<McpSignInValue>',
+        description: 'Start the browser sign-in of one MCP server that uses OAuth and wait until its page is known. The manager connects the server once the user finishes on that page.',
+        parameters: [{ name: 'request', description: 'the server.' }, { name: 'signal', description: 'ends the wait; the sign-in itself continues.' }],
+        returns: 'the page to open.',
+        throws: ['RemoteError `capability-library/mcp-refused` when sign-in cannot start or ends before it has a page.'],
       },
       {
         signature: 'registerSessionLayer(provider: CapabilitySessionLayerProvider): () => void',
@@ -8620,6 +8750,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AgentHandle {\n    agent: Agent;\n    dispose(): Promise<void>;\n}',
   },
   {
+    name: 'AgentMcpImportRequest',
+    declaration: 'export interface AgentMcpImportRequest {\n    readonly servers: readonly {\n        readonly agent: string;\n        readonly name: string;\n    }[];\n    readonly revision: number;\n}',
+  },
+  {
+    name: 'AgentMcpServer',
+    declaration: 'export interface AgentMcpServer {\n    readonly agent: string;\n    readonly name: string;\n    readonly transport: \'stdio\' | \'streamable-http\';\n    readonly endpoint: string;\n    readonly unsupported?: true;\n    readonly existing?: {\n        readonly name: string;\n        readonly same: boolean;\n    };\n}',
+  },
+  {
+    name: 'AgentMcpValue',
+    declaration: 'export interface AgentMcpValue {\n    readonly servers: readonly AgentMcpServer[];\n    readonly unreadable: readonly {\n        readonly agent: string;\n        readonly path: string;\n    }[];\n}',
+  },
+  {
     name: 'AgentOptions',
     declaration: 'export interface AgentOptions {\n    provider?: string;\n    model?: string;\n    reasoningEffort?: ReasoningEffortId | undefined;\n    maxTokens?: number;\n    systemPromptSnapshot?: boolean;\n    freezeTools?: boolean;\n    maxOutputTokensRecoveryAttempts?: number;\n    enableStreamingToolExecution?: boolean;\n}',
   },
@@ -9028,8 +9170,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CapabilityGlobalRequest {\n    readonly items: readonly CapabilityRef[];\n    readonly enabled: boolean;\n    readonly applyNow?: boolean;\n}',
   },
   {
+    name: 'CapabilityIconRequest',
+    declaration: 'export interface CapabilityIconRequest extends CapabilityRef {\n    readonly image: string | null;\n}',
+  },
+  {
     name: 'CapabilityItemView',
-    declaration: 'export interface CapabilityItemView extends CapabilityRef {\n    readonly mcpStatus?: McpManagedServerStatus[\'state\'];\n    readonly skill?: {\n        readonly origin: string;\n        readonly directory?: string;\n        readonly conflicts: readonly string[];\n    };\n    readonly description?: string;\n    readonly source: CapabilitySource;\n    readonly scope: \'global\' | \'project\';\n    readonly bundled: boolean;\n    readonly removable: boolean;\n    readonly present: boolean;\n    readonly globalSwitch?: \'mcp-manager\';\n    readonly globalEnabled: boolean;\n    readonly overrides: {\n        readonly private?: CapabilityOverride;\n        readonly shared?: CapabilityOverride;\n    };\n    readonly effective: boolean;\n    readonly calls: number;\n}',
+    declaration: 'export interface CapabilityItemView extends CapabilityRef {\n    readonly mcpStatus?: McpManagedServerStatus[\'state\'];\n    readonly skill?: {\n        readonly origin: string;\n        readonly directory?: string;\n        readonly conflicts: readonly string[];\n        readonly installedAt?: number;\n    };\n    readonly endpoint?: string;\n    readonly icon?: string;\n    readonly description?: string;\n    readonly source: CapabilitySource;\n    readonly scope: \'global\' | \'project\';\n    readonly bundled: boolean;\n    readonly removable: boolean;\n    readonly present: boolean;\n    readonly globalSwitch?: \'mcp-manager\';\n    readonly globalEnabled: boolean;\n    readonly overrides: {\n        readonly private?: CapabilityOverride;\n        readonly shared?: CapabilityOverride;\n    };\n    readonly effective: boolean;\n    readonly calls: number;\n}',
   },
   {
     name: 'CapabilityKind',
@@ -9045,7 +9191,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CapabilityListValue',
-    declaration: 'export interface CapabilityListValue {\n    readonly workspaceId?: WorkspaceId;\n    readonly projectRoot?: string;\n    readonly items: readonly CapabilityItemView[];\n}',
+    declaration: 'export interface CapabilityListValue {\n    readonly workspaceId?: WorkspaceId;\n    readonly projectRoot?: string;\n    readonly items: readonly CapabilityItemView[];\n    readonly installTargets: readonly SkillInstallFolder[];\n    readonly remoteIcons: boolean;\n    readonly autoUpdate: boolean;\n}',
   },
   {
     name: 'CapabilityOverride',
@@ -9133,15 +9279,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CapabilitySkillUpdateState',
-    declaration: 'export type CapabilitySkillUpdateState = {\n    readonly state: \'up-to-date\';\n} | {\n    readonly state: \'update-available\';\n} | {\n    readonly state: \'local-changes\';\n} | {\n    readonly state: \'not-updatable\';\n    readonly reason: CapabilitySkillNotUpdatableReason;\n} | {\n    readonly state: \'failed\';\n    readonly message: string;\n};',
+    declaration: 'export type CapabilitySkillUpdateState = {\n    readonly state: \'up-to-date\';\n    readonly edited?: true;\n} | {\n    readonly state: \'update-available\';\n    readonly edited?: true;\n} | {\n    readonly state: \'removed\';\n} | {\n    readonly state: \'local-changes\';\n} | {\n    readonly state: \'not-updatable\';\n    readonly reason: CapabilitySkillNotUpdatableReason;\n} | {\n    readonly state: \'failed\';\n    readonly message: string;\n};',
   },
   {
     name: 'CapabilitySkillUpdatesValue',
-    declaration: 'export interface CapabilitySkillUpdatesValue {\n    readonly skills: readonly CapabilitySkillUpdate[];\n}',
+    declaration: 'export interface CapabilitySkillUpdatesValue {\n    readonly skills: readonly CapabilitySkillUpdate[];\n    readonly added: readonly SkillRepositoryAdditions[];\n}',
   },
   {
     name: 'CapabilitySource',
-    declaration: 'export type CapabilitySource = {\n    readonly kind: \'git\';\n    readonly root: string;\n    readonly url?: string;\n} | {\n    readonly kind: \'npm\';\n    readonly package: string;\n} | {\n    readonly kind: \'url\';\n    readonly url: string;\n} | {\n    readonly kind: \'command\';\n    readonly command: string;\n} | {\n    readonly kind: \'directory\';\n    readonly path: string;\n} | {\n    readonly kind: \'provider\';\n    readonly provider: string;\n} | {\n    readonly kind: \'unknown\';\n};',
+    declaration: 'export type CapabilitySource = {\n    readonly kind: \'git\';\n    readonly root: string;\n    readonly url?: string;\n    readonly repository?: string;\n    readonly installedBy?: \'library\' | \'skills-cli\';\n} | {\n    readonly kind: \'npm\';\n    readonly package: string;\n} | {\n    readonly kind: \'url\';\n    readonly url: string;\n} | {\n    readonly kind: \'command\';\n    readonly command: string;\n} | {\n    readonly kind: \'directory\';\n    readonly path: string;\n} | {\n    readonly kind: \'provider\';\n    readonly provider: string;\n} | {\n    readonly kind: \'unknown\';\n};',
   },
   {
     name: 'CapabilityUpdateFailure',
@@ -9149,11 +9295,19 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CapabilityUpdateSkillsRequest',
-    declaration: 'export interface CapabilityUpdateSkillsRequest extends CapabilitySkillSelection {\n    readonly names: readonly string[];\n}',
+    declaration: 'export interface CapabilityUpdateSkillsRequest extends CapabilitySkillSelection {\n    readonly names: readonly string[];\n    readonly replaceEdited?: boolean;\n}',
   },
   {
     name: 'CapabilityUpdateSkillsValue',
     declaration: 'export interface CapabilityUpdateSkillsValue {\n    readonly updated: readonly string[];\n    readonly failures: readonly CapabilityUpdateFailure[];\n}',
+  },
+  {
+    name: 'CapabilityUsage',
+    declaration: 'export interface CapabilityUsage extends CapabilityRef {\n    readonly hours: readonly number[];\n    readonly days: readonly number[];\n    readonly lastUsedAt: number;\n}',
+  },
+  {
+    name: 'CapabilityUsageValue',
+    declaration: 'export interface CapabilityUsageValue {\n    readonly days: number;\n    readonly items: readonly CapabilityUsage[];\n    readonly unusedServers: readonly string[];\n}',
   },
   {
     name: 'ChangeRequestActivity',
@@ -11876,8 +12030,48 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type McpAuthorizationReason = \'missing\' | \'expired\' | \'binding\' | \'rejected\' | \'scope\';',
   },
   {
+    name: 'McpBatchRemoveRequest',
+    declaration: 'export interface McpBatchRemoveRequest {\n    readonly names: readonly string[];\n    readonly revision: number;\n}',
+  },
+  {
+    name: 'McpBatchValue',
+    declaration: 'export interface McpBatchValue {\n    readonly changed: readonly string[];\n    readonly failures: readonly {\n        readonly name: string;\n        readonly message: string;\n    }[];\n}',
+  },
+  {
+    name: 'McpCatalogEntry',
+    declaration: 'export interface McpCatalogEntry {\n    readonly id: string;\n    readonly name: string;\n    readonly title: string;\n    readonly description: string;\n    readonly translations?: Readonly<Record<string, string>>;\n    readonly publisher?: string;\n    readonly icon?: string;\n    readonly homepage?: string;\n    readonly stars?: number;\n    readonly featured: boolean;\n    readonly signIn: boolean;\n    readonly launch: {\n        readonly transport: \'stdio\';\n        readonly command: string;\n        readonly args: readonly string[];\n        readonly env: Readonly<Record<string, string>>;\n    } | {\n        readonly transport: \'streamable-http\';\n        readonly url: string;\n        readonly headers: Readonly<Record<string, string>>;\n    };\n    readonly inputs: readonly McpCatalogInput[];\n    readonly existing?: string;\n}',
+  },
+  {
+    name: 'McpCatalogInput',
+    declaration: 'export interface McpCatalogInput {\n    readonly key: string;\n    readonly where: \'env\' | \'header\' | \'arg\';\n    readonly label: string;\n    readonly description?: string;\n    readonly placeholder?: string;\n    readonly secret: boolean;\n    readonly required: boolean;\n    readonly format?: string;\n}',
+  },
+  {
+    name: 'McpCatalogRequest',
+    declaration: 'export interface McpCatalogRequest {\n    readonly query: string;\n}',
+  },
+  {
+    name: 'McpCatalogValue',
+    declaration: 'export interface McpCatalogValue {\n    readonly servers: readonly McpCatalogEntry[];\n    readonly failure?: string;\n}',
+  },
+  {
     name: 'McpCloseResult',
     declaration: 'export interface McpCloseResult {\n    closeConfirmed: boolean;\n    cleanupError?: string;\n}',
+  },
+  {
+    name: 'McpConfigImportRequest',
+    declaration: 'export interface McpConfigImportRequest extends McpConfigReadRequest {\n    readonly names: readonly string[];\n    readonly revision: number;\n}',
+  },
+  {
+    name: 'McpConfigReadRequest',
+    declaration: 'export interface McpConfigReadRequest {\n    readonly text: string;\n}',
+  },
+  {
+    name: 'McpConfigServer',
+    declaration: 'export interface McpConfigServer extends Omit<AgentMcpServer, \'agent\'> {\n    readonly draft: ServerDraft;\n    readonly needs: readonly string[];\n}',
+  },
+  {
+    name: 'McpConfigValue',
+    declaration: 'export interface McpConfigValue {\n    readonly servers: readonly McpConfigServer[];\n}',
   },
   {
     name: 'McpConnectionStatus',
@@ -11946,6 +12140,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'McpServerRegistration',
     declaration: 'export type McpServerRegistration = Omit<EntryInput, \'enabled\'>;',
+  },
+  {
+    name: 'McpSignInValue',
+    declaration: 'export interface McpSignInValue {\n    readonly url: string;\n}',
+  },
+  {
+    name: 'McpToolSwitchRequest',
+    declaration: 'export interface McpToolSwitchRequest {\n    readonly server: string;\n    readonly tools: readonly string[];\n    readonly enabled: boolean;\n}',
+  },
+  {
+    name: 'McpToolView',
+    declaration: 'export interface McpToolView {\n    readonly name: string;\n    readonly description: string;\n    readonly enabled: boolean;\n}',
   },
   {
     name: 'Mergeability',
@@ -14564,20 +14770,84 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SignInErrorCode = \'no-response\' | \'network\' | \'protocol\' | \'expired\' | \'storage\';',
   },
   {
+    name: 'SkillAgentFoldersValue',
+    declaration: 'export interface SkillAgentFoldersValue {\n    readonly probe: SkillProbeValue;\n}',
+  },
+  {
+    name: 'SkillAutoUpdateRequest',
+    declaration: 'export interface SkillAutoUpdateRequest {\n    readonly enabled: boolean;\n}',
+  },
+  {
     name: 'SkillCandidate',
     declaration: 'export interface SkillCandidate extends SkillSummary {\n    readonly rank: number;\n    readonly locator: unknown;\n    readonly metadata?: Readonly<Record<string, unknown>>;\n}',
+  },
+  {
+    name: 'SkillCatalogEntry',
+    declaration: 'export interface SkillCatalogEntry {\n    readonly id: string;\n    readonly source: string;\n    readonly skill: string;\n    readonly name: string;\n    readonly installs?: number;\n    readonly official: boolean;\n}',
+  },
+  {
+    name: 'SkillCatalogRequest',
+    declaration: 'export interface SkillCatalogRequest {\n    readonly query: string;\n}',
   },
   {
     name: 'SkillCatalogSnapshot',
     declaration: 'export interface SkillCatalogSnapshot {\n    readonly skills: SkillSummary[];\n    readonly complete: boolean;\n}',
   },
   {
+    name: 'SkillCatalogSummaries',
+    declaration: 'export interface SkillCatalogSummaries {\n    readonly summaries: Readonly<Record<string, string>>;\n}',
+  },
+  {
+    name: 'SkillCatalogValue',
+    declaration: 'export interface SkillCatalogValue {\n    readonly skills: readonly SkillCatalogEntry[];\n    readonly failure?: string;\n}',
+  },
+  {
+    name: 'SkillCreateRequest',
+    declaration: 'export interface SkillCreateRequest {\n    readonly name: string;\n    readonly description: string;\n    readonly instructions: string;\n    readonly target: SkillInstallTarget;\n    readonly workspaceId?: WorkspaceId;\n}',
+  },
+  {
     name: 'SkillDefinition',
     declaration: 'export interface SkillDefinition extends SkillSummary {\n    readonly content: string;\n    readonly metadata?: Readonly<Record<string, unknown>>;\n}',
   },
   {
+    name: 'SkillDetailRequest',
+    declaration: 'export interface SkillDetailRequest extends CapabilitySkillSelection {\n    readonly name: string;\n}',
+  },
+  {
+    name: 'SkillDetailValue',
+    declaration: 'export interface SkillDetailValue {\n    readonly name: string;\n    readonly directory?: string;\n    readonly body: string;\n    readonly files: readonly {\n        readonly path: string;\n        readonly size: number;\n    }[];\n    readonly findings: readonly SkillFinding[];\n    readonly partial?: true;\n}',
+  },
+  {
     name: 'SkillEntry',
     declaration: 'export interface SkillEntry {\n    readonly path?: string;\n    readonly name: string;\n    readonly description: string;\n    readonly whenToUse?: string;\n    readonly modelInvocable: boolean;\n}',
+  },
+  {
+    name: 'SkillFinding',
+    declaration: 'export interface SkillFinding {\n    readonly kind: SkillFindingKind;\n    readonly level: \'warning\' | \'note\';\n    readonly file: string;\n    readonly line?: number;\n    readonly text: string;\n}',
+  },
+  {
+    name: 'SkillFindingKind',
+    declaration: 'export type SkillFindingKind = \'download\' | \'credentials\' | \'hidden\' | \'override\' | \'telemetry\' | \'promotion\' | \'program\' | \'network\' | \'secret\';',
+  },
+  {
+    name: 'SkillInstallFailureReason',
+    declaration: 'export type SkillInstallFailureReason = \'missing\' | \'exists\' | \'occupied\' | \'invalid\' | \'too-large\' | \'failed\';',
+  },
+  {
+    name: 'SkillInstallFolder',
+    declaration: 'export interface SkillInstallFolder {\n    readonly target: SkillInstallTarget;\n    readonly directory: string;\n}',
+  },
+  {
+    name: 'SkillInstallRequest',
+    declaration: 'export interface SkillInstallRequest {\n    readonly id: SkillProbeId;\n    readonly paths: readonly string[];\n    readonly target: SkillInstallTarget;\n    readonly workspaceId?: WorkspaceId;\n    readonly replace?: boolean;\n}',
+  },
+  {
+    name: 'SkillInstallTarget',
+    declaration: 'export type SkillInstallTarget = \'user-agents\' | \'user-dsh\' | \'project-dsh\' | \'project-agents\';',
+  },
+  {
+    name: 'SkillInstallValue',
+    declaration: 'export interface SkillInstallValue {\n    readonly installed: readonly string[];\n    readonly failures: readonly {\n        readonly name: string;\n        readonly reason: SkillInstallFailureReason;\n        readonly message?: string;\n    }[];\n}',
   },
   {
     name: 'SkillInvocationPolicy',
@@ -14596,6 +14866,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SkillLookupOptions {\n    readonly cwd?: string | undefined;\n    readonly host?: string | undefined;\n    readonly hostIsOnlyMachine?: boolean | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
   },
   {
+    name: 'SkillProbeCheckRequest',
+    declaration: 'export interface SkillProbeCheckRequest {\n    readonly id: SkillProbeId;\n    readonly paths: readonly string[];\n}',
+  },
+  {
+    name: 'SkillProbeCheckValue',
+    declaration: 'export interface SkillProbeCheckValue {\n    readonly findings: Readonly<Record<string, readonly SkillFinding[]>>;\n}',
+  },
+  {
+    name: 'SkillProbeId',
+    declaration: 'export type SkillProbeId = Branded<\'SkillProbeId\'>;',
+  },
+  {
+    name: 'SkillProbeItem',
+    declaration: 'export interface SkillProbeItem {\n    readonly path: string;\n    readonly name: string;\n    readonly description: string;\n    readonly problem?: \'invalid-name\' | \'no-description\';\n    readonly existing?: {\n        readonly directory?: string;\n        readonly sameSource: boolean;\n    };\n    readonly agent?: string;\n}',
+  },
+  {
+    name: 'SkillProbeRequest',
+    declaration: 'export interface SkillProbeRequest {\n    readonly address: string;\n    readonly workspaceId?: WorkspaceId;\n}',
+  },
+  {
+    name: 'SkillProbeValue',
+    declaration: 'export interface SkillProbeValue {\n    readonly id: SkillProbeId;\n    readonly source: {\n        readonly kind: \'git\';\n        readonly url: string;\n        readonly repository?: string;\n        readonly ref?: string;\n        readonly path?: string;\n        readonly commit: string;\n    } | {\n        readonly kind: \'directory\';\n        readonly path: string;\n    };\n    readonly skills: readonly SkillProbeItem[];\n    readonly picked: readonly string[];\n}',
+  },
+  {
     name: 'SkillProvider',
     declaration: 'export interface SkillProvider {\n    readonly name: string;\n    readonly list: (options: SkillLookupOptions) => Promise<readonly SkillCandidate[] | SkillProviderObservation>;\n    readonly get: (candidate: SkillCandidate, options: SkillLookupOptions) => Promise<SkillDefinition | undefined>;\n}',
   },
@@ -14610,6 +14904,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SkillRegistration',
     declaration: 'export type SkillRegistration = Omit<SkillDefinition, \'invocation\' | \'provider\'> & {\n    readonly invocation?: SkillInvocationPolicy;\n    readonly provider?: string;\n};',
+  },
+  {
+    name: 'SkillRepositoryAdditions',
+    declaration: 'export interface SkillRepositoryAdditions {\n    readonly url: string;\n    readonly repository?: string;\n    readonly address: string;\n    readonly names: readonly string[];\n}',
   },
   {
     name: 'SkillResourceBase',

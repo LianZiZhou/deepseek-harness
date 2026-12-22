@@ -28,7 +28,7 @@ export const capabilityGlobalState = z.object({
 /** Stored library-wide switches inferred from {@link capabilityGlobalState}. */
 export type StoredGlobalState = z.infer<typeof capabilityGlobalState>
 
-/** Call counts of one UTC day by item name. */
+/** Call counts of one UTC day or hour by item name. */
 export const capabilityUsageDay = z.object({
   skills: z.record(z.string(), z.number().int().nonnegative()),
   mcp: z.record(z.string(), z.number().int().nonnegative()),
@@ -36,6 +36,56 @@ export const capabilityUsageDay = z.object({
 
 /** Stored day of call counts inferred from {@link capabilityUsageDay}. */
 export type StoredUsageDay = z.infer<typeof capabilityUsageDay>
+
+/** Where the library copied one Skill folder from, and the digest of its files as copied. */
+export const skillInstall = z.object({
+  directory: z.string(),
+  name: z.string(),
+  origin: z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('git'), url: z.string(), ref: z.string().optional(), path: z.string(), commit: z.string(),
+    }).strict(),
+    z.object({ kind: z.literal('directory'), path: z.string() }).strict(),
+  ]),
+  digest: z.string(),
+  installedAt: z.number(),
+  updatedAt: z.number(),
+}).strict()
+
+/** Stored Skill installation inferred from {@link skillInstall}. */
+export type StoredSkillInstall = z.infer<typeof skillInstall>
+
+/** The Skill folders one repository held when the user last opened it, and the names a later check found beside them. */
+export const skillRepository = z.object({
+  url: z.string(), ref: z.string().optional(), commit: z.string(), known: z.array(z.string()), added: z.array(z.string()),
+}).strict()
+
+/** Stored repository listing inferred from {@link skillRepository}. */
+export type StoredSkillRepository = z.infer<typeof skillRepository>
+
+/** What the library does by itself, and when it last did it. */
+export const libraryUpkeep = z.object({ autoUpdate: z.boolean(), checkedAt: z.number().optional() }).strict()
+
+/** Stored upkeep choices inferred from {@link libraryUpkeep}. */
+export type StoredLibraryUpkeep = z.infer<typeof libraryUpkeep>
+
+/** An image the user chose for one item, as a `data:` URL. */
+export const itemIcon = z.object({ image: z.string() }).strict()
+
+/** Stored icon inferred from {@link itemIcon}. */
+export type StoredItemIcon = z.infer<typeof itemIcon>
+
+/** Tools of one MCP server that the user switched off, by their name on the server. */
+export const mcpToolSwitches = z.object({ off: z.array(z.string()) }).strict()
+
+/** Stored tool switches inferred from {@link mcpToolSwitches}. */
+export type StoredMcpToolSwitches = z.infer<typeof mcpToolSwitches>
+
+/** When the library first listed one configured MCP server, in Unix milliseconds. */
+export const mcpServerSeen = z.object({ at: z.number() }).strict()
+
+/** Stored first listing inferred from {@link mcpServerSeen}. */
+export type StoredMcpServerSeen = z.infer<typeof mcpServerSeen>
 
 /** Trust grants of one project's MCP servers: the definition digest each named server was trusted at. */
 export const projectMcpTrust = z.object({
@@ -47,7 +97,9 @@ export type StoredProjectMcpTrust = z.infer<typeof projectMcpTrust>
 
 /**
  * The private layer: library-wide switches in the global slot, project overrides and project MCP trust grants keyed
- * by Workspace id, and daily call counts keyed by UTC day in `YYYY-MM-DD` form.
+ * by Workspace id, daily call counts keyed by UTC day in `YYYY-MM-DD` form and hourly ones by `YYYY-MM-DDTHH`, Skill
+ * installations and repository listings keyed by a digest of the folder or remote, user icons keyed by
+ * `<kind>:<name>`, MCP tool switches and first listings keyed by server name, and the upkeep choices under `skills`.
  */
 export const capabilityLibraryDomainSpec = defineDomain({
   name: 'capability_library',
@@ -59,7 +111,14 @@ export const capabilityLibraryDomainSpec = defineDomain({
   tables: {
     projects: domainTable<WorkspaceId, StoredOverrides>(capabilityOverrides),
     usage: domainTable<string, StoredUsageDay>(capabilityUsageDay),
+    usage_hours: domainTable<string, StoredUsageDay>(capabilityUsageDay),
     project_mcp_trust: domainTable<WorkspaceId, StoredProjectMcpTrust>(projectMcpTrust),
+    skill_installs: domainTable<string, StoredSkillInstall>(skillInstall),
+    skill_repositories: domainTable<string, StoredSkillRepository>(skillRepository),
+    item_icons: domainTable<string, StoredItemIcon>(itemIcon),
+    mcp_tool_switches: domainTable<string, StoredMcpToolSwitches>(mcpToolSwitches),
+    mcp_servers_seen: domainTable<string, StoredMcpServerSeen>(mcpServerSeen),
+    upkeep: domainTable<'skills', StoredLibraryUpkeep>(libraryUpkeep),
   },
 })
 

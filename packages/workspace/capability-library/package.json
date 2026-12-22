@@ -35,6 +35,8 @@
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
+    "data/*.json",
+    "data/magpie.LICENSE",
     "locale/*.json",
     "lib/index.js",
     "lib/types/**/*.js",
@@ -75,6 +77,8 @@
     "@deepseek-ai/dsh-util-values": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "execa": "^10.0.1",
+    "smol-toml": "^1.9.0",
+    "yaml": "^2.9.0",
     "zod": "4.6.6"
   },
   "devDependencies": {
@@ -85,6 +89,7 @@
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
     "@deepseek-ai/dsh-home-paths": "workspace:*",
+    "@deepseek-ai/dsh-http-proxy": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-mcp-client": "workspace:*",
     "@deepseek-ai/dsh-mcp-manager": "workspace:*",

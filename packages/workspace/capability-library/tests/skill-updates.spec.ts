@@ -105,8 +105,8 @@ describe('Skill checkout updates', () => {
 
   it('rejects git command deadlines and concurrency outside their bounds', () => {
     const config = { skillDiscovery: { enabled: false, customSkillDirs: [], watch: false } }
-    expect(CapabilityLibrary.Config(config).skillUpdates).toEqual({ timeoutMs: 30_000, concurrency: 4 })
-    expect(() => CapabilityLibrary.Config({ ...config, skillUpdates: { timeoutMs: 999, concurrency: 4 } })).toThrow()
-    expect(() => CapabilityLibrary.Config({ ...config, skillUpdates: { timeoutMs: 30_000, concurrency: 0 } })).toThrow()
+    expect(CapabilityLibrary.Config(config).skillUpdates).toEqual({ timeoutMs: 30_000, concurrency: 4, autoHours: 12 })
+    expect(() => CapabilityLibrary.Config({ ...config, skillUpdates: { timeoutMs: 999, concurrency: 4, autoHours: 12 } })).toThrow()
+    expect(() => CapabilityLibrary.Config({ ...config, skillUpdates: { timeoutMs: 30_000, concurrency: 0, autoHours: 12 } })).toThrow()
   })
 })

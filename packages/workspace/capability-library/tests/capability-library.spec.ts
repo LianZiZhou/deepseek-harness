@@ -7,6 +7,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import AgentRegistry, { agentEvents, type Agent, type PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUnpublishedSession, MemorySessionDataService, registerScopedAgent, registerTestAgent, scopedAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { ToolCallId, UserMessage } from '@deepseek-ai/dsh-llm'
+import type { McpOAuthAttemptId, McpOAuthAttemptView } from '@deepseek-ai/dsh-mcp-client/types'
 import type McpServerManager from '@deepseek-ai/dsh-mcp-manager'
 import type { McpManagedServerEntry, McpServerRegistration } from '@deepseek-ai/dsh-mcp-manager'
 import type { ApprovalOutcome, ApprovalService } from '@deepseek-ai/dsh-user-approval'
@@ -279,8 +280,8 @@ describe('capability library', () => {
     const listed = await library.list({ workspaceId: workspace.id })
     expect(listed).toMatchObject({ workspaceId: workspace.id, projectRoot: root })
     expect(listed.items).toEqual([
-      { kind: 'mcp', name: 'github', source: { kind: 'npm', package: '@example/github' }, scope: 'global', bundled: false, removable: false, present: true, mcpStatus: 'disabled', globalSwitch: 'mcp-manager', globalEnabled: true, overrides: { shared: 'off' }, effective: false, calls: 0 },
-      { kind: 'mcp', name: 'remote', source: { kind: 'url', url: 'https://mcp.example.com' }, scope: 'global', bundled: false, removable: false, present: true, mcpStatus: 'disabled', globalSwitch: 'mcp-manager', globalEnabled: true, overrides: {}, effective: true, calls: 0 },
+      { kind: 'mcp', name: 'github', source: { kind: 'npm', package: '@example/github' }, endpoint: 'npx -y @example/github@1.0.0', scope: 'global', bundled: false, removable: false, present: true, mcpStatus: 'disabled', globalSwitch: 'mcp-manager', globalEnabled: true, overrides: { shared: 'off' }, effective: false, calls: 0 },
+      { kind: 'mcp', name: 'remote', source: { kind: 'url', url: 'https://mcp.example.com' }, endpoint: 'https://mcp.example.com/v1/mcp', scope: 'global', bundled: false, removable: false, present: true, mcpStatus: 'disabled', globalSwitch: 'mcp-manager', globalEnabled: true, overrides: {}, effective: true, calls: 0 },
       { kind: 'skill', name: 'runtime-skill', description: 'Runtime skill', source: { kind: 'provider', provider: 'runtime' }, skill: { origin: 'runtime', conflicts: [] }, scope: 'global', bundled: true, removable: false, present: true, globalEnabled: true, overrides: {}, effective: true, calls: 0 },
     ])
     await expect(library.list({ days: 31 })).rejects.toMatchObject({ code: 'capability-library/invalid-days', details: { days: 31, max: 30 } })
@@ -318,12 +319,12 @@ describe('capability library', () => {
     await mkdir(join(root, '.dsh', 'skills', 'in-project'), { recursive: true })
     await writeFile(join(root, '.dsh', 'skills', 'in-project', 'SKILL.md'), '---\nname: in-project\ndescription: d\n---\nbody\n')
 
-    await expect(library.checkSkillUpdates({})).resolves.toEqual({ skills: [
+    await expect(library.checkSkillUpdates({})).resolves.toEqual({ added: [], skills: [
       { name: 'cloned', state: 'up-to-date' }, { name: 'copied', state: 'not-updatable', reason: 'not-checkout' },
     ] })
     await commitSkill(upstream, 'second', 'cloned')
     await gitIn(upstream, 'push', '-q', 'origin', 'main')
-    await expect(library.checkSkillUpdates({ names: ['cloned', 'in-project'] })).resolves.toEqual({ skills: [
+    await expect(library.checkSkillUpdates({ names: ['cloned', 'in-project'] })).resolves.toEqual({ added: [], skills: [
       { name: 'cloned', state: 'update-available' }, { name: 'in-project', state: 'not-updatable', reason: 'not-user-installed' },
     ] })
 
@@ -943,5 +944,171 @@ describe('project MCP servers', () => {
       .rejects.toMatchObject({ code: 'capability-library/invalid-project-mcp', details: { path, reason: 'servers.repo.env.HOME: only ${credential:REF} templates are accepted' } })
     await writeProjectMcpFile(root, { 'bad name': githubServer })
     await expect(library.list({ workspaceId: workspace.id })).rejects.toMatchObject({ code: 'capability-library/invalid-project-mcp' })
+  })
+})
+
+describe('library management', () => {
+  it('hides switched-off MCP tools from new Sessions and lists them with the server\'s other tools', async () => {
+    const { ctx, library, root } = await setup({ servers: { github: {}, 'github__x': {} } })
+    for (const name of ['mcp__github__search', 'mcp__github__delete', 'mcp__github__x__other']) ctx.tools.register(tool(name))
+    const before = await agentIn(ctx, root)
+    await library.setMcpTools({ server: 'github', tools: ['delete', 'gone'], enabled: false })
+    expect(library.mcpTools({ server: 'github' })).toEqual([
+      { name: 'delete', description: 'mcp__github__delete', enabled: false }, { name: 'gone', description: '', enabled: false },
+      { name: 'search', description: 'mcp__github__search', enabled: true },
+    ])
+    const names = (agent: Agent): string[] => ctx.tools.getAll(agent).map(({ name }) => name).filter(name => name.startsWith('mcp__')).sort()
+    expect(names(before)).toEqual(['mcp__github__delete', 'mcp__github__search', 'mcp__github__x__other'])
+    expect(names(await agentIn(ctx, root))).toEqual(['mcp__github__search', 'mcp__github__x__other'])
+    await library.setMcpTools({ server: 'github', tools: ['delete', 'gone'], enabled: true })
+    expect(names(await agentIn(ctx, root))).toHaveLength(3)
+  })
+
+  it('returns the sign-in page of a server once the manager knows it, and reports a sign-in that ends without one', async () => {
+    const { ctx, library } = await setup()
+    const { signal } = new AbortController()
+    let authorization: McpOAuthAttemptView = { id: brandString<McpOAuthAttemptId>('attempt'), phase: 'starting' }
+    const publish = async (next: Partial<McpOAuthAttemptView>): Promise<void> => {
+      authorization = { ...authorization, ...next }
+      await ctx.parallel('mcp-manager/status', 'linear', { state: 'connecting', attempt: 0 })
+    }
+    Object.assign(ctx.mcpManager, {
+      list: () => [{ name: 'linear', configured: true, status: { state: 'connecting', attempt: 0 }, authorization }],
+      startAuthorization: (name: string) => (name === 'linear' ? Promise.resolve(authorization) : Promise.reject(new Error('OAuth is not configured for this server'))),
+    })
+    const page = library.signInMcpServer({ name: 'linear' }, signal)
+    await publish({ phase: 'waiting-browser', authorizationUrl: 'https://linear.example/authorize' })
+    await expect(page).resolves.toEqual({ url: 'https://linear.example/authorize' })
+
+    authorization = { id: authorization.id, phase: 'starting' }
+    const refused = expect(library.signInMcpServer({ name: 'linear' }, signal)).rejects.toMatchObject({
+      code: 'capability-library/mcp-refused', message: expect.stringContaining('registration refused') as string,
+    })
+    await publish({ phase: 'failed', lastError: 'registration refused' })
+    await refused
+    await expect(library.signInMcpServer({ name: 'github' }, signal)).rejects.toMatchObject({ code: 'capability-library/mcp-refused' })
+    authorization = { id: authorization.id, phase: 'starting' }
+    const ended = new AbortController()
+    const abandoned = expect(library.signInMcpServer({ name: 'linear' }, ended.signal)).rejects.toMatchObject({ code: 'capability-library/mcp-refused' })
+    ended.abort()
+    await abandoned
+  })
+
+  it('stores a chosen icon and refuses other data', async () => {
+    const { library } = await setup()
+    const image = `data:image/png;base64,${Buffer.from('png').toString('base64')}`
+    await library.setItemIcon({ ...mcp('github'), image })
+    expect((await library.list({})).items.find(item => item.name === 'github')?.icon).toBe(image)
+    for (const other of ['https://example.com/a.png', 'data:image/svg+xml;base64,PHN2Zz4=', `data:image/png;base64,${'A'.repeat(200_000)}`]) {
+      await expect(library.setItemIcon({ ...mcp('github'), image: other })).rejects.toMatchObject({ code: 'capability-library/invalid-icon' })
+    }
+    await library.setItemIcon({ ...mcp('github'), image: null })
+    expect((await library.list({})).items.find(item => item.name === 'github')?.icon).toBeUndefined()
+  })
+
+  it('reports calls by hour and day, and servers without a call for 30 days', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 10, 1, 12) })
+    const { ctx, library } = await setup({ servers: { github: {}, linear: {}, off: { enabled: false } } })
+    ctx.tools.register(tool('mcp__github__search'))
+    await expect(library.usageHistory()).resolves.toEqual({ days: 30, items: [], unusedServers: [] })
+    vi.setSystemTime(Date.UTC(2026, 11, 1, 12))
+    await executeToolFixture(ctx, {
+      signal: new AbortController().signal, callId: brandString<ToolCallId>('call'), name: 'mcp__github__search', arguments: {},
+    })
+    const usage = await library.usageHistory()
+    expect(usage.unusedServers).toEqual(['linear'])
+    expect(usage.items).toMatchObject([{ kind: 'mcp', name: 'github', lastUsedAt: Date.UTC(2026, 11, 1, 12) }])
+    expect([usage.items[0]?.hours.at(-1), usage.items[0]?.days.at(-1)]).toEqual([1, 1])
+  })
+
+  it('imports MCP servers of another agent one after another and removes several at once', async () => {
+    const agentHome = await tempDir('agents')
+    await writeFile(join(agentHome, '.claude.json'), JSON.stringify({ mcpServers: {
+      github: { command: 'node', args: ['mine.js'], env: { API_KEY: 'value' } }, docs: { type: 'http', url: 'https://docs.example/mcp' },
+      old: { type: 'sse', url: 'https://old.example/sse' },
+    } }))
+    const { library, servers, secrets } = await setup({ config: { agentFolders: { enabled: true, home: agentHome } } })
+    const names = (await library.agentMcp()).servers.map(({ agent, name }) => ({ agent, name }))
+    await expect(library.importAgentMcp({ servers: names, revision: 0 })).resolves.toEqual({
+      changed: ['github-2', 'docs'],
+      failures: [{ name: 'old', message: 'it uses server-sent events, which the MCP manager does not support' }],
+    })
+    expect(servers['github-2']).toMatchObject({ command: 'node', env: { API_KEY: '${credential:MCP_GITHUB_2_ENV_API_KEY}' }, enabled: true })
+    expect(secrets.get('MCP_GITHUB_2_ENV_API_KEY')).toBe('value')
+    expect((await library.agentMcp()).servers.map(({ existing }) => existing?.name)).toEqual(['github-2', 'docs', undefined])
+
+    await expect(library.removeMcpServers({ names: ['docs'], revision: 0 })).rejects.toMatchObject({ code: 'capability-library/mcp-conflict' })
+    const listed = library.configuredMcp()
+    await expect(library.removeMcpServers({ names: ['docs', 'github-2', 'none'], revision: listed.available ? listed.revision : -1 })).resolves.toMatchObject({
+      changed: ['docs', 'github-2'], failures: [{ name: 'none' }],
+    })
+    expect(Object.keys(servers)).toEqual(['github', 'linear'])
+  })
+
+  it('adds servers from pasted README configuration and asks for the values it leaves open', async () => {
+    const { library, servers, secrets } = await setup()
+    const text = `
+      // from the README
+      { "mcpServers": {
+        "github": { "command": "npx", "args": ["-y", "@example/github"], "env": { "GITHUB_TOKEN": "<YOUR_TOKEN>", "GITHUB_HOST": "example.com" } },
+        "docs": { "url": "https://docs.example/mcp", "headers": { "X-Api-Key": "abc-value" } },
+      } }`
+    const read = library.readMcpConfig({ text })
+    expect(read.servers).toMatchObject([
+      {
+        name: 'github', endpoint: 'npx -y @example/github', needs: ['GITHUB_TOKEN'],
+        draft: { name: 'github-2', env: [{ key: 'GITHUB_HOST', value: 'example.com', secret: false }, { key: 'GITHUB_TOKEN', value: '', secret: true }] },
+      },
+      { name: 'docs', needs: [], draft: { name: 'docs', url: 'https://docs.example/mcp' } },
+    ])
+    await expect(library.importMcpConfig({ text, names: ['github', 'docs', 'none'], revision: 0 })).resolves.toEqual({
+      changed: ['docs'],
+      failures: [{ name: 'github', message: 'GITHUB_TOKEN needs a value' }, { name: 'none', message: 'the text does not define this server' }],
+    })
+    expect(servers.docs).toMatchObject({ url: 'https://docs.example/mcp', headers: { 'X-Api-Key': '${credential:MCP_DOCS_HEADER_X_API_KEY}' } })
+    expect(secrets.get('MCP_DOCS_HEADER_X_API_KEY')).toBe('abc-value')
+  })
+
+  it.each([
+    ['one entry without the outer braces', '"files": { "command": "npx", "args": ["-y", "@example/files"] }', 'files'],
+    ['the fields of one server', '{ "command": "uvx", "args": ["mcp-server-sqlite"] }', 'sqlite'],
+    ['a remote server without a name', '{ "url": "https://mcp.linear.app/mcp" }', 'linear'],
+    ['VS Code settings', '{ "mcp": { "servers": { "one": { "type": "http", "url": "https://one.example/mcp" } } } }', 'one'],
+    ['Codex TOML', '[mcp_servers.two]\ncommand = "node"\nargs = ["two.js"]', 'two'],
+  ])('reads %s', async (_form, text, name) => {
+    const { library } = await setup()
+    expect(library.readMcpConfig({ text }).servers.map(server => server.name)).toEqual([name])
+  })
+
+  it.each(['npm install something', '{ "name": "package" }', '[]'])('refuses pasted text without a server: %s', async (text) => {
+    const { library } = await setup()
+    expect(() => library.readMcpConfig({ text })).toThrow(expect.objectContaining({ code: 'capability-library/invalid-mcp-config' }))
+  })
+
+  it('adopts another agent\'s Skill, shows it in detail, and creates new ones where the user picks', async () => {
+    const agentHome = await tempDir('agents')
+    await putSkill(join(agentHome, '.claude', 'skills', 'review'), 'review')
+    const { library, home, workspace, root } = await setup({ config: { agentFolders: { enabled: true, home: agentHome } } })
+    const { probe } = await library.agentSkills()
+    expect(probe.skills).toMatchObject([{ name: 'review', agent: 'Claude Code', path: join(agentHome, '.claude', 'skills', 'review') }])
+    await library.installSkills({ id: probe.id, paths: probe.skills.map(({ path }) => path), target: 'user-agents' })
+    await expect(library.skillDetail({ name: 'review' })).resolves.toMatchObject({
+      directory: join(home, 'agents', 'skills', 'review'), body: 'body\n', files: [{ path: 'SKILL.md' }], findings: [],
+    })
+    expect((await library.agentSkills()).probe.skills[0]?.existing).toMatchObject({ sameSource: true })
+
+    await library.createSkill({ name: 'fresh', description: 'New', instructions: 'Do it.', target: 'project-dsh', workspaceId: workspace.id })
+    expect(await readFile(join(root, '.dsh', 'skills', 'fresh', 'SKILL.md'), 'utf8')).toContain('Do it.')
+    await expect(library.createSkill({ name: 'fresh', description: 'New', instructions: '', target: 'project-dsh' }))
+      .rejects.toMatchObject({ code: 'capability-library/project-required' })
+    await expect(library.skillDetail({ name: 'absent' })).rejects.toMatchObject({ code: 'capability-library/unknown-skill' })
+  })
+
+  it('refuses the public catalogs when they are switched off', async () => {
+    const discover = { ...CapabilityLibrary.Config({}).discover, enabled: false, remoteIcons: false }
+    const { library } = await setup({ config: { discover } })
+    expect((await library.list({})).remoteIcons).toBe(false)
+    await expect(library.discoverSkills({ query: '' })).rejects.toMatchObject({ code: 'capability-library/discover-disabled' })
+    await expect(library.discoverMcp({ query: '' })).rejects.toMatchObject({ code: 'capability-library/discover-disabled' })
   })
 })

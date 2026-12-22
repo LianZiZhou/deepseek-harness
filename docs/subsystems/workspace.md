@@ -265,26 +265,168 @@ async effective(session: Session): Promise<EffectiveCapabilities>
 @Remote('restoreSkills') async restoreSkills(request: CapabilityRestoreSkillsRequest): Promise<CapabilityRestoreSkillsValue>
 
 /**
- * Check user-installed Skills cloned from git for updates. A Skill qualifies when it is a removable Skill in
- * `~/.dsh/skills` or `~/.agents/skills` whose directory is the top level of a git checkout on a branch that tracks a
- * remote branch; for each clean one, `git ls-remote` asks the remote for that branch's commit. Up to
- * `skillUpdates.concurrency` Skills are checked at once, and each git command gets `skillUpdates.timeoutMs`.
- * @param request - the Skill names; without them, every user-installed Skill.
- * @returns one state per Skill in request order, or in listing order without names; a requested name discovery does
- *   not report is `not-updatable` with `not-user-installed`.
+ * Check installed Skills for updates. A Skill copied from a repository, by the library or by the `skills` tool, is
+ * compared with the files of its repository's branch; the repository is fetched only when its commit differs from
+ * the installed one. A Skill that is itself a git checkout is compared with the branch it tracks, unless it has
+ * local changes. Up to `skillUpdates.concurrency` repositories are read at once.
+ * @param request - the Skill names; without them, every installed Skill.
+ * @returns one state per Skill in request order, or in listing order without names, and Skills the repositories
+ *   added; a requested name discovery does not report is `not-updatable` with `not-user-installed`.
  * @throws RemoteError `capability-library/invalid-name` before any git command.
  */
 @Remote('checkSkillUpdates') async checkSkillUpdates(request: CapabilitySkillUpdatesRequest): Promise<CapabilitySkillUpdatesValue>
 
 /**
- * Fast-forward user-installed Skills to their upstream branch. Each Skill is checked again first, and only a clean
- * checkout with an update available is pulled with `--ff-only`, so local changes and local commits are never
- * overwritten or merged. A Session that already loaded a Skill keeps the text it read.
+ * Update installed Skills. A copied Skill is replaced with the files of its repository, and the replaced folder goes
+ * to the recycle folder; one changed since its installation is left alone without `replaceEdited`. A checkout is
+ * pulled with `--ff-only` when it is clean, so local commits are never overwritten or merged. A Session that already
+ * loaded a Skill keeps the text it read.
  * @param request - the Skill names.
  * @returns updated names in request order and the names left unchanged with their state.
  * @throws RemoteError `capability-library/invalid-name` before any git command.
  */
 @Remote('updateSkills') async updateSkills(request: CapabilityUpdateSkillsRequest): Promise<CapabilityUpdateSkillsValue>
+
+/**
+ * Switch unattended updates, which run every `skillUpdates.autoHours` while the Host runs and never replace a Skill
+ * changed on this computer. Switching them on starts one now without waiting for it.
+ * @param request - the switch.
+ */
+@Remote('setSkillAutoUpdate') async setSkillAutoUpdate(request: SkillAutoUpdateRequest): Promise<void>
+
+/**
+ * Read the Skills of a repository or folder, so the user can choose which to install. A repository is fetched into a
+ * temporary folder that is deleted `skillInstall.probeTtlMs` after its last use; nothing in it runs.
+ * @param request - the address and the project whose Skills mark listed ones as present.
+ * @returns the source with its Skills.
+ * @throws RemoteError `capability-library/invalid-address` or `capability-library/source-unreadable`.
+ */
+@Remote('probeSkills') async probeSkills(request: SkillProbeRequest): Promise<SkillProbeValue>
+
+/**
+ * Check the files of Skills of a read source for lines a user would want to see before installing them.
+ * @param request - the source and the Skills' paths in it.
+ * @returns findings by path.
+ * @throws RemoteError `capability-library/probe-expired` or `capability-library/source-unreadable`.
+ */
+@Remote('checkProbe') async checkProbe(request: SkillProbeCheckRequest): Promise<SkillProbeCheckValue>
+
+/**
+ * Copy Skills of a read source into an install folder. Links and other Skills nested below a Skill are not copied. A
+ * folder that already holds a name is left alone, or with `replace` moved into the recycle folder.
+ * @param request - the source, the Skills' paths, and the target folder.
+ * @returns installed names and the others with their reason.
+ * @throws RemoteError `capability-library/probe-expired`, `capability-library/source-unreadable`, or
+ *   `capability-library/project-required` for a project folder without a project.
+ */
+@Remote('installSkills') async installSkills(request: SkillInstallRequest): Promise<SkillInstallValue>
+
+/**
+ * Write a new Skill folder with a `SKILL.md`.
+ * @param request - the name, description, instructions, and target folder.
+ * @throws RemoteError `capability-library/invalid-name`, `capability-library/skill-not-created`, or
+ *   `capability-library/project-required`.
+ */
+@Remote('createSkill') async createSkill(request: SkillCreateRequest): Promise<void>
+
+/**
+ * Read one listed Skill: its instructions, its files, and what a check of them finds.
+ * @param request - the Skill, its project, and the directory the caller listed.
+ * @returns the Skill's contents.
+ * @throws RemoteError `capability-library/unknown-skill` when discovery does not report it from that directory.
+ */
+@Remote('skillDetail') async skillDetail(request: SkillDetailRequest): Promise<SkillDetailValue>
+
+/**
+ * Find Skills that other agents on this computer keep in their own folders and the library does not list. They
+ * install like the Skills of a repository; the agent's folder stays as it is.
+ * @returns a source with the Skills, each naming its agent.
+ */
+@Remote('agentSkills') async agentSkills(): Promise<SkillAgentFoldersValue>
+
+/**
+ * List the MCP servers other agents on this computer have configured, with secret-looking values masked.
+ * @returns the servers and the files that could not be read.
+ */
+@Remote('agentMcp') async agentMcp(): Promise<AgentMcpValue>
+
+/**
+ * Copy other agents' MCP servers into the configured ones. Values that look like secrets are stored in the
+ * credentials service, environment variables are replaced with their current values, and a taken name gets a number.
+ * @param request - the servers and the revision of the configured list.
+ * @returns saved names, and the others with the reason.
+ */
+@Remote('importAgentMcp') async importAgentMcp(request: AgentMcpImportRequest): Promise<McpBatchValue>
+
+/**
+ * Read the MCP servers a pasted text defines, such as the JSON a README shows.
+ * @param request - the text.
+ * @returns the servers, each with the server form's draft and the values the user has to enter.
+ * @throws RemoteError `capability-library/invalid-mcp-config` when the text defines none.
+ */
+@Remote('readMcpConfig') readMcpConfig(request: McpConfigReadRequest): McpConfigValue
+
+/**
+ * Configure MCP servers of a pasted text. Values that look like secrets are stored in the credentials service,
+ * environment variables are replaced with their current values, and a taken name gets a number.
+ * @param request - the text, the servers to add, and the revision of the configured list.
+ * @returns saved names, and the others with the reason.
+ * @throws RemoteError `capability-library/invalid-mcp-config` when the text defines no server.
+ */
+@Remote('importMcpConfig') async importMcpConfig(request: McpConfigImportRequest): Promise<McpBatchValue>
+
+/**
+ * Delete several configured MCP servers that the user's Settings add, each as {@link removeMcpServer} does.
+ * @param request - the names and the revision of the configured list.
+ * @returns removed names, and the others with the reason.
+ */
+@Remote('removeMcpServers') async removeMcpServers(request: McpBatchRemoveRequest): Promise<McpBatchValue>
+
+/**
+ * List the tools a connected MCP server offers and which of them Sessions may see.
+ * @param request - the server.
+ * @returns the tools by name; empty while the server is not connected, except for tools that are switched off.
+ * @throws RemoteError `capability-library/invalid-name`.
+ */
+@Remote('mcpTools') mcpTools(request: { readonly server: string }): readonly McpToolView[]
+
+/**
+ * Switch single tools of one MCP server. New Sessions use the result; the server stays connected.
+ * @param request - the server, its tools, and the switch.
+ * @throws RemoteError `capability-library/invalid-name`.
+ */
+@Remote('setMcpTools') async setMcpTools(request: McpToolSwitchRequest): Promise<void>
+
+/**
+ * Set or clear the image views show for one item.
+ * @param request - the item and a PNG, JPEG, WebP, or GIF `data:` URL, or `null` for the default.
+ * @throws RemoteError `capability-library/invalid-name` or `capability-library/invalid-icon`.
+ */
+@Remote('setItemIcon') async setItemIcon(request: CapabilityIconRequest): Promise<void>
+
+/**
+ * Search the public Skill catalog, or list its most installed Skills.
+ * @param request - the query; empty lists popular Skills.
+ * @returns the Skills, with a message when the catalog could not be read and only cached ones are listed.
+ * @throws RemoteError `capability-library/discover-disabled`.
+ */
+@Remote('discoverSkills') async discoverSkills(request: SkillCatalogRequest): Promise<SkillCatalogValue>
+
+/**
+ * Read the descriptions of catalog Skills, which the catalog's lists leave out.
+ * @param request - the ids of listed Skills.
+ * @returns descriptions by id.
+ * @throws RemoteError `capability-library/discover-disabled`.
+ */
+@Remote('skillSummaries') async skillSummaries(request: { readonly ids: readonly string[] }): Promise<SkillCatalogSummaries>
+
+/**
+ * List featured and popular MCP servers, or search them and the official registry.
+ * @param request - the query; empty lists shipped servers without contacting the registry.
+ * @returns the servers, each naming the configured server that is already the same one.
+ * @throws RemoteError `capability-library/discover-disabled`.
+ */
+@Remote('discoverMcp') async discoverMcp(request: McpCatalogRequest): Promise<McpCatalogValue>
 
 /**
  * Sum recorded calls per item over the last days, counting today as one day. A call is one execution of the
@@ -294,6 +436,12 @@ async effective(session: Session): Promise<EffectiveCapabilities>
  * @throws RemoteError `capability-library/invalid-days` when the day count is outside 1 to `usageRetentionDays`.
  */
 @Remote('callCounts') callCounts(request: CapabilityCallCountRequest): CapabilityCallCount[]
+
+/**
+ * Read recorded calls as hour and day series, from which a view sums any window and draws a trend.
+ * @returns one series per item with a call, and enabled configured servers known for 30 days without one.
+ */
+@Remote('usage') async usageHistory(): Promise<CapabilityUsageValue>
 
 /**
  * List one project's MCP servers from its `.dsh/mcp.json` with their trust and runtime state, and the servers of its
@@ -357,6 +505,16 @@ async effective(session: Session): Promise<EffectiveCapabilities>
  *   `capability-library/mcp-refused` for an inherited or absent server or the first refused step.
  */
 @Remote('removeMcpServer') async removeMcpServer(request: ConfiguredMcpRemoveRequest): Promise<void>
+
+/**
+ * Start the browser sign-in of one MCP server that uses OAuth and wait until its page is known. The manager connects
+ * the server once the user finishes on that page.
+ * @param request - the server.
+ * @param signal - ends the wait; the sign-in itself continues.
+ * @returns the page to open.
+ * @throws RemoteError `capability-library/mcp-refused` when sign-in cannot start or ends before it has a page.
+ */
+@Remote('signInMcpServer') async signInMcpServer(request: { readonly name: string }, signal: AbortSignal): Promise<McpSignInValue>
 
 /**
  * Add a per-Session layer above the project overrides, such as a scenario kit. A Session whose set is already fixed
