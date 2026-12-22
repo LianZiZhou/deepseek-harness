@@ -1,8 +1,8 @@
 /** The debugger's page on the Plugins page: which messages are held, and a button that opens the window. */
 
-import { useCallback, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, SettingsSwitchField } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -63,6 +63,7 @@ const SECTIONS = [
  */
 export function SettingsCard({ view, useDebuggerSettings, setField, openWindow, t }: SettingsCardProps): ReactNode {
   const settings = useDebuggerSettings(value => value)
+  const id = useId()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const write = useCallback((field: keyof SubagentDebuggerSettings, value: boolean): void => {
@@ -75,10 +76,10 @@ export function SettingsCard({ view, useDebuggerSettings, setField, openWindow, 
   const value = { ...DEFAULT_SUBAGENT_DEBUGGER_SETTINGS, ...settings.value }
   const disabled = busy || settings.status !== 'ready' || !settings.writable
   return (
-    <div className={css.rows}>
+    <div>
       {SECTIONS.map(section => (
-        <div key={section.title}>
-          <div className={css.section}>{t(section.title)}</div>
+        <section key={section.title} className={css.section} aria-labelledby={`${id}-${section.title}`}>
+          <h4 id={`${id}-${section.title}`} className={css.sectionTitle}>{t(section.title)}</h4>
           {section.rows.map(row => (
             <SettingRow
               key={row.field}
@@ -90,7 +91,7 @@ export function SettingsCard({ view, useDebuggerSettings, setField, openWindow, 
               write={write}
             />
           ))}
-        </div>
+        </section>
       ))}
       {failed && <div className={css.error} role="alert">{t('settings.error')}</div>}
       <div className={css.open}>
@@ -99,6 +100,13 @@ export function SettingsCard({ view, useDebuggerSettings, setField, openWindow, 
     </div>
   )
 }
+
+/** A field that saves on change has no staged draft, so it never shows the form's override badge and reset. */
+const IMMEDIATE_FIELD = {
+  overridden: false, overriddenLabel: '', resetLabel: '',
+  /* v8 ignore next -- the reset button shows only on an overridden field. */
+  onReset: () => {},
+} as const
 
 /**
  * One switch row.
@@ -113,14 +121,17 @@ function SettingRow({ field, title, description, checked, disabled, write }: {
   disabled: boolean
   write: (field: keyof SubagentDebuggerSettings, value: boolean) => void
 }): ReactNode {
-  const onChange = useCallback((next: boolean) => { write(field, next) }, [write, field])
+  const id = useId()
+  const onEdit = useCallback((text: string) => { write(field, text === 'true') }, [write, field])
   return (
-    <div className={css.row}>
-      <div>
-        <div className={css.title}>{title}</div>
-        <div className={css.description}>{description}</div>
-      </div>
-      <Switch checked={checked} label={title} disabled={disabled} onChange={onChange} />
-    </div>
+    <SettingsSwitchField
+      id={id}
+      label={title}
+      hint={description}
+      text={String(checked)}
+      disabled={disabled}
+      onEdit={onEdit}
+      {...IMMEDIATE_FIELD}
+    />
   )
 }
