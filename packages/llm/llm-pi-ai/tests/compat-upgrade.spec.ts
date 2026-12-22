@@ -97,6 +97,14 @@ describe('pi-ai gateway compatibility declarations', () => {
       .toThrow(/which is not configurable here/)
   })
 
+  it.each([
+    { thinkingConfig: 'level' },
+    { requiresToolCallId: true },
+  ])('withholds catalog-owned Google fields: %j', (compat) => {
+    expect(() => resolved(compat, 'google-generative-ai'))
+      .toThrow(/which is not configurable here/)
+  })
+
   it('offers strict tool schemas to Mistral', () => {
     expect(resolveProfiles({ mistral: { compat: { supportsStrictMode: true } } }).get('mistral')?.piProvider?.getModels()[0]?.compat)
       .toMatchObject({ supportsStrictMode: true })
