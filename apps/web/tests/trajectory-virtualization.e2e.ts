@@ -22,7 +22,7 @@ import {
   webSnapshotMode,
   type WebScaffold,
 } from './scaffold.ts'
-import { isOlderSessionEventsRequest, newEnglishPage, saveFailureShot } from './support.ts'
+import { isOlderSessionEventsRequest, newEnglishPage, openingWindowFilled, saveFailureShot } from './support.ts'
 
 const MODE = webSnapshotMode()
 const LOAD_MORE_EXPECTED = fileURLToPath(new URL(
@@ -80,6 +80,7 @@ async function openSeed(page: Page): Promise<void> {
   await page.getByText(FIXTURE.markers.assistant(FIXTURE.turns), { exact: false })
     .last()
     .waitFor({ timeout: 30_000 })
+  await openingWindowFilled(page)
 }
 
 async function openTrajectory(page: Page): Promise<void> {

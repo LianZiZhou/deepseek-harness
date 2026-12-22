@@ -73,7 +73,7 @@
   margin-inline-start: auto;
 }
 
-.actions .create {
+button.create {
   height: 32px;
   padding: 0 12px;
   font-size: 13px;

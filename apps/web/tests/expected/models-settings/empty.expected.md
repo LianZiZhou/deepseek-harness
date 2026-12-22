@@ -2,7 +2,7 @@
   - heading "供应商" [level=1]
   - button "添加"
   - paragraph: 还没有供应商
-  - paragraph: 添加一个供应商并填入密钥，就能使用它的模型。
+  - paragraph: 添加一个供应商并填入密钥，就能使用它的模型
   - button "添加供应商"
   - region "登录":
     - heading "登录" [level=3]

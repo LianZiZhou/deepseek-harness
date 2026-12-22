@@ -31,7 +31,7 @@
       - radio "自定义"
   - region "提示词缓存":
     - heading "提示词缓存" [level=3]
-    - paragraph: 有效期内重复的上下文按折扣价计费，每次命中都会续期。
+    - paragraph: 有效期内重复的上下文按折扣价计费，每次命中都会续期
     - radiogroup "缓存有效期":
       - radio "关闭"
       - radio "5 分钟 默认" [checked]
@@ -45,7 +45,7 @@
     - button "恢复默认"
     - button "获取可用模型"
     - paragraph:
-      - status: 补全模型没填的上下文长度和输入类型。
+      - status: 补全模型没填的上下文长度和输入类型
       - button "从 models.dev 同步"
     - text: order-second
     - button "模型选项 1"

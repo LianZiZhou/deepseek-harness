@@ -4,7 +4,7 @@
   - searchbox "搜索供应商"
   - region "自定义":
     - heading "自定义" [level=2]
-    - button "自定义接口 任何兼容 OpenAI、Anthropic 或 Gemini 协议的地址。"
+    - button "自定义接口 任何兼容 OpenAI、Anthropic 或 Gemini 协议的地址"
   - region "官方接口":
     - heading "官方接口" [level=2]
     - list:
