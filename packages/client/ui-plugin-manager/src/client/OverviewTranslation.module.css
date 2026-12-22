@@ -35,10 +35,16 @@
   min-width: 0;
 }
 
-/* 长模型名在弹窗宽度内省略，不撑宽弹窗。 */
+.form .actions {
+  margin-block-end: 0;
+}
+
+/* 与同一表单中的输入框等高，文字从同一位置开始；长模型名在弹窗宽度内省略，不撑宽弹窗。 */
 .choice {
   width: 100%;
   min-width: 0;
+  height: calc(32px + 2 * var(--dsh-hairline-width, 0.5px));
+  padding: 0 10px;
   justify-content: space-between;
 }
 
@@ -56,12 +62,17 @@
 .instructions {
   box-sizing: border-box;
   resize: vertical;
-  padding: 8px 12px;
-  border: 0.5px solid var(--dsw-alias-border-l3);
+  padding: 6px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-md);
-  background: transparent;
+  background: var(--dsw-alias-bg-layer-1);
   color: inherit;
   font: inherit;
+}
+
+.instructions:focus-visible {
+  border-color: var(--dsw-alias-state-business-primary);
+  outline: none;
 }
 
 .hint {
