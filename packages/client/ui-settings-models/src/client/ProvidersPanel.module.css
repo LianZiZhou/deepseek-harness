@@ -22,7 +22,7 @@
   flex-direction: column;
   gap: 20px;
   box-sizing: border-box;
-  max-width: calc(840px + 2 * var(--provider-inset));
+  max-width: calc(960px + 2 * var(--provider-inset));
   margin: 0 auto;
   padding: 28px var(--provider-inset) 48px;
 }
