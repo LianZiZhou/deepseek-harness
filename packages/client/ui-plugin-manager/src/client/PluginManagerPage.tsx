@@ -488,41 +488,37 @@ function StatusTag({ status, t }: { readonly status: PackageStatus; readonly t: 
 }
 
 /**
- * The legacy plugin compatibility switch, opened from its entry in the sidebar's experimental group. A saved value
- * that differs from the one the running profile started with asks for a restart.
+ * The legacy plugin compatibility setting's page, on the header every bundle page has. A saved value that differs from
+ * the one the running profile started with asks for a restart.
  */
-function LegacyPluginsCard({ setting, t, busy, onSetEnabled }: {
+function LegacyPluginsDetail({ setting, t, busy, onSetEnabled }: {
   readonly setting: NonNullable<PluginManagerState['legacyPlugins']>
   readonly t: Translate
   readonly busy: boolean
   readonly onSetEnabled: (enabled: boolean) => void
 }): ReactNode {
-  const descriptionId = useId()
   const title = t('legacyPluginsTitle')
   return (
-    <ul className={css.cards}>
-      <li className={css.card} data-plugin-setting="legacy-plugins">
-        <div className={css.cardHead}>
-          <span className={css.cardIcon} aria-hidden="true"><PluginArtworkDefault size={CARD_ARTWORK_SIZE} /></span>
-          <div className={css.cardMain}>
-            <div className={css.titleRow}><span className={css.cardTitle}>{title}</span></div>
-            <span className={css.cardDesc} id={descriptionId}>{t('legacyPluginsDescription')}</span>
-          </div>
-          <div className={css.cardEnd}>
-            <span className={css.bundleToggle}>
-              <span className={css.toggleProgress} role="status">
-                <span className={css.progressAnnouncement}>{busy ? t('applyingChange', { name: title }) : ''}</span>
-                {busy ? <StateDot state="ongoing" /> : null}
-              </span>
-              <Switch checked={setting.enabled} label={title} disabled={busy} onChange={onSetEnabled} />
+    <div className={unified.detail} data-plugin-setting="legacy-plugins">
+      <PluginDetailHero
+        iconSrc={undefined}
+        title={title}
+        description={t('legacyPluginsDescription')}
+        actions={(
+          <span className={css.bundleToggle}>
+            <span className={css.toggleProgress} data-checked={setting.enabled || undefined} role="status">
+              <span className={css.progressAnnouncement}>{busy ? t('applyingChange', { name: title }) : ''}</span>
+              {busy ? <StateDot state="ongoing" /> : null}
             </span>
-          </div>
-        </div>
-        {setting.enabled === setting.started
-          ? null
-          : <p className={css.reason} role="status">{t('legacyPluginsRestart')}</p>}
-      </li>
-    </ul>
+            <Switch checked={setting.enabled} label={title} disabled={busy} onChange={onSetEnabled} />
+          </span>
+        )}
+        t={t}
+      />
+      {setting.enabled === setting.started
+        ? null
+        : <p className={css.settingNotice} role="status">{t('legacyPluginsRestart')}</p>}
+    </div>
   )
 }
 
@@ -1705,6 +1701,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const [activation, setActivation] = useState<string | null>(null)
   useEffect(() => { ensure() }, [ensure])
 
+  // Navigation keeps no view kind for this setting, so its selection holds only while the remembered view stays empty.
+  const [legacyPluginsSelected, setLegacyPluginsSelected] = useState(false)
   const previousMineView = useRef(rememberedView)
   useLayoutEffect(() => {
     const changed = previousMineView.current !== rememberedView
@@ -1714,13 +1712,13 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
       detailScrollRef.current = 0
       ;(pageBody.current as HTMLDivElement).scrollTop = 0
     }
-    if (rememberedView.kind === 'list' || rememberedView.kind === 'empty') {
+    if (rememberedView.kind === 'list' || (rememberedView.kind === 'empty' && !legacyPluginsSelected)) {
       setMineMobileDetail(false)
       return
     }
     if (mineCompact) mineFocus.current = 'detail'
     setMineMobileDetail(true)
-  }, [rememberedView, mineCompact])
+  }, [rememberedView, mineCompact, legacyPluginsSelected])
 
   useLayoutEffect(() => {
     const workspace = mineWorkspace.current
@@ -1797,8 +1795,6 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     return () => { props.actions.setDetailScrollTop(detailScrollRef.current) }
   }, [onInstalled, mineCompact, props.actions])
   const view = rememberedView
-  const [legacyPluginsSelected, setLegacyPluginsSelected] = useState(false)
-  // Navigation keeps no view kind for this setting, so its selection holds only while the remembered view stays empty.
   const openLegacyPlugins = legacyPluginsSelected && view.kind === 'empty' ? state.legacyPlugins : null
   const showPendingLanding = (state.status === 'idle' || state.status === 'loading')
     && (view.kind === 'list' || view.kind === 'empty')
@@ -1996,12 +1992,17 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     {
       id: 'experimental',
       label: t('extensionsTitle'),
-      initiallyVisibleIds: [...ordered.filter(pinnedToMainList).map(pkg => `experimental:${pkg.name}`), LEGACY_PLUGINS_ENTRY],
+      // A setting that is off waits behind the expander, like the official bundles the main list holds back.
+      initiallyVisibleIds: [
+        ...ordered.filter(pinnedToMainList).map(pkg => `experimental:${pkg.name}`),
+        ...state.legacyPlugins?.enabled === true ? [LEGACY_PLUGINS_ENTRY] : [],
+      ],
       entries: [
         ...ordered.map(pkg => packageEntry(pkg, 'experimental')),
         ...state.legacyPlugins === null ? [] : [{
           id: LEGACY_PLUGINS_ENTRY,
           label: t('legacyPluginsTitle'),
+          enabled: state.legacyPlugins.enabled,
           toggle: (
             <Switch
               checked={state.legacyPlugins.enabled}
@@ -2037,8 +2038,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     setActivation(null)
     if (id === LEGACY_PLUGINS_ENTRY) {
       setTab(INSTALLED_TAB)
-      setView({ kind: 'empty' })
       setLegacyPluginsSelected(true)
+      setView({ kind: 'empty' })
       return
     }
     setLegacyPluginsSelected(false)
@@ -2192,7 +2193,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     )
   } else if (openLegacyPlugins !== null) {
     workspaceDetail = (
-      <LegacyPluginsCard
+      <LegacyPluginsDetail
         setting={openLegacyPlugins}
         t={t}
         busy={state.busy.includes(LEGACY_PLUGINS_KEY)}

@@ -877,6 +877,14 @@
   white-space: pre-wrap;
 }
 
+/* What a saved setting still waits for, below the header's switch. */
+.settingNotice {
+  margin: 16px 0 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
 .partsHead .subLabel {
   margin: 0;
 }
