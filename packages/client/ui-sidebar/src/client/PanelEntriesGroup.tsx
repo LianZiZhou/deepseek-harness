@@ -89,7 +89,8 @@ export function PanelEntriesGroup({
   }, [move, panels, run])
   const toggle = useCallback((id: string, shown: boolean): void => { run(setHidden(id, !shown)) }, [run, setHidden])
   const toggleMore = useCallback((shown: boolean): void => { run(setShowMore(shown)) }, [run, setShowMore])
-  const restore = useCallback((): void => { run(reset()) }, [reset, run])
+  // The default arrangement keeps focus on the pressed button, which `disabled` would drop.
+  const restore = useCallback((): void => { if (layout.customized) run(reset()) }, [layout.customized, reset, run])
 
   if (panels.length === 0) return null
   return (
@@ -99,7 +100,12 @@ export function PanelEntriesGroup({
           {t('entries.hint')}
           {failed && <div role="alert" className={css.error}>{t('entries.failed')}</div>}
         </div>
-        <Button className={css.reset} disabled={!layout.editable || !layout.customized} onClick={restore}>
+        <Button
+          className={css.reset}
+          disabled={!layout.editable}
+          aria-disabled={!layout.customized || undefined}
+          onClick={restore}
+        >
           {t('entries.reset')}
         </Button>
       </div>

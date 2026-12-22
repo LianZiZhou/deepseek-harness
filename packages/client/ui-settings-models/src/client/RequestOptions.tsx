@@ -255,6 +255,17 @@ function fieldAt(draft: Readonly<Record<string, unknown>>, path: readonly string
   return path.reduce<unknown>((node, key) => typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[key] : undefined, draft)
 }
 
+/** The name of a stored transport; other stored values are shown as they are. */
+function choiceLabel(choice: string, t: Translate): string {
+  switch (choice) {
+    case 'auto': return t('optionAutomatic')
+    case 'sse': return 'SSE'
+    case 'websocket': return 'WebSocket'
+    case 'websocket-cached': return t('optionTransportCached')
+    default: return choice
+  }
+}
+
 /** One field of a group, by the kind its option names. */
 function OptionField({ option, draft, schema, invalid, t, disabled, onChange }: Pick<
   RequestOptionsProps, 'draft' | 'schema' | 'invalid' | 't' | 'disabled' | 'onChange'
@@ -284,11 +295,13 @@ function OptionField({ option, draft, schema, invalid, t, disabled, onChange }: 
       />
     )
   }
+  // Without an inherited value the empty choice already stands for `auto`; a stored `auto` stays listed.
+  const listed = schema.choices(path).filter(choice => choice !== 'auto' || inherited !== undefined || value === 'auto')
   return (
     <ChoiceField
       label={t(option.label)} value={typeof value === 'string' ? value : ''} disabled={disabled}
-      choices={schema.choices(path).map(choice => ({ value: choice, label: choice }))}
-      defaultLabel={typeof inherited === 'string' ? t('optionDefault').replace('{value}', () => inherited) : t('optionAutomatic')}
+      choices={listed.map(choice => ({ value: choice, label: choiceLabel(choice, t) }))}
+      defaultLabel={typeof inherited === 'string' ? t('optionDefault').replace('{value}', () => choiceLabel(inherited, t)) : t('optionAutomatic')}
       onChange={set}
     />
   )

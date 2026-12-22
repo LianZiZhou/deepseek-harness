@@ -99,7 +99,7 @@ function AgentSkillRow({ skill, disabled, adoptSkills, t }: Pick<LibraryDetailPr
       </span>
       {skill.problem !== undefined ? <Tag tone="warning">{t(`install.${skill.problem}`)}</Tag>
         : skill.existing !== undefined ? <Tag tone="quiet">{t('agents.taken')}</Tag>
-          : <Button variant="ghost" size="sm" disabled={disabled} onClick={add}>{t('agents.add')}</Button>}
+          : <Button variant="outline" size="sm" disabled={disabled} onClick={add}>{t('agents.add')}</Button>}
     </li>
   )
 }
@@ -154,7 +154,7 @@ function AgentServerRow({ server, disabled, adoptServers, t }: Pick<LibraryDetai
         </span>
         {server.unsupported === true ? <Tag tone="warning">{t('agents.unsupported')}</Tag>
           : existing !== undefined ? <Tag tone="quiet">{existing.same ? t('agents.present', { name: existing.name }) : t('agents.taken')}</Tag>
-            : <Button variant="ghost" size="sm" disabled={disabled} onClick={add}>{t('agents.add')}</Button>}
+            : <Button variant="outline" size="sm" disabled={disabled} onClick={add}>{t('agents.add')}</Button>}
       </div>
     </li>
   )
