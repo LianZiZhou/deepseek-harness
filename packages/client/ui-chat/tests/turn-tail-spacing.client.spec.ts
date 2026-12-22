@@ -1,10 +1,81 @@
 /** CSS checks for the Turn tail slot and the running status's entrance after admitted steering. */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { JSDOM } from 'jsdom'
+import { transform } from 'lightningcss'
 import { describe, expect, it } from 'vitest'
 
 const read = (name: string): string =>
   readFileSync(fileURLToPath(new URL(`../src/client/chat/${name}`, import.meta.url)), 'utf8')
+
+const NODE = 'conversation.chat.node'
+const FRAME = 'conversation.chat.node.frame'
+/** The two outlet nestings of a Chat row: no frame layer registered, and one layer that passes its children through. */
+const NESTINGS: Readonly<Record<string, (content: string) => string>> = {
+  'without a frame layer': content => `<div data-slot="${FRAME}"><div data-slot="${NODE}">${content}</div></div>`,
+  'inside a frame layer': content =>
+    `<div data-slot="${FRAME}"><div data-slot-children="${FRAME}"><div data-slot="${NODE}">${content}</div></div></div>`,
+}
+
+describe.each(Object.entries(NESTINGS))('Chat flow gaps of rows rendered %s', (_name, seat) => {
+  const { code } = transform({
+    filename: 'ChatView.module.css', code: Buffer.from(read('ChatView.module.css')), cssModules: { pattern: '[local]' },
+  })
+  const row = (kind: string, content: string, attributes = ''): string =>
+    `<div class="flowItem" data-chat-flow-kind="${kind}" ${attributes}>${seat(content)}</div>`
+  const response = row('assistant-step', '<p>answer</p>', 'data-chat-group-part="response"')
+  const batchStart = '<div data-chat-steering-batch="start">steer</div>'
+  const running = '<div class="running"><div class="runningDivider"></div></div>'
+
+  /** Lay the rows out in a flow and read one row's own styles. */
+  const styleOf = (rows: string, selector: string): CSSStyleDeclaration => {
+    const { document, getComputedStyle } = new JSDOM(
+      `<style>${code.toString()}</style><div class="column"><div data-slot="conversation.chat.flow">${rows}</div></div>`,
+    ).window
+    return getComputedStyle(document.querySelector(selector)!)
+  }
+  const gap = (rows: string, selector: string): string => styleOf(rows, selector).getPropertyValue('--dsh-chat-flow-gap').trim()
+
+  it('gives a running Turn\'s empty control neither height nor a gap, and a closed Turn\'s control 16px', () => {
+    const control = '[data-chat-flow-kind="turn-process"]'
+    const open = styleOf(row('user', 'ask') + row('turn-process', '') + response, control)
+    expect(open.height).toBe('0px')
+    expect(open.marginTop).toBe('0')
+    const closed = styleOf(row('user', 'ask') + row('turn-process', '<button>9s</button>') + response, control)
+    expect(closed.height).not.toBe('0px')
+    // jsdom does not substitute var(), so the reader and the row's own value are checked separately.
+    expect(closed.marginTop).toBe('var(--dsh-chat-flow-gap, 4px)')
+    expect(closed.getPropertyValue('--dsh-chat-flow-gap')).toBe('16px')
+  })
+
+  it('keeps the tail slot above the first admitted steering row, whichever row precedes it', () => {
+    const slot = 'calc(44px + var(--dsh-content-font-delta,0px))'
+    const steering = '[data-chat-flow-kind="steering"]'
+    expect(gap(response + row('steering', batchStart), steering)).toBe(slot)
+    expect(gap(row('turn-process', '<button>9s</button>') + row('steering', batchStart), steering)).toBe(slot)
+    expect(gap(row('turn-process', '') + row('steering', batchStart), steering)).toBe(slot)
+  })
+
+  it('keeps 16px below a Turn control, except above a local echo that follows an empty one', () => {
+    const open = row('turn-process', '')
+    const closed = row('turn-process', '<button>9s</button>')
+    const echo = '<div data-submission-echo="true">ask</div>'
+    expect(gap(open + response, '[data-chat-group-part="response"]')).toBe('16px')
+    expect(gap(closed + echo, '[data-submission-echo]')).toBe('16px')
+    expect(gap(open + echo, '[data-submission-echo]')).not.toBe('16px')
+  })
+
+  it('takes the 12px response gap below a response only for a row with content', () => {
+    expect(gap(response + row('command', 'done'), '[data-chat-flow-kind="command"]')).toBe('12px')
+    expect(gap(response + row('context', ''), '[data-chat-flow-kind="context"]')).not.toBe('12px')
+  })
+
+  it('draws the running divider below output but not below an input followed by empty rows', () => {
+    const divider = '.runningDivider'
+    expect(styleOf(row('user', 'ask') + response + running, divider).opacity).toBe('1')
+    expect(styleOf(response + row('user', 'ask') + row('turn-process', '') + running, divider).opacity).toBe('0')
+  })
+})
 
 describe('Turn tail slot spacing', () => {
   it('gives a Turn duration control its gap without a transition while rows fold', () => {
@@ -33,25 +104,11 @@ describe('Turn tail slot spacing', () => {
     expect(group).toMatch(/\[data-chat-flow-key\]:not\(\[hidden\]\):not\(:empty\) \{\s*margin-top: 4px;/)
   })
 
-  it('keeps the tail slot above a marked steering batch start and out of neighbour gaps', () => {
-    const view = read('ChatView.module.css')
-    const marked = String.raw`:has\(> \[data-slot="conversation\.chat\.node"\] > \[data-chat-steering-batch`
-    expect(view).toMatch(new RegExp(String.raw`\.flowItem${marked}="start"\]\)\s*\{\s*--dsh-chat-flow-gap:\s*calc\(44px \+ var\(--dsh-content-font-delta, 0px\)\);`))
-    expect(view).toMatch(new RegExp(String.raw`:not\(\.running\):not\(${marked}\]\)\)\s*\{\s*--dsh-chat-flow-gap:\s*12px;`))
-    expect(view).toMatch(new RegExp(String.raw`:not\(\.running\):not\(\[data-submission-echo\], \[data-pending-steering\]\):not\(${marked}\]\)\)\s*\{\s*--dsh-chat-flow-gap:\s*16px;`))
-  })
-
-  it('keeps echoes after a running Turn\'s empty control at the input gap', () => {
-    const view = read('ChatView.module.css')
-    const header = view.slice(view.indexOf('/* The Turn header has 16px clearance'))
-    const rule = header.slice(0, header.indexOf('}') + 1)
-    const empty = String.raw`:empty, :has(> [data-slot="conversation.chat.node"]:empty)`
-    // A visible control keeps its 16px clearance for every following row, echoes included.
-    expect(rule).toContain(String.raw`[data-chat-flow-kind="turn-process"]:not(${empty}) + :not([hidden])`)
-    // After any control, including an empty running one, the 16px clearance skips local echoes,
-    // which stay at the input gap until their durable rows replace them.
-    expect(rule).toContain(String.raw`[data-chat-flow-kind="turn-process"] + :not([hidden]):not(.flowItem:is(${empty}))`
-      + ':not(.running):not([data-submission-echo], [data-pending-steering])')
+  it('names the outlet path with child combinators, since a descendant :has() would invalidate the whole history', () => {
+    const view = read('ChatView.module.css').replace(/\/\*[\s\S]*?\*\//g, ' ')
+    const outlets = [...view.matchAll(/(\S+) \[data-slot="conversation\.chat\.node"\]/g)].map(match => match[1])
+    expect(outlets.length).toBeGreaterThan(0)
+    expect(new Set(outlets)).toEqual(new Set(['>']))
   })
 })
 
