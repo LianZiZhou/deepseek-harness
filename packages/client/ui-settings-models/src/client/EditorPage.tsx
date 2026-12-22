@@ -77,7 +77,7 @@ export function EditorSaveBar(props: EditorSaveBarProps): ReactNode {
         <span role="status">{status}</span>
         {props.children}
       </div>
-      <Button size="sm" disabled={busy} onClick={props.onCancel}>{t('cancel')}</Button>
+      <Button size="sm" variant="outline" disabled={busy} onClick={props.onCancel}>{t('cancel')}</Button>
       <Button size="sm" variant="primary" disabled={props.submitDisabled} onClick={props.onSubmit}>{t(busy ? running : idle)}</Button>
     </div>
   )

@@ -146,7 +146,7 @@ export function ProviderList(props: ProviderListProps): ReactNode {
           {t('providers')}
           {rows.length === 0 ? null : <span className={css.count}>{rows.length}</span>}
         </h1>
-        <Button size="sm" variant="primary" icon={<IconPlusOutlineRegular size={12} />} disabled={!writable || loading} onClick={onAdd}>
+        <Button variant="primary" icon={<IconPlusOutlineRegular size={14} />} disabled={!writable || loading} onClick={onAdd}>
           {t('providerAdd')}
         </Button>
       </header>
