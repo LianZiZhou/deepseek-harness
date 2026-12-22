@@ -5,7 +5,7 @@
 import { useCallback, useId, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { Button } from '../Button.tsx'
-import { IconChevronLeftOutlineRegular, IconInfoOutlineRegular } from '../icons/index.tsx'
+import { IconChevronLeftOutlineRegular, IconInfoOutlineRegular, IconPlusOutlineRegular } from '../icons/index.tsx'
 import { Tag } from '../Tag.tsx'
 import { Tooltip } from '../Tooltip.tsx'
 import css from './PageParts.module.css'
@@ -41,6 +41,19 @@ export function PageHeading({ title, count, meta, icon, children }: PageHeadingP
       </div>
       {children === undefined ? null : <div className={css.actions}>{children}</div>}
     </header>
+  )
+}
+
+/**
+ * Render the button that adds an entry: the primary action of a page's title line, as tall as the buttons in the
+ * Plugins and Automations headers.
+ * @param props.label - localized text.
+ * @param props.onClick - starts the new entry.
+ * @returns the button.
+ */
+export function PageCreateButton({ label, onClick }: { readonly label: string; readonly onClick: () => void }): ReactNode {
+  return (
+    <Button variant="primary" className={css.create} icon={<IconPlusOutlineRegular size={14} />} onClick={onClick}>{label}</Button>
   )
 }
 
@@ -200,7 +213,7 @@ export function PageSaveBar(props: PageSaveBarProps): ReactNode {
         <span role="status">{props.status}</span>
         {props.error === undefined ? null : <span className={css.error} role="alert">{props.error}</span>}
       </div>
-      <Button size="sm" aria-disabled={busy || undefined} onClick={cancel}>{props.cancelLabel}</Button>
+      <Button size="sm" variant="outline" aria-disabled={busy || undefined} onClick={cancel}>{props.cancelLabel}</Button>
       <Button size="sm" variant="primary" aria-disabled={busy || undefined} disabled={props.saveDisabled} onClick={save}>
         {props.saveLabel}
       </Button>

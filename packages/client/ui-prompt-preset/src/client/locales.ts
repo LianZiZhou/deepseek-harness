@@ -399,7 +399,7 @@ export const zh: Record<PromptPresetKey, string> = {
   unsavedDiscard: '放弃',
   unsavedKeep: '继续编辑',
   deleteTitle: '删除 {name}？',
-  deleteDescription: '已经在其之下运行的任务会继续运行；其余不受影响',
+  deleteDescription: '正在使用它的任务会继续运行，其余不受影响',
   deleteConfirm: '删除',
   deleting: '删除中…',
 

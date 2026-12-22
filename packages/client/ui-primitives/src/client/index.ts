@@ -98,7 +98,7 @@ export type {
 export { ActionMenu, ChoiceMenu, GlyphButton, useMenuState } from './page/ActionMenu.tsx'
 export type { ActionMenuProps, ChoiceMenuProps, GlyphButtonProps, MenuState } from './page/ActionMenu.tsx'
 export {
-  HintMark, PageBlank, PageCard, PageCrumb, PageField, PageHeading, PageRowsSkeleton, PageSaveBar, PageSection,
+  HintMark, PageBlank, PageCard, PageCreateButton, PageCrumb, PageField, PageHeading, PageRowsSkeleton, PageSaveBar, PageSection,
 } from './page/PageParts.tsx'
 export type {
   PageBlankProps, PageFieldProps, PageHeadingProps, PageSaveBarProps, PageSectionProps,

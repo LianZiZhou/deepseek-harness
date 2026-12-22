@@ -143,6 +143,15 @@
   gap: 8px;
 }
 
+/* The label wraps in a narrow column; the 16px box stays on its first 20px line. */
+.interpolate {
+  align-items: flex-start;
+}
+
+.interpolate > :first-child {
+  margin-block-start: 2px;
+}
+
 .row {
   display: flex;
   gap: 8px;

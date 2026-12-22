@@ -5,8 +5,8 @@
 
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import {
-  ActionMenu, Button, GlyphButton, HintMark, IconAgentPresetOutlineRegular, IconDownloadOutlineRegular, IconPlusOutlineRegular, Modal,
-  PageBlank, PageHeading, PageRoot, PageRow, PageRows, PageRowsSkeleton, Tag, Toast, type MenuEntry,
+  ActionMenu, Button, GlyphButton, HintMark, IconDownloadOutlineRegular, Modal, PageBlank, PageCreateButton, PageHeading,
+  PageRoot, PageRow, PageRows, PageRowsSkeleton, Tag, Toast, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -79,7 +79,7 @@ export type KitTranslate = TranslateNS<'settings.scenarioKit'>
  */
 export function KitsPage(props: KitPageProps): ReactNode {
   switch (props.view) {
-    case 'icon': return <IconAgentPresetOutlineRegular size={16} />
+    case 'icon': return <KitIcon icon={undefined} size={16} />
     case 'count': return <KitCount {...props} />
     case 'page': return <Page {...props} />
     /* v8 ignore next -- the part union is closed. */
@@ -164,16 +164,12 @@ function KitList(props: KitPartProps): ReactNode {
         {loading || items.length === 0 ? null : <ActionMenu label={t('more')} items={items} onSelect={act} />}
         {loading || !writable
           ? null
-          : (
-            <Button variant="primary" size="sm" icon={<IconPlusOutlineRegular size={14} />} onClick={beginCreate}>
-              {t('new')}
-            </Button>
-          )}
+          : <PageCreateButton label={t('new')} onClick={beginCreate} />}
       </PageHeading>
       {loading || writable ? null : <p className={css.muted}>{t('readOnly')}</p>}
       {state.error === null ? null : <p className={css.error} role="alert">{t('error', { message: state.error })}</p>}
       {loading ? <PageRowsSkeleton label={t('loading')} /> : null}
-      {!loading && rows.length === 0 ? <PageBlank icon={<IconAgentPresetOutlineRegular size={24} />} title={t('empty')} /> : null}
+      {!loading && rows.length === 0 ? <PageBlank icon={<KitIcon icon={undefined} size={24} />} title={t('empty')} /> : null}
       {rows.length === 0 ? null : <PageRows label={t('nav')}>{rows.map(row => <KitRow key={row.kit} {...props} row={row} />)}</PageRows>}
     </>
   )
