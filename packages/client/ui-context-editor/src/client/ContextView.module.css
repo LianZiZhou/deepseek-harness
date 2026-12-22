@@ -27,8 +27,6 @@
   white-space: nowrap;
 }
 
-
-
 .staged {
   display: inline-flex;
   align-items: center;
@@ -87,7 +85,17 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
+/* Clears the composer overlay, so the loader is centered in the visible part. */
+.loading {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: var(--dsh-composer-height, 152px);
+}
+
 .body {
+  container-type: inline-size;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -169,6 +177,7 @@
 }
 
 .messageHeader {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -205,6 +214,27 @@
 
 @media (hover: none) {
   .rowActions {
+    opacity: 1;
+  }
+}
+
+/* Hidden actions that wrap would leave empty lines above the message. In a
+   narrow view they come up over the end of the header instead. */
+@media (hover: hover) {
+  @container (max-width: 560px) {
+    .message:not([data-edit-mode]) .rowActions {
+      position: absolute;
+      top: 0;
+      right: 0;
+      background: var(--dsw-alias-bg-layer-1);
+    }
+  }
+}
+
+/* Edit mode has more actions than one line of a narrow view holds, so they
+   stay visible there. */
+@container (max-width: 860px) {
+  .message[data-edit-mode] .rowActions {
     opacity: 1;
   }
 }
@@ -291,11 +321,6 @@
   flex-direction: column;
   gap: 4px;
 }
-
-
-
-
-
 
 /* A row reached through a tool call/result link holds the business tint
    briefly; focus moves to the row without the focus ring. */
