@@ -3,14 +3,20 @@
   align-items: center;
   gap: 8px;
   margin-top: 4px;
+  /* The button's inline padding stands left of the activity rows, so its icon joins their icon column. */
+  margin-inline-start: -10px;
+}
+
+.root .action {
+  color: var(--dsw-alias-label-secondary);
 }
 
 .keys {
   margin-left: 6px;
-  color: var(--dsw-alias-text-tertiary);
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .error {
   font-size: 12px;
-  color: var(--dsw-alias-text-danger);
+  color: var(--dsw-alias-state-error-primary);
 }
