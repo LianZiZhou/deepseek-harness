@@ -44,6 +44,12 @@ export interface AccountDialogProps {
   onSave: (draft: AccountDraft) => Promise<string | undefined>
 }
 
+/** The label of the button that stores the draft. */
+function submitLabel(adding: boolean, keys: number, t: (key: ModelsKey) => string): string {
+  if (keys > 1) return t('accountAddSeveral').replace('{count}', () => String(keys))
+  return t(adding ? 'accountAdd' : 'apply')
+}
+
 /**
  * Render the dialog.
  * @param props - the account, copy, and callbacks.
@@ -59,7 +65,8 @@ export function AccountDialog({ target, t, onClose, onSave }: AccountDialogProps
   const keys = keysOf(key)
   const badKey = keysFailure(key)
   const keyFailure = badKey ?? (target.key === 'new' && keys.length === 0 ? 'keyRequired' as const : undefined)
-  const keyShown = badKey !== undefined || (reported && keyFailure !== undefined)
+  const shownFailure = badKey ?? (reported ? keyFailure : undefined)
+  const adding = target.key === 'new'
 
   const typeName = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setName(event.target.value) }, [])
   const save = useCallback((): void => {
@@ -88,33 +95,29 @@ export function AccountDialog({ target, t, onClose, onSave }: AccountDialogProps
         <>
           <Button variant="outline" disabled={busy} onClick={onClose}>{t('cancel')}</Button>
           <Button variant="primary" disabled={busy} onClick={save}>
-            {keys.length > 1 ? t('accountAddSeveral').replace('{count}', () => String(keys.length)) : t(target.key === 'new' ? 'accountAdd' : 'apply')}
+            {submitLabel(adding, keys.length, t)}
           </Button>
         </>
       )}
     >
       <div className={css.form}>
-        {target.key === 'none'
-          ? null
-          : (
-            <div className={styles['field']}>
-              <span className={styles['fieldLabel']}>{t('keyInput')}</span>
-              <KeysInput
-                value={key}
-                multiple={target.key === 'new'}
-                {...target.key === 'saved' ? { saved: { masked: target.masked } } : {}}
-                invalid={keyShown}
-                modalFocus={target.key === 'new'}
-                t={t}
-                disabled={busy}
-                onChange={setKey}
-              />
-              {keyShown && keyFailure !== undefined ? <p className={styles['error']}>{t(keyFailure)}</p> : null}
-              {target.key === 'new' && !keyShown && keys.length < 2
-                ? <p className={styles['advancedHint']}>{t('accountKeysHint')}</p>
-                : null}
-            </div>
-          )}
+        {target.key !== 'none' && (
+          <div className={styles['field']}>
+            <span className={styles['fieldLabel']}>{t('keyInput')}</span>
+            <KeysInput
+              value={key}
+              multiple={adding}
+              {...target.key === 'saved' && { saved: { masked: target.masked } }}
+              invalid={shownFailure !== undefined}
+              modalFocus={adding}
+              t={t}
+              disabled={busy}
+              onChange={setKey}
+            />
+            {shownFailure !== undefined && <p className={styles['error']}>{t(shownFailure)}</p>}
+            {adding && shownFailure === undefined && keys.length < 2 && <p className={styles['advancedHint']}>{t('accountKeysHint')}</p>}
+          </div>
+        )}
         <div className={styles['field']}>
           <span className={styles['fieldLabel']}>{t('accountName')}</span>
           <input

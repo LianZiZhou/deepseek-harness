@@ -189,6 +189,9 @@ function SignInRow(props: {
   const methods = props.own === true ? flow.methods.filter(method => method.id !== 'api-key') : flow.methods
   const running = state.busy || state.prompt !== undefined
   const signedIn = page && flow.signedIn
+  // One method needs no name beside the row that names its flow.
+  const unnamed = page && props.own !== true && methods.length === 1
+  const offered = signedIn ? [] : methods.map(method => unnamed ? { ...method, label: t('accountSignIn') } : method)
   const [refused, setRefused] = useState<string | undefined>(undefined)
   const signOut = useCallback((): void => { void controller.signOut(flow.key).then(setRefused) }, [controller, flow.key])
   return (
@@ -197,16 +200,14 @@ function SignInRow(props: {
         <div className={styles['rowIdentity']}>
           {props.own === true
             ? <span className={styles['fieldLabel']}>{t('signInTitle')}</span>
-            : <span className={styles['rowName']} title={page ? flow.key : undefined}>{flow.label}</span>}
-          {page ? null : <span className={styles['rowTag']}>{flow.key}</span>}
-          {signedIn
-            ? (
-              <span className={styles['accountStatus']}>
-                <span className={`${styles['credentialDot']} ${styles['credentialDotConfigured']}`} aria-hidden="true" />
-                {t('accountSignedIn')}
-              </span>
-            )
-            : null}
+            : <span className={styles['rowName']} {...page && { title: flow.key }}>{flow.label}</span>}
+          {!page && <span className={styles['rowTag']}>{flow.key}</span>}
+          {signedIn && (
+            <span className={styles['accountStatus']}>
+              <span className={`${styles['credentialDot']} ${styles['credentialDotConfigured']}`} aria-hidden="true" />
+              {t('accountSignedIn')}
+            </span>
+          )}
         </div>
         <div className={styles['rowActions']}>
           {signedIn && !running
@@ -222,7 +223,7 @@ function SignInRow(props: {
                 {t('signInCancel')}
               </button>
             )
-            : (signedIn ? [] : methods).map(method => (
+            : offered.map(method => (
               <button
                 key={method.id}
                 type="button"
@@ -230,7 +231,7 @@ function SignInRow(props: {
                 disabled={flow.inFlight}
                 onClick={() => { void controller.begin(flow.key, method.id) }}
               >
-                {page && props.own !== true && methods.length === 1 ? t('accountSignIn') : method.label}
+                {method.label}
               </button>
             ))}
         </div>

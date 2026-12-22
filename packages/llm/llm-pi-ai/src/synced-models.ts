@@ -112,8 +112,8 @@ function byRelease(a: ModelCatalogListing, b: ModelCatalogListing): number {
  * @param parameters - the model's parameters.
  * @returns text, and image when the model takes images.
  */
-export function modalitiesOf({ image }: Pick<ModelCatalogParameters, 'image'>): Model<Api>['input'] {
-  return image ? ['text', 'image'] : ['text']
+export function modalitiesOf(parameters: Pick<ModelCatalogParameters, 'image'>): Model<Api>['input'] {
+  return parameters.image ? ['text', 'image'] : ['text']
 }
 
 /**

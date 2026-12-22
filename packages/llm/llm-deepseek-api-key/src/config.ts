@@ -2,8 +2,9 @@
 import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
+import { proxyAddressIssue } from '@deepseek-ai/dsh-http-proxy'
 import { MAIN_ACCOUNT, PROVIDER_ACCOUNT_FIELDS, resolveProviderAccounts } from '@deepseek-ai/dsh-llm'
-import type { ProviderAccountsConfig, ResolvedProviderAccounts } from '@deepseek-ai/dsh-llm'
+import type { AccountRouting, ProviderAccountConfig, ProviderAccountsConfig, ResolvedProviderAccounts } from '@deepseek-ai/dsh-llm'
 import type { LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import {
   deepSeekConfigFields, isBuiltInCatalog, modelListingConfigFields, modelListingURL, plainOptions as protocolOptions, PUBLIC_BASE_URL,
@@ -16,13 +17,22 @@ import type {
 /** Origin of the official API, the only endpoint whose `/models` listing this route follows. */
 const OFFICIAL_ORIGIN = new URL(PUBLIC_BASE_URL).origin
 
-/** The account and proxy fields, each a live reference. */
-type AccountsConfig = { [Field in keyof ProviderAccountsConfig]-?: Volatile<ProviderAccountsConfig[Field]> }
-
 /** Messages configuration with a per-request API-key reference, further keys, and their proxies. */
-export interface Config extends ProtocolConfig, ModelListingConfig, AccountsConfig {
+export interface Config extends ProtocolConfig, ModelListingConfig {
   /** Credential reference resolved per request; defaults to DEEPSEEK_API_KEY. */
   apiKeyEnv: Volatile<string>
+  /** `direct`, `host:port`, or an `http`, `https`, or `socks5` URL; omission follows the process-wide proxy settings. */
+  proxy: Volatile<string | undefined>
+  /** Credential reference of the password that accompanies the user name in `proxy`. */
+  proxyPasswordEnv: Volatile<string | undefined>
+  /** API keys in the order requests try them; the route's own key comes first unless `main` is listed. */
+  accounts: Volatile<ProviderAccountConfig[] | undefined>
+  /** How a request picks a key (default `in-order`). */
+  accountRouting: Volatile<AccountRouting>
+  /** How long a key is passed over after a failure that names no retry delay, in milliseconds (default 300000). */
+  accountRestMs: Volatile<number>
+  /** How long a conversation stays with the key that last answered it, in milliseconds (default 300000). */
+  accountStickyMs: Volatile<number>
 }
 export const Config = z.object({
   ...deepSeekConfigFields,
@@ -70,14 +80,18 @@ export function resolveAdapterOptions(config: Options, environment?: LaunchEnvir
     ...messages
   } = config
   const keyless = accounts?.find(account => account.id !== MAIN_ACCOUNT && account.apiKeyEnv === undefined)
-  if (keyless !== undefined) throw new Error(`llm-deepseek-api-key: accounts "${keyless.id}" needs apiKeyEnv; this route has no sign-in`)
+  if (keyless !== undefined) {
+    throw /* plain-error: plugin load-time config validation fails loud without a machine code. */ new Error(
+      `llm-deepseek-api-key: accounts "${keyless.id}" needs apiKeyEnv; this route has no sign-in`,
+    )
+  }
   const timing = resolveListingTiming(config, 'llm-deepseek-api-key')
   const connection = resolveProtocolOptions(messages, environment)
   const listed = new URL(connection.baseURL).origin === OFFICIAL_ORIGIN && isBuiltInCatalog(connection.models)
   return {
     ...connection,
     apiKeyEnv: credentialRef(apiKeyEnv),
-    accounts: resolveProviderAccounts({ ...config, apiKeyEnv }, 'llm-deepseek-api-key'),
+    accounts: resolveProviderAccounts({ ...config, apiKeyEnv }, 'llm-deepseek-api-key', proxyAddressIssue),
     ...listed ? { listing: { url: modelListingURL(connection.baseURL), ...timing } } : {},
   }
 }

@@ -33,6 +33,8 @@ export interface ProxyFieldProps {
   onChange: (next: ProxyDraft) => void
 }
 
+const ADDRESS_EXAMPLE = 'http://127.0.0.1:7890'
+
 function modeOf(address: string | undefined): ProxyMode {
   if (address === undefined) return 'inherit'
   return address === DIRECT ? 'direct' : 'custom'
@@ -90,42 +92,36 @@ export function ProxyField({ value, inheritLabel, passwordSaved, reported, t, di
         ]}
         onChange={choose}
       />
-      {mode === 'custom'
-        ? (
-          <div className={css.proxyInputs}>
+      {mode === 'custom' && (
+        <div className={css.proxyInputs}>
+          <input
+            className={styles['input']}
+            type="text"
+            value={address}
+            placeholder={ADDRESS_EXAMPLE}
+            aria-label={t('proxyAddress')}
+            aria-invalid={invalid}
+            spellCheck={false}
+            autoComplete="off"
+            disabled={disabled}
+            onChange={type}
+            onBlur={settle}
+          />
+          {proxyTakesPassword(address) && (
             <input
               className={styles['input']}
-              type="text"
-              value={address}
-              placeholder="http://127.0.0.1:7890"
-              aria-label={t('proxyAddress')}
-              aria-invalid={invalid}
-              spellCheck={false}
-              autoComplete="off"
+              type="password"
+              value={value.password ?? ''}
+              placeholder={t(passwordSaved ? 'proxyPasswordSaved' : 'proxyPassword')}
+              aria-label={t('proxyPassword')}
+              autoComplete="new-password"
               disabled={disabled}
-              onChange={type}
-              onBlur={settle}
+              onChange={typePassword}
             />
-            {proxyTakesPassword(address)
-              ? (
-                <input
-                  className={styles['input']}
-                  type="password"
-                  value={value.password ?? ''}
-                  placeholder={t(passwordSaved ? 'proxyPasswordSaved' : 'proxyPassword')}
-                  aria-label={t('proxyPassword')}
-                  autoComplete="new-password"
-                  disabled={disabled}
-                  onChange={typePassword}
-                />
-              )
-              : null}
-            {invalid
-              ? <p className={styles['error']}>{t('proxyInvalid')}</p>
-              : <p className={styles['advancedHint']}>{t('proxyHint')}</p>}
-          </div>
-        )
-        : null}
+          )}
+          <p className={styles[invalid ? 'error' : 'advancedHint']}>{t(invalid ? 'proxyInvalid' : 'proxyHint')}</p>
+        </div>
+      )}
     </div>
   )
 }

@@ -10,8 +10,6 @@
  */
 
 import z from '@deepseek-ai/schemastery'
-import { proxyAddressIssue } from '@deepseek-ai/dsh-http-proxy'
-import type { ProxyAddressIssue } from '@deepseek-ai/dsh-http-proxy'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { HarnessError } from './error.ts'
 import type { BuiltinLlmFailureCode } from './error.ts'
@@ -114,7 +112,15 @@ export const PROVIDER_ACCOUNT_FIELDS = {
   accountStickyMs: z.number().step(1).min(0).max(MAX_TIMER_DELAY_MS).default(DEFAULT_ACCOUNT_STICKY_MS),
 }
 
-const PROXY_DEFECTS: Record<ProxyAddressIssue, string> = {
+/**
+ * Why a proxy address cannot be used: text that names no host, an unsupported scheme, or a password in the address.
+ * `proxyAddressIssue` of `dsh-http-proxy` is the check for the connections that package opens.
+ * @param address - the configured address.
+ * @returns the issue, or `undefined` for a usable address.
+ */
+export type ProxyAddressCheck = (address: string) => 'invalid' | 'scheme' | 'password' | undefined
+
+const PROXY_DEFECTS: Record<NonNullable<ReturnType<ProxyAddressCheck>>, string> = {
   invalid: 'is not a proxy address; use "direct", host:port, or a URL such as http://127.0.0.1:7890',
   scheme: 'must use http, https, or socks5',
   password: 'must not contain a password; store it as a credential and name that credential in proxyPasswordEnv',
@@ -124,17 +130,24 @@ const PROXY_DEFECTS: Record<ProxyAddressIssue, string> = {
  * Validate one proxy setting.
  * @param config - the fields to read.
  * @param path - diagnostic path of the object that holds them.
+ * @param addressIssue - checks the address.
  * @returns the proxy, or `undefined` when none is configured.
  * @throws Error when the address is unusable or a password has no address.
  */
-export function resolveProviderProxy(config: ProviderProxyConfig, path: string): ResolvedProxy | undefined {
+export function resolveProviderProxy(
+  config: ProviderProxyConfig,
+  path: string,
+  addressIssue: ProxyAddressCheck,
+): ResolvedProxy | undefined {
   if (config.proxy === undefined || config.proxy === '') {
     if (config.proxyPasswordEnv === undefined) return undefined
-    throw new Error(`${path}.proxyPasswordEnv needs a proxy`)
+    throw /* plain-error: plugin load-time config validation fails loud without a machine code. */ new Error(`${path}.proxyPasswordEnv needs a proxy`)
   }
-  const issue = proxyAddressIssue(config.proxy)
+  const issue = addressIssue(config.proxy)
   // The address is not quoted because a refused one can contain a password.
-  if (issue !== undefined) throw new Error(`${path}.proxy ${PROXY_DEFECTS[issue]}`)
+  if (issue !== undefined) {
+    throw /* plain-error: plugin load-time config validation fails loud without a machine code. */ new Error(`${path}.proxy ${PROXY_DEFECTS[issue]}`)
+  }
   return { address: config.proxy, ...config.proxyPasswordEnv === undefined ? {} : { passwordEnv: config.proxyPasswordEnv } }
 }
 
@@ -142,26 +155,32 @@ export function resolveProviderProxy(config: ProviderProxyConfig, path: string):
  * Validate and default one provider's accounts.
  * @param config - the provider's account fields and its own credential reference.
  * @param path - diagnostic path naming the provider configuration.
+ * @param addressIssue - checks each proxy address.
  * @returns every account in the order requests try them.
  * @throws Error for a duplicate account, an unusable proxy, or a credential reference on the `main` entry.
  */
 export function resolveProviderAccounts(
   config: ProviderAccountsConfig & { apiKeyEnv?: string },
   path: string,
+  addressIssue: ProxyAddressCheck,
 ): ResolvedProviderAccounts {
-  const shared = resolveProviderProxy(config, path)
+  const shared = resolveProviderProxy(config, path, addressIssue)
   const listed = config.accounts ?? []
   const seen = new Set<string>()
   const accounts: ResolvedProviderAccount[] = listed.map((account) => {
     const own = `${path}.accounts "${account.id}"`
-    if (seen.has(account.id)) throw new Error(`${own} is listed twice`)
+    if (seen.has(account.id)) {
+      throw /* plain-error: plugin load-time config validation fails loud without a machine code. */ new Error(`${own} is listed twice`)
+    }
     seen.add(account.id)
     const main = account.id === MAIN_ACCOUNT
     if (main && account.apiKeyEnv !== undefined) {
-      throw new Error(`${own} is the provider's own credential; set apiKeyEnv on the provider instead`)
+      throw /* plain-error: plugin load-time config validation fails loud without a machine code. */ new Error(
+        `${own} is the provider's own credential; set apiKeyEnv on the provider instead`,
+      )
     }
     const apiKeyEnv = main ? config.apiKeyEnv : account.apiKeyEnv
-    const proxy = resolveProviderProxy(account, own) ?? shared
+    const proxy = resolveProviderProxy(account, own, addressIssue) ?? shared
     return {
       id: account.id,
       ...account.name === undefined ? {} : { name: account.name },
@@ -331,11 +350,12 @@ export class ProviderAccountPool {
     return config.accounts.map((account) => {
       const state = this.known(provider, account)
       const restingUntil = this.restEnd(provider, account, now)
+      const failure = restingUntil === 0 ? undefined : state?.failure
       return {
         provider,
         account: account.id,
         ...restingUntil === 0 ? {} : { restingUntil },
-        ...restingUntil === 0 || state?.failure === undefined ? {} : { failure: { code: state.failure.code, message: state.failure.message } },
+        ...failure === undefined ? {} : { failure: { code: failure.code, message: failure.message } },
         ...state?.lastAnsweredAt === undefined ? {} : { lastAnsweredAt: state.lastAnsweredAt },
       }
     })

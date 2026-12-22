@@ -151,9 +151,9 @@ export interface DeepSeekModelsEditorProps {
   /** Whether the user layer currently owns the whole array. */
   overridden: boolean
   /** Fallback context capacity used when a row omits its exact value. */
-  defaultContextWindow: number | undefined
+  defaultContextWindow?: number
   /** Fallback output cap used when a row omits its exact value. */
-  defaultMaxTokens: number | undefined
+  defaultMaxTokens?: number
   /** Section copy. */
   t: (key: keyof typeof en) => string
   /** Disable every mutation. */

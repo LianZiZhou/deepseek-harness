@@ -12,6 +12,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import { credentialRef, isCredentialKeySegment, normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import type { ApiKeyRejection } from '@deepseek-ai/dsh-credentials'
+import { ProxyTransports } from '@deepseek-ai/dsh-http-proxy'
 import { AccountTransports, INVALID_CREDENTIAL_CODE, LlmError, MAIN_ACCOUNT, probeEndpoint, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
 import type {
   AdapterRegistrationHandle, DirectoryRegistrationHandle, LlmConfigurableProvider, LlmEndpointDraft, ResolvedProviderAccount,
@@ -264,7 +265,7 @@ export function apply(ctx: Context, config: Config): void {
   const authContext = authContextFrom(ctx)
   const auth = { credentials: credentialStoreFrom(ctx), authContext }
   const accountAuth = (account: string) => ({ credentials: credentialStoreFrom(ctx, account), authContext })
-  const transports = new AccountTransports(resolveReference)
+  const transports = new AccountTransports(resolveReference, new ProxyTransports())
   ctx.effect(() => () => transports.close(), 'llm-pi-ai: account proxies')
   const adapter = new PiAiAdapter({
     profiles,
@@ -459,7 +460,8 @@ export function apply(ctx: Context, config: Config): void {
     let withdraw = (): void => {}
     keepListings = () => {
       const wanted = [...profiles()]
-        .flatMap(([provider, { syncModels: enabled }]) => enabled === true && catalogProvider(provider) !== undefined ? [modelsDevProvider(provider)] : [])
+        .filter(([provider, { syncModels: enabled }]) => enabled === true && catalogProvider(provider) !== undefined)
+        .map(([provider]) => modelsDevProvider(provider))
         .sort()
       if (deepEqualJson(wanted, kept)) return
       withdraw()

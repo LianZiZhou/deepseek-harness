@@ -3424,14 +3424,26 @@ export interface Config extends Omit<ProtocolConfig, 'models'>, ModelListingConf
 ## `@deepseek-ai/dsh-llm-deepseek-api-key`
 
 - `inject`: `llm` · `deepseekAuth`
-- `refs`: [`ModelListingConfig`](../packages/llm/llm-deepseek/src/index.ts) · [`ProtocolConfig`](../packages/llm/llm-deepseek/src/index.ts) · `Volatile` (`@deepseek-ai/cordis`)
+- `refs`: [`AccountRouting`](../packages/llm/llm/src/index.ts) · [`ModelListingConfig`](../packages/llm/llm-deepseek/src/index.ts) · [`ProtocolConfig`](../packages/llm/llm-deepseek/src/index.ts) · [`ProviderAccountConfig`](../packages/llm/llm/src/index.ts) · `Volatile` (`@deepseek-ai/cordis`)
 - `source`: [`packages/llm/llm-deepseek-api-key/src/config.ts`](../packages/llm/llm-deepseek-api-key/src/config.ts)
 
 ```ts config-catalog
-/** Messages configuration with a per-request API-key reference. */
+/** Messages configuration with a per-request API-key reference, further keys, and their proxies. */
 export interface Config extends ProtocolConfig, ModelListingConfig {
   /** Credential reference resolved per request; defaults to DEEPSEEK_API_KEY. */
   apiKeyEnv: Volatile<string>
+  /** `direct`, `host:port`, or an `http`, `https`, or `socks5` URL; omission follows the process-wide proxy settings. */
+  proxy: Volatile<string | undefined>
+  /** Credential reference of the password that accompanies the user name in `proxy`. */
+  proxyPasswordEnv: Volatile<string | undefined>
+  /** API keys in the order requests try them; the route's own key comes first unless `main` is listed. */
+  accounts: Volatile<ProviderAccountConfig[] | undefined>
+  /** How a request picks a key (default `in-order`). */
+  accountRouting: Volatile<AccountRouting>
+  /** How long a key is passed over after a failure that names no retry delay, in milliseconds (default 300000). */
+  accountRestMs: Volatile<number>
+  /** How long a conversation stays with the key that last answered it, in milliseconds (default 300000). */
+  accountStickyMs: Volatile<number>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-llm-deepseek-api-key -->
@@ -3459,7 +3471,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-llm-pi-ai`
 
 - `inject`: `llm`
-- `refs`: `Api` (`@earendil-works/pi-ai`) · `CacheRetention` (`@earendil-works/pi-ai`) · `ChatTemplateKwargValue` (`@earendil-works/pi-ai`) · `Model` (`@earendil-works/pi-ai`) · `ModelThinkingLevel` (`@earendil-works/pi-ai`) · `OpenAICompletionsCompat` (`@earendil-works/pi-ai`) · [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts) · `ThinkingBudgets` (`@earendil-works/pi-ai`) · `Transport` (`@earendil-works/pi-ai`) · `Volatile` (`@deepseek-ai/cordis`)
+- `refs`: `Api` (`@earendil-works/pi-ai`) · `CacheRetention` (`@earendil-works/pi-ai`) · `ChatTemplateKwargValue` (`@earendil-works/pi-ai`) · `Model` (`@earendil-works/pi-ai`) · `ModelThinkingLevel` (`@earendil-works/pi-ai`) · `OpenAICompletionsCompat` (`@earendil-works/pi-ai`) · [`ProviderAccountsConfig`](../packages/llm/llm/src/index.ts) · [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts) · `ThinkingBudgets` (`@earendil-works/pi-ai`) · `Transport` (`@earendil-works/pi-ai`) · `Volatile` (`@deepseek-ai/cordis`)
 - `source`: [`packages/llm/llm-pi-ai/src/config.ts`](../packages/llm/llm-pi-ai/src/config.ts)
 
 ```ts config-catalog
@@ -3471,10 +3483,15 @@ export interface Config {
    * and registers them the moment a settings section supplies profiles.
    */
   providers: Volatile<Record<string, PiAiProviderProfile>>
+  /** Longest wait for an answer when a configuration surface tests a provider's connection, in milliseconds (default 15000). */
+  connectionTestTimeoutMs: Volatile<number>
 }
 
-/** Configuration for one pi-ai provider route; the `providers` dict key IS the route. */
-export interface PiAiProviderProfile {
+/**
+ * Configuration for one pi-ai provider route; the `providers` dict key IS the route. The inherited account and proxy
+ * fields add API keys and sign-ins beside {@link apiKeyEnv} and choose the network proxy of each.
+ */
+export interface PiAiProviderProfile extends ProviderAccountsConfig {
   /** Credential reference (environment-variable name) resolved per request through `ctx.credentials`. */
   apiKeyEnv?: string
   /** Name shown by configuration surfaces; defaults to the route key. */
@@ -3533,6 +3550,13 @@ export interface PiAiProviderProfile {
    * to answer instead.
    */
   defaultInput?: PiAiModality[]
+  /**
+   * Whether models.dev completes the installed catalog (default false): a route without a {@link models} list also
+   * serves the models its provider released later, and a model that neither its entry nor the installed catalog
+   * describes takes its limits, modalities, and thinking levels from models.dev. {@link defaultContextWindow} and
+   * {@link defaultMaxTokens} stay upper bounds. The installed catalog always wins for the models it describes.
+   */
+  syncModels?: boolean
   /** Provider request headers, validated against Fetch when the profile resolves; Harness attribution wins reserved names. */
   headers?: Record<string, string>
   /** Provider-neutral pi-ai reasoning level. */

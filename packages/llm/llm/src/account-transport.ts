@@ -3,12 +3,36 @@
  * @module @deepseek-ai/dsh-llm/account-transport
  */
 
-import { proxyAddressIssue, proxyChoiceUrl, ProxyTransports } from '@deepseek-ai/dsh-http-proxy'
-import type { ProxyChoice } from '@deepseek-ai/dsh-http-proxy'
-import type { ResolvedProviderAccount, ResolvedProxy } from './accounts.ts'
+import type { ProxyAddressCheck, ResolvedProviderAccount, ResolvedProxy } from './accounts.ts'
 import { errorChain, HarnessError } from './error.ts'
 import type { BuiltinLlmFailureCode } from './error.ts'
 import type { LlmConnectionTestResult, LlmEndpointDraft } from './types.ts'
+
+/** One proxy address with the password of its user. */
+interface ProxyChoice {
+  readonly address: string
+  readonly password?: string
+}
+
+/** What opens proxies for {@link AccountTransports}, which closes it; `ProxyTransports` of `dsh-http-proxy` is one. */
+export interface ProxyConnections {
+  /** {@inheritDoc ProxyAddressCheck} */
+  readonly addressIssue: ProxyAddressCheck
+  /**
+   * The proxy URL with its login.
+   * @param choice - an address without an issue.
+   * @returns the URL, or `undefined` for a direct connection.
+   */
+  urlOf(choice: ProxyChoice): string | undefined
+  /**
+   * A `fetch` that sends every request through one proxy.
+   * @param choice - an address without an issue.
+   * @returns the bound function.
+   */
+  fetchFor(choice: ProxyChoice): typeof globalThis.fetch
+  /** Close every connection once its running request finishes. */
+  close(): Promise<void>
+}
 
 /** The connection of one account that names a proxy. */
 export interface AccountTransport {
@@ -20,12 +44,14 @@ export interface AccountTransport {
 
 /** Opens the proxies of one adapter's accounts and keeps their connections until the adapter closes. */
 export class AccountTransports {
-  private readonly transports = new ProxyTransports()
-
   /**
    * @param resolveSecret - reads the value of a credential reference; `undefined` when nothing is stored.
+   * @param proxies - opens the proxies.
    */
-  constructor(private readonly resolveSecret: (reference: string) => Promise<string | undefined>) {}
+  constructor(
+    private readonly resolveSecret: (reference: string) => Promise<string | undefined>,
+    private readonly proxies: ProxyConnections,
+  ) {}
 
   /**
    * The connection of one account.
@@ -56,7 +82,7 @@ export class AccountTransports {
   async fetchForDraft(draft: Pick<LlmEndpointDraft, 'proxy' | 'proxyPassword'>, stored?: ResolvedProxy): Promise<typeof globalThis.fetch> {
     const address = draft.proxy ?? stored?.address
     if (address === undefined || address === '') return globalThis.fetch
-    if (proxyAddressIssue(address) !== undefined) {
+    if (this.proxies.addressIssue(address) !== undefined) {
       throw new HarnessError('the proxy address is not usable', 'INVALID_CONFIG' satisfies BuiltinLlmFailureCode)
     }
     if (draft.proxyPassword !== undefined) return this.connect({ address, password: draft.proxyPassword }).fetch
@@ -66,11 +92,11 @@ export class AccountTransports {
 
   /** Close every connection once its running request finishes. */
   close(): Promise<void> {
-    return this.transports.close()
+    return this.proxies.close()
   }
 
   private connect(choice: ProxyChoice): AccountTransport {
-    return { fetch: this.transports.fetchFor(choice), url: proxyChoiceUrl(choice) }
+    return { fetch: this.proxies.fetchFor(choice), url: this.proxies.urlOf(choice) }
   }
 }
 

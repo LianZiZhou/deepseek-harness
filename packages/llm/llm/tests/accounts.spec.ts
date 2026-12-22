@@ -3,12 +3,19 @@ import z from '@deepseek-ai/schemastery'
 import {
   LlmError, MAIN_ACCOUNT, PROVIDER_ACCOUNT_FIELDS, ProviderAccountPool, resolveProviderAccounts, streamAcrossAccounts,
 } from '../src/index.ts'
-import type { BuiltinLlmFailureCode, ProviderAccountsConfig, ResolvedProviderAccounts } from '../src/index.ts'
+import type { BuiltinLlmFailureCode, ProviderAccountsConfig, ProxyAddressCheck, ResolvedProviderAccounts } from '../src/index.ts'
 import type { StreamChunk } from '../src/types.ts'
 
 const NOW = 1_800_000_000_000
 beforeEach(() => { vi.useFakeTimers({ now: NOW }) })
 afterEach(() => { vi.useRealTimers() })
+
+/** The adapters pass `proxyAddressIssue` of `dsh-http-proxy`; these addresses need no more than this. */
+const addressIssue: ProxyAddressCheck = (address) => {
+  if (address.startsWith('ftp:')) return 'scheme'
+  if (/:\/\/[^@]+:[^@]+@/.test(address)) return 'password'
+  return address.includes(' ') ? 'invalid' : undefined
+}
 
 const text = (value: string): StreamChunk[] => [
   { type: 'block-start', index: 0, blockType: 'text' },
@@ -25,7 +32,7 @@ const three = (extra: ProviderAccountsConfig = {}): ResolvedProviderAccounts => 
   apiKeyEnv: 'FIRST_KEY',
   accounts: [{ id: 'main' }, { id: 'key-2', apiKeyEnv: 'SECOND_KEY' }, { id: 'account-2', proxy: 'direct' }],
   ...extra,
-}, 'provider "p"')
+}, 'provider "p"', addressIssue)
 
 /** Dispatch one request; `answers` holds each account's chunks, or an error to throw. */
 async function send(
@@ -55,8 +62,8 @@ async function send(
 
 describe('resolveProviderAccounts', () => {
   it('puts the provider\'s own credential first unless the list places it', () => {
-    expect(resolveProviderAccounts({ apiKeyEnv: 'A' }, 'p').accounts).toEqual([{ id: MAIN_ACCOUNT, apiKeyEnv: 'A', disabled: false }])
-    const placed = resolveProviderAccounts({ apiKeyEnv: 'A', accounts: [{ id: 'key-2', apiKeyEnv: 'B' }, { id: 'main', disabled: true }] }, 'p')
+    expect(resolveProviderAccounts({ apiKeyEnv: 'A' }, 'p', addressIssue).accounts).toEqual([{ id: MAIN_ACCOUNT, apiKeyEnv: 'A', disabled: false }])
+    const placed = resolveProviderAccounts({ apiKeyEnv: 'A', accounts: [{ id: 'key-2', apiKeyEnv: 'B' }, { id: 'main', disabled: true }] }, 'p', addressIssue)
     expect(placed.accounts).toEqual([
       { id: 'key-2', apiKeyEnv: 'B', disabled: false }, { id: 'main', apiKeyEnv: 'A', disabled: true },
     ])
@@ -66,7 +73,7 @@ describe('resolveProviderAccounts', () => {
     const { accounts } = resolveProviderAccounts({
       proxy: 'socks5://me@proxy.example:1080', proxyPasswordEnv: 'PROXY_PASSWORD',
       accounts: [{ id: 'key-2', apiKeyEnv: 'B', proxy: 'direct' }],
-    }, 'p')
+    }, 'p', addressIssue)
     expect(accounts.map(account => account.proxy)).toEqual([
       { address: 'socks5://me@proxy.example:1080', passwordEnv: 'PROXY_PASSWORD' }, { address: 'direct' },
     ])
@@ -79,11 +86,11 @@ describe('resolveProviderAccounts', () => {
     [{ accounts: [{ id: 'a', proxy: 'http://me:secret@proxy.example' }] }, 'must not contain a password'],
     [{ proxyPasswordEnv: 'PROXY_PASSWORD' }, 'needs a proxy'],
   ])('refuses %j', (config, message) => {
-    expect(() => resolveProviderAccounts(config, 'p')).toThrow(message)
+    expect(() => resolveProviderAccounts(config, 'p', addressIssue)).toThrow(message)
   })
 
   it('never quotes a refused address, which can hold a password', () => {
-    expect(() => resolveProviderAccounts({ proxy: 'http://me:hunter2@proxy.example' }, 'p')).toThrow(/^(?!.*hunter2)/)
+    expect(() => resolveProviderAccounts({ proxy: 'http://me:hunter2@proxy.example' }, 'p', addressIssue)).toThrow(/^(?!.*hunter2)/)
   })
 
   it('accepts and defaults the fields a provider schema embeds', () => {
@@ -121,7 +128,7 @@ describe('streamAcrossAccounts', () => {
 
   it('answers a connection failure only with an account behind another proxy', async () => {
     expect((await send(new ProviderAccountPool(), three(), { main: refused('TRANSPORT') })).tried).toEqual(['main', 'account-2'])
-    const same = resolveProviderAccounts({ accounts: [{ id: 'key-2', apiKeyEnv: 'B' }] }, 'p')
+    const same = resolveProviderAccounts({ accounts: [{ id: 'key-2', apiKeyEnv: 'B' }] }, 'p', addressIssue)
     const pool = new ProviderAccountPool()
     expect(await send(pool, same, { main: refused('TRANSPORT') })).toEqual({ tried: ['main'], chunks: refused('TRANSPORT') })
     expect(pool.statuses('p', same)[0]).toEqual({ provider: 'p', account: 'main' })
@@ -154,13 +161,13 @@ describe('streamAcrossAccounts', () => {
 
   it('sends a single account\'s failure through unchanged and does not rest it', async () => {
     const pool = new ProviderAccountPool()
-    const one = resolveProviderAccounts({ apiKeyEnv: 'A' }, 'p')
+    const one = resolveProviderAccounts({ apiKeyEnv: 'A' }, 'p', addressIssue)
     expect((await send(pool, one, { main: refused('RATE_LIMIT') })).chunks).toEqual(refused('RATE_LIMIT'))
     expect(pool.statuses('p', one)).toEqual([{ provider: 'p', account: 'main' }])
   })
 
   it('fails without a request when every account is off', async () => {
-    const off = resolveProviderAccounts({ accounts: [{ id: 'main', disabled: true }] }, 'p')
+    const off = resolveProviderAccounts({ accounts: [{ id: 'main', disabled: true }] }, 'p', addressIssue)
     const result = await send(new ProviderAccountPool(), off, {})
     expect(result.tried).toEqual([])
     expect(result.error).toMatchObject({ code: 'MISSING_CREDENTIAL' })

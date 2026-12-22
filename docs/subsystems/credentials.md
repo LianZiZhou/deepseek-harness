@@ -142,7 +142,15 @@ Nothing here interprets a flow: the seam owns which flows exist and what each on
  * page renders no sign-in and its credential fields still work.
  * @returns one entry per registered flow, in registration order; empty when nothing is mounted.
  */
-@Remote list(): AuthorizationEntryView[]
+@Remote async list(): Promise<AuthorizationEntryView[]>
+
+/**
+ * Remove the stored credential of one sign-in, after withdrawing an attempt that is running for it. Only the record
+ * of a registered flow can be removed, so a page cannot delete a record that no sign-in offered.
+ * @param key - the credential record to remove, in `<scope>/<id>` form.
+ * @throws RemoteError when the request is invalid, no flow writes that key, or the credential store refuses.
+ */
+@Remote async signOut(key: string): Promise<void>
 
 /**
  * Run one sign-in for the page that asked, and settle when it ends.

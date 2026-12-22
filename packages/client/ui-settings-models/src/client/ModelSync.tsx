@@ -66,12 +66,16 @@ export function ModelSync({ enabled, added, declared, status, onChange, t, disab
   if (catalog?.networkEnabled !== true) return null
   const locked = disabled || busy || syncing
   const failure = refused ?? (syncFailure === undefined ? undefined : `${t('syncFailed')} ${syncFailure}`)
-  const summary = syncing ? t('syncRunning') : [syncedAgo(catalog.checkedAt, t), ...gained(added.length, declared, t)].join(' · ')
+  const synced = [syncedAgo(catalog.checkedAt, t), ...gained(added.length, declared, t)].join(' · ')
+  const text = ((): string => {
+    if (!enabled) return t(declared ? 'syncHintDeclared' : 'syncHint')
+    return syncing ? t('syncRunning') : synced
+  })()
   return (
     <>
       <p className={css.sync}>
         <span role="status" title={added.length === 0 ? undefined : added.join('\n')}>
-          {enabled ? summary : t(declared ? 'syncHintDeclared' : 'syncHint')}
+          {text}
         </span>
         {enabled
           ? (

@@ -48,11 +48,11 @@ export {
   MAIN_ACCOUNT, PROVIDER_ACCOUNT_FIELDS, ProviderAccountPool, resolveProviderAccounts, resolveProviderProxy, streamAcrossAccounts,
 } from './accounts.ts'
 export type {
-  AccountDispatch, AccountRouting, ProviderAccountConfig, ProviderAccountsConfig, ProviderProxyConfig, ResolvedProviderAccount,
-  ResolvedProviderAccounts, ResolvedProxy,
+  AccountDispatch, AccountRouting, ProviderAccountConfig, ProviderAccountsConfig, ProviderProxyConfig, ProxyAddressCheck,
+  ResolvedProviderAccount, ResolvedProviderAccounts, ResolvedProxy,
 } from './accounts.ts'
 export { AccountTransports, probeEndpoint } from './account-transport.ts'
-export type { AccountTransport, EndpointProbe } from './account-transport.ts'
+export type { AccountTransport, EndpointProbe, ProxyConnections } from './account-transport.ts'
 export * from './attribution.ts'
 export * from './brand.ts'
 export * from './error.ts'

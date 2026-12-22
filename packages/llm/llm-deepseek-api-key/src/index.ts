@@ -7,9 +7,11 @@ import type { LlmModelBadge, ResolvedProviderAccount } from '@deepseek-ai/dsh-ll
 import { credentialRef, normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { DeepSeekAuthError } from '@deepseek-ai/dsh-deepseek-auth'
+import { ProxyTransports } from '@deepseek-ai/dsh-http-proxy'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import {
-  catalogModelInfo, createModelListingCache, DEFAULT_MODELS_TIMEOUT_MS, modelListingURL, refuseListedModel, registerDeepSeekProvider, requestModelListing,
+  catalogModelInfo, createModelListingCache, DEFAULT_MODELS_TIMEOUT_MS, modelListingURL, refuseListedModel, registerDeepSeekProvider,
+  requestModelListing,
   resolveListedCatalog,
 } from '@deepseek-ai/dsh-llm-deepseek'
 import type { CatalogRefusal, DeepSeekCatalogModel, DeepSeekRequestAuth, ListingView, ModelListing } from '@deepseek-ai/dsh-llm-deepseek'
@@ -69,7 +71,7 @@ export function apply(ctx: Context, config: Config): void {
     return credentials === undefined
       ? launchEnvironmentOf(ctx).get(reference)?.value
       : (await credentials.resolve(credentialRef(reference)))?.value
-  })
+  }, new ProxyTransports())
   ctx.effect(() => () => transports.close(), 'llm-deepseek-api-key: account proxies')
   const pool = new ProviderAccountPool((provider) => { ctx.emit('llm/accounts-updated', provider) })
   ctx.on('credentials/reference-updated', (reference) => {
