@@ -79,10 +79,12 @@ const steeringData: SteeringMessageNode = {
 describe('official user renderer origin seat', () => {
   it('labels only the revised bubble and keeps the marker out of its message text', () => {
     const view = render(<UserMessageNodeView {...viewProps(userData)} {...userSlots} />)
-    expect(view.queryByText('(已编辑)')).toBeNull()
+    expect(view.queryByText('已编辑')).toBeNull()
     const updated = { ...userData, revisedText: 'new wording' }
     view.rerender(<UserMessageNodeView {...viewProps(updated)} {...userSlots} />)
-    expect(view.getByText('(已编辑)')).toBeTruthy()
+    // The mark shares the row of the time and Copy, so an edited message is as tall as an unedited one.
+    const mark = view.getByText('已编辑')
+    expect(mark.nextElementSibling?.nextElementSibling).toBe(view.getByRole('button', { name: '复制' }))
     expect(view.container.querySelector('[data-message-bubble]')?.textContent).toBe('new wording')
     expect(view.queryByText('hello')).toBeNull()
   })

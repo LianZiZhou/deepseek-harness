@@ -18,6 +18,14 @@
   white-space: nowrap;
 }
 
+/* The edited mark reads as one line of metadata with the clock after it. */
+.edited {
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+}
+
 /* Assistant-tail metadata keeps the smaller information size while sharing
    the action icons' resting color. */
 .timeEnd {

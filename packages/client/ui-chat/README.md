@@ -55,7 +55,7 @@ The official user and steering renderer declares the session-scoped `conversatio
 
 A pending steering bubble keeps a dashed outline until the running turn admits it. Its pencil removes the item from the inbox and, only after the removal succeeds, recalls its text into the composer, setting a nonblank draft aside; a failed removal, such as a turn that already admitted it, reports a composer notice. Chat also contributes an Edit message entry to `conversation.chat.user-actions`: it recalls the message's current text, including any admitted `message-edit` revision of it, into the composer as a revision. A revision notice that opens a turn is titled Message edited.
 
-Once a `message-edit` notice is admitted, the original bubble displays the latest wording and a muted **(edited)** label. Copy and edit use the latest wording without the label. The original event and the separate notice remain in history.
+Once a `message-edit` notice is admitted, the original bubble displays the latest wording, and its actions row starts with a muted **Edited** label before the time. The label appears and hides with that row. Copy and edit use the latest wording without the label. The original event and the separate notice remain in history.
 
 Standalone Markdown images show contained previews and open the shared image lightbox; after settlement, image previews and drag actions use absolute local paths as written and resolve relative paths against the Session’s current working directory, as relative file links do. Image file links keep their sidebar activation and show a thumbnail after hover dwell or keyboard focus. Escape dismisses the thumbnail. Failed images retain a localized status and their description; no duplicate-image filtering is applied.
 
