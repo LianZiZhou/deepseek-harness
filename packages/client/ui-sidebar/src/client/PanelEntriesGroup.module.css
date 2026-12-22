@@ -12,6 +12,13 @@
   background: var(--dsw-alias-bg-module-platform);
 }
 
+.head > .reset[aria-disabled='true'],
+.head > .reset[aria-disabled='true']:hover {
+  background: var(--dsw-alias-bg-module-platform);
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
 .hint {
   flex: 1;
   min-width: 0;

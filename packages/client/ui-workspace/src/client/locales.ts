@@ -228,7 +228,7 @@ export const zh = {
   'trash.restore': '恢复',
   'trash.delete': '永久删除',
   'trash.delete.title': '永久删除此会话？',
-  'trash.delete.desc': '将永久删除“{title}”及其子会话的全部记录，此操作无法撤销',
+  'trash.delete.desc': '将永久删除“{title}”及其子会话的全部记录，此操作无法撤销。',
   'trash.delete.pending': '正在永久删除…',
   'trash.children.one': '含 {n} 个子会话',
   'trash.children.other': '含 {n} 个子会话',

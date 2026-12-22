@@ -20,7 +20,7 @@ const t = (key: ModelsKey): string => en[key]
 const Profile = Schema.object({
   reasoning: Schema.union(['off', 'low', 'high']),
   thinkingBudgets: Schema.object({ low: Schema.number().step(1).min(1), high: Schema.number().step(1).min(1) }),
-  transport: Schema.union(['sse', 'websocket']),
+  transport: Schema.union(['auto', 'sse', 'websocket', 'websocket-cached']),
   timeoutMs: Schema.natural(),
   streamIdleTimeoutMs: Schema.number().min(1).max(600_000).default(300_000),
   headers: Schema.dict(Schema.string()),
@@ -131,6 +131,16 @@ describe('RequestOptions', () => {
     expect(draft()).toEqual({ thinkingBudgets: { low: 1024 } })
     fireEvent.change(reasoning.getByRole('textbox', { name: en.optionBudgetHigh }), { target: { value: '32K' } })
     expect(draft()).toEqual({ thinkingBudgets: { low: 1024, high: 32_000 } })
+  })
+
+  it.each([
+    { stored: {}, base: undefined, options: [en.optionAutomatic, 'SSE', 'WebSocket', en.optionTransportCached] },
+    { stored: { transport: 'auto' }, base: undefined, options: [en.optionAutomatic, en.optionAutomatic, 'SSE', 'WebSocket', en.optionTransportCached] },
+    { stored: {}, base: { transport: 'sse' }, options: ['Default (SSE)', en.optionAutomatic, 'SSE', 'WebSocket', en.optionTransportCached] },
+  ])('names the transports and lists automatic once unless it is stored or overrides a default: $stored $base', ({ stored, base, options }) => {
+    mount(stored, [], base)
+    const transport = group(en.optionsConnection).getByRole<HTMLSelectElement>('combobox', { name: en.optionTransport })
+    expect([...transport.options].map(option => option.text)).toEqual(options)
   })
 
   it('marks a value outside the schema’s bounds and keeps the typed text', () => {

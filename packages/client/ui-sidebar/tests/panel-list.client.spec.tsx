@@ -541,7 +541,9 @@ describe('sidebar entries settings group', () => {
   it('hides entries and More, then restores the default arrangement', async () => {
     const { settings, navigation, view, form } = await settingsBench()
     const reset = within(settings).getByRole('button', { name: 'Reset to default' })
-    expect(reset.hasAttribute('disabled')).toBe(true)
+    expect(reset.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(reset)
+    expect(form.mutate).not.toHaveBeenCalled()
     fireEvent.click(within(settings).getByRole('switch', { name: 'Show Alpha panel in the sidebar' }))
     await waitFor(() => { expect(navRows(navigation)).toEqual(['Plugins', 'Beta panel', 'More']) })
     fireEvent.click(within(settings).getByRole('switch', { name: 'Show More in the sidebar' }))
@@ -552,10 +554,13 @@ describe('sidebar entries settings group', () => {
     }
     await waitFor(() => { expect(view.queryByRole('navigation')).toBeNull() })
     expect(form.scope.getSnapshot().user).toEqual({ hiddenPanels: [ALPHA, PLUGINS, BETA], showMore: false })
-    await waitFor(() => { expect(reset.hasAttribute('disabled')).toBe(false) })
+    await waitFor(() => { expect(reset.getAttribute('aria-disabled')).toBeNull() })
+    reset.focus()
     fireEvent.click(reset)
     expect(navRows(await view.findByRole('navigation', { name: 'Global panels' }))).toEqual(['Plugins', 'Beta panel', 'Alpha panel', 'More'])
     expect(form.scope.getSnapshot().user).toEqual({})
+    expect(reset.getAttribute('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe(reset)
   })
 
   it('reports an edit the Host refuses or cannot receive', async () => {

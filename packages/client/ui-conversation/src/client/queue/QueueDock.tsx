@@ -7,7 +7,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconCloseOutlineRegular,
   FileTypeIcon, fileSizeText, IconEditOutlineRegular, InlineEditor, IconQueueOutlineRegular, IconSendOutlineRegular,
-  IconSaveOutlineRegular, IconTrashOutlineRegular, Tooltip,
+  IconSaveOutlineRegular, IconTrashOutlineRegular, IconUnarchiveOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { QueueAction } from '@deepseek-ai/dsh-api-session-controller/types'
@@ -457,7 +457,7 @@ export function QueueDock({
                     aria-label={t('setAside.restore')}
                     onClick={() => { if (!restoreSetAside(entry.id)) notify('error', t('setAside.restoreFailed')) }}
                   >
-                    <IconEditOutlineRegular size={14} />
+                    <IconUnarchiveOutlineRegular size={14} />
                   </button>
                 </Tooltip>
                 <Tooltip portal label={t('setAside.discard')} side="bottom" delayMs={500}>
