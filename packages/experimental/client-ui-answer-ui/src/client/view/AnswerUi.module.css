@@ -134,6 +134,11 @@
   align-items: stretch;
 }
 
+/* The value at the end of one input must not touch the label of the next. */
+.row:has(> .field) {
+  column-gap: 28px;
+}
+
 .column {
   container: answer-ui / inline-size;
   display: grid;
