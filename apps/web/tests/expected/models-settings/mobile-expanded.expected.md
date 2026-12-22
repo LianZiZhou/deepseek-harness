@@ -11,7 +11,7 @@
   - button "打开配置文件"
   - button "关闭"
   - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
+  - paragraph: 填入各供应商的 API 密钥即可使用其模型。
   - list:
     - listitem:
       - text: minimax-cn
@@ -24,6 +24,15 @@
       - text: API 密钥
       - textbox "API 密钥":
         - /placeholder: 输入 API 密钥
+      - group "提示词缓存":
+        - text: 提示词缓存
+        - radiogroup "缓存有效期":
+          - radio "关闭"
+          - radio "5 分钟 默认" [checked]
+          - radio "1 小时"
+          - radio "自定义"
+        - list:
+          - listitem: 3 个模型 5 分钟 写入价 1.25×
       - region "模型":
         - button "模型" [expanded]
         - text: 已自定义
@@ -70,11 +79,14 @@
         - button "高级设置"
       - button "取消"
       - button "保存"
-  - button "添加模型提供商"
+  - button "添加模型供应商"
   - region "登录":
     - heading "登录" [level=3]
-    - paragraph: 以下提供方通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。
+    - paragraph: 以下供应商通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。
     - list:
+      - listitem:
+        - text: DeepSeek deepseek-account-platform/default
+        - button "DeepSeek"
       - listitem:
         - text: Anthropic llm-pi-ai/anthropic
         - button "Anthropic (Claude Pro/Max)"
@@ -110,6 +122,3 @@
         - text: Z.AI llm-pi-ai/zai
         - button "Sign in with Z.AI (GLM Coding Plan)"
         - button "Z.AI API key"
-      - listitem:
-        - text: DeepSeek deepseek-account-platform/default
-        - button "DeepSeek"

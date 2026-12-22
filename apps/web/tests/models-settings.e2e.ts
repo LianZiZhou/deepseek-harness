@@ -107,10 +107,10 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     const dialog = page.getByRole('dialog', { name: '设置' })
     await dialog.waitFor({ timeout: 10_000 })
     await dialog.getByRole('button', { name: '模型', exact: true }).click()
-    await dialog.getByText('填入各提供商的 API 密钥即可使用其模型。').waitFor({ timeout: 10_000 })
+    await dialog.getByText('填入各供应商的 API 密钥即可使用其模型。').waitFor({ timeout: 10_000 })
     // The dormant pi-ai adapter contributes its whole installed catalog; no
     // provider is configured yet, so the page is one add button.
-    const add = dialog.getByRole('button', { name: '添加模型提供商' })
+    const add = dialog.getByRole('button', { name: '添加模型供应商' })
     await add.waitFor({ timeout: 10_000 })
     // The button enables once the dormant catalog lands in the join.
     await expect.poll(async () => add.isEnabled(), { timeout: 10_000 }).toBe(true)
@@ -118,8 +118,8 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     // The card opens on the third-party mode, whose panel carries the select.
     const modes = dialog.getByRole('tablist', { name: '添加方式' })
     await modes.waitFor({ timeout: 10_000 })
-    expect(await modes.getByRole('tab', { name: '第三方模型提供商' }).getAttribute('aria-selected')).toBe('true')
-    const pick = dialog.getByLabel('提供商', { exact: true })
+    expect(await modes.getByRole('tab', { name: '第三方模型供应商' }).getAttribute('aria-selected')).toBe('true')
+    const pick = dialog.getByLabel('供应商', { exact: true })
     await pick.waitFor({ timeout: 10_000 })
     await expect.poll(async () => pick.locator('option').count(), { timeout: 10_000 }).toBeGreaterThan(30)
     const options = await pick.locator('option').allTextContents()
@@ -298,7 +298,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
   it('declares a route the adapter does not ship', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-declare'))
     const dialog = page.getByRole('dialog', { name: '设置' })
-    const add = dialog.getByRole('button', { name: '添加模型提供商' })
+    const add = dialog.getByRole('button', { name: '添加模型供应商' })
     await expect.poll(async () => add.isEnabled(), { timeout: 10_000 }).toBe(true)
     await add.click()
     // The custom-API mode is the second segment of the one add card; its
@@ -310,7 +310,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     const custom = dialog.getByRole('tabpanel', { name: '自定义模型 API' })
     // A refused create writes nothing and marks each unmet requirement where it is.
     const before = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
-    await custom.getByRole('button', { name: '创建提供商', exact: true }).click()
+    await custom.getByRole('button', { name: '创建供应商', exact: true }).click()
     const routeId = custom.getByLabel('Provider ID')
     await expect.poll(() => routeId.evaluate(element => element === element.ownerDocument.activeElement)).toBe(true)
     expect(await custom.locator('[aria-invalid="true"]').evaluateAll(fields => fields.map(field => field.getAttribute('aria-label'))))
@@ -345,7 +345,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     await reasoning.getByRole('button', { name: '添加档位', exact: true }).click()
     await reasoning.getByRole('combobox', { name: '档位 3' }).selectOption('off')
     await reasoning.getByLabel('off API 参数值').fill('none')
-    await custom.getByRole('button', { name: '创建提供商', exact: true }).click()
+    await custom.getByRole('button', { name: '创建供应商', exact: true }).click()
 
     const row = dialog.getByText('Acme Gateway', { exact: true }).first()
     await row.waitFor({ timeout: 10_000 })

@@ -144,6 +144,50 @@ describe('ui-settings-models apply', () => {
     ])
   })
 
+  it('offers the providers page only to a client that may write settings, and removes it with the plugin', async () => {
+    const { ctx, slots, locale } = await bench()
+    slots.register({
+      name: 'root',
+      children: {
+        'settings.section': { kind: 'list', scope: 'root' },
+        'settings.onboarding': { kind: 'list', scope: 'root' },
+        'sidebar.panellist': { kind: 'list', scope: 'root' },
+        'main': { kind: 'keyed', scope: 'root' },
+      },
+    } as never, () => null)
+    const requested: string[] = []
+    let grant: (() => Iterable<() => void>) | undefined
+    ctx.provide('remoteAccess', {
+      whenAccess: (action: string, callback: () => Iterable<() => void>) => { requested.push(action); grant = callback },
+    } as never)
+    try {
+      const plugin = ctx.plugin({ inject: [...inject], apply }, syncedConfig({}))
+      await plugin.await()
+      expect(requested).toEqual(['settings/mutate'])
+      expect(slots.entries('sidebar.panellist')).toEqual([])
+      expect(slots.entries('main')).toEqual([])
+
+      const disposers = [...grant!()]
+      const [entry] = slots.entries('sidebar.panellist')
+      expect(entry!.options.id).toBe('providers')
+      expect(resolveSlotLabel(entry!.options.label)).toBe('供应商')
+      locale.setLocale('en')
+      expect(resolveSlotLabel(entry!.options.label)).toBe('Providers')
+      const [page] = slots.entries('main')
+      const injected = page!.inject!() as Record<string, unknown>
+        & import('../src/client/ProvidersPanel.tsx').ProvidersPanelInjected
+      expect(injected.hooks.view.getSnapshot()).toEqual({ page: 'list' })
+      injected.openView({ page: 'add' })
+      expect(injected.hooks.view.getSnapshot()).toEqual({ page: 'add' })
+
+      for (const dispose of disposers) dispose()
+      expect(slots.entries('sidebar.panellist')).toEqual([])
+      expect(slots.entries('main')).toEqual([])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('registers the models nav entry for declarations before or after apply', async () => {
     const before = await bench()
     declare(before.slots)

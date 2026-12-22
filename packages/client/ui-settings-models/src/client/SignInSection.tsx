@@ -129,15 +129,24 @@ function SignInRow(props: {
   state: SignInAttempt
   controller: SignInStore
   t: (key: keyof typeof en) => string
+  /** Whether the row belongs to a provider's own page, which already names the provider and shows its key field. */
+  own?: boolean
 }): ReactNode {
   const { controller, flow, state, t } = props
+  const methods = props.own === true ? flow.methods.filter(method => method.id !== 'api-key') : flow.methods
   const running = state.busy || state.prompt !== undefined
   return (
     <li className={styles['rowCard']}>
       <div className={`${styles['rowHead']} ${own['head']}`}>
         <div className={styles['rowIdentity']}>
-          <span className={styles['rowName']}>{flow.label}</span>
-          <span className={styles['rowTag']}>{flow.key}</span>
+          {props.own === true
+            ? <span className={styles['fieldLabel']}>{t('signInTitle')}</span>
+            : (
+              <>
+                <span className={styles['rowName']}>{flow.label}</span>
+                <span className={styles['rowTag']}>{flow.key}</span>
+              </>
+            )}
         </div>
         <div className={styles['rowActions']}>
           {running
@@ -150,7 +159,7 @@ function SignInRow(props: {
                 {t('signInCancel')}
               </button>
             )
-            : flow.methods.map(method => (
+            : methods.map(method => (
               <button
                 key={method.id}
                 type="button"
@@ -229,5 +238,32 @@ export function SignInSection(props: SignInSectionProps): ReactNode {
         ))}
       </ul>
     </section>
+  )
+}
+
+/** Props of {@link ProviderSignIn}. */
+export interface ProviderSignInProps extends SignInSectionProps {
+  /** Key of the provider's flow, in `<scope>/<id>` form. */
+  flowKey: string
+}
+
+/**
+ * Render one provider's sign-in as a row of its own page.
+ * @param props - the controller, the flow's key, and the localizer.
+ * @returns the row, or nothing when the provider has no sign-in.
+ */
+export function ProviderSignIn({ controller, flowKey, t }: ProviderSignInProps): ReactNode {
+  const store = controller.store
+  const state = useSyncExternalStore(
+    listener => store.subscribe(listener),
+    () => store.getSnapshot(),
+  )
+  if (state.status === 'idle') void controller.load()
+  const flow = state.flows.find(candidate => candidate.key === flowKey && isSignIn(candidate))
+  if (flow === undefined) return null
+  return (
+    <ul className={own['page']}>
+      <SignInRow own flow={flow} state={state.attempts[flow.key] ?? { notices: [], draft: '', busy: false }} controller={controller} t={t} />
+    </ul>
   )
 }

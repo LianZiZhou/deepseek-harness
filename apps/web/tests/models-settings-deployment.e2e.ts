@@ -149,13 +149,13 @@ describe('web e2e: Models settings page beside a deployment\'s provider rows', (
 
   it('refuses a new provider under an ID the deployment uses', async () => {
     const dialog = page.getByRole('dialog', { name: '设置' })
-    await dialog.getByRole('button', { name: '添加模型提供商', exact: true }).click()
+    await dialog.getByRole('button', { name: '添加模型供应商', exact: true }).click()
     // The catalog mode offers no provider that is already configured, by either file.
-    const offered = await dialog.getByLabel('提供商', { exact: true }).locator('option').evaluateAll(nodes => nodes.map(node => (node as HTMLOptionElement).value))
+    const offered = await dialog.getByLabel('供应商', { exact: true }).locator('option').evaluateAll(nodes => nodes.map(node => (node as HTMLOptionElement).value))
     expect(offered).not.toContain('minimax-cn')
     await dialog.getByRole('tab', { name: '自定义模型 API' }).click()
     await dialog.getByRole('textbox', { name: 'Provider ID', exact: true }).fill('team-gateway')
-    await dialog.getByText('已有提供商使用了这个 ID。', { exact: true }).waitFor()
+    await dialog.getByText('已有供应商使用了这个 ID。', { exact: true }).waitFor()
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
   })
 

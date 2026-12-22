@@ -231,7 +231,7 @@ it.each([{ name: 'Chromium', engine: chromium }, { name: 'WebKit', engine: webki
       const dialog = page.getByRole('dialog', { name: '设置', exact: true })
       await dialog.getByRole('button', { name: '模型', exact: true }).click()
       const setup = dialog.getByText('DeepSeek API', { exact: true }).locator('xpath=ancestor::li')
-      await dialog.getByRole('button', { name: '添加模型提供商' }).click()
+      await dialog.getByRole('button', { name: '添加模型供应商' }).click()
       await dialog.getByRole('tab', { name: '自定义模型 API' }).click()
       const custom = dialog.getByRole('tabpanel', { name: '自定义模型 API' })
       await custom.getByRole('button', { name: '添加模型', exact: true }).click()

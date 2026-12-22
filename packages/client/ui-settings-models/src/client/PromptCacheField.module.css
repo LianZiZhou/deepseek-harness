@@ -1,0 +1,119 @@
+/* The lifetime choice above one row per group of models. */
+
+.root {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.error {
+  flex-basis: 100%;
+}
+
+.custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.amount {
+  width: 72px;
+  font-variant-numeric: tabular-nums;
+}
+
+.unit {
+  width: auto;
+}
+
+.groups {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr);
+  gap: 0 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  padding: 4px 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.family {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.count {
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.lifetime[data-follows] {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.note {
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.note[data-rejected] {
+  color: var(--dsw-alias-state-warn-label);
+}
+
+@container (max-width: 480px) {
+  .segments {
+    grid-auto-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .segments > button {
+    height: auto;
+    min-height: 28px;
+    padding: 4px;
+    white-space: normal;
+  }
+
+  /* The mark of the default goes under its lifetime. */
+  .segments > button > span {
+    display: block;
+    margin: 0;
+    line-height: 14px;
+  }
+
+  .groups {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+
+  .lifetime {
+    text-align: end;
+  }
+
+  .note {
+    grid-column: 1 / -1;
+  }
+
+  .note:empty {
+    display: none;
+  }
+}

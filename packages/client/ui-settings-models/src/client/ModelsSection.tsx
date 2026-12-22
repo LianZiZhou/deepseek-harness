@@ -7,13 +7,16 @@
 
 import { useCallback, useId, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, IconPlusOutlineRegular, Modal, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconPlusOutlineRegular, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { LlmNativeAuth, SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
+import type { SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
 // Type-only: pulls this package's SlotMap merge (the two Models child slots).
 import type {} from './slot-contract.ts'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
-import { deriveKeyRef, PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, providerUsable, reasoningLevelChoices } from './store.ts'
+import { DeleteProviderDialog } from './DeleteProviderDialog.tsx'
+import { providerCopy, renderProviderEditor, targetOf } from './provider-target.tsx'
+import type { EditorTarget, ProviderIdentity } from './provider-target.tsx'
+import { PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, providerUsable, reasoningLevelChoices } from './store.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import type { ModelsOperations } from './operations.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
@@ -69,30 +72,6 @@ export type ModelsSectionProps = Partial<InjectFace<ModelsSectionInjected>> & Pr
 
 type ModelsSectionFace = InjectFace<ModelsSectionInjected>
 
-/** Provider identity shared by row actions and confirmation copy. */
-export interface ProviderIdentity {
-  /** Stable provider route id. */
-  provider: string
-  /** Human-facing provider name. */
-  displayName: string
-}
-
-/** One existing row or dormant directory entry addressed by an editor action. */
-interface EditorTarget extends ProviderIdentity {
-  settingsNs: string
-  settingsPath: readonly string[]
-  /** Writable credential identified under this page's conventional reference. */
-  credentialRef?: string
-  /** The adapter reports this route as one it does not ship (see {@link ProviderEditorProps.declared}). */
-  declared?: boolean
-  /** The route's catalog endpoint (see {@link ProviderEditorProps.defaultBaseURL}). */
-  defaultBaseURL?: string
-  /** Environment used to construct an endpoint (see {@link ProviderEditorProps.baseURLEnv}). */
-  baseURLEnv?: readonly string[]
-  /** The route's native authentication (see {@link ProviderEditorProps.nativeAuth}). */
-  nativeAuth?: LlmNativeAuth
-}
-
 /** A dormant directory row the add card can adopt, with its registered namespace. */
 interface AddableRow {
   row: ProviderRow
@@ -103,42 +82,6 @@ interface AddableRow {
 interface CatalogDraft {
   target: EditorTarget
   namespace: SettingsNamespaceView
-}
-
-/** Values that vary around the shared provider-editor rendering. */
-interface ProviderEditorRenderProps extends Pick<
-  ProviderEditorProps,
-  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'hideTitle'
-> {
-  target: EditorTarget
-  row: ProviderRow
-}
-
-/** Whether a settings layer holds no field: an absent layer, or one without a key. */
-function emptyLayer(layer: unknown): boolean {
-  return typeof layer !== 'object' || layer === null || Object.keys(layer).length === 0
-}
-
-/** Render an editor for either the setup posture or an expanded provider row. */
-function renderProviderEditor({ target, row, ...props }: ProviderEditorRenderProps): ReactNode {
-  return (
-    <ProviderEditor
-      // A route's settings address changes when a provider row starts or stops serving it; a draft and
-      // revision read at one address must not be written to the other.
-      key={[target.settingsNs, ...target.settingsPath].join('\n')}
-      provider={target.provider}
-      displayName={target.displayName}
-      settingsPath={target.settingsPath}
-      adapterNs={row.adapterNs}
-      {...target.declared === true ? { declared: true } : {}}
-      {...target.defaultBaseURL === undefined ? {} : { defaultBaseURL: target.defaultBaseURL }}
-      {...target.baseURLEnv === undefined ? {} : { baseURLEnv: target.baseURLEnv }}
-      {...target.nativeAuth === undefined ? {} : { nativeAuth: target.nativeAuth }}
-      {...row.credential === undefined ? {} : { credential: row.credential }}
-      {...row.credentialChecks === undefined ? {} : { credentialChecks: row.credentialChecks }}
-      {...props}
-    />
-  )
 }
 
 /** The add card's catalog editor, whose close reports back to the draft it was opened for. */
@@ -165,6 +108,8 @@ function DraftProviderEditor({ draft, credentialChecks, schema, operations, t, r
       {...draft.target.defaultBaseURL === undefined ? {} : { defaultBaseURL: draft.target.defaultBaseURL }}
       {...draft.target.baseURLEnv === undefined ? {} : { baseURLEnv: draft.target.baseURLEnv }}
       {...draft.target.nativeAuth === undefined ? {} : { nativeAuth: draft.target.nativeAuth }}
+      {...draft.target.promptCache === undefined ? {} : { promptCache: draft.target.promptCache }}
+      {...draft.target.compatSwitches === undefined ? {} : { compatSwitches: draft.target.compatSwitches }}
       {...credentialChecks === undefined ? {} : { credentialChecks }}
       t={t}
       readOnly={readOnly}
@@ -172,36 +117,6 @@ function DraftProviderEditor({ draft, credentialChecks, schema, operations, t, r
       onBusyChange={onBusyChange}
     />
   )
-}
-
-/**
- * Remove one user-added provider and its page-managed credential. Credential
- * removal comes first so a second-step failure leaves the provider row visible
- * and the whole operation safely retryable; both unsets are idempotent.
- * The settings removal names the profile rather than rebuilding its whole
- * namespace from a partial view.
- * @param operations - the page's Host operations.
- * @param controller - the page store to refresh.
- * @param target - the provider's settings address and optional managed credential.
- * @returns the failure message, or undefined once the write and reload landed.
- */
-export async function removeProviderProfile(
-  operations: ModelsOperations,
-  controller: ModelsSettingsStore,
-  target: { settingsNs: string; settingsPath: readonly string[]; credentialRef?: string },
-): Promise<string | undefined> {
-  if (target.credentialRef !== undefined) {
-    const credential = await operations.removeCredential(target.credentialRef)
-    if (credential !== undefined) return credential
-  }
-  const written = await operations.writeSettings(
-    target.settingsNs,
-    [{ op: 'unset', path: [...target.settingsPath] }],
-    undefined,
-  )
-  if (written.kind !== 'written') return written.message
-  await controller.load()
-  return undefined
 }
 
 /**
@@ -233,39 +148,6 @@ function keyConfiguredOf(row: ProviderRow): boolean {
   return row.apiKeyEnv !== undefined
     ? row.credential?.configured === true
     : row.derivedCredential?.configured === true
-}
-
-function targetOf(row: ProviderRow): EditorTarget {
-  const managedRef = deriveKeyRef(row.entry.provider)
-  const credentialRef = row.apiKeyEnv === managedRef
-    && row.credential?.configured === true
-    && row.credential.writable
-    ? managedRef
-    : undefined
-  return {
-    provider: row.entry.provider,
-    displayName: row.entry.displayName,
-    settingsNs: row.entry.settingsNs,
-    settingsPath: row.entry.settingsPath,
-    ...credentialRef === undefined ? {} : { credentialRef },
-    // Only declared routes may expose route-owned fields.
-    ...row.entry.declared === true ? { declared: true } : {},
-    ...row.entry.defaultBaseURL === undefined ? {} : { defaultBaseURL: row.entry.defaultBaseURL },
-    ...row.entry.baseURLEnv === undefined ? {} : { baseURLEnv: row.entry.baseURLEnv },
-    ...row.entry.nativeAuth === undefined ? {} : { nativeAuth: row.entry.nativeAuth },
-  }
-}
-
-/** Stable visible and accessible identity for one provider target. */
-export function providerTargetLabel(target: ProviderIdentity): string {
-  return target.provider === target.displayName
-    ? target.provider
-    : `${target.displayName} (${target.provider})`
-}
-
-/** Replace the one provider placeholder in localized destructive-action copy. */
-export function providerCopy(template: string, target: ProviderIdentity): string {
-  return template.replace('{provider}', () => providerTargetLabel(target))
 }
 
 /**
@@ -302,8 +184,6 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   /** Base of the add card's tab and panel ids. */
   const addId = useId()
   const [deleteTarget, setDeleteTarget] = useState<EditorTarget | undefined>(undefined)
-  const [deleting, setDeleting] = useState(false)
-  const [deleteFailure, setDeleteFailure] = useState<string | undefined>(undefined)
   const [savedTarget, setSavedTarget] = useState<ProviderIdentity | undefined>(undefined)
   const [dismissedSetup, setDismissedSetup] = useState<ReadonlySet<string>>(() => new Set())
 
@@ -355,27 +235,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     if (changed) announceSaved(target)
   }
 
-  const closeDelete = useCallback((): void => {
-    if (deleting) return
-    setDeleteTarget(undefined)
-    setDeleteFailure(undefined)
-  }, [deleting])
-
-  const confirmDelete = useCallback((): void => {
-    /* v8 ignore next -- the action only renders with a target and is disabled while a deletion is pending */
-    if (deleteTarget === undefined || deleting) return
-    setDeleting(true)
-    setDeleteFailure(undefined)
-    void removeProviderProfile(operations, controller, deleteTarget)
-      .then((failure) => {
-        if (failure !== undefined) {
-          setDeleteFailure(failure)
-          return
-        }
-        setDeleteTarget(undefined)
-      })
-      .finally(() => { setDeleting(false) })
-  }, [controller, deleteTarget, deleting, operations])
+  const closeDelete = useCallback((): void => { setDeleteTarget(undefined) }, [])
 
   // The saved provider as the directory currently names it. The route id is
   // what the apply cannot change, so it is what the notice is keyed by; a row
@@ -592,7 +452,6 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                         onClick={() => {
                           if (controller.store.getSnapshot().status !== 'ready') return
                           setSavedTarget(undefined)
-                          setDeleteFailure(undefined)
                           setDeleteTarget(target)
                         }}
                       >
@@ -612,12 +471,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                 ? renderProviderEditor({
                   target,
                   row,
-                  // A provider row that the profile patch does not override runs with what its own layer
-                  // gives it, so that is what a cleared field returns to; it differs from the composed base
-                  // when a layer after the profile adds the row or sets its config.
-                  namespace: row.adapterNs !== namespace.ns && emptyLayer(namespace.user)
-                    ? { ...namespace, base: namespace.value }
-                    : namespace,
+                  namespace,
                   schema,
                   operations,
                   t,
@@ -766,40 +620,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
       </div>
       {signIn === undefined ? null : <SignInSection controller={signIn} t={t} />}
       {renderSlot('settings.models.footer', {})}
-      <Modal
-        open={deleteTarget !== undefined}
-        onClose={closeDelete}
-        title={deleteTarget === undefined ? '' : providerCopy(t('deleteTitle'), deleteTarget)}
-        closeLabel={t('close')}
-        description={deleteTarget === undefined
-          ? ''
-          : providerCopy(
-            deleteTarget.credentialRef === undefined
-              ? t('deleteDescription')
-              : t('deleteDescriptionWithCredential'),
-            deleteTarget,
-          )}
-        className={styles['deleteDialog'] as string}
-        footer={(
-          <>
-            <Button variant="outline" data-modal-autofocus disabled={deleting} onClick={closeDelete}>
-              {t('cancel')}
-            </Button>
-            <Button
-              variant="outline"
-              className={styles['deleteConfirm']}
-              disabled={deleting}
-              onClick={confirmDelete}
-            >
-              {deleteTarget === undefined
-                ? ''
-                : providerCopy(deleting ? t('deleting') : t('deleteConfirm'), deleteTarget)}
-            </Button>
-          </>
-        )}
-      >
-        {deleteFailure === undefined ? null : <p className={styles['error']}>{deleteFailure}</p>}
-      </Modal>
+      <DeleteProviderDialog target={deleteTarget} operations={operations} controller={controller} t={t} onClose={closeDelete} />
     </div>
   )
 }

@@ -213,6 +213,8 @@ export interface RetryPolicyEditorProps {
   failure: RetryPolicyFailure | undefined
   /** Id of the element showing the failure message. */
   failureId: string
+  /** Whether a heading above names the policy, which keeps the label for assistive technology only. */
+  headed?: boolean
   /** Section copy. */
   t: (key: ModelsKey) => string
   /** Disable edits. */
@@ -422,10 +424,11 @@ export function RetryPolicyEditor(props: RetryPolicyEditorProps): ReactNode {
     return null
   })
   const labelId = `${props.failureId}-label`
+  const headed = props.headed === true
   const hint = mode === undefined ? undefined : MODE_HINTS.get(mode)
   return (
     <div className={styles['field']} role="group" aria-labelledby={labelId}>
-      <span id={labelId} className={styles['fieldLabel']}>{t('retryPolicy')}</span>
+      <span id={labelId} hidden={headed} className={headed ? undefined : styles['fieldLabel']}>{t('retryPolicy')}</span>
       <select
         className={`${styles['input']} ${styles['selectInput']}`}
         value={mode ?? ''}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-/** The segmented control is a tablist whose selection the owner holds. */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+/** The segmented control is a tablist or a radio group whose selection the owner holds. */
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
@@ -176,5 +176,25 @@ describe('SegmentedControl', () => {
     )
     fireEvent.click(tab('Custom'))
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('becomes a radio group that controls no panel, with a note after a segment label', () => {
+    const onChange = vi.fn<(next: Mode) => void>()
+    const props = {
+      id: 'lifetime', label: 'Lifetime', kind: 'radio' as const, onChange,
+      options: [{ value: 'catalog' as const, label: '5 minutes', note: 'Default' }, OPTIONS[1]!],
+    }
+    const { rerender } = render(<SegmentedControl {...props} value="catalog" />)
+    const group = screen.getByRole('radiogroup', { name: 'Lifetime' })
+    const standard = within(group).getByRole('radio', { name: '5 minutesDefault' })
+    expect(standard.getAttribute('aria-checked')).toBe('true')
+    expect(standard.getAttribute('aria-controls')).toBeNull()
+    standard.focus()
+    fireEvent.keyDown(standard, { key: 'ArrowDown' })
+    expect(onChange).toHaveBeenLastCalledWith('custom')
+    rerender(<SegmentedControl {...props} value="custom" />)
+    expect(document.activeElement).toBe(within(group).getByRole('radio', { name: 'Custom' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })
+    expect(onChange).toHaveBeenLastCalledWith('catalog')
   })
 })

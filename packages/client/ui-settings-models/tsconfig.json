@@ -33,6 +33,12 @@
       "path": "../ui-renderer"
     },
     {
+      "path": "../ui-layout"
+    },
+    {
+      "path": "../ui-sidebar"
+    },
+    {
       "path": "../ui-settings/tsconfig.client.json"
     },
     {
@@ -40,6 +46,9 @@
     },
     {
       "path": "../../api/remotes/tsconfig.client.json"
+    },
+    {
+      "path": "../../api/remote-access/tsconfig.client.json"
     },
     {
       "path": "../product-analytics/tsconfig.client.json"

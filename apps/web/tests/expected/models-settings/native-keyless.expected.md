@@ -11,15 +11,15 @@
   - button "打开配置文件"
   - button "关闭"
   - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
+  - paragraph: 填入各供应商的 API 密钥即可使用其模型。
   - list
   - tablist "添加方式":
-    - tab "第三方模型提供商" [selected]
+    - tab "第三方模型供应商" [selected]
     - tab "自定义模型 API"
-  - paragraph: 从内置目录中选择 OpenAI、Anthropic、Kimi 等提供商，填入其 API 密钥即可使用。
-  - tabpanel "第三方模型提供商":
-    - text: 提供商
-    - combobox "提供商":
+  - paragraph: 从内置目录中选择 OpenAI、Anthropic、Kimi 等供应商，填入其 API 密钥即可使用。
+  - tabpanel "第三方模型供应商":
+    - text: 供应商
+    - combobox "供应商":
       - option "amazon-bedrock"
       - option "ant-ling"
       - option "anthropic"
@@ -62,6 +62,10 @@
       - option "xiaomi-token-plan-sgp"
       - option "zai"
       - option "zai-coding-cn"
+    - group "提示词缓存":
+      - text: 提示词缓存
+      - list:
+        - listitem: 11 个模型 自动
     - region "模型":
       - button "模型" [expanded]
       - button "获取可用模型"
@@ -73,8 +77,11 @@
     - button "保存"
   - region "登录":
     - heading "登录" [level=3]
-    - paragraph: 以下提供方通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。
+    - paragraph: 以下供应商通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。
     - list:
+      - listitem:
+        - text: DeepSeek deepseek-account-platform/default
+        - button "DeepSeek"
       - listitem:
         - text: Anthropic llm-pi-ai/anthropic
         - button "Anthropic (Claude Pro/Max)"
@@ -110,6 +117,3 @@
         - text: Z.AI llm-pi-ai/zai
         - button "Sign in with Z.AI (GLM Coding Plan)"
         - button "Z.AI API key"
-      - listitem:
-        - text: DeepSeek deepseek-account-platform/default
-        - button "DeepSeek"
