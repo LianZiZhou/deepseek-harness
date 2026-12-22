@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, type ReactNode } from 'react'
 import {
-  ActionMenu, IconContextInjectionOutlineRegular, PageBlank, PageCreateButton, PageHeading, PageRow, PageRows,
+  ActionMenu, IconPersonalizationOutlineRegular, PageBlank, PageCreateButton, PageHeading, PageRow, PageRows,
   PageRowsSkeleton, Switch, Tag, useRowOrder, type MenuEntry, type RowOrder,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PromptPresetRow, PromptTemplateSelector } from '@deepseek-ai/dsh-prompt-presets/types'
@@ -34,7 +34,7 @@ export function PresetList(props: PagePartProps): ReactNode {
       {loading || writable ? null : <p className={css.notice}>{t('readOnly')}</p>}
       {state.error === null ? null : <p className={css.error} role="alert">{t('error', { message: state.error })}</p>}
       {loading ? <PageRowsSkeleton label={t('loading')} /> : null}
-      {!loading && rows.length === 0 ? <PageBlank icon={<IconContextInjectionOutlineRegular size={24} />} title={t('rosterEmpty')} /> : null}
+      {!loading && rows.length === 0 ? <PageBlank icon={<IconPersonalizationOutlineRegular size={24} />} title={t('rosterEmpty')} /> : null}
       {rows.length === 0
         ? null
         : (

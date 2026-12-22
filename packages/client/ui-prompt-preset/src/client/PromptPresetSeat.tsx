@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import clsx from 'clsx'
 import {
-  IconChevronDownOutlineRegular, IconContextInjectionOutlineRegular, IconWarningOutlineRegular, Menu, Toast,
+  IconChevronDownOutlineRegular, IconPersonalizationOutlineRegular, IconWarningOutlineRegular, Menu, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -143,7 +143,7 @@ export function PromptPresetSeat({
             disabled={state.switching}
             onClick={() => { setOpen(value => !value) }}
           >
-            <IconContextInjectionOutlineRegular size={variant === 'header' ? 14 : 16} className={css.seatIcon} />
+            <IconPersonalizationOutlineRegular size={variant === 'header' ? 14 : 16} className={css.seatIcon} />
             <span className={css.seatLabel}>{label}</span>
             <IconChevronDownOutlineRegular size={variant === 'header' ? 12 : 14} className={css.chevron} />
           </button>

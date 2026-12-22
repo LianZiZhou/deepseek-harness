@@ -98,7 +98,12 @@
    button's accessible name still states the preset. */
 @media (max-width: 480px) {
   .heroAnchor {
-    min-width: 32px;
+    min-width: 28px;
+    margin-inline-start: 0;
+  }
+
+  .heroAnchor .seat {
+    padding: 0 6px;
   }
 
   .heroAnchor .seatLabel,
