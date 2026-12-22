@@ -1,5 +1,5 @@
 ---
-description: "Skill and MCP server switches with per-project overrides for users and maintainers who decide which capabilities a Session gets, or who build management views on the library."
+description: "Install, update, and switch Skills and MCP servers, globally or per project, for users who decide which capabilities a Session gets and maintainers who build management views on the library."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The capability library decides which Skills and MCP servers each Session can use. Every item has one library-wide switch, and every project can override it with on, off, or inherit. A project override lives privately in DSH home or in the project's committable `.dsh/capabilities.json`; the private one wins. A Session takes its set from the Workspace that contains its working directory when it first needs it, and keeps that set until a write applies a change immediately, which also tells its model. A project can also define its own MCP servers in `.dsh/mcp.json`; each one starts only after the user trusts its exact definition, and only while the project has an active Session. `ctx.capabilityLibrary` lists items with their origin, project state, and recent call counts for management views.
+The capability library manages the Skills and MCP servers your Sessions can use. Switch each one for all projects, or per project in a private layer or in the project's committable `.dsh/capabilities.json`. Install and update Skills from git repositories, folders, and the skills.sh catalog, and copy Skills and MCP servers of other agents on this computer. A Session keeps the set it starts with until you apply a change immediately. A project can define its own MCP servers in `.dsh/mcp.json`; each starts only after you trust its exact definition. `ctx.capabilityLibrary` lists every item with its origin and call counts.
 
 ## Table of Contents
 
@@ -47,6 +47,14 @@ Choose it when users switch Skills or MCP servers on and off globally or per pro
     skillUpdates:
       timeoutMs: 30000
       concurrency: 4
+      autoHours: 12
+    skillInstall:
+      defaultTarget: user-agents
+    discover:
+      enabled: true
+      remoteIcons: true
+    agentFolders:
+      enabled: true
 ```
 
 | Field | Default | Meaning |
@@ -60,7 +68,17 @@ Choose it when users switch Skills or MCP servers on and off globally or per pro
 | `skillDiscovery.dshHome` / `skillDiscovery.agentsHome` | `$DSH_HOME` or `~/.dsh` / `$DSH_AGENTS_HOME` or `~/.agents` | Homes whose `skills` directories are scanned |
 | `skillDiscovery.watch` | `true` | Watch the roots so a listing shows added and deleted Skills without a restart |
 | `skillUpdates.timeoutMs` | `30000` | Milliseconds each git command of a Skill update check or update may run, from 1000 to 600000; a command that runs longer is killed and its Skill reports `failed` |
-| `skillUpdates.concurrency` | `4` | Skills checked or updated at once, from 1 to 16 |
+| `skillUpdates.concurrency` | `4` | Skills and repositories checked or updated at once, from 1 to 16 |
+| `skillUpdates.autoHours` | `12` | Hours between unattended updates while the user has them switched on, from 1 to 720 |
+| `skillInstall.defaultTarget` | `user-agents` | Folder an installation writes to unless the user picks another: `user-agents` is `~/.agents/skills`, `user-dsh` is `~/.dsh/skills` |
+| `skillInstall.timeoutMs` | `120000` | Milliseconds each git command of an installation may run, the download included |
+| `skillInstall.maxBytes` / `skillInstall.maxFiles` / `skillInstall.maxSkills` | 64 MiB / `5000` / `1000` | Most bytes and files one Skill folder may hold, and most Skills one source lists |
+| `skillInstall.probeTtlMs` | `1800000` | Milliseconds a read source and its temporary files are kept after their last use |
+| `discover.enabled` | `true` | Answer catalog requests; `false` refuses them with `capability-library/discover-disabled`, and the Host contacts no catalog |
+| `discover.skillsUrl` / `discover.registryUrl` | `https://www.skills.sh` / `https://registry.modelcontextprotocol.io` | Origins of the Skill catalog and the MCP registry |
+| `discover.timeoutMs` / `discover.cacheMs` | `60000` / `21600000` | Milliseconds one catalog request may take, and how long the list of popular Skills is used before it is read again |
+| `discover.remoteIcons` | `true` | Let views load repository avatars and catalog icons from their public hosts |
+| `agentFolders.enabled` / `agentFolders.home` | `true` / the user's home | Look for Skills and MCP servers of other agents below this directory |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-capability-library) is the exhaustive source for every accepted field.
 
@@ -69,7 +87,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 
 In the Web and Desktop profiles each agent preset mounts its own [`skill-filesystem`](../../skill/skill-filesystem/README.md) and the Host row is disabled, so the Host Skill registry alone reports only runtime Skills. The library therefore mounts one more `skill-filesystem` provider, named `capability-library`, in a registry scope of its own and lists Skills from the registry's global layer merged with that scope. It scans the roots and ranks that the presets scan: `<projectRoot>/.dsh/skills` and `<projectRoot>/.agents/skills` of the listed Workspace, `customSkillDirs`, `~/.dsh/skills`, `~/.agents/skills`, and `bundledSkillDir`. No Agent's scope chain includes the library's scope, so Agent catalogs keep exactly the Skills their presets discover, and the skill tool still filters those catalogs by each Session's set. A Skill a preset adds from a root that `skillDiscovery` does not name appears only after its name is stored, with `present: false`.
 
-A discovered Skill is already available by name. `list` shows the winning source in `skill.origin`, the local `skill.directory` when known, and other same-name paths or providers in `skill.conflicts`. A management view can preview these fields and `scope` before enabling a selection. The library does not copy a discovered directory or create a second installation record. Manage [prompt presets](../../preset/prompt-presets/README.md) and [scenario kits](../../preset/scenario-kits/README.md) separately. Kits reference Skill names and MCP server names, not their files.
+A discovered Skill is already available by name. `list` shows the winning source in `skill.origin`, the local `skill.directory` when known, and other same-name paths or providers in `skill.conflicts`. A management view can preview these fields and `scope` before enabling a selection. The library uses a discovered directory in place; only [an installation](#installing-skills) copies one. Manage [prompt presets](../../preset/prompt-presets/README.md) and [scenario kits](../../preset/scenario-kits/README.md) separately. Kits reference Skill names and MCP server names, not their files.
 
 `setSkillSwitch` changes one layer for the selected names. Pass the displayed `workspaceId` and a `directories` map from each local Skill name to its previewed directory when changing switches, removing Skills, or checking and installing updates. The Host resolves the paths again. A missing, ambiguous, or replaced source cannot redirect a file operation. A global switch applies by name across projects; a private or shared switch affects only its project. The result counts writes to that layer, not changes to the effective switch.
 
@@ -107,12 +125,36 @@ A server in the [MCP manager](../../mcp/mcp-manager/README.md)'s `servers` dicti
 <a id="configured-mcp-servers"></a>
 ### Configured MCP servers
 
-`configuredMcp` reads the manager's `servers` dictionary through the settings service with secrets redacted, and reports each server's entry, its `enabled`, whether it comes from an inherited settings layer, and the settings revision. `saveMcpServer` validates a draft of the [MCP manager form model](../../mcp/mcp-manager/README.md#server-form-model) against the other configured and registered names, writes the entry under the reviewed revision, and stores new secret values in the credentials service; `removeMcpServer` deletes an entry the user's own settings define and releases the credentials only it referenced. An edit keeps the entry's `enabled`. A revision that moved rejects with `capability-library/mcp-conflict`, an invalid draft with `capability-library/invalid-mcp-server` and its problems, an inherited entry's removal or a refused settings or credentials write with `capability-library/mcp-refused`. Without a settings service or a manager entry id, `configuredMcp` answers `available: false` and the writes reject with `capability-library/mcp-settings-unavailable`.
+`configuredMcp` reads the manager's `servers` dictionary through the settings service with secrets redacted, and reports each server's entry, its `enabled`, whether it comes from an inherited settings layer, and the settings revision. `saveMcpServer` validates a draft of the [MCP manager form model](../../mcp/mcp-manager/README.md#server-form-model) against the other configured and registered names, writes the entry under the reviewed revision, and stores new secret values in the credentials service; `removeMcpServer` deletes an entry the user's own settings define and releases the credentials only it referenced; `removeMcpServers` does the same for several names and reports failures per name. An edit keeps the entry's `enabled`. A revision that moved rejects with `capability-library/mcp-conflict`, an invalid draft with `capability-library/invalid-mcp-server` and its problems, an inherited entry's removal or a refused settings or credentials write with `capability-library/mcp-refused`. Without a settings service or a manager entry id, `configuredMcp` answers `available: false` and the writes reject with `capability-library/mcp-settings-unavailable`.
+
+`readMcpConfig` reads the MCP servers a pasted text defines: JSON with or without comments and outer braces, in the forms Claude Code, VS Code, OpenCode, and Zed use, or Codex TOML. Each server comes with a form draft and the values the user still has to enter, such as `<YOUR_API_KEY>`. `importMcpConfig` saves the named servers. It stores values that look like secrets in the credentials service, replaces environment variables with their current values, and numbers a name that is taken.
+
+`mcpTools` lists the tools of a connected server, and `setMcpTools` switches single tools off for new Sessions while the server stays connected. `signInMcpServer` starts the browser sign-in of a server that uses OAuth and returns the page to open. `setItemIcon` stores a PNG, JPEG, WebP, or GIF image that views show for an item.
+
+<a id="installing-skills"></a>
+### Installing Skills
+
+`probeSkills` reads the Skills of an address so the user can choose: `owner/repo`, a page on GitHub, GitLab, Gitea, or skills.sh, any git URL, a folder on this computer, or a pasted `npx skills add` command. A repository is fetched at one commit into a temporary folder with the user's git configuration and credential helpers; nothing in it runs. An address that carries a password is refused. `checkProbe` reads the files of chosen Skills and points at lines worth reading first, such as a command that downloads and runs code, reads stored credentials, or hides text from the rendered page. The rules match text on this computer, so a Skill without findings is not certified safe.
+
+`installSkills` copies the chosen Skills into the user's or the project's Skill folder and records the repository, commit, and file digests. Links and Skills nested below another Skill are not copied. A folder that already holds the name is left alone unless `replace` moves it into the recycle folder. `createSkill` writes a new folder with a `SKILL.md`, and `skillDetail` returns the text, files, and findings of a listed Skill.
+
+<a id="catalogs"></a>
+### Catalogs
+
+`discoverSkills` lists the most installed Skills on skills.sh or searches the site; `skillSummaries` reads the description each Skill's page carries. The popular list and the descriptions are cached in DSH home, so they open while the site is unreachable. `discoverMcp` lists the featured and popular MCP servers that ship in [`data/`](data/) without a request, and a search also asks the official MCP registry. A server whose start command cannot be worked out is left out. The search text is all these requests send.
+
+### Skills and MCP servers of other agents
+
+`agentSkills` finds Skills in the user folders of other coding agents, such as `~/.claude/skills` or `~/.codex/skills`, and `agentMcp` reads their user-wide MCP configuration files. Both only read. Skills found this way install like those of a repository, and `importAgentMcp` copies servers into the configured ones under the same rules as a pasted text. A server-sent events server is listed as `unsupported`.
 
 <a id="skill-updates-from-git"></a>
 ### Skill updates from git
 
-`checkSkillUpdates` reports whether user-installed Skills cloned from git have an update. Only a Skill that `list` marks `removable` in `~/.dsh/skills` or `~/.agents/skills`, whose directory is the top level of its git checkout, qualifies; project, custom, bundled, and plugin Skills report `not-updatable`. For a checkout on a branch that tracks a remote branch and has no uncommitted changes, untracked files, or ignored files, the library runs `git ls-remote` against that remote, so a check contacts each qualifying Skill's git host with the user's git configuration and credential helpers; a checkout with local changes reports `local-changes` without contacting it. `update-available` means the remote branch names a commit that `HEAD` does not contain. `updateSkills` checks each named Skill again and fast-forwards only a clean checkout with an update available, with `git pull --ff-only`, so local changes and local commits are never overwritten or merged; a diverged checkout reports `failed`. Git runs without terminal or askpass prompts, under the `skillUpdates` deadline, and git's messages lose URL credentials before they are returned. The library checks only when a caller asks; it never checks on a schedule.
+`checkSkillUpdates` reports whether installed Skills have an update. Two kinds qualify: Skills copied from a repository by the library or by the `skills` command line tool, whose lock file `~/.agents/.skill-lock.json` is only read, and Skills that are git checkouts.
+
+A copied Skill is compared with the files its repository holds now. `update-available` means they differ, `edited` marks a copy changed since its installation, and `removed` means the repository no longer has the Skill. `updateSkills` replaces the copy and moves the previous folder into the recycle folder; it leaves an edited copy alone unless `replaceEdited` is set. The answer also names Skills that these repositories added since the library last read them.
+
+For a checkout, only a Skill that `list` marks `removable` in `~/.dsh/skills` or `~/.agents/skills`, whose directory is the top level of its git checkout, qualifies; project, custom, bundled, and plugin Skills report `not-updatable`. For a checkout on a branch that tracks a remote branch and has no uncommitted changes, untracked files, or ignored files, the library runs `git ls-remote` against that remote, so a check contacts each qualifying Skill's git host with the user's git configuration and credential helpers; a checkout with local changes reports `local-changes` without contacting it. `update-available` means the remote branch names a commit that `HEAD` does not contain. `updateSkills` checks each named Skill again and fast-forwards only a clean checkout with an update available, with `git pull --ff-only`, so local changes and local commits are never overwritten or merged; a diverged checkout reports `failed`. Git runs without terminal or askpass prompts, under the `skillUpdates` deadline, and git's messages lose URL credentials before they are returned. The library checks when a caller asks. After `setSkillAutoUpdate` switches unattended updates on, it also updates every `skillUpdates.autoHours` while the Host runs, without replacing an edited copy.
 
 ### What changes for a Session
 
@@ -145,7 +187,7 @@ A trusted server registers with the MCP manager under its name while the project
 
 | Method | Remote | Effect |
 |---|---|---|
-| `list({ workspaceId?, days? })` | yes | Every Skill the registry and the library's own discovery report for the project's directory, every MCP manager server, and every item only stored settings name, with origin, scope, `bundled`, `removable`, `present`, library-wide switch, overrides by layer, effective state, and call counts |
+| `list({ workspaceId?, days? })` | yes | Every Skill the registry and the library's own discovery report for the project's directory, every MCP manager server, and every item only stored settings name, with origin, scope, `bundled`, `removable`, `present`, library-wide switch, overrides by layer, effective state, call counts, and icon; also the install folders and whether unattended updates are on |
 | `setGlobalEnabled({ items, enabled, applyNow? })` | yes | Set the library-wide switch of several items; configured MCP servers through their manager entry |
 | `setProjectOverride({ workspaceId, items, value, layer, applyNow? })` | yes | Write `on`, `off`, or `inherit` for several items in the `private` or `shared` layer of one project |
 | `setSkillSwitch({ names, change, workspaceId?, directories?, applyNow? })` | yes | Set the global, private, or shared switch and report changed and skipped names with reasons |
@@ -153,11 +195,24 @@ A trusted server registers with the MCP manager under its name while the project
 | `listSkillTrash({ workspaceId? })` | yes | List recycled Skills in user roots and the selected project with their original directories and removal times |
 | `restoreSkills({ ids, workspaceId? })` | yes | Restore selected records without overwriting an existing directory or a same-name Skill |
 | `callCounts({ days? })` | yes | Calls per item over the last `days` UTC days, today included; default 7 |
+| `usage()` | yes | Calls per item in each of the last 24 hours and up to 30 days, and enabled configured servers known for 30 days without a call |
 | `configuredMcp()` | yes | Configured MCP servers with redacted entries, `enabled`, `inherited`, `removable`, and the settings revision |
 | `saveMcpServer({ draft, revision, mode })` | yes | Add or edit one configured server from a form draft, storing its secrets in the credentials service |
-| `removeMcpServer({ name, revision })` | yes | Delete one configured server the user's settings define and release its credentials |
-| `checkSkillUpdates({ names?, workspaceId?, directories? })` | yes | The [update state](#skill-updates-from-git) of each named or every user-installed Skill cloned from git |
-| `updateSkills({ names, workspaceId?, directories? })` | yes | Fast-forward clean checkouts with an update available; returns updated names and the others with their state |
+| `removeMcpServer({ name, revision })`, `removeMcpServers({ names, revision })` | yes | Delete configured servers the user's settings define and release their credentials |
+| `readMcpConfig({ text })`, `importMcpConfig({ text, names, revision })` | yes | Read the servers a pasted text defines; add the named ones |
+| `agentMcp()`, `importAgentMcp({ servers, revision })` | yes | List and copy MCP servers of other agents on this computer |
+| `mcpTools({ server })`, `setMcpTools({ server, tools, enabled })` | yes | List one server's tools; switch single tools for new Sessions |
+| `signInMcpServer({ name })` | yes | Start a server's browser sign-in and return its page |
+| `setItemIcon({ kind, name, image })` | yes | Set the image of an item, or restore the default with `null` |
+| `probeSkills({ address, workspaceId? })`, `checkProbe({ id, paths })` | yes | [Read the Skills of a source](#installing-skills); check the files of chosen ones |
+| `installSkills({ id, paths, target, workspaceId?, replace? })` | yes | Copy Skills of a read source into a Skill folder; report failures per name |
+| `createSkill({ name, description, instructions, target, workspaceId? })` | yes | Write a new Skill folder |
+| `skillDetail({ name, workspaceId?, directories? })` | yes | The text, files, and findings of one listed Skill |
+| `agentSkills()` | yes | Skills of other agents on this computer, as a source `installSkills` accepts |
+| `discoverSkills({ query })`, `skillSummaries({ ids })`, `discoverMcp({ query })` | yes | Search the [catalogs](#catalogs); an empty query lists popular entries |
+| `checkSkillUpdates({ names?, workspaceId?, directories? })` | yes | The [update state](#skill-updates-from-git) of each named or every installed Skill, and Skills their repositories added |
+| `updateSkills({ names, workspaceId?, directories?, replaceEdited? })` | yes | Update copies and clean checkouts with an update available; returns updated names and the others with their state |
+| `setSkillAutoUpdate({ enabled })` | yes | Switch unattended updates; switching them on starts one |
 | `projectMcp({ workspaceId })` | yes | The project's `.dsh/mcp.json` servers with definition, digest, trust, running state, and conflict, and the `.mcp.json` names an import can add |
 | `trustProjectMcp({ workspaceId, servers })` | yes | Trust each named server at the digest the user reviewed, then start those the project's Sessions can use |
 | `revokeProjectMcp({ workspaceId, names })` | yes | Withdraw trust and stop the servers |
@@ -166,11 +221,11 @@ A trusted server registers with the MCP manager under its name while the project
 | `registerSessionLayer(provider)` | no | Add a Session layer provider; returns its disposer |
 | `refreshSession(session, notify)` | no | Recompute one Session's fixed set and notify its model about the named items that changed |
 
-Origins group items by where they come from: a Skill directory reports its enclosing `node_modules` package, else its enclosing repository and `origin` remote URL, else the directory; an MCP server reports the npm package an `npx`, `pnpx`, `bunx`, `pnpm dlx`, or `npm exec` launcher runs, else its executable, or the origin of its endpoint URL. Invalid names reject with `capability-library/invalid-name`, unknown Workspaces with `capability-library/unknown-workspace`, and a day count outside 1 to `usageRetentionDays` with `capability-library/invalid-days`, all before any write.
+Origins group items by where they come from: a copied Skill reports the repository it was installed from; another Skill directory reports its enclosing `node_modules` package, else its enclosing repository and `origin` remote URL, else the directory; an MCP server reports the npm package an `npx`, `pnpx`, `bunx`, `pnpm dlx`, or `npm exec` launcher runs, else its executable, or the origin of its endpoint URL. Invalid names reject with `capability-library/invalid-name`, unknown Workspaces with `capability-library/unknown-workspace`, and a day count outside 1 to `usageRetentionDays` with `capability-library/invalid-days`, all before any write.
 
 ### Call counts
 
-A call is one execution of a `skill` tool that names a Skill, or of a tool in a known MCP server's namespace; the longest matching `serverName` owns a tool. Counts are kept per UTC day in DSH home and are never sent anywhere.
+A call is one execution of a `skill` tool that names a Skill, or of a tool in a known MCP server's namespace; the longest matching `serverName` owns a tool. Counts are kept per UTC day, and per hour for the last day, in DSH home and are never sent anywhere.
 
 -----
 
@@ -191,6 +246,16 @@ A call is one execution of a `skill` tool that names a Skill, or of a tool in a 
 | [`src/sources.ts`](src/sources.ts) | Origin derivation for Skill directories and MCP entries |
 | [`src/project-mcp.ts`](src/project-mcp.ts) | `.dsh/mcp.json` reading, definition digests, `.mcp.json` conversion, and manager entries of project servers |
 | [`src/configured-mcp.ts`](src/configured-mcp.ts) | Reads, saves, and removes the MCP manager's configured servers through the settings and credentials services |
+| [`src/mcp-endpoint.ts`](src/mcp-endpoint.ts) | Compares what MCP entries run or reach and masks secrets in the displayed line |
+| [`src/agent-mcp.ts`](src/agent-mcp.ts) | Reads MCP servers from other agents' files and pasted text |
+| [`src/agent-skills.ts`](src/agent-skills.ts) | Finds Skills in the user folders of other agents |
+| [`src/mcp-catalog.ts`](src/mcp-catalog.ts), [`src/mcp-launch.ts`](src/mcp-launch.ts) | Shipped and registry MCP servers, and the command that starts each package |
+| [`src/skill-catalog.ts`](src/skill-catalog.ts) | The skills.sh lists, search, and descriptions with their cache |
+| [`src/skill-address.ts`](src/skill-address.ts), [`src/skill-repository.ts`](src/skill-repository.ts) | Parses an address; fetches one commit and finds its Skills |
+| [`src/skill-installer.ts`](src/skill-installer.ts) | Probes, installation records, and updates of copied Skills |
+| [`src/skill-files.ts`](src/skill-files.ts), [`src/skill-check.ts`](src/skill-check.ts) | Lists and digests a Skill's files; finds lines worth reading |
+| [`src/skill-lock.ts`](src/skill-lock.ts) | Reads the lock file of the `skills` command line tool |
+| [`src/usage.ts`](src/usage.ts) | Hour and day series of call counts |
 | [`src/skill-updates.ts`](src/skill-updates.ts) | Git update checks and fast-forward updates of Skill checkouts |
 | [`src/skill-management.ts`](src/skill-management.ts) | Resolves the selected Skill source and checks that its directory contains no other Skills |
 | [`src/skill-trash.ts`](src/skill-trash.ts) | Moves independent Skill directories and restores them by record id |
@@ -289,7 +354,9 @@ A server that starts or stops mid-Session changes the tool list or appends a too
 - **Project MCP files are reread, not watched** — an edit to `.dsh/mcp.json` takes effect at the next Agent creation, trust write, or override write of the project.
 - **One running server per name** — two projects that both define a server with one name cannot run it at once; the second lists `conflict: 'project'` until the first stops.
 - **Trust is per Workspace** — another Workspace over the same repository asks again.
-- **Skill update checks are on demand** — nothing checks for updates on a schedule, and a Skill that is a subdirectory of a larger checkout, such as one of several Skills in one repository, reports `not-checkout` and is updated with git directly.
+- **Skills inside a larger checkout are not updated** — a Skill that is a subdirectory of a checkout the user cloned reports `not-checkout`; update it with git, or install it from its repository.
+- **The Skill catalog has no published list interface** — the popular list is read from the skills.sh page, so a change of that page leaves the cached list, or none, until the reader is adapted; search uses the site's interface.
+- **Single tools are switched per server for all projects** — a project override applies to the whole server.
 - **Origins are local** — a Skill on another execution host reports its provider instead of a repository or package.
 
 <a id="dev-note"></a>

@@ -6,6 +6,11 @@
 
 import { readFile, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
+import { installKey } from './install-key.ts'
+import { repositoryName } from './skill-address.ts'
+import type { LockedSkill } from './skill-lock.ts'
+import type { StoredSkillInstall } from './spec.ts'
 import type { CapabilitySource } from './types.ts'
 
 /** Launchers whose first non-option argument names the npm package they run. */
@@ -71,6 +76,57 @@ export async function skillDirectorySource(directory: string): Promise<Capabilit
     const parent = dirname(current)
     if (parent === current) return { kind: 'directory', path: directory }
     current = parent
+  }
+}
+
+/** Records of where copied Skills came from. */
+export interface SkillOrigins {
+  /** The library's own installations by {@link installKey}. */
+  readonly installs: Pick<KvTable<string, StoredSkillInstall>, 'get'>
+  /** What the `skills` command line tool recorded, by Skill name. */
+  readonly locked: ReadonlyMap<string, LockedSkill>
+  /** The only Skill root that tool installs into. */
+  readonly lockedRoot: string
+}
+
+/**
+ * The origin of a Skill directory, for one that was copied from a repository too: a library installation, then the
+ * `skills` tool's record, then what {@link skillDirectorySource} finds around the directory.
+ * @param directory - absolute Skill directory.
+ * @param origins - the records.
+ * @returns the origin, and when the Skill was installed or its directory was created.
+ */
+export async function tracedSkillSource(
+  directory: string, origins: SkillOrigins,
+): Promise<{ readonly source: CapabilitySource; readonly installedAt?: number }> {
+  const record = origins.installs.get(installKey(directory))
+  if (record?.origin.kind === 'git') {
+    return { source: copied(directory, record.origin.url, 'library'), installedAt: record.installedAt }
+  }
+  const locked = dirname(directory) === origins.lockedRoot ? origins.locked.get(basename(directory)) : undefined
+  const at = record?.installedAt ?? locked?.installedAt ?? await createdAt(directory)
+  const installed = at === undefined ? {} : { installedAt: at }
+  if (locked !== undefined) {
+    return { source: locked.kind === 'site' ? { kind: 'url', url: locked.url } : copied(directory, locked.url, 'skills-cli'), ...installed }
+  }
+  const source = await skillDirectorySource(directory)
+  const repository = source.kind === 'git' && source.url !== undefined ? repositoryName(source.url) : undefined
+  return { source: source.kind === 'git' && repository !== undefined ? { ...source, repository } : source, ...installed }
+}
+
+function copied(root: string, url: string, installedBy: 'library' | 'skills-cli'): CapabilitySource {
+  const repository = repositoryName(url)
+  return { kind: 'git', root, url, installedBy, ...repository === undefined ? {} : { repository } }
+}
+
+async function createdAt(directory: string): Promise<number | undefined> {
+  try {
+    const { birthtimeMs, mtimeMs } = await stat(directory)
+    // A file system without creation times reports zero.
+    return Math.round(birthtimeMs > 0 ? birthtimeMs : mtimeMs)
+  } catch (_missing) {
+    // The directory went away after discovery listed it.
+    return undefined
   }
 }
 

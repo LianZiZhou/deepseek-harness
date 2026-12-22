@@ -1,19 +1,11 @@
 /**
- * Update checks and fast-forward updates of Skill directories that are git checkouts. Every command runs `git` with
- * prompts disabled, the parent environment scrubbed of credentials, and a deadline; only `ls-remote` and `pull`
+ * Update checks and fast-forward updates of Skill directories that are git checkouts; only `ls-remote` and `pull`
  * contact the remote.
  * @module @deepseek-ai/dsh-capability-library/src/skill-updates
  */
 
-import { execa } from 'execa'
-import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+import { git, GitCommandError, gitFailure, type GitResult, type SkillGitOptions } from './git-command.ts'
 import type { CapabilitySkillUpdateState } from './types.ts'
-
-/** Deadline and cancellation of each git command. */
-export interface SkillGitOptions {
-  readonly timeoutMs: number
-  readonly signal: AbortSignal
-}
 
 /** The branch a checkout's `HEAD` tracks. */
 interface Upstream {
@@ -21,39 +13,8 @@ interface Upstream {
   readonly ref: string
 }
 
-/** A settled git command; a nonzero exit is a result. */
-interface GitResult {
-  readonly exitCode: number | undefined
-  readonly stdout: string
-  readonly stderr: string
-}
-
-/** A git command that timed out, was cancelled, or could not start. */
-class GitCommandError extends Error {}
-
-/** Userinfo in a URL, which git may print in its messages. */
-const URL_USERINFO = /(\/\/)[^/@\s]+@/g
-
-async function git(directory: string, args: readonly string[], options: SkillGitOptions): Promise<GitResult> {
-  const result = await execa('git', ['-c', 'core.askPass=', ...args], {
-    cwd: directory,
-    env: {
-      // The credential scrub removes ambient GIT_CONFIG_KEY_n entries, so their count is reset with them.
-      ...scrubbedParentEnv(), GIT_CONFIG_COUNT: '0', LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASKPASS: '',
-      SSH_ASKPASS: '', SSH_ASKPASS_REQUIRE: 'never',
-    },
-    extendEnv: false, stdin: 'ignore', reject: false,
-    timeout: options.timeoutMs, cancelSignal: options.signal, killDescendants: true, killSignal: 'SIGKILL',
-  })
-  if (result.timedOut) throw new GitCommandError(`git ${args[0] ?? ''} timed out after ${options.timeoutMs}ms`)
-  if (result.isCanceled) throw new GitCommandError(`git ${args[0] ?? ''} was cancelled`)
-  if (result.exitCode === undefined) throw new GitCommandError(`git ${args[0] ?? ''} could not start: ${result.shortMessage}`)
-  return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }
-}
-
 function failure(what: string, result: GitResult): CapabilitySkillUpdateState {
-  const detail = result.stderr.trim().split('\n').at(-1)?.replace(URL_USERINFO, '$1') ?? ''
-  return { state: 'failed', message: `git ${what} exited with code ${String(result.exitCode)}${detail === '' ? '' : `: ${detail}`}` }
+  return { state: 'failed', message: gitFailure(what, result) }
 }
 
 /** The checkout's local state, or the update state that ends the check before the remote is contacted. */

@@ -576,8 +576,14 @@ export interface Config {
   projectMcpTrustPrompt: boolean
   /** The library's own Skill discovery for listings. */
   skillDiscovery: SkillDiscoveryConfig
-  /** Update checks and updates of user-installed Skills cloned from git. */
+  /** Update checks and updates of user-installed Skills. */
   skillUpdates: SkillUpdatesConfig
+  /** Installing Skills from repositories and folders. */
+  skillInstall: SkillInstallConfig
+  /** The public catalogs the discover page lists. */
+  discover: DiscoverConfig
+  /** Skills and MCP servers of other agents on this computer. */
+  agentFolders: AgentFoldersConfig
 }
 
 /**
@@ -603,8 +609,50 @@ export interface SkillDiscoveryConfig {
 export interface SkillUpdatesConfig {
   /** Milliseconds each git command may run before it is killed and the Skill reports `failed`. */
   timeoutMs: number
-  /** Skills checked or updated at once. */
+  /** Skills and repositories checked or updated at once. */
   concurrency: number
+  /** Hours between unattended updates while the user has them switched on. */
+  autoHours: number
+}
+
+/** Limits of installing Skills from repositories and folders. */
+export interface SkillInstallConfig {
+  /** Milliseconds each git command of an installation may run, the download of a repository included. */
+  timeoutMs: number
+  /** Most bytes one Skill folder may hold. */
+  maxBytes: number
+  /** Most files one Skill folder may hold. */
+  maxFiles: number
+  /** Most Skills one source lists. */
+  maxSkills: number
+  /** Milliseconds a read source and its temporary files are kept after their last use. */
+  probeTtlMs: number
+  /** Folder an installation writes to unless the user picks another. */
+  defaultTarget: 'user-agents' | 'user-dsh'
+}
+
+/** The public catalogs of Skills and MCP servers. */
+export interface DiscoverConfig {
+  /** Ask the catalogs at all; without it, only an installation from an address the user gives contacts a host. */
+  enabled: boolean
+  /** Origin of the Skill catalog. */
+  skillsUrl: string
+  /** Origin of the MCP registry. */
+  registryUrl: string
+  /** Milliseconds one catalog request may take. */
+  timeoutMs: number
+  /** Milliseconds the list of popular Skills is used before the catalog is asked again. */
+  cacheMs: number
+  /** Let views load repository avatars and catalog icons from their public hosts. */
+  remoteIcons: boolean
+}
+
+/** Folders and files of other coding agents on this computer, which the library only reads. */
+export interface AgentFoldersConfig {
+  /** Look for Skills and MCP servers of other agents. */
+  enabled: boolean
+  /** Home directory the agents' folders are below; defaults to the user's. */
+  home?: string
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-capability-library -->

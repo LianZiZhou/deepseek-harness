@@ -5,7 +5,9 @@
  * @module @deepseek-ai/dsh-capability-library
  */
 
-import { sep } from 'node:path'
+import { readFile, realpath } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { basename, dirname, join, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -13,6 +15,7 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
+import { dshCachePath, resolveAgentsHome } from '@deepseek-ai/dsh-home-paths'
 import { isSkillName } from '@deepseek-ai/dsh-skill'
 import * as skillFilesystem from '@deepseek-ai/dsh-skill-filesystem'
 import { SERVER_NAME_PATTERN } from '@deepseek-ai/dsh-mcp-client'
@@ -20,6 +23,21 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import type { Domain, KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { realpathNormalize, type Workspace, type WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
+import {
+  agentMcpDraft, agentMcpView, findAgentMcp, freeServerName, McpConfigTextError, neededMcpValues, pastedMcpDraft, readMcpConfigText,
+  type FoundMcpServer,
+} from './agent-mcp.ts'
+import { findAgentSkills } from './agent-skills.ts'
+import type { SkillGitOptions } from './git-command.ts'
+import { installKey } from './install-key.ts'
+import { mapLimited } from './map-limited.ts'
+import { catalogServerKey, McpCatalog } from './mcp-catalog.ts'
+import { endpointLine, serverKey, type McpEndpoint } from './mcp-endpoint.ts'
+import { SkillCatalog } from './skill-catalog.ts'
+import { checkSkillFiles } from './skill-check.ts'
+import { listSkillFiles, readSkillText, SkillFolderLimitError } from './skill-files.ts'
+import { SkillInstaller, type SkillCopy } from './skill-installer.ts'
+import { readSkillLock } from './skill-lock.ts'
 import { capabilityLibraryDomainSpec, type StoredGlobalState, type StoredOverrides, type StoredProjectMcpTrust, type StoredUsageDay } from './spec.ts'
 import { findProjectRoot, readSharedLayer, sharedLayerPath, writeSharedLayer } from './shared-layer.ts'
 import {
@@ -28,14 +46,18 @@ import {
 } from './project-mcp.ts'
 import { trustDisplayReason } from './locales.ts'
 import { listConfiguredMcp, removeConfiguredMcp, saveConfiguredMcp } from './configured-mcp.ts'
-import { mcpSource, skillDirectorySource } from './sources.ts'
+import { mcpSource, skillDirectorySource, tracedSkillSource, type SkillOrigins } from './sources.ts'
 import { managedSkills, matchesSelection, skillRoots, standaloneSkill } from './skill-management.ts'
 import { listRecycledSkills, recycleSkill, restoreSkill } from './skill-trash.ts'
-import { checkSkillCheckout, updateSkillCheckout, type SkillGitOptions } from './skill-updates.ts'
+import { checkSkillCheckout, updateSkillCheckout } from './skill-updates.ts'
+import { DAY_MS, dayKey, HOUR_MS, hourKey, USAGE_HOURS, usageSeries } from './usage.ts'
 import type {
+  AgentMcpImportRequest,
+  AgentMcpValue,
   CapabilityCallCount,
   CapabilityCallCountRequest,
   CapabilityGlobalRequest,
+  CapabilityIconRequest,
   CapabilityItemView,
   CapabilityKind,
   CapabilityListRequest,
@@ -60,10 +82,22 @@ import type {
   CapabilityUpdateFailure,
   CapabilityUpdateSkillsRequest,
   CapabilityUpdateSkillsValue,
+  CapabilityUsageValue,
   ConfiguredMcpList,
   ConfiguredMcpRemoveRequest,
   ConfiguredMcpSaveRequest,
   EffectiveCapabilities,
+  McpBatchRemoveRequest,
+  McpBatchValue,
+  McpConfigImportRequest,
+  McpConfigReadRequest,
+  McpConfigServer,
+  McpConfigValue,
+  McpCatalogRequest,
+  McpCatalogValue,
+  McpSignInValue,
+  McpToolSwitchRequest,
+  McpToolView,
   ProjectMcpImportRequest,
   ProjectMcpImportValue,
   ProjectMcpListValue,
@@ -72,6 +106,22 @@ import type {
   ProjectMcpServerDefinition,
   ProjectMcpServerView,
   ProjectMcpTrustRequest,
+  SkillAgentFoldersValue,
+  SkillAutoUpdateRequest,
+  SkillCatalogRequest,
+  SkillCatalogSummaries,
+  SkillCatalogValue,
+  SkillCreateRequest,
+  SkillDetailRequest,
+  SkillDetailValue,
+  SkillInstallFolder,
+  SkillInstallRequest,
+  SkillInstallTarget,
+  SkillInstallValue,
+  SkillProbeCheckRequest,
+  SkillProbeCheckValue,
+  SkillProbeRequest,
+  SkillProbeValue,
 } from './types.ts'
 // Side-effect type imports: declare the optional services this library reads through `ctx.get`.
 import type {} from '@deepseek-ai/dsh-mcp-manager'
@@ -89,7 +139,15 @@ export const PROJECT_MCP_TRUST_TOOL = 'project-mcp-trust'
 
 /** Days of call counts a listing or count request sums when it names none. */
 const DEFAULT_COUNT_DAYS = 7
-const DAY_MS = 86_400_000
+/** Most day buckets a usage listing reports, which is also how long a server goes without a call to count as unused. */
+const USAGE_DAYS = 30
+/** How often the service looks whether an unattended update is due. */
+const UPKEEP_TICK_MS = 600_000
+/** Largest stored icon; views show it at 32 pixels. */
+const MAX_ICON_BYTES = 96 * 1024
+const ICON_URL = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/
+/** Install folders in the order a picker lists them. */
+const INSTALL_TARGETS: readonly SkillInstallTarget[] = ['user-agents', 'user-dsh', 'project-dsh', 'project-agents']
 /** Skill registry sources of user-installed Skills, the only ones an update may change. */
 const USER_SKILL_SOURCES: ReadonlySet<string> = new Set(['user-dsh', 'user-agents'])
 
@@ -119,8 +177,50 @@ export interface SkillDiscoveryConfig {
 export interface SkillUpdatesConfig {
   /** Milliseconds each git command may run before it is killed and the Skill reports `failed`. */
   timeoutMs: number
-  /** Skills checked or updated at once. */
+  /** Skills and repositories checked or updated at once. */
   concurrency: number
+  /** Hours between unattended updates while the user has them switched on. */
+  autoHours: number
+}
+
+/** Limits of installing Skills from repositories and folders. */
+export interface SkillInstallConfig {
+  /** Milliseconds each git command of an installation may run, the download of a repository included. */
+  timeoutMs: number
+  /** Most bytes one Skill folder may hold. */
+  maxBytes: number
+  /** Most files one Skill folder may hold. */
+  maxFiles: number
+  /** Most Skills one source lists. */
+  maxSkills: number
+  /** Milliseconds a read source and its temporary files are kept after their last use. */
+  probeTtlMs: number
+  /** Folder an installation writes to unless the user picks another. */
+  defaultTarget: 'user-agents' | 'user-dsh'
+}
+
+/** The public catalogs of Skills and MCP servers. */
+export interface DiscoverConfig {
+  /** Ask the catalogs at all; without it, only an installation from an address the user gives contacts a host. */
+  enabled: boolean
+  /** Origin of the Skill catalog. */
+  skillsUrl: string
+  /** Origin of the MCP registry. */
+  registryUrl: string
+  /** Milliseconds one catalog request may take. */
+  timeoutMs: number
+  /** Milliseconds the list of popular Skills is used before the catalog is asked again. */
+  cacheMs: number
+  /** Let views load repository avatars and catalog icons from their public hosts. */
+  remoteIcons: boolean
+}
+
+/** Folders and files of other coding agents on this computer, which the library only reads. */
+export interface AgentFoldersConfig {
+  /** Look for Skills and MCP servers of other agents. */
+  enabled: boolean
+  /** Home directory the agents' folders are below; defaults to the user's. */
+  home?: string
 }
 
 /** Capability library configuration. */
@@ -136,8 +236,14 @@ export interface Config {
   projectMcpTrustPrompt: boolean
   /** The library's own Skill discovery for listings. */
   skillDiscovery: SkillDiscoveryConfig
-  /** Update checks and updates of user-installed Skills cloned from git. */
+  /** Update checks and updates of user-installed Skills. */
   skillUpdates: SkillUpdatesConfig
+  /** Installing Skills from repositories and folders. */
+  skillInstall: SkillInstallConfig
+  /** The public catalogs the discover page lists. */
+  discover: DiscoverConfig
+  /** Skills and MCP servers of other agents on this computer. */
+  agentFolders: AgentFoldersConfig
 }
 
 /**
@@ -179,11 +285,16 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/** A Skill an update may address, or why it follows no repository. */
+type FollowedSkill = SkillCopy | { readonly directory: string } | { readonly reason: 'not-checkout' | 'not-user-installed' }
+
 /** The stored layers that decide one Session's set. */
 interface Layers {
   readonly global: StoredGlobalState
   readonly private?: StoredOverrides
   readonly shared?: StoredOverrides
+  /** Full names of the MCP tools the user switched off one by one. */
+  readonly deniedTools: readonly string[]
 }
 
 /** One Session's fixed set and any changes its model has not been told about. */
@@ -222,6 +333,11 @@ class Effective implements EffectiveCapabilities {
       if (list !== undefined) enabled = applySessionList(list, ref.name, enabled, this.session?.projectProvided[key].has(ref.name) === true)
     }
     return enabled
+  }
+
+  /** Full names of the single MCP tools this set excludes. */
+  deniedTools(): readonly string[] {
+    return this.layers.deniedTools
   }
 
   /** MCP server names this set excludes, from every name a layer stores and, under a Session layer, every known server. */
@@ -280,6 +396,27 @@ export default class CapabilityLibrary extends TypertRemoteService {
     skillUpdates: z.object({
       timeoutMs: z.natural().min(1_000).max(600_000).default(30_000),
       concurrency: z.natural().min(1).max(16).default(4),
+      autoHours: z.natural().min(1).max(720).default(12),
+    }),
+    skillInstall: z.object({
+      timeoutMs: z.natural().min(1_000).max(1_800_000).default(120_000),
+      maxBytes: z.natural().min(1).default(64 << 20),
+      maxFiles: z.natural().min(1).default(5_000),
+      maxSkills: z.natural().min(1).default(1_000),
+      probeTtlMs: z.natural().min(10_000).max(86_400_000).default(1_800_000),
+      defaultTarget: z.union(['user-agents', 'user-dsh'] as const).default('user-agents'),
+    }),
+    discover: z.object({
+      enabled: z.boolean().default(true),
+      skillsUrl: z.string().pattern(/^https?:\/\//).default('https://www.skills.sh'),
+      registryUrl: z.string().pattern(/^https?:\/\//).default('https://registry.modelcontextprotocol.io'),
+      timeoutMs: z.natural().min(1_000).max(300_000).default(60_000),
+      cacheMs: z.natural().default(21_600_000),
+      remoteIcons: z.boolean().default(true),
+    }),
+    agentFolders: z.object({
+      enabled: z.boolean().default(true),
+      home: z.string().min(1),
     }),
   })
 
@@ -307,6 +444,11 @@ export default class CapabilityLibrary extends TypertRemoteService {
   private readonly gitAbort = new AbortController()
   /** 直接读取候选项，保留注册器按名称合并前的其他来源。 */
   private discovery: skillFilesystem.FileSystemSkillProvider | undefined
+  private installer: SkillInstaller | undefined
+  private readonly skillCatalogSite: SkillCatalog
+  private readonly mcpCatalog: McpCatalog
+  /** The running unattended update, which a second tick joins instead of repeating. */
+  private upkeepRun: Promise<void> | undefined
   /** Providers of per-Session layers, in registration order. */
   private readonly sessionLayers = new Set<CapabilitySessionLayerProvider>()
 
@@ -316,23 +458,41 @@ export default class CapabilityLibrary extends TypertRemoteService {
    */
   constructor(ctx: Context, public config: Config) {
     super(ctx, 'capabilityLibrary')
+    const { skillsUrl, registryUrl, timeoutMs, cacheMs } = config.discover
+    const { signal } = this.gitAbort
+    const { dshHome } = config.skillDiscovery
+    const cache = dshCachePath(dshHome === undefined ? {} : { dshHome }, 'capability-library')
+    this.skillCatalogSite = new SkillCatalog({ url: skillsUrl, cache, cacheMs, timeoutMs, signal })
+    this.mcpCatalog = new McpCatalog({ url: registryUrl, timeoutMs, signal })
   }
 
   /** Open the private layer, prune expired call counts, and attach Session listeners. */
   protected async [Service.init](): Promise<void> {
     const domain = await this.ctx.storageDomain.open(capabilityLibraryDomainSpec)
     this.domain = domain
-    this.ctx.effect(() => () => {
+    const { skillInstall, skillUpdates } = this.config
+    const installer = new SkillInstaller({
+      ...skillInstall, concurrency: skillUpdates.concurrency, git: { timeoutMs: skillInstall.timeoutMs, signal: this.gitAbort.signal },
+    }, { installs: domain.table('skill_installs'), repositories: domain.table('skill_repositories') }, (error) => { this.ctx.logger.warn(error) })
+    this.installer = installer
+    this.ctx.effect(() => async () => {
       this.gitAbort.abort()
+      await installer.dispose()
       for (const timer of this.idleTimers.values()) clearTimeout(timer)
       this.idleTimers.clear()
       for (const mount of this.mounts.values()) mount.dispose?.()
       this.mounts.clear()
       for (const scope of this.masks.values()) void scope.dispose()
       this.masks.clear()
-      return domain.close()
+      await this.upkeepRun
+      await domain.close()
     }, 'capabilityLibrary.close')
     await this.pruneUsage()
+    this.ctx.effect(() => {
+      const timer = setInterval(() => { void this.runUpkeep(false) }, UPKEEP_TICK_MS)
+      timer.unref()
+      return () => { clearInterval(timer) }
+    }, 'capabilityLibrary.upkeep')
 
     this.ctx.on('agent/created', async ({ agent }) => {
       await this.refreshMask(agent)
@@ -391,16 +551,17 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const projectRoot = workspace === undefined ? undefined : await findProjectRoot(workspace.path)
     const layers = await this.layersFor(workspace, projectRoot)
     const items = new Map<string, Omit<CapabilityItemView, 'globalEnabled' | 'overrides' | 'effective' | 'calls'>>()
-    const { skills } = await this.skillCatalog(workspace, projectRoot)
+    const { skills, roots } = await this.skillCatalog(workspace, projectRoot)
+    const origins = await this.skillOrigins()
+    const icons = this.requireDomain().table('item_icons')
     for (const { summary: skill, identity, writable } of skills.values()) {
+      const traced = identity.directory === undefined ? undefined : await tracedSkillSource(identity.directory, origins)
       items.set(itemKey({ kind: 'skill', name: skill.name }), {
         kind: 'skill',
         name: skill.name,
         description: skill.description,
-        source: identity.directory === undefined
-          ? { kind: 'provider', provider: skill.provider }
-          : await skillDirectorySource(identity.directory),
-        skill: identity,
+        source: traced?.source ?? { kind: 'provider', provider: skill.provider },
+        skill: { ...identity, ...traced?.installedAt === undefined ? {} : { installedAt: traced.installedAt } },
         scope: skill.source.startsWith('project-') ? 'project' : 'global',
         bundled: skill.source === 'bundled' || skill.source === 'runtime',
         removable: writable !== undefined && await standaloneSkill(writable),
@@ -418,6 +579,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
         name: server.name,
         mcpStatus: server.status.state,
         source: entry === undefined ? { kind: 'unknown' } : mcpSource(entry),
+        ...entry === undefined ? {} : { endpoint: endpointLine(entry) },
         scope: 'global',
         bundled: !server.configured,
         removable: false,
@@ -430,11 +592,11 @@ export default class CapabilityLibrary extends TypertRemoteService {
         const key = itemKey({ kind: 'mcp', name })
         if (items.has(key)) continue
         const { definition } = server
-        const source = mcpSource(definition.transport === 'stdio'
+        const endpoint: McpEndpoint = definition.transport === 'stdio'
           ? { transport: 'stdio', command: definition.command, args: definition.args, url: '' }
-          : { transport: 'streamable-http', command: '', args: [], url: definition.url })
+          : { transport: 'streamable-http', command: '', args: [], url: definition.url }
         items.set(key, {
-          kind: 'mcp', name, source, scope: 'project', bundled: false, removable: false, present: true,
+          kind: 'mcp', name, source: mcpSource(endpoint), endpoint: endpointLine(endpoint), scope: 'project', bundled: false, removable: false, present: true,
           ...this.mountedStatus(name, server, workspace?.id, states),
         })
       }
@@ -446,8 +608,10 @@ export default class CapabilityLibrary extends TypertRemoteService {
       const key = mapKey(item.kind)
       const privateOverride = layers.private?.[key][item.name]
       const sharedOverride = layers.shared?.[key][item.name]
+      const icon = icons.get(itemKey(item))
       return {
         ...item,
+        ...icon === undefined ? {} : { icon: icon.image },
         globalEnabled: layers.global[key][item.name]?.enabled ?? true,
         overrides: {
           ...privateOverride === undefined ? {} : { private: privateOverride },
@@ -461,6 +625,9 @@ export default class CapabilityLibrary extends TypertRemoteService {
       ...workspace === undefined ? {} : { workspaceId: workspace.id },
       ...projectRoot === undefined ? {} : { projectRoot },
       items: views,
+      installTargets: this.installFolders(roots),
+      remoteIcons: this.config.discover.remoteIcons,
+      autoUpdate: this.requireDomain().table('upkeep').get('skills')?.autoUpdate === true,
     }
   }
 
@@ -675,35 +842,40 @@ export default class CapabilityLibrary extends TypertRemoteService {
   }
 
   /**
-   * Check user-installed Skills cloned from git for updates. A Skill qualifies when it is a removable Skill in
-   * `~/.dsh/skills` or `~/.agents/skills` whose directory is the top level of a git checkout on a branch that tracks a
-   * remote branch; for each clean one, `git ls-remote` asks the remote for that branch's commit. Up to
-   * `skillUpdates.concurrency` Skills are checked at once, and each git command gets `skillUpdates.timeoutMs`.
-   * @param request - the Skill names; without them, every user-installed Skill.
-   * @returns one state per Skill in request order, or in listing order without names; a requested name discovery does
-   *   not report is `not-updatable` with `not-user-installed`.
+   * Check installed Skills for updates. A Skill copied from a repository, by the library or by the `skills` tool, is
+   * compared with the files of its repository's branch; the repository is fetched only when its commit differs from
+   * the installed one. A Skill that is itself a git checkout is compared with the branch it tracks, unless it has
+   * local changes. Up to `skillUpdates.concurrency` repositories are read at once.
+   * @param request - the Skill names; without them, every installed Skill.
+   * @returns one state per Skill in request order, or in listing order without names, and Skills the repositories
+   *   added; a requested name discovery does not report is `not-updatable` with `not-user-installed`.
    * @throws RemoteError `capability-library/invalid-name` before any git command.
    */
   @Remote('checkSkillUpdates')
   async checkSkillUpdates(request: CapabilitySkillUpdatesRequest): Promise<CapabilitySkillUpdatesValue> {
     const names = request.names === undefined ? undefined : [...new Set(request.names)]
     if (names !== undefined) assertRefs(names.map(name => ({ kind: 'skill', name })))
-    const checkouts = await this.userCheckouts(request)
-    const targets = names ?? [...checkouts.keys()]
+    const followed = await this.followedSkills(request)
+    const targets = names ?? [...followed.keys()]
     const options = this.gitOptions()
-    const skills = await mapLimited(targets, this.config.skillUpdates.concurrency, async (name): Promise<CapabilitySkillUpdate> => {
-      const checkout = checkouts.get(name)
-      if (checkout === undefined) return { name, state: 'not-updatable', reason: 'not-user-installed' }
-      if ('reason' in checkout) return { name, state: 'not-updatable', reason: checkout.reason }
-      return { name, ...await checkSkillCheckout(checkout.directory, options) }
-    })
-    return { skills }
+    const [compared, checkouts] = await Promise.all([
+      this.requireInstaller().compare(copiesOf(targets, followed)),
+      mapLimited(targets, this.config.skillUpdates.concurrency, async (name): Promise<CapabilitySkillUpdate | undefined> => {
+        const skill = followed.get(name)
+        if (skill === undefined) return { name, state: 'not-updatable', reason: 'not-user-installed' }
+        if ('reason' in skill) return { name, state: 'not-updatable', reason: skill.reason }
+        return 'url' in skill ? undefined : { name, ...await checkSkillCheckout(skill.directory, options) }
+      }),
+    ])
+    const states = new Map([...compared.states, ...checkouts.filter(state => state !== undefined)].map(state => [state.name, state]))
+    return { skills: targets.flatMap(name => states.get(name) ?? []), added: compared.added }
   }
 
   /**
-   * Fast-forward user-installed Skills to their upstream branch. Each Skill is checked again first, and only a clean
-   * checkout with an update available is pulled with `--ff-only`, so local changes and local commits are never
-   * overwritten or merged. A Session that already loaded a Skill keeps the text it read.
+   * Update installed Skills. A copied Skill is replaced with the files of its repository, and the replaced folder goes
+   * to the recycle folder; one changed since its installation is left alone without `replaceEdited`. A checkout is
+   * pulled with `--ff-only` when it is clean, so local commits are never overwritten or merged. A Session that already
+   * loaded a Skill keeps the text it read.
    * @param request - the Skill names.
    * @returns updated names in request order and the names left unchanged with their state.
    * @throws RemoteError `capability-library/invalid-name` before any git command.
@@ -713,14 +885,16 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const names = [...new Set(request.names)]
     assertRefs(names.map(name => ({ kind: 'skill', name })))
     return await this.write(async () => {
-      const checkouts = await this.userCheckouts(request)
+      const followed = await this.followedSkills(request)
       const options = this.gitOptions()
       const { concurrency } = this.config.skillUpdates
+      const copied = await this.requireInstaller().update(copiesOf(names, followed), request.replaceEdited === true)
       const outcomes = await mapLimited(names, concurrency, async (name): Promise<CapabilityUpdateFailure | undefined> => {
-        const checkout = checkouts.get(name)
-        if (checkout === undefined) return { name, state: 'missing' }
-        if ('reason' in checkout) return { name, state: 'not-updatable', reason: checkout.reason }
-        const left = await updateSkillCheckout(checkout.directory, options)
+        const skill = followed.get(name)
+        if (skill === undefined) return { name, state: 'missing' }
+        if ('reason' in skill) return { name, state: 'not-updatable', reason: skill.reason }
+        if ('url' in skill) return copied.failures.find(failure => failure.name === name)
+        const left = await updateSkillCheckout(skill.directory, options)
         if (left === undefined) return undefined
         return left.state === 'update-available' ? { name, state: 'failed', message: 'the checkout did not change' } : { name, ...left }
       })
@@ -729,6 +903,295 @@ export default class CapabilityLibrary extends TypertRemoteService {
         failures: outcomes.filter(outcome => outcome !== undefined),
       }
     })
+  }
+
+  /**
+   * Switch unattended updates, which run every `skillUpdates.autoHours` while the Host runs and never replace a Skill
+   * changed on this computer. Switching them on starts one now without waiting for it.
+   * @param request - the switch.
+   */
+  @Remote('setSkillAutoUpdate')
+  async setSkillAutoUpdate(request: SkillAutoUpdateRequest): Promise<void> {
+    await this.write(async () => {
+      const table = this.requireDomain().table('upkeep')
+      await table.put('skills', { ...table.get('skills'), autoUpdate: request.enabled })
+    })
+    if (request.enabled) void this.runUpkeep(true)
+  }
+
+  /**
+   * Read the Skills of a repository or folder, so the user can choose which to install. A repository is fetched into a
+   * temporary folder that is deleted `skillInstall.probeTtlMs` after its last use; nothing in it runs.
+   * @param request - the address and the project whose Skills mark listed ones as present.
+   * @returns the source with its Skills.
+   * @throws RemoteError `capability-library/invalid-address` or `capability-library/source-unreadable`.
+   */
+  @Remote('probeSkills')
+  async probeSkills(request: SkillProbeRequest): Promise<SkillProbeValue> {
+    const { skills } = await this.selectedSkills(request)
+    return await this.requireInstaller().probe(request.address, skills)
+  }
+
+  /**
+   * Check the files of Skills of a read source for lines a user would want to see before installing them.
+   * @param request - the source and the Skills' paths in it.
+   * @returns findings by path.
+   * @throws RemoteError `capability-library/probe-expired` or `capability-library/source-unreadable`.
+   */
+  @Remote('checkProbe')
+  async checkProbe(request: SkillProbeCheckRequest): Promise<SkillProbeCheckValue> {
+    return { findings: await this.requireInstaller().check(request.id, request.paths) }
+  }
+
+  /**
+   * Copy Skills of a read source into an install folder. Links and other Skills nested below a Skill are not copied. A
+   * folder that already holds a name is left alone, or with `replace` moved into the recycle folder.
+   * @param request - the source, the Skills' paths, and the target folder.
+   * @returns installed names and the others with their reason.
+   * @throws RemoteError `capability-library/probe-expired`, `capability-library/source-unreadable`, or
+   *   `capability-library/project-required` for a project folder without a project.
+   */
+  @Remote('installSkills')
+  async installSkills(request: SkillInstallRequest): Promise<SkillInstallValue> {
+    const root = await this.installRoot(request)
+    return await this.write(() => this.requireInstaller().install(request.id, request.paths, root, request.replace === true))
+  }
+
+  /**
+   * Write a new Skill folder with a `SKILL.md`.
+   * @param request - the name, description, instructions, and target folder.
+   * @throws RemoteError `capability-library/invalid-name`, `capability-library/skill-not-created`, or
+   *   `capability-library/project-required`.
+   */
+  @Remote('createSkill')
+  async createSkill(request: SkillCreateRequest): Promise<void> {
+    assertRefs([{ kind: 'skill', name: request.name }])
+    const root = await this.installRoot(request)
+    await this.write(() => this.requireInstaller().create(request.name, request.description, request.instructions, root))
+  }
+
+  /**
+   * Read one listed Skill: its instructions, its files, and what a check of them finds.
+   * @param request - the Skill, its project, and the directory the caller listed.
+   * @returns the Skill's contents.
+   * @throws RemoteError `capability-library/unknown-skill` when discovery does not report it from that directory.
+   */
+  @Remote('skillDetail')
+  async skillDetail(request: SkillDetailRequest): Promise<SkillDetailValue> {
+    const { name } = request
+    const workspace = request.workspaceId === undefined ? undefined : this.requireWorkspace(request.workspaceId)
+    const root = workspace === undefined ? undefined : await findProjectRoot(workspace.path)
+    const skill = (await this.skillCatalog(workspace, root)).skills.get(name)
+    if (skill === undefined) throw new RemoteError('capability-library/unknown-skill', `capability-library: no Skill is named "${name}"`, { name })
+    const { directory } = skill.identity
+    if (directory === undefined || skill.summary.path !== join(directory, 'SKILL.md')) {
+      const loaded = await this.ctx.get('skills')?.get(name, { cwd: workspace?.path })
+      return { name, body: loaded?.content ?? '', files: [], findings: [] }
+    }
+    const { body } = readSkillText(await readFile(skill.summary.path, 'utf8'))
+    try {
+      const files = await listSkillFiles(directory, this.config.skillInstall)
+      return { name, directory, body, files, findings: await checkSkillFiles(directory, files) }
+    } catch (error) {
+      if (!(error instanceof SkillFolderLimitError)) throw error
+      return { name, directory, body, files: [], findings: [], partial: true }
+    }
+  }
+
+  /**
+   * Find Skills that other agents on this computer keep in their own folders and the library does not list. They
+   * install like the Skills of a repository; the agent's folder stays as it is.
+   * @returns a source with the Skills, each naming its agent.
+   */
+  @Remote('agentSkills')
+  async agentSkills(): Promise<SkillAgentFoldersValue> {
+    const { skills } = await this.selectedSkills({})
+    const { enabled, home = homedir() } = this.config.agentFolders
+    const listed = new Set(await Promise.all([...skills.values()].flatMap(({ identity }) => (
+      identity.directory === undefined ? [] : [realpath(identity.directory).catch(() => identity.directory ?? '')]
+    ))))
+    const { locked } = await this.skillOrigins()
+    const found = enabled ? await findAgentSkills({ home, listed, locked, git: this.gitOptions() }) : []
+    return { probe: this.requireInstaller().offer(found, skills) }
+  }
+
+  /**
+   * List the MCP servers other agents on this computer have configured, with secret-looking values masked.
+   * @returns the servers and the files that could not be read.
+   */
+  @Remote('agentMcp')
+  async agentMcp(): Promise<AgentMcpValue> {
+    const { enabled, home = homedir() } = this.config.agentFolders
+    if (!enabled) return { servers: [], unreadable: [] }
+    const { servers, unreadable } = await findAgentMcp(home)
+    const { configured, taken } = this.mcpEndpoints()
+    return { servers: servers.map(server => agentMcpView(server, configured, taken)), unreadable }
+  }
+
+  /**
+   * Copy other agents' MCP servers into the configured ones. Values that look like secrets are stored in the
+   * credentials service, environment variables are replaced with their current values, and a taken name gets a number.
+   * @param request - the servers and the revision of the configured list.
+   * @returns saved names, and the others with the reason.
+   */
+  @Remote('importAgentMcp')
+  async importAgentMcp(request: AgentMcpImportRequest): Promise<McpBatchValue> {
+    const found = (await findAgentMcp(this.config.agentFolders.home ?? homedir())).servers
+    return await this.mcpBatch(request.servers, request.revision, async ({ agent, name }, revision) => {
+      const server = found.find(other => other.agent === agent && other.name === name)
+      if (server === undefined) throw /* plain-error: reported as this item's reason. */ new Error(`${agent} no longer has this server`)
+      return await this.addFoundServer(server, revision)
+    })
+  }
+
+  /**
+   * Read the MCP servers a pasted text defines, such as the JSON a README shows.
+   * @param request - the text.
+   * @returns the servers, each with the server form's draft and the values the user has to enter.
+   * @throws RemoteError `capability-library/invalid-mcp-config` when the text defines none.
+   */
+  @Remote('readMcpConfig')
+  readMcpConfig(request: McpConfigReadRequest): McpConfigValue {
+    const { configured, taken } = this.mcpEndpoints()
+    const servers = this.pastedServers(request.text).map((server): McpConfigServer => {
+      const { agent: _agent, ...view } = agentMcpView(server, configured, taken)
+      return { ...view, draft: pastedMcpDraft(server, freeServerName(server.name, taken)), needs: neededMcpValues(server, process.env) }
+    })
+    return { servers }
+  }
+
+  /**
+   * Configure MCP servers of a pasted text. Values that look like secrets are stored in the credentials service,
+   * environment variables are replaced with their current values, and a taken name gets a number.
+   * @param request - the text, the servers to add, and the revision of the configured list.
+   * @returns saved names, and the others with the reason.
+   * @throws RemoteError `capability-library/invalid-mcp-config` when the text defines no server.
+   */
+  @Remote('importMcpConfig')
+  async importMcpConfig(request: McpConfigImportRequest): Promise<McpBatchValue> {
+    const found = this.pastedServers(request.text)
+    return await this.mcpBatch(request.names.map(name => ({ name })), request.revision, async ({ name }, revision) => {
+      const server = found.find(other => other.name === name)
+      if (server === undefined) throw /* plain-error: reported as this item's reason. */ new Error('the text does not define this server')
+      const [missing] = neededMcpValues(server, process.env)
+      if (missing !== undefined) throw /* plain-error: reported as this item's reason. */ new Error(`${missing} needs a value`)
+      return await this.addFoundServer(server, revision)
+    })
+  }
+
+  /**
+   * Delete several configured MCP servers that the user's Settings add, each as {@link removeMcpServer} does.
+   * @param request - the names and the revision of the configured list.
+   * @returns removed names, and the others with the reason.
+   */
+  @Remote('removeMcpServers')
+  async removeMcpServers(request: McpBatchRemoveRequest): Promise<McpBatchValue> {
+    return await this.mcpBatch(request.names.map(name => ({ name })), request.revision, async ({ name }, revision) => {
+      await removeConfiguredMcp(this.ctx, { name, revision })
+      return name
+    })
+  }
+
+  /**
+   * List the tools a connected MCP server offers and which of them Sessions may see.
+   * @param request - the server.
+   * @returns the tools by name; empty while the server is not connected, except for tools that are switched off.
+   * @throws RemoteError `capability-library/invalid-name`.
+   */
+  @Remote('mcpTools')
+  mcpTools(request: { readonly server: string }): readonly McpToolView[] {
+    assertRefs([{ kind: 'mcp', name: request.server }])
+    const off = new Set(this.requireDomain().table('mcp_tool_switches').get(request.server)?.off)
+    const tools = new Map([...off].map(name => [name, { name, description: '', enabled: false }]))
+    for (const tool of this.ctx.get('tools')?.getAll() ?? []) {
+      if (this.serverOf(tool.name) !== request.server) continue
+      const name = tool.name.slice(`mcp__${request.server}__`.length)
+      tools.set(name, { name, description: tool.description, enabled: !off.has(name) })
+    }
+    return [...tools.values()].sort((left, right) => left.name.localeCompare(right.name))
+  }
+
+  /**
+   * Switch single tools of one MCP server. New Sessions use the result; the server stays connected.
+   * @param request - the server, its tools, and the switch.
+   * @throws RemoteError `capability-library/invalid-name`.
+   */
+  @Remote('setMcpTools')
+  async setMcpTools(request: McpToolSwitchRequest): Promise<void> {
+    assertRefs([{ kind: 'mcp', name: request.server }])
+    await this.write(async () => {
+      const table = this.requireDomain().table('mcp_tool_switches')
+      const off = new Set(table.get(request.server)?.off)
+      for (const tool of request.tools) {
+        if (request.enabled) off.delete(tool)
+        else off.add(tool)
+      }
+      if (off.size === 0) await table.delete(request.server)
+      else await table.put(request.server, { off: [...off].sort() })
+    })
+  }
+
+  /**
+   * Set or clear the image views show for one item.
+   * @param request - the item and a PNG, JPEG, WebP, or GIF `data:` URL, or `null` for the default.
+   * @throws RemoteError `capability-library/invalid-name` or `capability-library/invalid-icon`.
+   */
+  @Remote('setItemIcon')
+  async setItemIcon(request: CapabilityIconRequest): Promise<void> {
+    const { kind, name, image } = request
+    assertRefs([{ kind, name }])
+    if (image !== null && (image.length > MAX_ICON_BYTES || !ICON_URL.test(image))) {
+      throw new RemoteError('capability-library/invalid-icon', 'capability-library: the icon is not an image the library stores', { maxBytes: MAX_ICON_BYTES })
+    }
+    await this.write(async () => {
+      const icons = this.requireDomain().table('item_icons')
+      if (image === null) await icons.delete(itemKey({ kind, name }))
+      else await icons.put(itemKey({ kind, name }), { image })
+    })
+  }
+
+  /**
+   * Search the public Skill catalog, or list its most installed Skills.
+   * @param request - the query; empty lists popular Skills.
+   * @returns the Skills, with a message when the catalog could not be read and only cached ones are listed.
+   * @throws RemoteError `capability-library/discover-disabled`.
+   */
+  @Remote('discoverSkills')
+  async discoverSkills(request: SkillCatalogRequest): Promise<SkillCatalogValue> {
+    this.requireDiscover()
+    return await this.skillCatalogSite.search(request.query)
+  }
+
+  /**
+   * Read the descriptions of catalog Skills, which the catalog's lists leave out.
+   * @param request - the ids of listed Skills.
+   * @returns descriptions by id.
+   * @throws RemoteError `capability-library/discover-disabled`.
+   */
+  @Remote('skillSummaries')
+  async skillSummaries(request: { readonly ids: readonly string[] }): Promise<SkillCatalogSummaries> {
+    this.requireDiscover()
+    return { summaries: await this.skillCatalogSite.describe(request.ids) }
+  }
+
+  /**
+   * List featured and popular MCP servers, or search them and the official registry.
+   * @param request - the query; empty lists shipped servers without contacting the registry.
+   * @returns the servers, each naming the configured server that is already the same one.
+   * @throws RemoteError `capability-library/discover-disabled`.
+   */
+  @Remote('discoverMcp')
+  async discoverMcp(request: McpCatalogRequest): Promise<McpCatalogValue> {
+    this.requireDiscover()
+    const { servers, ...rest } = await this.mcpCatalog.search(request.query)
+    const { configured } = this.mcpEndpoints()
+    return {
+      ...rest,
+      servers: servers.map((server) => {
+        const existing = configured.get(catalogServerKey(server.launch))
+        return existing === undefined ? server : { ...server, existing }
+      }),
+    }
   }
 
   /**
@@ -742,6 +1205,25 @@ export default class CapabilityLibrary extends TypertRemoteService {
   callCounts(request: CapabilityCallCountRequest): CapabilityCallCount[] {
     return [...this.sumCounts(request.days)].map(([key, calls]) => ({ ...parseItemKey(key), calls }))
       .sort((left, right) => right.calls - left.calls || left.kind.localeCompare(right.kind) || left.name.localeCompare(right.name))
+  }
+
+  /**
+   * Read recorded calls as hour and day series, from which a view sums any window and draws a trend.
+   * @returns one series per item with a call, and enabled configured servers known for 30 days without one.
+   */
+  @Remote('usage')
+  async usageHistory(): Promise<CapabilityUsageValue> {
+    await this.counts
+    const now = Date.now()
+    const days = Math.min(USAGE_DAYS, this.config.usageRetentionDays)
+    const items = usageSeries(now, days, new Map(this.usageHours().entries()), new Map(this.usage().entries()))
+    const used = new Set(items.filter(item => item.kind === 'mcp').map(item => item.name))
+    const manager = this.ctx.get('mcpManager')
+    const seen = await this.noteServers(now)
+    const unusedServers = days < USAGE_DAYS ? [] : [...seen].flatMap(([name, at]) => (
+      now - at >= USAGE_DAYS * DAY_MS && !used.has(name) && manager?.entry(name)?.enabled !== false ? [name] : []
+    ))
+    return { days, items, unusedServers: unusedServers.sort() }
   }
 
   /**
@@ -957,6 +1439,44 @@ export default class CapabilityLibrary extends TypertRemoteService {
   }
 
   /**
+   * Start the browser sign-in of one MCP server that uses OAuth and wait until its page is known. The manager connects
+   * the server once the user finishes on that page.
+   * @param request - the server.
+   * @param signal - ends the wait; the sign-in itself continues.
+   * @returns the page to open.
+   * @throws RemoteError `capability-library/mcp-refused` when sign-in cannot start or ends before it has a page.
+   */
+  @Remote('signInMcpServer')
+  async signInMcpServer(request: { readonly name: string }, signal: AbortSignal): Promise<McpSignInValue> {
+    signal.throwIfAborted()
+    const { name } = request
+    const refuse = (message: string): RemoteError => (
+      new RemoteError('capability-library/mcp-refused', `capability-library: MCP server "${name}": ${message}`, { name })
+    )
+    const manager = this.ctx.get('mcpManager')
+    if (manager === undefined) throw refuse('no MCP manager runs')
+    const page = Promise.withResolvers<string>()
+    const check = (): void => {
+      const attempt = manager.list().find(server => server.name === name)?.authorization
+      if (attempt?.authorizationUrl !== undefined) page.resolve(attempt.authorizationUrl)
+      else if (attempt?.phase === 'failed' || attempt?.phase === 'cancelled') page.reject(refuse(attempt.lastError ?? 'the sign-in ended'))
+    }
+    const stop = this.ctx.on('mcp-manager/status', (changed) => { if (changed === name) check() })
+    const abort = (): void => { page.reject(refuse('the request ended')) }
+    signal.addEventListener('abort', abort, { once: true })
+    try {
+      const started = manager.startAuthorization(name).then(check, (error: unknown) => {
+        throw refuse(error instanceof Error ? error.message : String(error))
+      })
+      const [url] = await Promise.all([page.promise, started])
+      return { url }
+    } finally {
+      signal.removeEventListener('abort', abort)
+      stop()
+    }
+  }
+
+  /**
    * Add a per-Session layer above the project overrides, such as a scenario kit. A Session whose set is already fixed
    * sees a provider's layer only after {@link refreshSession}.
    * @param provider - reads one Session's layer when its set is computed.
@@ -1057,10 +1577,12 @@ export default class CapabilityLibrary extends TypertRemoteService {
 
   private async layersFor(workspace: Workspace | undefined, projectRoot: string | undefined): Promise<Layers> {
     const global = this.globalLayer()
-    if (workspace === undefined || projectRoot === undefined) return { global }
+    const deniedTools = [...this.requireDomain().table('mcp_tool_switches').entries()]
+      .flatMap(([server, { off }]) => off.map(tool => `mcp__${server}__${tool}`))
+    if (workspace === undefined || projectRoot === undefined) return { global, deniedTools }
     const stored = this.projects().get(workspace.id)
     const shared = await readSharedLayer(sharedLayerPath(projectRoot), validName)
-    return { global, ...stored === undefined ? {} : { private: stored }, shared }
+    return { global, deniedTools, ...stored === undefined ? {} : { private: stored }, shared }
   }
 
   /** Recompute matching live Sessions, record each changed item, and replace the masks of their Agents. */
@@ -1089,10 +1611,11 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const foreign = [...this.mounts].flatMap(([name, mount]) => mount.workspaceId === effective.workspaceId ? [] : [name])
     const denied = [...new Set([...effective.disabledServers(), ...foreign])].sort()
     const tools = this.ctx.get('tools')
-    if (denied.length === 0 || tools === undefined) return
+    const deniedTools = effective.deniedTools()
+    if (denied.length === 0 && deniedTools.length === 0 || tools === undefined) return
     const scope = createScope(this.ctx, agent)
     this.masks.set(agent, scope)
-    scope.ctx.get('tools')?.restrict({ denyPrefixes: denied.map(name => `mcp__${name}__`) })
+    scope.ctx.get('tools')?.restrict({ deny: deniedTools, denyPrefixes: denied.map(name => `mcp__${name}__`) })
   }
 
   /** Count an Agent toward its project's activity, cancel a pending stop, and start the project's servers. */
@@ -1315,11 +1838,12 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const ref = this.calledItem(exec)
     if (ref === undefined) return
     const run = this.counts.then(async () => {
-      const usage = this.usage()
-      const day = dayKey(Date.now())
-      const current = usage.get(day) ?? { skills: {}, mcp: {} }
+      const now = Date.now()
       const key = mapKey(ref.kind)
-      await usage.put(day, { ...current, [key]: { ...current[key], [ref.name]: (current[key][ref.name] ?? 0) + 1 } })
+      for (const [table, bucket] of [[this.usage(), dayKey(now)], [this.usageHours(), hourKey(now)]] as const) {
+        const current = table.get(bucket) ?? { skills: {}, mcp: {} }
+        await table.put(bucket, { ...current, [key]: { ...current[key], [ref.name]: (current[key][ref.name] ?? 0) + 1 } })
+      }
     })
     this.counts = run.catch((error: unknown) => {
       this.ctx.logger.warn('capability-library: a call count was not stored')
@@ -1333,13 +1857,18 @@ export default class CapabilityLibrary extends TypertRemoteService {
       const name = typeof args === 'object' && args !== null && 'name' in args ? args.name : undefined
       return typeof name === 'string' && isSkillName(name) ? { kind: 'skill', name } : undefined
     }
-    if (!exec.name.startsWith('mcp__')) return undefined
-    // The longest server name owns the call: a `serverName` may itself contain `__`.
+    const server = this.serverOf(exec.name)
+    return server === undefined ? undefined : { kind: 'mcp', name: server }
+  }
+
+  /** The MCP server a tool belongs to. The longest server name wins: a `serverName` may itself contain `__`. */
+  private serverOf(tool: string): string | undefined {
+    if (!tool.startsWith('mcp__')) return undefined
     let server: string | undefined
     for (const { name } of this.ctx.get('mcpManager')?.list() ?? []) {
-      if (exec.name.startsWith(`mcp__${name}__`) && (server === undefined || name.length > server.length)) server = name
+      if (tool.startsWith(`mcp__${name}__`) && (server === undefined || name.length > server.length)) server = name
     }
-    return server === undefined ? undefined : { kind: 'mcp', name: server }
+    return server
   }
 
   private sumCounts(days: number | undefined): Map<string, number> {
@@ -1367,26 +1896,177 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const first = dayKey(Date.now() - (this.config.usageRetentionDays - 1) * DAY_MS)
     const expired = [...this.usage().keys()].filter(day => day < first)
     if (expired.length > 0) await this.usage().deleteMany(expired)
+    const firstHour = hourKey(Date.now() - (USAGE_HOURS - 1) * HOUR_MS)
+    const expiredHours = [...this.usageHours().keys()].filter(hour => hour < firstHour)
+    if (expiredHours.length > 0) await this.usageHours().deleteMany(expiredHours)
+  }
+
+  /** When the library first saw each configured MCP server; a new one is seen now and a removed one is forgotten. */
+  private noteServers(now: number): Promise<ReadonlyMap<string, number>> {
+    return this.write(async () => {
+      const table = this.requireDomain().table('mcp_servers_seen')
+      const names = new Set(this.configuredServers())
+      const gone = [...table.keys()].filter(name => !names.has(name))
+      if (gone.length > 0) await table.deleteMany(gone)
+      for (const name of names) {
+        if (table.get(name) === undefined) await table.put(name, { at: now })
+      }
+      return new Map([...table.entries()].map(([name, { at }]) => [name, at]))
+    })
+  }
+
+  /** Update installed Skills when the user switched unattended updates on and the last one is old enough. */
+  private runUpkeep(force: boolean): Promise<void> {
+    this.upkeepRun ??= this.updateUnattended(force).catch((error: unknown) => {
+      this.ctx.logger.warn('capability-library: an unattended Skill update failed')
+      this.ctx.logger.warn(error)
+    }).finally(() => { this.upkeepRun = undefined })
+    return this.upkeepRun
+  }
+
+  private async updateUnattended(force: boolean): Promise<void> {
+    await this.pruneUsage()
+    const table = this.requireDomain().table('upkeep')
+    const upkeep = table.get('skills')
+    if (upkeep?.autoUpdate !== true) return
+    const now = Date.now()
+    if (!force && now - (upkeep.checkedAt ?? 0) < this.config.skillUpdates.autoHours * HOUR_MS) return
+    await this.write(() => table.put('skills', { ...upkeep, checkedAt: now }))
+    const names = [...await this.followedSkills({})].flatMap(([name, skill]) => 'reason' in skill ? [] : [name])
+    const { updated, failures } = await this.updateSkills({ names })
+    if (updated.length > 0) this.ctx.logger.info(`capability-library: updated Skills ${updated.join(', ')}`)
+    for (const failure of failures) {
+      if (failure.state === 'failed') this.ctx.logger.warn(`capability-library: Skill "${failure.name}" was not updated: ${failure.message}`)
+    }
   }
 
   /**
-   * The listed Skills an update may address, by name: each user-installed Skill's directory when that directory is
-   * the top level of its repository, or why it is not.
+   * The listed Skills an update may address, by name: a copy with the repository it came from, a checkout's directory,
+   * or why the Skill follows no repository. Skills of a project take part when the library installed them; the
+   * project's own repository manages the others.
    */
-  private async userCheckouts(request: CapabilitySkillSelection) {
-    const checkouts = new Map<string, { readonly directory: string } | { readonly reason: 'not-checkout' | 'not-user-installed' }>()
-    const { skills } = await this.selectedSkills(request)
+  private async followedSkills(request: CapabilitySkillSelection): Promise<Map<string, FollowedSkill>> {
+    const followed = new Map<string, FollowedSkill>()
+    const [{ skills }, origins] = await Promise.all([this.selectedSkills(request), this.skillOrigins()])
     for (const [name, skill] of skills) {
-      if (!USER_SKILL_SOURCES.has(skill.summary.source)) continue
       const directory = skill.writable
+      const record = directory === undefined ? undefined : origins.installs.get(installKey(directory))
+      if (!USER_SKILL_SOURCES.has(skill.summary.source) && record === undefined) continue
       if (!matchesSelection(skill, request) || directory === undefined || !await standaloneSkill(directory)) {
-        checkouts.set(name, { reason: 'not-user-installed' })
+        followed.set(name, { reason: 'not-user-installed' })
         continue
       }
+      if (record?.origin.kind === 'git') {
+        const { url, ref, path } = record.origin
+        followed.set(name, { name, directory, url, path, record, ...ref === undefined ? {} : { ref } })
+        continue
+      }
+      const locked = dirname(directory) === origins.lockedRoot ? origins.locked.get(basename(directory)) : undefined
       const source = await skillDirectorySource(directory)
-      checkouts.set(name, source.kind === 'git' && source.root === directory ? { directory } : { reason: 'not-checkout' })
+      if (source.kind === 'git' && source.root === directory) followed.set(name, { directory })
+      else if (locked?.kind === 'git') {
+        const { url, ref, path } = locked
+        followed.set(name, { name, directory, url, ...ref === undefined ? {} : { ref }, ...path === undefined ? {} : { path } })
+      } else followed.set(name, { reason: 'not-checkout' })
     }
-    return checkouts
+    return followed
+  }
+
+  /** The records of copied Skills, read anew because the `skills` tool can change its file at any time. */
+  private async skillOrigins(): Promise<SkillOrigins> {
+    const agentsHome = resolveAgentsHome(this.config.skillDiscovery.agentsHome)
+    return {
+      installs: this.requireDomain().table('skill_installs'),
+      locked: await readSkillLock(agentsHome, process.env.XDG_STATE_HOME),
+      lockedRoot: join(agentsHome, 'skills'),
+    }
+  }
+
+  private installFolders(roots: ReadonlyMap<string, string>): SkillInstallFolder[] {
+    const { defaultTarget } = this.config.skillInstall
+    return [defaultTarget, ...INSTALL_TARGETS.filter(target => target !== defaultTarget)].flatMap((target) => {
+      const directory = roots.get(target)
+      return directory === undefined ? [] : [{ target, directory }]
+    })
+  }
+
+  private async installRoot(request: { readonly target: SkillInstallTarget; readonly workspaceId?: WorkspaceId }): Promise<string> {
+    const workspace = request.workspaceId === undefined ? undefined : this.requireWorkspace(request.workspaceId)
+    const projectRoot = workspace === undefined ? undefined : await findProjectRoot(workspace.path)
+    const root = skillRoots(this.config.skillDiscovery, projectRoot).get(request.target)
+    if (root === undefined) throw new RemoteError('capability-library/project-required', 'capability-library: choose a project to install into its folder', {})
+    return root
+  }
+
+  /** Every configured or registered MCP server by what it runs or reaches, and all names in use. */
+  private mcpEndpoints(): { readonly configured: ReadonlyMap<string, string>; readonly taken: ReadonlySet<string> } {
+    const manager = this.ctx.get('mcpManager')
+    const names = manager?.list().map(server => server.name) ?? []
+    return {
+      taken: new Set(names),
+      configured: new Map(names.flatMap((name) => {
+        const entry = manager?.entry(name)
+        return entry === undefined ? [] : [[serverKey(entry), name] as const]
+      })),
+    }
+  }
+
+  /**
+   * Run several writes of the configured MCP servers one after another, each on the revision the one before it left.
+   * The first runs on the caller's revision, so a list that changed since is refused whole.
+   */
+  private async mcpBatch<T extends { readonly name: string }>(
+    items: readonly T[], revision: number, run: (item: T, revision: number) => Promise<string>,
+  ): Promise<McpBatchValue> {
+    return await this.write(async () => {
+      const listed = listConfiguredMcp(this.ctx)
+      if (!listed.available) this.requireManagerSettings(items.map(item => item.name))
+      else if (listed.revision !== revision) {
+        throw new RemoteError('capability-library/mcp-conflict', 'capability-library: the configured MCP servers changed; read them again', { name: items[0]?.name ?? '' })
+      }
+      const changed: string[] = []
+      const failures: McpBatchValue['failures'][number][] = []
+      for (const item of items) {
+        const current = listConfiguredMcp(this.ctx)
+        try {
+          changed.push(await run(item, current.available ? current.revision : revision))
+        } catch (error) {
+          failures.push({ name: item.name, message: error instanceof Error ? error.message : String(error) })
+        }
+      }
+      return { changed, failures }
+    })
+  }
+
+  private pastedServers(text: string): readonly FoundMcpServer[] {
+    try {
+      return readMcpConfigText(text)
+    } catch (error) {
+      if (!(error instanceof McpConfigTextError)) throw error
+      throw new RemoteError('capability-library/invalid-mcp-config', `capability-library: ${error.message}`, {})
+    }
+  }
+
+  private async addFoundServer(server: FoundMcpServer, revision: number): Promise<string> {
+    if (server.unsupported) {
+      throw /* plain-error: reported as this item's reason. */ new Error(
+        'it uses server-sent events, which the MCP manager does not support',
+      )
+    }
+    const free = freeServerName(server.name, this.mcpEndpoints().taken)
+    await saveConfiguredMcp(this.ctx, { draft: agentMcpDraft(server, free, process.env), revision, mode: 'add' })
+    return free
+  }
+
+  private requireDiscover(): void {
+    if (!this.config.discover.enabled) {
+      throw new RemoteError('capability-library/discover-disabled', 'capability-library: `discover.enabled` turns the public catalogs off', {})
+    }
+  }
+
+  private requireInstaller(): SkillInstaller {
+    if (this.installer === undefined) throw /* plain-error: internal order invariant. */ new Error('capability-library: the private layer is not open')
+    return this.installer
   }
 
   private gitOptions(): SkillGitOptions {
@@ -1408,7 +2088,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
   }
 
   private requireDomain(): Domain<typeof capabilityLibraryDomainSpec> {
-    if (this.domain === undefined) throw new Error('capability-library: the private layer is not open')
+    if (this.domain === undefined) throw /* plain-error: internal order invariant. */ new Error('capability-library: the private layer is not open')
     return this.domain
   }
 
@@ -1418,6 +2098,10 @@ export default class CapabilityLibrary extends TypertRemoteService {
 
   private usage(): KvTable<string, StoredUsageDay> {
     return this.requireDomain().table('usage')
+  }
+
+  private usageHours(): KvTable<string, StoredUsageDay> {
+    return this.requireDomain().table('usage_hours')
   }
 
   private trust(): KvTable<WorkspaceId, StoredProjectMcpTrust> {
@@ -1474,11 +2158,6 @@ function storedRefs(layers: Layers): CapabilityRef[] {
   return refs
 }
 
-/** The UTC calendar day of an instant in `YYYY-MM-DD` form. */
-function dayKey(instant: number): string {
-  return new Date(instant).toISOString().slice(0, 10)
-}
-
 function describeRef(ref: CapabilityRef): string {
   return ref.kind === 'skill' ? `skill \`${ref.name}\`` : `MCP server \`${ref.name}\``
 }
@@ -1508,16 +2187,10 @@ function renderChangeNotice(changes: readonly CapabilityChange[]): ReturnType<ty
   })
 }
 
-/** Map items with at most `limit` calls of `run` pending at once, keeping the results in item order. */
-async function mapLimited<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = Array.from({ length: items.length })
-  let next = 0
-  const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const at = next++
-      results[at] = await run(items[at] as T)
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-  return results
+/** The copies among followed Skills, in the order of the names. */
+function copiesOf(names: readonly string[], followed: ReadonlyMap<string, FollowedSkill>): SkillCopy[] {
+  return names.flatMap((name) => {
+    const skill = followed.get(name)
+    return skill !== undefined && 'url' in skill ? [skill] : []
+  })
 }

@@ -27,8 +27,16 @@ it('loads the web-app capability-library row and serves the library through its 
   expect(library?.config).toEqual({
     usageRetentionDays: 30, projectMcpIdleMs: 600_000, projectMcpTrustPrompt: true,
     skillDiscovery: { enabled: true, customSkillDirs: [], watch: true },
-    skillUpdates: { timeoutMs: 30_000, concurrency: 4 },
+    skillUpdates: { timeoutMs: 30_000, concurrency: 4, autoHours: 12 },
+    skillInstall: {
+      timeoutMs: 120_000, maxBytes: 64 * 1024 * 1024, maxFiles: 5_000, maxSkills: 1_000, probeTtlMs: 1_800_000, defaultTarget: 'user-agents',
+    },
+    discover: {
+      enabled: true, skillsUrl: 'https://www.skills.sh', registryUrl: 'https://registry.modelcontextprotocol.io',
+      timeoutMs: 60_000, cacheMs: 21_600_000, remoteIcons: true,
+    },
+    agentFolders: { enabled: true },
   })
   expect(library?.typertRemote).toBeDefined()
-  expect(await library?.list({})).toEqual({ items: [] })
+  expect(await library?.list({})).toMatchObject({ items: [], autoUpdate: false, installTargets: [{ target: 'user-agents' }, { target: 'user-dsh' }] })
 })

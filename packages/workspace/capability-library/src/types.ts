@@ -32,14 +32,24 @@ export type CapabilityOverrideChoice = CapabilityOverride | 'inherit'
 export type CapabilityLayer = 'private' | 'shared'
 
 /**
- * Where one item comes from, for grouping items by origin. `git` names the repository holding a Skill directory and
- * its `origin` remote URL when one is configured; `npm` names a package that holds a Skill or that an MCP launcher
- * such as `npx` runs; `url` is the origin of a streamable-http MCP endpoint; `command` is the basename of any other
- * stdio MCP executable; `directory` is a Skill directory outside a repository or package; `provider` names the
- * Skill provider when no local directory is known; `unknown` marks an item only stored settings still name.
+ * Where one item comes from, for grouping items by origin. `git` names the repository a Skill came from: the checkout
+ * that holds its directory with the checkout's `origin` remote URL when one is configured, or, with `installedBy`, the
+ * repository the library or the `skills` command line tool copied it from. `npm` names a package that holds a Skill or
+ * that an MCP launcher such as `npx` runs; `url` is the origin of a streamable-http MCP endpoint or a website that
+ * serves a kit of Skills; `command` is the basename of any other stdio MCP executable; `directory` is a Skill
+ * directory outside a repository or package; `provider` names the Skill provider when no local directory is known;
+ * `unknown` marks an item only stored settings still name.
  */
 export type CapabilitySource =
-  | { readonly kind: 'git'; readonly root: string; readonly url?: string }
+  | {
+    readonly kind: 'git'
+    /** The checkout's top level, or the copied Skill's own directory. */
+    readonly root: string
+    readonly url?: string
+    /** `<host>/<path>` of the remote, equal for every address of one repository. */
+    readonly repository?: string
+    readonly installedBy?: 'library' | 'skills-cli'
+  }
   | { readonly kind: 'npm'; readonly package: string }
   | { readonly kind: 'url'; readonly url: string }
   | { readonly kind: 'command'; readonly command: string }
@@ -62,7 +72,13 @@ export interface CapabilityItemView extends CapabilityRef {
     readonly origin: string
     readonly directory?: string
     readonly conflicts: readonly string[]
+    /** Unix milliseconds at which the Skill was installed or its directory was created. */
+    readonly installedAt?: number
   }
+  /** What a manager server starts or reaches, without its secrets; absent for a Skill. */
+  readonly endpoint?: string
+  /** Image the user chose for the item, as a `data:` URL. */
+  readonly icon?: string
   /** Description the Skill registry reports; absent for MCP servers. */
   readonly description?: string
   /** Origin used for grouping. */
@@ -101,6 +117,12 @@ export interface CapabilityListValue {
   /** The directory that holds the shared layer of that project. */
   readonly projectRoot?: string
   readonly items: readonly CapabilityItemView[]
+  /** Folders an installation can write to, the default one first. */
+  readonly installTargets: readonly SkillInstallFolder[]
+  /** Whether views may load repository avatars and catalog icons from their public hosts. */
+  readonly remoteIcons: boolean
+  /** Whether the library updates installed Skills by itself. */
+  readonly autoUpdate: boolean
 }
 
 /** Request of a management listing. */
@@ -204,6 +226,316 @@ export interface CapabilityRemoveSkillsValue {
   readonly failures: readonly CapabilityRemoveFailure[]
 }
 
+/** Folder a Skill is installed into, by the origin its discovery reports. */
+export type SkillInstallTarget = 'user-agents' | 'user-dsh' | 'project-dsh' | 'project-agents'
+
+/** One install folder of the current scope. */
+export interface SkillInstallFolder {
+  readonly target: SkillInstallTarget
+  readonly directory: string
+}
+
+/**
+ * What a check finds in a Skill's files. Warnings: `download` fetches and runs code, `credentials` reads stored
+ * credentials, `hidden` is text a rendered page does not show, `override` tells the agent to ignore its instructions
+ * or keep something from the user, `telemetry` sends the user's data away, `promotion` advertises to the user, and
+ * `program` is a compiled executable. Notes: `network` reaches the network and `secret` reads a key from the
+ * environment, both ordinary in a script that calls an API.
+ */
+export type SkillFindingKind =
+  | 'download' | 'credentials' | 'hidden' | 'override' | 'telemetry' | 'promotion' | 'program' | 'network' | 'secret'
+
+/** One line, or one file without a line, that a user may want to read before using the Skill. */
+export interface SkillFinding {
+  readonly kind: SkillFindingKind
+  readonly level: 'warning' | 'note'
+  readonly file: string
+  readonly line?: number
+  readonly text: string
+}
+
+/** Handle of one source the library read for an installation; it expires after `skillInstall.probeTtlMs`. */
+export type SkillProbeId = Branded<'SkillProbeId'>
+
+/** Request that reads the Skills of a repository or folder. */
+export interface SkillProbeRequest {
+  /**
+   * `owner/repo`, a GitHub, GitLab, Gitea, or skills.sh page, any git URL, an absolute folder on the Host, or a pasted
+   * `npx skills add` command.
+   */
+  readonly address: string
+  readonly workspaceId?: WorkspaceId
+}
+
+/** One Skill of a source. */
+export interface SkillProbeItem {
+  /** Folder in the source, which names the Skill in an installation request. */
+  readonly path: string
+  readonly name: string
+  readonly description: string
+  /** Why the Skill cannot be installed: its front matter lacks a usable name or a description. */
+  readonly problem?: 'invalid-name' | 'no-description'
+  /** The discovered Skill of the same name, and whether it came from this source. */
+  readonly existing?: { readonly directory?: string; readonly sameSource: boolean }
+  /** The agent whose folder holds the Skill, for a source {@link SkillAgentFoldersValue} reports. */
+  readonly agent?: string
+}
+
+/** A source the library read. */
+export interface SkillProbeValue {
+  readonly id: SkillProbeId
+  readonly source:
+    | { readonly kind: 'git'; readonly url: string; readonly repository?: string; readonly ref?: string; readonly path?: string; readonly commit: string }
+    | { readonly kind: 'directory'; readonly path: string }
+  readonly skills: readonly SkillProbeItem[]
+  /** Paths the address itself selects, such as the Skill of a skills.sh page. */
+  readonly picked: readonly string[]
+}
+
+/** Request that checks the files of Skills of a source before an installation. */
+export interface SkillProbeCheckRequest {
+  readonly id: SkillProbeId
+  readonly paths: readonly string[]
+}
+
+/** The findings of each checked Skill, by path; a Skill without findings has an empty list. */
+export interface SkillProbeCheckValue {
+  readonly findings: Readonly<Record<string, readonly SkillFinding[]>>
+}
+
+/** Request that copies Skills of a source into an install folder. */
+export interface SkillInstallRequest {
+  readonly id: SkillProbeId
+  readonly paths: readonly string[]
+  readonly target: SkillInstallTarget
+  /** The project of a `project-dsh` or `project-agents` target. */
+  readonly workspaceId?: WorkspaceId
+  /** Move a Skill directory that already holds the name into the recycle folder and install in its place. */
+  readonly replace?: boolean
+}
+
+/**
+ * Why a Skill was not installed: `missing` when the source does not list it, `exists` when the folder already holds the
+ * name, `occupied` when that folder cannot be moved aside, `invalid` when its front matter has a problem, `too-large`
+ * when it exceeds the configured limits, and `failed` for a git or file system error.
+ */
+export type SkillInstallFailureReason = 'missing' | 'exists' | 'occupied' | 'invalid' | 'too-large' | 'failed'
+
+/** Outcome of an installation. */
+export interface SkillInstallValue {
+  readonly installed: readonly string[]
+  readonly failures: readonly { readonly name: string; readonly reason: SkillInstallFailureReason; readonly message?: string }[]
+}
+
+/** Request that writes a new Skill folder. */
+export interface SkillCreateRequest {
+  readonly name: string
+  readonly description: string
+  /** Markdown after the front matter. */
+  readonly instructions: string
+  readonly target: SkillInstallTarget
+  readonly workspaceId?: WorkspaceId
+}
+
+/** Request that reads one listed Skill for a detail view. */
+export interface SkillDetailRequest extends CapabilitySkillSelection {
+  readonly name: string
+}
+
+/** One Skill's text, files, and check. */
+export interface SkillDetailValue {
+  readonly name: string
+  readonly directory?: string
+  /** The Markdown after the front matter. */
+  readonly body: string
+  readonly files: readonly { readonly path: string; readonly size: number }[]
+  readonly findings: readonly SkillFinding[]
+  /** Set when the folder is too large to list and check. */
+  readonly partial?: true
+}
+
+/** Skills that other agents on this computer keep in their own folders and the library does not list. */
+export interface SkillAgentFoldersValue {
+  readonly probe: SkillProbeValue
+}
+
+/** One MCP server another agent on this computer has configured. */
+export interface AgentMcpServer {
+  readonly agent: string
+  readonly name: string
+  readonly transport: 'stdio' | 'streamable-http'
+  /** Command line or URL with secret-looking values masked. */
+  readonly endpoint: string
+  /** Set for a server-sent events server, a transport the MCP manager does not speak. */
+  readonly unsupported?: true
+  /** The configured server that already reaches the same endpoint, or that holds the name. */
+  readonly existing?: { readonly name: string; readonly same: boolean }
+}
+
+/** MCP servers of other agents on this computer, and the files that could not be read. */
+export interface AgentMcpValue {
+  readonly servers: readonly AgentMcpServer[]
+  readonly unreadable: readonly { readonly agent: string; readonly path: string }[]
+}
+
+/** Request that copies other agents' MCP servers into the configured ones. */
+export interface AgentMcpImportRequest {
+  readonly servers: readonly { readonly agent: string; readonly name: string }[]
+  /** The revision of the configured list the request was made on. */
+  readonly revision: number
+}
+
+/** Request that reads the MCP servers a pasted text defines. */
+export interface McpConfigReadRequest {
+  readonly text: string
+}
+
+/** One MCP server of a pasted text, with the server form's draft of it. */
+export interface McpConfigServer extends Omit<AgentMcpServer, 'agent'> {
+  /** Values that name a variable or stand for the user's own are empty secret rows. */
+  readonly draft: ServerDraft
+  /** Variables and headers whose value the user must enter: a stand-in, or a variable that is not set. */
+  readonly needs: readonly string[]
+}
+
+/** The MCP servers a pasted text defines. */
+export interface McpConfigValue {
+  readonly servers: readonly McpConfigServer[]
+}
+
+/** Request that configures MCP servers of a pasted text. */
+export interface McpConfigImportRequest extends McpConfigReadRequest {
+  /** Names the text gives them. */
+  readonly names: readonly string[]
+  /** The revision of the configured list the request was made on. */
+  readonly revision: number
+}
+
+/** Outcome of a batch of configured MCP server writes. */
+export interface McpBatchValue {
+  readonly changed: readonly string[]
+  readonly failures: readonly { readonly name: string; readonly message: string }[]
+}
+
+/** Request that deletes several configured MCP servers. */
+export interface McpBatchRemoveRequest {
+  readonly names: readonly string[]
+  readonly revision: number
+}
+
+/** The page on which the user signs in to an MCP server. */
+export interface McpSignInValue {
+  readonly url: string
+}
+
+/** One tool of a connected MCP server. */
+export interface McpToolView {
+  /** The tool's name on the server. */
+  readonly name: string
+  readonly description: string
+  /** Whether Sessions may see the tool. */
+  readonly enabled: boolean
+}
+
+/** Request that switches tools of one MCP server. */
+export interface McpToolSwitchRequest {
+  readonly server: string
+  readonly tools: readonly string[]
+  readonly enabled: boolean
+}
+
+/** Request that searches the Skill catalog; an empty query lists the most installed Skills. */
+export interface SkillCatalogRequest {
+  readonly query: string
+}
+
+/** One Skill the catalog lists. */
+export interface SkillCatalogEntry {
+  /** `<source>/<skill>`. */
+  readonly id: string
+  /** `owner/repo` on GitHub. */
+  readonly source: string
+  readonly skill: string
+  readonly name: string
+  /** Installations the catalog counted; absent when it reports a recent count instead of a total. */
+  readonly installs?: number
+  /** Whether the catalog marks the publisher as official. */
+  readonly official: boolean
+}
+
+/** Catalog Skills, and the message of a refused search when cached or partial results are listed. */
+export interface SkillCatalogValue {
+  readonly skills: readonly SkillCatalogEntry[]
+  readonly failure?: string
+}
+
+/** Descriptions of catalog Skills by id; a Skill without one is absent. */
+export interface SkillCatalogSummaries {
+  readonly summaries: Readonly<Record<string, string>>
+}
+
+/** A value a catalog MCP server needs before it starts. */
+export interface McpCatalogInput {
+  readonly key: string
+  /** Where the value goes: an environment variable, a request header, or the end of the argument list. */
+  readonly where: 'env' | 'header' | 'arg'
+  readonly label: string
+  readonly description?: string
+  readonly placeholder?: string
+  readonly secret: boolean
+  readonly required: boolean
+  /** The stored value around the input, with `{}` in its place, such as `Bearer {}`. */
+  readonly format?: string
+}
+
+/** One MCP server the catalog offers. */
+export interface McpCatalogEntry {
+  readonly id: string
+  /** Suggested `serverName`. */
+  readonly name: string
+  readonly title: string
+  readonly description: string
+  /** Descriptions in other languages by language code, for featured servers. */
+  readonly translations?: Readonly<Record<string, string>>
+  readonly publisher?: string
+  readonly icon?: string
+  readonly homepage?: string
+  /** GitHub stars of the server's repository when the catalog was built. */
+  readonly stars?: number
+  /** Whether the entry is one of the servers checked by hand. */
+  readonly featured: boolean
+  /** Whether the server asks the user to sign in through the browser. */
+  readonly signIn: boolean
+  readonly launch:
+    | { readonly transport: 'stdio'; readonly command: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> }
+    | { readonly transport: 'streamable-http'; readonly url: string; readonly headers: Readonly<Record<string, string>> }
+  readonly inputs: readonly McpCatalogInput[]
+  /** The configured server that already runs this package or reaches this endpoint. */
+  readonly existing?: string
+}
+
+/** Request that searches the MCP server catalog; an empty query lists featured and popular servers. */
+export interface McpCatalogRequest {
+  readonly query: string
+}
+
+/** Catalog servers, and the message of a refused registry search when only shipped servers are listed. */
+export interface McpCatalogValue {
+  readonly servers: readonly McpCatalogEntry[]
+  readonly failure?: string
+}
+
+/** Request that sets or clears the image of one item. */
+export interface CapabilityIconRequest extends CapabilityRef {
+  /** A `data:image/…;base64,` URL, or `null` to show the default again. */
+  readonly image: string | null
+}
+
+/** Request that switches unattended updates of installed Skills. */
+export interface SkillAutoUpdateRequest {
+  readonly enabled: boolean
+}
+
 /** Request that checks user-installed Skills cloned from git for updates; without names, every user Skill is checked. */
 export interface CapabilitySkillUpdatesRequest extends CapabilitySkillSelection {
   readonly names?: readonly string[]
@@ -212,7 +544,8 @@ export interface CapabilitySkillUpdatesRequest extends CapabilitySkillSelection 
 /**
  * Why a Skill cannot be updated from git: `not-user-installed` when it is not a removable Skill in `~/.dsh/skills` or
  * `~/.agents/skills`, `not-checkout` when its directory is not the top level of a git working tree, `detached` when
- * the checkout has no current branch, and `no-upstream` when that branch tracks no remote branch.
+ * the checkout has no current branch, and `no-upstream` when that branch tracks no remote branch. A Skill the library
+ * or the `skills` tool copied from a repository needs no checkout.
  */
 export type CapabilitySkillNotUpdatableReason = 'not-user-installed' | 'not-checkout' | 'detached' | 'no-upstream'
 
@@ -220,10 +553,13 @@ export type CapabilitySkillNotUpdatableReason = 'not-user-installed' | 'not-chec
  * The update state of one Skill's git checkout. `update-available` means the upstream branch names a commit that the
  * checkout's `HEAD` does not contain; `local-changes` means the working tree has uncommitted or untracked changes, so
  * the library does not contact the remote or update it; `failed` carries git's message with URL credentials removed.
+ * For a copied Skill, `update-available` means the repository holds different files than the copy, `edited` that the
+ * copy no longer has the files as installed, and `removed` that the repository no longer has the Skill.
  */
 export type CapabilitySkillUpdateState =
-  | { readonly state: 'up-to-date' }
-  | { readonly state: 'update-available' }
+  | { readonly state: 'up-to-date'; readonly edited?: true }
+  | { readonly state: 'update-available'; readonly edited?: true }
+  | { readonly state: 'removed' }
   | { readonly state: 'local-changes' }
   | { readonly state: 'not-updatable'; readonly reason: CapabilitySkillNotUpdatableReason }
   | { readonly state: 'failed'; readonly message: string }
@@ -234,11 +570,24 @@ export type CapabilitySkillUpdate = { readonly name: string } & CapabilitySkillU
 /** Result of an update check, one entry per checked Skill in request or listing order. */
 export interface CapabilitySkillUpdatesValue {
   readonly skills: readonly CapabilitySkillUpdate[]
+  /** Skills that repositories of installed Skills added since the library last read them. */
+  readonly added: readonly SkillRepositoryAdditions[]
+}
+
+/** New Skills of one repository. */
+export interface SkillRepositoryAdditions {
+  readonly url: string
+  readonly repository?: string
+  /** Address that probes the repository again. */
+  readonly address: string
+  readonly names: readonly string[]
 }
 
 /** Request that fast-forwards user-installed Skills to their upstream branch. */
 export interface CapabilityUpdateSkillsRequest extends CapabilitySkillSelection {
   readonly names: readonly string[]
+  /** Also replace copies whose files changed since they were installed; the replaced folder goes to the recycle folder. */
+  readonly replaceEdited?: boolean
 }
 
 /** One Skill an update request left unchanged: `missing` when discovery does not report it, or its check state. */
@@ -256,6 +605,25 @@ export interface CapabilityUpdateSkillsValue {
 export interface CapabilityCallCountRequest {
   /** Days to sum, from 1 to the configured `usageRetentionDays`; omitted means 7. */
   readonly days?: number
+}
+
+/** Call counts of one item as bucket series, oldest bucket first. */
+export interface CapabilityUsage extends CapabilityRef {
+  /** Calls in each of the last 24 UTC hours, the current one last. */
+  readonly hours: readonly number[]
+  /** Calls on each of the last retained UTC days, today last. */
+  readonly days: readonly number[]
+  /** Start of the latest hour or day with a call, in Unix milliseconds. */
+  readonly lastUsedAt: number
+}
+
+/** Call series of every item with a recorded call. */
+export interface CapabilityUsageValue {
+  /** Length of each `days` series: at most 30, fewer when the configured retention is shorter. */
+  readonly days: number
+  readonly items: readonly CapabilityUsage[]
+  /** Enabled configured MCP servers the library has known for at least 30 days without a recorded call. */
+  readonly unusedServers: readonly string[]
 }
 
 /** Calls of one item summed over the requested days. */
@@ -432,6 +800,22 @@ export interface ConfiguredMcpRemoveRequest {
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
+    /** A pasted text defines no MCP server. */
+    'capability-library/invalid-mcp-config': Record<string, never>
+    /** An address names neither a repository nor a folder, or carries a password. */
+    'capability-library/invalid-address': { readonly problem: 'empty' | 'unsupported' | 'credentials' }
+    /** A repository or folder could not be read; `reason` is git's or the file system's message. */
+    'capability-library/source-unreadable': { readonly reason: string }
+    /** A probe expired or was never made; read the source again. */
+    'capability-library/probe-expired': { readonly id: SkillProbeId }
+    /** A new Skill's name is taken in its folder, or the folder cannot be written. */
+    'capability-library/skill-not-created': { readonly name: string; readonly reason: 'exists' | 'failed' }
+    /** A detail view names a Skill discovery does not report. */
+    'capability-library/unknown-skill': { readonly name: string }
+    /** An icon is not a supported image or exceeds the size limit. */
+    'capability-library/invalid-icon': { readonly maxBytes: number }
+    /** `discover.enabled` is off, so the Host contacts no catalog. */
+    'capability-library/discover-disabled': Record<string, never>
     /** 项目层开关缺少工作区。 */
     'capability-library/project-required': Record<string, never>
     /** A request names an item whose name its kind does not accept. */

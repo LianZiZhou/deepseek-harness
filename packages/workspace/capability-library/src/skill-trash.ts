@@ -35,7 +35,7 @@ async function info(path: string) {
 export async function recycleSkill(name: string, directory: string): Promise<void> {
   const root = trashRoot(dirname(directory))
   await mkdir(root, { recursive: true, mode: 0o700 })
-  if (!(await lstat(root)).isDirectory()) throw new Error('Skill trash is not a directory')
+  if (!(await lstat(root)).isDirectory()) throw /* plain-error: the caller reports it as a coded error. */ new Error('Skill trash is not a directory')
   const record = join(root, `${Date.now()}-${randomUUID()}`)
   await mkdir(record, { mode: 0o700 })
   const target = join(record, name)
