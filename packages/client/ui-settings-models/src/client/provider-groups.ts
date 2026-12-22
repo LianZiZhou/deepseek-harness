@@ -97,6 +97,8 @@ export type ProviderAuth =
   | { readonly kind: 'none' }
   /** A sign-in or the provider's own credentials, whose state the page cannot read. */
   | { readonly kind: 'account' }
+  /** Several keys or sign-ins; an account that is off or has no stored key is not usable. */
+  | { readonly kind: 'accounts'; readonly total: number; readonly usable: number }
   | { readonly kind: 'unknown' }
 
 /**
@@ -106,6 +108,13 @@ export type ProviderAuth =
  */
 export function providerAuth(row: ProviderRow): ProviderAuth {
   if (row.entry.provider === 'deepseek-account') return { kind: 'signed-in' }
+  if (row.accounts !== undefined && row.accounts.length > 1) {
+    const usable = row.accounts.filter((account) => {
+      const info = account.apiKeyEnv === undefined ? undefined : row.accountCredentials?.[account.apiKeyEnv] ?? row.credential
+      return account.disabled !== true && info?.configured !== false
+    })
+    return { kind: 'accounts', total: row.accounts.length, usable: usable.length }
+  }
   const native = Object.values(row.credentialChecks ?? {}).find(info => info.configured)
   const credential = row.credential?.configured === true ? row.credential : native
   if (credential !== undefined) return credential.source === 'file' ? { kind: 'key', masked: credential.masked } : { kind: 'environment' }

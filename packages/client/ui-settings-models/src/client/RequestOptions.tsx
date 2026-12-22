@@ -146,13 +146,24 @@ function headersOf(rows: readonly HeaderRow[]): Record<string, string> | undefin
   return named.length === 0 ? undefined : Object.fromEntries(named.map(row => [row.name.trim(), row.value]))
 }
 
-/** Request headers as name and value rows. */
-function HeadersField({ value, disabled, t, onChange }: {
+/** Props of {@link HeadersField}. */
+export interface HeadersFieldProps {
+  /** The drafted headers, by name. */
   value: unknown
+  /** Disable edits. */
   disabled: boolean
+  /** Section copy. */
   t: Translate
+  /** Called with the path `headers` and the new headers. */
   onChange: SetProfileField
-}): ReactNode {
+}
+
+/**
+ * Render request headers as name and value rows.
+ * @param props - the drafted headers and the change callback.
+ * @returns the rows with their add action.
+ */
+export function HeadersField({ value, disabled, t, onChange }: HeadersFieldProps): ReactNode {
   const stored = useMemo((): HeaderRow[] => typeof value === 'object' && value !== null
     ? Object.entries(value).map(([name, text]) => ({ name, value: String(text) }))
     : [], [value])

@@ -301,7 +301,15 @@ button.row {
 }
 
 .noMatch {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
   color: var(--dsw-alias-label-tertiary);
+}
+
+.noMatch p {
+  margin: 0;
 }
 
 .search {

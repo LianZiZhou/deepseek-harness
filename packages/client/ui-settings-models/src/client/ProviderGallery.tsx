@@ -1,8 +1,8 @@
 /** The add page: every shipped provider as a card, grouped by kind and searchable, and the custom endpoint. */
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
-import { IconCheckOutlineRegular, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconCheckOutlineRegular, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ModelsKey } from './locales.ts'
 import { PROVIDER_CATEGORIES, providerCategory, providerMatches } from './provider-groups.ts'
 import type { ProviderCategory } from './provider-groups.ts'
@@ -26,7 +26,7 @@ export interface ProviderGalleryProps {
   /** Open one provider's page. */
   onOpen: (provider: string) => void
   /** Open the custom endpoint form. */
-  onCustom: () => void
+  onCustom: (name?: string) => void
 }
 
 /** The line under a provider's name: its host, or its route key when it has no fixed endpoint. */
@@ -45,6 +45,7 @@ export function ProviderGallery({ rows, custom, t, onOpen, onCustom }: ProviderG
   const shipped = rows.filter(row => row.entry.declared !== true && row.entry.provider !== 'deepseek-account')
   const shown = shipped.filter(row => providerMatches(row, query))
     .toSorted((left, right) => providerName(left.entry).localeCompare(providerName(right.entry)))
+  const addNamed = useCallback((): void => { onCustom(query.trim()) }, [onCustom, query])
   return (
     <>
       <header className={css.head}>
@@ -62,7 +63,7 @@ export function ProviderGallery({ rows, custom, t, onOpen, onCustom }: ProviderG
         ? (
           <section className={css.category} aria-label={t('customTag')}>
             <h2 className={css.categoryTitle}>{t('customTag')}</h2>
-            <button type="button" className={`${css.card} ${css.customCard}`} onClick={onCustom}>
+            <button type="button" className={`${css.card} ${css.customCard}`} onClick={() => { onCustom() }}>
               <span className={css.customIcon} aria-hidden="true"><IconPlusOutlineRegular size={16} /></span>
               <span className={css.identity}>
                 <span className={css.name}>{t('providerCustom')}</span>
@@ -103,7 +104,20 @@ export function ProviderGallery({ rows, custom, t, onOpen, onCustom }: ProviderG
             </section>
           )
       })}
-      {shown.length === 0 ? <p className={css.noMatch}>{t('providerNoMatch')}</p> : null}
+      {shown.length === 0
+        ? (
+          <div className={css.noMatch}>
+            <p>{t('providerNoMatch')}</p>
+            {custom
+              ? (
+                <Button variant="outline" size="sm" onClick={addNamed}>
+                  {t('providerCustomNamed').replace('{name}', () => query.trim())}
+                </Button>
+              )
+              : null}
+          </div>
+        )
+        : null}
     </>
   )
 }

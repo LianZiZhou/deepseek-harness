@@ -7,7 +7,7 @@
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {
-  LlmDiscoveredModel, LlmModelDiscoveryRequest,
+  LlmConnectionTestResult, LlmDiscoveredModel, LlmEndpointDraft, LlmModelDiscoveryRequest,
   SettingsNamespaceView, SettingsPathOpView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 
@@ -28,6 +28,13 @@ export type ModelDiscoveryOutcome =
   /** The candidates the provider disclosed, in its own order. */
   | { readonly kind: 'found'; readonly models: readonly LlmDiscoveredModel[] }
   /** The interrogation was refused, with the Host's own diagnostic. */
+  | { readonly kind: 'refused'; readonly message: string }
+
+/** What one connection test answered. */
+export type ConnectionTestOutcome =
+  /** The test ran; its result says whether the endpoint answered. */
+  | { readonly kind: 'tested'; readonly result: LlmConnectionTestResult }
+  /** The draft cannot be tested, with the Host's own diagnostic. */
   | { readonly kind: 'refused'; readonly message: string }
 
 /** The Host operations the Models page and its cards invoke. */
@@ -65,6 +72,13 @@ export interface ModelsOperations {
    * @returns the candidates, or the refusal.
    */
   discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest): Promise<ModelDiscoveryOutcome>
+  /**
+   * Reach a provider endpoint through its proxy without a model request.
+   * @param settingsNs - namespace whose adapter family tests.
+   * @param request - endpoint, key, and proxy as the form currently shows them.
+   * @returns the test's result, or the refusal.
+   */
+  testConnection(settingsNs: string, request: LlmEndpointDraft): Promise<ConnectionTestOutcome>
 }
 
 /**
@@ -93,6 +107,12 @@ export function createModelsOperations(ctx: ClientContext): ModelsOperations {
       const response = await ctx.remote.llm.discoverModels(settingsNs, request)
       return response.ok
         ? { kind: 'found', models: response.value }
+        : { kind: 'refused', message: response.error.message }
+    },
+    testConnection: async (settingsNs, request) => {
+      const response = await ctx.remote.llm.testConnection(settingsNs, request)
+      return response.ok
+        ? { kind: 'tested', result: response.value }
         : { kind: 'refused', message: response.error.message }
     },
   }

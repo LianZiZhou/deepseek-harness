@@ -23,7 +23,8 @@ import { FoldSection } from './FoldSection.tsx'
 import { ModelListEditor } from './ModelListEditor.tsx'
 import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
 import type { ReasoningEffortsFailure } from './ModelReasoningEfforts.tsx'
-import { deriveKeyRef, protocolChoices, reasoningLevelChoices } from './store.ts'
+import { deriveKeyRef } from './key-ref.ts'
+import { protocolChoices, reasoningLevelChoices } from './store.ts'
 import { useInvalidFocus } from './useInvalidFocus.ts'
 import { protocolLabel } from './protocol-label.ts'
 import { protocolNeedsKey, protocolReasoningLevels } from './protocol-rules.ts'
@@ -32,8 +33,18 @@ import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { en } from './locales.ts'
 import { ApiKeyInput } from './ApiKeyInput.tsx'
 import { ModelsGuideLink } from './ModelsGuideLink.tsx'
+import { ConnectionTest } from './ConnectionTest.tsx'
+import { ModelSync } from './ModelSync.tsx'
 import { cacheChoices, cacheLifetimeValid } from './prompt-cache.ts'
 import { PromptCacheField } from './PromptCacheField.tsx'
+import { accountsOf, isPageRef, listedAccounts, proxyPasswordRef, proxyWrite } from './provider-accounts.ts'
+import type { CredentialStates, ProfileChange } from './provider-accounts.ts'
+import type { ProviderStatusStore } from './provider-status-store.ts'
+import { ProviderAccounts } from './ProviderAccounts.tsx'
+import { splitProxyAddress } from './proxy-address.ts'
+import type { ProxyDraft } from './proxy-address.ts'
+import { proxyDraftValid, ProxyField } from './ProxyField.tsx'
+import type { SignInStore } from './sign-in-store.ts'
 import { REQUEST_OPTION_GROUPS, requestOptionsSchema } from './request-options.ts'
 import { OptionGroup, RequestOptions } from './RequestOptions.tsx'
 import { RetryPolicyEditor, retryPolicyDefaults, retryPolicyFailure } from './RetryPolicyEditor.tsx'
@@ -56,6 +67,18 @@ const RETRY_GROUP = 'retry'
 /** Style of the hint below an empty key field that has nothing to warn about. */
 function undetectedHintStyle(detectedRef: string | undefined): 'advancedHint' | 'savedNotice' {
   return detectedRef === undefined ? 'advancedHint' : 'savedNotice'
+}
+
+/** The page's live facts and controllers beside the stored settings. */
+export interface ProviderRuntime {
+  /** Account and models.dev states. */
+  readonly status: ProviderStatusStore
+  /** The sign-in controller; absent when the provider's adapter has no sign-ins. */
+  readonly signIn: SignInStore | undefined
+  /** Credential states of the references that the provider's accounts name. */
+  readonly credentials: CredentialStates
+  /** Models the route serves because its profile synchronizes with models.dev. */
+  readonly syncedModels: readonly string[]
 }
 
 /** Props of {@link ProviderEditor}. */
@@ -103,8 +126,10 @@ export interface ProviderEditorProps {
    * that stays open after a save.
    */
   presentation?: 'card' | 'page'
-  /** Sign-in rows placed first in the page's connection card. */
+  /** The provider's own sign-in row, placed before its key field on the page. */
   signIn?: ReactNode
+  /** What the page's account list and models.dev line work with; absent in a card, which edits neither. */
+  runtime?: ProviderRuntime
   /** Called once per change with whether the page holds a staged change. */
   onDirtyChange?: (dirty: boolean) => void
   /** Redacted state of the profile's named credential reference, from the page snapshot. */
@@ -240,7 +265,11 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const [keyDraft, setKeyDraft] = useState<string | { readonly ref: string; readonly removed?: true }>()
   const keyText = typeof keyDraft === 'string' ? keyDraft : ''
   const keyRemoval = typeof keyDraft === 'object' ? keyDraft : undefined
+  /** Password typed for the drafted proxy; `undefined` keeps the stored one. */
+  const [proxyPassword, setProxyPassword] = useState<string | undefined>(undefined)
   const [busy, setBusy] = useState(false)
+  /** Whether a change outside the staged ones, such as an added account, is being stored. */
+  const [writing, setWriting] = useState(false)
   const [listBusy, setListBusy] = useState(false)
   const { onBusyChange, onClose, onDirtyChange } = props
   useEffect(() => { onBusyChange?.(busy || listBusy) }, [busy, listBusy, onBusyChange])
@@ -264,13 +293,16 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   )
   const [expectedRevision, setExpectedRevision] = useState(() => namespace.revision)
   const [seenRevision, setSeenRevision] = useState(() => namespace.revision)
+  const proxyChanged = draft['proxy'] !== pristine['proxy']
   const staged = pathOps([], pristine, draft).length + (keyText.trim().length > 0 || keyRemoval !== undefined ? 1 : 0)
+    + (proxyPassword !== undefined && !proxyChanged ? 1 : 0)
   /** Drop every staged change and edit the stored values as the page last read them. */
   const reload = useCallback((): void => {
     const opened = openingDraft(schema, namespace, settingsPath)
     setDraft(opened)
     setPristine(opened)
     setKeyDraft(undefined)
+    setProxyPassword(undefined)
     setCommittedOriginal(schema.getPath(namespace.user, settingsPath))
     setExpectedRevision(namespace.revision)
     setFailure(undefined)
@@ -280,7 +312,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   // save reports its revision before the page snapshot does.
   if (page && namespace.revision !== seenRevision) {
     setSeenRevision(namespace.revision)
-    if (staged === 0 && !busy && namespace.revision !== expectedRevision) reload()
+    if (staged === 0 && !busy && !writing && namespace.revision !== expectedRevision) reload()
   }
   const dirty = staged > 0
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
@@ -316,6 +348,34 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       ? schema.deletePath(current, [key])
       : schema.setPath(current, [key], value))
   }
+  /** The layer below the user's, which a field absent from the draft takes its value from. */
+  const inheritedProfile = schema.getPath(namespace.base, settingsPath)
+  const layered = (key: string): unknown => draft[key] ?? schema.getPath(inheritedProfile, [key])
+  const proxyAddress = ((): string | undefined => {
+    const value = layered('proxy')
+    return typeof value === 'string' ? value : undefined
+  })()
+  const changeProxy = useCallback((next: ProxyDraft): void => {
+    setDraft(current => next.address === undefined
+      ? schema.deletePath(current, ['proxy'])
+      : schema.setPath(current, ['proxy'], next.address))
+    setProxyPassword(next.password)
+    setFailure(undefined)
+  }, [schema])
+  /** Store one change now, and keep the staged ones. */
+  const writeNow = useCallback(async (change: ProfileChange): Promise<string | undefined> => {
+    const ops = pathOps(settingsPath, committedOriginal, change(isRecord(committedOriginal) ? committedOriginal : {}))
+    if (ops.length === 0) return undefined
+    setWriting(true)
+    const written = await operations.writeSettings(namespace.ns, ops, expectedRevision)
+    setWriting(false)
+    if (written.kind !== 'written') return written.kind === 'conflict' ? t('conflict') : written.message
+    setCommittedOriginal(schema.getPath(written.view.user, settingsPath))
+    setExpectedRevision(written.view.revision)
+    setDraft(change)
+    setPristine(change)
+    return undefined
+  }, [committedOriginal, expectedRevision, namespace.ns, operations, schema, settingsPath, t])
   const setCacheLifetime = useCallback((next: string | undefined): void => {
     setDraft(current => next === undefined
       ? schema.deletePath(current, ['cacheRetention'])
@@ -375,7 +435,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     [draft, layout, optionsSchema],
   )
   const optionsFailure = props.credentialOnly !== true
-    && (invalidOptions.size > 0 || !cacheLifetimeValid(schema.getPath(draft, ['cacheRetention'])))
+    && (invalidOptions.size > 0 || !cacheLifetimeValid(schema.getPath(draft, ['cacheRetention'])) || !proxyDraftValid(proxyAddress))
   const keyFailure = apiKeyFailure(keyText)
   // What a probe or a write must carry: the typed key with paste whitespace
   // removed. A blank field yields an empty string, which both call sites read
@@ -402,6 +462,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     ...probeBaseURL === undefined ? {} : { baseURL: probeBaseURL },
     ...probeApi === undefined ? {} : { api: probeApi },
     ...keyValue.length === 0 ? {} : { apiKey: keyValue },
+    // The Host applies the stored proxy to a draft that names none.
+    ...proxyChanged ? { proxy: splitProxyAddress(proxyAddress ?? '').address } : {},
+    ...proxyPassword === undefined ? {} : { proxyPassword },
   }
   /**
    * The write for this card, or a failure message. Every edit travels as
@@ -416,10 +479,21 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     const profileDraft = clearsDerivedRef ? schema.deletePath(draft, ['apiKeyEnv']) : draft
     // A pi-ai profile names the conventional reference only when this page is
     // about to store a key. Otherwise the provider keeps its native auth path.
-    const next = layout === 'pi-ai' && stringAt(profileDraft, 'apiKeyEnv') === undefined
+    const keyed = layout === 'pi-ai' && stringAt(profileDraft, 'apiKeyEnv') === undefined
       && stringAt(schema.getPath(namespace.base, settingsPath), 'apiKeyEnv') === undefined && keyValue.length > 0
       ? schema.setPath(profileDraft, ['apiKeyEnv'], keyRef)
       : profileDraft
+    const storedPasswordRef = layered('proxyPasswordEnv')
+    const proxy = props.credentialOnly === true || !(proxyChanged || proxyPassword !== undefined)
+      ? undefined
+      : proxyWrite(
+        typeof storedPasswordRef === 'string' ? { proxyPasswordEnv: storedPasswordRef } : {},
+        { address: proxyAddress, ...proxyPassword === undefined ? {} : { password: proxyPassword } },
+        proxyPasswordRef(props.provider),
+      )
+    const next = proxy === undefined
+      ? keyed
+      : { ...schema.deletePath(schema.deletePath(keyed, ['proxy']), ['proxyPasswordEnv']), ...proxy.fields }
     if (props.credentialOnly !== true) {
       // The same checker refuses the save in the submit handler, so a card cannot reach this
       // with a bad row; it stays because the schema check below would refuse
@@ -464,6 +538,15 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       const stored = await operations.storeCredential(keyRef, keyValue)
       if (stored !== undefined) return { message: stored }
     }
+    if (proxy?.password !== undefined && proxy.fields.proxyPasswordEnv !== undefined) {
+      const stored = await operations.storeCredential(proxy.fields.proxyPasswordEnv, proxy.password)
+      if (stored !== undefined) return { message: stored }
+    }
+    if (proxy?.obsolete !== undefined && isPageRef(props.provider, proxy.obsolete)) {
+      const removed = await operations.removeCredential(proxy.obsolete)
+      if (removed !== undefined) return { message: removed }
+    }
+    setProxyPassword(undefined)
     setKeyDraft('')
     return undefined
   }
@@ -533,6 +616,21 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const keyPlaceholder = keyHint === undefined || props.credentialRequired === true
     ? t('keyPlaceholder')
     : t('keyPlaceholderFallback').replace('{hint}', () => keyHint)
+
+  /** Whether the provider's own key is in effect; unknown until every reference it may use is described. */
+  const ownConfigured = ((): boolean | undefined => {
+    if (detected !== undefined) return true
+    return missingRefs ? false : undefined
+  })()
+  const { settingsNs: _ns, ...testRequest } = probe
+  const takes = (field: string): boolean => node !== undefined && schema.nodeAtPath(node, [field]) !== undefined
+  const setSync = useCallback((enabled: boolean): Promise<string | undefined> => {
+    const inherited = schema.getPath(namespace.base, [...settingsPath, 'syncModels']) === true
+    return writeNow((profile) => {
+      const { syncModels: _replaced, ...others } = profile
+      return enabled === inherited ? others : { ...others, syncModels: enabled }
+    })
+  }, [namespace.base, schema, settingsPath, writeNow])
 
   const changeKey = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
     // An emptied replacement keeps the saved key; only the clear action stages its removal.
@@ -674,6 +772,19 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           probeBlocked={keyRemoval !== undefined ? 'keyRemovePending' : shownKeyFailure}
           operations={operations}
           onBusyChange={setListBusy}
+          sync={props.runtime === undefined || adding || !takes('syncModels')
+            ? undefined
+            : (
+              <ModelSync
+                enabled={layered('syncModels') === true}
+                added={props.runtime.syncedModels}
+                declared={props.declared === true}
+                status={props.runtime.status}
+                onChange={setSync}
+                t={t}
+                disabled={disabled}
+              />
+            )}
         />
       )
     // The name and the protocol are the create card's two remaining profile
@@ -748,6 +859,50 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         </div>
       )
       : null
+    const proxyField = takes('proxy')
+      ? (
+        <div className={styles['field']}>
+          <span className={styles['fieldLabel']}>{t('proxy')}</span>
+          <ProxyField
+            value={{ address: proxyAddress, ...proxyPassword === undefined ? {} : { password: proxyPassword } }}
+            inheritLabel={t('proxyDefault')}
+            passwordSaved={typeof layered('proxyPasswordEnv') === 'string'}
+            reported={refused.attempt > 0}
+            t={t}
+            disabled={disabled}
+            onChange={changeProxy}
+          />
+        </div>
+      )
+      : null
+    const ownRef = layered('apiKeyEnv')
+    const accountProfile = { accounts: layered('accounts'), ...typeof ownRef === 'string' ? { apiKeyEnv: ownRef } : {} }
+    const accountsField = (own: ReactNode): ReactNode => props.runtime === undefined || adding || !takes('accounts')
+      ? own
+      : (
+        <ProviderAccounts
+          provider={props.provider}
+          accounts={accountsOf(accountProfile)}
+          listed={listedAccounts(accountProfile).length > 0}
+          inherited={listedAccounts(inheritedProfile).length > 0}
+          routing={layered('accountRouting') === 'rotate' ? 'rotate' : 'in-order'}
+          own={{
+            configured: ownConfigured,
+            masked: savedCredential ? detected[1].masked : undefined,
+            takesKey: !keylessNativeAuth,
+          }}
+          credentials={props.runtime.credentials}
+          signIn={props.runtime.signIn}
+          status={props.runtime.status}
+          operations={operations}
+          settingsNs={adapterNs}
+          write={writeNow}
+          t={t}
+          disabled={disabled}
+        >
+          {own}
+        </ProviderAccounts>
+      )
     const retryChanges = schema.hasPath(draft, ['retryPolicy']) ? 1 : 0
     const retryField = retryDefaults === undefined
       ? null
@@ -802,12 +957,26 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     if (page) {
       return (
         <>
-          <EditorPageSection title={t('pageConnection')}>
-            {props.signIn}
+          <EditorPageSection
+            title={t('pageConnection')}
+            action={layout === 'pi-ai' || takes('accounts')
+              ? (
+                <ConnectionTest
+                  settingsNs={adapterNs}
+                  request={testRequest}
+                  operations={operations}
+                  t={t}
+                  inline
+                  disabled={busy || (props.declared === true && probeBaseURL === undefined)}
+                />
+              )
+              : undefined}
+          >
             {nameField}
-            {keyField}
+            {accountsField(<>{props.signIn}{keyField}</>)}
             {endpointField}
             {protocolField}
+            {proxyField}
           </EditorPageSection>
           <EditorPageSection
             title={t('cacheTitle')}
@@ -878,7 +1047,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
               changes={staged}
               adding={adding}
               busy={busy}
-              submitDisabled={disabled}
+              submitDisabled={disabled || writing}
               onCancel={discard}
               onSubmit={submit}
             >

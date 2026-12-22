@@ -55,6 +55,10 @@ export interface ProbeTarget {
   api?: string
   /** Key typed into the form and not yet stored, when there is one. */
   apiKey?: string
+  /** Edited proxy address; an empty string ignores the stored one. */
+  proxy?: string
+  /** Password typed for {@link proxy} and not yet stored. */
+  proxyPassword?: string
 }
 
 /** Props of {@link ModelListEditor}. */
@@ -80,6 +84,8 @@ export interface ModelListEditorProps {
   attempt: number
   /** What the card's last save refused about the list as a whole, shown under the heading. */
   listFailure?: string | undefined
+  /** The line that lets the list follow models.dev, shown under the heading. */
+  sync?: ReactNode
   /** Replace the drafted rows. */
   onChange: (models: ModelDraft[]) => void
   /** Remove the user-owned array and return to inheritance; absent on a create. */
@@ -284,6 +290,8 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
         ...probe.baseURL === undefined || probe.baseURL.length === 0 ? {} : { baseURL: probe.baseURL },
         ...probe.api === undefined ? {} : { api: probe.api },
         ...probe.apiKey === undefined ? {} : { apiKey: probe.apiKey },
+        ...probe.proxy === undefined ? {} : { proxy: probe.proxy },
+        ...probe.proxyPassword === undefined ? {} : { proxyPassword: probe.proxyPassword },
       })
       if (answer.kind === 'refused') {
         setFailure(answer.message)
@@ -413,6 +421,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
       )}
       notice={(
         <>
+          {props.sync}
           {props.listFailure === undefined ? null : <p className={styles['error']}>{props.listFailure}</p>}
           {failure === undefined ? null : <p className={styles['error']}>{failure}</p>}
         </>

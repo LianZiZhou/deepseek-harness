@@ -8,16 +8,23 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { apiKeyFailure } from './apiKey.ts'
-import { ApiKeyInput } from './ApiKeyInput.tsx'
+import { ConnectionTest } from './ConnectionTest.tsx'
 import { EditorFooter } from './EditorFooter.tsx'
 import { validateDeepSeekModels } from './DeepSeekModelsEditor.tsx'
+import { FoldSection } from './FoldSection.tsx'
+import { keysFailure, KeysInput, keysOf, NO_KEYS } from './KeysInput.tsx'
+import type { KeysDraft } from './KeysInput.tsx'
 import { ModelListEditor } from './ModelListEditor.tsx'
 import type { ModelDraft } from './ModelListEditor.tsx'
 import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
-import { deriveKeyRef } from './store.ts'
+import { deriveKeyRef } from './key-ref.ts'
 import { useInvalidFocus } from './useInvalidFocus.ts'
 import { protocolLabel } from './protocol-label.ts'
+import { MAIN_ACCOUNT, newKeyAccounts, proxyPasswordRef, proxyWrite } from './provider-accounts.ts'
+import { splitProxyAddress } from './proxy-address.ts'
+import type { ProxyDraft } from './proxy-address.ts'
+import { proxyDraftValid, ProxyField } from './ProxyField.tsx'
+import { HeadersField } from './RequestOptions.tsx'
 import { protocolNeedsKey, protocolReasoningLevels } from './protocol-rules.ts'
 import type { ModelsOperations } from './operations.ts'
 import type { en, ModelsKey } from './locales.ts'
@@ -55,6 +62,27 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
+/** Turn text into a route id; empty when it has no Latin letter to start with. */
+function routeOf(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '')
+}
+
+/**
+ * Suggest the id of a new provider from its name, else from its endpoint's host.
+ * @param name - the typed display name.
+ * @param baseURL - the typed endpoint.
+ * @param taken - ids in use.
+ * @returns an unused id, or an empty string while neither names one.
+ */
+export function suggestRoute(name: string, baseURL: string, taken: readonly string[]): string {
+  const labels = (URL.parse(baseURL.trim())?.hostname ?? '').split('.').filter(label => !['api', 'www'].includes(label))
+  const route = routeOf(name) || routeOf((labels.length > 1 ? labels.slice(0, -1) : labels).join('-'))
+  if (route === '' || !taken.includes(route)) return route
+  let number = 2
+  while (taken.includes(`${route}-${String(number)}`)) number += 1
+  return `${route}-${String(number)}`
+}
+
 /** A requirement of the card that no field reports until a create is refused for it. */
 type Requirement = 'route' | 'baseURL' | 'models' | 'key'
 
@@ -72,6 +100,8 @@ export interface CustomProviderCardProps {
    * than a silent overwrite of its whole profile.
    */
   revision: number
+  /** Display name to start with, such as the text a search did not find. */
+  initialName?: string
   /** The Host operations this card writes and interrogates through. */
   operations: ModelsOperations
   /** Section copy. */
@@ -100,16 +130,22 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const { taken, protocols, reasoningLevels, operations, t, onBusyChange, onClose, onDirtyChange } = props
   // The write is checked against the revision on which this draft was opened.
   const [openedAt] = useState(() => props.revision)
-  const [route, setRoute] = useState('')
-  const [displayName, setDisplayName] = useState('')
+  const [typedRoute, setRoute] = useState('')
+  const [displayName, setDisplayName] = useState(() => props.initialName ?? '')
   const [baseURL, setBaseURL] = useState('')
   const [protocol, setProtocol] = useState(protocols[0] ?? '')
-  const [keyDraft, setKeyDraft] = useState('')
+  const [keyDraft, setKeyDraft] = useState<KeysDraft>(NO_KEYS)
+  const [proxy, setProxy] = useState<ProxyDraft>({ address: undefined })
+  const [headers, setHeaders] = useState<unknown>(undefined)
+  const [moreOpen, setMoreOpen] = useState(false)
   const [models, setModels] = useState<readonly ModelDraft[]>([])
   const [busy, setBusy] = useState(false)
   const [listBusy, setListBusy] = useState(false)
   useEffect(() => { onBusyChange?.(busy || listBusy) }, [busy, listBusy, onBusyChange])
-  const dirty = [route, displayName, baseURL, keyDraft].some(value => value.length > 0) || models.length > 0
+  const keys = keysOf(keyDraft)
+  const suggested = suggestRoute(displayName, baseURL, taken)
+  const dirty = [typedRoute, displayName, baseURL, keyDraft.typed].some(value => value.length > 0) || keys.length > 0 || models.length > 0
+    || proxy.address !== undefined || headers !== undefined
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
   const [failure, setFailure] = useState<string | undefined>(undefined)
   /**
@@ -117,7 +153,9 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
    * the fields that describe the provider are settled and the retry path is
    * the credential alone.
    */
-  const [committed, setCommitted] = useState(false)
+  const [created, setCreated] = useState<string | undefined>(undefined)
+  const committed = created !== undefined
+  const route = created ?? (typedRoute === '' ? suggested : typedRoute)
   /** Refused creates so far, and the requirements the last one found unmet. */
   const [refused, setRefused] = useState<{ attempt: number; unmet: ReadonlySet<Requirement> }>({ attempt: 0, unmet: new Set() })
   const card = useInvalidFocus(refused.attempt)
@@ -126,7 +164,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const profileDisabled = disabled || committed
 
   const routeInvalid = route.length > 0 && !ROUTE_PATTERN.test(route)
-  const routeTaken = taken.includes(route)
+  const routeTaken = !committed && taken.includes(route)
   const normalizedBaseURL = baseURL.trim()
   const baseUrlInvalid = baseURL.length > 0 && !isHttpUrl(normalizedBaseURL)
   // Rows are checked by the same per-row validator the editor cards use, so a
@@ -137,12 +175,11 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const modelFailure = validateDeepSeekModels(models)
     ?? validateReasoningEfforts(models, reasoning.levelsOnly ? reasoning.levels : undefined)
   // A blank key is a legal choice only where the protocol can authenticate without one.
-  const keyMissing = protocolNeedsKey(protocol) && keyDraft.trim().length === 0
-  const keyFailure = keyMissing ? 'keyRequired' as const : apiKeyFailure(keyDraft)
-  // The typed key with paste whitespace removed. A blank field yields an empty
-  // string, which the create path reads as "no key supplied" — a route may
-  // legitimately authenticate through the provider's own ambient discovery.
-  const keyValue = keyDraft.trim()
+  const keyMissing = protocolNeedsKey(protocol) && keyDraft.several.length === 0 && keyDraft.typed.trim().length === 0
+  const keyFailure = keyMissing ? 'keyRequired' as const : keysFailure(keyDraft)
+  // A blank field supplies no key: a route may legitimately authenticate
+  // through the provider's own ambient discovery.
+  const [firstKey, ...otherKeys] = keys
   /** The requirements a blank or untouched field leaves unmet, which only a refused create reports. */
   const unmet = new Set<Requirement>([
     ...route.length === 0 ? ['route' as const] : [],
@@ -151,14 +188,17 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
     ...keyMissing ? ['key' as const] : [],
   ])
   const ready = unmet.size === 0 && !routeInvalid && !routeTaken && !baseUrlInvalid
-    && modelFailure === undefined && keyFailure === undefined
+    && modelFailure === undefined && keyFailure === undefined && proxyDraftValid(proxy.address)
+  /** The proxy the profile stores, and the password that accompanies it. */
+  const plannedProxy = proxyWrite({}, proxy, proxyPasswordRef(route))
   /** Whether the last refused create found this requirement unmet and it still is. */
   const reported = (requirement: Requirement): boolean => refused.unmet.has(requirement) && unmet.has(requirement)
 
   /** Perform the create, returning a failure message or undefined. */
   const createOnce = async (): Promise<string | undefined> => {
     const keyRef = deriveKeyRef(route)
-    const storesKey = keyValue.length > 0
+    const storesKey = firstKey !== undefined
+    const others = newKeyAccounts(route, [{ id: MAIN_ACCOUNT, apiKeyEnv: keyRef }], otherKeys.length)
     if (!committed) {
       const profile = {
         ...displayName.length === 0 ? {} : { displayName },
@@ -170,6 +210,9 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         api: protocol,
         baseURL: normalizedBaseURL,
         models: models.map(model => ({ ...model })),
+        ...others.length === 0 ? {} : { accounts: others.map(({ id, ref }) => ({ id, apiKeyEnv: ref })) },
+        ...headers === undefined ? {} : { headers },
+        ...plannedProxy.fields,
       }
       // `taken` is a snapshot too, so the id check alone cannot see a route
       // declared after this card opened; the revision makes that race a
@@ -186,11 +229,17 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
       // not re-run this mutate: the revision it holds is the one this write
       // just superseded, so the Host would answer `settings-conflict` and the
       // key could never be stored from this card at all.
-      setCommitted(true)
+      setCreated(route)
       props.onCreated?.(route)
     }
-    if (storesKey) {
-      const stored = await operations.storeCredential(keyRef, keyValue)
+    const { proxyPasswordEnv } = plannedProxy.fields
+    const secrets = [
+      ...storesKey ? [[keyRef, firstKey] as const] : [],
+      ...others.map(({ ref }, index) => [ref, otherKeys[index] ?? ''] as const),
+      ...proxyPasswordEnv === undefined || plannedProxy.password === undefined ? [] : [[proxyPasswordEnv, plannedProxy.password] as const],
+    ]
+    for (const [ref, value] of secrets) {
+      const stored = await operations.storeCredential(ref, value)
       // The profile landed; saying the key did not is the only honest report,
       // and the retry above now goes straight back to this write.
       if (stored !== undefined) return stored
@@ -213,16 +262,26 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
     }
   }
 
-  const onKeyChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
-    setKeyDraft(event.target.value)
-  }, [])
+  const changeHeaders = useCallback((_path: readonly string[], next: unknown): void => { setHeaders(next) }, [])
+  const changeName = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setDisplayName(event.target.value) }, [])
 
   const cancel = useCallback((): void => { onClose(committed) }, [committed, onClose])
 
   const submit = useCallback((): void => {
-    if (ready) void create()
-    else setRefused({ attempt: refused.attempt + 1, unmet })
-  }, [create, ready, refused.attempt, unmet])
+    if (ready) {
+      void create()
+      return
+    }
+    if (!proxyDraftValid(proxy.address)) setMoreOpen(true)
+    setRefused({ attempt: refused.attempt + 1, unmet })
+  }, [create, proxy.address, ready, refused.attempt, unmet])
+  const draft = {
+    baseURL: normalizedBaseURL,
+    api: protocol,
+    ...firstKey === undefined ? {} : { apiKey: firstKey },
+    ...proxy.address === undefined ? {} : { proxy: splitProxyAddress(proxy.address).address },
+    ...plannedProxy.password === undefined ? {} : { proxyPassword: plannedProxy.password },
+  }
 
   return (
     <div ref={card} className={styles['editor']} data-footer-note={failure !== undefined || undefined}>
@@ -230,12 +289,24 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
           the endpoint whose example it decides; a narrow card stacks each pair. */}
       <div className={styles['fieldPair']}>
         <div className={styles['field']}>
+          <span className={styles['fieldLabel']}>{t('customDisplayName')}</span>
+          <input
+            className={styles['input']}
+            type="text"
+            value={displayName}
+            placeholder={typedRoute.length === 0 ? t('customNamePlaceholder') : typedRoute}
+            aria-label={t('customDisplayName')}
+            disabled={profileDisabled}
+            onChange={changeName}
+          />
+        </div>
+        <div className={styles['field']}>
           <span className={styles['fieldLabel']}>{t('customRoute')}</span>
           <input
             className={styles['input']}
             type="text"
-            value={route}
-            placeholder="acme-gateway"
+            value={typedRoute}
+            placeholder={suggested === '' ? 'acme-gateway' : suggested}
             aria-label={t('customRoute')}
             aria-invalid={routeInvalid || routeTaken || reported('route')}
             disabled={profileDisabled}
@@ -247,18 +318,6 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
           {routeInvalid || routeTaken || reported('route')
             ? <p className={styles['error']}>{t(routeTaken ? 'customRouteTaken' : 'customRouteInvalid')}</p>
             : <p className={styles['advancedHint']}>{t('customRouteHint')}</p>}
-        </div>
-        <div className={styles['field']}>
-          <span className={styles['fieldLabel']}>{t('customDisplayName')}</span>
-          <input
-            className={styles['input']}
-            type="text"
-            value={displayName}
-            placeholder={route.length === 0 ? t('customDisplayName') : route}
-            aria-label={t('customDisplayName')}
-            disabled={profileDisabled}
-            onChange={(event) => { setDisplayName(event.target.value) }}
-          />
         </div>
       </div>
       <div className={styles['fieldPair']}>
@@ -293,15 +352,14 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
       </div>
       <div className={styles['field']}>
         <span className={styles['fieldLabel']}>{t('keyInput')}</span>
-        <ApiKeyInput
-          t={t}
+        <KeysInput
           value={keyDraft}
-          placeholder={t('keyPlaceholder')}
-          aria-label={t('keyInput')}
+          multiple
           invalid={keyFailure !== undefined && (!keyMissing || reported('key'))}
           required={protocolNeedsKey(protocol)}
+          t={t}
           disabled={disabled}
-          onChange={onKeyChange}
+          onChange={setKeyDraft}
         />
         {/* A create card has no stored key to keep, so the blank case says
             what a blank field means here instead: this route may authenticate
@@ -309,9 +367,16 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
             protocol requires is a requirement still to meet, and a fault once
             a create was refused for it. */}
         {keyFailure === undefined
-          ? null
+          ? keys.length > 1 ? null : <p className={styles['advancedHint']}>{t('accountKeysHint')}</p>
           : <p className={styles[keyMissing && !reported('key') ? 'advancedHint' : 'error']}>{t(keyFailure === 'keyBlank' ? 'keyBlankNew' : keyFailure)}</p>}
       </div>
+      <ConnectionTest
+        settingsNs={NS}
+        request={draft}
+        operations={operations}
+        t={t}
+        disabled={busy || normalizedBaseURL.length === 0 || baseUrlInvalid}
+      />
       <ModelListEditor
         models={models}
         onChange={setModels}
@@ -322,9 +387,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         reasoningLevelsOnly={reasoning.levelsOnly}
         probe={{
           settingsNs: NS,
-          baseURL: normalizedBaseURL,
-          api: protocol,
-          ...keyValue.length === 0 ? {} : { apiKey: keyValue },
+          ...draft,
         }}
         probeBlocked={baseUrlInvalid
           ? 'customBaseUrlInvalid'
@@ -334,6 +397,21 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         disabled={profileDisabled}
         onBusyChange={setListBusy}
       />
+      <FoldSection title={t('customMore')} open={moreOpen} onToggle={setMoreOpen}>
+        <div className={styles['field']}>
+          <span className={styles['fieldLabel']}>{t('proxy')}</span>
+          <ProxyField
+            value={proxy}
+            inheritLabel={t('proxyDefault')}
+            passwordSaved={false}
+            reported={refused.attempt > 0}
+            t={t}
+            disabled={profileDisabled}
+            onChange={setProxy}
+          />
+        </div>
+        <HeadersField value={headers} disabled={profileDisabled} t={t} onChange={changeHeaders} />
+      </FoldSection>
       <EditorFooter
         t={t}
         busy={busy}
