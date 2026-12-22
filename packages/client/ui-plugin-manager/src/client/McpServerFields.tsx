@@ -5,7 +5,9 @@
  * uses; a feature plugin cannot import another plugin's components, so the two forms keep separate components.
  */
 import { useCallback, useMemo, useState, type ChangeEvent, type ReactNode } from 'react'
-import { Button, Checkbox, IconPlusOutlineRegular, Input, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Button, Checkbox, IconCloseOutlineRegular, IconPlusOutlineRegular, Input, SegmentedControl, Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AuthKind, DraftProblem, DraftRow, ServerDraft, Transport } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import css from './McpServerFields.module.css'
 
@@ -60,6 +62,16 @@ function TextField(props: {
   )
 }
 
+/** Remove one row of an editable list. */
+function RemoveRowButton({ onRemove, t }: { readonly onRemove: () => void; readonly t: McpServerFormTranslate }): ReactNode {
+  return (
+    <Tooltip label={t('form.removeRow')} side="top" delayMs={500} focusDelayMs={500} portal>
+      <Button variant="ghost" size="sm" className={css.remove} aria-label={t('form.removeRow')} onClick={onRemove}
+        icon={<IconCloseOutlineRegular size={14} />} />
+    </Tooltip>
+  )
+}
+
 /** One header or environment row. */
 function SecretRow({ row, at, onEdit, onRemove, t }: {
   readonly row: DraftRow
@@ -78,7 +90,7 @@ function SecretRow({ row, at, onEdit, onRemove, t }: {
       <Input aria-label={t('form.rowValue')} type={row.secret ? 'password' : 'text'} value={row.value}
         placeholder={row.secret && row.ref !== undefined ? t('form.storedSecret') : t('form.rowValue')} onChange={value} />
       <Checkbox checked={row.secret} label={t('form.rowSecret')} onChange={secret} />
-      <Button variant="ghost" size="sm" aria-label={t('form.removeRow')} onClick={remove}>×</Button>
+      <RemoveRowButton onRemove={remove} t={t} />
     </div>
   )
 }
@@ -129,7 +141,7 @@ function ArgumentRow({ arg, at, onEdit, onRemove, t }: {
   return (
     <div className={css.argRow}>
       <Input aria-label={t('form.argLabel', { index: String(at + 1) })} value={arg} onChange={change} />
-      <Button variant="ghost" size="sm" aria-label={t('form.removeRow')} onClick={remove}>×</Button>
+      <RemoveRowButton onRemove={remove} t={t} />
     </div>
   )
 }

@@ -45,6 +45,13 @@
   gap: 8px;
 }
 
+/* The square target of the dialog's own close button. */
+.remove {
+  width: 28px;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
 /* An add entry spans its list at an input's height; dashed, as an entry to be filled in. */
 .add {
   height: 32px;
