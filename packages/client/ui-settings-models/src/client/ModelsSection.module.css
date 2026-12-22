@@ -1290,6 +1290,10 @@ select.input {
   border-top: 0;
 }
 
+.editorPage > .fold .modelEntry {
+  background: var(--dsw-alias-settings-card-fill);
+}
+
 .saveBar {
   position: sticky;
   bottom: 16px;
