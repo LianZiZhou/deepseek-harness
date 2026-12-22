@@ -41,6 +41,14 @@ describe('BackgroundCommandAction', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
+  it('explains itself in a DSH tooltip instead of a browser tooltip', async () => {
+    render(<BackgroundCommandAction {...props()} />)
+    const button = screen.getByRole('button', { name: /转到后台/u })
+    expect(button.hasAttribute('title')).toBe(false)
+    fireEvent.focus(button)
+    expect((await screen.findByRole('tooltip')).textContent).toBe(zh['background.hint'])
+  })
+
   it('reports a refused request inline', async () => {
     render(<BackgroundCommandAction {...props({ background: vi.fn(async () => false) })} />)
     fireEvent.click(screen.getByRole('button', { name: /转到后台/u }))

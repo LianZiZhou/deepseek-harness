@@ -5,7 +5,7 @@
  */
 import { useCallback, useState, type ReactNode } from 'react'
 import type { ShortcutCatalogEntry, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
-import { Button, IconLayersOutlineRegular, ShortcutKeys } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconLayersOutlineRegular, ShortcutKeys, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -54,17 +54,19 @@ export function BackgroundCommandAction({
   if (!allowed) return null
   return (
     <div className={css.root}>
-      <Button
-        size="sm"
-        variant="ghost"
-        icon={<IconLayersOutlineRegular size={14} />}
-        title={t('background.hint')}
-        disabled={phase === 'pending'}
-        onClick={onClick}
-      >
-        {t('background.action')}
-        {keys !== undefined && keys.length > 0 && <ShortcutKeys keys={keys} className={css.keys} />}
-      </Button>
+      <Tooltip label={t('background.hint')} side="bottom" delayMs={500} portal>
+        <Button
+          size="sm"
+          variant="ghost"
+          className={css.action}
+          icon={<IconLayersOutlineRegular size={14} />}
+          disabled={phase === 'pending'}
+          onClick={onClick}
+        >
+          {t('background.action')}
+          {keys !== undefined && keys.length > 0 && <ShortcutKeys keys={keys} className={css.keys} />}
+        </Button>
+      </Tooltip>
       {phase === 'failed' && <span className={css.error} role="status">{t('background.failed')}</span>}
     </div>
   )
