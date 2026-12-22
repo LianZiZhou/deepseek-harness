@@ -20,6 +20,7 @@ const RULES = `- Write only JavaScript statements and JSX elements, at the top l
 - Declare every name before the element that uses it: state, setters, lists, helpers, computed results.
 - Every input needs \`value\` (or \`checked\`) and \`onChange\`; \`onChange\` receives the new value. Compute results from state with plain \`const\`.
 - There is no network, timer, DOM, \`style\` or \`className\`. Components are already styled; set only the props you need.
+- Keep every result finite at both ends of each input, such as a 0% rate.
 - Use real data. Label assumed numbers as assumptions in the interface.
 - Labels use the user's language.`
 
@@ -47,7 +48,7 @@ To preview a plugin that does not exist yet, draw its interface and add a \`<But
 /** System-prompt section that lets the main model write interfaces in its answers. */
 export const ANSWER_UI_SECTION = `## Interactive answers
 
-An answer can contain a small working interface. Write it in a fenced block whose language is exactly \`ui\`; the user sees it appear, and can use it, while you are still writing.
+An answer can contain a small working interface. When the user asks for a calculator, converter, planner or other small tool, the \`ui\` block is that tool. Write it at once, even when a skill about pages or tools seems to match; load such a skill only when the user wants to keep the tool, open it again later, or add it to the app. Write it in a fenced block whose language is exactly \`ui\`; the user sees it appear, and can use it, while you are still writing.
 
 Use a \`ui\` block when the user will change an input, compare options, or read a trend: calculators, what-if questions, plan and product comparisons, data you have already gathered. Do not use one for code changes, task progress, a short fact, a plain list, or source code the user wants to copy. Most answers need none.
 

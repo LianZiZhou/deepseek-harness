@@ -1,8 +1,11 @@
 /** Groups the elements of a vertical layout by what the reader does with them, so a program needs no layout of its own. */
 import type { UiElement, UiNode } from '../runtime/protocol.ts'
 
-/** What the reader does with an element. `block` elements are laid out one by one; the others share a container. */
-export type Role = 'control' | 'stat' | 'item' | 'plugin' | 'action' | 'inline' | 'text' | 'block'
+/**
+ * What the reader does with an element. `text`, `rule`, and `block` elements are laid out one by one; the others share a
+ * container. A `rule` is a line that the program draws itself.
+ */
+export type Role = 'control' | 'stat' | 'item' | 'plugin' | 'action' | 'inline' | 'text' | 'rule' | 'block'
 
 /** One element or text with a key that survives changes to its siblings. */
 export interface Placed {
@@ -20,6 +23,7 @@ export interface Group {
 const ROLES: ReadonlyMap<string, Role> = new Map(Object.entries<Role>({
   Slider: 'control', NumberInput: 'control', TextInput: 'control', Select: 'control', Segmented: 'control', Switch: 'control', Checkbox: 'control',
   Stat: 'stat', Item: 'item', PluginCard: 'plugin', Button: 'action', button: 'action',
+  Divider: 'rule', hr: 'rule',
   Text: 'text', p: 'text', Heading: 'text', h1: 'text', h2: 'text', h3: 'text', h4: 'text',
   Badge: 'inline', strong: 'inline', b: 'inline', em: 'inline', i: 'inline', code: 'inline', br: 'inline', span: 'inline', a: 'inline', small: 'inline',
 }))
@@ -28,7 +32,7 @@ const ROLES: ReadonlyMap<string, Role> = new Map(Object.entries<Role>({
 const LAYOUTS: ReadonlySet<string> = new Set(['Row', 'Column', 'Grid', 'Card', 'div', 'section'])
 
 /** Roles whose neighbors stay separate containers. */
-const SINGLE: ReadonlySet<Role> = new Set(['text', 'block'])
+const SINGLE: ReadonlySet<Role> = new Set(['text', 'rule', 'block'])
 
 /**
  * Tell an element from text and lists.
@@ -84,6 +88,15 @@ export function grouped(members: readonly Placed[]): readonly Group[] {
   return groups
 }
 
+/** Role of a group; a layout without a frame takes the role that its content shares, not counting buttons beside it. */
+function contentRole(node: UiElement | string): Role {
+  if (typeof node === 'string' || node.t === 'Card' || !LAYOUTS.has(node.t)) return roleOf(node)
+  const roles = new Set(placed(node.c).map(member => contentRole(member.node)))
+  if (roles.size > 1) roles.delete('action')
+  const [only] = roles
+  return only !== undefined && roles.size === 1 ? only : 'block'
+}
+
 /**
  * Decide whether a line separates a group from the one above it: between what the reader adjusts and what they read.
  * @param groups - all groups of the layout.
@@ -91,10 +104,12 @@ export function grouped(members: readonly Placed[]): readonly Group[] {
  * @returns whether to draw the line.
  */
 export function isDivided(groups: readonly Group[], index: number): boolean {
-  const above = groups[index - 1]?.role
-  const role = groups[index]?.role
-  if (above === undefined || role === 'action') return false
+  const roles = groups.slice(0, index + 1).flatMap(({ members }) => members.slice(0, 1).map(member => contentRole(member.node)))
+  const role = roles.pop()
+  // Buttons continue what is above them.
+  const above = roles.findLast(other => other !== 'action')
+  if (above === undefined || above === 'rule' || role === 'action' || role === 'rule') return false
   if (above === 'control') return role !== 'control'
   // An introduction belongs to the controls below it.
-  return role === 'control' && groups.slice(0, index).some(group => group.role !== 'text' && group.role !== 'inline')
+  return role === 'control' && roles.some(other => other !== 'text' && other !== 'inline')
 }

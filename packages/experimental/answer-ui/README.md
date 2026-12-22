@@ -67,7 +67,7 @@ With `generator: agent`, a section at the `STRUCTURED_OUTPUT` position states wh
 
 #### Token effect
 
-About 3,600 characters per request, fixed.
+About 4,000 characters per request, fixed.
 
 #### KV Cache effect
 
@@ -105,7 +105,7 @@ Append-only; the result is a logged tool result.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- Interfaces were tested with scripted answers. How often a DeepSeek model writes a valid program is not measured.
+- Models make mistakes in programs. On 2026-12-22, DeepSeek-V4-Pro and DeepSeek-V4.1-Flash each answered 25 questions that suit an interface once. V4-Pro wrote 25 interfaces, and one of them showed `NaN` at a rate of 0%. V4.1-Flash wrote 18 without an error and called another tool first for the other seven questions. Neither wrote an interface for ten questions that need none.
 - A model on the CPU needs several minutes per interface. Four server cores generated about three tokens per second.
 - GPU memory detection covers NVIDIA through `nvidia-smi` and Apple silicon. Other GPUs are reported as not found, and llama.cpp may still use them.
 - The model sees control values only when the user sends them.
