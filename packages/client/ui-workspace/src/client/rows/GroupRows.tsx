@@ -142,14 +142,14 @@ export function GroupHeaderRow({
       <span className={clsx(css.slot, css.chevron)}>
         <IconTriangleRightFillRegular className={clsx(css.arrow, group.expanded && css.arrowOpen)} />
       </span>
-      <span className={css.projectText}>
+      <span className={clsx(css.projectText, css.groupText)}>
         <span className={css.title}>{group.title}</span>
+        <span className={css.groupCount} aria-label={t('workspaceGroup.members.aria', { n: group.memberCount })}>
+          {group.memberCount}
+        </span>
       </span>
-      <HeaderStatus signals={group.signals} t={t} />
       {delegations.length > 0 && <DelegationMenu delegations={delegations} onOpen={onOpen} t={t} />}
-      <span className={css.groupCount} aria-label={t('workspaceGroup.members.aria', { n: group.memberCount })}>
-        {group.memberCount}
-      </span>
+      <HeaderStatus signals={group.signals} t={t} />
       <span className={css.rowActions}>
         {renderFactorySlot('contextMenu.button', {
           target,

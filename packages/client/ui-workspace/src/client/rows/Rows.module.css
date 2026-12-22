@@ -512,19 +512,18 @@
   overflow-wrap: anywhere;
 }
 
-/* Group header: the member count rests where Workspace rows show nothing and yields to the actions on hover. */
+/* Group header: the member count follows the title, so the status dots keep the end position of Workspace rows. */
+.groupText {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+
 .groupCount {
   flex: none;
   font-size: 10px;
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
-}
-
-@media (hover: hover) {
-  .groupRow:hover .groupCount,
-  .groupRow.menuOpen .groupCount {
-    display: none;
-  }
 }
 
 /* A dragged Workspace or Session joins the group on release. */
