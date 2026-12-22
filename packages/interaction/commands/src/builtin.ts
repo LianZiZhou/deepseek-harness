@@ -10,6 +10,7 @@ const BUILTINS = {
   export: '@deepseek-ai/dsh-session-log-export',
   continue: '@deepseek-ai/dsh-command-continue',
   'prompt-preset': '@deepseek-ai/dsh-prompt-presets',
+  'perf-snapshot': '@deepseek-ai/dsh-perf-snapshot',
 } as const
 
 /** Stable first-party capabilities, independent of their registered command names. */
@@ -19,11 +20,11 @@ export type BuiltinCommandName = keyof typeof BUILTINS
 export const builtinCommandTokens = {
   en: {
     goal: 'goal', plan: 'plan', feedback: 'feedback', compact: 'compact', permission: 'permission', export: 'export',
-    continue: 'continue', 'prompt-preset': 'prompt-preset',
+    continue: 'continue', 'prompt-preset': 'prompt-preset', 'perf-snapshot': 'perf-snapshot',
   },
   zh: {
     goal: '目标', plan: '计划', feedback: '反馈', compact: '压缩', permission: '权限', export: '导出',
-    continue: '继续', 'prompt-preset': '提示词预设',
+    continue: '继续', 'prompt-preset': '提示词预设', 'perf-snapshot': '性能快照',
   },
 } as const satisfies Record<'en' | 'zh', Record<BuiltinCommandName, string>>
 

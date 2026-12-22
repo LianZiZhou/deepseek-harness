@@ -15,7 +15,9 @@ import { scopeOf } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, TestRemote, TestSessions } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionFixture } from '@deepseek-ai/dsh-client-test-runtime'
-import { IconContextInjectionOutlineRegular, IconGoalOutlineRegular, IconPlayOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  IconGaugeOutlineRegular, IconGoalOutlineRegular, IconPersonalizationOutlineRegular, IconPlayOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ClientSessionContext, ConsumeTokenRequest, InputTriggerPick, InputTriggerSource, SubmitAttachment } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import type { CommandContribution, CommandDecoration, PopupSelectSpec, SelectOption } from '../src/client/contract.ts'
 import type { CommandDescriptor } from '../src/client/directory.ts'
@@ -410,13 +412,14 @@ describe('candidates', () => {
       expect(rows[8]).toEqual({ name: 'deploy', description: 'third-party command', section: 'command:section.commands' })
     })
 
-    it('lists continue and prompt-preset after the other built-in commands with a localized face of their own', async () => {
+    it('lists continue, prompt-preset and perf-snapshot after the other built-in commands with a localized face of their own', async () => {
       const added: CommandDescriptor[] = [
         { definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-continue'), name: 'continue', description: 'Resume' },
         {
           definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-prompt-presets'), name: 'prompt-preset',
           description: 'Show or switch', input: { hint: '<preset>' },
         },
+        { definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-perf-snapshot'), name: 'perf-snapshot', description: 'Write' },
       ]
       const { source, warm } = await bench({
         commands: () => Promise.resolve({ commands: [...added, ...SHIPPED] }),
@@ -425,11 +428,14 @@ describe('candidates', () => {
       await warm(proj('s1'))
       const rows = await source.candidates(proj('s1'), req(''))
       expect(rows.map(row => row.name)).toEqual([
-        'goal', 'plan', 'feedback', 'compact', 'permission', 'export', 'continue', 'prompt-preset', 'deploy',
+        'goal', 'plan', 'feedback', 'compact', 'permission', 'export', 'continue', 'prompt-preset', 'perf-snapshot', 'deploy',
       ])
       expect(rows[6]).toMatchObject({ label: '继续', description: '继续中断的轮次，不发送新消息', icon: IconPlayOutlineRegular })
       expect(rows[7]).toMatchObject({
-        label: '提示词预设', description: '查看或切换本会话的提示词预设', icon: IconContextInjectionOutlineRegular, hint: '<preset>',
+        label: '提示词预设', description: '查看或切换本会话的提示词预设', icon: IconPersonalizationOutlineRegular, hint: '<preset>',
+      })
+      expect(rows[8]).toMatchObject({
+        label: '性能快照', description: '记录当前的 CPU 和内存占用，供排查使用', icon: IconGaugeOutlineRegular,
       })
       expect(menuPick(source, 'prompt-preset', proj('s1'))).toHaveProperty('claim.token', '/提示词预设 ')
       expect(source.matchSpace!(proj('s1'), '/prompt-preset')).toHaveProperty('claim.name', 'prompt-preset')
