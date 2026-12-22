@@ -31,6 +31,22 @@
   gap: 6px;
 }
 
+.menu {
+  min-width: 0;
+}
+
+/* 长模型名在弹窗宽度内省略，不撑宽弹窗。 */
+.choice {
+  width: 100%;
+  min-width: 0;
+  justify-content: space-between;
+}
+
+.choice > svg {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
 .value {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -53,6 +69,7 @@
   font-size: 13px;
 }
 
-.form [role='alert'] {
+.form [role='alert'],
+.actions [role='alert'] {
   color: var(--dsw-alias-state-error-primary);
 }

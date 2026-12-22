@@ -1,12 +1,28 @@
 /** 仅在用户请求翻译时加载模型和主机偏好，发送前保留可编辑的本地草稿。 */
 import { useCallback, useMemo, useState, type ChangeEvent, type ReactNode } from 'react'
-import { Button, Input, Menu, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconChevronDownOutlineRegular, Input, Menu, Modal, SegmentedControl, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TranslationSettings } from '../translation-settings.ts'
 import type { Translate } from './presentation.ts'
 import type { TranslationActions, TranslationResult } from './translation.ts'
+import type { OverviewTranslationRun } from './translation-runs.ts'
 import css from './OverviewTranslation.module.css'
 
+/** 概述位置显示的版本。 */
+export type OverviewView = 'original' | 'translated'
+
+/**
+ * 没有可显示的译文时不提供切换。
+ * @param run - 当前概述的翻译。
+ * @returns 正在显示的版本；undefined 表示只有原文。
+ */
+export function overviewView(run: OverviewTranslationRun | undefined): OverviewView | undefined {
+  if (run === undefined || (run.status === 'incomplete' && !run.text)) return undefined
+  return run.shown ? 'translated' : 'original'
+}
+
 interface Props {
+  /** 概述标识，译文按它发布。 */
+  readonly documentKey: string
   readonly name: string
   readonly markdown: string
   readonly actions: TranslationActions
@@ -20,8 +36,13 @@ type Options = Awaited<ReturnType<TranslationActions['load']>>
  * @param props - 当前概述、翻译操作和界面文案。
  * @returns 翻译入口及其确认对话框。
  */
-export function OverviewTranslation(props: Props): ReactNode {
-  const { actions, t } = props
+export function OverviewTranslation({ id, run, view, ...props }: Props & {
+  /** 切换控件及其面板共用的元素标识前缀。 */
+  readonly id: string
+  readonly run: OverviewTranslationRun | undefined
+  readonly view: OverviewView | undefined
+}): ReactNode {
+  const { actions, documentKey, t } = props
   const [state, setState] = useState<Options | 'loading' | 'error' | null>(null)
   const close = useCallback(() => { setState(null) }, [])
   const load = useCallback(() => {
@@ -30,11 +51,24 @@ export function OverviewTranslation(props: Props): ReactNode {
       setState(options.catalog.groups.some(group => group.models.length > 0) ? options : 'error')
     }, () => { setState('error') })
   }, [actions])
+  const show = useCallback((next: OverviewView) => { actions.show(documentKey, next === 'translated') }, [actions, documentKey])
+  const streaming = run?.status === 'streaming'
   return (
     <div className={css.actions}>
-      <Button variant="outline" size="sm" onClick={load} disabled={state === 'loading'} aria-busy={state === 'loading'}>
-        {t('translateOverview')}
-      </Button>
+      {view && (
+        <SegmentedControl<OverviewView> id={id} value={view} onChange={show} label={t('translationVersions')} options={[
+          { value: 'original', label: t('translationOriginal') },
+          { value: 'translated', label: t('translationTranslated') },
+        ]} />
+      )}
+      {!streaming && (
+        <Button variant="outline" size="sm" onClick={load} disabled={state === 'loading'} aria-busy={state === 'loading'}>
+          {t(run ? 'translationAgain' : 'translateOverview')}
+        </Button>
+      )}
+      {run && <Button variant="outline" size="sm" onClick={run.open}>{t('translationOpen')}</Button>}
+      {streaming && <span className={css.hint} role="status">{t('translationRunning')}</span>}
+      {run?.status === 'incomplete' && <span role="alert">{t('translationIncomplete')}</span>}
       {state === 'error' && <span role="alert">{t('translationNoModels')}</span>}
       {state !== null && typeof state === 'object' && (
         <TranslationForm {...props} {...state} close={close} />
@@ -43,10 +77,11 @@ export function OverviewTranslation(props: Props): ReactNode {
   )
 }
 
-function Choice({ label, value, items, disabled, select }: {
+function Choice({ label, value, current, items, disabled, select }: {
   label: string
   value: string
-  items: { id: string; label: string }[]
+  current: string
+  items: readonly MenuEntry[]
   disabled: boolean
   select: (id: string) => void
 }): ReactNode {
@@ -54,27 +89,34 @@ function Choice({ label, value, items, disabled, select }: {
   const close = useCallback(() => { setOpen(false) }, [])
   const toggle = useCallback(() => { setOpen(value => !value) }, [])
   const choose = useCallback((id: string) => { close(); select(id) }, [close, select])
-  const current = items.find(item => item.id === value)?.label
   return (
     <div className={css.field}>
       {label}
-      <Menu open={open} items={items} selectedId={value} portal autoFocus
+      <Menu open={open} items={items} selectedId={value} portal autoFocus minWidthFromAnchor className={css.menu}
         onClose={close} onSelect={choose}
         anchor={(
-          <Button variant="outline" aria-haspopup="menu" aria-expanded={open} aria-label={`${label}: ${current}`}
+          <Button variant="outline" className={css.choice} aria-haspopup="menu" aria-expanded={open} aria-label={`${label}: ${current}`} title={current}
             disabled={disabled} onClick={toggle}>
             <span className={css.value}>{current}</span>
+            <IconChevronDownOutlineRegular size={14} />
           </Button>
         )} />
     </div>
   )
 }
 
-function TranslationForm({ name, markdown, catalog, preferences, actions, t, close }: Props & Options & { close: () => void }): ReactNode {
+function TranslationForm({
+  documentKey, name, markdown, catalog, preferences, actions, t, close,
+}: Props & Options & { close: () => void }): ReactNode {
   const routes = useMemo(() => catalog.groups.flatMap(group => group.models.map(model => ({
-    id: JSON.stringify([group.id, model.id]), label: `${group.name} / ${model.name}`,
+    id: JSON.stringify([group.id, model.id]), label: `${model.name} / ${group.name}`,
     provider: group.id, model: model.id, reasoning: model.reasoning,
   }))), [catalog])
+  // 供应商作为分组标题，长供应商名不会遮住模型名。
+  const models = useMemo(() => catalog.groups.flatMap((group): MenuEntry[] => group.models.length === 0 ? [] : [
+    { type: 'label', id: group.id, text: group.name },
+    ...group.models.map(model => ({ id: JSON.stringify([group.id, model.id]), label: model.name })),
+  ]), [catalog])
   const [prefs, setPrefs] = useState(preferences)
   const [draft, setDraft] = useState<TranslationSettings>(() => preferences.saved ?? {
     provider: catalog.default.provider, model: catalog.default.model,
@@ -121,11 +163,11 @@ function TranslationForm({ name, markdown, catalog, preferences, actions, t, clo
   const send = useCallback(() => {
     setBusy(true)
     const resolved = { ...settings, language: settings.language.trim() || t('translationLanguageDefault') }
-    void actions.send(resolved, name, markdown, t('translationTitle', { name })).then((outcome) => {
+    void actions.send(documentKey, resolved, name, markdown, t('translationTitle', { name })).then((outcome) => {
       if (outcome.kind === 'sent') close()
       else { setResult(outcome); setBusy(false) }
     })
-  }, [actions, settings, name, markdown, close, t])
+  }, [actions, documentKey, settings, name, markdown, close, t])
   if (!route) return null
   return (
     <Modal open title={t('translateOverview')} closeLabel={t('close')} onClose={dismiss}
@@ -141,12 +183,12 @@ function TranslationForm({ name, markdown, catalog, preferences, actions, t, clo
         </>
       )}>
       {recovery ? (
-        <p role="alert">{t(recovery.kind === 'unknown' ? 'translationUnknown' : 'translationOpenFailed')}</p>
+        <p role="alert">{t('translationUnknown')}</p>
       ) : (
         <div className={css.form} aria-busy={busy}>
-          <Choice label={t('translationModel')} items={routes} value={route.id} disabled={busy} select={chooseModel} />
+          <Choice label={t('translationModel')} items={models} value={route.id} current={route.label} disabled={busy} select={chooseModel} />
           {effort && (
-            <Choice label={t('translationEffort')} value={effort.id} disabled={busy} select={chooseEffort}
+            <Choice label={t('translationEffort')} value={effort.id} current={effort.name} disabled={busy} select={chooseEffort}
               items={efforts.map(level => ({ id: level.id, label: level.name }))} />
           )}
           <label className={css.field}>

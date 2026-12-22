@@ -9,11 +9,15 @@ import { connectFreshWorkspace, newEnglishPage, writeComposerDraft } from './sup
 
 const bundle = new URL('./fixtures/plugins/fixture-bundle/', import.meta.url)
 
+const LONG_MODEL = 'Translator with an unusually long display name that is wider than the dialog'
+
 class OverviewAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
+  /** 设置后，正文发出一半时等待它完成。 */
+  gate: Promise<unknown> | undefined
 
   override async listModels(provider: string) {
-    return ['Basic', 'Translator'].map(id => ({ provider, id, name: id }))
+    return ['Basic', 'Translator', LONG_MODEL].map(id => ({ provider, id, name: id }))
   }
 
   override async resolveModel(provider: string, model: string) {
@@ -26,20 +30,25 @@ class OverviewAdapter extends LlmAdapter {
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     if (!options.purpose) this.requests.push(options)
     const text = `Local fixture reply ${this.requests.length}`
-    yield { type: 'block-start', index: 0, blockType: 'text' }
-    yield { type: 'text-delta', index: 0, text }
-    yield { type: 'block-end', index: 0, block: { type: 'text', text } }
+    const reasoning = 'Local fixture reasoning'
+    yield { type: 'block-start', index: 0, blockType: 'reasoning' }
+    yield { type: 'reasoning-delta', index: 0, text: reasoning }
+    yield { type: 'block-end', index: 0, block: { type: 'reasoning', text: reasoning } }
+    yield { type: 'block-start', index: 1, blockType: 'text' }
+    yield { type: 'text-delta', index: 1, text: text.slice(0, 13) }
+    await this.gate
+    yield { type: 'text-delta', index: 1, text: text.slice(13) }
+    yield { type: 'block-end', index: 1, block: { type: 'text', text } }
     yield { type: 'finish', reason: { kind: 'stop' } }
   }
 }
 
-async function openOverview(page: Page) {
+async function openOverview(page: Page, action = 'Translate overview') {
   await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
   await panel.getByRole('button', { name: '@fixture/bundle', exact: true }).click()
   await panel.getByRole('tab', { name: 'Overview', exact: true }).click()
-  await panel.getByRole('heading', { name: 'Fixture bundle', exact: true }).waitFor()
-  await panel.getByRole('button', { name: 'Translate overview' }).click()
+  await panel.getByRole('button', { name: action }).click()
 }
 
 it.skipIf(webSnapshotMode() === 'record')('keeps the edited label with the original bubble across reloads', async ({ onTestFinished }) => {
@@ -109,8 +118,13 @@ it.skipIf(webSnapshotMode() === 'record')('keeps overview translations ungrouped
   await openOverview(page)
   const choose = async (name: string) => {
     await model.click()
-    await page.getByRole('menuitem', { name: `fixture / ${name}` }).click()
+    await page.getByRole('menuitem', { name, exact: true }).click()
   }
+  await choose(LONG_MODEL)
+  const [dialogBox, modelBox] = [await dialog.boundingBox(), await model.boundingBox()]
+  expect(modelBox!.x + modelBox!.width).toBeLessThan(dialogBox!.x + dialogBox!.width)
+  expect(await dialog.evaluate(node => [...node.querySelectorAll('*')].some(child =>
+    getComputedStyle(child).overflowX === 'auto' && child.scrollWidth > child.clientWidth))).toBe(false)
   await choose('Translator')
   await effort.click()
   await page.getByRole('menuitem', { name: 'High' }).click()
@@ -125,7 +139,27 @@ it.skipIf(webSnapshotMode() === 'record')('keeps overview translations ungrouped
   await instructions.fill('Keep the fixture name.')
   await dialog.getByRole('button', { name: 'Remember settings' }).click()
   await clear.waitFor()
-  const [first] = await Promise.all([host.whenTurnSettled(), send.click()])
+  const panel = page.locator('[data-plugin-panel]')
+  const heading = panel.getByRole('heading', { name: 'Fixture bundle', exact: true })
+  const gate = Promise.withResolvers<undefined>()
+  adapter.gate = gate.promise
+  const firstTurn = host.whenTurnSettled()
+  await send.click()
+  await dialog.waitFor({ state: 'hidden' })
+  await panel.getByText('Local fixture', { exact: true }).waitFor()
+  await panel.getByText('Translating…', { exact: true }).waitFor()
+  expect(await heading.count()).toBe(0)
+  gate.resolve(undefined)
+  const first = await firstTurn
+  await panel.getByText('Local fixture reply 1', { exact: true }).waitFor()
+  await panel.getByRole('button', { name: 'Translate again' }).waitFor()
+  expect(await panel.getByText('Local fixture reasoning').count()).toBe(0)
+  await panel.getByRole('tab', { name: 'Original', exact: true }).click()
+  await heading.waitFor()
+  await panel.getByRole('tab', { name: 'Translation', exact: true }).click()
+  await panel.getByText('Local fixture reply 1', { exact: true }).waitFor()
+  await panel.getByRole('button', { name: 'View chat' }).click()
+  await panel.waitFor({ state: 'hidden' })
   await page.getByText('Local fixture reply 1', { exact: true }).waitFor()
 
   await connectFreshWorkspace(page, host.workspaceCwd)
@@ -133,7 +167,7 @@ it.skipIf(webSnapshotMode() === 'record')('keeps overview translations ungrouped
   await writeComposerDraft(page, input, 'Workspace control')
   const [control] = await Promise.all([host.whenTurnSettled(), input.press('Enter')])
   await page.getByText('Local fixture reply 2', { exact: true }).waitFor()
-  await openOverview(page)
+  await openOverview(page, 'Translate again')
   await dialog.waitFor()
   expect(await model.textContent()).toContain('Translator')
   expect(await effort.textContent()).toContain('High')

@@ -75,13 +75,15 @@ export interface DetailDocumentLabels {
  * @param props.state - the read to show.
  * @param props.labels - localized region name, placeholder name, retry text, and Markdown chrome; keep `markdown` reference-stable.
  * @param props.images - resolves the document's relative image destinations to displayable URLs.
+ * @param props.streaming - whether the found document is still growing; relative images wait for the final text.
  * @param props.onRetry - reads the document again after a failure.
  * @returns the section, or null.
  */
-export function DetailDocument({ state, labels, images, onRetry }: {
+export function DetailDocument({ state, labels, images, streaming = false, onRetry }: {
   readonly state: DetailDocumentState
   readonly labels: DetailDocumentLabels
   readonly images?: MarkdownPathImages | undefined
+  readonly streaming?: boolean
   readonly onRetry: () => void
 }): ReactNode {
   if (state.status === 'none') return null
@@ -90,7 +92,7 @@ export function DetailDocument({ state, labels, images, onRetry }: {
     case 'found':
       body = (
         <div className={css.document} role="region" aria-label={labels.title} tabIndex={0}>
-          <MarkdownText text={state.markdown} labels={labels.markdown} pathImages={images} omitHtml />
+          <MarkdownText text={state.markdown} labels={labels.markdown} pathImages={images} streaming={streaming} omitHtml />
         </div>
       )
       break

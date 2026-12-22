@@ -42,6 +42,7 @@ import type { PluginTab } from './tab-ledger.ts'
 import { shortName } from './presentation.ts'
 import { BundleDetailController, type BundleDetailsState } from './detail-store.ts'
 import { translationActions, type TranslationActions } from './translation.ts'
+import { OverviewTranslations, type OverviewTranslationRuns } from './translation-runs.ts'
 import type { LocaleSnapshot } from '@deepseek-ai/dsh-client-locale/client'
 
 /**
@@ -460,6 +461,8 @@ export interface PluginManagerFace {
     pluginTabs: HostObservable<readonly PluginTab[]>
     /** Bundle detail reads, bound by the renderer as useBundleDetails. */
     bundleDetails: SnapshotStore<BundleDetailsState>
+    /** 概述翻译进度，渲染时绑定为 useOverviewTranslations。 */
+    overviewTranslations: SnapshotStore<OverviewTranslationRuns>
     /** The active locale, bound as useLocale, for the language detail documents are read in. */
     locale: HostObservable<LocaleSnapshot>
   }
@@ -724,6 +727,7 @@ export class PluginManagerController {
   private transientRegistry = false
   /** Bundle detail documents the page shows. */
   readonly details: BundleDetailController
+  private readonly translations = new OverviewTranslations()
   /** The registry last used from this browser, kept across dialogs and page loads; null until one was used. */
   private readonly registryMemory: SnapshotStore<RegistryChoice | null> = createSnapshotStore<RegistryChoice | null>(null, {
     persist: { name: 'dsh.plugin-manager.install-registry' },
@@ -770,6 +774,7 @@ export class PluginManagerController {
   dispose(): void {
     this.disposed = true
     this.details.dispose()
+    this.translations.dispose()
     this.registryRead = undefined
     this.request = undefined
     this.generation += 1
@@ -787,11 +792,11 @@ export class PluginManagerController {
   ): PluginManagerFace {
     const details = this.details
     return {
-      translation: translationActions(this.ctx),
+      translation: translationActions(this.ctx, this.translations),
       resolveText,
       hooks: {
         pluginManager: this.store, configLedger, pluginTabs, configurations: this.ctx.configForms.describe(),
-        bundleDetails: details.store, locale: this.ctx.locale,
+        bundleDetails: details.store, overviewTranslations: this.translations.store, locale: this.ctx.locale,
       },
       loadDetail: (name, version, language, fromNpm) => { details.load(name, version, language, fromNpm) },
       retryDetail: (name, version, language, fromNpm) => { details.retry(name, version, language, fromNpm) },
