@@ -111,7 +111,7 @@ export function RemoveServersDialog({ names, t, onConfirm, onClose }: {
         </>
       )}
     >
-      {names.length === 1 ? null : <ul className={dialogCss.names}>{names.map(entry => <li key={entry}>{entry}</li>)}</ul>}
+      {names.length === 1 ? undefined : <ul className={dialogCss.names}>{names.map(entry => <li key={entry}>{entry}</li>)}</ul>}
     </Modal>
   )
 }

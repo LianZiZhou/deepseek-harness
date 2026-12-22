@@ -171,7 +171,7 @@ function AddMenu({ kind, editable, onSelect, t }: {
     { id: 'agents', label: t('add.agents'), icon: <IconUsersOutlineRegular size={16} /> },
   ]
   const anchor = (
-    <Button variant="primary" size="sm" aria-haspopup="menu" aria-expanded={menu.open} icon={<IconPlusOutlineRegular size={14} />}
+    <Button variant="primary" className={css.add} aria-haspopup="menu" aria-expanded={menu.open} icon={<IconPlusOutlineRegular size={14} />}
       onClick={menu.toggle}>
       {t('add.label')}
       <IconChevronDownOutlineRegular size={12} aria-hidden="true" />

@@ -731,8 +731,12 @@ function RemoveSkillsDialog({ names, skipped, t, onConfirm, onClose }: {
         </>
       )}
     >
-      {names.length === 1 ? null : <ul className={css.removeList}>{names.map(entry => <li key={entry}>{entry}</li>)}</ul>}
-      {skipped > 0 ? <p className={css.removeSkipped}>{t('remove.skipped', { count: String(skipped) })}</p> : null}
+      {names.length === 1 && skipped === 0 ? undefined : (
+        <>
+          {names.length === 1 ? null : <ul className={css.removeList}>{names.map(entry => <li key={entry}>{entry}</li>)}</ul>}
+          {skipped > 0 ? <p className={css.removeSkipped}>{t('remove.skipped', { count: String(skipped) })}</p> : null}
+        </>
+      )}
     </Modal>
   )
 }

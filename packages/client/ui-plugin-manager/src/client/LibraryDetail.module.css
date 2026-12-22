@@ -19,7 +19,7 @@
 }
 
 /* The page's primary action takes the height of the Plugins and Automations header buttons. */
-.head button[aria-haspopup='menu'] {
+.head .add {
   height: 32px;
   padding: 0 12px;
   border-radius: var(--dsw-radius-md);
