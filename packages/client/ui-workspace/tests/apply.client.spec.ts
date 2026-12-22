@@ -1114,8 +1114,8 @@ it('captures Workspace menu requests, rechecks mutable access, and withdraws reg
   await menu.ready
   expect(menu.source.getSnapshot().map(item => item.id))
     .toEqual([
-      'workspace.allSessions/allSessions', 'workspace.rename/rename',
-      'workspace.archiveAllSessions/archiveAllSessions', 'workspace.delete/delete',
+      'workspace.rename/rename', 'workspace.archiveAllSessions/archiveAllSessions',
+      'workspace.allSessions/allSessions', 'workspace.delete/delete',
     ])
   menu.select('workspace.rename/rename')
   expect(browser.hooks.workspaceActionRequest.getSnapshot()).toEqual({ action: 'rename', workspaceId: 'alpha', displayTitle: 'Alpha', storedTitle: 'alpha' })
@@ -1222,7 +1222,7 @@ describe('All sessions page', () => {
     const { b, page } = await mounted()
     const menu = b.ctx.contextMenus.resolve(target)
     await menu.ready
-    expect(menu.source.getSnapshot()[0]).toMatchObject({ id: 'workspace.allSessions/allSessions', label: '所有会话' })
+    expect(menu.source.getSnapshot().find(item => item.id === 'workspace.allSessions/allSessions')).toMatchObject({ label: '所有会话' })
     menu.select('workspace.allSessions/allSessions')
     expect(b.selectPanel).toHaveBeenLastCalledWith('workspace-sessions')
     expect(page.hooks.panelTarget.getSnapshot()).toMatchObject({ scope, view: 'sessions' })
@@ -1336,6 +1336,7 @@ describe('All sessions page', () => {
     const menu = b.ctx.contextMenus.resolve(ungrouped)
     await menu.ready
     expect(menu.source.getSnapshot().map(item => item.label)).toEqual(['所有对话', '全部归档', '全部移到回收站'])
+    expect(menu.source.getSnapshot().map(item => item.separatorBefore === true)).toEqual([false, false, true])
     menu.select('workspace.ungrouped/archive')
     const archive = page.hooks.panelTarget.getSnapshot()?.confirm
     if (!archive) throw new Error('missing archive confirmation')
@@ -1442,7 +1443,7 @@ describe('All sessions page', () => {
     if (!registration) throw new Error('missing sessions toast')
     const view = faceOf(registration) as ToastDisplayInjected<'sessionsChanged'>
     expect(view.display(notice, b.locale.bind('workspace'), toast.dismissToast)).toMatchObject({
-      tone: 'warning', text: '已恢复 2 个会话。会话列表可能未更新，请刷新页面。',
+      tone: 'warning', text: '已恢复 2 个会话。会话列表可能未更新，请刷新页面',
     })
   })
 
