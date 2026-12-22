@@ -69,11 +69,22 @@ export function targetOf(row: ProviderRow): EditorTarget {
   }
 }
 
+/**
+ * Whether the reference the page would use for a provider holds a key: the `apiKeyEnv` its profile names, or the
+ * derived `<ROUTE>_API_KEY` while the profile names none, as on a provider that is not added yet.
+ * @param row - the joined provider row.
+ * @returns whether that credential is confirmed configured.
+ */
+export function keyConfiguredOf(row: ProviderRow): boolean {
+  return row.apiKeyEnv !== undefined
+    ? row.credential?.configured === true
+    : row.derivedCredential?.configured === true
+}
+
 /** The directory facts and page callbacks {@link renderProviderEditor} takes. */
 export interface ProviderEditorRenderProps extends Pick<
   ProviderEditorProps,
-  | 'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'hideTitle'
-  | 'presentation' | 'signIn' | 'runtime' | 'onDirtyChange' | 'autoFocusCredential'
+  | 'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'signIn' | 'runtime' | 'onDirtyChange' | 'autoFocusCredential'
 > {
   target: EditorTarget
   row: ProviderRow
@@ -96,7 +107,6 @@ export function renderProviderEditor({ target, row, namespace, ...props }: Provi
       // revision read at one address must not be written to the other.
       key={[target.settingsNs, ...target.settingsPath].join('\n')}
       provider={target.provider}
-      displayName={target.displayName}
       settingsPath={target.settingsPath}
       adapterNs={row.adapterNs}
       {...target.declared === true ? { declared: true } : {}}

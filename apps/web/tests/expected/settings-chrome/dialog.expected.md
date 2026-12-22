@@ -2,7 +2,6 @@
   - text: 设置
   - navigation:
     - button "通用设置"
-    - button "模型"
     - button "Agent 预设"
     - button "上下文注入"
     - button "远程连接"

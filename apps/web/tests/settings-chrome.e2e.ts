@@ -133,9 +133,9 @@ describe('web e2e: settings modal and General preferences', () => {
     // Golden of the freshly opened dialog (default zh, General active).
     const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd, versionCapture)
     await compareOrRefreshGolden(DIALOG_EXPECTED, snapshot, MODE)
-    // Section switch: aria-current moves (the Models page itself has its own scenario file).
-    await dialog.getByRole('button', { name: '模型', exact: true }).click()
-    await expect.poll(() => dialog.getByRole('button', { name: '模型', exact: true }).getAttribute('aria-current'), { timeout: 5_000 }).toBe('true')
+    // Section switch: aria-current moves (the Agent presets page itself has its own scenario file).
+    await dialog.getByRole('button', { name: 'Agent 预设', exact: true }).click()
+    await expect.poll(() => dialog.getByRole('button', { name: 'Agent 预设', exact: true }).getAttribute('aria-current'), { timeout: 5_000 }).toBe('true')
     expect(await dialog.getByRole('button', { name: '通用设置' }).getAttribute('aria-current')).toBeNull()
     // Close path 1: Escape.
     await page.keyboard.press('Escape')
@@ -148,7 +148,7 @@ describe('web e2e: settings modal and General preferences', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('opens Plugins from the sidebar without a Plugin management row in Settings', async () => {
+  it('opens Plugins from the sidebar without a Plugin management or Models row in Settings', async () => {
     const pluginsPage = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
     onTestFinished(() => pluginsPage.close())
     onTestFailed(() => saveSettingsFailureShot(pluginsPage, 'settings-plugins-navigation'))
@@ -160,7 +160,7 @@ describe('web e2e: settings modal and General preferences', () => {
     await navigation.getByRole('button', { name: 'Agent 预设', exact: true }).waitFor()
     const sections = await navigation.getByRole('button').allTextContents()
     expect(sections).not.toContain('插件管理')
-    expect(sections).toContain('模型')
+    expect(sections).not.toContain('模型')
     await pluginsPage.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
     const pluginsEntry = pluginsPage.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true })

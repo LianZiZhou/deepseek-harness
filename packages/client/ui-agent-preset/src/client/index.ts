@@ -304,8 +304,7 @@ export function apply(ctx: ClientContext): void {
     makeDefault: (id: string) => section.makeDefault(id, captureBlankSessionSync()),
   })
 
-  // Ordered after Models: choosing a model is routine, and composing an
-  // agent is the deployment-shaping act behind it.
+  // Ordered after General: composing an agent changes how every new task starts.
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'agent-presets',

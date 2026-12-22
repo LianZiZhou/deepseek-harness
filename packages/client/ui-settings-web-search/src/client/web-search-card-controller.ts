@@ -536,7 +536,7 @@ export class WebSearchCardController {
   /**
    * Re-read after the Host reports a change to the reference this page watches.
    *
-   * A key can be written from somewhere else — the Models page addresses the
+   * A key can be written from somewhere else — the Providers page addresses the
    * same reference — and no settings section changes when it is, so without
    * this the badge keeps reporting a state the Host already replaced.
    * @param ref - the reference the Host reports as changed.

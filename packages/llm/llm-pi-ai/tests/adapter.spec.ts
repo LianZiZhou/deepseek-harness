@@ -1222,8 +1222,8 @@ describe('provider profile lifecycle', () => {
   })
 
   it.each([
-    ['   ', 'is blank; set PI_CUSTOM_REF_KEY to the raw key (the web Models page writes it) or export it in the launching environment'],
-    ['sk-\u{1F600}supersecret', 'contains characters no HTTP header can carry; set PI_CUSTOM_REF_KEY to the raw key alone (the web Models page writes it)'],
+    ['   ', 'is blank; set PI_CUSTOM_REF_KEY to the raw key (the web Providers page writes it) or export it in the launching environment'],
+    ['sk-\u{1F600}supersecret', 'contains characters no HTTP header can carry; set PI_CUSTOM_REF_KEY to the raw key alone (the web Providers page writes it)'],
   ])('refuses the unusable key %j behind apiKeyEnv before any request, naming the reference and never the key', async (value, detail) => {
     vi.stubEnv('PI_CUSTOM_REF_KEY', value)
     const server = await mockServer([{ events: textEvents }])

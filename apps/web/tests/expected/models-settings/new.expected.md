@@ -1,0 +1,47 @@
+- region "供应商":
+  - button "供应商"
+  - heading "MiniMax CN" [level=1]:
+    - button "MiniMax CN"
+  - paragraph: api.minimaxi.com ·minimax-cn
+  - button "更多操作"
+  - region "连接":
+    - heading "连接" [level=3]
+    - button "测试连接"
+    - text: API 密钥
+    - button "认证说明": "?"
+    - textbox "API 密钥":
+      - /placeholder: 留空使用环境认证（MINIMAX_CN_API_KEY）
+    - paragraph: 未检测到环境变量。请填写 API 密钥，或设置环境变量 MINIMAX_CN_API_KEY。
+    - text: API 地址
+    - textbox "API 地址":
+      - /placeholder: https://api.minimaxi.com/anthropic
+    - text: 代理
+    - radiogroup "代理":
+      - radio "默认" [checked]
+      - radio "直连"
+      - radio "自定义"
+  - region "提示词缓存":
+    - heading "提示词缓存" [level=3]
+    - paragraph: 供应商会自动缓存重复的上下文，没有可调的有效期。
+  - region "模型":
+    - button "模型" [expanded]
+    - button "获取可用模型"
+    - paragraph: 正在使用内置目录的全部模型；挑选或添加模型后，只提供列表中的模型
+    - button "添加模型"
+  - region "请求选项":
+    - heading "请求选项" [level=3]
+    - region "推理":
+      - button "推理"
+    - region "传输、超时与请求头":
+      - button "传输、超时与请求头"
+    - region "未注明参数的模型默认值":
+      - button "未注明参数的模型默认值"
+    - region "图片":
+      - button "图片"
+    - region "重试策略":
+      - button "重试策略"
+    - region "兼容开关":
+      - button "兼容开关"
+  - status: 尚未添加
+  - button "取消"
+  - button "添加"

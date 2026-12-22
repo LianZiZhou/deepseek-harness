@@ -24,16 +24,12 @@ async function openPlugins(page: Page, url: string) {
   await page.locator('[data-plugin-body]').waitFor({ timeout: 10_000 })
 }
 
-/** Open the Models settings page's add-provider card and return its API key field, a page-local draft. */
+/** Open Settings over the Plugins page and return its text font field, which saves only when it loses focus. */
 async function openDraft(page: Page) {
   await openSettings(page, 'zh')
   const dialog = page.getByRole('dialog', { name: '设置' })
-  await dialog.getByRole('button', { name: '模型', exact: true }).click()
-  const add = dialog.getByRole('button', { name: '添加模型供应商', exact: true })
-  await expect.poll(() => add.isEnabled(), { timeout: 10_000 }).toBe(true)
-  await add.click()
-  await dialog.getByLabel('供应商', { exact: true }).selectOption('minimax-cn')
-  const draft = dialog.getByRole('textbox', { name: 'API 密钥', exact: true })
+  await dialog.getByRole('button', { name: '更多字体设置', exact: true }).click()
+  const draft = dialog.getByRole('textbox', { name: '正文字体', exact: true })
   await draft.waitFor({ timeout: 10_000 })
   return draft
 }

@@ -34,7 +34,7 @@ The [`dsh-base`](../../bundle/base/README.md) bundle mounts it beside the pi-ai 
 - name: '@deepseek-ai/dsh-llm-zai-coding-plan'
 ```
 
-The route entry above is not a prerequisite: signing in declares one, because a credential without a route leaves the Models page and the picker unchanged. It is shown for a composition that wants the route before anyone signs in. A composition that mounts no pi-ai adapter simply has no flow for the method to appear on.
+The route entry above is not a prerequisite: signing in declares one, because a credential without a route leaves the Providers page and the picker unchanged. It is shown for a composition that wants the route before anyone signs in. A composition that mounts no pi-ai adapter simply has no flow for the method to appear on.
 
 ### What the human does
 

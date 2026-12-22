@@ -1,4 +1,4 @@
-/** The Models page's sign-in conversation: the list, one attempt, and its pushed events. */
+/** The Providers page's sign-in conversation: the list, one attempt, and its pushed events. */
 import { describe, expect, it, vi } from 'vitest'
 import type {
   AuthorizationEntryView, AuthorizationNoticeEvent, AuthorizationPromptEvent,

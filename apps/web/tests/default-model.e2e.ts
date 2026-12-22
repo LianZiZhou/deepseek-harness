@@ -72,7 +72,7 @@ describe('web e2e: the composer model switch is the default for later sessions',
   beforeAll(async () => {
     scaffold = await launchWebScaffold({ extraOverlayPath: OVERLAY })
     // Two routes so the picker has somewhere to start and somewhere to go.
-    // Declared through the settings seam rather than the Models page: this
+    // Declared through the settings seam rather than the Providers page: this
     // scenario is about the composer, and the declaring flow is covered by
     // models-settings.e2e.
     await scaffold.ctx.settings.update('llm-pi-ai', {
@@ -619,7 +619,7 @@ describe('web e2e: the composer model switch is the default for later sessions',
     }
 
     // The switch is what sets the default: the shared Agent-route settings section
-    // now names it, beside the provider profiles the Models page writes.
+    // now names it, beside the provider profiles the Providers page writes.
     await expect.poll(
       async () => readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8'),
       { timeout: 10_000 },

@@ -1,6 +1,7 @@
 /**
- * Dispatch provider cards by adapter namespace, which may differ from the row's own settings namespace for
- * standalone pi-ai rows. Keep the key space open to routes declared at runtime.
+ * Extension areas of the providers page and its first-run step. Dispatch a provider's area by adapter namespace,
+ * which may differ from the row's own settings namespace for standalone pi-ai rows. Keep the key space open to
+ * routes declared at runtime.
  * @see [Extension slots](../../README.md#extension-slots)
  */
 
@@ -10,35 +11,33 @@ import type { ProviderDirectoryEntry } from './store.ts'
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     /**
-     * One provider card's adapter extension area, dispatched with the serving
-     * adapter's namespace as `entryKey` on every card that renders a directory row: a
-     * saved row's card (its first-run setup posture included) and the
-     * add-provider draft card. The hand-declared draft card has no directory
-     * row yet, so it dispatches nothing until saved. Without a registrant the
-     * area renders nothing.
+     * One provider's adapter extension area, above the settings on the provider's own page and
+     * dispatched with the serving adapter's namespace as `entryKey`. A provider that is not added
+     * yet has the area too. The form that declares a custom provider has no directory row, so it
+     * dispatches nothing until the provider is created. Without a registrant the area renders nothing.
      */
     'settings.models.provider-card': { kind: 'keyed'; scope: 'root'; owner: ProviderCardExtrasOwnerProps }
     /** Optional account login choice before the credential editor. */
     'settings.models.sign-in': { kind: 'single'; scope: 'root'; owner: { complete: () => void; useApiKey: () => void } }
     /**
-     * Ordered extension area after the provider rows and the add controls.
+     * Ordered extension area below the list of providers and its sign-ins.
      * Without a registrant the area renders nothing.
      */
     'settings.models.footer': { kind: 'list'; scope: 'root'; owner: ModelsFooterOwnerProps }
   }
 }
 
-/** Owner share of one provider-card extension occurrence. */
+/** Owner share of one provider's extension area. */
 export interface ProviderCardExtrasOwnerProps {
-  /** The card's directory row (route id, display name, settings address, live state). */
+  /** The provider's directory row (route id, display name, settings address, live state). */
   provider: ProviderDirectoryEntry
-  /** Whether any layer configures this provider (its profile resolves); `false` while the add-provider draft edits a dormant row. */
+  /** Whether any layer configures this provider (its profile resolves); `false` while the provider is not added yet. */
   configured: boolean
-  /** Whether the row's referenced api-key credential is confirmed configured (the page's credential join). */
+  /** Whether the api-key credential that the page uses for the provider is confirmed configured. */
   keyConfigured: boolean
 }
 
-/** Owner share of the footer area (the section supplies nothing). */
+/** Owner share of the footer area (the page supplies nothing). */
 export interface ModelsFooterOwnerProps {
   /** Marker field: footer owner props are intentionally empty. */
   children?: never

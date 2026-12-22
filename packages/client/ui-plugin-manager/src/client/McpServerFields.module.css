@@ -45,7 +45,7 @@
   gap: 8px;
 }
 
-/* An add entry spans its list at an input's height; dashed like the Models page's add affordances. */
+/* An add entry spans its list at an input's height; dashed, as an entry to be filled in. */
 .add {
   height: 32px;
   font-size: 13px;

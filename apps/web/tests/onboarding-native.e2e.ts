@@ -8,10 +8,12 @@ import {
   acknowledgeReloadConnectionLoss, assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   launchWebScaffold, watchConsole, webSnapshotMode, WELCOME_NOTICE_COPY, type WebScaffold,
 } from './scaffold.ts'
+import { openProvider, openProviders, PROVIDERS_PAGE } from './providers-page.ts'
 import { openSettings, ZH_BROWSER_LOCALE, saveFailureShot } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/onboarding-native', import.meta.url))
 const SIGNED_OUT_MENU_EXPECTED = join(SNAPSHOT_DIR, 'signed-out-menu.expected.md')
+const PROVIDER_EXPECTED = join(SNAPSHOT_DIR, 'provider.expected.md')
 const MODE = webSnapshotMode()
 
 describe.skipIf(MODE === 'record').each([false, true])('web e2e: native credential onboarding (desktop marker: %s)', (desktop) => {
@@ -39,7 +41,7 @@ describe.skipIf(MODE === 'record').each([false, true])('web e2e: native credenti
     await scaffold?.close()
   })
 
-  it('keeps the notice and Models settings without another credential dialog or credential write', async () => {
+  it('keeps the notice and the Providers page without another credential dialog or credential write', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-onboarding-native'))
     const credentialWrites: string[] = []
     scaffold.ctx.on('credentials/reference-updated', (ref) => { credentialWrites.push(ref) })
@@ -93,18 +95,20 @@ describe.skipIf(MODE === 'record').each([false, true])('web e2e: native credenti
       expect(await page.getByRole('dialog', { name: '开始使用', exact: true }).count()).toBe(0)
       await openSettings(page, 'zh')
       const settings = page.getByRole('dialog', { name: '设置', exact: true })
-      await settings.getByRole('button', { name: '模型', exact: true }).click()
-      await settings.getByLabel('API 密钥', { exact: true }).waitFor()
+      await settings.getByRole('button', { name: 'Agent 预设', exact: true }).waitFor()
       expect(await settings.getByRole('button', { name: '远程连接', exact: true }).count()).toBe(desktop ? 0 : 1)
       expect(await page.getByRole('dialog', { name: '添加一个 API Key 开始使用' }).count()).toBe(0)
       expect(await welcome.count()).toBe(0)
       expect(credentialWrites).toEqual([])
-      const aria = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
-      await compareOrRefreshGolden(join(SNAPSHOT_DIR, desktop ? 'models-desktop.expected.md' : 'models.expected.md'), aria, MODE)
       await page.keyboard.press('Escape')
+      await settings.waitFor({ state: 'detached' })
+      const providers = await openProviders(page)
+      await openProvider(providers, 'DeepSeek API')
+      await providers.getByLabel('API 密钥', { exact: true }).waitFor()
+      await compareOrRefreshGolden(PROVIDER_EXPECTED, await captureStableAria(page, PROVIDERS_PAGE, scaffold.workspaceCwd), MODE)
     }
     expect(tripwire.warnings).toEqual([])
     expect(tripwire.pageErrors).toEqual([])
-    await assertFixtureInventory(SNAPSHOT_DIR, ['models-desktop.expected.md', 'models.expected.md', 'signed-out-menu.expected.md'])
+    await assertFixtureInventory(SNAPSHOT_DIR, ['provider.expected.md', 'signed-out-menu.expected.md'])
   })
 })

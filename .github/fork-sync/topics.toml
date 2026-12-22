@@ -100,7 +100,7 @@ paths = [
 
 [[topic]]
 id = "reasoning-effort-ui"
-title = "Automatic / None / Custom reasoning levels in Models settings"
+title = "Automatic / None / Custom reasoning levels on the Providers page"
 paths = [
   "packages/client/ui-settings-models/**",
   "apps/web/tests/models-settings.e2e.ts",

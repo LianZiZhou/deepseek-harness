@@ -403,7 +403,7 @@ describe('DeepSeek web credential withdrawal', () => {
   const ACCOUNT_SIGNED_OUT = 'The DeepSeek account signed out before this web request finished. Guide the user to sign in to DeepSeek'
     + ' again; the endpoint does not need changing.'
   const KEY_WITHDRAWN = 'The credential this web request carried was withdrawn before the request finished. Guide the user to check'
-    + ' that credential on the Models page.'
+    + ' that credential on the Providers page.'
 
   /** Hold each request open until its signal aborts, as an unanswered endpoint does. */
   function holdRequests() {

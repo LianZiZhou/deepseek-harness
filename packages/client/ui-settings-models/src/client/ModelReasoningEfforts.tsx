@@ -80,11 +80,11 @@ function withEfforts(model: DeepSeekModelDraft, entries: Entries | false | undef
   return next
 }
 
-/** A reasoning-level failure the Models cards name by row. */
+/** A reasoning-level failure the provider forms name by row. */
 export interface ReasoningEffortsFailure {
   /** Zero-based model position. */
   index: number
-  /** Message key owned by the Models settings section. */
+  /** Message key owned by the providers page. */
   key: 'modelReasoningValueRequired' | 'modelReasoningNeedsLevel' | 'modelReasoningLevelsOnly'
 }
 

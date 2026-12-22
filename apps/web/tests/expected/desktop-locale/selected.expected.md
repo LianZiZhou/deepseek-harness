@@ -2,7 +2,6 @@
   - text: Settings
   - navigation:
     - button "General"
-    - button "Models"
     - button "Agent presets"
     - button "Context injections"
   - button "Open configuration file"

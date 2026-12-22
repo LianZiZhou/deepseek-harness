@@ -1,5 +1,5 @@
 /**
- * Models settings page store: one snapshot joining the configurable-provider
+ * Providers page store: one snapshot joining the configurable-provider
  * directory (`llm/listProviders` joined with `llm/listConfigurableProviders`),
  * the settings namespaces (shared settings mirror),
  * and the referenced credentials (`credentials/describe`). The host stays the
@@ -329,7 +329,7 @@ export class ModelsSettingsStore {
     // credentials.describe accepts at most 64 references per request.
     for (let index = 0; index < refs.length; index += 64) {
       const response = await this.ctx.remote.credentials.describe(refs.slice(index, index + 64))
-      // Credential state is an enrichment for the Models page: a failure
+      // Credential state is an enrichment for the providers page: a failure
       // degrades the badge instead of failing the load. The onboarding
       // projection below retains the failure distinction.
       if (response.ok) Object.assign(credentials, response.value)
@@ -419,12 +419,12 @@ export type OnboardingReadiness =
 
 /**
  * Project first-run readiness from the provider/settings/credential join used
- * by the Models page. The step exists to leave the user with a model to talk
+ * by the providers page. The step exists to leave the user with a model to talk
  * to, so ANY usable provider ends it; only when none exists does the official
  * DeepSeek route — the one route the prompt can offer a key field for — decide
  * whether prompting can help. A missing official configurable-provider
- * declaration means the adapter is not repairable by navigating to Models.
- * @param state - current shared Models join snapshot.
+ * declaration means the adapter is not repairable on the providers page.
+ * @param state - current shared join snapshot.
  * @returns the onboarding state without reading a parallel fact source.
  */
 export function onboardingReadiness(state: ModelsSettingsState): OnboardingReadiness {

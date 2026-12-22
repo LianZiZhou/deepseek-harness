@@ -35,6 +35,6 @@ On `google`, `gemini-flash-latest` loses `minimal`. On `radius`, `mistral-large-
 
 ## Migration
 
-1. In Settings → Models, check each affected provider. Replace removed IDs in your default model, presets and affected Sessions. DSH does not substitute another model automatically.
+1. On the Providers page in the sidebar, check each affected provider. Replace removed IDs in your default model, presets and affected Sessions. DSH does not substitute another model automatically.
 2. In `cordis.patch.yml` and other profile patches, remove stale `providers.<provider>.modelOverrides.<id>` entries and update `providers.<provider>.models`. To keep a model the endpoint still serves, confirm its protocol and capabilities and [configure a custom route](../../../../packages/llm/llm-pi-ai/README.md) if necessary.
 3. Check explicit `maxTokens`, `contextWindow` and `reasoning` settings against the selected model. Restart the profile, check for model diagnostics and send a short prompt on each affected route.

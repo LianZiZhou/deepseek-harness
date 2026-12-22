@@ -1,0 +1,12 @@
+- region "供应商":
+  - heading "供应商 1" [level=1]
+  - button "添加"
+  - list:
+    - listitem:
+      - button "DeepSeek API 2 个模型 自动缓存 未配置 API 密钥"
+  - region "登录":
+    - heading "登录" [level=3]
+    - list:
+      - listitem:
+        - text: DeepSeek
+        - button "登录"

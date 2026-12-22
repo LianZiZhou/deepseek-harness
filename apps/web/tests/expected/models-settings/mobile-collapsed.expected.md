@@ -1,95 +1,73 @@
-- dialog "设置":
-  - text: 设置
-  - navigation:
-    - button "通用设置"
-    - button "模型"
-    - button "Agent 预设"
-    - button "上下文注入"
-    - button "远程连接"
-  - button "打开配置文件"
-  - button "关闭"
-  - heading "模型" [level=2]
-  - paragraph: 填入各供应商的 API 密钥即可使用其模型。
-  - list:
-    - listitem:
-      - text: minimax-cn
-      - img "API 密钥已配置"
-      - button "编辑 minimax-cn": 编辑
-      - button "删除 minimax-cn": 删除
-    - listitem:
-      - text: Acme 网关 acme-gateway 自定义
-      - button "删除 Acme 网关 (acme-gateway)": 删除
-      - text: API 密钥
-      - textbox "API 密钥":
-        - /placeholder: 输入 API 密钥
-      - group "提示词缓存":
-        - text: 提示词缓存
-        - radiogroup "缓存有效期":
-          - radio "关闭"
-          - radio "5 分钟 默认" [checked]
-          - radio "1 小时"
-          - radio "自定义"
-        - list:
-          - listitem: 3 个模型 5 分钟 写入价 1.25×
-      - region "模型":
-        - button "模型" [expanded]
-        - text: 已自定义
-        - button "恢复默认"
-        - button "获取可用模型"
-        - text: order-second
-        - button "模型选项 1"
-        - button "删除模型 1"
-        - text: order-third
-        - button "模型选项 2"
-        - button "删除模型 2"
-        - text: acme-large
-        - button "模型选项 3"
-        - button "删除模型 3"
-        - button "添加模型"
-      - region "高级设置":
-        - button "高级设置"
-      - button "取消"
-      - button "保存"
-  - button "添加模型供应商"
-  - region "登录":
-    - heading "登录" [level=3]
-    - paragraph: 以下供应商通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。
+- region "供应商":
+  - button "供应商"
+  - heading "Acme 网关" [level=1]:
+    - button "Acme 网关"
+  - paragraph: gateway.acme.example ·acme-gateway
+  - button "更多操作"
+  - region "连接":
+    - heading "连接" [level=3]
+    - button "测试连接"
+    - text: 显示名称
+    - textbox "显示名称":
+      - /placeholder: acme-gateway
+      - text: Acme 网关
+    - text: API 密钥
+    - textbox "API 密钥":
+      - /placeholder: 输入 API 密钥
+    - text: API 地址
+    - textbox "API 地址":
+      - /placeholder: https://gateway.acme.example/v1
+      - text: https://gateway.acme.example/v1
+    - text: API 协议
+    - combobox "API 协议":
+      - option "OpenAI Chat Completions"
+      - option "OpenAI Responses"
+      - option "Anthropic Messages" [selected]
+      - option "Gemini API"
+    - text: 代理
+    - radiogroup "代理":
+      - radio "默认" [checked]
+      - radio "直连"
+      - radio "自定义"
+  - region "提示词缓存":
+    - heading "提示词缓存" [level=3]
+    - paragraph: 有效期内重复的上下文按折扣价计费，每次命中都会续期。
+    - radiogroup "缓存有效期":
+      - radio "关闭"
+      - radio "5 分钟 默认" [checked]
+      - radio "1 小时"
+      - radio "自定义"
     - list:
-      - listitem:
-        - text: DeepSeek deepseek-account-platform/default
-        - button "DeepSeek"
-      - listitem:
-        - text: Anthropic llm-pi-ai/anthropic
-        - button "Anthropic (Claude Pro/Max)"
-        - button "Anthropic API key"
-      - listitem:
-        - text: GitHub Copilot llm-pi-ai/github-copilot
-        - button "GitHub Copilot"
-        - button "GitHub Copilot token"
-      - listitem:
-        - text: Kimi For Coding llm-pi-ai/kimi-coding
-        - button "Sign in with Kimi Code"
-        - button "Kimi API key"
-      - listitem:
-        - text: Meta llm-pi-ai/meta
-        - button "Sign in with Meta"
-        - button "Meta Model API key"
-      - listitem:
-        - text: OpenAI Codex llm-pi-ai/openai-codex
-        - button "OpenAI (ChatGPT Plus/Pro)"
-      - listitem:
-        - text: OpenRouter llm-pi-ai/openrouter
-        - button "Sign in with OpenRouter"
-        - button "OpenRouter API key"
-      - listitem:
-        - text: Radius llm-pi-ai/radius
-        - button "Radius"
-        - button "Radius API key"
-      - listitem:
-        - text: xAI llm-pi-ai/xai
-        - button "Sign in with SuperGrok or X Premium"
-        - button "xAI API key"
-      - listitem:
-        - text: Z.AI llm-pi-ai/zai
-        - button "Sign in with Z.AI (GLM Coding Plan)"
-        - button "Z.AI API key"
+      - listitem: 3 个模型 5 分钟 写入价 1.25×
+  - region "模型":
+    - button "模型" [expanded]
+    - text: 已自定义
+    - button "恢复默认"
+    - button "获取可用模型"
+    - paragraph:
+      - status: 补全模型没填的上下文长度和输入类型。
+      - button "从 models.dev 同步"
+    - text: order-second
+    - button "模型选项 1"
+    - button "删除模型 1"
+    - text: order-third
+    - button "模型选项 2"
+    - button "删除模型 2"
+    - text: acme-large
+    - button "模型选项 3"
+    - button "删除模型 3"
+    - button "添加模型"
+  - region "请求选项":
+    - heading "请求选项" [level=3]
+    - region "推理":
+      - button "推理"
+    - region "传输、超时与请求头":
+      - button "传输、超时与请求头"
+    - region "未注明参数的模型默认值":
+      - button "未注明参数的模型默认值"
+    - region "图片":
+      - button "图片"
+    - region "重试策略":
+      - button "重试策略"
+    - region "兼容开关":
+      - button "兼容开关"

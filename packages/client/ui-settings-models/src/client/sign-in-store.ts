@@ -1,5 +1,5 @@
 /**
- * Sign-in controller for the Models page: the browser half of one
+ * Sign-in controller for the providers page: the browser half of one
  * `authorization` conversation.
  *
  * A sign-in is not a form submission. One `begin` call stays open while the
@@ -69,7 +69,7 @@ function messageOf(error: unknown): string {
   return String(error)
 }
 
-/** The Models page's sign-in controller (one per settings surface). */
+/** The providers page's sign-in controller. */
 export class SignInStore {
   /** The snapshot the section renders from (uSES-safe store). */
   readonly store: SnapshotStore<SignInState> = createSnapshotStore<SignInState>({

@@ -99,7 +99,7 @@ export function apply(ctx: Context, config: Config): void {
   }
   const missingCredential = (connection: ResolvedDeepSeekOptions) => new LlmError(
     `llm-deepseek: no API key for provider route "${PROVIDER}"; store ${connection.apiKeyEnv} through the credentials`
-    + ` service (the web Models page writes it), or export ${connection.apiKeyEnv} in the launching environment`,
+    + ` service (the web Providers page writes it), or export ${connection.apiKeyEnv} in the launching environment`,
     'MISSING_CREDENTIAL',
   )
   const listings = createModelListingCache(ctx, name, PROVIDER, {

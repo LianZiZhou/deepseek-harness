@@ -31,12 +31,14 @@ export interface ProviderListProps {
   loading: boolean
   /** The provider whose row takes the keyboard, because its page was just left. */
   focused: string | undefined
-  /** The sign-in controller, when the shell has one. */
-  signIn: SignInStore | undefined
+  /** The sign-in controller. */
+  signIn: SignInStore
   /** Section copy. */
   t: Translate
   /** Whether settings accept writes. */
   writable: boolean
+  /** What plugins add below the list. */
+  footer: ReactNode
   /** Open one provider's page. */
   onOpen: (provider: string) => void
   /** Open the add page. */
@@ -129,7 +131,7 @@ function RowCells({ row, namespace, schema, t }: {
  * @returns the list view.
  */
 export function ProviderList(props: ProviderListProps): ReactNode {
-  const { rows, namespaces, schema, loading, focused, signIn, t, writable, onOpen, onAdd } = props
+  const { rows, namespaces, schema, loading, focused, signIn, t, writable, footer, onOpen, onAdd } = props
   const blank = loading
     ? null
     : (
@@ -173,7 +175,8 @@ export function ProviderList(props: ProviderListProps): ReactNode {
             })}
           </ul>
         )}
-      {signIn === undefined || loading ? null : <SignInSection controller={signIn} t={t} shownElsewhere={isPiAiFlow} />}
+      {loading ? null : <SignInSection controller={signIn} t={t} shownElsewhere={isPiAiFlow} />}
+      {footer}
     </>
   )
 }

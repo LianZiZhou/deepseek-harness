@@ -1,5 +1,5 @@
 /** A scripted Host for the providers page: settings, credentials, sign-ins, connection tests, and the models.dev catalog. */
-import { act, render } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { vi } from 'vitest'
 import Schema from '@deepseek-ai/schemastery'
 import { Context } from '@deepseek-ai/cordis'
@@ -15,9 +15,10 @@ import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/
 import { en } from '../src/client/locales.ts'
 import type { ModelsKey } from '../src/client/locales.ts'
 import { createModelsOperations } from '../src/client/operations.ts'
+import type { ModelsOperations } from '../src/client/operations.ts'
 import { ProviderStatusStore } from '../src/client/provider-status-store.ts'
 import { ProvidersPanel } from '../src/client/ProvidersPanel.tsx'
-import type { ProvidersView } from '../src/client/ProvidersPanel.tsx'
+import type { ProvidersPanelProps, ProvidersView } from '../src/client/ProvidersPanel.tsx'
 import { SignInStore } from '../src/client/sign-in-store.ts'
 import { ModelsSettingsStore } from '../src/client/store.ts'
 import { settingsSchema } from './settings-schema.client.ts'
@@ -226,6 +227,53 @@ export function scriptedHost(options: ScriptedHostOptions = {}) {
   return { remote, authorization, mutate, write, providers, credentials, testConnection, refresh }
 }
 
+/** What {@link renderPanel} takes from a suite with a scripted Host of its own. */
+export interface PanelParts {
+  controller: ModelsSettingsStore
+  operations: ModelsOperations
+  /** The page shown first; the list by default. */
+  view?: ProvidersView
+  /** Whether the client may write settings. */
+  mayWrite?: boolean
+  /** By default a controller of a Host without sign-in flows. */
+  signIn?: SignInStore
+  /** By default a store of a Host without account states and without the models.dev catalog. */
+  status?: ProviderStatusStore
+  /** By default nothing is contributed to the page's extension areas. */
+  renderSlot?: ProvidersPanelProps['renderSlot']
+}
+
+/**
+ * Render the providers page over a scripted Host's stores.
+ * @param parts - the stores and operations, the page shown first, and what plugins contribute.
+ * @returns the page's view store and the rendered tree.
+ */
+export function renderPanel(parts: PanelParts) {
+  const view = createSnapshotStore<ProvidersView>(parts.view ?? { page: 'list' })
+  const rendered = render(
+    <ProvidersPanel
+      controller={parts.controller}
+      signIn={parts.signIn ?? new SignInStore({ list: () => Promise.resolve({ ok: true, value: [] }) } as never)}
+      status={parts.status ?? new ProviderStatusStore({
+        llm: { listAccountStatuses: () => Promise.resolve({ ok: true, value: [] }) },
+        modelCatalog: { status: () => Promise.resolve({ ok: false, error: new RemoteError('gateway/internal', 'no catalog', {}) }) },
+      } as never)}
+      operations={parts.operations} schema={settingsSchema} t={t}
+      renderSlot={parts.renderSlot ?? (() => null)}
+      useSnapshot={bindSnapshotSelector(parts.controller.store)} useView={bindSnapshotSelector(view)}
+      openView={(next) => { view.set(next) }}
+      useRemoteAccess={() => parts.mayWrite ?? true}
+    />,
+  )
+  return { view, rendered }
+}
+
+/** What the shown page's save bar says about a refused save, beside its count of staged changes. */
+export function saveBarNotes(): (string | null)[] {
+  const status = screen.getByRole('button', { name: en.apply }).parentElement!.querySelector('[role="status"]')
+  return [...status!.parentElement!.children].slice(1).map(note => note.textContent)
+}
+
 /** What a test changes about {@link mountPanel}. */
 export interface MountOptions extends ScriptedHostOptions {
   view?: ProvidersView
@@ -246,16 +294,13 @@ export async function mountPanel(options: MountOptions = {}) {
   const mirror = new SettingsDescribeMirror(ctx)
   const controller = new ModelsSettingsStore(ctx, settingsSchema, mirror)
   if (options.load !== false) await controller.load()
-  const view = createSnapshotStore<ProvidersView>(options.view ?? { page: 'list' })
   const signIn = new SignInStore(host.authorization as never)
   const status = new ProviderStatusStore(ctx.remote)
-  render(
-    <ProvidersPanel
-      controller={controller} signIn={signIn} status={status} operations={createModelsOperations(ctx)} schema={settingsSchema} t={t}
-      useSnapshot={bindSnapshotSelector(controller.store)} useView={bindSnapshotSelector(view)} openView={(next) => { view.set(next) }}
-      useRemoteAccess={() => options.mayWrite ?? true}
-    />,
-  )
+  const { view } = renderPanel({
+    controller, signIn, status, operations: createModelsOperations(ctx),
+    ...options.view !== undefined && { view: options.view },
+    ...options.mayWrite !== undefined && { mayWrite: options.mayWrite },
+  })
   /** Re-read the settings, as the pushed invalidation of a change elsewhere does. */
   const refresh = async (): Promise<void> => {
     await act(async () => {

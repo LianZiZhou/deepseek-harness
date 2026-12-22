@@ -19,7 +19,6 @@ import type { DeepSeekModelsValidationFailure } from './DeepSeekModelsEditor.tsx
 import { apiKeyFailure } from './apiKey.ts'
 import { EditorFooter } from './EditorFooter.tsx'
 import { EditorPageSection, EditorSaveBar } from './EditorPage.tsx'
-import { FoldSection } from './FoldSection.tsx'
 import { ModelListEditor } from './ModelListEditor.tsx'
 import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
 import type { ReasoningEffortsFailure } from './ModelReasoningEfforts.tsx'
@@ -61,7 +60,7 @@ interface SaveFailure {
   refused?: true
 }
 
-/** Id of the retry policy's fold on the provider page, beside the request-option groups. */
+/** Id of the retry policy's fold, beside the request-option groups. */
 const RETRY_GROUP = 'retry'
 
 /** Style of the hint below an empty key field that has nothing to warn about. */
@@ -85,10 +84,6 @@ export interface ProviderRuntime {
 export interface ProviderEditorProps {
   /** Provider route id. */
   provider: string
-  /** Display name for the card title. */
-  displayName: string
-  /** Hide the title row: the add card renders its own provider select, and a provider row its own name. */
-  hideTitle?: boolean
   /**
    * Whether the adapter reports this route as hand-declared — absent from its
    * installed catalog. Such a route carries its own wire protocol, chosen when
@@ -120,17 +115,11 @@ export interface ProviderEditorProps {
   promptCache?: readonly LlmPromptCacheGroup[]
   /** Compatibility switches the route's models read; absent when the adapter reports none. */
   compatSwitches?: readonly string[]
-  /**
-   * `card` (default) is the editor inside a settings row, closed by its Apply and Cancel. `page` is a provider's own
-   * page: every group of settings in its own card, a save bar that shows only while a change is staged, and an editor
-   * that stays open after a save.
-   */
-  presentation?: 'card' | 'page'
-  /** The provider's own sign-in row, placed before its key field on the page. */
+  /** The provider's own sign-in row, placed before its key field. */
   signIn?: ReactNode
-  /** What the page's account list and models.dev line work with; absent in a card, which edits neither. */
+  /** What the account list and the models.dev line work with; without it the editor shows neither. */
   runtime?: ProviderRuntime
-  /** Called once per change with whether the page holds a staged change. */
+  /** Called once per change with whether the editor holds a staged change. */
   onDirtyChange?: (dirty: boolean) => void
   /** Redacted state of the profile's named credential reference, from the page snapshot. */
   credential?: CredentialInfo
@@ -140,7 +129,11 @@ export interface ProviderEditorProps {
   t: (key: keyof typeof en) => string
   /** Disable writes (read-only settings provider). */
   readOnly: boolean
-  /** Render only the credential field and actions, without provider settings. */
+  /**
+   * Render only the credential field above an action row that is always shown, for a dialog. Otherwise the editor is
+   * the body of a provider's page: each group of settings has its own card, a save bar shows while a change is staged,
+   * and the editor stays open after a save.
+   */
   credentialOnly?: boolean
   /** Require a newly entered credential before this editor can submit. */
   credentialRequired?: boolean
@@ -156,12 +149,6 @@ export interface ProviderEditorProps {
   onClose: (changed: boolean) => void
   /** Called on a credential form submission before the save starts. */
   onSubmitCredential?: () => void
-  /**
-   * Called once per change with whether the apply or the model list's
-   * endpoint interrogation is in flight, so the owner can hold its surface
-   * still.
-   */
-  onBusyChange?: (busy: boolean) => void
 }
 
 /** A user-section subtree as a plain draft object (absent → empty). */
@@ -251,15 +238,14 @@ function refFor(
 }
 
 /**
- * Render one provider's editing card.
+ * Render one provider's editor.
  * @param props - the addressed profile plus wire faces and copy.
- * @returns the editor card.
+ * @returns the page body, or the credential form alone.
  */
 export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const { namespace, schema, settingsPath, operations, t } = props
-  const page = props.presentation === 'page'
   const [draft, setDraft] = useState(() => openingDraft(schema, namespace, settingsPath))
-  /** The draft without a staged change, which the page compares with to count the changes. */
+  /** The draft without a staged change, which the save bar compares with to count the changes. */
   const [pristine, setPristine] = useState(draft)
   // Undefined is untouched; strings hold new input and a reference stages removal.
   const [keyDraft, setKeyDraft] = useState<string | { readonly ref: string; readonly removed?: true }>()
@@ -270,11 +256,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const [busy, setBusy] = useState(false)
   /** Whether a change outside the staged ones, such as an added account, is being stored. */
   const [writing, setWriting] = useState(false)
-  const [listBusy, setListBusy] = useState(false)
-  const { onBusyChange, onClose, onDirtyChange } = props
-  useEffect(() => { onBusyChange?.(busy || listBusy) }, [busy, listBusy, onBusyChange])
+  const { onClose, onDirtyChange } = props
   const [failure, setFailure] = useState<SaveFailure | undefined>(undefined)
-  const [customizedOpen, setCustomizedOpen] = useState(false)
   /** Unfolded groups of request settings. */
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set())
   const toggleGroup = useCallback((id: string, open: boolean): void => {
@@ -310,7 +293,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   }, [namespace, schema, settingsPath])
   // A page outlives its saves, so it follows a change made elsewhere while it holds no change of its own. Its own
   // save reports its revision before the page snapshot does.
-  if (page && namespace.revision !== seenRevision) {
+  if (props.credentialOnly !== true && namespace.revision !== seenRevision) {
     setSeenRevision(namespace.revision)
     if (staged === 0 && !busy && !writing && namespace.revision !== expectedRevision) reload()
   }
@@ -651,7 +634,6 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     if ((props.credentialOnly !== true && modelFailure !== undefined)
       || retryFailure !== undefined || optionsFailure || shownKeyFailure !== undefined) {
       // These fields sit in folds that may be closed; the model list unfolds its own rows.
-      if (retryFailure !== undefined || invalidOptions.size > 0) setCustomizedOpen(true)
       setOpenGroups(previous => new Set([
         ...previous,
         ...retryFailure === undefined ? [] : [RETRY_GROUP],
@@ -786,7 +768,6 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           probe={probe}
           probeBlocked={probeBlocked}
           operations={operations}
-          onBusyChange={setListBusy}
           sync={syncField}
         />
       )
@@ -917,7 +898,6 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           defaults={retryDefaults}
           failure={retryFailure}
           failureId={`${props.provider}-retry-failure`}
-          headed={page}
           t={t}
           disabled={disabled}
           onChange={changeRetry}
@@ -927,7 +907,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     // The page's hint already says all there is about a provider that caches on its own.
     const [cacheLead] = cacheGroups
     const automatic = cacheGroups.length === 1 && cacheChoices(cacheGroups).length === 0 && cacheLead?.standard === undefined
-    const cacheField = cacheGroups.length === 0 || (page && automatic)
+    const cacheField = cacheGroups.length === 0 || automatic
       ? null
       : (
         <PromptCacheField
@@ -959,73 +939,50 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       )
       : retryGroup
     if (props.credentialOnly === true) return keyField
-    if (page) {
-      return (
-        <>
-          <EditorPageSection
-            title={t('pageConnection')}
-            action={layout === 'pi-ai' || takes('accounts')
-              ? (
-                <ConnectionTest
-                  settingsNs={adapterNs}
-                  request={testRequest}
-                  operations={operations}
-                  t={t}
-                  inline
-                  disabled={busy || (props.declared === true && probeBaseURL === undefined)}
-                />
-              )
-              : undefined}
-          >
-            {nameField}
-            {accountsField(<>{props.signIn}{keyField}</>)}
-            {endpointField}
-            {protocolField}
-            {proxyField}
-          </EditorPageSection>
-          <EditorPageSection
-            title={t('cacheTitle')}
-            hint={t(cacheChoices(cacheGroups).length === 0 ? 'cacheHintAutomatic' : 'cacheHint')}
-          >
-            {cacheField}
-          </EditorPageSection>
-          {modelsField}
-          <EditorPageSection title={t('pageRequests')}>
-            {requestOptions(retryField === null ? null : (
-              <OptionGroup
-                id={RETRY_GROUP}
-                title={t('retryPolicy')}
-                changed={retryChanges}
-                open={openGroups.has(RETRY_GROUP)}
-                onToggle={toggleGroup}
-                t={t}
-              >
-                {retryField}
-              </OptionGroup>
-            ))}
-          </EditorPageSection>
-        </>
-      )
-    }
     return (
       <>
-        {keyField}
-        {cacheField === null
-          ? null
-          : (
-            <div className={styles['field']} role="group" aria-label={t('cacheTitle')}>
-              <span className={styles['fieldLabel']}>{t('cacheTitle')}</span>
-              {cacheField}
-            </div>
-          )}
-        {modelsField}
-        <FoldSection title={t('customized')} open={customizedOpen} onToggle={setCustomizedOpen}>
+        <EditorPageSection
+          title={t('pageConnection')}
+          action={layout === 'pi-ai' || takes('accounts')
+            ? (
+              <ConnectionTest
+                settingsNs={adapterNs}
+                request={testRequest}
+                operations={operations}
+                t={t}
+                inline
+                disabled={busy || (props.declared === true && probeBaseURL === undefined)}
+              />
+            )
+            : undefined}
+        >
           {nameField}
+          {accountsField(<>{props.signIn}{keyField}</>)}
           {endpointField}
           {protocolField}
-          {retryField}
-          <div>{requestOptions(null)}</div>
-        </FoldSection>
+          {proxyField}
+        </EditorPageSection>
+        <EditorPageSection
+          title={t('cacheTitle')}
+          hint={t(cacheChoices(cacheGroups).length === 0 ? 'cacheHintAutomatic' : 'cacheHint')}
+        >
+          {cacheField}
+        </EditorPageSection>
+        {modelsField}
+        <EditorPageSection title={t('pageRequests')}>
+          {requestOptions(retryField === null ? null : (
+            <OptionGroup
+              id={RETRY_GROUP}
+              title={t('retryPolicy')}
+              changed={retryChanges}
+              open={openGroups.has(RETRY_GROUP)}
+              onToggle={toggleGroup}
+              t={t}
+            >
+              {retryField}
+            </OptionGroup>
+          ))}
+        </EditorPageSection>
       </>
     )
   }
@@ -1036,65 +993,48 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       {failure?.refused === true ? <ModelsGuideLink t={t} /> : null}
     </>
   )
-  if (page) {
+  if (props.credentialOnly === true) {
     return (
-      <div ref={card} className={styles['editorPage']}>
-        <Fragment key={discarded}>
-          {layout === 'unknown'
-            ? <p className={styles['advancedHint']}>{`${t('advancedHint')} (${namespace.ns})`}</p>
-            : curatedFields(layout)}
-        </Fragment>
-        {layout === 'unknown' || (!dirty && !adding && failure === undefined)
-          ? null
-          : (
-            <EditorSaveBar
-              t={t}
-              changes={staged}
-              adding={adding}
-              busy={busy}
-              submitDisabled={disabled || writing}
-              onCancel={discard}
-              onSubmit={submit}
-            >
-              {notes}
-            </EditorSaveBar>
-          )}
+      <div ref={card} className={styles['addBlock']} data-footer-note={failure !== undefined || undefined}>
+        {layout === 'unknown' ? null : curatedFields(layout)}
+        <EditorFooter
+          t={t}
+          busy={busy}
+          submitDisabled={disabled || layout === 'unknown'
+            || (props.credentialRequired === true && keyValue.length === 0)}
+          submitLabelKey={props.submitLabelKey ?? 'apply'}
+          submitBusyLabelKey={props.submitBusyLabelKey ?? 'applying'}
+          cancelLabelKey={keyRemoval?.removed === true ? 'close' : props.cancelLabelKey ?? 'cancel'}
+          onCancel={onCancel}
+          onSubmit={submit}
+        >
+          {notes}
+        </EditorFooter>
       </div>
     )
   }
   return (
-    <div
-      ref={card}
-      className={props.credentialOnly === true ? styles['addBlock'] : styles['editor']}
-      data-footer-note={failure !== undefined || undefined}
-    >
-      {props.hideTitle === true
+    <div ref={card} className={styles['editorPage']}>
+      <Fragment key={discarded}>
+        {layout === 'unknown'
+          ? <p className={styles['advancedHint']}>{`${t('advancedHint')} (${namespace.ns})`}</p>
+          : curatedFields(layout)}
+      </Fragment>
+      {layout === 'unknown' || (!dirty && !adding && failure === undefined)
         ? null
         : (
-          <div className={styles['editorHeader']}>
-            <span className={styles['editorTitle']}>{props.displayName}</span>
-            {props.provider !== props.displayName
-              ? <span className={styles['editorRoute']}>{props.provider}</span>
-              : null}
-          </div>
+          <EditorSaveBar
+            t={t}
+            changes={staged}
+            adding={adding}
+            busy={busy}
+            submitDisabled={disabled || writing}
+            onCancel={discard}
+            onSubmit={submit}
+          >
+            {notes}
+          </EditorSaveBar>
         )}
-      {layout === 'unknown'
-        ? <p className={styles['advancedHint']}>{`${t('advancedHint')} (${namespace.ns})`}</p>
-        : curatedFields(layout)}
-      <EditorFooter
-        t={t}
-        busy={busy}
-        sticky={props.credentialOnly !== true}
-        submitDisabled={disabled || layout === 'unknown'
-          || (props.credentialRequired === true && keyValue.length === 0)}
-        submitLabelKey={props.submitLabelKey ?? 'apply'}
-        submitBusyLabelKey={props.submitBusyLabelKey ?? 'applying'}
-        cancelLabelKey={keyRemoval?.removed === true ? 'close' : props.cancelLabelKey ?? 'cancel'}
-        onCancel={onCancel}
-        onSubmit={submit}
-      >
-        {notes}
-      </EditorFooter>
     </div>
   )
 }

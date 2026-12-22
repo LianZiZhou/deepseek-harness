@@ -1,8 +1,8 @@
 /**
- * Models settings and product-onboarding plugin, browser half. It registers
- * the Models page, the providers page of the sidebar, and the ordered
- * preview-notice and official-DeepSeek onboarding dialogs, whose UI shares
- * this package's modal wrapper. The Host settings and credential contracts
+ * Model providers and product-onboarding plugin, browser half. It registers
+ * the providers page of the sidebar and the ordered preview-notice and
+ * official-DeepSeek onboarding dialogs, whose UI shares this package's modal
+ * wrapper. The Host settings and credential contracts
  * stay behind their existing wire APIs.
  * Export discipline: packages/client/AGENTS.md.
  */
@@ -10,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-// Type-only: pulls the shell's SlotMap merge (the 'settings.section' entry).
+// Type-only: pulls the shell's SlotMap merge (the 'settings.onboarding' entry).
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -18,8 +18,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: pulls the ctx.remote merge and the forwarded-event key face
 // (settings/credentials invalidations ride the allowlist) into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import { ModelsSection } from './ModelsSection.tsx'
-import type { ModelsSectionInjected } from './ModelsSection.tsx'
 import { DeepSeekOnboardingDialog } from './DeepSeekOnboardingDialog.tsx'
 import type { DeepSeekOnboardingInjected } from './DeepSeekOnboardingDialog.tsx'
 import { WelcomeNotice } from './WelcomeNotice.tsx'
@@ -35,13 +33,12 @@ import { en, ja, es, fr, de, ru, pt, zh, type ModelsKey } from './locales.ts'
 import { WELCOME_NOTICE_SETTINGS_NAMESPACE } from '../onboarding-copy.ts'
 import type { ModelsConfig } from '../types.ts'
 
-export type { ModelsSectionInjected, ModelsSectionProps } from './ModelsSection.tsx'
 export type { ModelsFooterOwnerProps, ProviderCardExtrasOwnerProps } from './slot-contract.ts'
 export type { ModelsKey } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** The Models page + product-onboarding copy. */
+    /** The providers page + product-onboarding copy. */
     'settings.models': ModelsKey
   }
 }
@@ -60,7 +57,7 @@ export { SignInStore } from './sign-in-store.ts'
 export type { SignInAttempt, SignInRemote, SignInState } from './sign-in-store.ts'
 
 /**
- * Refetch the page snapshot only after its first load: an unopened Models
+ * Refetch the page snapshot only after its first load: an unopened providers
  * page must not fetch on background invalidations.
  * @param controller - the page store.
  */
@@ -70,19 +67,19 @@ export function refreshIfLoaded(controller: ModelsSettingsStore): void {
 }
 
 /**
- * Required services (cordis fiber inject). The target slot is declared by
+ * Required services (cordis fiber inject). The onboarding slot is declared by
  * ui-settings' apply, whose activation order relative to this one is NOT
  * constrained; registration depends on each slot through `slots.inject()`.
  */
 export const inject = [
   'slots', 'locale', 'remote', 'remote.authorization', 'remote.credentials', 'remote.llm', 'remote.settings', 'remote.models',
-  'remote.modelCatalog',  'configForms', 'settingsSchema',
+  'remote.modelCatalog', 'configForms', 'settingsSchema',
 ]
 
 /**
- * Register the Models section once the `settings.section` declaration is on
- * the ledger, wire its store to the connection, and keep it fresh on every
- * pushed invalidation (settings, credentials, or provider topology).
+ * Register the providers page and the onboarding steps, wire their store to the
+ * connection, and keep it fresh on every pushed invalidation (settings,
+ * credentials, or provider topology).
  * @param ctx - client root context.
  * @param config - Host-synced credential-onboarding choice, followed live until the official-DeepSeek step mounts.
  */
@@ -105,17 +102,9 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
   // snapshot with state no provider row reads.
   const signIn = new SignInStore(ctx.remote.authorization)
   const status = new ProviderStatusStore(ctx.remote)
-  // Registration-time text (the nav label thunk) and the inject faces share
+  // Registration-time text (the sidebar label thunk) and the inject faces share
   // one bound translate; copy freshness rides the locale revision.
-  const t = ctx.locale.bind(NS) as ModelsSectionInjected['t']
-  const injected = (): ModelsSectionInjected => ({
-    controller,
-    signIn,
-    hooks: { snapshot: controller.store },
-    operations,
-    schema,
-    t,
-  })
+  const t: (key: ModelsKey) => string = ctx.locale.bind(NS)
   const deepSeekOnboardingInjected = (): DeepSeekOnboardingInjected => ({
     track: (name, attributes) => ctx.get('productAnalytics')?.track(name, attributes),
     controller,
@@ -165,18 +154,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
     }
   }, 'ui-settings-models: pushed invalidations')
 
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section',
-    id: 'models',
-    order: 10,
-    label: () => t('nav'),
-    inject: injected,
-    children: {
-      'settings.models.provider-card': { kind: 'keyed', scope: 'root' },
-      'settings.models.footer': { kind: 'list', scope: 'root' },
-    },
-  }, ModelsSection))
-  installProvidersPanel(ctx, injected, status)
+  installProvidersPanel(ctx, { controller, signIn, status, operations, schema, t })
   if (!nativeShell) ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
     name: 'settings.onboarding',
     id: 'welcome-notice',

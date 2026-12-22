@@ -1,9 +1,9 @@
-/* The Models page's sign-in group. Rows, buttons, fields and status text use
+/* The providers page's sign-in rows. Rows, buttons, fields and status text use
    the page's own classes; this sheet adds only the group's separation and the
-   parts the provider cards have no counterpart for. */
+   parts the provider rows have no counterpart for. */
 
-/* A second block on the page: its title and intro repeat the page header's
-   treatment, and the extra air reads it as a group of its own. */
+/* A second block below the list of providers, which the extra air reads as a
+   group of its own. */
 .group {
   display: flex;
   flex-direction: column;

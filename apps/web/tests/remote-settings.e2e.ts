@@ -11,25 +11,23 @@ import {
   launchWebScaffold, watchConsole, webSnapshotMode, WELCOME_NOTICE_COPY,
   type WebScaffold,
 } from './scaffold.ts'
+import { openProviderList, openProviders, openShippedProvider, providerRow } from './providers-page.ts'
 import { openSettings, ZH_BROWSER_LOCALE } from './support.ts'
 
 const MODE = webSnapshotMode()
 
 /**
  * A loading welcome store hides the notice, so absence is conclusive only
- * after the shared settings read has enabled the Models view.
+ * after the shared settings read has enabled the Providers page.
  * @param page - the loaded page.
- * @returns the open settings dialog on its Models view.
+ * @returns the Providers page.
  */
 async function expectOnboardingSettled(page: Page): Promise<Locator> {
   await page.waitForSelector('#root', { timeout: 30_000 })
   await page.getByRole('textbox', { name: '选择工作区' }).waitFor({ timeout: 30_000 })
-  await openSettings(page, 'zh')
-  const dialog = page.getByRole('dialog', { name: '设置' })
-  await dialog.getByRole('button', { name: '模型', exact: true }).click()
-  await dialog.getByRole('button', { name: '添加模型供应商', exact: true }).waitFor({ timeout: 15_000 })
+  const providers = await openProviders(page)
   expect(await page.getByRole('dialog', { name: WELCOME_NOTICE_COPY.zh.title }).count()).toBe(0)
-  return dialog
+  return providers
 }
 
 describe.skipIf(MODE === 'record')('web e2e: trusted remote host preferences', () => {
@@ -82,16 +80,18 @@ describe.skipIf(MODE === 'record')('web e2e: trusted remote host preferences', (
 
     // The acknowledged version is durable, so the notice stays away after a reload.
     await reloadPage()
-    const dialog = await expectOnboardingSettled(page)
+    const providers = await expectOnboardingSettled(page)
 
     await page.emulateMedia({ colorScheme: 'light' })
-    await dialog.getByRole('button', { name: '添加模型供应商', exact: true }).click()
-    await dialog.getByLabel('供应商', { exact: true }).selectOption('minimax-cn')
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
-    await dialog.getByText('已保存 minimax-cn。', { exact: true }).waitFor({ timeout: 15_000 })
+    await openShippedProvider(providers, 'minimax-cn')
+    await providers.getByRole('button', { name: '添加', exact: true }).click()
+    await page.getByText('已添加 MiniMax CN', { exact: true }).waitFor({ timeout: 15_000 })
+    await openProviderList(providers)
     await expect.poll(() => readFile(settingsPath, 'utf8'), { timeout: 10_000 })
       .toContain('minimax-cn: {}')
 
+    await openSettings(page, 'zh')
+    const dialog = page.getByRole('dialog', { name: '设置' })
     await dialog.getByRole('button', { name: '通用设置', exact: true }).click()
     await dialog.getByRole('button', { name: '深色', exact: true }).click()
     await expect.poll(() => page.locator('body').getAttribute('data-ds-dark-theme')).toBe('')
@@ -100,7 +100,7 @@ describe.skipIf(MODE === 'record')('web e2e: trusted remote host preferences', (
 
     await reloadPage()
     await expectOnboardingSettled(page)
-    await dialog.getByRole('button', { name: '编辑 minimax-cn', exact: true }).waitFor({ timeout: 15_000 })
+    await providerRow(providers, 'MiniMax CN').waitFor({ timeout: 15_000 })
     await expect.poll(() => page.locator('body').getAttribute('data-ds-dark-theme'), { timeout: 15_000 }).toBe('')
     expect(tripwire.warnings).toEqual([])
     expect(tripwire.pageErrors).toEqual([])
@@ -114,8 +114,8 @@ describe.skipIf(MODE === 'record')('web e2e: trusted remote host preferences', (
       const freshPage = await context.newPage()
       const freshTripwire = watchConsole(freshPage)
       await freshPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-      const freshDialog = await expectOnboardingSettled(freshPage)
-      await freshDialog.getByRole('button', { name: '编辑 minimax-cn', exact: true }).waitFor({ timeout: 15_000 })
+      const freshProviders = await expectOnboardingSettled(freshPage)
+      await providerRow(freshProviders, 'MiniMax CN').waitFor({ timeout: 15_000 })
       await expect.poll(
         () => freshPage.locator('body').getAttribute('data-ds-dark-theme'),
         { timeout: 15_000 },

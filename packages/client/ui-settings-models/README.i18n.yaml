@@ -3,53 +3,53 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-settings-models/README.md
 /:
-  en: 4ee805406afaba61
-  zh: 876b3cc37a701570
+  en: 541f83bbe4717d00
+  zh: 87c3493af4b698da
 /deepseek-ai-dsh-client-ui-settings-models:
   en: cf348fe7f37a28f3
   zh: 826b48798299f6ef
 /deepseek-ai-dsh-client-ui-settings-models/summary:
-  en: 905221f3b0ded752
-  zh: 21bed1275f185232
+  en: d0ead66dd5c004ce
+  zh: 36e2073add55d225
 /deepseek-ai-dsh-client-ui-settings-models/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-client-ui-settings-models/use-this-package:
-  en: 98f67fc32bcee53a
-  zh: 4d464b5c76e88bb9
+  en: 687476acdbd29264
+  zh: 49a678653d163952
 /deepseek-ai-dsh-client-ui-settings-models/use-this-package/api-keys:
-  en: 5a79f06ed1bb265c
-  zh: 01d0fe071476d786
+  en: 9e74f97bde6daec1
+  zh: 8bcbd781c8d4b8c7
 /deepseek-ai-dsh-client-ui-settings-models/use-this-package/editing-a-provider:
-  en: af8936fb950d8ca0
-  zh: 267dd09af142aef4
+  en: 9aac979a05134bce
+  zh: fde3cfdfb3f3584d
 /deepseek-ai-dsh-client-ui-settings-models/use-this-package/prompt-cache-lifetime-and-request-options:
-  en: 7c721d228eb3fce9
-  zh: 5937de82ac6aa958
+  en: 87b871000c1008fb
+  zh: 7ad2442decc15a74
 /deepseek-ai-dsh-client-ui-settings-models/use-this-package/providers-page:
-  en: 3527040191d364c9
-  zh: d570d2a0c14dd441
+  en: 84976f505c578f32
+  zh: c892d5902396e8bb
 /deepseek-ai-dsh-client-ui-settings-models/use-this-package/adding-and-deleting-providers:
-  en: c5f9d20f0e469951
-  zh: 865320bfd566d9fa
+  en: 73504ef4bcc3b312
+  zh: 4aa3ef1afedacf21
 /deepseek-ai-dsh-client-ui-settings-models/use-this-package/first-run-dialogs:
-  en: 589397a35f82244e
-  zh: b5f2e097c42f9789
+  en: 96d538a16bcfd03d
+  zh: 41dc263265aa0f40
 /deepseek-ai-dsh-client-ui-settings-models/use-this-package/signing-in:
-  en: eea1c7399dea87ce
-  zh: 4a8a7c7d91cd6296
+  en: fea70206300dd195
+  zh: eb8eb96804ba9c63
 /deepseek-ai-dsh-client-ui-settings-models/use-this-package/extension-slots:
-  en: 906a56fc8801d5ec
-  zh: f7eb94bcb778c808
+  en: 6b77d26af0784195
+  zh: 642d22bfe51f51d5
 /deepseek-ai-dsh-client-ui-settings-models/understand-the-implementation:
-  en: 67733ee2be01bc6c
-  zh: e96022b0459f3a19
+  en: 93c1cfffa2d3937f
+  zh: 0016ed67693b32a5
 /deepseek-ai-dsh-client-ui-settings-models/understand-the-implementation/validation:
-  en: 7ebb4f43b619d8dd
-  zh: 3cdb6dd893cb8c8e
+  en: 64ef938f40619180
+  zh: 6b38dde00850f0a1
 /deepseek-ai-dsh-client-ui-settings-models/understand-the-implementation/concurrency-and-credentials:
-  en: 6e04c00818f014cd
-  zh: 2d57f8d8944e67ed
+  en: 393380920cafc3ee
+  zh: ab60995b448d7db6
 /deepseek-ai-dsh-client-ui-settings-models/understand-the-implementation/onboarding-coordinator:
   en: dc515a31212e477a
   zh: 9650aa3c5cedb10c
@@ -63,8 +63,8 @@
   en: ca75c51c89c2c9b0
   zh: 43cedee35158a9de
 /deepseek-ai-dsh-client-ui-settings-models/known-limitations-and-deferred-work:
-  en: 40b8d4c01c44d6c5
-  zh: 2300f44047d06bb3
+  en: 94acc74f6c831ebe
+  zh: 38edeb0bdf134119
 /deepseek-ai-dsh-client-ui-settings-models/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

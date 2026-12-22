@@ -298,7 +298,7 @@ describe('draft-provider model discovery', () => {
   })
 
   it('authenticates configured routes the draft cannot supply a key for', async () => {
-    // What the Models page actually sends after a key is saved: the form holds
+    // What the Providers page actually sends after a key is saved: the form holds
     // the redacted descriptor, so the draft names the route and the endpoint
     // and no credential at all. Interrogating unauthenticated would answer 401
     // and read as a wrong key.
@@ -506,7 +506,7 @@ describe('probe key format', () => {
   })
 
   it('reports a blank probe key as a credential fault too', async () => {
-    // The Models page omits `apiKey` entirely for a cleared field rather than
+    // The Providers page omits `apiKey` entirely for a cleared field rather than
     // sending '', so this pins the contract for every other caller: a supplied
     // key is judged, and only an absent one probes unauthenticated. '' means
     // "I have a key" and is answered as the empty key it is.

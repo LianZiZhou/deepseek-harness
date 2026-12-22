@@ -281,7 +281,7 @@ function usableProbeKey(raw: string): string {
   if (checked.ok) return checked.value
   throw new LlmError(
     checked.reason === 'empty'
-      ? 'this provider\'s API key is blank; enter it on the Models page, or clear it to probe unauthenticated'
+      ? 'this provider\'s API key is blank; enter it on the Providers page, or clear it to probe unauthenticated'
       : 'this provider\'s API key contains characters no HTTP header can carry; paste the raw key only',
     INVALID_CREDENTIAL_CODE,
   )
