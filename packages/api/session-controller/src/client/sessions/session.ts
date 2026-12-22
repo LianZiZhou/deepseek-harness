@@ -1135,7 +1135,7 @@ export class Session implements SessionFace {
       openError: this.openError,
       hasMore: this.hasMore,
       historyWasPartial: this.historyWasPartial,
-      ...(this.historyShort ? { historyShort: true } : {}),
+      historyShort: this.historyShort,
       loadingOlder: this.loadingOlder,
       historyLoadStatus: this.historyLoadStatus,
       promptError: this.promptError,

@@ -112,6 +112,7 @@ function sessionSnapshot(overrides: Partial<TestSessionSnapshot> = {}): TestSess
     loadingOlder: false,
     historyLoadStatus: 'idle',
     historyWasPartial: overrides.hasMore ?? false,
+    historyShort: false,
     promptError: null,
     blank: false,
     subagent: null,
@@ -1855,7 +1856,7 @@ describe('ChatView', () => {
     await vi.waitFor(() => { expect(h.loadOlder).toHaveBeenCalledExactlyOnceWith({ fill: true }) })
     act(() => { h.prepareOlder(() => {
       h.setChat({ nodes: [user(1, 'first prompt'), assistant(2, 'first answer'), user(5, 'last prompt'), assistant(6, 'last answer')] })
-      h.setSession({ hasMore: false, historyShort: undefined })
+      h.setSession({ hasMore: false, historyShort: false })
     }) })
     await vi.waitFor(() => { expect(view.getByText('first prompt')).toBeTruthy() })
     expect(view.queryByRole('button', { name: /加载更早|已到会话开头/ })).toBeNull()
@@ -1868,7 +1869,7 @@ describe('ChatView', () => {
     })
     const view = render(<h.ChatView {...h.props} />)
     await vi.waitFor(() => { expect(h.loadOlder).toHaveBeenCalledOnce() })
-    act(() => { h.prepareOlder(() => { h.setSession({ historyShort: undefined }) }) })
+    act(() => { h.prepareOlder(() => { h.setSession({ historyShort: false }) }) })
     await vi.waitFor(() => { expect(view.getByRole('button', { name: '加载更早' })).toBeTruthy() })
     expect(h.loadOlder).toHaveBeenCalledOnce()
   })

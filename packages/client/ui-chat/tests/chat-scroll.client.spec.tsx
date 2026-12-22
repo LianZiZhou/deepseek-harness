@@ -49,6 +49,7 @@ function mountScroll(deferCompletedTurns = true, initial: Partial<ChatScrollInpu
     transcriptView: 'verbose',
     loadedTurns: [],
     hasMore: false,
+    historyShort: false,
     loadingOlder: false, historyLoadStatus: 'idle', consumeOlder: vi.fn(() => false),
     loadOlder: vi.fn(),
     loadThrough: vi.fn(async () => {}),
@@ -118,7 +119,7 @@ function mountRows(heights: readonly number[]) {
   const input: ChatScrollInput = {
     isOpen: true, order: [], firstSeq: null, lastKey: null, lastIsUser: false,
     steeringId: null, submissionId: null, submissionSteers: false, running: false, deferCompletedTurns: false,
-    transcriptView: 'standard', loadedTurns: [], hasMore: false, loadingOlder: false, historyLoadStatus: 'idle', consumeOlder: vi.fn(() => false),
+    transcriptView: 'standard', loadedTurns: [], hasMore: false, historyShort: false, loadingOlder: false, historyLoadStatus: 'idle', consumeOlder: vi.fn(() => false),
     loadOlder: vi.fn(), loadThrough: vi.fn(async () => {}), chatScroll: { read: () => null, save: vi.fn() },
   }
   const view = render(<ScrollHarness input={input} onMotion={(motion) => { callbacks.motion = motion }}
@@ -289,7 +290,7 @@ function mountVisibleFold(test: typeof visibleFoldCases[number], reduced: boolea
   let input: ChatScrollInput = {
     isOpen: false, order: [], firstSeq: null, lastKey: null, lastIsUser: false,
     steeringId: null, submissionId: null, submissionSteers: false, running: false, deferCompletedTurns: true,
-    transcriptView: 'detailed', loadedTurns: [], hasMore: false, loadingOlder: false, historyLoadStatus: 'idle', consumeOlder: vi.fn(() => false),
+    transcriptView: 'detailed', loadedTurns: [], hasMore: false, historyShort: false, loadingOlder: false, historyLoadStatus: 'idle', consumeOlder: vi.fn(() => false),
     loadOlder: vi.fn(), loadThrough: vi.fn(async () => {}), chatScroll: { read: () => null, save: vi.fn() },
   }
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: reduced })))
