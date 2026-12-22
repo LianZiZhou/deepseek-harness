@@ -35,14 +35,14 @@ export const zh = {
   'plan.decline': '拒绝',
   'plan.discuss': '要求修改',
   'settings.wait.title': '问题等待时长',
-  'settings.wait.description': '智能体等待你回答的时长，到时后继续其他工作，之后仍可回答。始终等待回答的问题不受影响。',
+  'settings.wait.description': '智能体等待你回答的时长，到时后继续其他工作，之后仍可回答。始终等待回答的问题不受影响',
   'settings.wait.default': '默认',
   'settings.wait.unlimited': '无限制',
   'settings.wait.minutes': '{minutes} 分钟',
   'settings.wait.seconds': '{seconds} 秒',
   'settings.subagents.title': '允许子智能体提问',
-  'settings.subagents.description': '子智能体的问题会交给委派它的智能体：能回答时直接回答，否则向你提问，再把你的回答转交回去。',
-  'settings.error': '设置未能保存。',
+  'settings.subagents.description': '子智能体的问题会交给委派它的智能体：能回答时直接回答，否则向你提问，再把你的回答转交回去',
+  'settings.error': '设置未能保存',
 } satisfies Record<string, string>
 
 /** The question namespace key union. */
