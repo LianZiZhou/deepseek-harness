@@ -2762,11 +2762,11 @@ describe('WorkspaceBrowser', () => {
     expect(box.checked).toBe(false)
     expect(dialog.textContent).toContain('文件夹与会话记录会保留')
     const confirm = screen.getByRole<HTMLButtonElement>('button', { name: '删除工作区' })
-    expect(confirm.className).not.toContain('dangerAction')
+    const action = confirm.className
 
     fireEvent.click(box)
     expect(dialog.textContent).toContain('并将其 2 个会话移到回收站，30 天后永久删除')
-    expect(confirm.className).toContain('dangerAction')
+    expect(confirm.className).toBe(action)
     fireEvent.click(confirm)
     expect(deleteWorkspace).toHaveBeenCalledWith(wid('alpha'), { deleteSessions: true })
   })

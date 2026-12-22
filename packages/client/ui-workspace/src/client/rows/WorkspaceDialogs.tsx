@@ -157,8 +157,8 @@ export function WorkspaceDialogs({
         <>
           <Button variant="outline" disabled={deleting} onClick={closeDelete}>{t('cancel')}</Button>
           <Button
-            variant={withSessions ? 'primary' : 'outline'}
-            className={withSessions ? css.dangerAction : css.deleteAction}
+            variant="outline"
+            className={css.deleteAction}
             disabled={deleting}
             onClick={confirmDelete}
           >
