@@ -324,13 +324,11 @@ export function ProviderAccounts(props: ProviderAccountsProps): ReactNode {
     // A key without a preview comes from the environment, or is not stored.
     const keyName = masked ?? t(configured === true ? 'providerKeyEnvironment' : 'keyInput')
     const credential = signsIn ? signInName(account.id, t) : keyName
+    const proxy = account.proxy === DIRECT ? t('proxyDirect') : account.proxy
     return {
       account, signsIn, signedIn, flow, masked,
       title: account.name ?? credential,
-      detail: [
-        ...account.name === undefined ? [] : [credential],
-        ...account.proxy === undefined ? [] : [account.proxy === DIRECT ? t('proxyDirect') : account.proxy],
-      ],
+      detail: [account.name === undefined ? undefined : credential, proxy].filter(text => text !== undefined),
       state: accountState(account, configured, statuses.find(entry => entry.account === account.id)),
     }
   })
