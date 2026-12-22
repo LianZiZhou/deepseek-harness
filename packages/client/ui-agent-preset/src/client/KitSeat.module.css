@@ -67,7 +67,12 @@
    button's accessible name still states the kit. */
 @media (max-width: 480px) {
   .menuAnchor {
-    min-width: 32px;
+    min-width: 28px;
+    margin-inline-start: 0;
+  }
+
+  .seat {
+    padding: 0 6px;
   }
 
   .seatLabel,

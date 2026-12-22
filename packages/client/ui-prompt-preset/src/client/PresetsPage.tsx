@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, type ReactNode } from 'react'
-import { Button, IconContextInjectionOutlineRegular, Modal, PageBlank, PageRoot, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconPersonalizationOutlineRegular, Modal, PageBlank, PageRoot, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { LocaleSnapshot } from '@deepseek-ai/dsh-client-locale/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -107,7 +107,7 @@ export type PagePartProps = PromptPresetPageProps & { readonly state: PromptPres
  */
 export function PresetsPage(props: PromptPresetPageProps): ReactNode {
   switch (props.view) {
-    case 'icon': return <IconContextInjectionOutlineRegular size={16} />
+    case 'icon': return <IconPersonalizationOutlineRegular size={16} />
     case 'count': return <PresetCount {...props} />
     case 'page': return <Page {...props} />
     /* v8 ignore next -- the part union is closed. */
