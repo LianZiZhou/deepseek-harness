@@ -335,6 +335,17 @@ paths = [
   "docs/subsystems/boot*",
 ]
 
+[[topic]]
+id = "scenario-kits"
+title = "Scenario kits, their Library page and the settings trees without the kit and prompt pages"
+paths = [
+  "packages/preset/scenario-kits/**",
+  "packages/client/ui-agent-preset/**",
+  "docs/upgrade-guide/*/scenario-kits/**",
+  "apps/web/tests/library-kits.e2e.ts",
+  "apps/web/tests/expected/{desktop-locale,models-settings-recovery,onboarding-native,settings-chrome}/**",
+]
+
 # --- Shared wiring: registration points several topics touch. Kept last and small. ---
 
 [[topic]]
