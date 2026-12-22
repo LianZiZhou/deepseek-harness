@@ -9,6 +9,8 @@ import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { resolveSlotLabel, type HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { LIBRARY_ENTRY_KINDS } from './library-model.ts'
+import type { CatalogFace } from './library-catalog.ts'
+import type { InstallFace } from './library-install.ts'
 import type { LibraryFace } from './library-store.ts'
 
 /**
@@ -35,10 +37,16 @@ export type LibraryPage =
   | { readonly kind: 'capability'; readonly capability: CapabilityKind }
   | { readonly kind: 'settings'; readonly id: string }
 
-/** The face the Library page injects: the library face, the selected page, and the listed settings pages. */
-export interface LibraryPanelFace extends Omit<LibraryFace, 'hooks'> {
-  /** Bound by the renderer as `useLibrary`, `usePreferences`, `useSelection`, `useWorkspaces`, `usePage`, and `useSettingsPages`. */
-  hooks: LibraryFace['hooks'] & {
+/** The face one kind's page uses: the listing, installations, and what the library can add. */
+export interface LibraryKindFace extends Omit<LibraryFace, 'hooks'>, Omit<InstallFace, 'hooks'>, Omit<CatalogFace, 'hooks'> {
+  /** Bound by the renderer as `useLibrary`, `usePreferences`, `useSelection`, `useWorkspaces`, `useInstall`, and `useCatalog`. */
+  hooks: LibraryFace['hooks'] & InstallFace['hooks'] & CatalogFace['hooks']
+}
+
+/** The face the Library page injects: the kinds' face, the selected page, and the listed settings pages. */
+export interface LibraryPanelFace extends Omit<LibraryKindFace, 'hooks'> {
+  /** Bound by the renderer as the kinds' hooks, `usePage`, and `useSettingsPages`. */
+  hooks: LibraryKindFace['hooks'] & {
     page: SnapshotStore<LibraryPageId>
     settingsPages: HostObservable<readonly LibrarySettingsPage[]>
   }

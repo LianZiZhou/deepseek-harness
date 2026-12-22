@@ -1,20 +1,20 @@
 /**
- * MCP parts of the library page: the dialog that adds or edits a configured MCP server, the removal confirmation, and
- * the trust section of the selected project's `.dsh/mcp.json` servers.
+ * MCP parts of the library page: the dialog that adds or edits a configured MCP server, the removal confirmation, the
+ * browser sign-in, and the trust section of the selected project's `.dsh/mcp.json` servers.
  */
 import { useCallback, useId, useState, type ReactNode } from 'react'
 import type {
   ConfiguredMcpServerView, ProjectMcpListValue, ProjectMcpServerDefinition, ProjectMcpServerView,
 } from '@deepseek-ai/dsh-api-remotes/client'
-import { Button, Modal, RiskConfirmation, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconRightUpOutlineRegular, Modal, RiskConfirmation, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { validateDraft, type ServerDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import { McpServerFields } from './McpServerFields.tsx'
 import { ConnectionTag } from './LibraryStatus.tsx'
-import type { LibraryDetailProps } from './LibraryDetail.tsx'
+import type { LibraryTranslate as Translate } from './LibraryControls.tsx'
+import type { LibraryFace, ServerSignIn } from './library-store.ts'
 import css from './LibraryDetail.module.css'
+import dialogCss from './LibraryDialog.module.css'
 import pageCss from './PluginManagerPage.module.css'
-
-type Translate = LibraryDetailProps['t']
 
 /** The server dialog's subject: a new server, or the configured server it edits. */
 export interface ServerDialogState {
@@ -67,6 +67,8 @@ export function ServerDialog({ state, taken, busy, t, onSave, onClose }: {
         open
         title={state.mode === 'add' ? t('mcp.addTitle') : t('mcp.editTitle', { name: state.initial.name })}
         closeLabel={t('mcp.close')}
+        className={dialogCss.form as string}
+        contentClassName={dialogCss.scroll as string}
         onClose={onClose}
         footer={(
           <>
@@ -88,26 +90,61 @@ export function ServerDialog({ state, taken, busy, t, onSave, onClose }: {
 }
 
 /**
- * Confirm the removal of one configured MCP server.
- * @param props - the server name, the translator, and the callbacks.
+ * Confirm the removal of configured MCP servers.
+ * @param props - the server names, the translator, and the callbacks.
  * @returns the confirmation dialog.
  */
-export function RemoveServerDialog({ name, t, onConfirm, onClose }: {
-  readonly name: string
+export function RemoveServersDialog({ names, t, onConfirm, onClose }: {
+  readonly names: readonly string[]
   readonly t: Translate
   readonly onConfirm: () => void
   readonly onClose: () => void
 }): ReactNode {
+  const [name] = names
   return (
-    <Modal open title={t('mcp.removeTitle', { name })} closeLabel={t('mcp.close')} tone="warning" onClose={onClose}
-      description={t('mcp.removeBody')}
+    <Modal open closeLabel={t('mcp.close')} tone="warning" onClose={onClose} description={t('mcp.removeBody')}
+      title={names.length === 1 && name !== undefined ? t('mcp.removeTitle', { name }) : t('mcp.removeMany', { count: String(names.length) })}
       footer={(
         <>
           <Button variant="outline" onClick={onClose}>{t('mcp.cancel')}</Button>
           <Button variant="primary" className={pageCss.dangerButton} onClick={onConfirm}>{t('mcp.remove')}</Button>
         </>
       )}
-    />
+    >
+      {names.length === 1 ? null : <ul className={dialogCss.names}>{names.map(entry => <li key={entry}>{entry}</li>)}</ul>}
+    </Modal>
+  )
+}
+
+/**
+ * Help the user sign in to an MCP server: the page opens from a link once the server names it, and the dialog closes
+ * when the server connects.
+ * @param props - the sign-in, the translator, and the callbacks.
+ * @returns the dialog.
+ */
+export function SignInDialog({ signIn, t, onRetry, onClose }: {
+  readonly signIn: ServerSignIn
+  readonly t: Translate
+  readonly onRetry: LibraryFace['startSignIn']
+  readonly onClose: () => void
+}): ReactNode {
+  const { name, url, failure } = signIn
+  const retry = useCallback((): void => { onRetry(name) }, [onRetry, name])
+  // The address comes from the server, so only a web page becomes a link.
+  const page = url !== undefined && /^https?:\/\//i.test(url) ? url : undefined
+  const refused = failure ?? (url !== undefined && page === undefined ? url : undefined)
+  return (
+    <Modal open title={t('signIn.title', { name })} closeLabel={t('mcp.close')} onClose={onClose} description={t('signIn.body')}
+      footer={refused === undefined ? undefined : <Button variant="outline" onClick={retry}>{t('retry')}</Button>}
+    >
+      {refused !== undefined ? <p className={dialogCss.alert} role="alert">{refused}</p>
+        : page === undefined ? <p className={dialogCss.muted} role="status">{t('signIn.waiting')}</p>
+          : (
+            <a className={dialogCss.linkButton} href={page} target="_blank" rel="noreferrer noopener">
+              {t('signIn.open')}<IconRightUpOutlineRegular size={14} aria-hidden="true" />
+            </a>
+          )}
+    </Modal>
   )
 }
 
@@ -163,16 +200,17 @@ export function ProjectServers({ project, visible, failure, busy, t, onTrust, on
   readonly failure: string | null
   readonly busy: boolean
   readonly t: Translate
-  readonly onTrust: (server: ProjectMcpServerView) => void
-  readonly onRevoke: (server: ProjectMcpServerView) => void
+  readonly onTrust: LibraryFace['trustProjectServers']
+  readonly onRevoke: LibraryFace['revokeProjectServers']
   readonly onImport: () => void
 }): ReactNode {
   const [reviewing, setReviewing] = useState<ProjectMcpServerView | undefined>(undefined)
   const closeReview = useCallback((): void => { setReviewing(undefined) }, [])
   const confirmTrust = useCallback((): void => {
-    if (reviewing !== undefined) onTrust(reviewing)
+    if (reviewing !== undefined) onTrust([{ name: reviewing.name, hash: reviewing.hash }])
     setReviewing(undefined)
   }, [onTrust, reviewing])
+  const revoke = useCallback((server: ProjectMcpServerView): void => { onRevoke([server.name]) }, [onRevoke])
   if (failure !== null) {
     return (
       <section className={css.projectServers} data-library-project-servers="">
@@ -204,7 +242,7 @@ export function ProjectServers({ project, visible, failure, busy, t, onTrust, on
         : (
           <ul className={css.rows}>
             {servers.map(server => (
-              <ProjectServerRow key={server.name} server={server} busy={busy} t={t} onRevoke={onRevoke} onReview={setReviewing} />
+              <ProjectServerRow key={server.name} server={server} busy={busy} t={t} onRevoke={revoke} onReview={setReviewing} />
             ))}
           </ul>
         )}

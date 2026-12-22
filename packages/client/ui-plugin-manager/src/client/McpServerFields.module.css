@@ -33,7 +33,7 @@
 
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 8px;
 }
@@ -64,4 +64,15 @@
   font-size: 13px;
   line-height: 18px;
   color: var(--dsw-alias-state-error-primary);
+}
+
+/* On a phone the key and the value each take a line, and the row's choices share the third. */
+@media (max-width: 480px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .row > :nth-child(-n + 2) {
+    grid-column: 1 / -1;
+  }
 }
