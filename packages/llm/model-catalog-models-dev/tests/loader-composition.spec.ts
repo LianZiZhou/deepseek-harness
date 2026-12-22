@@ -24,11 +24,11 @@ afterEach(async () => {
 async function webBundleRowConfig(): Promise<string[]> {
   const patch = await readFile(new URL('../../../bundle/web-app/cordis.patch.yml', import.meta.url), 'utf8')
   const lines = patch.split('\n')
-  const start = lines.findIndex(line => line.trim() === 'name: \'@deepseek-ai/dsh-model-catalog-models-dev\'')
+  const start = lines.indexOf('- id: model-catalog')
   expect(start).toBeGreaterThan(0)
   const block: string[] = []
   for (const line of lines.slice(start + 1)) {
-    if (!line.startsWith('        ') && line.trim() !== 'config:') break
+    if (!line.startsWith('  ')) break
     block.push(line)
   }
   return block
@@ -39,7 +39,7 @@ it('mounts from the Web bundle row and serves the bundled catalog until a refres
   vi.stubGlobal('fetch', fetch)
   root = await mkdtemp(join(tmpdir(), 'dsh-model-catalog-loader-'))
   const configPath = join(root, 'cordis.yml')
-  const row = (await webBundleRowConfig()).map(line => line.slice(4))
+  const row = await webBundleRowConfig()
   await writeFile(configPath, [
     "- name: '@deepseek-ai/dsh-model-catalog-models-dev'",
     ...row.map(line => line.replace(/^ {4}refreshIntervalMs: .*/u, '    refreshIntervalMs: 0')),

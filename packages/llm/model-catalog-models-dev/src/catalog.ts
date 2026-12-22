@@ -7,15 +7,24 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import z from 'zod'
 import { ModelCatalogError } from './error.ts'
 import type {
-  CanonicalModelId, ModelCatalogEntry, ModelCatalogFamilyNode, ModelCatalogHierarchy, ModelCatalogMatch, ModelCatalogRoute,
-  ModelCatalogVendorNode, ModelCatalogVersionNode,
+  CanonicalModelId, ModelCatalogEntry, ModelCatalogFamilyNode, ModelCatalogHierarchy, ModelCatalogListing, ModelCatalogMatch,
+  ModelCatalogParameters, ModelCatalogRoute, ModelCatalogVendorNode, ModelCatalogVersionNode,
 } from './types.ts'
 
 /** Name, family, and release date of one model; `null` records an absent value. */
 export type ModelRecord = readonly [name: string, family: string | null, releaseDate: string | null]
 
 /**
- * Trimmed models.dev document, format 1, as stored under the DSH home and
+ * Limits and capabilities of one model. `reasoning` lists the effort values the model takes, or is `true` when
+ * models.dev lists none for a reasoning model.
+ */
+export type ParameterRecord = readonly [contextWindow: number, maxTokens: number, image: boolean, reasoning: boolean | readonly string[]]
+
+/** One model as its provider lists it. */
+export type ListingRecord = readonly [...ModelRecord, ...ParameterRecord]
+
+/**
+ * Trimmed models.dev document, format 2, as stored under the DSH home and
  * bundled with the package.
  *
  * `models` holds each canonical model. `providers` holds, per models.dev
@@ -23,9 +32,15 @@ export type ModelRecord = readonly [name: string, family: string | null, release
  * canonical id when the provider spells the model differently from its
  * canonical id under {@link normalizedModelId}, or the model's own record when
  * models.dev links it to no canonical model.
+ *
+ * `parameters` holds the parameters of canonical models. `listings` holds, for
+ * the models.dev providers a plugin asked for, every model an agent can use:
+ * one that takes tools, answers in text, has both limits, and is not
+ * deprecated. A provider models.dev does not know has an empty listing. Both
+ * are empty in the bundled copy.
  */
 export interface ModelsDevDocument {
-  readonly format: 1
+  readonly format: 2
   /** Document URL the content was downloaded from. */
   readonly source: string
   /** ISO 8601 time of the download that produced the content. */
@@ -36,19 +51,24 @@ export interface ModelsDevDocument {
   readonly etag?: string
   readonly models: Readonly<Record<string, ModelRecord>>
   readonly providers: Readonly<Record<string, Readonly<Record<string, string | ModelRecord>>>>
+  readonly parameters: Readonly<Record<string, ParameterRecord>>
+  readonly listings: Readonly<Record<string, Readonly<Record<string, ListingRecord>>>>
 }
 
 const RECORD = z.tuple([z.string(), z.string().nullable(), z.string().nullable()]).readonly()
+const PARAMETERS = [z.int().positive(), z.int().positive(), z.boolean(), z.union([z.boolean(), z.array(z.string())])] as const
 
 /** JSON validation of a stored or bundled {@link ModelsDevDocument}. */
 export const MODELS_DEV_DOCUMENT = z.object({
-  format: z.literal(1),
+  format: z.literal(2),
   source: z.string(),
   retrievedAt: z.iso.datetime(),
   checkedAt: z.iso.datetime(),
   etag: z.string().optional(),
   models: z.record(z.string().regex(/^[^/]+\/.+$/u), RECORD),
   providers: z.record(z.string(), z.record(z.string(), z.union([z.string(), RECORD]))),
+  parameters: z.record(z.string(), z.tuple([...PARAMETERS])),
+  listings: z.record(z.string(), z.record(z.string(), z.tuple([z.string(), z.string().nullable(), z.string().nullable(), ...PARAMETERS]))),
 })
 
 const API_MODEL = z.object({
@@ -59,20 +79,43 @@ const API_MODEL = z.object({
   canonical_model_id: z.string().regex(/^[^/]+\/.+$/u).optional(),
 })
 
+/** The fields of a model entry that give its parameters; an entry whose values do not fit supplies none. */
+const API_PARAMETERS = z.object({
+  tool_call: z.literal(true),
+  status: z.string().optional().refine(status => status !== 'deprecated'),
+  limit: z.object({ context: z.int().positive(), output: z.int().positive() }),
+  modalities: z.object({ input: z.array(z.string()), output: z.array(z.string()).refine(output => output.includes('text')) }),
+  reasoning: z.boolean(),
+  reasoning_options: z.array(z.object({ type: z.string(), values: z.array(z.string().nullable()).optional() })).optional(),
+})
+
 const API_DOCUMENT = z.record(z.string(), z.object({ models: z.record(z.string(), z.unknown()) }))
 
 /** Result of {@link trimApiDocument}. */
 export interface TrimmedApiDocument {
   readonly models: ModelsDevDocument['models']
   readonly providers: ModelsDevDocument['providers']
+  readonly parameters: ModelsDevDocument['parameters']
+  readonly listings: ModelsDevDocument['listings']
   /** Provider model entries without a string `id` and `name`, or with a malformed optional field; they are left out. */
   readonly skipped: number
 }
 
 /** Options of {@link trimApiDocument}. */
 export interface TrimOptions {
-  /** Keep the records of models without a canonical id; the bundled copy leaves them out to stay small. */
-  readonly providerOnlyModels: boolean
+  /** Keep models without a canonical id, and model parameters; the bundled copy leaves them out to stay small. */
+  readonly complete: boolean
+  /** models.dev providers whose listings to keep. */
+  readonly listings: ReadonlySet<string>
+}
+
+/** The parameters of one models.dev model entry, or undefined for a model an agent cannot use. */
+function parametersOf(raw: unknown): ParameterRecord | undefined {
+  const parsed = API_PARAMETERS.safeParse(raw)
+  if (!parsed.success) return undefined
+  const { limit, modalities, reasoning, reasoning_options: options = [] } = parsed.data
+  const efforts = options.find(option => option.type === 'effort')?.values?.filter(value => value !== null)
+  return [limit.context, limit.output, modalities.input.includes('image'), reasoning && efforts !== undefined && efforts.length > 0 ? efforts : reasoning]
 }
 
 /**
@@ -109,7 +152,8 @@ function commonName(first: string, rest: readonly string[]): string {
  * Otherwise the name is the one most listings share once a `Vendor: ` prefix
  * and trailing parenthesized qualifiers are removed, and the family and
  * release date come from the first listing in provider-id order; a missing
- * family is filled from the first listing that has one.
+ * family is filled from the first listing that has one. Its parameters come
+ * from the same listing, else from the first listing that has them.
  * @param value - parsed `api.json`.
  * @param options - which provider rows to keep.
  * @returns the trimmed tables and the number of malformed model entries left out.
@@ -121,9 +165,10 @@ export function trimApiDocument(value: unknown, options: TrimOptions): TrimmedAp
     const [issue] = parsed.error.issues
     throw ModelCatalogError.invalidDocument(['$', ...issue?.path.map(String) ?? []].join('.'), issue?.message ?? 'invalid')
   }
-  interface Listing { readonly provider: string; readonly model: z.infer<typeof API_MODEL> }
+  interface Listing { readonly provider: string; readonly model: z.infer<typeof API_MODEL>; readonly parameters: ParameterRecord | undefined }
   const byCanonical = new Map<string, [Listing, ...Listing[]]>()
   const providers: Record<string, Record<string, string | ModelRecord>> = {}
+  const providerListings: Record<string, Record<string, ListingRecord>> = Object.fromEntries([...options.listings].map(id => [id, {}]))
   let skipped = 0
   for (const [provider, listing] of Object.entries(parsed.data).sort(([a], [b]) => byString(a, b))) {
     for (const raw of Object.values(listing.models)) {
@@ -133,17 +178,23 @@ export function trimApiDocument(value: unknown, options: TrimOptions): TrimmedAp
         continue
       }
       const { id, name, family, release_date: releaseDate, canonical_model_id: canonical } = model.data
+      const record: ModelRecord = [name, family ?? null, releaseDate ?? null]
+      const parameters = options.complete ? parametersOf(raw) : undefined
+      const providerListing = providerListings[provider]
+      if (parameters !== undefined && providerListing !== undefined) providerListing[id] = [...record, ...parameters]
       if (canonical === undefined) {
-        if (options.providerOnlyModels) (providers[provider] ??= {})[id] = [name, family ?? null, releaseDate ?? null]
+        if (options.complete) (providers[provider] ??= {})[id] = record
         continue
       }
       const listings = byCanonical.get(canonical)
-      if (listings === undefined) byCanonical.set(canonical, [{ provider, model: model.data }])
-      else listings.push({ provider, model: model.data })
+      const entry: Listing = { provider, model: model.data, parameters }
+      if (listings === undefined) byCanonical.set(canonical, [entry])
+      else listings.push(entry)
       if (normalizedModelId(id) !== normalizedModelId(canonical)) (providers[provider] ??= {})[id] = canonical
     }
   }
   const models: Record<string, ModelRecord> = {}
+  const modelParameters: Record<string, ParameterRecord> = {}
   for (const [canonical, [first, ...others]] of [...byCanonical].sort(([a], [b]) => byString(a, b))) {
     const listings = [first, ...others]
     const vendor = canonical.slice(0, canonical.indexOf('/'))
@@ -154,8 +205,10 @@ export function trimApiDocument(value: unknown, options: TrimOptions): TrimmedAp
       ? commonName(plainName(first.model.name), others.map(listing => plainName(listing.model.name)))
       : chosen.name
     models[canonical] = [name, family ?? null, chosen.release_date ?? null]
+    const parameters = (own ?? first).parameters ?? listings.find(listing => listing.parameters !== undefined)?.parameters
+    if (parameters !== undefined) modelParameters[canonical] = parameters
   }
-  return { models, providers, skipped }
+  return { models, providers, parameters: modelParameters, listings: providerListings, skipped }
 }
 
 /** A version-like number in a model name or id, skipping parameter sizes such as `70B` and dates such as `20251001`. */
@@ -196,10 +249,31 @@ export function familyPath(family: string): readonly string[] {
   return parts.map((_, index) => parts.slice(0, index + 1).join('-'))
 }
 
+function parametersFrom([contextWindow, maxTokens, image, reasoning]: ParameterRecord): ModelCatalogParameters {
+  return Object.freeze({
+    contextWindow,
+    maxTokens,
+    image,
+    reasoning: reasoning !== false,
+    ...typeof reasoning === 'boolean' ? {} : { efforts: Object.freeze([...reasoning]) },
+  })
+}
+
+function listingFrom(id: string, [name, family, releaseDate, ...parameters]: ListingRecord): ModelCatalogListing {
+  return Object.freeze({
+    id,
+    name,
+    ...family === null ? {} : { family },
+    ...releaseDate === null ? {} : { releaseDate },
+    ...parametersFrom(parameters),
+  })
+}
+
 function entryOf(
   record: ModelRecord,
   owner: { readonly canonicalId: CanonicalModelId; readonly vendor: string } | { readonly provider: string },
   id: string,
+  parameters: ParameterRecord | undefined,
 ): ModelCatalogEntry {
   const [name, family, releaseDate] = record
   const version = modelVersion(name, id)
@@ -211,6 +285,7 @@ function entryOf(
     familyPath: Object.freeze(family === null ? [] : familyPath(family)),
     ...version === undefined ? {} : { version },
     ...releaseDate === null ? {} : { releaseDate },
+    ...parameters === undefined ? {} : { parameters: parametersFrom(parameters) },
   })
 }
 
@@ -282,6 +357,14 @@ function candidateOrder(provider: string) {
   }
 }
 
+/** The parameters of a model that only one provider lists. */
+function providerOnlyParameters(document: ModelsDevDocument, provider: string, id: string): ParameterRecord | undefined {
+  const listing = document.listings[provider]?.[id]
+  if (listing === undefined) return undefined
+  const [_name, _family, _releaseDate, ...parameters] = listing
+  return parameters
+}
+
 /** Immutable catalog built from one {@link ModelsDevDocument}. */
 export class ModelCatalogIndex {
   /** Canonical models in canonical-id order. */
@@ -300,14 +383,14 @@ export class ModelCatalogIndex {
       const slash = canonicalId.indexOf('/')
       const entry = entryOf(record, {
         canonicalId: brandString<CanonicalModelId>(canonicalId), vendor: canonicalId.slice(0, slash),
-      }, canonicalId.slice(slash + 1))
+      }, canonicalId.slice(slash + 1), document.parameters[canonicalId])
       this.canonical.set(canonicalId, entry)
       this.addNormalized(canonicalId, entry)
     }
     for (const [provider, rows] of Object.entries(document.providers)) {
       const models = new Map<string, ModelCatalogEntry>()
       for (const [id, row] of Object.entries(rows)) {
-        const entry = typeof row === 'string' ? this.canonical.get(row) : entryOf(row, { provider }, id)
+        const entry = typeof row === 'string' ? this.canonical.get(row) : entryOf(row, { provider }, id, providerOnlyParameters(document, provider, id))
         if (entry === undefined) continue
         models.set(id, entry)
         this.addNormalized(id, entry)
@@ -334,6 +417,15 @@ export class ModelCatalogIndex {
     if (canonical !== undefined) return Object.freeze({ entry: canonical, matchedBy: 'canonical-id' })
     const [best] = [...this.normalized.get(normalizedModelId(route.model)) ?? []].sort(candidateOrder(route.provider))
     return best === undefined ? undefined : Object.freeze({ entry: best, matchedBy: 'normalized-id' })
+  }
+
+  /**
+   * The models of one provider that an agent can use.
+   * @param provider - models.dev provider id.
+   * @returns the listings in models.dev order; empty for a provider without any.
+   */
+  listings(provider: string): readonly ModelCatalogListing[] {
+    return Object.entries(this.document.listings[provider] ?? {}).map(([id, record]) => listingFrom(id, record))
   }
 
   private addNormalized(id: string, entry: ModelCatalogEntry): void {

@@ -1,6 +1,7 @@
 /** Model catalog and request-local dependencies for DeepSeek Messages. */
 import type {
-  ImageAttachmentAccess, LlmError, LlmModelInfo, ModelModality, ResolvedRetryPolicy,
+  ImageAttachmentAccess, LlmError, LlmModelInfo, ModelModality, ProviderAccountPool, ResolvedProviderAccount,
+  ResolvedProviderAccounts, ResolvedRetryPolicy,
   SystemPromptUpdate, ToolUpdate,
 } from '@deepseek-ai/dsh-llm'
 import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
@@ -84,6 +85,18 @@ export interface DeepSeekConnectionOptions {
   filePolicy: DeepSeekFilePolicy
   /** Provider-owned model-request retry policy, already resolved. */
   retryPolicy: ResolvedRetryPolicy
+  /** Sends the model request and its file operations; the process-wide `fetch` by default. */
+  fetch?: typeof globalThis.fetch
+}
+
+/** The accounts of a route that has more than one credential or a proxy of its own. */
+export interface DeepSeekAccounts<Connection extends DeepSeekConnectionOptions> {
+  /** The accounts of one connection snapshot, in the order requests try them. */
+  readonly of: (connection: Connection) => ResolvedProviderAccounts
+  /** The connection of one account: its credential and its proxy. */
+  readonly connect: (connection: Connection, account: ResolvedProviderAccount) => Promise<Connection>
+  /** Remembers which accounts are resting. */
+  readonly pool: ProviderAccountPool
 }
 
 /**
@@ -128,6 +141,8 @@ export interface DeepSeekAdapterOptions<Connection extends DeepSeekConnectionOpt
    * `signal` aborts. Omission uses {@link options}.
    */
   connect?: (signal?: AbortSignal) => Promise<Connection>
+  /** Accounts the route's requests move between; omission sends every request with {@link resolveAuth}'s one credential. */
+  accounts?: DeepSeekAccounts<Connection>
   /** Refuse a model before any network I/O by throwing an `LlmError`; omission admits every model. */
   admit?: (connection: Connection, model: string) => void
   /**

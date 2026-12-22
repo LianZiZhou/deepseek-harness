@@ -11,6 +11,8 @@ import { INVALID_CREDENTIAL_CODE, LlmError } from '@deepseek-ai/dsh-llm'
 import type { LlmDiscoveredModel, LlmModelDiscoveryOperation } from '@deepseek-ai/dsh-llm'
 import { attributionHeaders } from '@deepseek-ai/dsh-llm'
 import { catalogModels } from './catalog.ts'
+import { syncedModels } from './synced-models.ts'
+import type { ModelsDevSource } from './synced-models.ts'
 
 /**
  * Protocols whose model listing this module can read. OpenAI protocols use
@@ -293,12 +295,64 @@ export interface StoredModelDiscoveryProfile {
   readonly resolveApiKey: () => Promise<string | undefined>
 }
 
+/** Sends the requests of one draft, through the proxy that the draft or the named account names. */
+export type DraftFetch = () => Promise<typeof globalThis.fetch>
+
+const processFetch: DraftFetch = () => Promise.resolve(globalThis.fetch)
+
+/** A model-listing request, ready to send. */
+export interface ListingRequest {
+  readonly url: string
+  readonly headers: Headers
+  /** Whether the headers carry a credential from the draft or from storage. */
+  readonly authenticated: boolean
+}
+
+/**
+ * Whether this build knows how to list the models of a protocol.
+ * @param api - wire protocol.
+ * @returns false for a protocol that {@link listingRequest} cannot address.
+ */
+export function isListable(api: string): boolean {
+  return LISTABLE_PROTOCOLS.has(api)
+}
+
+/**
+ * Build the request that lists an endpoint's models.
+ * @param baseURL - the endpoint.
+ * @param api - a protocol that {@link isListable} accepts.
+ * @param draftKey - the key typed into the form; it wins over a stored one, which it may replace.
+ * @param stored - Host-owned headers and credential of the named route.
+ * @returns the request without sending it.
+ * @throws LlmError `INVALID_CREDENTIAL` for a key no HTTP header can carry.
+ */
+export async function listingRequest(
+  baseURL: string, api: string, draftKey: string | undefined, stored: StoredModelDiscoveryProfile | undefined,
+): Promise<ListingRequest> {
+  const supplied = draftKey ?? await stored?.resolveApiKey()
+  const apiKey = supplied === undefined ? undefined : usableProbeKey(supplied)
+  const headers = new Headers(stored?.headers === undefined ? undefined : Object.entries(stored.headers))
+  headers.set('accept', 'application/json')
+  if (api === 'anthropic-messages') {
+    headers.set('anthropic-version', ANTHROPIC_VERSION)
+    if (apiKey !== undefined) headers.set('x-api-key', apiKey)
+  } else if (api === 'google-generative-ai') {
+    if (apiKey !== undefined) headers.set('x-goog-api-key', apiKey)
+  } else if (apiKey !== undefined) {
+    headers.set('authorization', `Bearer ${apiKey}`)
+  }
+  for (const [name, value] of Object.entries(attributionHeaders())) headers.set(name, value)
+  return { url: listingUrl(baseURL, api), headers, authenticated: apiKey !== undefined }
+}
+
 /**
  * Interrogate one draft provider endpoint for the models it advertises.
  * @param request - the endpoint, protocol, and one-shot credential to use.
  * @param storedProfile - Host-owned headers and lazy credential resolution for
  *   the named route. It is read only on the path that reaches the network; the
  *   credential is resolved only when the draft carries none.
+ * @param draftFetch - sends the listing request; the process-wide `fetch` by default.
+ * @param modelsDev - the models.dev catalog, whose models of an installed route follow the installed ones.
  * @returns the advertised models in endpoint order.
  * @throws LlmError when the protocol has no readable listing, the endpoint
  *   refuses or fails the request, or the reply is not a model listing.
@@ -306,13 +360,15 @@ export interface StoredModelDiscoveryProfile {
 export async function discoverModels(
   request: LlmModelDiscoveryOperation,
   storedProfile?: () => StoredModelDiscoveryProfile | undefined,
+  draftFetch: DraftFetch = processFetch,
+  modelsDev?: ModelsDevSource,
 ): Promise<readonly LlmDiscoveredModel[]> {
   // A catalog route already has its answer, and a better one: the installed
   // entries carry context windows and output caps no listing endpoint reports.
   if (request.provider !== undefined) {
     const installed = catalogModels(request.provider)
     if (installed.size > 0) {
-      return [...installed.values()].map(model => ({
+      return [...installed.values(), ...syncedModels(request.provider, installed, modelsDev).known.values()].map(model => ({
         id: model.id,
         name: model.name,
         contextWindow: model.contextWindow,
@@ -335,35 +391,21 @@ export async function discoverModels(
   // when the endpoint speaks something else (an Anthropic gateway answers 401,
   // which reads as a credential problem), and hand-entry remains the way out.
   const api = request.api ?? 'openai-completions'
-  if (!LISTABLE_PROTOCOLS.has(api)) {
+  if (!isListable(api)) {
     throw new LlmError(
       `pi-ai protocol "${api}" has no model listing this build can read; enter this provider's models by hand`,
       'DISCOVERY_UNSUPPORTED',
     )
   }
-  const url = listingUrl(request.baseURL, api)
-  // A key typed into the form wins: it may replace the stored key that is
-  // failing. The stored profile is asked past the catalog and protocol checks,
+  // The stored profile is asked past the catalog and protocol checks,
   // and its credential resolver remains lazy so a typed key cannot fail over a
   // stored credential it supersedes. A route may still authenticate through a
   // deployment-owned Authorization header when neither key exists.
-  const stored = storedProfile?.()
-  const supplied = request.apiKey ?? await stored?.resolveApiKey()
-  const apiKey = supplied === undefined ? undefined : usableProbeKey(supplied)
+  const { url, headers } = await listingRequest(request.baseURL, api, request.apiKey, storedProfile?.())
+  const send = await draftFetch()
   let response: Response
   try {
-    const headers = new Headers(stored?.headers === undefined ? undefined : Object.entries(stored.headers))
-    headers.set('accept', 'application/json')
-    if (api === 'anthropic-messages') {
-      headers.set('anthropic-version', ANTHROPIC_VERSION)
-      if (apiKey !== undefined) headers.set('x-api-key', apiKey)
-    } else if (api === 'google-generative-ai') {
-      if (apiKey !== undefined) headers.set('x-goog-api-key', apiKey)
-    } else if (apiKey !== undefined) {
-      headers.set('authorization', `Bearer ${apiKey}`)
-    }
-    for (const [name, value] of Object.entries(attributionHeaders())) headers.set(name, value)
-    response = await fetch(url, {
+    response = await send(url, {
       method: 'GET',
       headers,
       ...request.signal === undefined ? {} : { signal: request.signal },

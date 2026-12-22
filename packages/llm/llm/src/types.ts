@@ -28,6 +28,13 @@ declare module '@deepseek-ai/cordis' {
      * @param provider - route whose model catalog changed.
      */
     'llm/models-updated'(provider: string): void
+    /**
+     * An account of a provider started or stopped resting, or answered for the first time; consumers reload
+     * `listAccountStatuses()`.
+     * @mode emit
+     * @param provider - route whose accounts changed.
+     */
+    'llm/accounts-updated'(provider: string): void
   }
 }
 
@@ -289,6 +296,8 @@ export interface LlmConfigurableProvider {
   promptCache?: readonly LlmPromptCacheGroup[]
   /** Profile `compat` switches that at least one of the route's models reads; absent when the adapter has none. */
   compatSwitches?: readonly string[]
+  /** Ids of served models that a synced public catalog lists and the adapter's shipped catalog does not; absent without any. */
+  syncedModels?: readonly string[]
   /** Configuration diagnostic for repair; unaffected models may remain serviceable. */
   error?: string
 }
@@ -320,6 +329,52 @@ export interface LlmPromptCacheGroup {
   optional: boolean
 }
 
+/** What the running process knows about one account of a provider. */
+export interface LlmAccountStatus {
+  /** Provider route. */
+  provider: string
+  /** Account id in the provider's configuration; `main` is the provider's own credential. */
+  account: string
+  /** Epoch milliseconds until which requests pass over the account; absent while it is available. */
+  restingUntil?: number
+  /** Failure that made the account rest. */
+  failure?: { code: string; message: string }
+  /** Epoch milliseconds of the last request the account answered in this process. */
+  lastAnsweredAt?: number
+}
+
+/** The endpoint and proxy of a provider draft, which a configuration surface has not stored yet. */
+export interface LlmEndpointDraft {
+  /** Route the draft is editing, when it edits an existing one. */
+  provider?: string
+  /** Account of that route whose stored credential and proxy fill what the draft leaves out; the first one by default. */
+  account?: string
+  /** Endpoint to reach. Optional for a route whose adapter knows its endpoint. */
+  baseURL?: string
+  /** Wire protocol the endpoint speaks, when the draft names one. */
+  api?: string
+  /** Credential for this request alone; the harness never stores it. */
+  apiKey?: string
+  /** Proxy address of the draft; an empty string ignores the stored one. */
+  proxy?: string
+  /** Password of {@link proxy} for this request alone; without it the stored password of the account is used. */
+  proxyPassword?: string
+}
+
+/** The answer of one connection test. */
+export interface LlmConnectionTestResult {
+  /** Whether the endpoint answered at all, whatever its answer was. */
+  reachable: boolean
+  /** Milliseconds until the answer's headers arrived. */
+  latencyMs?: number
+  /** HTTP status of the answer. */
+  status?: number
+  /** Whether the endpoint refused the credential that the test sent. */
+  credentialRejected?: boolean
+  /** Why the endpoint was not reached; it never contains a credential. */
+  message?: string
+}
+
 /** Authentication a provider route performs without a credential reference in its profile. */
 export interface LlmNativeAuth {
   /** Environment variables the route's authentication reads, in lookup order; empty when it reads none. */
@@ -334,7 +389,7 @@ export interface LlmNativeAuth {
  * request carries the endpoint and credential directly instead of naming a
  * route: a provider being added has no route to name.
  */
-export interface LlmModelDiscoveryRequest {
+export interface LlmModelDiscoveryRequest extends LlmEndpointDraft {
   /**
    * Route the draft is editing, when it edits an existing one. A route whose
    * adapter already knows its models answers from that knowledge instead of
@@ -342,15 +397,6 @@ export interface LlmModelDiscoveryRequest {
    * it costs no network call.
    */
   provider?: string
-  /**
-   * Endpoint to interrogate. Optional because a route the adapter already
-   * describes needs none; a route it does not must supply one.
-   */
-  baseURL?: string
-  /** Wire protocol the endpoint speaks, when the draft names one. */
-  api?: string
-  /** Credential for this interrogation alone; the harness never stores it. */
-  apiKey?: string
 }
 
 /** Provider-side discovery request with operation-local cancellation attached. */
@@ -365,6 +411,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'llm/model-discovery-rejected': {
       readonly settingsNs: string
       readonly baseURL?: string
+    }
+    /** No adapter can test the connection of a provider draft, or the draft is incomplete. */
+    'llm/connection-test-rejected': {
+      readonly settingsNs: string
     }
   }
 }

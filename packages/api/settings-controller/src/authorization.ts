@@ -26,7 +26,7 @@ import { parseRequest } from './credentials.ts'
 import type { AuthorizationEntryView, AuthorizationOutcomeView } from './types.ts'
 
 /** The credential-key grammar, which is also the flow key a page may address. */
-const keySchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/)
+const keySchema = z.string().regex(/^[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*$/)
 const beginRequestSchema = z.object({ key: keySchema, method: z.string().min(1).optional() })
 const answerRequestSchema = z.object({
   attempt: z.string().min(1),
@@ -34,7 +34,7 @@ const answerRequestSchema = z.object({
   value: z.string(),
 })
 const promptRequestSchema = z.object({ attempt: z.string().min(1), prompt: z.string().min(1) })
-const cancelRequestSchema = z.object({ key: keySchema })
+const keyRequestSchema = z.object({ key: keySchema })
 
 /** One question waiting on the page that asked it. */
 interface PendingPrompt {
@@ -78,13 +78,38 @@ export class AuthorizationController extends TypertRemoteService {
    * @returns one entry per registered flow, in registration order; empty when nothing is mounted.
    */
   @Remote
-  list(): AuthorizationEntryView[] {
-    return (this.ctx.get('authorization')?.list() ?? []).map(entry => ({
+  async list(): Promise<AuthorizationEntryView[]> {
+    const credentials = this.ctx.get('credentials')
+    return Promise.all((this.ctx.get('authorization')?.list() ?? []).map(async entry => ({
       key: String(entry.key),
       label: entry.label,
       methods: entry.methods.map(method => ({ id: method.id, label: method.label })),
       inFlight: entry.inFlight,
-    }))
+      signedIn: (await credentials?.describeRecord(entry.key))?.configured ?? false,
+    })))
+  }
+
+  /**
+   * Remove the stored credential of one sign-in, after withdrawing an attempt that is running for it. Only the record
+   * of a registered flow can be removed, so a page cannot delete a record that no sign-in offered.
+   * @param key - the credential record to remove, in `<scope>/<id>` form.
+   * @throws RemoteError when the request is invalid, no flow writes that key, or the credential store refuses.
+   */
+  @Remote
+  async signOut(key: string): Promise<void> {
+    const request = parseRequest('authorization.signOut', keyRequestSchema, { key })
+    const [scope, id] = request.key.split('/') as [string, string]
+    const record = credentialKey(scope, id)
+    const authorization = this.provider()
+    if (authorization.describe(record) === undefined) {
+      throw new RemoteError('gateway/bad-request', `no sign-in writes ${JSON.stringify(request.key)}`, {})
+    }
+    authorization.cancel(record)
+    try {
+      await this.ctx.get('credentials')?.deleteRecord(record)
+    } catch (error: unknown) {
+      throw rejected(request.key, error)
+    }
   }
 
   /**
@@ -163,7 +188,7 @@ export class AuthorizationController extends TypertRemoteService {
    */
   @Remote
   cancel(key: string): void {
-    const request = parseRequest('authorization.cancel', cancelRequestSchema, { key })
+    const request = parseRequest('authorization.cancel', keyRequestSchema, { key })
     const [scope, id] = request.key.split('/') as [string, string]
     this.provider().cancel(credentialKey(scope, id))
   }

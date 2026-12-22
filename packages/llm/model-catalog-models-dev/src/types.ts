@@ -33,6 +33,32 @@ export interface ModelCatalogEntry {
   readonly version?: string
   /** Release date as models.dev records it, normally `YYYY-MM-DD`. */
   readonly releaseDate?: string
+  /** Limits and capabilities; absent in the bundled copy and for a model an agent cannot use. */
+  readonly parameters?: ModelCatalogParameters
+}
+
+/** Limits and capabilities of one model as models.dev records them. */
+export interface ModelCatalogParameters {
+  /** Context window in tokens. */
+  readonly contextWindow: number
+  /** Largest output in tokens. */
+  readonly maxTokens: number
+  /** Whether the model takes images; every model takes text. */
+  readonly image: boolean
+  readonly reasoning: boolean
+  /** Reasoning effort values the model takes, such as `low` or `none`; absent when models.dev lists none. */
+  readonly efforts?: readonly string[]
+}
+
+/** One model as its provider lists it: it takes tools, answers in text, and is not deprecated. */
+export interface ModelCatalogListing extends ModelCatalogParameters {
+  /** The provider's own model id. */
+  readonly id: string
+  readonly name: string
+  /** models.dev family, such as `claude-sonnet`; absent when models.dev records none. */
+  readonly family?: string
+  /** Release date as models.dev records it, normally `YYYY-MM-DD`. */
+  readonly releaseDate?: string
 }
 
 /** A provider route and model, as a Session's model selection names them. */

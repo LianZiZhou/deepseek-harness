@@ -24,19 +24,26 @@ import {
   contentHasImage,
   LlmAdapter,
   LlmError,
+  MAIN_ACCOUNT,
   offloadedImageText,
+  ProviderAccountPool,
   requestImageHandleText,
+  streamAcrossAccounts,
   textOnlyImageText,
 } from '@deepseek-ai/dsh-llm'
 import type {
+  AccountTransport,
   GenerateOptions,
   ImageAttachmentAccess,
+  LlmAccountStatus,
   LlmImageRequestPricing,
+  LlmModelBadge,
   LlmModelInfo,
   LlmProviderInfo,
   LlmResolvedModelInfo,
   PreparedAdapterCall,
   ReasoningEffortId as ReasoningEffortIdType,
+  ResolvedProviderAccount,
   ResolvedRetryPolicy,
   StreamChunk,
   ToolSchema,
@@ -44,6 +51,7 @@ import type {
 import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
+import { runWithFetch } from '@deepseek-ai/dsh-http-proxy'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { requestImageTarget, toPiContext } from './context.ts'
 import { resolveImageRequestBudget } from './image-policy.ts'
@@ -53,7 +61,12 @@ import { bindThinkingToPrefix } from './prefix-binding.ts'
 import type { PrefixDigests } from './prefix-binding.ts'
 import { promptCacheRequest, writeCacheLifetime } from './prompt-cache.ts'
 import type { PromptCacheRequest } from './prompt-cache.ts'
+import { proxyOptions } from './proxy.ts'
+import { replayableBy } from './replay.ts'
 import type { PiAiPayloadContext, PiAiRequestHeaderContext } from './types.ts'
+
+/** Marks a model that models.dev lists and the installed pi-ai catalog does not; the site's name is the same in every language. */
+const MODELS_DEV_BADGE: LlmModelBadge = { text: 'models.dev', tone: 'neutral' }
 
 /**
  * Initially active declaration added to an Anthropic request whose projected
@@ -71,6 +84,8 @@ interface PiAiSnapshot {
   profiles: ReadonlyMap<string, ResolvedPiAiProviderProfile>
   /** Providers for exactly those profiles; never mutated once published. */
   models: Models
+  /** Collections that authenticate with the sign-in of one additional account, created when a request first needs one. */
+  accountModels: Map<string, Models>
 }
 
 /** Constructor options for {@link PiAiAdapter}: the two resolution hooks the plugin owns. */
@@ -78,15 +93,15 @@ export interface PiAiAdapterOptions {
   /** Current validated profiles by provider route; called once per operation. */
   profiles: () => ReadonlyMap<string, ResolvedPiAiProviderProfile>
   /**
-   * Resolve the credential for one already-resolved profile; called once per
-   * stream call and frozen for that call, and by `listModels`, which offers no
-   * models while it throws `MISSING_CREDENTIAL`. `undefined` defers to the route's own
+   * Resolve the API key of one account of an already-resolved profile; called once
+   * per account a stream call tries and frozen for that attempt, and by `listModels`,
+   * which offers no models while it throws `MISSING_CREDENTIAL` for every account. `undefined` defers to the route's own
    * pi-ai auth, which for an installed catalog route is its provider-native
    * ambient discovery; the plugin allows that only for a profile naming no
    * credential at all, because a named reference that misses throws `LlmError`
    * `MISSING_CREDENTIAL` rather than falling back.
    */
-  resolveApiKey: (provider: string, profile: ResolvedPiAiProviderProfile) => Promise<string | undefined>
+  resolveApiKey: (provider: string, credential: Pick<ResolvedProviderAccount, 'apiKeyEnv'>) => Promise<string | undefined>
   /**
    * How every collection this adapter builds resolves auth the request-level
    * `apiKey` override does not cover. Required rather than optional: a
@@ -96,6 +111,12 @@ export interface PiAiAdapterOptions {
    * every request no matter how often the human signed in.
    */
   auth: PiAiAuthInjection
+  /** The same injectables over the sign-ins stored for one additional account; omission serves only API-key accounts. */
+  accountAuth?: (account: string) => PiAiAuthInjection
+  /** Open the connection of an account that names a proxy; omission sends every request with the process-wide settings. */
+  accountTransport?: (account: ResolvedProviderAccount) => Promise<AccountTransport | undefined>
+  /** Observe an account of a provider starting or stopping to rest. */
+  onAccountsChanged?: (provider: string) => void
   /**
    * Synchronously prepare this call's headers before SDK dispatch. The input
    * contains a fresh copy of profile headers; attribution is enforced afterward.
@@ -341,9 +362,17 @@ function requestHeaders(
  */
 export class PiAiAdapter extends LlmAdapter {
   private snapshot: PiAiSnapshot | undefined
+  /** Which accounts are resting; it outlives snapshots so a settings change does not retry a refused account. */
+  readonly accounts: ProviderAccountPool
 
   constructor(private readonly config: PiAiAdapterOptions) {
     super()
+    this.accounts = new ProviderAccountPool(config.onAccountsChanged)
+  }
+
+  override accountStatuses(provider: string): readonly LlmAccountStatus[] {
+    const profile = this.current().profiles.get(provider)
+    return profile === undefined ? [] : this.accounts.statuses(provider, profile.accounts)
   }
 
   override imageRequestPricing(provider: string, model: string): LlmImageRequestPricing | undefined {
@@ -389,8 +418,53 @@ export class PiAiAdapter extends LlmAdapter {
     for (const profile of profiles.values()) {
       if (profile.piProvider !== undefined) models.setProvider(profile.piProvider)
     }
-    this.snapshot = { profiles, models }
+    this.snapshot = { profiles, models, accountModels: new Map() }
     return this.snapshot
+  }
+
+  /** The collection whose stored sign-ins belong to one account. */
+  private modelsOf(snapshot: PiAiSnapshot, profile: ResolvedPiAiProviderProfile, account: ResolvedProviderAccount): Models {
+    const auth = account.id === MAIN_ACCOUNT || account.apiKeyEnv !== undefined ? undefined : this.config.accountAuth?.(account.id)
+    if (auth === undefined || profile.piProvider === undefined) return snapshot.models
+    const key = `${profile.provider} ${account.id}`
+    const existing = snapshot.accountModels.get(key)
+    if (existing !== undefined) return existing
+    const models = createModels(auth)
+    models.setProvider(profile.piProvider)
+    snapshot.accountModels.set(key, models)
+    return models
+  }
+
+  /** Whether an additional account that names no API key has a stored sign-in. The provider's own account may use ambient credentials. */
+  private async signedIn(provider: string, account: ResolvedProviderAccount): Promise<boolean> {
+    if (account.id === MAIN_ACCOUNT || account.apiKeyEnv !== undefined) return true
+    return await this.config.accountAuth?.(account.id).credentials.read(provider) !== undefined
+  }
+
+  /**
+   * Check a sign-in before the request, so an account that is signed out or whose sign-in expired fails with a code
+   * that lets the next account answer. A token refresh runs here, through the account's proxy. A provider with one
+   * account and no proxy skips the check: pi-ai resolves the same sign-in while it sends the request.
+   */
+  private async checkSignIn(
+    models: Models, model: Model<Api>, account: ResolvedProviderAccount, transport: AccountTransport | undefined, signal: AbortSignal,
+  ): Promise<void> {
+    const missing = (): LlmError => new LlmError(
+      `pi-ai provider "${model.provider}" account "${account.id}" is not signed in and names no API key`, 'MISSING_CREDENTIAL',
+    )
+    if (!await this.signedIn(model.provider, account)) throw missing()
+    const resolve = () => models.getAuth(model, { signal })
+    let auth: Awaited<ReturnType<typeof resolve>>
+    try {
+      auth = transport === undefined ? await resolve() : await runWithFetch(transport.fetch, resolve)
+    } catch (error) {
+      if (signal.aborted) throw error
+      throw new LlmError(
+        `pi-ai provider "${model.provider}" account "${account.id}" could not use its stored sign-in; sign in again`,
+        'AUTH', { cause: error },
+      )
+    }
+    if (auth === undefined) throw missing()
   }
 
   /** The profile for one route within one snapshot, or the not-owned failure. */
@@ -430,19 +504,34 @@ export class PiAiAdapter extends LlmAdapter {
     return Promise.resolve().then(async () => {
       const snapshot = this.current()
       const profile = this.profileOf(snapshot, provider)
-      try { await this.config.resolveApiKey(provider, profile) }
-      catch (error) {
-        // A route whose named key does not resolve cannot serve a request, so it offers no models until the key is stored.
-        if (error instanceof LlmError && error.code === 'MISSING_CREDENTIAL') return []
-        throw error
-      }
+      if (!await this.hasCredential(provider, profile)) return []
       return snapshot.models.getModels(provider).map(model => ({
         provider,
         id: model.id,
         name: model.name,
         inputModalities: [...model.input],
+        ...profile.syncedModels.has(model.id) ? { badge: MODELS_DEV_BADGE } : {},
       }))
     })
+  }
+
+  /**
+   * Whether an enabled account can serve a request. A route without one offers no models until a key is stored.
+   * @throws LlmError of the first unusable key when no account has a usable one.
+   */
+  private async hasCredential(provider: string, profile: ResolvedPiAiProviderProfile): Promise<boolean> {
+    let unusable: unknown
+    for (const account of profile.accounts.accounts) {
+      if (account.disabled) continue
+      try {
+        await this.config.resolveApiKey(provider, account)
+        if (await this.signedIn(provider, account)) return true
+      } catch (error) {
+        if (!(error instanceof LlmError && error.code === 'MISSING_CREDENTIAL')) unusable ??= error
+      }
+    }
+    if (unusable !== undefined) throw unusable
+    return false
   }
 
   override resolveModel(
@@ -491,9 +580,22 @@ export class PiAiAdapter extends LlmAdapter {
     return this.streamWithSnapshot(options, this.current())
   }
 
-  private async * streamWithSnapshot(
+  private async * streamWithSnapshot(options: GenerateOptions, snapshot: PiAiSnapshot): AsyncIterable<StreamChunk> {
+    const { provider, signal, sessionId } = options
+    yield* streamAcrossAccounts({
+      pool: this.accounts,
+      provider,
+      accounts: this.profileOf(snapshot, provider).accounts,
+      ...sessionId === undefined ? {} : { conversation: String(sessionId) },
+      ...signal === undefined ? {} : { signal },
+      attempt: account => this.streamWithAccount(options, snapshot, account),
+    })
+  }
+
+  private async * streamWithAccount(
     options: GenerateOptions,
     snapshot: PiAiSnapshot,
+    account: ResolvedProviderAccount,
   ): AsyncIterable<StreamChunk> {
     if (options.stop !== undefined) {
       throw new LlmError('llm-pi-ai does not support GenerateOptions.stop', 'UNSUPPORTED_OPTION')
@@ -512,14 +614,19 @@ export class PiAiAdapter extends LlmAdapter {
       && tools.every(tool => tool.deferLoading === true)
       && options.messages.some(message => message.role === 'developer'
         && message.content.some(block => block.type === 'tool-addition' || block.type === 'tool-removal'))
-    const request = needsPlaceholder
-      ? { ...options, tools: [ANTHROPIC_TOOL_UPDATE_PLACEHOLDER, ...tools] }
-      : options
+    const messages = replayableBy(options.messages, account.id)
+    const request = {
+      ...options,
+      messages,
+      ...needsPlaceholder ? { tools: [ANTHROPIC_TOOL_UPDATE_PLACEHOLDER, ...tools] } : {},
+    }
     const reasoning = resolveReasoningLevel(
       model,
       options.reasoningEffort ?? profile.reasoning,
     )
-    const apiKey = await this.config.resolveApiKey(options.provider, profile)
+    const apiKey = await this.config.resolveApiKey(options.provider, account)
+    const transport = await this.config.accountTransport?.(account)
+    const models = this.modelsOf(snapshot, profile, account)
 
     const consumer = new AbortController()
     const upstream = options.signal === undefined
@@ -556,13 +663,17 @@ export class PiAiAdapter extends LlmAdapter {
       const { context, digest } = bindThinkingToPrefix(converted, model.api, prefixDigests, manualThinking, (count) => {
         this.config.onThinkingOmitted?.({ provider: options.provider, model: options.model, count })
       })
+      if (apiKey === undefined && (profile.accounts.accounts.length > 1 || transport !== undefined)) {
+        await this.checkSignIn(models, model, account, transport, watchdog.signal)
+      }
       // The last response decides: pi-ai reports each one, and a call it
       // resends ends on the response to the request it sent last.
       let lastResponse: ProviderResponse | undefined
       const payloadFailure: { error?: LlmError } = {}
       const promptCache = promptCacheRequest(profile.cacheRetention, model)
-      const events = snapshot.models.streamSimple(model, context, {
+      const events = models.streamSimple(model, context, {
         ...profileOptions(profile, reasoning, apiKey, promptCache),
+        ...transport === undefined ? {} : proxyOptions(transport, model.api),
         onResponse: (response) => { lastResponse = response },
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
@@ -571,7 +682,7 @@ export class PiAiAdapter extends LlmAdapter {
         headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
         ...payloadHook(options, model, promptCache.lifetime, this.config.preparePayload, payloadFailure),
       })
-      const chunks = toStreamChunks(events, model.contextWindow, options.signal, model.id, digest, () => lastResponse)
+      const chunks = toStreamChunks(events, model.contextWindow, options.signal, model.id, digest, () => lastResponse, account.id)
       const iterator = chunks[Symbol.asyncIterator]()
       let exhausted = false
       try {

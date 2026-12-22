@@ -1,7 +1,9 @@
 /** Direct Messages transport with one cancellable lifecycle per model request. */
 
-import { attributionHeaders, LlmAdapter, LlmError } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions, ImageAttachmentAccessResolver, PreparedAdapterCall, StreamChunk } from '@deepseek-ai/dsh-llm'
+import { attributionHeaders, LlmAdapter, LlmError, streamAcrossAccounts } from '@deepseek-ai/dsh-llm'
+import type {
+  GenerateOptions, ImageAttachmentAccessResolver, LlmAccountStatus, PreparedAdapterCall, StreamChunk,
+} from '@deepseek-ai/dsh-llm'
 import type { DeepSeekLlmApiJson } from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
 import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { modelInfo } from './model-info.ts'
@@ -33,6 +35,10 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
 
   override providerInfo(provider: string) { return { id: provider, name: this.dependencies.providerName ?? 'DeepSeek' } }
   override providerRetryPolicy(_provider: string) { return this.dependencies.options().retryPolicy }
+  override accountStatuses(provider: string): readonly LlmAccountStatus[] {
+    const { accounts, options } = this.dependencies
+    return accounts === undefined ? [] : accounts.pool.statuses(provider, accounts.of(options()))
+  }
   override async listModels(provider: string) {
     return this.dependencies.discoverModels?.(provider) ?? []
   }
@@ -50,12 +56,30 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
     const connection = await this.connection(signal)
     this.dependencies.admit?.(connection, model)
-    return { model: modelInfo(connection, provider, model), stream: options => this.generate(options, connection) }
+    return { model: modelInfo(connection, provider, model), stream: options => this.dispatch(options, connection) }
   }
   stream(options: GenerateOptions<string>): AsyncIterable<StreamChunk> {
     const connection = this.dependencies.options()
     this.dependencies.admit?.(connection, options.model)
-    return this.generate(options, connection)
+    return this.dispatch(options, connection)
+  }
+
+  private dispatch(options: GenerateOptions<string>, connection: C): AsyncIterable<StreamChunk> {
+    const { accounts } = this.dependencies
+    if (accounts === undefined) return this.generate(options, connection)
+    const { provider, sessionId, signal } = options
+    return streamAcrossAccounts({
+      pool: accounts.pool,
+      provider,
+      accounts: accounts.of(connection),
+      ...sessionId === undefined ? {} : { conversation: String(sessionId) },
+      ...signal === undefined ? {} : { signal },
+      attempt: account => this.generateWith(options, accounts.connect(connection, account)),
+    })
+  }
+
+  private async * generateWith(options: GenerateOptions<string>, connection: Promise<C>): AsyncGenerator<StreamChunk> {
+    yield* this.generate(options, await connection)
   }
 
   private connection(signal: AbortSignal | undefined): Promise<C> {
@@ -107,6 +131,7 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
     try {
       const files = new RequestFiles(this.files, {
         baseURL: connection.baseURL, headers: auth.headers, credentialHeaders: auth.credentialHeaders,
+        ...connection.fetch === undefined ? {} : { fetch: connection.fetch },
       },
       connection.filePolicy, live, activity)
       let inline = false
@@ -148,7 +173,7 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
             ? [MESSAGES_TOOL_CHANGES_BETA]
             : [],
         ]
-        const response = await fetch(messagesURL, {
+        const response = await (connection.fetch ?? fetch)(messagesURL, {
           method: 'POST', signal: live, body: extensions.payload, redirect: 'error',
           headers: {
             ...attributionHeaders(),

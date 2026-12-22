@@ -18,7 +18,7 @@ import {
 } from '@deepseek-ai/dsh-credentials'
 import type { CredentialKey, CredentialProvider, CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
-import { LlmError } from '@deepseek-ai/dsh-llm'
+import { LlmError, MAIN_ACCOUNT } from '@deepseek-ai/dsh-llm'
 
 /**
  * The record scope every credential this adapter family stores is written
@@ -28,13 +28,22 @@ import { LlmError } from '@deepseek-ai/dsh-llm'
  */
 export const RECORD_SCOPE = 'llm-pi-ai'
 
+/** Separates the provider id from the account id in a record id; neither catalog ids nor account ids contain it. */
+const ACCOUNT_SEPARATOR = '--'
+
+/** The record id of one provider account. */
+function recordId(providerId: string, account: string): string {
+  return account === MAIN_ACCOUNT ? providerId : `${providerId}${ACCOUNT_SEPARATOR}${account}`
+}
+
 /**
  * The record address for one pi-ai provider id.
  * @param providerId - pi-ai's own provider id, which is also the harness route key.
+ * @param account - the provider account the credential belongs to; the provider's own by default.
  * @returns the scoped credential key this adapter family reads and writes.
  */
-export function recordKeyFor(providerId: string): CredentialKey {
-  return credentialKey(RECORD_SCOPE, providerId)
+export function recordKeyFor(providerId: string, account: string = MAIN_ACCOUNT): CredentialKey {
+  return credentialKey(RECORD_SCOPE, recordId(providerId, account))
 }
 
 /**
@@ -136,15 +145,17 @@ function writableStore(ctx: Context): CredentialProvider {
  * only `modify` refuses it, because a write that cannot land must not report
  * that it did.
  * @param ctx - the plugin context carrying the optional `ctx.credentials`.
+ * @param account - the account whose credential the store holds for every provider; the provider's own by default.
  * @returns the store to hand `createModels()`.
  */
-export function credentialStoreFrom(ctx: Context): CredentialStore {
+export function credentialStoreFrom(ctx: Context, account: string = MAIN_ACCOUNT): CredentialStore {
+  const suffix = recordId('', account)
   return {
     async read(providerId) {
       const credentials = ctx.get('credentials')
       if (credentials === undefined) return undefined
       if (!isCredentialKeySegment(providerId)) return undefined
-      return toPiCredential(await credentials.readRecord(recordKeyFor(providerId)))
+      return toPiCredential(await credentials.readRecord(recordKeyFor(providerId, account)))
     },
     async list(): Promise<readonly CredentialInfo[]> {
       const stored = await ctx.get('credentials')?.listRecords() ?? []
@@ -153,8 +164,11 @@ export function credentialStoreFrom(ctx: Context): CredentialStore {
         // Records another plugin owns are not this collection's to report:
         // their payloads are written in a format pi-ai never agreed to.
         if (credentialKeyScope(entry.key) !== RECORD_SCOPE) continue
+        const id = credentialKeyId(entry.key)
+        const providerId = id.slice(0, id.length - suffix.length)
+        if (id !== recordId(providerId, account) || providerId.includes(ACCOUNT_SEPARATOR)) continue
         mine.push({
-          providerId: credentialKeyId(entry.key),
+          providerId,
           type: entry.kind === 'api-key' ? 'api_key' : 'oauth',
         })
       }
@@ -169,7 +183,7 @@ export function credentialStoreFrom(ctx: Context): CredentialStore {
           'UNSTORABLE_PROVIDER_ID',
         )
       }
-      const stored = await writableStore(ctx).modifyRecord(recordKeyFor(providerId), async (current) => {
+      const stored = await writableStore(ctx).modifyRecord(recordKeyFor(providerId, account), async (current) => {
         const next = await mutate(toPiCredential(current))
         return next === undefined ? undefined : toRecord(next)
       })
@@ -180,7 +194,7 @@ export function credentialStoreFrom(ctx: Context): CredentialStore {
     // escape the `ModelsError` wrapper every other storage failure gets.
     async delete(providerId) {
       if (!isCredentialKeySegment(providerId)) return
-      await writableStore(ctx).deleteRecord(recordKeyFor(providerId))
+      await writableStore(ctx).deleteRecord(recordKeyFor(providerId, account))
     },
   }
 }
