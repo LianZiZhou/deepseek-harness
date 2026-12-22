@@ -25,6 +25,11 @@ const MAX_HEIGHT = 400
  */
 const TOP_MARGIN = 84
 
+/** A title or command name without case, spaces and hyphens, so "Prompt preset" counts as `prompt-preset`. */
+function spelling(name: string): string {
+  return name.toLowerCase().replace(/[\s-]/g, '')
+}
+
 /** DOM id of one option row (the aria-activedescendant target). */
 function optionId(source: string, index: number): string {
   return `dsh-slash-option-${source}-${index}`
@@ -175,7 +180,7 @@ export function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t
                           </span>
                         )}
                         <span className={css.itemName}>{item.label ?? item.name}</span>
-                        {item.label !== undefined && item.label.toLowerCase() !== item.name.toLowerCase() && (
+                        {item.label !== undefined && spelling(item.label) !== spelling(item.name) && (
                           <span className={css.itemAlias}>{item.name}</span>
                         )}
                         {item.description !== undefined && <span className={css.itemDescription}>{item.description}</span>}
