@@ -66,7 +66,7 @@
 .rowTitle {
   overflow: hidden;
   font: var(--dsw-font-xs-13);
-  font-weight: 600;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -170,7 +170,7 @@
 .routeTitle {
   overflow: hidden;
   font: var(--dsw-font-s-14);
-  font-weight: 600;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -408,18 +408,23 @@
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
+/* The button has no fill at rest, so its text aligns with the list's inset. */
+.clearAnswered {
+  margin-inline-start: -10px;
+}
+
 .footerStatus {
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxs-12);
 }
 
-/* Reopens the closed window; amber while messages wait. */
+/* Reopens the closed window from a page without a docked composer; amber while messages wait. */
 .launcher {
   pointer-events: auto;
   position: fixed;
   right: 20px;
   bottom: 20px;
-  z-index: 900;
+  max-width: calc(100vw - 40px);
   padding: 8px 14px;
   border: 0;
   border-radius: 999px;

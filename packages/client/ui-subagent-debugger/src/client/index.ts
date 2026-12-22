@@ -5,6 +5,7 @@
  * plugin's page on the Plugins page.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 // Type-only: the Context merges of the services the plugin injects.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
@@ -12,10 +13,12 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 // Type-only: the SlotMap rows the plugin registers into.
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { SubagentDebuggerSettings } from '@deepseek-ai/dsh-subagent-message-debugger/settings'
 import type {} from '@deepseek-ai/dsh-subagent-message-debugger/types'
+import { ComposerLauncher, type ComposerLauncherInjected } from './ComposerLauncher.tsx'
 import { DebuggerWindow, type DebuggerWindowInjected } from './DebuggerWindow.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type SubagentDebuggerKey } from './locales.ts'
 import { SettingsCard, type SettingsCardInjected } from './SettingsCard.tsx'
@@ -26,6 +29,7 @@ import { createDebuggerStore } from './store.ts'
 
 export type { SubagentDebuggerKey } from './locales.ts'
 export type { DebuggerEntry, DebuggerEntryStatus, DebuggerState, DebuggerStore } from './store.ts'
+export type { ComposerLauncherInjected, ComposerLauncherProps } from './ComposerLauncher.tsx'
 export type { DebuggerWindowInjected, DebuggerWindowProps } from './DebuggerWindow.tsx'
 export type { PopupState } from './popup-controller.ts'
 export type { SettingsCardInjected, SettingsCardProps } from './SettingsCard.tsx'
@@ -58,8 +62,10 @@ export function apply(ctx: Context): void {
   const popup = createPopupController(store, (title, onClosed) => openDebuggerPopup(window, title, onClosed), () => t('title'))
   ctx.effect(popup.attach, 'ui-subagent-debugger: popup')
 
+  const docked = createSnapshotStore(false)
+  const setDocked = (value: boolean): void => { docked.set(value) }
   const face: DebuggerWindowInjected = {
-    hooks: { debugger: store.state, debuggerPopup: popup.state },
+    hooks: { debugger: store.state, debuggerPopup: popup.state, launcherDocked: docked },
     answer: store.answer,
     setOpen: store.setOpen,
     select: store.select,
@@ -68,6 +74,15 @@ export function apply(ctx: Context): void {
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'subagent-debugger.window', locale: NS, inject: () => face,
   }, DebuggerWindow))
+
+  ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+    name: 'conversation.input.dock', id: 'subagent-debugger.launcher', order: -10, locale: NS,
+    inject: (): ComposerLauncherInjected => ({
+      hooks: { debugger: store.state, debuggerPopup: popup.state },
+      setOpen: store.setOpen,
+      setDocked,
+    }),
+  }, ComposerLauncher))
 
   ctx.effect(() => ctx.configForms.whileServed([SUBAGENT_DEBUGGER_SETTINGS_NAMESPACE], () => ctx.slots.inject('plugins.item', () => ctx.slots.register({
     name: 'plugins.item', id: 'subagent-debugger', order: 45, label: () => t('title'), locale: NS,

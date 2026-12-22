@@ -38,7 +38,7 @@ kind: "package-reference"
 - 编辑器中是信息文本。信息被拦截期间可以编辑；点击搜索按钮，或在编辑器中按 Ctrl+F（macOS 上为 Command+F），会打开搜索替换栏，可选区分大小写、正则表达式和整词匹配，并支持「全部替换」。还原按钮会恢复原始文本。图片等非文本块只显示数量，并原样发送。
 - 「发送」送达原始或编辑后的文本。「中断发送」会停止这条信息：中断首条任务会让子代理启动失败，中断的请求会以错误形式返回给发送方，中断的响应不会到达创建者。
 
-回应之后，该行保留结果（「已发送」「已编辑并发送」「已中断」，或在拦截未获回应就结束时显示「发送方已不再等待」），文本变为只读；只读条目显示「只读」；选择移到下一条被拦截的信息。「清除已处理」会移除已回应和只读的行；窗口最多保留其中最近的 200 条。关闭弹出窗口后被拦截的信息继续等待；主页面右下角的按钮显示待处理数量并可重新打开窗口。浏览器拦截自动弹窗时，同一个按钮会提示点击打开。刷新或关闭主页面会关闭弹出窗口。
+回应之后，该行保留结果（「已发送」「已编辑并发送」「已中断」，或在拦截未获回应就结束时显示「发送方已不再等待」），文本变为只读；只读条目显示「只读」；选择移到下一条被拦截的信息。「清除已处理」会移除已回应和只读的行；窗口最多保留其中最近的 200 条。关闭弹出窗口后被拦截的信息继续等待；主页面的启动按钮显示待处理数量并可重新打开窗口。在已开始的会话中，启动按钮是输入框上方的一行，提问或审批占用输入框位置时也会显示；在其他页面中，它是右下角的按钮。浏览器拦截自动弹窗时，启动按钮会提示点击打开。刷新或关闭主页面会关闭弹出窗口。
 
 -----
 
@@ -48,7 +48,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-`apply` 创建一个 `createDebuggerStore()` 句柄，并用 `store.hold` 回应转发来的 `subagent-debugger/intercept` waterfall：它追加一条待处理条目、请求打开窗口，并返回由 `store.answer` 以决定结算的 promise。`readOnly: true` 的请求成为 `observed` 条目，并立即以放行决定结束。请求的 signal 中止时，条目变为 `cancelled`，拦截以 Host 会忽略的放行决定结束。弹窗控制器跟随 store 的 `open` 标志：它调用 `window.open('', 'dsh-popup:subagent-debugger')`，把主页面的样式表和根元素属性复制到空白弹窗并保持同步，`shell.overlay` 条目通过 React portal 把窗口渲染进弹窗，因此状态仍留在主页面。被拦截的 `window.open` 不返回窗口，控制器会记录下来供启动按钮使用。桌面端把针对 `about:blank` 的 `dsh-popup:` 请求作为应用窗口打开（[Desktop README](../../../apps/desktop/README.zh.md#application-overview)）。编辑器是带搜索面板的 CodeMirror。插件页卡片在 `subagent-message-debugger` 配置表单可用时注册到 `plugins.item`，并通过 `ctx.configForms` 写入字段。
+`apply` 创建一个 `createDebuggerStore()` 句柄，并用 `store.hold` 回应转发来的 `subagent-debugger/intercept` waterfall：它追加一条待处理条目、请求打开窗口，并返回由 `store.answer` 以决定结算的 promise。`readOnly: true` 的请求成为 `observed` 条目，并立即以放行决定结束。请求的 signal 中止时，条目变为 `cancelled`，拦截以 Host 会忽略的放行决定结束。弹窗控制器跟随 store 的 `open` 标志：它调用 `window.open('', 'dsh-popup:subagent-debugger')`，把主页面的样式表和根元素属性复制到空白弹窗并保持同步，`shell.overlay` 条目通过 React portal 把窗口渲染进弹窗，因此状态仍留在主页面。被拦截的 `window.open` 不返回窗口，控制器会记录下来供启动按钮使用。启动按钮有两种形式，共用一个标签：`ComposerLauncher` 是 `conversation.input.dock` 条目，通过 portal 把一行渲染进主对话的输入区；`shell.overlay` 条目的浮动按钮在前者报告已停靠时不显示。没有消息的新会话和嵌入右侧边栏的对话不停靠启动按钮。桌面端把针对 `about:blank` 的 `dsh-popup:` 请求作为应用窗口打开（[Desktop README](../../../apps/desktop/README.zh.md#application-overview)）。编辑器是带搜索面板的 CodeMirror。插件页卡片在 `subagent-message-debugger` 配置表单可用时注册到 `plugins.item`，并通过 `ctx.configForms` 写入字段。
 
 </details>
 
