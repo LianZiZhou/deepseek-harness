@@ -10,9 +10,9 @@ import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: pulls the ui-conversation SlotMap merge (the hero controls).
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { ScenarioKitDefaultLayer, ScenarioKitPreview, ScenarioKitReferent } from '@deepseek-ai/dsh-scenario-kits/types'
+import type { ScenarioKitDefaultLayer, ScenarioKitPreview, ScenarioKitReferent, ScenarioKitRow } from '@deepseek-ai/dsh-scenario-kits/types'
 import type { KitSeatState } from './kit-store.ts'
-import type { ScenarioKitKey } from './kit-locales.ts'
+import { en, type ScenarioKitKey } from './kit-locales.ts'
 import { KitIcon } from './KitIcon.tsx'
 import css from './KitSeat.module.css'
 
@@ -52,6 +52,21 @@ export function missingNames(
   t: (key: ScenarioKitKey, params?: Record<string, string>) => string,
 ): string {
   return missing.map(ref => t(`referent.${ref.kind}`, { name: ref.name })).join(t('listSeparator'))
+}
+
+/**
+ * Describe a kit. The Office kit that the Web profile ships is described in the active language until someone rewrites
+ * its description; every other text is the author's own.
+ * @param row - the stored kit.
+ * @param t - the dictionary.
+ * @returns the description, or undefined without one.
+ */
+export function kitDescription(
+  { kit, document }: Pick<ScenarioKitRow, 'kit' | 'document'>,
+  t: (key: ScenarioKitKey, params?: Record<string, string>) => string,
+): string | undefined {
+  if (kit === 'office' && document.description === en['shipped.office']) return t('shipped.office')
+  return document.description === '' ? undefined : document.description
 }
 
 /**
@@ -151,7 +166,7 @@ export function KitSeat({ sessionId, useSessions, useKitSeat, load, select, setD
             disabled: row.missing.length > 0,
             label: item(
               projectDefault?.kit === row.kit ? `${row.document.name} · ${t('seat.projectDefault')}` : row.document.name,
-              row.document.description,
+              kitDescription(row, t),
               kitWarnings(row, t, 'seat.missing'),
             ),
           })),

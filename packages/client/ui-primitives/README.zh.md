@@ -45,7 +45,7 @@ kind: "package-reference"
 | 导出 | 是什么 |
 |---|---|
 | `Button` | 可点击操作；`variant` 选择 `primary`、`ghost`、`outline` 或 `toolbar`。描边操作使用内侧细线。ref 指向原生按钮，供焦点控制与浮层锚定使用。 |
-| `Switch` | 36×20 的双态开关。关闭态滑块读取 `--dsw-alias-switch-thumb`，在两种主题下均保持亮色；开启态滑块与品牌色轨道形成对比。禁用控件使用半透明样式。`label` 必填，控件不可能在没有名称的情况下发布。可选的 `autoFocus` 与 `describedBy` 直接传给原生按钮。 |
+| `Switch` | 36×20 的双态开关。关闭态滑块读取 `--dsw-alias-switch-thumb`，在两种主题下均保持亮色；开启态滑块与品牌色轨道形成对比。禁用控件使用半透明样式。`label` 必填，控件不可能在没有名称的情况下发布。可选的 `autoFocus` 与 `describedBy` 直接传给原生按钮。`busy` 在写入期间忽略按下操作，与 `disabled` 不同，它保留焦点。 |
 | `SegmentedControl` | 两段或更多等宽分段加一个滑动指示块；选中项由调用方持有，`label` 为控件命名。默认的 `kind="tabs"` 是 tablist，用于在几种模式间切换一张卡片或面板；`kind="radio"` 是单选组，用于选择一项设置的值，不控制面板。分段可在标签后带一段简短的 `note`，例如标出默认值。作为 tablist 时，`id` 派生每个 tab 的 id（`<id>-<value>`）及其控制的面板 id（`<id>-<value>-panel`），面板由调用方渲染并用 `aria-labelledby` 指回 tab；分段可 `disabled` 并带 `title`，控件级 `disabled` 在当前面板有进行中的操作时锁住全部分段。 |
 | `Checkbox` | 带标签的原生复选框，支持受控状态、键盘交互和禁用样式；调用方提供本地化的 `label` 文本。`modalAutofocus` 将输入标记为所属 Modal 的初始焦点，本身不会移动焦点；`indeterminate` 显示部分勾选的分组开关的混合状态。 |
 | `Input` | 单行文本输入，用于搜索框与行内表单。ref 指向原生输入框，供焦点控制使用，并在卸载时清空。 |
@@ -74,6 +74,13 @@ kind: "package-reference"
 | `ImageLightbox` | 共享图片浮层，支持焦点恢复与 Esc 关闭。 |
 | `usePointerGrace` | 可取消的延迟关闭，让指针能够跨越触发控件与卡片间的空隙；卸载时清除待执行定时器。 |
 | `Toast` | 顶部居中的瞬时横幅，保持时长由所有者的 `holdMs` 决定。 |
+| `PageHeading`、`PageCrumb`、`PageSection`、`PageCard`、`PageField`、`HintMark` | 列出条目并为每个条目打开一页的页面部件：带数量和操作的标题行、返回列表的链接，以及标签与控件同行的设置卡片。带 `hint` 或设置了 `group` 的 `PageField` 是带标签的分组而不是 `label`，因为信息标记本身是按钮；`stacked` 把控件放到标签下方，`compact` 让控件只占自身宽度，标签旁放不下时移到标签下方。`HintMark` 接收简短的 `label`，在悬停、聚焦或按下时显示文本；设置 `warning` 时，`label` 显示为可见的标签。 |
+| `PageRows`、`PageRow`、`PageRowsSkeleton`、`PageBlank` | 这类页面的列表：点击行内其他控件以外的位置即打开条目；`meta` 中的信息依次缩短；列表较窄时，`column` 的文本接在同一行的信息之后。骨架在列表加载时占位，`PageBlank` 居中显示空状态或失败状态及其唯一操作。 |
+| `useRowOrder`、`OrderedRow` | 可通过拖动手柄，或在手柄聚焦时按上、下方向键调整顺序的行。hook 报告被移动的行及其在新顺序中的位置，由调用方存储。`PageRow` 以 `grip` 接收同一状态。 |
+| `PageRoot` | 包裹列表和条目页面。打开条目时滚动到顶部并聚焦其标题，关闭时焦点回到对应的行；获得焦点的控件离开页面时，焦点移到标题。它不参与布局。 |
+| `PageColumns`、`PageSaveBar` | 条目的设置与其结果并排显示。容器窄于 800px 时一次只显示一半，由用户切换。保存条由调用方决定是否渲染，悬浮在设置末尾，显示已暂存的内容或无法保存的原因；保存期间，`busy` 让其按钮仍可聚焦。 |
+| `ChoiceMenu`、`ActionMenu`、`GlyphButton`、`useMenuState` | 显示当前选项并打开其他选项的按钮、打开操作菜单的图标按钮，以及带提示的普通 28px 图标按钮。后两者与 `Switch` 一样接受 `busy`。`useMenuState` 保存锚定在其他控件上的菜单的打开状态。 |
+| `TextArea` | `Input` 的多行版本：高度随文本从 `rows` 增长到 `maxRows`，之后滚动。 |
 | `SettingsForm`、`SettingsValueField`、`SettingsTextAreaField`、`SettingsSwitchField`、`SettingsSecretField` | 插件设置页的框架与控件：框架以 `labels` 接收文案，只在按钮点击时保存，卸载即丢弃；外层页面管理首部间距时，`flushStart` 去掉首个直接子元素的顶部内边距；`saveBar` 用停留在滚动区底部的保存条取代末尾的保存按钮，只在有暂存编辑或保存被拒绝时出现；值字段与多行文本字段显示暂存文本以及已覆盖标签和重置；`unit` 把较短的值和单位放到标签行上；开关字段通过标签行上的开关暂存 `'true'` 或 `'false'`；密文字段每次为空，请求浏览器不要自动填入已保存的密码，只报告是否已配置。 |
 | `SettingsFormModel`、`settingsNumberField`、`settingsTextField`、`settingsBooleanField` | 这类页面背后基于设置 scope 的暂存编辑模型：草稿先暂存、保存时写入，字段是否被覆盖看用户层是否含有它，未落地的保存保留草稿。 |
 | `JsonTree`、`JsonBlock` | 只读 JSON 查看。 |

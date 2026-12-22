@@ -59,7 +59,7 @@ Mount the row where Agents run and a settings provider is composed; it provides 
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-scenario-kits) is the exhaustive source for every accepted field.
 
-Each kit has a `name` and optionally a `description`, an `icon` (`layers`, `code`, `globe`, `database`, `terminal`, `mail`, `plan`, or `users`), `includes`, `extends`, `agentPreset`, `promptTemplates`, `skills`, and `mcp`. The settings page writes kits into the active profile's `cordis.patch.yml` through the settings forms, as prompt presets are stored; a kit a bundle ships cannot be deleted. The Coding examples above are not shipped because their Skills and templates are not part of any bundle: add them with the settings page or this Config once those Skills and templates exist.
+Each kit has a `name` and optionally a `description`, an `icon` (`layers`, `code`, `globe`, `database`, `terminal`, `mail`, `plan`, or `users`), `includes`, `extends`, `agentPreset`, `promptTemplates`, `skills`, and `mcp`. The Library page writes kits into the active profile's `cordis.patch.yml` through the settings forms, as prompt presets are stored; a kit a bundle ships cannot be deleted. The Coding examples above are not shipped because their Skills and templates are not part of any bundle: add them on the Library page or in this Config once those Skills and templates exist.
 
 ### Choose a list mode
 
@@ -159,7 +159,7 @@ Applications to one Session run one at a time. The event is appended before the 
 - [Prompt presets](../prompt-presets/README.md) — the templates a kit turns on.
 - [Agent preset registry](../agent-preset-registry/README.md) — why the preset part applies only to blank Sessions.
 - [Capability library](../../workspace/capability-library/README.md) — the Session layer the lists become.
-- [Agent-preset UI](../../client/ui-agent-preset/README.md#scenario-kits) — the Web kit picker and the Scenario kits settings page.
+- [Agent-preset UI](../../client/ui-agent-preset/README.md#scenario-kits) — the Web kit picker and the Library's Scenario kits page.
 
 <a id="model-experience"></a>
 ## Model Experience

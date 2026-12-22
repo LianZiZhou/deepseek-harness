@@ -1,18 +1,20 @@
 // @vitest-environment jsdom
 /** The kit picker on the new-task screen and the Library's Scenario kits page, fed plain props. */
 
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ScenarioKitRow } from '@deepseek-ai/dsh-scenario-kits/types'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
-import { KitSeat } from '../src/client/KitSeat.tsx'
+import { KitSeat, kitDescription } from '../src/client/KitSeat.tsx'
 import type { KitSeatProps } from '../src/client/KitSeat.tsx'
 import { KitsPage } from '../src/client/KitsPage.tsx'
 import type { KitPageProps } from '../src/client/KitsPage.tsx'
 import type { KitDraft, KitPageState, KitPreviewState, KitResource, KitSeatState } from '../src/client/kit-store.ts'
-import { en } from '../src/client/kit-locales.ts'
+import { en, zh } from '../src/client/kit-locales.ts'
 
 afterEach(cleanup)
 
@@ -187,6 +189,24 @@ function chooseFrom(button: string | RegExp, entry: string | RegExp): void {
 function sectionOf(heading: string) {
   return within(screen.getByRole('heading', { name: new RegExp(`^${heading}`) }).closest('section')!)
 }
+
+describe('the description of a kit', () => {
+  const described = (kit: string, description?: string) =>
+    kitDescription({ kit, document: { name: 'Office', ...description === undefined ? {} : { description } } }, key => zh[key])
+
+  it('localizes the shipped Office kit until its text changes', () => {
+    const patch = readFileSync(join(import.meta.dirname, '../../../bundle/web-app/cordis.patch.yml'), 'utf8')
+    expect(patch).toContain(`description: ${en['shipped.office']}`)
+    expect(described('office', en['shipped.office'])).toBe(zh['shipped.office'])
+    expect(described('office', 'Our templates')).toBe('Our templates')
+    expect(described('reports', en['shipped.office'])).toBe(en['shipped.office'])
+  })
+
+  it('leaves out an empty one', () => {
+    expect(described('office')).toBeUndefined()
+    expect(described('office', '')).toBeUndefined()
+  })
+})
 
 describe('the list of Scenario kits', () => {
   it('shows each kit with what it chooses, the kits it includes, and what it lacks', () => {

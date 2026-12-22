@@ -22,6 +22,7 @@ export type ScenarioKitKey =
   | 'importKits'
   | 'exportAll'
   | 'shipped'
+  | 'shipped.office'
   | 'extendsTag'
   | 'missingTitle'
   | 'row.missing'
@@ -158,6 +159,7 @@ export const en: Record<ScenarioKitKey, string> = {
   'importKits': 'Import',
   'exportAll': 'Export all',
   'shipped': 'Shipped',
+  'shipped.office': 'Documents, spreadsheets, and slides with the packaged Office Skill.',
   'extendsTag': 'Includes {name}',
   'missingTitle': 'Cannot be applied. Missing: {names}',
   'row.missing': 'Missing: {count}',
@@ -295,6 +297,7 @@ export const zh = {
   'importKits': '导入',
   'exportAll': '全部导出',
   'shipped': '内置',
+  'shipped.office': '用内置的 Office 技能处理文档、表格和幻灯片',
   'extendsTag': '引用 {name}',
   'missingTitle': '无法应用。缺失：{names}',
   'row.missing': '缺 {count} 项',
@@ -319,7 +322,7 @@ export const zh = {
   'deleteKit': '删除',
   'deleting': '删除中…',
   'deleteTitle': '删除 {name}？',
-  'deleteDescription': '已使用此套装的任务保留其清单。本配置档中指向它的项目默认值会被清除。',
+  'deleteDescription': '已使用此套装的任务保留其清单。本配置档中指向它的项目默认值会被清除',
   'cancel': '取消',
   'close': '关闭',
   'save': '保存',
@@ -336,7 +339,7 @@ export const zh = {
   'field.icon': '图标',
   'field.includes': '引用的套装',
   'field.addKit': '添加套装',
-  'field.modeHint': '按此顺序先于本套装应用。若引用的套装对同一清单分别选了“仅限这些”和“追加”，请在本页为该清单选定方式。',
+  'field.modeHint': '按此顺序先于本套装应用。若引用的套装对同一清单分别选了“仅限这些”和“追加”，请在本页为该清单选定方式',
   'preview': '应用结果',
   'order': '应用顺序',
   'merged': '{item} 只计一次，来自 {names}',
@@ -400,7 +403,7 @@ export const zh = {
   'field.addTemplate': '添加预设',
   'field.templatesNone': '还没有提示词预设',
   'reorder': '调整 {name} 的顺序',
-  'reorderHint': '拖动或按上下方向键，调整应用顺序。',
+  'reorderHint': '拖动或按上下方向键，调整应用顺序',
   'removeItem': '移除 {name}',
   'editor.addNone': '还没有要追加的内容',
   'editor.onlyNone': '除常驻项和项目文件自带的项外全部关闭',
@@ -432,6 +435,7 @@ export const ja = {
   'importKits': 'インポート',
   'exportAll': 'すべてエクスポート',
   'shipped': '同梱',
+  'shipped.office': '同梱の Office スキルで文書、表計算、スライドを扱います',
   'extendsTag': '{name} を含む',
   'missingTitle': '適用できません。不足：{names}',
   'row.missing': '不足 {count} 件',
@@ -569,6 +573,7 @@ export const es = {
   'importKits': 'Importar',
   'exportAll': 'Exportar todo',
   'shipped': 'Incluido',
+  'shipped.office': 'Documentos, hojas de cálculo y diapositivas con la habilidad Office incluida.',
   'extendsTag': 'Incluye {name}',
   'missingTitle': 'No se puede aplicar. Falta: {names}',
   'row.missing': 'Faltan: {count}',
@@ -706,6 +711,7 @@ export const fr = {
   'importKits': 'Importer',
   'exportAll': 'Tout exporter',
   'shipped': 'Fourni',
+  'shipped.office': 'Documents, feuilles de calcul et diapositives avec la compétence Office fournie.',
   'extendsTag': 'Inclut {name}',
   'missingTitle': 'Impossible à appliquer. Manquant : {names}',
   'row.missing': 'Manquants : {count}',
@@ -843,6 +849,7 @@ export const de = {
   'importKits': 'Importieren',
   'exportAll': 'Alle exportieren',
   'shipped': 'Mitgeliefert',
+  'shipped.office': 'Dokumente, Tabellen und Folien mit dem mitgelieferten Office-Skill.',
   'extendsTag': 'Enthält {name}',
   'missingTitle': 'Kann nicht angewendet werden. Fehlt: {names}',
   'row.missing': 'Fehlend: {count}',
@@ -980,6 +987,7 @@ export const ru = {
   'importKits': 'Импорт',
   'exportAll': 'Экспортировать все',
   'shipped': 'Встроенный',
+  'shipped.office': 'Документы, таблицы и слайды с помощью встроенного навыка Office.',
   'extendsTag': 'Включает {name}',
   'missingTitle': 'Нельзя применить. Отсутствует: {names}',
   'row.missing': 'Отсутствует: {count}',
@@ -1117,6 +1125,7 @@ export const pt = {
   'importKits': 'Importar',
   'exportAll': 'Exportar tudo',
   'shipped': 'Incluído',
+  'shipped.office': 'Documentos, planilhas e slides com a Skill Office incluída.',
   'extendsTag': 'Inclui {name}',
   'missingTitle': 'Não pode ser aplicado. Em falta: {names}',
   'row.missing': 'Em falta: {count}',

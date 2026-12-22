@@ -11,7 +11,7 @@ description: "场景套装把 Agent 预设、提示词模板以及 Skill 和 MCP
 
 此前，新任务的 Agent 预设、提示词模板、Skill 和 MCP 服务器需要逐项选择。
 
-现在 Web 配置档以 `scenario-kits` 行挂载 [`@deepseek-ai/dsh-scenario-kits`](../../../../packages/preset/scenario-kits/README.zh.md)，并附带一个“办公”套装。新任务页面提供套装选择器，设置中新增“场景套装”页面。套装可以继承父套装，每个 Skill 或 MCP 服务器清单为 `only` 或 `add` 之一。项目可以在本配置档或 `<projectRoot>/.dsh/scenario-kit.json` 中设置默认套装。应用了套装的会话会记录 `scenario-kit/applied`（[记录](../../../persistence-changes/2026-12-20-scenario-kit-applied.zh.md)）；早于本版本的构建无法打开这样的会话。能力库新增 `registerSessionLayer` 和 `refreshSession`，即位于项目覆盖之上的一层。
+现在 Web 配置档以 `scenario-kits` 行挂载 [`@deepseek-ai/dsh-scenario-kits`](../../../../packages/preset/scenario-kits/README.zh.md)，并附带一个“办公”套装。新任务页面提供套装选择器，资源库中新增“场景套装”页面。套装可以继承父套装，每个 Skill 或 MCP 服务器清单为 `only` 或 `add` 之一。项目可以在本配置档或 `<projectRoot>/.dsh/scenario-kit.json` 中设置默认套装。应用了套装的会话会记录 `scenario-kit/applied`（[记录](../../../persistence-changes/2026-12-20-scenario-kit-applied.zh.md)）；早于本版本的构建无法打开这样的会话。能力库新增 `registerSessionLayer` 和 `refreshSession`，即位于项目覆盖之上的一层。
 
 受影响：Web 配置档、应用了套装的会话，以及不通过能力库计算会话 Skill 或 MCP 服务器集合的插件。
 

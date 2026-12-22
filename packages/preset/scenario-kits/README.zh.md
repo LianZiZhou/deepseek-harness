@@ -59,7 +59,7 @@ kind: "package-reference"
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-scenario-kits)是所有可接受字段的完整来源。
 
-每个套装都有 `name`，并可选 `description`、`icon`（`layers`、`code`、`globe`、`database`、`terminal`、`mail`、`plan` 或 `users`）、`includes`、`extends`、`agentPreset`、`promptTemplates`、`skills` 和 `mcp`。设置页通过设置表单把套装写入当前配置档的 `cordis.patch.yml`，与提示词预设的存储方式相同；包附带的套装不能删除。上面的编程示例没有随包提供，因为它们的 Skill 和模板不属于任何包：等这些 Skill 和模板存在后，再通过设置页或此 Config 添加。
+每个套装都有 `name`，并可选 `description`、`icon`（`layers`、`code`、`globe`、`database`、`terminal`、`mail`、`plan` 或 `users`）、`includes`、`extends`、`agentPreset`、`promptTemplates`、`skills` 和 `mcp`。资源库页面通过设置表单把套装写入当前配置档的 `cordis.patch.yml`，与提示词预设的存储方式相同；包附带的套装不能删除。上面的编程示例没有随包提供，因为它们的 Skill 和模板不属于任何包：等这些 Skill 和模板存在后，再通过资源库页面或此 Config 添加。
 
 ### 选择清单模式
 
@@ -159,7 +159,7 @@ Skill 或 MCP 服务器清单的 `mode` 由作者选择，没有默认值。
 - [提示词预设](../prompt-presets/README.zh.md) — 套装开启的模板。
 - [Agent 预设注册表](../agent-preset-registry/README.zh.md) — 为什么预设部分只作用于空白会话。
 - [能力库](../../workspace/capability-library/README.zh.md) — 清单成为的会话层。
-- [Agent 预设界面](../../client/ui-agent-preset/README.zh.md#scenario-kits) — Web 套装选择器与场景套装设置页面。
+- [Agent 预设界面](../../client/ui-agent-preset/README.zh.md#scenario-kits) — Web 套装选择器与资源库的场景套装页面。
 
 <a id="model-experience"></a>
 ## 模型体验

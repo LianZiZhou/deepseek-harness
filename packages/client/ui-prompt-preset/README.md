@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package is the browser half of prompt presets: a settings page that lists presets in the order they stack, where each card switches on or off, drags to a new position, and opens in place into its model selectors, an ordered rule stack, and a live preview of the resulting prompt; and a switcher on the new-task screen and in the task header that shows the presets a task runs and toggles them for that task only. Edits are staged and written only on save, so a broken rule is refused beside its field rather than after a round trip. The preview is always the Host's answer, drawn against the task the main view shows, because which sections exist depends on that task. A deployment storing no presets renders neither surface.
+This package is the browser half of prompt presets. Its Library page lists presets in the order they stack; each row switches on or off, drags to a new position, and opens a page with the preset's models, its ordered rules, and a live preview of the resulting prompt. A switcher on the new-task screen and in the task header toggles presets for one task. Edits are staged until save. The Host answers every preview, against the task the main view shows. Without the Host's preset store, the page says so and the switcher does not appear.
 
 ## Table of Contents
 
@@ -29,15 +29,17 @@ Add the `dsh.client` row to the Web roster; there is nothing to configure. The n
 
 | Surface | Slot | Position |
 |---|---|---|
-| Settings section | `settings.section` | `id: 'prompt-presets'`, `order: 22` — after Agent presets, before Archived tasks |
+| Library page | `library.page` | `id: 'prompt-presets'`, `order: 20` — after Skills and MCP servers |
 | New-task switcher | `conversation.hero.controls` | `id: 'prompt-preset'`, `order: 10` — after the agent-preset chip |
 | Task switcher | `conversation.session.header.actions` | `id: 'prompt-preset'`, `order: -9` — right after the agent-preset label |
 
-Several presets can apply to one task: every enabled preset whose selectors match the task's model, in the listed order. Drag a card by its handle, or focus the handle and press the up or down arrow key, to move it; the order and the card's on/off switch are written at once through `promptPresets.reorder` and `promptPresets.update`, while everything inside the editor waits for Save. **Run alone when it applies** stores `exclusive`.
+Several presets can apply to one task: every enabled preset whose selectors match the task's model, in the listed order. Drag a row by its handle, or focus the handle and press the up or down arrow key, to move it. The order and the row's switch are written at once through `promptPresets.reorder` and `promptPresets.update`; everything on a preset's own page waits for **Save**. The row's **⋯** menu sets the default preset and deletes one that you created. **Run alone when it applies** stores `exclusive`.
 
-Under **Models**, choose what the preset applies to by itself. **Choose from catalog** opens the models.dev tree, vendor > family > version > model, read through `ctx.remote.modelCatalog` with a search box, the catalog's source and last check, and a button that downloads models.dev on the Host now. Ticking a vendor, family, or version stores a selector on that node, so it also covers models the catalog adds there later, and shows every node below it as covered. A model tick stores its exact model id. **Add by hand** takes any combination of vendor, family, version requirement such as `>=5 <6`, and model pattern. One pair of agent-kind checkboxes applies to every selector. **Model names** keeps the provider-route patterns and their provider checkboxes. The tree re-reads on the Host's `model-catalog/updated`.
+Under **Models**, choose what the preset applies to by itself. **Add models** opens a dialog with the models.dev tree, vendor > family > version > model, read through `ctx.remote.modelCatalog` with a search box, the catalog's source and last check, and a button that downloads models.dev on the Host now. Ticking a vendor, family, or version stores a selector on that node, so it also covers models the catalog adds there later, and shows every node below it as covered. A model tick stores its exact model id. The dialog's **By hand** tab takes any combination of vendor, family, version requirement such as `>=5 <6`, and model pattern. One pair of agent-kind checkboxes applies to every selector. **Match by model name** keeps the provider-route patterns and their provider checkboxes. The tree re-reads on the Host's `model-catalog/updated`.
 
-A save closes the editor on its card; Cancel, a second Edit, or opening another preset asks before dropping unsaved edits. All surfaces read one roster over `ctx.remote.promptPresets` and refresh together on a `settings/document-updated` for the `prompt-presets` namespace, on the Host's own `prompt-preset/changed`, and on `connection/reset`.
+A rule shows as one line that says what it does; click it to edit its fields, and drag it by its handle, or use the arrow keys, to change the order the rules apply in. A new preset opens the same page with an ID field, and nothing is stored until **Create**. A bar at the bottom appears while there are unsaved edits and says what keeps them from being saved. A save keeps the page open; **Cancel** and leaving the page ask before they drop edits. If the preset was changed elsewhere in the meantime, the save is refused and overwrites nothing; **Cancel** then shows the new version.
+
+All surfaces read one roster over `ctx.remote.promptPresets` and refresh together on a `settings/document-updated` for the `prompt-presets` namespace, on the Host's own `prompt-preset/changed`, and on `connection/reset`.
 
 The preview applies the draft **With this task's presets**, at its own position among the enabled presets the shown task runs, or **This preset alone**, through `promptPresets.previewStack`. When several presets applied, each section a preset's rule created names that preset, a warning from another preset names it, and a `replace` rule that discards what earlier presets added is marked beside that rule.
 
@@ -62,16 +64,16 @@ The agent-preset surfaces split into a before-the-fact chip and a read-only head
 | File | Role |
 |---|---|
 | [`src/client/index.ts`](src/client/index.ts) | `apply`: dictionaries, both slot registrations, refresh wiring, preview targeting |
-| [`src/client/section-store.ts`](src/client/section-store.ts) | The settings section's controller: roster, one draft, dialogs, debounced preview |
+| [`src/client/page-store.ts`](src/client/page-store.ts) | The Library page's controller: roster, one draft, dialogs, debounced preview |
 | [`src/client/seat-store.ts`](src/client/seat-store.ts) | The switcher's controller: the menu roster and the toggle, reset, and select writes |
 | [`src/client/models-dev-store.ts`](src/client/models-dev-store.ts) | The models.dev tree, its status, and the manual refresh |
 | [`src/client/match-model.ts`](src/client/match-model.ts) | Pure selector model: the selector of each tree node, picked or covered, chips, search |
-| [`src/client/MatchEditor.tsx`](src/client/MatchEditor.tsx) | Selector chips, agent kinds, the catalog tree, and the hand-written selector form |
+| [`src/client/ModelsSection.tsx`](src/client/ModelsSection.tsx) / [`ModelPicker.tsx`](src/client/ModelPicker.tsx) | Selector chips, agent kinds, and name patterns; the dialog with the catalog tree and the hand-written selector form |
 | [`src/client/preset-model.ts`](src/client/preset-model.ts) | Pure draft model and the checks that decide whether Save is offered |
-| [`src/client/PromptPresetSection.tsx`](src/client/PromptPresetSection.tsx) | The page: preset cards in the Models page's list form with drag reordering, the in-place editor, dialogs |
-| [`src/client/RuleCard.tsx`](src/client/RuleCard.tsx) / [`RuleFields.tsx`](src/client/RuleFields.tsx) | Rule controls, fields, and searchable section selection |
+| [`src/client/PresetsPage.tsx`](src/client/PresetsPage.tsx) | The page's parts for the rail and the body, and its dialogs |
+| [`src/client/PresetList.tsx`](src/client/PresetList.tsx) / [`PresetEditor.tsx`](src/client/PresetEditor.tsx) | The list with drag reordering, and one preset's page |
+| [`src/client/RuleRow.tsx`](src/client/RuleRow.tsx) / [`RuleFields.tsx`](src/client/RuleFields.tsx) | A rule's line and controls, its fields, and searchable section selection |
 | [`src/client/PromptPreview.tsx`](src/client/PromptPreview.tsx) | Warnings, the section list, and the final prompt |
-| [`src/client/TextArea.tsx`](src/client/TextArea.tsx) | Package-local multi-line field |
 | [`src/client/locales.ts`](src/client/locales.ts) | The one home of this surface's copy |
 | — | No runtime invariant companion is published: this package owns presentation and staging only, and every fact it renders is the Host's. |
 
@@ -111,9 +113,7 @@ None directly. A switch made here writes through the Host, whose own contract re
 <a id="known-limitations-and-deferred-work"></a>
 
 - **The preview needs an open task** — it assembles for one task's own scope, so the page says so rather than guessing when the main view shows none.
-- **Rules reorder by buttons** — presets drag, but rules inside a preset keep per-rule move buttons, which a keyboard reaches without a drag affordance.
 - **A model tick matches one model id spelling** — the stored pattern is the catalog id, such as `claude-sonnet-5-5`; a gateway that spells it `anthropic/claude-sonnet-5.5` is not matched. A version or family tick, which reads the catalog lookup instead, covers both.
-- **The multi-line field is package-local** — `ui-primitives` ships no `TextArea`, and the two raw textareas elsewhere are different controls; promoting one belongs to the first change that genuinely needs it in two packages.
 
 <a id="dev-note"></a>
 ### Dev Note

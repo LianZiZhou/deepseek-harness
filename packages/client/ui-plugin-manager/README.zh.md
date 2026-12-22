@@ -127,9 +127,10 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 
 组件列表和详情页显示 Host 清单中的当前启动诊断。重新打开页面后仍能看到原因，组件恢复后诊断消失。组件列表与来源信息默认使用 l2 分割线，Computer Use 详情页使用 l3。
 
+<a id="library"></a>
 ### 资源库
 
-当 Host 提供[能力库](../../workspace/capability-library/README.zh.md)且 Workspace 列表存在时，侧栏面板行在**插件**之后、**自动化任务**之前显示**资源库**。其页面左侧是一列导航：**技能与 MCP** 下是带项目数量的**技能**和 **MCP 服务器**；**模板与套件**下是注册为 `prompt-presets`（ui-prompt-preset）和 `scenario-kits`（ui-agent-preset）的设置页，通过 `settings.section.view` Factory 在导航旁打开；关闭设置页回到**技能**，导航在本浏览器中记住上次打开的页面。窄窗口把导航放在页面上方。**技能**和 **MCP 服务器**各有三个视图：**已入库**、标有可导入数量的**其他 Agent**，以及**发现**。
+资源库至少有一个页面时，侧栏面板行在**插件**之后、**自动化任务**之前显示**资源库**。左侧导航列出各页面及其条目数量：**技能与 MCP** 下是**技能**和 **MCP 服务器**；**预设与套装**下是其他插件注册的页面，例如[提示词预设](../ui-prompt-preset/README.zh.md)和[场景套装](../ui-agent-preset/README.zh.md#scenario-kits)。导航在本浏览器中记住上次打开的页面，窄窗口把它放在页面上方。**技能**和 **MCP 服务器**需要 Host 的[能力库](../../workspace/capability-library/README.zh.md)和 Workspace 列表。**技能**和 **MCP 服务器**各有三个视图：**已入库**、标有可导入数量的**其他 Agent**，以及**发现**。
 
 #### 查找与排列
 
@@ -157,7 +158,9 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 
 **发现**为 skills.sh 上的每个技能仓库显示一张卡片，或为随包列表中的每个 MCP 服务器显示一张卡片，可按**推荐**、**安装最多**或**名称**排列。停止输入 300 毫秒后向 Host 发起搜索。只含一个技能且检查没有警告的仓库可一步安装，否则打开安装对话框。没有必填值的远程服务器可一步添加，需要登录时随即打开登录；其他服务器先显示命令或端点，并要求填写所需的值。
 
-`library.picker` 工厂提供分组多选，不提供资源管理操作。选择器的筛选和折叠状态与资源库页面相互独立。可选服务 `ctx.librarySelection.workspaceId` 表示资源库选中的项目。`null` 表示全部项目。场景套装的列表、导入提示和草稿预览使用同一项目范围。
+插件以 id、顺序和标签注册 `library.page` 即可添加页面。技能的顺序是 0，MCP 服务器是 10。资源库用三种 `view` 渲染每个条目：`icon` 是导航图标，`count` 是标题后的数量，`page` 是页面本身，页面标题由页面自己绘制。页面宽 960px；根元素带有 `data-library-wide` 时宽 1240px。页面标题、列表行、设置卡片和保存条来自 [ui-primitives 的页面部件](../ui-primitives/README.zh.md#component-catalog)。
+
+有两个 Factory 供这些页面使用：`library.project` 渲染**项目**菜单；`library.picker` 渲染分组多选，不含资源管理操作，筛选和折叠状态独立。可选服务 `ctx.librarySelection` 的 `workspaceId` 是选中的项目，`null` 表示全部项目，`subscribe` 报告它的变化。场景套装的列表、导入提示和预览使用同一项目范围。
 
 ### 页面标签页
 
@@ -194,7 +197,7 @@ Host 入口通过生成的 Remote 接口暴露 `pluginRegistryProbe.fastest()`�
 
 ### 资源库页面
 
-`LibraryController` 负责清单、选择状态和保存在本浏览器的偏好。只有最近一次读取会发布结果；开关立即显示新状态，写入后的读取再确认或更正。项目切换后才结束的写入会被忽略。`InstallController` 和 `CatalogController` 分别保存安装过程和目录的状态，并通过前者刷新清单。`library-model.ts` 存放排列、筛选和选择的纯函数，组件通过 props 接收数据和操作。
+`library-panel.ts` 注册列出 `library.page` 条目的框架，以及资源库自己的两个页面。`LibraryController` 负责清单、选择状态和保存在本浏览器的偏好。只有最近一次读取会发布结果；开关立即显示新状态，写入后的读取再确认或更正。项目切换后才结束的写入会被忽略。`InstallController` 和 `CatalogController` 分别保存安装过程和目录的状态，并通过前者刷新清单。`library-model.ts` 存放排列、筛选和选择的纯函数，组件通过 props 接收数据和操作。
 
 ### 配置 slot
 

@@ -127,9 +127,10 @@ A row's page exists only while a `plugins.row.config` entry names the row, so a 
 
 Component lists and detail pages show current startup diagnostics from the Host inventory. The diagnostic remains visible after reopening the page and disappears when the component recovers. Component and source rows use l2 separators by default; the Computer Use detail page uses l3.
 
+<a id="library"></a>
 ### Library
 
-While the Host serves the [capability library](../../workspace/capability-library/README.md) and the Workspace list exists, the sidebar panel row shows **Library** after **Plugins** and before **Automation tasks**. Its page has a rail on the left: **Skills** and **MCP servers** with their item counts under **Skills and MCP**, and, under **Templates and kits**, the settings pages registered as `prompt-presets` (ui-prompt-preset) and `scenario-kits` (ui-agent-preset), which open beside the rail through the `settings.section.view` Factory; closing one returns to **Skills**, and the rail keeps the last page in this browser. Narrow windows place the rail above the page. **Skills** and **MCP servers** each have three views: **In library**, **Other agents** with the number of items found there, and **Discover**.
+The sidebar panel row shows **Library** after **Plugins** and before **Automation tasks** while the Library has at least one page. A rail on the left lists the pages with their entry counts: **Skills** and **MCP servers** under **Skills and MCP**, and, under **Presets and kits**, the pages other plugins register, such as [prompt presets](../ui-prompt-preset/README.md) and [scenario kits](../ui-agent-preset/README.md#scenario-kits). The rail keeps the last page in this browser, and narrow windows place it above the page. **Skills** and **MCP servers** need the Host's [capability library](../../workspace/capability-library/README.md) and the Workspace list. **Skills** and **MCP servers** each have three views: **In library**, **Other agents** with the number of items found there, and **Discover**.
 
 #### Find and arrange items
 
@@ -157,7 +158,9 @@ The **Project** menu chooses the project whose switches rows show. A switch then
 
 **Discover** shows one card per Skill repository from skills.sh, or one per MCP server from the shipped list, ordered by **Recommended**, **Most installed**, or **Name**. A search asks the Host 300 ms after the last keystroke. A repository with one Skill whose check has no warning installs in one step; otherwise the install dialog opens. A remote server without required values is added in one step and opens its sign-in when it needs one; other servers show the command or endpoint and ask for their values first.
 
-The `library.picker` factory supplies grouped selection without management actions. Its filters and folds are separate from this page. The optional `ctx.librarySelection.workspaceId` identifies the project chosen in Library, or `null` for all projects. Scenario kits use this scope for their list, import warnings and draft preview.
+A plugin adds a page by registering `library.page` with an id, an order, and a label. Skills take order 0 and MCP servers 10. The Library renders each entry with `view` set to `icon` for its rail glyph, `count` for the number after its title, and `page` for the page itself; the page draws its own heading. It gets a 960px column, or a 1240px one when its root element carries `data-library-wide`. Page headings, rows, setting cards, and the save bar come from the [page parts of ui-primitives](../ui-primitives/README.md#component-catalog).
+
+Two factories serve these pages. `library.project` renders the **Project** menu, and `library.picker` renders grouped selection without management actions, with filters and folds of its own. The optional `ctx.librarySelection` service has the chosen project as `workspaceId`, `null` for all projects, and `subscribe` for its changes. Scenario kits use this scope for their list, import warnings, and preview.
 
 ### Page tabs
 
@@ -193,7 +196,7 @@ Contributed section header actions can supply localized `items` to show a menu i
 
 ### The library page
 
-`LibraryController` owns the listing, the selection, and the preferences kept in this browser. Only the latest read publishes; a switch shows its new state at once, and the read after the write confirms or corrects it. A write that ends after the project changed is ignored. `InstallController` and `CatalogController` hold the state of an installation and of the catalogs, and refresh the listing through the first controller. `library-model.ts` holds the pure arrangement, filter, and selection rules, and components receive data and actions as props.
+`library-panel.ts` registers the frame, which lists the `library.page` entries, and the Library's own two pages. `LibraryController` owns the listing, the selection, and the preferences kept in this browser. Only the latest read publishes; a switch shows its new state at once, and the read after the write confirms or corrects it. A write that ends after the project changed is ignored. `InstallController` and `CatalogController` hold the state of an installation and of the catalogs, and refresh the listing through the first controller. `library-model.ts` holds the pure arrangement, filter, and selection rules, and components receive data and actions as props.
 
 ### Configuration slots
 
