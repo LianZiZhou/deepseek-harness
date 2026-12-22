@@ -5,6 +5,13 @@
   max-width: none;
 }
 
+/* Dialogs lie one elevation above the page. */
+.scroll,
+.names {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
 .scroll {
   max-height: min(72vh, 760px);
   overflow: auto;
@@ -221,8 +228,11 @@
   gap: 8px;
 }
 
+/* As high as the field beside it. */
 .address > button {
-  height: 32px;
+  flex: none;
+  height: auto;
+  white-space: nowrap;
 }
 
 .grow {
@@ -230,10 +240,10 @@
   min-width: 0;
 }
 
-/* 58px is the height of the dialog's header, which stays above. */
+/* 62px is the height of the dialog's header, which stays above. */
 .pickBar {
   position: sticky;
-  inset-block-start: 58px;
+  inset-block-start: 62px;
   z-index: 1;
   display: flex;
   flex-wrap: wrap;
@@ -307,10 +317,11 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+/* Text starts where the neighboring single-line fields start theirs. */
 .textarea {
   box-sizing: border-box;
   width: 100%;
-  padding: 6px 8px;
+  padding: 6px 10px;
   border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-1);
@@ -371,6 +382,13 @@
   line-height: 20px;
   font-weight: 500;
   text-decoration: none;
+}
+
+/* Below this width the filter has the line under the "select all" checkbox to itself. */
+@media (max-width: 480px) {
+  .pickFilter {
+    flex-basis: 100%;
+  }
 }
 
 @media (hover: hover) {
