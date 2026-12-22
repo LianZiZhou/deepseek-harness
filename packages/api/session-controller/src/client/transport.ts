@@ -190,6 +190,9 @@ export class SessionEventStream extends RemoteJournalStream<
 
   private readonly buffered: BufferedRecords
 
+  /** Whether the next page before the window comes from memory, which removes it from the buffer. */
+  protected get hasBufferedPage(): boolean { return this.buffered.records.length > 0 }
+
   /**
    * Release the start of the published window into memory; later pages before the window return it without a
    * request.

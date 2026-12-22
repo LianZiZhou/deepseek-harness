@@ -368,8 +368,8 @@ export interface ChatViewInjected {
   /** Open one HTTP(S) message link at the selected destination, using an external tab if Sidebar Browser is unavailable. */
   openExternalLink: (url: string) => void
   openFile: (path: string, options?: OpenFileOptions) => Promise<void>
-  /** Prepare one older page without publishing it. */
-  loadOlder: () => void
+  /** Prepare one older page without publishing it; `fill` asks for a page of the opening size. */
+  loadOlder: (options?: { readonly fill: boolean }) => void
   /** Consume the prepared page synchronously; false when none is ready. */
   consumeOlder: () => boolean
   /** Jump loader: page history back through seq; resolves when the window covers it. */

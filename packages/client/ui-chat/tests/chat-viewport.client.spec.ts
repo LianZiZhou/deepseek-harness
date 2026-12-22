@@ -48,6 +48,21 @@ function fixture() {
   return { column, viewport, group, row, prepend: (height: number) => { prependedHeight += height } }
 }
 
+it('tells a transcript that fits its viewport from one that overflows or is not laid out', () => {
+  const h = fixture()
+  const size = (clientHeight: number, scrollHeight: number) => Object.defineProperties(h.column, {
+    clientHeight: { configurable: true, value: clientHeight },
+    scrollHeight: { configurable: true, value: scrollHeight },
+  })
+  expect(h.viewport.underfilled()).toBe(false)
+  size(300, 300)
+  expect(h.viewport.underfilled()).toBe(true)
+  size(300, 301)
+  expect(h.viewport.underfilled()).toBe(false)
+  size(0, 0)
+  expect(h.viewport.underfilled()).toBe(false)
+})
+
 it('updates history distance only from scrollport size observations before layout writes', () => {
   let resize: ResizeObserverCallback | undefined
   class Observer implements ResizeObserver {

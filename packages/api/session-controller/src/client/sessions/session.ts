@@ -8,7 +8,7 @@ import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { UserMessage } from '@deepseek-ai/dsh-llm/types'
 import { SessionLogOffset, SessionSeq, type SessionId } from '@deepseek-ai/dsh-session/types'
-import { isDurableEntry, tailPageStart } from './buffered-pages.ts'
+import { holdsMinimum, isDurableEntry, tailPageStart } from './buffered-pages.ts'
 import { SessionWindowStream } from './window-stream.ts'
 import type { SessionJournalChange } from '../transport.ts'
 import type {
@@ -78,10 +78,16 @@ const HISTORY_PAGE_OPTIONS = { maxMessages: 500, turnWindow: { minMessages: PAGE
 /** 首屏最多计入的追加消息数。 */
 export const OPEN_PAGE_MESSAGES = 12
 
-/** 首屏和空闲预读优先保留最近一轮；单组消息及其来源可以超过事件和字节预算。 */
+/** 首屏优先保留最近一轮；单组消息及其来源可以超过事件和字节预算。 */
 const OPEN_PAGE_OPTIONS = {
   maxMessages: OPEN_PAGE_MESSAGES,
   turnWindow: { minMessages: 1, minTurns: 1, maxEvents: 256, maxBytes: 524288 },
+}
+
+/** 空闲预读和自动补齐的一页与首屏同样有界，但至少计入几条消息，短轮次不必逐轮请求。 */
+const FILL_PAGE_OPTIONS = {
+  ...OPEN_PAGE_OPTIONS,
+  turnWindow: { ...OPEN_PAGE_OPTIONS.turnWindow, minMessages: OPEN_PAGE_MESSAGES / 2 },
 }
 
 /** Minimum messages per page while a turn jump loops backwards. */
@@ -101,6 +107,8 @@ interface PendingHistory {
 interface OlderHistoryRequest {
   readonly generation: number
   readonly beforeSeq: SessionLogOffset
+  /** The page completes a short window by itself instead of answering the reader. */
+  readonly fill: boolean
   page: { readonly entries: readonly SessionEventLikeEntry[]; readonly hasMore: boolean } | null
   invalidated: boolean
   recovering: boolean
@@ -133,6 +141,8 @@ export class Session implements SessionFace {
   private baseSeq = SessionLogOffset(0)
   private hasMore = false
   private historyWasPartial = false
+  /** The window with earlier history holds less than one ordinary page; measured when its start moves. */
+  private historyShort = false
   private openState: OpenState = 'cold'
   private openError: RemoteFailure | null = null
   private openPromise: Promise<void> | null = null
@@ -465,20 +475,22 @@ export class Session implements SessionFace {
   }
 
   /** @inheritdoc */
-  async loadOlder(options?: { deferConsumption?: boolean }): Promise<void> {
-    const request = this.prepareOlder()
+  async loadOlder(options?: { deferConsumption?: boolean; fill?: boolean }): Promise<void> {
+    const request = this.prepareOlder(options?.fill === true)
     await request?.promise
     if (request !== null && this.olderRequest === request
       && (!options?.deferConsumption || request.page?.entries.length === 0)) this.consumeOlder()
   }
 
-  private prepareOlder(): OlderHistoryRequest | null {
-    if (this.olderRequest !== null) return this.olderRequest
+  private prepareOlder(fill: boolean): OlderHistoryRequest | null {
     const events = this.events
+    if (!fill && this.hasMore) this.historyWasPartial = true
+    if (this.olderRequest !== null) return this.olderRequest
     if (this.openState !== 'open' || !this.hasMore || this.loadingOlder || events === undefined) return null
     const request: OlderHistoryRequest = {
       generation: this.openGeneration,
       beforeSeq: this.baseSeq,
+      fill,
       page: null,
       invalidated: false,
       recovering: false,
@@ -489,7 +501,7 @@ export class Session implements SessionFace {
     this.notifier.markDirty()
     request.promise = (async () => {
       try {
-        await events.prepend({ beforeSeq: request.beforeSeq, ...HISTORY_PAGE_OPTIONS })
+        await events.prepend({ beforeSeq: request.beforeSeq, ...(fill ? FILL_PAGE_OPTIONS : HISTORY_PAGE_OPTIONS) })
         if (this.olderRequest !== request) return
         if (request.invalidated || request.generation !== this.openGeneration || request.beforeSeq !== this.baseSeq) return
         const page = request.page
@@ -529,7 +541,8 @@ export class Session implements SessionFace {
     // Retain the request through synchronous feed notification so subscribers cannot reenter consumption.
     request.consuming = true
     try {
-      this.prependWindow(page.entries, page.hasMore)
+      this.prependWindow(page.entries, page.hasMore, request.fill)
+      if (request.fill) this.prefetchOlder()
       return true
     } catch (error) {
       if (this.olderRequest === request) this.historyLoadStatus = 'error'
@@ -572,6 +585,7 @@ export class Session implements SessionFace {
       pages: [],
     }
     this.pendingHistory = pending
+    this.historyWasPartial = true
     this.jumpTargetSeq = seq
     this.historyLoadStatus = 'loading'
     this.notifier.markDirty()
@@ -740,8 +754,8 @@ export class Session implements SessionFace {
     events.bufferOlder(older, first.event.seq, this.hasMore)
     this.baseSeq = SessionLogOffset(first.event.seq)
     this.hasMore = true
-    this.historyWasPartial = true
     this.eventSource.replace(entries.slice(start), true)
+    this.measureWindow()
     this.notifier.markDirty()
   }
 
@@ -761,6 +775,7 @@ export class Session implements SessionFace {
     this.openError = null
     this.baseSeq = SessionLogOffset(0)
     this.hasMore = false
+    this.historyShort = false
     this.eventSource.replace([], false)
     this.notifier.markDirty()
     await events?.dispose()
@@ -808,9 +823,7 @@ export class Session implements SessionFace {
       await events.open(OPEN_PAGE_OPTIONS)
       if (generation !== this.openGeneration || this.events !== events) return
       this.openState = 'open'
-      if (this.hasMore) {
-        events.prefetchAtIdle({ ...OPEN_PAGE_OPTIONS, beforeSeq: this.baseSeq }, () => this.observedFeed.observed)
-      }
+      this.prefetchOlder()
     } catch (error) {
       if (generation !== this.openGeneration || this.events !== events) return
       if (!isRemoteFailure(error)) throw error
@@ -820,6 +833,17 @@ export class Session implements SessionFace {
     } finally {
       if (generation === this.openGeneration) this.notifier.markDirty()
     }
+  }
+
+  /** Read the page before the window at idle, so the next fill or paging step starts from memory. */
+  private prefetchOlder(): void {
+    if (!this.hasMore) return
+    this.events?.prefetchAtIdle({ ...FILL_PAGE_OPTIONS, beforeSeq: this.baseSeq }, () => this.observedFeed.observed)
+  }
+
+  /** Record whether the window that just moved its start still holds less than one ordinary page. */
+  private measureWindow(): void {
+    this.historyShort = this.hasMore && !holdsMinimum(this.eventSource.getSnapshot().entries, HISTORY_PAGE_OPTIONS.turnWindow)
   }
 
   /** Apply one contiguous journal update already reconciled by the Remote stream. */
@@ -863,7 +887,6 @@ export class Session implements SessionFace {
     } else this.clearOlderHistory()
     this.baseSeq = SessionLogOffset(entries[0]?.event.seq ?? 0)
     this.hasMore = hasMore
-    this.historyWasPartial ||= hasMore
     if (this.pendingHistory !== null) {
       this.pendingHistory.beforeSeq = this.baseSeq
       this.pendingHistory.hasMore = hasMore
@@ -872,6 +895,7 @@ export class Session implements SessionFace {
     if (visible.some(entry => entry.event.type === 'turn/start')) this.firstPromptPendingTurn = false
     if (projections !== undefined) this.projections.seed(projections)
     this.eventSource.replace(visible, hasMore)
+    this.measureWindow()
     // A new follow baseline replaces confirmed optimistic inputs with Host-owned rows.
     // Receipt-backed inputs are accepted, not failed, even if their history is outside this window.
     if (projections !== undefined) {
@@ -920,8 +944,11 @@ export class Session implements SessionFace {
     }
   }
 
-  /** Prepend one stream-validated history page. */
-  private prependWindow(entries: readonly SessionEventLikeEntry[], hasMore: boolean): void {
+  /**
+   * Prepend one stream-validated history page. A view folds the history before an inherited marker only when it
+   * receives a whole window, so a fill page that brings the marker republishes the window it completes.
+   */
+  private prependWindow(entries: readonly SessionEventLikeEntry[], hasMore: boolean, fill = false): void {
     if (this.pendingHistory !== null) {
       const pending = this.pendingHistory
       pending.beforeSeq = entries[0] === undefined ? pending.beforeSeq : SessionLogOffset(entries[0].event.seq)
@@ -931,8 +958,10 @@ export class Session implements SessionFace {
     }
     this.baseSeq = entries[0] === undefined ? this.baseSeq : SessionLogOffset(entries[0].event.seq)
     this.hasMore = hasMore
-    this.historyWasPartial ||= hasMore
-    this.eventSource.prepend(entries, hasMore)
+    if (fill && entries.some(({ event }) => event.type === 'session/end-seed' && event.data.inherited === true)) {
+      this.eventSource.replace([...entries, ...this.eventSource.getSnapshot().entries], hasMore)
+    } else this.eventSource.prepend(entries, hasMore)
+    this.measureWindow()
   }
 
   /** Append one stream-validated live event. */
@@ -1106,6 +1135,7 @@ export class Session implements SessionFace {
       openError: this.openError,
       hasMore: this.hasMore,
       historyWasPartial: this.historyWasPartial,
+      ...(this.historyShort ? { historyShort: true } : {}),
       loadingOlder: this.loadingOlder,
       historyLoadStatus: this.historyLoadStatus,
       promptError: this.promptError,

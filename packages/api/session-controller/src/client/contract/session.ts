@@ -148,10 +148,11 @@ export interface ISession {
    * partial Turn at the window's beginning. Stop at 500 messages or history
    * exhaustion even when those minima cannot be met. At most one page may be
    * loading or awaiting consumption; live events remain independently visible.
-   * @param options - deferConsumption keeps the page unpublished until consumeOlder; omitted consumes before completion.
+   * @param options - deferConsumption keeps the page unpublished until consumeOlder; omitted consumes before
+   * completion. fill requests one page of the opening size instead, for a view that completes a short window by itself.
    * @returns request completion; failures and no progress set snapshot.historyLoadStatus to error.
    */
-  loadOlder(options?: { deferConsumption?: boolean }): Promise<void>
+  loadOlder(options?: { deferConsumption?: boolean; fill?: boolean }): Promise<void>
   /**
    * Publish the prepared page synchronously if its generation and starting cursor still match.
    * A terminal empty page may publish hasMore=false; an invalidated page is discarded.

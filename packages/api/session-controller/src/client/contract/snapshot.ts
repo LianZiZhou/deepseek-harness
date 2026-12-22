@@ -79,8 +79,13 @@ export interface SessionSnapshot {
   readonly openState: OpenState
   readonly openError: RemoteFailure | null
   readonly hasMore: boolean
-  /** This Client Session has exposed an incomplete history window; remains true across replacements. */
+  /**
+   * The reader requested earlier history of an incomplete window, as one page or a Turn jump; remains true across
+   * replacements. Pages that only fill the opening window leave it false.
+   */
   readonly historyWasPartial: boolean
+  /** Earlier history exists and the window holds less than one ordinary page (50 messages and two Turn starts); absent otherwise. */
+  readonly historyShort?: true
   /** Whether historyLoadStatus is loading, including Turn-jump requests. */
   readonly loadingOlder: boolean
   /** History request status; pendingConsumption retains an unpublished ordinary page. */

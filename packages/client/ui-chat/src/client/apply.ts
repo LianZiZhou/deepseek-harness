@@ -350,7 +350,7 @@ export function apply(ctx: Context): void {
               window.open(url, '_blank', 'noopener,noreferrer')
             }
           },
-          loadOlder: () => { void session.loadOlder({ deferConsumption: true }) },
+          loadOlder: (options) => { void session.loadOlder({ deferConsumption: true, ...options }) },
           consumeOlder: () => session.consumeOlder(),
           loadThrough: seq => session.loadThrough(seq),
           loadImage: Object.assign(

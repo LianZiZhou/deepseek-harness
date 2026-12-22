@@ -99,6 +99,28 @@ export function remainingPage(
 }
 
 /**
+ * 窗口是否已达到一页手动回看的最小消息数和轮次数。
+ * @param entries - 按序列号连续排列的窗口条目。
+ * @param minimum - 一页的最小消息数和轮次数。
+ * @returns 两项都达到时为 true。
+ */
+export function holdsMinimum(
+  entries: readonly { readonly event: PageEvent }[],
+  minimum: Pick<NonNullable<SessionPageRequest['turnWindow']>, 'minMessages' | 'minTurns'>,
+): boolean {
+  let messages = 0
+  let turns = 0
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const event = entries[index]?.event
+    if (event === undefined) continue
+    if (event.type === 'turn/start') turns++
+    else if (isCountedMessage(event)) messages++
+    if (messages >= minimum.minMessages && turns >= minimum.minTurns) return true
+  }
+  return false
+}
+
+/**
  * Whether a window entry is a durable event rather than a transient Assistant chunk.
  * @param entry - window entry.
  * @returns true for a durable event.
