@@ -1,185 +1,125 @@
-/** 项目筛选、覆盖草稿及仅针对选中项目的管理操作。 */
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type MouseEvent } from 'react'
-import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives/client'
+/** Usage and projects of one Host reading; the period chosen here applies to every figure below it. */
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Button, IconRefreshOutlineRegular, SegmentedControl, StateDot, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { ContextModeReportKind, ContextModeStatus as Status, WorkspaceTotals } from '@deepseek-ai/dsh-context-mode/types'
-import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
+import type { ContextModeReportKind, ContextModeStatus as Status } from '@deepseek-ai/dsh-context-mode/types'
 import type { NS } from './locales.ts'
-import type { ContextModeFormInjected, ContextModeFormState } from './settings-form.ts'
-import { Usage } from './Usage.tsx'
+import { ProjectList, type ProjectListProps } from './ProjectList.tsx'
+import { UsageCard } from './UsageCard.tsx'
+import type { UsageRange } from './usage.ts'
 import css from './ContextMode.module.css'
 
-/** 日期取自刷新时的 UTC 日历，与 Host 的日统计一致。 */
+/** What the page knows about the Host's stores. `today` is the UTC day of the reading, matching the Host's daily records. */
 export type StatusView =
   | { readonly phase: 'loading' }
   | { readonly phase: 'failed' }
-  | { readonly phase: 'ready'; readonly status: Status; readonly today: string }
+  | {
+    readonly phase: 'ready'
+    readonly status: Status
+    readonly today: string
+    /** The Host account's home directory, which paths abbreviate to `~`. */
+    readonly home: string | undefined
+    /** A later reading failed, so these figures are from an earlier one. */
+    readonly stale: boolean
+  }
 
-/** 设置页从 Host 获取数据，管理请求只接收单个项目路径。 */
+/** The settings page reads from the Host; management requests name a single project directory. */
 export interface ContextModeStatusInjected {
   hooks: { contextModeStatus: HostObservable<StatusView>; contextModeProject: HostObservable<string | undefined> }
-  /** 切换项目，undefined 表示显示所有项目。 */
+  /** Open one project's details; undefined closes them. */
   selectProject: (directory: string | undefined) => void
-  refresh: () => void
+  /** @returns after the reading is published, whether or not it succeeded. */
+  refresh: () => Promise<void>
   /**
-   * @param directory - 项目目录。
-   * @param kind - 报告类型。
-   * @returns 报告正文，Host 无法生成时拒绝。
+   * @param directory - the project directory.
+   * @param kind - the report to produce.
+   * @returns the report text; rejects when the Host cannot produce it.
    */
   report: (directory: string, kind: ContextModeReportKind) => Promise<string>
   /**
-   * @param directory - 已确认的项目目录。
-   * @returns 清理成功并发起刷新后完成，清理失败时拒绝。
+   * @param directory - the confirmed project directory.
+   * @returns after the store is cleared and a new reading has started; rejects when clearing fails.
    */
   purge: (directory: string) => Promise<void>
 }
 
-type StatusProps = Omit<ContextModeStatusInjected, 'hooks'> & {
-  readonly t: PropsLocale<typeof NS>['t']
+const RANGES: readonly UsageRange[] = ['week', 'month', 'quarter', 'all']
+
+type StatusProps = Omit<ContextModeStatusInjected, 'hooks'> & Omit<ProjectListProps, 'rows' | 'today' | 'home' | 'range'> & {
   readonly view: StatusView
-  readonly directory: string | undefined
-  readonly overrides: ContextModeFormState['projectOverrides']
-  readonly edit: ContextModeFormInjected['edit']
-  readonly disabled: boolean
+  /** The default-setting row that heads the project list. */
+  readonly children: ReactNode
 }
 
-type Action = 'idle' | 'confirm' | 'busy' | 'reportFailed' | 'purgeFailed' | { text: string }
-
-function ProjectActions({ workspace, t, report, purge }: Pick<StatusProps, 't' | 'report' | 'purge'> & {
-  readonly workspace: WorkspaceTotals
-}) {
-  const { directory } = workspace
-  const hasData = workspace.updatedAt > 0
-  const purgeBlocked = !hasData || workspace.purgeBlocked
-  const [action, setAction] = useState<Action>('idle')
-  const busy = action === 'busy'
-  const confirming = action === 'confirm' && !purgeBlocked
-  const run = useCallback(async (kind: ContextModeReportKind | 'purge') => {
-    setAction('busy')
-    try {
-      if (kind === 'purge') {
-        await purge(directory)
-        setAction('idle')
-      } else {
-        setAction({ text: await report(directory, kind) })
-      }
-    } catch (_unavailable) {
-      // 错误只属于发起操作的项目，不影响其他项目的统计。
-      setAction(kind === 'purge' ? 'purgeFailed' : 'reportFailed')
-    }
-  }, [directory, purge, report])
-  const onStats = useCallback(() => { void run('stats') }, [run])
-  const onDoctor = useCallback(() => { void run('doctor') }, [run])
-  const onAsk = useCallback(() => { setAction('confirm') }, [])
-  const onPurge = useCallback(() => { void run('purge') }, [run])
-  const onClose = useCallback(() => { setAction('idle') }, [])
+/** Refresh control that shows its own progress and keeps the figures in place. */
+function RefreshButton({ refresh, t }: { readonly refresh: () => Promise<void>; readonly t: PropsLocale<typeof NS>['t'] }) {
+  const [busy, setBusy] = useState(false)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  const run = useCallback(async () => {
+    setBusy(true)
+    await refresh()
+    if (mounted.current) setBusy(false)
+  }, [refresh])
+  const onClick = useCallback(() => { void run() }, [run])
   return (
-    <div className={css.group}>
-      <div className={css.actions}>
-        {hasData && <Button size="sm" disabled={busy} onClick={onStats}>{t('stats')}</Button>}
-        {hasData && <Button size="sm" disabled={busy} onClick={onDoctor}>{t('doctor')}</Button>}
-        {!confirming && <Button size="sm" disabled={busy || purgeBlocked} onClick={onAsk}>{t('purge')}</Button>}
-      </div>
-      {purgeBlocked && <p className={css.muted}>{t('blocked')}</p>}
-      {busy && <p className={css.muted} role="status">{t('loading')}</p>}
-      {confirming && (
-        <div className={css.actions} role="group" aria-label={t('purge')}>
-          <p>{t('purgeConfirm', { directory })}</p>
-          <Button size="sm" variant="outline" onClick={onClose}>{t('purgeNo')}</Button>
-          <Button size="sm" onClick={onPurge}>{t('purgeYes')}</Button>
-        </div>
-      )}
-      {(action === 'reportFailed' || action === 'purgeFailed') && <p className={css.failure} role="alert">{t(action)}</p>}
-      {typeof action === 'object' && (
-        <div className={css.group}>
-          <pre className={css.report}>{action.text}</pre>
-          <Button size="sm" onClick={onClose}>{t('closeReport')}</Button>
-        </div>
-      )}
-    </div>
-  )
-}
-
-const modes = [['inherit', undefined], ['on', true], ['off', false]] as const
-
-function ProjectMode({ directory, t, overrides, edit, disabled }: Pick<StatusProps, 't' | 'overrides' | 'edit' | 'disabled'> & {
-  readonly directory: string
-}) {
-  const current = overrides.find(item => item.directory === directory)?.enabled
-  const select = useCallback((event: MouseEvent<HTMLButtonElement>) => {
-    const enabled = modes.find(([key]) => key === event.currentTarget.value)?.[1]
-    if (current === enabled) return
-    const next = overrides.filter(item => item.directory !== directory)
-    if (enabled !== undefined) next.push({ directory, enabled })
-    edit('projectOverrides', JSON.stringify(next))
-  }, [current, directory, overrides, edit])
-  return (
-    <div className={css.actions} role="group" aria-label={t('mode')}>
-      <span>{t('mode')}</span>
-      {modes.map(([label, value]) => (
-        <Button key={label} size="sm" variant={current === value ? 'primary' : 'outline'} aria-pressed={current === value}
-          disabled={disabled} value={label} onClick={select}>{t(label)}</Button>
-      ))}
-    </div>
+    <Tooltip label={t('refresh')} side="top" portal>
+      <Button size="sm" className={css.iconButton} aria-label={t('refresh')} aria-busy={busy} disabled={busy} onClick={onClick}>
+        {busy ? <StateDot state="ongoing" /> : <IconRefreshOutlineRegular size={16} />}
+      </Button>
+    </Tooltip>
   )
 }
 
 /**
- * 项目搜索只过滤选择列表；选择项目才改变统计和操作目标。
- * @param props - 状态、表单草稿与 Host 操作。
- * @returns 设置页的项目统计区。
+ * Render the usage card and the project list.
+ * @param props - the reading, form drafts, and Host operations.
+ * @returns both sections and the engine line.
  */
-export function ContextModeStatus({ view, directory, selectProject, refresh, t, overrides, disabled, edit, report, purge }: StatusProps) {
-  const [query, setQuery] = useState('')
-  const onQuery = useCallback((event: ChangeEvent<HTMLInputElement>) => { setQuery(event.currentTarget.value) }, [])
-  const onProject = useCallback((event: MouseEvent<HTMLButtonElement>) => {
-    selectProject(event.currentTarget.value || undefined)
-  }, [selectProject])
-  useEffect(() => { refresh() }, [refresh])
-  const projects = view.phase === 'ready' ? view.status.workspaces : undefined
-  const index = useMemo(() => new TextSearchIndex(projects ?? [], row => ({ substring: [row.directory] })), [projects])
-  const matches = index.search(query)
-  const selected = projects?.find(row => row.directory === directory)
+export function ContextModeStatus({ view, refresh, t, children, ...list }: StatusProps) {
+  const id = useId()
+  const [range, setRange] = useState<UsageRange>('month')
+  const read = useCallback(() => { void refresh() }, [refresh])
+  useEffect(read, [read])
+  const ready = view.phase === 'ready' ? view : undefined
+  const rows = ready?.status.workspaces ?? []
+  const used = ready !== undefined && rows.some(row => row.updatedAt > 0)
   return (
-    <section className={css.status} aria-label={t('statusTitle')}>
-      <div className={css.header}>
-        <h3>{t('statusTitle')}</h3>
-        <Button size="sm" onClick={refresh}>{t('refresh')}</Button>
-      </div>
-      {view.phase === 'loading' && <p className={css.muted} role="status">{t('loading')}</p>}
-      {view.phase === 'failed' && <p className={css.failure} role="status">{t('loadFailed')}</p>}
-      {view.phase === 'ready' && (
-        <>
-          <p className={css.muted}>{t('engine', { version: view.status.version, path: view.status.storageDir })}</p>
-          {view.status.workspaces.length === 0 ? <p className={css.muted}>{t('empty')}</p> : (
-            <>
-              <div className={css.group}>
-                <Input type="search" aria-label={t('search')} placeholder={t('search')} value={query}
-                  onChange={onQuery} />
-                <div className={css.projects} role="group" aria-label={t('directory')}>
-                  <Button size="sm" className={css.project} aria-pressed={!selected} onClick={onProject}>
-                    {t('allProjects')}
-                  </Button>
-                  {matches.map(row => (
-                    <Button size="sm" className={css.project} key={row.directory} aria-pressed={row === selected}
-                      value={row.directory} onClick={onProject}>{row.directory}</Button>
-                  ))}
-                  {matches.length === 0 && <p role="status" className={css.muted}>{t('noMatch')}</p>}
-                </div>
+    <>
+      <section className={css.section} aria-label={t('statusTitle')}>
+        <div className={css.head}>
+          <h4 className={css.title}>{t('statusTitle')}</h4>
+          {ready?.stale && <p className={css.failure} role="status">{t('refreshFailed')}</p>}
+          <div className={css.controls}>
+            {used && (
+              <SegmentedControl<UsageRange> id={id} label={t('range')} value={range} onChange={setRange} className={css.ranges}
+                options={RANGES.map(value => ({ value, label: t(value) }))} />
+            )}
+            {ready !== undefined && <RefreshButton refresh={refresh} t={t} />}
+          </div>
+        </div>
+        {used
+          ? (
+            <div className={css.card} role="tabpanel" id={`${id}-${range}-panel`} aria-labelledby={`${id}-${range}`}>
+              <UsageCard rows={rows} today={ready.today} range={range} t={t} />
+            </div>
+          )
+          : (
+            <div className={css.card}>
+              <div className={css.blank}>
+                {view.phase === 'loading' && <span role="status" aria-label={t('loading')}><StateDot state="ongoing" /></span>}
+                {view.phase === 'failed' && <p className={css.failure} role="status">{t('loadFailed')}</p>}
+                {view.phase === 'failed' && <Button size="sm" variant="outline" onClick={read}>{t('retry')}</Button>}
+                {ready !== undefined && <p className={css.muted}>{t('empty')}</p>}
               </div>
-              <div className={css.group}>
-                <h4>{selected?.directory ?? t('allProjects')}</h4>
-                {selected && <ProjectMode directory={selected.directory} t={t} overrides={overrides} edit={edit} disabled={disabled} />}
-                {selected?.indexError && <p className={css.failure} role="alert">{selected.indexError}</p>}
-              </div>
-              <Usage rows={selected ? [selected] : view.status.workspaces} today={view.today} t={t} />
-              {selected && (
-                <ProjectActions key={`${selected.directory}:${Boolean(selected.purgeBlocked)}`} workspace={selected} t={t} report={report} purge={purge} />
-              )}
-            </>
+            </div>
           )}
-        </>
-      )}
-    </section>
+      </section>
+      <ProjectList {...list} rows={rows} today={ready?.today ?? ''} home={ready?.home} range={range} t={t}>{children}</ProjectList>
+      {ready !== undefined && <p className={css.engine}>{t('engine', { version: ready.status.version, path: ready.status.storageDir })}</p>}
+    </>
   )
 }

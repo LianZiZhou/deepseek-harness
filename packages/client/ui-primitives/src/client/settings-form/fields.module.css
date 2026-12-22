@@ -124,6 +124,23 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.measure {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.measure > .input {
+  box-sizing: border-box;
+  width: 96px;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
 .textarea {
   height: auto;
   min-height: 72px;
