@@ -56,6 +56,8 @@ export interface AuthorizationEntryView {
   readonly methods: readonly AuthorizationMethodView[]
   /** Whether an attempt for this key is running right now, started by any page. */
   readonly inFlight: boolean
+  /** Whether the credential store holds a usable record for this key. */
+  readonly signedIn: boolean
 }
 
 /** One way a sign-in can be run, as offered to a page. */

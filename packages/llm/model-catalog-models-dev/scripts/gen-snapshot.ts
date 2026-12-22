@@ -4,7 +4,8 @@
  * Usage: `tsx packages/llm/model-catalog-models-dev/scripts/gen-snapshot.ts [--from <api.json>]`.
  * Without `--from` it downloads https://models.dev/api.json. The bundled copy
  * keeps canonical models and the provider spellings that resolve to them, and
- * leaves out provider-only models; the downloaded copy the service stores keeps those too.
+ * leaves out provider-only models, parameters, and provider listings; the downloaded copy the service stores
+ * keeps those too.
  */
 
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -31,7 +32,7 @@ async function main(): Promise<void> {
   const raw: unknown = fromAt === -1
     ? await (await fetch(URL_DEFAULT, { headers: { accept: 'application/json' } })).json()
     : JSON.parse(readFileSync(process.argv[fromAt + 1]!, 'utf8'))
-  const trimmed = trimApiDocument(raw, { providerOnlyModels: false })
+  const trimmed = trimApiDocument(raw, { complete: false, listings: new Set() })
   const retrievedAt = new Date().toISOString()
   const lines = [
     `/** Generated from ${URL_DEFAULT} by scripts/gen-snapshot.ts; do not edit. models.dev data is MIT-licensed. */`,
@@ -40,7 +41,7 @@ async function main(): Promise<void> {
     '',
     '/** The catalog served until the first download completes, and whenever no newer stored copy is readable. */',
     'export const BUNDLED_DOCUMENT: ModelsDevDocument = {',
-    '  format: 1,',
+    '  format: 2,',
     `  source: ${quote(URL_DEFAULT)},`,
     `  retrievedAt: ${quote(retrievedAt)},`,
     `  checkedAt: ${quote(retrievedAt)},`,
@@ -54,6 +55,8 @@ async function main(): Promise<void> {
       '    },',
     ]),
     '  },',
+    '  parameters: {},',
+    '  listings: {},',
     '}',
     '',
   ]

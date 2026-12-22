@@ -139,6 +139,14 @@
     - id: llm-pi-ai
       name: '@deepseek-ai/dsh-llm-pi-ai'
 
+    # models.dev model catalog. It serves the copy stored under $DSH_HOME/cache,
+    # so pi-ai routes keep the models they synced; the Web bundle turns on its
+    # downloads.
+    - id: model-catalog
+      name: '@deepseek-ai/dsh-model-catalog-models-dev'
+      config:
+        enabled: false
+
     # The Z.AI GLM Coding Plan browser sign-in, contributed as a second login
     # method on the pi-ai `zai` route beside the key prompt pi-ai ships. It adds
     # a method, never a route: the picker gains no model until someone signs in

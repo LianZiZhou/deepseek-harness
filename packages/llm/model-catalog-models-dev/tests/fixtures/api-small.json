@@ -3,10 +3,10 @@
     "id": "anthropic",
     "name": "Anthropic",
     "models": {
-      "claude-sonnet-5-5": { "id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "family": "claude-sonnet", "release_date": "2026-09-28", "canonical_model_id": "anthropic/claude-sonnet-5-5" },
+      "claude-sonnet-5-5": { "id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "family": "claude-sonnet", "release_date": "2026-09-28", "canonical_model_id": "anthropic/claude-sonnet-5-5", "tool_call": true, "modalities": {"input": ["text", "image", "pdf"], "output": ["text"]}, "limit": {"context": 1000000, "output": 128000}, "reasoning": true, "reasoning_options": [{"type": "effort", "values": ["low", "medium", "high", "xhigh", "max"]}] },
       "claude-sonnet-5": { "id": "claude-sonnet-5", "name": "Claude Sonnet 5", "family": "claude-sonnet", "release_date": "2026-05-20", "canonical_model_id": "anthropic/claude-sonnet-5" },
-      "claude-haiku-5-5": { "id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "family": "claude-haiku", "release_date": "2026-10-07", "canonical_model_id": "anthropic/claude-haiku-5-5" },
-      "claude-haiku-4-5-20251001": { "id": "claude-haiku-4-5-20251001", "name": "Claude Haiku 4.5", "family": "claude-haiku", "release_date": "2025-10-15", "canonical_model_id": "anthropic/claude-haiku-4-5-20251001" },
+      "claude-haiku-5-5": { "id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "family": "claude-haiku", "release_date": "2026-10-07", "canonical_model_id": "anthropic/claude-haiku-5-5", "tool_call": true, "modalities": {"input": ["text", "image"], "output": ["text"]}, "limit": {"context": 400000, "output": 64000}, "reasoning": true },
+      "claude-haiku-4-5-20251001": { "id": "claude-haiku-4-5-20251001", "name": "Claude Haiku 4.5", "family": "claude-haiku", "release_date": "2025-10-15", "canonical_model_id": "anthropic/claude-haiku-4-5-20251001", "tool_call": true, "modalities": {"input": ["text", "image"], "output": ["text"]}, "limit": {"context": 200000, "output": 64000}, "reasoning": true, "status": "deprecated" },
       "claude-opus-5": { "id": "claude-opus-5", "name": "Claude Opus 5", "family": "claude-opus", "release_date": "2026-07-24", "canonical_model_id": "anthropic/claude-opus-5" }
     }
   },
@@ -22,7 +22,7 @@
     "id": "amazon-bedrock",
     "name": "Amazon Bedrock",
     "models": {
-      "us.anthropic.claude-sonnet-5-5": { "id": "us.anthropic.claude-sonnet-5-5", "name": "Claude Sonnet 5.5 (US)", "family": "claude-sonnet", "release_date": "2026-09-28", "canonical_model_id": "anthropic/claude-sonnet-5-5" },
+      "us.anthropic.claude-sonnet-5-5": { "id": "us.anthropic.claude-sonnet-5-5", "name": "Claude Sonnet 5.5 (US)", "family": "claude-sonnet", "release_date": "2026-09-28", "canonical_model_id": "anthropic/claude-sonnet-5-5", "tool_call": true, "modalities": {"input": ["text", "image"], "output": ["text"]}, "limit": {"context": 1000000, "output": 64000}, "reasoning": true, "reasoning_options": [{"type": "effort", "values": ["low", "medium", "high"]}] },
       "broken": { "id": "broken" }
     }
   },
@@ -38,7 +38,7 @@
     "id": "venice",
     "name": "Venice",
     "models": {
-      "grok-4-20": { "id": "grok-4-20", "name": "Grok 4.20", "family": "grok", "release_date": "2026-02-01" },
+      "grok-4-20": { "id": "grok-4-20", "name": "Grok 4.20", "family": "grok", "release_date": "2026-02-01", "tool_call": true, "modalities": {"input": ["text"], "output": ["text"]}, "limit": {"context": 256000, "output": 32000}, "reasoning": false },
       "claude-sonnet-5-5": { "id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "family": "claude-sonnet", "release_date": "2026-09-28", "canonical_model_id": "anthropic/claude-sonnet-5-5" }
     }
   },
@@ -46,8 +46,8 @@
     "id": "acme-gateway",
     "name": "Acme",
     "models": {
-      "mystery": { "id": "mystery", "name": "Mystery (Acme)", "release_date": "2026-01-01", "canonical_model_id": "acme/mystery" },
-      "mystery-v2": { "id": "mystery-v2", "name": "Mystery V2 (Acme)", "family": "mystery", "release_date": "2026-03-01", "canonical_model_id": "acme/mystery-v2" }
+      "mystery": { "id": "mystery", "name": "Mystery (Acme)", "release_date": "2026-01-01", "canonical_model_id": "acme/mystery", "tool_call": true, "modalities": {"input": ["text"], "output": ["text"]}, "limit": {"context": 64000, "output": 8000}, "reasoning": false },
+      "mystery-v2": { "id": "mystery-v2", "name": "Mystery V2 (Acme)", "family": "mystery", "release_date": "2026-03-01", "canonical_model_id": "acme/mystery-v2", "tool_call": true, "modalities": {"input": ["text"], "output": ["text"]}, "limit": {"context": 64000, "output": 0}, "reasoning": false }
     }
   }
 }

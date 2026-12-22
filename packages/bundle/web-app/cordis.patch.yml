@@ -34,6 +34,19 @@
   config:
     packages: ['@deepseek-ai/dsh-file-reference']
 
+# models.dev model catalog: the vendor, family, version, and model hierarchy and
+# route lookup that prompt templates match on, and the model listings of the
+# pi-ai routes that sync. It downloads https://models.dev/api.json once a day
+# with If-None-Match and stores the parts it needs under $DSH_HOME/cache;
+# `enabled: false` keeps it offline on the stored or bundled copy.
+- id: model-catalog
+  config:
+    enabled: true
+    url: https://models.dev/api.json
+    refreshIntervalMs: 86400000
+    fetchTimeoutMs: 60000
+    maxBytes: 67108864
+
 # ── web-only host rows, the transport layer, and the browser roster ─────────
 
 # `dsh.client` rows are the browser roster the modules node half scans into
@@ -68,20 +81,6 @@
       name: '@deepseek-ai/dsh-message-feedback'
       config:
         maxNoteBytes: 8192
-
-    # models.dev model catalog: the vendor, family, version, and model
-    # hierarchy and route lookup that prompt templates match on. It downloads
-    # https://models.dev/api.json once a day with If-None-Match and stores a
-    # trimmed copy under $DSH_HOME/cache; `enabled: false` keeps it offline on
-    # the bundled copy.
-    - id: model-catalog
-      name: '@deepseek-ai/dsh-model-catalog-models-dev'
-      config:
-        enabled: true
-        url: https://models.dev/api.json
-        refreshIntervalMs: 86400000
-        fetchTimeoutMs: 60000
-        maxBytes: 67108864
 
     # Browser Session export: `/export` command plus the shared download dialog.
     - id: session-log-download

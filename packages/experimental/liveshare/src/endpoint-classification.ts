@@ -98,6 +98,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'authorization/answer': 'owner-only', // answers the owner's sign-in prompt
   'authorization/decline': 'owner-only', // declines the owner's sign-in prompt
   'authorization/cancel': 'owner-only', // cancels the owner's sign-in
+  'authorization/signOut': 'owner-only', // deletes the owner's stored sign-in
   'promptPresets/list': 'owner-only', // the owner's system-prompt presets
   'promptPresets/create': 'owner-only', // writes an owner preset
   'promptPresets/update': 'owner-only', // writes an owner preset
@@ -317,6 +318,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'permissionPresets/catalog': 'owner-only', // owner permission presets
   'permissionPresets/set': 'owner-only', // owner switches the sandbox and approval preset; a viewer may not call it at any tier
   'llm/discoverModels': 'owner-only', // owner discovers models
+  'llm/listAccountStatuses': 'owner-only', // names the owner's provider accounts and their limits
+  'llm/testConnection': 'owner-only', // sends a request with the owner's provider credentials
   'web/listProviders': 'owner-only', // owner web search and fetch settings
   'agentPresets/composed': 'owner-only', // owner agent presets
   'agentPresets/list': 'owner-only', // owner agent presets

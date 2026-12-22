@@ -12,7 +12,9 @@ import type { AuthEvent, AuthPrompt, AuthType, Provider } from '@earendil-works/
 import type { Context } from '@deepseek-ai/cordis'
 import type { AuthorizationMethod, AuthorizationPrompt, AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { isCredentialKeySegment } from '@deepseek-ai/dsh-credentials'
-import { LlmError } from '@deepseek-ai/dsh-llm'
+import { runWithFetch } from '@deepseek-ai/dsh-http-proxy'
+import { LlmError, MAIN_ACCOUNT } from '@deepseek-ai/dsh-llm'
+import type { AccountTransport } from '@deepseek-ai/dsh-llm'
 import { catalogProvider, catalogProviderIds } from './catalog.ts'
 import { recordKeyFor } from './auth.ts'
 import { contributedLogins, piAiMethods } from './external-login.ts'
@@ -208,10 +210,21 @@ async function runPiAi(
   })
 }
 
+/** What the sign-in flows need to know about the accounts of each route. */
+export interface PiAiAccountSource {
+  /** Additional accounts of one route that name no API key, so a sign-in authenticates them. */
+  signIns(provider: string): readonly { readonly id: string; readonly name?: string }[]
+  /** The injectables over the sign-ins stored for one additional account. */
+  auth(account: string): PiAiAuthInjection
+  /** The connection of one account that names a proxy; the route's own proxy applies before the account exists. */
+  transport(provider: string, account: string): Promise<AccountTransport | undefined>
+}
+
 /**
- * Register one authorization flow per installed provider that ships a login.
+ * Register one authorization flow per installed provider that ships a login, and one per additional account that
+ * signs in.
  *
- * Registration is unconditional on configuration: a provider has to be signed
+ * A provider's own flow is unconditional on configuration: a provider has to be signed
  * into before a route for it is worth adding, so the flow exists from the
  * moment the plugin mounts rather than appearing once a profile does. A route
  * whose contributed methods change is re-registered in place, which withdraws
@@ -220,11 +233,16 @@ async function runPiAi(
  * @param ctx - the plugin context carrying `ctx.authorization`.
  * @param auth - the injectables every collection here is built with.
  * @param settingsSection - the adapter's own Loader entry id, whose `providers` a successful sign-in declares the route in.
+ * @param accounts - the additional accounts; omission offers each provider's own sign-in only.
+ * @returns a function that adds and withdraws account flows after the configuration changed.
  */
-export function registerPiAiFlows(ctx: Context, auth: PiAiAuthInjection, settingsSection?: string): void {
-  const registered = new Map<string, () => void>()
+export function registerPiAiFlows(
+  ctx: Context, auth: PiAiAuthInjection, settingsSection?: string, accounts?: PiAiAccountSource,
+): () => void {
+  /** Registered flows by record key, with the label they were registered under. */
+  const registered = new Map<string, { readonly label: string; readonly dispose: () => void }>()
 
-  const register = (providerId: string): void => {
+  const register = (providerId: string, account: string, accountName?: string): void => {
     const provider = catalogProvider(providerId)
     /* v8 ignore next 2 -- every id reaching here names an installed provider,
        whether it came from the catalog or from a contribution this package
@@ -244,31 +262,59 @@ export function registerPiAiFlows(ctx: Context, auth: PiAiAuthInjection, setting
         providerId)
       return
     }
-    registered.set(providerId, ctx.authorization.registerFlow({
-      key: recordKeyFor(providerId),
-      label: provider.name,
+    const key = recordKeyFor(providerId, account)
+    const label = account === MAIN_ACCOUNT ? provider.name : `${provider.name} (${accountName ?? account})`
+    const previous = registered.get(key)
+    if (previous?.label === label) return
+    previous?.dispose()
+    const accountAuth = account === MAIN_ACCOUNT ? auth : accounts?.auth(account) ?? auth
+    registered.set(key, { label, dispose: ctx.authorization.registerFlow({
+      key,
+      label,
       methods: [first, ...rest],
       async run(session) {
         const contribution = contributedLogins(ctx, providerId)
           .find(entry => entry.method.id === session.method)
-        if (contribution === undefined) await runPiAi(provider, providerId, session, auth)
-        else await runContributed(contribution, providerId, session, auth)
+        const signIn = () => contribution === undefined
+          ? runPiAi(provider, providerId, session, accountAuth)
+          : runContributed(contribution, providerId, session, accountAuth)
+        const transport = await accounts?.transport(providerId, account)
+        if (transport === undefined) await signIn()
+        else await runWithFetch(transport.fetch, signIn)
         // After the credential, because a route declared before one exists
         // would register and then fail every request until the login finished.
-        await declareRoute(ctx, settingsSection, providerId)
+        if (account === MAIN_ACCOUNT) await declareRoute(ctx, settingsSection, providerId)
       },
-    }))
+    }) })
   }
 
-  for (const providerId of catalogProviderIds()) register(providerId)
+  /** Register the flows of one provider's additional accounts and withdraw those of removed ones. */
+  const syncAccounts = (providerId: string): void => {
+    const signIns = accounts?.signIns(providerId) ?? []
+    const wanted = new Set<string>(signIns.map(({ id }) => recordKeyFor(providerId, id)))
+    const prefix = recordKeyFor(providerId, '')
+    for (const [key, flow] of registered) {
+      if (!key.startsWith(prefix) || wanted.has(key)) continue
+      flow.dispose()
+      registered.delete(key)
+    }
+    for (const { id, name } of signIns) register(providerId, id, name)
+  }
+  const syncAll = (): void => { for (const providerId of catalogProviderIds()) syncAccounts(providerId) }
+
+  for (const providerId of catalogProviderIds()) register(providerId, MAIN_ACCOUNT)
+  syncAll()
 
   ctx.on('llm-pi-ai/logins-changed', (providerId) => {
-    const previous = registered.get(providerId)
-    /* v8 ignore next 2 -- a contribution can only name an installed route, and
-       every installed route registered its flow in the loop above. */
-    if (previous === undefined) return
-    previous()
-    registered.delete(providerId)
-    register(providerId)
+    const own = recordKeyFor(providerId)
+    const prefix = recordKeyFor(providerId, '')
+    for (const [key, flow] of registered) {
+      if (key !== own && !key.startsWith(prefix)) continue
+      flow.dispose()
+      registered.delete(key)
+    }
+    register(providerId, MAIN_ACCOUNT)
+    syncAccounts(providerId)
   })
+  return syncAll
 }

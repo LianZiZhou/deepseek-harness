@@ -10,24 +10,30 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 
 import type { Context } from '@deepseek-ai/cordis'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
-import { normalizeApiKey } from '@deepseek-ai/dsh-credentials'
+import { credentialRef, isCredentialKeySegment, normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import type { ApiKeyRejection } from '@deepseek-ai/dsh-credentials'
-import { INVALID_CREDENTIAL_CODE, LlmError, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
-import type { AdapterRegistrationHandle, DirectoryRegistrationHandle, LlmConfigurableProvider } from '@deepseek-ai/dsh-llm'
+import { AccountTransports, INVALID_CREDENTIAL_CODE, LlmError, MAIN_ACCOUNT, probeEndpoint, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
+import type {
+  AdapterRegistrationHandle, DirectoryRegistrationHandle, LlmConfigurableProvider, LlmEndpointDraft, ResolvedProviderAccount,
+} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-fs'
+// Type-only: declaration-merges the optional `ctx.modelCatalog` service and its update event.
+import type {} from '@deepseek-ai/dsh-model-catalog-models-dev'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import { PiAiAdapter } from './adapter.ts'
-import { authContextFrom, credentialStoreFrom } from './auth.ts'
+import { authContextFrom, credentialStoreFrom, recordKeyFor } from './auth.ts'
 import { catalogModels, catalogProvider, catalogProviderIds, offeredCompatFields } from './catalog.ts'
 import { assertServiceable, Config, resolveProfiles } from './config.ts'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
+import { connectionProbe } from './connection-test.ts'
+import type { StoredConnection } from './connection-test.ts'
 import { discoverModels } from './discovery.ts'
-import type { StoredModelDiscoveryProfile } from './discovery.ts'
 import { registerPiAiFlows } from './login.ts'
 import { promptCacheGroups } from './prompt-cache.ts'
 import { providerDefaultsOf } from './provider-data.ts'
 import { PiAiProviderRegistry, routesInEffect } from './registry.ts'
 import type { PiAiRowRoutes } from './registry.ts'
+import { modelsDevProvider } from './synced-models.ts'
 import type { PiAiPayloadContext, PiAiRequestHeaderContext } from './types.ts'
 
 export { PiAiAdapter } from './adapter.ts'
@@ -121,7 +127,8 @@ function registrationFacts(profiles: ReadonlyMap<string, ResolvedPiAiProviderPro
  * carries its vendor name, its catalog endpoint, and native authentication,
  * which a settings editor shows while the profile leaves the endpoint or the
  * credential reference unset. Every route describes the prompt-cache lifetimes
- * its models accept and the compatibility switches they read.
+ * its models accept, the compatibility switches they read, and the models
+ * that models.dev adds.
  * @param profiles - the currently resolved provider profiles.
  * @param rows - entry id of the provider row in effect for each route that one serves.
  * @param settingsNs - entry id of this plugin's row.
@@ -151,6 +158,7 @@ function directoryEntries(
         promptCache: promptCacheGroups(models),
         compatSwitches: [...new Set(models.flatMap(model => offeredCompatFields(model.api)))],
       },
+      ...profile === undefined || profile.syncedModels.size === 0 ? {} : { syncedModels: [...profile.syncedModels] },
       ...profile?.catalogError === undefined ? {} : { error: profile.catalogError },
     })
   }
@@ -167,7 +175,7 @@ export function apply(ctx: Context, config: Config): void {
   let memoized: ReadonlyMap<string, ResolvedPiAiProviderProfile> | undefined
   /**
    * The resolved profiles of this row's own dict, memoized by the raw
-   * snapshot's identity.
+   * snapshot's identity until the models.dev catalog changes.
    *
    * Catalog diagnostics stay in the snapshot beside serviceable models, so
    * stored configuration remains visible after an installed catalog changes.
@@ -176,7 +184,7 @@ export function apply(ctx: Context, config: Config): void {
   const own = (): ReadonlyMap<string, ResolvedPiAiProviderProfile> => {
     const raw = config.providers.get()
     if (raw === lastRaw && memoized !== undefined) return memoized
-    const next = resolveProfiles(structuredClone(raw) as import('./config.ts').Options['providers'], 'deferred')
+    const next = resolveProfiles(structuredClone(raw) as import('./config.ts').Options['providers'], 'deferred', ctx.get('modelCatalog'))
     lastRaw = raw
     memoized = next
     return next
@@ -203,26 +211,31 @@ export function apply(ctx: Context, config: Config): void {
     assertServiceable(
       { providers: structuredClone(candidate.providers.get()) } as import('./config.ts').Options,
       { providers: structuredClone(config.providers.get()) } as import('./config.ts').Options,
+      ctx.get('modelCatalog'),
     )
     return raw
   })
 
+  /** The stored or exported value of one credential reference. */
+  const resolveReference = async (ref: string): Promise<string | undefined> => {
+    const credentials = ctx.get('credentials')
+    return credentials !== undefined
+      ? (await credentials.resolve(credentialRef(ref)))?.value
+      // Without the seam the environment is the whole credential plane.
+      : launchEnvironmentOf(ctx).get(ref)?.value
+  }
+
   const resolveApiKey = async (
     provider: string,
-    profile: ResolvedPiAiProviderProfile,
+    { apiKeyEnv: ref }: Pick<ResolvedProviderAccount, 'apiKeyEnv'>,
   ): Promise<string | undefined> => {
-    const ref = profile.apiKeyEnv
     // Only a profile that names no credential at all defers to pi-ai's
     // provider-native discovery. Once one is named, a miss must fail loud:
     // handing pi-ai `undefined` would let it pick up an unrelated ambient key
     // (OPENAI_API_KEY and friends), billing another tenant for a request the
     // deployment meant to authenticate differently.
     if (ref === undefined) return undefined
-    const credentials = ctx.get('credentials')
-    const hit = credentials !== undefined
-      ? (await credentials.resolve(ref))?.value
-      // Without the seam the environment is the whole credential plane.
-      : launchEnvironmentOf(ctx).get(ref)?.value
+    const hit = await resolveReference(ref)
     if (hit !== undefined && hit.length > 0) {
       // A stored key picks up surrounding whitespace, which is trimmed. Any other defect fails here, where the
       // reference to fix can be named, instead of inside `fetch`.
@@ -248,11 +261,18 @@ export function apply(ctx: Context, config: Config): void {
   // One store and one ambient context for the whole plugin instance: both read
   // through `ctx` per call, so they stay correct across the collection rebuilds
   // a configuration change causes, and a sign-in survives one.
-  const auth = { credentials: credentialStoreFrom(ctx), authContext: authContextFrom(ctx) }
+  const authContext = authContextFrom(ctx)
+  const auth = { credentials: credentialStoreFrom(ctx), authContext }
+  const accountAuth = (account: string) => ({ credentials: credentialStoreFrom(ctx, account), authContext })
+  const transports = new AccountTransports(resolveReference)
+  ctx.effect(() => () => transports.close(), 'llm-pi-ai: account proxies')
   const adapter = new PiAiAdapter({
     profiles,
     resolveApiKey,
     auth,
+    accountAuth,
+    accountTransport: account => transports.open(account),
+    onAccountsChanged: (provider) => { ctx.emit('llm/accounts-updated', provider) },
     prepareHeaders: (request, headers) => ctx.waterfall('llm-pi-ai/request-headers', request, headers, () => headers),
     preparePayload: (request, payload) => ctx.waterfall('llm-pi-ai/request-payload', request, payload, () => Promise.resolve(payload)),
     resolveAttachments: () => ctx.get('attachments'),
@@ -276,7 +296,31 @@ export function apply(ctx: Context, config: Config): void {
   // Scoped to the authorization seam rather than injected outright, because a
   // composition without it (headless, ACP) simply has no surface to sign in
   // from, while everything else this plugin does still works.
-  ctx.inject(['authorization'], (authorized) => { registerPiAiFlows(authorized, auth, ctx.fiber.entry?.options.id) })
+  let syncAccountFlows = (): void => {}
+  ctx.inject(['authorization'], (authorized) => {
+    syncAccountFlows = registerPiAiFlows(authorized, auth, ctx.fiber.entry?.options.id, {
+      signIns: provider => (profiles().get(provider)?.accounts.accounts ?? [])
+        .filter(({ id, apiKeyEnv }) => id !== MAIN_ACCOUNT && apiKeyEnv === undefined),
+      auth: accountAuth,
+      transport: async (provider, id) => {
+        const account = profiles().get(provider)?.accounts.accounts.find(entry => entry.id === id)
+        return account === undefined ? undefined : await transports.open(account)
+      },
+    })
+    authorized.effect(() => () => { syncAccountFlows = () => {} }, 'llm-pi-ai: account sign-ins')
+  })
+  // A stored key or sign-in is the usual fix for a refused account, so the account is tried again at once.
+  const wakeAccounts = (uses: (provider: string, account: ResolvedProviderAccount) => boolean): void => {
+    for (const [provider, { accounts }] of profiles()) {
+      for (const account of accounts.accounts) if (uses(provider, account)) adapter.accounts.wake(provider, account.id)
+    }
+  }
+  ctx.on('credentials/reference-updated', (ref) => {
+    wakeAccounts((_provider, { apiKeyEnv, proxy }) => apiKeyEnv === ref || proxy?.passwordEnv === ref)
+  })
+  ctx.on('credentials/record-updated', (key) => {
+    wakeAccounts((provider, { id }) => isCredentialKeySegment(provider) && recordKeyFor(provider, id) === key)
+  })
   // The full installed catalog is configurable from the moment the plugin
   // mounts — dormant or not — so configuration surfaces can offer every
   // pi-ai provider before any route exists. Hand-declared routes join it as
@@ -299,18 +343,26 @@ export function apply(ctx: Context, config: Config): void {
     directoryFacts = entries
   }
   ensureDirectory()
-  /** Host-owned request inputs for discovery of one configured route. */
-  const storedDiscoveryProfile = (
-    provider: string | undefined,
-  ): StoredModelDiscoveryProfile | undefined => {
-    if (provider === undefined) return undefined
+  /** The configured route and account that a draft edits. */
+  const storedAccount = ({ provider = '', account: id = MAIN_ACCOUNT }: LlmEndpointDraft) => {
     const profile = profiles().get(provider)
-    if (profile === undefined) return undefined
+    const account = profile?.accounts.accounts.find(entry => entry.id === id)
+    return profile === undefined ? undefined : { profile, account }
+  }
+  /** Host-owned request inputs for a request to the endpoint of one configured route. */
+  const storedConnection = (request: LlmEndpointDraft): StoredConnection | undefined => {
+    const stored = storedAccount(request)
+    if (stored === undefined) return undefined
+    const { profile, account } = stored
     return {
       headers: profile.headers,
-      resolveApiKey: () => resolveApiKey(provider, profile),
+      resolveApiKey: () => account === undefined ? Promise.resolve(undefined) : resolveApiKey(profile.provider, account),
+      ...profile.baseURL === undefined ? {} : { baseURL: profile.baseURL },
+      ...profile.api === undefined ? {} : { api: profile.api },
     }
   }
+  const draftFetch = (request: LlmEndpointDraft): Promise<typeof globalThis.fetch> =>
+    transports.fetchForDraft(request, storedAccount(request)?.account?.proxy)
   // Interrogating an endpoint is a configuration-time action over a draft, so
   // it is offered for the whole namespace rather than per route: the provider
   // a surface is adding does not exist yet. The draft is the whole request
@@ -319,8 +371,16 @@ export function apply(ctx: Context, config: Config): void {
   // Host rather than widening the discovery request.
   ctx.llm.registerModelDiscovery(settingsNs, (request, signal) => discoverModels(
     { ...request, ...signal === undefined ? {} : { signal } },
-    () => storedDiscoveryProfile(request.provider),
+    () => storedConnection(request),
+    () => draftFetch(request),
+    ctx.get('modelCatalog'),
   ))
+  ctx.llm.registerConnectionTest(settingsNs, async (request, signal) => probeEndpoint({
+    ...await connectionProbe(request, storedConnection(request)),
+    fetch: await draftFetch(request),
+    timeoutMs: config.connectionTestTimeoutMs.get(),
+    ...signal === undefined ? {} : { signal },
+  }))
   // Route effects bind to this apply fiber via the stable `ctx` reference,
   // even when a provider row's registration causes the swap. A bare
   // mount (zero routes) is the dormant posture: nothing registers until a
@@ -353,8 +413,10 @@ export function apply(ctx: Context, config: Config): void {
   }
   ensureRegistrationFacts()
 
+  /** Tells the models.dev catalog which provider listings the routes in effect read. */
+  let keepListings = (): void => {}
   ctx.on('loader/volatile-update', () => {
-    try { ensureRegistrationFacts(); ensureDirectory() }
+    try { ensureRegistrationFacts(); ensureDirectory(); syncAccountFlows(); keepListings() }
     catch (error) {
       ctx.logger.error('llm-pi-ai: configuration conflicts with an existing provider route')
       ctx.logger.error(error)
@@ -362,12 +424,14 @@ export function apply(ctx: Context, config: Config): void {
   })
 
   // Provides `ctx.piAiProviders` for as long as this row runs.
-  new PiAiProviderRegistry(ctx, (next) => {
+  const registry = new PiAiProviderRegistry(ctx, (next) => {
     const previous = rows
     rows = next
     try {
       ensureRegistrationFacts()
       ensureDirectory()
+      syncAccountFlows()
+      keepListings()
     } catch (error) {
       // The row whose change conflicts with another adapter's route fails alone; every other route keeps serving.
       rows = previous
@@ -375,5 +439,34 @@ export function apply(ctx: Context, config: Config): void {
       ensureDirectory()
       throw error
     }
+  }, () => ctx.get('modelCatalog'))
+
+  /** Resolve every route again over the current models.dev catalog and announce the routes whose models changed. */
+  const syncModels = (): void => {
+    const before = profiles()
+    memoized = undefined
+    registry.refresh()
+    ensureDirectory()
+    keepListings()
+    for (const [provider, { piProvider }] of profiles()) {
+      if (deepEqualJson(before.get(provider)?.piProvider?.getModels(), piProvider?.getModels())) continue
+      ctx.emit('llm/models-updated', provider)
+    }
+  }
+  ctx.on('model-catalog/updated', syncModels)
+  ctx.inject(['modelCatalog'], (catalogued) => {
+    let kept: readonly string[] = []
+    let withdraw = (): void => {}
+    keepListings = () => {
+      const wanted = [...profiles()]
+        .flatMap(([provider, { syncModels: enabled }]) => enabled === true && catalogProvider(provider) !== undefined ? [modelsDevProvider(provider)] : [])
+        .sort()
+      if (deepEqualJson(wanted, kept)) return
+      withdraw()
+      withdraw = wanted.length === 0 ? () => {} : catalogued.modelCatalog.keepListings(wanted)
+      kept = wanted
+    }
+    catalogued.effect(() => () => { keepListings = () => {} }, 'llm-pi-ai: models.dev listings')
+    syncModels()
   })
 }

@@ -85,6 +85,7 @@ describe('the authorization Remote namespace', () => {
     const ctx = await harness()
     expect(remoteMethods(ctx.authorizationController)).toEqual([
       { method: 'list', invocation: { kind: 'direct' } },
+      { method: 'signOut', invocation: { kind: 'direct' } },
       { method: 'begin', invocation: { kind: 'direct' } },
       { method: 'answer', invocation: { kind: 'direct' } },
       { method: 'decline', invocation: { kind: 'direct' } },
@@ -94,23 +95,43 @@ describe('the authorization Remote namespace', () => {
 
   it('lists every registered flow with the methods it offers', async () => {
     const ctx = await harness()
-    expect(ctx.authorizationController.list()).toEqual([])
+    await expect(ctx.authorizationController.list()).resolves.toEqual([])
     register(ctx, () => Promise.resolve(), [
       { id: 'oauth', label: 'Sign in' },
       { id: 'api-key', label: 'Z.AI API key' },
     ])
-    expect(ctx.authorizationController.list()).toEqual([{
+    await expect(ctx.authorizationController.list()).resolves.toEqual([{
       key: KEY,
       label: 'Z.AI',
       methods: [{ id: 'oauth', label: 'Sign in' }, { id: 'api-key', label: 'Z.AI API key' }],
       inFlight: false,
+      signedIn: false,
     }])
+    await commit(ctx)
+    await expect(ctx.authorizationController.list()).resolves.toMatchObject([{ key: KEY, signedIn: true }])
+  })
+
+  it('signs out of a registered flow only', async () => {
+    const ctx = await harness()
+    const account = 'llm-pi-ai/zai--account-2'
+    await commit(ctx)
+    await expect(ctx.authorizationController.signOut(KEY)).rejects.toThrow(/no sign-in writes/)
+    register(ctx, () => Promise.resolve())
+    ctx.authorization.registerFlow({
+      key: credentialKey('llm-pi-ai', 'zai--account-2'), label: 'Z.AI (2)', methods: [{ id: 'oauth', label: 'Sign in' }], run: () => Promise.resolve(),
+    })
+    await ctx.credentials.modifyRecord(credentialKey('llm-pi-ai', 'zai--account-2'), () => Promise.resolve({ kind: 'api-key', key: 'second' }))
+    await ctx.authorizationController.signOut(account)
+    await expect(ctx.authorizationController.list()).resolves.toMatchObject([{ key: KEY, signedIn: true }, { key: account, signedIn: false }])
+    await ctx.authorizationController.signOut(KEY)
+    await expect(ctx.authorizationController.list()).resolves.toMatchObject([{ signedIn: false }, { signedIn: false }])
+    await expect(ctx.authorizationController.signOut('Not A Key')).rejects.toThrow(RemoteError)
   })
 
   it('answers with an empty list while no authorization seam is mounted', async () => {
     const ctx = new Context()
     await ctx.plugin(AuthorizationController)
-    expect(ctx.authorizationController.list()).toEqual([])
+    await expect(ctx.authorizationController.list()).resolves.toEqual([])
   })
 
   it('reports the actionable configuration error while no seam is mounted', async () => {

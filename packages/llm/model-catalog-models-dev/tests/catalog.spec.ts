@@ -4,19 +4,21 @@ import { familyPath, ModelCatalogIndex, MODELS_DEV_DOCUMENT, modelVersion, norma
 import { ModelCatalogError } from '../src/error.ts'
 import { BUNDLED_DOCUMENT } from '../src/snapshot.generated.ts'
 
+/** The providers whose listings the tests keep; `missing` is one models.dev does not know. */
+const LISTINGS = new Set(['anthropic', 'amazon-bedrock', 'acme-gateway', 'venice', 'missing'])
 const API: unknown = JSON.parse(readFileSync(new URL('fixtures/api-small.json', import.meta.url), 'utf8'))
 
-function documentOf(providerOnlyModels: boolean): ModelsDevDocument {
-  const trimmed = trimApiDocument(API, { providerOnlyModels })
+function documentOf(complete: boolean): ModelsDevDocument {
+  const trimmed = trimApiDocument(API, { complete, listings: LISTINGS })
   return {
-    format: 1, source: 'https://models.dev/api.json', retrievedAt: '2026-12-20T00:00:00.000Z', checkedAt: '2026-12-20T00:00:00.000Z',
-    models: trimmed.models, providers: trimmed.providers,
+    format: 2, source: 'https://models.dev/api.json', retrievedAt: '2026-12-20T00:00:00.000Z', checkedAt: '2026-12-20T00:00:00.000Z',
+    models: trimmed.models, providers: trimmed.providers, parameters: trimmed.parameters, listings: trimmed.listings,
   }
 }
 
 describe('trimApiDocument', () => {
   it('keeps canonical models and only the provider spellings their canonical ids cannot recover', () => {
-    const trimmed = trimApiDocument(API, { providerOnlyModels: true })
+    const trimmed = trimApiDocument(API, { complete: true, listings: LISTINGS })
     expect(Object.keys(trimmed.models)).toEqual([
       'acme/mystery', 'acme/mystery-v2',
       'anthropic/claude-haiku-4-5-20251001', 'anthropic/claude-haiku-5-5', 'anthropic/claude-opus-5', 'anthropic/claude-sonnet-5', 'anthropic/claude-sonnet-5-5',
@@ -30,22 +32,41 @@ describe('trimApiDocument', () => {
   })
 
   it("takes the vendor's own record, otherwise the shared name without reseller qualifiers", () => {
-    const { models } = trimApiDocument(API, { providerOnlyModels: true })
+    const { models } = trimApiDocument(API, { complete: true, listings: LISTINGS })
     expect(models['anthropic/claude-sonnet-5-5']).toEqual(['Claude Sonnet 5.5', 'claude-sonnet', '2026-09-28'])
     expect(models['acme/mystery']).toEqual(['Mystery', null, '2026-01-01'])
     expect(models['acme/mystery-v2']).toEqual(['Mystery V2', 'mystery', '2026-03-01'])
   })
 
   it('leaves provider-only models out of the bundled form', () => {
-    expect(trimApiDocument(API, { providerOnlyModels: false }).providers).toEqual({
+    expect(trimApiDocument(API, { complete: false, listings: new Set() }).providers).toEqual({
       'amazon-bedrock': { 'us.anthropic.claude-sonnet-5-5': 'anthropic/claude-sonnet-5-5' },
     })
   })
 
+  it('keeps the parameters of models an agent can use, taking a canonical model\'s from its vendor', () => {
+    const { parameters, listings } = trimApiDocument(API, { complete: true, listings: LISTINGS })
+    expect(parameters).toEqual({
+      'acme/mystery': [64_000, 8_000, false, false],
+      'anthropic/claude-haiku-5-5': [400_000, 64_000, true, true],
+      'anthropic/claude-sonnet-5-5': [1_000_000, 128_000, true, ['low', 'medium', 'high', 'xhigh', 'max']],
+    })
+    expect(Object.keys(listings.anthropic ?? {})).toEqual(['claude-sonnet-5-5', 'claude-haiku-5-5'])
+    expect(listings['amazon-bedrock']).toEqual({
+      'us.anthropic.claude-sonnet-5-5': ['Claude Sonnet 5.5 (US)', 'claude-sonnet', '2026-09-28', 1_000_000, 64_000, true, ['low', 'medium', 'high']],
+    })
+    // A deprecated model, one without an output limit, and one without limits supply nothing.
+    expect(listings['acme-gateway']).toEqual({ mystery: ['Mystery (Acme)', null, '2026-01-01', 64_000, 8_000, false, false] })
+    expect(listings.missing).toEqual({})
+    // openrouter lists models but nobody keeps its listing.
+    expect(listings.openrouter).toBeUndefined()
+    expect(trimApiDocument(API, { complete: false, listings: new Set() })).toMatchObject({ parameters: {}, listings: {} })
+  })
+
   it('rejects a value that is not a provider map, naming the offending path', () => {
-    expect(() => trimApiDocument([], { providerOnlyModels: true })).toThrow(ModelCatalogError)
+    expect(() => trimApiDocument([], { complete: true, listings: LISTINGS })).toThrow(ModelCatalogError)
     try {
-      trimApiDocument({ anthropic: { models: 3 } }, { providerOnlyModels: true })
+      trimApiDocument({ anthropic: { models: 3 } }, { complete: true, listings: LISTINGS })
       expect.unreachable()
     } catch (error) {
       expect(error).toMatchObject({ code: 'MODEL_CATALOG_INVALID_DOCUMENT', path: '$.anthropic.models' })
@@ -117,6 +138,21 @@ describe('ModelCatalogIndex', () => {
     expect(index.lookup({ provider: 'my-gateway', model: 'unknown-model' })).toBeUndefined()
   })
 
+  it('answers with parameters and lists the models of one provider', () => {
+    expect(index.lookup({ provider: 'my-gateway', model: 'claude-sonnet-5.5' })?.entry.parameters).toEqual({
+      contextWindow: 1_000_000, maxTokens: 128_000, image: true, reasoning: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    })
+    expect(index.lookup({ provider: 'venice', model: 'grok-4-20' })?.entry.parameters).toEqual({
+      contextWindow: 256_000, maxTokens: 32_000, image: false, reasoning: false,
+    })
+    expect(index.lookup({ provider: 'openai', model: 'gpt-5' })?.entry).not.toHaveProperty('parameters')
+    expect(index.listings('anthropic')).toEqual([
+      expect.objectContaining({ id: 'claude-sonnet-5-5', releaseDate: '2026-09-28', family: 'claude-sonnet', contextWindow: 1_000_000 }),
+      { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', family: 'claude-haiku', releaseDate: '2026-10-07', contextWindow: 400_000, maxTokens: 64_000, image: true, reasoning: true },
+    ])
+    expect(index.listings('unknown')).toEqual([])
+  })
+
   it("prefers the route provider's own canonical model among normalized candidates", () => {
     const document: ModelsDevDocument = {
       ...documentOf(true),
@@ -130,7 +166,7 @@ describe('ModelCatalogIndex', () => {
 })
 
 describe('bundled document', () => {
-  it('is a valid format-1 document with canonical models only in its provider rows', () => {
+  it('is a valid format-2 document with canonical models only in its provider rows', () => {
     expect(MODELS_DEV_DOCUMENT.safeParse(BUNDLED_DOCUMENT).success).toBe(true)
     const rows = Object.values(BUNDLED_DOCUMENT.providers).flatMap(provider => Object.values(provider))
     expect(rows.every(row => typeof row === 'string' && row in BUNDLED_DOCUMENT.models)).toBe(true)

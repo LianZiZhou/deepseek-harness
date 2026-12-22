@@ -8,8 +8,8 @@
  * @module dsh-llm-pi-ai/replay
  */
 
-import { LlmError } from '@deepseek-ai/dsh-llm'
-import type { AssistantMessage as HarnessAssistantMessage, ModelMessageSource, ReplayEnvelope } from '@deepseek-ai/dsh-llm'
+import { LlmError, MAIN_ACCOUNT } from '@deepseek-ai/dsh-llm'
+import type { AssistantMessage as HarnessAssistantMessage, ModelMessageSource, ReplayEnvelope, RequestMessage } from '@deepseek-ai/dsh-llm'
 import type { Api, AssistantMessage, ToolCall, Usage as PiUsage } from '@earendil-works/pi-ai'
 import type { PrefixDigests } from './prefix-binding.ts'
 
@@ -35,6 +35,8 @@ export interface PiAiReplayResponse {
   stopReason: AssistantMessage['stopReason']
   /** Digest of the request context this response was generated from; see `prefix-binding.ts`. */
   prefixDigest?: string
+  /** Account that produced the response; absent for the provider's own credential. */
+  account?: string
 }
 
 /** The validated halves of one pi-ai replay envelope. */
@@ -77,9 +79,12 @@ function emptyPiUsage(): PiUsage {
  * @param message - completed native pi-ai assistant response.
  * @param requestedModel - request identity stored in the assistant source; defaults to the native model.
  * @param prefixDigest - digest of the request context, recorded when the protocol binds thinking to it.
+ * @param account - account that produced the response; the provider's own credential by default.
  * @returns the versioned lossless-JSON replay projection.
  */
-export function toPiReplayState(message: AssistantMessage, requestedModel = message.model, prefixDigest?: string): ReplayEnvelope {
+export function toPiReplayState(
+  message: AssistantMessage, requestedModel = message.model, prefixDigest?: string, account: string = MAIN_ACCOUNT,
+): ReplayEnvelope {
   const response: PiAiReplayResponse = {
     kind: 'pi-ai',
     version: 2,
@@ -91,6 +96,7 @@ export function toPiReplayState(message: AssistantMessage, requestedModel = mess
     ...message.providerThinkingLevel === undefined ? {} : { providerThinkingLevel: message.providerThinkingLevel },
     stopReason: message.stopReason,
     ...prefixDigest === undefined ? {} : { prefixDigest },
+    ...account === MAIN_ACCOUNT ? {} : { account },
   }
   return {
     response,
@@ -138,6 +144,7 @@ function readReplayState(value: unknown): PiAiReplayState {
   if (response['responseId'] !== undefined && typeof response['responseId'] !== 'string') return invalidReplay('responseId must be a string')
   if (response['providerThinkingLevel'] !== undefined && typeof response['providerThinkingLevel'] !== 'string') return invalidReplay('providerThinkingLevel must be a string')
   if (response['prefixDigest'] !== undefined && typeof response['prefixDigest'] !== 'string') return invalidReplay('prefixDigest must be a string')
+  if (response['account'] !== undefined && typeof response['account'] !== 'string') return invalidReplay('account must be a string')
   const blocks = envelope['blocks']
   if (!Array.isArray(blocks)) return invalidReplay('blocks must be an array')
   for (const [index, value] of blocks.entries()) {
@@ -275,4 +282,26 @@ export function toPiAssistant(
     onDegrade?.(error.message)
     return foreignAssistant(message)
   }
+}
+
+/** Protocols whose encrypted reasoning only the account that received it can send back. */
+const ACCOUNT_BOUND_APIS: ReadonlySet<string> = new Set(['azure-openai-responses', 'openai-codex-responses', 'openai-responses'])
+
+/**
+ * Drop the replay metadata that only another account of the provider can use, so those messages are sent as
+ * provider-neutral history.
+ * @param messages - request history.
+ * @param account - account that sends the request.
+ * @returns the same array when every message can be replayed by `account`.
+ */
+export function replayableBy(messages: RequestMessage[], account: string): RequestMessage[] {
+  const replayable = messages.map((message) => {
+    if (message.role !== 'assistant' || message.source.replayState === undefined) return message
+    const envelope = message.source.replayState as Partial<ReplayEnvelope> | null
+    const response = envelope?.response as Partial<PiAiReplayResponse> | null | undefined
+    if (!ACCOUNT_BOUND_APIS.has(response?.api ?? '') || (response?.account ?? MAIN_ACCOUNT) === account) return message
+    const { replayState: _otherAccount, ...source } = message.source
+    return { ...message, source }
+  })
+  return replayable.every((message, index) => message === messages[index]) ? messages : replayable
 }

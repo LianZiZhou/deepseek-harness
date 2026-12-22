@@ -22,7 +22,9 @@ export function apply(ctx: Context, config: ProviderRowConfig): void {
   // with catalog diagnostics that a stored file carries from an upgrade, and refuses them in an added or edited one.
   ctx.on('internal/config', (fiber, next) => {
     const candidate = next() as ProviderRowConfig
-    if (fiber === ctx.fiber) resolveProfiles({ [candidate.provider]: structuredClone(rowProfile(candidate)) })
+    if (fiber === ctx.fiber) {
+      resolveProfiles({ [candidate.provider]: structuredClone(rowProfile(candidate)) }, 'strict', ctx.get('modelCatalog'))
+    }
     return candidate
   }, { prepend: true })
   const registration = ctx.piAiProviders.register(config.provider, rowProfile(config))

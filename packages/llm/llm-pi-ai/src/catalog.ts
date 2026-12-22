@@ -25,6 +25,9 @@ import type {
   ThinkingLevelMap,
 } from '@earendil-works/pi-ai'
 
+import { modalitiesOf, modelsDevParameters, reasoningOf, syncedModels } from './synced-models.ts'
+import type { ModelsDevSource } from './synced-models.ts'
+
 /**
  * Pricing for a model the installed catalog does not describe. The harness
  * never reads pi-ai's cost metadata — `replay.ts` zeroes it and no consumer
@@ -873,12 +876,14 @@ export interface RouteCatalogRequest {
   modelOverrides?: Readonly<Record<string, PiAiModelOverride>>
   /** Route-level wire-compatibility switches, landing on each model whose protocol declares them; entries override per field. */
   compat?: PiAiCompatProfile
-  /** Context capacity for a model neither the entry nor the catalog sizes. */
+  /** Context capacity for a model neither the entry nor the catalog sizes, and the most models.dev may state for one. */
   defaultContextWindow: number
-  /** Output capability for a model neither the entry nor the catalog sizes. */
+  /** Output capability for a model neither the entry nor the catalog sizes, and the most models.dev may state for one. */
   defaultMaxTokens: number
-  /** Modalities for a model neither the entry nor the catalog declares. */
+  /** Modalities for a model neither the entry nor the catalog declares; models.dev may add to them. */
   defaultInput: Model<Api>['input']
+  /** The models.dev catalog that completes the installed one; absent when the route or the deployment turns it off. */
+  modelsDev?: ModelsDevSource
 }
 
 /** An expected configuration failure that stored-catalog reads may retain for repair. */
@@ -926,14 +931,14 @@ interface ModelReasoning {
  * @param provider - provider route key, for diagnostics.
  * @param entry - the configured model entry.
  * @param base - the installed catalog entry of the same id, when one exists.
- * @param borrowed - another catalog's model of the same name, consulted only without `base`.
+ * @param borrowed - thinking levels of a reasoning model of the same name in another catalog, consulted only without `base`.
  * @returns the reasoning fields the materialized model carries.
  */
 function resolveModelReasoning(
   provider: string,
   entry: PiAiModelProfile,
   base: Model<Api> | undefined,
-  borrowed?: Model<Api>,
+  borrowed?: Pick<Model<Api>, 'thinkingLevelMap'>,
 ): ModelReasoning {
   const efforts = entry.reasoningEfforts
   if (efforts === undefined) {
@@ -1065,13 +1070,17 @@ export interface RouteCatalog {
    * picked, so only an explicit configuration lands here.
    */
   configuredMaxTokens: ReadonlyMap<string, number>
+  /** Ids of the materialized models that models.dev lists and the installed catalog does not. */
+  syncedModels: ReadonlySet<string>
 }
 
 /**
  * Materialize one route's catalog by merging the installed catalog defaults
  * under the configured entries. A route with no configured `models` serves the
  * installed catalog unchanged, which is what keeps an existing
- * `providers: { deepseek: { apiKeyEnv: … } }` profile working untouched.
+ * `providers: { deepseek: { apiKeyEnv: … } }` profile working untouched. With `modelsDev`, such a route also serves
+ * the models its provider released after the installed catalog, and a model neither configuration nor the installed
+ * catalog describes takes its limits, modalities, and thinking levels from models.dev.
  * @param request - the route-level catalog facts.
  * @param validation - strict writes reject every error; deferred reads retain model diagnostics.
  * @returns the materialized models and the explicitly configured request caps.
@@ -1081,7 +1090,11 @@ export function resolveRouteModels(
   validation: 'strict' | 'deferred' = 'strict',
 ): RouteCatalog {
   const { provider } = request
-  const defaults = catalogModels(provider)
+  const installed = catalogModels(provider)
+  const synced = syncedModels(provider, installed, request.modelsDev)
+  // Every model the route can describe; installed entries are the ones pi-ai ships, unchanged.
+  const defaults = new Map([...installed, ...synced.known])
+  const served = [...installed.keys(), ...synced.added]
   const providerBaseUrl = catalogProvider(provider)?.baseUrl
   // An absent `models` key and an empty one are the same request: the config
   // schema materializes `[]` for the absent case, and an empty catalog could
@@ -1101,7 +1114,7 @@ export function resolveRouteModels(
       invalid(provider, `sets modelOverrides for "${id}" beside a models list; models already replaces the served`
         + ' catalog, so declare the fields on its entries')
     }
-    if (!defaults.has(id)) {
+    if (!served.includes(id)) {
       const message = `modelOverrides names "${id}", which the installed catalog does not describe`
       if (validation === 'strict') invalid(provider, message)
       modelErrors.set(id, `llm-pi-ai: provider "${provider}" ${message}`)
@@ -1118,7 +1131,7 @@ export function resolveRouteModels(
   // the same path with the same diagnostics and request-default semantics.
   const entries: readonly PiAiModelProfile[] = configured.length > 0
     ? configured
-    : [...defaults.values()].map(model => ({ id: model.id, ...overrides[model.id] }))
+    : served.map(id => ({ id, ...overrides[id] }))
   if (entries.length === 0) {
     invalid(provider, 'resolves no models; the installed catalog does not describe this route, so its models'
       + ' must be listed in configuration')
@@ -1156,19 +1169,22 @@ export function resolveRouteModels(
     // Capacities fall back to the route's own defaults, so a model listing that
     // discloses nothing but ids still yields a serviceable route. The fallback
     // is a guess by construction, which is why it is a configurable route field
-    // rather than a constant buried here.
-    const contextWindow = entry.contextWindow ?? base?.contextWindow ?? request.defaultContextWindow
+    // rather than a constant buried here. It also bounds what models.dev states:
+    // a deployment lowers it because its gateway serves less than the maker does.
+    const listed = base === undefined ? modelsDevParameters(provider, entry.id, request.modelsDev) : undefined
+    const contextWindow = entry.contextWindow ?? base?.contextWindow
+      ?? Math.min(listed?.contextWindow ?? Infinity, request.defaultContextWindow)
     if (!Number.isInteger(contextWindow) || contextWindow <= 0) {
       invalid(provider, `model "${entry.id}" contextWindow must be a positive integer`)
     }
-    const maxTokens = entry.maxTokens ?? base?.maxTokens ?? request.defaultMaxTokens
+    const maxTokens = entry.maxTokens ?? base?.maxTokens ?? Math.min(listed?.maxTokens ?? Infinity, request.defaultMaxTokens)
     if (!Number.isInteger(maxTokens) || maxTokens <= 0) {
       invalid(provider, `model "${entry.id}" maxTokens must be a positive integer`)
     }
     // Only the capability is borrowed: compat, cost and capacities describe the
     // source catalog's own endpoint, not this route's.
     const borrowed = base === undefined && entry.reasoningEfforts === undefined
-      ? catalogReasoningFor(entry.id, api)?.model
+      ? catalogReasoningFor(entry.id, api)?.model ?? reasoningOf(listed)
       : undefined
     // Only a value the profile named is a deployment choice; the catalog's is
     // the model's capability and stays out of request defaults.
@@ -1185,7 +1201,8 @@ export function resolveRouteModels(
       api,
       provider,
       baseUrl,
-      input: declaredInput(entry.input) ?? base?.input ?? [...request.defaultInput],
+      input: declaredInput(entry.input) ?? base?.input
+        ?? [...new Set([...request.defaultInput, ...listed === undefined ? [] : modalitiesOf(listed)])],
       cost: base?.cost ?? NO_COST,
       contextWindow,
       maxTokens,
@@ -1217,5 +1234,10 @@ export function resolveRouteModels(
     invalid(provider, `sets compat "${field}", but no model on the route speaks a protocol that takes it;`
       + ` it exists on ${takers.join(', ')}`)
   }
-  return { models: serviceableModels, configuredMaxTokens, modelErrors }
+  return {
+    models: serviceableModels,
+    configuredMaxTokens,
+    modelErrors,
+    syncedModels: new Set(serviceableModels.flatMap(({ id }) => synced.known.has(id) ? [id] : [])),
+  }
 }

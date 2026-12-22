@@ -185,7 +185,7 @@ export type {
 } from '@deepseek-ai/dsh-settings/types'
 // Provider registry and discovery vocabulary for the llm namespace.
 export type {
-  LlmConfigurableProvider, LlmDiscoveredModel,
+  LlmAccountStatus, LlmConfigurableProvider, LlmConnectionTestResult, LlmDiscoveredModel, LlmEndpointDraft,
   LlmModelDiscoveryRequest, LlmNativeAuth, LlmPromptCacheGroup, LlmProviderInfo,
 } from '@deepseek-ai/dsh-llm/types'
 // Reference-discovery result vocabulary for the fileReferences and

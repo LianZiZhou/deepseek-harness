@@ -67,6 +67,7 @@ describe('ModelCatalog service', () => {
     expect(catalog.status()).toMatchObject({ source: 'bundled', retrievedAt: BUNDLED_DOCUMENT.retrievedAt, networkEnabled: true, refreshing: false })
     expect(catalog.status()).not.toHaveProperty('nextRefreshAt')
     expect(catalog.lookup({ provider: 'anthropic', model: 'claude-sonnet-5-5' })?.entry.name).toBe('Claude Sonnet 5.5')
+    expect(catalog.listings('anthropic')).toEqual([])
     expect(fetch).not.toHaveBeenCalled()
   })
 
@@ -80,7 +81,7 @@ describe('ModelCatalog service', () => {
     expect(first.updates).toHaveLength(1)
     expect(first.catalog.lookup({ provider: 'venice', model: 'grok-4-20' })).toMatchObject({ matchedBy: 'provider-model' })
     const stored = JSON.parse(await readFile(first.catalog.file, 'utf8')) as { etag: string; source: string }
-    expect(stored).toMatchObject({ format: 1, etag: 'W/"v1"', source: URL_DEFAULT })
+    expect(stored).toMatchObject({ format: 2, etag: 'W/"v1"', source: URL_DEFAULT })
     expect(first.catalog.file).toBe(join(dshHome, 'cache', 'model-catalog-models-dev', 'index.json'))
     await first.ctx.fiber.dispose()
 
@@ -95,6 +96,59 @@ describe('ModelCatalog service', () => {
     expect(second.updates).toHaveLength(0)
     const restored = JSON.parse(await readFile(second.catalog.file, 'utf8')) as { checkedAt: string }
     expect(restored.checkedAt).toBe(revalidated.status.checkedAt)
+  })
+
+  it('stores only the listings a plugin keeps, downloading one that is not stored yet', async () => {
+    const dshHome = await home()
+    const fetch = stubFetch(ok, () => new Response(null, { status: 304 }), ok)
+    const first = await start(config(dshHome))
+    first.catalog.keepListings(['anthropic', 'unknown'])
+    await vi.waitFor(() => { expect(first.updates).toHaveLength(1) })
+    expect(first.catalog.listings('anthropic').map(listing => listing.id)).toEqual(['claude-sonnet-5-5', 'claude-haiku-5-5'])
+    expect(first.catalog.listings('unknown')).toEqual([])
+    expect(first.catalog.listings('venice')).toEqual([])
+    // Both kept listings are stored, so the next refresh asks conditionally.
+    await expect(first.catalog.refresh()).resolves.toMatchObject({ outcome: 'not-modified' })
+    expect(new Headers(fetch.mock.calls[1]![1].headers).get('if-none-match')).toBe('W/"v1"')
+
+    const withdraw = first.catalog.keepListings(['venice'])
+    await vi.waitFor(() => { expect(first.updates).toHaveLength(2) })
+    expect(new Headers(fetch.mock.calls[2]![1].headers).get('if-none-match')).toBeNull()
+    expect(first.catalog.listings('venice').map(listing => listing.id)).toEqual(['grok-4-20'])
+    withdraw()
+    await first.ctx.fiber.dispose()
+    expect(Object.keys((JSON.parse(await readFile(first.catalog.file, 'utf8')) as { listings: object }).listings)).toEqual(['anthropic', 'unknown', 'venice'])
+
+    const second = await start(config(dshHome))
+    second.catalog.keepListings(['anthropic'])
+    expect(second.catalog.listings('anthropic')).toHaveLength(2)
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('downloads a listing requested while a conditional refresh runs', async () => {
+    const dshHome = await home()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const fetch = stubFetch(ok, async () => {
+      await gate
+      return new Response(null, { status: 304 })
+    }, ok)
+    const { catalog } = await start(config(dshHome))
+    await catalog.refresh()
+    const refreshing = catalog.refresh()
+    catalog.keepListings(['venice'])
+    release()
+    await expect(refreshing).resolves.toMatchObject({ outcome: 'updated' })
+    expect(catalog.listings('venice')).toHaveLength(1)
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('serves no listing while network refresh is off', async () => {
+    const fetch = stubFetch()
+    const { catalog } = await start(config(await home(), { enabled: false }))
+    catalog.keepListings(['anthropic'])
+    expect(catalog.listings('anthropic')).toEqual([])
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('joins a refresh already in progress', async () => {
@@ -150,7 +204,7 @@ describe('ModelCatalog service', () => {
     const other = await start(config(dshHome, { url: 'https://mirror.example/api.json' }))
     expect(other.catalog.status().source).toBe('bundled')
     await mkdir(dirname(other.catalog.file), { recursive: true })
-    await writeFile(other.catalog.file, '{"format":2}')
+    await writeFile(other.catalog.file, '{"format":1}')
     const invalid = await start(config(dshHome))
     expect(invalid.catalog.status().source).toBe('bundled')
   })

@@ -13,11 +13,11 @@ import { dshCachePath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { ModelCatalogIndex, MODELS_DEV_DOCUMENT, trimApiDocument, type ModelsDevDocument } from './catalog.ts'
-import { downloadDocument } from './download.ts'
+import { downloadDocument, type DownloadResult } from './download.ts'
 import { ModelCatalogError } from './error.ts'
 import { BUNDLED_DOCUMENT } from './snapshot.generated.ts'
 import type {
-  ModelCatalogFailure, ModelCatalogHierarchy, ModelCatalogMatch, ModelCatalogRefreshResult, ModelCatalogRoute,
+  ModelCatalogFailure, ModelCatalogHierarchy, ModelCatalogListing, ModelCatalogMatch, ModelCatalogRefreshResult, ModelCatalogRoute,
   ModelCatalogSource, ModelCatalogStatus,
 } from './types.ts'
 
@@ -89,6 +89,8 @@ export default class ModelCatalog extends TypertRemoteService {
   private nextRefreshAt: number | undefined
   private lastAttemptAt = 0
   private lastFailure: ModelCatalogFailure | undefined
+  /** Providers whose listings each registration keeps. */
+  private readonly kept = new Map<symbol, readonly string[]>()
 
   /**
    * @param ctx - Host context.
@@ -156,7 +158,33 @@ export default class ModelCatalog extends TypertRemoteService {
   }
 
   /**
-   * Download the document now, conditionally on the stored entity tag. A call
+   * Keep the listings of some models.dev providers in the stored copy while the calling plugin runs. A provider whose
+   * listing is not stored yet starts a download; without network refresh it stays empty.
+   * @param providers - models.dev provider ids, such as `anthropic`.
+   * @returns the function that withdraws the request; the next download then drops listings nobody keeps.
+   */
+  keepListings(providers: readonly string[]): () => void {
+    const key = Symbol('listings')
+    const dispose = this.ctx.effect(() => {
+      this.kept.set(key, providers)
+      if (this.config.enabled && this.lacksListing()) this.refreshInBackground('download of provider listings')
+      return () => { this.kept.delete(key) }
+    }, 'modelCatalog.keepListings()')
+    return () => { void dispose() }
+  }
+
+  /**
+   * The models of one models.dev provider that an agent can use: each takes tools, answers in text, has both limits,
+   * and is not deprecated.
+   * @param provider - models.dev provider id, such as `anthropic`.
+   * @returns the provider's listings; empty for an unknown provider, one no plugin keeps, and before its first download.
+   */
+  listings(provider: string): readonly ModelCatalogListing[] {
+    return this.index.listings(provider)
+  }
+
+  /**
+   * Download the document now, conditionally on the stored entity tag unless a kept listing is not stored. A call
    * while a refresh runs joins it. Any failure leaves the served content unchanged.
    * @returns whether the content was replaced or confirmed, and the status after it.
    * @throws {RemoteError} `model-catalog/refresh-disabled`, `model-catalog/fetch-failed`, or `model-catalog/invalid-document`.
@@ -181,23 +209,37 @@ export default class ModelCatalog extends TypertRemoteService {
     const pending = this.download().finally(() => {
       this.pending = undefined
       this.schedule()
+      // A listing requested while the finished download was being stored joined it and is still missing.
+      if (this.lastFailure === undefined && this.lacksListing() && !this.isDisposed()) this.refreshInBackground('download of provider listings')
     })
     this.pending = pending
     return pending
+  }
+
+  /** Whether a provider that a plugin keeps has no listing in the served copy. */
+  private lacksListing(): boolean {
+    return [...this.kept.values()].flat().some(provider => this.document.listings[provider] === undefined)
+  }
+
+  private requestDocument(): Promise<DownloadResult> {
+    const conditional = this.source === 'downloaded' && this.document.etag !== undefined && !this.lacksListing()
+    return downloadDocument({
+      url: this.config.url,
+      ...conditional ? { etag: this.document.etag } : {},
+      timeoutMs: this.config.fetchTimeoutMs,
+      maxBytes: this.config.maxBytes,
+      signal: this.lifetime.signal,
+      fetch: (input, init) => fetch(input, init),
+    })
   }
 
   private async download(): Promise<ModelCatalogRefreshResult> {
     this.lastAttemptAt = Date.now()
     const { url } = this.config
     try {
-      const result = await downloadDocument({
-        url,
-        ...this.source === 'downloaded' && this.document.etag !== undefined ? { etag: this.document.etag } : {},
-        timeoutMs: this.config.fetchTimeoutMs,
-        maxBytes: this.config.maxBytes,
-        signal: this.lifetime.signal,
-        fetch: (input, init) => fetch(input, init),
-      })
+      let result = await this.requestDocument()
+      // A listing requested while the conditional request ran is not in the confirmed copy.
+      if (result.status === 'not-modified' && this.lacksListing()) result = await this.requestDocument()
       const now = new Date().toISOString()
       if (result.status === 'not-modified') {
         this.document = { ...this.document, checkedAt: now }
@@ -205,13 +247,13 @@ export default class ModelCatalog extends TypertRemoteService {
         await this.store(this.document)
         return { outcome: 'not-modified', status: this.status() }
       }
-      const trimmed = trimApiDocument(result.body, { providerOnlyModels: true })
+      const trimmed = trimApiDocument(result.body, { complete: true, listings: new Set([...this.kept.values()].flat()) })
       if (Object.keys(trimmed.models).length === 0) throw ModelCatalogError.invalidDocument('$', 'no model has a canonical_model_id')
       if (trimmed.skipped > 0) this.ctx.logger.warn(`model-catalog: ${String(trimmed.skipped)} malformed models.dev model entries were left out`)
       const document: ModelsDevDocument = {
-        format: 1, source: url, retrievedAt: now, checkedAt: now,
+        format: 2, source: url, retrievedAt: now, checkedAt: now,
         ...result.etag === undefined ? {} : { etag: result.etag },
-        models: trimmed.models, providers: trimmed.providers,
+        models: trimmed.models, providers: trimmed.providers, parameters: trimmed.parameters, listings: trimmed.listings,
       }
       this.lastFailure = undefined
       this.adopt(document)
@@ -264,7 +306,7 @@ export default class ModelCatalog extends TypertRemoteService {
     }
     const parsed = MODELS_DEV_DOCUMENT.safeParse(json)
     if (!parsed.success) {
-      this.ctx.logger.warn(`model-catalog: ignoring ${this.file}, which is not a format-1 catalog: ${parsed.error.issues[0]?.message ?? 'invalid'}`)
+      this.ctx.logger.warn(`model-catalog: ignoring ${this.file}, which is not a format-2 catalog: ${parsed.error.issues[0]?.message ?? 'invalid'}`)
       return undefined
     }
     const { etag, ...document } = parsed.data
@@ -295,15 +337,17 @@ export default class ModelCatalog extends TypertRemoteService {
       this.adopt(stored)
       if (replaced) this.ctx.emit('model-catalog/updated', this.status())
     }
-    if (Date.parse(this.document.checkedAt) + this.config.refreshIntervalMs > Date.now()) {
+    if (Date.parse(this.document.checkedAt) + this.config.refreshIntervalMs > Date.now() && !this.lacksListing()) {
       this.schedule()
       return
     }
-    try {
-      await this.refreshShared()
-    } catch (error) {
+    this.refreshInBackground('scheduled refresh')
+  }
+
+  private refreshInBackground(purpose: string): void {
+    this.refreshShared().catch((error: unknown) => {
       if (this.isDisposed()) return
-      this.ctx.logger.warn(`model-catalog: scheduled refresh failed: ${error instanceof Error ? error.message : String(error)}`)
-    }
+      this.ctx.logger.warn(`model-catalog: ${purpose} failed: ${error instanceof Error ? error.message : String(error)}`)
+    })
   }
 }

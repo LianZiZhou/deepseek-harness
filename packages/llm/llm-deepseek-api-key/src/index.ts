@@ -1,12 +1,16 @@
 /** API-key authentication, credential-gated discovery, and the official model listing for the official DeepSeek route. */
 import type { Context } from '@deepseek-ai/cordis'
-import { APP_IDENTITY, INVALID_CREDENTIAL_CODE, LlmError } from '@deepseek-ai/dsh-llm'
-import type { LlmModelBadge } from '@deepseek-ai/dsh-llm'
+import {
+  AccountTransports, APP_IDENTITY, attributionHeaders, INVALID_CREDENTIAL_CODE, LlmError, MAIN_ACCOUNT, probeEndpoint, ProviderAccountPool,
+} from '@deepseek-ai/dsh-llm'
+import type { LlmModelBadge, ResolvedProviderAccount } from '@deepseek-ai/dsh-llm'
+import { credentialRef, normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { DeepSeekAuthError } from '@deepseek-ai/dsh-deepseek-auth'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import {
-  catalogModelInfo, createModelListingCache, refuseListedModel, registerDeepSeekProvider, resolveListedCatalog,
+  catalogModelInfo, createModelListingCache, DEFAULT_MODELS_TIMEOUT_MS, modelListingURL, refuseListedModel, registerDeepSeekProvider, requestModelListing,
+  resolveListedCatalog,
 } from '@deepseek-ai/dsh-llm-deepseek'
 import type { CatalogRefusal, DeepSeekCatalogModel, DeepSeekRequestAuth, ListingView, ModelListing } from '@deepseek-ai/dsh-llm-deepseek'
 import { Config, plainOptions, resolveAdapterOptions } from './config.ts'
@@ -60,6 +64,38 @@ export function apply(ctx: Context, config: Config): void {
       throw error
     }
   }
+  const transports = new AccountTransports(async (reference) => {
+    const credentials = ctx.get('credentials')
+    return credentials === undefined
+      ? launchEnvironmentOf(ctx).get(reference)?.value
+      : (await credentials.resolve(credentialRef(reference)))?.value
+  })
+  ctx.effect(() => () => transports.close(), 'llm-deepseek-api-key: account proxies')
+  const pool = new ProviderAccountPool((provider) => { ctx.emit('llm/accounts-updated', provider) })
+  ctx.on('credentials/reference-updated', (reference) => {
+    for (const { id, apiKeyEnv, proxy } of options().accounts.accounts) {
+      if (apiKeyEnv === reference || proxy?.passwordEnv === reference) pool.wake(PROVIDER, id)
+    }
+  })
+  /** The connection of one account: the same endpoint with the account's key and proxy. */
+  const connectAccount = async <C extends ResolvedDeepSeekOptions>(connection: C, account: ResolvedProviderAccount): Promise<C> => {
+    const transport = await transports.open(account)
+    return {
+      ...connection,
+      apiKeyEnv: account.apiKeyEnv === undefined ? connection.apiKeyEnv : credentialRef(account.apiKeyEnv),
+      ...transport === undefined ? {} : { fetch: transport.fetch },
+    }
+  }
+  /** Authentication and connection for `endpoint` of the first enabled account whose key is stored. */
+  const firstAuthenticated = async (connection: ResolvedDeepSeekOptions, endpoint: string) => {
+    for (const account of connection.accounts.accounts) {
+      if (account.disabled) continue
+      const candidate = await connectAccount(connection, account)
+      const auth = await resolveAuth(candidate, endpoint)
+      if (auth !== undefined) return { auth, connection: candidate }
+    }
+    return undefined
+  }
   const missingCredential = (connection: ResolvedDeepSeekOptions) => new LlmError(
     `llm-deepseek: no API key for provider route "${PROVIDER}"; store ${connection.apiKeyEnv} through the credentials`
     + ` service (the web Models page writes it), or export ${connection.apiKeyEnv} in the launching environment`,
@@ -67,7 +103,9 @@ export function apply(ctx: Context, config: Config): void {
   )
   const listings = createModelListingCache(ctx, name, PROVIDER, {
     settings: () => options().listing,
-    credential: async url => (await resolveAuth(options(), url))?.headers,
+    credential: async url => (await firstAuthenticated(options(), url))?.auth.headers,
+    load: async (url, headers, signal) =>
+      requestModelListing(url, headers, signal, (await firstAuthenticated(options(), url))?.connection.fetch),
   })
   let reportedListing: ModelListing | undefined
   /** Resolve the catalog, reporting each listing's hidden entries and dropped badges once. */
@@ -109,12 +147,13 @@ export function apply(ctx: Context, config: Config): void {
       return connectionOf(connection, view)
     },
     resolveAuth,
+    accounts: { of: connection => connection.accounts, connect: connectAccount, pool },
     missingCredential,
     admit: (connection, model) => { refuseListedModel(model, connection.refusals.get(model)) },
     discoverModels: async (provider) => {
       const connection = options()
       if (connection.listing === undefined) {
-        if (await resolveAuth(connection, connection.baseURL) === undefined) return []
+        if (await firstAuthenticated(connection, connection.baseURL) === undefined) return []
         return connection.models.map(model => catalogModelInfo(provider, model))
       }
       const view = await listings.view(connection.listing)
@@ -122,6 +161,25 @@ export function apply(ctx: Context, config: Config): void {
       const { offered, badges } = connectionOf(connection, view)
       return offered.map(model => catalogModelInfo(provider, model, badges.get(model.id)))
     },
+  })
+  ctx.llm.registerConnectionTest(settingsNs, async (request, signal) => {
+    const connection = { ...options(), ...request.baseURL === undefined || request.baseURL === '' ? {} : { baseURL: request.baseURL } }
+    const account = connection.accounts.accounts.find(({ id }) => id === (request.account ?? MAIN_ACCOUNT))
+    const url = modelListingURL(connection.baseURL)
+    const typed = request.apiKey === undefined ? undefined : normalizeApiKey(request.apiKey)
+    if (typed?.ok === false) throw new LlmError('the API key is blank or contains characters no HTTP header can carry', INVALID_CREDENTIAL_CODE)
+    const stored = typed !== undefined || account === undefined
+      ? undefined
+      : await resolveAuth({ ...connection, apiKeyEnv: credentialRef(account.apiKeyEnv ?? connection.apiKeyEnv) }, url)
+    const credential = typed === undefined ? stored?.headers : { 'x-api-key': typed.value }
+    return probeEndpoint({
+      url,
+      headers: { ...attributionHeaders(), accept: 'application/json', ...credential },
+      authenticated: credential !== undefined,
+      fetch: await transports.fetchForDraft(request, account?.proxy),
+      timeoutMs: plainOptions(config).modelsTimeoutMs ?? DEFAULT_MODELS_TIMEOUT_MS,
+      ...signal === undefined ? {} : { signal },
+    })
   })
   // Starting or stopping to follow the listing discards it, so restoring the built-in
   // catalog after a customization reloads the listing on the next access.

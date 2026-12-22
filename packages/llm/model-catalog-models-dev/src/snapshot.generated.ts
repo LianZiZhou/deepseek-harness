@@ -4,7 +4,7 @@ import type { ModelsDevDocument } from './catalog.ts'
 
 /** The catalog served until the first download completes, and whenever no newer stored copy is readable. */
 export const BUNDLED_DOCUMENT: ModelsDevDocument = {
-  format: 1,
+  format: 2,
   source: 'https://models.dev/api.json',
   retrievedAt: '2026-12-20T10:04:28.091Z',
   checkedAt: '2026-12-20T10:04:28.091Z',
@@ -3233,4 +3233,6 @@ export const BUNDLED_DOCUMENT: ModelsDevDocument = {
       'llama-3.1-8b-instruct-fast': 'meta/llama-3.1-8b-instruct',
     },
   },
+  parameters: {},
+  listings: {},
 }
