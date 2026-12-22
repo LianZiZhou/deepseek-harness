@@ -9,7 +9,7 @@
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {
-  CredentialInfo, LlmConfigurableProvider, LlmNativeAuth, LlmProviderInfo, SettingsNamespaceView,
+  CredentialInfo, LlmConfigurableProvider, LlmNativeAuth, LlmPromptCacheGroup, LlmProviderInfo, SettingsNamespaceView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -64,6 +64,12 @@ export interface ProviderDirectoryEntry {
   readonly defaultBaseURL?: string
   readonly baseURLEnv?: readonly string[]
   readonly nativeAuth?: LlmNativeAuth
+  /** The vendor's name for a shipped route, whose {@link displayName} is its route key until a profile names it. */
+  readonly catalogName?: string
+  /** Prompt-cache lifetimes of the route's models, grouped by what they accept. */
+  readonly promptCache?: readonly LlmPromptCacheGroup[]
+  /** Names of the profile's compatibility switches that the route's models read. */
+  readonly compatSwitches?: readonly string[]
   readonly error?: string
 }
 
@@ -89,6 +95,9 @@ export function joinProviderDirectory(
     ...entry.defaultBaseURL === undefined ? {} : { defaultBaseURL: entry.defaultBaseURL },
     ...entry.baseURLEnv === undefined ? {} : { baseURLEnv: entry.baseURLEnv },
     ...entry.nativeAuth === undefined ? {} : { nativeAuth: entry.nativeAuth },
+    ...entry.catalogName === undefined ? {} : { catalogName: entry.catalogName },
+    ...entry.promptCache === undefined ? {} : { promptCache: entry.promptCache },
+    ...entry.compatSwitches === undefined ? {} : { compatSwitches: entry.compatSwitches },
     ...entry.error === undefined ? {} : { error: entry.error },
   }))
   for (const provider of registered) {

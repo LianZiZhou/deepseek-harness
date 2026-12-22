@@ -38,6 +38,14 @@ Under **Models**, choose **Fetch available models** to ask the endpoint which mo
 
 Discovery reads the listing formats common gateways publish, but not every endpoint answers in one of them, so treat it as a convenience rather than a guarantee: when it fails or lists nothing, add the model ids by hand and they work just the same. A built-in provider is always answered from the installed catalog, even when its base URL points at a gateway, so fetch through a custom provider to see what the gateway really serves.
 
+## Set the prompt-cache lifetime and request options
+
+Open **Providers** in the sidebar and select a provider. Its page holds the same settings as its card in **Settings → Models**, and a bar at the bottom saves or discards what you changed.
+
+**Prompt cache** offers the lifetimes the provider documents, with its default marked: 5 minutes and 1 hour for Claude, 30 minutes and 12 hours for GPT-5.6 and later. **Off** turns the cache off for models that allow it. **Custom** sends the lifetime you type exactly as written, for a gateway with lifetimes of its own; the official APIs reject a lifetime they do not list. The rows below the choice show what each group of the provider's models gets and what writing its cache costs. A provider that manages its cache alone, such as Google, has no choice to make.
+
+**Request options** holds the other settings of the adapter: default reasoning level and token budgets, transport, timeouts and headers, defaults for undescribed models, image limits, the retry policy, and compatibility switches. An empty field shows the default it keeps, and a folded group shows how many of its fields you set.
+
 ## Select a model
 
 Configured providers appear in the model picker. Selecting a model also makes it the default for new sessions. A session that has already sent a request retains the model recorded in its own log.

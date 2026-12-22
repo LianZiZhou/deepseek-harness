@@ -217,6 +217,10 @@ pnpm applies local patches to the following packages at install time, so shipped
 
 The [capability library](packages/workspace/capability-library/README.md) carries code and catalog data ported from [magpie](https://github.com/yetone/magpie), Copyright (c) 2026 yetone, under the MIT license: the Skill file rules, the MCP package launch rules, and the lists of featured and popular MCP servers. The package ships the [license text](packages/workspace/capability-library/data/magpie.LICENSE).
 
+## lobe-icons
+
+The Providers page of [dsh-client-ui-settings-models](packages/client/ui-settings-models/README.md) embeds provider logos from [lobe-icons](https://github.com/lobehub/lobe-icons), Copyright (c) 2023 LobeHub, under the MIT license. The package ships the [license text](packages/client/ui-settings-models/licenses/lobe-icons.LICENSE). The logos are trademarks of their owners and only identify the provider.
+
 ## Chrome DevTools frontend
 
 The optional experimental Inspector distributes a locally compiled copy of [chrome-devtools-frontend 1.0.1638082](https://www.npmjs.com/package/chrome-devtools-frontend/v/1.0.1638082), from upstream revision [0e1186138ed519d9659c1874bf6375eca4483c72](https://chromium.googlesource.com/devtools/devtools-frontend/+/0e1186138ed519d9659c1874bf6375eca4483c72). The build includes the Chromium [BSD-3-Clause license](packages/experimental/inspector/assets/devtools/LICENSE) and the third-party license and notice files supplied by the npm source. The Chromium root license does not replace those dependencies' licenses.

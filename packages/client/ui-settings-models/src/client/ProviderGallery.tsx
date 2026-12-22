@@ -1,0 +1,109 @@
+/** The add page: every shipped provider as a card, grouped by kind and searchable, and the custom endpoint. */
+
+import { useState } from 'react'
+import type { ReactNode } from 'react'
+import { IconCheckOutlineRegular, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ModelsKey } from './locales.ts'
+import { PROVIDER_CATEGORIES, providerCategory, providerMatches } from './provider-groups.ts'
+import type { ProviderCategory } from './provider-groups.ts'
+import { providerName, ProviderMark } from './ProviderMark.tsx'
+import type { ProviderRow } from './store.ts'
+import styles from './ModelsSection.module.css'
+import css from './ProvidersPanel.module.css'
+
+const CATEGORY_LABELS = {
+  vendor: 'providerCategoryVendor', subscription: 'providerCategorySubscription', platform: 'providerCategoryPlatform',
+} as const satisfies Record<ProviderCategory, ModelsKey>
+
+/** Props of {@link ProviderGallery}. */
+export interface ProviderGalleryProps {
+  /** Every directory row whose settings this page can write. */
+  rows: readonly ProviderRow[]
+  /** Whether a provider can be declared by its endpoint. */
+  custom: boolean
+  /** Section copy. */
+  t: (key: ModelsKey) => string
+  /** Open one provider's page. */
+  onOpen: (provider: string) => void
+  /** Open the custom endpoint form. */
+  onCustom: () => void
+}
+
+/** The line under a provider's name: its host, or its route key when it has no fixed endpoint. */
+function endpointOf(row: ProviderRow): string {
+  const address = row.entry.defaultBaseURL
+  return address === undefined || !URL.canParse(address) ? row.entry.provider : new URL(address).host
+}
+
+/**
+ * Render the gallery.
+ * @param props - the rows and the navigation callbacks.
+ * @returns the add view.
+ */
+export function ProviderGallery({ rows, custom, t, onOpen, onCustom }: ProviderGalleryProps): ReactNode {
+  const [query, setQuery] = useState('')
+  const shipped = rows.filter(row => row.entry.declared !== true && row.entry.provider !== 'deepseek-account')
+  const shown = shipped.filter(row => providerMatches(row, query))
+    .toSorted((left, right) => providerName(left.entry).localeCompare(providerName(right.entry)))
+  return (
+    <>
+      <header className={css.head}>
+        <h1 className={css.title}>{t('providerAddTitle')}</h1>
+        <input
+          className={`${styles['input']} ${css.search}`}
+          type="search"
+          value={query}
+          placeholder={t('providerSearch')}
+          aria-label={t('providerSearch')}
+          onChange={(event) => { setQuery(event.target.value) }}
+        />
+      </header>
+      {custom
+        ? (
+          <section className={css.category} aria-label={t('customTag')}>
+            <h2 className={css.categoryTitle}>{t('customTag')}</h2>
+            <button type="button" className={`${css.card} ${css.customCard}`} onClick={onCustom}>
+              <span className={css.customIcon} aria-hidden="true"><IconPlusOutlineRegular size={16} /></span>
+              <span className={css.identity}>
+                <span className={css.name}>{t('providerCustom')}</span>
+                <span className={css.cardMeta}>{t('providerCustomHint')}</span>
+              </span>
+            </button>
+          </section>
+        )
+        : null}
+      {PROVIDER_CATEGORIES.map((category) => {
+        const members = shown.filter(row => providerCategory(row.entry.provider) === category)
+        return members.length === 0
+          ? null
+          : (
+            <section key={category} className={css.category} aria-label={t(CATEGORY_LABELS[category])}>
+              <h2 className={css.categoryTitle}>{t(CATEGORY_LABELS[category])}</h2>
+              <ul className={css.cards}>
+                {members.map(row => (
+                  <li key={row.entry.provider}>
+                    <button
+                      type="button"
+                      className={css.card}
+                      data-added={row.configured || undefined}
+                      onClick={() => { onOpen(row.entry.provider) }}
+                    >
+                      <ProviderMark entry={row.entry} />
+                      <span className={css.identity}>
+                        <span className={css.name}>{providerName(row.entry)}</span>
+                        <span className={css.cardMeta}>{endpointOf(row)}</span>
+                      </span>
+                      {row.configured
+                        ? <span className={css.added} role="img" aria-label={t('providerAlreadyAdded')} title={t('providerAlreadyAdded')}><IconCheckOutlineRegular size={14} /></span>
+                        : null}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+      })}
+      {shown.length === 0 ? <p className={css.noMatch}>{t('providerNoMatch')}</p> : null}
+    </>
+  )
+}

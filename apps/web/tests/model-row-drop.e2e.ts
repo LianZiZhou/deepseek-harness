@@ -14,8 +14,8 @@ it('drops a model directly into the middle of an inactive row gap', async () => 
   await openSettings(page, 'zh')
   const dialog = page.getByRole('dialog', { name: '设置' })
   await dialog.getByRole('button', { name: '模型', exact: true }).click()
-  await dialog.getByRole('button', { name: '添加模型提供商' }).click()
-  await dialog.getByLabel('提供商', { exact: true }).selectOption('minimax-cn')
+  await dialog.getByRole('button', { name: '添加模型供应商' }).click()
+  await dialog.getByLabel('供应商', { exact: true }).selectOption('minimax-cn')
   await dialog.getByRole('button', { name: '保存', exact: true }).click()
   await dialog.getByRole('button', { name: '编辑 minimax-cn' }).click()
   for (let position = 1; position <= 3; position++) {

@@ -1,7 +1,12 @@
 /** Copy dictionaries for the Models settings section. */
 
+import {
+  providersDe, providersEn, providersEs, providersFr, providersJa, providersPt, providersRu, providersZh,
+} from './provider-locales.ts'
+
 /** English strings (the key-set source of truth for this pair). */
 export const en = {
+  ...providersEn,
   nav: 'Models',
   deepSeekAccount: 'DeepSeek Account',
   title: 'Models',
@@ -196,10 +201,11 @@ export type ModelsKey = keyof typeof en
 
 /** Chinese strings (same keys as {@link en}). */
 export const zh: { [Key in keyof typeof en]: string } = {
+  ...providersZh,
   nav: '模型',
   deepSeekAccount: 'DeepSeek 账号',
   title: '模型',
-  intro: '填入各提供商的 API 密钥即可使用其模型。',
+  intro: '填入各供应商的 API 密钥即可使用其模型。',
   edit: '编辑',
   editProvider: '编辑 {provider}',
   remove: '删除',
@@ -209,15 +215,15 @@ export const zh: { [Key in keyof typeof en]: string } = {
   deleteDescriptionWithCredential: '删除 {provider} 会移除其配置和存储的 API 密钥。',
   deleteConfirm: '删除 {provider}',
   deleting: '正在删除 {provider}…',
-  add: '添加模型提供商',
+  add: '添加模型供应商',
   addMode: '添加方式',
-  addCatalog: '第三方模型提供商',
+  addCatalog: '第三方模型供应商',
   addCustom: '自定义模型 API',
-  addCatalogHint: '从内置目录中选择 OpenAI、Anthropic、Kimi 等提供商，填入其 API 密钥即可使用。',
+  addCatalogHint: '从内置目录中选择 OpenAI、Anthropic、Kimi 等供应商，填入其 API 密钥即可使用。',
   addCustomHint: '连接中转站、自部署服务或其他兼容 OpenAI / Anthropic / Gemini 协议的接口，需填写 API 地址、协议和模型。',
-  addCatalogExhausted: '目录中的提供商都已添加。',
+  addCatalogExhausted: '目录中的供应商都已添加。',
   addCustomUnavailable: '没有可用的 API 协议。',
-  provider: '提供商',
+  provider: '供应商',
   close: '关闭',
   cancel: '取消',
   apply: '保存',
@@ -227,7 +233,7 @@ export const zh: { [Key in keyof typeof en]: string } = {
   credentialMissing: '未配置 API 密钥',
   accountSignedIn: '已登录',
   readOnly: '当前部署的设置文档为只读。',
-  loadFailed: '加载提供商目录失败',
+  loadFailed: '加载供应商目录失败',
   conflict: '这张卡片打开期间，这些设置已被其他地方改动。请关闭后重新打开，在当前值上编辑。',
   modelsGuide: '模型配置指南',
   modelsGuideUrl: 'https://deepseek-harness.github.io/deepseek-harness/guide/providers',
@@ -295,9 +301,9 @@ export const zh: { [Key in keyof typeof en]: string } = {
   modelName: '显示名称',
   modelNamePlaceholder: '留空时使用模型 ID',
   contextWindow: '上下文窗口',
-  contextWindowPlaceholder: '使用提供商默认值',
+  contextWindowPlaceholder: '使用供应商默认值',
   maxTokens: '最大输出 token 数',
-  maxTokensPlaceholder: '使用提供商默认值',
+  maxTokensPlaceholder: '使用供应商默认值',
   modelAdvanced: '模型选项',
   modelInputTypes: '输入类型',
   modelInputText: '文本',
@@ -306,7 +312,7 @@ export const zh: { [Key in keyof typeof en]: string } = {
   modelReasoningLevel: '档位',
   modelReasoningValue: 'API 参数值',
   modelReasoningHelp: '推理等级说明',
-  modelReasoningHelpText: 'API 参数值会写入请求的推理强度字段（如 OpenAI 的 reasoning_effort），默认与档位名相同；如有不同，以模型提供商的 API 文档为准。只有模型支持关闭思考时才添加 Off。它的参数值可以留空：留空时发送 API 协议自带的关闭指令，协议没有则不发送；填写后，接受参数值的协议会原样发送。',
+  modelReasoningHelpText: 'API 参数值会写入请求的推理强度字段（如 OpenAI 的 reasoning_effort），默认与档位名相同；如有不同，以模型供应商的 API 文档为准。只有模型支持关闭思考时才添加 Off。它的参数值可以留空：留空时发送 API 协议自带的关闭指令，协议没有则不发送；填写后，接受参数值的协议会原样发送。',
   modelReasoningNeedsLevel: '至少添加一个 Off 以外的档位；不需要思考请选择“不推理”。',
   modelReasoningValueRequired: 'Off 以外的档位都需要填写 API 参数值，且参数值不能为空字符串。',
   modelReasoningLevelsOnly: '此 API 协议仅接受 minimal、low、medium、high 和 xhigh 档位，且每个档位的 API 参数值须与档位名称相同。请修改或删除其他档位。',
@@ -322,7 +328,7 @@ export const zh: { [Key in keyof typeof en]: string } = {
   removeModel: '删除模型',
   modelsEmpty: '模型选择器中将不显示任何模型；目录外 ID 仍可直接发送。',
   keyBlank: '请输入 API 密钥；留空则保持已存储的密钥。',
-  keyBlankNew: '请输入 API 密钥；若该提供商以其他方式鉴权，可以留空。',
+  keyBlankNew: '请输入 API 密钥；若该供应商以其他方式鉴权，可以留空。',
   keyIllegalCharacters: '该 API 密钥格式错误，请检查。',
   modelIdRequired: '模型 ID 不能为空。',
   modelIdDuplicate: '模型 ID 不能重复。',
@@ -333,11 +339,11 @@ export const zh: { [Key in keyof typeof en]: string } = {
   modelCapacityInvalid: '容量需为数字，可加 K 或 M 后缀。',
   modelDuplicate: '每个模型 ID 只能出现一次。',
   fetchModels: '获取可用模型',
-  fetching: '正在询问提供商\u2026',
+  fetching: '正在询问供应商\u2026',
   fetchNeedsBaseUrl: '请先填写 API 地址，再获取。',
-  fetchEmpty: '该提供商没有列出任何模型，请手动添加。',
+  fetchEmpty: '该供应商没有列出任何模型，请手动添加。',
   fetchTitle: '选择模型',
-  fetchDescription: '以下是模型提供商的可用模型，勾选的模型即为模型列表。',
+  fetchDescription: '以下是模型供应商的可用模型，勾选的模型即为模型列表。',
   fetchSearch: '搜索模型',
   fetchNoMatches: '没有匹配的模型。',
   fetchSelectAll: '全选',
@@ -346,9 +352,9 @@ export const zh: { [Key in keyof typeof en]: string } = {
   fetchKeepOne: '请至少保留一个勾选的模型。',
   customTag: '自定义',
   customRoute: 'Provider ID',
-  customRouteHint: '以小写字母开头的标识，在请求中唯一标识该提供商，并用于派生凭据名。',
+  customRouteHint: '以小写字母开头的标识，在请求中唯一标识该供应商，并用于派生凭据名。',
   customRouteInvalid: '需以小写字母开头，之后可用小写字母、数字和短横线。',
-  customRouteTaken: '已有提供商使用了这个 ID。',
+  customRouteTaken: '已有供应商使用了这个 ID。',
   customDisplayName: '显示名称',
   customApi: 'API 协议',
   customApiUnset: '未选择',
@@ -363,7 +369,7 @@ export const zh: { [Key in keyof typeof en]: string } = {
   customAnthropicBaseUrlPlaceholder: 'https://gateway.example',
   customGeminiBaseUrlPlaceholder: 'https://gateway.example/v1beta',
   settingsPathUnresolvable: '无法解析设置路径',
-  create: '创建提供商',
+  create: '创建供应商',
   creating: '创建中\u2026',
   welcomeTitle: '预览版说明',
   welcomeBody: 'DeepSeek Harness 目前的 0.2 版本仍处于预览阶段，还有许多地方需要持续改进和打磨，希望听取广大开发者和用户的反馈建议。现在，新的桌面端面向广泛用户，开发者相关的进阶功能可在配置中开启使用。预计 DeepSeek Harness 的产品功能以及插件 API 都会继续快速迭代、持续演化，并逐渐趋于稳定。\n\n我们期待与全球用户和开发者一起，在开源、可复用、可组合的基础设施之上，共同探索智能上限。欢迎大家用 DeepSeek Harness 将想法变成现实，与社区一起丰富插件生态。',
@@ -376,7 +382,7 @@ export const zh: { [Key in keyof typeof en]: string } = {
   onboardingSaving: '保存中…',
   keyRequired: '请输入 API 密钥后继续。',
   signInTitle: '登录',
-  signInIntro: '以下提供方通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。',
+  signInIntro: '以下供应商通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。',
   signInSubmit: '继续',
   signInCancel: '取消登录',
   signInOpenPage: '打开页面',
@@ -387,6 +393,7 @@ export const zh: { [Key in keyof typeof en]: string } = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  ...providersJa,
   'nav': 'モデル',
   'deepSeekAccount': 'DeepSeekアカウント',
   'title': 'モデル',
@@ -578,6 +585,7 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  ...providersEs,
   nav: 'Modelos',
   deepSeekAccount: 'Cuenta DeepSeek',
   title: 'Modelos',
@@ -769,6 +777,7 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  ...providersFr,
   nav: 'Modèles',
   deepSeekAccount: 'Compte DeepSeek',
   title: 'Modèles',
@@ -960,6 +969,7 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  ...providersDe,
   nav: 'Modelle',
   deepSeekAccount: 'DeepSeek-Konto',
   title: 'Modelle',
@@ -1151,6 +1161,7 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  ...providersRu,
   nav: 'Модели',
   deepSeekAccount: 'DeepSeek Аккаунт',
   title: 'Модели',
@@ -1342,6 +1353,7 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  ...providersPt,
   nav: 'Modelos',
   deepSeekAccount: 'DeepSeek Conta',
   title: 'Modelos',

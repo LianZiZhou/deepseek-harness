@@ -11,6 +11,19 @@
   margin-top: 20px;
 }
 
+/* On a provider's own page the row is one line of the connection card, which draws the surface. */
+.page {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page > li {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
 /* Long method labels ("Sign in with SuperGrok or X Premium") move the actions
    under the name instead of squeezing it. */
 .head {

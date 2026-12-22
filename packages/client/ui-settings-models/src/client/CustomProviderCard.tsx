@@ -80,6 +80,10 @@ export interface CustomProviderCardProps {
   readOnly: boolean
   /** Close the card; `changed` reports whether a provider was created. */
   onClose: (changed: boolean) => void
+  /** Called with the new provider's route id once its profile is stored; its key can still be outstanding. */
+  onCreated?: (route: string) => void
+  /** Called once per change with whether the card holds typed values. */
+  onDirtyChange?: (dirty: boolean) => void
   /**
    * Called once per change with whether the create or the list's endpoint
    * interrogation is in flight, so the owner can hold its surface still.
@@ -93,7 +97,7 @@ export interface CustomProviderCardProps {
  * @returns the creation card.
  */
 export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
-  const { taken, protocols, reasoningLevels, operations, t, onBusyChange, onClose } = props
+  const { taken, protocols, reasoningLevels, operations, t, onBusyChange, onClose, onDirtyChange } = props
   // The write is checked against the revision on which this draft was opened.
   const [openedAt] = useState(() => props.revision)
   const [route, setRoute] = useState('')
@@ -105,6 +109,8 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const [busy, setBusy] = useState(false)
   const [listBusy, setListBusy] = useState(false)
   useEffect(() => { onBusyChange?.(busy || listBusy) }, [busy, listBusy, onBusyChange])
+  const dirty = [route, displayName, baseURL, keyDraft].some(value => value.length > 0) || models.length > 0
+  useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
   const [failure, setFailure] = useState<string | undefined>(undefined)
   /**
    * The profile write landed. Only the key write can still be outstanding, so
@@ -181,6 +187,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
       // just superseded, so the Host would answer `settings-conflict` and the
       // key could never be stored from this card at all.
       setCommitted(true)
+      props.onCreated?.(route)
     }
     if (storesKey) {
       const stored = await operations.storeCredential(keyRef, keyValue)

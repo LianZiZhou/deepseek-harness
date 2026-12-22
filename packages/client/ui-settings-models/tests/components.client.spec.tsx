@@ -10,9 +10,8 @@ import type {
   CredentialInfo, RemoteResult, SettingsNamespaceView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import {
-  ModelsSection, needsSetup, providerCopy, providerTargetLabel, removeProviderProfile,
-} from '../src/client/ModelsSection.tsx'
+import { ModelsSection, needsSetup } from '../src/client/ModelsSection.tsx'
+import { providerCopy, providerTargetLabel, removeProviderProfile } from '../src/client/provider-target.tsx'
 import type { ModelsSectionInjected, ModelsSectionProps } from '../src/client/ModelsSection.tsx'
 import { SignInStore } from '../src/client/sign-in-store.ts'
 import { ApiKeyInput } from '../src/client/ApiKeyInput.tsx'

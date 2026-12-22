@@ -1,0 +1,447 @@
+/* Providers page: a list of rows, one provider's page, and the add gallery, on the Automations page's column. */
+
+.page {
+  --provider-inset: clamp(24px, 4vw, 48px);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+}
+
+.scroll {
+  height: 100%;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.content {
+  container: provider-page / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  box-sizing: border-box;
+  max-width: calc(840px + 2 * var(--provider-inset));
+  margin: 0 auto;
+  padding: 28px var(--provider-inset) 48px;
+}
+
+:global([data-platform='darwin']) .content {
+  padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
+}
+
+@media (max-width: 767px) {
+  .page {
+    --provider-inset: 20px;
+  }
+
+  .content {
+    padding-top: 20px;
+  }
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.head > .title {
+  flex: 1;
+}
+
+.headText {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
+}
+
+.count {
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.titleButton,
+.crumb {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.titleButton {
+  max-width: calc(100% + 6px);
+  gap: 4px;
+  margin-inline-start: -6px;
+  padding: 0 6px;
+}
+
+.titleText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crumb {
+  align-self: flex-start;
+  gap: 4px;
+  margin: -6px 0 -8px -6px;
+  padding: 4px 8px 4px 4px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.titleButton:focus-visible,
+.crumb:focus-visible,
+.row:focus-visible,
+.card:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .titleButton:hover,
+  .crumb:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.meta > span + span::before {
+  content: '·';
+  margin-inline-end: 6px;
+}
+
+.stale {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+  list-style: none;
+}
+
+.rows > li + li {
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 176px) minmax(0, 148px) 14px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  box-sizing: border-box;
+  padding: 10px 16px 10px 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+button.row {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  button.row:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.identity {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nameLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowError {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary);
+  overflow-wrap: anywhere;
+}
+
+.cache,
+.auth {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.cache[data-chosen] {
+  color: var(--dsw-alias-label-primary);
+}
+
+.auth {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.auth[data-kind='missing'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.auth:is([data-kind='account'], [data-kind='none']) {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dotNone {
+  background: var(--dsw-alias-label-tertiary);
+}
+
+.authText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth[data-kind='key'] .authText {
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+}
+
+.chevron {
+  display: inline-flex;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.blank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 72px 16px;
+  text-align: center;
+}
+
+.blankTitle,
+.blankHint,
+.noMatch {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.blankTitle {
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+}
+
+.blankHint {
+  margin-bottom: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.noMatch {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.search {
+  flex: 0 1 240px;
+}
+
+.category {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.categoryTitle {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-settings-card-fill);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.card[data-added] {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.card[data-added] > :first-child {
+  opacity: 0.5;
+}
+
+@media (hover: hover) {
+  .card:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.cardMeta {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.added {
+  display: inline-flex;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.cards > li {
+  display: flex;
+}
+
+/* Regional variants differ in their last word, so a long name wraps. */
+.card .name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.customCard {
+  border: 1px dashed var(--dsw-alias-border-l3);
+}
+
+.customCard .cardMeta {
+  white-space: normal;
+}
+
+.customIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* A narrow page drops the host and moves the cache under the name; the credential keeps its dot, and its words only
+   while a key is missing. */
+@container provider-page (max-width: 640px) {
+  .row {
+    grid-template-columns: 32px minmax(0, 1fr) max-content 14px;
+    row-gap: 0;
+  }
+
+  .row > .cache {
+    grid-area: 2 / 2;
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .row > :first-child,
+  .row > .auth,
+  .row > .chevron {
+    grid-row: 1 / 3;
+  }
+
+  .row > .auth {
+    grid-column: 3;
+  }
+
+  .row > .chevron {
+    grid-column: 4;
+  }
+
+  .row .host {
+    display: none;
+  }
+
+  .row .host + span::before {
+    content: none;
+  }
+
+  .auth:not([data-kind='missing']) .authText {
+    display: none;
+  }
+}

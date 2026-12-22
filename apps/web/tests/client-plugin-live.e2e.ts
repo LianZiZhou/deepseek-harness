@@ -29,10 +29,10 @@ async function openDraft(page: Page) {
   await openSettings(page, 'zh')
   const dialog = page.getByRole('dialog', { name: '设置' })
   await dialog.getByRole('button', { name: '模型', exact: true }).click()
-  const add = dialog.getByRole('button', { name: '添加模型提供商', exact: true })
+  const add = dialog.getByRole('button', { name: '添加模型供应商', exact: true })
   await expect.poll(() => add.isEnabled(), { timeout: 10_000 }).toBe(true)
   await add.click()
-  await dialog.getByLabel('提供商', { exact: true }).selectOption('minimax-cn')
+  await dialog.getByLabel('供应商', { exact: true }).selectOption('minimax-cn')
   const draft = dialog.getByRole('textbox', { name: 'API 密钥', exact: true })
   await draft.waitFor({ timeout: 10_000 })
   return draft

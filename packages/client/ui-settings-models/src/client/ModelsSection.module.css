@@ -528,9 +528,25 @@
 /* Nested in a card that already carries the module chrome. */
 .rowCardOpen .editor,
 .addCard .editor,
-.setupCard .editor {
+.setupCard .editor,
+.pageForm .editor {
   background: none;
   padding: 0;
+}
+
+/* The custom endpoint's form as a card of the providers page. */
+.pageForm {
+  --editor-inset: 16px;
+  --editor-end: 14px;
+  padding: 14px 16px;
+  overflow: clip;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.pageForm .editorFooterSticky {
+  background: var(--dsw-alias-settings-card-fill);
 }
 
 /* A titled part of an editor: the model catalog and the advanced settings. */
@@ -1329,5 +1345,148 @@ select.input {
 @media (pointer: coarse) {
   .input {
     font-size: 16px;
+  }
+}
+
+/* A provider's own page: titled groups of settings, each in a card, with a floating save bar. */
+.editorPage {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-width: 0;
+}
+
+.pageSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pageHeading {
+  margin: 0;
+}
+
+.pageHeading,
+.editorPage > .fold .foldToggle,
+.editorPage > .fold .foldTitle {
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.pageHint {
+  margin: -6px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.pageCard {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 0 16px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+/* The rows of a card are separated by hairlines; a group of request options draws its own. */
+.pageCard > :is(.field, ul, [data-page-row]) {
+  padding: 12px 0;
+}
+
+.pageCard > :is(.field, ul, [data-page-row]) + :is(.field, ul, [data-page-row]) {
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+/* Label at the start, control at the end, and notes under the control. */
+.pageCard > .field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: center;
+  gap: 4px 24px;
+}
+
+.pageCard .fieldLabel {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.pageCard > .field > .fieldLabel {
+  min-height: 32px;
+}
+
+.pageCard > .field > :is(.input, .keyInput, .keyDisplay, .advancedHint, .notice, .savedNotice, .error) {
+  grid-column: 2;
+}
+
+.pageCard select.input {
+  max-width: none;
+}
+
+@container (max-width: 560px) {
+  .pageCard > .field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pageCard > .field > .fieldLabel {
+    min-height: 0;
+  }
+
+  .pageCard > .field > :is(.input, .keyInput, .keyDisplay, .advancedHint, .notice, .savedNotice, .error) {
+    grid-column: 1;
+  }
+}
+
+/* The model list has its own row cards, so its section is a heading over them. */
+.editorPage > .fold {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.saveBar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 8px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 8px 8px 8px 16px;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-3);
+  box-shadow: var(--dsw-elevation-panel);
+  animation: provider-save-bar 160ms ease;
+}
+
+.saveBarText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin-inline-end: 8px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* A field focused from the keyboard scrolls clear of the bar. */
+.editorPage :is(input, select, button) {
+  scroll-margin-bottom: 84px;
+}
+
+@keyframes provider-save-bar {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .saveBar {
+    animation: none;
   }
 }

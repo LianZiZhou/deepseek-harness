@@ -11,7 +11,7 @@
   - button "打开配置文件"
   - button "关闭"
   - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
+  - paragraph: 填入各供应商的 API 密钥即可使用其模型。
   - list:
     - listitem:
       - text: minimax-cn
@@ -22,11 +22,14 @@
       - text: Acme 网关 自定义
       - button "编辑 Acme 网关 (acme-gateway)" [disabled]: 编辑
       - button "删除 Acme 网关 (acme-gateway)" [disabled]: 删除
-  - button "添加模型提供商" [disabled]
+  - button "添加模型供应商" [disabled]
   - region "登录":
     - heading "登录" [level=3]
-    - paragraph: 以下提供方通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。
+    - paragraph: 以下供应商通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。
     - list:
+      - listitem:
+        - text: DeepSeek deepseek-account-platform/default
+        - button "DeepSeek"
       - listitem:
         - text: Anthropic llm-pi-ai/anthropic
         - button "Anthropic (Claude Pro/Max)"
@@ -62,6 +65,3 @@
         - text: Z.AI llm-pi-ai/zai
         - button "Sign in with Z.AI (GLM Coding Plan)"
         - button "Z.AI API key"
-      - listitem:
-        - text: DeepSeek deepseek-account-platform/default
-        - button "DeepSeek"

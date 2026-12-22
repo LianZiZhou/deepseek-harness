@@ -4,13 +4,14 @@
     - button "通用设置"
     - button "模型"
     - button "Agent 预设"
+    - button "场景套装"
     - button "提示词预设"
     - button "上下文注入"
     - button "远程连接"
   - button "打开配置文件"
   - button "关闭"
   - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
+  - paragraph: 填入各供应商的 API 密钥即可使用其模型。
   - list:
     - listitem:
       - text: DeepSeek API deepseek-official
@@ -31,10 +32,10 @@
         - button "高级设置"
       - button "取消"
       - button "保存"
-  - button "添加模型提供商"
+  - button "添加模型供应商"
   - region "登录":
     - heading "登录" [level=3]
-    - paragraph: 以下提供方通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。
+    - paragraph: 以下供应商通过浏览器登录签发凭据，而不是由你自己持有的 API 密钥。
     - list:
       - listitem:
         - text: DeepSeek deepseek-account-platform/default
