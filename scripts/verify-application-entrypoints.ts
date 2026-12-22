@@ -36,6 +36,8 @@ const EXECUTABLE_SOURCE_ALLOWLIST = new Map<string, string>([
   ['apps/desktop/scripts/logged-notarytool.mjs', 'build-only notarization logging wrapper'],
   ['packages/context/latest-reminder/tests/fixtures/driver.ts', 'test-only subprocess driver'],
   ['packages/context/time-context/tests/fixtures/driver.ts', 'test-only subprocess driver'],
+  ['packages/experimental/answer-ui/tests/fixtures/driver.ts', 'test-only subprocess driver'],
+  ['packages/experimental/answer-ui/tests/fixtures/llama-server.mjs', 'test-only model server'],
   ['packages/experimental/webworker-packer/bin.js', 'build-only wrapper'],
   ['packages/experimental/webworker-packer/src/bin.ts', 'build-only implementation'],
   ['packages/sdk/client/tests/fake-runtime.ts', 'test-only SDK runtime peer'],

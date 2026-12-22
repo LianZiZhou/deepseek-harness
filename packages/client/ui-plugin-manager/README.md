@@ -183,7 +183,7 @@ The browser plugin registers the `plugins` sidebar entry and its `main` panel th
 
 The add control reuses `Button`, `Menu`, and `MenuItemButton`. Both installation actions call the same `openInstall` callback and use `InstallDialog` and `PluginManagerController`. The root-scoped list slot `plugins.add.actions` accepts contributed `MenuItemButton` rows after the install action; each contribution receives an `onDismiss()` callback to close the menu before starting its action.
 
-While the Plugins page has access, other Client plugins can read `pluginNavigation` and call `openList()` to select the Plugins main list, including when a detail page is already open. This browsing action preserves the current Session and opens no installation dialog. Installation remains an explicit action on the Plugins page.
+While the Plugins page has access, other Client plugins can read `pluginNavigation` and call `openList()` to select the Plugins main list, including when a detail page is already open. This browsing action preserves the current Session and opens no installation dialog. `openInstall(spec)` also opens the installation dialog with a suggested spec. Checking the spec and installing it remain explicit actions in that dialog.
 
 Contributed section header actions can supply localized `items` to show a menu instead of selecting `entryId`. Each choice invokes its own `onSelect`; opening or dismissing the menu preserves the selected detail. `pluginNavigation.openSection(sectionId, entryId)` selects an existing contributed entry without changing the current Session.
 

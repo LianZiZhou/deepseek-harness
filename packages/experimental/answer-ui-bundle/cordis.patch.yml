@@ -1,0 +1,7 @@
+- insert:
+    - id: answer-ui
+      name: '@deepseek-ai/dsh-answer-ui'
+      config:
+        storageDir: !!js dshHomePath('answer-ui')
+    - id: ui-answer-ui
+      name: '@deepseek-ai/dsh-client-ui-answer-ui'

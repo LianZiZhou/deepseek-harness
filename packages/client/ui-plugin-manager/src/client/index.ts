@@ -72,6 +72,11 @@ declare module '@deepseek-ai/cordis' {
       /** Open the Plugins main list without opening a dialog or changing the current Session. */
       openList(): void
       /**
+       * Open the Plugins main list with its install dialog and a suggested spec. The person checks and installs it there.
+       * @param spec - the suggested install spec.
+       */
+      openInstall(spec: string): void
+      /**
        * Open an entry contributed to the Installed sidebar.
        * @param sectionId - registered section id.
        * @param entryId - entry id within that section.
@@ -222,6 +227,10 @@ export function apply(ctx: ClientContext): void {
       }
       const disposeNavigation = ctx.reflect.provide('pluginNavigation', {
         openList,
+        openInstall: (spec: string) => {
+          openList()
+          face.suggestInstall(spec)
+        },
         openItem: (id: string) => {
           openList()
           instance.actions.setView({ kind: 'item', id })

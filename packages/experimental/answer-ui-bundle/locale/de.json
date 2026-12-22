@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Interaktive Antworten",
+    "description": "Der Agent kann eine kleine Oberfläche in eine Antwort setzen: Regler, Tabellen und Diagramme, die auf deine Eingaben reagieren. Auch ein lokales Modell kann sie schreiben.",
+    "detail": "docs/DETAIL.md"
+  }
+}

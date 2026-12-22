@@ -501,6 +501,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Runs the context-mode npm package in a Worker, replaces large tool results with search pointers, and reports its stores.',
   },
   {
+    key: 'answerUi',
+    pkg: 'answer-ui',
+    title: 'Experimental interactive answers',
+    mode: 'core',
+    note: 'Teaches the main model the `ui` format or registers `render_ui`, and owns the local model server behind the tool.',
+  },
+  {
     key: 'sidechat',
     pkg: 'client-ui-sidechat',
     title: 'Side conversation Remote and records',

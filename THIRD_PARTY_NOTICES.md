@@ -59,6 +59,7 @@ External packages installed for runtime use or embedded in distributed Host or b
 | [`@fortune-sheet/core`](https://github.com/ruilisi/fortune-sheet) | MIT |
 | [`@fortune-sheet/react`](https://github.com/ruilisi/fortune-sheet) | MIT |
 | [`@fuman/node`](https://github.com/teidesu/fuman) | MIT |
+| [`@jitl/quickjs-singlefile-mjs-release-sync`](https://github.com/justjake/quickjs-emscripten) | MIT |
 | [`@joplin/turndown-plugin-gfm`](https://github.com/laurent22/joplin-turndown-plugin-gfm) | MIT |
 | [`@jridgewell/gen-mapping`](https://github.com/jridgewell/sourcemaps) | MIT |
 | [`@js-temporal/polyfill`](https://github.com/js-temporal/temporal-polyfill) | ISC |
@@ -164,6 +165,7 @@ External packages installed for runtime use or embedded in distributed Host or b
 | [`picomatch`](https://github.com/micromatch/picomatch) | MIT |
 | [`protobufjs`](https://github.com/protobufjs/protobuf.js) | BSD-3-Clause |
 | [`qrcode.react`](https://github.com/zpao/qrcode.react) | ISC |
+| [`quickjs-emscripten-core`](https://github.com/justjake/quickjs-emscripten) | MIT |
 | [`react`](https://github.com/react/react) | MIT |
 | [`react-dom`](https://github.com/react/react) | MIT |
 | [`readable-stream`](https://github.com/nodejs/readable-stream) | MIT |
@@ -179,6 +181,7 @@ External packages installed for runtime use or embedded in distributed Host or b
 | [`smol-toml`](https://github.com/squirrelchat/smol-toml) | BSD-3-Clause |
 | [`ssh-config`](https://github.com/cyjake/ssh-config) | MIT |
 | [`string_decoder`](https://github.com/nodejs/string_decoder) | MIT |
+| [`sucrase`](https://github.com/alangpierce/sucrase) | MIT |
 | [`supports-color`](https://github.com/chalk/supports-color) | MIT |
 | [`tar`](https://github.com/isaacs/node-tar) | BlueOak-1.0.0 |
 | [`tencentcloud-sdk-nodejs-teo`](https://github.com/tencentcloud/tencentcloud-sdk-nodejs) | Apache-2.0 |

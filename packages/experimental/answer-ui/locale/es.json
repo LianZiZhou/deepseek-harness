@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Servicio de respuestas interactivas",
+    "description": "Enseña al agente el formato de las interfaces o deja que las escriba un modelo local."
+  }
+}

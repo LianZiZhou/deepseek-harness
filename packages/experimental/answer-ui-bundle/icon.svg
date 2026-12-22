@@ -1,0 +1,12 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M12 7.3H24A4.7 4.7 0 0 1 28.7 12V20A4.7 4.7 0 0 1 24 24.7H17L11.6 28.6V24.7A4.7 4.7 0 0 1 7.3 20V12A4.7 4.7 0 0 1 12 7.3Z" stroke="url(#answer_ui_a)" stroke-width="2.6" stroke-linejoin="round" />
+  <path d="M12.2 12.9H14.6M21.4 12.9H23.8M12.2 19.1H16.6M23.4 19.1H23.8" stroke="url(#answer_ui_a)" stroke-width="2.2" stroke-linecap="round" />
+  <circle cx="18" cy="12.9" r="2.1" fill="url(#answer_ui_a)" />
+  <circle cx="20" cy="19.1" r="2.1" fill="url(#answer_ui_a)" />
+  <defs>
+    <linearGradient id="answer_ui_a" x1="18" y1="6" x2="18" y2="29" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7AC2FF" />
+      <stop offset="1" stop-color="#4A65E8" />
+    </linearGradient>
+  </defs>
+</svg>

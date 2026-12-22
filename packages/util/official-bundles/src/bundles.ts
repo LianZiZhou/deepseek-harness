@@ -75,6 +75,7 @@ export const OPTIONAL_BUNDLES = [
   '@deepseek-ai/dsh-experimental-voice-input-bundle',
   '@deepseek-ai/dsh-read-aloud-bundle',
   '@deepseek-ai/dsh-context-mode-bundle',
+  '@deepseek-ai/dsh-answer-ui-bundle',
   '@deepseek-ai/dsh-perf-snapshot',
   '@deepseek-ai/dsh-experimental-cot-translation-bundle',
   '@deepseek-ai/dsh-experimental-auto-review',

@@ -320,6 +320,14 @@ paths = [
 ]
 
 [[topic]]
+id = "answer-ui"
+title = "Experimental interactive answers bundle with an optional local model"
+paths = [
+  "packages/experimental/{answer-ui,client-ui-answer-ui,answer-ui-bundle}/**",
+  "docs/subsystems/interactive-answers*",
+]
+
+[[topic]]
 id = "legacy-plugins"
 title = "Legacy plugin compatibility switch on the plugin manager page"
 paths = [

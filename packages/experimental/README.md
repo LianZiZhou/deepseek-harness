@@ -77,6 +77,9 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`context-mode`](context-mode/README.md) | Runs the context-mode npm package in a Worker; stores large tool results and serves the `ctx_*` tools | `ctx.contextMode` |
 | [`client-ui-context-mode`](client-ui-context-mode/README.md) | Context-mode settings and per-directory statistics on the Plugins page | — |
 | [`context-mode-bundle`](context-mode-bundle/README.md) | Default-disabled optional context-mode composition | — |
+| [`answer-ui`](answer-ui/README.md) | Teaches the main model to write small interfaces in answers, or has a local model write them | `ctx.answerUi` |
+| [`client-ui-answer-ui`](client-ui-answer-ui/README.md) | Runs interface programs in a sandbox, draws them in Chat, and edits their settings | — |
+| [`answer-ui-bundle`](answer-ui-bundle/README.md) | Default-disabled optional interactive answers composition | — |
 | [`client-ui-stats`](client-ui-stats/README.md) | Per-turn and per-step context, timing, cache, and tool cost for Web | — |
 | [`client-ui-sidechat`](client-ui-sidechat/README.md) | `/side` forks the conversation into a side conversation in the right Sidebar | — |
 | [`auto-review`](auto-review/README.md) | Explicit Web layer for same-model review before each native or PTC inner tool call | — |

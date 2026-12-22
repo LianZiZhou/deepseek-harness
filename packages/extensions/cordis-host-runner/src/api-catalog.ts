@@ -398,6 +398,36 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'answerUi',
+    summary: 'Adds interactive answers to the main model and serves the Client half.',
+    description: 'Adds interactive answers to the main model and serves the Client half.',
+    methods: [
+      {
+        signature: '@Remote async localStatus(): Promise<LocalModelStatus>',
+        description: 'Describe the local model and whether this machine can run it.',
+        parameters: [],
+        returns: 'the state the Plugins page shows.',
+      },
+      {
+        signature: '@Remote prepareLocal(): void',
+        description: 'Download and load the local model; localStatus reports progress.',
+        parameters: [],
+      },
+      {
+        signature: '@Remote async stopLocal(): Promise<void>',
+        description: 'Stop the local server and free its memory.',
+        parameters: [],
+        returns: 'after its processes exit.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *follow(sessionId: SessionId, callId: string, signal: AbortSignal): AsyncIterable<string>',
+        description: 'Receive the text of a running `render_ui` call.',
+        parameters: [{ name: 'sessionId', description: 'Session of the call.' }, { name: 'callId', description: 'tool call.' }, { name: 'signal', description: 'Client observation lifetime.' }],
+        returns: 'the complete text so far, once per change, until the call ends.',
+      },
+    ],
+  },
+  {
     key: 'appCastOverlays',
     summary: 'Hosts independent overlay sources in registration order.',
     description: 'Hosts independent overlay sources in registration order.',
@@ -8978,6 +9008,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type AttachmentId = Branded<\'AttachmentId\'>;',
   },
   {
+    name: 'Attributes',
+    declaration: 'export type Attributes = Readonly<Record<string, unknown>>;',
+  },
+  {
     name: 'AudioFrame',
     declaration: 'export interface AudioFrame {\n    readonly pcm: string;\n}',
   },
@@ -11874,6 +11908,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type LocalizedText = string | {\n    readonly en: string;\n    readonly [locale: string]: string;\n};',
   },
   {
+    name: 'LocalModelStatus',
+    declaration: 'export interface LocalModelStatus {\n    readonly phase: \'unprepared\' | \'preparing\' | \'standby\' | \'running\' | \'failed\' | \'external\';\n    readonly error?: string;\n    readonly downloadedBytes?: number;\n    readonly machine: Machine;\n    readonly choice?: ModelChoice;\n    readonly placement: Placement;\n}',
+  },
+  {
     name: 'LogExporterOptions',
     declaration: 'export type LogExporterOptions = Omit<OTLPExporterNodeConfigBase, \'selfObsMeterProvider\'> & {\n    url: string;\n};',
   },
@@ -11924,6 +11962,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LspRange',
     declaration: 'export interface LspRange {\n    readonly start: LspPosition;\n    readonly end: LspPosition;\n}',
+  },
+  {
+    name: 'Machine',
+    declaration: 'export interface Machine {\n    readonly platform: string;\n    readonly arch: string;\n    readonly memoryBytes: number;\n    readonly gpuBytes?: number;\n    readonly serverPath?: string;\n}',
   },
   {
     name: 'ManagementError',
@@ -12318,6 +12360,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ModelCatalogVersionNode {\n    readonly version?: string;\n    readonly models: readonly ModelCatalogEntry[];\n}',
   },
   {
+    name: 'ModelChoice',
+    declaration: 'export interface ModelChoice {\n    readonly model: string;\n    readonly bytes?: number;\n    readonly automatic: boolean;\n}',
+  },
+  {
     name: 'ModelMessageSource',
     declaration: 'export interface ModelMessageSource extends AssistantProviderMetadata {\n    kind: \'model\';\n}',
   },
@@ -12656,6 +12702,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PiAiThinkingTokenBudgetField',
     declaration: 'export type PiAiThinkingTokenBudgetField = NonNullable<OpenAICompletionsCompat[\'thinkingTokenBudgetField\']>;',
+  },
+  {
+    name: 'Placement',
+    declaration: 'export type Placement = \'gpu\' | \'mixed\' | \'cpu\' | \'insufficient\' | \'unknown\';',
   },
   {
     name: 'PlatformSession',
@@ -13448,6 +13498,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ReviewVerdict',
     declaration: 'export type ReviewVerdict = \'approved\' | \'changes-requested\' | \'commented\' | \'dismissed\';',
+  },
+  {
+    name: 'Role',
+    declaration: 'export type Role = \'control\' | \'stat\' | \'item\' | \'plugin\' | \'action\' | \'inline\' | \'text\' | \'block\';',
   },
   {
     name: 'RpcId',

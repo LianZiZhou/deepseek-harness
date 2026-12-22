@@ -264,6 +264,9 @@ describe('ui-plugin-manager browser plugin', () => {
     expect(navigation.getSnapshot().view).toEqual({ kind: 'section', sectionId: 'connectors', entryId: 'server:mcp-server-docs' })
     expect(navigation.getSnapshot().tab).toBe('installed')
     expect(face.hooks.pluginManager.getSnapshot().install.open).toBe(false)
+    b.ctx.pluginNavigation.openInstall('dsh-suggested')
+    expect(navigation.getSnapshot().view).toEqual({ kind: 'list' })
+    expect(face.hooks.pluginManager.getSnapshot().install).toMatchObject({ open: true, phase: 'idle', spec: 'dsh-suggested' })
   })
 
   it('uses the module system for client synchronization and retries', async () => {
