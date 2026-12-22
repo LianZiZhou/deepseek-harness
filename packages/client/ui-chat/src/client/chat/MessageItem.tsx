@@ -392,17 +392,15 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
     ? renderSlot('conversation.chat.user-actions', { messageId: data.messageId })
     : null
   const renderActions = useCallback((text: string) => (
-    <>
-      {data.revisedText !== undefined && <span className={css.edited}>{t('message.edited')}</span>}
-      <MessageIconActions
-        text={text}
-        time={data.time}
-        clock="start"
-        className={css.actions}
-        extraActions={userActions}
-        t={t}
-      />
-    </>
+    <MessageIconActions
+      text={text}
+      time={data.time}
+      clock="start"
+      edited={data.revisedText !== undefined}
+      className={css.actions}
+      extraActions={userActions}
+      t={t}
+    />
   ), [data.time, data.revisedText, t, userActions])
   return (
     <UserStyleBubble
