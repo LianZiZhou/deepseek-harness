@@ -594,13 +594,13 @@
       name: '@deepseek-ai/dsh-client-ui-permission-presets'
 
     # The agent-preset row in General settings: the default preset for
-    # sessions created later. Absent a roster it renders nothing.
+    # sessions created later. Absent a roster it renders nothing. Also the
+    # Library's Scenario kits page and the kit picker on the new-task screen.
     - id: ui-agent-preset
       name: '@deepseek-ai/dsh-client-ui-agent-preset'
 
-    # Prompt presets: the settings page that edits rule stacks with a live
-    # preview, and the per-task switcher beside the mode chip. A deployment
-    # that stores no presets renders neither.
+    # Prompt presets: the Library page that edits rule stacks with a live
+    # preview, and the per-task switcher beside the mode chip.
     - id: ui-prompt-preset
       name: '@deepseek-ai/dsh-client-ui-prompt-preset'
 

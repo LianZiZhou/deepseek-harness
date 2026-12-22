@@ -17,7 +17,7 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { KitEditor } from './KitEditor.tsx'
 import { KitIcon } from './KitIcon.tsx'
 import { KitImportDialog } from './KitImportDialog.tsx'
-import { kitWarnings } from './KitSeat.tsx'
+import { kitDescription, kitWarnings } from './KitSeat.tsx'
 import { includedKits, nameOfKit, type KitDraft, type KitDraftBlocker, type KitPageState } from './kit-store.ts'
 import type { AgentPresetOption } from './settings-store.ts'
 import css from './KitsPage.module.css'
@@ -205,6 +205,7 @@ function KitRow(props: KitPartProps & { readonly row: ScenarioKitRow }): ReactNo
   const { kit, document } = row
   const open = useCallback((): void => { edit(kit) }, [edit, kit])
   const parents = includedKits(document)
+  const description = kitDescription(row, t)
   const warning = kitWarnings(row, t, 'missingTitle')
   return (
     <PageRow
@@ -219,7 +220,7 @@ function KitRow(props: KitPartProps & { readonly row: ScenarioKitRow }): ReactNo
         </>
       )}
       meta={[
-        ...document.description === undefined || document.description === '' ? [] : [document.description],
+        ...description === undefined ? [] : [description],
         ...parents.length === 0 ? [] : [t('extendsTag', { name: parents.map(parent => nameOfKit(state.rows, parent)).join(t('listSeparator')) })],
       ]}
       column={{ text: kitSummary(props, row) }}
