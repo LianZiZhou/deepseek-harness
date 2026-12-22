@@ -1619,27 +1619,56 @@ describe('PluginManagerPage', () => {
     expect(within(detail).getAllByRole('listitem').filter(item => item.hasAttribute('data-plugin-row'))).toHaveLength(1)
   })
 
-
-  it('offers the legacy plugin compatibility switch in the experimental sidebar group and asks for a restart once it changes', () => {
+  it('opens the legacy plugin compatibility setting as a detail page and asks for a restart once it changes', () => {
     const { actions, set } = renderTab({
       legacyPlugins: { enabled: false, started: false },
       packages: [pkg({ name: '@deepseek-ai/dsh-cua-bundle', enabled: false, optional: true, installed: false, meta: { title: 'Computer Use' } })],
     })
     const group = document.querySelector('[data-mine-group="experimental"]') as HTMLElement
+    fireEvent.click(within(group).getByRole('button', { name: en.mineExpandMore.replace('{count}', '1') }))
     fireEvent.click(within(group).getByRole('switch', { name: en.legacyPluginsTitle }))
     expect(actions.setLegacyPlugins).toHaveBeenCalledExactlyOnceWith(true)
     fireEvent.click(within(group).getByRole('button', { name: en.legacyPluginsTitle }))
-    const card = document.querySelector('[data-plugin-setting="legacy-plugins"]') as HTMLElement
-    expect(within(card).getByText(en.legacyPluginsDescription)).toBeTruthy()
-    expect(within(card).queryByText(en.legacyPluginsRestart)).toBeNull()
-    fireEvent.click(within(card).getByRole('switch', { name: en.legacyPluginsTitle }))
+    const detail = document.querySelector('[data-plugin-setting="legacy-plugins"]') as HTMLElement
+    expect(within(detail).getByRole('heading', { level: 3, name: en.legacyPluginsTitle })).toBeTruthy()
+    expect(within(detail).getByText(en.legacyPluginsDescription)).toBeTruthy()
+    expect(within(detail).queryByText(en.legacyPluginsRestart)).toBeNull()
+    fireEvent.click(within(detail).getByRole('switch', { name: en.legacyPluginsTitle }))
     expect(actions.setLegacyPlugins).toHaveBeenLastCalledWith(true)
     set({ legacyPlugins: { enabled: true, started: false } })
-    expect(within(card).getByText(en.legacyPluginsRestart)).toBeTruthy()
+    expect(within(detail).getByText(en.legacyPluginsRestart)).toBeTruthy()
     set({ busy: ['setting:legacy-plugins'] })
     for (const toggle of screen.getAllByRole('switch', { name: en.legacyPluginsTitle })) {
       expect(toggle.hasAttribute('disabled')).toBe(true)
     }
+    expect(within(detail).getByText(en.applyingChange.replace('{name}', en.legacyPluginsTitle))).toBeTruthy()
+  })
+
+  it.each([false, true])('lists the legacy plugin compatibility setting before the group expands only while it is on (%s)', (enabled) => {
+    renderTab({
+      legacyPlugins: { enabled, started: enabled },
+      packages: [
+        pkg({ name: '@deepseek-ai/dsh-cua-bundle', enabled: false, optional: true, installed: false, meta: { title: 'Computer Use' } }),
+        pkg({ name: '@deepseek-ai/dsh-experimental-plan-bundle', enabled: true, optional: true, installed: false, meta: { title: 'Plan' } }),
+      ],
+    })
+    const group = document.querySelector('[data-mine-group="experimental"]') as HTMLElement
+    expect(within(group).queryByRole('button', { name: en.legacyPluginsTitle }) !== null).toBe(enabled)
+  })
+
+  it('opens the legacy plugin compatibility setting on compact viewports and returns to its entry', () => {
+    const b = renderTab({ legacyPlugins: { enabled: true, started: true }, packages: [pkg({ name: 'dsh-first' })] })
+    b.setMineCompact(true)
+    const nav = document.querySelector('nav') as HTMLElement
+    const pane = nav.parentElement!.nextElementSibling as HTMLElement
+    fireEvent.click(within(nav).getByRole('button', { name: en.legacyPluginsTitle }))
+    expect(nav.hidden).toBe(true)
+    expect(pane.hidden).toBe(false)
+    expect(within(pane).getByRole('heading', { level: 3, name: en.legacyPluginsTitle })).toBeTruthy()
+    fireEvent.click(within(pane).getByRole('button', { name: en.mineBackToList }))
+    expect(nav.hidden).toBe(false)
+    expect(pane.hidden).toBe(true)
+    expect(document.activeElement).toBe(within(nav).getByRole('button', { name: en.legacyPluginsTitle }))
   })
 
   it.each([
