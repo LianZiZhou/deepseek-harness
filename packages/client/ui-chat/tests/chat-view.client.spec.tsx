@@ -1846,6 +1846,33 @@ describe('ChatView', () => {
     expect(second.queryByRole('button', { name: '已到会话开头' })).toBeNull()
   })
 
+  it('completes a short opening window without showing the older-history control', async () => {
+    const h = makeHarness({ nodes: [user(5, 'last prompt'), assistant(6, 'last answer')] }, {
+      hasMore: true, historyWasPartial: false, historyShort: true,
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.queryByRole('button', { name: '加载更早' })).toBeNull()
+    await vi.waitFor(() => { expect(h.loadOlder).toHaveBeenCalledExactlyOnceWith({ fill: true }) })
+    act(() => { h.prepareOlder(() => {
+      h.setChat({ nodes: [user(1, 'first prompt'), assistant(2, 'first answer'), user(5, 'last prompt'), assistant(6, 'last answer')] })
+      h.setSession({ hasMore: false, historyShort: undefined })
+    }) })
+    await vi.waitFor(() => { expect(view.getByText('first prompt')).toBeTruthy() })
+    expect(view.queryByRole('button', { name: /加载更早|已到会话开头/ })).toBeNull()
+    expect(view.queryByRole('button', { name: '回到底部' })).toBeNull()
+  })
+
+  it('offers the older-history control once an opening window with earlier history is long enough', async () => {
+    const h = makeHarness({ nodes: [user(5, 'last prompt'), assistant(6, 'last answer')] }, {
+      hasMore: true, historyWasPartial: false, historyShort: true,
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    await vi.waitFor(() => { expect(h.loadOlder).toHaveBeenCalledOnce() })
+    act(() => { h.prepareOlder(() => { h.setSession({ historyShort: undefined }) }) })
+    await vi.waitFor(() => { expect(view.getByRole('button', { name: '加载更早' })).toBeTruthy() })
+    expect(h.loadOlder).toHaveBeenCalledOnce()
+  })
+
   it('holds a jump issued while a plain pull owns the pager and resumes it when the pull settles', async () => {
     const later = [userInTurn(8, 'third prompt', 3), assistant(9, 'third response', 3)]
     const h = makeHarness({ nodes: later }, { hasMore: true, loadingOlder: true })
@@ -4588,7 +4615,7 @@ describe('ChatView', () => {
     let paged = false
     Object.defineProperties(host, {
       clientHeight: { value: 200 },
-      scrollHeight: { get: () => paged ? 1200 : 200 },
+      scrollHeight: { get: () => paged ? 1220 : 220 },
     })
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       if (this === host) return new DOMRect(0, 0, 500, 200)
@@ -4598,7 +4625,7 @@ describe('ChatView', () => {
     try {
       const h = makeHarness({ nodes: [user(5, 'retained prompt'), assistant(6, 'answer')] }, { hasMore: true })
       const view = render(<h.ChatView {...h.props} />, { container: host })
-      expect(host.scrollTop).toBe(0)
+      expect(host.scrollTop).toBe(20)
       expect(h.chatScroll.read()).toBeNull()
       fireEvent.click(view.getByRole('button', { name: '加载更早' }))
       await historyFrame()
@@ -4607,13 +4634,13 @@ describe('ChatView', () => {
         h.setChat({ nodes: [user(1, 'earlier'), assistant(2, 'old answer'), user(5, 'retained prompt'), assistant(6, 'answer')] })
       }) })
       await historyFrame()
-      expect(host.scrollTop).toBe(200)
+      expect(host.scrollTop).toBe(220)
       // A navigation can remove the view before the browser delivers the scroll caused by compensation.
       view.rerender(<div />)
       host.scrollTop = 0
       view.rerender(<h.ChatView {...h.props} />)
-      expect(host.scrollTop).toBe(200)
-      expect(h.chatScroll.read()).toMatchObject({ anchorKey: 'fixture:user:5', anchorTop: 20, scrollTop: 200 })
+      expect(host.scrollTop).toBe(220)
+      expect(h.chatScroll.read()).toMatchObject({ anchorKey: 'fixture:user:5', anchorTop: 0, scrollTop: 220 })
     } finally {
       host.remove()
     }

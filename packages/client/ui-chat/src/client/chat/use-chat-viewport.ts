@@ -660,6 +660,15 @@ export class ChatViewport {
     }
   }
 
+  /**
+   * Compare the transcript with its viewport, leaving out room that a fold reserved below it.
+   * @returns whether a laid-out transcript fits without scrolling.
+   */
+  underfilled(): boolean {
+    const metrics = this.metrics()
+    return metrics !== null && metrics.height > 0 && metrics.floor <= this.spacerHeight()
+  }
+
   private metrics(): ViewportMetrics | null {
     const scroller = this.elements?.scroller
     if (scroller === undefined) return null
