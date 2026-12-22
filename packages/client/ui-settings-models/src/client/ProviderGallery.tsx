@@ -1,14 +1,15 @@
 /** The add page: every shipped provider as a card, grouped by kind and searchable, and the custom endpoint. */
 
 import { useCallback, useState } from 'react'
-import type { ReactNode } from 'react'
-import { Button, IconCheckOutlineRegular, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ChangeEvent, ReactNode } from 'react'
+import {
+  Button, IconCheckOutlineRegular, IconPlusOutlineRegular, IconSearchOutlineRegular, Input,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ModelsKey } from './locales.ts'
 import { PROVIDER_CATEGORIES, providerCategory, providerMatches } from './provider-groups.ts'
 import type { ProviderCategory } from './provider-groups.ts'
 import { providerName, ProviderMark } from './ProviderMark.tsx'
 import type { ProviderRow } from './store.ts'
-import styles from './ModelsSection.module.css'
 import css from './ProvidersPanel.module.css'
 
 const CATEGORY_LABELS = {
@@ -45,18 +46,20 @@ export function ProviderGallery({ rows, custom, t, onOpen, onCustom }: ProviderG
   const shipped = rows.filter(row => row.entry.declared !== true && row.entry.provider !== 'deepseek-account')
   const shown = shipped.filter(row => providerMatches(row, query))
     .toSorted((left, right) => providerName(left.entry).localeCompare(providerName(right.entry)))
+  const search = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setQuery(event.target.value) }, [])
   const addNamed = useCallback((): void => { onCustom(query.trim()) }, [onCustom, query])
   return (
     <>
       <header className={css.head}>
         <h1 className={css.title}>{t('providerAddTitle')}</h1>
-        <input
-          className={`${styles['input']} ${css.search}`}
+        <Input
+          className={css.search as string}
           type="search"
+          icon={<IconSearchOutlineRegular size={14} />}
           value={query}
           placeholder={t('providerSearch')}
           aria-label={t('providerSearch')}
-          onChange={(event) => { setQuery(event.target.value) }}
+          onChange={search}
         />
       </header>
       {custom
