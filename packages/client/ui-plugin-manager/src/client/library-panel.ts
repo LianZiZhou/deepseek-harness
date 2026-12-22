@@ -14,6 +14,8 @@ import { LibraryPanel } from './LibraryPanel.tsx'
 import { LibraryPicker } from './LibraryPicker.tsx'
 import { LibraryPanelIcon } from './LibraryPanelIcon.tsx'
 import { librarySettingsPagesSource, type LibraryPageId, type LibraryPanelFace } from './library-pages.ts'
+import { CatalogController } from './library-catalog.ts'
+import { InstallController } from './library-install.ts'
 import { createLibraryPreferences, LibraryController } from './library-store.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -53,12 +55,24 @@ export function installLibrary(ctx: ClientContext): void {
     scope.provide('librarySelection', {
       get workspaceId() { return controller.preferences.getSnapshot().workspaceId },
     })
-    scope.effect(() => () => { controller.dispose() }, 'ui-plugin-manager: library controller')
+    const installer = new InstallController(scope, controller)
+    const catalog = new CatalogController(scope, controller, installer)
+    scope.effect(() => () => {
+      catalog.dispose()
+      installer.dispose()
+      controller.dispose()
+    }, 'ui-plugin-manager: library controllers')
+    // A Host without the MCP manager lists servers without live status and connection tests.
+    scope.inject(['remote.mcpManager'], (managed) => {
+      managed.effect(() => controller.followManager(managed), 'ui-plugin-manager: MCP server status')
+    })
     const library = controller.face(scope.workspaces.list)
+    const installs = installer.face()
+    const catalogs = catalog.face()
     const page = createSnapshotStore<LibraryPageId>('skill', { persist: { name: PAGE_STORAGE_KEY } })
     const face: LibraryPanelFace = {
-      ...library,
-      hooks: { ...library.hooks, page, settingsPages: librarySettingsPagesSource(scope) },
+      ...library, ...installs, ...catalogs,
+      hooks: { ...library.hooks, ...installs.hooks, ...catalogs.hooks, page, settingsPages: librarySettingsPagesSource(scope) },
       openPage: (next) => { page.set(next) },
     }
     scope.on('connection/reset', () => { face.reload() })

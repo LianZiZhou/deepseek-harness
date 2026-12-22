@@ -1,13 +1,11 @@
-/** 技能与 MCP 的来源、生效层、连接状态及操作结果。 */
+/** 技能与 MCP 的连接状态、未写入的操作项和回收站。 */
 import { useCallback, type ReactNode } from 'react'
-import type { CapabilityItemView, ProjectMcpServerView, RecycledSkill } from '@deepseek-ai/dsh-api-remotes/client'
-import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { LibraryDetailProps } from './LibraryDetail.tsx'
-import type { LibraryState } from './library-store.ts'
-import { locallyDiscovered, sourceIdentity, usable } from './library-model.ts'
+import type { CapabilityItemView, RecycledSkill } from '@deepseek-ai/dsh-api-remotes/client'
+import { Button, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { LibraryTranslate as Translate } from './LibraryControls.tsx'
+import type { LibraryFace, LibraryState } from './library-store.ts'
 import css from './LibraryDetail.module.css'
-
-type Translate = LibraryDetailProps['t']
+import dialogCss from './LibraryDialog.module.css'
 
 const CONNECTION_LABELS = {
   connected: 'connection.connected', connecting: 'connection.connecting', reconnecting: 'connection.connecting',
@@ -25,114 +23,83 @@ export function ConnectionTag({ state, t }: { readonly state: CapabilityItemView
   return <Tag tone={state === 'connected' ? 'success' : 'quiet'}>{t(label)}</Tag>
 }
 
-/**
- * 就地展示来源及操作作用域，不以项目开关代替信任或连接状态。
- * @param props - 资源、项目名称、对应的项目服务器及词典。
- * @returns 当前生效范围、来源和受限原因。
- */
-export function ResourceStatus({ item, project, server, t }: {
-  readonly item: CapabilityItemView
-  readonly project: string | undefined
-  readonly server: ProjectMcpServerView | undefined
-  readonly t: Translate
-}): ReactNode {
-  const origin = sourceIdentity(item.source)
-  const directory = item.skill?.directory
-  const conflicts = item.skill?.conflicts ?? []
-  const level = (value?: 'on' | 'off'): string => {
-    if (value === undefined) return t('status.inherit')
-    return t(value === 'on' ? 'status.on' : 'status.off')
-  }
-  const disconnected = item.globalSwitch === 'mcp-manager' && !item.globalEnabled
-  return (
-    <div className={css.status}>
-      <span>{t(locallyDiscovered(item) ? 'filter.local' : 'filter.library')} · {origin.detail ?? origin.label ?? t('source.unknown')}</span>
-      {directory === undefined || directory === origin.detail ? null : <code>{directory}</code>}
-      {conflicts.length === 0 ? null : (
-        <div className={css.warning}>
-          {t('status.conflict')}: {conflicts.join(', ')}
-        </div>
-      )}
-      <div className={css.meta}>
-        <span>{project ?? t('project.none')}: {t(usable(item, server) ? 'status.active' : 'status.inactive')}</span>
-        {project === undefined ? null : (
-          <span>
-            {t('layer.private')}: {level(item.overrides.private)} · {t('layer.shared')}: {level(item.overrides.shared)}
-          </span>
-        )}
-        {item.kind === 'mcp' && item.present && !disconnected ? <ConnectionTag state={item.mcpStatus} t={t} /> : null}
-        {server?.trust === 'untrusted' ? <Tag tone="warning">{t('project.untrusted')}</Tag> : null}
-        {server?.trust === 'changed' ? <Tag tone="warning">{t('project.changed')}</Tag> : null}
-        {server?.conflict === undefined ? null : <Tag tone="warning">{t('project.conflict')}</Tag>}
-      </div>
-      {disconnected ? <span className={css.warning}>{t('connection.off')}</span> : null}
-    </div>
-  )
-}
-
 const SKIP_LABELS = {
   missing: 'badge.missing', conflict: 'status.conflict', unchanged: 'bulk.unchanged', failed: 'bulk.failed',
   'not-removable': 'bulk.protected', 'not-updatable': 'update.unsupported', 'local-changes': 'update.localChanges',
-  'up-to-date': 'update.current',
+  'up-to-date': 'update.current', 'edited': 'bulk.edited', 'removed': 'update.removed', 'exists': 'install.taken',
+  'occupied': 'bulk.occupied', 'invalid': 'install.invalid-name', 'too-large': 'bulk.tooLarge',
 } as const
 
 /**
- * 展示主机实际写入数及逐项跳过原因。
- * @param props - 操作结果、关闭操作和词典。
+ * 展示主机实际写入数及逐项跳过原因；本机改过的技能可以在此确认替换。
+ * @param props - 操作结果、关闭与替换操作和词典。
  * @returns 批量操作摘要。
  */
-export function SkillReport({ report, onDismiss, t }: { readonly report: NonNullable<LibraryState['report']>; readonly onDismiss: () => void; readonly t: Translate }): ReactNode {
+export function SkillReport({ report, onDismiss, onReplace, t }: {
+  readonly report: NonNullable<LibraryState['report']>
+  readonly onDismiss: () => void
+  readonly onReplace: LibraryFace['updateSkills']
+  readonly t: Translate
+}): ReactNode {
+  const edited = report.skipped.filter(item => item.reason === 'edited').map(item => item.name)
+  const replace = useCallback((): void => { onReplace(edited, true) }, [onReplace, edited])
   return (
-    <div role="status" className={css.status}>
-      <div className={css.controls}>
-        {t('bulk.result', { count: String(report.changed), skipped: String(report.skipped.length) })}
+    <div role="status" className={css.report} data-library-report="">
+      <div className={css.reportHead}>
+        <span>{t('bulk.result', { count: String(report.changed), skipped: String(report.skipped.length) })}</span>
+        {edited.length === 0 ? null : <Button variant="outline" size="sm" onClick={replace}>{t('update.replaceEdited', { count: String(edited.length) })}</Button>}
         <Button variant="ghost" size="sm" onClick={onDismiss}>{t('dismiss')}</Button>
       </div>
-      {report.skipped.map(item => <span key={item.name}>{item.name}: {item.message ?? t(SKIP_LABELS[item.reason])}</span>)}
+      <ul className={css.reportItems}>
+        {report.skipped.map(item => <li key={item.name}>{item.name}: {item.message ?? t(SKIP_LABELS[item.reason])}</li>)}
+      </ul>
     </div>
   )
 }
 
 /**
  * 回收记录按主机返回的原目录和时间显示，恢复操作只传记录标识。
- * @param props - 当前范围的回收记录、恢复操作和词典。
- * @returns 可展开的回收站。
+ * @param props - 当前范围的回收记录、恢复与关闭操作和词典。
+ * @returns 回收站对话框。
  */
-export function SkillTrash({ trash, busy, onRestore, t }: {
-  readonly trash: NonNullable<LibraryState['trash']>
+export function TrashDialog({ trash, busy, onRestore, onClose, t }: {
+  readonly trash: LibraryState['trash']
   readonly busy: boolean
-  readonly onRestore: LibraryDetailProps['restoreSkill']
+  readonly onRestore: LibraryFace['restoreSkill']
+  readonly onClose: () => void
   readonly t: Translate
 }): ReactNode {
   return (
-    <details className={css.trash}>
-      <summary className={css.summary}>{t('trash.label')} {trash.ok ? trash.value.skills.length : null}</summary>
-      {!trash.ok ? <p className={css.notice} role="alert">{trash.error.message}</p> : null}
-      {trash.ok && trash.value.skills.length === 0 ? <p className={css.empty}>{t('trash.empty')}</p> : null}
-      {trash.ok ? (
-        <ul className={css.rows}>
-          {trash.value.skills.map(skill => (
-            <TrashRow key={skill.id} skill={skill} busy={busy} onRestore={onRestore} t={t} />
-          ))}
-        </ul>
-      ) : null}
-    </details>
+    <Modal open title={t('trash.label')} closeLabel={t('mcp.close')} onClose={onClose} description={t('trash.hint')}
+      className={dialogCss.wide as string} contentClassName={dialogCss.scroll as string}>
+      <div data-library-trash="">
+        {trash === undefined ? <p className={dialogCss.muted}>{t('loading')}</p> : null}
+        {trash?.ok === false ? <p className={dialogCss.alert} role="alert">{trash.error.message}</p> : null}
+        {trash?.ok === true && trash.value.skills.length === 0 ? <p className={dialogCss.muted}>{t('trash.empty')}</p> : null}
+        {trash?.ok === true && trash.value.skills.length > 0 ? (
+          <ul className={dialogCss.picks}>
+            {trash.value.skills.map(skill => <TrashRow key={skill.id} skill={skill} busy={busy} onRestore={onRestore} t={t} />)}
+          </ul>
+        ) : null}
+      </div>
+    </Modal>
   )
 }
 
 function TrashRow({ skill, busy, onRestore, t }: {
   readonly skill: RecycledSkill
   readonly busy: boolean
-  readonly onRestore: LibraryDetailProps['restoreSkill']
+  readonly onRestore: LibraryFace['restoreSkill']
   readonly t: Translate
 }): ReactNode {
   const restore = useCallback((): void => { onRestore(skill.id) }, [skill.id, onRestore])
   return (
-    <li className={css.row}>
-      <div className={css.main}>
-        <span className={css.name}>{skill.name}</span>
-        <code className={css.status}>{skill.directory}</code>
-        <span className={css.status}>{new Date(skill.removedAt).toLocaleString()}</span>
+    <li className={dialogCss.trashRow}>
+      <div className={dialogCss.sourceText}>
+        <span className={dialogCss.sourceName}>
+          {skill.name}<span className={dialogCss.muted}>{new Date(skill.removedAt).toLocaleString()}</span>
+        </span>
+        <code className={dialogCss.path}>{skill.directory}</code>
       </div>
       <Button variant="outline" size="sm" disabled={busy} onClick={restore}>{t('trash.restore')}</Button>
     </li>

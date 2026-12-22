@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Context } from '@deepseek-ai/cordis'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { CapabilityItemView, CapabilityListValue } from '@deepseek-ai/dsh-api-remotes/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -17,7 +17,7 @@ import { installLibrary, LIBRARY_PANEL_ID } from '../src/client/library-panel.ts
 import {
   librarySettingsPagesSource, resolveLibraryPage, type LibraryPageId, type LibrarySettingsPage,
 } from '../src/client/library-pages.ts'
-import { fakeLibrary, item, translate as t } from './library-fixture.client.ts'
+import { item, libraryBench, settled } from './library-fixture.client.ts'
 
 usePinnedBrowserLanguages('en-US')
 beforeEach(() => { localStorage.clear() })
@@ -33,7 +33,8 @@ async function bench(allowed: boolean) {
   await ctx.plugin(SlotRegistry).await()
   new StaticRemoteAccess(ctx, () => allowed)
   ctx.provide('locale', new LocaleRuntime(ctx))
-  const list = vi.fn(() => Promise.resolve({ ok: true as const, value: { items: [...ITEMS] } satisfies CapabilityListValue }))
+  const value: CapabilityListValue = { items: ITEMS, installTargets: [], remoteIcons: false, autoUpdate: false }
+  const list = vi.fn(() => Promise.resolve({ ok: true as const, value }))
   new TestRemote(ctx, { capabilityLibrary: { list } })
   ctx.provide('workspaces', { list: createSnapshotStore<WorkspaceSnapshot>({
     items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
@@ -98,8 +99,8 @@ describe('library panel registration', () => {
 describe('library page', () => {
   const PAGES: readonly LibrarySettingsPage[] = [{ id: 'prompt-presets', label: 'Prompt templates' }]
 
-  function setup(stored: LibraryPageId = 'skill', settingsPages: readonly LibrarySettingsPage[] = PAGES) {
-    const { face, hookProps } = fakeLibrary(ITEMS)
+  async function setup(stored: LibraryPageId = 'skill', settingsPages: readonly LibrarySettingsPage[] = PAGES) {
+    const bench = libraryBench({ items: ITEMS })
     const page = createSnapshotStore<LibraryPageId>(stored)
     const openPage = vi.fn((next: LibraryPageId) => { page.set(next) })
     const renderSettings = vi.fn((props: SettingsSectionViewProps) => (
@@ -108,18 +109,19 @@ describe('library page', () => {
     const renderFactorySlot = ((name: string, factoryProps: SettingsSectionViewProps) =>
       (name === 'settings.section.view' ? renderSettings(factoryProps) : null)) as LibraryPanelProps['renderFactorySlot']
     const props = {
-      t, ...hookProps, ...face, openPage,
+      ...bench.props, openPage,
       usePage: bindSnapshotSelector(page),
       useSettingsPages: bindSnapshotSelector(createSnapshotStore(settingsPages)),
       renderFactorySlot,
     } as LibraryPanelProps
     render(<LibraryPanel {...props} />)
-    return { face, openPage, renderSettings }
+    await act(settled)
+    return { host: bench.host, openPage, renderSettings }
   }
 
-  it('shows each kind with its count in the rail and lists the selected kind', () => {
-    const { face } = setup()
-    expect(face.ensure).toHaveBeenCalled()
+  it('shows each kind with its count in the rail and lists the selected kind', async () => {
+    const { host } = await setup()
+    expect(host.list).toHaveBeenCalledTimes(1)
     const rail = screen.getByRole('navigation', { name: 'Library sections' })
     expect(within(rail).getByRole('heading', { level: 1, name: 'Library' })).toBeTruthy()
     const skills = within(rail).getByRole('button', { name: /^Skills\s*3$/ })
@@ -128,16 +130,16 @@ describe('library page', () => {
     expect(screen.getByRole('heading', { level: 2, name: /^Skills\s*3$/ })).toBeTruthy()
   })
 
-  it('switches between kinds from the rail', () => {
-    const { openPage } = setup()
+  it('switches between kinds from the rail', async () => {
+    const { openPage } = await setup()
     fireEvent.click(screen.getByRole('button', { name: /^MCP servers\s*1$/ }))
     expect(openPage).toHaveBeenCalledWith('mcp')
     expect(screen.getByRole('heading', { level: 2, name: /^MCP servers\s*1$/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /^MCP servers\s*1$/ }).getAttribute('aria-current')).toBe('page')
   })
 
-  it('opens a listed settings page in place and returns to the Skills when it closes', () => {
-    const { renderSettings } = setup()
+  it('opens a listed settings page in place and returns to the Skills when it closes', async () => {
+    const { renderSettings } = await setup()
     const rail = screen.getByRole('navigation', { name: 'Library sections' })
     expect(within(rail).getByRole('heading', { level: 2, name: 'Templates and kits' })).toBeTruthy()
     fireEvent.click(within(rail).getByRole('button', { name: 'Prompt templates' }))
@@ -146,8 +148,8 @@ describe('library page', () => {
     expect(screen.getByRole('heading', { level: 2, name: /^Skills\s*3$/ })).toBeTruthy()
   })
 
-  it('leaves the settings group out when no listed settings page is registered', () => {
-    setup('prompt-presets', [])
+  it('leaves the settings group out when no listed settings page is registered', async () => {
+    await setup('prompt-presets', [])
     expect(screen.queryByRole('heading', { name: 'Templates and kits' })).toBeNull()
     expect(screen.getByRole('heading', { level: 2, name: /^Skills\s*3$/ })).toBeTruthy()
   })
