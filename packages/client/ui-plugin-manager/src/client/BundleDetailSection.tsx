@@ -1,10 +1,11 @@
 /** A bundle's long description on its page: the Markdown document the Host reads for it. */
-import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, type ReactNode } from 'react'
 import { DetailDocument, detailDocumentState, useDetailDocumentLabels, type MarkdownPathImages } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { bundleDetailKey, type BundleDetailFailure, type BundleDetailsState } from './detail-store.ts'
-import { OverviewTranslation } from './OverviewTranslation.tsx'
+import { OverviewTranslation, overviewView } from './OverviewTranslation.tsx'
 import type { TranslationActions } from './translation.ts'
+import type { OverviewTranslationRun, OverviewTranslationRuns } from './translation-runs.ts'
 
 type Translate = PropsLocale<'pluginManager'>['t']
 
@@ -21,6 +22,10 @@ const FAILURE_KEYS = {
 export interface BundleDetailSectionProps {
   readonly name: string
   readonly translation: TranslationActions
+  /** 只订阅当前概述的翻译，译文更新不会重新渲染整个插件页。 */
+  readonly useTranslations: (
+    select: (runs: OverviewTranslationRuns) => OverviewTranslationRun | undefined,
+  ) => OverviewTranslationRun | undefined
   readonly version: string | undefined
   /** Whether the bundle's files are unavailable, so the Host reads its offered version from the npm file CDNs. */
   readonly fromNpm: boolean
@@ -79,6 +84,8 @@ export function BundleDetailSection(props: BundleDetailSectionProps): ReactNode 
   const { name, version, fromNpm, language, details, t, load, retry, image } = props
   const key = bundleDetailKey(name, version, language)
   const state = details[key]
+  const run = props.useTranslations(runs => runs[key])
+  const id = useId()
   useEffect(() => { load(name, version, language, fromNpm) }, [key, details])
   const labels = useDetailDocumentLabels({
     title: t('detailTitle'), loading: t('detailLoading'), retry: t('retry'), copy: t('copy'), copied: t('copied'),
@@ -95,12 +102,21 @@ export function BundleDetailSection(props: BundleDetailSectionProps): ReactNode 
     : state === undefined || state.status === 'loading' ? state : { status: 'ready', markdown: detail?.status === 'found' ? detail.markdown : undefined })
   const retryDetail = useCallback((): void => { retry(name, version, language, fromNpm) },
     [fromNpm, language, name, retry, version])
+  if (detail?.status !== 'found' || !detail.markdown.trim()) {
+    return <DetailDocument state={shown} labels={labels} images={images} onRetry={retryDetail} />
+  }
+  const view = overviewView(run)
+  const translated = run !== undefined && view === 'translated'
   return (
     <>
-      {detail?.status === 'found' && detail.markdown.trim() && (
-        <OverviewTranslation key={key} name={name} markdown={detail.markdown} actions={props.translation} t={t} />
-      )}
-      <DetailDocument state={shown} labels={labels} images={images} onRetry={retryDetail} />
+      <OverviewTranslation key={key} id={id} documentKey={key} name={name} markdown={detail.markdown}
+        run={run} view={view} actions={props.translation} t={t} />
+      <div {...view && { id: `${id}-${view}-panel`, role: 'tabpanel', 'aria-labelledby': `${id}-${view}` }}>
+        <DetailDocument
+          state={translated ? run.text ? { status: 'found', markdown: run.text } : { status: 'loading' } : shown}
+          streaming={translated && run.status === 'streaming'}
+          labels={labels} images={images} onRetry={retryDetail} />
+      </div>
     </>
   )
 }

@@ -2151,6 +2151,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         document={{
           name: openPkg.name,
           translation: props.translation,
+          useTranslations: props.useOverviewTranslations,
           version: openPkg.version,
           fromNpm: openPkg.availability === 'missing',
           language,
