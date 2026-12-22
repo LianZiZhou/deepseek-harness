@@ -632,3 +632,73 @@ describe('processSources (pwsh)', () => {
     expect(stderr!.read(3)).toEqual({ text: '', nextOffset: 3, lossy: false })
   })
 })
+
+describe('foreground-to-background pwsh preservation', () => {
+  async function startForeground() {
+    const { ctx, pwsh } = await setup()
+    const stdout = { text: 'started\n' }
+    const scripted = observableProcess({ stdout, stderr: { text: '' } })
+    const kill = vi.fn(() => {
+      scripted.finish()
+      return true
+    })
+    scripted.proc.kill = kill
+    pwsh.backgroundHandler = () => scripted.proc
+    const controller = new AbortController()
+    const pending = executeToolFixture(ctx, {
+      signal: controller.signal,
+      callId: brandString<ToolCallId>(`pwsh-preserve-${++callCounter}`),
+      name: 'pwsh',
+      arguments: { command: 'Start-Work', description: 'test command', timeoutMs: 5_000 },
+    })
+    const job = await until(() => {
+      const listed = ctx.jobs.list()[0]
+      return listed !== undefined && ctx.jobs.readAt(listed.id, 0).chunks.some(chunk => chunk.text.includes('started')) ? listed : undefined
+    })
+    return { ctx, scripted, stdout, kill, controller, pending, job }
+  }
+
+  it('moves a waiting command to the background on a user request and keeps it running', async () => {
+    const { ctx, scripted, stdout, kill, pending, job } = await startForeground()
+    expect(ctx.jobs.hasForegroundWaiter(job.id)).toBe(true)
+    expect(ctx.jobs.requestBackground(job.id, undefined, 'user')).toBe('requested')
+
+    const result = await pending
+    expect(result.isError).toBe(false)
+    expect(result).toMatchObject({ value: { kind: 'promoted', promotionReason: 'user', jobId: job.id } })
+    expect(result.content).toEqual([{ type: 'text', text: `started\n[moved to background job ${job.id} by user request]` }])
+    expect(ctx.jobs.hasForegroundWaiter(job.id)).toBe(false)
+    expect(kill).not.toHaveBeenCalled()
+
+    stdout.text += 'finished\n'
+    scripted.finish()
+    expect((await ctx.jobs.wait(job.id, 5_000)).status).toBe('completed')
+    expect(ctx.jobs.read(job.id).chunks.map(chunk => chunk.text).join('')).toBe('finished\n')
+    await ctx.fiber.dispose()
+  })
+
+  it('keeps the command when the turn is interrupted with backgroundRunningTools', async () => {
+    const { ctx, scripted, kill, controller, pending, job } = await startForeground()
+    controller.abort({ kind: 'user', backgroundRunningTools: true })
+
+    const result = await pending
+    expect(result.isError).toBe(false)
+    expect(result).toMatchObject({ value: { kind: 'promoted', promotionReason: 'turn_abort', jobId: job.id } })
+    expect(result.content).toEqual([{ type: 'text', text: `started\n[turn interrupted; command preserved in background job ${job.id}]` }])
+    expect(kill).not.toHaveBeenCalled()
+    scripted.finish()
+    await ctx.fiber.dispose()
+  })
+
+  it('kills the command on an ordinary interruption', async () => {
+    const { ctx, kill, controller, pending } = await startForeground()
+    controller.abort({ kind: 'user' })
+
+    const result = await pending
+    expect(result.isError).toBe(true)
+    expect(result.error?.info?.code).toBe(TOOL_ABORTED)
+    expect(kill).toHaveBeenCalled()
+    expect(ctx.jobs.list()).toEqual([])
+    await ctx.fiber.dispose()
+  })
+})

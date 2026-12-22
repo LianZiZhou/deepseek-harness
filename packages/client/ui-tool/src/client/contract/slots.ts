@@ -39,9 +39,9 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'tool.call.images': { kind: 'single'; scope: 'session'; owner: ToolImagesOwnerProps }
     /**
      * Controls under a shell command while it runs, such as moving the command
-     * to the background. The Bash toolview declares this child and renders the
-     * entries in order only while the call has started and not settled; without
-     * registrants nothing renders.
+     * to the background. The call tree renders the entries in order below the
+     * toolview of every shell tool (`bash`, `pwsh`), only while the call has
+     * started and not settled; without registrants nothing renders.
      */
     'tool.call.running-actions': { kind: 'list'; scope: 'session'; owner: ToolRunningActionsOwnerProps }
   }
@@ -162,6 +162,6 @@ export type ToolHostInfoInjected = {
 
 /** Full props of the Tool call-tree renderer registered as a tool-call Chat Node. */
 export type ToolTreeProps = PropsRuntime<'conversation.chat.node', 'tool-call'>
-  & PropsRenderSlots<'tool.call.toolview'>
+  & PropsRenderSlots<'tool.call.toolview' | 'tool.call.running-actions'>
   & PropsLocale<'conversation'>
   & InjectFace<ToolHostInfoInjected & ToolFileInjected>
