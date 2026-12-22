@@ -234,13 +234,11 @@
   border-block-start: 0.5px solid var(--dsw-alias-border-l2);
 }
 
-/* Rows below a header with an icon start at the header's name. */
-.rows[data-nested] .row {
-  padding-inline-start: 52px;
-}
-
-.root[data-selecting] .rows[data-nested] .row {
-  padding-inline-start: 14px;
+/* Below a header with an icon, a row's own icon or the space it would take (28px and the gap) comes before the name, so
+   names and descriptions keep one column with and without checkboxes. */
+.rows[data-nested] .row > .rowMain:first-child,
+.rows[data-nested] .row > .checkSlot + .rowMain {
+  margin-inline-start: 38px;
 }
 
 .row[data-selected],
@@ -626,8 +624,9 @@ button.serverStatus {
     flex: none;
   }
 
-  .rows[data-nested] .row {
-    padding-inline-start: 14px;
+  .rows[data-nested] .row > .rowMain:first-child,
+  .rows[data-nested] .row > .checkSlot + .rowMain {
+    margin-inline-start: 0;
   }
 
   .origin,
