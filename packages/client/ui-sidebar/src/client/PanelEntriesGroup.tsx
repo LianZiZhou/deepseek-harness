@@ -2,7 +2,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react'
 import {
-  Button, IconAppsAddOutlineRegular, IconDragHandleOutlineRegular, Switch, useRowDragPreview,
+  Button, IconAppsAddOutlineRegular, IconDragHandleOutlineRegular, Switch, Tooltip, useRowDragPreview,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {
@@ -93,13 +93,13 @@ export function PanelEntriesGroup({
 
   if (panels.length === 0) return null
   return (
-    <div className={css.root}>
+    <div>
       <div className={css.head}>
         <div className={css.hint}>
           {t('entries.hint')}
           {failed && <div role="alert" className={css.error}>{t('entries.failed')}</div>}
         </div>
-        <Button size="sm" variant="outline" disabled={!layout.editable || !layout.customized} onClick={restore}>
+        <Button className={css.reset} disabled={!layout.editable || !layout.customized} onClick={restore}>
           {t('entries.reset')}
         </Button>
       </div>
@@ -126,7 +126,7 @@ export function PanelEntriesGroup({
           />
         ))}
         {hasMore && (
-          <li className={css.row} data-off={layout.showMore ? undefined : true}>
+          <li className={css.row}>
             <span className={css.gripSpace} aria-hidden="true" />
             <span className={css.icon} aria-hidden="true"><IconAppsAddOutlineRegular size={16} /></span>
             <span className={css.name}>{t('panels.more')}</span>
@@ -197,7 +197,6 @@ function EntryRow({
   return (
     <li
       className={css.row}
-      data-off={shown ? undefined : true}
       data-dragging={dragging === id || undefined}
       data-drop-target={landing}
       draggable={reorderable || undefined}
@@ -207,10 +206,12 @@ function EntryRow({
       onDragLeave={leave}
       onDrop={drop}
     >
-      <button type="button" className={css.grip} data-reorder="" disabled={!reorderable} title={t('entries.reorderHint')}
-        aria-label={t('entries.reorder', { name: label, position: String(position), total: String(total) })} onKeyDown={onKey}>
-        <IconDragHandleOutlineRegular size={14} />
-      </button>
+      <Tooltip label={t('entries.reorderHint')} side="top" delayMs={500} disabled={!reorderable} portal>
+        <button type="button" className={css.grip} data-reorder="" disabled={!reorderable}
+          aria-label={t('entries.reorder', { name: label, position: String(position), total: String(total) })} onKeyDown={onKey}>
+          <IconDragHandleOutlineRegular size={14} />
+        </button>
+      </Tooltip>
       <span className={css.icon} aria-hidden="true">{icon}</span>
       <span className={css.name} title={label}>{label}</span>
       <Switch checked={shown} disabled={!editable} label={t('entries.show', { name: label })} onChange={toggle} />

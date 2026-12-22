@@ -13,7 +13,7 @@ export const zh = {
   'panels.more': '更多',
   'version.copied': '版本号复制成功',
   'entries.title': '侧边栏入口',
-  'entries.hint': '拖动可调整顺序。关闭的入口会收进“更多”菜单；“更多”也关闭时，只能在这里重新打开。',
+  'entries.hint': '拖动可调整顺序。关闭的入口会收进“更多”菜单；“更多”也关闭时，只能在这里重新打开',
   'entries.reset': '恢复默认',
   'entries.reorder': '调整{name}的顺序，第 {position} 项，共 {total} 项',
   'entries.reorderHint': '拖动或按上下方向键调整顺序',

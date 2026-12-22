@@ -1,24 +1,32 @@
-.root {
-  padding: 16px 0 8px;
-}
+/* The rows take the padding, dividers, and control geometry of the General page's other groups. */
 
 .head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 24px;
-  padding-bottom: 8px;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 0;
 }
 
-.head > button {
+.head > .reset {
   flex: none;
+  background: var(--dsw-alias-bg-module-platform);
 }
 
 .hint {
+  flex: 1;
   min-width: 0;
+  padding-inline-end: 48px;
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
+}
+
+/* Narrow settings panel: the 48px gutter separates the label from its control
+   across a wide row and only squeezes the label here. */
+@media (max-width: 767px) {
+  :global(html:not([data-windows-titlebar]):not([data-platform='darwin'])) .hint {
+    padding-inline-end: 16px;
+  }
 }
 
 .error {
@@ -38,7 +46,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  padding: 16px 0;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-primary);
 }
 
@@ -61,21 +70,20 @@
   white-space: nowrap;
 }
 
-/* An entry that is off stays legible but reads as inactive. */
-.row[data-off] .icon,
-.row[data-off] .name {
-  color: var(--dsw-alias-label-tertiary);
-}
-
 .row[data-dragging] {
   opacity: 0.5;
 }
 
 .dragPreview {
+  border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-settings-card-fill);
 }
 
-/* The landing line sits on the shared edge of two rows. */
+.dragPreview .row {
+  border-top-color: transparent;
+}
+
+/* The landing line covers the divider between two rows. */
 .row[data-drop-target]::before {
   content: '';
   position: absolute;
@@ -92,7 +100,7 @@
 }
 
 .row[data-drop-target='after']::before {
-  bottom: -1px;
+  bottom: -2px;
 }
 
 /* The handle doubles as the keyboard reorder control (arrow keys). */
@@ -101,7 +109,7 @@
   flex: none;
   width: 20px;
   height: 20px;
-  margin-left: -4px;
+  margin-left: -3px;
 }
 
 .grip {
@@ -129,6 +137,5 @@
 }
 
 .grip:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
