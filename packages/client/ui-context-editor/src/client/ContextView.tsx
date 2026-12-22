@@ -13,7 +13,7 @@ import type { ConvViewProps } from '@deepseek-ai/dsh-client-ui-conversation/clie
 import type { InjectFace, PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   Checkbox, IconBranchOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular,
-  IconEditOutlineRegular, IconRefreshOutlineRegular, IconSlidersTwoOutlineRegular, JsonTree, Menu, RiskConfirmation, Tag,
+  IconEditOutlineRegular, IconRefreshOutlineRegular, IconSlidersTwoOutlineRegular, JsonTree, Menu, RiskConfirmation, StateDot, Tag,
   type JsonTreeLabels, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
@@ -409,7 +409,9 @@ export function ContextView({
       </div>
       <p className={css.note}>{t('note')}</p>
       {state.error !== null && <p className={css.error} role="alert">{t('error', { message: state.error })}</p>}
-      {snapshot === null && state.error === null && <p className={css.status}>{t('loadingContext')}</p>}
+      {snapshot === null && state.error === null && (
+        <div className={css.loading} role="status" aria-label={t('loadingContext')}><StateDot state="ongoing" /></div>
+      )}
       {snapshot !== null && value !== undefined && (
         <div className={css.body}>
           {value.request !== undefined && (
@@ -536,6 +538,7 @@ function ContextRow({
       ref={(element) => { registerRow(seq, element) }}
       tabIndex={-1}
       className={css.message}
+      data-edit-mode={editMode || undefined}
       data-deleted={deleted || undefined}
       data-edited={draft.replaced[seq] !== undefined || undefined}
       data-selected={selected.includes(seq) || undefined}
