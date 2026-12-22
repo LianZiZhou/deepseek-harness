@@ -84,8 +84,8 @@ export interface SessionSnapshot {
    * replacements. Pages that only fill the opening window leave it false.
    */
   readonly historyWasPartial: boolean
-  /** Earlier history exists and the window holds less than one ordinary page (50 messages and two Turn starts); absent otherwise. */
-  readonly historyShort?: true
+  /** Earlier history exists and the window holds less than one ordinary page (50 messages and two Turn starts); absent means no. */
+  readonly historyShort?: boolean
   /** Whether historyLoadStatus is loading, including Turn-jump requests. */
   readonly loadingOlder: boolean
   /** History request status; pendingConsumption retains an unpublished ordinary page. */

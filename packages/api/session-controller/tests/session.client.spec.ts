@@ -549,13 +549,12 @@ describe('idle history prefetch', () => {
     await session.loadOlder({ fill: true })
     expect(mock.log.requests(PAGE)).toMatchObject([{ beforeSeq: 18 }, { beforeSeq: 12 }, { beforeSeq: 6 }])
     expect(eventSeqs(session)).toEqual(all.map(event => event.seq))
-    expect(session.getSnapshot()).toMatchObject({ hasMore: false, historyWasPartial: false })
-    expect(session.getSnapshot()).not.toHaveProperty('historyShort')
+    expect(session.getSnapshot()).toMatchObject({ hasMore: false, historyWasPartial: false, historyShort: false })
   })
 
   it('republishes the window when a fill page brings an inherited marker, so that views can fold what precedes it', async ({ mock, start }) => {
     const all = turns(3).map(event => event.seq === 11
-      ? { ...event, type: 'session/end-seed' as const, data: { inherited: true as const } } : event)
+      ? { type: 'session/end-seed' as const, seq: event.seq, time: event.time, data: { inherited: true as const } } : event)
     const session = await sessionBench(mock, start, SID)
     onTestFinished(idleClock(session))
     const changes: string[] = []
@@ -592,7 +591,7 @@ describe('idle history prefetch', () => {
     mock.stream(FOLLOW, followScript(history(all)))
     await session.open()
     session.bufferOlder()
-    while (session.getSnapshot().historyShort === true) {
+    while (session.getSnapshot().historyShort) {
       await session.loadOlder({ fill: true })
       await vi.advanceTimersByTimeAsync(0)
     }
