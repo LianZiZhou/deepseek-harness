@@ -121,6 +121,17 @@ describe('WorkspaceRegistry trash', () => {
       .toEqual([['root', ['child', 'grandchild']]])
   })
 
+  it('announces every moved Session before dropping its membership, and none that stayed', async () => {
+    const { ctx, registry, workspace, persistence } = await harness()
+    const announced: Array<[SessionId, boolean]> = []
+    ctx.on('workspace/session-trashed', (sessionId) => { announced.push([sessionId, workspace.sessionIds.includes(id('root'))]) })
+    ctx.on('workspace/session-trashed', () => { throw new Error('listener failed') })
+    persistence.held.add(id('other'))
+    await registry.trashSessions([id('root'), id('other'), id('missing')])
+    expect(announced).toEqual([['root', true], ['child', true], ['grandchild', true]])
+    expect(workspace.sessionIds).not.toContain('root')
+  })
+
   it('refuses the whole request while any Session that would move has running work', async () => {
     const { ctx, registry, persistence } = await harness()
     const turn: SessionActivity[] = [{ kind: 'probe' }]

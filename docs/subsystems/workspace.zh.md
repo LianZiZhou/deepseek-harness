@@ -1194,6 +1194,28 @@ Stop a session's running work because the caller archived it with `stopActivity`
 
 Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
 
+<a id="workspacesession-trashed--emit"></a>
+
+#### `workspace/session-trashed` — emit
+
+A Session's stored log moved to the trash, whether or not the Session was live. Dispatched for each requested Session and each owned Session that moved, before the registry drops its Workspace membership and pin. A listener failure is logged without undoing the move.
+
+```ts cordis-catalog
+/**
+ * A Session's stored log moved to the trash, whether or not the Session
+ * was live. Dispatched for each requested Session and each owned Session
+ * that moved, before the registry drops its Workspace membership and pin.
+ * A listener failure is logged without undoing the move.
+ * @param sessionId - the Session now in the trash.
+ * @mode emit
+ */
+'workspace/session-trashed'(sessionId: SessionId): void
+```
+
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
+
 <a id="workspacesession-unarchiving--parallel"></a>
 
 #### `workspace/session-unarchiving` — parallel

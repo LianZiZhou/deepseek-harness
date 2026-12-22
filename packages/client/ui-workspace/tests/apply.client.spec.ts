@@ -134,8 +134,8 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   const workspacesSubscribe = vi.fn(subscribe)
   const initializeDefault = vi.fn(async (): Promise<WorkspaceView | undefined> => undefined)
   const archiveSessions = vi.fn(async (ids: readonly SessionId[]): Promise<readonly SessionId[]> => ids)
-  const trashSessions = vi.fn(async (ids: readonly SessionId[]) => ({
-    trashed: ids.map(sessionId => ({ sessionId, descendantIds: [], trashedAt: 1, purgeAt: 2 })), failures: [],
+  const trashSessions = vi.fn<IWorkspaces['trashSessions']>(async ids => ({
+    trashed: ids.map(sessionId => ({ sessionId, descendantIds: [], trashedAt: 1, purgeAt: 2, purging: false })), failures: [],
   }))
   const listTrash = vi.fn(async (): Promise<WorkspaceTrashListValue> => ({ items: [], retentionDays: 30 }))
   const restoreSession = vi.fn<IWorkspaces['restoreSession']>(async () => undefined)
@@ -1251,6 +1251,23 @@ describe('All sessions page', () => {
       confirmedActivity: [{ sessionId: sid('one'), activity: [{ kind: 'turn' }] }],
     })
     expect(toast.hooks.toast.getSnapshot()).toMatchObject({ kind: 'sessionsChanged', action: 'trash', count: 2 })
+  })
+
+  it('rereads the Session list when the Host no longer stores a trashed selection', async () => {
+    const { b, page } = await mounted()
+    await page.runBulk(page.prepareBulk(scope, 'trash', [sid('one')]))
+    expect(b.refresh).not.toHaveBeenCalled()
+    b.trashSessions.mockResolvedValueOnce({
+      trashed: [], failures: [{ sessionId: sid('one'), reason: 'not-found', message: 'gone' }],
+    })
+    b.refresh.mockRejectedValueOnce(new Error('offline'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => { warn.mockRestore() })
+    await expect(page.runBulk(page.prepareBulk(scope, 'trash', [sid('one')]))).resolves.toMatchObject({
+      count: 0, issues: [{ kind: 'failed', id: 'one', message: 'gone' }],
+    })
+    expect(b.refresh).toHaveBeenCalledOnce()
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalled() })
   })
 
   it('returns a refusal for running work as an active outcome without a notice', async () => {

@@ -177,6 +177,10 @@ export class SessionController extends TypertRemoteService {
     ctx.on('session/disposed', (session) => {
       ctx.emit('api-session/removed', session.id)
     })
+    // A stored Session without a live instance never dispatches session/disposed.
+    ctx.on('workspace/session-trashed', (sessionId) => {
+      ctx.emit('api-session/removed', sessionId)
+    })
     const publishAgentAvailability = ({ agent }: { agent: Agent }): undefined => {
       if (ctx.sessions.get(agent.id) === agent.session) {
         ctx.emit('api-session/added', this.listState.summaryFor(agent.session))
