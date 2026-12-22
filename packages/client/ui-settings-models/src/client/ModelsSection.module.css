@@ -1270,6 +1270,17 @@ select.input {
   max-width: none;
 }
 
+/* Beside a control of several rows, such as a proxy with its address, the label keeps to the first row. */
+@container (min-width: 561px) {
+  .pageCard > .field > .fieldLabel {
+    align-self: start;
+  }
+
+  .pageCard > .field > .fieldLabel:has(+ * > [role='radiogroup']) {
+    min-height: 36px;
+  }
+}
+
 @container (max-width: 560px) {
   .pageCard > .field {
     grid-template-columns: minmax(0, 1fr);
