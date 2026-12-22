@@ -5,7 +5,7 @@
  * while the row carries one.
  */
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { SettingsForm, SettingsSwitchField, SettingsTextAreaField } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { enabledField, type ContextInjectionsFace, type ContextInjectionsRowState } from './controller.ts'
@@ -28,16 +28,44 @@ interface RowProps {
   resetField: ContextInjectionsFace['resetField']
 }
 
+/** Render the text area of one template of a row. */
+function TemplateField({ variant, disabled, t, edit, resetField }: Omit<RowProps, 'row'> & {
+  variant: ContextInjectionsRowState['variants'][number]
+}) {
+  const { field, text, shape } = variant
+  const onEdit = useCallback((next: string): void => { edit(field, next) }, [edit, field])
+  const onReset = useCallback((): void => { resetField(field) }, [field, resetField])
+  return (
+    <SettingsTextAreaField
+      overriddenLabel={t('overridden')}
+      resetLabel={t('reset')}
+      disabled={disabled}
+      id={`context-injections-${field}`}
+      label={shape.label === undefined ? t('textLabel') : t(`variant.${shape.label}`)}
+      hint={variablesHint(t, shape.variables)}
+      placeholder={t('textPlaceholder')}
+      invalidLabel={t('invalid')}
+      rows={templateRows(text.text)}
+      text={text.text}
+      overridden={text.overridden}
+      invalid={text.invalid}
+      onEdit={onEdit}
+      onReset={onReset}
+    />
+  )
+}
+
 /** Render one injection's switch and its folded templates. */
 function InjectionRow({ row, disabled, t, edit, resetField }: RowProps) {
   const [opened, setOpened] = useState(false)
+  const editEnabled = useCallback((text: string): void => { edit(enabledField(row.id), text) }, [edit, row.id])
+  const resetEnabled = useCallback((): void => { resetField(enabledField(row.id)) }, [resetField, row.id])
   const overridden = row.variants.some(variant => variant.text.overridden)
   const expanded = opened || overridden
   const enabledId = `context-injections-${row.id}-enabled`
   const textsId = `context-injections-${row.id}-text`
   const label = t(`row.${row.id}`)
   const hint = t(`row.${row.id}.hint`)
-  const fieldCopy = { overriddenLabel: t('overridden'), resetLabel: t('reset'), disabled }
   return (
     <div className={css.row} data-row={row.id}>
       {row.enabled === undefined
@@ -49,39 +77,24 @@ function InjectionRow({ row, disabled, t, edit, resetField }: RowProps) {
         )
         : (
           <SettingsSwitchField
-            {...fieldCopy}
+            overriddenLabel={t('overridden')}
+            resetLabel={t('reset')}
+            disabled={disabled}
             id={enabledId}
             label={label}
             hint={hint}
             text={row.enabled.text}
             overridden={row.enabled.overridden}
-            onEdit={(text) => { edit(enabledField(row.id), text) }}
-            onReset={() => { resetField(enabledField(row.id)) }}
+            onEdit={editEnabled}
+            onReset={resetEnabled}
           />
         )}
       {expanded
         ? (
           <div className={css.text} id={textsId}>
-            {row.variants.map((variant) => {
-              const { label, variables } = variant.shape
-              return (
-                <SettingsTextAreaField
-                  {...fieldCopy}
-                  key={variant.field}
-                  id={`context-injections-${variant.field}`}
-                  label={label === undefined ? t('textLabel') : t(`variant.${label}`)}
-                  hint={variablesHint(t, variables)}
-                  placeholder={t('textPlaceholder')}
-                  invalidLabel={t('invalid')}
-                  rows={templateRows(variant.text.text)}
-                  text={variant.text.text}
-                  overridden={variant.text.overridden}
-                  invalid={variant.text.invalid}
-                  onEdit={(text) => { edit(variant.field, text) }}
-                  onReset={() => { resetField(variant.field) }}
-                />
-              )
-            })}
+            {row.variants.map(variant => (
+              <TemplateField key={variant.field} variant={variant} disabled={disabled} t={t} edit={edit} resetField={resetField} />
+            ))}
           </div>
         )
         : null}
@@ -139,9 +152,11 @@ function InjectionGroup(props: {
         {t(group === 'notice' ? 'noticesHeading' : 'contextHeading')}
       </h3>
       <p className={css.groupIntro}>{t(group === 'notice' ? 'noticesIntro' : 'contextIntro')}</p>
-      {props.rows.filter(row => members.has(row.id)).map(row => (
-        <InjectionRow key={row.id} row={row} disabled={props.disabled} t={t} edit={props.edit} resetField={props.resetField} />
-      ))}
+      <div className={css.card}>
+        {props.rows.filter(row => members.has(row.id)).map(row => (
+          <InjectionRow key={row.id} row={row} disabled={props.disabled} t={t} edit={props.edit} resetField={props.resetField} />
+        ))}
+      </div>
     </section>
   )
 }
@@ -157,8 +172,10 @@ export function ContextInjectionsSection(props: ContextInjectionsSectionProps) {
   const shared = { rows: state.rows, disabled: !state.writable || state.saving, t, edit: props.edit, resetField: props.resetField }
   return (
     <div className={css.section}>
-      <h2 className={css.heading}>{t('title')}</h2>
-      <p className={css.intro}>{t('intro')}</p>
+      <div className={css.head}>
+        <h2 className={css.heading}>{t('title')}</h2>
+        <p className={css.intro}>{t('intro')}</p>
+      </div>
       <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
         <InjectionGroup group="notice" {...shared} />
         <InjectionGroup group="context" {...shared} />
