@@ -1,30 +1,47 @@
-/* Workspace Sessions page: one centered column whose head stays put while the list scrolls.
-   Hover fills sit under @media (hover: hover); text fields take a 16px floor under a coarse pointer. */
+/* Workspace Sessions page, laid out like the Automations page: the whole page scrolls in one container and every
+   part shares one centered column. The head stays in view while the list scrolls under it.
+   Hover fills sit under @media (hover: hover). */
 
 .page {
-  --sessions-page-inset: clamp(20px, 4vw, 48px);
-  display: flex;
-  flex-direction: column;
+  --sessions-page-inset: clamp(24px, 4vw, 48px);
+  /* The view switch is 4px taller than the buttons of the Automations head; this keeps both titles on one line. */
+  --sessions-head-top: 26px;
   box-sizing: border-box;
   height: 100%;
+  overflow: auto;
+  /* Keyboard focus never lands on a row behind the sticky head. */
+  scroll-padding-top: calc(var(--sessions-head-top) + 84px);
+  scrollbar-gutter: stable;
+  --dsh-scrollbar-width: 9px;
+  --dsh-scrollbar-thumb-border: 2px;
   color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
 }
 
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 12px;
+/* In-frame Windows content already clears the caption, so only macOS adds the clearance. */
+:global([data-platform='darwin']) .page {
+  --sessions-head-top: calc(26px + var(--dsh-frame-top-clearance, 0px));
+}
+
+.content {
   box-sizing: border-box;
-  width: 100%;
   max-width: calc(960px + 2 * var(--sessions-page-inset));
   margin: 0 auto;
-  padding: calc(28px + var(--dsh-frame-top-clearance, 0px)) var(--sessions-page-inset) 16px;
+  padding: 0 var(--sessions-page-inset) 48px;
 }
 
-.heading {
-  flex: 1 1 200px;
-  min-width: 0;
+/* The page insets belong to the head's own box, so its background also covers the focus rings of the rows below it. */
+.head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 12px;
+  margin-inline: calc(-1 * var(--sessions-page-inset));
+  padding: var(--sessions-head-top) var(--sessions-page-inset) 24px;
+  background: var(--dsw-alias-bg-base);
 }
 
 .title {
@@ -34,7 +51,10 @@
   font-weight: 500;
 }
 
+/* On its own line, so the title stays centered on the controls beside it. */
 .subtitle {
+  grid-row: 2;
+  grid-column: 1 / -1;
   font-size: 13px;
   line-height: 20px;
   color: var(--dsw-alias-label-secondary);
@@ -42,24 +62,14 @@
 }
 
 .views {
-  flex: 0 0 200px;
-}
-
-.body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
   box-sizing: border-box;
-  width: 100%;
-  padding: 0 var(--sessions-page-inset) 48px;
+  width: 200px;
+  max-width: 100%;
 }
 
-.body > * {
-  max-width: 960px;
-  margin-inline: auto;
-}
-
-.iconButton {
+.close {
+  grid-row: 1;
+  grid-column: 3;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -73,12 +83,12 @@
   cursor: pointer;
 }
 
-.iconButton:focus-visible {
+.close:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
 
 @media (hover: hover) {
-  .iconButton:hover {
+  .close:hover {
     background: var(--dsw-alias-interactive-bg-hover);
     color: var(--dsw-alias-label-primary);
   }
@@ -88,36 +98,29 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 
-.search {
+.toolbar .search {
+  box-sizing: border-box;
   flex: 1;
   min-width: 0;
-  height: 32px;
-  box-sizing: border-box;
+  height: 36px;
   padding: 0 10px;
-  border: none;
-  border-radius: var(--dsw-radius-md);
-  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l3);
-  background: transparent;
-  color: var(--dsw-alias-label-primary);
-  font: inherit;
-  font-size: 13px;
 }
 
-.search::placeholder {
-  color: var(--dsw-alias-label-tertiary);
+.toolbar .search:not(:focus-within) {
+  border-color: var(--dsw-alias-border-l3);
 }
 
-.search:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+.toolbar .viewOptions {
+  flex: none;
+  width: 36px;
+  padding: 0;
 }
 
-@media (pointer: coarse) {
-  .search {
-    font-size: 16px;
-  }
+.toolbar .viewOptions[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 .selectionBar {
@@ -155,18 +158,6 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
-.dangerFill:not(:disabled) {
-  --dsw-alias-button-primary-fill: var(--dsw-alias-state-error-primary);
-  --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary);
-}
-
-@media (hover: hover) {
-  .dangerFill:not(:disabled):hover {
-    background: var(--dsw-alias-state-error-primary);
-    color: var(--dsw-alias-label-primary-foreground);
-  }
-}
-
 .count {
   margin-bottom: 4px;
   font-size: 12px;
@@ -175,7 +166,7 @@
 }
 
 .notice {
-  margin: 0 0 12px;
+  margin-block: 0 12px;
   font-size: 13px;
   line-height: 20px;
   color: var(--dsw-alias-label-secondary);
@@ -185,7 +176,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 0 12px;
+  margin-block: 0 12px;
   font-size: 13px;
   line-height: 20px;
   color: var(--dsw-alias-state-error-primary);
@@ -204,23 +195,39 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.skeleton {
-  height: 160px;
-  border-radius: var(--dsw-radius-md);
+.skeletonRow {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 52px;
+  padding: 8px;
+}
+
+.skeletonBar {
+  width: 32%;
+  height: 12px;
+  border-radius: var(--dsw-radius-xs);
   background: var(--dsw-alias-bg-skeleton);
 }
 
+.skeletonBarWide {
+  width: 56%;
+}
+
+/* Rows follow the Automations list: 2px apart, with a rounded hover surface as wide as the search field. */
 .list {
-  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-block: 0;
   padding: 0;
   list-style: none;
 }
 
-.row + .row {
-  border-top: 0.5px solid var(--dsw-alias-border-l3);
-}
-
 .rowButton {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -229,26 +236,24 @@
   min-height: 52px;
   padding: 8px;
   border: none;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsw-radius-lg);
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: start;
 }
 
-button.rowButton,
-label.rowButton {
+button.rowButton {
   cursor: pointer;
 }
 
-.rowButton:focus-visible,
-.rowButton:has(.rowCheck:focus-visible) {
+.rowButton:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
 
 @media (hover: hover) {
   button.rowButton:hover,
-  label.rowButton:hover {
+  .rowSelecting .rowButton:hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }
@@ -261,12 +266,22 @@ label.rowButton {
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* The checkbox's label covers the whole row, so a click anywhere on the row toggles it. */
 .rowCheck {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--dsw-alias-brand-primary);
+  max-width: 100%;
+}
+
+.rowCheck::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.rowCheck > span:last-child {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rowMain {
@@ -291,6 +306,10 @@ label.rowButton {
   color: var(--dsw-alias-label-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.rowSelecting .snippet {
+  margin-inline-start: 24px;
 }
 
 .rowMeta {
@@ -319,7 +338,7 @@ label.rowButton {
 }
 
 .activity {
-  margin: 0 0 8px;
+  margin-block: 0 8px;
   padding-left: 18px;
   font-size: 13px;
   line-height: 20px;
@@ -339,8 +358,18 @@ label.rowButton {
   font-weight: 500;
 }
 
+@media (max-width: 767px) {
+  .page {
+    --sessions-page-inset: 20px;
+  }
+}
+
 /* Narrow pages move the row's times and actions under its title and the view switch under the heading. */
 @media (max-width: 599px) {
+  .page {
+    scroll-padding-top: calc(var(--sessions-head-top) + 132px);
+  }
+
   .rowButton {
     flex-wrap: wrap;
     row-gap: 4px;
@@ -357,7 +386,9 @@ label.rowButton {
   }
 
   .views {
-    flex-basis: 100%;
-    order: 1;
+    grid-row: 3;
+    grid-column: 1 / -1;
+    width: 100%;
+    margin-top: 12px;
   }
 }

@@ -2,11 +2,11 @@
  * 工作区或未分组的会话管理面板，以及共享回收站。
  * @see [All sessions](../../../README.md#all-sessions)
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import clsx from 'clsx'
 import {
-  Button, Checkbox, IconCloseOutlineRegular, IconSlidersTwoOutlineRegular, Menu, Modal, SegmentedControl, StateDot, Tag,
-  Tooltip, relativeTime,
+  Button, Checkbox, IconCloseOutlineRegular, IconSearchOutlineRegular, IconSlidersTwoOutlineRegular, Input, Menu, Modal,
+  SegmentedControl, StateDot, Tag, Tooltip, relativeTime,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceTrashListItem } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
@@ -68,35 +68,30 @@ export function SessionsPanel(props: SessionsPanelProps) {
   const sessionsTitle = scope?.kind === 'ungrouped' ? t('menu.allChats') : t('panel.title')
   return (
     <div className={css.page}>
-      <header className={css.head}>
-        <div className={css.heading}>
+      <div className={css.content}>
+        <header className={css.head}>
           <h1 className={css.title}>{view === 'trash' ? t('panel.trashTitle') : sessionsTitle}</h1>
           {view === 'sessions' && title !== '' && <div className={css.subtitle}>{title}</div>}
+          <SegmentedControl
+            id="workspace-sessions-view"
+            className={css.views}
+            label={t('panel.views')}
+            value={view}
+            options={[{ value: 'sessions', label: t('panel.view.sessions') }, { value: 'trash', label: t('panel.view.trash') }]}
+            onChange={setView}
+          />
+          <Tooltip label={t('panel.close')} side="bottom" delayMs={500} portal>
+            <button type="button" className={css.close} aria-label={t('panel.close')} onClick={closePanel}>
+              <IconCloseOutlineRegular size={16} />
+            </button>
+          </Tooltip>
+        </header>
+        <div role="tabpanel" id={`workspace-sessions-view-${view}-panel`} aria-labelledby={`workspace-sessions-view-${view}`}>
+          {view === 'trash' && <TrashView {...props} ungrouped={scope?.kind === 'ungrouped'} />}
+          {view === 'sessions' && (target === null || (scope?.kind === 'workspace' && workspace === undefined)
+            ? <p className={css.empty}>{t('panel.workspaceMissing')}</p>
+            : <SessionsView key={target.opening} {...props} target={target} />)}
         </div>
-        <SegmentedControl
-          id="workspace-sessions-view"
-          className={css.views}
-          label={t('panel.views')}
-          value={view}
-          options={[{ value: 'sessions', label: t('panel.view.sessions') }, { value: 'trash', label: t('panel.view.trash') }]}
-          onChange={setView}
-        />
-        <Tooltip label={t('panel.close')} side="bottom" delayMs={500} portal>
-          <button type="button" className={css.iconButton} aria-label={t('panel.close')} onClick={closePanel}>
-            <IconCloseOutlineRegular size={16} />
-          </button>
-        </Tooltip>
-      </header>
-      <div
-        className={css.body}
-        role="tabpanel"
-        id={`workspace-sessions-view-${view}-panel`}
-        aria-labelledby={`workspace-sessions-view-${view}`}
-      >
-        {view === 'trash' && <TrashView {...props} ungrouped={scope?.kind === 'ungrouped'} />}
-        {view === 'sessions' && (target === null || (scope?.kind === 'workspace' && workspace === undefined)
-          ? <p className={css.empty}>{t('panel.workspaceMissing')}</p>
-          : <SessionsView key={target.opening} {...props} target={target} />)}
       </div>
     </div>
   )
@@ -201,7 +196,12 @@ function SessionsView({
   const selectedUnarchived = selectedIds.filter(id => !archived.has(id))
   const titleOf = useCallback((id: SessionId): string => list.byId[id]?.title?.trim() || t('session.untitled'), [list, t])
   const allSelected = rows.length > 0 && selectedIds.length === rows.length
+  const changeQuery = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setQuery(event.target.value)
+    setVisibleCount(PAGE_SIZE)
+  }, [])
   const closeOptions = useCallback((): void => { setOptionsOpen(false) }, [])
+  const toggleOptions = useCallback((): void => { setOptionsOpen(value => !value) }, [])
   const selectOption = useCallback((id: string): void => {
     const [group, value] = id.split(':') as [string, string]
     if (group === 'sort') {
@@ -248,14 +248,15 @@ function SessionsView({
   return (
     <>
       <div className={css.toolbar}>
-        <input
-          className={css.search}
+        <Input
+          className={css.search as string}
           type="search"
+          icon={<IconSearchOutlineRegular size={14} />}
           value={query}
           placeholder={t('panel.search')}
           aria-label={t('panel.search')}
           maxLength={SEARCH_QUERY_MAX_CODE_UNITS}
-          onChange={(event) => { setQuery(event.target.value); setVisibleCount(PAGE_SIZE) }}
+          onChange={changeQuery}
         />
         <Menu
           open={optionsOpen}
@@ -281,18 +282,20 @@ function SessionsView({
           portal
           anchor={(
             <Tooltip label={t('viewOptions.label')} side="bottom" delayMs={500} portal>
-              <button
-                type="button"
-                className={css.iconButton}
+              <Button
+                variant="outline"
+                className={css.viewOptions}
                 aria-label={t('viewOptions.label')}
-                onClick={() => { setOptionsOpen(value => !value) }}
+                aria-haspopup="menu"
+                aria-expanded={optionsOpen}
+                onClick={toggleOptions}
               >
                 <IconSlidersTwoOutlineRegular size={16} />
-              </button>
+              </Button>
             </Tooltip>
           )}
         />
-        <Button variant="outline" size="sm" onClick={toggleSelecting}>
+        <Button variant="outline" onClick={toggleSelecting}>
           {t(selecting ? 'panel.selectDone' : 'panel.select')}
         </Button>
       </div>
@@ -404,10 +407,13 @@ function SessionRow({ row, now, running, pinned, selecting, selected, onToggle, 
   t: T
 }) {
   const title = row.title === '' ? t('session.untitled') : row.title
+  const toggle = useCallback((on: boolean): void => { onToggle(row.id, on) }, [onToggle, row.id])
   const body = (
     <>
       <span className={css.rowMain}>
-        <span className={css.rowTitle}>{title}</span>
+        {selecting
+          ? <Checkbox className={css.rowCheck} label={title} title={t('panel.selectRow', { title })} checked={selected} onChange={toggle} />
+          : <span className={css.rowTitle}>{title}</span>}
         {row.snippet !== undefined && <span className={css.snippet}>{row.snippet}</span>}
       </span>
       <span className={css.rowMeta}>
@@ -420,20 +426,9 @@ function SessionRow({ row, now, running, pinned, selecting, selected, onToggle, 
     </>
   )
   return (
-    <li className={clsx(css.row, selected && css.rowSelected)}>
+    <li className={clsx(selecting && css.rowSelecting, selected && css.rowSelected)}>
       {selecting
-        ? (
-          <label className={css.rowButton}>
-            <input
-              type="checkbox"
-              className={css.rowCheck}
-              checked={selected}
-              aria-label={t('panel.selectRow', { title })}
-              onChange={(event) => { onToggle(row.id, event.target.checked) }}
-            />
-            {body}
-          </label>
-        )
+        ? <div className={css.rowButton}>{body}</div>
         : row.archived
           ? <div className={clsx(css.rowButton, css.rowArchived)} aria-description={t('panel.archivedNotOpenable')}>{body}</div>
           : <button type="button" className={css.rowButton} onClick={() => { onOpen(row.id) }}>{body}</button>}
@@ -546,7 +541,18 @@ function TrashView({ useTrash, refreshTrash, restoreSession, restoreRecent, purg
       .finally(() => { setPending(false) })
   }, [restoreRecent, state])
 
-  if (state.phase === 'loading') return <div className={css.skeleton} aria-busy="true" />
+  if (state.phase === 'loading') {
+    return (
+      <div className={css.list} aria-busy="true">
+        {[0, 1, 2].map(i => (
+          <div key={i} className={css.skeletonRow} aria-hidden="true">
+            <span className={css.skeletonBar} />
+            <span className={clsx(css.skeletonBar, css.skeletonBarWide)} />
+          </div>
+        ))}
+      </div>
+    )
+  }
   if (state.phase === 'error') {
     return (
       <div className={css.error} role="alert">
@@ -594,7 +600,7 @@ function TrashView({ useTrash, refreshTrash, restoreSession, restoreRecent, purg
           footer={(
             <>
               <Button variant="outline" disabled={pending} onClick={cancelPurge}>{t('cancel')}</Button>
-              <Button variant="primary" className={css.dangerFill} disabled={pending}
+              <Button variant="outline" className={css.danger} disabled={pending}
                 onClick={confirmPurge}>
                 {t('trash.delete')}
               </Button>
@@ -622,7 +628,7 @@ function TrashRow({ item, title, disabled, onRestore, onPurge, t }: {
   const purge = useCallback((): void => { onPurge(item) }, [item, onPurge])
   const children = item.descendantIds.length
   return (
-    <li className={css.row}>
+    <li>
       <div className={css.rowButton}>
         <span className={css.rowMain}>
           <span className={css.rowTitle}>{title}</span>
