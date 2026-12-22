@@ -1,29 +1,47 @@
-.rows {
+/* Rows saved on change. The deletion row is built here because the settings
+   form has no segmented field; it copies the metrics of the form's fields. */
+.form {
   display: flex;
   flex-direction: column;
 }
 
-.row {
+/* The page above the form owns the leading gap. */
+.form > :first-child {
+  padding-top: 0;
+}
+
+.field {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 16px 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
-.title {
-  font: var(--dsw-font-s-14);
+.copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
 }
 
-.description {
-  margin-top: 4px;
-  color: var(--dsw-alias-label-secondary);
-  font: var(--dsw-font-xxs-12);
+.label {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.hint {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .error {
-  padding-top: 8px;
   color: var(--dsw-alias-state-error-primary);
-  font: var(--dsw-font-xxs-12);
+  font-size: 12px;
+  line-height: 1.5;
 }

@@ -1,7 +1,7 @@
 /** The context editor's page on the Plugins page: Chat editing and tool-result deletion preferences. */
 
 import { useCallback, useId, useState } from 'react'
-import { SegmentedControl, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { SegmentedControl, SettingsSwitchField } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -30,6 +30,13 @@ const DELETION_LABEL = {
   always: 'settings.toolResults.always',
 } as const satisfies Record<ToolResultDeletion, string>
 
+/** A field that saves on change has no staged draft, so it never shows the form's override badge and reset. */
+const IMMEDIATE_FIELD = {
+  overridden: false, overriddenLabel: '', resetLabel: '',
+  /* v8 ignore next -- the reset button shows only on an overridden field. */
+  onReset: () => {},
+} as const
+
 /**
  * Render the one-line summary, or the page whose controls write each preference on change.
  * @param props - the view, accepted preferences, writer, and locale.
@@ -46,29 +53,26 @@ export function SettingsCard({ view, useEditorSettings, setField, t }: SettingsC
     void setField(field, value).then((accepted) => { setFailed(!accepted) }, () => { setFailed(true) })
       .finally(() => { setBusy(false) })
   }, [setField])
-  const setChatEditing = useCallback((checked: boolean): void => { write('chatEditing', checked) }, [write])
+  const setChatEditing = useCallback((text: string): void => { write('chatEditing', text === 'true') }, [write])
   const setToolResults = useCallback((next: ToolResultDeletion): void => { write('toolResults', next) }, [write])
   if (view === 'summary') return t('description')
   const value = settings.value ?? DEFAULT_CONTEXT_EDITOR_SETTINGS
   const disabled = busy || settings.status !== 'ready' || !settings.writable
   return (
-    <div className={css.rows}>
-      <div className={css.row}>
-        <div>
-          <div className={css.title}>{t('settings.chatEditing')}</div>
-          <div className={css.description}>{t('settings.chatEditingDescription')}</div>
-        </div>
-        <Switch
-          checked={value.chatEditing}
-          label={t('settings.chatEditing')}
-          disabled={disabled}
-          onChange={setChatEditing}
-        />
-      </div>
-      <div className={css.row}>
-        <div>
-          <div className={css.title}>{t('settings.toolResults')}</div>
-          <div className={css.description}>{t('settings.toolResultsDescription')}</div>
+    <div className={css.form}>
+      <SettingsSwitchField
+        id={`${id}-chat-editing`}
+        label={t('settings.chatEditing')}
+        hint={t('settings.chatEditingDescription')}
+        text={String(value.chatEditing)}
+        disabled={disabled}
+        onEdit={setChatEditing}
+        {...IMMEDIATE_FIELD}
+      />
+      <div className={css.field}>
+        <div className={css.copy}>
+          <span className={css.label}>{t('settings.toolResults')}</span>
+          <p className={css.hint}>{t('settings.toolResultsDescription')}</p>
         </div>
         <SegmentedControl
           id={id}
