@@ -1,5 +1,5 @@
 /**
- * Registration: one apply mounts the settings section and the task switcher,
+ * Registration: one apply mounts the Library page and the task switcher,
  * each deferring until the slot it fills has been declared. A preset edited
  * anywhere, and a reconnect, both move every surface that is already showing.
  */
@@ -13,8 +13,8 @@ import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { PromptPresetInput, PromptPresetRoster } from '@deepseek-ai/dsh-prompt-presets/types'
 import { apply, inject } from '@deepseek-ai/dsh-client-ui-prompt-preset/client'
-import { PromptPresetSection } from '../src/client/PromptPresetSection.tsx'
-import type { PromptPresetSectionInjected } from '../src/client/PromptPresetSection.tsx'
+import { PresetsPage } from '../src/client/PresetsPage.tsx'
+import type { PromptPresetPageInjected } from '../src/client/PresetsPage.tsx'
 import { PromptPresetSeat } from '../src/client/PromptPresetSeat.tsx'
 import type { PromptPresetSeatInjected } from '../src/client/PromptPresetSeat.tsx'
 import { apply as hostApply } from '../src/index.ts'
@@ -129,12 +129,12 @@ async function bench() {
   return { ctx, slots: ctx.get('slots') as SlotRegistry, calls, remote }
 }
 
-/** The root declarations the settings section waits for. */
+/** The root declarations the Library page waits for. */
 function declareRoot(slots: SlotRegistry): () => void {
   return slots.register({
     name: 'root',
     children: {
-      'settings.section': { kind: 'list', scope: 'root' },
+      'library.page': { kind: 'list', scope: 'root' },
       conversation: { kind: 'single', scope: 'root' },
     },
   } as never, () => null)
@@ -160,7 +160,12 @@ async function bindingOf(parent: Context, id: string) {
 }
 
 /** A sessions double whose list can be moved and whose changes are pushed. */
-type SessionRow = { id: string; mainView?: boolean; projectionValues?: { promptTemplates?: { active: string[]; manual: null } } }
+type SessionRow = {
+  id: string
+  mainView?: boolean
+  displayTitle?: string
+  projectionValues?: { promptTemplates?: { active: string[]; manual: null } }
+}
 
 function sessionsDouble(ctx: Context, state: { byId: Record<string, SessionRow> }) {
   const listeners = new Set<() => void>()
@@ -207,9 +212,9 @@ async function mounted(options: { byId?: Record<string, SessionRow> } = {}) {
   return { ...stage, fiber, sessions, root, conversation }
 }
 
-/** The section's injected face, as the renderer reads it. */
-function sectionFace(slots: SlotRegistry): PromptPresetSectionInjected {
-  return slots.entries('settings.section')[0]!.inject!() as Record<string, unknown> & PromptPresetSectionInjected
+/** The page's injected face, as the renderer reads it. */
+function pageFace(slots: SlotRegistry): PromptPresetPageInjected {
+  return slots.entries('library.page')[0]!.inject!() as Record<string, unknown> & PromptPresetPageInjected
 }
 
 /** The switcher's injected face for one session, as the renderer reads it. */
@@ -233,12 +238,12 @@ describe('the plugin halves', () => {
 })
 
 describe('registration', () => {
-  it('mounts the settings section after Agent presets and before archived tasks', async () => {
+  it('mounts the Library page after Skills and MCP servers', async () => {
     const { slots } = await mounted()
-    const section = slots.entries('settings.section')[0]!
-    expect(section.component).toBe(PromptPresetSection)
-    expect(section.options).toMatchObject({ id: 'prompt-presets', order: 22 })
-    expect(resolveSlotLabel(section.options.label)).toBe('提示词预设')
+    const page = slots.entries('library.page')[0]!
+    expect(page.component).toBe(PresetsPage)
+    expect(page.options).toMatchObject({ id: 'prompt-presets', order: 20 })
+    expect(resolveSlotLabel(page.options.label)).toBe('提示词预设')
   })
 
   it('mounts the switcher right after the static mode label', async () => {
@@ -270,7 +275,7 @@ describe('registration', () => {
     declareConversation(slots)
 
     await vi.waitFor(() => {
-      expect(slots.entries('settings.section')).toHaveLength(1)
+      expect(slots.entries('library.page')).toHaveLength(1)
       expect(slots.entries('conversation.session.header.actions')).toHaveLength(1)
       expect(slots.entries('conversation.hero.controls')).toHaveLength(1)
     })
@@ -279,37 +284,38 @@ describe('registration', () => {
   it('drops every surface on disposal', async () => {
     const { slots, fiber } = await mounted()
     await fiber.dispose()
-    expect(slots.entries('settings.section')).toHaveLength(0)
+    expect(slots.entries('library.page')).toHaveLength(0)
     expect(slots.entries('conversation.session.header.actions')).toHaveLength(0)
     expect(slots.entries('conversation.hero.controls')).toHaveLength(0)
   })
 })
 
-describe('the section face', () => {
+describe('the page face', () => {
   it('routes every editor action to one controller', async () => {
     const { slots, calls } = await mounted()
-    const section = sectionFace(slots)
+    const page = pageFace(slots)
 
-    await section.load()
-    section.beginCreate()
-    section.patchCreate({ id: 'terse', name: 'Terse' })
-    expect(section.createBlocker()).toBeUndefined()
-    await section.confirmCreate()
-    section.setName('Terser')
-    section.setDescription('short')
-    section.addRule('append')
-    const key = section.hooks.promptPresetSection.getSnapshot().draft?.rules[0]?.key ?? ''
-    section.patchRule(key, { kind: 'append', text: 'BE BRIEF.' })
-    section.setRuleEnabled(key, false)
-    section.moveRule(key, 1)
-    section.removeRule(key)
-    await section.save()
-    section.select('terse')
-    section.closeEditor()
-    expect(section.hooks.promptPresetSection.getSnapshot().draft).toBeNull()
-    await section.setDefault('shout')
-    section.confirmDelete('shout')
-    await section.remove()
+    await page.load()
+    page.beginCreate()
+    page.setId('terse')
+    page.setName('Terse')
+    expect(page.idBlocker()).toBeUndefined()
+    await page.save()
+    page.setName('Terser')
+    page.setDescription('short')
+    page.addRule('append')
+    const key = page.hooks.promptPresetPage.getSnapshot().draft?.rules[0]?.key ?? ''
+    page.patchRule(key, { kind: 'append', text: 'BE BRIEF.' })
+    page.setRuleEnabled(key, false)
+    page.moveRule(key, 1)
+    page.removeRule(key)
+    await page.save()
+    page.select('terse')
+    page.closeEditor()
+    expect(page.hooks.promptPresetPage.getSnapshot().draft).toBeNull()
+    await page.setDefault('shout')
+    page.confirmDelete('shout')
+    await page.remove()
 
     expect(calls).toContain('create:terse')
     expect(calls).toContain('update:terse')
@@ -317,50 +323,50 @@ describe('the section face', () => {
     expect(calls).toContain('delete:shout')
   })
 
-  it('routes the switch guard and the create dialog cancellations', async () => {
+  it('routes the switch guard and a discarded new preset', async () => {
     const { slots } = await mounted()
-    const section = sectionFace(slots)
-    await section.load()
+    const page = pageFace(slots)
+    await page.load()
 
-    section.beginCreate()
-    section.cancelCreate()
-    expect(section.hooks.promptPresetSection.getSnapshot().create).toBeNull()
+    page.beginCreate()
+    page.discard()
+    expect(page.hooks.promptPresetPage.getSnapshot().draft).toBeNull()
 
-    section.select('shout')
-    section.setName('Louder')
-    section.select('shout')
-    section.cancelSwitch()
-    section.confirmSwitch()
-    expect(section.hooks.promptPresetSection.getSnapshot().selectedId).toBe('shout')
+    page.select('shout')
+    page.setName('Louder')
+    page.select('shout')
+    page.cancelSwitch()
+    page.confirmSwitch()
+    expect(page.hooks.promptPresetPage.getSnapshot().selectedId).toBe('shout')
   })
 
   it('reports whether a task is open for the preview to run against', async () => {
     const blank = await mounted()
-    expect(sectionFace(blank.slots).hasSession()).toBe(false)
+    expect(pageFace(blank.slots).hooks.promptPresetPage.getSnapshot().previewTask).toBeNull()
 
-    const open = await mounted({ byId: { task: { id: 'task', mainView: true } } })
-    const section = sectionFace(open.slots)
-    expect(section.hasSession()).toBe(true)
-    await section.load()
-    section.select('shout')
-    section.refreshPreview()
+    const open = await mounted({ byId: { task: { id: 'task', mainView: true, displayTitle: 'Speed up the page' } } })
+    const page = pageFace(open.slots)
+    expect(page.hooks.promptPresetPage.getSnapshot().previewTask).toBe('Speed up the page')
+    await page.load()
+    page.select('shout')
+    page.refreshPreview()
     await vi.waitFor(() => { expect(open.calls).toContain('preview:shout') })
   })
 
   it('follows whichever task the main view shows', async () => {
     const state: Record<string, SessionRow> = {}
     const { slots, sessions, calls } = await mounted({ byId: state })
-    const section = sectionFace(slots)
-    await section.load()
-    section.select('shout')
-    section.refreshPreview()
+    const page = pageFace(slots)
+    await page.load()
+    page.select('shout')
+    page.refreshPreview()
     await Promise.resolve()
     // No retained task yet, so the preview has nothing to assemble against.
     expect(calls.some(call => call.startsWith('preview'))).toBe(false)
 
     state['task'] = { id: 'task', mainView: true }
     sessions.notify()
-    section.refreshPreview()
+    page.refreshPreview()
     await vi.waitFor(() => { expect(calls).toContain('preview:shout') })
   })
 
@@ -369,35 +375,38 @@ describe('the section face', () => {
       task: { id: 'task', mainView: true, projectionValues: { promptTemplates: { active: [], manual: null } } },
     }
     const { slots, sessions, calls } = await mounted({ byId: state })
-    const section = sectionFace(slots)
-    section.beginCreate()
-    section.patchCreate({ id: 'terse' })
-    await section.confirmCreate()
+    const page = pageFace(slots)
+    page.beginCreate()
+    page.setId('terse')
+    page.setName('Terse')
+    await page.save()
+    page.refreshPreview()
     await vi.waitFor(() => { expect(calls).toContain('preview:terse') })
 
     state['task'] = { id: 'task', mainView: true, projectionValues: { promptTemplates: { active: ['shout'], manual: null } } }
     sessions.notify()
     await vi.waitFor(() => { expect(calls).toContain('preview:shout+terse') })
 
-    section.setPreviewScope('alone')
+    page.setPreviewScope('alone')
     await vi.waitFor(() => { expect(calls.at(-1)).toBe('preview:terse') })
   })
 
-  it('writes the global order, a preset switch, and stack fields through the section', async () => {
+  it('writes the global order, a preset switch, and stack fields through the page', async () => {
     const { slots, calls } = await mounted()
-    const section = sectionFace(slots)
-    section.beginCreate()
-    section.patchCreate({ id: 'terse' })
-    await section.confirmCreate()
-    await section.move('terse', 0)
+    const page = pageFace(slots)
+    page.beginCreate()
+    page.setId('terse')
+    page.setName('Terse')
+    await page.save()
+    await page.move('terse', 0)
     expect(calls).toContain('reorder:terse,shout')
 
-    await section.setEnabled('shout', false)
+    await page.setEnabled('shout', false)
     expect(calls).toContain('update:shout')
 
-    section.setExclusive(true)
-    section.setMatch([{ family: 'claude' }])
-    expect(section.hooks.promptPresetSection.getSnapshot().draft).toMatchObject({ exclusive: true, match: [{ family: 'claude' }] })
+    page.setExclusive(true)
+    page.setMatch([{ family: 'claude' }])
+    expect(page.hooks.promptPresetPage.getSnapshot().draft).toMatchObject({ exclusive: true, match: [{ family: 'claude' }] })
   })
 })
 
@@ -469,10 +478,10 @@ describe('the switcher face', () => {
 })
 
 describe('roster refresh', () => {
-  it('re-reads a showing section on its own namespace and ignores others', async () => {
+  it('re-reads a showing page on its own namespace and ignores others', async () => {
     const { slots, calls, remote } = await mounted()
-    const section = sectionFace(slots)
-    await section.load()
+    const page = pageFace(slots)
+    await page.load()
     const before = calls.length
 
     remote.emit('settings/document-updated', ['prompt-presets', 1])
@@ -484,7 +493,7 @@ describe('roster refresh', () => {
     expect(calls.length).toBe(settled)
   })
 
-  it('leaves a section nobody opened alone', async () => {
+  it('leaves a page nobody opened alone', async () => {
     const { calls, remote } = await mounted()
     calls.length = 0
 
@@ -492,14 +501,14 @@ describe('roster refresh', () => {
     await Promise.resolve()
     await Promise.resolve()
 
-    // Nothing is showing: no section read, and no seat bound to read for.
+    // Nothing is showing: no page read, and no seat bound to read for.
     expect(calls).toEqual([])
   })
 
   it('re-reads every showing surface on a preset edit and on a reconnect', async () => {
     const { ctx, slots, calls, remote } = await mounted({ byId: { task: { id: 'task' } } })
-    const section = sectionFace(slots)
-    await section.load()
+    const page = pageFace(slots)
+    await page.load()
     await seatFace(slots, 'task').load()
     const before = calls.length
 
@@ -513,35 +522,35 @@ describe('roster refresh', () => {
 
   it('reads the model catalog on demand, again on refresh and adapter changes, and anew after a reconnect', async () => {
     const { ctx, slots, calls, remote } = await mounted()
-    const section = sectionFace(slots)
+    const page = pageFace(slots)
     remote.emit('llm/adapters-updated', [])
     expect(calls).toEqual([])
 
-    section.ensureModelCatalog()
-    section.ensureModelCatalog()
-    await vi.waitFor(() => { expect(section.hooks.promptPresetModelCatalog.getSnapshot().status).toBe('ready') })
+    page.ensureModelCatalog()
+    page.ensureModelCatalog()
+    await vi.waitFor(() => { expect(page.hooks.promptPresetModelCatalog.getSnapshot().status).toBe('ready') })
     expect(calls).toEqual(['modelCatalog'])
 
-    section.refreshModelCatalog()
+    page.refreshModelCatalog()
     remote.emit('llm/adapters-updated', [])
     expect(calls).toEqual(['modelCatalog', 'modelCatalog', 'modelCatalog'])
 
     ctx.emit('connection/reset')
-    expect(section.hooks.promptPresetModelCatalog.getSnapshot().status).toBe('idle')
+    expect(page.hooks.promptPresetModelCatalog.getSnapshot().status).toBe('idle')
   })
 
   it('reads models.dev on demand, refreshes it, re-reads it on a Host update, and forgets it on reconnect', async () => {
     const { ctx, slots, calls, remote } = await mounted()
-    const section = sectionFace(slots)
+    const page = pageFace(slots)
     remote.emit('model-catalog/updated', [])
     expect(calls).toEqual([])
 
-    section.ensureModelsDev()
-    await vi.waitFor(() => { expect(section.hooks.promptPresetModelsDev.getSnapshot().status).toBe('ready') })
+    page.ensureModelsDev()
+    await vi.waitFor(() => { expect(page.hooks.promptPresetModelsDev.getSnapshot().status).toBe('ready') })
     expect(calls).toEqual(['catalogStatus', 'catalogHierarchy'])
 
-    section.refreshModelsDev()
-    await vi.waitFor(() => { expect(section.hooks.promptPresetModelsDev.getSnapshot().refreshed).toBe('not-modified') })
+    page.refreshModelsDev()
+    await vi.waitFor(() => { expect(page.hooks.promptPresetModelsDev.getSnapshot().refreshed).toBe('not-modified') })
     expect(calls).toContain('catalogRefresh')
 
     calls.length = 0
@@ -549,19 +558,19 @@ describe('roster refresh', () => {
     await vi.waitFor(() => { expect(calls).toEqual(['catalogStatus', 'catalogHierarchy']) })
 
     ctx.emit('connection/reset')
-    expect(section.hooks.promptPresetModelsDev.getSnapshot().status).toBe('idle')
+    expect(page.hooks.promptPresetModelsDev.getSnapshot().status).toBe('idle')
   })
 
-  it('re-reads a bound switcher after the section writes the roster', async () => {
+  it('re-reads a bound switcher after the page writes the roster', async () => {
     const { slots, calls } = await mounted({ byId: { task: { id: 'task' } } })
-    const section = sectionFace(slots)
-    await section.load()
+    const page = pageFace(slots)
+    await page.load()
     await seatFace(slots, 'task').load()
     calls.length = 0
 
-    await section.setDefault('shout')
+    await page.setDefault('shout')
 
-    // The switcher shows what the section just stored, without waiting for the
+    // The switcher shows what the page just stored, without waiting for the
     // Host to push anything back.
     expect(calls).toEqual(['default:shout', 'list', 'list'])
   })

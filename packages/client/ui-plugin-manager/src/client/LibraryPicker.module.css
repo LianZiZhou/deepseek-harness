@@ -1,7 +1,7 @@
 .root {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -25,14 +25,17 @@
 }
 
 .description {
+  display: -webkit-box;
   margin-inline-start: 24px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-size: 13px;
   line-height: 20px;
   color: var(--dsw-alias-label-secondary);
 }
 
-.controls,
-.filterRow {
+.controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

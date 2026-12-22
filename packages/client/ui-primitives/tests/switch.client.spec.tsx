@@ -33,6 +33,18 @@ describe('Switch', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
+  it('ignores a press during a write and keeps focus', () => {
+    const onChange = vi.fn()
+    const { rerender } = render(<Switch checked={false} label="Toggle" onChange={onChange} />)
+    const control = screen.getByRole<HTMLButtonElement>('switch')
+    control.focus()
+    rerender(<Switch checked={false} busy label="Toggle" onChange={onChange} />)
+    fireEvent.click(control)
+    expect(onChange).not.toHaveBeenCalled()
+    expect([control.disabled, control.getAttribute('aria-disabled')]).toEqual([false, 'true'])
+    expect(document.activeElement).toBe(control)
+  })
+
   it('carries a lock reason as the hover title when the owner names one', () => {
     render(<Switch checked={false} disabled label="Toggle" title="Managed by policy" onChange={() => {}} />)
     expect(screen.getByRole('switch').getAttribute('title')).toBe('Managed by policy')

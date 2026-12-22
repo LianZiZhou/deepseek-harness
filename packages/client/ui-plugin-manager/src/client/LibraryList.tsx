@@ -4,17 +4,17 @@
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { CapabilityItemView, CapabilityKind, ProjectMcpServerView } from '@deepseek-ai/dsh-api-remotes/client'
-import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import {
-  Button, IconCheckCircleOutlineRegular, IconChevronsUpDownOutlineRegular, IconChecklistOutlineRegular, IconCloseOutlineRegular,
-  IconClockOutlineRegular, IconDownloadOutlineRegular, IconFlatListOutlineRegular, IconPlayOutlineRegular, IconFolderCloseRegular,
-  IconRefreshOutlineRegular,
-  IconSearchOutlineRegular, IconSlidersTwoOutlineRegular, IconTrashOutlineRegular, IconWifiOutlineRegular, Input, isBehindModal, Modal,
+  ActionMenu, Button, ChoiceMenu, IconCheckCircleOutlineRegular, IconChevronsUpDownOutlineRegular, IconChecklistOutlineRegular,
+  IconCloseOutlineRegular, IconClockOutlineRegular, IconDownloadOutlineRegular, IconFlatListOutlineRegular, IconPlayOutlineRegular,
+  IconRefreshOutlineRegular, IconSearchOutlineRegular, IconSlidersTwoOutlineRegular, IconTrashOutlineRegular,
+  IconWifiOutlineRegular, Input, isBehindModal, Modal,
   SegmentedControl, Tooltip, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { draftFromEntry } from '@deepseek-ai/dsh-mcp-manager/server-form'
-import { ActionMenu, ChoiceMenu, type LibraryTranslate } from './LibraryControls.tsx'
+import type { LibraryTranslate } from './LibraryControls.tsx'
 import type { LibraryDetailProps } from './LibraryDetail.tsx'
+import { ProjectMenu } from './LibraryProjectMenu.tsx'
 import { ProjectServers, RemoveServersDialog, type ServerDialogState } from './LibraryMcp.tsx'
 import { GroupHeader, ServerRow, SkillRow, type GroupAction, type RowAction, type RowContext } from './LibraryRows.tsx'
 import { SkillDialog } from './LibrarySkill.tsx'
@@ -444,25 +444,6 @@ function filterEntries(kind: CapabilityKind, t: LibraryTranslate): MenuEntry[] {
     { type: 'label', id: 'collection', text: t('filter.collection') },
     ...COLLECTIONS.map(collection => ({ id: `collection:${collection}`, label: t(`collection.${collection}`) })),
   ]
-}
-
-function ProjectMenu({ project, workspaces, setProject, t }: Pick<LibraryDetailProps, 'setProject' | 't'> & {
-  readonly project: string | undefined
-  readonly workspaces: readonly WorkspaceView[]
-}): ReactNode {
-  const choose = useCallback((id: string): void => {
-    setProject(workspaces.find(workspace => workspace.workspaceId === id)?.workspaceId ?? null)
-  }, [setProject, workspaces])
-  if (workspaces.length === 0) return null
-  const items: MenuEntry[] = [
-    { id: '', label: t('project.none') }, { type: 'separator', id: 'projects' },
-    ...workspaces.map(workspace => ({ id: workspace.workspaceId, label: workspace.title })),
-  ]
-  const selected = workspaces.find(workspace => workspace.title === project)?.workspaceId ?? ''
-  return (
-    <ChoiceMenu bare label={t('project.label')} value={project ?? t('project.none')} items={items} selected={selected} onSelect={choose}
-      icon={<IconFolderCloseRegular size={14} />} />
-  )
 }
 
 function SortMenu({ kind, sort, project, setSort, t }: Pick<LibraryDetailProps, 'kind' | 'setSort' | 't'> & {

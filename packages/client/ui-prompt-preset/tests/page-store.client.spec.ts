@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { PromptPresetInput, PromptPresetRoster, PromptPresetStackItem } from '@deepseek-ai/dsh-prompt-presets/types'
-import { PromptPresetSectionController, previewStack } from '../src/client/section-store.ts'
+import { PromptPresetPageController, previewStack } from '../src/client/page-store.ts'
 import type { PresetDraft } from '../src/client/preset-model.ts'
 
 const SESSION = SessionId('task')
@@ -32,12 +32,17 @@ const SHOUT = {
 }
 
 /** The Remote double, with every call recorded. */
-function bench(options: { failList?: 'unavailable' | 'error'; refuseReorder?: boolean } = {}) {
+function bench(options: { failList?: 'unavailable' | 'error'; refuseReorder?: boolean; conflict?: boolean } = {}) {
   const ctx = new Context()
   const calls: string[] = []
   const documents: PromptPresetInput[] = []
   const fences: (number | undefined)[] = []
   let rows: PromptPresetRoster['presets'] = [SHOUT]
+  let revision = 3
+  const change = (next: PromptPresetRoster['presets'], at: number): void => {
+    rows = next
+    revision = at
+  }
   const promptPresets = {
     list: () => {
       calls.push('list')
@@ -50,7 +55,7 @@ function bench(options: { failList?: 'unavailable' | 'error'; refuseReorder?: bo
       if (options.failList === 'error') {
         return Promise.resolve({ ok: false as const, error: new RemoteError('gateway/internal', 'boom', {}) })
       }
-      return Promise.resolve({ ok: true as const, value: roster(rows) })
+      return Promise.resolve({ ok: true as const, value: { ...roster(rows), revision } })
     },
     create: (id: string, document: PromptPresetInput) => {
       calls.push(`create:${id}`)
@@ -61,6 +66,9 @@ function bench(options: { failList?: 'unavailable' | 'error'; refuseReorder?: bo
       calls.push(`update:${id}:${String(document.rules.length)}`)
       documents.push(document)
       fences.push(expectedRevision)
+      if (options.conflict === true) {
+        return Promise.resolve({ ok: false as const, error: new RemoteError('prompt-preset/conflict', 'moved', { promptPreset: id, revision }) })
+      }
       rows = rows.map(row => row.promptPreset === id
         ? { ...row, name: document.name, rules: [...document.rules], enabled: document.enabled ?? true }
         : row)
@@ -103,7 +111,7 @@ function bench(options: { failList?: 'unavailable' | 'error'; refuseReorder?: bo
   const remote = new TestRemote(ctx, {})
   ctx.provide('remote.promptPresets', promptPresets as never)
   Object.assign(remote, { promptPresets })
-  return { ctx, calls, documents, fences, controller: new PromptPresetSectionController(ctx) }
+  return { ctx, calls, documents, fences, change, options, controller: new PromptPresetPageController(ctx) }
 }
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -149,9 +157,13 @@ describe('editing one preset', () => {
 
     await controller.save()
     expect(calls).toContain('update:shout:1')
-    // A stored draft is finished, so the editor closes on the updated row.
-    expect(controller.store.getSnapshot()).toMatchObject({ draft: null, selectedId: null })
+    // The page stays on the stored preset and names the write.
+    expect(controller.store.getSnapshot()).toMatchObject({
+      selectedId: 'shout', draft: { name: 'Louder', dirty: false }, notice: { kind: 'saved', name: 'Louder' },
+    })
     expect(controller.store.getSnapshot().rows[0]).toMatchObject({ name: 'Louder' })
+    controller.dismissNotice()
+    expect(controller.store.getSnapshot().notice).toBeNull()
   })
 
   it('sends the stored stack fields back with the edited document', async () => {
@@ -207,8 +219,9 @@ describe('editing one preset', () => {
     const { controller } = bench()
     await controller.load()
     controller.beginCreate()
-    controller.patchCreate({ id: 'other', name: 'Other' })
-    await controller.confirmCreate()
+    controller.setId('other')
+    controller.setName('Other')
+    await controller.save()
     controller.select('shout')
     controller.setName('Louder')
 
@@ -228,10 +241,10 @@ describe('editing one preset', () => {
     controller.select('shout')
     controller.addRule('prepend')
     const [first, second] = controller.store.getSnapshot().draft?.rules ?? []
-    controller.moveRule(second!.key, -1)
+    controller.moveRule(second!.key, 0)
     expect(controller.store.getSnapshot().draft?.rules.map(rule => rule.key))
       .toEqual([second!.key, first!.key])
-    controller.moveRule(second!.key, -1)
+    for (const to of [-1, 0, 2]) controller.moveRule(second!.key, to)
     expect(controller.store.getSnapshot().draft?.rules.map(rule => rule.key))
       .toEqual([second!.key, first!.key])
   })
@@ -321,6 +334,22 @@ describe('the preview', () => {
     expect(controller.store.getSnapshot().preview.ruleSectionNames).toEqual([])
   })
 
+  it('names the task it draws, and starts over for another one', async () => {
+    const { controller, calls } = bench()
+    await controller.load()
+    controller.setPreviewSession(SESSION, ['shout'], 'Speed up the page')
+    controller.select('shout')
+    await vi.runOnlyPendingTimersAsync()
+    expect(controller.store.getSnapshot()).toMatchObject({ previewTask: 'Speed up the page', preview: { status: 'ready', prompt: 'identity' } })
+    const drawn = calls.length
+    // A new title alone redraws nothing.
+    controller.setPreviewSession(SESSION, ['shout'], 'Speed up the home page')
+    expect(controller.store.getSnapshot().previewTask).toBe('Speed up the home page')
+    expect(calls).toHaveLength(drawn)
+    controller.setPreviewSession(undefined)
+    expect(controller.store.getSnapshot()).toMatchObject({ previewTask: null, preview: { prompt: '' } })
+  })
+
   it('draws nothing while no task is open', async () => {
     const { controller, calls } = bench()
     await controller.load()
@@ -345,28 +374,142 @@ describe('the preview', () => {
   })
 })
 
+describe('a roster that changes under the open preset', () => {
+  /** The controller with the preset open, and the roster the next read answers with. */
+  async function opened() {
+    const { controller, fences, change, options } = bench()
+    await controller.load()
+    controller.select('shout')
+    return { controller, fences, change, options, draft: () => controller.store.getSnapshot().draft }
+  }
+
+  it('shows the stored values of a preset without edits, and closes one that was deleted', async () => {
+    const { controller, change, draft } = await opened()
+    change([{ ...SHOUT, name: 'Louder' }], 4)
+    await controller.load()
+    expect(draft()).toMatchObject({ name: 'Louder', revision: 4, dirty: false })
+    change([], 5)
+    await controller.load()
+    expect(draft()).toBeNull()
+  })
+
+  it('keeps rule keys when only other presets changed', async () => {
+    const { controller, change, draft } = await opened()
+    const key = draft()?.rules[0]?.key
+    change([SHOUT, { ...SHOUT, promptPreset: 'terse' }], 4)
+    await controller.load()
+    expect(draft()).toMatchObject({ revision: 4, rules: [{ key }] })
+  })
+
+  it('saves edits over changes to other presets, and not over a change to this one', async () => {
+    const { controller, change, fences, draft } = await opened()
+    controller.setName('Mine')
+    // The switch is not part of the edits.
+    change([{ ...SHOUT, enabled: false }], 4)
+    await controller.load()
+    expect(draft()).toMatchObject({ name: 'Mine', revision: 4 })
+    change([{ ...SHOUT, name: 'Theirs' }], 5)
+    await controller.load()
+    expect(draft()).toMatchObject({ name: 'Mine', revision: 4 })
+    change([], 6)
+    await controller.load()
+    expect(draft()).toMatchObject({ name: 'Mine', revision: 4 })
+    await controller.save()
+    expect(fences).toEqual([4])
+  })
+
+  it('reports a refused overwrite, and loads the newer version when the edits are given up', async () => {
+    const { controller, change, options, draft } = await opened()
+    controller.setName('Mine')
+    options.conflict = true
+    change([{ ...SHOUT, name: 'Theirs' }], 4)
+    await controller.save()
+    expect(controller.store.getSnapshot()).toMatchObject({ saving: false, saveConflict: true, draft: { name: 'Mine', dirty: true } })
+    controller.setName('Mine again')
+    expect(controller.store.getSnapshot()).toMatchObject({ saveConflict: false, saveError: null })
+    controller.discard()
+    controller.confirmSwitch()
+    expect(draft()).toMatchObject({ name: 'Theirs', revision: 4, dirty: false })
+  })
+
+  it('closes when the edits of a deleted preset are given up', async () => {
+    const { controller, change, draft } = await opened()
+    controller.setName('Mine')
+    change([], 4)
+    await controller.load()
+    controller.discard()
+    controller.confirmSwitch()
+    expect(draft()).toBeNull()
+  })
+
+  it('stays on the page while its save runs, and refuses the switch and the default until then', async () => {
+    const { controller, calls } = bench()
+    await controller.load()
+    controller.select('shout')
+    controller.setName('Mine')
+    const saved = controller.save()
+    controller.close()
+    const ignored = [controller.setEnabled('shout', false), controller.setDefault('shout')]
+    expect(controller.store.getSnapshot()).toMatchObject({ saving: true, pendingSwitch: null, draft: { name: 'Mine' } })
+    await Promise.all([saved, ...ignored])
+    expect(calls.filter(call => /^(?:update|default)/u.test(call))).toEqual(['update:shout:1'])
+  })
+})
+
 describe('roster writes', () => {
-  it('creates a preset and opens it', async () => {
+  it('creates a preset and stays on its page', async () => {
     const { controller, calls } = bench()
     await controller.load()
     controller.beginCreate()
-    controller.patchCreate({ id: 'terse', name: 'Terse' })
-    expect(controller.createBlocker()).toBeUndefined()
-    await controller.confirmCreate()
+    expect(controller.store.getSnapshot()).toMatchObject({ selectedId: null, draft: { creating: true, dirty: false } })
+    controller.setId('terse')
+    controller.setName('Terse')
+    const key = controller.addRule('append')
+    controller.patchRule(key!, { kind: 'append', text: 'Be brief.' })
+    expect(controller.idBlocker()).toBeUndefined()
+    await controller.save()
     expect(calls).toContain('create:terse')
-    expect(controller.store.getSnapshot()).toMatchObject({ selectedId: 'terse', create: null })
+    expect(controller.store.getSnapshot()).toMatchObject({
+      selectedId: 'terse', draft: { id: 'terse', creating: false, dirty: false }, notice: { kind: 'created', name: 'Terse' },
+    })
+    // The id of a stored preset is settled.
+    controller.setId('other')
+    expect(controller.store.getSnapshot().draft?.id).toBe('terse')
+    expect(controller.idBlocker()).toBeUndefined()
   })
 
   it('refuses a malformed or taken id before calling the Host', async () => {
     const { controller, calls } = bench()
     await controller.load()
     controller.beginCreate()
-    controller.patchCreate({ id: 'Not Valid' })
-    expect(controller.createBlocker()).toEqual({ key: 'idInvalid' })
-    await controller.confirmCreate()
-    controller.patchCreate({ id: 'shout' })
-    expect(controller.createBlocker()).toEqual({ key: 'idTaken' })
+    controller.setId('Not Valid')
+    expect(controller.idBlocker()).toEqual({ key: 'idInvalid' })
+    await controller.save()
+    controller.setId('shout')
+    expect(controller.idBlocker()).toEqual({ key: 'idTaken' })
+    await controller.save()
     expect(calls.filter(call => call.startsWith('create'))).toEqual([])
+  })
+
+  it('shows the stored values again on discard, and gives a new preset up', async () => {
+    const { controller } = bench()
+    await controller.load()
+    controller.discard()
+    controller.select('shout')
+    controller.setName('Louder')
+    controller.discard()
+    expect(controller.store.getSnapshot()).toMatchObject({ draft: { name: 'Louder' }, pendingSwitch: { to: 'shout' } })
+    controller.confirmSwitch()
+    expect(controller.store.getSnapshot()).toMatchObject({ draft: { name: 'Shout', dirty: false }, pendingSwitch: null })
+    controller.beginCreate()
+    controller.setId('terse')
+    controller.discard()
+    controller.confirmSwitch()
+    expect(controller.store.getSnapshot()).toMatchObject({ draft: null, selectedId: null })
+    // A new preset that nobody has typed into has nothing to ask about.
+    controller.beginCreate()
+    controller.discard()
+    expect(controller.store.getSnapshot()).toMatchObject({ draft: null, pendingSwitch: null })
   })
 
   it('deletes after a confirmation and closes the editor when it was open', async () => {
@@ -376,7 +519,7 @@ describe('roster writes', () => {
     controller.confirmDelete('shout')
     await controller.remove()
     expect(calls).toContain('delete:shout')
-    expect(controller.store.getSnapshot()).toMatchObject({ draft: null, selectedId: null })
+    expect(controller.store.getSnapshot()).toMatchObject({ draft: null, selectedId: null, notice: { kind: 'deleted', name: 'Shout' } })
   })
 
   it('makes one preset the default', async () => {
@@ -430,8 +573,8 @@ describe('the global order and the stack fields', () => {
     const { controller, calls } = bench()
     await controller.load()
     controller.beginCreate()
-    controller.patchCreate({ id: 'terse' })
-    await controller.confirmCreate()
+    controller.setId('terse')
+    await controller.save()
     const moving = controller.move('terse', 0)
     // The list shows the new order while the write runs.
     expect(controller.store.getSnapshot().rows.map(row => row.promptPreset)).toEqual(['terse', 'shout'])
@@ -444,8 +587,8 @@ describe('the global order and the stack fields', () => {
     const { controller } = bench({ refuseReorder: true })
     await controller.load()
     controller.beginCreate()
-    controller.patchCreate({ id: 'terse' })
-    await controller.confirmCreate()
+    controller.setId('terse')
+    await controller.save()
     await controller.move('terse', 0)
     expect(controller.store.getSnapshot()).toMatchObject({ error: 'moved', busy: false })
     expect(controller.store.getSnapshot().rows.map(row => row.promptPreset)).toEqual(['shout', 'terse'])
@@ -503,7 +646,7 @@ describe('the stack a preview applies', () => {
     ({ ...SHOUT, promptPreset, name: promptPreset, order, ...extra })
   const draft = (id: string, exclusive = false): PresetDraft => ({
     id, name: id, description: '', rules: [], autoModels: '', autoScopes: ['main', 'subagent'],
-    exclusive, match: [], revision: undefined, dirty: true,
+    exclusive, match: [], revision: undefined, creating: false, dirty: true,
   })
 
   it('places the draft among the task\'s enabled presets in the global order', () => {

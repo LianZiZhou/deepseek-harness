@@ -1,18 +1,25 @@
-/* The match editor. The group rhythm and labels follow the editor's other
-   field groups; the tree box takes the automatic-selection catalog's frame. */
+/* The models a preset applies to: chips on the page, and the dialog that adds them. */
 
-.root {
+.dialog {
+  width: min(560px, 100%);
+}
+
+.dialogBody {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
+}
+
+/* One height for both sources, so switching between them keeps the dialog still. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: min(380px, 50vh);
   min-width: 0;
 }
 
-.label {
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 500;
-  color: var(--dsw-alias-label-secondary);
+.search {
+  flex: 1;
 }
 
 .hint {
@@ -83,31 +90,19 @@ li.chip {
 }
 
 .chipRemove:focus-visible,
-.iconButton:focus-visible,
 .fold:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
 
-.scopes,
 .actions {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-}
-
-.actions {
-  gap: 8px;
 }
 
 .custom {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border: 0.5px solid var(--dsw-alias-border-l4);
-  border-radius: var(--dsw-radius-lg);
+  gap: 12px;
 }
 
 .customFields {
@@ -131,60 +126,36 @@ li.chip {
 
 .tree {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  padding: 10px;
-  border: 0.5px solid var(--dsw-alias-border-l4);
-  border-radius: var(--dsw-radius-lg);
+  min-height: 0;
 }
 
 .treeHead {
   display: flex;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
 
 .status {
+  flex: none;
   min-width: 0;
+  margin-block-start: auto;
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
 }
 
-.iconButton {
-  box-sizing: border-box;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: var(--dsw-radius-sm);
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  cursor: pointer;
-}
-
-.iconButton:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-@media (hover: hover) {
-  .iconButton:not(:disabled):hover {
-    background: var(--dsw-alias-interactive-bg-hover);
-    color: var(--dsw-alias-label-primary);
-  }
-}
-
 /* The outermost list scrolls; nested levels indent by one fold column. */
 .tree > .level {
-  max-height: 320px;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
 .level {

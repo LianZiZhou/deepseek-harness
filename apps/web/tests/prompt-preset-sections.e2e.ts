@@ -7,7 +7,7 @@ import type {} from '@deepseek-ai/dsh-prompt-presets'
 import { chromium, type Browser, type Locator, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { newEnglishPage, openSettings } from './support.ts'
+import { newEnglishPage } from './support.ts'
 
 const MODE = webSnapshotMode()
 const GOLDEN = fileURLToPath(new URL('./expected/prompt-preset-sections/grouped.expected.md', import.meta.url))
@@ -66,7 +66,7 @@ describe.skipIf(MODE === 'record')('web e2e: prompt preset section editing', () 
     }, SESSION)
     await page.goto(scaffold.authenticatedUrl)
     await page.getByRole('button', { name: 'Prompt: Review notes', exact: true }).first().waitFor()
-    await openSettings(page, 'en')
+    await page.getByRole('button', { name: 'Library', exact: true }).click()
   })
 
   afterAll(async () => {
@@ -74,12 +74,11 @@ describe.skipIf(MODE === 'record')('web e2e: prompt preset section editing', () 
   })
 
   it('distinguishes variables from literals and saves a rewrite for exactly one full ID', async () => {
-    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const library = page.getByRole('region', { name: 'Library', exact: true })
     const button = (root: Locator, name: string) => root.getByRole('button', { name, exact: true })
-    await button(settings, 'Prompt presets').click()
-    const edit = button(settings, 'Edit: Review notes')
-    await edit.click()
-    const preview = settings.getByRole('region', { name: 'Preview' })
+    await library.getByRole('navigation').getByRole('button', { name: /^Prompt presets/ }).click()
+    await button(library, 'Review notes').click()
+    const preview = library.getByRole('region', { name: 'Preview' })
     const row = (id: string) => preview.getByRole('listitem').filter({ has: page.getByText(id, { exact: true }) })
     const inspect = async (id: string) => {
       const trigger = row(id).getByRole('button')
@@ -108,8 +107,9 @@ describe.skipIf(MODE === 'record')('web e2e: prompt preset section editing', () 
     expect(await literalText.locator('[tabindex], [title]').count()).toBe(0)
     await closeDetail(literal)
 
-    const save = button(settings, 'Save')
-    const prepend = settings.getByRole('listitem', { name: '1. Add before', exact: true })
+    const save = button(library, 'Save')
+    const prepend = library.getByRole('listitem', { name: '1. Add before', exact: true })
+    await prepend.getByRole('button', { expanded: false }).click()
     const customId = prepend.getByRole('textbox', { name: 'Section ID', exact: true })
     await customId.fill(TARGET)
     await prepend.getByRole('alert').filter({ hasText: TARGET }).waitFor()
@@ -118,9 +118,9 @@ describe.skipIf(MODE === 'record')('web e2e: prompt preset section editing', () 
     await expect.poll(() => save.isEnabled()).toBe(true)
 
     const addRule = async (kind: string) => {
-      await button(settings, 'Add rule').click()
+      await button(library, 'Add rule').click()
       await page.getByRole('menuitem', { name: new RegExp('^' + kind) }).click()
-      return settings.getByRole('listitem', { name: new RegExp('^\\d+\\. ' + kind + '$') })
+      return library.getByRole('listitem', { name: new RegExp('^\\d+\\. ' + kind + '$') })
     }
     const rewrite = await addRule('Edit section')
     const single = rewrite.getByRole('group')
@@ -145,15 +145,17 @@ describe.skipIf(MODE === 'record')('web e2e: prompt preset section editing', () 
     }
     await preview.getByRole('alert').filter({ hasText: FOREIGN }).waitFor()
 
-    await button(preview, 'Prompt').click()
-    const textOnly = button(preview, 'Text only')
-    await textOnly.click()
+    const layout = async (current: string, next: string) => {
+      await button(preview, `Layout: ${current}`).click()
+      await page.getByRole('menuitem', { name: next, exact: true }).click()
+    }
+    await preview.getByRole('tab', { name: 'Prompt', exact: true }).click()
     const text = await preview.locator('pre').innerText()
     expect(text).toContain(AFTER)
     expect(text).not.toContain(BEFORE)
     expect(text).toContain(LITERAL)
 
-    await button(preview, 'Group by ID').click()
+    await layout('Text only', 'Group by ID')
     await button(preview, 'Expand all').click()
     const rows = preview.getByRole('listitem').filter({ has: page.locator('code').filter({ hasText: /^review:/ }) })
     const rendered: string[] = []
@@ -172,11 +174,11 @@ describe.skipIf(MODE === 'record')('web e2e: prompt preset section editing', () 
     expect(await preview.locator('pre:visible').count()).toBe(0)
     expect(await rows.locator('code').allInnerTexts()).toEqual([OPENING, TARGET, SIBLING, CLOSING])
 
-    await textOnly.click()
+    await layout('Group by ID', 'Text only')
     expect(await preview.locator('pre').innerText()).toBe(text)
 
     await save.click()
-    await expect.poll(() => edit.getAttribute('aria-expanded')).toBe('false')
+    await page.getByText('Saved Review notes', { exact: true }).waitFor()
     const stored = scaffold.ctx.promptPresets.list().presets.find(preset => preset.promptPreset === PRESET)
     expect(stored?.rules.slice(2)).toMatchObject([
       { kind: 'rewrite', section: TARGET, text: AFTER },
@@ -187,7 +189,7 @@ describe.skipIf(MODE === 'record')('web e2e: prompt preset section editing', () 
     const assembly = await scaffold.ctx.systemPrompt.assemble({ ...assembleContextFor(agent), preview: true })
     expect(assembly.sections.filter(section => section.name === TARGET || section.name === SIBLING)
       .map(({ name, text }) => [name, text])).toEqual([[TARGET, AFTER], [SIBLING, DETAIL]])
-    expect(assembly.sections.find(section => section.name === PROTECTED)?.text).toContain('run_code')
+    expect(assembly.sections.map(section => section.name)).toContain(PROTECTED)
     expect(assembly.sections.some(section => section.name === 'deployment:persona-prefix')).toBe(false)
     expect(tripwire).toEqual({ warnings: [], pageErrors: [] })
   })

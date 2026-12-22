@@ -1,24 +1,23 @@
 /**
- * The template's `match` selectors: chips for what it applies to, one set of
- * agent-scope checkboxes, a vendor > family > version > model tree from the
- * models.dev catalog with search and multi-select, and a form for selectors
- * the tree cannot express, such as a version range.
+ * The dialog that chooses the models a preset applies to: a vendor > family >
+ * version > model tree from the models.dev catalog with search and
+ * multi-select, and a form for selectors the tree cannot express, such as a
+ * version range.
  *
  * The draft's selector list is the only value; the tree derives its ticks
  * from it, so a selector typed by hand and a tree pick read the same.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { ChangeEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
 import {
-  Button, Checkbox, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular,
-  IconRefreshOutlineRegular, Input, Tooltip,
+  Button, Checkbox, GlyphButton, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular,
+  IconRefreshOutlineRegular, IconSearchOutlineRegular, Input, Modal, SegmentedControl,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   ModelCatalogEntry, ModelCatalogFamilyNode, ModelCatalogVendorNode,
 } from '@deepseek-ai/dsh-api-remotes/client'
-import { PROMPT_PRESET_SCOPES } from '@deepseek-ai/dsh-prompt-presets/auto-select'
 import type { PromptPresetScope, PromptTemplateSelector } from '@deepseek-ai/dsh-prompt-presets/types'
 import {
   catalogSearchIndex, chipParts, familyModelCount, familyName, familyPathOf, familySelector, filterHierarchy,
@@ -26,7 +25,7 @@ import {
   vendorSelector, versionSelector, withScopes, type NodeFacts, type SelectorFields,
 } from './match-model.ts'
 import type { ModelsDevState } from './models-dev-store.ts'
-import css from './MatchEditor.module.css'
+import css from './ModelPicker.module.css'
 
 type T = TranslateNS<'settings.promptPreset'>
 
@@ -54,145 +53,94 @@ export function selectorLabel(selector: PromptTemplateSelector, t: T): string {
   return t(scopes[0] === 'main' ? 'match.mainOnly' : 'match.subagentOnly', { selector: text })
 }
 
-/** Read-only chips for a template card. */
-export function MatchChips({ selectors, limit, t }: {
-  selectors: readonly PromptTemplateSelector[]
-  /** Most chips shown before a `+N` chip. */
-  limit: number
-  t: T
-}) {
-  if (selectors.length === 0) return null
-  const shown = selectors.slice(0, limit)
+/**
+ * Render the draft's selectors as chips that each remove their selector.
+ * @param props.match - the selectors.
+ * @param props.onChange - receives the remaining selectors.
+ * @param props.disabled - whether removal is refused.
+ * @param props.t - localized copy.
+ * @returns the chip list.
+ */
+export function SelectorList({ match, onChange, disabled, t }: {
+  readonly match: readonly PromptTemplateSelector[]
+  readonly onChange: (match: readonly PromptTemplateSelector[]) => void
+  readonly disabled: boolean
+  readonly t: T
+}): ReactNode {
   return (
-    <span className={css.chips}>
-      {shown.map((selector, index) => (
-        <span key={`${String(index)}:${selectorLabel(selector, t)}`} className={css.chip}>{selectorLabel(selector, t)}</span>
-      ))}
-      {selectors.length > limit
-        ? <span className={css.chip}>{t('match.more', { count: String(selectors.length - limit) })}</span>
-        : null}
-    </span>
+    <ul className={css.chips} aria-label={t('match.selected')}>
+      {match.map((selector, index) => {
+        const label = selectorLabel(selector, t)
+        return (
+          <li key={`${String(index)}:${label}`} className={css.chip}>
+            <span>{label}</span>
+            <button
+              type="button"
+              className={css.chipRemove}
+              aria-label={t('match.remove', { selector: label })}
+              disabled={disabled}
+              onClick={() => { onChange(match.filter((_, position) => position !== index)) }}
+            >
+              <IconCloseOutlineRegular size={12} />
+            </button>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
-/** Props of {@link MatchEditor}. */
-export interface MatchEditorProps {
-  match: readonly PromptTemplateSelector[]
-  onChange: (match: readonly PromptTemplateSelector[]) => void
-  catalog: ModelsDevState
+/** Props of {@link ModelPicker}. */
+export interface ModelPickerProps {
+  readonly match: readonly PromptTemplateSelector[]
+  readonly onChange: (match: readonly PromptTemplateSelector[]) => void
+  readonly catalog: ModelsDevState
   /** Read the catalog once, when it has not been read yet. */
-  ensure: () => void
+  readonly ensure: () => void
   /** Download models.dev now. */
-  refresh: () => void
-  disabled: boolean
+  readonly refresh: () => void
   /** The locale code dates are written in. */
-  locale: string | undefined
-  t: T
+  readonly locale: string | undefined
+  readonly onClose: () => void
+  readonly t: T
 }
 
 /**
- * Render the selector chips, scopes, catalog tree, and custom-selector form.
+ * Render the dialog; every choice changes the draft at once.
  * @param props - the draft's selectors, the catalog snapshot, and their actions.
- * @returns the match editor.
+ * @returns the dialog.
  */
-export function MatchEditor(props: MatchEditorProps) {
-  const { match, onChange, disabled, t } = props
-  const [picker, setPicker] = useState<'none' | 'tree' | 'custom'>('none')
+export function ModelPicker(props: ModelPickerProps): ReactNode {
+  const { match, onChange, onClose, t } = props
+  const [source, setSource] = useState<'catalog' | 'manual'>('catalog')
+  const id = useId()
   const scopes = sharedScopes(match)
-  const setScope = useCallback((scope: PromptPresetScope, checked: boolean) => {
-    const next = checked ? [...new Set([...scopes, scope])] : scopes.filter(entry => entry !== scope)
-    onChange(match.map(selector => withScopes(selector, next)))
-  }, [match, onChange, scopes])
-  const toggleTree = useCallback(() => { setPicker(value => value === 'tree' ? 'none' : 'tree') }, [])
-  const toggleCustom = useCallback(() => { setPicker(value => value === 'custom' ? 'none' : 'custom') }, [])
   const add = useCallback((selector: PromptTemplateSelector) => {
     onChange([...match, withScopes(selector, scopes)])
   }, [match, onChange, scopes])
   return (
-    <div className={css.root} role="group" aria-label={t('match.heading')}>
-      <span className={css.label}>{t('match.heading')}</span>
-      <span className={css.hint}>{t('match.hint')}</span>
-      {match.length === 0
-        ? <p className={css.hint}>{t('match.empty')}</p>
-        : (
-          <ul className={css.chips} aria-label={t('match.selected')}>
-            {match.map((selector, index) => {
-              const label = selectorLabel(selector, t)
-              return (
-                <li key={`${String(index)}:${label}`} className={css.chip}>
-                  <span>{label}</span>
-                  <button
-                    type="button"
-                    className={css.chipRemove}
-                    aria-label={t('match.remove', { selector: label })}
-                    disabled={disabled}
-                    onClick={() => { onChange(match.filter((_, position) => position !== index)) }}
-                  >
-                    <IconCloseOutlineRegular size={12} />
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      <span className={css.scopes} role="group" aria-label={t('autoSelect.scope')}>
-        {PROMPT_PRESET_SCOPES.map(scope => (
-          <ScopeCheckbox
-            key={scope}
-            scope={scope}
-            checked={scopes.includes(scope)}
-            // The last checked scope stays: no scope at all would read as every agent.
-            disabled={disabled || match.length === 0 || (scopes.length === 1 && scopes[0] === scope)}
-            label={t(`autoSelect.${scope}`)}
-            onScope={setScope}
-          />
-        ))}
-      </span>
-      <span className={css.actions}>
-        <Button
-          size="sm"
-          variant="outline"
-          aria-expanded={picker === 'tree'}
-          disabled={disabled}
-          onClick={toggleTree}
-        >
-          {t('match.browse')}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          aria-expanded={picker === 'custom'}
-          disabled={disabled}
-          onClick={toggleCustom}
-        >
-          {t('match.custom')}
-        </Button>
-      </span>
-      {picker === 'tree' ? <CatalogTree {...props} scopes={scopes} /> : null}
-      {picker === 'custom'
-        ? <CustomSelector disabled={disabled} t={t} onAdd={add} />
-        : null}
-    </div>
+    <Modal open title={t('models.add')} closeLabel={t('models.done')} onClose={onClose}
+      className={css.dialog as string}
+      footer={<Button variant="primary" onClick={onClose}>{t('models.done')}</Button>}
+    >
+      <div className={css.dialogBody}>
+        <SegmentedControl
+          id={id} label={t('models.source')} value={source} onChange={setSource}
+          options={[{ value: 'catalog', label: t('models.catalog') }, { value: 'manual', label: t('models.manual') }]}
+        />
+        {match.length === 0 ? null : <SelectorList match={match} onChange={onChange} disabled={false} t={t} />}
+        <div role="tabpanel" id={`${id}-${source}-panel`} aria-labelledby={`${id}-${source}`} className={css.panel}>
+          {source === 'catalog' ? <CatalogTree {...props} scopes={scopes} /> : <CustomSelector t={t} onAdd={add} />}
+        </div>
+      </div>
+    </Modal>
   )
 }
 
-/** One scope checkbox, reporting its scope with the new checked state. */
-function ScopeCheckbox({ scope, checked, disabled, label, onScope }: {
-  scope: PromptPresetScope
-  checked: boolean
-  disabled: boolean
-  label: string
-  onScope: (scope: PromptPresetScope, checked: boolean) => void
-}) {
-  const change = useCallback((value: boolean) => { onScope(scope, value) }, [onScope, scope])
-  return <Checkbox checked={checked} disabled={disabled} label={label} onChange={change} />
-}
-
 /** One labeled text field of the custom-selector form. */
-function SelectorField({ name, value, disabled, onField, t }: {
+function SelectorField({ name, value, onField, t }: {
   name: keyof SelectorFields
   value: string
-  disabled: boolean
   onField: (name: keyof SelectorFields, value: string) => void
   t: T
 }) {
@@ -205,7 +153,6 @@ function SelectorField({ name, value, disabled, onField, t }: {
         placeholder={t(`match.field.${name}Placeholder`)}
         aria-label={t(`match.field.${name}`)}
         spellCheck={false}
-        disabled={disabled}
         onChange={change}
       />
     </label>
@@ -213,7 +160,7 @@ function SelectorField({ name, value, disabled, onField, t }: {
 }
 
 /** The form for a selector the tree cannot express. */
-function CustomSelector({ disabled, onAdd, t }: { disabled: boolean; onAdd: (selector: PromptTemplateSelector) => void; t: T }) {
+function CustomSelector({ onAdd, t }: { onAdd: (selector: PromptTemplateSelector) => void; t: T }) {
   const empty: SelectorFields = { vendor: '', family: '', version: '', model: '' }
   const [fields, setFields] = useState<SelectorFields>(empty)
   const selector = selectorFromFields(fields)
@@ -223,7 +170,7 @@ function CustomSelector({ disabled, onAdd, t }: { disabled: boolean; onAdd: (sel
     setFields(current => ({ ...current, [name]: value }))
   }, [])
   const field = (name: keyof SelectorFields) => (
-    <SelectorField name={name} value={fields[name]} disabled={disabled} onField={setField} t={t} />
+    <SelectorField name={name} value={fields[name]} onField={setField} t={t} />
   )
   return (
     <form
@@ -244,7 +191,7 @@ function CustomSelector({ disabled, onAdd, t }: { disabled: boolean; onAdd: (sel
       <span className={css.hint}>{t('match.customHint')}</span>
       {touched && blocker !== undefined ? <span className={css.error} role="alert">{t(blocker.key)}</span> : null}
       <span className={css.actions}>
-        <Button size="sm" variant="primary" type="submit" disabled={disabled || blocker !== undefined}>{t('match.add')}</Button>
+        <Button size="sm" variant="outline" type="submit" disabled={blocker !== undefined}>{t('match.add')}</Button>
       </span>
     </form>
   )
@@ -255,14 +202,13 @@ interface TreeProps {
   readonly match: readonly PromptTemplateSelector[]
   readonly onChange: (match: readonly PromptTemplateSelector[]) => void
   readonly scopes: readonly PromptPresetScope[]
-  readonly disabled: boolean
   /** Whether a search is narrowing the tree, which unfolds every branch. */
   readonly searching: boolean
   readonly t: T
 }
 
 /** The catalog tree with its status, refresh, and search. */
-function CatalogTree(props: MatchEditorProps & { scopes: readonly PromptPresetScope[] }) {
+function CatalogTree(props: ModelPickerProps & { scopes: readonly PromptPresetScope[] }) {
   const { catalog, ensure, refresh, t, locale } = props
   const [query, setQuery] = useState('')
   const search = useCallback((event: ChangeEvent<HTMLInputElement>) => { setQuery(event.target.value) }, [])
@@ -273,56 +219,44 @@ function CatalogTree(props: MatchEditorProps & { scopes: readonly PromptPresetSc
   const date = (iso: string) => new Date(iso).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
   const status = catalog.catalog
   const tree: TreeProps = {
-    match: props.match, onChange: props.onChange, scopes: props.scopes, disabled: props.disabled,
-    searching: query.trim() !== '', t,
+    match: props.match, onChange: props.onChange, scopes: props.scopes, searching: query.trim() !== '', t,
   }
   return (
     <div className={css.tree}>
       <div className={css.treeHead}>
-        <span className={css.status} role="status">
-          {status === null
-            ? null
-            : t(status.source === 'bundled' ? 'match.statusBundled' : 'match.statusDownloaded', {
-              count: String(status.modelCount), checked: date(status.checkedAt),
-            })}
-          {catalog.refreshed === 'not-modified' ? ` · ${t('match.refreshNotModified')}` : null}
-          {catalog.refreshed === 'updated' ? ` · ${t('match.refreshUpdated')}` : null}
-        </span>
-        <Tooltip label={t('match.refresh')} side="top" portal>
-          <button
-            type="button"
-            className={css.iconButton}
-            aria-label={t('match.refresh')}
-            disabled={catalog.refreshing || catalog.status === 'unavailable'}
-            onClick={refresh}
-          >
-            <IconRefreshOutlineRegular size={14} />
-          </button>
-        </Tooltip>
+        <Input
+          icon={<IconSearchOutlineRegular size={14} />}
+          value={query}
+          placeholder={t('match.search')}
+          aria-label={t('match.search')}
+          className={css.search as string}
+          spellCheck={false}
+          disabled={catalog.status === 'unavailable'}
+          data-modal-autofocus=""
+          onChange={search}
+        />
+        <GlyphButton label={t('match.refresh')} disabled={catalog.refreshing || catalog.status === 'unavailable'} onClick={refresh}>
+          <IconRefreshOutlineRegular size={16} />
+        </GlyphButton>
       </div>
       {catalog.failure === null ? null : <p className={css.error} role="alert">{t('match.catalogFailed', { message: catalog.failure })}</p>}
       {catalog.status === 'unavailable' ? <p className={css.hint}>{t('match.catalogUnavailable')}</p> : null}
       {catalog.status === 'loading' ? <p className={css.hint} role="status">{t('match.catalogLoading')}</p> : null}
-      {hierarchy === null
+      {hierarchy !== null && vendors.length === 0 ? <p className={css.hint}>{t('match.noResults')}</p> : null}
+      {vendors.length === 0
         ? null
         : (
-          <>
-            <Input
-              value={query}
-              placeholder={t('match.search')}
-              aria-label={t('match.search')}
-              spellCheck={false}
-              onChange={search}
-            />
-            {vendors.length === 0
-              ? <p className={css.hint}>{t('match.noResults')}</p>
-              : (
-                <ul className={css.level} aria-label={t('match.tree')}>
-                  {vendors.map(vendor => <VendorRow key={vendor.vendor} vendor={vendor} {...tree} />)}
-                </ul>
-              )}
-          </>
+          <ul className={css.level} aria-label={t('match.tree')}>
+            {vendors.map(vendor => <VendorRow key={vendor.vendor} vendor={vendor} {...tree} />)}
+          </ul>
         )}
+      <span className={css.status} role="status">
+        {status !== null && t(status.source === 'bundled' ? 'match.statusBundled' : 'match.statusDownloaded', {
+          count: String(status.modelCount), checked: date(status.checkedAt),
+        })}
+        {catalog.refreshed === 'not-modified' ? ` · ${t('match.refreshNotModified')}` : null}
+        {catalog.refreshed === 'updated' ? ` · ${t('match.refreshUpdated')}` : null}
+      </span>
     </div>
   )
 }
@@ -338,27 +272,19 @@ function NodeRow({ label, own, facts, count, open, onFold, tree }: {
   onFold?: () => void
   tree: TreeProps
 }) {
-  const { match, onChange, scopes, disabled, t } = tree
+  const { match, onChange, scopes, t } = tree
   const pick = nodePick(own, facts, match)
   const tick = useCallback(() => { onChange(toggleSelector(match, own, scopes)) }, [match, onChange, own, scopes])
+  const Chevron = open === true ? IconChevronDownOutlineRegular : IconChevronRightOutlineRegular
+  const foldLabel = t(open === true ? 'match.collapse' : 'match.expand', { name: label })
   return (
     <span className={css.node}>
       {onFold === undefined
         ? <span className={css.foldSpace} aria-hidden="true" />
-        : (
-          <button
-            type="button"
-            className={css.fold}
-            aria-expanded={open}
-            aria-label={t(open === true ? 'match.collapse' : 'match.expand', { name: label })}
-            onClick={onFold}
-          >
-            {open === true ? <IconChevronDownOutlineRegular size={14} /> : <IconChevronRightOutlineRegular size={14} />}
-          </button>
-        )}
+        : <button type="button" className={css.fold} aria-expanded={open} aria-label={foldLabel} onClick={onFold}><Chevron size={14} /></button>}
       <Checkbox
         checked={pick !== 'free'}
-        disabled={disabled || pick === 'covered'}
+        disabled={pick === 'covered'}
         title={pick === 'covered' ? t('match.covered') : undefined}
         label={label}
         className={css.nodeCheck}

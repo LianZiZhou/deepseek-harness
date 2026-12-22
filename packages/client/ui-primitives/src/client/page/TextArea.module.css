@@ -1,10 +1,9 @@
-/* Package-local multi-line field, drawn as the shared Input primitive draws
-   its single line: hairline, R12, layer-1 fill, business focus. */
+/* The Input primitive's hairline, radius, fill, and focus, over several lines. */
 
 .field {
   width: 100%;
   box-sizing: border-box;
-  padding: 5px 8px;
+  padding: 5px 10px;
   border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-1);
@@ -19,7 +18,7 @@
 }
 
 .field::placeholder {
-  color: var(--dsw-alias-label-dimmed);
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .field:focus {

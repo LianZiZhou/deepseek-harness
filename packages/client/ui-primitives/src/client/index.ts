@@ -95,6 +95,24 @@ export type {
   SettingsFieldSpec, SettingsFieldState, SettingsFieldWrite, SettingsFormActions, SettingsFormPathOp, SettingsFormScope,
   SettingsFormScopeSnapshot, SettingsFormShell, SettingsSecretSpec,
 } from './settings-form/form-model.ts'
+export { ActionMenu, ChoiceMenu, GlyphButton, useMenuState } from './page/ActionMenu.tsx'
+export type { ActionMenuProps, ChoiceMenuProps, GlyphButtonProps, MenuState } from './page/ActionMenu.tsx'
+export {
+  HintMark, PageBlank, PageCard, PageCrumb, PageField, PageHeading, PageRowsSkeleton, PageSaveBar, PageSection,
+} from './page/PageParts.tsx'
+export type {
+  PageBlankProps, PageFieldProps, PageHeadingProps, PageSaveBarProps, PageSectionProps,
+} from './page/PageParts.tsx'
+export { PageColumns } from './page/PageColumns.tsx'
+export type { PageColumnsProps } from './page/PageColumns.tsx'
+export { PageRoot } from './page/PageRoot.tsx'
+export type { PageRootProps } from './page/PageRoot.tsx'
+export { PageRow, PageRows } from './page/PageRows.tsx'
+export type { PageRowGrip, PageRowProps } from './page/PageRows.tsx'
+export { OrderedRow, useRowOrder } from './page/OrderedRows.tsx'
+export type { OrderedRowProps, RowOrder } from './page/OrderedRows.tsx'
+export { TextArea } from './page/TextArea.tsx'
+export type { TextAreaProps } from './page/TextArea.tsx'
 export { CODE_HIGHLIGHT_EXTENSIONS, languageForPath, useCodeHighlighter } from './code-highlighting.ts'
 export type { CodeHighlighter, HighlightSpan } from './code-highlighting.ts'
 export { relativeTime } from './relative-time.ts'

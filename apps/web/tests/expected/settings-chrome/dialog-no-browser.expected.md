@@ -4,8 +4,6 @@
     - button "General"
     - button "Models"
     - button "Agent presets"
-    - button "Scenario kits"
-    - button "Prompt presets"
     - button "Context injections"
     - button "Remote connection"
   - button "Open configuration file"

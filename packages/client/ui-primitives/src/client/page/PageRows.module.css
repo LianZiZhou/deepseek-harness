@@ -1,0 +1,203 @@
+/* The card of a page's entries, on the Providers page's row geometry. */
+
+/* Settings card material (docs/ui-radius.md#settings-cards). */
+.rows {
+  container-type: inline-size;
+  margin: 0;
+  padding: 0;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  box-sizing: border-box;
+  padding: 9px 16px 9px 8px;
+}
+
+/* Without a grip the row starts at the page parts' 16px card inset. */
+.still {
+  gap: 12px;
+  padding-inline-start: 16px;
+}
+
+/* The hover fill follows the card's corners. */
+.row:first-child {
+  border-start-start-radius: var(--dsw-radius-xl);
+  border-start-end-radius: var(--dsw-radius-xl);
+}
+
+.row:last-child {
+  border-end-start-radius: var(--dsw-radius-xl);
+  border-end-end-radius: var(--dsw-radius-xl);
+}
+
+.row + .row {
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.identity {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nameLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nameLine > * {
+  position: relative;
+  z-index: 1;
+  flex: none;
+}
+
+/* The name reaches over the row from its own place in the stack. */
+.nameLine > .open {
+  position: static;
+  z-index: auto;
+  flex: 0 1 auto;
+}
+
+.open {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* The whole row opens the entry; its other controls sit above this layer. */
+.open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.open:focus-visible {
+  outline: none;
+}
+
+.open:focus-visible::after {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+  border-radius: var(--dsw-radius-lg);
+}
+
+.meta {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* The first fact is the longest text, so it alone gives way until another one passes its share. */
+.fact {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fact:first-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+
+.fact + .fact::before {
+  content: '·';
+  margin-inline: 6px;
+}
+
+/* The column's text, which the facts line carries only where the column has no room. */
+.aside,
+.meta[data-aside-only] {
+  display: none;
+}
+
+/* A column of its own, so every row's text starts on one line. */
+.column {
+  display: flex;
+  flex: 0 0 32%;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+.column > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.end {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.row[data-off] .open,
+.row[data-off] .column {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+@container (max-width: 560px) {
+  .column {
+    display: none;
+  }
+
+  .aside {
+    display: inline;
+  }
+
+  .meta[data-aside-only] {
+    display: flex;
+  }
+}
+
+@media (hover: hover) {
+  .row:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}

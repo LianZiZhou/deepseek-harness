@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Preview interaction through the same portaled modal and tooltip used in Settings. */
+/** Preview interaction through the portaled modal and tooltip of its page. */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -23,9 +23,14 @@ const preview: PromptPresetPreviewProps['preview'] = {
   templates: ['draft'],
 }
 function pane(data = preview) {
-  return <PromptPresetPreview hasSession onRefresh={vi.fn()} scope="stack" onScope={vi.fn()} draftId="draft" names={{}} t={t} preview={data} />
+  return <PromptPresetPreview task="Speed up the page" onRefresh={vi.fn()} scope="stack" onScope={vi.fn()} draftId="draft" names={{}} t={t} preview={data} />
 }
 function click(name: string | RegExp) { fireEvent.click(screen.getByRole('button', { name })) }
+function showPrompt() { fireEvent.click(screen.getByRole('tab', { name: 'preview.prompt' })) }
+function layout(name: string) {
+  click(/preview\.layout/)
+  fireEvent.click(screen.getByRole('menuitem', { name }))
+}
 function highlight() { fireEvent.click(screen.getByRole('checkbox', { name: 'preview.highlightChanges' })) }
 function bodyOf(element: ParentNode): HTMLPreElement {
   const body = element.querySelector('pre')
@@ -108,7 +113,7 @@ it('keeps an inspected section closed if it vanishes and returns on a later prev
 
 it('preserves the exact Host prompt and annotates only the attributed value after an empty section', () => {
   const { container, rerender } = render(pane())
-  click('preview.prompt')
+  showPrompt()
   const pre = bodyOf(container)
   expect(pre.textContent).toBe(preview.prompt)
   const anchors = pre.querySelectorAll<HTMLElement>('[tabindex="0"]')
@@ -130,8 +135,8 @@ it('preserves the exact Host prompt and annotates only the attributed value afte
 
 it('groups by full ID in model order, keeping removed neighbors only for comparison', () => {
   const { container } = render(pane())
-  click('preview.prompt')
-  click('preview.grouped')
+  showPrompt()
+  layout('preview.grouped')
   const groupIds = () => Array.from(container.querySelectorAll('li code'), el => el.textContent)
   expect(groupIds()).toEqual(['tools:first', 'empty', 'tools:second', 'tools:third'])
   expect(container.querySelector('pre')).toBeNull()
@@ -146,7 +151,7 @@ it('groups by full ID in model order, keeping removed neighbors only for compari
     .toEqual([first.text, '', '', edited.text, added.text])
   click('preview.foldAll')
   expect(container.querySelector('pre, li [tabindex]')).toBeNull()
-  click('preview.textOnly')
+  layout('preview.textOnly')
   expect(side(bodyOf(container), 'ins')).toBe(preview.baselinePrompt)
 })
 
@@ -160,7 +165,7 @@ it('keeps literal and interpolated copies distinct across multiline and non-Lati
     sections: [{ name, text: current, variables: [{ start: 9, end: 14, token: '{{cities}}' }] }],
     prompt: current, baselinePrompt: previous,
   }))
-  click('preview.prompt')
+  showPrompt()
   highlight()
   const pre = bodyOf(container)
   expect(side(pre, 'ins')).toBe(previous)
@@ -182,7 +187,7 @@ it('keeps one keyboard stop per resolved range even when a word edit splits it',
     ...preview, baseline: [{ name, text: before, variables }], sections: [{ name, text: after, variables }],
     baselinePrompt: before, prompt: after,
   }))
-  click('preview.prompt')
+  showPrompt()
   highlight()
   const pre = bodyOf(container)
   const anchors = [...pre.querySelectorAll<HTMLElement>('[tabindex]')]
@@ -198,7 +203,7 @@ it.each([
   ['many changed words', 'a,'.repeat(100), 'b;'.repeat(100)],
 ])('preserves both complete sides when %s exceed granular comparison limits', (_case, before, after) => {
   const { container } = render(pane({ ...preview, sections: [], baseline: [], baselinePrompt: before, prompt: after }))
-  click('preview.prompt')
+  showPrompt()
   highlight()
   const pre = bodyOf(container)
   expect(pre.querySelector('mark del')?.textContent).toBe(before)

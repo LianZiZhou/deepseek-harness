@@ -82,6 +82,9 @@
       "path": "../../util/crypto"
     },
     {
+      "path": "../../util/values"
+    },
+    {
       "path": "../ui-settings/tsconfig.client.json"
     },
     {

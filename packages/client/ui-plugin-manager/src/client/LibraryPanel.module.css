@@ -109,6 +109,7 @@
 }
 
 .railIcon {
+  display: inline-flex;
   flex: none;
   color: var(--dsw-alias-label-secondary);
 }
@@ -132,14 +133,34 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  /* A control that takes focus stays clear of a page's floating save bar. */
+  scroll-padding-block-end: 88px;
   scrollbar-gutter: stable;
 }
 
 .content {
+  container: library-page / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 100%;
   box-sizing: border-box;
   max-width: calc(960px + 2 * var(--library-page-inset));
   margin: 0 auto;
   padding: 28px var(--library-page-inset) 48px;
+}
+
+/* A page that puts two columns side by side. */
+.content:has([data-library-wide]) {
+  max-width: calc(1240px + 2 * var(--library-page-inset));
+}
+
+.content [data-library-wide] {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
 }
 
 :global([data-platform='darwin']) .content {

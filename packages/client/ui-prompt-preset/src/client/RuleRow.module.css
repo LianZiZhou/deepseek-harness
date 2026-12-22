@@ -1,103 +1,140 @@
-/* One rule of the stack, nested in the editor module the way the Models
-   editor nests a model entry: a hairline R16 group on the module fill. */
+/* One rule of the stack: a line of the rules card, with its fields under the line while it is open. */
 
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 10px 12px 12px;
-  border: 0.5px solid var(--dsw-alias-border-l4);
-  border-radius: var(--dsw-radius-lg);
-  list-style: none;
+.rule {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 6px;
+  padding-block: 10px;
+}
+
+/* The grip hangs into the card's inset, so the hairlines keep the card's own start line. */
+.rule > :first-child {
+  margin-inline-start: -8px;
+}
+
+/* A read-only rule has no grip, so its content fills the row. */
+.rule > .head:first-child {
+  margin-inline-start: 0;
+}
+
+.rule > .head:first-child,
+.rule > .head:first-child ~ * {
+  grid-column: 1 / -1;
+}
+
+.rule + .rule {
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .head {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  min-width: 0;
+}
+
+.toggle {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.toggle:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
+
+.chevron {
+  flex: none;
+  margin-block-start: 3px;
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .title {
   display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 0;
   flex-direction: column;
-  gap: 2px;
+  min-width: 0;
 }
 
 .kindLine {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  min-height: 22px;
+  gap: 2px 6px;
 }
 
 .kind {
   font-size: 13px;
   line-height: 20px;
-  font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
 
-.card[data-off] .kind {
+.rule[data-off] .kind {
   color: var(--dsw-alias-label-tertiary);
+}
+
+.summary {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summary > code {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  text-overflow: ellipsis;
+}
+
+.summaryText {
+  flex: 1 1 0;
+  min-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+}
+
+/* Everything under the line starts at the line's text, past the grip and the chevron. */
+.body,
+.rule > .error,
+.rule > .warning {
+  grid-column: 2;
+  margin-inline-start: 20px;
+}
+
+.body {
+  padding-block: 8px 4px;
 }
 
 .hint {
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
-}
-
-.controls {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-}
-
-/* The Models editor's compact icon actions. */
-.iconButton {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  border-radius: var(--dsw-radius-sm);
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .iconButton:hover:not(:disabled) {
-    background: var(--dsw-alias-interactive-bg-hover);
-    color: var(--dsw-alias-label-primary);
-  }
-
-  .iconButtonDanger:hover:not(:disabled) {
-    background: var(--dsw-alias-interactive-bg-hover-danger);
-    color: var(--dsw-alias-state-error-primary);
-  }
-}
-
-.iconButton:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.iconButton:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-}
-
-.toggle {
-  flex: none;
-  margin-left: 6px;
 }
 
 .fields {
@@ -119,7 +156,6 @@
   gap: 6px;
   font-size: 12px;
   line-height: 18px;
-  font-weight: 500;
   color: var(--dsw-alias-label-secondary);
 }
 
@@ -133,9 +169,8 @@
   width: 96px;
 }
 
-/* The shared Input has no invalid look of its own; a refused field shows red
-   until it takes focus. */
-.invalid {
+/* The shared Input has no refused look of its own; a refused field shows red until it takes focus. */
+.fields span:has(> [aria-invalid='true']):not(:focus-within) {
   border-color: var(--dsw-alias-state-error-primary);
 }
 
@@ -148,6 +183,8 @@
 .options {
   max-height: 9rem;
   overflow-y: auto;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   padding: 3px;
   border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-sm);

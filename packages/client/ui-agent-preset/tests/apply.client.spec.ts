@@ -28,7 +28,7 @@ import { CreatePluginMenuItem, type CreatePluginMenuItemInjected } from '../src/
 import { AgentPresetSectionController } from '../src/client/section-store.ts'
 import { apply as hostApply } from '../src/index.ts'
 import { KitSeat } from '../src/client/KitSeat.tsx'
-import { KitSection } from '../src/client/KitSection.tsx'
+import { KitsPage } from '../src/client/KitsPage.tsx'
 import type { AgentPresetRow } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -212,6 +212,7 @@ function declareRoot(slots: SlotRegistry): () => void {
     children: {
       'settings.general.item': { kind: 'list', scope: 'root' },
       'settings.section': { kind: 'list', scope: 'root' },
+      'library.page': { kind: 'list', scope: 'root' },
       conversation: { kind: 'single', scope: 'root' },
     },
   } as never, () => null)
@@ -1892,7 +1893,7 @@ describe('scenario kit surfaces', () => {
     const fiber = ctx.plugin({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
     await fiber.await()
     expect(slots.entries('conversation.hero.controls')).toHaveLength(0)
-    expect(slots.entries('settings.section').map(entry => entry.options.id)).toEqual(['agent-presets'])
+    expect(slots.entries('library.page')).toHaveLength(0)
 
     const roster = { kits: [], revision: 0, writable: true, maxKits: 64 }
     const scenarioKits = { list: () => Promise.resolve({ ok: true as const, value: roster }) }
@@ -1902,16 +1903,17 @@ describe('scenario kit surfaces', () => {
     const seat = slots.entries('conversation.hero.controls')[0]!
     expect(seat.component).toBe(KitSeat)
     expect(seat.options).toMatchObject({ id: 'scenario-kit', order: 5 })
-    const section = slots.entries('settings.section').find(entry => entry.options.id === 'scenario-kits')!
-    expect(section.component).toBe(KitSection)
-    expect(section.options).toMatchObject({ order: 21 })
-    expect(resolveSlotLabel(section.options.label)).toBe('场景套装')
+    const page = slots.entries('library.page')[0]!
+    expect(page.component).toBe(KitsPage)
+    expect(page.options).toMatchObject({ id: 'scenario-kits', order: 30 })
+    expect(resolveSlotLabel(page.options.label)).toBe('场景套装')
+    // Settings keeps the agent presets alone.
+    expect(slots.entries('settings.section').map(entry => entry.options.id)).toEqual(['agent-presets'])
 
     kits()
     await vi.waitFor(() => { expect(slots.entries('conversation.hero.controls')).toHaveLength(0) })
-    expect(slots.entries('settings.section').map(entry => entry.options.id)).toEqual(['agent-presets'])
+    expect(slots.entries('library.page')).toHaveLength(0)
     await fiber.dispose()
-    expect(slots.entries('settings.section')).toHaveLength(0)
     conversation()
   })
 })

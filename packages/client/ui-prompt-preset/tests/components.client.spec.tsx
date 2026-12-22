@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The two surfaces, fed plain props: the task header's switcher and the
- * settings page with its rule editor and preview.
+ * Library page with its list, its editor, and the preview.
  */
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -13,11 +13,10 @@ import type { CanonicalModelId, ModelCatalogEntry } from '@deepseek-ai/dsh-api-r
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { PromptPresetSeat } from '../src/client/PromptPresetSeat.tsx'
 import type { PromptPresetSeatProps } from '../src/client/PromptPresetSeat.tsx'
-import { PromptPresetSection } from '../src/client/PromptPresetSection.tsx'
-import type { PromptPresetSectionProps } from '../src/client/PromptPresetSection.tsx'
+import { PresetsPage } from '../src/client/PresetsPage.tsx'
+import type { PromptPresetPageProps } from '../src/client/PresetsPage.tsx'
 import { PromptPresetPreview } from '../src/client/PromptPreview.tsx'
-import { TextArea } from '../src/client/TextArea.tsx'
-import type { ModelCatalogState, ModelsDevState, PromptPresetSeatState, PromptPresetSectionState } from '../src/client/index.ts'
+import type { ModelCatalogState, ModelsDevState, PromptPresetSeatState, PromptPresetPageState } from '../src/client/index.ts'
 import { mintRuleKey } from '../src/client/preset-model.ts'
 import { en } from '../src/client/locales.ts'
 
@@ -43,7 +42,7 @@ const SEAT_READY: PromptPresetSeatState = {
   error: null,
 }
 
-const SECTION_READY: PromptPresetSectionState = {
+const PAGE_READY: PromptPresetPageState = {
   status: 'ready',
   error: null,
   writable: true,
@@ -69,7 +68,7 @@ const SECTION_READY: PromptPresetSectionState = {
   draft: null,
   saving: false,
   saveError: null,
-  create: null,
+  saveConflict: false,
   pendingDelete: null,
   deleting: false,
   pendingSwitch: null,
@@ -83,10 +82,12 @@ const SECTION_READY: PromptPresetSectionState = {
     warnings: [],
     templates: ['shout'],
   },
+  previewTask: 'Speed up the page',
+  notice: null,
 }
 
 /** The open draft used by the editor tests. */
-function draftOf(...rules: PromptPresetSectionState['rows'][number]['rules']): PromptPresetSectionState['draft'] {
+function draftOf(...rules: PromptPresetPageState['rows'][number]['rules']): PromptPresetPageState['draft'] {
   return {
     id: 'shout',
     name: 'Shout',
@@ -97,6 +98,7 @@ function draftOf(...rules: PromptPresetSectionState['rows'][number]['rules']): P
     exclusive: false,
     match: [],
     revision: undefined,
+    creating: false,
     dirty: true,
   }
 }
@@ -172,13 +174,13 @@ const MODELS_DEV_READY: ModelsDevState = {
   refreshed: null,
 }
 
-function renderSection(
-  state: Partial<PromptPresetSectionState> = {},
+function renderPage(
+  state: Partial<PromptPresetPageState> = {},
   overrides: Record<string, unknown> = {},
   catalog: Partial<ModelCatalogState> = {},
   modelsDev: Partial<ModelsDevState> = {},
 ) {
-  const store = createSnapshotStore<PromptPresetSectionState>({ ...SECTION_READY, ...state })
+  const store = createSnapshotStore<PromptPresetPageState>({ ...PAGE_READY, ...state })
   const catalogStore = createSnapshotStore<ModelCatalogState>({ ...CATALOG_READY, ...catalog })
   const modelsDevStore = createSnapshotStore<ModelsDevState>({ ...MODELS_DEV_READY, ...modelsDev })
   const localeStore = createSnapshotStore({ active: 'en' })
@@ -188,10 +190,9 @@ function renderSection(
     confirmSwitch: vi.fn(),
     cancelSwitch: vi.fn(),
     beginCreate: vi.fn(),
-    cancelCreate: vi.fn(),
-    patchCreate: vi.fn(),
-    confirmCreate: () => Promise.resolve(),
-    createBlocker: () => undefined,
+    discard: vi.fn(),
+    setId: vi.fn(),
+    idBlocker: () => undefined,
     setName: vi.fn(),
     setDescription: vi.fn(),
     setAutoModels: vi.fn(),
@@ -223,22 +224,45 @@ function renderSection(
     confirmDelete: vi.fn(),
     remove: vi.fn(() => Promise.resolve()),
     refreshPreview: vi.fn(),
-    hasSession: () => true,
+    dismissNotice: vi.fn(),
     ...overrides,
   }
   const props = {
-    // The settings shell's own close, which the page must not take for its editor's.
-    close: vi.fn(),
-    usePromptPresetSection: bindSnapshotSelector(store),
+    view: 'page',
+    usePromptPresetPage: bindSnapshotSelector(store),
     usePromptPresetModelCatalog: bindSnapshotSelector(catalogStore),
     usePromptPresetModelsDev: bindSnapshotSelector(modelsDevStore),
     useLocale: bindSnapshotSelector(localeStore),
     t: translate,
     ...actions,
-  } as PromptPresetSectionProps
-  render(<PromptPresetSection {...props} />)
+  } as PromptPresetPageProps
+  render(<PresetsPage {...props} />)
   return actions
 }
+
+/** Render the open preset's page with every rule unfolded. */
+function renderEditor(...args: Parameters<typeof renderPage>) {
+  const actions = renderPage(...args)
+  for (const rule of ruleItems()) {
+    const toggle = within(rule).getAllByRole('button').find(button => button.getAttribute('aria-expanded') === 'false')
+    if (toggle !== undefined) fireEvent.click(toggle)
+  }
+  return actions
+}
+
+/** The rules of the open preset, in order. */
+function ruleItems(): HTMLElement[] {
+  return screen.getAllByRole('listitem').filter(item => item.getAttribute('aria-label') !== null)
+}
+
+/** Choose an entry of the menu a button opens. */
+function chooseFrom(button: string | RegExp, entry: string | RegExp): void {
+  fireEvent.click(screen.getByRole('button', { name: button }))
+  fireEvent.click(screen.getByRole('menuitem', { name: entry }))
+}
+
+/** The name of one row's action menu. */
+const actionsOf = (name: string): string => translate('actions', { name })
 
 describe('the task switcher', () => {
   it('names the preset the task runs, and toggles a stored one on for this task', () => {
@@ -340,14 +364,29 @@ describe('the task switcher', () => {
   })
 })
 
-describe('the settings page', () => {
-  it('renders nothing when the deployment stores no presets', () => {
-    renderSection({ status: 'unavailable' })
-    expect(screen.queryByText(en.nav)).toBeNull()
+describe('the list of presets', () => {
+  it('says that the deployment stores no presets', () => {
+    renderPage({ status: 'unavailable', rows: [] })
+    expect(screen.getByText(en.unavailable)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en.new })).toBeNull()
+  })
+
+  it('shows its glyph and the number of presets in the rail', () => {
+    const load = vi.fn(() => Promise.resolve())
+    renderPage({}, { view: 'count', load })
+    expect(document.body.textContent).toBe('2')
+    expect(load).toHaveBeenCalledOnce()
+    cleanup()
+    renderPage({ status: 'loading' }, { view: 'count' })
+    expect(document.body.textContent).toBe('')
+    cleanup()
+    renderPage({}, { view: 'icon' })
+    expect(document.querySelector('svg')).toBeTruthy()
   })
 
   it('lists the roster, marking the default and the built-in rows', () => {
-    renderSection()
+    renderPage()
+    expect(screen.getByRole('heading', { name: new RegExp(`^${en.nav}\\s*2$`) })).toBeTruthy()
     expect(screen.getByText('Shipped')).toBeTruthy()
     expect(screen.getByText(en.defaultTag)).toBeTruthy()
     expect(screen.getByText(en.builtIn)).toBeTruthy()
@@ -355,100 +394,192 @@ describe('the settings page', () => {
   })
 
   it('opens a preset, makes one default, and asks before deleting', () => {
-    const actions = renderSection()
-    fireEvent.click(screen.getByRole('button', { name: `${en.edit}: Shout` }))
+    const actions = renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Shout' }))
     expect(actions.select).toHaveBeenCalledWith('shout')
 
-    fireEvent.click(screen.getByRole('button', { name: en.setDefault }))
+    chooseFrom(actionsOf('Shout'), en.setDefault)
     expect(actions.setDefault).toHaveBeenCalledWith('shout')
 
-    fireEvent.click(screen.getByRole('button', { name: `${en.deletePreset}: Shout` }))
+    chooseFrom(actionsOf('Shout'), en.deletePreset)
     expect(actions.confirmDelete).toHaveBeenCalledWith('shout')
     // A preset the deployment ships cannot be deleted from here.
-    expect(screen.queryByRole('button', { name: `${en.deletePreset}: Shipped` })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: actionsOf('Shipped') }))
+    expect(screen.queryByRole('menuitem', { name: en.deletePreset })).toBeNull()
   })
 
   it('stops using the default preset by default', () => {
-    const actions = renderSection()
-    fireEvent.click(screen.getByRole('button', { name: en.clearDefault }))
+    const actions = renderPage()
+    chooseFrom(actionsOf('Shipped'), en.clearDefault)
     expect(actions.setDefault).toHaveBeenCalledWith('')
   })
 
-  it('closes the open editor from its card and from Cancel', () => {
-    const actions = renderSection({ selectedId: 'shout', draft: draftOf({ kind: 'append', text: 'x' }) })
-    const toggle = screen.getByRole('button', { name: `${en.edit}: Shout` })
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    fireEvent.click(toggle)
-    fireEvent.click(screen.getByRole('button', { name: en.cancel }))
-    expect(actions.closeEditor).toHaveBeenCalledTimes(2)
-    expect(actions.select).not.toHaveBeenCalled()
-  })
-
   it('shows a read-only roster without write actions', () => {
-    renderSection({ writable: false })
+    renderPage({ writable: false, rows: [{ ...PAGE_READY.rows[1]!, enabled: false }] })
     expect(screen.getByText(en.readOnly)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: en.setDefault })).toBeNull()
-    expect(screen.queryByRole('button', { name: `${en.deletePreset}: Shout` })).toBeNull()
-    expect(screen.queryByText(en.newPreset)).toBeNull()
+    expect(screen.getByText(en['card.disabled'])).toBeTruthy()
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.queryByRole('button', { name: actionsOf('Shout') })).toBeNull()
+    expect(screen.queryByRole('button', { name: en.new })).toBeNull()
   })
 
-  it('shows only the header until the first read answers', () => {
-    renderSection({ status: 'loading', rows: [] })
-    expect(screen.getByText(en.nav)).toBeTruthy()
-    expect(screen.queryByText(en.newPreset)).toBeNull()
+  it('shows a skeleton until the first read answers', () => {
+    renderPage({ status: 'loading', rows: [] })
+    expect(screen.getByRole('status', { name: en.loading })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en.new })).toBeNull()
   })
 
   it('offers a retry when the first read failed', () => {
     const load = vi.fn(() => Promise.resolve())
-    renderSection({ status: 'error', rows: [], error: 'offline' }, { load })
-    expect(screen.getByRole('alert').textContent).toBe(translate('error', { message: 'offline' }))
+    renderPage({ status: 'error', rows: [], error: 'offline' }, { load })
+    expect(screen.getByRole('alert').textContent).toContain(en.loadFailed)
+    expect(screen.getByText('offline')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: en.retry }))
     expect(load).toHaveBeenCalledTimes(2)
   })
 
-  it('words a failed first read that named no reason', () => {
-    renderSection({ status: 'error', rows: [], error: null })
-    expect(screen.getByRole('alert').textContent).toBe(translate('error', { message: '' }))
+  it('keeps the rows of an earlier read beside a failed one', () => {
+    renderPage({ status: 'error', error: 'offline' })
+    expect(screen.getByRole('alert').textContent).toBe(translate('error', { message: 'offline' }))
+    expect(screen.getByText('Shout')).toBeTruthy()
+    cleanup()
+    renderPage({ status: 'error', rows: [], error: null })
+    expect(screen.getByRole('alert').textContent).toContain(en.loadFailed)
   })
 
   it('shows a preset’s description beside its rule count', () => {
-    renderSection({ rows: [{ ...SECTION_READY.rows[1]!, description: 'Loud answers.' }] })
-    expect(screen.getByText(`Loud answers. · ${translate('ruleCount', { count: '1' })}`)).toBeTruthy()
+    renderPage({ rows: [{ ...PAGE_READY.rows[1]!, description: 'Loud answers.' }] })
+    expect(screen.getByText('Loud answers.')).toBeTruthy()
+    expect(screen.getByText(translate('ruleCount', { count: '1' }))).toBeTruthy()
   })
 
-  it('offers every rule kind and adds the chosen one', () => {
-    const actions = renderSection({ selectedId: 'shout', draft: draftOf({ kind: 'append', text: 'x' }) })
-    fireEvent.click(screen.getByText(en.addRule))
-    fireEvent.click(screen.getByText(en['rule.substitute.name']))
+  it('creates the first preset of an empty roster, and says a read-only one is empty', () => {
+    const actions = renderPage({ rows: [] })
+    expect(screen.getByText(en.rosterEmpty)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.new }))
+    expect(actions.beginCreate).toHaveBeenCalledOnce()
+
+    cleanup()
+    renderPage({ rows: [], writable: false })
+    expect(screen.getByText(en.rosterEmpty)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en.new })).toBeNull()
+  })
+
+  it('names a finished write until its toast ends', () => {
+    vi.useFakeTimers()
+    try {
+      const actions = renderPage({ notice: { id: 1, kind: 'saved', name: 'Shout' } })
+      expect(screen.getByText(translate('notice.saved', { name: 'Shout' }))).toBeTruthy()
+      act(() => { vi.advanceTimersByTime(20_000) })
+      expect(actions.dismissNotice).toHaveBeenCalledOnce()
+      // Another page of the Library does not show it.
+      cleanup()
+      expect(actions.dismissNotice).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('the page of one preset', () => {
+  it('returns to the list from its crumb, and drops the edits from Cancel', () => {
+    const actions = renderPage({ selectedId: 'shout', draft: draftOf({ kind: 'append', text: 'x' }) })
+    expect(screen.getByRole('heading', { name: 'Shout' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.nav }))
+    expect(actions.closeEditor).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: en.cancel }))
+    expect(actions.discard).toHaveBeenCalledOnce()
+  })
+
+  it('switches, defaults, and deletes the open preset from its heading', () => {
+    const actions = renderPage({ selectedId: 'shout', draft: draftOf() })
+    fireEvent.click(screen.getByRole('switch', { name: translate('card.enabled', { name: 'Shout' }) }))
+    expect(actions.setEnabled).toHaveBeenCalledWith('shout', false)
+    chooseFrom(actionsOf('Shout'), en.deletePreset)
+    expect(actions.confirmDelete).toHaveBeenCalledWith('shout')
+  })
+
+  it('shows no save bar before the first edit', () => {
+    renderPage({ selectedId: 'shout', draft: { ...draftOf()!, dirty: false } })
+    expect(screen.queryByRole('button', { name: en.save })).toBeNull()
+  })
+
+  it('shows a read-only preset without write actions', () => {
+    renderEditor({ writable: false, selectedId: 'shout', draft: { ...draftOf({ kind: 'append', text: 'x' })!, dirty: false } })
+    expect(screen.getByText(en.readOnly)).toBeTruthy()
+    for (const name of [en.addRule, en['models.add'], en['rule.delete'], en.save]) expect(screen.queryByRole('button', { name })).toBeNull()
+    expect(screen.getByRole('textbox', { name: en['rule.field.text'] }).hasAttribute('disabled')).toBe(true)
+  })
+
+  it('offers every rule kind and opens the added one', () => {
+    const draft = draftOf({ kind: 'append', text: 'x' })!
+    const actions = renderPage({ selectedId: 'shout', draft }, { addRule: vi.fn(() => draft.rules[0]!.key) })
+    expect(screen.queryByRole('textbox', { name: en['rule.field.text'] })).toBeNull()
+    chooseFrom(en.addRule, new RegExp(en['rule.substitute.name']))
     expect(actions.addRule).toHaveBeenCalledWith('substitute')
+    expect(screen.getByRole('textbox', { name: en['rule.field.text'] })).toBeTruthy()
+  })
+
+  it('waits for a new rule to be filled in before calling it wrong', () => {
+    const rule = { key: mintRuleKey(), rule: { kind: 'append' as const, text: '' }, fresh: true as const }
+    renderPage({ selectedId: 'shout', draft: { ...draftOf()!, rules: [rule] } }, { addRule: vi.fn(() => rule.key) })
+    expect(screen.getByText(en.rulesUnfinished)).toBeTruthy()
+    expect(screen.queryByText(en['rule.badge.invalid'])).toBeNull()
+    expect(screen.queryByText(en['rule.error.textRequired'])).toBeNull()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.save }).disabled).toBe(true)
+    // Adding it opens its fields and starts in the text, which comes before the optional section ID.
+    chooseFrom(en.addRule, new RegExp(en['rule.append.hint']))
+    const text = screen.getByRole('textbox', { name: en['rule.field.text'] })
+    expect(document.activeElement).toBe(text)
+    fireEvent.change(text, { target: { value: 'x' } })
+    fireEvent.change(text, { target: { value: '' } })
+    expect(screen.getByText(en['rule.badge.invalid'])).toBeTruthy()
+    expect(screen.getByText(en.saveBlocked)).toBeTruthy()
+  })
+
+  it('says at once that a second replace rule cannot be on', () => {
+    renderPage({
+      selectedId: 'shout',
+      draft: {
+        ...draftOf()!,
+        rules: [
+          { key: mintRuleKey(), rule: { kind: 'replace', text: 'x' } },
+          { key: mintRuleKey(), rule: { kind: 'replace', text: '' }, fresh: true },
+        ],
+      },
+    })
+    expect(screen.getByText(en['rule.error.replaceDuplicate'])).toBeTruthy()
+  })
+
+  it('says that a save would overwrite a change made elsewhere', () => {
+    renderPage({ selectedId: 'shout', draft: draftOf(), saveError: 'moved', saveConflict: true })
+    expect(screen.getByRole('alert').textContent).toBe(en.saveConflict)
+  })
+
+  it('folds a rule to a line that says what it does', () => {
+    renderEditor({ selectedId: 'shout', draft: draftOf({ kind: 'rewrite', section: 'harness:identity', text: 'You are terse.' }) })
+    const [rule] = ruleItems()
+    expect(within(rule!).queryByText('You are terse.', { selector: 'span' })).toBeNull()
+    fireEvent.click(within(rule!).getByRole('button', { name: new RegExp(`^${en['rule.rewrite.name']}`) }))
+    expect(within(rule!).getByText('harness:identity')).toBeTruthy()
+    expect(within(rule!).getByText('You are terse.')).toBeTruthy()
   })
 
   it('blocks Save while a rule is unusable, and offers it once the rule is fixed', () => {
-    renderSection({ selectedId: 'shout', draft: draftOf({ kind: 'remove', sections: [] }) })
+    renderPage({ selectedId: 'shout', draft: draftOf({ kind: 'remove', sections: [] }) })
     expect(screen.getByText(en.saveBlocked)).toBeTruthy()
     expect(screen.getByText(en['rule.error.sectionsRequired'])).toBeTruthy()
     expect(screen.getByRole('button', { name: en.save }).getAttribute('disabled')).not.toBeNull()
 
     cleanup()
-    const actions = renderSection({ selectedId: 'shout', draft: draftOf({ kind: 'append', text: 'x' }) })
+    const actions = renderPage({ selectedId: 'shout', draft: draftOf({ kind: 'append', text: 'x' }) })
+    expect(screen.getByText(en.unsaved)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: en.save }))
     expect(actions.save).toHaveBeenCalledOnce()
   })
 
-  it('disables the move buttons at the ends of the stack', () => {
-    renderSection({
-      selectedId: 'shout',
-      draft: draftOf({ kind: 'append', text: 'a' }, { kind: 'append', text: 'b' }),
-    })
-    const cards = screen.getAllByRole('listitem').filter(item => item.getAttribute('aria-label') !== null)
-    const first = within(cards[0]!).getByRole('button', { name: en['rule.moveUp'] })
-    const last = within(cards[1]!).getByRole('button', { name: en['rule.moveDown'] })
-    expect(first.hasAttribute('disabled')).toBe(true)
-    expect(last.hasAttribute('disabled')).toBe(true)
-  })
-
   it('marks a rule an earlier replace leaves nothing to act on', () => {
-    renderSection({
+    renderPage({
       selectedId: 'shout',
       draft: draftOf({ kind: 'replace', text: 'only' }, { kind: 'remove', sections: ['x'] }),
     })
@@ -456,7 +587,7 @@ describe('the settings page', () => {
   })
 
   it('refuses a second enabled replace', () => {
-    renderSection({
+    renderPage({
       selectedId: 'shout',
       draft: draftOf({ kind: 'replace', text: 'a' }, { kind: 'replace', text: 'b' }),
     })
@@ -464,7 +595,7 @@ describe('the settings page', () => {
   })
 
   it('shows a pattern the engine rejects, beside its field', () => {
-    renderSection({
+    renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'substitute', pattern: '(', replacement: '' }),
     })
@@ -472,51 +603,50 @@ describe('the settings page', () => {
   })
 
   it('asks before discarding a dirty draft, and before deleting', () => {
-    const switching = renderSection({ pendingSwitch: { to: 'other' } })
+    const switching = renderPage({ pendingSwitch: { to: 'other' } })
     expect(screen.getByText(en.unsavedTitle)).toBeTruthy()
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.unsavedDiscard }))
     expect(switching.confirmSwitch).toHaveBeenCalledOnce()
 
     cleanup()
-    const deleting = renderSection({ pendingDelete: 'shout' })
+    const deleting = renderPage({ pendingDelete: 'shout' })
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.deleteConfirm }))
     expect(deleting.remove).toHaveBeenCalledOnce()
   })
+})
 
-  it('creates a preset through the dialog, and reports what blocks it', () => {
-    const actions = renderSection(
-      { create: { id: 'Not Valid', name: '', saving: false, error: null } },
-      { createBlocker: () => ({ key: 'idInvalid' }) },
-    )
+describe('the page of a new preset', () => {
+  const fresh = (patch: object = {}) => ({ selectedId: null, draft: { ...draftOf()!, id: '', name: '', creating: true, ...patch } })
+
+  it('takes an id and a name, and reports what blocks the id', () => {
+    const actions = renderPage(fresh({ id: 'Not Valid' }), { idBlocker: () => ({ key: 'idInvalid' }) })
+    expect(screen.getByRole('heading', { name: en.newPreset })).toBeTruthy()
     expect(screen.getByText(en.idInvalid)).toBeTruthy()
-    expect(screen.getByRole('textbox', { name: en.presetId }).getAttribute('aria-invalid')).toBe('true')
-    fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: en.cancel })[0]!)
-    expect(actions.cancelCreate).toHaveBeenCalled()
+    const field = screen.getByRole('textbox', { name: en.presetId })
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    fireEvent.change(field, { target: { value: 'terser' } })
+    expect(actions.setId).toHaveBeenCalledWith('terser')
+    expect(screen.getByRole('button', { name: en.create }).hasAttribute('disabled')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: en.cancel }))
+    expect(actions.discard).toHaveBeenCalledOnce()
   })
 
   it('waits for an id before calling a blank one wrong', () => {
-    renderSection(
-      { create: { id: '', name: '', saving: false, error: null } },
-      { createBlocker: () => ({ key: 'idRequired' }) },
-    )
-    expect(screen.queryByText(en.idRequired)).toBeNull()
+    renderPage(fresh({ dirty: false }), { idBlocker: () => ({ key: 'idRequired' }) })
+    expect(screen.getByRole('textbox', { name: en.presetId }).getAttribute('aria-invalid')).toBe('false')
+    // The save bar names what is still missing.
+    expect(screen.getByText(en.idRequired)).toBeTruthy()
     expect(screen.getByRole('button', { name: en.create }).hasAttribute('disabled')).toBe(true)
   })
 
-  it('creates from the keyboard, and only once the id is usable', () => {
-    const confirmCreate = vi.fn(() => Promise.resolve())
-    renderSection({ create: { id: 'terse', name: '', saving: false, error: null } }, { confirmCreate })
-    fireEvent.submit(screen.getByRole('textbox', { name: en.presetId }))
-    expect(confirmCreate).toHaveBeenCalledOnce()
-
+  it('creates once the id is usable, and says why the Host refused', () => {
+    const actions = renderPage({ ...fresh({ id: 'terse' }), saveError: 'taken' })
+    expect(screen.getByText(translate('error', { message: 'taken' }))).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.create }))
+    expect(actions.save).toHaveBeenCalledOnce()
     cleanup()
-    const blocked = vi.fn(() => Promise.resolve())
-    renderSection(
-      { create: { id: 'Bad', name: '', saving: false, error: null } },
-      { confirmCreate: blocked, createBlocker: () => ({ key: 'idInvalid' }) },
-    )
-    fireEvent.submit(screen.getByRole('textbox', { name: en.presetId }))
-    expect(blocked).not.toHaveBeenCalled()
+    renderPage({ ...fresh({ id: 'terse' }), saving: true })
+    expect(screen.getByText(en.creating)).toBeTruthy()
   })
 })
 
@@ -528,8 +658,8 @@ describe('the preview pane', () => {
         onScope={vi.fn()}
         draftId="shout"
         names={{}}
-        preview={SECTION_READY.preview}
-        hasSession={false}
+        preview={PAGE_READY.preview}
+        task={null}
         onRefresh={vi.fn()}
         t={translate as never}
       />,
@@ -545,7 +675,7 @@ describe('the preview pane', () => {
         draftId="shout"
         names={{}}
         preview={{
-          ...SECTION_READY.preview,
+          ...PAGE_READY.preview,
           baseline: [
             { name: 'harness:identity', text: 'identity' },
             { name: 'tool:bash', text: 'bash' },
@@ -555,7 +685,7 @@ describe('the preview pane', () => {
             { name: 'prompt-preset:append-0', text: 'LOUD', fromRule: 0 },
           ],
         }}
-        hasSession
+        task="Speed up the page"
         onRefresh={vi.fn()}
         t={translate as never}
       />,
@@ -573,8 +703,8 @@ describe('the preview pane', () => {
         onScope={vi.fn()}
         draftId="shout"
         names={{}}
-        preview={{ ...SECTION_READY.preview, prompt: 'FINAL PROMPT' }}
-        hasSession
+        preview={{ ...PAGE_READY.preview, prompt: 'FINAL PROMPT' }}
+        task="Speed up the page"
         onRefresh={onRefresh}
         t={translate as never}
       />,
@@ -595,7 +725,7 @@ describe('the preview pane', () => {
         draftId="shout"
         names={{}}
         preview={{
-          ...SECTION_READY.preview,
+          ...PAGE_READY.preview,
           status: 'loading',
           warnings: [
             { code: 'no-match', rule: 1 },
@@ -603,7 +733,7 @@ describe('the preview pane', () => {
             { code: 'weird' as never, detail: 'raw text' },
           ],
         }}
-        hasSession
+        task="Speed up the page"
         onRefresh={vi.fn()}
         t={translate as never}
       />,
@@ -611,7 +741,7 @@ describe('the preview pane', () => {
     expect(screen.getByText(translate('preview.warn.noMatch', { position: '2' }))).toBeTruthy()
     expect(screen.getByText(translate('preview.warn.unknownSection', { section: 'tool:absent' }))).toBeTruthy()
     expect(screen.getByText('raw text')).toBeTruthy()
-    expect(screen.getByText(en['preview.loading'])).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe(en['preview.loading'])
   })
 
   it('reports a failed preview', () => {
@@ -621,8 +751,8 @@ describe('the preview pane', () => {
         onScope={vi.fn()}
         draftId="shout"
         names={{}}
-        preview={{ ...SECTION_READY.preview, status: 'error', error: 'boom' }}
-        hasSession
+        preview={{ ...PAGE_READY.preview, status: 'error', error: 'boom' }}
+        task="Speed up the page"
         onRefresh={vi.fn()}
         t={translate as never}
       />,
@@ -631,27 +761,9 @@ describe('the preview pane', () => {
   })
 })
 
-describe('the multi-line field', () => {
-  it('reports each keystroke and grows with its text', () => {
-    const onChange = vi.fn()
-    render(<TextArea value="a" onChange={onChange} ariaLabel="body" rows={2} maxRows={4} />)
-    const field = screen.getByLabelText('body')
-    fireEvent.change(field, { target: { value: 'ab' } })
-    expect(onChange).toHaveBeenCalledWith('ab')
-    expect(field.getAttribute('style')).toContain('height')
-  })
-
-  it('marks itself rejected and refuses edits when disabled', () => {
-    render(<TextArea value="" onChange={vi.fn()} ariaLabel="body" invalid monospace disabled />)
-    const field = screen.getByLabelText('body')
-    expect(field.getAttribute('aria-invalid')).toBe('true')
-    expect(field.hasAttribute('disabled')).toBe(true)
-  })
-})
-
 describe('the rule editor', () => {
   it('reports a rename, a redescription, and a rule edit', () => {
-    const actions = renderSection({
+    const actions = renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'append', text: 'x' }),
     })
@@ -666,31 +778,31 @@ describe('the rule editor', () => {
   })
 
   it('reports a toggle, a move, and a removal', () => {
-    const actions = renderSection({
+    const actions = renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'append', text: 'a' }, { kind: 'append', text: 'b' }),
     })
-    const cards = screen.getAllByRole('listitem').filter(item => item.getAttribute('aria-label') !== null)
+    const cards = ruleItems()
 
-    fireEvent.click(within(cards[0]!).getByRole('switch'))
+    fireEvent.click(within(cards[0]!).getByRole('switch', { name: en['rule.enabled'] }))
     expect(actions.setRuleEnabled).toHaveBeenCalledWith(expect.any(String), false)
 
-    fireEvent.click(within(cards[1]!).getByRole('button', { name: en['rule.moveUp'] }))
-    expect(actions.moveRule).toHaveBeenCalledWith(expect.any(String), -1)
+    fireEvent.keyDown(within(cards[1]!).getByRole('button', { name: translate('rule.reorder', { position: '2' }) }), { key: 'ArrowUp' })
+    expect(actions.moveRule).toHaveBeenCalledWith(expect.any(String), 0)
 
     fireEvent.click(within(cards[0]!).getByRole('button', { name: en['rule.delete'] }))
     expect(actions.removeRule).toHaveBeenCalledOnce()
   })
 
   it('edits a removal list and a substitution, and offers the interpolation switch', () => {
-    const actions = renderSection({
+    const actions = renderEditor({
       selectedId: 'shout',
       draft: draftOf(
         { kind: 'remove', sections: ['a'] },
         { kind: 'substitute', pattern: 'p', flags: 'g', replacement: 'r' },
       ),
     })
-    const cards = screen.getAllByRole('listitem').filter(item => item.getAttribute('aria-label') !== null)
+    const cards = ruleItems()
 
     const removeFilter = within(cards[0]!).getByLabelText(en['rule.field.filter'])
     fireEvent.change(removeFilter, { target: { value: 'b' } })
@@ -707,16 +819,16 @@ describe('the rule editor', () => {
   })
 
   it('marks a rule its author turned off, and keeps its fields readable', () => {
-    renderSection({
+    renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'prepend', text: 'a', enabled: false }),
     })
-    expect(screen.getByText(en['rule.badge.disabled'])).toBeTruthy()
+    expect(screen.getByRole('switch', { name: en['rule.enabled'] }).getAttribute('aria-checked')).toBe('false')
     expect(screen.getByLabelText(en['rule.field.text']).hasAttribute('disabled')).toBe(true)
   })
 
   it('offers the interpolation switch on a text rule', () => {
-    const actions = renderSection({
+    const actions = renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'prepend', text: 'a' }),
     })
@@ -727,14 +839,14 @@ describe('the rule editor', () => {
   })
 
   it('refreshes the preview and says an empty stack is empty', () => {
-    const actions = renderSection({ selectedId: 'shout', draft: draftOf() })
+    const actions = renderEditor({ selectedId: 'shout', draft: draftOf() })
     expect(screen.getByText(en.rulesEmpty)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: en['preview.refresh'] }))
     expect(actions.refreshPreview).toHaveBeenCalledOnce()
   })
 
   it('reports a refused save and a refused roster read', () => {
-    renderSection({
+    renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'append', text: 'a' }),
       saveError: 'stale',
@@ -746,36 +858,14 @@ describe('the rule editor', () => {
     expect(screen.getByText(en.saving)).toBeTruthy()
   })
 
-  it('offers the first preset on an empty roster, and says a read-only one is empty', () => {
-    const actions = renderSection({ rows: [] })
-    expect(screen.queryByText(en.rosterEmpty)).toBeNull()
-    fireEvent.click(screen.getByText(en.newPreset))
-    expect(actions.beginCreate).toHaveBeenCalledOnce()
-
-    cleanup()
-    renderSection({ rows: [], writable: false })
-    expect(screen.getByText(en.rosterEmpty)).toBeTruthy()
-  })
-
-  it('edits the create dialog and confirms it', () => {
-    const actions = renderSection({ create: { id: 'terse', name: '', saving: false, error: 'taken' } })
-    const dialog = within(screen.getByRole('dialog'))
-    fireEvent.change(dialog.getByLabelText(en.presetId), { target: { value: 'terser' } })
-    expect(actions.patchCreate).toHaveBeenCalledWith({ id: 'terser' })
-    fireEvent.change(dialog.getByLabelText(en.displayName), { target: { value: 'Terser' } })
-    expect(actions.patchCreate).toHaveBeenCalledWith({ name: 'Terser' })
-    expect(screen.getByText(translate('error', { message: 'taken' }))).toBeTruthy()
-    fireEvent.click(dialog.getByRole('button', { name: en.create }))
-  })
-
   it('keeps editing when the unsaved question is dismissed', () => {
-    const actions = renderSection({ pendingSwitch: { to: null } })
+    const actions = renderEditor({ pendingSwitch: { to: null } })
     fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: en.unsavedKeep })[0]!)
     expect(actions.cancelSwitch).toHaveBeenCalled()
   })
 
   it('cancels a delete from every affordance the dialog offers', () => {
-    const actions = renderSection({ pendingDelete: 'shout' })
+    const actions = renderEditor({ pendingDelete: 'shout' })
     const buttons = within(screen.getByRole('dialog')).getAllByRole('button', { name: en.cancel })
     expect(buttons.length).toBeGreaterThan(1)
     for (const button of buttons) fireEvent.click(button)
@@ -793,34 +883,17 @@ describe('closing menus and dialogs', () => {
   })
 
   it('closes the add-rule menu without adding', () => {
-    const actions = renderSection({ selectedId: 'shout', draft: draftOf({ kind: 'append', text: 'a' }) })
+    const actions = renderEditor({ selectedId: 'shout', draft: draftOf({ kind: 'append', text: 'a' }) })
     fireEvent.click(screen.getByText(en.addRule))
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(actions.addRule).not.toHaveBeenCalled()
   })
 
-  it('closes the create dialog from its own close affordance', () => {
-    const actions = renderSection({ create: { id: '', name: '', saving: true, error: null } })
-    expect(screen.getByText(en.creating)).toBeTruthy()
-    fireEvent.keyDown(document, { key: 'Escape' })
-    expect(actions.cancelCreate).toHaveBeenCalled()
-  })
-
   it('closes the delete dialog from its own close affordance', () => {
-    const actions = renderSection({ pendingDelete: 'shout', deleting: true })
+    const actions = renderEditor({ pendingDelete: 'shout', deleting: true })
     expect(screen.getByText(en.deleting)).toBeTruthy()
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(actions.confirmDelete).toHaveBeenCalledWith(null)
-  })
-
-  it('moves a rule later from its own card', () => {
-    const actions = renderSection({
-      selectedId: 'shout',
-      draft: draftOf({ kind: 'append', text: 'a' }, { kind: 'append', text: 'b' }),
-    })
-    const cards = screen.getAllByRole('listitem').filter(item => item.getAttribute('aria-label') !== null)
-    fireEvent.click(within(cards[0]!).getByRole('button', { name: en['rule.moveDown'] }))
-    expect(actions.moveRule).toHaveBeenCalledWith(expect.any(String), 1)
   })
 
   it('marks a protected section and locates a warning with no rule of its own', () => {
@@ -831,11 +904,11 @@ describe('closing menus and dialogs', () => {
         draftId="shout"
         names={{}}
         preview={{
-          ...SECTION_READY.preview,
+          ...PAGE_READY.preview,
           sections: [{ name: 'tools:ptc-only', text: 'ptc', protectedSection: true }],
           warnings: [{ code: 'empty-prompt' }],
         }}
-        hasSession
+        task="Speed up the page"
         onRefresh={vi.fn()}
         t={translate as never}
       />,
@@ -847,7 +920,7 @@ describe('closing menus and dialogs', () => {
 
 describe('reporting what is wrong', () => {
   it('says what a text rule is missing, right under the field', () => {
-    renderSection({ selectedId: 'shout', draft: draftOf({ kind: 'append', text: '' }) })
+    renderEditor({ selectedId: 'shout', draft: draftOf({ kind: 'append', text: '' }) })
     const alerts = screen.getAllByRole('alert').map(node => node.textContent)
     expect(alerts).toContain(en['rule.error.textRequired'])
   })
@@ -859,8 +932,8 @@ describe('reporting what is wrong', () => {
         onScope={vi.fn()}
         draftId="shout"
         names={{}}
-        preview={{ ...SECTION_READY.preview, status: 'error', error: null }}
-        hasSession
+        preview={{ ...PAGE_READY.preview, status: 'error', error: null }}
+        task="Speed up the page"
         onRefresh={vi.fn()}
         t={translate as never}
       />,
@@ -871,11 +944,11 @@ describe('reporting what is wrong', () => {
 
 describe('the insert rule card', () => {
   it('adds its exact anchor with Enter, then edits its text', () => {
-    const actions = renderSection({
+    const actions = renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'insert', after: 'harness:identity', text: 'HERE.' }),
     })
-    const card = screen.getAllByRole('listitem').find(item => item.getAttribute('aria-label') !== null)!
+    const card = ruleItems()[0]!
 
     const filter = within(card).getByLabelText(en['rule.field.filter'])
     fireEvent.change(filter, { target: { value: '  tool:bash  ' } })
@@ -893,11 +966,11 @@ describe('the insert rule card', () => {
   })
 
   it('opts into interpolation from the card', () => {
-    const actions = renderSection({
+    const actions = renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'insert', after: 'harness:identity', text: 'On {{model}}.' }),
     })
-    const card = screen.getAllByRole('listitem').find(item => item.getAttribute('aria-label') !== null)!
+    const card = ruleItems()[0]!
 
     fireEvent.click(within(card).getByLabelText(en['rule.field.interpolate']))
     expect(actions.patchRule).toHaveBeenCalledWith(
@@ -907,11 +980,11 @@ describe('the insert rule card', () => {
   })
 
   it('picks its anchor from the sections the preview names', () => {
-    const actions = renderSection({
+    const actions = renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'insert', after: 'harness:identity', text: 'HERE.' }),
       preview: {
-        ...SECTION_READY.preview,
+        ...PAGE_READY.preview,
         baseline: [{ name: 'harness:identity', text: 'identity' }, { name: 'tool:bash', text: 'bash' }],
       },
     })
@@ -925,7 +998,7 @@ describe('the insert rule card', () => {
   })
 
   it('says which of the two fields is missing', () => {
-    renderSection({
+    renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'insert', after: '', text: 'HERE.' }),
     })
@@ -933,7 +1006,7 @@ describe('the insert rule card', () => {
       .toContain(en['rule.error.anchorRequired'])
 
     cleanup()
-    renderSection({
+    renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'insert', after: 'harness:identity', text: '' }),
     })
@@ -944,12 +1017,12 @@ describe('the insert rule card', () => {
 
 describe('picking sections', () => {
   const PREVIEW = {
-    ...SECTION_READY.preview,
+    ...PAGE_READY.preview,
     baseline: [{ name: 'harness:identity', text: 'identity' }, { name: 'tool:bash', text: 'bash' }],
   }
 
   it('toggles a removal target in and out of the list', () => {
-    const actions = renderSection({
+    const actions = renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'remove', sections: ['tool:bash'] }),
       preview: PREVIEW,
@@ -965,7 +1038,7 @@ describe('picking sections', () => {
   })
 
   it('narrows a substitution to the picked sections', () => {
-    const actions = renderSection({
+    const actions = renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'substitute', pattern: 'p', replacement: 'r' }),
       protectedSections: ['tool:bash'],
@@ -980,7 +1053,7 @@ describe('picking sections', () => {
   })
 
   it('keeps selections visible and removable across queries, including IDs absent from preview', () => {
-    const actions = renderSection({
+    const actions = renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'remove', sections: ['a'] }),
       preview: PREVIEW,
@@ -1004,7 +1077,7 @@ describe('picking sections', () => {
   })
 
   it('uses each rule’s host-provided names, including an empty list, and allows manual entry', () => {
-    const actions = renderSection({
+    const actions = renderEditor({
       selectedId: 'shout',
       draft: draftOf({ kind: 'append', sectionId: 'new', text: 'a' }, { kind: 'rewrite', section: '', text: 'b' }),
       preview: { ...PREVIEW, ruleSectionNames: [[], ['new']] },
@@ -1022,7 +1095,7 @@ describe('picking sections', () => {
     fireEvent.click(picker.getByRole('button', { name: 'unseen', pressed: true }))
     expect(screen.getByText(en['rule.error.sectionRequired'])).toBeTruthy()
     cleanup()
-    renderSection({
+    renderEditor({
       selectedId: 'shout', draft: draftOf({ kind: 'remove', sections: ['custom'] }),
       preview: { ...PREVIEW, ruleSectionNames: [[]] },
     })
@@ -1032,7 +1105,7 @@ describe('picking sections', () => {
   })
 
   it.each(['rewrite', 'remove'] as const)('blocks protected %s targets from the list and the keyboard', (kind) => {
-    const actions = renderSection({
+    const actions = renderEditor({
       selectedId: 'shout', protectedSections: ['tool:bash', 'unseen'],
       draft: draftOf(kind === 'remove' ? { kind, sections: ['a'] } : { kind, section: 'a', text: 'new' }),
       preview: PREVIEW,
@@ -1049,7 +1122,7 @@ describe('picking sections', () => {
   })
 
   it('blocks a duplicate created ID, then returns to an omitted ID when cleared', () => {
-    const actions = renderSection({ selectedId: 'shout', draft: draftOf({ kind: 'append', text: 'x' }) })
+    const actions = renderEditor({ selectedId: 'shout', draft: draftOf({ kind: 'append', text: 'x' }) })
     const field = screen.getByLabelText(en['rule.field.sectionId'])
     fireEvent.change(field, { target: { value: 'harness:identity' } })
     expect(screen.getByText(translate('rule.error.duplicateSection', { section: 'harness:identity' }))).toBeTruthy()
@@ -1064,19 +1137,28 @@ describe('picking sections', () => {
 })
 
 describe('automatic selection in the editor', () => {
-  it('lists an automatically selected preset\'s patterns on its card', () => {
-    renderSection({
-      rows: [{ ...SECTION_READY.rows[1]!, autoSelect: { models: ['deepseek-*'], scopes: ['main'] } }],
+  /** The open preset with its model-name patterns unfolded. */
+  const renderPatterns = (...args: Parameters<typeof renderPage>) => {
+    const actions = renderPage(...args)
+    const toggle = screen.getByRole('button', { name: new RegExp(`^${en['autoSelect.models']}`) })
+    if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+    return actions
+  }
+
+  it('lists an automatically selected preset\'s patterns in its row', () => {
+    renderPage({
+      rows: [{ ...PAGE_READY.rows[1]!, autoSelect: { models: ['deepseek-*'], scopes: ['main'] } }],
     })
-    expect(screen.getByText(translate('match.mainOnly', { selector: 'deepseek-*' }))).toBeTruthy()
+    // In a column of its own, and after the facts where the list is too narrow for the column.
+    expect(screen.getAllByText(translate('match.mainOnly', { selector: 'deepseek-*' }))).toHaveLength(2)
   })
 
   it('edits patterns and offers one checkbox per agent scope', () => {
-    const actions = renderSection({ selectedId: 'shout', draft: { ...draftOf()!, autoScopes: ['main'] } })
-    fireEvent.change(screen.getByRole('textbox', { name: en['autoSelect.models'] }), { target: { value: 'deepseek-*' } })
+    const actions = renderPatterns({ selectedId: 'shout', draft: { ...draftOf()!, autoScopes: ['main'] } })
+    fireEvent.change(screen.getByRole('textbox', { name: en['autoSelect.patterns'] }), { target: { value: 'deepseek-*' } })
     expect(actions.setAutoModels).toHaveBeenCalledWith('deepseek-*')
 
-    const auto = within(screen.getByRole('group', { name: en['autoSelect.heading'] }))
+    const auto = within(screen.getByRole('group', { name: en['autoSelect.models'] }))
     const main = auto.getByRole('checkbox', { name: en['autoSelect.main'] }) as HTMLInputElement
     const subagent = auto.getByRole('checkbox', { name: en['autoSelect.subagent'] }) as HTMLInputElement
     expect([main.checked, subagent.checked]).toEqual([true, false])
@@ -1085,7 +1167,7 @@ describe('automatic selection in the editor', () => {
   })
 
   it('offers catalog models by provider and toggles their patterns into the text', () => {
-    const actions = renderSection({ selectedId: 'shout', draft: { ...draftOf()!, autoModels: 'kimi/*\nmagpie/kimi/k3.1-pro' } })
+    const actions = renderPatterns({ selectedId: 'shout', draft: { ...draftOf()!, autoModels: 'kimi/*\nmagpie/kimi/k3.1-pro' } })
     expect(actions.ensureModelCatalog).toHaveBeenCalled()
     const list = screen.getByRole('group', { name: en['autoSelect.catalog'] })
     expect(within(list).getByText('DeepSeek Account')).toBeTruthy()
@@ -1104,47 +1186,50 @@ describe('automatic selection in the editor', () => {
   })
 
   it('marks a model a typed wildcard already matches', () => {
-    renderSection({ selectedId: 'shout', draft: { ...draftOf()!, autoModels: 'kimi/*' } })
+    renderPatterns({ selectedId: 'shout', draft: { ...draftOf()!, autoModels: 'kimi/*' } })
     const exact = screen.getByRole<HTMLInputElement>('checkbox', { name: /K3\.1 Pro/ })
     expect(exact.checked).toBe(false)
     expect(screen.getByText(en['autoSelect.catalogMatched'])).toBeTruthy()
   })
 
   it('reports catalog loading, failure, partial, and empty answers', () => {
-    renderSection({ selectedId: 'shout', draft: draftOf()! }, {}, { status: 'loading', groups: [] })
+    renderPatterns({ selectedId: 'shout', draft: draftOf()! }, {}, { status: 'loading', groups: [] })
     expect(screen.getByText(en['autoSelect.catalogLoading'])).toBeTruthy()
     expect(screen.getByRole<HTMLButtonElement>('button', { name: en['autoSelect.catalogRefresh'] }).disabled).toBe(true)
     cleanup()
-    renderSection({ selectedId: 'shout', draft: draftOf()! }, {}, { status: 'error', partial: true })
+    renderPatterns({ selectedId: 'shout', draft: draftOf()! }, {}, { status: 'error', partial: true })
     expect(screen.getByText(en['autoSelect.catalogFailed'])).toBeTruthy()
     expect(screen.getByText(en['autoSelect.catalogPartial'])).toBeTruthy()
     cleanup()
-    renderSection({ selectedId: 'shout', draft: draftOf()! }, {}, { groups: [] })
+    renderPatterns({ selectedId: 'shout', draft: draftOf()! }, {}, { groups: [] })
     expect(screen.getByText(en['autoSelect.catalogEmpty'])).toBeTruthy()
   })
 
   it('blocks saving patterns that apply to no agent', () => {
-    renderSection({ selectedId: 'shout', draft: { ...draftOf()!, autoModels: 'deepseek-*', autoScopes: [] } })
+    renderPatterns({ selectedId: 'shout', draft: { ...draftOf()!, autoModels: 'deepseek-*', autoScopes: [] } })
     expect(screen.getByText(en['autoSelect.error.scopeRequired'])).toBeTruthy()
     expect(screen.getByRole<HTMLButtonElement>('button', { name: en.save }).disabled).toBe(true)
+    // What blocks the save cannot be folded away.
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${en['autoSelect.models']}`) }))
+    expect(screen.getByText(en['autoSelect.error.scopeRequired'])).toBeTruthy()
   })
 })
 
 describe('ordering and switching presets on the page', () => {
-  it('switches a preset off for every task from its card', () => {
-    const actions = renderSection()
+  it('switches a preset off for every task from its row', () => {
+    const actions = renderPage()
     fireEvent.click(screen.getByRole('switch', { name: translate('card.enabled', { name: 'Shout' }) }))
     expect(actions.setEnabled).toHaveBeenCalledWith('shout', false)
   })
 
   it('marks a switched-off and an exclusive preset', () => {
-    renderSection({ rows: [{ ...SECTION_READY.rows[1]!, enabled: false, exclusive: true }] })
-    expect(screen.getByText(en['card.disabled'])).toBeTruthy()
+    renderPage({ rows: [{ ...PAGE_READY.rows[1]!, enabled: false, exclusive: true }] })
+    expect(screen.getByRole('switch', { name: translate('card.enabled', { name: 'Shout' }) }).getAttribute('aria-checked')).toBe('false')
     expect(screen.getByText(en['card.exclusive'])).toBeTruthy()
   })
 
   it('moves a preset with the arrow keys on its handle', () => {
-    const actions = renderSection()
+    const actions = renderPage()
     const grip = screen.getByRole('button', { name: translate('card.reorder', { name: 'Shout' }) })
     fireEvent.keyDown(grip, { key: 'ArrowUp' })
     expect(actions.move).toHaveBeenCalledWith('shout', 0)
@@ -1153,7 +1238,7 @@ describe('ordering and switching presets on the page', () => {
   })
 
   it('drops a dragged preset behind the card under the pointer', () => {
-    const actions = renderSection()
+    const actions = renderPage()
     const cards = screen.getAllByRole('listitem').filter(item => item.querySelector('[draggable]') !== null)
     const [first, second] = cards
     const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: '', dropEffect: '' }
@@ -1166,47 +1251,45 @@ describe('ordering and switching presets on the page', () => {
     expect(second!.getAttribute('data-drop-target')).toBeNull()
   })
 
-  it('offers no reordering on a read-only roster or while its editor is open', () => {
-    renderSection({ writable: false })
+  it('offers no reordering on a read-only roster or while a write runs', () => {
+    renderPage({ writable: false })
     expect(screen.queryByRole('button', { name: translate('card.reorder', { name: 'Shout' }) })).toBeNull()
     cleanup()
-    renderSection({ selectedId: 'shout', draft: draftOf() })
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: translate('card.reorder', { name: 'Shout' }) }).disabled).toBe(true)
+    renderPage({ busy: true })
+    expect(screen.getByRole('button', { name: translate('card.reorder', { name: 'Shout' }) }).getAttribute('aria-disabled')).toBe('true')
   })
 
-  it('summarizes a preset\'s model selectors as chips, folding the rest into a count', () => {
-    renderSection({
+  it('names a preset\'s first model selectors and counts the rest', () => {
+    renderPage({
       rows: [{
-        ...SECTION_READY.rows[1]!,
-        match: [{ family: 'claude' }, { family: 'claude-haiku' }, { family: 'claude', version: '5.5' }, { vendor: 'openai' }, { model: 'gpt-*' }],
+        ...PAGE_READY.rows[1]!,
+        match: [{ family: 'claude' }, { family: 'claude', version: '5.5' }, { vendor: 'openai' }, { model: 'gpt-*' }],
       }],
     })
-    expect(screen.getByText('Claude')).toBeTruthy()
-    expect(screen.getByText('Claude Haiku')).toBeTruthy()
-    expect(screen.getByText(`Claude ${translate('match.version', { version: '5.5' })}`)).toBeTruthy()
-    expect(screen.getByText(translate('match.more', { count: '1' }))).toBeTruthy()
+    expect(screen.getByText(`Claude · Claude ${translate('match.version', { version: '5.5' })}`)).toBeTruthy()
+    expect(screen.getByText(translate('match.more', { count: '2' }))).toBeTruthy()
   })
 
   it('makes the open preset exclusive', () => {
-    const actions = renderSection({ selectedId: 'shout', draft: draftOf() })
-    fireEvent.click(screen.getByRole('checkbox', { name: en['editor.exclusive'] }))
+    const actions = renderPage({ selectedId: 'shout', draft: draftOf() })
+    fireEvent.click(screen.getByRole('switch', { name: en['editor.exclusive'] }))
     expect(actions.setExclusive).toHaveBeenCalledWith(true)
   })
 })
 
 describe('the model selectors in the editor', () => {
   const open = (match: PromptTemplateSelector[] = [], modelsDev: Partial<ModelsDevState> = {}) => {
-    const actions = renderSection({ selectedId: 'shout', draft: { ...draftOf()!, match } }, {}, {}, modelsDev)
+    const actions = renderPage({ selectedId: 'shout', draft: { ...draftOf()!, match } }, {}, {}, modelsDev)
     return actions
   }
-  const browse = () => { fireEvent.click(screen.getByRole('button', { name: en['match.browse'] })) }
+  const browse = () => { fireEvent.click(screen.getByRole('button', { name: en['models.add'] })) }
   const tree = () => within(screen.getByRole('list', { name: en['match.tree'] }))
 
   it('reads the catalog when the tree opens and shows where it came from', () => {
     const actions = open()
     browse()
     expect(actions.ensureModelsDev).toHaveBeenCalled()
-    expect(screen.getByRole('status').textContent).toContain('2')
+    expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toContain('2')
     fireEvent.click(screen.getByRole('button', { name: en['match.refresh'] }))
     expect(actions.refreshModelsDev).toHaveBeenCalledOnce()
   })
@@ -1221,7 +1304,7 @@ describe('the model selectors in the editor', () => {
     fireEvent.click(tree().getByRole('button', { name: translate('match.expand', { name: 'Claude' }) }))
     const haiku = tree().getByRole('checkbox', { name: 'Claude Haiku' }) as HTMLInputElement
     expect([haiku.checked, haiku.disabled]).toEqual([true, true])
-    expect(screen.getByRole('list', { name: en['match.selected'] }).textContent).toContain('Claude')
+    expect(within(screen.getByRole('dialog')).getByRole('list', { name: en['match.selected'] }).textContent).toContain('Claude')
   })
 
   it('picks a version and a single model, and unpicks with a second click', () => {
@@ -1255,19 +1338,26 @@ describe('the model selectors in the editor', () => {
 
   it('adds a version range by hand and refuses one that is not a requirement', () => {
     const actions = open()
-    fireEvent.click(screen.getByRole('button', { name: en['match.custom'] }))
+    browse()
+    fireEvent.click(screen.getByRole('tab', { name: en['models.manual'] }))
     fireEvent.change(screen.getByRole('textbox', { name: en['match.field.family'] }), { target: { value: 'claude' } })
     fireEvent.change(screen.getByRole('textbox', { name: en['match.field.version'] }), { target: { value: 'latest' } })
     expect(screen.getByText(en['match.error.version'])).toBeTruthy()
     fireEvent.change(screen.getByRole('textbox', { name: en['match.field.version'] }), { target: { value: '>=5 <6' } })
     fireEvent.click(screen.getByRole('button', { name: en['match.add'] }))
     expect(actions.setMatch).toHaveBeenLastCalledWith([{ family: 'claude', version: '>=5 <6' }])
-    expect(screen.getByText(`Claude ${translate('match.versionRange', { range: '>=5 <6' })}`)).toBeTruthy()
+    expect(within(screen.getByRole('dialog')).getByText(`Claude ${translate('match.versionRange', { range: '>=5 <6' })}`)).toBeTruthy()
+  })
+
+  it('says under the chosen models which version the Host would refuse', () => {
+    open([{ family: 'claude', version: 'latest' }])
+    expect(screen.getByRole('alert').textContent).toBe(en['match.error.version'])
+    expect(screen.getByText(en.saveBlocked)).toBeTruthy()
   })
 
   it('removes a chosen selector and narrows every selector to one agent kind', () => {
     const actions = open([{ family: 'claude' }, { vendor: 'openai' }])
-    const scopes = within(screen.getByRole('group', { name: en['match.heading'] }))
+    const scopes = within(screen.getByRole('group', { name: en['autoSelect.scope'] }))
     fireEvent.click(scopes.getByRole('checkbox', { name: en['autoSelect.subagent'] }))
     expect(actions.setMatch).toHaveBeenLastCalledWith([{ family: 'claude', scopes: ['main'] }, { vendor: 'openai', scopes: ['main'] }])
     // The last checked kind cannot be unchecked: no kind would read as every agent.
@@ -1279,11 +1369,11 @@ describe('the model selectors in the editor', () => {
 
 describe('the stack preview', () => {
   it('names the preset that made each section and words other presets\' warnings with their name', () => {
-    renderSection({
+    renderPage({
       selectedId: 'shout',
       draft: draftOf({ kind: 'replace', text: 'ALL' }),
       preview: {
-        ...SECTION_READY.preview,
+        ...PAGE_READY.preview,
         templates: ['shipped', 'shout'],
         sections: [{ name: 'harness:identity', text: 'identity' }, { name: 'shout:1', text: 'ALL', fromTemplate: 'shout', fromRule: 0 }],
         warnings: [
@@ -1302,9 +1392,8 @@ describe('the stack preview', () => {
   })
 
   it('switches between the task\'s stack and the preset alone', () => {
-    const actions = renderSection({ selectedId: 'shout', draft: draftOf() })
-    fireEvent.click(screen.getByRole('button', { name: en['preview.alone'] }))
+    const actions = renderPage({ selectedId: 'shout', draft: draftOf() })
+    chooseFrom(new RegExp(en['preview.withStack']), en['preview.alone'])
     expect(actions.setPreviewScope).toHaveBeenCalledWith('alone')
-    expect(screen.getByRole('button', { name: en['preview.withStack'] }).getAttribute('aria-pressed')).toBe('true')
   })
 })

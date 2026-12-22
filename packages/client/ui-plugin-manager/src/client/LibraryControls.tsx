@@ -1,10 +1,9 @@
-/** Small controls the library pages share: menus on a button, item icons, call charts, and server status text. */
-import { useCallback, useState, type MouseEvent, type ReactNode } from 'react'
+/** Small displays the library pages share: item icons, call charts, and server status text. */
+import { useState, type ReactNode } from 'react'
 import type { CapabilityItemView, CapabilitySource, CapabilityUsage } from '@deepseek-ai/dsh-api-remotes/client'
 import {
-  Button, FishLogo, IconBranchOutlineRegular, IconChevronDownOutlineRegular, IconCordisPluginOutlineRegular, IconEllipsisOutlineRegular,
-  IconFolderOpenOutlineRegular, IconGlobeOutlineRegular, IconPackageAddOutlineRegular, IconTerminalOutlineRegular, Menu, Tooltip,
-  type IconProps, type MenuEntry,
+  FishLogo, IconBranchOutlineRegular, IconCordisPluginOutlineRegular, IconFolderOpenOutlineRegular, IconGlobeOutlineRegular,
+  IconPackageAddOutlineRegular, IconTerminalOutlineRegular, type IconProps,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UsageWindow } from './library-model.ts'
@@ -12,111 +11,6 @@ import css from './LibraryControls.module.css'
 
 /** Translator of the library dictionary. */
 export type LibraryTranslate = PropsLocale<'capabilityLibrary'>['t']
-
-/** Open state of a menu anchored on one control. */
-export interface MenuState {
-  readonly open: boolean
-  readonly toggle: () => void
-  readonly close: () => void
-  readonly select: (id: string) => void
-}
-
-/**
- * Keep the open state of a menu that closes on a choice.
- * @param onSelect - receives the chosen entry's id.
- * @returns the state and its transitions.
- */
-export function useMenuState(onSelect: (id: string) => void): MenuState {
-  const [open, setOpen] = useState(false)
-  const toggle = useCallback(() => { setOpen(state => !state) }, [])
-  const close = useCallback(() => { setOpen(false) }, [])
-  const select = useCallback((id: string) => {
-    setOpen(false)
-    onSelect(id)
-  }, [onSelect])
-  return { open, toggle, close, select }
-}
-
-/**
- * 资源库及资源选择器使用的筛选菜单。
- * @param props - 筛选名称、当前值、候选项与选择回调；`bare` 只显示当前值。
- * @returns 当前筛选按钮及其菜单。
- */
-export function ChoiceMenu({ label, value, items, selected, onSelect, icon, bare = false }: {
-  readonly label: string
-  readonly value: string
-  readonly items: readonly MenuEntry[]
-  readonly selected?: string
-  readonly onSelect: (id: string) => void
-  readonly icon?: ReactNode
-  readonly bare?: boolean
-}): ReactNode {
-  const menu = useMenuState(onSelect)
-  const anchor = (
-    <Button variant={bare ? 'ghost' : 'outline'} size="sm" className={css.choice} aria-haspopup="menu" aria-expanded={menu.open}
-      aria-label={`${label}: ${value}`} icon={icon} onClick={menu.toggle}
-    >
-      {bare ? null : <span className={css.choiceLabel}>{label}</span>}
-      <span className={css.choiceValue}>{value}</span>
-      <IconChevronDownOutlineRegular size={12} aria-hidden="true" />
-    </Button>
-  )
-  return (
-    <Menu open={menu.open} anchor={anchor} items={items} onSelect={menu.select} onClose={menu.close} portal autoFocus align="end"
-      {...selected === undefined ? {} : { selectedIds: [selected] }} />
-  )
-}
-
-/**
- * An icon button with a tooltip.
- * @param props - the accessible name, the icon, and the button's state and action.
- * @returns the button.
- */
-export function IconButton({ label, children, onClick, disabled, expanded, active }: {
-  readonly label: string
-  readonly children: ReactNode
-  readonly onClick: (event: MouseEvent<HTMLButtonElement>) => void
-  readonly disabled?: boolean
-  /** Set for a button that opens a menu. */
-  readonly expanded?: boolean
-  readonly active?: boolean
-}): ReactNode {
-  return (
-    <Tooltip label={label} side="bottom" delayMs={300} portal>
-      <button type="button" className={css.iconButton} aria-label={label} disabled={disabled} data-active={active || undefined}
-        {...expanded === undefined ? {} : { 'aria-haspopup': 'menu' as const, 'aria-expanded': expanded }} onClick={onClick}>
-        {children}
-      </button>
-    </Tooltip>
-  )
-}
-
-/**
- * An icon button that opens a menu of actions.
- * @param props - the button's name, its entries, and the choice callback.
- * @returns the button and its menu.
- */
-export function ActionMenu({ label, items, disabled, onSelect, icon, active, selectedIds }: {
-  readonly label: string
-  readonly items: readonly MenuEntry[]
-  readonly disabled?: boolean
-  readonly onSelect: (id: string) => void
-  readonly icon?: ReactNode
-  readonly active?: boolean
-  readonly selectedIds?: readonly string[]
-}): ReactNode {
-  const menu = useMenuState(onSelect)
-  const anchor = (
-    <IconButton label={label} expanded={menu.open} onClick={menu.toggle} {...disabled === undefined ? {} : { disabled }}
-      {...active === undefined ? {} : { active }}>
-      {icon ?? <IconEllipsisOutlineRegular size={16} aria-hidden="true" />}
-    </IconButton>
-  )
-  return (
-    <Menu open={menu.open} anchor={anchor} items={items} onSelect={menu.select} onClose={menu.close} portal autoFocus align="end"
-      {...selectedIds === undefined ? {} : { selectedIds }} />
-  )
-}
 
 /** What a tile without an image stands for: a kind of origin, or DSH itself. */
 export type LibraryIconKind = CapabilitySource['kind'] | 'bundled'

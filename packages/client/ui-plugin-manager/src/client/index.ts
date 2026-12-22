@@ -97,10 +97,10 @@ export type { LibraryLocaleKey } from './library-locales.ts'
 export type {
   LibraryFace, LibraryPreferences, LibrarySelection, LibraryState,
 } from './library-store.ts'
-export type { LibraryPage, LibraryPageId, LibraryPanelFace, LibrarySettingsPage } from './library-pages.ts'
+export type { LibraryKindPageFace, LibraryPageEntry, LibraryPageId, LibraryPanelFace } from './library-pages.ts'
 export type { ContributedSection, PluginSectionRegistry, PluginSectionsFace } from './section-ledger.ts'
 export type {
-  ConfigPageForm, PluginActivationOwnerProps, PluginAddActionsProps, PluginTabInstall, PluginTabProps, PluginTabUpdate,
+  ConfigPageForm, LibraryPageProps, PluginActivationOwnerProps, PluginAddActionsProps, PluginTabInstall, PluginTabProps, PluginTabUpdate,
   PluginConfigViewProps, PluginDetailProps, PluginDetailShellAction, PluginDetailShellFact, PluginDetailShellProps,
   PluginPackageRef, PluginRowRef, PluginsSubject,
   PluginSectionAction, PluginSectionDetailProps, PluginSectionEntry, PluginSectionRegistration,

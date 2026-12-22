@@ -32,12 +32,16 @@ export interface DraftRule {
   readonly key: string
   /** The rule exactly as it will be sent. */
   readonly rule: PromptRule
+  /** Set from adding the rule until its first edit. */
+  readonly fresh?: true
 }
 
 /** One preset as the editor holds it. */
 export interface PresetDraft {
   /** The storage key; immutable once created. */
   readonly id: string
+  /** Whether saving creates the preset rather than replacing a stored one. */
+  readonly creating: boolean
   readonly name: string
   readonly description: string
   readonly rules: readonly DraftRule[]
@@ -49,7 +53,7 @@ export interface PresetDraft {
   readonly exclusive: boolean
   /** Catalog and model selectors that apply the template by themselves, any one sufficing. */
   readonly match: readonly PromptTemplateSelector[]
-  /** The roster revision this draft opened at, which fences its save. */
+  /** The latest roster revision that still held the values this draft was opened with, which fences its save. */
   readonly revision: number | undefined
   /** Whether anything has been edited since the draft opened. */
   readonly dirty: boolean
@@ -98,6 +102,38 @@ export function emptyRule(kind: PromptRuleKind): PromptRule {
   }
 }
 
+/** What a folded rule shows of itself. */
+export interface RuleSummary {
+  /** Section ids the rule acts on. */
+  readonly target?: string
+  /** The first line of what it writes, or the replacement it makes. */
+  readonly text?: string
+}
+
+/**
+ * Summarize one rule in a line.
+ * @param rule - the rule.
+ * @returns its target and text, or `undefined` while neither is filled in.
+ */
+export function ruleSummary(rule: PromptRule): RuleSummary | undefined {
+  const of = (target: string | undefined, text: string): RuleSummary | undefined => {
+    const [line = ''] = text.trim().split('\n')
+    if (!target && line === '') return undefined
+    return { ...target ? { target } : {}, ...line === '' ? {} : { text: line } }
+  }
+  switch (rule.kind) {
+    case 'prepend':
+    case 'append': return of(rule.sectionId, rule.text)
+    case 'replace': return of(undefined, rule.text)
+    case 'insert': return of(rule.after, rule.text)
+    case 'rewrite': return of(rule.section, rule.text)
+    case 'remove': return of(rule.sections.join(', '), '')
+    case 'substitute': return of(rule.sections?.join(', '), rule.pattern === '' ? '' : `${rule.pattern} → ${rule.replacement}`)
+    /* v8 ignore next -- all wire kinds are handled above. */
+    default: return assertNever(rule)
+  }
+}
+
 /**
  * Judge one rule.
  * @param rule - the rule to judge.
@@ -142,6 +178,16 @@ export function ruleBlocker(rule: PromptRule, protectedSections: readonly string
     /* v8 ignore next -- all wire kinds are handled above. */
     default: return assertNever(rule)
   }
+}
+
+/**
+ * Judge one rule as its author sees it: an added rule whose fields are still empty is unfinished rather than wrong.
+ * @param entry - the rule with its editor state.
+ * @param protectedSections - names this deployment does not let a rule remove or rewrite.
+ * @returns the complaint to show, or `undefined` for a usable or untouched rule.
+ */
+export function ruleComplaint(entry: DraftRule, protectedSections: readonly string[] = []): Blocker | undefined {
+  return entry.fresh === true ? undefined : ruleBlocker(entry.rule, protectedSections)
 }
 
 function protectedBlocker(section: string): Blocker {
@@ -247,7 +293,7 @@ export function draftAutoSelect(
  * @param draft - the draft to read.
  * @returns the trimmed, non-empty lines.
  */
-function draftPatterns(draft: Pick<PresetDraft, 'autoModels'>): string[] {
+export function draftPatterns(draft: Pick<PresetDraft, 'autoModels'>): string[] {
   return draft.autoModels.split('\n').map(line => line.trim()).filter(line => line !== '')
 }
 

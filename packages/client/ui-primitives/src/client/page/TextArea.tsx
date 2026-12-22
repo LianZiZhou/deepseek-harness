@@ -1,11 +1,4 @@
-/**
- * Multi-line text field for rule bodies.
- *
- * Package-local by design: `ui-primitives` ships no multi-line control, and the
- * two raw textareas elsewhere in the client are not this control — one is a
- * mirrored auto-growing composer field, the other a fixed dialog note. Promote
- * this to `ui-primitives` the moment a second package needs exactly it.
- */
+/** Multi-line text field that grows with its text, drawn as the Input primitive draws its single line. */
 
 import { useLayoutEffect, useRef } from 'react'
 import clsx from 'clsx'

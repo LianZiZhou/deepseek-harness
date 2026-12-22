@@ -45,20 +45,22 @@ export type KitSeatProps =
  * Localized names of the referents a kit is missing.
  * @param missing - the referents.
  * @param t - the dictionary.
- * @returns one comma-separated phrase.
+ * @returns one phrase in the language's list punctuation.
  */
 export function missingNames(
   missing: readonly ScenarioKitReferent[],
   t: (key: ScenarioKitKey, params?: Record<string, string>) => string,
 ): string {
-  return missing.map(ref => t(`referent.${ref.kind}`, { name: ref.name })).join(', ')
+  return missing.map(ref => t(`referent.${ref.kind}`, { name: ref.name })).join(t('listSeparator'))
 }
 
 /**
- * @param row - 套件预览与能力库状态。
- * @param t - 当前语言字典。
- * @param missingKey - 所在页面的缺失提示。
- * @returns 仅缺失资源阻止应用，其他提示说明当前的开关或信任状态。
+ * Say what a kit's references lack. Only a missing one stops a kit from applying; the rest describe the switch or the
+ * trust the Library has recorded.
+ * @param row - the kit as the Host expands it.
+ * @param t - the dictionary.
+ * @param missingKey - the wording for missing references where the text shows.
+ * @returns the text, or undefined when nothing is wrong.
  */
 export function kitWarnings(
   row: ScenarioKitPreview,
@@ -68,7 +70,7 @@ export function kitWarnings(
   const warnings: string[] = []
   if (row.missing.length > 0) warnings.push(t(missingKey, { names: missingNames(row.missing, t) }))
   if (row.disabled !== undefined) warnings.push(t('disabled', { names: missingNames(row.disabled, t) }))
-  if (row.untrusted !== undefined) warnings.push(t('untrusted', { names: row.untrusted.join(', ') }))
+  if (row.untrusted !== undefined) warnings.push(t('untrusted', { names: row.untrusted.join(t('listSeparator')) }))
   return warnings.length === 0 ? undefined : warnings.join(' · ')
 }
 
@@ -102,10 +104,10 @@ export function KitSeat({ sessionId, useSessions, useKitSeat, load, select, setD
   const current = state.rows.find(row => row.kit === kit)
   const label = current?.document.name ?? t('seat.none')
   const projectDefault = state.projectDefault
-  const item = (name: string, description: string, warning?: string) => (
+  const item = (name: string, description: string | undefined, warning?: string) => (
     <span className={css.item}>
       <span className={css.itemName}>{name}</span>
-      <span className={css.itemDesc}>{description}</span>
+      {description === undefined ? null : <span className={css.itemDesc}>{description}</span>}
       {warning === undefined ? null : <span className={css.itemWarn}>{warning}</span>}
     </span>
   )
@@ -149,7 +151,7 @@ export function KitSeat({ sessionId, useSessions, useKitSeat, load, select, setD
             disabled: row.missing.length > 0,
             label: item(
               projectDefault?.kit === row.kit ? `${row.document.name} · ${t('seat.projectDefault')}` : row.document.name,
-              row.document.description ?? t('noDescription'),
+              row.document.description,
               kitWarnings(row, t, 'seat.missing'),
             ),
           })),

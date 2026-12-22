@@ -9,7 +9,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { PromptPresetInput, PromptPresetRoster } from '@deepseek-ai/dsh-prompt-presets/types'
-import { PromptPresetSectionController } from '../src/client/section-store.ts'
+import { PromptPresetPageController } from '../src/client/page-store.ts'
 
 const SESSION = SessionId('task')
 
@@ -78,7 +78,7 @@ function bench(refuse?: Refusal) {
   const remote = new TestRemote(ctx, {})
   ctx.provide('remote.promptPresets', promptPresets as never)
   Object.assign(remote, { promptPresets })
-  return { controller: new PromptPresetSectionController(ctx), sent }
+  return { controller: new PromptPresetPageController(ctx), sent }
 }
 
 describe('acting with nothing open', () => {
@@ -100,11 +100,11 @@ describe('acting with nothing open', () => {
     expect(controller.store.getSnapshot()).toMatchObject({ draft: null, saving: false })
   })
 
-  it('leaves every create-dialog action inert', () => {
+  it('names no complaint about an id nobody types', () => {
     const { controller } = bench()
-    controller.patchCreate({ id: 'x' })
-    expect(controller.createBlocker()).toBeUndefined()
-    expect(controller.store.getSnapshot().create).toBeNull()
+    controller.setId('x')
+    expect(controller.idBlocker()).toBeUndefined()
+    expect(controller.store.getSnapshot().draft).toBeNull()
   })
 
   it('ignores a confirmation nobody asked for', async () => {
@@ -172,7 +172,7 @@ describe('acting on an open draft', () => {
     controller.setName('Louder')
     await Promise.all([controller.save(), controller.save()])
     expect(sent).toHaveLength(1)
-    expect(controller.store.getSnapshot().draft).toBeNull()
+    expect(controller.store.getSnapshot().draft).toMatchObject({ dirty: false })
   })
 
   it('sends a description only once there is one', async () => {
@@ -206,14 +206,14 @@ describe('acting on an open draft', () => {
 })
 
 describe('refused roster writes', () => {
-  it('keeps the create dialog open and says why', async () => {
+  it('keeps a refused new preset open and says why', async () => {
     const { controller } = bench('create')
     await controller.load()
     controller.beginCreate()
-    controller.patchCreate({ id: 'terse', name: 'Terse' })
-    await Promise.all([controller.confirmCreate(), controller.confirmCreate()])
-    expect(controller.store.getSnapshot().create)
-      .toMatchObject({ saving: false, error: 'create refused' })
+    controller.setId('terse')
+    await Promise.all([controller.save(), controller.save()])
+    expect(controller.store.getSnapshot())
+      .toMatchObject({ saving: false, saveError: 'create refused', draft: { id: 'terse', creating: true, dirty: true } })
   })
 
   it('reports a refused delete and forgets the question', async () => {
@@ -238,9 +238,9 @@ describe('creating a preset', () => {
     const { controller, sent } = bench()
     await controller.load()
     controller.beginCreate()
-    controller.patchCreate({ id: 'terse' })
-    await controller.confirmCreate()
-    expect(controller.store.getSnapshot().create).toBeNull()
+    controller.setId('terse')
+    await controller.save()
+    expect(controller.store.getSnapshot().draft).toMatchObject({ name: 'terse', creating: false })
     expect(sent[0]).toMatchObject({ name: 'terse' })
   })
 })

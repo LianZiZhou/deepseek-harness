@@ -2,10 +2,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import type { McpCatalogEntry, McpCatalogInput, SkillCatalogEntry } from '@deepseek-ai/dsh-api-remotes/client'
 import {
-  Button, IconCheckCircleOutlineRegular, IconDownloadOutlineRegular, IconSearchOutlineRegular, Input, Modal, type MenuEntry,
+  Button, ChoiceMenu, IconCheckCircleOutlineRegular, IconDownloadOutlineRegular, IconSearchOutlineRegular, Input, Modal, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { validateDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
-import { ChoiceMenu, LibraryIcon } from './LibraryControls.tsx'
+import { LibraryIcon } from './LibraryControls.tsx'
 import type { LibraryDetailProps } from './LibraryDetail.tsx'
 import { catalogDraft } from './library-catalog.ts'
 import css from './LibraryDiscover.module.css'
