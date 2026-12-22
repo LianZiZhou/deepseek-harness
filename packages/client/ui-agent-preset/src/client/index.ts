@@ -33,14 +33,14 @@ import { AgentPresetSection } from './AgentPresetSection.tsx'
 import type { AgentPresetSectionInjected } from './AgentPresetSection.tsx'
 import { AgentPresetSeatController, type AgentPresetStage } from './seat-store.ts'
 import { AgentPresetSectionController } from './section-store.ts'
-import { en, ja, es, fr, de, ru, pt, zh, type AgentPresetSettingsKey } from './locales.ts'
+import { en, ja, es, fr, de, presetDisplayText, ru, pt, zh, type AgentPresetSettingsKey } from './locales.ts'
 import { AGENT_PRESET_SETTINGS_NS, AgentPresetSettingsController } from './settings-store.ts'
 import { analyticsMode } from './analytics.ts'
 import { KitSeat } from './KitSeat.tsx'
 import type { KitSeatInjected } from './KitSeat.tsx'
-import { KitSection } from './KitSection.tsx'
-import type { KitSectionInjected } from './KitSection.tsx'
-import { KitSeatController, KitSectionController } from './kit-store.ts'
+import { KitPageController, KitSeatController } from './kit-store.ts'
+import { KitsPage } from './KitsPage.tsx'
+import type { KitPageInjected } from './KitsPage.tsx'
 import * as kitLocales from './kit-locales.ts'
 import type { ScenarioKitKey } from './kit-locales.ts'
 
@@ -48,7 +48,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Agent-preset surface copy. */
     'settings.agentPreset': AgentPresetSettingsKey
-    /** Scenario-kit picker and settings page copy. */
+    /** Scenario-kit picker and Library page copy. */
     'settings.scenarioKit': ScenarioKitKey
   }
 }
@@ -59,8 +59,8 @@ export type { AgentPresetSeatInjected, AgentPresetSeatProps } from './AgentPrese
 export type { AgentPresetSectionInjected, AgentPresetSectionProps } from './AgentPresetSection.tsx'
 export type { AgentPresetSeatState } from './seat-store.ts'
 export type { KitSeatInjected, KitSeatProps } from './KitSeat.tsx'
-export type { KitSectionInjected, KitSectionProps } from './KitSection.tsx'
-export type { KitDraft, KitDraftBlocker, KitImportDraft, KitListDraft, KitOption, KitSeatState, KitSectionState } from './kit-store.ts'
+export type { KitPageInjected, KitPageProps } from './KitsPage.tsx'
+export type { KitDraft, KitDraftBlocker, KitImportDraft, KitListDraft, KitNotice, KitOption, KitPageState, KitPreviewState, KitSeatState } from './kit-store.ts'
 export type { AgentPresetSectionState, PresetView } from './section-store.ts'
 export type { AgentPresetOption, AgentPresetSettingsState } from './settings-store.ts'
 export { AGENT_PRESET_SETTINGS_NS, writeDefaultPreset } from './settings-store.ts'
@@ -330,12 +330,13 @@ function applyScenarioKits(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register('settings.scenarioKit', { zh, en, ja, es, fr, de, ru, pt }), 'ui-agent-preset: kit dictionaries')
 
   ctx.inject(['remote.scenarioKits'], (kits: ClientContext) => {
-    const section = new KitSectionController(kits)
+    const page = new KitPageController(kits)
+    kits.effect(() => () => { page.dispose() }, 'ui-agent-preset: kit preview debounce')
     const seats = new WeakMapWithValues<SessionBinding, KitSeatController>()
 
     kits.effect(() => {
       const refresh = (): void => {
-        if (section.store.getSnapshot().status !== 'idle') void section.load()
+        void page.reload()
         for (const seat of seats.values) void seat.load()
       }
       const disposers = [
@@ -346,8 +347,18 @@ function applyScenarioKits(ctx: ClientContext): void {
       return () => { for (const dispose of disposers) dispose() }
     }, 'ui-agent-preset: kit roster refresh')
 
+    // Which Skills and MCP servers exist depends on the project the Library shows.
+    kits.inject(['librarySelection'], (scope: ClientContext) => {
+      let project = scope.librarySelection.workspaceId
+      scope.effect(() => scope.librarySelection.subscribe(() => {
+        if (scope.librarySelection.workspaceId === project) return
+        project = scope.librarySelection.workspaceId
+        void page.reload()
+      }), 'ui-agent-preset: kit project')
+    })
+
     const download = async (ids: readonly string[]): Promise<void> => {
-      const yaml = await section.exportYaml(ids)
+      const yaml = await page.exportYaml(ids)
       if (yaml === undefined) return
       const url = URL.createObjectURL(new Blob([yaml], { type: 'application/yaml' }))
       const anchor = document.createElement('a')
@@ -357,35 +368,39 @@ function applyScenarioKits(ctx: ClientContext): void {
       URL.revokeObjectURL(url)
     }
 
-    const sectionInjected = (): KitSectionInjected => ({
-      hooks: { kitSection: section.store },
-      load: () => section.load(),
-      loadResources: () => section.loadResources(),
-      beginCreate: () => { void section.beginCreate() },
-      edit: (kit) => { void section.edit(kit) },
-      patch: (patch) => { section.patch(patch) },
-      cancelEdit: () => { section.cancel() },
-      blocker: () => section.blocker(),
-      preview: () => section.preview(),
-      save: () => section.save(),
-      confirmDelete: (kit) => { section.confirmDelete(kit) },
-      remove: () => section.remove(),
+    const pageInjected = (): KitPageInjected => ({
+      hooks: { kitPage: page.store },
+      load: () => page.load(),
+      loadResources: () => page.loadResources(),
+      beginCreate: () => { void page.beginCreate() },
+      edit: (kit) => { void page.edit(kit) },
+      patch: (patch) => { page.patch(patch) },
+      closeEditor: () => { page.close() },
+      confirmClose: () => { page.confirmClose() },
+      cancelClose: () => { page.cancelClose() },
+      discard: () => { page.discard() },
+      blocker: () => page.blocker(),
+      save: () => page.save(),
+      confirmDelete: (kit) => { page.confirmDelete(kit) },
+      remove: () => page.remove(),
       download,
-      beginImport: () => { section.beginImport() },
-      patchImport: (patch) => { section.patchImport(patch) },
-      runImport: () => section.runImport(),
-      closeImport: () => { section.closeImport() },
+      beginImport: () => { page.beginImport() },
+      patchImport: (patch) => { page.patchImport(patch) },
+      runImport: () => page.runImport(),
+      closeImport: () => { page.closeImport() },
+      dismissNotice: () => { page.dismissNotice() },
+      modeName: option => presetDisplayText(option, ctx.locale.bind('settings.agentPreset')).name,
     })
 
-    // Between Agent presets (20) and Prompt templates (22): a kit bundles both.
-    kits.slots.inject('settings.section', () => kits.slots.register({
-      name: 'settings.section',
+    kits.slots.inject('library.page', () => kits.slots.register({
+      name: 'library.page',
       id: 'scenario-kits',
-      order: 21,
+      // After Prompt presets (20): a kit bundles the pages before it.
+      order: 30,
       label: () => kits.locale.bind('settings.scenarioKit')('nav'),
       locale: 'settings.scenarioKit',
-      inject: sectionInjected,
-    }, KitSection))
+      inject: pageInjected,
+    }, KitsPage))
 
     kits.inject(['slots', 'conversation', 'sessions'], (scope: ClientContext) => {
       const unboundSeat = new KitSeatController(scope, () => undefined)

@@ -1,6 +1,6 @@
-/** 套装编辑器内的资源选择器，搜索只改变可操作的条目。 */
+/** Choice of the Skills or MCP servers a kit lists. A search narrows what the bulk actions change. */
 
-import { useCallback, useMemo, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { useCallback, useMemo, useState, type ChangeEvent } from 'react'
 import { Button, Checkbox, Input } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
@@ -9,16 +9,11 @@ import type { KitResource } from './kit-store.ts'
 import css from './KitResourcePicker.module.css'
 
 interface PickerProps extends PropsRenderFactories {
-  expanded: boolean
   label: string
   options: readonly KitResource[]
   selected: readonly string[]
   onChange: (items: readonly string[]) => void
   t: (key: ScenarioKitKey, params?: Record<string, string>) => string
-}
-
-function preventSubmit(event: KeyboardEvent<HTMLInputElement>): void {
-  if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault()
 }
 
 function ResourceRow({ name, detail, missing, checked, update }: {
@@ -38,11 +33,12 @@ function ResourceRow({ name, detail, missing, checked, update }: {
 }
 
 /**
- * 资源库中缺失的已选项仍可搜索和取消。
- * @param props - 分组名、资源目录、受控选择、更新回调及翻译函数。
- * @returns 搜索框、批量操作和复选列表。
+ * Render the Library's picker, or a plain list where the Library does not supply one. Chosen names the project does
+ * not have can still be found and dropped.
+ * @param props - the group's name, the project's resources, the selection, its callback, and localized copy.
+ * @returns the picker.
  */
-export function KitResourcePicker({ label, options, selected, onChange, t, expanded, renderFactorySlot }: PickerProps) {
+export function KitResourcePicker({ label, options, selected, onChange, t, renderFactorySlot }: PickerProps) {
   const [query, setQuery] = useState('')
   const filter = useCallback((event: ChangeEvent<HTMLInputElement>) => { setQuery(event.target.value) }, [])
   const search = t('picker.search', { label })
@@ -71,8 +67,8 @@ export function KitResourcePicker({ label, options, selected, onChange, t, expan
   const compact = (
     <div className={css.picker}>
       <Input
-        type="search" placeholder={search} aria-label={search} value={query}
-        onChange={filter} onKeyDown={preventSubmit}
+        type="search" placeholder={search} aria-label={search} value={query} data-modal-autofocus=""
+        onChange={filter}
       />
       <div className={css.actions}>
         <span aria-live="polite">{t('picker.selected', { count: String(chosen.size) })}</span>
@@ -99,11 +95,9 @@ export function KitResourcePicker({ label, options, selected, onChange, t, expan
   )
   return (
     <div role="group" aria-label={label}>
-      {expanded
-        ? renderFactorySlot('library.picker', {
-          items: options, missing, selected, searchLabel: search, query, onQuery: setQuery, onSelect: update,
-        }, { fallback: compact })
-        : compact}
+      {renderFactorySlot('library.picker', {
+        items: options, missing, selected, searchLabel: search, query, onQuery: setQuery, onSelect: update,
+      }, { fallback: compact })}
     </div>
   )
 }

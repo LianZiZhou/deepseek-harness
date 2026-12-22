@@ -1,67 +1,112 @@
-/* The Host's answer about the open draft: warnings, sections, final prompt.
-   Its sections share one hairline R16 list, as code and preview cards do. */
+/* The Host's answer about the open draft, in one card: warnings, then the sections or the final prompt. Beside the
+   settings the card is as tall as the window lets it be; its text scrolls, the heading and the controls stay. */
 
 .root {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding-block-start: 12px;
+  overflow: hidden;
+  /* Settings card material (docs/ui-radius.md#settings-cards). */
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
 }
 
-.head {
+.root > * {
+  margin-inline: 16px;
+}
+
+.root > .panel {
+  margin-inline: 0;
+}
+
+.head,
+.toolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   align-items: center;
-  gap: 6px 8px;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
 }
 
 .heading {
+  flex: none;
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.task {
+  min-width: 0;
+  overflow: hidden;
   font-size: 12px;
   line-height: 18px;
-  font-weight: 500;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.views {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-inline-start: auto;
-  flex-wrap: wrap;
-}
-
-.refresh {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: var(--dsw-radius-sm);
-  background: transparent;
   color: var(--dsw-alias-label-tertiary);
-  cursor: pointer;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-@media (hover: hover) {
-  .refresh:hover {
-    background: var(--dsw-alias-interactive-bg-hover);
-    color: var(--dsw-alias-label-primary);
+.refresh,
+.scope {
+  flex: none;
+  margin-inline-start: auto;
+  /* The button's padding, not its text, reaches past the card's inset. */
+  margin-inline-end: -8px;
+}
+
+.refresh[data-busy] svg {
+  animation: preview-refresh 1s linear infinite;
+}
+
+@keyframes preview-refresh {
+  to {
+    transform: rotate(360deg);
   }
 }
 
-.refresh:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+@media (prefers-reduced-motion: reduce) {
+  .refresh[data-busy] svg {
+    animation: none;
+  }
 }
 
-.status {
-  margin: 0;
-  font-size: 12px;
-  line-height: 18px;
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.blank {
+  margin-block: 0;
+  padding: 40px 0 56px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-label-tertiary);
+  text-align: center;
+}
+
+.panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fold {
+  margin-inline-start: auto;
 }
 
 .error {
@@ -73,6 +118,7 @@
 
 .warnings {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 4px;
   margin: 0;
@@ -100,10 +146,13 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 0.5px solid var(--dsw-alias-border-l4);
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-layer-1);
-  overflow: hidden;
+  min-height: 0;
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+  overflow: auto;
+}
+
+.section {
+  flex: none;
 }
 
 .section + .section {
@@ -116,7 +165,8 @@
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 6px 12px;
+  min-height: 52px;
+  padding: 7px 16px;
   border: 0;
   color: var(--dsw-alias-label-secondary);
   background: transparent;
@@ -135,12 +185,25 @@
   outline-offset: -2px;
 }
 
-.row > svg { flex: none; }
+.chevron {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 .chevron:dir(rtl) { transform: scaleX(-1); }
 
 .summary {
   display: grid;
   min-width: 0;
+}
+
+.controls {
+  flex: none;
+  min-height: 28px;
+}
+
+.panel > .controls {
+  margin-inline: 8px 16px;
 }
 
 .sectionHead,
@@ -179,15 +242,13 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.section > .text { padding: 4px 12px 10px; }
+.section > .text { padding: 4px 16px 12px; }
 
 .prompt {
-  max-height: 360px;
+  min-height: 0;
   overflow: auto;
-  padding: 10px 12px;
-  border: 0.5px solid var(--dsw-alias-border-l4);
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-layer-1);
+  padding: 12px 16px 16px;
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .detail {
@@ -204,6 +265,7 @@
 .detailContent .text { margin-block-start: 12px; }
 
 .detailContent,
+.sections,
 .prompt {
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);

@@ -1,9 +1,9 @@
 /** Filter preview section names without filtering out a rule's current selections. */
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { IconCloseOutlineRegular, Input, Pill } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
-import css from './RuleCard.module.css'
+import css from './RuleRow.module.css'
 
 interface SectionPickerProps {
   names: readonly string[]
@@ -16,6 +16,19 @@ interface SectionPickerProps {
   emptySelectionLabel?: string
   onChange: (sections: string[]) => void
   t: TranslateNS<'settings.promptPreset'>
+}
+
+function SelectedSection({ name, disabled, onDrop }: {
+  readonly name: string
+  readonly disabled: boolean
+  readonly onDrop: (name: string) => void
+}) {
+  const drop = useCallback(() => { onDrop(name) }, [name, onDrop])
+  return (
+    <Pill className={css.pick} active aria-pressed disabled={disabled} onClick={drop}>
+      {name}<IconCloseOutlineRegular size={12} />
+    </Pill>
+  )
 }
 
 /**
@@ -33,12 +46,22 @@ export function SectionPicker({
   const exact = query.trim()
   const manual = exact !== '' && !names.includes(exact) && !selected.includes(exact)
   const restricted = (name: string) => protectedSections?.includes(name) === true
-  const pick = (name: string) => {
-    if (disabled || restricted(name) || selected.includes(name)) return
+  const pick = useCallback((name: string) => {
+    if (disabled || protectedSections?.includes(name) === true || selected.includes(name)) return
     onChange(multiple ? [...new Set([...selected, name])] : [name])
     setQuery('')
     filter.current?.focus()
-  }
+  }, [disabled, multiple, onChange, protectedSections, selected])
+  const drop = useCallback((name: string) => {
+    onChange(selected.filter(id => id !== name))
+    filter.current?.focus()
+  }, [onChange, selected])
+  const search = useCallback((event: ChangeEvent<HTMLInputElement>) => { setQuery(event.target.value) }, [])
+  const submit = useCallback((event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing || exact === '') return
+    event.preventDefault()
+    pick(exact)
+  }, [exact, pick])
   return (
     <div role="group" aria-label={label} className={css.fields}>
       <label className={css.label}>
@@ -51,31 +74,14 @@ export function SectionPicker({
           aria-invalid={invalid}
           disabled={disabled}
           spellCheck={false}
-          onChange={(event) => { setQuery(event.target.value) }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing && exact !== '') {
-              event.preventDefault()
-              pick(exact)
-            }
-          }}
+          onChange={search}
+          onKeyDown={submit}
         />
       </label>
       {selected.length > 0 ? (
         <div className={css.picker}>
           {[...new Set(selected)].map(name => (
-            <Pill
-              key={name}
-              className={css.pick}
-              active
-              aria-pressed
-              disabled={disabled}
-              onClick={() => {
-                onChange(selected.filter(id => id !== name))
-                filter.current?.focus()
-              }}
-            >
-              {name}<IconCloseOutlineRegular size={12} />
-            </Pill>
+            <SelectedSection key={name} name={name} disabled={disabled} onDrop={drop} />
           ))}
         </div>
       ) : emptySelectionLabel !== undefined && <span className={css.hint}>{emptySelectionLabel}</span>}

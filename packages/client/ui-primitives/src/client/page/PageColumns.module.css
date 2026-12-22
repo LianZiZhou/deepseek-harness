@@ -1,0 +1,73 @@
+/* Settings beside their result. The container is the page's column. */
+
+.columns {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  min-width: 0;
+}
+
+.settings,
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+/* The save bar floats over the settings, at the window's end while they are shorter than it. */
+.fields + * {
+  margin-block-start: auto;
+}
+
+.result {
+  min-width: 0;
+}
+
+.choice {
+  align-self: flex-start;
+}
+
+@container (max-width: 799px) {
+  .columns {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* The save bar follows whichever half shows. */
+  .settings {
+    display: contents;
+  }
+
+  .fields + * {
+    order: 1;
+  }
+
+  .columns[data-half='settings'] .result,
+  .columns[data-half='result'] .fields {
+    display: none;
+  }
+}
+
+@container (min-width: 800px) {
+  .choice {
+    display: none;
+  }
+
+  .columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .result {
+    position: sticky;
+    inset-block-start: calc(28px + var(--dsh-frame-top-clearance, 0px));
+    display: flex;
+    align-self: start;
+    max-height: calc(100dvh - var(--dsh-frame-top-clearance, 0px) - 56px);
+  }
+
+  .result > * {
+    flex: 1;
+  }
+}

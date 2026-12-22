@@ -4,8 +4,6 @@
     - button "通用设置"
     - button "模型"
     - button "Agent 预设"
-    - button "场景套装"
-    - button "提示词预设"
     - button "上下文注入"
   - button "打开配置文件"
   - button "关闭"

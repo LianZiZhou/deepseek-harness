@@ -5,6 +5,7 @@
  * @see [Configuration slots](../../README.md#configuration-slots)
  */
 
+import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { BundleInfo, CapabilityItemView } from '@deepseek-ai/dsh-api-remotes/client'
 import type { LibraryFace } from './library-store.ts'
@@ -278,6 +279,30 @@ interface LibraryPickerInput {
   onSelect: (names: readonly string[], action: boolean | 'invert') => void
 }
 
+/** What the Library asks a rail page to render. */
+export interface LibraryPageProps {
+  /**
+   * `icon` is the 16px glyph of the rail row, `count` the number of entries after the row's title or null while it is
+   * unknown, and `page` the page beside the rail.
+   */
+  readonly view: 'icon' | 'count' | 'page'
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** The project selected in the Library, for the Library pages of other plugins. */
+    librarySelection: {
+      readonly workspaceId: WorkspaceId | null
+      /**
+       * Report changes of the Library's view preferences, the selected project among them.
+       * @param listener - called after a change; it compares `workspaceId` itself.
+       * @returns stops reporting.
+       */
+      readonly subscribe: (listener: () => void) => () => void
+    }
+  }
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotFactoryMap {
     /** 资源库的受控多选页面；折叠和筛选只在本次选择中生效。 */
@@ -288,12 +313,29 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       inject: { hooks: Pick<LibraryFace['hooks'], 'preferences'> }
     }
     /**
+     * Menu of the project the Library shows, for a `library.page` whose content depends on it; it renders nothing
+     * without a project. `ctx.librarySelection` reads the choice and reports a change.
+     */
+    'library.project': {
+      scope: 'root'
+      locale: 'capabilityLibrary'
+      inject: Pick<LibraryFace, 'setProject'> & { hooks: Pick<LibraryFace['hooks'], 'preferences'> }
+    }
+    /**
      * Reusable unified detail shell (hero identity, optional 16:9 feature preview, and optional facts block)
      * shared by plugin detail views contributed through `plugins.section.detail`.
      */
     'plugins.detail.shell': { scope: 'root'; locale: 'pluginManager'; props: PluginDetailShellProps }
   }
   interface SlotMap {
+    /**
+     * One page of the Library: `label` is its rail title and `order` its place, after the Library's own Skills (0) and
+     * MCP servers (10) pages. The Library renders an entry three times, for its rail glyph, its rail count, and, while
+     * it is selected, the page in a 960px column with 20px between its elements. A page whose one element has the
+     * `data-library-wide` attribute gets a 1240px column, and the 20px gap applies inside that element. The page draws
+     * its own heading. The sidebar lists the Library while at least one entry is registered.
+     */
+    'library.page': { kind: 'list'; scope: 'root'; owner: LibraryPageProps }
     /** Additional MenuItemButton rows after installation: 72px high, with a title and a description capped at two lines. */
     'plugins.add.actions': { kind: 'list'; scope: 'root'; owner: PluginAddActionsProps }
     /**

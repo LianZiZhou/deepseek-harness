@@ -1,5 +1,5 @@
 /**
- * Prompt-preset management controller: the roster as a list, one draft under
+ * State of the prompt presets page: the roster as a list, one draft under
  * edit, and the preview that shows what the draft would actually produce.
  *
  * The Host stays the single fact source. Edits are staged here and written only
@@ -24,6 +24,7 @@ import type {
   PromptTemplateSelector,
 } from '@deepseek-ai/dsh-prompt-presets/types'
 import type { PromptPresetScope } from '@deepseek-ai/dsh-prompt-presets/types'
+import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import { matchBlocker } from './match-model.ts'
 import {
   autoSelectBlocker, draftAutoSelect, draftBlocker, emptyRule, idBlocker, mintRuleKey, wireAutoSelect, wireRules,
@@ -31,18 +32,15 @@ import {
 } from './preset-model.ts'
 
 /** How this page is reading the Host. */
-export type SectionStatus = 'idle' | 'loading' | 'ready' | 'unavailable' | 'error'
+export type PageStatus = 'idle' | 'loading' | 'ready' | 'unavailable' | 'error'
 
-/** The create dialog's staged fields. */
-export interface CreateDraft {
-  /** The id being typed; becomes the storage key. */
-  id: string
-  /** The display name being typed. */
-  name: string
-  /** Whether the create call is in flight. */
-  saving: boolean
-  /** The last create failure, cleared by the next edit. */
-  error: string | null
+/** A finished write the page names in a toast. */
+export interface PageNotice {
+  /** Changes with every notice, so the same text shows again. */
+  readonly id: number
+  readonly kind: 'created' | 'saved' | 'deleted'
+  /** The preset's display name. */
+  readonly name: string
 }
 
 /** What the preview last produced. */
@@ -71,9 +69,9 @@ export interface PreviewState {
  */
 export type PreviewScope = 'stack' | 'alone'
 
-/** Everything the settings section renders. */
-export interface PromptPresetSectionState {
-  status: SectionStatus
+/** Everything the page renders. */
+export interface PromptPresetPageState {
+  status: PageStatus
   error: string | null
   /** Whether this deployment can store a preset at all. */
   writable: boolean
@@ -92,15 +90,21 @@ export interface PromptPresetSectionState {
   draft: PresetDraft | null
   saving: boolean
   saveError: string | null
-  create: CreateDraft | null
+  /** Whether the last save was refused because the preset had changed elsewhere since the draft opened. */
+  saveConflict: boolean
   pendingDelete: string | null
   deleting: boolean
   /**
-   * Set while leaving the open draft would discard unsaved edits: `to` names
-   * the preset being opened instead, or is `null` when the editor is closing.
+   * Set while an action would discard unsaved edits: `to` names the preset the
+   * editor opens next, the draft's own for a reset to its stored values, or is
+   * `null` when the editor closes.
    */
   pendingSwitch: { readonly to: string | null } | null
   preview: PreviewState
+  /** Title of the task the preview assembles the prompt of; null while the main view shows none. */
+  previewTask: string | null
+  /** The latest finished write, until its toast ends. */
+  notice: PageNotice | null
 }
 
 const EMPTY_PREVIEW: PreviewState = {
@@ -114,7 +118,7 @@ const EMPTY_PREVIEW: PreviewState = {
   templates: [],
 }
 
-const INITIAL: PromptPresetSectionState = {
+const INITIAL: PromptPresetPageState = {
   status: 'idle',
   error: null,
   writable: false,
@@ -128,20 +132,22 @@ const INITIAL: PromptPresetSectionState = {
   draft: null,
   saving: false,
   saveError: null,
-  create: null,
+  saveConflict: false,
   pendingDelete: null,
   deleting: false,
   pendingSwitch: null,
   preview: EMPTY_PREVIEW,
+  previewTask: null,
+  notice: null,
 }
 
 /** How long an edit rests before the Host is asked to redraw the preview. */
 const PREVIEW_DEBOUNCE_MS = 300
 
-/** Roster, editor, and preview for the prompt-preset settings section. */
-export class PromptPresetSectionController {
-  /** What the page renders, bound by the renderer as `usePromptPresetSection`. */
-  readonly store: SnapshotStore<PromptPresetSectionState> = createSnapshotStore(INITIAL)
+/** Roster, editor, and preview of the prompt-presets page. */
+export class PromptPresetPageController {
+  /** What the page renders, bound by the renderer as `usePromptPresetPage`. */
+  readonly store: SnapshotStore<PromptPresetPageState> = createSnapshotStore(INITIAL)
 
   /** The read in flight, so concurrent callers share one request. */
   private loadFlight: Promise<void> | undefined
@@ -167,7 +173,7 @@ export class PromptPresetSectionController {
   ) {}
 
   /** Merge one patch into the rendered state. */
-  private set(patch: Partial<PromptPresetSectionState>): void {
+  private set(patch: Partial<PromptPresetPageState>): void {
     this.store.set({ ...this.store.getSnapshot(), ...patch })
   }
 
@@ -180,8 +186,11 @@ export class PromptPresetSectionController {
    * Point the preview at one session, or at none.
    * @param sessionId - the session to preview against.
    * @param active - the template ids that session runs, in order.
+   * @param title - the session's display title, which the preview names.
    */
-  setPreviewSession(sessionId: SessionId | undefined, active: readonly string[] = []): void {
+  setPreviewSession(sessionId: SessionId | undefined, active: readonly string[] = [], title = ''): void {
+    const previewTask = sessionId === undefined ? null : title
+    if (this.store.getSnapshot().previewTask !== previewTask) this.set({ previewTask })
     const moved = this.previewSession !== sessionId
     if (!moved && active.join('\n') === this.previewActive.join('\n')) return
     this.previewSession = sessionId
@@ -240,6 +249,7 @@ export class PromptPresetSectionController {
       return
     }
     const roster = result.value
+    const previous = this.store.getSnapshot()
     this.set({
       status: 'ready',
       error: null,
@@ -249,6 +259,32 @@ export class PromptPresetSectionController {
       defaultId: roster.default,
       revision: roster.revision,
     })
+    this.followRoster(previous)
+  }
+
+  /**
+   * Bring the open draft to a new roster. A draft without edits shows the stored values, and closes with its deleted
+   * preset. An edited one stays as it is, and keeps the revision it opened at once its preset changed elsewhere, so
+   * its save is refused instead of overwriting that change.
+   */
+  private followRoster(previous: PromptPresetPageState): void {
+    const { draft, rows, revision, saving } = this.store.getSnapshot()
+    if (draft === null || draft.creating || saving) return
+    const before = previous.rows.find(entry => entry.promptPreset === draft.id)
+    const row = rows.find(entry => entry.promptPreset === draft.id)
+    if (row === undefined) {
+      // A read that began before a create settled does not know the new preset yet.
+      if (!draft.dirty && before !== undefined) this.shut()
+      return
+    }
+    if (!draft.dirty) {
+      if (sameContent(rowInput(row), draftInput(draft))) this.set({ draft: { ...draft, revision } })
+      else this.open(draft.id)
+      return
+    }
+    if (draft.revision === previous.revision && before !== undefined && sameContent(rowInput(before), rowInput(row))) {
+      this.set({ draft: { ...draft, revision } })
+    }
   }
 
   /**
@@ -266,8 +302,8 @@ export class PromptPresetSectionController {
 
   /** Close the editor, asking first when the draft has unsaved edits. */
   close(): void {
-    const draft = this.store.getSnapshot().draft
-    if (draft === null) return
+    const { draft, saving } = this.store.getSnapshot()
+    if (draft === null || saving) return
     if (draft.dirty) {
       this.set({ pendingSwitch: { to: null } })
       return
@@ -281,18 +317,22 @@ export class PromptPresetSectionController {
     this.previewTimer = undefined
     // A preview reply still in flight belongs to the draft being dropped.
     this.previewGeneration += 1
-    this.set({ selectedId: null, draft: null, pendingSwitch: null, saveError: null, preview: EMPTY_PREVIEW })
+    this.set({ selectedId: null, draft: null, pendingSwitch: null, saveError: null, saveConflict: false, preview: EMPTY_PREVIEW })
   }
 
-  /** Seed the editor from the roster row. */
+  /** Seed the editor from the roster row; a preset that is gone closes it. */
   private open(id: string): void {
     const state = this.store.getSnapshot()
     const row = state.rows.find(entry => entry.promptPreset === id)
-    if (row === undefined) return
+    if (row === undefined) {
+      this.shut()
+      return
+    }
     this.set({
       selectedId: id,
       pendingSwitch: null,
       saveError: null,
+      saveConflict: false,
       draft: {
         id,
         name: row.name,
@@ -301,7 +341,8 @@ export class PromptPresetSectionController {
         ...draftAutoSelect(row.autoSelect),
         exclusive: row.exclusive,
         match: row.match ?? [],
-        revision: undefined,
+        revision: state.revision,
+        creating: false,
         dirty: false,
       },
       preview: EMPTY_PREVIEW,
@@ -309,7 +350,48 @@ export class PromptPresetSectionController {
     this.schedulePreview({ immediate: true })
   }
 
-  /** Discard the open draft and follow through on a blocked switch or close. */
+  /** Open the editor on a preset that saving will create. */
+  beginCreate(): void {
+    this.set({
+      selectedId: null,
+      pendingSwitch: null,
+      saveError: null,
+      saveConflict: false,
+      draft: {
+        id: '', name: '', description: '', rules: [], ...draftAutoSelect(undefined),
+        exclusive: false, match: [], revision: undefined, creating: true, dirty: false,
+      },
+      preview: EMPTY_PREVIEW,
+    })
+    this.schedulePreview({ immediate: true })
+  }
+
+  /** Give up the staged edits after asking: a stored preset shows its stored values again, and a new one closes. */
+  discard(): void {
+    const { draft, saving } = this.store.getSnapshot()
+    if (draft === null || saving) return
+    if (draft.dirty) this.set({ pendingSwitch: { to: draft.creating ? null : draft.id } })
+    else this.shut()
+  }
+
+  /**
+   * Choose the id a new preset is stored under.
+   * @param id - the id as typed.
+   */
+  setId(id: string): void {
+    if (this.store.getSnapshot().draft?.creating === true) this.patchDraft({ id }, false)
+  }
+
+  /**
+   * The complaint about a new preset's id, when there is one.
+   * @returns the blocker, or undefined for a usable id and for a stored preset.
+   */
+  idBlocker(): Blocker | undefined {
+    const { draft, rows } = this.store.getSnapshot()
+    return draft?.creating === true ? idBlocker(draft.id, rows.map(row => row.promptPreset)) : undefined
+  }
+
+  /** Discard the staged edits and follow through on the action that asked. */
   confirmSwitch(): void {
     const pending = this.store.getSnapshot().pendingSwitch
     if (pending === null) return
@@ -337,6 +419,7 @@ export class PromptPresetSectionController {
       draft: { ...draft, ...patch, dirty: true },
       preview: ruleSectionNames === preview.ruleSectionNames ? preview : { ...preview, ruleSectionNames },
       saveError: null,
+      saveConflict: false,
     })
     if (redraw) this.schedulePreview()
   }
@@ -396,11 +479,14 @@ export class PromptPresetSectionController {
   /**
    * Append one rule of the chosen kind.
    * @param kind - the rule kind to add.
+   * @returns the new rule's editor key, or undefined while no draft is open.
    */
-  addRule(kind: PromptRuleKind): void {
+  addRule(kind: PromptRuleKind): string | undefined {
     const draft = this.store.getSnapshot().draft
-    if (draft === null) return
-    this.patchDraft({ rules: [...draft.rules, { key: mintRuleKey(), rule: emptyRule(kind) }] })
+    if (draft === null) return undefined
+    const key = mintRuleKey()
+    this.patchDraft({ rules: [...draft.rules, { key, rule: emptyRule(kind), fresh: true }] })
+    return key
   }
 
   /**
@@ -414,20 +500,19 @@ export class PromptPresetSectionController {
   }
 
   /**
-   * Move one rule up or down its stack.
+   * Move one rule to another position of its stack.
    * @param key - the editor key of the rule to move.
-   * @param direction - -1 for earlier, 1 for later.
+   * @param to - its index in the new order.
    */
-  moveRule(key: string, direction: -1 | 1): void {
+  moveRule(key: string, to: number): void {
     const draft = this.store.getSnapshot().draft
     if (draft === null) return
     const index = draft.rules.findIndex(entry => entry.key === key)
-    const target = index + direction
-    if (index < 0 || target < 0 || target >= draft.rules.length) return
+    if (index < 0 || to < 0 || to >= draft.rules.length || to === index) return
     const rules = [...draft.rules]
     const [moved] = rules.splice(index, 1)
     // The splice above removed exactly the entry `index` addressed.
-    rules.splice(target, 0, moved as (typeof rules)[number])
+    rules.splice(to, 0, moved as (typeof rules)[number])
     this.patchDraft({ rules })
   }
 
@@ -454,101 +539,54 @@ export class PromptPresetSectionController {
     if (draft === null) return
     const entry = draft.rules.find(rule => rule.key === key)
     if (entry === undefined) return
-    this.patchRule(key, { ...entry.rule, enabled })
+    // The switch does not fill in the rule, so an unfinished one stays unfinished.
+    this.patchDraft({ rules: draft.rules.map(rule => rule === entry ? { ...entry, rule: { ...entry.rule, enabled } } : rule) })
   }
 
   /**
-   * Persist the open draft.
+   * Store the open draft, creating the preset when it is new, and keep it open.
    * @returns when the write and the re-read have settled.
    */
   async save(): Promise<void> {
     const state = this.store.getSnapshot()
     const draft = state.draft
-    if (draft === null || !draft.dirty || state.saving) return
+    if (draft === null || !draft.dirty || state.saving || this.idBlocker() !== undefined) return
     if (draftBlocker(draft, state.preview.baseline.map(section => section.name), state.protectedSections) !== undefined) return
     if (autoSelectBlocker(draft) !== undefined || matchBlocker(draft.match) !== undefined) return
-    this.set({ saving: true, saveError: null })
-    const autoSelect = wireAutoSelect(draft)
-    // An update replaces the whole document; the card writes `enabled` and the list writes `order`, so send the stored ones back.
+    this.set({ saving: true, saveError: null, saveConflict: false })
+    // An update replaces the whole document; the switch writes `enabled` and the list writes `order`, so send the stored ones back.
     const row = state.rows.find(entry => entry.promptPreset === draft.id)
-    const result = await this.ctx.remote.promptPresets.update(
-      draft.id,
-      {
-        ...row === undefined ? {} : { enabled: row.enabled, order: row.order },
-        exclusive: draft.exclusive,
-        ...draft.match.length === 0 ? {} : { match: draft.match },
-        name: draft.name,
-        ...draft.description === '' ? {} : { description: draft.description },
-        // Sent as written: `draftBlocker` above refuses a save while any
-        // enabled rule is unusable, so nothing here needs disabling.
-        rules: draft.rules.map(entry => entry.rule),
-        ...autoSelect === undefined ? {} : { autoSelect },
-      },
-      draft.revision,
-    )
+    const content = draftInput(draft)
+    const { name } = content
+    const document: PromptPresetInput = { ...row === undefined ? {} : { enabled: row.enabled, order: row.order }, ...content }
+    const result = draft.creating
+      ? await this.ctx.remote.promptPresets.create(draft.id, document)
+      : await this.ctx.remote.promptPresets.update(draft.id, document, draft.revision)
     if (!result.ok) {
-      this.set({ saving: false, saveError: result.error.message })
+      this.set({
+        saving: false, saveError: result.error.message, saveConflict: result.error.code === 'prompt-preset/conflict',
+      })
+      // The roster is read again, so that giving up the edits shows what changed.
+      if (result.error.code === 'prompt-preset/conflict') await this.load()
       return
     }
-    // A stored draft is finished: the editor closes on the row it updated.
-    this.set({ saving: false })
-    this.shut()
-    await this.load()
-    this.rosterChanged()
-  }
-
-  /** Open the create dialog. */
-  beginCreate(): void {
-    this.set({ create: { id: '', name: '', saving: false, error: null } })
-  }
-
-  /** Close the create dialog. */
-  cancelCreate(): void {
-    this.set({ create: null })
-  }
-
-  /**
-   * Edit the create dialog's fields.
-   * @param patch - the fields a person changed.
-   */
-  patchCreate(patch: Partial<Pick<CreateDraft, 'id' | 'name'>>): void {
-    const create = this.store.getSnapshot().create
-    if (create === null) return
-    this.set({ create: { ...create, ...patch, error: null } })
-  }
-
-  /**
-   * The complaint blocking the create dialog, when there is one.
-   * @returns the blocker, or undefined while the staged id is usable.
-   */
-  createBlocker(): Blocker | undefined {
-    const state = this.store.getSnapshot()
-    if (state.create === null) return undefined
-    return idBlocker(state.create.id, state.rows.map(row => row.promptPreset))
-  }
-
-  /**
-   * Store the staged new preset and open it.
-   * @returns when the write, the re-read, and the editor seeding have settled.
-   */
-  async confirmCreate(): Promise<void> {
-    const state = this.store.getSnapshot()
-    const create = state.create
-    if (create === null || create.saving) return
-    if (this.createBlocker() !== undefined) return
-    this.set({ create: { ...create, saving: true, error: null } })
-    const result = await this.ctx.remote.promptPresets.create(create.id, {
-      name: create.name === '' ? create.id : create.name,
-      rules: [],
+    // The page stays on the stored preset; its rule keys stay too, so open rules stay open.
+    this.set({
+      saving: false, selectedId: draft.id, draft: { ...draft, name, creating: false, dirty: false },
     })
-    if (!result.ok) {
-      this.set({ create: { ...create, saving: false, error: result.error.message } })
-      return
-    }
-    this.set({ create: null })
     await this.load()
+    this.notify(draft.creating ? 'created' : 'saved', name)
     this.rosterChanged()
-    this.open(create.id)
+  }
+
+  /** Name a finished write in the page's toast. */
+  private notify(kind: PageNotice['kind'], name: string): void {
+    this.set({ notice: { id: (this.store.getSnapshot().notice?.id ?? 0) + 1, kind, name } })
+  }
+
+  /** Drop the toast of the last finished write. */
+  dismissNotice(): void {
+    this.set({ notice: null })
   }
 
   /**
@@ -573,13 +611,10 @@ export class PromptPresetSectionController {
       this.set({ deleting: false, pendingDelete: null, error: result.error.message })
       return
     }
-    const closing = state.selectedId === id
-    this.set({
-      deleting: false,
-      pendingDelete: null,
-      ...closing ? { selectedId: null, draft: null, preview: EMPTY_PREVIEW } : {},
-    })
+    this.set({ deleting: false, pendingDelete: null })
+    if (state.selectedId === id) this.shut()
     await this.load()
+    this.notify('deleted', state.rows.find(row => row.promptPreset === id)?.name ?? id)
     this.rosterChanged()
   }
 
@@ -589,7 +624,8 @@ export class PromptPresetSectionController {
    * @returns when the write and the re-read have settled.
    */
   async setDefault(id: string): Promise<void> {
-    if (this.store.getSnapshot().busy) return
+    const { busy, saving } = this.store.getSnapshot()
+    if (busy || saving) return
     this.set({ busy: true })
     const result = await this.ctx.remote.promptPresets.setDefault(id)
     this.set({ busy: false, ...result.ok ? {} : { error: result.error.message } })
@@ -607,7 +643,7 @@ export class PromptPresetSectionController {
   async setEnabled(id: string, enabled: boolean): Promise<void> {
     const state = this.store.getSnapshot()
     const row = state.rows.find(entry => entry.promptPreset === id)
-    if (row === undefined || state.busy || row.enabled === enabled) return
+    if (row === undefined || state.busy || state.saving || row.enabled === enabled) return
     this.set({ busy: true, error: null })
     const result = await this.ctx.remote.promptPresets.update(id, { ...rowInput(row), enabled }, state.revision)
     this.set({ busy: false, ...result.ok ? {} : { error: result.error.message } })
@@ -720,6 +756,26 @@ export function rowInput(row: PromptPresetRow): PromptPresetInput {
     exclusive: row.exclusive,
     ...row.match === undefined ? {} : { match: row.match },
   }
+}
+
+/** The document a draft is stored as. Its rules go as written: a save waits until every enabled rule is usable. */
+function draftInput(draft: PresetDraft): PromptPresetInput {
+  const autoSelect = wireAutoSelect(draft)
+  return {
+    exclusive: draft.exclusive,
+    ...draft.match.length === 0 ? {} : { match: draft.match },
+    name: draft.name.trim() === '' ? draft.id : draft.name,
+    ...draft.description === '' ? {} : { description: draft.description },
+    rules: draft.rules.map(entry => entry.rule),
+    ...autoSelect === undefined ? {} : { autoSelect },
+  }
+}
+
+/** Whether two documents agree in the fields the editor stages; the switch and the list write the others. */
+function sameContent(a: PromptPresetInput, b: PromptPresetInput): boolean {
+  const fields = ({ name, description, rules, autoSelect, exclusive, match }: PromptPresetInput) =>
+    [name, description ?? '', rules, autoSelect ?? null, exclusive === true, match ?? []]
+  return deepEqualJson(fields(a), fields(b))
 }
 
 /**

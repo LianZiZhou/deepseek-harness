@@ -3,11 +3,11 @@
 import { useCallback, useId, useMemo, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import type { CapabilityItemView } from '@deepseek-ai/dsh-api-remotes/client'
 import {
-  Button, Checkbox, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, Input, SegmentedControl, Tag,
+  Button, Checkbox, ChoiceMenu, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, Input, SegmentedControl, Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { filterItems, groupBySource, itemOrigin, locallyDiscovered } from './library-model.ts'
-import { ChoiceMenu, type LibraryTranslate } from './LibraryControls.tsx'
+import type { LibraryTranslate } from './LibraryControls.tsx'
 import { ConnectionTag } from './LibraryStatus.tsx'
 import css from './LibraryPicker.module.css'
 
@@ -82,6 +82,12 @@ export function LibraryPicker(props: PickerProps) {
   return (
     <div className={css.root}>
       <div className={css.controls}>
+        <Input type="search" value={query} aria-label={searchLabel} placeholder={searchLabel} data-modal-autofocus=""
+          className={css.filter as string}
+          onChange={change} onKeyDown={stopSubmit} />
+        <ChoiceMenu label={t('filter.source')} value={origin?.label ?? t('view.all')} items={sources} onSelect={setSource} />
+      </div>
+      <div className={css.controls}>
         <SegmentedControl<Collection>
           id={scopeId} label={t('filter.collection')} className={css.scope}
           value={collection} onChange={setCollection}
@@ -91,13 +97,7 @@ export function LibraryPicker(props: PickerProps) {
             { value: 'local', label: t('collection.local') },
           ]}
         />
-        <ChoiceMenu label={t('filter.source')} value={origin?.label ?? t('view.all')} items={sources} onSelect={setSource} />
-      </div>
-      <div className={css.filterRow}>
-        <Input type="search" value={query} aria-label={searchLabel} placeholder={searchLabel} className={css.filter as string}
-          onChange={change} onKeyDown={stopSubmit} />
         <Checkbox checked={only} label={t('select.only')} onChange={setOnly} />
-        <GroupFoldActions ids={ids} collapsed={collapsed} onFold={foldAll} t={t} />
       </div>
       <div className={css.selectionBar}>
         <span aria-live="polite" className={css.selectionCount}>{t('select.count', { count: String(chosen.size) })}</span>
@@ -105,6 +105,7 @@ export function LibraryPicker(props: PickerProps) {
           <Button size="sm" disabled={visible.every(name => chosen.has(name))} onClick={select}>{t('select.all')}</Button>
           <Button size="sm" disabled={!visible.length} onClick={invert}>{t('select.invert')}</Button>
           <Button size="sm" disabled={!visible.some(name => chosen.has(name))} onClick={clear}>{t('select.deselectResults')}</Button>
+          <GroupFoldActions ids={ids} collapsed={collapsed} onFold={foldAll} t={t} />
         </div>
       </div>
       {groups.length === 0 && <p className={css.empty}>{t('filter.empty')}</p>}
@@ -180,7 +181,7 @@ function PickerItem({ name, item, checked, t, onSelect }: SelectionProps & {
     <li className={css.row} data-capability-item={name} data-selected={checked || undefined}>
       <div className={css.main}>
         <Checkbox label={name} checked={checked} onChange={check} />
-        {item?.description && <span className={css.description}>{item.description}</span>}
+        {item?.description && <span className={css.description} title={item.description}>{item.description}</span>}
       </div>
       {item && (
         <div className={css.meta}>

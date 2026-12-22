@@ -6,14 +6,14 @@
  * Markdown, which would swallow the `{{…}}` groups and fences a prompt carries.
  */
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useId, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import {
-  Button, Checkbox, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconRefreshOutlineRegular,
-  IconWarningOutlineRegular, Modal, Pill, Tag, Tooltip,
+  Button, Checkbox, ChoiceMenu, GlyphButton, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular,
+  IconRefreshOutlineRegular, IconWarningOutlineRegular, Modal, PageRowsSkeleton, SegmentedControl, Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PromptPresetPreviewSection, PromptPresetWarningCode } from '@deepseek-ai/dsh-prompt-presets/types'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { PreviewScope, PreviewState } from './section-store.ts'
+import type { PreviewScope, PreviewState } from './page-store.ts'
 import type { PromptPresetKey } from './locales.ts'
 import { PreviewText, promptSource, sectionExcerpt } from './PreviewText.tsx'
 import css from './PromptPreview.module.css'
@@ -55,8 +55,8 @@ const CHANGE_TONE = { added: 'success', removed: 'danger', changed: 'warning' } 
 export interface PromptPresetPreviewProps {
   /** The Host's last answer. */
   preview: PreviewState
-  /** Whether a session is open to preview against. */
-  hasSession: boolean
+  /** Title of the task whose prompt the preview assembles; null while none is open. */
+  task: string | null
   /** Redraw now, ignoring the debounce. */
   onRefresh: () => void
   /** What the preview applies the draft with. */
@@ -127,160 +127,203 @@ function PromptText({ preview, highlight }: { preview: PreviewState; highlight: 
   return <PreviewText current={current} baseline={baseline} highlight={highlight} className={css.prompt} />
 }
 
+/** Accept only the listed values of a choice that a control reports as text. */
+function choice<Value extends string>(values: readonly Value[], apply: (value: Value) => void): (id: string) => void {
+  return (id) => {
+    const value = values.find(candidate => candidate === id)
+    if (value !== undefined) apply(value)
+  }
+}
+
 /**
- * Render the preview: warnings, then either the section list or the prompt.
- * @param props - the Host's answer, the session state, and localized copy.
+ * Render the preview: what it applies, its warnings, then either the section list or the prompt.
+ * @param props - the Host's answer, the previewed task, and localized copy.
  * @returns the pane.
  */
-export function PromptPresetPreview({ preview, hasSession, onRefresh, scope, onScope, draftId, names, t }: PromptPresetPreviewProps) {
+export function PromptPresetPreview({ preview, task, onRefresh, scope, onScope, draftId, names, t }: PromptPresetPreviewProps): ReactNode {
   const [view, setView] = useState<'sections' | 'prompt'>('sections')
+  const id = useId()
+  const chooseScope = useMemo(() => choice<PreviewScope>(['stack', 'alone'], onScope), [onScope])
+  const scopes = { stack: t('preview.withStack'), alone: t('preview.alone') }
+  if (task === null) {
+    return (
+      <section className={css.root} aria-label={t('preview.heading')}>
+        <header className={css.head}><h3 className={css.heading}>{t('preview.heading')}</h3></header>
+        <p className={css.blank}>{t('preview.needsSession')}</p>
+      </section>
+    )
+  }
+  const loading = preview.status === 'loading'
+  return (
+    <section className={css.root} aria-label={t('preview.heading')}>
+      <header className={css.head}>
+        <h3 className={css.heading}>{t('preview.heading')}</h3>
+        <span className={css.task} title={task}>{t('preview.task', { task })}</span>
+        {/* A redraw shows on the button, so the content below never shifts. */}
+        <span className={css.refresh} data-busy={loading || undefined}>
+          {loading ? <span className={css.hidden} role="status">{t('preview.loading')}</span> : null}
+          <GlyphButton label={t('preview.refresh')} onClick={onRefresh}><IconRefreshOutlineRegular size={16} /></GlyphButton>
+        </span>
+      </header>
+      <div className={css.toolbar}>
+        <SegmentedControl
+          id={id} label={t('preview.heading')} value={view} onChange={setView}
+          options={[{ value: 'sections', label: t('preview.sections') }, { value: 'prompt', label: t('preview.prompt') }]}
+        />
+        <span className={css.scope}>
+          <ChoiceMenu bare label={t('preview.scope')} value={scopes[scope]} selected={scope} onSelect={chooseScope}
+            items={[{ id: 'stack', label: scopes.stack }, { id: 'alone', label: scopes.alone }]} />
+        </span>
+      </div>
+      <Warnings preview={preview} draftId={draftId} names={names} t={t} />
+      {preview.status === 'error'
+        ? <p className={css.error} role="alert">{t('preview.error', { message: preview.error ?? '' })}</p>
+        : null}
+      <div role="tabpanel" id={`${id}-${view}-panel`} aria-labelledby={`${id}-${view}`} className={css.panel}>
+        {loading && preview.sections.length === 0 && preview.baseline.length === 0
+          ? <PageRowsSkeleton label={t('preview.loading')} rows={5} />
+          : <PreviewBody view={view} preview={preview} names={names} t={t} />}
+      </div>
+    </section>
+  )
+}
+
+/** What the candidate could not do exactly as written. */
+function Warnings({ preview, draftId, names, t }: Pick<PromptPresetPreviewProps, 'preview' | 'draftId' | 'names' | 't'>): ReactNode {
+  if (preview.warnings.length === 0) return null
+  return (
+    <ul className={css.warnings}>
+      {preview.warnings.map((warning, index) => {
+        const text = t(warningKey(warning.code), {
+          position: String((warning.rule ?? 0) + 1),
+          section: warning.section ?? '',
+          detail: warning.detail ?? '',
+        })
+        const template = warning.template
+        return (
+          <li className={css.warning} role="alert" key={`${warning.code}-${String(index)}`}>
+            <IconWarningOutlineRegular size={14} className={css.warningIcon} />
+            {template === undefined || template === draftId
+              ? text
+              : t('preview.inTemplate', { template: names[template] ?? template, warning: text })}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** The section list, or the prompt as one text or grouped by section. */
+function PreviewBody({ view, preview, names, t }: Pick<PromptPresetPreviewProps, 'preview' | 'names' | 't'> & {
+  readonly view: 'sections' | 'prompt'
+}): ReactNode {
   const [layout, setLayout] = useState<'text' | 'grouped'>('text')
   const [highlight, setHighlight] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const { sections, baseline } = preview
   const rows = useMemo(() => sectionRows({ sections, baseline }), [sections, baseline])
+  const close = useCallback((): void => { setSelected(null) }, [])
+  const toggle = useCallback((name: string): void => {
+    setExpanded((previous) => {
+      const next = new Set(previous)
+      if (!next.delete(name)) next.add(name)
+      return next
+    })
+  }, [])
   const detail = rows.find(row => row.section.name === selected)
   if (selected !== null && detail === undefined) setSelected(null)
-  const groups = highlight ? rows : rows.filter(row => row.change !== 'removed')
+  const groups = useMemo(() => highlight ? rows : rows.filter(row => row.change !== 'removed'), [highlight, rows])
   const stacked = preview.templates.length > 1
-  const withStack = useCallback(() => { onScope('stack') }, [onScope])
-  const alone = useCallback(() => { onScope('alone') }, [onScope])
   const sourceOf = (row: Row): string | undefined => {
     const template = row.section.fromTemplate
     return stacked && template !== undefined ? names[template] ?? template : undefined
   }
-  function toggle(name: string) {
-    setExpanded((previous) => {
-      const next = new Set(previous)
-      if (next.has(name)) next.delete(name)
-      else next.add(name)
-      return next
-    })
-  }
-
-  if (!hasSession) {
+  const allOpen = groups.every(row => expanded.has(row.section.name))
+  const foldAll = useCallback((): void => {
+    setExpanded(allOpen ? new Set() : new Set(groups.map(row => row.section.name)))
+  }, [allOpen, groups])
+  const list = (shown: readonly Row[], collapsible: boolean): ReactNode => (
+    <ul className={css.sections}>
+      {shown.map(row => (
+        <SectionItem key={row.section.name} row={row} changes={!collapsible || highlight} highlight={highlight}
+          open={collapsible ? expanded.has(row.section.name) : undefined} source={sourceOf(row)}
+          onPress={collapsible ? toggle : setSelected} t={t} />
+      ))}
+    </ul>
+  )
+  if (view === 'sections') {
     return (
-      <section className={css.root} aria-label={t('preview.heading')}>
-        <span className={css.heading}>{t('preview.heading')}</span>
-        <p className={css.status}>{t('preview.needsSession')}</p>
-      </section>
+      <>
+        {list(rows, false)}
+        {detail === undefined
+          ? null
+          : (
+            <Modal open title={t('preview.detail', { section: detail.section.name })} closeLabel={t('preview.close')}
+              className={css.detail as string} contentClassName={css.detailContent as string} backdropBlur={false} onClose={close}
+            >
+              <div className={css.controls}>
+                <Checkbox checked={highlight} onChange={setHighlight} label={t('preview.highlightChanges')} />
+                <SectionTags row={detail} t={t} changes source={sourceOf(detail)} />
+              </div>
+              <SectionText row={detail} highlight={highlight} />
+            </Modal>
+          )}
+      </>
     )
   }
-
+  const layouts = { text: t('preview.textOnly'), grouped: t('preview.grouped') }
   return (
-    <section className={css.root} aria-label={t('preview.heading')}>
-      <header className={css.head}>
-        <span className={css.heading}>{t('preview.heading')}</span>
-        {/* Status rides the header line, so a redraw never shifts the content below. */}
-        {preview.status === 'loading' && <span className={css.status} role="status">{t('preview.loading')}</span>}
-        <span className={css.views}>
-          <Pill active={view === 'sections'} aria-pressed={view === 'sections'} onClick={() => { setView('sections') }}>
-            {t('preview.sections')}
-          </Pill>
-          <Pill active={view === 'prompt'} aria-pressed={view === 'prompt'} onClick={() => { setView('prompt') }}>
-            {t('preview.prompt')}
-          </Pill>
-          <Tooltip label={t('preview.refresh')} side="top" portal>
-            <button type="button" className={css.refresh} aria-label={t('preview.refresh')} onClick={onRefresh}>
-              <IconRefreshOutlineRegular size={14} />
-            </button>
-          </Tooltip>
-        </span>
-      </header>
-
-      <div className={css.controls} role="group" aria-label={t('preview.heading')}>
-        <Pill active={scope === 'stack'} aria-pressed={scope === 'stack'} onClick={withStack}>
-          {t('preview.withStack')}
-        </Pill>
-        <Pill active={scope === 'alone'} aria-pressed={scope === 'alone'} onClick={alone}>
-          {t('preview.alone')}
-        </Pill>
+    <>
+      <div className={css.controls}>
+        <ChoiceMenu bare label={t('preview.layout')} value={layouts[layout]} selected={layout}
+          onSelect={choice<'text' | 'grouped'>(['text', 'grouped'], setLayout)}
+          items={[{ id: 'text', label: layouts.text }, { id: 'grouped', label: layouts.grouped }]} />
+        <Checkbox checked={highlight} onChange={setHighlight} label={t('preview.highlightChanges')} />
+        {layout === 'grouped' && (
+          <Button size="sm" variant="ghost" className={css.fold} onClick={foldAll}>
+            {t(allOpen ? 'preview.foldAll' : 'preview.unfoldAll')}
+          </Button>
+        )}
       </div>
+      {layout === 'text' ? <PromptText preview={preview} highlight={highlight} /> : list(groups, true)}
+    </>
+  )
+}
 
-      {preview.warnings.length > 0 && (
-        <ul className={css.warnings}>
-          {preview.warnings.map((warning, index) => {
-            const text = t(warningKey(warning.code), {
-              position: String((warning.rule ?? 0) + 1),
-              section: warning.section ?? '',
-              detail: warning.detail ?? '',
-            })
-            const template = warning.template
-            return (
-              <li className={css.warning} role="alert" key={`${warning.code}-${String(index)}`}>
-                <IconWarningOutlineRegular size={14} className={css.warningIcon} />
-                {template === undefined || template === draftId
-                  ? text
-                  : t('preview.inTemplate', { template: names[template] ?? template, warning: text })}
-              </li>
-            )
-          })}
-        </ul>
-      )}
-
-      {preview.status === 'error' && (
-        <p className={css.error} role="alert">{t('preview.error', { message: preview.error ?? '' })}</p>
-      )}
-
-      {view === 'prompt' && (
-        <div className={css.controls}>
-          <Pill active={layout === 'text'} aria-pressed={layout === 'text'} onClick={() => { setLayout('text') }}>
-            {t('preview.textOnly')}
-          </Pill>
-          <Pill active={layout === 'grouped'} aria-pressed={layout === 'grouped'} onClick={() => { setLayout('grouped') }}>
-            {t('preview.grouped')}
-          </Pill>
-          <Checkbox checked={highlight} onChange={setHighlight} label={t('preview.highlightChanges')} />
-        </div>
-      )}
-      {view === 'prompt' && layout === 'text'
-        ? <PromptText preview={preview} highlight={highlight} />
-        : <>
-          {view === 'prompt' && <div className={css.controls}>
-            <Button size="sm" disabled={!groups.some(row => expanded.has(row.section.name))}
-              onClick={() => { setExpanded(new Set()) }}>{t('preview.foldAll')}</Button>
-            <Button size="sm" disabled={groups.every(row => expanded.has(row.section.name))}
-              onClick={() => { setExpanded(new Set(groups.map(row => row.section.name))) }}>{t('preview.unfoldAll')}</Button>
-          </div>}
-          <ul className={css.sections}>
-            {(view === 'sections' ? rows : groups).map((row) => {
-              const { section } = row
-              const list = view === 'sections'
-              const open = !list && expanded.has(section.name)
-              return <li className={css.section} key={section.name}>
-                <button type="button" className={css.row} aria-haspopup={list ? 'dialog' : undefined}
-                  aria-expanded={list ? undefined : open} onClick={(event) => {
-                    if (list) {
-                      event.currentTarget.focus()
-                      setSelected(section.name)
-                    } else toggle(section.name)
-                  }}>
-                  <span className={css.summary}>
-                    <span className={css.sectionHead}>
-                      <code className={css.sectionName} dir="auto">{section.name}</code>
-                      <SectionTags row={row} t={t} changes={list || highlight} source={sourceOf(row)} />
-                    </span>
-                    {list && <span className={css.oneLine} dir="auto" aria-hidden="true">{sectionExcerpt(section)}</span>}
-                  </span>
-                  {open
-                    ? <IconChevronDownOutlineRegular size={14} aria-hidden="true" />
-                    : <IconChevronRightOutlineRegular className={css.chevron} size={14} aria-hidden="true" />}
-                </button>
-                {open && <SectionText row={row} highlight={highlight} />}
-              </li>
-            })}
-          </ul>
-        </>}
-      {detail && <Modal open title={t('preview.detail', { section: detail.section.name })} closeLabel={t('preview.close')}
-        className={css.detail as string} contentClassName={css.detailContent as string}
-        backdropBlur={false} onClose={() => { setSelected(null) }}>
-        <div className={css.controls}>
-          <Checkbox checked={highlight} onChange={setHighlight} label={t('preview.highlightChanges')} />
-          <SectionTags row={detail} t={t} changes source={sourceOf(detail)} />
-        </div>
-        <SectionText row={detail} highlight={highlight} />
-      </Modal>}
-    </section>
+/** One section: a row that opens its text in a dialog, or unfolds it in place where `open` is set. */
+function SectionItem({ row, changes, highlight, open, source, onPress, t }: {
+  readonly row: Row
+  readonly changes: boolean
+  readonly highlight: boolean
+  /** Whether the text shows under the row; undefined for a row that opens the dialog. */
+  readonly open: boolean | undefined
+  readonly source: string | undefined
+  readonly onPress: (name: string) => void
+  readonly t: PromptPresetPreviewProps['t']
+}): ReactNode {
+  const { section } = row
+  const press = useCallback((event: MouseEvent<HTMLButtonElement>): void => {
+    // Safari does not focus a pressed button, and the dialog returns focus to the focused element.
+    event.currentTarget.focus()
+    onPress(section.name)
+  }, [onPress, section.name])
+  const Chevron = open === true ? IconChevronDownOutlineRegular : IconChevronRightOutlineRegular
+  return (
+    <li className={css.section}>
+      <button type="button" className={css.row} aria-haspopup={open === undefined ? 'dialog' : undefined} aria-expanded={open} onClick={press}>
+        <span className={css.summary}>
+          <span className={css.sectionHead}>
+            <code className={css.sectionName} dir="auto">{section.name}</code>
+            <SectionTags row={row} t={t} changes={changes} source={source} />
+          </span>
+          {open === undefined
+            ? <span className={css.oneLine} dir="auto" aria-hidden="true">{sectionExcerpt(section)}</span>
+            : null}
+        </span>
+        <Chevron className={css.chevron} size={14} aria-hidden="true" />
+      </button>
+      {open === true ? <SectionText row={row} highlight={highlight} /> : null}
+    </li>
   )
 }

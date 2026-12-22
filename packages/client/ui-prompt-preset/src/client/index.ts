@@ -1,8 +1,8 @@
 /**
  * Prompt-preset surface plugin, browser half — two surfaces over one roster:
- * a settings section that orders templates, edits their rule stacks and
- * model selectors, and previews the stack they form, and a switcher in the
- * task header beside the mode chip with temporary per-task toggles.
+ * a Library page that orders presets, edits their rule stacks and model
+ * selectors, and previews the stack they form, and a switcher in the task
+ * header beside the mode chip with temporary per-task toggles.
  *
  * The switcher is a live control rather than a label, which is what separates
  * it from the agent-preset surfaces: a task's composition is fixed once it
@@ -18,15 +18,15 @@ import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/cli
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Type-only: pulls the ctx.remote merge and the forwarded-event key face.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-// Type-only: pulls the settings shell's SlotMap merge (the 'settings.section' entry).
-import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+// Type-only: pulls the Library's SlotMap merge (the 'library.page' entry).
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
-import { PromptPresetSection } from './PromptPresetSection.tsx'
-import type { PromptPresetSectionInjected } from './PromptPresetSection.tsx'
+import { PresetsPage } from './PresetsPage.tsx'
+import type { PromptPresetPageInjected } from './PresetsPage.tsx'
 import { PromptPresetSeat } from './PromptPresetSeat.tsx'
 import type { PromptPresetSeatInjected } from './PromptPresetSeat.tsx'
-import { PromptPresetSectionController } from './section-store.ts'
+import { PromptPresetPageController } from './page-store.ts'
 import { PromptPresetRosterReader, PromptPresetSeatController } from './seat-store.ts'
 import { PromptPresetModelCatalogController } from './model-catalog-store.ts'
 import { PromptPresetModelsDevController } from './models-dev-store.ts'
@@ -42,9 +42,9 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 /** The settings namespace whose commits move both surfaces. */
 export const PROMPT_PRESET_SETTINGS_NS = 'prompt-presets'
 
-export type { PromptPresetSectionInjected, PromptPresetSectionProps } from './PromptPresetSection.tsx'
+export type { PromptPresetPageInjected, PromptPresetPageProps } from './PresetsPage.tsx'
 export type { PromptPresetSeatInjected, PromptPresetSeatProps } from './PromptPresetSeat.tsx'
-export type { PromptPresetSectionState, PreviewState, PreviewScope, CreateDraft } from './section-store.ts'
+export type { PromptPresetPageState, PreviewState, PreviewScope, PageNotice } from './page-store.ts'
 export type { ModelsDevState } from './models-dev-store.ts'
 export type { PromptPresetSeatState, PresetOption } from './seat-store.ts'
 export type { ModelCatalogState } from './model-catalog-store.ts'
@@ -56,7 +56,7 @@ export const inject = [
 ]
 
 /**
- * Mount the prompt-preset surfaces: the settings section and the task switcher.
+ * Mount the prompt-preset surfaces: the Library page and the task switcher.
  * @param ctx - the browser plugin context.
  */
 export function apply(ctx: ClientContext): void {
@@ -66,8 +66,8 @@ export function apply(ctx: ClientContext): void {
     roster.invalidate()
     for (const seat of seats.values) void seat.load()
   }
-  const section = new PromptPresetSectionController(ctx, reloadSeats)
-  ctx.effect(() => () => { section.dispose() }, 'ui-prompt-preset: preview debounce')
+  const page = new PromptPresetPageController(ctx, reloadSeats)
+  ctx.effect(() => () => { page.dispose() }, 'ui-prompt-preset: preview debounce')
   const catalog = new PromptPresetModelCatalogController(ctx)
   ctx.effect(() => () => { catalog.dispose() }, 'ui-prompt-preset: model catalog')
   const modelsDev = new PromptPresetModelsDevController(ctx)
@@ -92,7 +92,7 @@ export function apply(ctx: ClientContext): void {
     // A preset edited from either surface, and a reconnect, both move the
     // roster every surface reads.
     const refresh = (): void => {
-      if (section.store.getSnapshot().status !== 'idle') void section.load()
+      if (page.store.getSnapshot().status !== 'idle') void page.load()
       reloadSeats()
     }
     const disposers = [
@@ -116,15 +116,14 @@ export function apply(ctx: ClientContext): void {
   // because which sections exist depends on that task's own composition.
   const previewSummary = (scope: ClientContext) => Object.values(scope.sessions.list.getSnapshot().byId)
     .find(session => (session.retainedBy.mainView ?? 0) > 0)
-  const previewSession = (scope: ClientContext): SessionId | undefined => previewSummary(scope)?.id
   const retarget = (scope: ClientContext): void => {
     const summary = previewSummary(scope)
-    section.setPreviewSession(summary?.id, summary?.projectionValues?.promptTemplates?.active ?? [])
+    page.setPreviewSession(summary?.id, summary?.projectionValues?.promptTemplates?.active ?? [], summary?.displayTitle)
   }
 
-  const sectionInjected = (): PromptPresetSectionInjected => ({
+  const pageInjected = (): PromptPresetPageInjected => ({
     hooks: {
-      promptPresetSection: section.store,
+      promptPresetPage: page.store,
       promptPresetModelCatalog: catalog.store,
       promptPresetModelsDev: modelsDev.store,
       locale: ctx.locale,
@@ -133,51 +132,49 @@ export function apply(ctx: ClientContext): void {
     refreshModelCatalog: () => { void catalog.refresh() },
     ensureModelsDev: () => { modelsDev.ensure() },
     refreshModelsDev: () => { void modelsDev.refresh() },
-    setEnabled: (id, enabled) => section.setEnabled(id, enabled),
-    move: (id, to) => section.move(id, to),
-    setExclusive: (exclusive) => { section.setExclusive(exclusive) },
-    setMatch: (match) => { section.setMatch(match) },
-    setPreviewScope: (scope) => { section.setPreviewScope(scope) },
-    load: () => section.load(),
-    select: (id: string) => { section.select(id) },
-    confirmSwitch: () => { section.confirmSwitch() },
-    cancelSwitch: () => { section.cancelSwitch() },
-    beginCreate: () => { section.beginCreate() },
-    cancelCreate: () => { section.cancelCreate() },
-    patchCreate: (patch) => { section.patchCreate(patch) },
-    confirmCreate: () => section.confirmCreate(),
-    createBlocker: () => section.createBlocker(),
-    setName: (name) => { section.setName(name) },
-    setDescription: (description) => { section.setDescription(description) },
-    setAutoModels: (autoModels) => { section.setAutoModels(autoModels) },
-    setAutoScope: (scope, checked) => { section.setAutoScope(scope, checked) },
-    addRule: (kind) => { section.addRule(kind) },
-    removeRule: (key) => { section.removeRule(key) },
-    moveRule: (key, direction) => { section.moveRule(key, direction) },
-    patchRule: (key, rule) => { section.patchRule(key, rule) },
-    setRuleEnabled: (key, enabled) => { section.setRuleEnabled(key, enabled) },
-    save: () => section.save(),
-    closeEditor: () => { section.close() },
-    setDefault: id => section.setDefault(id),
-    confirmDelete: (id) => { section.confirmDelete(id) },
-    remove: () => section.remove(),
-    refreshPreview: () => { section.refreshPreview() },
-    hasSession: () => previewSession(ctx) !== undefined,
+    setEnabled: (id, enabled) => page.setEnabled(id, enabled),
+    move: (id, to) => page.move(id, to),
+    setExclusive: (exclusive) => { page.setExclusive(exclusive) },
+    setMatch: (match) => { page.setMatch(match) },
+    setPreviewScope: (scope) => { page.setPreviewScope(scope) },
+    load: () => page.load(),
+    select: (id: string) => { page.select(id) },
+    confirmSwitch: () => { page.confirmSwitch() },
+    cancelSwitch: () => { page.cancelSwitch() },
+    beginCreate: () => { page.beginCreate() },
+    discard: () => { page.discard() },
+    setId: (id) => { page.setId(id) },
+    idBlocker: () => page.idBlocker(),
+    setName: (name) => { page.setName(name) },
+    setDescription: (description) => { page.setDescription(description) },
+    setAutoModels: (autoModels) => { page.setAutoModels(autoModels) },
+    setAutoScope: (scope, checked) => { page.setAutoScope(scope, checked) },
+    addRule: kind => page.addRule(kind),
+    removeRule: (key) => { page.removeRule(key) },
+    moveRule: (key, to) => { page.moveRule(key, to) },
+    patchRule: (key, rule) => { page.patchRule(key, rule) },
+    setRuleEnabled: (key, enabled) => { page.setRuleEnabled(key, enabled) },
+    save: () => page.save(),
+    closeEditor: () => { page.close() },
+    setDefault: id => page.setDefault(id),
+    confirmDelete: (id) => { page.confirmDelete(id) },
+    remove: () => page.remove(),
+    refreshPreview: () => { page.refreshPreview() },
+    dismissNotice: () => { page.dismissNotice() },
   })
 
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section',
+  ctx.slots.inject('library.page', () => ctx.slots.register({
+    name: 'library.page',
     id: 'prompt-presets',
-    // After Agent presets (20): a preset composes the task, a prompt preset
-    // shapes the prompt that composition produces. Before Archived tasks (25).
-    order: 22,
+    // After Skills (0) and MCP servers (10).
+    order: 20,
     label: () => ctx.locale.bind('settings.promptPreset')('nav'),
     locale: 'settings.promptPreset',
-    inject: sectionInjected,
-  }, PromptPresetSection))
+    inject: pageInjected,
+  }, PresetsPage))
 
   ctx.inject(['slots', 'conversation', 'sessions'], (scope: ClientContext) => {
-    // The preview follows whichever task the main view shows, so the section
+    // The preview follows whichever task the main view shows, so the page
     // answers about the composition the person is looking at.
     scope.effect(() => scope.sessions.list.subscribe(() => {
       retarget(scope)

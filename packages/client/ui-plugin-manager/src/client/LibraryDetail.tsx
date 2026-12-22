@@ -6,12 +6,13 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import type { CapabilityKind } from '@deepseek-ai/dsh-api-remotes/client'
 import {
   Button, IconChevronDownOutlineRegular, IconCopyOutlineRegular, IconDownloadOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular,
-  IconSearchOutlineRegular, IconUsersOutlineRegular, isBehindModal, Menu, SegmentedTabs, Toast, type MenuEntry, type SegmentedTab,
+  IconSearchOutlineRegular, IconUsersOutlineRegular, isBehindModal, Menu, SegmentedTabs, Toast,
+  useMenuState, type MenuEntry, type SegmentedTab,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { emptyDraft, type ServerDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import { AgentsPart } from './LibraryAgents.tsx'
-import { useMenuState, type LibraryTranslate } from './LibraryControls.tsx'
+import type { LibraryTranslate } from './LibraryControls.tsx'
 import { DiscoverPart } from './LibraryDiscover.tsx'
 import { InstallSheet, NewSkillDialog } from './LibraryInstall.tsx'
 import { PasteDialog } from './LibraryPaste.tsx'

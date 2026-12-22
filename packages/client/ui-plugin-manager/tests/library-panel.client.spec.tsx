@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { Context } from '@deepseek-ai/cordis'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, assert, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { CapabilityItemView, CapabilityListValue } from '@deepseek-ai/dsh-api-remotes/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -9,15 +9,15 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, StaticRemoteAccess, TestRemote, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
-import * as settings from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { SettingsSectionViewProps } from '@deepseek-ai/dsh-client-ui-settings/client'
+import { LibraryKindPage, type LibraryKindPageProps } from '../src/client/LibraryKindPage.tsx'
 import { LibraryPanel, type LibraryPanelProps } from '../src/client/LibraryPanel.tsx'
 import { LibraryPanelIcon } from '../src/client/LibraryPanelIcon.tsx'
+import { LibraryProject } from '../src/client/LibraryProjectMenu.tsx'
 import { installLibrary, LIBRARY_PANEL_ID } from '../src/client/library-panel.ts'
 import {
-  librarySettingsPagesSource, resolveLibraryPage, type LibraryPageId, type LibrarySettingsPage,
+  libraryPagesSource, resolveLibraryPage, type LibraryKindPageFace, type LibraryPageEntry, type LibraryPageId, type LibraryPanelFace,
 } from '../src/client/library-pages.ts'
-import { item, libraryBench, settled } from './library-fixture.client.ts'
+import { APP, item, libraryBench, settled, translate } from './library-fixture.client.ts'
 
 usePinnedBrowserLanguages('en-US')
 beforeEach(() => { localStorage.clear() })
@@ -27,7 +27,7 @@ const ITEMS: readonly CapabilityItemView[] = [
   item('skill', 'pdf'), item('skill', 'slides'), item('skill', 'notes'), item('mcp', 'github'),
 ]
 
-async function bench(allowed: boolean) {
+async function bench(allowed: boolean, page?: string) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await ctx.plugin(SlotRegistry).await()
@@ -35,23 +35,30 @@ async function bench(allowed: boolean) {
   ctx.provide('locale', new LocaleRuntime(ctx))
   const value: CapabilityListValue = { items: ITEMS, installTargets: [], remoteIcons: false, autoUpdate: false }
   const list = vi.fn(() => Promise.resolve({ ok: true as const, value }))
-  new TestRemote(ctx, { capabilityLibrary: { list } })
+  const usage = vi.fn(() => Promise.resolve({ ok: true as const, value: { days: 30, items: [], unusedServers: [] } }))
+  const configuredMcp = vi.fn(() => Promise.resolve({ ok: true as const, value: { available: false as const } }))
+  const refused = vi.fn(() => Promise.resolve({ ok: false as const, error: { code: 'test/unavailable', message: 'unavailable' } }))
+  new TestRemote(ctx, { capabilityLibrary: { list, usage, configuredMcp, projectMcp: refused, listSkillTrash: refused } })
   ctx.provide('workspaces', { list: createSnapshotStore<WorkspaceSnapshot>({
     items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
   }) })
-  await ctx.plugin(settings).await()
   const slots = ctx.get('slots') as SlotRegistry
   slots.register({
     name: 'root',
     children: {
       'main': { kind: 'keyed', scope: 'root' },
       'sidebar.panellist': { kind: 'list', scope: 'root' },
-      'settings.section': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
   const fork = ctx.plugin({ inject: ['slots', 'locale'], apply: installLibrary })
   await fork.await()
-  return { ctx, slots, fork }
+  if (page !== undefined) contribute(slots, page)
+  return { ctx, slots, fork, list }
+}
+
+/** Register a rail page as another plugin does. */
+function contribute(slots: SlotRegistry, id: string, order = 20): () => void {
+  return slots.register({ name: 'library.page', id, order, label: () => `Page ${id}` }, () => null)
 }
 
 describe('library panel registration', () => {
@@ -73,50 +80,84 @@ describe('library panel registration', () => {
     expect(slots.entries('main')).toEqual([])
   })
 
-  it('registers nothing without access to the library listing', async () => {
-    const { slots } = await bench(false)
-    expect(slots.entries('sidebar.panellist')).toEqual([])
-    expect(slots.entries('main')).toEqual([])
-  })
-
-  it('lists the registered prompt template and scenario kit settings pages in rail order with their own titles', async () => {
-    const { ctx, slots } = await bench(true)
-    const source = librarySettingsPagesSource(ctx)
-    expect(source.getSnapshot()).toEqual([])
+  it('lists its Skills and MCP servers pages with the Host listing, and follows the language', async () => {
+    const { ctx, slots } = await bench(true, 'prompt-presets')
+    const source = libraryPagesSource(ctx)
+    expect(source.getSnapshot()).toEqual([
+      { id: 'skill', label: 'Skills' }, { id: 'mcp', label: 'MCP servers' }, { id: 'prompt-presets', label: 'Page prompt-presets' },
+    ])
     const listener = vi.fn()
     const off = source.subscribe(listener)
-    const removeKits = slots.register({ name: 'settings.section', id: 'scenario-kits', label: () => 'Scenario kits' }, () => null)
-    slots.register({ name: 'settings.section', id: 'models', label: () => 'Models' }, () => null)
-    slots.register({ name: 'settings.section', id: 'prompt-presets', label: () => 'Prompt templates' }, () => null)
-    await vi.waitFor(() => { expect(listener).toHaveBeenCalled() })
-    expect(source.getSnapshot()).toEqual([{ id: 'prompt-presets', label: 'Prompt templates' }, { id: 'scenario-kits', label: 'Scenario kits' }])
-    removeKits()
-    expect(source.getSnapshot()).toEqual([{ id: 'prompt-presets', label: 'Prompt templates' }])
+    ctx.locale.setLocale('zh')
+    await vi.waitFor(() => { expect(source.getSnapshot()[0]).toEqual({ id: 'skill', label: '技能' }) })
+    const again = source.getSnapshot()
+    expect(source.getSnapshot()).toBe(again)
+    contribute(slots, 'scenario-kits', 10)
+    await vi.waitFor(() => { expect(source.getSnapshot().map(page => page.id)).toContain('scenario-kits') })
+    expect(listener).toHaveBeenCalled()
     off()
+  })
+
+  it('keeps the entry while another plugin has a page, even without access to the library listing', async () => {
+    const { slots } = await bench(false)
+    expect(slots.entries('sidebar.panellist')).toEqual([])
+    const remove = contribute(slots, 'prompt-presets')
+    await vi.waitFor(() => { expect(slots.entries('sidebar.panellist').map(entry => entry.options.id)).toEqual([LIBRARY_PANEL_ID]) })
+    expect(slots.entries('library.page').map(entry => entry.options.id)).toEqual(['prompt-presets'])
+    remove()
+    await vi.waitFor(() => { expect(slots.entries('sidebar.panellist')).toEqual([]) })
+  })
+
+  it('shares the selected project with the pages of other plugins', async () => {
+    const { ctx, slots } = await bench(true)
+    const heard = vi.fn()
+    expect(ctx.librarySelection.workspaceId).toBeNull()
+    onTestFinished(ctx.librarySelection.subscribe(heard))
+    const [page] = slots.entries('library.page')
+    assert(page?.inject)
+    const injected: object = page.inject({} as never)
+    const face = injected as LibraryKindPageFace
+    face.setProject(APP)
+    expect(heard).toHaveBeenCalled()
+    expect(ctx.librarySelection.workspaceId).toBe(APP)
+  })
+
+  it('keeps the selected page in local storage', async () => {
+    const { slots } = await bench(true)
+    const [main] = slots.entries('main')
+    assert(main?.inject)
+    const injected: object = main.inject({} as never)
+    const face = injected as LibraryPanelFace
+    expect(face.hooks.page.getSnapshot()).toBe('skill')
+    face.openPage('mcp')
+    expect(face.hooks.page.getSnapshot()).toBe('mcp')
+    expect(localStorage.getItem('dsh-capability-library-page')).toContain('mcp')
   })
 })
 
 describe('library page', () => {
-  const PAGES: readonly LibrarySettingsPage[] = [{ id: 'prompt-presets', label: 'Prompt templates' }]
+  const PAGES: readonly LibraryPageEntry[] = [
+    { id: 'skill', label: 'Skills' }, { id: 'mcp', label: 'MCP servers' }, { id: 'prompt-presets', label: 'Prompt presets' },
+  ]
 
-  async function setup(stored: LibraryPageId = 'skill', settingsPages: readonly LibrarySettingsPage[] = PAGES) {
+  async function setup(stored: LibraryPageId = 'skill', pages = PAGES) {
     const bench = libraryBench({ items: ITEMS })
     const page = createSnapshotStore<LibraryPageId>(stored)
     const openPage = vi.fn((next: LibraryPageId) => { page.set(next) })
-    const renderSettings = vi.fn((props: SettingsSectionViewProps) => (
-      <button type="button" onClick={props.close}>{`settings page ${props.id}`}</button>
-    ))
-    const renderFactorySlot = ((name: string, factoryProps: SettingsSectionViewProps) =>
-      (name === 'settings.section.view' ? renderSettings(factoryProps) : null)) as LibraryPanelProps['renderFactorySlot']
+    const kindProps: object = bench.props
+    // The renderer calls one entry's component; a kind's page is this package's own.
+    const renderSlot = ((_name: string, { view }: { readonly view: 'icon' | 'count' | 'page' }, { only }: { readonly only: string }) =>
+      only === 'skill' || only === 'mcp'
+        ? <LibraryKindPage {...kindProps as LibraryKindPageProps} kind={only} view={view} />
+        : <span>{`${view} of ${only}`}</span>) as LibraryPanelProps['renderSlot']
     const props = {
-      ...bench.props, openPage,
+      t: translate, openPage, renderSlot,
       usePage: bindSnapshotSelector(page),
-      useSettingsPages: bindSnapshotSelector(createSnapshotStore(settingsPages)),
-      renderFactorySlot,
+      usePages: bindSnapshotSelector(createSnapshotStore(pages)),
     } as LibraryPanelProps
     render(<LibraryPanel {...props} />)
     await act(settled)
-    return { host: bench.host, openPage, renderSettings }
+    return { host: bench.host, openPage }
   }
 
   it('shows each kind with its count in the rail and lists the selected kind', async () => {
@@ -138,27 +179,43 @@ describe('library page', () => {
     expect(screen.getByRole('button', { name: /^MCP servers\s*1$/ }).getAttribute('aria-current')).toBe('page')
   })
 
-  it('opens a listed settings page in place and returns to the Skills when it closes', async () => {
-    const { renderSettings } = await setup()
+  it("groups another plugin's page after the kinds and shows it in place", async () => {
+    await setup()
     const rail = screen.getByRole('navigation', { name: 'Library sections' })
-    expect(within(rail).getByRole('heading', { level: 2, name: 'Templates and kits' })).toBeTruthy()
-    fireEvent.click(within(rail).getByRole('button', { name: 'Prompt templates' }))
-    expect(renderSettings).toHaveBeenCalledWith(expect.objectContaining({ id: 'prompt-presets' }))
-    fireEvent.click(screen.getByRole('button', { name: 'settings page prompt-presets' }))
+    expect(within(rail).getAllByRole('heading', { level: 2 }).map(heading => heading.textContent)).toEqual(['Skills and MCP', 'Presets and kits'])
+    fireEvent.click(within(rail).getByRole('button', { name: /^Prompt presets/ }))
+    expect(screen.getByText('page of prompt-presets')).toBeTruthy()
+  })
+
+  it('leaves a group without pages out', async () => {
+    await setup('prompt-presets', PAGES.slice(0, 2))
+    expect(screen.queryByRole('heading', { name: 'Presets and kits' })).toBeNull()
     expect(screen.getByRole('heading', { level: 2, name: /^Skills\s*3$/ })).toBeTruthy()
   })
 
-  it('leaves the settings group out when no listed settings page is registered', async () => {
-    await setup('prompt-presets', [])
-    expect(screen.queryByRole('heading', { name: 'Templates and kits' })).toBeNull()
-    expect(screen.getByRole('heading', { level: 2, name: /^Skills\s*3$/ })).toBeTruthy()
+  it('shows an empty page while nothing is registered', async () => {
+    await setup('skill', [])
+    expect(screen.queryAllByRole('button')).toEqual([])
+  })
+})
+
+describe('project menu of other pages', () => {
+  it("chooses the Library's project", () => {
+    const bench = libraryBench({ items: ITEMS })
+    const { usePreferences, useWorkspaces, setProject } = bench.props
+    render(<LibraryProject {...{ usePreferences, useWorkspaces, setProject, t: translate } as Parameters<typeof LibraryProject>[0]} />)
+    fireEvent.click(screen.getByRole('button', { name: /All projects/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'app' }))
+    expect(screen.getByRole('button', { name: /app/ })).toBeTruthy()
+    expect(bench.face.hooks.preferences.getSnapshot().workspaceId).toBe(APP)
   })
 })
 
 describe('library page ids', () => {
-  it('shows the Skills for a stored id that names neither a kind nor a listed settings page', () => {
-    expect(resolveLibraryPage('mcp', [])).toEqual({ kind: 'capability', capability: 'mcp' })
-    expect(resolveLibraryPage('scenario-kits', [{ id: 'scenario-kits', label: 'Scenario kits' }])).toEqual({ kind: 'settings', id: 'scenario-kits' })
-    expect(resolveLibraryPage('scenario-kits', [])).toEqual({ kind: 'capability', capability: 'skill' })
+  it('shows the first page for a stored id that is not registered', () => {
+    const pages: readonly LibraryPageEntry[] = [{ id: 'skill', label: 'Skills' }, { id: 'scenario-kits', label: 'Scenario kits' }]
+    expect(resolveLibraryPage('scenario-kits', pages)).toBe(pages[1])
+    expect(resolveLibraryPage('mcp', pages)).toBe(pages[0])
+    expect(resolveLibraryPage('mcp', [])).toBeUndefined()
   })
 })

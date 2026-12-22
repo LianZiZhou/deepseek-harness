@@ -1,5 +1,5 @@
 /**
- * Models of the scenario-kit picker and the Scenario kits settings page. Both read the Host roster; the picker
+ * Models of the scenario-kit picker and the Library's Scenario kits page. Both read the Host roster; the picker
  * applies a kit to its Session, and the page edits stored kits through staged drafts written on save.
  * @see [Scenario kits](../../README.md#scenario-kits)
  */
@@ -12,6 +12,8 @@ import type {
   ScenarioKit, ScenarioKitDefaultLayer, ScenarioKitIcon, ScenarioKitImportReport, ScenarioKitList,
   ScenarioKitListRequest, ScenarioKitPreview, ScenarioKitProjectDefault, ScenarioKitRoster, ScenarioKitRow,
 } from '@deepseek-ai/dsh-scenario-kits/types'
+import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
+import { presetOptions, type AgentPresetOption } from './settings-store.ts'
 
 /** Id grammar the Host enforces; the editor flags a violating id before the save round trip. */
 const KIT_ID = /^[a-z0-9][a-z0-9-]*$/
@@ -114,7 +116,7 @@ export class KitSeatController {
   }
 }
 
-/** 选择器按资源类型分组，套装只存储名称。 */
+/** One Skill or MCP server a kit can name; the kit stores its name alone. */
 export type KitResource = CapabilityItemView
 
 type KitResources =
@@ -122,7 +124,7 @@ type KitResources =
   | { status: 'error'; message?: string }
   | { status: 'ready'; skills: readonly KitResource[]; mcp: readonly KitResource[] }
 
-/** 切回继承时保留草稿中的选择，但不写入套装。 */
+/** One list of a draft; `unset` keeps the chosen items in the draft and leaves them out of the stored kit. */
 export interface KitListDraft {
   mode: ScenarioKitList['mode'] | 'unset'
   items: readonly string[]
@@ -134,6 +136,10 @@ export interface KitDraft {
   id: string
   /** Whether saving creates a kit rather than replacing one. */
   creating: boolean
+  /** Whether the draft holds edits that were not saved. */
+  dirty: boolean
+  /** The latest roster revision that still held the values this draft was opened with, which fences its save. */
+  revision: number
   name: string
   description: string
   icon: ScenarioKitIcon | ''
@@ -145,10 +151,19 @@ export interface KitDraft {
   mcp: KitListDraft
 }
 
-/** One choosable referent in the editor: an Agent preset or a prompt template. */
+/** One prompt preset the editor offers. */
 export interface KitOption {
   id: string
   name: string
+}
+
+/** A finished write the page names in a toast. */
+export interface KitNotice {
+  /** Changes with every notice, so the same text shows again. */
+  readonly id: number
+  readonly kind: 'created' | 'saved' | 'deleted'
+  /** The kit's display name. */
+  readonly name: string
 }
 
 /** The import dialog. */
@@ -160,8 +175,16 @@ export interface KitImportDraft {
   error: string | null
 }
 
-/** Settings page snapshot. */
-export interface KitSectionState {
+/** Merged result of the open draft. */
+export interface KitPreviewState {
+  status: 'loading' | 'ready' | 'error'
+  /** The last answer; it stays while a newer one is on its way. */
+  value: ScenarioKitPreview | null
+  error: string | null
+}
+
+/** Snapshot of the Scenario kits page. */
+export interface KitPageState {
   status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable'
   rows: readonly ScenarioKitRow[]
   /** Namespace revision of the last read, sent back on save. */
@@ -170,38 +193,55 @@ export interface KitSectionState {
   /** The last failed read or write. */
   error: string | null
   /** Agent presets the editor offers. */
-  agentPresets: readonly KitOption[]
-  /** Prompt templates the editor offers. */
+  agentPresets: readonly AgentPresetOption[]
+  /** Prompt presets the editor offers. */
   promptTemplates: readonly KitOption[]
-  /** 当前编辑器打开时读取的项目资源。 */
+  /** Skills and MCP servers of the Library's project, read when the editor opens. */
   resources: KitResources | null
-  /** The open editor. */
+  /** The open kit. */
   draft: KitDraft | null
-  /** 只显示与当前草稿匹配的预览。 */
-  preview: ScenarioKitPreview | 'loading' | null
-  /** 预览或保存失败时保留草稿。 */
-  draftError: string | null
+  /** What the open draft expands to. */
+  preview: KitPreviewState
+  /** The Host's refusal of the last save; the draft stays. */
+  saveError: string | null
+  /** Whether the last save was refused because the kit had changed elsewhere since the draft opened. */
+  saveConflict: boolean
   saving: boolean
+  /** What would lose the edits of the open draft, until the user decides: the list, or a reset to the stored kit. */
+  pendingClose: 'list' | 'stored' | null
   /** The kit awaiting delete confirmation. */
   pendingDelete: string | null
   importer: KitImportDraft | null
+  /** The latest finished write, until its toast ends. */
+  notice: KitNotice | null
 }
 
-const SECTION_INITIAL: KitSectionState = {
+const EMPTY_PREVIEW: KitPreviewState = { status: 'loading', value: null, error: null }
+
+const PAGE_INITIAL: KitPageState = {
   status: 'idle', rows: [], revision: 0, writable: false, error: null, agentPresets: [], promptTemplates: [],
-  resources: null,
-  draft: null, draftError: null, preview: null, saving: false, pendingDelete: null, importer: null,
+  resources: null, draft: null, preview: EMPTY_PREVIEW, saveError: null, saveConflict: false,
+  saving: false, pendingClose: null,
+  pendingDelete: null, importer: null, notice: null,
 }
+
+/** Delay between an edit and the preview it asks for. */
+const PREVIEW_DELAY_MS = 300
 
 /** Why the open draft cannot be saved yet, as a dictionary key. */
-export type KitDraftBlocker = 'field.idInvalid' | 'field.idTaken' | 'field.name'
+export type KitDraftBlocker = 'field.idInvalid' | 'field.idTaken' | 'field.nameRequired'
 
-/** Roster reads, drafts, and writes of the Scenario kits settings page. */
-export class KitSectionController {
-  /** What the page renders, bound by the renderer as `useKitSection`. */
-  readonly store: SnapshotStore<KitSectionState> = createSnapshotStore(SECTION_INITIAL)
+/** Roster reads, drafts, and writes of the Scenario kits page. */
+export class KitPageController {
+  /** What the page renders, bound by the renderer as `useKitPage`. */
+  readonly store: SnapshotStore<KitPageState> = createSnapshotStore(PAGE_INITIAL)
 
   private generation = 0
+  /** The debounced preview request. */
+  private previewTimer: ReturnType<typeof setTimeout> | undefined
+  /** Monotonic preview generation, so a late answer cannot replace a newer one. */
+  private previewGeneration = 0
+  private notices = 0
 
   constructor(private readonly ctx: ClientContext) {}
 
@@ -210,18 +250,18 @@ export class KitSectionController {
     return workspaceId ? { workspaceId } : {}
   }
 
-  private set(patch: Partial<KitSectionState>): void {
+  private set(patch: Partial<KitPageState>): void {
     this.store.set({ ...this.store.getSnapshot(), ...patch })
   }
 
   /**
-   * Read the kits and the Agent presets and prompt templates the editor offers.
+   * Read the kits, and the Agent presets and prompt presets the editor offers; an open draft keeps its edits.
    * @returns when the newest read has been applied.
    */
   async load(): Promise<void> {
     const generation = ++this.generation
     if (this.store.getSnapshot().status === 'idle') this.set({ status: 'loading' })
-    // Prompt templates are an optional service this plugin does not inject; without it the editor offers none.
+    // Prompt presets are an optional service this plugin does not inject; without it the editor offers none.
     // `ctx.get` types nested Remote keys as `any`; the value is the `ctx.remote.promptPresets` namespace when present.
     const promptPresets = this.ctx.get('remote.promptPresets') as ClientContext['remote']['promptPresets'] | undefined
     const [roster, presets, templates] = await Promise.all([
@@ -235,24 +275,61 @@ export class KitSectionController {
       else this.set({ status: 'error', error: roster.error.message })
       return
     }
+    const previous = this.store.getSnapshot()
     this.set({
       status: 'ready',
       rows: roster.value.kits,
       revision: roster.value.revision,
-      preview: null,
       writable: roster.value.writable,
       error: null,
       // Either roster may be absent from a deployment; the editor then offers only names already stored.
-      agentPresets: presets.ok ? presets.value.presets.map(preset => ({ id: preset.id, name: preset.name ?? preset.id })) : [],
+      agentPresets: presets.ok ? presetOptions(presets.value.presets) : [],
       promptTemplates: templates?.ok === true
         ? templates.value.presets.map(row => ({ id: row.promptPreset, name: row.name }))
         : [],
     })
+    this.followRoster(previous)
+    // Another kit, a resource, or the project may have changed what the open draft expands to.
+    if (this.store.getSnapshot().draft !== null) this.schedulePreview(0)
   }
 
   /**
-   * 新建和编辑共用一次项目资源读取；关闭或重新打开后忽略旧请求的结果。
-   * @returns 读取完成时保留现有草稿及其选择。
+   * Bring the open draft to a new roster. A draft without edits shows the stored values, and closes with its deleted
+   * kit. An edited one stays as it is, and keeps the revision it opened at once its kit changed elsewhere, so its save
+   * is refused instead of overwriting that change.
+   */
+  private followRoster(previous: KitPageState): void {
+    const { draft, rows, revision, saving } = this.store.getSnapshot()
+    if (draft === null || draft.creating || saving) return
+    const before = previous.rows.find(candidate => candidate.kit === draft.id)
+    const row = rows.find(candidate => candidate.kit === draft.id)
+    if (row === undefined) {
+      if (!draft.dirty && before !== undefined) this.shut()
+      return
+    }
+    if (!draft.dirty) {
+      this.set({ draft: draftOf(row, revision) })
+      return
+    }
+    if (draft.revision === previous.revision && before !== undefined && deepEqualJson(before.document, row.document)) {
+      this.set({ draft: { ...draft, revision } })
+    }
+  }
+
+  /**
+   * Read a page that has been shown again, after the kits or the Library's project changed.
+   * @returns when the reads have been applied.
+   */
+  async reload(): Promise<void> {
+    const { status, draft } = this.store.getSnapshot()
+    if (status === 'idle') return
+    await Promise.all([this.load(), draft === null ? undefined : this.loadResources()])
+  }
+
+  /**
+   * Read the Skills and MCP servers of the Library's project; an answer for an editor that has closed or opened again
+   * is dropped.
+   * @returns when the read has been applied; the draft and its selections stay.
    */
   async loadResources(): Promise<void> {
     const library = this.ctx.get('remote.capabilityLibrary') as ClientContext['remote']['capabilityLibrary'] | undefined
@@ -279,46 +356,85 @@ export class KitSectionController {
   }
 
   /**
-   * 打开空白草稿。
-   * @returns 当前项目的资源读取完成。
+   * Open the page of a new kit.
+   * @returns when the project's resources have been read.
    */
   beginCreate(): Promise<void> {
-    this.set({
-      preview: null,
-      draftError: null,
-      draft: {
-        id: '', creating: true, name: '', description: '', icon: '', includes: [], agentPreset: '', promptTemplates: [],
-        skills: { mode: 'unset', items: [] }, mcp: { mode: 'unset', items: [] },
-      },
-    })
-    return this.loadResources()
+    return this.open({
+      id: '', creating: true, dirty: false, revision: this.store.getSnapshot().revision, name: '', description: '', icon: '', includes: [], agentPreset: '', promptTemplates: [],
+      skills: { mode: 'unset', items: [] }, mcp: { mode: 'unset', items: [] },
+    }, null)
   }
 
   /**
-   * 编辑已有套装，保留当前项目中找不到的引用。
-   * @param kit - 套装标识。
-   * @returns 资源读取完成，或套装已不存在。
+   * Open a stored kit; names the project does not have stay in the draft.
+   * @param kit - the kit id.
+   * @returns when the project's resources have been read, or at once when the kit is gone.
    */
   async edit(kit: string): Promise<void> {
-    const row = this.store.getSnapshot().rows.find(candidate => candidate.kit === kit)
-    if (row === undefined) return
-    const document = row.document
-    this.set({ draftError: null, preview: row, draft: { ...draftOf(document), id: kit, creating: false } })
-    await this.loadResources()
+    const { rows, revision } = this.store.getSnapshot()
+    const row = rows.find(candidate => candidate.kit === kit)
+    if (row !== undefined) await this.open(draftOf(row, revision), row)
+  }
+
+  private open(draft: KitDraft, preview: ScenarioKitPreview | null): Promise<void> {
+    this.set({
+      draft, saveError: null, saveConflict: false,
+      preview: preview === null ? EMPTY_PREVIEW : { status: 'ready', value: preview, error: null },
+    })
+    if (preview === null) this.schedulePreview(0)
+    return this.loadResources()
   }
 
   /**
    * Merge one edit into the open draft.
    * @param patch - the changed fields.
    */
-  patch(patch: Partial<Omit<KitDraft, 'creating'>>): void {
-    const draft = this.store.getSnapshot().draft
-    if (draft !== null) this.set({ draft: { ...draft, ...patch }, draftError: null, preview: null })
+  patch(patch: Partial<Omit<KitDraft, 'creating' | 'dirty' | 'revision'>>): void {
+    const { draft, writable, saving } = this.store.getSnapshot()
+    if (draft === null || !writable || saving) return
+    this.set({ draft: { ...draft, ...patch, dirty: true }, saveError: null, saveConflict: false })
+    this.schedulePreview(PREVIEW_DELAY_MS)
   }
 
-  /** Close the editor without saving. */
-  cancel(): void {
-    this.set({ draft: null, draftError: null, preview: null, resources: null })
+  /** Return to the list, asking first when the draft has unsaved edits. */
+  close(): void {
+    const { draft, saving } = this.store.getSnapshot()
+    if (draft === null || saving) return
+    if (draft.dirty) this.set({ pendingClose: 'list' })
+    else this.shut()
+  }
+
+  /** Give up the edits the question asked about; a kit that is no longer stored closes. */
+  confirmClose(): void {
+    const { draft, rows, revision, pendingClose } = this.store.getSnapshot()
+    const row = pendingClose === 'stored' ? rows.find(candidate => candidate.kit === draft?.id) : undefined
+    if (row === undefined) {
+      this.shut()
+      return
+    }
+    this.set({ draft: draftOf(row, revision), pendingClose: null, saveError: null, saveConflict: false })
+    this.schedulePreview(0)
+  }
+
+  /** Dismiss the question and keep the draft. */
+  cancelClose(): void {
+    this.set({ pendingClose: null })
+  }
+
+  /** Give up the staged edits after asking: a stored kit shows its saved values, and a new one closes. */
+  discard(): void {
+    const { draft, saving } = this.store.getSnapshot()
+    if (draft === null || saving) return
+    if (draft.dirty) this.set({ pendingClose: draft.creating ? 'list' : 'stored' })
+    else this.shut()
+  }
+
+  private shut(): void {
+    this.stopPreview()
+    this.set({
+      draft: null, saveError: null, saveConflict: false, pendingClose: null, preview: EMPTY_PREVIEW, resources: null,
+    })
   }
 
   /**
@@ -326,43 +442,83 @@ export class KitSectionController {
    * @returns the dictionary key, or undefined when the draft can be sent.
    */
   blocker(): KitDraftBlocker | undefined {
-    const { draft, rows } = this.store.getSnapshot()
+    const { draft } = this.store.getSnapshot()
     if (draft === null) return undefined
+    return this.idComplaint() ?? (draft.name.trim() === '' ? 'field.nameRequired' : undefined)
+  }
+
+  private stopPreview(): void {
+    clearTimeout(this.previewTimer)
+    this.previewTimer = undefined
+    this.previewGeneration += 1
+  }
+
+  private schedulePreview(delay: number): void {
+    this.stopPreview()
+    this.previewTimer = setTimeout(() => { void this.runPreview() }, delay)
+  }
+
+  /** Ask the Host to expand the open draft exactly as an apply would. */
+  private async runPreview(): Promise<void> {
+    const { draft, preview, rows } = this.store.getSnapshot()
+    /* v8 ignore next -- closing the draft stops the timer. */
+    if (draft === null) return
+    const generation = this.previewGeneration
+    this.set({ preview: { ...preview, status: 'loading' } })
+    const document = documentOf(draft)
+    // An unfinished id or name does not change what the kit expands to, but the Host refuses both.
+    const kit = this.idComplaint() === undefined ? draft.id : unusedId(rows)
+    const result = await this.ctx.remote.scenarioKits.preview(
+      kit, document.name === '' ? { ...document, name: kit } : document, this.project())
+    if (generation !== this.previewGeneration) return
+    this.set({
+      preview: result.ok
+        ? { status: 'ready', value: result.value, error: null }
+        : { status: 'error', value: null, error: result.error.message },
+    })
+  }
+
+  private idComplaint(): Extract<KitDraftBlocker, 'field.idInvalid' | 'field.idTaken'> | undefined {
+    const { draft, rows } = this.store.getSnapshot()
+    if (draft === null || !draft.creating) return undefined
     if (!KIT_ID.test(draft.id)) return 'field.idInvalid'
-    if (draft.creating && rows.some(row => row.kit === draft.id)) return 'field.idTaken'
-    if (draft.name.trim() === '') return 'field.name'
-    return undefined
+    return rows.some(row => row.kit === draft.id) ? 'field.idTaken' : undefined
   }
 
   /**
-   * 让 Host 在未保存的草稿上执行与应用相同的展开。
-   * @returns 仅在草稿和列表仍匹配时更新预览。
-   */
-  async preview(): Promise<void> {
-    const { draft, saving, preview, rows } = this.store.getSnapshot()
-    if (draft === null || saving || preview === 'loading' || this.blocker() !== undefined) return
-    this.set({ preview: 'loading', draftError: null })
-    const result = await this.ctx.remote.scenarioKits.preview(draft.id, documentOf(draft), this.project())
-    const current = this.store.getSnapshot()
-    if (current.draft !== draft || current.rows !== rows || current.saving) return
-    this.set(result.ok ? { preview: result.value } : { preview: null, draftError: result.error.message })
-  }
-
-  /**
-   * Write the open draft.
-   * @returns when the Host answered; a refusal stays in the editor.
+   * Write the open draft and keep its page open.
+   * @returns when the Host answered and the roster reflects the write; a refusal stays on the page.
    */
   async save(): Promise<void> {
     const { draft, revision, saving } = this.store.getSnapshot()
     if (draft === null || saving || this.blocker() !== undefined) return
-    this.set({ saving: true, draftError: null, preview: null })
-    const result = await this.ctx.remote.scenarioKits.save(draft.id, documentOf(draft), revision)
+    this.set({ saving: true, saveError: null, saveConflict: false })
+    const document = documentOf(draft)
+    const result = await this.ctx.remote.scenarioKits.save(draft.id, document, draft.creating ? revision : draft.revision)
     if (!result.ok) {
-      this.set({ saving: false, draftError: result.error.message })
+      const saveConflict = result.error.code === 'scenario-kit/conflict'
+      this.set({ saving: false, saveError: result.error.message, saveConflict })
+      // The roster is read again, so that giving up the edits shows what changed.
+      if (saveConflict) await this.load()
       return
     }
-    this.set({ saving: false, draft: null, resources: null })
+    this.set({ saving: false, draft: { ...draft, name: document.name, creating: false, dirty: false } })
     await this.load()
+    this.notify(draft.creating ? 'created' : 'saved', document.name)
+  }
+
+  private notify(kind: KitNotice['kind'], name: string): void {
+    this.set({ notice: { id: ++this.notices, kind, name } })
+  }
+
+  /** Clear the notice once its toast ended. */
+  dismissNotice(): void {
+    this.set({ notice: null })
+  }
+
+  /** Stop the pending preview when the plugin unloads. */
+  dispose(): void {
+    this.stopPreview()
   }
 
   /**
@@ -378,12 +534,16 @@ export class KitSectionController {
    * @returns when the roster reflects the delete.
    */
   async remove(): Promise<void> {
-    const kit = this.store.getSnapshot().pendingDelete
-    if (kit === null || this.store.getSnapshot().saving) return
+    const { pendingDelete: kit, saving, rows } = this.store.getSnapshot()
+    if (kit === null || saving) return
     this.set({ saving: true })
     const result = await this.ctx.remote.scenarioKits.deleteKit(kit)
-    this.set({ saving: false, pendingDelete: null, error: result.ok ? null : result.error.message })
+    this.set({ saving: false, pendingDelete: null })
+    if (result.ok && this.store.getSnapshot().draft?.id === kit) this.shut()
     await this.load()
+    // The read clears the last error, so a refused delete is reported after it.
+    if (result.ok) this.notify('deleted', nameOfKit(rows, kit))
+    else this.set({ error: result.error.message })
   }
 
   /**
@@ -440,9 +600,9 @@ export class KitSectionController {
 }
 
 /**
- * 将旧版父套件和显式引用显示为同一条有序列表。
- * @param document - 可能包含旧格式父项的存储文档。
- * @returns 与 Host 顺序一致的直接引用列表。
+ * List the kits a document includes, the parent of the older `extends` field first, in the order the Host expands them.
+ * @param document - the stored document.
+ * @returns the included kit ids.
  */
 export function includedKits(document: ScenarioKit): readonly string[] {
   const includes = document.includes ?? []
@@ -454,8 +614,12 @@ function listDraft(list: ScenarioKitList | undefined): KitListDraft {
   return { mode: list.mode, items: [...new Set(list.items)] }
 }
 
-function draftOf(document: ScenarioKit): Omit<KitDraft, 'id' | 'creating'> {
+function draftOf({ kit, document }: ScenarioKitRow, revision: number): KitDraft {
   return {
+    id: kit,
+    creating: false,
+    dirty: false,
+    revision,
     name: document.name,
     description: document.description ?? '',
     icon: document.icon ?? '',
@@ -465,6 +629,24 @@ function draftOf(document: ScenarioKit): Omit<KitDraft, 'id' | 'creating'> {
     skills: listDraft(document.skills),
     mcp: listDraft(document.mcp),
   }
+}
+
+/** An id no stored kit has, for the preview of a draft that has none yet. */
+function unusedId(rows: readonly ScenarioKitRow[]): string {
+  const taken = new Set(rows.map(row => row.kit))
+  let id = 'new-kit'
+  for (let suffix = 2; taken.has(id); suffix += 1) id = `new-kit-${String(suffix)}`
+  return id
+}
+
+/**
+ * Name a kit for display.
+ * @param rows - the stored kits.
+ * @param kit - the kit id.
+ * @returns its display name, or the id of a kit that is not stored.
+ */
+export function nameOfKit(rows: readonly ScenarioKitRow[], kit: string): string {
+  return rows.find(row => row.kit === kit)?.document.name ?? kit
 }
 
 function listOf(draft: KitListDraft): ScenarioKitList | undefined {

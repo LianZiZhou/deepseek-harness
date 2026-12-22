@@ -2,9 +2,8 @@
 import { useCallback, useId, useMemo, useState, type ChangeEvent, type ReactNode, type SubmitEvent } from 'react'
 import type { SkillInstallTarget, SkillProbeItem, SkillProbeValue } from '@deepseek-ai/dsh-api-remotes/client'
 import {
-  Button, Checkbox, IconSearchOutlineRegular, Input, Modal, Tag, type MenuEntry,
+  Button, Checkbox, ChoiceMenu, IconSearchOutlineRegular, Input, Modal, Tag, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { ChoiceMenu } from './LibraryControls.tsx'
 import type { LibraryDetailProps } from './LibraryDetail.tsx'
 import { Findings } from './LibrarySkill.tsx'
 import { hasWarning, installable, type InstallState } from './library-install.ts'

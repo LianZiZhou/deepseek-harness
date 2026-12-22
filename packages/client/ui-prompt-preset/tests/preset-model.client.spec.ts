@@ -11,6 +11,7 @@ import type { DraftRule, PresetDraft } from '../src/client/preset-model.ts'
 function draft(...rules: PromptRule[]): PresetDraft {
   return {
     id: 'mine',
+    creating: false,
     name: 'Mine',
     description: '',
     rules: rules.map((rule): DraftRule => ({ key: mintRuleKey(), rule })),
