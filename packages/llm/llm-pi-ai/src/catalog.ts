@@ -435,6 +435,8 @@ const MISTRAL_COMPAT_GATE = {
 /** Disposition of every `GoogleCompat` field, which both Google protocols share. */
 const GOOGLE_COMPAT_GATE = {
   supportsStrictMode: 'offer',
+  thinkingConfig: 'withhold',
+  requiresToolCallId: 'withhold',
 } as const satisfies Record<keyof GoogleCompat, CompatDisposition>
 
 /**
