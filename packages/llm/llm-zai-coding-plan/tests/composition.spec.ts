@@ -119,7 +119,7 @@ describe('real Loader composition', () => {
     const loaded = await composed()
     // Every installed provider that ships a login registers a flow, so the
     // namespace answers many; this one is the row a page renders the sign-in on.
-    expect(loaded.authorizationController.list()).toContainEqual({
+    expect(await loaded.authorizationController.list()).toContainEqual({
       key: 'llm-pi-ai/zai',
       label: 'Z.AI',
       methods: [
@@ -127,6 +127,8 @@ describe('real Loader composition', () => {
         { id: 'api-key', label: 'Z.AI API key' },
       ],
       inFlight: false,
+      // The credential file of this composition holds a record from an earlier sign-in.
+      signedIn: true,
     })
   })
 

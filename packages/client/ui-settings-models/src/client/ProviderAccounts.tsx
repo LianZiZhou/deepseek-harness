@@ -80,6 +80,8 @@ export interface ProviderAccountsProps {
   children: ReactNode
 }
 
+const ROUTING_HINTS: Readonly<Record<AccountRouting, ModelsKey>> = { 'in-order': 'accountInOrderHint', 'rotate': 'accountRotateHint' }
+
 /** Copy of the failures that make an account rest. */
 const REASONS: Readonly<Record<string, ModelsKey>> = {
   ACCOUNT_QUOTA: 'accountQuota',
@@ -129,6 +131,12 @@ interface AccountView {
   readonly signedIn: boolean
   readonly flow: AuthorizationEntryView | undefined
   readonly masked: string | undefined
+}
+
+/** A sign-in has no preview to show, so it is named by its number. */
+function signInName(id: string, t: Translate): string {
+  const number = id === MAIN_ACCOUNT ? '1' : /\d+$/.exec(id)?.[0]
+  return t('accountNumbered').replace('{number}', () => number ?? id)
 }
 
 /** The state column of a row. */
@@ -312,9 +320,9 @@ export function ProviderAccounts(props: ProviderAccountsProps): ReactNode {
       if (signsIn) return flow === undefined ? undefined : signedIn
       return main ? own.configured : info?.configured
     })()
-    const credential = signsIn
-      ? t('accountNumbered').replace('{number}', () => main ? '1' : /\d+$/.exec(account.id)?.[0] ?? account.id)
-      : masked ?? t(configured === true ? 'providerKeyEnvironment' : 'keyInput')
+    // A key without a preview comes from the environment, or is not stored.
+    const keyName = masked ?? t(configured === true ? 'providerKeyEnvironment' : 'keyInput')
+    const credential = signsIn ? signInName(account.id, t) : keyName
     return {
       account, signsIn, signedIn, flow, masked,
       title: account.name ?? credential,
@@ -475,19 +483,17 @@ export function ProviderAccounts(props: ProviderAccountsProps): ReactNode {
   const list = props.listed || accounts.length > 1
   // A second credential helps only once the first one is there.
   const extendable = list || own.configured === true || ownFlow?.signedIn === true
-  const actions = extendable
-    ? (
-      <div className={css.accountActions} data-own={!list || undefined}>
-        {own.takesKey
-          ? <Button size="sm" icon={<IconPlusOutlineRegular size={12} />} disabled={disabled} onClick={openAdd}>{t('accountAddTitle')}</Button>
-          : null}
-        {ownFlow === undefined
-          ? null
-          : <Button size="sm" icon={<IconPlusOutlineRegular size={12} />} disabled={disabled} onClick={addSignIn}>{t('accountAddSignIn')}</Button>}
-        {failure === undefined ? null : <p role="alert" className={styles['error']}>{failure}</p>}
-      </div>
-    )
-    : null
+  const actions = extendable && (
+    <div className={css.accountActions} {...!list && { 'data-own': true }}>
+      {own.takesKey && (
+        <Button size="sm" icon={<IconPlusOutlineRegular size={12} />} disabled={disabled} onClick={openAdd}>{t('accountAddTitle')}</Button>
+      )}
+      {ownFlow !== undefined && (
+        <Button size="sm" icon={<IconPlusOutlineRegular size={12} />} disabled={disabled} onClick={addSignIn}>{t('accountAddSignIn')}</Button>
+      )}
+      {failure !== undefined && <p role="alert" className={styles['error']}>{failure}</p>}
+    </div>
+  )
   return (
     <>
       {list
@@ -496,26 +502,22 @@ export function ProviderAccounts(props: ProviderAccountsProps): ReactNode {
             <div className={css.accountsHead}>
               <span className={css.accountText}>
                 <span className={styles['fieldLabel']}>{t('accounts')}</span>
-                {accounts.length > 1
-                  ? <span className={styles['advancedHint']}>{t(routing === 'rotate' ? 'accountRotateHint' : 'accountInOrderHint')}</span>
-                  : null}
+                {accounts.length > 1 && <span className={styles['advancedHint']}>{t(ROUTING_HINTS[routing])}</span>}
               </span>
-              {accounts.length > 1
-                ? (
-                  <SegmentedControl
-                    id={id}
-                    kind="radio"
-                    label={t('accountRouting')}
-                    value={routing}
-                    disabled={disabled}
-                    options={[
-                      { value: 'in-order', label: t('accountInOrder') },
-                      { value: 'rotate', label: t('accountRotate') },
-                    ]}
-                    onChange={setRouting}
-                  />
-                )
-                : null}
+              {accounts.length > 1 && (
+                <SegmentedControl
+                  id={id}
+                  kind="radio"
+                  label={t('accountRouting')}
+                  value={routing}
+                  disabled={disabled}
+                  options={[
+                    { value: 'in-order', label: t('accountInOrder') },
+                    { value: 'rotate', label: t('accountRotate') },
+                  ]}
+                  onChange={setRouting}
+                />
+              )}
             </div>
             <ul className={css.accountRows}>
               {views.map((view, index) => (
@@ -545,9 +547,7 @@ export function ProviderAccounts(props: ProviderAccountsProps): ReactNode {
             {actions}
           </>
         )}
-      {dialog === undefined
-        ? null
-        : <AccountDialog key={editing?.kind === 'edit' ? editing.id : 'add'} target={dialog} t={t} onClose={closeDialog} onSave={save} />}
+      {dialog !== undefined && <AccountDialog key={edited?.account.id ?? 'add'} target={dialog} t={t} onClose={closeDialog} onSave={save} />}
     </>
   )
 }

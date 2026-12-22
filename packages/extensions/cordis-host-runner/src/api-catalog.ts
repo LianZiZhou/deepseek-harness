@@ -604,10 +604,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Host service backing the generated `ctx.remote.authorization` namespace.\n\nNothing here interprets a flow: the seam owns which flows exist and what each one does, and this class owns only what the wire adds — the key grammar, the attempt and prompt identity a stateless page needs, and the refusal mapping. No method returns a credential, because no flow hands one to its caller.',
     methods: [
       {
-        signature: '@Remote list(): AuthorizationEntryView[]',
+        signature: '@Remote async list(): Promise<AuthorizationEntryView[]>',
         description: 'Every sign-in this composition offers, for a configuration page listing what can be authorized. A deployment mounting no authorization seam offers none, which is a fact about the composition rather than a failure — the page renders no sign-in and its credential fields still work.',
         parameters: [],
         returns: 'one entry per registered flow, in registration order; empty when nothing is mounted.',
+      },
+      {
+        signature: '@Remote async signOut(key: string): Promise<void>',
+        description: 'Remove the stored credential of one sign-in, after withdrawing an attempt that is running for it. Only the record of a registered flow can be removed, so a page cannot delete a record that no sign-in offered.',
+        parameters: [{ name: 'key', description: 'the credential record to remove, in `<scope>/<id>` form.' }],
+        throws: ['RemoteError when the request is invalid, no flow writes that key, or the credential store refuses.'],
       },
       {
         signature: '@Remote async begin(key: string, method: string | undefined, signal: AbortSignal): Promise<AuthorizationOutcomeView>',
@@ -3706,6 +3712,25 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError with `llm/model-discovery-rejected` when discovery refuses or fails.'],
       },
       {
+        signature: 'registerConnectionTest( settingsNs: string, test: (request: LlmEndpointDraft, signal?: AbortSignal) => Promise<LlmConnectionTestResult>, ): () => void',
+        description: 'Offer to test the connection of provider drafts in one settings namespace, including the proxy and credential a draft names. Disposed with the fiber.',
+        parameters: [{ name: 'settingsNs', description: 'the namespace whose profiles this test serves.' }, { name: 'test', description: 'reaches one endpoint without sending a model request; it reports an unreachable endpoint as a result.' }],
+        returns: 'the disposer that withdraws the offer.',
+      },
+      {
+        signature: '@Remote async testConnection(settingsNs: string, request: LlmEndpointDraft, signal: AbortSignal): Promise<LlmConnectionTestResult>',
+        description: 'Reach the endpoint of a provider draft through its proxy, without a model request.',
+        parameters: [{ name: 'settingsNs', description: 'namespace whose registered test serves this draft.' }, { name: 'request', description: 'the draft; it may carry a one-shot credential and proxy password.' }, { name: 'signal', description: 'caller cancellation supplied by the Remote carrier.' }],
+        returns: 'whether the endpoint answered, how fast, and whether it refused the credential.',
+        throws: ['RemoteError with `llm/connection-test-rejected` when no test is registered or the draft cannot be tested.'],
+      },
+      {
+        signature: '@Remote listAccountStatuses(): LlmAccountStatus[]',
+        description: 'Report the accounts of every registered provider, such as which one is resting and why.',
+        parameters: [],
+        returns: 'the entries of each provider in its configured order; a provider whose adapter reports none is absent.',
+      },
+      {
         signature: 'providerRetryPolicy(provider: string): ResolvedRetryPolicy',
         description: 'Resolve the retry policy captured when one provider route was registered.',
         parameters: [{ name: 'provider', description: 'registered provider route to inspect.' }],
@@ -3980,8 +4005,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the entry and how it was found, or null when nothing matches.',
       },
       {
+        signature: 'keepListings(providers: readonly string[]): () => void',
+        description: 'Keep the listings of some models.dev providers in the stored copy while the calling plugin runs. A provider whose listing is not stored yet starts a download; without network refresh it stays empty.',
+        parameters: [{ name: 'providers', description: 'models.dev provider ids, such as `anthropic`.' }],
+        returns: 'the function that withdraws the request; the next download then drops listings nobody keeps.',
+      },
+      {
+        signature: 'listings(provider: string): readonly ModelCatalogListing[]',
+        description: 'The models of one models.dev provider that an agent can use: each takes tools, answers in text, has both limits, and is not deprecated.',
+        parameters: [{ name: 'provider', description: 'models.dev provider id, such as `anthropic`.' }],
+        returns: 'the provider\'s listings; empty for an unknown provider, one no plugin keeps, and before its first download.',
+      },
+      {
         signature: '@Remote async refresh(): Promise<ModelCatalogRefreshResult>',
-        description: 'Download the document now, conditionally on the stored entity tag. A call while a refresh runs joins it. Any failure leaves the served content unchanged.',
+        description: 'Download the document now, conditionally on the stored entity tag unless a kept listing is not stored. A call while a refresh runs joins it. Any failure leaves the served content unchanged.',
         parameters: [],
         returns: 'whether the content was replaced or confirmed, and the status after it.',
         throws: ['{RemoteError} `model-catalog/refresh-disabled`, `model-catalog/fetch-failed`, or `model-catalog/invalid-document`.'],
@@ -8116,6 +8153,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'request', description: 'immutable routing metadata from the exact prepared call, plus the model\'s wire API.' }, { name: 'payload', description: 'pi-ai\'s request-owned payload for that wire API.' }, { name: 'next', description: 'continue payload preparation through the remaining listeners.' }],
   },
   {
+    name: 'llm/accounts-updated',
+    mode: 'emit',
+    signature: '\'llm/accounts-updated\'(provider: string): void',
+    summary: 'An account of a provider started or stopped resting, or answered for the first time; consumers reload `listAccountStatuses()`.',
+    description: 'An account of a provider started or stopped resting, or answered for the first time; consumers reload `listAccountStatuses()`.',
+    parameters: [{ name: 'provider', description: 'route whose accounts changed.' }],
+  },
+  {
     name: 'llm/adapters-updated',
     mode: 'emit',
     signature: '\'llm/adapters-updated\'(): void',
@@ -8696,6 +8741,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AccountRequestCredential {\n    readonly headers: Readonly<Record<string, string>>;\n    readonly credentialHeaders?: Readonly<Record<string, string>> | undefined;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',
   },
   {
+    name: 'AccountRouting',
+    declaration: 'export type AccountRouting = \'in-order\' | \'rotate\';',
+  },
+  {
     name: 'AccountUpdate',
     declaration: 'export interface AccountUpdate {\n    readonly type: \'snapshot\' | \'credentials-changed\';\n    readonly state: AccountView;\n}',
   },
@@ -9029,7 +9078,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AuthorizationEntryView',
-    declaration: 'export interface AuthorizationEntryView {\n    readonly key: string;\n    readonly label: string;\n    readonly methods: readonly AuthorizationMethodView[];\n    readonly inFlight: boolean;\n}',
+    declaration: 'export interface AuthorizationEntryView {\n    readonly key: string;\n    readonly label: string;\n    readonly methods: readonly AuthorizationMethodView[];\n    readonly inFlight: boolean;\n    readonly signedIn: boolean;\n}',
   },
   {
     name: 'AuthorizationFlow',
@@ -11808,8 +11857,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ListVersionsOptions {\n    readonly registry?: Registry;\n}',
   },
   {
+    name: 'LlmAccountStatus',
+    declaration: 'export interface LlmAccountStatus {\n    provider: string;\n    account: string;\n    restingUntil?: number;\n    failure?: {\n        code: string;\n        message: string;\n    };\n    lastAnsweredAt?: number;\n}',
+  },
+  {
     name: 'LlmAdapter',
-    declaration: 'export abstract class LlmAdapter {\n    providerInfo(provider: string): LlmProviderInfo;\n    providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined;\n    imageRequestPricing(_provider: string, _model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    listModels(_provider: string): Promise<readonly LlmModelInfo[]>;\n    resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall>;\n    abstract stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
+    declaration: 'export abstract class LlmAdapter {\n    providerInfo(provider: string): LlmProviderInfo;\n    providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined;\n    imageRequestPricing(_provider: string, _model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    listModels(_provider: string): Promise<readonly LlmModelInfo[]>;\n    accountStatuses(_provider: string): readonly LlmAccountStatus[];\n    resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall>;\n    abstract stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
   },
   {
     name: 'LlmAttemptId',
@@ -11829,11 +11882,19 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmConfigurableProvider',
-    declaration: 'export interface LlmConfigurableProvider {\n    provider: string;\n    displayName: string;\n    settingsNs: string;\n    settingsPath: readonly string[];\n    declared?: boolean;\n    defaultBaseURL?: string;\n    baseURLEnv?: readonly string[];\n    nativeAuth?: LlmNativeAuth;\n    catalogName?: string;\n    promptCache?: readonly LlmPromptCacheGroup[];\n    compatSwitches?: readonly string[];\n    error?: string;\n}',
+    declaration: 'export interface LlmConfigurableProvider {\n    provider: string;\n    displayName: string;\n    settingsNs: string;\n    settingsPath: readonly string[];\n    declared?: boolean;\n    defaultBaseURL?: string;\n    baseURLEnv?: readonly string[];\n    nativeAuth?: LlmNativeAuth;\n    catalogName?: string;\n    promptCache?: readonly LlmPromptCacheGroup[];\n    compatSwitches?: readonly string[];\n    syncedModels?: readonly string[];\n    error?: string;\n}',
+  },
+  {
+    name: 'LlmConnectionTestResult',
+    declaration: 'export interface LlmConnectionTestResult {\n    reachable: boolean;\n    latencyMs?: number;\n    status?: number;\n    credentialRejected?: boolean;\n    message?: string;\n}',
   },
   {
     name: 'LlmDiscoveredModel',
     declaration: 'export interface LlmDiscoveredModel {\n    id: string;\n    name?: string;\n    contextWindow?: number;\n    maxTokens?: number;\n    inputModalities?: readonly ModelModality[];\n}',
+  },
+  {
+    name: 'LlmEndpointDraft',
+    declaration: 'export interface LlmEndpointDraft {\n    provider?: string;\n    account?: string;\n    baseURL?: string;\n    api?: string;\n    apiKey?: string;\n    proxy?: string;\n    proxyPassword?: string;\n}',
   },
   {
     name: 'LlmFailure',
@@ -11861,7 +11922,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmModelDiscoveryRequest',
-    declaration: 'export interface LlmModelDiscoveryRequest {\n    provider?: string;\n    baseURL?: string;\n    api?: string;\n    apiKey?: string;\n}',
+    declaration: 'export interface LlmModelDiscoveryRequest extends LlmEndpointDraft {\n    provider?: string;\n}',
   },
   {
     name: 'LlmModelInfo',
@@ -11905,7 +11966,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmRuntime',
-    declaration: 'export class LlmRuntime extends TypertRemoteService {\n    constructor(ctx: Context);\n    registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle;\n    @Remote\n    listProviders(): LlmProviderInfo[];\n    registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): DirectoryRegistrationHandle;\n    @Remote\n    listConfigurableProviders(): LlmConfigurableProvider[];\n    registerModelDiscovery(settingsNs: string, discover: (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>): () => void;\n    async discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal?: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    @Remote(\'discoverModels\')\n    async remoteDiscoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    providerRetryPolicy(provider: string): ResolvedRetryPolicy;\n    imageRequestPricing(provider: string, model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    fileRequestText(ref: FileAttachmentRef): string;\n    async listModels(provider: string): Promise<LlmModelInfo[]>;\n    async isModelInCatalog(provider: string, model: string): Promise<boolean>;\n    async resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async resolveCallConfig(config: LlmCallCo /* …truncated — full shape in source */',
+    declaration: 'export class LlmRuntime extends TypertRemoteService {\n    constructor(ctx: Context);\n    registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle;\n    @Remote\n    listProviders(): LlmProviderInfo[];\n    registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): DirectoryRegistrationHandle;\n    @Remote\n    listConfigurableProviders(): LlmConfigurableProvider[];\n    registerModelDiscovery(settingsNs: string, discover: (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>): () => void;\n    async discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal?: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    @Remote(\'discoverModels\')\n    async remoteDiscoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    registerConnectionTest(settingsNs: string, test: (request: LlmEndpointDraft, signal?: AbortSignal) => Promise<LlmConnectionTestResult>): () => void;\n    @Remote\n    async testConnection(settingsNs: string, request: LlmEndpointDraft, signal: AbortSignal): Promise<LlmConnectionTestResult>;\n    @Remote\n    listAccountStatuses(): LlmAccountStatus[];\n    providerRetryPolicy(provider: string): ResolvedRetryPolicy;\n    imageRequestPricing(provider: string, model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef): ImageRequestTarget;\n     /* …truncated — full shape in source */',
   },
   {
     name: 'LocalAtInput',
@@ -12317,7 +12378,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ModelCatalogEntry',
-    declaration: 'export interface ModelCatalogEntry {\n    readonly canonicalId?: CanonicalModelId;\n    readonly vendor?: string;\n    readonly provider?: string;\n    readonly id: string;\n    readonly name: string;\n    readonly family?: string;\n    readonly familyPath: readonly string[];\n    readonly version?: string;\n    readonly releaseDate?: string;\n}',
+    declaration: 'export interface ModelCatalogEntry {\n    readonly canonicalId?: CanonicalModelId;\n    readonly vendor?: string;\n    readonly provider?: string;\n    readonly id: string;\n    readonly name: string;\n    readonly family?: string;\n    readonly familyPath: readonly string[];\n    readonly version?: string;\n    readonly releaseDate?: string;\n    readonly parameters?: ModelCatalogParameters;\n}',
   },
   {
     name: 'ModelCatalogFamilyNode',
@@ -12326,6 +12387,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ModelCatalogHierarchy',
     declaration: 'export interface ModelCatalogHierarchy {\n    readonly vendors: readonly ModelCatalogVendorNode[];\n    readonly retrievedAt: string;\n}',
+  },
+  {
+    name: 'ModelCatalogListing',
+    declaration: 'export interface ModelCatalogListing extends ModelCatalogParameters {\n    readonly id: string;\n    readonly name: string;\n    readonly family?: string;\n    readonly releaseDate?: string;\n}',
   },
   {
     name: 'ModelCatalogMatch',
@@ -12338,6 +12403,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ModelCatalogModel',
     declaration: 'export interface ModelCatalogModel {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly reasoning?: ModelReasoning;\n    readonly badge?: LlmModelBadge;\n}',
+  },
+  {
+    name: 'ModelCatalogParameters',
+    declaration: 'export interface ModelCatalogParameters {\n    readonly contextWindow: number;\n    readonly maxTokens: number;\n    readonly image: boolean;\n    readonly reasoning: boolean;\n    readonly efforts?: readonly string[];\n}',
   },
   {
     name: 'ModelCatalogRefreshResult',
@@ -12689,7 +12758,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PiAiProviderProfile',
-    declaration: 'export interface PiAiProviderProfile {\n    apiKeyEnv?: string;\n    displayName?: string;\n    api?: string;\n    baseURL?: string;\n    models?: PiAiModelProfile[];\n    modelOverrides?: Record<string, PiAiModelOverride>;\n    compat?: PiAiCompatProfile;\n    defaultContextWindow?: number;\n    defaultMaxTokens?: number;\n    defaultInput?: PiAiModality[];\n    headers?: Record<string, string>;\n    reasoning?: ModelThinkingLevel;\n    thinkingBudgets?: ThinkingBudgets;\n    cacheRetention?: CacheRetention | PromptCacheDuration;\n    transport?: Transport;\n    timeoutMs?: number;\n    websocketConnectTimeoutMs?: number;\n    streamIdleTimeoutMs?: number;\n    maxRequestImageBytes?: number;\n    maxRequestImages?: number;\n    imageOffloadCountQuantum?: number;\n    requestImageBudgetCount?: number;\n    requestImagePixelBudget?: number;\n    requestImageMaxDimension?: number;\n    requestImageMaxBytes?: number;\n    retryPolicy?: RetryPolicyConfig;\n}',
+    declaration: 'export interface PiAiProviderProfile extends ProviderAccountsConfig {\n    apiKeyEnv?: string;\n    displayName?: string;\n    api?: string;\n    baseURL?: string;\n    models?: PiAiModelProfile[];\n    modelOverrides?: Record<string, PiAiModelOverride>;\n    compat?: PiAiCompatProfile;\n    defaultContextWindow?: number;\n    defaultMaxTokens?: number;\n    defaultInput?: PiAiModality[];\n    syncModels?: boolean;\n    headers?: Record<string, string>;\n    reasoning?: ModelThinkingLevel;\n    thinkingBudgets?: ThinkingBudgets;\n    cacheRetention?: CacheRetention | PromptCacheDuration;\n    transport?: Transport;\n    timeoutMs?: number;\n    websocketConnectTimeoutMs?: number;\n    streamIdleTimeoutMs?: number;\n    maxRequestImageBytes?: number;\n    maxRequestImages?: number;\n    imageOffloadCountQuantum?: number;\n    requestImageBudgetCount?: number;\n    requestImagePixelBudget?: number;\n    requestImageMaxDimension?: number;\n    requestImageMaxBytes?: number;\n    retryPolicy?: RetryPolicyConfig;\n}',
   },
   {
     name: 'PiAiProviderRegistration',
@@ -13138,6 +13207,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PromptTemplateToggleState',
     declaration: 'export type PromptTemplateToggleState = \'on\' | \'off\' | \'auto\';',
+  },
+  {
+    name: 'ProviderAccountConfig',
+    declaration: 'export interface ProviderAccountConfig extends ProviderProxyConfig {\n    id: string;\n    name?: string;\n    apiKeyEnv?: string;\n    disabled?: boolean;\n}',
+  },
+  {
+    name: 'ProviderAccountsConfig',
+    declaration: 'export interface ProviderAccountsConfig extends ProviderProxyConfig {\n    accounts?: ProviderAccountConfig[];\n    accountRouting?: AccountRouting;\n    accountRestMs?: number;\n    accountStickyMs?: number;\n}',
+  },
+  {
+    name: 'ProviderProxyConfig',
+    declaration: 'export interface ProviderProxyConfig {\n    proxy?: string;\n    proxyPasswordEnv?: string;\n}',
   },
   {
     name: 'ProviderRequestId',

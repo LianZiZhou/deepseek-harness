@@ -10,6 +10,7 @@ import type { CacheRetention, ModelThinkingLevel, Provider, ThinkingBudgets, Tra
 import z from '@deepseek-ai/schemastery'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
+import { proxyAddressIssue } from '@deepseek-ai/dsh-http-proxy'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { PROVIDER_ACCOUNT_FIELDS, resolveProviderAccounts, resolveRetryPolicy, RetryPolicySchema } from '@deepseek-ai/dsh-llm'
 import type { ProviderAccountsConfig, ResolvedProviderAccounts, ResolvedRetryPolicy, RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
@@ -548,7 +549,7 @@ export function resolveProfiles(
       throw new Error(`llm-pi-ai: provider "${provider}" has an empty displayName`)
     }
     assertValidHeaders(provider, source.headers)
-    const accounts = resolveProviderAccounts(source, `llm-pi-ai: provider "${provider}"`)
+    const accounts = resolveProviderAccounts(source, `llm-pi-ai: provider "${provider}"`, proxyAddressIssue)
     for (const { apiKeyEnv, proxy } of accounts.accounts) {
       for (const ref of [apiKeyEnv, proxy?.passwordEnv]) if (ref !== undefined) credentialRef(ref)
     }

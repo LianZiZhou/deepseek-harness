@@ -321,6 +321,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const fallback = schema.getPath(namespace.value, settingsPath)
   /** No layer configures the route yet, so saving adds it. */
   const adding = committedOriginal === undefined && fallback === undefined
+  /** The account and catalog states of a provider that has a stored profile to write them to. */
+  const live = adding ? undefined : props.runtime
   const disabled = props.readOnly || busy
   const adapterNs = props.adapterNs ?? namespace.ns
   const layout = layoutOf(adapterNs)
@@ -355,6 +357,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     const value = layered('proxy')
     return typeof value === 'string' ? value : undefined
   })()
+  const proxyDraft: ProxyDraft = { address: proxyAddress, ...proxyPassword !== undefined && { password: proxyPassword } }
   const changeProxy = useCallback((next: ProxyDraft): void => {
     setDraft(current => next.address === undefined
       ? schema.deletePath(current, ['proxy'])
@@ -484,13 +487,13 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       ? schema.setPath(profileDraft, ['apiKeyEnv'], keyRef)
       : profileDraft
     const storedPasswordRef = layered('proxyPasswordEnv')
-    const proxy = props.credentialOnly === true || !(proxyChanged || proxyPassword !== undefined)
-      ? undefined
-      : proxyWrite(
-        typeof storedPasswordRef === 'string' ? { proxyPasswordEnv: storedPasswordRef } : {},
-        { address: proxyAddress, ...proxyPassword === undefined ? {} : { password: proxyPassword } },
+    const proxy = props.credentialOnly !== true && (proxyChanged || proxyPassword !== undefined)
+      ? proxyWrite(
+        { ...typeof storedPasswordRef === 'string' && { proxyPasswordEnv: storedPasswordRef } },
+        proxyDraft,
         proxyPasswordRef(props.provider),
       )
+      : undefined
     const next = proxy === undefined
       ? keyed
       : { ...schema.deletePath(schema.deletePath(keyed, ['proxy']), ['proxyPasswordEnv']), ...proxy.fields }
@@ -748,6 +751,20 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           {shownKeyFailure !== undefined && <p className={styles[keyFailureStyle]}>{t(shownKeyFailure)}</p>}
         </div>
       )
+    const syncField = live === undefined || !takes('syncModels')
+      ? undefined
+      : (
+        <ModelSync
+          enabled={layered('syncModels') === true}
+          added={live.syncedModels}
+          declared={props.declared === true}
+          status={live.status}
+          onChange={setSync}
+          t={t}
+          disabled={disabled}
+        />
+      )
+    const probeBlocked = keyRemoval !== undefined ? 'keyRemovePending' : shownKeyFailure
     // Both families edit the same rows through the same contract; only the
     // extras differ — DeepSeek's inherited capacities, pi-ai's endpoint
     // interrogation.
@@ -755,36 +772,22 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       ? (
         <DeepSeekModelsEditor
           {...catalogProps}
-          defaultContextWindow={typeof defaultContextWindow === 'number'
-            ? defaultContextWindow
-            : undefined}
-          defaultMaxTokens={typeof defaultMaxTokens === 'number' ? defaultMaxTokens : undefined}
+          {...typeof defaultContextWindow === 'number' && { defaultContextWindow }}
+          {...typeof defaultMaxTokens === 'number' && { defaultMaxTokens }}
         />
       )
       : (
         <ModelListEditor
           {...catalogProps}
-          catalogProvider={props.declared === true ? undefined : props.provider}
+          {...props.declared !== true && { catalogProvider: props.provider }}
           reasoningLevels={reasoning.levels}
           reasoningLevelsOnly={reasoning.levelsOnly}
-          defaultInput={Array.isArray(defaultInput) ? defaultInput : undefined}
+          {...Array.isArray(defaultInput) && { defaultInput }}
           probe={probe}
-          probeBlocked={keyRemoval !== undefined ? 'keyRemovePending' : shownKeyFailure}
+          probeBlocked={probeBlocked}
           operations={operations}
           onBusyChange={setListBusy}
-          sync={props.runtime === undefined || adding || !takes('syncModels')
-            ? undefined
-            : (
-              <ModelSync
-                enabled={layered('syncModels') === true}
-                added={props.runtime.syncedModels}
-                declared={props.declared === true}
-                status={props.runtime.status}
-                onChange={setSync}
-                t={t}
-                disabled={disabled}
-              />
-            )}
+          sync={syncField}
         />
       )
     // The name and the protocol are the create card's two remaining profile
@@ -864,7 +867,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         <div className={styles['field']}>
           <span className={styles['fieldLabel']}>{t('proxy')}</span>
           <ProxyField
-            value={{ address: proxyAddress, ...proxyPassword === undefined ? {} : { password: proxyPassword } }}
+            value={proxyDraft}
             inheritLabel={t('proxyDefault')}
             passwordSaved={typeof layered('proxyPasswordEnv') === 'string'}
             reported={refused.attempt > 0}
@@ -876,8 +879,14 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       )
       : null
     const ownRef = layered('apiKeyEnv')
-    const accountProfile = { accounts: layered('accounts'), ...typeof ownRef === 'string' ? { apiKeyEnv: ownRef } : {} }
-    const accountsField = (own: ReactNode): ReactNode => props.runtime === undefined || adding || !takes('accounts')
+    const accountProfile = { accounts: layered('accounts'), ...typeof ownRef === 'string' && { apiKeyEnv: ownRef } }
+    const ownAccount = {
+      configured: ownConfigured,
+      masked: savedCredential ? detected[1].masked : undefined,
+      takesKey: !keylessNativeAuth,
+    }
+    const routing = layered('accountRouting') === 'rotate' ? 'rotate' : 'in-order'
+    const accountsField = (own: ReactNode): ReactNode => live === undefined || !takes('accounts')
       ? own
       : (
         <ProviderAccounts
@@ -885,15 +894,11 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           accounts={accountsOf(accountProfile)}
           listed={listedAccounts(accountProfile).length > 0}
           inherited={listedAccounts(inheritedProfile).length > 0}
-          routing={layered('accountRouting') === 'rotate' ? 'rotate' : 'in-order'}
-          own={{
-            configured: ownConfigured,
-            masked: savedCredential ? detected[1].masked : undefined,
-            takesKey: !keylessNativeAuth,
-          }}
-          credentials={props.runtime.credentials}
-          signIn={props.runtime.signIn}
-          status={props.runtime.status}
+          routing={routing}
+          own={ownAccount}
+          credentials={live.credentials}
+          signIn={live.signIn}
+          status={live.status}
           operations={operations}
           settingsNs={adapterNs}
           write={writeNow}

@@ -194,6 +194,8 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   /** Whether the last refused create found this requirement unmet and it still is. */
   const reported = (requirement: Requirement): boolean => refused.unmet.has(requirement) && unmet.has(requirement)
 
+  const keyFailureStyle = keyMissing && !reported('key') ? 'advancedHint' : 'error'
+
   /** Perform the create, returning a failure message or undefined. */
   const createOnce = async (): Promise<string | undefined> => {
     const keyRef = deriveKeyRef(route)
@@ -366,9 +368,8 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
             through the provider's own ambient discovery or OAuth. A key the
             protocol requires is a requirement still to meet, and a fault once
             a create was refused for it. */}
-        {keyFailure === undefined
-          ? keys.length > 1 ? null : <p className={styles['advancedHint']}>{t('accountKeysHint')}</p>
-          : <p className={styles[keyMissing && !reported('key') ? 'advancedHint' : 'error']}>{t(keyFailure === 'keyBlank' ? 'keyBlankNew' : keyFailure)}</p>}
+        {keyFailure !== undefined && <p className={styles[keyFailureStyle]}>{t(keyFailure === 'keyBlank' ? 'keyBlankNew' : keyFailure)}</p>}
+        {keyFailure === undefined && keys.length < 2 && <p className={styles['advancedHint']}>{t('accountKeysHint')}</p>}
       </div>
       <ConnectionTest
         settingsNs={NS}

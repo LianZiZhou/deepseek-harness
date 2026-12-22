@@ -198,6 +198,8 @@ describe('the account list', () => {
     await waitFor(() => { expect(providers['anthropic']).toMatchObject({ accountRouting: 'rotate' }) })
     expect(providers['anthropic']).not.toHaveProperty('cacheRetention')
     expect(screen.getByText('Unsaved changes: 1')).toBeTruthy()
+    // Saving waits until the account change is read back.
+    await waitFor(() => { expect(screen.getByRole('button', { name: en.apply })).toHaveProperty('disabled', false) })
     click(en.apply)
     await waitFor(() => { expect(providers['anthropic']).toMatchObject({ accountRouting: 'rotate', cacheRetention: 'long' }) })
   })

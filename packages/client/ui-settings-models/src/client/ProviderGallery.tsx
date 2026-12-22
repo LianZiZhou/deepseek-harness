@@ -104,20 +104,16 @@ export function ProviderGallery({ rows, custom, t, onOpen, onCustom }: ProviderG
             </section>
           )
       })}
-      {shown.length === 0
-        ? (
-          <div className={css.noMatch}>
-            <p>{t('providerNoMatch')}</p>
-            {custom
-              ? (
-                <Button variant="outline" size="sm" onClick={addNamed}>
-                  {t('providerCustomNamed').replace('{name}', () => query.trim())}
-                </Button>
-              )
-              : null}
-          </div>
-        )
-        : null}
+      {shown.length === 0 && (
+        <div className={css.noMatch}>
+          <p>{t('providerNoMatch')}</p>
+          {custom && (
+            <Button variant="outline" size="sm" onClick={addNamed}>
+              {t('providerCustomNamed').replace('{name}', () => query.trim())}
+            </Button>
+          )}
+        </div>
+      )}
     </>
   )
 }

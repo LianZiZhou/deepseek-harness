@@ -57,7 +57,9 @@ export function proxyChoiceUrl(choice: ProxyChoice): string | undefined {
   if (choice.address === DIRECT_PROXY) return undefined
   const issue = proxyAddressIssue(choice.address)
   const url = addressUrl(choice.address)
-  if (issue !== undefined || url === null) throw new TypeError(`the proxy address is not usable (${issue ?? 'invalid'})`)
+  if (issue !== undefined || url === null) {
+    throw /* plain-error: a caller that skips proxyAddressIssue is a programming error. */ new TypeError(`the proxy address is not usable (${issue ?? 'invalid'})`)
+  }
   if (choice.password !== undefined) url.password = choice.password
   // `URL.protocol` cannot change between `http:` and a scheme like `socks5:`, so the scheme is replaced in the text.
   return `${ADDRESS_PROTOCOLS.get(url.protocol) ?? url.protocol}${url.href.slice(url.protocol.length)}`
@@ -85,6 +87,24 @@ export class ProxyTransports {
     }
   }
 
+  /**
+   * Check a proxy address; see {@link proxyAddressIssue}.
+   * @param address - the address to check.
+   * @returns the reason it cannot be used, or `undefined` for a usable address.
+   */
+  addressIssue(address: string): ProxyAddressIssue | undefined {
+    return proxyAddressIssue(address)
+  }
+
+  /**
+   * The proxy URL a request connects to; see {@link proxyChoiceUrl}.
+   * @param choice - an accepted address and its password.
+   * @returns the URL with the password filled in, or `undefined` for a direct connection.
+   */
+  urlOf(choice: ProxyChoice): string | undefined {
+    return proxyChoiceUrl(choice)
+  }
+
   /** Close every connection once its running request finishes. */
   async close(): Promise<void> {
     this.closed = true
@@ -94,7 +114,9 @@ export class ProxyTransports {
   }
 
   private dispatcher(uri: string | undefined): Promise<Dispatcher> {
-    if (this.closed) return Promise.reject(new TypeError('the proxy connections of this owner are closed'))
+    if (this.closed) {
+      return Promise.reject(/* plain-error: a request after the owner's teardown is a programming error. */ new TypeError('proxy connections are closed'))
+    }
     const key = uri ?? DIRECT_PROXY
     const existing = this.dispatchers.get(key)
     if (existing !== undefined) return existing

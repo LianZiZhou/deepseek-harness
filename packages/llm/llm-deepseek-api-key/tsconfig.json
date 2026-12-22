@@ -18,6 +18,9 @@
       "path": "../llm-deepseek"
     },
     {
+      "path": "../../util/http-proxy"
+    },
+    {
       "path": "../../util/launch-environment"
     },
     {

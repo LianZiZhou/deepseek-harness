@@ -527,6 +527,8 @@ interface LlmConfigurableProvider {
   promptCache?: readonly LlmPromptCacheGroup[]
   /** Profile `compat` switches that at least one of the route's models reads; absent when the adapter has none. */
   compatSwitches?: readonly string[]
+  /** Ids of served models that a synced public catalog lists and the adapter's shipped catalog does not; absent without any. */
+  syncedModels?: readonly string[]
   /** Configuration diagnostic for repair; unaffected models may remain serviceable. */
   error?: string
 }
@@ -797,7 +799,27 @@ interface ToolSchema {
 
 面向模型的 `ToolSchema` 是协议类型；产出它的已注册 `ToolDefinition`（schema + `execute`）在 [tools.md](tools.zh.md) 中。
 
-界面正在起草的提供方既没有路由也没有 catalog，因此询问被单独描述：请求携带用户正在编辑的草稿，回复是界面可以采纳的候选，而不是它必须服务的 catalog。
+界面正在起草的提供方既没有路由也没有 catalog，因此询问被单独描述：请求携带用户正在编辑的草稿，回复是界面可以采纳的候选，而不是它必须服务的 catalog。草稿给出端点、一次性凭据和代理；它没有给出的内容取自它所指明的已保存账号。
+
+```ts type-equiv
+/** The endpoint and proxy of a provider draft, which a configuration surface has not stored yet. */
+interface LlmEndpointDraft {
+  /** Route the draft is editing, when it edits an existing one. */
+  provider?: string
+  /** Account of that route whose stored credential and proxy fill what the draft leaves out; the first one by default. */
+  account?: string
+  /** Endpoint to reach. Optional for a route whose adapter knows its endpoint. */
+  baseURL?: string
+  /** Wire protocol the endpoint speaks, when the draft names one. */
+  api?: string
+  /** Credential for this request alone; the harness never stores it. */
+  apiKey?: string
+  /** Proxy address of the draft; an empty string ignores the stored one. */
+  proxy?: string
+  /** Password of {@link proxy} for this request alone; without it the stored password of the account is used. */
+  proxyPassword?: string
+}
+```
 
 ```ts type-equiv
 /**
@@ -806,7 +828,7 @@ interface ToolSchema {
  * request carries the endpoint and credential directly instead of naming a
  * route: a provider being added has no route to name.
  */
-interface LlmModelDiscoveryRequest {
+interface LlmModelDiscoveryRequest extends LlmEndpointDraft {
   /**
    * Route the draft is editing, when it edits an existing one. A route whose
    * adapter already knows its models answers from that knowledge instead of
@@ -814,15 +836,6 @@ interface LlmModelDiscoveryRequest {
    * it costs no network call.
    */
   provider?: string
-  /**
-   * Endpoint to interrogate. Optional because a route the adapter already
-   * describes needs none; a route it does not must supply one.
-   */
-  baseURL?: string
-  /** Wire protocol the endpoint speaks, when the draft names one. */
-  api?: string
-  /** Credential for this interrogation alone; the harness never stores it. */
-  apiKey?: string
 }
 ```
 
@@ -843,6 +856,42 @@ interface LlmDiscoveredModel {
   maxTokens?: number
   /** Accepted input types when disclosed by the catalog or endpoint; absent means unknown. */
   inputModalities?: readonly ModelModality[]
+}
+```
+
+`ctx.llm.testConnection()` 经由同一份草稿的代理访问其端点，不发送模型请求；前提是拥有该设置命名空间的适配器用 `registerConnectionTest()` 注册了测试。端点无法访问是一种结果，不是错误。
+
+```ts type-equiv
+/** The answer of one connection test. */
+interface LlmConnectionTestResult {
+  /** Whether the endpoint answered at all, whatever its answer was. */
+  reachable: boolean
+  /** Milliseconds until the answer's headers arrived. */
+  latencyMs?: number
+  /** HTTP status of the answer. */
+  status?: number
+  /** Whether the endpoint refused the credential that the test sent. */
+  credentialRejected?: boolean
+  /** Why the endpoint was not reached; it never contains a credential. */
+  message?: string
+}
+```
+
+一条路由可以有多个账号：适配器按顺序尝试的 API 密钥或登录。`ctx.llm.listAccountStatuses()` 报告运行中的进程对每个账号的了解，`llm/accounts-updated` 事件通知变化。
+
+```ts type-equiv
+/** What the running process knows about one account of a provider. */
+interface LlmAccountStatus {
+  /** Provider route. */
+  provider: string
+  /** Account id in the provider's configuration; `main` is the provider's own credential. */
+  account: string
+  /** Epoch milliseconds until which requests pass over the account; absent while it is available. */
+  restingUntil?: number
+  /** Failure that made the account rest. */
+  failure?: { code: string; message: string }
+  /** Epoch milliseconds of the last request the account answered in this process. */
+  lastAnsweredAt?: number
 }
 ```
 
@@ -1009,6 +1058,13 @@ declare abstract class LlmAdapter {
    */
   listModels(_provider: string): Promise<readonly LlmModelInfo[]>;
   /**
+   * Report the accounts of one owned provider, for configuration surfaces.
+   * @param _provider - one provider route owned by this adapter.
+   * @returns one entry per configured account in order; empty when the adapter has no accounts to report.
+   */
+  accountStatuses(_provider: string): readonly LlmAccountStatus[];
+
+  /**
    * Resolve all metadata available for one exact model. This query is
    * independent of the advisory catalog and does not validate request routing.
    * @param provider - one provider route owned by this adapter.
@@ -1172,6 +1228,31 @@ async discoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, sig
 @Remote('discoverModels') async remoteDiscoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal, ): Promise<LlmDiscoveredModel[]>
 
 /**
+ * Offer to test the connection of provider drafts in one settings namespace, including the proxy and credential a
+ * draft names. Disposed with the fiber.
+ * @param settingsNs - the namespace whose profiles this test serves.
+ * @param test - reaches one endpoint without sending a model request; it reports an unreachable endpoint as a result.
+ * @returns the disposer that withdraws the offer.
+ */
+registerConnectionTest( settingsNs: string, test: (request: LlmEndpointDraft, signal?: AbortSignal) => Promise<LlmConnectionTestResult>, ): () => void
+
+/**
+ * Reach the endpoint of a provider draft through its proxy, without a model request.
+ * @param settingsNs - namespace whose registered test serves this draft.
+ * @param request - the draft; it may carry a one-shot credential and proxy password.
+ * @param signal - caller cancellation supplied by the Remote carrier.
+ * @returns whether the endpoint answered, how fast, and whether it refused the credential.
+ * @throws RemoteError with `llm/connection-test-rejected` when no test is registered or the draft cannot be tested.
+ */
+@Remote async testConnection(settingsNs: string, request: LlmEndpointDraft, signal: AbortSignal): Promise<LlmConnectionTestResult>
+
+/**
+ * Report the accounts of every registered provider, such as which one is resting and why.
+ * @returns the entries of each provider in its configured order; a provider whose adapter reports none is absent.
+ */
+@Remote listAccountStatuses(): LlmAccountStatus[]
+
+/**
  * Resolve the retry policy captured when one provider route was registered.
  * @param provider - registered provider route to inspect.
  * @returns the provider-owned policy, with normal defaults already resolved.
@@ -1310,7 +1391,23 @@ Serves the models.dev model catalog and refreshes it on a schedule with conditio
 @Remote lookup(route: ModelCatalogRoute): ModelCatalogMatch | null
 
 /**
- * Download the document now, conditionally on the stored entity tag. A call
+ * Keep the listings of some models.dev providers in the stored copy while the calling plugin runs. A provider whose
+ * listing is not stored yet starts a download; without network refresh it stays empty.
+ * @param providers - models.dev provider ids, such as `anthropic`.
+ * @returns the function that withdraws the request; the next download then drops listings nobody keeps.
+ */
+keepListings(providers: readonly string[]): () => void
+
+/**
+ * The models of one models.dev provider that an agent can use: each takes tools, answers in text, has both limits,
+ * and is not deprecated.
+ * @param provider - models.dev provider id, such as `anthropic`.
+ * @returns the provider's listings; empty for an unknown provider, one no plugin keeps, and before its first download.
+ */
+listings(provider: string): readonly ModelCatalogListing[]
+
+/**
+ * Download the document now, conditionally on the stored entity tag unless a kept listing is not stored. A call
  * while a refresh runs joins it. Any failure leaves the served content unchanged.
  * @returns whether the content was replaced or confirmed, and the status after it.
  * @throws {RemoteError} `model-catalog/refresh-disabled`, `model-catalog/fetch-failed`, or `model-catalog/invalid-document`.
@@ -1318,7 +1415,7 @@ Serves the models.dev model catalog and refreshes it on a schedule with conditio
 @Remote async refresh(): Promise<ModelCatalogRefreshResult>
 ```
 
-Types: [ModelCatalogHierarchy](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api) · [ModelCatalogMatch](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api) · [ModelCatalogRefreshResult](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api) · [ModelCatalogRoute](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api) · [ModelCatalogStatus](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api)
+Types: [ModelCatalogHierarchy](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api) · [ModelCatalogListing](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api) · [ModelCatalogMatch](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api) · [ModelCatalogRefreshResult](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api) · [ModelCatalogRoute](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api) · [ModelCatalogStatus](../../packages/llm/model-catalog-models-dev/README.zh.md#service-api)
 
 Source: [`packages/llm/model-catalog-models-dev/src/index.ts`](../../packages/llm/model-catalog-models-dev/src/index.ts)
 
@@ -1344,6 +1441,24 @@ Source: [`packages/llm/llm-pi-ai/src/registry.ts`](../../packages/llm/llm-pi-ai/
 <a id="llm-events"></a>
 
 ### `llm/*` events
+
+<a id="llmaccounts-updated--emit"></a>
+
+#### `llm/accounts-updated` — emit
+
+An account of a provider started or stopped resting, or answered for the first time; consumers reload `listAccountStatuses()`.
+
+```ts cordis-catalog
+/**
+ * An account of a provider started or stopped resting, or answered for the first time; consumers reload
+ * `listAccountStatuses()`.
+ * @mode emit
+ * @param provider - route whose accounts changed.
+ */
+'llm/accounts-updated'(provider: string): void
+```
+
+Source: [`packages/llm/llm/src/types.ts`](../../packages/llm/llm/src/types.ts)
 
 <a id="llmadapters-updated--emit"></a>
 
