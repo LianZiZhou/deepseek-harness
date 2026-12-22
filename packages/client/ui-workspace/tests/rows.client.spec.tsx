@@ -904,7 +904,7 @@ describe('workspace browser rows', () => {
     fireEvent.contextMenu(screen.getByRole('treeitem'), { clientX: 33, clientY: 21 })
     const target = { kind: 'ungrouped', value: {} }
     expect(open).toHaveBeenCalledWith(target, { x: 33, y: 21 }, expect.any(String))
-    expect(screen.getByRole('button', { name: /未分组/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '“未分组”的操作' })).toBeTruthy()
   })
 
   it('blank New Session rows carry no menu, no time label, and no hover-card time', () => {

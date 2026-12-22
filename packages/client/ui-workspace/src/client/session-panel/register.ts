@@ -295,7 +295,7 @@ export function registerSessionsPanel(ctx: Context, deps: SessionsPanelDeps): vo
     { name: 'contextMenu.icon', key: 'workspace.allSessions' }, IconFlatListOutlineRegular,
   ))
   ctx.effect(() => ctx.contextMenus.register({
-    id: 'workspace.allSessions', target: 'workspace', order: 50,
+    id: 'workspace.allSessions', target: 'workspace', order: 260,
     // A management page: it opens only for a Peer that may change the Sessions it lists.
     resolve: ({ workspaceId }) => ctx.remoteAccess.source('workspace', workspaceId, 'workspace/archiveSessions').getSnapshot()
       ? [{
@@ -318,7 +318,7 @@ export function registerSessionsPanel(ctx: Context, deps: SessionsPanelDeps): vo
           run: () => { show({ scope, view: 'sessions', opening: ++opening }) } },
         { id: 'archive', label: deps.t('menu.archiveAll'), icon: { key: 'workspace.archive' },
           disabled: archive.sessionIds.length === 0, run: () => { show({ scope, view: 'sessions', opening: ++opening, confirm: archive }) } },
-        { id: 'trash', label: deps.t('menu.trashAll'), icon: { key: 'workspace.delete' }, danger: true,
+        { id: 'trash', label: deps.t('menu.trashAll'), icon: { key: 'workspace.delete' }, danger: true, separatorBefore: true,
           disabled: trashAll.sessionIds.length === 0, run: () => { show({ scope, view: 'sessions', opening: ++opening, confirm: trashAll }) } },
       ]
     },

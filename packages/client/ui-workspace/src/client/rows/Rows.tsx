@@ -285,7 +285,7 @@ function ProjectRow({
       <span className={css.rowActions}>
         {menuTarget !== undefined && renderFactorySlot('contextMenu.button', {
           target: menuTarget,
-          label: t(row.workspaceId === undefined ? 'actions.workspaceGroup.aria' : 'actions.workspace.aria', { name: label }),
+          label: t(row.workspaceId === undefined ? 'actions.ungrouped.aria' : 'actions.workspace.aria', { name: label }),
           size: 'row',
           opener: menuOpener,
         })}
