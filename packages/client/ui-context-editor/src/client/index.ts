@@ -145,7 +145,7 @@ export function apply(ctx: Context): void {
   ctx.inject(['contextMenus', 'remoteAccess'], (scope) => {
     scope.slots.inject('contextMenu.icon', () => scope.slots.register({ name: 'contextMenu.icon', key: 'context-editor.chat-edit' }, IconEditOutlineRegular))
     scope.effect(() => scope.contextMenus.register({
-      id: 'context-editor.chat-edit', target: 'sessionHeader', order: 50,
+      id: 'context-editor.chat-edit', target: 'sessionHeader', order: 250,
       observe: ({ sessionId }) => [scope.locale, settings, scope.remoteAccess.source('session', sessionId, 'session/rewrite')],
       resolve: ({ sessionId, view }) => settings.getSnapshot().chatEditing
         && scope.remoteAccess.source('session', sessionId, 'session/rewrite').getSnapshot()
