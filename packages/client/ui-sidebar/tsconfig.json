@@ -43,6 +43,21 @@
     },
     {
       "path": "../product-analytics/tsconfig.client.json"
+    },
+    {
+      "path": "../../../vendor/schemastery"
+    },
+    {
+      "path": "../../settings/settings"
+    },
+    {
+      "path": "../../api/remotes/tsconfig.client.json"
+    },
+    {
+      "path": "../config"
+    },
+    {
+      "path": "../ui-settings/tsconfig.client.json"
     }
   ]
 }

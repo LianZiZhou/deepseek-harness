@@ -1,0 +1,134 @@
+.root {
+  padding: 16px 0 8px;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding-bottom: 8px;
+}
+
+.head > button {
+  flex: none;
+}
+
+.hint {
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.error {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.row[draggable='true'] {
+  cursor: grab;
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An entry that is off stays legible but reads as inactive. */
+.row[data-off] .icon,
+.row[data-off] .name {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.row[data-dragging] {
+  opacity: 0.5;
+}
+
+.dragPreview {
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+/* The landing line sits on the shared edge of two rows. */
+.row[data-drop-target]::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--dsw-alias-state-business-primary);
+  pointer-events: none;
+}
+
+.row[data-drop-target='before']::before {
+  top: -1px;
+}
+
+.row[data-drop-target='after']::before {
+  bottom: -1px;
+}
+
+/* The handle doubles as the keyboard reorder control (arrow keys). */
+.grip,
+.gripSpace {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-left: -4px;
+}
+
+.grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: grab;
+}
+
+.grip:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+@media (hover: hover) {
+  .grip:not(:disabled):hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-secondary);
+  }
+}
+
+.grip:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}

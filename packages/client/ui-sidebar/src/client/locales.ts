@@ -12,6 +12,13 @@ export const zh = {
   'navigation.label': '导航',
   'panels.more': '更多',
   'version.copied': '版本号复制成功',
+  'entries.title': '侧边栏入口',
+  'entries.hint': '拖动可调整顺序。关闭的入口会收进“更多”菜单；“更多”也关闭时，只能在这里重新打开。',
+  'entries.reset': '恢复默认',
+  'entries.reorder': '调整{name}的顺序，第 {position} 项，共 {total} 项',
+  'entries.reorderHint': '拖动或按上下方向键调整顺序',
+  'entries.show': '在侧边栏显示{name}',
+  'entries.failed': '未能保存，请重试',
 } satisfies Record<string, string>
 
 /** The sidebar namespace key union. */
@@ -29,6 +36,13 @@ export const en = {
   'navigation.label': 'Navigation',
   'panels.more': 'More',
   'version.copied': 'Version copied',
+  'entries.title': 'Sidebar entries',
+  'entries.hint': 'Drag to reorder. Entries you turn off move to the More menu. With More off too, turn them back on here.',
+  'entries.reset': 'Reset to default',
+  'entries.reorder': 'Reorder {name}, {position} of {total}',
+  'entries.reorderHint': 'Drag or use the up and down arrow keys to reorder',
+  'entries.show': 'Show {name} in the sidebar',
+  'entries.failed': 'Could not save the change. Try again.',
 } satisfies Record<SidebarKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -43,6 +57,13 @@ export const ja = {
   'navigation.label': 'ナビゲーション',
   'panels.more': 'その他',
   'version.copied': 'バージョンをコピーしました',
+  'entries.title': 'サイドバーの項目',
+  'entries.hint': 'ドラッグして並べ替えます。オフにした項目は「その他」メニューに移動します。「その他」もオフの場合は、ここで再度オンにできます。',
+  'entries.reset': 'デフォルトに戻す',
+  'entries.reorder': '{name}を並べ替え（{total}件中{position}番目）',
+  'entries.reorderHint': 'ドラッグまたは上下の矢印キーで並べ替え',
+  'entries.show': '{name}をサイドバーに表示',
+  'entries.failed': '保存できませんでした。もう一度お試しください。',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -57,6 +78,13 @@ export const es = {
   'navigation.label': 'Navegación',
   'panels.more': 'Más',
   'version.copied': 'Versión copiada',
+  'entries.title': 'Entradas de la barra lateral',
+  'entries.hint': 'Arrastra para reordenar. Las entradas desactivadas pasan al menú Más. Si Más también está desactivado, vuelve a activarlas aquí.',
+  'entries.reset': 'Restablecer',
+  'entries.reorder': 'Reordenar {name}, {position} de {total}',
+  'entries.reorderHint': 'Arrastra o usa las flechas arriba y abajo para reordenar',
+  'entries.show': 'Mostrar {name} en la barra lateral',
+  'entries.failed': 'No se pudo guardar el cambio. Inténtalo de nuevo.',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -71,6 +99,13 @@ export const fr = {
   'navigation.label': 'Navigation',
   'panels.more': 'Plus',
   'version.copied': 'Version copiée',
+  'entries.title': 'Entrées de la barre latérale',
+  'entries.hint': 'Faites glisser pour réorganiser. Les entrées désactivées passent dans le menu Plus. Si Plus est aussi désactivé, réactivez-les ici.',
+  'entries.reset': 'Réinitialiser',
+  'entries.reorder': 'Réorganiser {name}, {position} sur {total}',
+  'entries.reorderHint': 'Faites glisser ou utilisez les flèches haut et bas pour réorganiser',
+  'entries.show': 'Afficher {name} dans la barre latérale',
+  'entries.failed': "Impossible d'enregistrer la modification. Réessayez.",
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -85,6 +120,13 @@ export const de = {
   'navigation.label': 'Navigation',
   'panels.more': 'Mehr',
   'version.copied': 'Version kopiert',
+  'entries.title': 'Einträge der Seitenleiste',
+  'entries.hint': 'Zum Sortieren ziehen. Ausgeschaltete Einträge stehen im Menü „Mehr“. Ist auch „Mehr“ ausgeschaltet, lassen sie sich hier wieder einschalten.',
+  'entries.reset': 'Zurücksetzen',
+  'entries.reorder': '{name} verschieben, {position} von {total}',
+  'entries.reorderHint': 'Zum Sortieren ziehen oder die Pfeiltasten nach oben und unten verwenden',
+  'entries.show': '{name} in der Seitenleiste anzeigen',
+  'entries.failed': 'Die Änderung konnte nicht gespeichert werden. Versuchen Sie es erneut.',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -99,6 +141,13 @@ export const ru = {
   'navigation.label': 'Навигация',
   'panels.more': 'Ещё',
   'version.copied': 'Версия скопирована',
+  'entries.title': 'Пункты боковой панели',
+  'entries.hint': 'Перетащите, чтобы изменить порядок. Выключенные пункты переходят в меню «Ещё». Если «Ещё» тоже выключено, включить их можно здесь.',
+  'entries.reset': 'Сбросить',
+  'entries.reorder': 'Переместить {name}, {position} из {total}',
+  'entries.reorderHint': 'Перетащите или используйте стрелки вверх и вниз, чтобы изменить порядок',
+  'entries.show': 'Показывать {name} на боковой панели',
+  'entries.failed': 'Не удалось сохранить изменение. Повторите попытку.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -113,4 +162,11 @@ export const pt = {
   'navigation.label': 'Navegação',
   'panels.more': 'Mais',
   'version.copied': 'Versão copiada',
+  'entries.title': 'Entradas da barra lateral',
+  'entries.hint': 'Arraste para reordenar. As entradas desativadas vão para o menu Mais. Se Mais também estiver desativado, reative-as aqui.',
+  'entries.reset': 'Restaurar padrão',
+  'entries.reorder': 'Reordenar {name}, {position} de {total}',
+  'entries.reorderHint': 'Arraste ou use as setas para cima e para baixo para reordenar',
+  'entries.show': 'Mostrar {name} na barra lateral',
+  'entries.failed': 'Não foi possível salvar a alteração. Tente novamente.',
 } satisfies Record<keyof typeof en, string>

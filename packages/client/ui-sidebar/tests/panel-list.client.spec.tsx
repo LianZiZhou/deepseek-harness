@@ -3,8 +3,8 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 /** Global panel rows and DOM focus through the production slot renderer. */
 import type { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
-import { SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
+import { act, cleanup, createEvent, fireEvent, waitFor, within } from '@testing-library/react'
+import { SlotTestRuntime, syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
@@ -13,6 +13,8 @@ import type { ILayout, MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/cli
 import type { PropsRenderSlots, PropsRuntime, SlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TrackProductEvent } from '@deepseek-ai/dsh-client-product-analytics/client'
 import { apply, inject } from '../src/client/index.ts'
+import type { PanelLayoutValues } from '../src/client/panel-layout.ts'
+import { layoutForm } from './layout-form.client.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -36,7 +38,8 @@ afterEach(async () => {
   }
 })
 
-async function bench(collapsed = false, track?: TrackProductEvent) {
+async function bench(collapsed = false, track?: TrackProductEvent, stored: Partial<PanelLayoutValues> = {}) {
+  const form = layoutForm(stored)
   const runtime = await SlotTestRuntime.create()
   runtimes.add(runtime)
   const locale = new LocaleRuntime(runtime.ctx)
@@ -56,6 +59,7 @@ async function bench(collapsed = false, track?: TrackProductEvent) {
       ctx.provide('layout', layout)
       ctx.provide('uiWorkspace', { startSession: vi.fn() } as never)
       ctx.provide('locale', locale)
+      ctx.provide('configForms', form.service as never)
       if (track !== undefined) ctx.provide('productAnalytics', { track } as never)
       ctx.effect(() => locale.register('common', { zh: commonZh, en: commonEn }), 'panel test: common locale')
       ctx.effect(() => locale.register('sidebar-panel-test', {
@@ -67,11 +71,12 @@ async function bench(collapsed = false, track?: TrackProductEvent) {
       )))
     },
   })
-  function Frame({ usePanelInfo, renderSlot }: PropsRuntime<'root'> & PropsRenderSlots<'sidebar' | 'main'>) {
+  function Frame({ usePanelInfo, renderSlot }: PropsRuntime<'root'> & PropsRenderSlots<'sidebar' | 'main' | 'settings.general.group'>) {
     const activePanelId = usePanelInfo(info => info.activePanelId)
     return (
       <>
         <aside>{renderSlot('sidebar', { collapsed, width: collapsed ? 56 : 300, drawer: false, animating: false })}</aside>
+        <section aria-label="Settings">{renderSlot('settings.general.group', {})}</section>
         <main>{renderSlot('main', {}, { entryKey: activePanelId ?? 'conversation' })}</main>
       </>
     )
@@ -79,10 +84,11 @@ async function bench(collapsed = false, track?: TrackProductEvent) {
   await runtime.root.declare({
     sidebar: { kind: 'single', scope: 'root' },
     main: { kind: 'keyed', scope: 'root' },
+    'settings.general.group': { kind: 'list', scope: 'root' },
   }, Frame)
-  const sidebar = await runtime.mount({ inject: [...inject], apply })
+  const sidebar = await runtime.mount({ inject: [...inject], apply }, syncedConfig({}))
   const view = runtime.renderRoot()
-  return { runtime, locale, layout, sidebar, view }
+  return { runtime, locale, layout, sidebar, view, form }
 }
 
 /** A More menu occupant that exposes each owner callback as a plain button. */
@@ -108,7 +114,7 @@ function StaleOpen({ onOpen }: PropsRuntime<'sidebar.panellist.actions'>) {
   return <button type="button" role="menuitem" onClick={() => { onOpen(ALPHA) }}>Open removed panel</button>
 }
 
-/** Requests the official panels by id, including Plugins, which the menu entries omit. */
+/** Requests the official panels by id. */
 function OfficialOpen({ onOpen }: PropsRuntime<'sidebar.panellist.actions'>) {
   return (
     <>
@@ -324,7 +330,7 @@ describe('sidebar global panels', () => {
     expect(view.getByRole('heading', { name: 'Alpha content' })).toBeTruthy()
     act(() => { locale.setLocale('zh') })
     expect(view.queryByRole('navigation')).toBeNull()
-    await runtime.mount({ inject: [...inject], apply })
+    await runtime.mount({ inject: [...inject], apply }, syncedConfig({}))
     const restored = await view.findByRole('button', { name: '甲面板' })
     expect(restored.getAttribute('aria-current')).toBe('page')
     const icon = within(restored).getByTestId(`${ALPHA}-icon`)
@@ -358,7 +364,7 @@ describe('sidebar launcher pins', () => {
     expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Beta panel', 'Alpha panel'])
   })
 
-  it('shows More and hides unpinned rows only while the actions list has registrations', async () => {
+  it('keeps unpinned rows hidden while the More menu has no registrations', async () => {
     const { runtime, locale, view } = await bench()
     const probe = await mountProbeActions(runtime)
     expect(view.queryByRole('navigation')).toBeNull()
@@ -371,10 +377,10 @@ describe('sidebar launcher pins', () => {
     expect(document.activeElement).toBe(within(navigation).getByRole('button', { name: 'More' }))
     await probe.dispose()
     await waitFor(() => { expect(within(navigation).queryByRole('button', { name: 'More' })).toBeNull() })
-    expect(within(navigation).getAllByRole('button').map(row => row.getAttribute('aria-label'))).toEqual(['Beta panel', 'Alpha panel'])
+    expect(within(navigation).getAllByRole('button').map(row => row.getAttribute('aria-label'))).toEqual(['Beta panel'])
     await mountProbeActions(runtime)
-    await waitFor(() => { expect(within(navigation).queryByRole('button', { name: 'Alpha panel' })).toBeNull() })
-    expect(within(navigation).getByRole('button', { name: 'More' })).toBeTruthy()
+    expect(await within(navigation).findByRole('button', { name: 'More' })).toBeTruthy()
+    expect(within(navigation).queryByRole('button', { name: 'Alpha panel' })).toBeNull()
   })
 
   it.each([false, true])('opens, pins, and dismisses through the More menu with collapsed=%s', async (collapsed) => {
@@ -390,7 +396,7 @@ describe('sidebar launcher pins', () => {
     expect(more.getAttribute('aria-expanded')).toBe('true')
     const menu = within(view.getByRole('menu'))
     expect(menu.getAllByRole('menuitem').map(row => row.textContent))
-      .toEqual(['Open Beta panel', 'Unpin Beta panel', 'Open Alpha panel', 'Unpin Alpha panel', 'Dismiss'])
+      .toEqual(['Open Plugins', 'Unpin Plugins', 'Open Beta panel', 'Unpin Beta panel', 'Open Alpha panel', 'Unpin Alpha panel', 'Dismiss'])
 
     fireEvent.click(menu.getByRole('menuitem', { name: 'Unpin Alpha panel' }))
     expect(localStorage.getItem(PINS_KEY)).toBeNull()
@@ -441,6 +447,147 @@ describe('sidebar launcher pins', () => {
     await alpha.dispose()
     fireEvent.click(view.getByRole('menuitem', { name: 'Open removed panel' }))
     expect(layout.selectPanel).not.toHaveBeenCalled()
+  })
+})
+
+describe('sidebar entries settings group', () => {
+  const rows = (settings: HTMLElement) =>
+    within(settings).getAllByRole('listitem').map(row => row.textContent)
+  const navRows = (navigation: HTMLElement) => within(navigation).getAllByRole('button')
+    .map(row => row.getAttribute('aria-label')).filter(label => !label?.startsWith('Unpin '))
+
+  async function settingsBench(stored: Partial<PanelLayoutValues> = {}) {
+    const b = await bench(false, undefined, stored)
+    await mountPanel(b.runtime, { id: PLUGINS, heading: 'Plugins content', label: 'Plugins', order: 0 })
+    await mountPanels(b.runtime, b.locale)
+    await mountProbeActions(b.runtime)
+    const navigation = await b.view.findByRole('navigation', { name: 'Global panels' })
+    await within(navigation).findByRole('button', { name: 'More' })
+    return { ...b, navigation, settings: b.view.getByRole('region', { name: 'Settings' }) }
+  }
+
+  /** jsdom lays nothing out, so each row gets a 40px box in list order. */
+  function layOut(settings: HTMLElement): HTMLElement[] {
+    const items = within(settings).getAllByRole('listitem')
+    items.forEach((item, index) => {
+      item.getBoundingClientRect = () => ({ top: index * 40, height: 40, left: 0, width: 300 }) as DOMRect
+    })
+    return items
+  }
+
+  const dataTransfer = () => ({ setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: '', dropEffect: '' })
+
+  /** jsdom has no DragEvent, so the pointer position is set on the created event. */
+  function dragAt(type: 'dragOver' | 'drop', row: HTMLElement, clientY: number): void {
+    const event = createEvent[type](row, { dataTransfer: dataTransfer() })
+    Object.defineProperty(event, 'clientY', { value: clientY })
+    fireEvent(row, event)
+  }
+
+  it('restores the stored order and visibility, and lists hidden entries in More', async () => {
+    const { navigation, settings, view } = await settingsBench({ panelOrder: [ALPHA, 'removed-plugin', PLUGINS, BETA], hiddenPanels: [PLUGINS] })
+    expect(navRows(navigation)).toEqual(['Alpha panel', 'Beta panel', 'More'])
+    expect(rows(settings)).toEqual(['Alpha panel', 'Plugins', 'Beta panel', 'More'])
+    expect(within(settings).getByRole('switch', { name: 'Show Plugins in the sidebar' }).getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(within(navigation).getByRole('button', { name: 'More' }))
+    expect(within(view.getByRole('menu')).getByRole('menuitem', { name: 'Pin Plugins' })).toBeTruthy()
+  })
+
+  it('moves an entry by drag and marks where it lands', async () => {
+    const { navigation, settings, form } = await settingsBench()
+    const [plugins, beta, alpha] = layOut(settings) as [HTMLElement, HTMLElement, HTMLElement]
+    fireEvent.dragStart(plugins, { dataTransfer: dataTransfer() })
+    expect(plugins.hasAttribute('data-dragging')).toBe(true)
+    dragAt('dragOver', beta, 45)
+    expect(beta.getAttribute('data-drop-target')).toBe('before')
+    fireEvent.dragLeave(beta, { relatedTarget: alpha })
+    expect(beta.hasAttribute('data-drop-target')).toBe(false)
+    dragAt('dragOver', alpha, 115)
+    expect(alpha.getAttribute('data-drop-target')).toBe('after')
+    dragAt('drop', alpha, 115)
+    await waitFor(() => { expect(navRows(navigation)).toEqual(['Beta panel', 'Alpha panel', 'Plugins', 'More']) })
+    expect(rows(settings)).toEqual(['Beta panel', 'Alpha panel', 'Plugins', 'More'])
+    expect(settings.querySelector('[data-dragging], [data-drop-target]')).toBeNull()
+    expect(form.scope.getSnapshot().user).toEqual({ panelOrder: [BETA, ALPHA, PLUGINS] })
+  })
+
+  it('ignores a drag that did not start on an entry and clears an abandoned one', async () => {
+    const { settings, form } = await settingsBench()
+    const [plugins, beta] = layOut(settings) as [HTMLElement, HTMLElement]
+    dragAt('dragOver', beta, 45)
+    dragAt('drop', beta, 45)
+    expect(beta.hasAttribute('data-drop-target')).toBe(false)
+    fireEvent.dragStart(plugins, { dataTransfer: dataTransfer() })
+    fireEvent.dragEnd(plugins)
+    expect(plugins.hasAttribute('data-dragging')).toBe(false)
+    expect(form.mutate).not.toHaveBeenCalled()
+  })
+
+  it('moves an entry with the arrow keys and keeps focus on its handle', async () => {
+    const { settings, navigation, form } = await settingsBench()
+    const grip = within(settings).getByRole('button', { name: 'Reorder Plugins, 1 of 3' })
+    act(() => { grip.focus() })
+    fireEvent.keyDown(grip, { key: 'ArrowUp' })
+    fireEvent.keyDown(grip, { key: 'Enter' })
+    expect(form.mutate).not.toHaveBeenCalled()
+    fireEvent.keyDown(grip, { key: 'ArrowDown' })
+    await waitFor(() => { expect(navRows(navigation)).toEqual(['Beta panel', 'Plugins', 'Alpha panel', 'More']) })
+    expect(document.activeElement).toBe(within(settings).getByRole('button', { name: 'Reorder Plugins, 2 of 3' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })
+    await waitFor(() => { expect(navRows(navigation)).toEqual(['Plugins', 'Beta panel', 'Alpha panel', 'More']) })
+    expect(document.activeElement).toBe(within(settings).getByRole('button', { name: 'Reorder Plugins, 1 of 3' }))
+  })
+
+  it('hides entries and More, then restores the default arrangement', async () => {
+    const { settings, navigation, view, form } = await settingsBench()
+    const reset = within(settings).getByRole('button', { name: 'Reset to default' })
+    expect(reset.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(within(settings).getByRole('switch', { name: 'Show Alpha panel in the sidebar' }))
+    await waitFor(() => { expect(navRows(navigation)).toEqual(['Plugins', 'Beta panel', 'More']) })
+    fireEvent.click(within(settings).getByRole('switch', { name: 'Show More in the sidebar' }))
+    await waitFor(() => { expect(navRows(navigation)).toEqual(['Plugins', 'Beta panel']) })
+    expect(within(navigation).queryByRole('button', { name: /^Unpin/ })).toBeNull()
+    for (const name of ['Plugins', 'Beta panel']) {
+      fireEvent.click(within(settings).getByRole('switch', { name: `Show ${name} in the sidebar` }))
+    }
+    await waitFor(() => { expect(view.queryByRole('navigation')).toBeNull() })
+    expect(form.scope.getSnapshot().user).toEqual({ hiddenPanels: [ALPHA, PLUGINS, BETA], showMore: false })
+    await waitFor(() => { expect(reset.hasAttribute('disabled')).toBe(false) })
+    fireEvent.click(reset)
+    expect(navRows(await view.findByRole('navigation', { name: 'Global panels' }))).toEqual(['Plugins', 'Beta panel', 'Alpha panel', 'More'])
+    expect(form.scope.getSnapshot().user).toEqual({})
+  })
+
+  it('reports an edit the Host refuses or cannot receive', async () => {
+    const { settings, navigation, form } = await settingsBench()
+    const alpha = within(settings).getByRole('switch', { name: 'Show Alpha panel in the sidebar' })
+    form.mutate.mockResolvedValueOnce(false)
+    fireEvent.click(alpha)
+    expect((await within(settings).findByRole('alert')).textContent).toBe('Could not save the change. Try again.')
+    expect(navRows(navigation)).toEqual(['Plugins', 'Beta panel', 'Alpha panel', 'More'])
+    fireEvent.click(alpha)
+    await waitFor(() => { expect(within(settings).queryByRole('alert')).toBeNull() })
+    form.mutate.mockRejectedValueOnce(new Error('offline'))
+    fireEvent.click(alpha)
+    expect(await within(settings).findByRole('alert')).toBeTruthy()
+  })
+
+  it('logs an unpin from the sidebar that could not be stored', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { navigation, form } = await settingsBench()
+    form.mutate.mockRejectedValueOnce(new Error('offline'))
+    fireEvent.click(within(navigation).getByRole('button', { name: 'Unpin Alpha panel from sidebar' }))
+    await waitFor(() => { expect(warn).toHaveBeenCalledOnce() })
+    expect(within(navigation).getByRole('button', { name: 'Alpha panel' })).toBeTruthy()
+    warn.mockRestore()
+  })
+
+  it('disables every control while the Host accepts no writes', async () => {
+    const { settings, form } = await settingsBench()
+    act(() => { form.publish({ writable: false }) })
+    expect(within(settings).getAllByRole('switch').every(control => control.hasAttribute('disabled'))).toBe(true)
+    expect(within(settings).getAllByRole('button').every(control => control.hasAttribute('disabled'))).toBe(true)
+    expect(within(settings).getAllByRole('listitem').some(row => row.hasAttribute('draggable'))).toBe(false)
   })
 })
 

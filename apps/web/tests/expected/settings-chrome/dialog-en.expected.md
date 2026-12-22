@@ -4,6 +4,9 @@
     - button "General"
     - button "Models"
     - button "Agent presets"
+    - button "Scenario kits"
+    - button "Prompt presets"
+    - button "Context injections"
     - button "Remote connection"
   - button "Open configuration file"
   - button "Close"
@@ -37,6 +40,30 @@
     - button "Detailed"
     - text: Enable new file preview
     - switch "Enable new file preview"
+  - region "Sidebar entries":
+    - heading "Sidebar entries" [level=3]
+    - text: Drag to reorder. Entries you turn off move to the More menu. With More off too, turn them back on here.
+    - button "Reset to default" [disabled]
+    - list "Sidebar entries":
+      - listitem:
+        - button "Reorder Plugins, 1 of 4"
+        - text: Plugins
+        - switch "Show Plugins in the sidebar" [checked]
+      - listitem:
+        - button "Reorder Library, 2 of 4"
+        - text: Library
+        - switch "Show Library in the sidebar" [checked]
+      - listitem:
+        - button "Reorder Providers, 3 of 4"
+        - text: Providers
+        - switch "Show Providers in the sidebar" [checked]
+      - listitem:
+        - button "Reorder Automation tasks, 4 of 4"
+        - text: Automation tasks
+        - switch "Show Automation tasks in the sidebar" [checked]
+      - listitem:
+        - text: More
+        - switch "Show More in the sidebar" [checked]
   - region "Interaction and shortcuts":
     - heading "Interaction and shortcuts" [level=3]
     - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
@@ -44,6 +71,10 @@
     - text: Keyboard shortcuts
     - paragraph: View and edit available shortcuts and input actions
     - button "Edit shortcuts"
+    - text: Question wait time How long the agent waits for your answer before continuing other work; you can still answer later. Questions that always wait for an answer are not affected.
+    - button "Question wait time": Default
+    - text: Allow Subagents to ask questions A Subagent's question goes to the agent that delegated it, which answers it directly or asks you and passes your answer back.
+    - switch "Allow Subagents to ask questions"
   - region "Data management":
     - heading "Data management" [level=3]
     - text: Upload session log when using the official model API Help improve DeepSeek models and products.
