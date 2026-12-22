@@ -1099,6 +1099,34 @@ describe('session-query exact reads', () => {
     expect(session.header.cwd).toBe('/work')
   })
 
+  it('reports why the newest turn ended, or null while it is open', async () => {
+    const ctx = await liveContext()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('turn-end-surface') })
+    const latestTurnEnd = async () => (await ctx.sessionQuery.readSurface(session.id)).latestTurnEnd
+    await expect(latestTurnEnd()).resolves.toBeNull()
+    session.append('turn/start', { turn: 1 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    await expect(latestTurnEnd()).resolves.toEqual({ kind: 'completed' })
+    session.append('turn/start', { turn: 2 })
+    await expect(latestTurnEnd()).resolves.toBeNull()
+  })
+
+  it('reads many surfaces from one persistence listing and isolates a missing session', async () => {
+    const stored = header('batch-surface-stored', 1)
+    TestPersistence.reset([{ meta: stored, events: eventLog('stored text') }])
+    const ctx = await liveContext()
+    await ctx.plugin(TestPersistence)
+    const live = await createLiveSession(ctx, { id: brandString<SessionId>('batch-surface-live') })
+    const missing = brandString<SessionId>('batch-surface-missing')
+    const results = await ctx.sessionQuery.readSurfaces([stored.id, live.id, missing, stored.id])
+    expect(results.map(result => [result.sessionId, result.status])).toEqual([
+      [stored.id, 'fulfilled'], [live.id, 'fulfilled'], [missing, 'rejected'],
+    ])
+    expect(results[0]).toMatchObject({ value: await ctx.sessionQuery.readSurface(stored.id) })
+    expect(results[1]).toMatchObject({ value: await ctx.sessionQuery.readSurface(live.id) })
+    expect(TestPersistence.readCalls.filter(id => id === stored.id)).toHaveLength(2)
+  })
+
   it('returns an empty current surface with a null capture boundary', async () => {
     const ctx = await liveContext()
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('empty-surface') })

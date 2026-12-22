@@ -668,6 +668,11 @@
     },
     {
       "doc": "docs/subsystems/session-query.md",
+      "symbol": "SessionSurfaceObservationResult",
+      "source": "packages/session-query/session-query/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-query.md",
       "symbol": "SessionTitleObservationResult",
       "source": "packages/session-query/session-query/src/types.ts"
     },
