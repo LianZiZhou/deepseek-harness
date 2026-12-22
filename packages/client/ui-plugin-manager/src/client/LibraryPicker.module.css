@@ -53,9 +53,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 4px;
-  padding: 6px 8px;
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-2);
 }
 
 .selectionCount {
@@ -153,7 +150,7 @@
   align-items: center;
   gap: 4px 16px;
   min-width: 0;
-  padding: 10px 2px;
+  padding: 10px 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
