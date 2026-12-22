@@ -315,13 +315,25 @@ describe('the task switcher', () => {
       .toContain(en['seat.none'])
   })
 
-  it('shows no preset when the task selected none', () => {
+  it('shows no preset when the task selected none, and checks that menu row', () => {
+    /** Whether the menu row of this name carries the selection check. */
+    const checked = (name: string): boolean =>
+      (screen.getByRole('menuitem', { name: new RegExp(`^${name}`) }).querySelector('svg')) !== null
     renderSeat({}, {
       useSessions: <Selected,>(selector: (value: never) => Selected): Selected =>
         selector({ byId: { [SESSION]: { projectionValues: {} } } } as never),
     })
-    expect(screen.getByRole('button', { name: SEAT_NAME }).textContent)
-      .toContain(en['seat.none'])
+    const chip = screen.getByRole('button', { name: SEAT_NAME })
+    expect(chip.textContent).toContain(en['seat.none'])
+    fireEvent.click(chip)
+    expect(checked(en['seat.none'])).toBe(true)
+    expect(checked('Shout')).toBe(false)
+    cleanup()
+
+    renderSeat()
+    fireEvent.click(screen.getByRole('button', { name: SEAT_NAME }))
+    expect(checked('Shout')).toBe(true)
+    expect(checked(en['seat.none'])).toBe(false)
   })
 
   it('renders nothing while the deployment stores none', () => {

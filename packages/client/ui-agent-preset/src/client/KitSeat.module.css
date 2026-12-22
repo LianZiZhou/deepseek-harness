@@ -5,8 +5,12 @@
    width. The floor is the icon-only end state — 8px paddings + 16px icon +
    two 4px gaps + 14px chevron. */
 .menuAnchor {
+  /* Takes a shortage of the row before the workspace and mode chips do, and
+     keeps the 4px between those two. */
+  flex-shrink: 1000;
   min-width: 54px;
   max-width: 100%;
+  margin-inline-start: 2px;
 }
 
 .seat {
@@ -43,9 +47,6 @@
   color: var(--dsw-alias-label-quaternary);
 }
 
-
-
-
 .seatIcon {
   flex: none;
 }
@@ -60,6 +61,19 @@
 .chevron {
   flex: none;
   color: var(--dsw-alias-label-caption);
+}
+
+/* Narrow window: the icon alone, so the mode chip keeps its label. The
+   button's accessible name still states the kit. */
+@media (max-width: 480px) {
+  .menuAnchor {
+    min-width: 32px;
+  }
+
+  .seatLabel,
+  .chevron {
+    display: none;
+  }
 }
 
 .item {
