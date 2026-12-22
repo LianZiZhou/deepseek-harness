@@ -8,11 +8,23 @@
   min-width: 0;
 }
 
+/* The first line is as high as the tabs, so it starts 3px above the page inset to keep the title level with the rail's. */
 .head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 16px;
+  margin-block-start: -3px;
+  container-type: inline-size;
+}
+
+/* The page's primary action takes the height of the Plugins and Automations header buttons. */
+.head button[aria-haspopup='menu'] {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--dsw-radius-md);
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .title {
@@ -21,7 +33,7 @@
   gap: 8px;
   margin: 0;
   font-size: 20px;
-  line-height: 28px;
+  line-height: 34px;
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
@@ -134,7 +146,7 @@
   display: flex;
   flex-direction: column;
   margin: 0;
-  padding: 0 14px;
+  padding: 0;
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
   border-radius: var(--dsw-radius-xl);
   background: var(--dsw-alias-settings-card-fill);
@@ -147,7 +159,7 @@
   align-items: center;
   gap: 4px 16px;
   min-width: 0;
-  padding: 10px 0;
+  padding: 10px 14px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
@@ -206,10 +218,11 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--dsw-alias-markdown-code-block);
 }
 
-@media (max-width: 767px) {
+/* A header too narrow for one line keeps the title and the primary action together and gives the tabs the next line. */
+@container (max-width: 620px) {
   .parts {
     order: 3;
     width: 100%;
