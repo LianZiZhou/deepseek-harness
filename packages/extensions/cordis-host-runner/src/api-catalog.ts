@@ -5334,6 +5334,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when source resolution fails or the session surface is invalid.'],
       },
       {
+        signature: 'async readSurfaces( sessionIds: readonly SessionId[], signal?: AbortSignal, ): Promise<SessionSurfaceObservationResult[]>',
+        description: 'Read the current model surfaces of unique sessions from one cancellable corpus observation.\n\nResults preserve first-occurrence input order. Operational failures stay isolated per session, while cancellation rejects the complete operation.',
+        parameters: [{ name: 'sessionIds', description: 'live or persisted session ids to read.' }, { name: 'signal', description: 'optional cancellation shared by all source reads.' }],
+        returns: 'one fulfilled or rejected result per unique requested id.',
+      },
+      {
         signature: 'async traceSession(sessionId: SessionId, signal?: AbortSignal): Promise<SessionLineageTrace>',
         description: 'Trace known ancestry and descendants from one corpus observation.',
         parameters: [{ name: 'sessionId', description: 'logical session id to trace.' }, { name: 'signal', description: 'optional cancellation for persistence listing.' }],
@@ -5374,7 +5380,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async prepare( agent: Agent, content: ContentBlock[], references: SessionReferenceInput[], route: Readonly<Pick<LlmCallConfig, \'provider\' | \'model\'>>, signal?: AbortSignal, ): Promise<PreparedReferencedMessage>',
-        description: 'Snapshot all references for one accepted direct message and return one aggregated durable context. Automatic budgets use the context capacity of `route`. Missing model capacity or adapter uses 64 KiB; other metadata lookup failures and cancellation reject preparation. Truncated previews include omission facts and a full-snapshot spill locator, or an explicit unavailable notice. Cancellation prevents context publication, including when storage completes after cancellation.',
+        description: 'Snapshot all references for one accepted direct message and return one aggregated durable context. A source whose newest turn completed contributes only the agent\'s last message; any other source contributes its bounded conversation. A message citing more than `inlineReferenceLimit` sources lists their titles instead and recommends delegating the saved snapshots to subagents. Automatic budgets use the context capacity of `route`. Missing model capacity or adapter uses 64 KiB; other metadata lookup failures and cancellation reject preparation. Truncated previews include omission facts and a full-snapshot spill locator, or an explicit unavailable notice. Cancellation prevents context publication, including when storage completes after cancellation.',
         parameters: [{ name: 'agent', description: 'target agent; references to it are rejected.' }, { name: 'content', description: 'already host-normalized readable message content.' }, { name: 'references', description: 'structured source sessions in mention order.' }, { name: 'route', description: 'provider and model whose context capacity sizes the previews.' }, { name: 'signal', description: 'optional cancellation boundary for the active turn.' }],
         returns: 'detached content and optional referenced-session context.',
       },
@@ -14270,8 +14276,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionSurface {\n    readonly nodes: readonly SessionSeq[];\n    readonly systemNodes: readonly SystemSurfaceNode[];\n    readonly replaceGeneration: number;\n    readonly contentGeneration: number;\n}',
   },
   {
+    name: 'SessionSurfaceObservationResult',
+    declaration: 'export type SessionSurfaceObservationResult = {\n    sessionId: SessionId;\n    status: \'fulfilled\';\n    value: SessionSurfaceSnapshot;\n} | {\n    sessionId: SessionId;\n    status: \'rejected\';\n    reason: unknown;\n};',
+  },
+  {
     name: 'SessionSurfaceSnapshot',
-    declaration: 'export interface SessionSurfaceSnapshot {\n    session: SessionHeader;\n    inheritedEventCount: SessionLogOffset;\n    capturedThroughSeq: OptionalSessionSeq;\n    events: SurfaceEvent[];\n}',
+    declaration: 'export interface SessionSurfaceSnapshot {\n    session: SessionHeader;\n    inheritedEventCount: SessionLogOffset;\n    capturedThroughSeq: OptionalSessionSeq;\n    latestTurnEnd: TurnEndReason | null;\n    events: SurfaceEvent[];\n}',
   },
   {
     name: 'SessionTelemetryRecord',

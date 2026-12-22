@@ -7,7 +7,7 @@ import { compactCheckpointSource } from '@deepseek-ai/dsh-compaction'
 import LlmRuntime, { createDeveloperMessage, createMessage, createSystemMessage, createToolResultMessage, createUserMessage, LlmError, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import { buildSessionHeader, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface, TurnEndReason } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -349,7 +349,7 @@ describe('session reference spill outcomes', () => {
   it.each([
     ['huge single message', ['head\n' + '界😀'.repeat(10000) + '\ntail'], 360],
     ['whole dropped messages', ['old ' + '界'.repeat(300), 'new fact'], 180],
-    ['tiny preview', ['😀'.repeat(300)], 140],
+    ['tiny preview', ['😀'.repeat(300)], 166],
     ['escaped controls', [String.fromCharCode(0, 10, 13, 9, 34, 92).repeat(300)], 180],
   ] as const)('saves the full captured transcript for %s', async (_name, texts, budget) => {
     const ctx = await harness({ maxReferenceBytes: budget })
@@ -359,7 +359,7 @@ describe('session reference spill outcomes', () => {
       const source = await createLiveSession(ctx, { id: brandString<SessionId>('source') })
       for (const text of texts) appendText(source, text)
       const captured = source.snapshotEvents().at(-1)?.seq
-      const read = vi.spyOn(ctx.sessionQuery, 'readSurface')
+      const read = vi.spyOn(ctx.sessionQuery, 'readSurfaces')
       const store = ctx.spillStore as RecordingSpill
       const result = await ctx.sessionReferenceResolver.prepare(fakeAgent(target), [], [{ sessionId: source.id }], { provider: 'seed', model: 'seed' })
       expect(read).toHaveBeenCalledTimes(1)
@@ -384,7 +384,7 @@ describe('session reference spill outcomes', () => {
         fullSnapshot: { status: 'saved', locator: 'memory:reference', bytes: Buffer.byteLength(saved.content), retrievalHint: 'Read memory:reference by lines.' },
       })])
       expect(notices[0]!.omittedBytes).toBeGreaterThan(0)
-      if (budget === 140) {
+      if (budget === 166) {
         expect(data).toMatchObject([{ conversation: [{ text: '' }] }])
         expect(notices[0]!.omittedBytes).toBe(Buffer.byteLength(texts[0]))
       }
@@ -438,7 +438,7 @@ describe('session reference spill outcomes', () => {
       const source = await createLiveSession(ctx, { id: brandString<SessionId>('source') })
       appendConversation(source)
       const capturedThroughSeq = source.seq - 1
-      const read = vi.spyOn(ctx.sessionQuery, 'readSurface')
+      const read = vi.spyOn(ctx.sessionQuery, 'readSurfaces')
       const save = vi.spyOn(ctx.spillStore, 'saveText').mockImplementation(async (input) => {
         appendText(source, 'later mutation must not appear')
         return { locator: brandString<SpillLocator>('memory:frozen'), bytes: Buffer.byteLength(input.content), retrievalHint: 'Read frozen capture.' }
@@ -563,6 +563,31 @@ describe('model-relative reference budgets', () => {
     else expect(resolve).toHaveBeenCalledWith('seed', 'seed', undefined)
   })
 
+  it.each([
+    [{}, 200_001, 4, 100_000],
+    [{ totalReferenceContextFraction: 0 }, 200_001, 4, 40_000],
+    [{}, undefined, 4, 16_384],
+    [{ maxReferenceBytes: 360 }, 200_001, 4, 360],
+  ] as const)('shares the total budget with config %j and capacity %s across %i sources', async (config, capacity, count, expected) => {
+    const { ctx, agent, resolve } = await setup(config)
+    resolve.mockResolvedValue({
+      provider: 'seed', id: 'seed', name: 'seed', ...capacity === undefined ? {} : { context: { contextWindow: capacity } },
+    })
+    const references: { sessionId: SessionId }[] = []
+    for (let index = 0; index < count; index += 1) {
+      const source = await createLiveSession(ctx, { id: brandString<SessionId>(`shared-${index}`) })
+      appendText(source, 'x'.repeat(250_000))
+      references.push({ sessionId: source.id })
+    }
+    const prompt = contextText(await ctx.sessionReferenceResolver.prepare(agent, [], references, { provider: 'seed', model: 'seed' }))
+    const sizes = (promptData(prompt) as unknown[]).map(data => Buffer.byteLength(stringifyTagSafeJson(data), 'utf8'))
+    expect(sizes).toHaveLength(count)
+    for (const size of sizes) {
+      expect(size).toBeLessThanOrEqual(expected)
+      expect(size).toBeGreaterThan(expected - 4)
+    }
+  })
+
   it('uses the fixed pre-step route independently of the stored header and Agent options', async () => {
     const { ctx, agent, source, resolve } = await setup()
     const message = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: formatSessionReferenceMention({ sessionId: source.id }) }] })
@@ -607,7 +632,7 @@ describe('model-relative reference budgets', () => {
 
   it('does not swallow other LLM errors or cancellation coincident with an absent adapter', async () => {
     const { ctx, resolve, prepare } = await setup()
-    const read = vi.spyOn(ctx.sessionQuery, 'readSurface')
+    const read = vi.spyOn(ctx.sessionQuery, 'readSurfaces')
     const failure = new LlmError('invalid model context', 'INVALID_MODEL_CONTEXT')
     resolve.mockRejectedValueOnce(failure)
     await expect(prepare()).rejects.toBe(failure)
@@ -622,7 +647,7 @@ describe('model-relative reference budgets', () => {
 
   it('propagates lookup errors and cancels an unresolved lookup without reading sources', async () => {
     const { ctx, resolve, prepare } = await setup()
-    const read = vi.spyOn(ctx.sessionQuery, 'readSurface')
+    const read = vi.spyOn(ctx.sessionQuery, 'readSurfaces')
     const failure = new Error('catalog unavailable')
     resolve.mockRejectedValueOnce(failure)
     await expect(prepare()).rejects.toBe(failure)
@@ -661,6 +686,137 @@ describe('model-relative reference budgets', () => {
     const ctx = new Context()
     contexts.push(ctx)
     expect(() => new SessionReferenceResolver(ctx, { referenceContextFraction })).toThrow(expectCode('SESSION_REFERENCE_INVALID_CONFIG'))
+    const totalCtx = new Context()
+    contexts.push(totalCtx)
+    expect(() => new SessionReferenceResolver(totalCtx, { totalReferenceContextFraction: referenceContextFraction }))
+      .toThrow(expectCode('SESSION_REFERENCE_INVALID_CONFIG'))
+  })
+})
+
+function appendAnswer(session: SessionInterface, turn: number, text: string): void {
+  session.append('assistant/message', {
+    stream: [], turn, step: 1,
+    message: createMessage({
+      role: 'assistant', content: [{ type: 'text', text }],
+      source: { kind: 'model', provider: 'mock', model: 'mock' },
+    }),
+  }, { surfaceOp: 'append' })
+}
+
+/** One turn: the user asks, the agent answers, and the turn ends as given or stays open. */
+function appendTurn(session: SessionInterface, turn: number, answer: string, end?: TurnEndReason): void {
+  session.append('turn/start', { turn })
+  appendText(session, `question ${turn}`)
+  session.append('step/start', { turn, step: 1 })
+  appendAnswer(session, turn, answer)
+  if (end === undefined) return
+  session.append('step/end', { turn, step: 1 })
+  session.append('turn/end', { turn, reason: end })
+}
+
+describe('session reference content selection', () => {
+  const route = { provider: 'seed', model: 'seed' }
+
+  it('includes only the last agent message of a completed session and saves the whole conversation', async () => {
+    const ctx = await harness()
+    try {
+      await ctx.plugin(RecordingSpill)
+      const target = await createLiveSession(ctx, { id: brandString<SessionId>('target') })
+      const source = await createLiveSession(ctx, { id: brandString<SessionId>('source') })
+      appendTurn(source, 1, 'first answer', { kind: 'completed' })
+      appendTurn(source, 2, 'final answer', { kind: 'completed' })
+      const result = await ctx.sessionReferenceResolver.prepare(fakeAgent(target), [], [{ sessionId: source.id }], route)
+      const prompt = contextText(result)
+      expect(promptData(prompt)).toMatchObject([{
+        included: 'final-message', conversation: [{ role: 'assistant', text: 'final answer' }],
+      }])
+      expect(prompt).not.toContain('first answer')
+      expect(result.additionalContext?.source).toMatchObject({
+        references: [{
+          originalMessages: 4, retainedMessages: 1, omittedMessages: 3, truncated: true,
+          omittedBytes: Buffer.byteLength('question 1first answerquestion 2'),
+        }],
+      })
+      const saved = (ctx.spillStore as RecordingSpill).saves
+      expect(saved).toHaveLength(1)
+      for (const text of ['question 1', 'first answer', 'question 2', 'final answer']) expect(saved[0]!.content).toContain(text)
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('keeps the head and tail of an oversized final message', async () => {
+    const ctx = await harness({ maxReferenceBytes: 400 })
+    try {
+      const target = await createLiveSession(ctx, { id: brandString<SessionId>('target') })
+      const source = await createLiveSession(ctx, { id: brandString<SessionId>('source') })
+      appendTurn(source, 1, `HEAD${'界'.repeat(1000)}TAIL`, { kind: 'completed' })
+      const prompt = contextText(await ctx.sessionReferenceResolver.prepare(fakeAgent(target), [], [{ sessionId: source.id }], route))
+      const [data] = promptData(prompt) as { included: string; conversation: { text: string }[] }[]
+      expect(data?.included).toBe('final-message')
+      expect(data?.conversation[0]?.text).toMatch(/^HEAD[^]*TAIL\n\[… omitted \d+ UTF-8 bytes …\]$/u)
+      expect(Buffer.byteLength(stringifyTagSafeJson(data))).toBeLessThanOrEqual(400)
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it.each([
+    ['running', undefined, false],
+    ['interrupted', { kind: 'max-tokens' }, false],
+    ['completed without a closing answer', { kind: 'completed' }, true],
+  ] as const)('includes the conversation of a session that is %s', async (_name, end, trailingUser) => {
+    const ctx = await harness()
+    try {
+      const target = await createLiveSession(ctx, { id: brandString<SessionId>('target') })
+      const source = await createLiveSession(ctx, { id: brandString<SessionId>('source') })
+      appendTurn(source, 1, 'progress so far', end)
+      if (trailingUser) appendText(source, 'unanswered')
+      const prompt = contextText(await ctx.sessionReferenceResolver.prepare(fakeAgent(target), [], [{ sessionId: source.id }], route))
+      expect(promptData(prompt)).toMatchObject([{ included: 'conversation' }])
+      expect(prompt).toContain('question 1')
+      expect(prompt).toContain('progress so far')
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('lists only titles past the inline limit, saves every snapshot, and recommends subagents', async () => {
+    const ctx = await harness({ inlineReferenceLimit: 2 })
+    try {
+      await ctx.plugin(RecordingSpill)
+      const target = await createLiveSession(ctx, { id: brandString<SessionId>('target') })
+      const references: { sessionId: SessionId; label: string }[] = []
+      for (const id of ['one', 'two', 'three']) {
+        const source = await createLiveSession(ctx, { id: brandString<SessionId>(id) })
+        appendTurn(source, 1, `answer ${id}`, { kind: 'completed' })
+        references.push({ sessionId: source.id, label: `Title ${id}` })
+      }
+      const inline = contextText(await ctx.sessionReferenceResolver.prepare(fakeAgent(target), [], references.slice(0, 2), route))
+      expect(inline).toContain('answer two')
+      expect(inline).not.toContain('subagent')
+
+      const saves = (ctx.spillStore as RecordingSpill).saves
+      saves.length = 0
+      const result = await ctx.sessionReferenceResolver.prepare(fakeAgent(target), [], references, route)
+      const prompt = contextText(result)
+      expect(promptData(prompt)).toEqual(references.map(reference => expect.objectContaining({
+        ...reference, included: 'title', conversation: [],
+      }) as unknown))
+      expect(prompt).not.toContain('answer')
+      expect(prompt).toContain('start subagents')
+      expect(prompt.match(/"status":"saved"/gu)).toHaveLength(3)
+      expect(saves.map(save => save.content.includes('answer'))).toEqual([true, true, true])
+      expect(result.additionalContext?.source).toMatchObject({
+        references: references.map(() => ({ originalMessages: 2, retainedMessages: 0, omittedMessages: 2, truncated: true })),
+      })
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('accepts any number of references by default', async () => {
+    const ctx = await harness()
+    try {
+      const target = await createLiveSession(ctx, { id: brandString<SessionId>('target') })
+      const references = await Promise.all(Array.from({ length: 40 }, async (_, index) => ({
+        sessionId: (await createLiveSession(ctx, { id: brandString<SessionId>(`source-${index}`) })).id,
+      })))
+      const prompt = contextText(await ctx.sessionReferenceResolver.prepare(fakeAgent(target), [], references, route))
+      expect(promptData(prompt)).toHaveLength(40)
+    } finally { await ctx.fiber.dispose() }
   })
 })
 
@@ -963,7 +1119,7 @@ describe('session reference discovery and preparation', () => {
       content: [{ type: 'text', text: '@[bad](dsh-session:not-canonical)' }],
       source: { kind: 'user' },
     })
-    const readSurface = vi.spyOn(ctx.sessionQuery, 'readSurface')
+    const readSurfaces = vi.spyOn(ctx.sessionQuery, 'readSurfaces')
     const signal = new AbortController().signal
 
     await expect(agentEvents(ctx, agent).waterfall(
@@ -971,7 +1127,7 @@ describe('session reference discovery and preparation', () => {
       { modelSelection: { provider: 'seed', model: 'seed' }, messages: [malformed], turn: 1, step: 1, signal },
       () => Promise.resolve({ kind: 'reject' as const }),
     )).resolves.toEqual({ kind: 'reject' })
-    expect(readSurface).not.toHaveBeenCalled()
+    expect(readSurfaces).not.toHaveBeenCalled()
 
     await expect(agentEvents(ctx, agent).waterfall(
       'agent/pre-step',
@@ -1012,6 +1168,7 @@ describe('session reference discovery and preparation', () => {
       label: 'source',
       cwd: '/source',
       capturedThroughSeq: 14,
+      included: 'conversation',
       conversation: [
         { role: 'user', text: '<compacted-summary>checkpoint</compacted-summary>' },
         { role: 'user', text: 'recent user' },
@@ -1047,7 +1204,7 @@ describe('session reference discovery and preparation', () => {
     const source = await createLiveSession(ctx, { id: brandString<SessionId>('source') })
     appendConversation(source)
     const snapshot = await ctx.sessionQuery.readSurface(source.id)
-    vi.spyOn(ctx.sessionQuery, 'readSurface').mockResolvedValue(snapshot)
+    vi.spyOn(ctx.sessionQuery, 'readSurfaces').mockResolvedValue([{ sessionId: source.id, status: 'fulfilled', value: snapshot }])
 
     const prepared = await ctx.sessionReferenceResolver.prepare(
       fakeAgent(target),
@@ -1169,16 +1326,16 @@ describe('session reference discovery and preparation', () => {
       { sessionId: one.id }, { sessionId: brandString<SessionId>('missing') },
     ], { provider: 'seed', model: 'seed' })).rejects.toThrow(expectCode('SESSION_REFERENCE_READ_FAILED'))
 
-    const readSurface = vi.spyOn(ctx.sessionQuery, 'readSurface')
-    readSurface.mockRejectedValueOnce('non-error read failure')
+    const readSurfaces = vi.spyOn(ctx.sessionQuery, 'readSurfaces')
+    readSurfaces.mockRejectedValueOnce('non-error read failure')
     await expect(ctx.sessionReferenceResolver.prepare(agent, content, [{ sessionId: one.id }], { provider: 'seed', model: 'seed' }))
       .rejects.toThrow(/non-error read failure/)
-    readSurface.mockRejectedValueOnce('non-error signalled read failure')
+    readSurfaces.mockRejectedValueOnce('non-error signalled read failure')
     await expect(ctx.sessionReferenceResolver.prepare(agent, content, [{ sessionId: one.id }], { provider: 'seed', model: 'seed' }, new AbortController().signal))
       .rejects.toThrow(/non-error signalled read failure/)
 
     const duringRead = new AbortController()
-    readSurface.mockImplementationOnce(async () => {
+    readSurfaces.mockImplementationOnce(async () => {
       duringRead.abort('cancelled during read')
       throw new Error('read interrupted')
     })
@@ -1187,9 +1344,9 @@ describe('session reference discovery and preparation', () => {
 
     const snapshot = await ctx.sessionQuery.readSurface(one.id)
     let releaseRead: (() => void) | undefined
-    readSurface.mockImplementationOnce(async () => {
+    readSurfaces.mockImplementationOnce(async () => {
       await new Promise<void>((resolve) => { releaseRead = resolve })
-      return snapshot
+      return [{ sessionId: one.id, status: 'fulfilled' as const, value: snapshot }]
     })
     const hangingRead = new AbortController()
     const pending = ctx.sessionReferenceResolver.prepare(agent, content, [{ sessionId: one.id }], { provider: 'seed', model: 'seed' }, hangingRead.signal)
@@ -1199,7 +1356,7 @@ describe('session reference discovery and preparation', () => {
     await cancelledRead
     releaseRead?.()
     await Promise.resolve()
-    readSurface.mockRestore()
+    readSurfaces.mockRestore()
 
     const abort = new AbortController()
     abort.abort('host cancelled')
@@ -1371,12 +1528,12 @@ describe('session reference discovery and preparation', () => {
     expect(() => new SessionReferenceResolver(ctx, { maxReferences: 0 }))
       .toThrow(expectCode('SESSION_REFERENCE_INVALID_CONFIG'))
 
-    const oversizedCtx = new Context()
-    await oversizedCtx.plugin(SessionStore)
-    await oversizedCtx.plugin(PersistedSessionDataService)
-    await oversizedCtx.plugin(SessionProjectionRegistry)
-    await oversizedCtx.plugin(TestSessionQueryEngine)
-    expect(() => new SessionReferenceResolver(oversizedCtx, { maxReferences: 4 }))
+    const inlineCtx = new Context()
+    await inlineCtx.plugin(SessionStore)
+    await inlineCtx.plugin(PersistedSessionDataService)
+    await inlineCtx.plugin(SessionProjectionRegistry)
+    await inlineCtx.plugin(TestSessionQueryEngine)
+    expect(() => new SessionReferenceResolver(inlineCtx, { inlineReferenceLimit: 0 }))
       .toThrow(expectCode('SESSION_REFERENCE_INVALID_CONFIG'))
 
     const defaultCtx = new Context()

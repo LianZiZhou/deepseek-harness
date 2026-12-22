@@ -5375,14 +5375,21 @@ export type JournalMode = 'wal' | 'delete' | 'truncate' | 'persist'
 ```ts config-catalog
 /** Session-reference service configuration. */
 export interface Config {
-  /** Maximum distinct source sessions referenced by one message, from one to three. */
+  /** Optional maximum of distinct source sessions one message may reference; absent accepts any number. */
   maxReferences?: number
+  /** Most distinct source sessions whose content one message includes; a message citing more lists only their titles. */
+  inlineReferenceLimit?: number
   /** Default host candidate-list limit. */
   candidateLimit?: number
   /** Explicit maximum rendered UTF-8 bytes per source; absent uses the model-relative budget with a 64 KiB floor. */
   maxReferenceBytes?: number
   /** Fraction of the model context window per source, estimated at four bytes per token; between zero and one. */
   referenceContextFraction?: number
+  /**
+   * Fraction of the model context window that all automatic source budgets of one message share equally; between
+   * zero and one. One source always keeps its full per-source budget. Unused with an explicit `maxReferenceBytes`.
+   */
+  totalReferenceContextFraction?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-reference -->

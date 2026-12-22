@@ -202,6 +202,9 @@ async listCandidates( agent: Agent, query: string = '', limit: number = this.con
 
 /**
  * Snapshot all references for one accepted direct message and return one aggregated durable context.
+ * A source whose newest turn completed contributes only the agent's last message; any other source contributes its
+ * bounded conversation. A message citing more than `inlineReferenceLimit` sources lists their titles instead and
+ * recommends delegating the saved snapshots to subagents.
  * Automatic budgets use the context capacity of `route`.
  * Missing model capacity or adapter uses 64 KiB; other metadata lookup failures and cancellation reject preparation.
  * Truncated previews include omission facts and a full-snapshot spill locator, or an explicit unavailable notice.
