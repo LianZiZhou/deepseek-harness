@@ -163,6 +163,12 @@ export function registerSessionsPanel(ctx: Context, deps: SessionsPanelDeps): vo
             if (scope.kind === 'ungrouped') recentTrash.set(item.sessionId, item.trashedAt)
           }
           for (const item of result.failures) failures.set(item.sessionId, item.message)
+          if (result.failures.some(item => item.reason === 'not-found')) {
+            // The Host no longer stores a listed Session, so the held list is stale.
+            void sessions.refresh().catch((reason: unknown) => {
+              console.warn('workspace session list refresh after trash failed:', reason)
+            })
+          }
         }
       } catch (reason) {
         const active = activeRefusal(reason)

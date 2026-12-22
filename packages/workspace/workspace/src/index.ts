@@ -271,6 +271,15 @@ declare module '@deepseek-ai/cordis' {
      * @mode parallel
      */
     'workspace/session-release'(request: SessionActivityRequest): Promise<void> | void
+    /**
+     * A Session's stored log moved to the trash, whether or not the Session
+     * was live. Dispatched for each requested Session and each owned Session
+     * that moved, before the registry drops its Workspace membership and pin.
+     * A listener failure is logged without undoing the move.
+     * @param sessionId - the Session now in the trash.
+     * @mode emit
+     */
+    'workspace/session-trashed'(sessionId: SessionId): void
   }
 }
 
@@ -1005,6 +1014,8 @@ export class WorkspaceRegistry extends Service {
       }
       trashed.push(this.trashedView(entry, descendants))
     }
+    // Before the membership write, so list consumers never see a trashed Session as ungrouped.
+    for (const sessionId of moved) this.announceTrashed(sessionId)
     if (moved.size > 0) await this.dropTrashedMembership(moved)
     return { trashed, failures }
   }
@@ -1019,6 +1030,15 @@ export class WorkspaceRegistry extends Service {
       for (const failure of failures) {
         this.ctx.logger.warn(`workspace: releasing session '${sessionId}' for the trash failed: ${String(failure)}`)
       }
+    }
+  }
+
+  /** Dispatch `workspace/session-trashed` for one moved Session; a listener failure is logged without undoing the move. */
+  private announceTrashed(sessionId: SessionId): void {
+    try {
+      this.ctx.emit('workspace/session-trashed', sessionId)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`workspace: announcing trashed session '${sessionId}' failed: ${String(error)}`)
     }
   }
 

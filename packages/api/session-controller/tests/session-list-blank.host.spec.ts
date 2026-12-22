@@ -210,3 +210,13 @@ describe('resumed Session summaries', () => {
     expect(listed?.blank).toBe(false)
   })
 })
+
+describe('trashed Session removal', () => {
+  it('publishes the removal of a stored Session that was never live', async () => {
+    const { ctx } = await harness()
+    const removed: SessionId[] = []
+    ctx.on('api-session/removed', (sessionId) => { removed.push(sessionId) })
+    ctx.emit('workspace/session-trashed', 'session-stored' as SessionId)
+    expect(removed).toEqual(['session-stored'])
+  })
+})

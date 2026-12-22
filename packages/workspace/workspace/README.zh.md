@@ -115,7 +115,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 
 `archiveSessions` 和 `trashSessions` 接受上次拒绝时返回的活动清单 `confirmedActivity`。注册表在操作队列内复核会话、活动类型及可用的任务标识。若发现新活动，会在停止任何会话前拒绝整批并返回最新清单。回合没有单项标识。显式确认清单优先于 `stopActivity`。
 
-`trashSessions(sessionIds, { stopActivity })` 把每个会话，以及其 header 记为子会话的子代理与旁路会话，移入持久化回收站。它对每个成员询问活动 waterfall，任一成员仍活跃时以 `WorkspaceSessionsActiveError` 拒绝整个请求；设置 `stopActivity` 时则改为派发 `workspace/session-stop`。每次移动之前，它派发 `workspace/session-release`（parallel），让在用 Agent 的所有者取消并关闭它，释放写所有权。它返回已移入的 id 与 `failures` 列表（`not-found`、`held` 或 `failed`），把已移入的 id 从 Workspace 记账与置顶集合中移除，但保留在归档集合中。`listTrashedSessions()` 返回每个回收站根会话及其后代与清除期限，`restoreSession(id)` 恢复根会话及其后代并按目录重新归入项目，`purgeSession(id)` 先清除后代再清除根会话，并移除它们的归档条目。`delete(workspaceId, { deleteSessions: true })` 先把 Workspace 的会话移入回收站，任一会话未能移入时以 `WorkspaceSessionsTrashError` 拒绝，且不删除登记。
+`trashSessions(sessionIds, { stopActivity })` 把每个会话，以及其 header 记为子会话的子代理与旁路会话，移入持久化回收站。它对每个成员询问活动 waterfall，任一成员仍活跃时以 `WorkspaceSessionsActiveError` 拒绝整个请求；设置 `stopActivity` 时则改为派发 `workspace/session-stop`。每次移动之前，它派发 `workspace/session-release`（parallel），让在用 Agent 的所有者取消并关闭它，释放写所有权。移动完成后，它为每个已移入的会话（无论是否 live）派发 `workspace/session-trashed`（emit），然后才移除其 Workspace 记账。它返回已移入的 id 与 `failures` 列表（`not-found`、`held` 或 `failed`），把已移入的 id 从 Workspace 记账与置顶集合中移除，但保留在归档集合中。`listTrashedSessions()` 返回每个回收站根会话及其后代与清除期限，`restoreSession(id)` 恢复根会话及其后代并按目录重新归入项目，`purgeSession(id)` 先清除后代再清除根会话，并移除它们的归档条目。`delete(workspaceId, { deleteSessions: true })` 先把 Workspace 的会话移入回收站，任一会话未能移入时以 `WorkspaceSessionsTrashError` 拒绝，且不删除登记。
 
 ### 源码地图
 

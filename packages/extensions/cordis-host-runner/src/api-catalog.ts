@@ -7559,8 +7559,8 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'api-session/removed',
     mode: 'emit',
     signature: '\'api-session/removed\'(sessionId: SessionId): void',
-    summary: 'A Session left the live Host registry.',
-    description: 'A Session left the live Host registry.',
+    summary: 'A Session left the live Host registry or moved to the trash.',
+    description: 'A Session left the live Host registry or moved to the trash. A Session that did both is reported twice.',
     parameters: [{ name: 'sessionId', description: 'removed Session identity.' }],
   },
   {
@@ -8466,6 +8466,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Stop a session\'s running work because the caller archived it with `stopActivity`; the archive set is durable when this dispatches.',
     description: 'Stop a session\'s running work because the caller archived it with `stopActivity`; the archive set is durable when this dispatches. Each provider stops its own families — cancelling a turn, its subagent descendants, owned jobs, or active schedules — through the same cancel paths the user\'s own stop actions use, so the session log ends every open turn regularly and a later unarchive can continue the conversation. Listeners issue their stop requests without waiting for running work to settle; a listener may await its own durability barrier. A rejection is logged by the registry and does not undo the archive.',
     parameters: [{ name: 'request', description: 'the session being archived.' }],
+  },
+  {
+    name: 'workspace/session-trashed',
+    mode: 'emit',
+    signature: '\'workspace/session-trashed\'(sessionId: SessionId): void',
+    summary: 'A Session\'s stored log moved to the trash, whether or not the Session was live.',
+    description: 'A Session\'s stored log moved to the trash, whether or not the Session was live. Dispatched for each requested Session and each owned Session that moved, before the registry drops its Workspace membership and pin. A listener failure is logged without undoing the move.',
+    parameters: [{ name: 'sessionId', description: 'the Session now in the trash.' }],
   },
   {
     name: 'workspace/session-unarchiving',
