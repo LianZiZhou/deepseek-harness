@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, type ReactNode } from 'react'
 import {
-  ActionMenu, Button, IconPlusOutlineRegular, IconSlidersTwoOutlineRegular, PageBlank, PageHeading, PageRow, PageRows,
+  ActionMenu, IconContextInjectionOutlineRegular, PageBlank, PageCreateButton, PageHeading, PageRow, PageRows,
   PageRowsSkeleton, Switch, Tag, useRowOrder, type MenuEntry, type RowOrder,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PromptPresetRow, PromptTemplateSelector } from '@deepseek-ai/dsh-prompt-presets/types'
@@ -26,7 +26,7 @@ export function PresetList(props: PagePartProps): ReactNode {
   const order = useRowOrder(ids, writable && !state.busy, place)
   const loading = state.status !== 'ready' && rows.length === 0
   const add = writable && !loading
-    ? <Button variant="primary" size="sm" icon={<IconPlusOutlineRegular size={14} />} onClick={beginCreate}>{t('new')}</Button>
+    ? <PageCreateButton label={t('new')} onClick={beginCreate} />
     : undefined
   return (
     <>
@@ -34,7 +34,7 @@ export function PresetList(props: PagePartProps): ReactNode {
       {loading || writable ? null : <p className={css.notice}>{t('readOnly')}</p>}
       {state.error === null ? null : <p className={css.error} role="alert">{t('error', { message: state.error })}</p>}
       {loading ? <PageRowsSkeleton label={t('loading')} /> : null}
-      {!loading && rows.length === 0 ? <PageBlank icon={<IconSlidersTwoOutlineRegular size={24} />} title={t('rosterEmpty')} /> : null}
+      {!loading && rows.length === 0 ? <PageBlank icon={<IconContextInjectionOutlineRegular size={24} />} title={t('rosterEmpty')} /> : null}
       {rows.length === 0
         ? null
         : (

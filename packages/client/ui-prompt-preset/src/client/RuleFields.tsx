@@ -61,6 +61,7 @@ function RuleText({ rule, onChange, rows, blocker, disabled, t }: Pick<
         checked={rule.interpolate === true}
         onChange={setInterpolate}
         label={t('rule.field.interpolate')}
+        className={css.interpolate}
         disabled={disabled}
       />
     </>

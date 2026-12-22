@@ -93,7 +93,7 @@ function SaveBar({ labels, state, copy, blocked, onSave, onDiscard }: Pick<Setti
   return (
     <div className={css.bar}>
       <p className={state.failed ? css.failed : css.unsaved} role="status">{state.failed ? labels.saveFailed : copy.unsaved}</p>
-      <Button size="sm" disabled={state.saving} onClick={onDiscard}>{copy.discard}</Button>
+      <Button size="sm" variant="outline" disabled={state.saving} onClick={onDiscard}>{copy.discard}</Button>
       <Button size="sm" variant="primary" disabled={blocked} onClick={onSave}>{state.saving ? labels.saving : labels.save}</Button>
     </div>
   )
