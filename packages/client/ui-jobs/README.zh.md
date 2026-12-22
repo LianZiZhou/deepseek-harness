@@ -37,7 +37,7 @@ kind: "package-reference"
 
 运行中的 job 行还带一个两击式停止控件，在支持悬停的指针设备上默认隐藏、悬停该行时显示，提示只写「停止」而不带命令：首击武装为纯文字「停止」按钮（桌面端移出该行或失焦时自动复位，触屏 4 秒后自动复位），确认击调用 `ctx.jobs.kill`，行状态经名册流收敛（先保持 `running`，再以 `canceled` 进入已结束列表，其 detail 携带 `cancelled by the user`）。kill 被拒绝时显示「无法停止」四秒。该 kill 不在模型的播报台账里认领任何东西，任务的 owner agent 因此照常收到标准完成通知——模型被明确告知用户停止了它的任务，而不是留给它去猜（[参考](../../jobs/tool-jobs/README.zh.md)）。
 
-Shell 命令在前台运行时，它在 Chat 中的 Bash 卡片显示**转到后台**按钮和快捷键键帽，注册在 [`ui-tool`](../ui-tool/README.zh.md) 的 `tool.call.running-actions` slot 里。按钮和**转到后台**快捷键（macOS 桌面端 Control+B，Windows 与 Linux 桌面端 Control+Shift+B，macOS 与 Windows 浏览器中 Primary+Alt+Shift+B）对当前会话调用 `ctx.jobs.background`：会话中每个仍有工具调用在等待的命令都作为后台 job 继续运行，工具调用带着已有输出和 job id 返回，Agent 继续它的 Turn。该 job 随后像其他 job 一样出现在本区域。没有 `job/background` 权限时按钮隐藏，请求被拒绝时按钮旁显示“无法转到后台”。当前会话未运行时快捷键把按键交给其他命令。
+Shell 命令在前台运行时，它在 Chat 中的 `bash` 或 `pwsh` 卡片显示**转到后台**按钮和快捷键键帽，注册在 [`ui-tool`](../ui-tool/README.zh.md) 的 `tool.call.running-actions` slot 里。按钮和**转到后台**快捷键（macOS 桌面端 Control+B，Windows 与 Linux 桌面端 Control+Shift+B，macOS 与 Windows 浏览器中 Primary+Alt+Shift+B）对当前会话调用 `ctx.jobs.background`：会话中每个仍有工具调用在等待的命令都作为后台 job 继续运行，工具调用带着已有输出和 job id 返回，Agent 继续它的 Turn。该 job 随后像其他 job 一样出现在本区域。没有 `job/background` 权限时按钮隐藏，请求被拒绝时按钮旁显示“无法转到后台”。当前会话未运行时快捷键把按键交给其他命令。
 
 ### 展开的面板
 

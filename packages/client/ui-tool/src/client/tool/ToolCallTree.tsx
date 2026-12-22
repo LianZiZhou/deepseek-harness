@@ -182,6 +182,9 @@ const ToolCallBranch = memo(function ToolCallBranch({
       programCallsOpen={programCallsOpen}
     />
   ) : null
+  const runningActions = call.phase === 'start' && classifyTool(toolName) === 'bash'
+    ? renderSlot('tool.call.running-actions', { callId, toolName })
+    : null
   return (
     <div
       className={css.callRow}
@@ -204,6 +207,7 @@ const ToolCallBranch = memo(function ToolCallBranch({
       ) : (
         <>
           {view}
+          {runningActions}
           {subCallRows !== null && <div className={css.nested}>{subCallRows}</div>}
         </>
       )}
