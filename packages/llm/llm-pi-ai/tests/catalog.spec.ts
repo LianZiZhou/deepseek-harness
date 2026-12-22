@@ -12,7 +12,7 @@ import { getAllBuiltinModels, getBuiltinModels, getBuiltinProviders } from '@ear
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript'
 import type { Api, Model, OpenAICompletionsCompat, Provider } from '@earendil-works/pi-ai'
-import { catalogModels, catalogProvider, catalogReasoningFor, normalizedModelId } from '../src/catalog.ts'
+import { catalogModels, catalogProvider, catalogReasoningFor, normalizedModelId, offeredCompatFields } from '../src/catalog.ts'
 import { resolveProfiles } from '../src/config.ts'
 import { createModels, createProvider, getSupportedThinkingLevels } from '../src/models.ts'
 import { buildProvider, supportedProtocols } from '../src/provider.ts'
@@ -142,6 +142,8 @@ describe('hand-declared providers', () => {
       // Nothing in the installed catalog answers for this route, which is what
       // configuration surfaces mark as a route this deployment declared.
       declared: true,
+      promptCache: [{ family: 'other', models: 1, extended: { duration: '24h' }, custom: true, optional: false }],
+      compatSwitches: offeredCompatFields('openai-completions'),
     })
     // Membership of the catalog, not of the settings document: a shipped
     // provider carries a stored profile the moment anyone corrects it.
@@ -1387,6 +1389,9 @@ describe('configurable-provider directory', () => {
       declared: false,
       defaultBaseURL: 'https://chatgpt.com/backend-api',
       nativeAuth: { env: [], oauth: true },
+      catalogName: 'OpenAI Codex',
+      promptCache: [{ family: 'other', models: catalogModels('openai-codex').size, custom: false, optional: false }],
+      compatSwitches: offeredCompatFields('openai-codex-responses'),
     })
   })
 })

@@ -94,6 +94,7 @@ Each profile may set a `retryPolicy`; omission uses normal mode with five retrie
 | `maxRequestImageBytes` | `20 MiB` | Aggregate base64 image-payload bound; a request whose retained images exceed it fails with `IMAGE_OFFLOAD_REQUIRED` |
 | `maxRequestImages` | `50` | Retained request-image count bound; a request whose retained images exceed it fails with `IMAGE_OFFLOAD_REQUIRED`. The default follows Azure OpenAI's 50-image limit; raise it on routes whose provider accepts more images |
 | `imageOffloadCountQuantum` | `10`, capped at `maxRequestImages` | Oldest images offloaded per count overflow |
+| `cacheRetention` | `short` | [Prompt-cache lifetime](#choose-the-prompt-cache-lifetime): `none`, `short`, `long`, or a duration such as `45m` |
 | `retryPolicy` | normal, 5 retries | Provider-owned retry policy executed by `dsh-llm-retry` |
 
 The adapter reads `inputLimits.images.resize` from the selected provider and model. Without a `requestImageMaxDimension` override, it uses the catalog width and height independently and defaults each missing limit to 2000 pixels. `requestImagePixelBudget` still limits total pixels.
@@ -155,6 +156,23 @@ The contribution lives as long as the contributing fiber; the route's flow is re
 ### Resolve the model catalog
 
 A profile's `models` list replaces the route's installed catalog rather than extending it; each entry defaults its unset fields from the installed model of the same id, so narrowing a route to two models, correcting one capacity, or adding a model newer than the installed catalog are one-line edits. `modelOverrides` reshapes individual installed-catalog models without that cost — correct one model, keep the other thirty-seven — and is refused when set beside a `models` list, on a hand-declared route, or naming a model the catalog does not describe, because a silently unchanged model would be a typo someone hunts for later.
+
+<a id="choose-the-prompt-cache-lifetime"></a>
+### Choose the prompt-cache lifetime
+
+`cacheRetention` sets how long a route's provider keeps a cached prompt prefix. `short`, the default, is the provider's own default; `long` is the longest lifetime each model documents; `none` turns the cache off where a request can. A duration, a positive whole number with `s`, `m`, `h`, or `d`, is sent exactly as written. An endpoint that does not document the duration rejects the request, so a duration suits a gateway with lifetimes of its own.
+
+| Models | `none` | `short` | `long` | Duration |
+|---|---|---|---|---|
+| Claude, on Anthropic Messages, Bedrock, and Chat Completions routes that mark cached blocks | off | 5 minutes | 1 hour | sent |
+| GPT-5.6 and later, on Responses | off | 30 minutes | 12 hours | sent |
+| Earlier OpenAI models | 24 hours | 24 hours | 24 hours | ignored |
+| Gemini, Azure, Codex, Mistral, and other models whose provider caches on its own | provider's choice | provider's choice | provider's choice | ignored |
+| Unknown models of a hand-declared OpenAI-protocol gateway | gateway's choice | gateway's choice | 24 hours | sent |
+
+Longer lifetimes cost more to write. Anthropic charges 1.25 times the input price for a 5-minute write and 2 times for a 1-hour write; OpenAI charges 1.25 times for 30 minutes and 2.5 times for 12 hours. A gateway that does not accept a lifetime at all sets `compat.supportsLongCacheRetention: false`.
+
+The configurable-provider directory reports the same table for each route as `promptCache`, so a settings surface can name the lifetimes it offers.
 
 ### Run with reasoning and wire compatibility
 
@@ -294,7 +312,7 @@ Provider tokenization governs exact input. For compaction and tool-result retent
 
 #### KV Cache effect
 
-Later system messages supplied to the adapter stay out of the initial prompt, preserving the preceding request prefix. This does not change the agent loop’s prompt admission, which consolidates updates on routes without native system-update support. Conversion preserves logical request order, while image handles and offload placeholders add model-visible text. A changed execution-world path rewrites a historical handle and can prevent reuse from that image even when attachment identity and request bytes stay stable. Changing adapter instance, provider, model, or another upstream token has the same suffix effect. Omitting stale Anthropic thinking follows a prefix change that already ended reuse at the changed message. The first request that omits thinking recorded without a digest ends reuse at the first such message once. An offload decision turns an earlier image into placeholder text, so reuse ends at that message; the omission never reverts, so the prefix stays stable until the next decision. Changing configured byte budgets can resize historical request images and end prefix reuse; merely adding an image does not change the per-image allocation. A count overflow offloads `imageOffloadCountQuantum` images at once, so a saturated route ends reuse at the oldest retained image once per that many new images.
+`cacheRetention` decides how long a cached prefix stays reusable, not which prefix is reusable: it changes request fields outside the prompt. Later system messages supplied to the adapter stay out of the initial prompt, preserving the preceding request prefix. This does not change the agent loop’s prompt admission, which consolidates updates on routes without native system-update support. Conversion preserves logical request order, while image handles and offload placeholders add model-visible text. A changed execution-world path rewrites a historical handle and can prevent reuse from that image even when attachment identity and request bytes stay stable. Changing adapter instance, provider, model, or another upstream token has the same suffix effect. Omitting stale Anthropic thinking follows a prefix change that already ended reuse at the changed message. The first request that omits thinking recorded without a digest ends reuse at the first such message once. An offload decision turns an earlier image into placeholder text, so reuse ends at that message; the omission never reverts, so the prefix stays stable until the next decision. Changing configured byte budgets can resize historical request images and end prefix reuse; merely adding an image does not change the per-image allocation. A count overflow offloads `imageOffloadCountQuantum` images at once, so a saturated route ends reuse at the oldest retained image once per that many new images.
 
 ### Provider response
 

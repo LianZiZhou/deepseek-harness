@@ -51,6 +51,8 @@ import { conversationUpdates, createModels, getSupportedThinkingLevels } from '.
 import { toStreamChunks } from './stream.ts'
 import { bindThinkingToPrefix } from './prefix-binding.ts'
 import type { PrefixDigests } from './prefix-binding.ts'
+import { promptCacheRequest, writeCacheLifetime } from './prompt-cache.ts'
+import type { PromptCacheRequest } from './prompt-cache.ts'
 import type { PiAiPayloadContext, PiAiRequestHeaderContext } from './types.ts'
 
 /**
@@ -148,13 +150,14 @@ function profileOptions(
   profile: ResolvedPiAiProviderProfile,
   reasoning: ModelThinkingLevel | undefined,
   apiKey: string | undefined,
+  promptCache: PromptCacheRequest,
 ): SimpleStreamOptions {
   const enabledReasoning: ThinkingLevel | undefined = reasoning === 'off' ? undefined : reasoning
   return {
     ...apiKey === undefined ? {} : { apiKey },
     ...enabledReasoning === undefined ? {} : { reasoning: enabledReasoning },
     ...profile.thinkingBudgets === undefined ? {} : { thinkingBudgets: profile.thinkingBudgets },
-    ...profile.cacheRetention === undefined ? {} : { cacheRetention: profile.cacheRetention },
+    ...promptCache.cacheRetention === undefined ? {} : { cacheRetention: promptCache.cacheRetention },
     ...profile.transport === undefined ? {} : { transport: profile.transport },
     ...profile.timeoutMs === undefined ? {} : { timeoutMs: profile.timeoutMs },
     ...profile.websocketConnectTimeoutMs === undefined ? {} : { websocketConnectTimeoutMs: profile.websocketConnectTimeoutMs },
@@ -277,20 +280,24 @@ function requestPayloadDiagnostic(error: unknown): string {
 }
 
 /**
- * Bind payload contributors to pi-ai's `onPayload`. pi-ai reports a throwing
+ * Bind the configured cache lifetime and the payload contributors, in that
+ * order, to pi-ai's `onPayload`. pi-ai reports a throwing
  * hook as an in-stream error message, so the coded failure is kept in
  * `failure.error` for the adapter to throw in place of that error.
  */
 function payloadHook(
   options: GenerateOptions<string>,
   model: Model<Api>,
+  cacheLifetime: string | undefined,
   prepare: PiAiAdapterOptions['preparePayload'],
   failure: { error?: LlmError },
 ): Pick<SimpleStreamOptions, 'onPayload'> {
-  if (prepare === undefined) return {}
+  if (prepare === undefined && cacheLifetime === undefined) return {}
   const request: PiAiPayloadContext = Object.freeze({ ...requestContext(options, model.baseUrl), api: model.api })
   return {
     onPayload: async (payload) => {
+      if (cacheLifetime !== undefined) writeCacheLifetime(payload, cacheLifetime)
+      if (prepare === undefined) return payload
       try {
         return await prepare(request, payload)
       } catch (error) {
@@ -553,15 +560,16 @@ export class PiAiAdapter extends LlmAdapter {
       // resends ends on the response to the request it sent last.
       let lastResponse: ProviderResponse | undefined
       const payloadFailure: { error?: LlmError } = {}
+      const promptCache = promptCacheRequest(profile.cacheRetention, model)
       const events = snapshot.models.streamSimple(model, context, {
-        ...profileOptions(profile, reasoning, apiKey),
+        ...profileOptions(profile, reasoning, apiKey, promptCache),
         onResponse: (response) => { lastResponse = response },
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
         ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
         signal: watchdog.signal,
         headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
-        ...payloadHook(options, model, this.config.preparePayload, payloadFailure),
+        ...payloadHook(options, model, promptCache.lifetime, this.config.preparePayload, payloadFailure),
       })
       const chunks = toStreamChunks(events, model.contextWindow, options.signal, model.id, digest, () => lastResponse)
       const iterator = chunks[Symbol.asyncIterator]()

@@ -11795,7 +11795,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmConfigurableProvider',
-    declaration: 'export interface LlmConfigurableProvider {\n    provider: string;\n    displayName: string;\n    settingsNs: string;\n    settingsPath: readonly string[];\n    declared?: boolean;\n    defaultBaseURL?: string;\n    baseURLEnv?: readonly string[];\n    nativeAuth?: LlmNativeAuth;\n    error?: string;\n}',
+    declaration: 'export interface LlmConfigurableProvider {\n    provider: string;\n    displayName: string;\n    settingsNs: string;\n    settingsPath: readonly string[];\n    declared?: boolean;\n    defaultBaseURL?: string;\n    baseURLEnv?: readonly string[];\n    nativeAuth?: LlmNativeAuth;\n    catalogName?: string;\n    promptCache?: readonly LlmPromptCacheGroup[];\n    compatSwitches?: readonly string[];\n    error?: string;\n}',
   },
   {
     name: 'LlmDiscoveredModel',
@@ -11840,6 +11840,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LlmNativeAuth',
     declaration: 'export interface LlmNativeAuth {\n    env: readonly string[];\n    oauth: boolean;\n}',
+  },
+  {
+    name: 'LlmPromptCacheGroup',
+    declaration: 'export interface LlmPromptCacheGroup {\n    family: \'claude\' | \'gpt\' | \'gpt-fixed\' | \'other\';\n    models: number;\n    standard?: LlmPromptCacheLifetime;\n    extended?: LlmPromptCacheLifetime;\n    custom: boolean;\n    optional: boolean;\n}',
+  },
+  {
+    name: 'LlmPromptCacheLifetime',
+    declaration: 'export interface LlmPromptCacheLifetime {\n    duration: string;\n    writeCost?: number;\n}',
   },
   {
     name: 'LlmProviderInfo',
@@ -12635,7 +12643,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PiAiProviderProfile',
-    declaration: 'export interface PiAiProviderProfile {\n    apiKeyEnv?: string;\n    displayName?: string;\n    api?: string;\n    baseURL?: string;\n    models?: PiAiModelProfile[];\n    modelOverrides?: Record<string, PiAiModelOverride>;\n    compat?: PiAiCompatProfile;\n    defaultContextWindow?: number;\n    defaultMaxTokens?: number;\n    defaultInput?: PiAiModality[];\n    headers?: Record<string, string>;\n    reasoning?: ModelThinkingLevel;\n    thinkingBudgets?: ThinkingBudgets;\n    cacheRetention?: CacheRetention;\n    transport?: Transport;\n    timeoutMs?: number;\n    websocketConnectTimeoutMs?: number;\n    streamIdleTimeoutMs?: number;\n    maxRequestImageBytes?: number;\n    maxRequestImages?: number;\n    imageOffloadCountQuantum?: number;\n    requestImageBudgetCount?: number;\n    requestImagePixelBudget?: number;\n    requestImageMaxDimension?: number;\n    requestImageMaxBytes?: number;\n    retryPolicy?: RetryPolicyConfig;\n}',
+    declaration: 'export interface PiAiProviderProfile {\n    apiKeyEnv?: string;\n    displayName?: string;\n    api?: string;\n    baseURL?: string;\n    models?: PiAiModelProfile[];\n    modelOverrides?: Record<string, PiAiModelOverride>;\n    compat?: PiAiCompatProfile;\n    defaultContextWindow?: number;\n    defaultMaxTokens?: number;\n    defaultInput?: PiAiModality[];\n    headers?: Record<string, string>;\n    reasoning?: ModelThinkingLevel;\n    thinkingBudgets?: ThinkingBudgets;\n    cacheRetention?: CacheRetention | PromptCacheDuration;\n    transport?: Transport;\n    timeoutMs?: number;\n    websocketConnectTimeoutMs?: number;\n    streamIdleTimeoutMs?: number;\n    maxRequestImageBytes?: number;\n    maxRequestImages?: number;\n    imageOffloadCountQuantum?: number;\n    requestImageBudgetCount?: number;\n    requestImagePixelBudget?: number;\n    requestImageMaxDimension?: number;\n    requestImageMaxBytes?: number;\n    retryPolicy?: RetryPolicyConfig;\n}',
   },
   {
     name: 'PiAiProviderRegistration',
@@ -12924,6 +12932,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PromptAssembly',
     declaration: 'export interface PromptAssembly extends PromptDraft {\n    systemUpdates: (retry: boolean) => readonly SystemUpdate[];\n}',
+  },
+  {
+    name: 'PromptCacheDuration',
+    declaration: 'export type PromptCacheDuration = `${number}${\'s\' | \'m\' | \'h\' | \'d\'}`;',
   },
   {
     name: 'PromptContext',

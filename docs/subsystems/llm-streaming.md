@@ -518,6 +518,15 @@ interface LlmConfigurableProvider {
   baseURLEnv?: readonly string[]
   /** Authentication the adapter performs when the profile names no credential reference; absent when it reports none. */
   nativeAuth?: LlmNativeAuth
+  /** Name the adapter's shipped catalog gives this route's vendor, for surfaces that show more than the route key. */
+  catalogName?: string
+  /**
+   * How the route's models use a prompt cache, one entry per group of models that behave the same; absent when the
+   * adapter does not describe it.
+   */
+  promptCache?: readonly LlmPromptCacheGroup[]
+  /** Profile `compat` switches that at least one of the route's models reads; absent when the adapter has none. */
+  compatSwitches?: readonly string[]
   /** Configuration diagnostic for repair; unaffected models may remain serviceable. */
   error?: string
 }
@@ -532,6 +541,39 @@ interface LlmNativeAuth {
   env: readonly string[]
   /** Whether a stored OAuth sign-in can authenticate the route. */
   oauth: boolean
+}
+```
+
+`promptCache` describes how the route's models cache a prompt, so a settings editor offers only lifetimes the endpoint accepts and can show what a longer one costs.
+
+```ts type-equiv
+/** Models of one provider route that treat a prompt-cache preference the same way. */
+interface LlmPromptCacheGroup {
+  /**
+   * What the models have in common: `claude` and `gpt` accept several lifetimes, `gpt-fixed` are OpenAI models with
+   * one lifetime, and `other` is every remaining model.
+   */
+  family: 'claude' | 'gpt' | 'gpt-fixed' | 'other'
+  /** Number of models in the group. */
+  models: number
+  /** Lifetime of a request that states no preference; absent when the endpoint does not publish one. */
+  standard?: LlmPromptCacheLifetime
+  /** Lifetime of a request that prefers the longest cache; absent when the models have no longer lifetime. */
+  extended?: LlmPromptCacheLifetime
+  /** Whether requests can carry a lifetime other than the two above. */
+  custom: boolean
+  /** Whether a request can turn the cache off. */
+  optional: boolean
+}
+```
+
+```ts type-equiv
+/** One prompt-cache lifetime an endpoint accepts. */
+interface LlmPromptCacheLifetime {
+  /** Duration as the endpoint spells it: a whole number followed by `s`, `m`, `h`, or `d`. */
+  duration: string
+  /** Price of writing a cached token, as a multiple of the input price; absent when the vendor publishes none. */
+  writeCost?: number
 }
 ```
 

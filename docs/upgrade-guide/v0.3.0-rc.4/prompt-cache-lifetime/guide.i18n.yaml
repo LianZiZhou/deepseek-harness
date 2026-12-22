@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/prompt-cache-lifetime/guide.md
+/:
+  en: 3645bd2812e3cab1
+  zh: 190e8420615c4160
+/prompt-cache-lifetime-of-cacheretention-long:
+  en: 004f30b895eaee8f
+  zh: 90a34a969384c7f2
+/prompt-cache-lifetime-of-cacheretention-long/change:
+  en: 6cacef8427e994dd
+  zh: 518833adf7186eae
+/prompt-cache-lifetime-of-cacheretention-long/migration:
+  en: 320f33bd9d4e9162
+  zh: 6e6532066f75ae06

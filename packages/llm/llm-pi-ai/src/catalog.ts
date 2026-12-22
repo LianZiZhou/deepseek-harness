@@ -5,6 +5,7 @@
  * @module dsh-llm-pi-ai/catalog
  */
 
+import { hasApi } from '@earendil-works/pi-ai'
 import { builtinProviders, getAllBuiltinModels, getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import type { BuiltinProvider } from '@earendil-works/pi-ai/providers/all'
 import type {
@@ -268,6 +269,25 @@ let reasoningIndex: Map<string, CatalogReasoningSource[]> | undefined
  */
 export function normalizedModelId(id: string): string {
   return id.toLowerCase().replace(/^[^/]+\//, '').replaceAll('.', '-')
+}
+
+/**
+ * OpenAI's own catalog entry for a model that another endpoint serves under the same name.
+ * @param id - the model id as the endpoint spells it.
+ * @returns the installed OpenAI model, or `undefined` when OpenAI ships none under this name.
+ */
+export function openAIModel(id: string): Model<Api> | undefined {
+  const wanted = normalizedModelId(id)
+  return [...catalogModels('openai').values()].find(model => normalizedModelId(model.id) === wanted)
+}
+
+/**
+ * Whether a model's Responses requests take `prompt_cache_options`.
+ * @param model - an installed or resolved model.
+ * @returns the installed catalog's answer; false when it has none.
+ */
+export function takesPromptCacheOptions(model: Model<Api>): boolean {
+  return hasApi(model, 'openai-responses') && model.compat?.supportsExplicitPromptCacheMode === true
 }
 
 /** The lazily built index {@link catalogReasoningFor} reads. */
@@ -724,7 +744,7 @@ function compatProtocols(field: string): readonly string[] {
  * @param api - wire protocol.
  * @returns the offered field names, or an empty list for a protocol taking no compat.
  */
-function offeredCompatFields(api: string): readonly string[] {
+export function offeredCompatFields(api: string): readonly string[] {
   return Object.entries(compatGate(api) ?? {}).flatMap(([field, disposition]) => disposition === 'offer' ? [field] : [])
 }
 
@@ -1014,6 +1034,9 @@ function resolveModelCompat(
     }
     configured[field] = value
   }
+  // A gateway forwards the Responses request, so the model decides which prompt-cache fields it takes.
+  const gatewayModel = base === undefined && api === 'openai-responses' ? openAIModel(entry.id) : undefined
+  if (gatewayModel !== undefined && takesPromptCacheOptions(gatewayModel)) configured.supportsExplicitPromptCacheMode = true
   if (Object.keys(configured).length === 0) return {}
   // The installed entry's compat matches the entry's OWN api — a route-level
   // `api` repoint (an anthropic catalog served through an OpenAI-compatible
