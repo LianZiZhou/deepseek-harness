@@ -376,7 +376,7 @@ describe('web e2e: seeded history renders through cold resume', () => {
     const sessionRow = page.locator('[role="treeitem"]').nth(1)
     await sessionRow.waitFor({ timeout: 10_000 })
     const opening = { maxMessages: 12, turnWindow: { minMessages: 1, minTurns: 1, maxEvents: 256, maxBytes: 524288 } }
-    // 预读可能早于用户回看。只检查正式回复，不能把缓存文字当成已加载的历史。
+    // 首屏只有最后一轮，随后自动补齐到会话开头。
     const [paging] = await Promise.all([
       page.waitForRequest(isOlderSessionEventsRequest),
       (async () => {
@@ -384,19 +384,14 @@ describe('web e2e: seeded history renders through cold resume', () => {
         const answer = page.locator('[data-chat-flow-key]').getByText('DONE', { exact: true })
         await expect.poll(() => answer.count(), { timeout: 15_000 }).toBe(1)
         expect(openingWindow).toMatchObject(opening)
-        expect(await page.getByText(PROMPT, { exact: true }).count()).toBe(0)
-        await page.getByRole('button', { name: 'Load earlier', exact: true }).click()
       })(),
     ])
     const { request } = paging.postDataJSON().payload.args
-    expect([opening, { maxMessages: 500, turnWindow: { minMessages: 50, minTurns: 2 } }])
-      .toContainEqual({ maxMessages: request.maxMessages, turnWindow: request.turnWindow })
+    expect({ maxMessages: request.maxMessages, turnWindow: request.turnWindow })
+      .toEqual({ ...opening, turnWindow: { ...opening.turnWindow, minMessages: 6 } })
     await expect.poll(() => page.getByText(PROMPT, { exact: true }).count(), { timeout: 10_000 }).toBe(1)
     const history = page.locator('[data-chat-history]')
-    await expect.poll(() => history.getAttribute('data-chat-history'), { timeout: 10_000 }).toBe('idle')
-    await expect.poll(() => history.getByRole('button', { name: 'Start of conversation', exact: true }).isDisabled(), {
-      timeout: 10_000,
-    }).toBe(true)
+    expect(await history.count()).toBe(0)
     await expect.poll(() => page.getByText('compact', { exact: true }).count(), { timeout: 10_000 }).toBe(1)
     await expect.poll(() => page.getByText(/^Compacted \d+ history items \(~\d+ tokens\)$/).count(), {
       timeout: 10_000,

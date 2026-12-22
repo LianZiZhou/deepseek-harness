@@ -67,7 +67,7 @@ it.skipIf(webSnapshotMode() === 'record')('keeps the edited label with the origi
   await page.goto(host.authenticatedUrl)
   await connectFreshWorkspace(page, host.workspaceCwd)
   const input = page.locator('[data-composer-input]')
-  const badge = page.getByText('(edited)', { exact: true })
+  const badge = page.getByText('Edited', { exact: true })
   await writeComposerDraft(page, input, 'Review the draft')
   await Promise.all([host.whenTurnSettled(), input.press('Enter')])
   await page.getByText('Local fixture reply 1', { exact: true }).waitFor()

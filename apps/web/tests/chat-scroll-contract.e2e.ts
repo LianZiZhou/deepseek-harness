@@ -326,7 +326,7 @@ async function openSeed(page: Page, fixture: ChatScrollFixture, tailMarker?: str
   // Search collapsed into a header action; expand it before filling.
   const searchButton = page.getByRole('button', { name: 'Search sessions' })
   if (await searchButton.getAttribute('aria-expanded') !== 'true') await searchButton.click()
-  const search = page.getByRole('textbox', { name: 'Search workspaces and sessions', exact: true })
+  const search = page.getByRole('textbox', { name: /^Search (session names|(groups, )?workspaces,? and sessions)$/ })
   // Cold summaries initially show the temporary workspace basename, so the
   // persisted first-prompt marker is the stable user-facing identity. The
   // query itself triggers lazy content-index reconciliation; no transient
@@ -339,6 +339,17 @@ async function openSeed(page: Page, fixture: ChatScrollFixture, tailMarker?: str
   if (tailMarker !== undefined) {
     await page.getByText(tailMarker, { exact: false }).last().waitFor({ timeout: 30_000 })
   }
+  await openingWindowFilled(page)
+}
+
+/** Wait until the opening window has completed itself: the row count stays the same for 500 ms. */
+async function openingWindowFilled(page: Page): Promise<void> {
+  let rows = -1
+  await expect.poll(async () => {
+    const before = rows
+    rows = await loadedFlowRows(page)
+    return rows > 0 && rows === before
+  }, { timeout: 30_000, interval: 500 }).toBe(true)
   await nextPaint(page)
 }
 
@@ -601,8 +612,7 @@ async function loadEarlierWithAnchor(page: Page): Promise<boolean> {
     await wheelToHistoryStart(page)
     const history = page.locator('[data-chat-history]')
     const older = history.getByRole('button')
-    await older.waitFor({ timeout: 10_000 })
-    if (await older.isDisabled()) return false
+    if (await history.count() === 0 || await older.isDisabled()) return false
     const anchor = await visibleFlowAnchor(page)
     const before = await loadedFlowRows(page)
     await older.click()
@@ -1185,7 +1195,7 @@ describe('web e2e: long Chat scroll contract', () => {
       }
       const sampleReturn = async (marker: string): Promise<ReturnFrame[]> => {
         await openSeed(page, fixtureB, fixtureB.markers.assistant(fixtureB.turns))
-        await page.getByRole('textbox', { name: 'Search workspaces and sessions', exact: true }).fill(fixtureA.markers.user(1))
+        await page.getByRole('textbox', { name: /^Search (session names|(groups, )?workspaces,? and sessions)$/ }).fill(fixtureA.markers.user(1))
         const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
         await expect.poll(() => result.count()).toBe(1)
         // Start before the click; the first visible A frame is part of the assertion, not a setup wait.
