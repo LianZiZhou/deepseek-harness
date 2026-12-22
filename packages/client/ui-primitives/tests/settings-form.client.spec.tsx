@@ -79,6 +79,33 @@ it.each([true, false])('normalizes the first child inset only when requested (wr
   expect(form?.hasAttribute('data-flush-start')).toBe(false)
 })
 
+it('shows the save bar only while there is something to save or a refused save to report', () => {
+  const props = { labels, saveBar: { unsaved: 'Unsaved.', discard: 'Discard' }, onSave: vi.fn(), onDiscard: vi.fn() }
+  const form = (state: Partial<SettingsFormShell>) => (
+    <SettingsForm {...props} state={{ ...settled, ...state }}><input aria-label="Field" /></SettingsForm>
+  )
+  const { rerender } = render(form({}))
+  expect(screen.queryByRole('button')).toBeNull()
+
+  rerender(form({ dirty: true }))
+  expect(screen.getByRole('status').textContent).toBe('Unsaved.')
+  fireEvent.click(screen.getByRole('button', { name: labels.save }))
+  expect(props.onSave).toHaveBeenCalledOnce()
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  expect(props.onDiscard).toHaveBeenCalledOnce()
+
+  rerender(form({ dirty: true, invalid: true }))
+  expect(screen.getByRole('button', { name: labels.save })).toHaveProperty('disabled', true)
+  expect(screen.getByRole('button', { name: 'Discard' })).toHaveProperty('disabled', false)
+
+  rerender(form({ dirty: true, saving: true }))
+  expect(screen.getByRole('button', { name: labels.saving })).toHaveProperty('disabled', true)
+  expect(screen.getByRole('button', { name: 'Discard' })).toHaveProperty('disabled', true)
+
+  rerender(form({ dirty: true, failed: true }))
+  expect(screen.getByRole('status').textContent).toBe(labels.saveFailed)
+})
+
 it('discards when it leaves the page, calling the latest discard it was given', () => {
   const first = vi.fn()
   const second = vi.fn()

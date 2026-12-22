@@ -6,7 +6,7 @@
  * single point where a draft becomes a document mutation.
  */
 
-import { useState, type ChangeEvent, type ReactNode } from 'react'
+import { useCallback, useState, type ChangeEvent, type ReactNode } from 'react'
 import { IconInfoOutlineRegular } from '../icons/index.tsx'
 import { Switch } from '../Switch.tsx'
 import { Tag } from '../Tag.tsx'
@@ -95,10 +95,20 @@ export function SettingsValueField(props: Omit<SettingsFieldProps, 'hint'> & {
   numeric?: boolean
   /** Placeholder shown while the draft is empty. */
   placeholder?: string
+  /** Unit of a short value. Setting it moves a compact input, followed by the unit, onto the label's row. */
+  unit?: string
 }) {
   const [helpOpen, setHelpOpen] = useState(false)
   const helpId = `${props.id}-help`
   const description = [hasMessage(props) ? messageIdOf(props.id) : '', helpOpen ? helpId : ''].filter(Boolean).join(' ')
+  const input = (
+    <input
+      className={css.input}
+      type="text"
+      {...props.numeric === true ? { inputMode: 'numeric' as const } : {}}
+      {...draftControlProps(props, description)}
+    />
+  )
   return (
     <div className={css.field}>
       <div className={css.head}>
@@ -115,13 +125,9 @@ export function SettingsValueField(props: Omit<SettingsFieldProps, 'hint'> & {
             : null}
         </div>
         <OverrideBadge {...props} />
+        {props.unit !== undefined ? <span className={css.measure}>{input}<span>{props.unit}</span></span> : null}
       </div>
-      <input
-        className={css.input}
-        type="text"
-        {...props.numeric === true ? { inputMode: 'numeric' as const } : {}}
-        {...draftControlProps(props, description)}
-      />
+      {props.unit === undefined ? input : null}
       <FieldMessage {...props} />
       {props.help !== undefined && helpOpen
         ? <div id={helpId} className={css.help} role="region" aria-label={props.help.label}>{props.help.content}</div>
@@ -190,6 +196,8 @@ export function SettingsSwitchField(props: Omit<SettingsFieldProps, 'hint' | 'in
   /** Optional explanation shown below the label. */
   hint?: string
 }) {
+  const { onEdit } = props
+  const onSwitch = useCallback((next: boolean) => { onEdit(next ? 'true' : 'false') }, [onEdit])
   return (
     <div className={css.field}>
       <div className={css.head}>
@@ -199,7 +207,7 @@ export function SettingsSwitchField(props: Omit<SettingsFieldProps, 'hint' | 'in
           checked={props.text === 'true'}
           label={props.label}
           disabled={props.disabled}
-          onChange={(next) => { props.onEdit(next ? 'true' : 'false') }}
+          onChange={onSwitch}
         />
       </div>
       {props.hint !== undefined ? <p className={css.hint}>{props.hint}</p> : null}

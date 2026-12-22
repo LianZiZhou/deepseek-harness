@@ -23,9 +23,12 @@ const VALUES: ContextModeSettingsValues = {
   enabledByDefault: true, projectOverrides: [], gate: true, executionTools: true, instructions: true, replaceTriggerBytes: 4096,
 }
 
+type Reply = { ok: true; value: string } | { ok: false; error: Error }
+
 async function fixture() {
   const ctx = new Context(), unmount = vi.fn(async () => {})
   class Remote extends Service {
+    readonly $host = { home: '/home/me', isLoopback: true }
     constructor() { super(ctx, 'remote') }
     async $mount(contribution: TypertRemoteContribution) {
       expect(contribution).toBe(REMOTE)
@@ -34,8 +37,8 @@ async function fixture() {
   }
   new Remote()
   const status = vi.fn(async (_signal: AbortSignal) => ({ ok: true as const, value: STATUS }))
-  const report = vi.fn(async (_request: object, _signal: AbortSignal) => ({ ok: true as const, value: 'Session stats' }))
-  const purge = vi.fn(async (_request: object, _signal: AbortSignal): Promise<{ ok: true; value: string } | { ok: false; error: Error }> => ({ ok: true, value: 'Purged' }))
+  const report = vi.fn(async (_request: object, _signal: AbortSignal): Promise<Reply> => ({ ok: true, value: 'Session stats' }))
+  const purge = vi.fn(async (_request: object, _signal: AbortSignal): Promise<Reply> => ({ ok: true, value: 'Purged' }))
   ctx.provide('remote.contextMode', { status, report, purge })
   ctx.provide('locale', new LocaleRuntime(ctx))
   const snapshot: ConfigFormSnapshot<ContextModeSettingsValues> = { status: 'ready', value: VALUES, revision: 3, writable: true, base: {}, user: {} }
@@ -94,8 +97,8 @@ it('reads the status, a report, and a purge through the mounted Remote', async (
     await b.ctx.plugin({ inject: [...inject], apply: ctx => mountContextMode(ctx, REMOTE) })
     const section = b.injected() as Record<string, unknown> & ContextModeStatusInjected
     expect(section.hooks.contextModeStatus.getSnapshot()).toEqual({ phase: 'loading' })
-    section.refresh()
-    await vi.waitFor(() => { expect(section.hooks.contextModeStatus.getSnapshot()).toMatchObject({ phase: 'ready', status: STATUS }) })
+    await section.refresh()
+    expect(section.hooks.contextModeStatus.getSnapshot()).toMatchObject({ phase: 'ready', status: STATUS, home: '/home/me', stale: false })
     await expect(section.report('/work/app', 'stats')).resolves.toBe('Session stats')
     expect(b.report.mock.calls[0]?.[0]).toEqual({ directory: '/work/app', kind: 'stats' })
     await section.purge('/work/app')
@@ -104,9 +107,40 @@ it('reads the status, a report, and a purge through the mounted Remote', async (
     const refused = new Error('unknown workspace')
     b.purge.mockResolvedValueOnce({ ok: false, error: refused })
     await expect(section.purge('/elsewhere')).rejects.toBe(refused)
+    b.report.mockResolvedValueOnce({ ok: false, error: refused })
+    await expect(section.report('/elsewhere', 'doctor')).rejects.toBe(refused)
+  } finally {
+    await b.ctx.fiber.dispose()
+  }
+})
+
+it('keeps earlier figures when a later reading fails, and reports a first failure as one', async () => {
+  const b = await fixture()
+  try {
+    await b.ctx.plugin({ inject: [...inject], apply: ctx => mountContextMode(ctx, REMOTE) })
+    const section = b.injected() as Record<string, unknown> & ContextModeStatusInjected
+    const shown = () => section.hooks.contextModeStatus.getSnapshot()
     b.status.mockRejectedValueOnce(new Error('Worker gone'))
-    section.refresh()
-    await vi.waitFor(() => { expect(section.hooks.contextModeStatus.getSnapshot()).toEqual({ phase: 'failed' }) })
+    await section.refresh()
+    expect(shown()).toEqual({ phase: 'failed' })
+    section.selectProject('/work/gone')
+    await section.refresh()
+    expect(shown()).toMatchObject({ phase: 'ready', stale: false })
+    expect(section.hooks.contextModeProject.getSnapshot()).toBeUndefined()
+    const [project] = STATUS.workspaces
+    section.selectProject(project?.directory)
+    await section.refresh()
+    expect(section.hooks.contextModeProject.getSnapshot()).toBe(project?.directory)
+    b.status.mockResolvedValueOnce({ ok: false, error: new Error('unavailable') } as never)
+    await section.refresh()
+    expect(shown()).toMatchObject({ phase: 'ready', status: STATUS, stale: true })
+    const late = Promise.withResolvers<{ ok: true; value: Status }>()
+    b.status.mockReturnValueOnce(late.promise)
+    const superseded = section.refresh()
+    await section.refresh()
+    late.resolve({ ok: true, value: { ...STATUS, version: 'old' } })
+    await superseded
+    expect(shown()).toMatchObject({ status: { version: '2.2.22' } })
   } finally {
     await b.ctx.fiber.dispose()
   }

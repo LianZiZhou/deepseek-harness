@@ -54,6 +54,7 @@
     "@deepseek-ai/dsh-context-mode": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
     "@deepseek-ai/dsh-util-text-search": "workspace:*",
+    "@deepseek-ai/dsh-util-workspace-path": "workspace:*",
     "@testing-library/react": "^16.3.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

@@ -25,13 +25,15 @@ This Client plugin draws the [context-mode bundle](../context-mode-bundle/README
 <a id="use-this-package"></a>
 ## Use this package
 
-Enable the bundle on the Plugins page to open its settings. `enabledByDefault` starts on for projects without an override. Search by directory, select a project and choose **On**, **Off** or **Use default**. The last option removes only that directory from `projectOverrides`. Registered projects are selectable before their first use. Turning a project off stops new indexing and automatic replacements without deleting its stored data.
+Enable the bundle on the Plugins page to open its settings. The page has three sections: usage, projects and behavior.
 
-**Save** applies all pending project and global changes together, including `gate`, `executionTools`, `instructions` and `replaceTriggerBytes` (an integer of at least 256). The Host restarts the plugin with the saved values.
+**Usage** adds up every project for the last 7, 30 or 90 days, or for all time. The chosen period also applies to the project list. The headline is the bytes kept out of the conversation, which is the original size minus the size of the search pointers. The token estimate divides that by four; it is not measured model usage. Calls count processed tool results and explicit Context Mode calls; automatic replacements are listed separately. Point at a bar, or focus the chart and use the arrow keys, Home and End, to read one day. Dates are UTC. Missing counts show a dash, and days without a record say so instead of reading as zero.
 
-**All projects** and individual projects show cumulative usage. Calls count processed tool results and explicit Context Mode calls separately from automatic replacements. Bytes kept out are the original size minus pointer size. The percentage uses the combined original size. Estimated token savings divide the bytes kept out by four; this is not measured model usage. The trend shows recorded UTC days over the last 30 days, 90 days or all time. Missing counts and days are not treated as zero.
+**Projects** starts with `enabledByDefault`, which applies to every project without its own setting. Each project has a switch that adds its directory to `projectOverrides`; **Use default** in the open row removes it. Turning a project off stops new indexing and automatic replacements without deleting its stored data. Projects are ordered by the bytes kept out in the chosen period. Registered projects without a record are folded at the end of the list, and a filter appears when there are more than five projects. Open a row for its chart, counts, statistics, diagnostics and cleanup.
 
-Select a project with stored data for statistics, diagnostics or cleanup. Confirm the directory to permanently clear only its current index, stored output and usage. Cleanup is disabled if the index is missing or its ownership is uncertain. Older read-only records contribute to cumulative bytes and replacement counts but not daily trends or current index counts. Cleanup preserves those records.
+**Behavior** holds `gate`, `executionTools`, `instructions` and `replaceTriggerBytes` (an integer of at least 256). A bar with **Save** and **Discard** appears while changes are pending. **Save** applies all of them together, and the Host restarts the plugin with the saved values.
+
+Cleanup asks for confirmation, then permanently clears only that project's current index, stored output and usage. It is disabled if the index is missing or its ownership is uncertain. Older read-only records contribute to all-time bytes and replacement counts but not to shorter periods, charts or current index counts. Cleanup preserves those records.
 
 -----
 
@@ -41,7 +43,7 @@ Select a project with stored data for statistics, diagnostics or cleanup. Confir
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-The `plugins.bundle.config` entry owns one `context-mode` form through `ctx.configForms`. It reads status when the page opens, on refresh and after successful cleanup. The selected directory identifies the report and confirmation controls. Switching projects drops those controls without discarding pending settings.
+The `plugins.bundle.config` entry owns one `context-mode` form through `ctx.configForms`. It reads status when the page opens, on refresh and after successful cleanup. A failed refresh keeps the earlier figures and marks them as old; only a failed first reading replaces the page's figures. `src/client/usage.ts` computes every total and bar from the daily records, so the headline, the rows and the charts agree for a period. One project is open at a time, and closing it drops its report and confirmation without discarding pending settings.
 
 </details>
 

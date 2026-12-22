@@ -7,6 +7,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-context-mode/remote'
+import type { ContextModeStatus as Status } from '@deepseek-ai/dsh-context-mode/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { ContextModeSettings } from './ContextModeSettings.tsx'
 import type { ContextModeStatusInjected, StatusView } from './ContextModeStatus.tsx'
@@ -29,17 +30,28 @@ function registerUi(ctx: Context, selection: SnapshotStore<string | undefined>):
   ctx.effect(() => () => { lifetime.abort() }, 'context-mode: status queries')
   const status = createSnapshotStore<StatusView>({ phase: 'loading' })
   let reading = 0
-  const refresh = (): void => {
+  const readStatus = async (): Promise<Status | undefined> => {
+    try {
+      const result = await ctx.remote.contextMode.status(lifetime.signal)
+      return result.ok ? result.value : undefined
+    } catch (_unreachable) {
+      // A transport failure and a Host refusal read the same on the page.
+      return undefined
+    }
+  }
+  const refresh = async (): Promise<void> => {
     const turn = ++reading
-    void ctx.remote.contextMode.status(lifetime.signal).then((result) => {
-      if (turn !== reading || lifetime.signal.aborted) return
-      if (!result.ok) {
-        status.set({ phase: 'failed' })
-        return
-      }
-      if (!result.value.workspaces.some(row => row.directory === selection.getSnapshot())) selection.set(undefined)
-      status.set({ phase: 'ready', status: result.value, today: new Date().toISOString().slice(0, 10) })
-    }, () => { if (turn === reading && !lifetime.signal.aborted) status.set({ phase: 'failed' }) })
+    const next = await readStatus()
+    if (turn !== reading || lifetime.signal.aborted) return
+    if (next === undefined) {
+      const shown = status.getSnapshot()
+      status.set(shown.phase === 'ready' ? { ...shown, stale: true } : { phase: 'failed' })
+      return
+    }
+    if (!next.workspaces.some(row => row.directory === selection.getSnapshot())) selection.set(undefined)
+    status.set({
+      phase: 'ready', status: next, today: new Date().toISOString().slice(0, 10), home: ctx.remote.$host.home, stale: false,
+    })
   }
   const section: ContextModeStatusInjected = {
     hooks: { contextModeStatus: status, contextModeProject: selection },
@@ -53,7 +65,7 @@ function registerUi(ctx: Context, selection: SnapshotStore<string | undefined>):
     purge: async (directory) => {
       const result = await ctx.remote.contextMode.purge({ directory }, lifetime.signal)
       if (!result.ok) throw result.error
-      refresh()
+      void refresh()
     },
   }
   const config = form.inject()

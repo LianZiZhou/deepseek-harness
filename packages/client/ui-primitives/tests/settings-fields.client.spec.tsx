@@ -74,6 +74,17 @@ describe('SettingsValueField', () => {
     expect(input).toHaveProperty('placeholder', 'https://api.deepseek.com')
   })
 
+  it('puts a value with a unit on the label row and keeps its hint', () => {
+    const onEdit = vi.fn()
+    render(<SettingsValueField {...frame} unit="ms" text="9000" onEdit={onEdit} onReset={vi.fn()} />)
+    const input = screen.getByLabelText('Command timeout')
+
+    expect(input.parentElement?.textContent).toBe('ms')
+    expect(screen.getByText('How long one command may run.')).toBeTruthy()
+    fireEvent.change(input, { target: { value: '1' } })
+    expect(onEdit).toHaveBeenCalledWith('1')
+  })
+
   it('disables the control and its reset while the document is read-only', () => {
     render(<SettingsValueField {...frame} disabled overridden text="9000" onEdit={vi.fn()} onReset={vi.fn()} />)
 
