@@ -3,7 +3,8 @@
 import { useCallback, useId, useMemo, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import type { CapabilityItemView } from '@deepseek-ai/dsh-api-remotes/client'
 import {
-  Button, Checkbox, ChoiceMenu, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, Input, SegmentedControl, Tag,
+  Button, Checkbox, ChoiceMenu, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconSearchOutlineRegular, Input,
+  SegmentedControl, Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { filterItems, groupBySource, itemOrigin, locallyDiscovered } from './library-model.ts'
@@ -82,7 +83,7 @@ export function LibraryPicker(props: PickerProps) {
   return (
     <div className={css.root}>
       <div className={css.controls}>
-        <Input type="search" value={query} aria-label={searchLabel} placeholder={searchLabel} data-modal-autofocus=""
+        <Input type="search" icon={<IconSearchOutlineRegular size={14} />} value={query} aria-label={searchLabel} placeholder={searchLabel} data-modal-autofocus=""
           className={css.filter as string}
           onChange={change} onKeyDown={stopSubmit} />
         <ChoiceMenu label={t('filter.source')} value={origin?.label ?? t('view.all')} items={sources} onSelect={setSource} />
