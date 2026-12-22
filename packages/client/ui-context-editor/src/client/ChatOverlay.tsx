@@ -64,6 +64,8 @@ function EditBar({ useStore, actions, useSession, useRevision, useSettings, load
   const { snapshot, draft, selected } = state
   const move = useCallback((delta: -1 | 1): void => { actions.shift(selected, delta) }, [actions, selected])
   const remove = useCallback((withResults: boolean): void => { actions.deleteMessages(selected, withResults) }, [actions, selected])
+  const clearSelection = useCallback((): void => { actions.select([]) }, [actions])
+  const exit = useCallback((): void => { actions.setEnabled(false) }, [actions])
   const confirmApply = useCallback((): void => { actions.setConfirm({ kind: 'apply' }) }, [actions])
   const cancelApply = useCallback((): void => {
     actions.setConfirm(null)
@@ -83,23 +85,25 @@ function EditBar({ useStore, actions, useSession, useRevision, useSettings, load
       <div className={css.toolbar} role="toolbar" aria-label={t('mode')}>
         <span className={css.toolbarLabel}>{label}</span>
         {snapshot !== null && selected.length > 0 && (
-          <span className={css.selection}>
+          <>
             <span className={css.toolbarLabel}>{t('selected', { count: String(selected.length) })}</span>
-            <MoveActions
-              canUp={shiftTarget(snapshot, draft, selected, -1) !== undefined}
-              canDown={shiftTarget(snapshot, draft, selected, 1) !== undefined}
-              onMove={move}
-              t={t}
-            />
-            <DeleteAction
-              label={t('deleteSelected')}
-              results={callResults(snapshot, draft, selected).length}
-              policy={policy}
-              onDelete={remove}
-              t={t}
-            />
-            <button type="button" className={css.textAction} onClick={() => { actions.select([]) }}>{t('clearSelection')}</button>
-          </span>
+            <span className={css.selection}>
+              <MoveActions
+                canUp={shiftTarget(snapshot, draft, selected, -1) !== undefined}
+                canDown={shiftTarget(snapshot, draft, selected, 1) !== undefined}
+                onMove={move}
+                t={t}
+              />
+              <DeleteAction
+                label={t('deleteSelected')}
+                results={callResults(snapshot, draft, selected).length}
+                policy={policy}
+                onDelete={remove}
+                t={t}
+              />
+            </span>
+            <Button size="sm" onClick={clearSelection}>{t('clearSelection')}</Button>
+          </>
         )}
         {staged > 0 && (
           <>
@@ -109,7 +113,7 @@ function EditBar({ useStore, actions, useSession, useRevision, useSettings, load
             </Button>
           </>
         )}
-        <button type="button" className={css.textAction} onClick={() => { actions.setEnabled(false) }}>{t('exit')}</button>
+        <Button size="sm" className={css.exit} onClick={exit}>{t('exit')}</Button>
         {state.error !== null && (
           <span className={css.toolbarError} role="alert">{t('error', { message: state.error })}</span>
         )}

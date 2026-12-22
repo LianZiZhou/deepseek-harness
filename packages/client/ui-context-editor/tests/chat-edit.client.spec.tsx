@@ -229,7 +229,7 @@ describe('Chat row frame', () => {
     expect(screen.getByText('wait')).toBeTruthy()
     fireEvent.click(within(bar(1)).getByRole('button', { name: t('insertAfter') }))
     fireEvent.click(screen.getByRole('menuitem', { name: t('insert.toolResult') }))
-    expect(screen.getByRole('combobox')).toHaveProperty('value', 'call-3')
+    expect(screen.getByRole('button', { name: new RegExp(`^${t('insert.answers')} .*call-3`) })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: t('cancel') }))
     fireEvent.click(screen.getByRole('button', { name: t('insert.remove') }))
     expect(screen.queryByText('wait')).toBeNull()

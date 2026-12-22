@@ -4,10 +4,10 @@
  * choice, and the list of staged inserts.
  */
 
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import {
   Button, Checkbox, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconPlusOutlineRegular,
-  IconTrashOutlineRegular, Menu, type MenuEntry,
+  IconTrashOutlineRegular, Menu, Tooltip, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
@@ -30,6 +30,20 @@ const INSERT_LABEL = {
   'tool-result': 'insert.toolResult',
 } as const satisfies Record<InsertKind, ContextEditorKey>
 
+/** Icon button with the hover label that native icon actions use. */
+function LabeledIconButton({ label, children, ...button }: {
+  label: string
+  children: ReactNode
+} & Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-expanded' | 'aria-haspopup' | 'aria-pressed' | 'disabled' | 'onClick'>) {
+  return (
+    <Tooltip portal label={label} side="bottom" delayMs={500}>
+      <button type="button" className={css.iconAction} aria-label={label} {...button}>
+        {children}
+      </button>
+    </Tooltip>
+  )
+}
+
 /**
  * One labeled icon button that calls `onAction` with its `value`, so callers
  * pass one stable callback for several buttons.
@@ -44,18 +58,11 @@ export function IconAction<V>({ label, disabled, pressed, value, onAction, child
   onAction: (value: V) => void
   children: ReactNode
 }) {
+  const act = useCallback(() => { onAction(value) }, [onAction, value])
   return (
-    <button
-      type="button"
-      className={css.iconAction}
-      aria-label={label}
-      aria-pressed={pressed}
-      title={label}
-      disabled={disabled}
-      onClick={() => { onAction(value) }}
-    >
+    <LabeledIconButton label={label} aria-pressed={pressed} disabled={disabled} onClick={act}>
       {children}
-    </button>
+    </LabeledIconButton>
   )
 }
 
@@ -102,6 +109,7 @@ export function DeleteAction({ label, results, policy, onDelete, t }: {
 }) {
   const [open, setOpen] = useState(false)
   const close = useCallback(() => { setOpen(false) }, [])
+  const toggle = useCallback(() => { setOpen(current => !current) }, [])
   const select = useCallback((id: string): void => {
     setOpen(false)
     onDelete(id === WITH_RESULTS)
@@ -126,17 +134,9 @@ export function DeleteAction({ label, results, policy, onDelete, t }: {
       items={items}
       onSelect={select}
       anchor={(
-        <button
-          type="button"
-          className={css.iconAction}
-          aria-label={label}
-          title={label}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => { setOpen(!open) }}
-        >
+        <LabeledIconButton label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
           <IconTrashOutlineRegular size={14} />
-        </button>
+        </LabeledIconButton>
       )}
     />
   )
@@ -154,6 +154,7 @@ export function InsertMenu({ label, onPick, t }: {
 }) {
   const [open, setOpen] = useState(false)
   const close = useCallback(() => { setOpen(false) }, [])
+  const toggle = useCallback(() => { setOpen(current => !current) }, [])
   const select = useCallback((id: string): void => {
     setOpen(false)
     const kind = INSERT_KINDS.find(candidate => candidate === id)
@@ -169,17 +170,9 @@ export function InsertMenu({ label, onPick, t }: {
       items={INSERT_KINDS.map(kind => ({ id: kind, label: t(INSERT_LABEL[kind]) }))}
       onSelect={select}
       anchor={(
-        <button
-          type="button"
-          className={css.iconAction}
-          aria-label={label}
-          title={label}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => { setOpen(!open) }}
-        >
+        <LabeledIconButton label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
           <IconPlusOutlineRegular size={14} />
-        </button>
+        </LabeledIconButton>
       )}
     />
   )
@@ -333,6 +326,58 @@ function LineField({ label, field, value, onField }: {
   )
 }
 
+/** Menu field that names the tool call a result answers; it stays disabled while the context has no call. */
+function AnsweredCallField({ selectedId, calls, onPick, t }: {
+  selectedId: string
+  calls: readonly AnswerableCall[]
+  onPick: (callId: string) => void
+  t: EditorTranslate
+}) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => { setOpen(false) }, [])
+  const toggle = useCallback(() => { setOpen(current => !current) }, [])
+  const select = useCallback((callId: string): void => {
+    setOpen(false)
+    onPick(callId)
+  }, [onPick])
+  const callLabel = (call: AnswerableCall): string => call.open
+    ? t('insert.openCall', { name: call.name, id: call.id })
+    : t('insert.call', { name: call.name, id: call.id })
+  const selected = calls.find(call => call.id === selectedId)
+  return (
+    <div className={css.block}>
+      <span id={`${id}-label`} className={css.blockLabel}>{t('insert.answers')}</span>
+      <Menu
+        open={open}
+        onClose={close}
+        portal
+        autoFocus
+        minWidthFromAnchor
+        items={calls.map(call => ({ id: call.id, label: callLabel(call) }))}
+        selectedId={selectedId}
+        onSelect={select}
+        anchor={(
+          <button
+            type="button"
+            className={css.selector}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-labelledby={`${id}-label ${id}-value`}
+            disabled={calls.length === 0}
+            onClick={toggle}
+          >
+            <span id={`${id}-value`} className={css.selectorValue}>
+              {selected === undefined ? t('insert.pickCall') : callLabel(selected)}
+            </span>
+            <IconChevronDownOutlineRegular size={16} className={css.selectorChevron} />
+          </button>
+        )}
+      />
+    </div>
+  )
+}
+
 /**
  * Form for one message being inserted.
  * @param props - the inserted fields, the calls a tool result can answer, and the change, stage, and cancel callbacks.
@@ -347,7 +392,7 @@ export function InsertForm({ message, calls, onChange, onStage, onCancel, t }: {
   t: EditorTranslate
 }) {
   return (
-    <div className={css.editor} data-context-insert-form="">
+    <div className={`${css.editor} ${css.insertForm}`} data-context-insert-form="">
       <span className={css.formTitle}>{t(INSERT_LABEL[message.kind])}</span>
       <InsertFields message={message} calls={calls} onChange={onChange} t={t} />
       <div className={css.editorActions}>
@@ -370,6 +415,10 @@ function InsertFields({ message, calls, onChange, t }: {
   const setError = useCallback((isError: boolean): void => {
     /* v8 ignore else -- only tool-call and tool-result forms show the error box. */
     if (message.kind === 'tool-call' || message.kind === 'tool-result') onChange({ ...message, isError })
+  }, [message, onChange])
+  const setAnswered = useCallback((toolCallId: string): void => {
+    /* v8 ignore else -- only the tool-result form shows the call field. */
+    if (message.kind === 'tool-result') onChange({ ...message, toolCallId })
   }, [message, onChange])
   switch (message.kind) {
     case 'system':
@@ -395,21 +444,7 @@ function InsertFields({ message, calls, onChange, t }: {
     case 'tool-result':
       return (
         <>
-          <label className={css.block}>
-            <span className={css.blockLabel}>{t('insert.answers')}</span>
-            <select
-              className={css.input}
-              value={message.toolCallId}
-              onChange={(event) => { onChange({ ...message, toolCallId: event.currentTarget.value }) }}
-            >
-              <option value="">{t('insert.pickCall')}</option>
-              {calls.map(call => (
-                <option key={call.id} value={call.id}>
-                  {call.open ? t('insert.openCall', { name: call.name, id: call.id }) : t('insert.call', { name: call.name, id: call.id })}
-                </option>
-              ))}
-            </select>
-          </label>
+          <AnsweredCallField selectedId={message.toolCallId} calls={calls} onPick={setAnswered} t={t} />
           <TextField label={t('block.text')} field="text" value={message.text} onField={setField} />
           <Checkbox label={t('insert.isError')} checked={message.isError} onChange={setError} />
         </>
