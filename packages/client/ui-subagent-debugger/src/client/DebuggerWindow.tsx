@@ -2,7 +2,8 @@
  * The debugger window, rendered into its own popup window: held messages in
  * arrival order on the left, the selected message on the right with its
  * editor and the Send and Interrupt actions. While no popup is open, a
- * launcher button in the main page opens one.
+ * launcher button in the main page opens one: this floating one, or the row
+ * of {@link ComposerLauncher} in a started Session.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -18,6 +19,7 @@ import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@dee
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SubagentDebuggerDecision, SubagentDebuggerMessageType } from '@deepseek-ai/dsh-subagent-message-debugger/types'
 import { MessageEditor } from './editor.ts'
+import { launcherOf } from './launcher.ts'
 import type { SubagentDebuggerKey } from './locales.ts'
 import type { PopupState } from './popup-controller.ts'
 import type { DebuggerEntry, DebuggerEntryStatus, DebuggerState } from './store.ts'
@@ -25,7 +27,12 @@ import css from './DebuggerWindow.module.css'
 
 /** Window state and the actions the plugin supplies. */
 export interface DebuggerWindowInjected {
-  hooks: { debugger: HostObservable<DebuggerState>; debuggerPopup: HostObservable<PopupState> }
+  hooks: {
+    debugger: HostObservable<DebuggerState>
+    debuggerPopup: HostObservable<PopupState>
+    /** Whether the composer area of the main Conversation holds the launcher. */
+    launcherDocked: HostObservable<boolean>
+  }
   /**
    * Answer one held message.
    * @param id - entry id.
@@ -196,24 +203,22 @@ function searchPhrases(t: Translate): Record<string, string> {
  * @returns the launcher, the portal, or null.
  */
 export function DebuggerWindow(
-  { useDebugger, useDebuggerPopup, answer, setOpen, select, clearAnswered, t }: DebuggerWindowProps,
+  { useDebugger, useDebuggerPopup, useLauncherDocked, answer, setOpen, select, clearAnswered, t }: DebuggerWindowProps,
 ): ReactNode {
   const state = useDebugger(value => value)
   const popup = useDebuggerPopup(value => value)
+  const docked = useLauncherDocked(value => value)
   const reopen = useCallback(() => { setOpen(true) }, [setOpen])
-  const pending = state.entries.filter(entry => entry.status === 'pending').length
-  let launcher: ReactNode = null
-  if (popup.root === undefined && (state.entries.length > 0 || popup.blocked)) {
-    let label = t('launcherIdle')
-    if (popup.blocked) label = t('popupBlocked')
-    else if (pending > 0) label = t('launcher', { count: String(pending) })
-    launcher = (
-      <button type="button" className={clsx(css.launcher, pending > 0 && css.launcherPending)} onClick={reopen}>
-        {label}
+  if (popup.root === undefined) {
+    const launcher = launcherOf(state, popup, t)
+    if (launcher === undefined || docked) return null
+    return (
+      <button type="button" className={clsx(css.launcher, launcher.waiting && css.launcherPending)} onClick={reopen}>
+        {launcher.label}
       </button>
     )
   }
-  if (popup.root === undefined) return launcher
+  const pending = state.entries.filter(entry => entry.status === 'pending').length
   const selected = state.entries.find(entry => entry.id === state.selected)
   const placeholder = state.entries.length === 0 ? t('empty') : t('noSelection')
   return createPortal(
@@ -231,7 +236,7 @@ export function DebuggerWindow(
         </section>
       </div>
       <footer className={css.footer}>
-        <Button size="sm" disabled={state.entries.length === pending} onClick={clearAnswered}>{t('clearAnswered')}</Button>
+        <Button size="sm" className={css.clearAnswered} disabled={state.entries.length === pending} onClick={clearAnswered}>{t('clearAnswered')}</Button>
         <span className={css.footerStatus}>
           {pending > 0 ? t('footer.pending', { count: String(pending) }) : t('footer.idle')}
         </span>

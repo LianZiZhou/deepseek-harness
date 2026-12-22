@@ -2,17 +2,16 @@
 /** The debugger window: popup lifecycle, message types, editing, search and replace, Send and Interrupt. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { useSyncExternalStore } from 'react'
 import type { ComponentProps } from 'react'
 import { EditorView } from '@codemirror/view'
-import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { DebuggerWindow } from '../src/client/DebuggerWindow.tsx'
 import type { DebuggerPopup, OpenDebuggerPopup } from '../src/client/popup.ts'
 import { createPopupController } from '../src/client/popup-controller.ts'
 import { createDebuggerStore } from '../src/client/store.ts'
 import { t } from './locale.client.ts'
-import { request } from './harness.client.ts'
+import { hook, request } from './harness.client.ts'
 
 afterEach(() => { cleanup() })
 
@@ -42,23 +41,19 @@ function fakePopups() {
   }
 }
 
-function hook<T>(source: ObservableSnapshot<T>) {
-  return function useSource<R>(select: (state: T) => R): R {
-    return select(useSyncExternalStore(listener => source.subscribe(listener), () => source.getSnapshot()))
-  }
-}
-
 function mount(popups = fakePopups()) {
   const store = createDebuggerStore()
   const controller = createPopupController(store, popups.open, () => t('title'))
   const detach = controller.attach()
+  const docked = createSnapshotStore(false)
   const props = {
     useDebugger: hook(store.state),
     useDebuggerPopup: hook(controller.state),
+    useLauncherDocked: hook(docked),
     answer: store.answer, setOpen: store.setOpen, select: store.select, clearAnswered: store.clearAnswered, t,
   } as never as ComponentProps<typeof DebuggerWindow>
   render(<DebuggerWindow {...props} />)
-  return { store, popups, detach }
+  return { store, popups, detach, docked }
 }
 
 function editorView(): EditorView {
@@ -167,6 +162,16 @@ describe('debugger window', () => {
     popups.block(false)
     fireEvent.click(screen.getByRole('button', { name: t('popupBlocked') }))
     expect(popups.opened).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: t('popupBlocked') })).toBeNull()
+  })
+
+  it('leaves the floating launcher out while the composer area holds it', () => {
+    const popups = fakePopups()
+    popups.block(true)
+    const { store, docked } = mount(popups)
+    act(() => { void store.hold(request('a'), undefined) })
+    expect(screen.getByRole('button', { name: t('popupBlocked') })).toBeTruthy()
+    act(() => { docked.set(true) })
     expect(screen.queryByRole('button', { name: t('popupBlocked') })).toBeNull()
   })
 
