@@ -24,23 +24,26 @@
   en: 55c4f73f7c948dc1
   zh: f613283f2855a3c5
 /deepseek-ai-dsh-compaction-basic/use-this-package/tuning-when-condensation-starts:
-  en: 4181df0ddd523b30
-  zh: 0770cb5f55b8ee4b
+  en: 897b9ebab3783d3e
+  zh: a0c8b76e6d5ccad9
+/deepseek-ai-dsh-compaction-basic/use-this-package/apply-user-preferences:
+  en: 0d0330e1c953ec3e
+  zh: 7173f1dc174fda57
 /deepseek-ai-dsh-compaction-basic/use-this-package/what-happens-when-condensation-runs:
   en: 8c5cf5921bb9b131
   zh: 73fc4ed962fe01b1
 /deepseek-ai-dsh-compaction-basic/use-this-package/when-the-summary-request-does-not-fit:
-  en: e3896ed6c92c7b9c
-  zh: 44d04151e0598c06
+  en: 2d0871d4eb10d4fb
+  zh: 41e49e516e530dca
 /deepseek-ai-dsh-compaction-basic/use-this-package/when-a-reply-does-not-fit:
   en: 834c25b2fb9fe059
   zh: f6a366102abbd588
 /deepseek-ai-dsh-compaction-basic/use-this-package/switching-models:
-  en: 76cfa7ba6d262c50
-  zh: 24ddde61882abdf5
+  en: e556c2a5e22ae917
+  zh: 80ba087fa6cc310d
 /deepseek-ai-dsh-compaction-basic/use-this-package/on-demand-condensation-with-compact:
-  en: 4c5067e4c57ca708
-  zh: 1c0e70319b9b2112
+  en: 6545dade1062c81d
+  zh: 044e17a57f1b5280
 /deepseek-ai-dsh-compaction-basic/use-this-package/trimming-oversized-tool-outputs:
   en: 1d6a74c0dc874dc8
   zh: bcfa95549308c030
@@ -54,17 +57,23 @@
   en: 19e2a2a7ae261b88
   zh: 3efb2b62066aad94
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/summarization-mechanics:
-  en: 23b4f29ad2603fbb
-  zh: 1bd35b1b9ecbc5d0
+  en: 58ab46b28dda09df
+  zh: b4efa56c5f8669d1
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/the-region-transaction:
-  en: 034fd2aeceae9480
-  zh: a761d6e866ad92e5
+  en: 197adfbb8971d9be
+  zh: 386b2adb7d629878
+/deepseek-ai-dsh-compaction-basic/understand-the-implementation/live-progress:
+  en: dd358b0cf78350c6
+  zh: 6cb5b7ca430ddd61
+/deepseek-ai-dsh-compaction-basic/understand-the-implementation/background-summaries:
+  en: e954df88caaad143
+  zh: 9fca2236e892adc1
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/config-resolution:
-  en: 4855f637553c80e6
-  zh: 70e41731d5909d2f
+  en: e14d6799eb8f01fb
+  zh: cead06cd45ec16bb
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/source-map:
-  en: 645dabe7327ef43f
-  zh: 434181e30fa30863
+  en: a6a63da85c20d11e
+  zh: 8b7ed6dee2e6a951
 /deepseek-ai-dsh-compaction-basic/further-exploration:
   en: 84b5b81eb9b5965d
   zh: 7000af0fa502fcc1
@@ -93,20 +102,20 @@
   en: 7169bd02a7a6c396
   zh: 7c62e3d4a97c73f7
 /deepseek-ai-dsh-compaction-basic/model-experience/auxiliary-summarizer-request/what-the-model-sees:
-  en: b137f39cfd8d1eb4
-  zh: c4583b1622862200
+  en: 8292a17cb2d1cc57
+  zh: f57a226ab6b3b5e5
 /deepseek-ai-dsh-compaction-basic/model-experience/auxiliary-summarizer-request/what-the-model-sees/compaction-instruction-final-user-message:
   en: 39a362ee4890dbdb
   zh: 3b98699120b1548e
 /deepseek-ai-dsh-compaction-basic/model-experience/auxiliary-summarizer-request/token-effect:
-  en: 5b4a4f3a4cf82c6f
-  zh: 74c0f659e96114f9
+  en: e644b680283242fe
+  zh: ab238bdc0cbbe719
 /deepseek-ai-dsh-compaction-basic/model-experience/auxiliary-summarizer-request/kv-cache-effect:
   en: af711a02cc321745
   zh: 5a19655f6212178c
 /deepseek-ai-dsh-compaction-basic/known-limitations-and-deferred-work:
-  en: b235d058cc0bab39
-  zh: 12eb912c6ba644a5
+  en: 2107f989b69332f5
+  zh: e0abd31e2d00f664
 /deepseek-ai-dsh-compaction-basic/known-limitations-and-deferred-work/dev-note:
   en: d5606ebf7d0e1b56
   zh: 7309230458406034

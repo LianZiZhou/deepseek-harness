@@ -1,0 +1,696 @@
+/* Live compaction card. It takes the place of the running compaction row, so
+   its icon, text start, and type size follow that row, and every display keeps
+   one height for the whole run. */
+
+.card {
+  --progress-line: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+  --progress-accent: var(--dsw-alias-chart-messages);
+  --progress-quiet: var(--dsw-alias-chart-system);
+  box-sizing: border-box;
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-card-fill);
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--progress-line);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 8px 0 14px;
+}
+
+.icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-inline-end: 6px;
+}
+
+.stage {
+  min-width: 0;
+  max-width: 70%;
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.stageText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage[data-failed] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dot {
+  flex: none;
+  width: 2px;
+  height: 2px;
+  margin: 0 8px;
+  border-radius: 1px;
+  background: var(--dsw-alias-label-caption);
+}
+
+.notes {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-inline-end: 8px;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.caption {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding: 0 14px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.count,
+.elapsed {
+  flex: none;
+  white-space: nowrap;
+}
+
+.count {
+  display: inline-flex;
+  position: relative;
+  gap: 3px;
+}
+
+.model {
+  min-width: 0;
+  margin-inline-start: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* One-line display: the geometry of the native row it replaces. */
+.lineCard {
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+}
+
+.lineCard .header {
+  min-height: calc(28px + var(--dsh-content-font-delta, 0px));
+  padding: 0;
+}
+
+.lineCard .stage {
+  max-width: 50%;
+  color: inherit;
+  font-weight: 400;
+}
+
+/* The model gives way before the stage does. */
+.lineCard .model {
+  flex: 1 1 0;
+  max-width: max-content;
+  margin-inline: 0 12px;
+}
+
+.lineCard .count {
+  margin-inline-end: 10px;
+}
+
+.lineCard .elapsed {
+  margin-inline-end: auto;
+  padding-inline-end: 8px;
+}
+
+/* Streaming text. The reversed column keeps its end in view while text grows
+   and stops following once the reader scrolls up. */
+.pinned {
+  display: flex;
+  flex-direction: column-reverse;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.pinned:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+.pinned[data-dimmed] {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.pinned[data-fade] {
+  mask-image: linear-gradient(to bottom, transparent, black 20px);
+}
+
+.rows {
+  margin-bottom: auto;
+}
+
+.pinned[data-fade] .rows {
+  padding-top: 16px;
+}
+
+.streamBox {
+  box-sizing: border-box;
+  height: calc(5 * var(--progress-line));
+  padding: 0 14px;
+}
+
+.reading {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.placeholder {
+  display: block;
+  height: 8px;
+  margin-top: 12px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-skeleton);
+}
+
+.line {
+  display: flex;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+
+.lineText {
+  min-width: 0;
+}
+
+.line[data-kind='heading'] {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.line[data-kind='blank'] {
+  height: 8px;
+}
+
+.line[data-kind='code'] {
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+}
+
+.line[data-kind='bullet'][data-depth='1'] {
+  padding-inline-start: 16px;
+}
+
+.line[data-kind='bullet'][data-depth='2'] {
+  padding-inline-start: 32px;
+}
+
+.line[data-kind='bullet'][data-depth='3'] {
+  padding-inline-start: 48px;
+}
+
+.marker {
+  flex: none;
+  min-width: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.strong {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.code {
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+}
+
+.oneLine .lineText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Outline: headings with their items below, on the text start of the header. */
+.outlineBox {
+  box-sizing: border-box;
+  height: calc(18px + 4px + 6 * var(--progress-line));
+  padding: 0 14px;
+}
+
+.outlineCount {
+  margin-bottom: 4px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.outlineRows {
+  height: calc(6 * var(--progress-line));
+}
+
+.outlineRows .line[data-kind='bullet'] {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* Token meters. */
+.meters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 20px;
+  margin: 0;
+  padding: 2px 14px 0;
+}
+
+.meter {
+  min-width: 0;
+}
+
+.meter dd {
+  margin: 0;
+}
+
+.meterName,
+.meter .meterDetail {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meter .meterDetail {
+  min-height: 18px;
+}
+
+.meter .meterValue {
+  color: var(--dsw-alias-label-primary);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.meter .meterGauge {
+  display: flex;
+  align-items: center;
+  height: 16px;
+}
+
+.gauge {
+  display: flex;
+  gap: 1px;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.gaugePart {
+  flex: none;
+  height: 100%;
+  background: var(--progress-accent);
+  transition: width 200ms linear;
+}
+
+.gaugePart[data-tone='quiet'] {
+  background: var(--progress-quiet);
+}
+
+.speedLine {
+  display: block;
+  width: 100%;
+  height: 16px;
+  overflow: visible;
+  fill: none;
+  stroke: var(--progress-accent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Context window. */
+.window {
+  padding: 0 14px;
+}
+
+.windowSizes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.windowChange {
+  color: var(--dsw-alias-label-primary);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.windowArrow {
+  margin: 0 6px;
+  color: var(--dsw-alias-label-tertiary);
+  font-weight: 400;
+}
+
+.windowScale {
+  margin-inline-start: auto;
+}
+
+.windowBar {
+  position: relative;
+  margin: 8px 0;
+  padding: 3px 0;
+}
+
+.windowParts {
+  display: flex;
+  gap: 1px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.windowPart {
+  flex: none;
+  height: 100%;
+  transition: width 300ms linear;
+}
+
+.windowPart[data-tone='kept'],
+.swatch[data-tone='kept'] {
+  background: var(--progress-quiet);
+}
+
+.windowPart[data-tone='summary'],
+.swatch[data-tone='summary'] {
+  background: var(--progress-accent);
+}
+
+.windowPart[data-tone='replaced'],
+.swatch[data-tone='replaced'] {
+  background: repeating-linear-gradient(135deg, var(--progress-quiet) 0 1.5px, transparent 1.5px 4px);
+}
+
+.windowTick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--dsw-alias-label-secondary);
+}
+
+.legends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+
+.legend {
+  display: inline-flex;
+  align-items: center;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.legendValue {
+  margin-inline-start: 6px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  border-radius: 2px;
+}
+
+.swatch[data-tone='threshold'] {
+  width: 1px;
+  height: 10px;
+  border-radius: 0;
+  background: var(--dsw-alias-label-secondary);
+}
+
+/* Steps. */
+.steps {
+  margin: 0;
+  padding: 0 14px;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  height: calc(24px + var(--dsh-content-font-delta, 0px));
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.step[data-state='active'] {
+  color: var(--dsw-alias-label-primary);
+}
+
+.step[data-state='done'] {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.step[data-state='failed'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.stepMark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-inline-end: 6px;
+}
+
+.stepDot {
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.step[data-state='active'] .stepDot {
+  border-color: var(--progress-accent);
+  background: var(--progress-accent);
+  animation: compaction-step-pulse 1.4s ease-in-out infinite;
+}
+
+.step[data-state='skipped'] .stepDot {
+  width: 6px;
+  height: 0;
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+
+.stepName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepDetail {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-inline: 12px;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepTime {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+
+@keyframes compaction-step-pulse {
+  50% { opacity: 0.35; }
+}
+
+/* Folding history: the rows slide up under the checkpoint, one row pitch per
+   folded message row. */
+.fold {
+  --fold-pitch: 9px;
+  padding: 0 14px;
+}
+
+.checkpoint {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-card-tile-fill);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.checkpoint > svg {
+  flex: none;
+}
+
+.checkpointName {
+  flex: none;
+  color: var(--dsw-alias-label-primary);
+}
+
+.checkpointSize {
+  min-width: 0;
+  margin-inline-start: auto;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  text-overflow: ellipsis;
+}
+
+.foldClip {
+  height: calc(10 * var(--fold-pitch));
+  margin: 0 10px;
+  overflow: hidden;
+}
+
+.foldRows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+  transform: translateY(calc(-1 * var(--fold-rows) * var(--fold-pitch)));
+  transition: transform 300ms linear;
+}
+
+.foldRow {
+  flex: none;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--dsw-alias-border-l3);
+}
+
+.foldRow[data-side='user'] {
+  align-self: flex-end;
+}
+
+.foldRow[data-kept] {
+  background: var(--progress-quiet);
+}
+
+/* Narrow transcript columns, such as a phone or a split pane. */
+@container (max-width: 480px) {
+  .meters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .legends {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: start;
+    column-gap: 24px;
+  }
+
+  /* The model and the growing output keep their place on one line. */
+  .lineCard .count[data-token-count='input'] {
+    display: none;
+  }
+}
+
+/* Narrower than a phone's column, such as a slim split pane. The window size
+   and each legend entry take their own line at a fixed width, so changing
+   numbers do not change the height. */
+@container (max-width: 340px) {
+  .windowScale {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
+
+  .legends {
+    grid-template-columns: auto;
+  }
+
+  /* No room for a readable model name; the other displays still name it. */
+  .lineCard .dot,
+  .lineCard .model {
+    display: none;
+  }
+
+  .lineCard .stage {
+    max-width: none;
+    margin-inline-end: 12px;
+  }
+}
+
+@media (pointer: coarse) {
+  .header {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gaugePart,
+  .windowPart,
+  .foldRows {
+    transition: none;
+  }
+
+  .step[data-state='active'] .stepDot {
+    animation: none;
+  }
+
+  /* The rows stay in place; folded ones only lose contrast. */
+  .foldRows {
+    transform: none;
+  }
+
+  .foldRow[data-folded] {
+    opacity: 0.35;
+  }
+}

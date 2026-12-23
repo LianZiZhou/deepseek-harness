@@ -64,7 +64,7 @@ describe('chat flow font-size axis', () => {
 
   it('compaction rows follow the axis like the disclosure rows they mirror', () => {
     const css = read('MessageItem.module.css')
-    for (const selector of ['.compactionTitle', '.compactionSummary']) {
+    for (const selector of ['.compactionTitle', '.compactionSummary', '.compactionDetails']) {
       expect(declarationsFrom(css, selector)).toEqual(expect.arrayContaining([
         'font-size: var(--dsh-content-font-size-secondary, 13px)',
         'line-height: calc(24px + var(--dsh-content-font-delta, 0px))',

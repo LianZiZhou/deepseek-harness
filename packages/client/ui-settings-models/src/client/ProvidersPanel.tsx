@@ -27,7 +27,7 @@ import { ProviderPage } from './ProviderPage.tsx'
 import type { ProviderStatusStore } from './provider-status-store.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { SignInStore } from './sign-in-store.ts'
-// Type-only: pulls this package's SlotMap merge (the page's two extension areas).
+// Type-only: pulls this package's SlotMap merge (the page's extension areas).
 import type {} from './slot-contract.ts'
 import { PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, reasoningLevelChoices } from './store.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
@@ -70,7 +70,7 @@ export interface ProvidersPanelInjected {
 }
 
 /** The page's extension areas; see ./slot-contract.ts. */
-export type ProvidersSlots = 'settings.models.provider-card' | 'settings.models.footer'
+export type ProvidersSlots = 'settings.models.provider-card' | 'settings.models.provider-section' | 'settings.models.footer'
 
 /** Props of {@link ProvidersPanel}. */
 export type ProvidersPanelProps =
@@ -240,6 +240,9 @@ export function ProvidersPanel(props: ProvidersPanelProps): ReactNode {
               { provider: current.entry, configured: current.configured, keyConfigured: keyConfiguredOf(current) },
               { entryKey: current.adapterNs },
             )}
+            sections={current.configured
+              ? renderSlot('settings.models.provider-section', { provider: current.entry, readOnly: !writable })
+              : null}
             t={t}
             readOnly={!writable}
             current={state.status === 'ready'}

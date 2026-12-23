@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-command-compact` 为聊天 UI 添加 `/compact` 命令：输入它，对话就会按需压缩（compaction）——即使尚未触发自动压力，较早历史也会被替换为一条摘要。该命令适用于任何压缩后端，且不消耗模型轮次；完成后你会看到压缩了多少历史项以及估算节省的 token 数。当 agent（智能体）正在执行轮次或压缩已在运行时，它会告诉你压缩暂不可用。运行期间你发送的提示词会保持排队，并在压缩结束后才开始。
+`dsh-command-compact` 为聊天 UI 添加 `/compact` 命令：输入它，对话就会按需压缩（compaction）——即使尚未触发自动压力，较早历史也会被替换为一条摘要。该命令适用于任何压缩后端，且不消耗模型轮次；完成后你会看到压缩了多少历史项以及估算节省的 token 数。当 agent（智能体）正在执行轮次或压缩已在运行时，它会告诉你压缩暂不可用。命令后面的文字说明摘要应保留或舍弃什么。运行期间你发送的提示词会保持排队，并在压缩结束后才开始。
 
 ## 目录
 
@@ -33,7 +33,8 @@ kind: "package-reference"
 |---|---|
 | `/compact` | 即使未达到自动压力，也压缩一段有效、平衡的较早范围，然后报告被替换的历史项数量与估算 token 数。 |
 | `/compact`，但没有可压缩历史 | `No compactable history yet.`——不会有任何改变。 |
-| `/compact <anything>` | `Usage: /compact (no arguments)`——该命令不接受参数。 |
+| `/compact keep the test names` | 同上，并把这段文字加入这一次摘要的指令。 |
+| `/compact` 后面的文字超过 2,000 个字符 | `Usage: /compact [what to keep or drop] (at most 2000 characters; this note has N)`——不会有任何改变。 |
 
 ### 你会看到什么
 
@@ -82,7 +83,7 @@ kind: "package-reference"
 
 该命令建立在三项承诺之上：
 
-- **与后端无关的控制。** 处理器只依赖 `compactNow(agent, signal)`，因此可与任何 `CompactionEngine` 实现协作。调用该命令的 agent 就是操作的确切目标，发起分发的 UI 会通过 seam 转发取消信号。
+- **与后端无关的控制。** 处理器只依赖 `compactNow(agent, signal, sourceCommandId, request)`，因此可与任何 `CompactionEngine` 实现协作。调用该命令的 agent 就是操作的确切目标，发起分发的 UI 会通过 seam 转发取消信号。
 - **命令生命周期不进入模型历史。** `command/run` 与 `command/done` 都是仅日志事件；`sourceEventSeq` 将成功结果与 `compaction/summary` 事件关联，不依赖文本或行相邻关系。
 - **资源销毁必须完全停稳。** 生命周期 effect 会先注销 `/compact`，再等待已开始处理器结算，因此已中止命令的闭合与 flush 工作会在根级资源释放完成前结算完毕。
 
@@ -94,7 +95,7 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`/compact` 注册、参数拒绝、错误码映射、生命周期排空 |
+| [`src/index.ts`](src/index.ts) | 插件入口：`/compact` 注册、附言长度检查、错误码映射、生命周期排空 |
 
 </details>
 
@@ -120,7 +121,7 @@ kind: "package-reference"
 
 #### 模型看到的内容
 
-斜杠输入与直接结果绝不会进入模型请求。已获接纳的压缩会另外在独立的 `compaction/* { turn: null }` 标记对内，用后端的 user 角色检查点替换一段较早范围。
+斜杠输入与直接结果绝不会进入会话的模型请求。`/compact` 后面的文字只进入摘要请求，位于其最后一条指令中。已获接纳的压缩会另外在独立的 `compaction/* { turn: null }` 标记对内，用后端的 user 角色检查点替换一段较早范围。
 
 #### Token 影响
 
@@ -138,7 +139,7 @@ kind: "package-reference"
 这些限制说明该命令何时不合适；它们是当前包约束。
 
 - **仅限空闲状态**——当轮次或已获接纳的唤醒提示词拥有优先权时，`/compact` 会报告压缩暂不可用；命令本身不会排队。
-- **不接受范围或策略参数**——无参数形式使各命令适配器的行为保持稳定。显式范围仍由编程接口 `compactRegion()` 处理。
+- **不接受范围或策略参数**——命令后面的文字是给摘要的附言，不是选项。显式范围仍由编程接口 `compactRegion()` 处理。
 - **仅限命令适配器**——没有 `ctx.commands` 的接口无法调用该命令，只能依赖自动压力压缩。
 
 <a id="dev-note"></a>
@@ -150,6 +151,6 @@ kind: "package-reference"
 本开发备注是维护者的工作上下文，明确不具权威性；已交付行为以上文、包代码与所链接的 Agent Note 为准。
 
 - **命令排队，尚未决定**——轮次拥有优先权时提交的 `/compact` 会报告 `busy`；将请求排队而非拒绝仍是开放方向。
-- **范围与策略参数，尚未决定**——无参数形式的稳定性是有意的；增加参数需要在每个命令适配器间共享语法。
+- **范围与策略参数，尚未决定**——命令后面的全部文字都是附言；增加参数需要一种能在每个命令适配器中把两者区分开的语法。
 
 </details>

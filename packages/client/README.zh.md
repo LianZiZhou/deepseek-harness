@@ -67,6 +67,7 @@ kind: "package-group"
 | [`ui-conversation/`](ui-conversation/README.zh.md) | 展示当前对话及其输入界面 | — |
 | [`ui-chat/`](ui-chat/README.zh.md) | 投影并渲染 Chat 对话 target | — |
 | [`ui-context-editor/`](ui-context-editor/README.zh.md) | 在上下文视图和对话视图中查看并编辑模型上下文 | — |
+| [`ui-compaction/`](ui-compaction/README.zh.md) | 在对话视图中显示压缩的实时进度，并在设置页和供应商页编辑压缩偏好 | — |
 | [`ui-approval/`](ui-approval/README.zh.md) | 展示批准请求并返回用户决策 | — |
 | [`ui-tool/`](ui-tool/README.zh.md) | 编排工具调用树与按工具键控的视图 | — |
 | [`ui-goal/`](ui-goal/README.zh.md) | 展示与管理当前目标 | — |

@@ -72,6 +72,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'session/observeState': 'reader-session-read', // the page follows a visible Session's passive state
   'session/state': 'reader-session-read', // the page reads a visible Session's passive state
   'session/wait': 'reader-session-read', // the page waits on a visible Session's passive state
+  'compactionControl/follow': 'reader-session-read', // the page follows the running compaction of a visible Session
   'toolResults/watch': 'reader-session-read', // the page inspects retained tool results of a visible Session
 
   // ── reader-workspace-read ─────────────────────────────────────────────────────────────
@@ -100,6 +101,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'authorization/decline': 'owner-only', // declines the owner's sign-in prompt
   'authorization/cancel': 'owner-only', // cancels the owner's sign-in
   'authorization/signOut': 'owner-only', // deletes the owner's stored sign-in
+  'compactionControl/describeProvider': 'owner-only', // sizes shown beside the owner's compaction settings
   'promptPresets/list': 'owner-only', // the owner's system-prompt presets
   'promptPresets/create': 'owner-only', // writes an owner preset
   'promptPresets/update': 'owner-only', // writes an owner preset

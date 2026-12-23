@@ -1,0 +1,120 @@
+/* Progress display gallery: the chosen display at its real size, then one small preview for each. */
+
+.gallery {
+  container-type: inline-size;
+  margin-top: 10px;
+}
+
+/* Every display shares one cell, so choosing another one does not move the options. */
+.stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  padding: 16px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-bg-base);
+}
+
+.preview,
+.measure {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.measure {
+  visibility: hidden;
+}
+
+.options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+@container (max-width: 460px) {
+  .options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 12px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+  cursor: pointer;
+}
+
+.option[data-disabled] {
+  cursor: default;
+}
+
+.option[data-selected] {
+  border-color: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 0 0.5px var(--dsw-alias-state-business-primary);
+}
+
+.option:has(> .radio:focus-visible) {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .option:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+
+  .option[data-disabled]:hover {
+    background: var(--dsw-alias-settings-card-fill);
+  }
+}
+
+.radio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+
+.frame {
+  display: flex;
+  align-items: center;
+  height: 172px;
+  overflow: hidden;
+}
+
+/* The one-line display needs no such height and closes the odd row. */
+.option[data-display='line'] {
+  grid-column: 1 / -1;
+}
+
+.option[data-display='line'] .frame {
+  height: 32px;
+}
+
+.thumbnail {
+  width: 100%;
+  min-width: 0;
+  zoom: 0.7;
+}
+
+.name {
+  margin-top: 10px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.description {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}

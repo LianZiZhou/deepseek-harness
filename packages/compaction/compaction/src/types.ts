@@ -7,12 +7,14 @@
  * @module @deepseek-ai/dsh-compaction/types
  */
 
-import type { ContentBlock, TokenUsage } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, ReasoningEffortId, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { CompactionId } from './brand.ts'
 
 export type { CompactionId }
+export type * from './progress.ts'
+export type * from './control.ts'
 
 /** Message source carried by a concrete compaction checkpoint. */
 export type CompactionCheckpointSource = {
@@ -59,6 +61,17 @@ declare module '@deepseek-ai/dsh-session/types' {
        */
       toolResultLimits?: { thresholdChars: number; headChars: number; tailChars: number }
       shadowedTokenCount: number
+      /**
+       * Summarization directive sent as the final user message, when it
+       * differs from the shipped one.
+       */
+      instruction?: string
+      /**
+       * Estimated size of the next model request before and after the
+       * replacement, priced for the model that receives it. Unlike
+       * `shadowedTokenCount`, the difference counts the checkpoint.
+       */
+      contextTokens?: { before: number; after: number }
       /** The provider route that wrote the summary. */
       provider: string
       /**
@@ -68,6 +81,8 @@ declare module '@deepseek-ai/dsh-session/types' {
        * this summary" has a durable answer (the reconstructability Agent Note).
        */
       model: string
+      /** Reasoning effort sent with the summarize call, when the user chose one for summaries. */
+      reasoningEffort?: ReasoningEffortId
       /** The generation cap the summarize call sent, when one applied. */
       maxTokens?: number
       /** Provider-reported token usage for the summarization request, when emitted. */

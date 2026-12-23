@@ -24,6 +24,21 @@
   - region "提示词缓存":
     - heading "提示词缓存" [level=3]
     - paragraph: 供应商会自动缓存重复的上下文，没有可调的有效期
+  - region "自动压缩":
+    - heading "自动压缩" [level=3]
+    - text: 压缩阈值
+    - paragraph: 全局设置是默认，在 727K 时压缩
+    - 'button "压缩阈值: 跟随全局设置"': 跟随全局设置
+    - button "按模型设置" [expanded]
+    - list:
+      - listitem:
+        - text: Configured Flash
+        - img "727K，窗口 1.05M": 727K / 1.05M
+        - 'button "Configured Flash的压缩阈值: 跟随供应商"': 跟随供应商
+      - listitem:
+        - text: DeepSeek-V4-Pro
+        - img "727K，窗口 1.05M": 727K / 1.05M
+        - 'button "DeepSeek-V4-Pro的压缩阈值: 跟随供应商"': 跟随供应商
   - region "模型":
     - button "模型" [expanded]
     - text: 已自定义

@@ -1080,9 +1080,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the compaction result, or `null` if no compaction was needed.',
       },
       {
-        signature: 'abstract compactNow( agent: ManualCompactAgentContext, signal: AbortSignal, sourceCommandId?: CommandId, ): Promise<CompactionResult | null>',
+        signature: 'abstract compactNow( agent: ManualCompactAgentContext, signal: AbortSignal, sourceCommandId?: CommandId, request?: string, ): Promise<CompactionResult | null>',
         description: 'Explicitly compact useful history even below automatic pressure thresholds. Implementations synchronously start an idle task before any asynchronous work, select a useful range without writing on a no-op, then append a standalone `compaction/start` before summarization. That durable marker is the compaction lock until one `compaction/end` attempt. Later waking prompts remain accepted in FIFO order and start only after the optional durability checkpoint and idle-task settlement. Context injected while the summary runs may sit between the marker pair; only the selected span must remain stable.',
-        parameters: [{ name: 'agent', description: 'idle agent whose durable history should be compacted.' }, { name: 'signal', description: 'cancellation scoped to this compaction request.' }, { name: 'sourceCommandId', description: 'initiating command identity for a manual compaction.' }],
+        parameters: [{ name: 'agent', description: 'idle agent whose durable history should be compacted.' }, { name: 'signal', description: 'cancellation scoped to this compaction request.' }, { name: 'sourceCommandId', description: 'initiating command identity for a manual compaction.' }, { name: 'request', description: 'what the user asked this summary to keep or drop, added to the summarization directive.' }],
         returns: 'the compaction result, or `null` when no safe useful range exists.',
         throws: ['{@link ManualCompactionError} for expected busy, agent-cancellation, changed-span, summarization/shrink, commit-stage, or persistence failures; an aborted request preserves its exact abort reason. Failed attempts remain visible in the log.'],
       },
@@ -1092,6 +1092,25 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'start', description: 'first surface seq, inclusive.' }, { name: 'end', description: 'last surface seq, inclusive.' }, { name: 'agent', description: 'context whose session is mutated and whose routing options guide summarization.' }, { name: 'signal', description: 'optional cancellation; model-backed implementations must forward it.' }],
         returns: 'the appended event seqs, summary, replaced range, and token accounting.',
         throws: ['when compaction is active or the range is missing, reversed, or unbalanced.'],
+      },
+    ],
+  },
+  {
+    key: 'compactionControl',
+    summary: 'Preferences a compaction backend applies to the compactions it runs.',
+    description: 'Preferences a compaction backend applies to the compactions it runs.',
+    methods: [
+      {
+        signature: 'summary(): CompactionSummaryPreference',
+        description: 'Read the current summary preference.',
+        parameters: [],
+        returns: 'the summary model, fallback choice, and guidance.',
+      },
+      {
+        signature: 'compactAt(target: { readonly provider: string; readonly model: string }): CompactAt | undefined',
+        description: 'Read the context size at which one model compacts automatically.',
+        parameters: [{ name: 'target', description: 'exact provider and model of the conversation.' }],
+        returns: 'the most specific choice among the model, its provider, and the global default; `undefined` when the user made none.',
       },
     ],
   },
@@ -8015,6 +8034,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'compaction/progress',
+    mode: 'emit',
+    signature: '\'compaction/progress\'(payload: { session: Session; update: CompactionProgressUpdate }): void',
+    summary: 'Report one step of a running compaction, including every chunk of the summary model\'s response.',
+    description: 'Report one step of a running compaction, including every chunk of the summary model\'s response. Updates of one transaction arrive in order, from `start` to `end`; none is durable.',
+    parameters: [{ name: 'payload', description: '.update - the step and its facts.' }],
+  },
+  {
     name: 'compaction/summary-error',
     mode: 'waterfall',
     signature: '\'compaction/summary-error\'(payload: { session: Session; sourceEventSeqs: readonly SessionSeq[]; error: unknown; signal?: AbortSignal }, next: () => boolean): boolean',
@@ -9836,7 +9863,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CommandInputDescriptor',
-    declaration: 'export interface CommandInputDescriptor {\n    readonly hint: string;\n    readonly attachments?: boolean;\n}',
+    declaration: 'export interface CommandInputDescriptor {\n    readonly hint: string;\n    readonly attachments?: boolean;\n    readonly optional?: boolean;\n}',
   },
   {
     name: 'CommandInvocation',
@@ -9863,6 +9890,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CommandSubmitAttachment = ({\n    readonly type: \'image\';\n} & EncodedImageAttachment) | {\n    readonly type: \'file\';\n    readonly receiptId: string;\n};',
   },
   {
+    name: 'CompactAt',
+    declaration: 'export type CompactAt = {\n    readonly kind: \'tokens\';\n    readonly tokens: number;\n} | {\n    readonly kind: \'percent\';\n    readonly percent: number;\n};',
+  },
+  {
     name: 'CompactionAgentContext',
     declaration: 'export interface CompactionAgentContext {\n    session: Session;\n    options: {\n        provider?: string;\n        model?: string;\n    };\n}',
   },
@@ -9871,8 +9902,28 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CompactionId = Branded<\'CompactionId\'>;',
   },
   {
+    name: 'CompactionProgressUpdate',
+    declaration: 'export type CompactionProgressUpdate = {\n    readonly compactionId: CompactionId;\n} & ({\n    readonly kind: \'start\';\n    readonly trigger: CompactionRunTrigger;\n    readonly sourceCommandId?: CommandId;\n    readonly contextTokens: number;\n    readonly shadowedTokens: number;\n    readonly shadowedItems: number;\n    readonly contextWindow?: number;\n    readonly thresholdTokens?: number;\n} | {\n    readonly kind: \'request\';\n    readonly provider: string;\n    readonly model: string;\n    readonly reason: CompactionRequestReason;\n    readonly inputTokens: number;\n    readonly maxOutputTokens?: number;\n    readonly precomputed: boolean;\n} | {\n    readonly kind: \'chunk\';\n    readonly chunk: StreamChunk;\n} | {\n    readonly kind: \'commit\';\n} | {\n    readonly kind: \'end\';\n    readonly contextTokens?: number;\n    readonly error?: string;\n});',
+  },
+  {
+    name: 'CompactionRequestReason',
+    declaration: 'export type CompactionRequestReason = \'initial\' | \'recovered\' | \'smaller-request\' | \'fallback-model\';',
+  },
+  {
     name: 'CompactionResult',
     declaration: 'export interface CompactionResult {\n    compactionId: CompactionId;\n    sourceCommandId?: CommandId;\n    startSeq: SessionSeq;\n    summarySeq: SessionSeq;\n    endSeq: SessionSeq;\n    summary: ContentBlock[];\n    shadowedRange: {\n        start: SessionSeq;\n        end: SessionSeq;\n    };\n    shadowedSeqs: SessionSeq[];\n    shadowedTokenCount: number;\n}',
+  },
+  {
+    name: 'CompactionRunTrigger',
+    declaration: 'export type CompactionRunTrigger = \'manual\' | \'pressure\' | \'context-overflow\' | \'model-switch\';',
+  },
+  {
+    name: 'CompactionSummaryPreference',
+    declaration: 'export interface CompactionSummaryPreference {\n    readonly route?: CompactionSummaryRoute;\n    readonly fallback: boolean;\n    readonly guidance?: string;\n}',
+  },
+  {
+    name: 'CompactionSummaryRoute',
+    declaration: 'export interface CompactionSummaryRoute {\n    readonly provider: string;\n    readonly model: string;\n    readonly reasoningEffort?: string;\n}',
   },
   {
     name: 'CompactionTrigger',

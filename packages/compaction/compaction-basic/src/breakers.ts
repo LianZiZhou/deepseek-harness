@@ -5,6 +5,9 @@
  * 2. Rapid-refill thrash breaker (stops compaction thrashing when context repeatedly
  *    refills within fewer than `rapidRefillTurnWindow` turns).
  *
+ * {@link CompactionPause} joins them with the failure limit of one route. The engine holds one for
+ * the configured threshold and one for the size the user chose.
+ *
  * @module @deepseek-ai/dsh-compaction-basic/breakers
  */
 
@@ -140,5 +143,84 @@ export class CompactionCircuitBreaker {
     const state = this.getOrCreate(session)
     state.consecutiveFailures = 0
     state.consecutiveRapidRefills = 0
+  }
+}
+
+/**
+ * Whether steps may request summaries at one compaction threshold. Requests stop while the circuit
+ * breaker is open, after a number of consecutive failures on one route, or after one failure because
+ * the summary request does not fit the context window, which every later request would repeat.
+ */
+export class CompactionPause {
+  private readonly failures = new WeakMap<Session, { readonly count: number; readonly tooLarge: boolean }>()
+  private readonly reported = new WeakSet<Session>()
+
+  /** @param breaker - circuit breaker of the same threshold. */
+  constructor(readonly breaker: CompactionCircuitBreaker) {}
+
+  /**
+   * Read why no summary may be requested.
+   * @param session - session whose request is measured.
+   * @param maxFailures - consecutive failures on one route that stop the requests.
+   * @returns the cause as the end of a sentence, or `undefined` while summaries may be requested.
+   */
+  cause(session: Session, maxFailures: number): string | undefined {
+    const failures = this.failures.get(session)
+    if (failures?.tooLarge === true) return 'because the summary request does not fit the context window'
+    if (failures !== undefined && failures.count >= maxFailures) return `after ${failures.count} consecutive failures`
+    const decision = this.breaker.canAttempt(session, 'pressure')
+    if (decision.allowed) return undefined
+    return decision.reason === 'rapid_refill'
+      ? `after ${decision.state.consecutiveRapidRefills} rapid refills`
+      : `after ${decision.state.consecutiveFailures} consecutive failures`
+  }
+
+  /**
+   * Claim the log line of the current pause, so that it appears once however many steps find the pause.
+   * @param session - session whose summaries are paused.
+   * @returns `true` for the first call of each pause.
+   */
+  claimReport(session: Session): boolean {
+    if (this.reported.has(session)) return false
+    this.reported.add(session)
+    return true
+  }
+
+  /**
+   * Count one failed step-boundary compaction.
+   * @param session - session whose compaction failed.
+   * @param tooLarge - whether the summary request does not fit the context window.
+   */
+  recordFailure(session: Session, tooLarge: boolean): void {
+    const previous = this.failures.get(session)
+    this.breaker.recordFailure(session)
+    this.failures.set(session, { count: (previous?.count ?? 0) + 1, tooLarge: tooLarge || previous?.tooLarge === true })
+  }
+
+  /**
+   * Count one committed compaction, which ends a pause after failures.
+   * @param session - session that was compacted.
+   */
+  recordSuccess(session: Session): void {
+    this.breaker.recordSuccess(session)
+    this.clearFailures(session)
+  }
+
+  /**
+   * End every pause.
+   * @param session - session that may request summaries again.
+   */
+  reset(session: Session): void {
+    this.breaker.reset(session)
+    this.clearFailures(session)
+  }
+
+  /**
+   * Start over the count of failures on one route; the circuit breaker counts across routes.
+   * @param session - session whose route changed.
+   */
+  clearFailures(session: Session): void {
+    this.failures.delete(session)
+    if (this.breaker.canAttempt(session, 'pressure').allowed) this.reported.delete(session)
   }
 }

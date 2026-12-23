@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Kontextkomprimierung",
+    "description": "Modell und Prompt für die Komprimierung wählen, einen Schwellenwert pro Anbieter festlegen und den Fortschritt live anzeigen."
+  }
+}

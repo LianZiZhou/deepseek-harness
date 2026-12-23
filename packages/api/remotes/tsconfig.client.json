@@ -72,6 +72,9 @@
       "path": "../../preset/prompt-presets"
     },
     {
+      "path": "../../compaction/compaction-control"
+    },
+    {
       "path": "../../llm/model-catalog-models-dev"
     },
     {

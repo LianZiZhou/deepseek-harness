@@ -134,6 +134,8 @@ export interface ProviderEditorProps {
   compatSwitches?: readonly string[]
   /** The provider's own sign-in row, placed before its key field. */
   signIn?: ReactNode
+  /** Sections that plugins add to the page, placed between the prompt cache and the models; they store their own changes. */
+  sections?: ReactNode
   /** What the account list and the models.dev line work with; without it the editor shows neither. */
   runtime?: ProviderRuntime
   /** Called once per change with whether the editor holds a staged change. */
@@ -993,6 +995,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         >
           {cacheField}
         </EditorPageSection>
+        {props.sections}
         {modelsField}
         <EditorPageSection title={t('pageRequests')}>
           {requestOptions(retryField === null ? null : (
@@ -1042,7 +1045,12 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     <div ref={card} className={styles['editorPage']}>
       <Fragment key={discarded}>
         {layout === 'unknown'
-          ? <p className={styles['advancedHint']}>{`${t('advancedHint')} (${namespace.ns})`}</p>
+          ? (
+            <>
+              <p className={styles['advancedHint']}>{`${t('advancedHint')} (${namespace.ns})`}</p>
+              {props.sections}
+            </>
+          )
           : curatedFields(layout)}
       </Fragment>
       {layout === 'unknown' || (!dirty && !adding && failure === undefined)

@@ -604,6 +604,13 @@
       config:
         modelSwitchEnabled: false
 
+    # Compaction preferences and live progress: the summary model and prompt,
+    # compact-at sizes per provider and model, and the progress stream behind
+    # the conversation's compaction rows. Every compaction backend reads it,
+    # so it stays on the host plane while the backends live in the presets.
+    - id: compaction-control
+      name: '@deepseek-ai/dsh-compaction-control'
+
     # User-owned system-prompt overrides, beside the registry they override.
     # Presets live in the user settings document; a session picks one at any
     # point and the next step renders under it. The shipped `default` is empty,

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-command-compact` adds a `/compact` command to chat UIs: type it and the conversation condenses on demand — the older history is replaced by one summary even before automatic pressure triggers. The command works with any condensation backend and does not consume a model turn; after it finishes you see how many history items were condensed and the estimated tokens saved. While the agent is mid-turn or condensation is already running, it tells you condensation is unavailable. Prompts you send while it runs stay queued and start after it finishes.
+`dsh-command-compact` adds a `/compact` command to chat UIs: type it and the conversation condenses on demand — the older history is replaced by one summary even before automatic pressure triggers. The command works with any condensation backend and does not consume a model turn; after it finishes you see how many history items were condensed and the estimated tokens saved. While the agent is mid-turn or condensation is already running, it says condensation is unavailable. Text after the command tells the summary what to keep or drop. Prompts sent while it runs stay queued and start after it finishes.
 
 ## Table of Contents
 
@@ -33,7 +33,8 @@ Type `/compact` in a chat UI when the conversation has grown long and you want t
 |---|---|
 | `/compact` | Condense one useful balanced older span even below automatic pressure, then report the replaced history-item count and estimated tokens. |
 | `/compact` with no compactable history | `No compactable history yet.` — nothing changes. |
-| `/compact <anything>` | `Usage: /compact (no arguments)` — the command takes no arguments. |
+| `/compact keep the test names` | The same, and the text is added to the instruction of this one summary. |
+| `/compact` with more than 2,000 characters of text | `Usage: /compact [what to keep or drop] (at most 2000 characters; this note has N)` — nothing changes. |
 
 ### What you see
 
@@ -82,7 +83,7 @@ This section explains the design decisions behind the command; the observable be
 
 The command is built on three commitments:
 
-- **Backend-independent control.** The handler depends only on `compactNow(agent, signal)`, so it works with any `CompactionEngine` implementation. The invoking agent is the exact target, and the dispatching UI's cancellation signal is forwarded through the seam.
+- **Backend-independent control.** The handler depends only on `compactNow(agent, signal, sourceCommandId, request)`, so it works with any `CompactionEngine` implementation. The invoking agent is the exact target, and the dispatching UI's cancellation signal is forwarded through the seam.
 - **The command lifecycle stays out of model history.** `command/run` and `command/done` are log-only events; `sourceEventSeq` correlates the successful result with the `compaction/summary` event without relying on text or row adjacency.
 - **Quiescent teardown.** The lifecycle effect unregisters `/compact` before draining already-started handlers, so an aborted command's close and flush work settles before root disposal completes.
 
@@ -94,7 +95,7 @@ Every resolved invocation records the executor-owned log-only pair `command/run`
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `/compact` registration, argument rejection, error-code mapping, lifecycle drain |
+| [`src/index.ts`](src/index.ts) | Plugin entry: `/compact` registration, note length check, error-code mapping, lifecycle drain |
 
 </details>
 
@@ -120,7 +121,7 @@ Read these pages when the package-level contract is not enough; they move from t
 
 #### What the model sees
 
-The slash input and direct result never enter a model request. An accepted compaction separately replaces an older span with the backend's user-role checkpoint inside a standalone `compaction/* { turn: null }` bracket.
+The slash input and direct result never enter a request of the conversation. The text after `/compact` reaches only the summary request, inside its final instruction. An accepted compaction separately replaces an older span with the backend's user-role checkpoint inside a standalone `compaction/* { turn: null }` bracket.
 
 #### Token effect
 
@@ -138,7 +139,7 @@ Discovery and command bookkeeping do not affect the cache. The accepted surface 
 These limits define when the command is a poor fit; they are the current package constraints.
 
 - **Idle-only** — `/compact` reports that condensation is unavailable when a turn or already accepted waking prompt has right of way; the command itself is not queued.
-- **No range or policy arguments** — the argument-free form keeps behavior stable across command adapters. Explicit ranges remain the programmatic `compactRegion()` path.
+- **No range or policy arguments** — the text after the command is a note to the summary, not options. Explicit ranges remain the programmatic `compactRegion()` path.
 - **Command adapters only** — surfaces without `ctx.commands` cannot invoke it and rely on automatic pressure compaction.
 
 <a id="dev-note"></a>
@@ -150,6 +151,6 @@ These limits define when the command is a poor fit; they are the current package
 This Dev Note is working context for maintainers and is explicitly non-authoritative; shipped behavior lives in the sections above, the package code, and the linked Agent Notes.
 
 - **Queued commands, undecided** — a `/compact` submitted while a turn has right of way reports `busy`; queuing the request instead of rejecting it remains an open direction.
-- **Range and policy arguments, undecided** — argument-free stability is deliberate; adding arguments would need a shared grammar across every command adapter.
+- **Range and policy arguments, undecided** — all text after the command is the note; adding arguments would need a grammar that tells them apart from it in every command adapter.
 
 </details>

@@ -641,6 +641,35 @@ describe('dispatch (menu column)', () => {
     expect(executeCalls).toEqual([])
   })
 
+  it('host command with optional input: a pick runs it, and Space or typed text still claims its input', async () => {
+    const compact: CommandDescriptor = {
+      definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-compact'),
+      name: 'compact', description: 'Compact', input: { hint: '[note]', optional: true },
+    }
+    const { source, mint, warm, executeCalls } = await bench({ commands: () => Promise.resolve({ commands: [compact] }) })
+    const scope = mint('s1')
+    const consumes: ConsumeTokenRequest[] = []
+    scope.ctx.on('slash/input-consume-token', (r) => {
+      consumes.push(r)
+      return true
+    })
+    await warm(proj('s1'))
+    expect(menuPick(source, 'compact', proj('s1'), 8)).toBe('handled')
+    expect(consumes).toEqual([{ guard: { kind: 'span', span: { start: 0, end: 8, draftRev: 3 } } }])
+    await vi.waitFor(() => { expect(executeCalls).toEqual([{ sessionId: sid('s1'), line: '/compact', images: [] }]) })
+
+    const space = source.matchSpace?.(proj('s1'), '/compact')
+    if (space === undefined || space === 'handled' || !('claim' in space)) throw new Error('expected claim')
+    // The built-in command shows its localized hint instead of the catalog phrase.
+    expect(space.claim.hint).toBe('command:hint.compact')
+    await space.claim.submit('keep the plan', new Context(), [])
+    expect(executeCalls).toContainEqual({ sessionId: sid('s1'), line: '/compact keep the plan', images: [] })
+
+    // A pick away from the start of the draft still offers it, because it needs no input.
+    const rows = await source.candidates(proj('s1'), req('', 'inline'))
+    expect(rows.map(row => row.name)).toEqual(['compact'])
+  })
+
   it('action decoration: a menu pick consumes the span and runs the callback without executing', async () => {
     const { command, source, mint, warm, executeCalls } = await bench()
     const scope = mint('s1')

@@ -974,18 +974,18 @@ describe('pressure measurement and retention', () => {
     compact.error = new Error('summary unavailable')
 
     await expect(step()).rejects.toThrow('summary unavailable')
-    expect(warnings).toEqual([])
     await expect(step()).rejects.toThrow('summary unavailable')
-    expect(warnings).toEqual([
-      'step compaction is paused after 2 consecutive failures until a compaction succeeds or the model changes',
-    ])
+    expect(warnings).toEqual([])
 
     // Paused: the history is still above the threshold, and no third request is sent.
     compact.error = undefined
     await expect(step()).resolves.toBeNull()
     await expect(step()).resolves.toBeNull()
     expect(compact.calls).toHaveLength(2)
-    expect(warnings).toHaveLength(1)
+    expect(warnings).toEqual([expect.stringContaining(
+      ' tokens is paused after 2 consecutive failures: steps request no summary. '
+      + 'A manual compaction or a changed compaction preference ends the pause.',
+    )])
 
     // A compaction that commits on another entry ends the pause.
     const nodes = session.surface.nodes
@@ -1002,15 +1002,14 @@ describe('pressure measurement and retention', () => {
     compact.error = error
 
     await expect(step()).rejects.toBe(error)
-    expect(warnings).toEqual([
-      'step compaction is paused because the summary request does not fit the context window '
-      + 'until a compaction succeeds or the model changes',
-    ])
     const sent = compact.calls.length
 
     compact.error = undefined
     await expect(step()).resolves.toBeNull()
     expect(compact.calls).toHaveLength(sent)
+    expect(warnings).toEqual([expect.stringContaining(
+      ' is paused because the summary request does not fit the context window: steps request no summary.',
+    )])
   })
 
   it('counts failures per routed model and starts over when the route changes', async () => {

@@ -17,6 +17,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * dispatches nothing until the provider is created. Without a registrant the area renders nothing.
      */
     'settings.models.provider-card': { kind: 'keyed'; scope: 'root'; owner: ProviderCardExtrasOwnerProps }
+    /**
+     * Ordered sections on the page of every configured provider, between its prompt cache and its models.
+     * An entry renders a complete section, heading included. The page's save bar does not cover it, so an
+     * entry stores its own changes. A provider that is not added yet has no such area.
+     */
+    'settings.models.provider-section': { kind: 'list'; scope: 'root'; owner: ProviderSectionOwnerProps }
     /** Optional account login choice before the credential editor. */
     'settings.models.sign-in': { kind: 'single'; scope: 'root'; owner: { complete: () => void; useApiKey: () => void } }
     /**
@@ -35,6 +41,14 @@ export interface ProviderCardExtrasOwnerProps {
   configured: boolean
   /** Whether the api-key credential that the page uses for the provider is confirmed configured. */
   keyConfigured: boolean
+}
+
+/** Owner share of the section area on a configured provider's page. */
+export interface ProviderSectionOwnerProps {
+  /** The provider's directory row (route id, display name, settings address, live state). */
+  provider: ProviderDirectoryEntry
+  /** Whether the page accepts no writes. */
+  readOnly: boolean
 }
 
 /** Owner share of the footer area (the page supplies nothing). */

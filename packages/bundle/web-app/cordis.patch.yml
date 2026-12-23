@@ -615,6 +615,12 @@
     - id: ui-settings-context-injections
       name: '@deepseek-ai/dsh-client-ui-settings-context-injections'
 
+    # Compaction: live progress on the conversation's compaction rows, the
+    # settings page for the summary model and prompt, and the compact-at
+    # section of each provider page.
+    - id: ui-compaction
+      name: '@deepseek-ai/dsh-client-ui-compaction'
+
     # Region-local More menus: pin or unpin plugin launchers and start a
     # plugin draft.
     - id: entry-customization

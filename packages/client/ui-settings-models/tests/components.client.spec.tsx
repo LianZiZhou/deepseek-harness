@@ -2057,6 +2057,21 @@ describe('a provider\'s page and the list', () => {
     expect(precedes(screen.getByRole('list'), screen.getByTestId('settings.models.footer'))).toBe(true)
   })
 
+  it('puts plugin sections between the prompt cache and the models of a configured provider only', async () => {
+    const { view, renderSlot } = await mountFace(
+      scriptedFace(), { page: 'provider', provider: 'openai' }, name => <span data-testid={name} />)
+    const precedes = (first: Element, second: Element): boolean =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    const seat = screen.getByTestId('settings.models.provider-section')
+    expect(precedes(screen.getByRole('region', { name: en.cacheTitle }), seat)).toBe(true)
+    expect(precedes(seat, screen.getByRole('region', { name: en.models }))).toBe(true)
+    const owner = renderSlot.mock.calls.findLast(call => call[0] === 'settings.models.provider-section')?.[1]
+    expect(owner).toMatchObject({ provider: { provider: 'openai' }, readOnly: false })
+    act(() => { view.set({ page: 'provider', provider: 'anthropic' }) })
+    expect(screen.getByTestId('settings.models.provider-card')).toBeTruthy()
+    expect(screen.queryByTestId('settings.models.provider-section')).toBeNull()
+  })
+
   it('offers the same key reveal control on a custom provider', async () => {
     await mountFace(scriptedFace(), { page: 'custom' })
     const input = screen.getByLabelText<HTMLInputElement>(en.keyInput)

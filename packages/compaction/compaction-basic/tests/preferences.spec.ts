@@ -1,0 +1,376 @@
+import { describe, expect, it } from 'vitest'
+import { compactionInstruction } from '@deepseek-ai/dsh-compaction'
+import type { CompactAt } from '@deepseek-ai/dsh-compaction'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import {
+  CONTEXT_WINDOW_EXCEEDED_CODE, createUserMessage, IMAGE_OFFLOAD_REQUIRED_CODE,
+} from '@deepseek-ai/dsh-llm'
+import type { LlmModelReasoningInfo, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+import {
+  precomputeThresholdTokens, resolveCompactSpec, resolveConfig, resolveFallbackSpec, resolveTargetPolicy,
+} from '../src/config.ts'
+import {
+  agentOf, ask, conversation, exchange, fails, harness, preStep, ScriptedAdapter, TALK, writes,
+} from './scripted-engine.ts'
+import type { Reply } from './scripted-engine.ts'
+
+const SIGNAL = new AbortController().signal
+const tokens = (size: number): CompactAt => ({ kind: 'tokens', tokens: size })
+const percent = (size: number): CompactAt => ({ kind: 'percent', percent: size })
+const HIGH = brandString<ReasoningEffortId>('high')
+const REASONING: LlmModelReasoningInfo = { efforts: [{ id: HIGH, name: 'High' }] }
+
+function summaryOf(session: Session): SessionEvent<'compaction/summary'>['data'] {
+  const event = session.snapshotEvents().find(candidate => candidate.type === 'compaction/summary')
+  if (event?.type !== 'compaction/summary') throw new Error('the session holds no summary')
+  return event.data
+}
+
+/** A reply that must not be requested. */
+const unused: Reply = () => { throw new Error('this model must not be asked') }
+
+describe('compact-at size chosen by the user', () => {
+  const policy = resolveTargetPolicy(resolveConfig(), TALK)
+
+  it('replaces the ratio and the headroom of the configured threshold', () => {
+    expect(resolveCompactSpec(policy, 1_000_000, 32_000).thresholdTokens).toBe(800_000)
+    expect(resolveCompactSpec(policy, 1_000_000, 32_000, tokens(272_000)).thresholdTokens).toBe(272_000)
+    expect(resolveCompactSpec(policy, 1_000_000, 32_000, percent(90)).thresholdTokens).toBe(900_000)
+    // The reply of the next request and the summary, which reads the same history, still have to fit.
+    expect(resolveCompactSpec(policy, 1_000_000, 64_000, percent(100)).thresholdTokens).toBe(936_000)
+    expect(resolveCompactSpec(policy, 1_000_000, 8_000, percent(100)).thresholdTokens).toBe(961_770)
+  })
+
+  it('gives a pressure budget to a window that the shipped headroom fills', () => {
+    expect(() => resolveCompactSpec(policy, 64_000, 8_000)).toThrow(/leaving no pressure budget/)
+    expect(resolveCompactSpec(policy, 64_000, 8_000, tokens(30_000)).thresholdTokens).toBe(30_000)
+    expect(resolveCompactSpec(policy, 64_000, 8_000, percent(80)).thresholdTokens).toBe(34_154)
+  })
+
+  it('still refuses a window without room for messages or for a summary', () => {
+    expect(() => resolveCompactSpec(policy, 64_000, 64_000, tokens(30_000))).toThrow(/leaving no message budget/)
+    expect(() => resolveCompactSpec(policy, 16_000, 1_000, tokens(10_000)))
+      .toThrow('the 16000-token context window of talk/talk has no room for a summary of at least 16384 tokens')
+  })
+
+  it('shrinks the recent dialogue with the threshold and never enlarges it', () => {
+    const quoteAt = (at?: CompactAt): number => resolveCompactSpec(policy, 1_000_000, 0, at).quoteTokens
+    expect(quoteAt()).toBe(32_768)
+    expect(quoteAt(tokens(800_000))).toBe(32_768)
+    expect(quoteAt(tokens(900_000))).toBe(32_768)
+    expect(quoteAt(tokens(400_000))).toBe(16_384)
+    expect(quoteAt(tokens(50_000))).toBe(2_048)
+    // Without a configured threshold to compare with, the window fraction stands in for it.
+    expect(resolveCompactSpec(policy, 64_000, 8_000, tokens(25_600)).quoteTokens).toBe(5_120)
+    // The configured threshold is 464 tokens here, so the proportion alone would keep the whole quote.
+    expect(resolveCompactSpec(policy, 66_000, 0, tokens(10_000)).quoteTokens).toBe(5_000)
+  })
+
+  it('shrinks a kept tail below the threshold in both of its forms', () => {
+    const tail = (config: { retainRatio?: number; retainTokens?: number }): number => {
+      const kept = resolveTargetPolicy(resolveConfig({ retainTail: true, ...config }), TALK)
+      return resolveCompactSpec(kept, 1_000_000, 0, tokens(80_000)).retainTokens
+    }
+    expect(tail({})).toBe(16_000)
+    expect(tail({ retainTokens: 100_000 })).toBe(10_000)
+    expect(tail({ retainTokens: 700_000 })).toBe(40_000)
+  })
+
+  it('applies the configured threshold with its own budgets while a smaller size is paused', () => {
+    expect(resolveFallbackSpec(policy, 1_000_000, 0, 50_000)).toEqual({ spec: resolveCompactSpec(policy, 1_000_000, 0) })
+    const kept = resolveTargetPolicy(resolveConfig({ retainTail: true }), TALK)
+    expect(resolveFallbackSpec(kept, 1_000_000, 0, 50_000)?.spec).toMatchObject({ thresholdTokens: 800_000, retainTokens: 160_000 })
+  })
+
+  it.each([
+    ['the configured threshold is not larger than the paused size', {}, 100_000, 34_464, 65_654],
+    ['the window has no room for the configured headroom', {}, 60_000, 12_000, 30_654],
+    ['the configured tail does not fit below the configured threshold', { retainTail: true, retainTokens: 140_000 }, 200_000, 12_000, 161_770],
+  ])('applies the largest size when %s', (_case, config, contextWindow, paused, largest) => {
+    const fallback = resolveFallbackSpec(resolveTargetPolicy(resolveConfig(config), TALK), contextWindow, 0, paused)
+    expect(fallback).toMatchObject({ spec: { thresholdTokens: largest }, compactAt: percent(100) })
+  })
+
+  it('has no size to apply while the largest one is paused', () => {
+    expect(resolveFallbackSpec(policy, 60_000, 0, 30_654)).toBeUndefined()
+  })
+
+  it('starts the background summary in the shipped proportion to the chosen size', () => {
+    const early = (at?: CompactAt, precomputeThresholdRatio = 0.7): number => precomputeThresholdTokens(
+      { precomputeThresholdRatio }, resolveCompactSpec(policy, 1_000_000, 100_000, at), 100_000, at,
+    )
+    expect(early()).toBe(630_000)
+    expect(early(tokens(200_000))).toBe(175_000)
+    expect(early(tokens(200_000), 0.9)).toBe(200_000)
+  })
+
+  it('decides pressure compaction, below and above the configured threshold', async () => {
+    // Window 100,000 with 65,536 headroom: the configured threshold is 34,464 tokens.
+    const talk = new ScriptedAdapter(writes('short summary'))
+    const { ctx, engine, control, progress } = await harness({ talk })
+    const session = await conversation(ctx, 40_000)
+    const agent = agentOf(session)
+
+    control.sizes['talk/talk'] = tokens(50_000)
+    expect(await engine.compactIfNeeded(agent, 'pressure', SIGNAL)).toBeNull()
+    control.sizes['talk/talk'] = tokens(12_000)
+    expect(await engine.compactIfNeeded(agent, 'pressure', SIGNAL)).not.toBeNull()
+
+    expect(progress[0]).toMatchObject({ kind: 'start', contextWindow: 100_000, thresholdTokens: 12_000 })
+  })
+
+  it('compacts a window that the shipped headroom fills', async () => {
+    const talk = new ScriptedAdapter(writes('short summary'), { context: { contextWindow: 60_000 } })
+    const { ctx, engine, control } = await harness({ talk })
+    const session = await conversation(ctx, 30_000)
+    const agent = agentOf(session)
+
+    await expect(engine.compactIfNeeded(agent, 'pressure', SIGNAL)).rejects.toThrow(/leaving no pressure budget/)
+    control.sizes['talk/talk'] = percent(50)
+    expect(await engine.compactIfNeeded(agent, 'pressure', SIGNAL)).not.toBeNull()
+  })
+
+  it('starts the background summary below the chosen size', async () => {
+    const talk = new ScriptedAdapter(writes('short summary'))
+    const { ctx, engine, control } = await harness({ talk }, { enablePrecompute: true })
+    const agent = agentOf(await conversation(ctx, 11_000))
+
+    control.sizes['talk/talk'] = tokens(20_000)
+    expect(await engine.maybeSchedulePrecompute(agent, 'idle')).toBe(false)
+    control.sizes['talk/talk'] = tokens(12_000)
+    expect(await engine.maybeSchedulePrecompute(agent, 'idle')).toBe(true)
+  })
+
+  it.each([
+    { contextWindow: 128_000, percentage: 90 },
+    { contextWindow: 200_000, percentage: 90 },
+    { contextWindow: 200_000, percentage: 100 },
+    { contextWindow: 1_000_000, percentage: 100 },
+  ].flatMap(row => [row, { ...row, reserved: 8_192 }]))(
+    'fits the whole history and the longest prompt in the first request at $percentage% of $contextWindow with $reserved reserved',
+    async ({ contextWindow, percentage, reserved }: { contextWindow: number; percentage: number; reserved?: number }) => {
+      const talk = new ScriptedAdapter(writes('short summary'), {
+        context: { contextWindow }, ...reserved === undefined ? {} : { defaultMaxTokens: reserved },
+      })
+      const { ctx, engine, control, progress } = await harness({ talk })
+      control.sizes['talk/talk'] = percent(percentage)
+      control.preference = { fallback: true, guidance: 'g'.repeat(20_000) }
+      const session = await conversation(ctx, contextWindow / 2)
+      const agent = agentOf(session)
+
+      for (let step = 1; await engine.compactIfNeeded(agent, 'pressure', SIGNAL) === null; step += 1) {
+        exchange(session, 4_000, 2, step)
+      }
+
+      expect(progress.filter(update => update.kind === 'request')).toMatchObject([{ reason: 'initial' }])
+      expect(summaryOf(session)).not.toHaveProperty('omittedSeqs')
+    },
+  )
+})
+
+describe('switching to a model with a chosen compact-at size', () => {
+  const NEXT = { provider: 'next', model: 'next' }
+
+  it('proceeds when unanswered input alone exceeds that size', async () => {
+    const talk = new ScriptedAdapter(writes('short summary'))
+    const { ctx, control, progress } = await harness({ talk, next: new ScriptedAdapter(unused) }, { auto: true })
+    const session = await conversation(ctx, 20_000)
+    ask(session, 12_000)
+    control.sizes['next/next'] = tokens(10_000)
+
+    await expect(preStep(ctx, agentOf(session), NEXT)).resolves.toMatchObject({ kind: 'enter' })
+
+    expect(progress[0]).toMatchObject({ kind: 'start', trigger: 'model-switch', thresholdTokens: 10_000 })
+    expect(progress.at(-1)).toMatchObject({ kind: 'end', contextTokens: summaryOf(session).contextTokens?.after })
+  })
+
+  it('proceeds without a compaction when nothing can be compacted', async () => {
+    const { ctx, control, progress } = await harness({
+      talk: new ScriptedAdapter(unused), next: new ScriptedAdapter(unused),
+    }, { auto: true })
+    const session = await conversation(ctx, 20_000)
+    control.sizes['next/next'] = tokens(10_000)
+    const { nodes } = session.surface
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'q'.repeat(60_000) }], source: { kind: 'user' },
+    }), { surfaceOp: { op: 'replace', startSeq: nodes[0]!, endSeq: nodes.at(-1)! }, sourceEventSeqs: [...nodes] })
+
+    await expect(preStep(ctx, agentOf(session), NEXT)).resolves.toMatchObject({ kind: 'enter' })
+    expect(progress).toEqual([])
+  })
+
+  it('proceeds after a failed summary when the destination has room for the history', async () => {
+    const down = new ScriptedAdapter(fails({ message: 'down', code: 'PROVIDER' }))
+    const { ctx, control, warnings } = await harness({ talk: down, next: new ScriptedAdapter(unused) }, { auto: true })
+    control.sizes['next/next'] = tokens(10_000)
+
+    await expect(preStep(ctx, agentOf(await conversation(ctx, 20_000)), NEXT)).resolves.toMatchObject({ kind: 'enter' })
+    expect(warnings).toEqual(['model switch compaction failed: down; next/next has room for the history'])
+  })
+
+  it('still fails when the destination has no room for the history', async () => {
+    const down = new ScriptedAdapter(fails({ message: 'down', code: 'PROVIDER' }))
+    const { ctx, control } = await harness({ talk: down, next: new ScriptedAdapter(unused) }, { auto: true })
+    control.sizes['next/next'] = tokens(10_000)
+
+    await expect(preStep(ctx, agentOf(await conversation(ctx, 80_000)), NEXT))
+      .rejects.toMatchObject({ code: 'MODEL_SWITCH_COMPACTION_FAILED' })
+  })
+})
+
+describe('summary model chosen by the user', () => {
+  it('writes the summary with the chosen model, effort, and guidance, and logs all three', async () => {
+    const writer = new ScriptedAdapter(writes('short summary'), { reasoning: REASONING })
+    const { ctx, engine, control } = await harness({ talk: new ScriptedAdapter(unused), writer }, {
+      // The user's choice also replaces a configured summary target.
+      summarizationProvider: 'configured', summarizationModel: 'configured',
+    })
+    control.preference = {
+      route: { provider: 'writer', model: 'tidy', reasoningEffort: 'high' }, fallback: false, guidance: 'Keep file names.',
+    }
+    const session = await conversation(ctx, 1_000, false)
+
+    await engine.compactNow(agentOf(session), SIGNAL, undefined, 'drop the logs')
+
+    const instruction = compactionInstruction({ guidance: 'Keep file names.', request: 'drop the logs' })
+    expect(writer.requests).toHaveLength(1)
+    expect(writer.requests[0]).toMatchObject({ provider: 'writer', model: 'tidy', reasoningEffort: 'high' })
+    expect(writer.directive()).toBe(instruction)
+    expect(summaryOf(session)).toMatchObject({ provider: 'writer', model: 'tidy', reasoningEffort: 'high', instruction })
+  })
+
+  it('logs neither an instruction nor an effort without a choice', async () => {
+    const talk = new ScriptedAdapter(writes('short summary'))
+    const { ctx, engine } = await harness({ talk })
+    const session = await conversation(ctx, 1_000, false)
+
+    await engine.compactNow(agentOf(session), SIGNAL, undefined, '  \n ')
+
+    expect(talk.directive()).toBe(compactionInstruction())
+    expect(summaryOf(session)).not.toHaveProperty('instruction')
+    expect(summaryOf(session)).not.toHaveProperty('reasoningEffort')
+  })
+
+  it('caps the output of a chosen model at the cap of its ordinary requests', async () => {
+    const writer = new ScriptedAdapter(writes('short summary'), { defaultMaxTokens: 4_000 })
+    const { ctx, engine, control } = await harness({ talk: new ScriptedAdapter(unused), writer })
+    control.preference = { route: { provider: 'writer', model: 'tidy' }, fallback: false }
+
+    await engine.compactNow(agentOf(await conversation(ctx, 1_000, false)), SIGNAL)
+
+    expect(writer.requests[0]?.maxTokens).toBe(4_000)
+  })
+
+  it.each<[string, Reply, number]>([
+    ['the provider reports an error', fails({ message: 'no key', code: 'AUTH' }), 100_000],
+    ['the provider rejects the size', fails({ message: 'too long', code: CONTEXT_WINDOW_EXCEEDED_CODE }), 100_000],
+    ['an image has to be offloaded', fails({ message: 'too many images', code: IMAGE_OFFLOAD_REQUIRED_CODE }), 100_000],
+    ['the response holds no text', writes(' '), 100_000],
+    ['the input does not fit its window', unused, 20_000],
+  ])('repeats the summary on the conversation\'s own model when %s', async (_case, reply, contextWindow) => {
+    const talk = new ScriptedAdapter(writes('short summary'))
+    const writer = new ScriptedAdapter(reply, { context: { contextWindow } })
+    const { ctx, engine, control, warnings } = await harness({ talk, writer })
+    control.preference = { route: { provider: 'writer', model: 'tidy' }, fallback: true, guidance: 'Keep file names.' }
+    const session = await conversation(ctx, 1_000, false)
+
+    await engine.compactNow(agentOf(session), SIGNAL)
+
+    expect(talk.requests).toHaveLength(1)
+    expect(talk.directive()).toBe(compactionInstruction({ guidance: 'Keep file names.' }))
+    expect(summaryOf(session)).toMatchObject({ provider: 'talk', model: 'talk' })
+    expect(warnings).toEqual([expect.stringMatching(
+      /^compaction summary on writer\/tidy failed: .*; retrying on the conversation's own model talk\/talk$/s,
+    )])
+  })
+
+  it('repeats the summary when no adapter serves the chosen provider', async () => {
+    const talk = new ScriptedAdapter(writes('short summary'))
+    const { ctx, engine, control } = await harness({ talk })
+    control.preference = { route: { provider: 'gone', model: 'gone' }, fallback: true }
+
+    await engine.compactNow(agentOf(await conversation(ctx, 1_000, false)), SIGNAL)
+
+    expect(talk.requests).toHaveLength(1)
+  })
+
+  it('continues to the selected model when the conversation\'s own model fails too', async () => {
+    const down = fails({ message: 'down', code: 'PROVIDER' })
+    const [talk, writer, selected] = [new ScriptedAdapter(down), new ScriptedAdapter(down), new ScriptedAdapter(writes('short summary'))]
+    const { ctx, engine, control } = await harness({ talk, writer, selected })
+    control.preference = { route: { provider: 'writer', model: 'tidy' }, fallback: true }
+    const session = await conversation(ctx, 1_000, false)
+
+    await engine.compactNow(agentOf(session, { provider: 'selected', model: 'selected' }), SIGNAL)
+
+    expect([writer, talk, selected].map(adapter => adapter.requests.length)).toEqual([1, 1, 1])
+    expect(summaryOf(session)).toMatchObject({ provider: 'selected' })
+  })
+
+  it('does not ask a chosen model again that already failed as the first one', async () => {
+    const down = fails({ message: 'down', code: 'PROVIDER' })
+    const [talk, writer] = [new ScriptedAdapter(down), new ScriptedAdapter(down)]
+    const { ctx, engine, control } = await harness({ talk, writer })
+    control.preference = { route: { provider: 'writer', model: 'tidy' }, fallback: true }
+
+    await expect(engine.compactNow(
+      agentOf(await conversation(ctx, 1_000, false), { provider: 'writer', model: 'tidy' }), SIGNAL,
+    )).rejects.toMatchObject({ code: 'summary', cause: { message: 'down' } })
+    expect(writer.requests).toHaveLength(1)
+  })
+
+  it('keeps the rules of the conversation\'s model when the user chose that model', async () => {
+    const talk = new ScriptedAdapter(fails({ message: 'down', code: 'PROVIDER' }))
+    const selected = new ScriptedAdapter(writes('short summary'))
+    const { ctx, engine, control } = await harness({ talk, selected })
+    control.preference = { route: TALK, fallback: true }
+
+    await engine.compactNow(
+      agentOf(await conversation(ctx, 1_000, false), { provider: 'selected', model: 'selected' }), SIGNAL,
+    )
+
+    expect(talk.requests).toHaveLength(1)
+    expect(selected.requests).toHaveLength(1)
+  })
+
+  it('reports the failure of the chosen model when fallback is off', async () => {
+    const writer = new ScriptedAdapter(fails({ message: 'no key', code: 'AUTH' }))
+    const { ctx, engine, control } = await harness({ talk: new ScriptedAdapter(unused), writer })
+    control.preference = { route: { provider: 'writer', model: 'tidy' }, fallback: false }
+
+    await expect(engine.compactNow(agentOf(await conversation(ctx, 1_000, false)), SIGNAL))
+      .rejects.toMatchObject({ code: 'summary', cause: { message: 'no key' } })
+  })
+
+  it('does not repeat a cancelled summary', async () => {
+    const controller = new AbortController()
+    const writer = new ScriptedAdapter(async function* () {
+      controller.abort(new Error('stopped'))
+      yield { type: 'finish', reason: { kind: 'error', failure: { message: 'aborted', code: 'ABORTED' } } }
+    })
+    const { ctx, engine, control } = await harness({ talk: new ScriptedAdapter(unused), writer })
+    control.preference = { route: { provider: 'writer', model: 'tidy' }, fallback: true }
+
+    await expect(engine.compactNow(agentOf(await conversation(ctx, 1_000, false)), controller.signal))
+      .rejects.toThrow('stopped')
+  })
+
+  it('tries again after a pause once the user changes a preference', async () => {
+    const down = fails({ message: 'down', code: 'PROVIDER' })
+    const talk = new ScriptedAdapter(writes('short summary'))
+    const writer = new ScriptedAdapter(down)
+    const { ctx, engine, control } = await harness({ talk, writer }, { maxPressureFailures: 3 })
+    control.preference = { route: { provider: 'writer', model: 'tidy' }, fallback: false }
+    const agent = agentOf(await conversation(ctx, 40_000))
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      await expect(engine.compactIfNeeded(agent, 'pressure', SIGNAL)).rejects.toThrow('down')
+    }
+    expect(await engine.compactIfNeeded(agent, 'pressure', SIGNAL)).toBeNull()
+    expect(writer.requests).toHaveLength(3)
+
+    control.preference = { fallback: false }
+    expect(await engine.compactIfNeeded(agent, 'pressure', SIGNAL)).not.toBeNull()
+  })
+})

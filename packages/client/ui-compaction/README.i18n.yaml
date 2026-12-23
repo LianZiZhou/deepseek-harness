@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/ui-compaction/README.md
+/:
+  en: 9ca6f4f5937ebf65
+  zh: f8f8124786859645
+/deepseek-ai-dsh-client-ui-compaction:
+  en: 453f619db5ec29a6
+  zh: 962a998670eb8253
+/deepseek-ai-dsh-client-ui-compaction/summary:
+  en: 84795b15d2352f61
+  zh: c1a83d815ac699fc
+/deepseek-ai-dsh-client-ui-compaction/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: f14f34fce35a8d90
+/deepseek-ai-dsh-client-ui-compaction/use-this-package:
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
+/deepseek-ai-dsh-client-ui-compaction/use-this-package/follow-a-running-compaction:
+  en: a178422f9f1fd27f
+  zh: 334082dd48577a76
+/deepseek-ai-dsh-client-ui-compaction/use-this-package/choose-when-conversations-compact:
+  en: 2012b2ec247b2ea7
+  zh: 01bc2e38ab0863d4
+/deepseek-ai-dsh-client-ui-compaction/use-this-package/choose-who-writes-the-summary-and-how:
+  en: 952d613c773bbd2f
+  zh: 573c8d91b34d1235
+/deepseek-ai-dsh-client-ui-compaction/understand-the-implementation:
+  en: 516e2ddc569545d4
+  zh: a551bb4291706755
+/deepseek-ai-dsh-client-ui-compaction/further-exploration:
+  en: e8c34162a17e2044
+  zh: 112f4dc70198a4ed
+/deepseek-ai-dsh-client-ui-compaction/model-experience:
+  en: 6b804abcf3f99acf
+  zh: 794dda12a4bc389d
+/deepseek-ai-dsh-client-ui-compaction/model-experience/kv-cache-effect:
+  en: c7b34a8f032a5b0b
+  zh: b1555f808f4f9475
+/deepseek-ai-dsh-client-ui-compaction/known-limitations-and-deferred-work:
+  en: 6acf6bf9584b886d
+  zh: 8ea3bf58b7f9cdc1
+/deepseek-ai-dsh-client-ui-compaction/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e88aeb617ffb74ea

@@ -35,7 +35,7 @@ The [format references](persistence-changes/historical-formats/README.md) cover 
 | `event:compaction/end` | event | `b0127044ab31a702bddfd785d345f5abd7a70876746e895ce443afa3e60ddf2d` | [`{ type: "compaction/end" }`](#persistence-type-sha256-b0127044ab31a702bddfd785d345f5abd7a70876746e895ce443afa3e60ddf2d) |
 | `event:compaction/prune` | event | `7f7fd5a6b0064f597534b29ff62ef26e786dffccf5e14f654a7d4fcea2c35f04` | [`{ type: "compaction/prune" }`](#persistence-type-sha256-7f7fd5a6b0064f597534b29ff62ef26e786dffccf5e14f654a7d4fcea2c35f04) |
 | `event:compaction/start` | event | `db874d463b0fdec77e9da1c4568f37cb70bd6596781eb93800db44fb8a116965` | [`{ type: "compaction/start" }`](#persistence-type-sha256-db874d463b0fdec77e9da1c4568f37cb70bd6596781eb93800db44fb8a116965) |
-| `event:compaction/summary` | event | `4dcb5686a97c97b6461e7d1b0cace2672beffa19829779b2d1712b0cb54409b1` | [`{ type: "compaction/summary" }`](#persistence-type-sha256-4dcb5686a97c97b6461e7d1b0cace2672beffa19829779b2d1712b0cb54409b1) |
+| `event:compaction/summary` | event | `662ccdaf4a609cc6c4808176e29c55c32345e8f79b73dd785cbeabd5bb460c4a` | [`{ type: "compaction/summary" }`](#persistence-type-sha256-662ccdaf4a609cc6c4808176e29c55c32345e8f79b73dd785cbeabd5bb460c4a) |
 | `event:deliverables/presented` | event | `13d3d180f977bf78081d487ffa0ecb75857349bcab29a5a3fb48189fca2a6176` | [`{ type: "deliverables/presented" }`](#persistence-type-sha256-13d3d180f977bf78081d487ffa0ecb75857349bcab29a5a3fb48189fca2a6176) |
 | `event:developer/message` | event | `d860280d7cc913b8fe9df36d5068b722fd00265ff4a4fa166ec6e8b76987dff0` | [`{ type: "developer/message" }`](#persistence-type-sha256-d860280d7cc913b8fe9df36d5068b722fd00265ff4a4fa166ec6e8b76987dff0) |
 | `event:environment/change` | event | `720aefd2d82ed70bd3a7093188afe277772270dfebdf9b7fe7d4b01403965fda` | [`{ type: "environment/change" }`](#persistence-type-sha256-720aefd2d82ed70bd3a7093188afe277772270dfebdf9b7fe7d4b01403965fda) |
@@ -471,6 +471,17 @@ Source: [`packages/compaction/compaction/src/types.ts`](../packages/compaction/c
    */
   toolResultLimits?: { thresholdChars: number; headChars: number; tailChars: number }
   shadowedTokenCount: number
+  /**
+   * Summarization directive sent as the final user message, when it
+   * differs from the shipped one.
+   */
+  instruction?: string
+  /**
+   * Estimated size of the next model request before and after the
+   * replacement, priced for the model that receives it. Unlike
+   * `shadowedTokenCount`, the difference counts the checkpoint.
+   */
+  contextTokens?: { before: number; after: number }
   /** The provider route that wrote the summary. */
   provider: string
   /**
@@ -480,6 +491,8 @@ Source: [`packages/compaction/compaction/src/types.ts`](../packages/compaction/c
    * this summary" has a durable answer (the reconstructability Agent Note).
    */
   model: string
+  /** Reasoning effort sent with the summarize call, when the user chose one for summaries. */
+  reasoningEffort?: ReasoningEffortId
   /** The generation cap the summarize call sent, when one applied. */
   maxTokens?: number
   /** Provider-reported token usage for the summarization request, when emitted. */
@@ -6307,16 +6320,16 @@ SHA-256: `824a4aad44a54e245c67196817d67946734a2dc0eee0b0b6834a5b2a6ef352ce`
 | `owner` | not declared | none | [`{ kind: "owner" }`](#persistence-type-sha256-deebfc7c62177ea840f23c6362b8615bc78ffa93377dd5d243c04e541c413af5) |
 | `share-viewer` | not declared | `actor`: [`{ displayName?, providerId, subjectId, tenantId }`](#persistence-type-sha256-0a92c5bdfa06c2e2615b777728f3aa95f408d43b9012e7b754568311251db623); `shareId`: `string` | [`ShareViewerPrincipal`](#persistence-type-sha256-4d60dddaa65d3da8d4cd014d85ce3d2c2875664dd0433e331d8e9d395289686b) |
 
-<a id="persistence-type-sha256-bbc038b17f5c1930e877d36674b28266d3d2ad555e577b8e95c94e84d773aeab"></a>
+<a id="persistence-type-sha256-b9ebb4d17da91a158df27c80deeb131eb1d236c72099fe4c4fd2f53791c27794"></a>
 
 ### `union (2 variants)`
 
-SHA-256: `bbc038b17f5c1930e877d36674b28266d3d2ad555e577b8e95c94e84d773aeab`
+SHA-256: `b9ebb4d17da91a158df27c80deeb131eb1d236c72099fe4c4fd2f53791c27794`
 
 One of:
 
-- [`{ compactionId, llmStreamCall, maxTokens?, model, … }`](#persistence-type-sha256-5a7ae9660dc15ca49c9891a7103beb364b0b263eaac7f9309fed586483e34a34)
-- [`{ compactionId, maxTokens?, model, omittedSeqs?, … }`](#persistence-type-sha256-8f487de16b5cf6c88c78c0b5763c3dcd80a4af2db938b1fe5c539777cb431b87)
+- [`{ compactionId, contextTokens?, instruction?, llmStreamCall, … }`](#persistence-type-sha256-a99b000141d943bfc5e9213c01bd668e395c123ef66fa1a8f4119828187e0e5e)
+- [`{ compactionId, contextTokens?, instruction?, maxTokens?, … }`](#persistence-type-sha256-56da54492e93e1622be4e8f6195c628181551024e8d547669cc89e0814b69c95)
 
 <a id="persistence-type-sha256-f216fd2f852a86f79ec309abc4d213d4ad21c5d95b2d154fae80b7ab02032707"></a>
 
@@ -6500,6 +6513,19 @@ Sources: [`packages/preset/prompt-presets/src/session.ts`](../packages/preset/pr
 |---|---|---|
 | `active` | required | [`string[]`](#persistence-type-sha256-93c33d9687613293f8c95d46c4d922fe9ceae83b84c384beff5c3315abe005f2) |
 | `manual` | required | [`{ off, on, only }`](#persistence-type-sha256-be33f89fa95da2baa1add089d995c989a205184d4c20b8e8e0b1c5e98d4a5283) |
+
+<a id="persistence-type-sha256-85be21d04d9fb5e9880be3c67289481cfe7660e9df93242f8f4d25477ffb35fb"></a>
+
+### `{ after, before }`
+
+SHA-256: `85be21d04d9fb5e9880be3c67289481cfe7660e9df93242f8f4d25477ffb35fb`
+
+Sources: [`packages/compaction/compaction/src/types.ts`](../packages/compaction/compaction/src/types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `after` | required | `number` |
+| `before` | required | `number` |
 
 <a id="persistence-type-sha256-6e52dd55a1d48954ed5464ec46fe34d9eb65f709baabc9561e7a279910b0c406"></a>
 
@@ -6802,6 +6828,57 @@ Sources: [`packages/interaction/commands/src/types.ts`](../packages/interaction/
 | `sourceEventSeq` | optional | `number` |
 | `text` | optional | `string` |
 
+<a id="persistence-type-sha256-a99b000141d943bfc5e9213c01bd668e395c123ef66fa1a8f4119828187e0e5e"></a>
+
+### `{ compactionId, contextTokens?, instruction?, llmStreamCall, … }`
+
+SHA-256: `a99b000141d943bfc5e9213c01bd668e395c123ef66fa1a8f4119828187e0e5e`
+
+| Property | Presence | Type |
+|---|---|---|
+| `compactionId` | required | `string` |
+| `contextTokens` | optional | [`{ after, before }`](#persistence-type-sha256-85be21d04d9fb5e9880be3c67289481cfe7660e9df93242f8f4d25477ffb35fb) |
+| `instruction` | optional | `string` |
+| `llmStreamCall` | required | `true` |
+| `maxTokens` | optional | `number` |
+| `model` | required | `string` |
+| `omittedSeqs` | optional | [`number[]`](#persistence-type-sha256-5d03ba38734809bcbd2a55221bd938b3b3fc34b49bb686c6113e9e4931e3aa78) |
+| `provider` | required | `string` |
+| `rawOutput` | required | [`ContentBlock[]`](#persistence-type-sha256-b52f215a6cd691058a3413c12f161fa3b563a2f4895adb3df6f744ec4b0a6ef1) |
+| `reasoningEffort` | optional | `string` |
+| `shadowedRange` | required | [`{ end, start }`](#persistence-type-sha256-9e41386b3a0c9572b0d63078492ebb3997da7d3a830d44e0259418bd02f4bcb2) |
+| `shadowedSeqs` | required | [`number[]`](#persistence-type-sha256-5d03ba38734809bcbd2a55221bd938b3b3fc34b49bb686c6113e9e4931e3aa78) |
+| `shadowedTokenCount` | required | `number` |
+| `sourceCommandId` | optional | `string` |
+| `summary` | required | [`ContentBlock[]`](#persistence-type-sha256-b52f215a6cd691058a3413c12f161fa3b563a2f4895adb3df6f744ec4b0a6ef1) |
+| `toolResultLimits` | optional | [`{ headChars, tailChars, thresholdChars }`](#persistence-type-sha256-9c13a815c433534fe41799ada6eea8e480a705d3cc9edb3b30841e452c4928f7) |
+| `usage` | optional | [`TokenUsage`](#persistence-type-sha256-fec5442b9ee4122e10514d81d5a43648003fe8bfb7ee2ba50c0cdbdd383ed394) |
+
+<a id="persistence-type-sha256-56da54492e93e1622be4e8f6195c628181551024e8d547669cc89e0814b69c95"></a>
+
+### `{ compactionId, contextTokens?, instruction?, maxTokens?, … }`
+
+SHA-256: `56da54492e93e1622be4e8f6195c628181551024e8d547669cc89e0814b69c95`
+
+| Property | Presence | Type |
+|---|---|---|
+| `compactionId` | required | `string` |
+| `contextTokens` | optional | [`{ after, before }`](#persistence-type-sha256-85be21d04d9fb5e9880be3c67289481cfe7660e9df93242f8f4d25477ffb35fb) |
+| `instruction` | optional | `string` |
+| `maxTokens` | optional | `number` |
+| `model` | required | `string` |
+| `omittedSeqs` | optional | [`number[]`](#persistence-type-sha256-5d03ba38734809bcbd2a55221bd938b3b3fc34b49bb686c6113e9e4931e3aa78) |
+| `provider` | required | `string` |
+| `rawOutput` | optional | [`ContentBlock[]`](#persistence-type-sha256-b52f215a6cd691058a3413c12f161fa3b563a2f4895adb3df6f744ec4b0a6ef1) |
+| `reasoningEffort` | optional | `string` |
+| `shadowedRange` | required | [`{ end, start }`](#persistence-type-sha256-9e41386b3a0c9572b0d63078492ebb3997da7d3a830d44e0259418bd02f4bcb2) |
+| `shadowedSeqs` | required | [`number[]`](#persistence-type-sha256-5d03ba38734809bcbd2a55221bd938b3b3fc34b49bb686c6113e9e4931e3aa78) |
+| `shadowedTokenCount` | required | `number` |
+| `sourceCommandId` | optional | `string` |
+| `summary` | required | [`ContentBlock[]`](#persistence-type-sha256-b52f215a6cd691058a3413c12f161fa3b563a2f4895adb3df6f744ec4b0a6ef1) |
+| `toolResultLimits` | optional | [`{ headChars, tailChars, thresholdChars }`](#persistence-type-sha256-9c13a815c433534fe41799ada6eea8e480a705d3cc9edb3b30841e452c4928f7) |
+| `usage` | optional | [`TokenUsage`](#persistence-type-sha256-fec5442b9ee4122e10514d81d5a43648003fe8bfb7ee2ba50c0cdbdd383ed394) |
+
 <a id="persistence-type-sha256-ca59530d1a4f3e191b4032bc4a20eded0d827db8b5a7efb27b3af9e9b456c6f2"></a>
 
 ### `{ compactionId, error?, sourceCommandId?, turn }`
@@ -6816,51 +6893,6 @@ Sources: [`packages/compaction/compaction/src/types.ts`](../packages/compaction/
 | `error` | optional | `string` |
 | `sourceCommandId` | optional | `string` |
 | `turn` | required | [`OptionalSessionSeq`](#persistence-type-sha256-3bd652ebfa8726b3ce3937a4f1bd2759e02f86b3a08a20f9e41a8513656fbc5f) |
-
-<a id="persistence-type-sha256-5a7ae9660dc15ca49c9891a7103beb364b0b263eaac7f9309fed586483e34a34"></a>
-
-### `{ compactionId, llmStreamCall, maxTokens?, model, … }`
-
-SHA-256: `5a7ae9660dc15ca49c9891a7103beb364b0b263eaac7f9309fed586483e34a34`
-
-| Property | Presence | Type |
-|---|---|---|
-| `compactionId` | required | `string` |
-| `llmStreamCall` | required | `true` |
-| `maxTokens` | optional | `number` |
-| `model` | required | `string` |
-| `omittedSeqs` | optional | [`number[]`](#persistence-type-sha256-5d03ba38734809bcbd2a55221bd938b3b3fc34b49bb686c6113e9e4931e3aa78) |
-| `provider` | required | `string` |
-| `rawOutput` | required | [`ContentBlock[]`](#persistence-type-sha256-b52f215a6cd691058a3413c12f161fa3b563a2f4895adb3df6f744ec4b0a6ef1) |
-| `shadowedRange` | required | [`{ end, start }`](#persistence-type-sha256-9e41386b3a0c9572b0d63078492ebb3997da7d3a830d44e0259418bd02f4bcb2) |
-| `shadowedSeqs` | required | [`number[]`](#persistence-type-sha256-5d03ba38734809bcbd2a55221bd938b3b3fc34b49bb686c6113e9e4931e3aa78) |
-| `shadowedTokenCount` | required | `number` |
-| `sourceCommandId` | optional | `string` |
-| `summary` | required | [`ContentBlock[]`](#persistence-type-sha256-b52f215a6cd691058a3413c12f161fa3b563a2f4895adb3df6f744ec4b0a6ef1) |
-| `toolResultLimits` | optional | [`{ headChars, tailChars, thresholdChars }`](#persistence-type-sha256-9c13a815c433534fe41799ada6eea8e480a705d3cc9edb3b30841e452c4928f7) |
-| `usage` | optional | [`TokenUsage`](#persistence-type-sha256-fec5442b9ee4122e10514d81d5a43648003fe8bfb7ee2ba50c0cdbdd383ed394) |
-
-<a id="persistence-type-sha256-8f487de16b5cf6c88c78c0b5763c3dcd80a4af2db938b1fe5c539777cb431b87"></a>
-
-### `{ compactionId, maxTokens?, model, omittedSeqs?, … }`
-
-SHA-256: `8f487de16b5cf6c88c78c0b5763c3dcd80a4af2db938b1fe5c539777cb431b87`
-
-| Property | Presence | Type |
-|---|---|---|
-| `compactionId` | required | `string` |
-| `maxTokens` | optional | `number` |
-| `model` | required | `string` |
-| `omittedSeqs` | optional | [`number[]`](#persistence-type-sha256-5d03ba38734809bcbd2a55221bd938b3b3fc34b49bb686c6113e9e4931e3aa78) |
-| `provider` | required | `string` |
-| `rawOutput` | optional | [`ContentBlock[]`](#persistence-type-sha256-b52f215a6cd691058a3413c12f161fa3b563a2f4895adb3df6f744ec4b0a6ef1) |
-| `shadowedRange` | required | [`{ end, start }`](#persistence-type-sha256-9e41386b3a0c9572b0d63078492ebb3997da7d3a830d44e0259418bd02f4bcb2) |
-| `shadowedSeqs` | required | [`number[]`](#persistence-type-sha256-5d03ba38734809bcbd2a55221bd938b3b3fc34b49bb686c6113e9e4931e3aa78) |
-| `shadowedTokenCount` | required | `number` |
-| `sourceCommandId` | optional | `string` |
-| `summary` | required | [`ContentBlock[]`](#persistence-type-sha256-b52f215a6cd691058a3413c12f161fa3b563a2f4895adb3df6f744ec4b0a6ef1) |
-| `toolResultLimits` | optional | [`{ headChars, tailChars, thresholdChars }`](#persistence-type-sha256-9c13a815c433534fe41799ada6eea8e480a705d3cc9edb3b30841e452c4928f7) |
-| `usage` | optional | [`TokenUsage`](#persistence-type-sha256-fec5442b9ee4122e10514d81d5a43648003fe8bfb7ee2ba50c0cdbdd383ed394) |
 
 <a id="persistence-type-sha256-3e4e7683b0192c9f0e6a75c59076108f017892cdb302a98032c2632fd79c356f"></a>
 
@@ -9635,17 +9667,17 @@ SHA-256: `db874d463b0fdec77e9da1c4568f37cb70bd6596781eb93800db44fb8a116965`
 | `time` | required | `number` |
 | `type` | required | `"compaction/start"` |
 
-<a id="persistence-type-sha256-4dcb5686a97c97b6461e7d1b0cace2672beffa19829779b2d1712b0cb54409b1"></a>
+<a id="persistence-type-sha256-662ccdaf4a609cc6c4808176e29c55c32345e8f79b73dd785cbeabd5bb460c4a"></a>
 
 <a id="persistence-type-eventcompactionsummary"></a>
 
 ### `{ type: "compaction/summary" }`
 
-SHA-256: `4dcb5686a97c97b6461e7d1b0cace2672beffa19829779b2d1712b0cb54409b1`
+SHA-256: `662ccdaf4a609cc6c4808176e29c55c32345e8f79b73dd785cbeabd5bb460c4a`
 
 | Property | Presence | Type |
 |---|---|---|
-| `data` | required | [`union (2 variants)`](#persistence-type-sha256-bbc038b17f5c1930e877d36674b28266d3d2ad555e577b8e95c94e84d773aeab) |
+| `data` | required | [`union (2 variants)`](#persistence-type-sha256-b9ebb4d17da91a158df27c80deeb131eb1d236c72099fe4c4fd2f53791c27794) |
 | `ignorable` | optional | `true` |
 | `seq` | required | `number` |
 | `time` | required | `number` |

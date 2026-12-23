@@ -4,7 +4,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-compaction/types'
 import { chatNode, contextLocation } from './common.ts'
-import { compactSource, compactSummary, updateCompactionState } from './command.ts'
+import { compactSource, compactSummary, updateCompactionState, type CompactionEvidence } from './command.ts'
 
 declare module '../contract/chat-nodes.ts' {
   interface ChatNodeDataMap {
@@ -22,18 +22,18 @@ export type CompactionProgress = {
   | { readonly status: 'ended'; readonly error?: string }
 )
 
-interface CompactionState {
+interface CompactionState extends CompactionEvidence {
   readonly ended?: ConversationMatch
-  readonly summary?: ConversationMatch
-  readonly checkpoint?: ConversationMatch
 }
 
 function fallbackState(context: ConversationNodeContext<CompactionState>): CompactionState {
   const ended = context.matches.find(match => match.event.type === 'compaction/end')
+  const started = context.matches.find(match => match.event.type === 'compaction/start')
   const summary = context.matches.find(match => match.event.type === 'compaction/summary')
   const checkpoint = context.matches.find(match => compactSource(match.event) !== undefined)
   return {
     ...ended === undefined ? {} : { ended },
+    ...started === undefined ? {} : { started },
     ...summary === undefined ? {} : { summary },
     ...checkpoint === undefined ? {} : { checkpoint },
   }
@@ -58,7 +58,7 @@ export const compactionDefinition: ConversationNodeDefinition<CompactionState> =
     }
     return null
   },
-  start: () => ({}),
+  start: (_context, match) => ({ started: match }),
   update: (context, match) => match.event.type === 'compaction/end'
     ? { ...context.state, ended: match }
     : updateCompactionState(context.state, match),
@@ -75,7 +75,7 @@ export const compactionDefinition: ConversationNodeDefinition<CompactionState> =
         : { kind: 'compaction-progress', status: closed ? 'interrupted' : 'running' }
       return chatNode(context, 'compaction', anchor.event.seq, progress)
     }
-    const marker = compactSummary(state.summary, state.checkpoint)
+    const marker = compactSummary(state, state.checkpoint)
     return chatNode(context, 'compaction', marker.seq, marker)
   },
 }

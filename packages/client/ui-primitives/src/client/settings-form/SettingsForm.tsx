@@ -17,6 +17,8 @@ export interface SettingsFormLabels {
   readOnly: string
   /** Shown beside the save after a save the Host did not accept. */
   saveFailed: string
+  /** Shown instead after a save that sent nothing, because another writer changed what it would overwrite; {@link saveFailed} stands in. */
+  conflict?: string
   /** The save control. */
   save: string
   /** The save control while a save is crossing the wire. */
@@ -67,11 +69,16 @@ export function SettingsForm(props: SettingsFormProps) {
   )
 }
 
+/** What the form says about a save that did not land. */
+function failureText(labels: SettingsFormLabels, state: SettingsFormShell): string {
+  return state.conflict === true ? labels.conflict ?? labels.saveFailed : labels.saveFailed
+}
+
 /** The save control that ends a form without a save bar. */
 function SaveFooter({ labels, state, blocked, onSave }: Pick<SettingsFormProps, 'labels' | 'state' | 'onSave'> & { blocked: boolean }) {
   return (
     <div className={css.footer}>
-      {state.failed ? <p className={css.failed} role="status">{labels.saveFailed}</p> : null}
+      {state.failed ? <p className={css.failed} role="status">{failureText(labels, state)}</p> : null}
       <button
         type="button"
         className={css.save}
@@ -92,7 +99,7 @@ function SaveBar({ labels, state, copy, blocked, onSave, onDiscard }: Pick<Setti
   if (!state.dirty && !state.failed) return null
   return (
     <div className={css.bar}>
-      <p className={state.failed ? css.failed : css.unsaved} role="status">{state.failed ? labels.saveFailed : copy.unsaved}</p>
+      <p className={state.failed ? css.failed : css.unsaved} role="status">{state.failed ? failureText(labels, state) : copy.unsaved}</p>
       <Button size="sm" variant="outline" disabled={state.saving} onClick={onDiscard}>{copy.discard}</Button>
       <Button size="sm" variant="primary" disabled={blocked} onClick={onSave}>{state.saving ? labels.saving : labels.save}</Button>
     </div>

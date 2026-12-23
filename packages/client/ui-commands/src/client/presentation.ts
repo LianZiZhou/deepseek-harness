@@ -26,14 +26,19 @@ interface HostFace {
   readonly label: CommandKey
   readonly description: CommandKey
   readonly icon: ComponentType<IconProps>
+  /** Localized input hint, for a command whose catalog hint is a phrase instead of a syntax. */
+  readonly hint?: CommandKey
 }
 
 /** One built-in Host command's face, keyed by its dictionary entries. */
-function hostFace(name: BuiltinCommandName, icon: ComponentType<IconProps>): readonly [BuiltinCommandName, HostFace] {
+function hostFace(
+  name: BuiltinCommandName, icon: ComponentType<IconProps>, hint?: CommandKey,
+): readonly [BuiltinCommandName, HostFace] {
   return [name, {
     label: `label.${name}`,
     description: `description.${name}`,
     icon,
+    ...hint === undefined ? {} : { hint },
   }]
 }
 
@@ -42,7 +47,7 @@ const HOST_FACES: ReadonlyMap<BuiltinCommandName, HostFace> = new Map([
   hostFace('goal', IconGoalOutlineRegular),
   hostFace('plan', IconPlanOutlineRegular),
   hostFace('feedback', IconPaperPlaneOutlineRegular),
-  hostFace('compact', IconCompactOutlineRegular),
+  hostFace('compact', IconCompactOutlineRegular, 'hint.compact'),
   hostFace('permission', PermissionIconFullAccessRegular),
   hostFace('export', IconDownloadOutlineRegular),
   hostFace('continue', IconPlayOutlineRegular),
@@ -64,6 +69,20 @@ export function builtinRowFace(
   const name = builtinCommandName(descriptor)
   const face = name === undefined ? undefined : HOST_FACES.get(name)
   return face === undefined ? undefined : { label: t(face.label), description: t(face.description), icon: face.icon }
+}
+
+/**
+ * The input hint a client shows for a catalog row.
+ * @param descriptor - effective Host command descriptor.
+ * @param t - the `command` namespace translator.
+ * @returns the localized hint of a built-in command that has one, else the catalog hint; undefined for a
+ * command without input.
+ */
+export function inputHint(descriptor: CommandDescriptor, t: TranslateNS<'command'>): string | undefined {
+  if (descriptor.input === undefined) return undefined
+  const name = builtinCommandName(descriptor)
+  const hint = name === undefined ? undefined : HOST_FACES.get(name)?.hint
+  return hint === undefined ? descriptor.input.hint : t(hint)
 }
 
 /**

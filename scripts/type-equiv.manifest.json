@@ -1585,6 +1585,41 @@
     },
     {
       "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactionSummaryRoute",
+      "source": "packages/compaction/compaction/src/control.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactionSummaryPreference",
+      "source": "packages/compaction/compaction/src/control.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactAt",
+      "source": "packages/compaction/compaction/src/compact-at.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactionControl",
+      "source": "packages/compaction/compaction/src/control.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactionRunTrigger",
+      "source": "packages/compaction/compaction/src/progress.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactionRequestReason",
+      "source": "packages/compaction/compaction/src/progress.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactionProgressUpdate",
+      "source": "packages/compaction/compaction/src/progress.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
       "symbol": "PrunedEntry",
       "source": "packages/compaction/compaction-tool-result-pruner/src/types.ts"
     },

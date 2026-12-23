@@ -26,6 +26,14 @@
       "types": "./lib/types/checkpoint.d.ts",
       "default": "./lib/types/checkpoint.js"
     },
+    "./compact-at": {
+      "types": "./lib/types/compact-at.d.ts",
+      "default": "./lib/types/compact-at.js"
+    },
+    "./instruction": {
+      "types": "./lib/types/instruction.d.ts",
+      "default": "./lib/types/instruction.js"
+    },
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },

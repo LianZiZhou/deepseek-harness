@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * The compaction marker's open request over time, driven by deferred openers:
+ * The compaction marker's text, and its open request over time, driven by deferred openers:
  * one request at a time while busy, failures with retry, cancellation when the
  * row unmounts, changes seq, or loses its opener, and late settlements that
  * never write into the row that replaced them.
@@ -9,11 +9,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import type { ChatNodeViewProps } from '../src/client/contract/slots.ts'
-import type { CompactionSummaryNode } from '../src/client/contract/snapshot.ts'
+import type { CompactionOutcome, CompactionSummaryNode } from '../src/client/contract/snapshot.ts'
 import { CompactionItem } from '../src/client/chat/CompactionItem.tsx'
-import { zh } from '../src/client/locale.ts'
+import { en, zh } from '../src/client/locale.ts'
 
 afterEach(() => { cleanup() })
 
@@ -128,5 +129,79 @@ describe('CompactionItem open requests', () => {
     expect(second.open).toHaveBeenCalledExactlyOnceWith(4, expect.any(AbortSignal))
     await act(async () => { second.calls[0]!.settle.resolve('Read failed') })
     expect(view.getByRole('alert').textContent).toBe('Read failed')
+  })
+})
+
+describe('CompactionItem text', () => {
+  const outcome: CompactionOutcome = {
+    contextTokens: { before: 128_000, after: 20_800 },
+    provider: 'deepseek',
+    model: 'deepseek-v4-flash',
+    usage: { input: 118_400, output: 1_900 },
+    durationMs: 12_340,
+  }
+
+  function row(node: Partial<CompactionSummaryNode>, translate = t, title?: string): string {
+    const view = render(
+      <CompactionItem
+        t={translate} node={{ ...marker(5), ...node }} openCompaction={undefined}
+        {...title === undefined ? {} : { title }}
+      />,
+    )
+    const text = view.getByRole('button').textContent
+    view.unmount()
+    return text
+  }
+
+  it('states the context size before and after, the items, and the duration', () => {
+    expect(row({ outcome, shadowedItemCount: 214 })).toBe('上下文已压缩128K → 20.8K（省 84%） · 214 条记录 · 12秒')
+    expect(row({ outcome, shadowedItemCount: 214 }, makeTranslate(en, commonEn), 'compact'))
+      .toBe('compact128K → 20.8K (84% saved) · 214 history items · 12s')
+  })
+
+  it('keeps tenths of a second in short durations and leaves out negligible ones', () => {
+    expect(row({ outcome: { ...outcome, durationMs: 3_260 } })).toContain(' · 3.3秒')
+    expect(row({ outcome: { ...outcome, durationMs: 125_000 } })).toContain(' · 2分5秒')
+    expect(row({ outcome: { ...outcome, durationMs: 40 } })).toBe('上下文已压缩128K → 20.8K（省 84%） · 2 条记录')
+  })
+
+  it.each([
+    { before: 9_000, after: 9_000 },
+    { before: 9_000, after: 9_400 },
+    { before: 0, after: 0 },
+  ])('claims no savings for $before → $after', (contextTokens) => {
+    const text = row({ outcome: { ...outcome, contextTokens } })
+    expect(text).toContain('→')
+    expect(text).not.toContain('省')
+  })
+
+  it('leaves out the item count and the duration that the loaded events do not carry', () => {
+    const { durationMs: _durationMs, ...untimed } = outcome
+    expect(row({ outcome: untimed, shadowedItemCount: null })).toBe('上下文已压缩128K → 20.8K（省 84%）')
+  })
+
+  it('keeps the item and token counts when the events record no context size', () => {
+    expect(row({})).toBe('上下文已压缩已压缩 2 条历史记录（约 30 tokens）')
+    expect(row({ shadowedItemCount: null })).toBe('上下文已压缩较早的历史已压缩为摘要')
+  })
+
+  it('keeps each detail in its own element, so a narrow row leaves out whole details', () => {
+    const view = render(<CompactionItem t={t} node={{ ...marker(5), outcome, shadowedItemCount: 214 }} openCompaction={undefined} />)
+    for (const fact of ['128K → 20.8K（省 84%）', ' · 214 条记录', ' · 12秒']) {
+      expect(view.getByText(fact, { normalizer: text => text }).textContent).toBe(fact)
+    }
+  })
+
+  it('repeats every fact in the tooltip, above the summary model, its token use, and the action', async () => {
+    const opener = deferredOpener()
+    const view = render(<CompactionItem t={t} node={{ ...marker(5), outcome }} openCompaction={opener.open} />)
+    fireEvent.focus(button(view))
+    expect((await view.findByRole('tooltip')).textContent)
+      .toBe('128K → 20.8K（省 84%） · 2 条记录 · 12秒\ndeepseek / deepseek-v4-flash\n输入 118K · 输出 1.9K\n在侧栏查看压缩摘要')
+    const { usage: _usage, ...unmetered } = outcome
+    view.rerender(<CompactionItem t={t} node={{ ...marker(5), outcome: unmetered }} openCompaction={opener.open} />)
+    expect(view.getByRole('tooltip').textContent).toBe('128K → 20.8K（省 84%） · 2 条记录 · 12秒\ndeepseek / deepseek-v4-flash\n在侧栏查看压缩摘要')
+    view.rerender(<CompactionItem t={t} node={marker(5)} openCompaction={opener.open} />)
+    expect(view.getByRole('tooltip').textContent).toBe('已压缩 2 条历史记录（约 30 tokens）\n在侧栏查看压缩摘要')
   })
 })

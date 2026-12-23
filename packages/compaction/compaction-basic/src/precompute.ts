@@ -3,16 +3,17 @@
  *
  * Launches non-blocking summarization ahead of the blocking pressure threshold
  * (on `api_response`, `after_turn`, `idle`, or `cache_expired`) and caches the
- * resulting {@link SummaryResult} keyed by `(session, startSeq, endSeq, replaceGeneration)`.
+ * resulting {@link SummaryResult} keyed by `(session, startSeq, endSeq, replaceGeneration, plan)`.
  * When blocking compaction subsequently runs on the exact same range and surface
- * generation, it consumes the precomputed summary immediately without paying a
- * second LLM summarization round-trip.
+ * generation and would send the same request, it consumes the precomputed summary
+ * immediately without paying a second LLM summarization round-trip, and its
+ * observer receives the response so far at once.
  *
  * @module @deepseek-ai/dsh-compaction-basic/precompute
  */
 
 import type { Session, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { SummaryResult } from './summarizer.ts'
+import type { SummaryResult, SummaryUpdate } from './summarizer.ts'
 
 /** Triggers that may launch background summary precomputation. */
 export type PrecomputeTrigger = 'api_response' | 'after_turn' | 'idle' | 'cache_expired'
@@ -20,11 +21,65 @@ export type PrecomputeTrigger = 'api_response' | 'after_turn' | 'idle' | 'cache_
 /** Default TTL (ms) for a cached precomputed summary before it is discarded. */
 export const DEFAULT_PRECOMPUTE_TTL_MS = 10 * 60_000
 
+/** Receives one step of a background summary; `replayed` steps happened before the summary was consumed. */
+export type PrecomputeObserver = (update: SummaryUpdate, replayed: boolean) => void
+
+/**
+ * The response of one background summary, kept for the transaction that may
+ * consume it. Only the latest request is kept, and consecutive deltas of one
+ * block are joined, so the output cap of that request bounds the size.
+ */
+class SummaryRecording {
+  private updates: SummaryUpdate[] = []
+  private observer: PrecomputeObserver | undefined
+
+  /**
+   * Keep one step, or pass it on when an observer is attached.
+   * @param update - the step that just happened.
+   */
+  readonly record = (update: SummaryUpdate): void => {
+    if (this.observer !== undefined) {
+      this.observer(update, false)
+      return
+    }
+    if (update.kind === 'request') this.updates = []
+    const last = this.updates.at(-1)
+    const joined = last === undefined ? undefined : joinDeltas(last, update)
+    if (joined === undefined) this.updates.push(update)
+    else this.updates[this.updates.length - 1] = joined
+  }
+
+  /**
+   * Hand the kept steps to an observer, then every later one as it happens.
+   * @param observer - receives the steps in order.
+   */
+  attach(observer: PrecomputeObserver): void {
+    const { updates } = this
+    this.updates = []
+    this.observer = observer
+    for (const update of updates) observer(update, true)
+  }
+}
+
+/** One delta with the text of both, or undefined when the two steps are not consecutive deltas of one block. */
+function joinDeltas(last: SummaryUpdate, next: SummaryUpdate): SummaryUpdate | undefined {
+  if (last.kind !== 'chunk' || next.kind !== 'chunk') return undefined
+  const { chunk } = next
+  if (chunk.type !== 'text-delta' && chunk.type !== 'reasoning-delta') return undefined
+  if (last.chunk.type !== chunk.type || last.chunk.index !== chunk.index) return undefined
+  return { kind: 'chunk', chunk: { ...chunk, text: last.chunk.text + chunk.text } }
+}
+
 /** In-flight or settled precomputation entry bound to an exact surface span. */
 interface PrecomputeEntry {
   readonly startSeq: SessionSeq
   readonly endSeq: SessionSeq
   readonly replaceGeneration: number
+  /** Identity of the request that a summary would send; see {@link CompactionPrecomputer.schedule}. */
+  readonly plan: string
+  readonly recording: SummaryRecording
+  /** Set once the summary failed; such an entry has nothing to consume. */
+  failed: boolean
   readonly trigger: PrecomputeTrigger
   readonly createdAt: number
   readonly controller: AbortController
@@ -52,7 +107,11 @@ export class CompactionPrecomputer {
     this.now = options.now ?? (() => Date.now())
   }
 
-  /** Inspect the current precomputation metadata for a session, if any. */
+  /**
+   * Inspect the current precomputation metadata for a session.
+   * @param session - session whose entry to read.
+   * @returns the metadata, or `undefined` without an entry.
+   */
   peek(session: Session): PrecomputeSnapshot | undefined {
     const entry = this.entries.get(session)
     if (entry === undefined) return undefined
@@ -68,15 +127,22 @@ export class CompactionPrecomputer {
   /**
    * Schedule background summarization for `[startSeq, endSeq]` at the session's
    * current `replaceGeneration`. Reuses an existing valid entry for the same
-   * span and generation; replaces and aborts any stale entry.
+   * span, generation, and plan; replaces and aborts any stale entry.
+   * @param session - session whose span is summarized.
+   * @param startSeq - inclusive first surface-node seq.
+   * @param endSeq - inclusive last surface-node seq.
+   * @param plan - identity of the model, directive, and fallback the summary uses; a consumer with another plan does not take the entry.
+   * @param trigger - event that started the summary.
+   * @param run - produces the summary, reporting each step to `report`.
    * @returns `true` if a new precomputation was launched, `false` if already present or invalid.
    */
   schedule(
     session: Session,
     startSeq: SessionSeq,
     endSeq: SessionSeq,
+    plan: string,
     trigger: PrecomputeTrigger,
-    run: (signal: AbortSignal) => Promise<SummaryResult>,
+    run: (signal: AbortSignal, report: (update: SummaryUpdate) => void) => Promise<SummaryResult>,
   ): boolean {
     const generation = session.surface.replaceGeneration
     const existing = this.entries.get(session)
@@ -84,6 +150,7 @@ export class CompactionPrecomputer {
       const sameSpan = existing.startSeq === startSeq
         && existing.endSeq === endSeq
         && existing.replaceGeneration === generation
+        && existing.plan === plan
       const fresh = this.now() - existing.createdAt <= this.ttlMs
       if (sameSpan && fresh && !existing.controller.signal.aborted) {
         return false
@@ -94,36 +161,52 @@ export class CompactionPrecomputer {
 
     const controller = new AbortController()
     this.activeControllers.add(controller)
-    const promise = run(controller.signal).then(
+    const recording = new SummaryRecording()
+    const promise = run(controller.signal, recording.record).then(
       result => ({ ok: true as const, result }),
-      (error: unknown) => ({ ok: false as const, error }),
+      (error: unknown) => {
+        entry.failed = true
+        return { ok: false as const, error }
+      },
     ).finally(() => {
       this.activeControllers.delete(controller)
     })
-
-    this.entries.set(session, {
+    const entry: PrecomputeEntry = {
       startSeq,
       endSeq,
       replaceGeneration: generation,
+      plan,
+      recording,
+      failed: false,
       trigger,
       createdAt: this.now(),
       controller,
       promise,
-    })
+    }
+
+    this.entries.set(session, entry)
     return true
   }
 
   /**
    * Consume a matching precomputed summary for `(session, startSeq, endSeq)`
-   * if its surface generation and TTL are still valid. Awaits an in-flight
+   * if its surface generation, plan, and TTL are still valid. Awaits an in-flight
    * precomputation (respecting `signal`) rather than duplicating the LLM call.
-   * Returns `null` when no valid precomputation is available or it failed.
+   * @param session - session whose span is summarized.
+   * @param startSeq - inclusive first surface-node seq.
+   * @param endSeq - inclusive last surface-node seq.
+   * @param plan - identity of the request the caller would send without an entry.
+   * @param signal - cancellation of the caller, which also stops an in-flight summary.
+   * @param observer - receives the response so far at once and the rest as it arrives; it may see steps of a summary that then fails.
+   * @returns the summary, or `null` when no valid precomputation is available or it failed.
    */
   async consume(
     session: Session,
     startSeq: SessionSeq,
     endSeq: SessionSeq,
+    plan: string,
     signal?: AbortSignal,
+    observer?: PrecomputeObserver,
   ): Promise<SummaryResult | null> {
     const entry = this.entries.get(session)
     if (entry === undefined) return null
@@ -133,6 +216,8 @@ export class CompactionPrecomputer {
     const valid = entry.startSeq === startSeq
       && entry.endSeq === endSeq
       && entry.replaceGeneration === session.surface.replaceGeneration
+      && entry.plan === plan
+      && !entry.failed
       && age >= 0
       && age <= this.ttlMs
       && !entry.controller.signal.aborted
@@ -153,6 +238,7 @@ export class CompactionPrecomputer {
       entry.controller.abort(signal?.reason ?? new Error('compaction caller aborted'))
     }
     signal?.addEventListener('abort', onAbort, { once: true })
+    if (observer !== undefined) entry.recording.attach(observer)
     try {
       const settled = await entry.promise
       if (signal?.aborted) return null
@@ -165,7 +251,11 @@ export class CompactionPrecomputer {
     }
   }
 
-  /** Abort and discard any cached precomputation for one session. */
+  /**
+   * Abort and discard any cached precomputation for one session.
+   * @param session - session whose entry to discard.
+   * @param reason - message of the abort reason.
+   */
   invalidate(session: Session, reason = 'compaction precompute invalidated'): void {
     const entry = this.entries.get(session)
     if (entry === undefined) return
@@ -174,7 +264,10 @@ export class CompactionPrecomputer {
     this.activeControllers.delete(entry.controller)
   }
 
-  /** Abort all active precomputations (used on plugin disposal). */
+  /**
+   * Abort all active precomputations (used on plugin disposal).
+   * @param reason - message of the abort reason.
+   */
   abortAll(reason = 'compaction service disposed'): void {
     const error = new Error(reason)
     for (const controller of [...this.activeControllers]) {
