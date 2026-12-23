@@ -4,6 +4,8 @@ import { spawn, type ChildProcess, type Serializable } from 'node:child_process'
 import { DesktopParentAuthentication } from './parent-authentication.ts'
 import { join } from 'node:path'
 import { z } from 'zod'
+import type { DesktopUpdateActivity } from '@deepseek-ai/dsh-client-ui-settings-general/types'
+import type { DesktopUpdateTaskAction, DesktopUpdateTaskReply } from '@deepseek-ai/dsh-desktop-host/types'
 import type { PlatformSession } from '@deepseek-ai/dsh-deepseek-account'
 import { desktopNodeEnvironment } from './node-environment.ts'
 import { parsePluginOperationRecord, type PluginOperationRecord, type PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
@@ -58,12 +60,7 @@ type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | {
   readonly requestId: number
   readonly resource: { readonly path: string; readonly sha256: string; readonly size: number } | null
   readonly error?: string
-} | {
-  readonly type: 'update-tasks'
-  readonly requestId: number
-  readonly work: 'session' | 'background' | null
-  readonly error?: string
-} | {
+} | DesktopUpdateTaskReply | {
   readonly type: 'quit-inspection'
   readonly requestId: number
   readonly activeTasks: boolean
@@ -83,6 +80,14 @@ export interface DesktopQuitInspection {
 /** Quit inspection deadline; a slower Host counts as unknown work and the shell asks before quitting. */
 export const QUIT_INSPECTION_DEADLINE_MS = 2_000
 
+/**
+ * Milliseconds Main waits for each update control action. `park` flushes every parked Session and `resume` restores
+ * them from storage; the other actions do no more than drain admitted requests.
+ */
+const UPDATE_TASK_DEADLINE_MS: Readonly<Record<DesktopUpdateTaskAction, number>> = {
+  inspect: 10_000, hold: 10_000, release: 10_000, lock: 10_000, unlock: 10_000, park: 30_000, resume: 60_000,
+}
+
 const MAX_HOST_DIAGNOSTIC_CHARS = 64 * 1024
 /**
  * Limit of one V8 young-generation semi-space in the Host, in MiB. Without it the young generation grows to a limit
@@ -90,6 +95,12 @@ const MAX_HOST_DIAGNOSTIC_CHARS = 64 * 1024
  */
 const HOST_MAX_SEMI_SPACE_MIB = 16
 const runIdSchema = z.uuid()
+const updateActivitySchema: z.ZodType<DesktopUpdateActivity> = z.strictObject({
+  agents: z.int().nonnegative(),
+  held: z.int().nonnegative(),
+  tasks: z.int().nonnegative(),
+  terminals: z.boolean(),
+}).refine(activity => activity.held <= activity.agents)
 
 function isOwnedHostUrl(value: unknown): value is string {
   if (typeof value !== 'string') return false
@@ -135,8 +146,9 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
     case 'fatal':
       return typeof candidate.message === 'string' && (candidate.diagnostic === undefined || typeof candidate.diagnostic === 'string')
     case 'update-tasks':
-      return Number.isSafeInteger(candidate.requestId) && (candidate.work === null || candidate.work === 'session' || candidate.work === 'background')
-        && (candidate.error === undefined || typeof candidate.error === 'string')
+      return Number.isSafeInteger(candidate.requestId) && (candidate.error === undefined
+        ? updateActivitySchema.safeParse(candidate.activity).success
+        : typeof candidate.error === 'string' && candidate.activity === null)
     case 'file-drag-resource': {
       const resource = candidate.resource
       return Number.isSafeInteger(candidate.requestId) && (candidate.error === undefined || typeof candidate.error === 'string')
@@ -356,14 +368,19 @@ export class DesktopHostProcess {
   }
 
   /**
-   * Inspect active work or lock request admission for update handoff.
-   * @param action - Read-only inspection, admission lock, or recovery unlock.
-   * @returns Affected work or null when idle. Locking waits briefly for admitted requests before inspection.
+   * Run one update control action in the Host.
+   * @param action - Inspection, step hold, admission lock, or transfer of held work across a Host restart.
+   * @returns Activity after the action. Rejects when the Host refuses the action, is unavailable, or misses the
+   * action's deadline; a timed-out `park` or `resume` may still complete in the Host, and both are safe to repeat.
    */
-  async updateTasks(action: 'inspect' | 'lock' | 'unlock'): Promise<'session' | 'background' | null> {
-    const response = await this.control({ type: 'update-tasks', action }, 10_000, 'desktop update: task inspection timed out', 'desktop update')
-    if (response.type !== 'update-tasks') throw new Error('desktop update: Host answered with a different control response')
-    return response.work
+  async updateTasks(action: DesktopUpdateTaskAction): Promise<DesktopUpdateActivity> {
+    const response = await this.control(
+      { type: 'update-tasks', action }, UPDATE_TASK_DEADLINE_MS[action], `desktop update: task ${action} timed out`, 'desktop update',
+    )
+    if (response.type !== 'update-tasks' || response.activity === null) {
+      throw new Error('desktop update: Host answered with a different control response')
+    }
+    return response.activity
   }
 
   /**
@@ -391,7 +408,7 @@ export class DesktopHostProcess {
   }
 
   private async control(
-    request: { readonly type: 'update-tasks'; readonly action: 'inspect' | 'lock' | 'unlock' } | { readonly type: 'quit-inspection' }
+    request: { readonly type: 'update-tasks'; readonly action: DesktopUpdateTaskAction } | { readonly type: 'quit-inspection' }
       | { readonly type: 'file-drag-resource'; readonly address: string },
     deadlineMs: number, deadlineMessage: string, operation: string, signal?: AbortSignal,
   ): Promise<DesktopHostControlResponse> {

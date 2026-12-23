@@ -2,11 +2,11 @@
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import type { DesktopUpdateState } from './ipc.ts'
+import type { DesktopUpdateKind, DesktopUpdateState } from './ipc.ts'
 
 /** User and process milestones that connect update states across application restarts. */
 export type DesktopUpdateJournalAction = 'started' | 'workspace-ready' | 'workspace-failed'
-  | 'check-requested' | 'download-requested' | 'install-confirmed' | 'quit-requested'
+  | 'check-requested' | 'download-requested' | 'install-confirmed' | 'restart-confirmed' | 'quit-requested'
   | 'policy-login-opened' | 'policy-login-returned' | 'policy-login-cancelled' | 'policy-login-failed'
 
 const ERROR_CODES = ['ETIMEDOUT', 'ENOSPC', 'ERR_INTERNET_DISCONNECTED', 'ERR_CONNECTION_RESET',
@@ -15,10 +15,12 @@ const ERROR_CODES = ['ETIMEDOUT', 'ENOSPC', 'ERR_INTERNET_DISCONNECTED', 'ERR_CO
 /**
  * Whitelist one update state for disk; neither error text nor unexpected object fields survive.
  * @param state Main-process-owned update state.
- * @returns Only phase, target version, integer progress, operation, and a fixed error classification.
+ * @param kind Update kind that owns the state.
+ * @returns Only the kind, phase, target version, integer progress, operation, and a fixed error classification.
  */
-export function desktopUpdateJournalState(state: DesktopUpdateState): object {
+export function desktopUpdateJournalState(state: DesktopUpdateState, kind: DesktopUpdateKind): object {
   return {
+    kind,
     phase: state.phase,
     ...(state.version !== undefined ? { targetVersion: state.version } : {}),
     ...(state.phase === 'downloading' && state.percent !== undefined ? { percent: Math.floor(state.percent) } : {}),
@@ -33,7 +35,7 @@ export function desktopUpdateJournalState(state: DesktopUpdateState): object {
 export class DesktopUpdateJournal {
   readonly path: string
   private sequence = 0
-  private previousState: string | undefined
+  private readonly previousStates = new Map<DesktopUpdateKind, string>()
 
   /**
    * @param directory Absolute evidence directory, retained across installs; creation errors stop qualification.
@@ -50,21 +52,25 @@ export class DesktopUpdateJournal {
   /**
    * Append a fixed action; failures propagate so incomplete qualification is never reported as traced.
    * @param action Update operation or process milestone; no free-text fields are accepted.
+   * @param kind Update kind that the action applies to, when there is one.
    * @returns Nothing after the record has been flushed.
    */
-  action(action: DesktopUpdateJournalAction): void { this.append({ event: action }) }
+  action(action: DesktopUpdateJournalAction, kind?: DesktopUpdateKind): void {
+    this.append({ event: action, ...kind === undefined ? {} : { kind } })
+  }
 
   /**
    * Retain state changes and integer progress increments without raw errors, URLs, or request data.
    * @param state Main-process-owned update state.
-   * @returns Nothing after the changed state has been flushed; duplicate states add no record.
+   * @param kind Update kind that owns the state.
+   * @returns Nothing after the changed state has been flushed; duplicate states of one kind add no record.
    */
-  state(state: DesktopUpdateState): void {
-    const fields = desktopUpdateJournalState(state)
+  state(state: DesktopUpdateState, kind: DesktopUpdateKind): void {
+    const fields = desktopUpdateJournalState(state, kind)
     const encoded = JSON.stringify(fields)
-    if (encoded === this.previousState) return
+    if (encoded === this.previousStates.get(kind)) return
     this.append({ event: 'state', ...fields })
-    this.previousState = encoded
+    this.previousStates.set(kind, encoded)
   }
 
   private append(fields: object): void {

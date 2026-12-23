@@ -14,6 +14,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...original, spawn: vi.fn(original.spawn) }
 })
 
+const NOTHING = { agents: 0, held: 0, tasks: 0, terminals: false }
 const roots: string[] = []
 const hosts: DesktopHostProcess[] = []
 
@@ -70,7 +71,11 @@ process.on('message', message => {
     return
   }
   if (message.type === 'update-tasks') {
-    process.send({ type: 'update-tasks', requestId: message.requestId, work: message.action === 'lock' ? 'background' : null })
+    const activity = { agents: 0, held: 0, tasks: 0, terminals: false }
+    // Every action except park answers; hold and resume answer with their own activity.
+    if (message.action === 'park') process.send({ type: 'update-tasks', requestId: message.requestId, activity: null, error: 'work is still running' })
+    else process.send({ type: 'update-tasks', requestId: message.requestId,
+      activity: message.action === 'hold' ? { ...activity, agents: 2, held: 1 } : { ...activity, terminals: message.action === 'lock' } })
     return
   }
   if (message.type === 'quit-inspection') {
@@ -191,7 +196,7 @@ ${HTTP_HOST}`)
       })
       hosts.push(second)
       await second.start()
-      expect(await second.updateTasks('inspect')).toBeNull()
+      expect(await second.updateTasks('inspect')).toEqual(NOTHING)
       await second.stop()
       expect(failure).not.toHaveBeenCalled()
       expect(warning).toHaveBeenCalledWith('desktop plugin operation diagnostic sink failed')
@@ -268,10 +273,32 @@ ${HTTP_HOST}`)
     const host = hostProcess(projectWithHost())
     await expect(host.updateTasks('inspect')).rejects.toThrow('Host is unavailable')
     await host.start()
-    expect(await Promise.all([host.updateTasks('inspect'), host.updateTasks('lock'), host.updateTasks('unlock')]))
-      .toEqual([null, 'background', null])
+    expect(await Promise.all([host.updateTasks('inspect'), host.updateTasks('lock'), host.updateTasks('hold'), host.updateTasks('resume')]))
+      .toEqual([NOTHING, { ...NOTHING, terminals: true }, { ...NOTHING, agents: 2, held: 1 }, NOTHING])
+    // A refused action reports its reason and leaves the Host in use.
+    await expect(host.updateTasks('park')).rejects.toThrow('work is still running')
+    expect(await host.updateTasks('unlock')).toEqual(NOTHING)
     await host.stop(true)
     await expect(host.updateTasks('inspect')).rejects.toThrow('Host is unavailable')
+  })
+
+  it.each([
+    ['a negative count', { agents: -1, held: 0, tasks: 0, terminals: false }],
+    ['a fractional count', { agents: 1, held: 0, tasks: 0.5, terminals: false }],
+    ['more held Agents than Agents', { agents: 1, held: 2, tasks: 0, terminals: false }],
+    ['a missing field', { agents: 0, held: 0, tasks: 0 }],
+    ['an unknown field', { agents: 0, held: 0, tasks: 0, terminals: false, work: null }],
+    ['no activity without an error', null],
+  ])('rejects a task reply with %s and terminates the Host', async (_name, activity) => {
+    const failed = vi.fn()
+    const runtime = projectWithHost(HTTP_HOST.replace("if (message.type === 'update-tasks') {",
+      `if (message.type === 'update-tasks') {
+    process.send({ type: 'update-tasks', requestId: message.requestId, activity: ${JSON.stringify(activity)} })
+    return`))
+    const host = hostProcess(runtime, runtime, failed)
+    await host.start()
+    await expect(host.updateTasks('inspect')).rejects.toThrow('invalid IPC event')
+    expect(failed).toHaveBeenCalledOnce()
   })
 
   it('correlates quit inspections with task requests and fails an unanswered one at its own deadline', async () => {
@@ -280,7 +307,7 @@ ${HTTP_HOST}`)
     await host.start()
     // Request ids 1 and 2: the fixture answers by id parity, so both control kinds share one id space.
     expect(await Promise.all([host.inspectQuit(), host.updateTasks('inspect')]))
-      .toEqual([{ activeTasks: false, scheduledTasks: true }, null])
+      .toEqual([{ activeTasks: false, scheduledTasks: true }, NOTHING])
     const started = Date.now()
     await expect(host.inspectQuit()).rejects.toThrow('desktop quit: inspection timed out')
     expect(Date.now() - started).toBeGreaterThanOrEqual(QUIT_INSPECTION_DEADLINE_MS - 50)

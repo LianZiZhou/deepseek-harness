@@ -2,13 +2,14 @@
 import { DesktopUpdateCoordinator as Coordinator } from '../../lib/types/update-coordinator.js'
 import { DesktopHostProcess as Host } from '../../lib/types/host-process.js'
 export { DesktopHostFatalError, DesktopHostUncleanExitError } from '../../lib/types/host-process.js'
+import { coreUpdates } from './core-updates.mjs'
 export { DesktopUpdatePreparationError } from '../../lib/types/update-error.js'
 
 export const fixture = { updater: undefined, coordinator: undefined, host: undefined, ready: Promise.withResolvers(), readyHosts: new WeakSet(), states: [], installations: [], taskQueries: [] }
 export class DesktopUpdateCoordinator extends Coordinator {
   constructor(publish, beforeRestart) {
-    super(state => { fixture.states.push(state); return publish(state) }, beforeRestart, fixture.updater, () => true, () => '0.1.5-rc.1')
-    fixture.coordinator = this
+    super((state, kind) => { fixture.states.push(state); publish(state, kind) }, beforeRestart, fixture.updater, () => true, () => '0.1.5-rc.1')
+    fixture.coordinator = coreUpdates(this)
   }
 }
 export class DesktopHostProcess extends Host {

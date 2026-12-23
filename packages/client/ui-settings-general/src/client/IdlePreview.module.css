@@ -1,0 +1,327 @@
+/* 示意图的外观和播放。播放只改变 transform 和 opacity。 */
+
+.preview {
+  --lane-height: 14px;
+  --lane-gap: 4px;
+  --bar-height: 6px;
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  column-gap: 8px;
+  padding: 12px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.actors,
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lane-gap);
+  min-width: 0;
+}
+
+.actor {
+  display: grid;
+  place-items: center;
+  height: var(--lane-height);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.actor[data-update] {
+  color: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
+}
+
+.timeline {
+  position: relative;
+}
+
+.track {
+  display: block;
+  box-sizing: border-box;
+  height: var(--lane-height);
+}
+
+.track::before {
+  content: '';
+  display: block;
+  height: var(--bar-height);
+  margin-top: calc((var(--lane-height) - var(--bar-height)) / 2);
+  border-radius: 3px;
+  background: var(--dsw-alias-bg-skeleton);
+}
+
+.reveal,
+.revealed {
+  position: absolute;
+  inset: 0;
+}
+
+.reveal {
+  overflow: hidden;
+}
+
+.revealed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lane-gap);
+}
+
+.lane {
+  position: relative;
+  display: block;
+  height: var(--lane-height);
+}
+
+.span {
+  position: absolute;
+  top: calc((var(--lane-height) - var(--bar-height)) / 2);
+  left: calc(var(--from) * 1%);
+  box-sizing: border-box;
+  width: calc((var(--to) - var(--from)) * 1% - 1.5px);
+  height: var(--bar-height);
+  border-radius: 2px;
+  background: var(--dsw-alias-label-secondary);
+}
+
+.span[data-kind='task'] {
+  border-radius: 3px;
+  background: var(--dsw-alias-label-caption);
+}
+
+.span[data-kind='input'] {
+  background: var(--dsw-alias-label-caption);
+}
+
+.span[data-kind='lost'] {
+  border: 1px dashed var(--dsw-alias-state-error-secondary);
+  border-radius: 3px;
+  background: transparent;
+}
+
+.span[data-kind='held'],
+.span[data-kind='waiting'] {
+  top: calc(var(--lane-height) / 2 - 1px);
+  height: 2px;
+  border-radius: 0;
+  background: radial-gradient(circle, var(--dsw-alias-label-caption) 1px, transparent 1.2px) 0 0 / 5px 2px repeat-x;
+}
+
+.span[data-kind='waiting'] {
+  background-image: radial-gradient(circle, var(--dsw-alias-brand-primary-new-colorprimary-new-color) 1px, transparent 1.2px);
+}
+
+.span[data-kind='applied'] {
+  border-radius: 3px;
+  background: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
+}
+
+/* 计时从淡到浓，表示越来越接近条件满足。 */
+.span[data-kind='countdown'] {
+  border-radius: 3px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--dsw-alias-state-warn-primary) 20%, transparent), var(--dsw-alias-state-warn-primary));
+}
+
+/* 夜间时段跨过前三行，只有更新落在其中。 */
+.span[data-kind='night'] {
+  top: calc((var(--lane-height) + var(--lane-gap)) * -2 - 3px);
+  bottom: -3px;
+  width: calc((var(--to) - var(--from)) * 1%);
+  height: auto;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--dsw-alias-chart-tools) 18%, transparent);
+}
+
+.mark {
+  position: absolute;
+  top: calc((var(--lane-height) - 8px) / 2);
+  left: calc(var(--at) * 1% + 2px);
+  width: 8px;
+  height: 8px;
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.mark > svg {
+  display: block;
+}
+
+.mark[data-kind='cut'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.mark[data-kind='held'] {
+  box-sizing: border-box;
+  width: 6px;
+  border-inline: 2px solid var(--dsw-alias-label-secondary);
+}
+
+.mark[data-kind='idle'] {
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.mark[data-kind='night'] {
+  left: calc(var(--at) * 1% + 4px);
+  color: var(--dsw-alias-chart-tools);
+}
+
+.moment {
+  position: absolute;
+  top: 0;
+  bottom: calc(var(--lane-height) / 2);
+  left: calc(var(--at) * 1% - 0.5px);
+  width: 1px;
+  background: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
+  transform-origin: bottom;
+}
+
+/* 播放头是与时间轴等宽的盒子的右边缘，因此位移可以直接使用百分比。 */
+.playhead {
+  position: absolute;
+  inset: -4px 0;
+  border-right: 1px solid var(--dsw-alias-label-tertiary);
+  opacity: 0;
+}
+
+.badgeWindow {
+  position: absolute;
+  bottom: calc(var(--lane-height) / 2 - 8px);
+  left: calc(var(--at) * 1% - 8px);
+  width: 16px;
+  height: 16px;
+}
+
+.badge,
+.ripple {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
+  color: var(--dsw-alias-label-on-color);
+}
+
+.ripple {
+  opacity: 0;
+}
+
+.legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 20px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.legendItem {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+}
+
+.legendBadge {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
+  color: var(--dsw-alias-label-on-color);
+}
+
+/* 播放头用 76% 的时长走完时间轴，其余时间停留并淡出；位置为 at 的内容在 at * 76% 时刚好露出。 */
+.preview[data-playing] {
+  --loop: 6.4s;
+}
+
+/* 外层右移、内层等量左移，内容不动而可见范围随播放头展开。 */
+.preview[data-playing] .reveal {
+  animation: reveal var(--loop) linear infinite;
+}
+
+.preview[data-playing] .revealed {
+  animation: revealed var(--loop) linear infinite;
+}
+
+.preview[data-playing] .playhead {
+  animation: playhead var(--loop) linear infinite;
+}
+
+.preview[data-playing] .mark > svg {
+  animation: settle var(--loop) calc(var(--at) * 0.76 / 100 * var(--loop)) ease-out infinite backwards;
+}
+
+.preview[data-playing] .moment {
+  animation: rise var(--loop) calc(var(--at) * 0.76 / 100 * var(--loop)) linear infinite backwards;
+}
+
+/* 徽标在可见范围之外，由窗口隐藏上一轮留下的画面。 */
+.preview[data-playing] .badgeWindow {
+  animation: window var(--loop) linear infinite;
+}
+
+.preview[data-playing] .badge {
+  animation: pop var(--loop) calc(var(--at) * 0.76 / 100 * var(--loop)) linear infinite backwards;
+}
+
+.preview[data-playing] .ripple {
+  animation: ripple var(--loop) calc(var(--at) * 0.76 / 100 * var(--loop)) linear infinite backwards;
+}
+
+@keyframes reveal {
+  0% { transform: translateX(-100%); opacity: 1; }
+  76%, 93% { transform: translateX(0); opacity: 1; }
+  98%, 100% { transform: translateX(0); opacity: 0; }
+}
+
+@keyframes revealed {
+  0% { transform: translateX(100%); }
+  76%, 100% { transform: translateX(0); }
+}
+
+@keyframes playhead {
+  0% { transform: translateX(-100%); opacity: 0; }
+  2% { opacity: 1; }
+  74% { opacity: 1; }
+  76% { transform: translateX(0); }
+  79%, 100% { transform: translateX(0); opacity: 0; }
+}
+
+@keyframes settle {
+  0% { transform: scale(0.3); }
+  4%, 100% { transform: scale(1); }
+}
+
+@keyframes rise {
+  0% { transform: scaleY(0); }
+  5%, 100% { transform: scaleY(1); }
+}
+
+@keyframes window {
+  0%, 30% { opacity: 0; }
+  30.1%, 93% { opacity: 1; }
+  98%, 100% { opacity: 0; }
+}
+
+@keyframes pop {
+  0% { transform: scale(0.2); opacity: 0; }
+  2.5% { transform: scale(1.2); opacity: 1; }
+  5%, 62% { transform: scale(1); opacity: 1; }
+  62.1%, 100% { transform: scale(1); opacity: 0; }
+}
+
+@keyframes ripple {
+  0% { transform: scale(1); opacity: 0; }
+  2.5% { transform: scale(1.1); opacity: 0.4; }
+  14%, 100% { transform: scale(2.6); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preview[data-playing] :is(.reveal, .revealed, .playhead, .mark > svg, .moment, .badgeWindow, .badge, .ripple) {
+    animation: none;
+  }
+}

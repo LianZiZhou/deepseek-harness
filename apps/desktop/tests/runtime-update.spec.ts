@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DESKTOP_RUNTIME_FILE, readDesktopRuntime } from '../src/runtime-tree.ts'
-import { DesktopRuntimeUpdates, parseDesktopRuntimeOffer, type DesktopRuntimeOffer } from '../src/runtime-update.ts'
+import { deliversDesktopRuntime, DesktopRuntimeUpdates, parseDesktopRuntimeOffer, type DesktopRuntimeOffer } from '../src/runtime-update.ts'
 import { runtimeFixture } from './runtime-fixture.ts'
 
 const roots: string[] = []
@@ -92,6 +92,16 @@ describe('runtime update offers', () => {
     expect(parseDesktopRuntimeOffer(feed, '0.9.0')).toBeUndefined()
     expect(parseDesktopRuntimeOffer({ ...feed, version: '1.0.4' }, '1.0.0')).toBeUndefined()
     expect(() => parseDesktopRuntimeOffer({ ...feed, runtimePatch: { ...runtimePatch, size: -1 } }, '1.0.0')).toThrow(/invalid runtime offer/u)
+  })
+
+  it('needs no installer only when the release itself lists the installed application', () => {
+    expect(deliversDesktopRuntime(info, '1.0.0')).toBe(true)
+    expect(deliversDesktopRuntime(info, '0.9.0')).toBe(false)
+    const runtimePatch = { ...info.runtime, version: '1.0.3' }
+    expect(deliversDesktopRuntime({ version: '1.0.0', runtimePatch }, '1.0.0')).toBe(false)
+    for (const feed of [undefined, null, {}, { version: '1.0.1' }, { version: '1.0.1', runtime: { compatibleFrom: '1.0.0' } }]) {
+      expect(deliversDesktopRuntime(feed, '1.0.0')).toBe(false)
+    }
   })
 
   it('rejects malformed runtime offers', () => {

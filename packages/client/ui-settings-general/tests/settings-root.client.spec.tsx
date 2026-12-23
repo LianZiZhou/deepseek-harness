@@ -62,7 +62,7 @@ function mount({
   wide = true,
   dictionary = en,
   connectionState = 'connected',
-  desktopUpdate = { failed: false, opening: false },
+  desktopUpdate = { failed: false },
   onboardingActive = true,
   mainView = true,
   rows = [
@@ -198,13 +198,12 @@ function openPanel() {
 
 describe('SettingsRoot trigger', () => {
   it('shows installation instead of expected backend reconnection and restores connection feedback after failure', () => {
-    const presentation = { phase: 'installing' as const, version: '1.0.1' }
+    const core = { current: '1.0.0', version: '1.0.1' }
     const f = mount({ dictionary: zh, connectionState: 'connecting',
-      desktopUpdate: { failed: false, opening: false, presentation } })
+      desktopUpdate: { failed: false, presentation: { core: { ...core, phase: 'installing' } } } })
     expect(screen.getByRole('button', { name: '正在准备重启…' })).toBeTruthy()
     expect(screen.queryByText('重新连接中')).toBeNull()
-    f.setDesktopUpdate({ failed: false, opening: false,
-      presentation: { phase: 'error', version: presentation.version, failure: 'install' } })
+    f.setDesktopUpdate({ failed: false, presentation: { core: { ...core, phase: 'error', failure: 'install' } } })
     expect(screen.queryByRole('button', { name: '重试更新' })).toBeNull()
     expect(screen.getByText('重新连接中')).toBeTruthy()
   })

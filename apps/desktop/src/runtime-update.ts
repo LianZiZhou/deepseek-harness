@@ -82,6 +82,18 @@ export function parseDesktopRuntimeOffer(info: unknown, shellVersion: string, fe
   return record(info.runtime) ? readOffer(info.runtime, info.version, shellVersion, feedUrl) : undefined
 }
 
+/**
+ * 判断完整版本本身能否只替换运行时；独立补丁不影响结果。
+ * @param info - 已解析的更新源。
+ * @param shellVersion - 已安装的 Electron 应用版本。
+ * @returns 更新源是否把已安装的应用列为该版本的兼容壳，此时该版本不需要安装包。
+ */
+export function deliversDesktopRuntime(info: unknown, shellVersion: string): boolean {
+  if (!record(info) || !record(info.runtime)) return false
+  const { compatibleFrom } = info.runtime
+  return Array.isArray(compatibleFrom) && compatibleFrom.includes(shellVersion)
+}
+
 function readOffer(
   entry: Record<string, unknown>, version: string, shellVersion: string, feedUrl?: string,
 ): DesktopRuntimeOffer | undefined {
