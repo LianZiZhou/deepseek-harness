@@ -598,7 +598,7 @@ if __name__ == "__main__":
     mode, = sys.argv[1:]
     if mode == "plan":
         if (os.getenv("SYNC_SHA") or os.getenv("UPSTREAM_SHA")) and os.environ["GITHUB_ACTOR"] != "github-actions[bot]":
-            sys.exit("Run Fork nightly to request a nightly. Manual release reconciliation takes no SHAs.")
+            sys.exit("Run Fork Release · nightly request to request a nightly. Manual release reconciliation takes no SHAs.")
         sync = os.getenv("SYNC_SHA", "")
         _, pending = inventory("HEAD", sync, os.getenv("UPSTREAM_SHA", ""))
         nightly = next((item for item in pending if item["channel"] == "nightly"), None)

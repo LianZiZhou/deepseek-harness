@@ -1,8 +1,8 @@
 # Fork releases
 
-默认分支每次推送和同步成功时都会请求 [Fork nightly](../workflows/fork-nightly.yml)。同步使用内置令牌推送时不会触发推送工作流，因此同步任务还会显式派发请求。也可手动运行 Fork nightly，省略 `sha` 即选择当前分支头。入口跳过过期提交、已在构建的提交和已有公开整包或补丁的提交。同一提交的失败任务可以重试。
+默认分支每次推送和同步成功时都会请求 [Fork Release · nightly request](../workflows/fork-nightly.yml)。同步使用内置令牌推送时不会触发推送工作流，因此同步任务还会显式派发请求。也可手动运行它，省略 `sha` 即选择当前分支头。入口跳过过期提交、已在构建的提交和已有公开整包或补丁的提交。同一提交的失败任务可以重试。
 
-[Fork desktop release](../workflows/fork-desktop-release.yml) 收到 `sync_sha` 和 `upstream_sha` 后，立即在 Linux x64、Windows x64 和 Apple Silicon 上运行 `package.py runtime <target>`。三个任务使用与整包相同的版本和更新通道，不构建 CLI、分发安装包或公证产物。新的运行时构建按分支取消旧矩阵，发布任务按提交排队。整包和补丁都在公开草稿前复核默认分支头和上传文件摘要。
+[Fork Release · desktop and CLI](../workflows/fork-desktop-release.yml) 收到 `sync_sha` 和 `upstream_sha` 后，立即在 Linux x64、Windows x64 和 Apple Silicon 上运行 `package.py runtime <target>`。三个任务使用与整包相同的版本和更新通道，不构建 CLI、分发安装包或公证产物。新的运行时构建按分支取消旧矩阵，发布任务按提交排队。整包和补丁都在公开草稿前复核默认分支头和上传文件摘要。
 
 发布任务沿默认分支第一父链找到最新完整 nightly，对比三个运行时索引的 `shellKey`。缺少基座、安装包不全、任一壳键不匹配或版本未递增时，整包构建等待分支自本次推送起静默 15 分钟（`NIGHTLY_QUIET_MINUTES`），然后仅为仍在分支头的提交构建。索引、包摘要或目标平台校验失败时任务报错，不用整包掩盖损坏的构建。
 

@@ -1,4 +1,4 @@
-name: Fork pi-ai sync
+name: Fork Sync · pi-ai
 
 on:
   schedule:
@@ -20,6 +20,7 @@ concurrency:
 
 env:
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  DSH_TYPESCRIPT_COMPILER: typescript7
 
 jobs:
   update:
@@ -56,8 +57,10 @@ jobs:
       - name: Build the host and Web assets for browser checks
         if: github.event_name == 'pull_request' || steps.update.outputs.version
         run: |
+          pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps chromium webkit &
+          browsers=$!
           pnpm run build:artifacts
-          pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps chromium webkit
+          wait $browsers
       - name: Refresh the catalog in the Models and onboarding snapshots
         if: steps.update.outputs.version
         env:

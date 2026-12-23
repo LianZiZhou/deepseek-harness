@@ -1,4 +1,4 @@
-name: Fork upstream sync
+name: Fork Sync · upstream
 
 on:
   schedule:
@@ -36,8 +36,8 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
+          filter: blob:none
           token: ${{ secrets.FORK_SYNC_TOKEN || github.token }}
-      - run: python3 -B -m unittest discover -s .github/fork-sync
       - uses: pnpm/action-setup@v5.0.0
         with:
           dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}

@@ -105,7 +105,7 @@ checkpoint 继续使用 `Fork-Upstream: <sha>`，新增 `Fork-Queue: <fork-sync/
    - 成功 → 写 checkpoint，`git push --atomic` 同时快进默认分支并以 lease 更新 `fork-sync/patches`。
 4. 全部成功后派发 nightly（与现在相同）。
 
-任何 blocker issue 未关闭时，定时运行跳过；**Fork upstream catchup** 以恢复模式运行，关闭本次运行证明已修复的 issue（不再冲突的主题、已通过的重建、已补齐的清单，以及旧式按提交的冲突 issue），对仍冲突的主题更新或重开 issue。
+任何 blocker issue 未关闭时，定时运行跳过；**Fork Sync · upstream recovery** 以恢复模式运行，关闭本次运行证明已修复的 issue（不再冲突的主题、已通过的重建、已补齐的清单，以及旧式按提交的冲突 issue），对仍冲突的主题更新或重开 issue。
 
 ### 4.3 冲突解决
 

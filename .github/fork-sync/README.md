@@ -40,13 +40,13 @@ A blocked sync pushes nothing for that upstream commit and opens one issue per b
    `finalize` first takes the upstream copy of every generated file and the lockfile, which also resolves their conflicts, and lists the topic paths that still conflict.
 3. Resolve and stage those paths, then run the same `finalize` command again. It reinstalls dependencies, regenerates, re-records the pairing records and runs the verification commands from `topics.toml`, then stages the result.
 4. Commit the merge and push it to the fork's default branch.
-5. Run **Fork upstream catchup** from Actions. It integrates the latest upstream tip, including releases published during the repair. A fully successful recovery closes the resolved issues; a topic that conflicts again keeps or reopens its issue. Pushing the repair and the next successful hourly sync each request a nightly for the default-branch head.
+5. Run **Fork Sync · upstream recovery** from Actions. It integrates the latest upstream tip, including releases published during the repair. A fully successful recovery closes the resolved issues; a topic that conflicts again keeps or reopens its issue. Pushing the repair and the next successful hourly sync each request a nightly for the default-branch head.
 
 Run the checkpoint, queue and recovery tests locally with `python3 -m unittest discover -s .github/fork-sync`. Replay the fork onto any upstream commit without changing refs with `python3 .github/fork-sync/patchqueue.py queue --base <merge base> --head <fork commit> --onto <upstream commit> --blame`.
 
 ## Daily pi-ai updates
 
-[Fork pi-ai sync](../workflows/fork-pi-ai-sync.yml) checks the npm `latest` tag for `@earendil-works/pi-ai` daily at 00:43 UTC (08:43 Hong Kong). You can also run it from Actions on the fork's default branch. It checks the published package directly, so the fork can pick up new models before the hourly harness sync supplies them.
+[Fork Sync · pi-ai](../workflows/fork-pi-ai-sync.yml) checks the npm `latest` tag for `@earendil-works/pi-ai` daily at 00:43 UTC (08:43 Hong Kong). You can also run it from Actions on the fork's default branch. It checks the published package directly, so the fork can pick up new models before the hourly harness sync supplies them.
 
 A newer stable version updates the adapter, lockfile, Desktop pin and generated provider metadata. The updater checks the existing patch against the published tarball and keeps the experimental OAR dependency at its own locked version. When OAR still pins the adapter's current release, the updater keeps that release's patch registration and release-age exclusions and marks its Desktop patch decision workspace-only. The Models and onboarding browser scenarios refresh the affected snapshots and replay them against the built application. After the browser, adapter and Desktop checks pass, a separate job pushes the tested changes in one commit. An up-to-date checkout produces no commit. Both sync workflows share a queue.
 

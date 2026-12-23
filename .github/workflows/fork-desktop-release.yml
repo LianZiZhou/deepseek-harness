@@ -1,9 +1,9 @@
-name: Fork desktop release
-# Fork nightly identifies nightly runs of other commits by this title to cancel them.
-run-name: ${{ inputs.sync_sha && format('Fork nightly {0}', inputs.sync_sha) || 'Fork desktop release' }}
+name: Fork Release · desktop and CLI
+# fork-nightly.yml identifies nightly runs of other commits by this title to cancel them.
+run-name: ${{ inputs.sync_sha && format('Fork nightly {0}', inputs.sync_sha) || 'Fork release reconciliation' }}
 
 on:
-  # Fork nightly 立即派发。未提供 SHA 的任务只协调正式版本和更新源。
+  # fork-nightly.yml 立即派发。未提供 SHA 的任务只协调正式版本和更新源。
   workflow_dispatch:
     inputs:
       sync_sha:
