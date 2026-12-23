@@ -22,7 +22,7 @@ export interface CommandChipProps {
 export function CommandChip({ token }: CommandChipProps): ReactNode {
   return (
     <span className={clsx(referenceCss.reference, css.chip)}>
-      <span className={css.label}>{token}!</span>
+      <span className={css.label}>{token}</span>
     </span>
   )
 }
