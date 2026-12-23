@@ -3,8 +3,7 @@ on: pull_request
 permissions:
   contents: read
 concurrency:
-  group: release-bench-${{ github.ref }}
-  cancel-in-progress: true
+  group: release-bench-${{ github.sha }}
 env:
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
   DSH_TYPESCRIPT_COMPILER: typescript7
