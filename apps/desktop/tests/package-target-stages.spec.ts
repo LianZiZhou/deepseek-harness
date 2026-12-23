@@ -66,6 +66,17 @@ it.each([false, true])('smokes the local Linux payload after packaging with dir=
   expect(writeFileSync).not.toHaveBeenCalled()
 })
 
+it('leaves the type checks out of an unsigned build that asks for it, and keeps them in a signed one', async () => {
+  const skip = { ...environment, DSH_DESKTOP_SKIP_TYPE_CHECKS: '1' }
+  const unsigned = supervisor()
+  await packageTarget(parseDesktopPackageInvocation(['--unsigned', '--official-branding'], 'linux', 'x64'), skip, unsigned.run)
+  expect(unsigned.stages[0]).toBe('run build:artifacts --stage-dsh-docs --profile official')
+
+  const signed = supervisor()
+  await packageTarget(parseDesktopPackageInvocation([], 'linux', 'x64'), skip, signed.run)
+  expect(signed.stages[0]).toBe('run build:official')
+})
+
 it('builds the official Linux AppImage and records its selected feed after smoke', async () => {
   const { run, stages } = supervisor()
   await packageTarget(parseDesktopPackageInvocation([], 'linux', 'x64'), { ...environment, DSH_DESKTOP_UPDATE_CHANNEL: 'develop' }, run)
