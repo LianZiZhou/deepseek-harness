@@ -1,7 +1,6 @@
 """Select exact fork checkpoints, publish immutable build sets and reconcile updater feeds."""
 
 import base64
-from bisect import bisect_left
 from functools import cache
 import hashlib
 from itertools import groupby
@@ -84,6 +83,19 @@ def product_at(commit):
     return json.loads(output("git", "show", f"{commit}:apps/desktop/package.json"))["version"]
 
 
+def product_versions(commits):
+    """Map each commit to its Desktop version, reading every distinct file once."""
+    commits = list(dict.fromkeys(commits))
+    files = output("git", "rev-parse", *(f"{commit}:apps/desktop/package.json" for commit in commits)).splitlines()
+    distinct = sorted(set(files))
+    if subprocess.run(["git", "config", "--get", "remote.origin.promisor"], stdout=subprocess.DEVNULL).returncode == 0:
+        # A checkout without file contents would otherwise request each file from GitHub on its own.
+        output("git", "-c", "fetch.negotiationAlgorithm=noop", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+               "--filter=blob:none", "origin", *distinct)
+    versions = {file: json.loads(output("git", "cat-file", "blob", file))["version"] for file in distinct}
+    return {commit: versions[file] for commit, file in zip(commits, files)}
+
+
 def checkpoints(rows, master, activation):
     """Start capturing at CI3 installation, including a separate setup commit atop a manual sync."""
     latest = None
@@ -100,18 +112,29 @@ def checkpoints(rows, master, activation):
     return captured
 
 
-def contains_tag(master, tag_commit):
-    result = subprocess.run(["git", "merge-base", "--is-ancestor", tag_commit, master])
-    if result.returncode not in (0, 1):
-        result.check_returncode()
-    return result.returncode == 0
+def first_containing(masters):
+    """Map every commit reachable from the masters to the position of the first master that contains it.
+
+    Each master must equal or descend from the one before it.
+    """
+    parents = {commit: rest for commit, *rest in
+               map(str.split, output("git", "log", "--format=%H %P", masters[-1]).splitlines())}
+    positions = {}
+    for position, master in enumerate(masters):
+        pending = [master]
+        while pending:
+            commit = pending.pop()
+            if commit not in positions:
+                positions[commit] = position
+                pending += parents[commit]
+    return positions
 
 
-def first_matching_sync(candidates, version):
+def first_matching_sync(candidates, versions, version):
     """Return the CI3 activation or sync commit on which both product versions first matched."""
     for master, group in groupby(candidates, key=lambda pair: pair[1]):
         fork, _ = next(group)
-        if product_at(master) == version and product_at(fork) == version:
+        if versions[master] == version and versions[fork] == version:
             return fork, master
     return None
 
@@ -134,8 +157,10 @@ def select(rows, captured, tags, publications, pins, sync="", upstream=""):
                             version=f"{prefix}.{len(rows) - position}", commit=sync,
                             upstreamCommit=upstream, upstreamTag=None, upstreamTagCommit=None))
 
-    if not captured:
+    if not captured or not publications:
         return planned
+    versions = product_versions(commit for pair in captured for commit in pair)
+    positions = first_containing([master for _, master in captured])
     for tag, publication in publications.items():
         if publication.get("draft") or not publication.get("published_at") or not tag.startswith("dsh-v"):
             continue
@@ -147,20 +172,19 @@ def select(rows, captured, tags, publications, pins, sync="", upstream=""):
             raise ValueError(f"Published upstream release {tag} has no tag ref")
         tag_commit = tags[tag]
         # A publication on a release branch can precede its merge into master.
-        if not contains_tag(captured[-1][1], tag_commit):
+        if tag_commit not in positions:
             continue
-        start = bisect_left(captured, True, key=lambda pair: contains_tag(pair[1], tag_commit))
         fork_tag = f"fork-v{version}"
-        candidates = captured[start:]
+        candidates = captured[positions[tag_commit]:]
         for master, group in groupby(candidates, key=lambda pair: pair[1]):
-            if product_at(master) != version:
+            if versions[master] != version:
                 continue
-            eligible = [fork for fork, _ in group if product_at(fork) == version]
+            eligible = [fork for fork, _ in group if versions[fork] == version]
             if not eligible:
                 continue
             fork = pins.get(fork_tag, eligible[-1])
             if fork not in eligible:
-                original = first_matching_sync(candidates, version)
+                original = first_matching_sync(candidates, versions, version)
                 if original is None or original[0] != fork:
                     raise ValueError(f"Existing fork release {fork_tag} points outside its eligible fork commits")
                 fork, master = original
@@ -180,8 +204,9 @@ def fork_history(ref):
     output("git", "fetch", "--no-tags", f"https://github.com/{UPSTREAM}.git",
            "+refs/heads/master:refs/ci3/master", "+refs/tags/dsh-v*:refs/ci3/publications/dsh-v*")
     master = set(output("git", "rev-list", "--first-parent", "refs/ci3/master").splitlines())
-    refs = output("git", "for-each-ref", "--format=%(refname:strip=3)", "refs/ci3/publications")
-    tags = {tag: output("git", "rev-parse", f"refs/ci3/publications/{tag}^{{commit}}") for tag in refs.splitlines()}
+    # The last field is the tagged commit of an annotated tag; a lightweight tag has only its own commit.
+    refs = output("git", "for-each-ref", "--format=%(refname:strip=3) %(objectname) %(*objectname)", "refs/ci3/publications")
+    tags = {tag: commits[-1] for tag, *commits in map(str.split, refs.splitlines())}
     rows = history(ref)
     added = output("git", "log", "--first-parent", "--format=%H", "--diff-filter=A", ref, "--",
                    ".github/fork-release/release.py").splitlines()
