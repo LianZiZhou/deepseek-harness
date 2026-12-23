@@ -21,7 +21,8 @@ const SCRIPTS = [
   'verify-upgrade-guides', 'verify-doc-refs', 'verify-subsystem-pages', 'verify-css-selectors', 'verify-doc-budgets', 'verify-runtime-closure',
   'verify-archived-agent-notes', 'verify-theme-attributes', 'verify-dsh-package-licenses', 'verify-sdk-preset-patches',
   'verify-config-source-ownership', 'verify-agent-note-classification', 'verify-session-format-catalog', 'verify-tsconfig-paths',
-  'verify-agent-note-format', 'verify-skill-invocation-metadata', 'verify-translation-prompt', 'verify-installer-locales',
+  'verify-agent-note-format', 'verify-doc-ownership', 'verify-application-entrypoints', 'verify-package-readme-limitations',
+  'verify-skill-invocation-metadata', 'verify-translation-prompt', 'verify-installer-locales',
 ]
 const COMMANDS: Record<string, string[]> = {
   ...Object.fromEntries(SCRIPTS.map(name => [name, ['node', '--run', name]])),
