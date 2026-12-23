@@ -59,7 +59,8 @@
         scheduledDelayMillis: 30000
         timeoutMillis: 15000
         exportTimeoutMillis: 20000
-        shutdownTimeoutMillis: 2000
+        # Quitting waits this long for the last upload; events that miss it are dropped.
+        shutdownTimeoutMillis: 500
         serviceName: !!js "ctx.get('profileContext')?.name === 'web' ? 'deepseek-harness-web' : 'deepseek-harness-desktop'"
         serviceVersion: !!js "ctx.get('profileContext')?.name === 'web' ? ctx.get('profileContext').runtimeVersion : process.env.DSH_CLIENT_VERSION"
         endpoint: !!js process.env.DSH_PRODUCT_ANALYTICS_OTLP_URL

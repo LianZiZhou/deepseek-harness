@@ -1444,6 +1444,23 @@ describe('package manifest refresh', () => {
     expect(service.graph().entries[0]!.rev).not.toBe(before.rev)
   })
 
+  it('leaves the graph as it is while the registry is disposed together with its entries', async () => {
+    const packageName = '@fixture/refresh-teardown'
+    writeBuiltPackage(packageName, {})
+    const scans = vi.fn()
+    const ctx = new Context()
+    contexts.push({ ctx })
+    ctx.baseUrl = pathToFileURL(root!).href + '/'
+    ctx.provide('loader', { *entries() { scans() } })
+    const registry = ctx.plugin(ClientModuleRegistry)
+    await registry
+    scans.mockClear()
+
+    emitLoaderEntryChange(ctx, packageName)
+    await registry.dispose()
+    expect(scans).not.toHaveBeenCalled()
+  })
+
   it('adds or removes the row when a restarted package gains or loses its client declaration', async () => {
     const packageName = '@fixture/refresh-membership'
     writeBuiltPackage(packageName, {})

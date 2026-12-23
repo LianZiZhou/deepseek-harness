@@ -19,6 +19,9 @@ const DEFAULT_TOOL_CALL_TIMEOUT_MS = 60_000
 /** Default budget for transport closure and local cleanup (ms). */
 const DEFAULT_CLOSE_TIMEOUT_MS = 5_000
 
+/** Default time a stdio server has to exit after its input ends, before it receives `SIGTERM` (ms). */
+const DEFAULT_TERMINATE_AFTER_MS = 500
+
 /** Default cap on each tool summary in an on-demand server's prompt catalog. */
 const DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH = 160
 
@@ -41,8 +44,8 @@ const DEFAULT_SEARCH_LOAD_LIMIT = 3
 export const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
 
 /** {@link StdioConfig} before defaults. */
-type StdioConfigInput = Omit<StdioConfig, 'args' | 'env' | 'cwd' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>
-  & Partial<Pick<StdioConfig, 'args' | 'env' | 'cwd' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>>
+type StdioConfigInput = Omit<StdioConfig, 'args' | 'env' | 'cwd' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'terminateAfterMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>
+  & Partial<Pick<StdioConfig, 'args' | 'env' | 'cwd' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'terminateAfterMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>>
 
 /** {@link StreamableHttpConfig} before defaults. */
 type StreamableHttpConfigInput = Omit<StreamableHttpConfig, 'oauth' | 'headers' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>
@@ -75,6 +78,7 @@ export const StdioSchema = z.object({
   toolCallTimeoutMs: z.number().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
   startupTimeoutMs: z.number().min(1).max(MAX_TIMER_DELAY_MS),
   closeTimeoutMs: z.number().min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_CLOSE_TIMEOUT_MS),
+  terminateAfterMs: z.number().min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_TERMINATE_AFTER_MS),
   expandTemplates: z.boolean().default(false),
   failOnStartupError: z.boolean().default(false),
   maxInstructionBytes: z.number().step(1).min(1).default(DEFAULT_MAX_INSTRUCTION_BYTES),

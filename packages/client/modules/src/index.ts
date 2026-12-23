@@ -683,6 +683,8 @@ export class ClientModuleRegistry extends Service {
       this.flushQueued = true
       queueMicrotask(() => {
         this.flushQueued = false
+        // Application teardown disposes this service together with its entries, and no page receives another graph.
+        if (ctx.fiber.uid === null) return
         this.flush((err) => { ctx.logger.warn(err) })
       })
     })
