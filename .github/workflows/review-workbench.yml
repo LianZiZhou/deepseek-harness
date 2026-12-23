@@ -26,7 +26,8 @@ jobs:
     name: Check workbench eligibility
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (vars.REVIEW_WORKBENCH_MODE != 'off' &&
+      (github.repository == 'deepseek-harness/deepseek-harness' &&
+       vars.REVIEW_WORKBENCH_MODE != 'off' &&
        (github.event.action != 'edited' || github.event.changes.base.ref.from != null))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
