@@ -4204,7 +4204,9 @@ describe('ChatView', () => {
     const useSession: typeof h.props.useSession = selector => h.props.useSession(snapshot => selector({ ...snapshot, cwd: '/project' }))
     const inDirectory = (directory: string | undefined) => (
       <ChatView {...h.props} useSession={useSession}
-        useProjection={(key: string) => key === 'workingDirectory' ? directory : h.props.useProjection(key)} />
+        useProjection={((key: Parameters<typeof h.props.useProjection>[0]) => (
+          key === 'workingDirectory' ? directory : h.props.useProjection(key)
+        )) as typeof h.props.useProjection} />
     )
     const view = render(inDirectory(undefined))
     const image = () => view.getByRole('img', { name: 'Diagram' })
