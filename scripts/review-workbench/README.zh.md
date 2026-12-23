@@ -60,7 +60,7 @@ pnpm review 123 --base origin/master --head HEAD
 
 创建、重新打开 PR，向 PR 推送提交或更换目标分支时，GitHub 会刷新报告。变基或强制推送后，只针对最新提交生成一份报告。草稿和堆栈中的各层 PR 都适用。编辑标题或描述不会发布报告。发布结果不影响合并。
 
-PR 分支包含 #10803 的合并提交后，工作流才会自动运行。旧分支可以通过变基启用。已有 PR 不批量补发报告。把仓库变量 `REVIEW_WORKBENCH_MODE` 设为 `off` 可暂停自动运行。取消设置或设为 `report` 可启用自动运行。
+工作流只在 `deepseek-harness/deepseek-harness` 中自动运行，并且 PR 分支必须包含 #10803 的合并提交。仓库的 fork 中没有这个 PR，因此会跳过自动运行；手动运行没有此条件。旧分支可以通过变基启用。已有 PR 不批量补发报告。把仓库变量 `REVIEW_WORKBENCH_MODE` 设为 `off` 可暂停自动运行。取消设置或设为 `report` 可启用自动运行。
 
 [发生合并冲突时，GitHub 会跳过常规 PR 工作流](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)。由于 GitHub 可能将 PR 的令牌权限限制为只读，试运行期间，来自 fork 或 Dependabot 的 PR 也需要手动发布。同仓库的其他机器人仍按常规条件自动运行。
 

@@ -60,7 +60,7 @@ Git output over 256 MiB per command stops generation. A revision over 4,096 sour
 
 GitHub refreshes the report when you open, reopen, push to or retarget a PR. A rebase or force push produces one report for the new head. Drafts and individual stack layers are eligible. Title and description edits do not publish a report. Publication is advisory.
 
-Automatic runs start when the PR head includes the merge of #10803. Rebase older branches to opt in. Existing PRs receive no backfill. Set the repository variable `REVIEW_WORKBENCH_MODE` to `off` to pause automatic runs. Leave it unset or set it to `report` to enable them.
+Automatic runs start only in `deepseek-harness/deepseek-harness`, and only when the PR head includes the merge of #10803. A fork of the repository has no such PR, so its automatic runs are skipped; manual runs have no such condition. Rebase older branches to opt in. Existing PRs receive no backfill. Set the repository variable `REVIEW_WORKBENCH_MODE` to `off` to pause automatic runs. Leave it unset or set it to `report` to enable them.
 
 [GitHub skips ordinary PR workflows on merge conflicts](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request). This pilot also leaves fork and Dependabot PRs for manual publication because GitHub can restrict the PR token to read-only access. Other same-repository bots follow the normal eligibility check.
 
