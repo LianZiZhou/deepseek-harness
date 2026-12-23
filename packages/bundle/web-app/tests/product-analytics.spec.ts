@@ -74,7 +74,7 @@ it.each([
     return
   }
   expect(rows[0]!.config).toMatchObject({
-    scheduledDelayMillis: 30000, timeoutMillis: 15000, exportTimeoutMillis: 20000, shutdownTimeoutMillis: 2000,
+    scheduledDelayMillis: 30000, timeoutMillis: 15000, exportTimeoutMillis: 20000, shutdownTimeoutMillis: 500,
   })
   const analytics = ctx.productAnalytics
   const analyticsFiber = ctx.loader.resolve('product-analytics').fiber
