@@ -47,6 +47,7 @@ Choose this backend when consumers benefit from one artifact per session — nav
 | `root` | required | Root directory for all session files |
 | `compression` | `'zstd'` | Physical encoding: `'zstd'` checksummed frames, or `'none'` newline-delimited UTF-8 text |
 | `listConcurrency` | `3` | Maximum directory, header, and stat reads in flight, shared by every concurrent listing of this backend |
+| `headerIndex` | unset | Absolute path of a disposable index of header lines, so a new process's first complete listing opens only the logs that changed since the previous process listed them |
 
 JSONL fork creation waits for a local parent writer to store its accepted events, joining a close in progress or draining and flushing an open writer, then reads the parent's stored log and writes its first `endSeq` events followed by the continuation into the child's file before returning its writer. A drain failure, a missing parent, a parent whose log cannot be read, and a prefix beyond the parent's stored event count each reject creation and leave no child. Flushing an open parent that this process created and has not materialized stores its header. Read opens wait for an in-progress local writer close to finish draining before reading that Session's history; a failed drain stops the open.
 
@@ -127,6 +128,7 @@ The default artifact is a standard concatenation of independent Zstandard frames
 | [`src/index.ts`](src/index.ts) | Plugin entry: `Config` schema, the backend service class, and file storage primitives |
 | [`src/storage.ts`](src/storage.ts) | The JSONL handle, routed live-event buffer, in-process writer bookkeeping, listeners, teardown |
 | [`src/format.ts`](src/format.ts) | Log path derivation, header encoding, and current record scanning |
+| [`src/header-lines.ts`](src/header-lines.ts) | Reading and atomically replacing the header index |
 | [`src/generation.ts`](src/generation.ts) | Single-pass historical restore, bounded stage encoding, source revision check, and exclusive successor publication |
 | [`src/migration-verifier.ts`](src/migration-verifier.ts) | Worker lifecycle for staged and competing-generation verification |
 | [`src/zstd.ts`](src/zstd.ts) | Zstandard frame compression, decoding, and frame scanning |

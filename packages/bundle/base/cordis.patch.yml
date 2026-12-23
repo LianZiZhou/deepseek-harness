@@ -170,6 +170,7 @@
       name: '@deepseek-ai/dsh-session-persistence-jsonl'
       config:
         root: !!js dshHomePath('sessions')
+        headerIndex: !!js dshHomePath('cache', 'session-headers.json')
 
     # Session data for the Agent factory: in-memory Session logs stored through
     # the persistence backend above.
