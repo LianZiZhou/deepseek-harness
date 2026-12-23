@@ -449,7 +449,7 @@ paths = [
 [[topic]]
 id = "windows-shell-parity"
 title = "Windows PowerShell commands that move to the background like macOS and Linux"
-paths = ["packages/shell/tool-pwsh/**", "packages/shell/tool-pwsh-persistent/**", "packages/terminal/terminal-bash/{src,tests}/session*"]
+paths = ["packages/shell/tool-pwsh/**", "packages/shell/tool-pwsh-persistent/**", "packages/terminal/terminal-bash/{src,tests}/session*", "packages/terminal/terminal-bash/README*"]
 
 # --- Shared wiring: registration points several topics touch. Kept last and small. ---
 
