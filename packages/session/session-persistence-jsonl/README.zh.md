@@ -47,6 +47,7 @@ kind: "package-reference"
 | `root` | 必填 | 所有会话文件的根目录 |
 | `compression` | `'zstd'` | 物理编码：`'zstd'` 带校验和帧，或 `'none'` 换行分隔 UTF-8 文本 |
 | `listConcurrency` | `3` | 同时进行的目录、header 与 stat 读取上限，由该后端所有并发的列举共用 |
+| `headerIndex` | 未设置 | 可随时丢弃的 header 行索引的绝对路径；新进程首次完整列举时，只打开上一个进程列举之后有变化的日志 |
 
 JSONL fork 创建先等待本进程中的父写者存储其已接受的事件（加入正在进行的关闭，或排空并 flush 打开的写者），再读取父会话的已存储日志，把其前 `endSeq` 个事件及其后的 continuation 写入子文件，然后返回写句柄。排空失败、父会话不存在、父会话日志无法读取，以及前缀超过父会话已存储事件数量，都会拒绝创建且不留下子会话。flush 一个由本进程创建且尚未物化的打开父会话会存储其 header。读取打开会等待本进程中正在关闭的写者排空后，再读取该会话历史；排空失败会停止打开。
 
@@ -127,6 +128,7 @@ JSONL fork 创建先等待本进程中的父写者存储其已接受的事件（
 | [`src/index.ts`](src/index.ts) | 插件入口：`Config` schema、后端服务类与文件存储原语 |
 | [`src/storage.ts`](src/storage.ts) | JSONL 句柄、已路由实时事件缓冲、进程内写入者记账、监听器、teardown |
 | [`src/format.ts`](src/format.ts) | 日志路径派生、header 编码与当前记录扫描 |
+| [`src/header-lines.ts`](src/header-lines.ts) | 读取并原子替换 header 索引 |
 | [`src/generation.ts`](src/generation.ts) | 单遍历史还原、有界 stage 编码、源 revision 检查与排他后继发布 |
 | [`src/migration-verifier.ts`](src/migration-verifier.ts) | stage 与竞争 generation 校验的 Worker 生命周期 |
 | [`src/zstd.ts`](src/zstd.ts) | Zstandard 帧压缩、解码与帧扫描 |

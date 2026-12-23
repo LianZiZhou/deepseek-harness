@@ -5523,6 +5523,12 @@ export interface Config {
    * fingerprints). Defaults to 3.
    */
   listConcurrency?: number
+  /**
+   * Absolute path of a disposable index of header lines. With it, the first
+   * complete listing of a process opens only the logs that changed since the
+   * previous process listed them. Omission keeps no index.
+   */
+  headerIndex?: string
 }
 
 /** Physical encoding selected for JSONL session artifacts. */
