@@ -22,6 +22,9 @@ concurrency:
   group: fork-ci-triage
   queue: max
 
+env:
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
 jobs:
   dispatch:
     # Scheduled runs, plus the nightly builds that Fork nightly dispatches with the workflow token.

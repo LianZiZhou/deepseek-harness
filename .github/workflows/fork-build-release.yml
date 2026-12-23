@@ -24,6 +24,9 @@ concurrency:
   # 仅重跑失败任务时，旧 plan 的输出可能已过期，不得抢占新提交的矩阵。
   cancel-in-progress: ${{ inputs.runtime_only && github.run_attempt == 1 }}
 
+env:
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
 jobs:
   package:
     permissions:
