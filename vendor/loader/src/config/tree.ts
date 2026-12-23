@@ -97,13 +97,17 @@ export abstract class EntryTree {
     return this.ctx
   }
 
-  /** Iterate entries in this tree and any nested subtrees. */
-  * entries(): Generator<Entry, void, void> {
-    for (const entry of Object.values(this.store)) {
-      yield entry
-      if (!entry.subtree) continue
-      yield* entry.subtree.entries()
+  /** Iterate the entries that this tree and any nested subtrees hold at the call. */
+  entries(): ArrayIterator<Entry> {
+    const entries: Entry[] = []
+    const collect = (tree: EntryTree) => {
+      for (const entry of Object.values(tree.store)) {
+        entries.push(entry)
+        if (entry.subtree) collect(entry.subtree)
+      }
     }
+    collect(this)
+    return entries.values()
   }
 
   /** Return pending import and lifecycle tasks owned by this tree. */
