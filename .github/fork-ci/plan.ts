@@ -195,7 +195,10 @@ if (import.meta.main) {
   const [index, count] = part.split('/').map(Number) as [number, number]
   const times = await Bun.file(resolve(import.meta.dirname, 'times.json')).json() as Times
   const node = new Set(times.node)
-  const seconds = (file: string): number => times.seconds[file]?.[lane === 'bun' ? 0 : 1] ?? UNLISTED_SECONDS
+  const seconds = (file: string): number => {
+    const [bun, node] = times.seconds[file] ?? [0, 0]
+    return (lane === 'bun' ? bun || node : node || bun) || UNLISTED_SECONDS
+  }
   // A run without a base is the full regression, which executes every file on Node.
   const files = base ? (await reachedTests(base)).filter(file => node.has(file) === (lane === 'node')) : testFiles()
   const mine = shard(files, count, seconds)[index - 1]!
