@@ -8,14 +8,26 @@ const MIME: Readonly<Record<string, string>> = {
   '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon',
 }
 const BOOT = '<script>globalThis.__DSH_BOOT_READY__ = Promise.withResolvers()</script>'
+/** Loading-page colors for the native theme, until the Host's theme injections replace them. */
+const LOADING_STYLE = '<style>:root{color-scheme:light}body{background-color:#fff;--dsh-boot-bg:#fff}'
+  + '@media(prefers-color-scheme:dark){:root{color-scheme:dark}body{background-color:#151517;--dsh-boot-bg:#151517}}</style>'
+const LOADING_PALETTE = "<script>document.body.toggleAttribute('data-ds-dark-theme', matchMedia('(prefers-color-scheme: dark)').matches)</script>"
+
+function indexDocument(html: string, preloads: readonly string[]): string {
+  const links = preloads.map(url => `<link rel="preload" as="script" href="${url.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}">`).join('')
+  return html.replace('<head>', () => '<head>' + BOOT + LOADING_STYLE)
+    .replace('<body>', () => '<body>' + LOADING_PALETTE)
+    .replace('</body>', () => links + '</body>')
+}
 
 /**
  * Read an application-owned static asset; the index waits for asynchronous Host injections.
  * @param request - Local application request.
  * @param root - Packaged Web dist directory.
+ * @param preloads - Script paths and queries the index requests while it waits, after its own assets.
  * @returns Static response, or a missing/invalid path response.
  */
-export async function serveWebDocument(request: Request, root: string): Promise<Response> {
+export async function serveWebDocument(request: Request, root: string, preloads: readonly string[] = []): Promise<Response> {
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 })
   const url = new URL(request.url)
   let pathname: string
@@ -29,7 +41,7 @@ export async function serveWebDocument(request: Request, root: string): Promise<
     throw error
   }
   const content = pathname === '/' || pathname === '/index.html'
-    ? body.toString().replace('<head>', '<head>' + BOOT) : new Uint8Array(body)
+    ? indexDocument(body.toString(), preloads) : new Uint8Array(body)
   return new Response(request.method === 'HEAD' ? null : content, {
     headers: { 'content-type': MIME[extname(target)] ?? 'application/octet-stream' },
   })
