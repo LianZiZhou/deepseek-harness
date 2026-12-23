@@ -344,6 +344,7 @@ title = "Experimental interactive answers bundle whose interfaces the main model
 paths = [
   "packages/experimental/{answer-ui,client-ui-answer-ui,answer-ui-bundle}/**",
   "docs/subsystems/interactive-answers*",
+  "docs/upgrade-guide/*/interactive-answers*/**",
 ]
 
 [[topic]]
