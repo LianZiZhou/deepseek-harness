@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Service de réponses interactives",
-    "description": "Apprend à l'agent le format des interfaces ou laisse un modèle local les écrire."
+    "description": "Apprend à l'agent le format des interfaces ou laisse un sous-agent les écrire."
   }
 }

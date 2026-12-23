@@ -8,16 +8,13 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { expect, it, vi } from 'vitest'
 import { BUNDLE, inject, mountAnswerUi } from '../src/client/mount.ts'
-import type { AnswerUiSettingsValues } from '../src/client/settings-form.ts'
-import type { LocalModelInjected } from '../src/client/settings/AnswerUiSettings.tsx'
+import type { AnswerUiFormInjected, AnswerUiSettingsValues } from '../src/client/settings-form.ts'
 import { answerUiDefinition } from '../src/client/turn-interfaces.ts'
 import type { GeneratedInjected, PlacementInjected } from '../src/client/view/placements.tsx'
 import { apply as hostApply } from '../src/index.ts'
 
 const REMOTE: TypertRemoteContribution = { package: '@deepseek-ai/dsh-answer-ui', descriptors: [] }
-const VALUES: AnswerUiSettingsValues = {
-  generator: 'agent', localModel: '', localServer: 'llama-server', localEndpoint: '', idleMinutes: 10, harnessAccess: false,
-}
+const VALUES: AnswerUiSettingsValues = { generator: 'auto', harnessAccess: false }
 const SLOTS = ['conversation.chat.markdown.fence', 'tool.call.toolview', 'conversation.chat.turnTail', 'plugins.bundle.config'] as const
 
 async function fixture(harnessAccess = false) {
@@ -36,7 +33,7 @@ async function fixture(harnessAccess = false) {
     }
   }
   new Remote()
-  const remote = { localStatus: vi.fn(), prepareLocal: vi.fn(async () => {}), stopLocal: vi.fn(async () => {}), follow: vi.fn() }
+  const remote = { follow: vi.fn() }
   ctx.provide('remote:answerUi', remote)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const snapshot: ConfigFormSnapshot<AnswerUiSettingsValues> = { status: 'ready', value: { ...VALUES, harnessAccess }, revision: 1, writable: true, base: {}, user: {} }
@@ -92,6 +89,8 @@ it('mounts every placement and withdraws all of them with the Remote', async () 
   expect(f.get).toHaveBeenCalledExactlyOnceWith('answer-ui')
   expect(SLOTS.map(name => f.ctx.slots.entries(name).length)).toEqual([1, 1, 1, 1])
   expect(f.ctx.slots.entries('plugins.bundle.config')[0]).toMatchObject({ options: { key: BUNDLE }, locale: 'answerUi' })
+  const form: AnswerUiFormInjected = f.injected('plugins.bundle.config')
+  expect(form.hooks.answerUiForm.getSnapshot()).toMatchObject({ generator: { text: 'auto' } })
   expect(f.register).toHaveBeenCalledExactlyOnceWith(answerUiDefinition)
   await plugin.dispose()
   expect(f.unmount).toHaveBeenCalledOnce()
@@ -217,25 +216,4 @@ it('passes on live text until the row stops following', async () => {
   follow('lost', (text) => { texts.push(text) })
   await vi.waitFor(() => { expect(f.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('connection closed')) })
   expect(texts).toEqual(['c1: a', 'lost: a'])
-})
-
-it('reads the local model after every action and shows when it cannot', async () => {
-  const f = await fixture()
-  await f.start()
-  const local: LocalModelInjected = f.injected('plugins.bundle.config')
-  const state = () => local.hooks.localModel.getSnapshot()
-  expect(state()).toEqual({ phase: 'loading' })
-  f.remote.localStatus.mockResolvedValueOnce({ ok: true, value: { phase: 'preparing' } })
-  await local.prepareLocal()
-  expect(f.remote.prepareLocal).toHaveBeenCalledOnce()
-  expect(state()).toEqual({ phase: 'ready', status: { phase: 'preparing' } })
-  f.remote.stopLocal.mockRejectedValueOnce(new Error('connection closed'))
-  f.remote.localStatus.mockResolvedValueOnce({ ok: false })
-  await local.stopLocal()
-  expect(state()).toEqual({ phase: 'unreachable' })
-  f.remote.localStatus.mockResolvedValueOnce({ ok: true, value: { phase: 'standby' } }).mockRejectedValueOnce(new Error('connection closed'))
-  await local.refresh()
-  expect(state()).toEqual({ phase: 'ready', status: { phase: 'standby' } })
-  await local.refresh()
-  expect(state()).toEqual({ phase: 'unreachable' })
 })

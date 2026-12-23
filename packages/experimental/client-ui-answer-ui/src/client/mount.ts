@@ -1,7 +1,6 @@
 /** Remote contribution and registrations of interactive answers: fence, tool row, turn tail, and settings page. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-answer-ui/remote'
-import type { LocalModelStatus } from '@deepseek-ai/dsh-answer-ui/types'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -19,7 +18,7 @@ import { openHarness, type HarnessFace } from './harness.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { UiPrograms, type ProgramWorker } from './runtime/programs.ts'
 import type { OutgoingText } from './runtime/protocol.ts'
-import { AnswerUiSettings, type LocalModelInjected, type LocalModelView } from './settings/AnswerUiSettings.tsx'
+import { AnswerUiSettings } from './settings/AnswerUiSettings.tsx'
 import { AnswerUiSettingsForm, type AnswerUiSettingsValues } from './settings-form.ts'
 import { answerUiDefinition } from './turn-interfaces.ts'
 import { GeneratedTail, RenderUiRow, UiFence, type GeneratedInjected, type PlacementInjected } from './view/placements.tsx'
@@ -78,34 +77,9 @@ function registerPlacements(ctx: Context, programs: UiPrograms, harness: Harness
 function registerSettings(ctx: Context, scope: SettingsFormScope<AnswerUiSettingsValues>): void {
   const form = new AnswerUiSettingsForm(scope)
   ctx.effect(() => () => { form.dispose() })
-  const status = createSnapshotStore<LocalModelView>({ phase: 'loading' })
-  const show = (value: LocalModelStatus | undefined): void => {
-    status.set(value === undefined ? { phase: 'unreachable' } : { phase: 'ready', status: value })
-  }
-  const refresh = async (): Promise<void> => {
-    try {
-      const result = await ctx.remote.answerUi.localStatus()
-      show(result.ok ? result.value : undefined)
-    } catch (_unreachable) {
-      // A transport failure and a Host refusal read the same on the page.
-      show(undefined)
-    }
-  }
-  const act = async (action: () => Promise<unknown>): Promise<void> => {
-    await action().catch(() => undefined)
-    await refresh()
-  }
-  const local: LocalModelInjected = {
-    hooks: { localModel: status },
-    refresh,
-    prepareLocal: () => act(() => ctx.remote.answerUi.prepareLocal()),
-    stopLocal: () => act(() => ctx.remote.answerUi.stopLocal()),
-  }
   const config = form.inject()
-  ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
-    name: 'plugins.bundle.config', key: BUNDLE, locale: NS,
-    inject: () => ({ ...config, ...local, hooks: { ...config.hooks, ...local.hooks } }),
-  }, AnswerUiSettings))
+  ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register(
+    { name: 'plugins.bundle.config', key: BUNDLE, locale: NS, inject: () => config }, AnswerUiSettings))
 }
 
 /**

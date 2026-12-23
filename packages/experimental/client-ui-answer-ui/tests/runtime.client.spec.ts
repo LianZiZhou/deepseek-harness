@@ -116,6 +116,24 @@ describe('repairs', () => {
     expect(problems).toHaveLength(1)
   })
 
+  it('shows a part that uses a name declared below it', async () => {
+    const reply = await program().load('<Callout title="Verdict" tone={tone}><Text>{note}</Text></Callout>\n<Text>{missing}</Text>\nconst tone = "success"\nconst note = "Worth it"')
+    expect(reply.frame?.problems).toEqual(['\'missing\' is not defined'])
+    expect(find(reply, 'Callout').p['tone']).toBe('success')
+    expect(shown(reply)).toBe('Callout[Text[Worth it]]Text[]')
+  })
+
+  it('keeps the first of two declarations of a name, so the rest of the interface still works', async () => {
+    const reply = await program().load('const total = 1\nconst total = 2\n<Stat label="Total" value={total} />')
+    expect(reply.frame?.problems).toEqual(['\'total\' is declared twice'])
+    expect(find(reply, 'Stat').p['value']).toBe(1)
+    const { problems } = new ProgramCompiler().compile([
+      'const [x, , { y: [z] = [], ...more }] = [1, 2, {}]', 'function f() {}', 'class C {}', 'for (const x of []) f(x)', 'if (x) { const z = 1 }',
+      'let z', 'const more = 1', 'const { f } = {}', 'const C = 1', 'const y = 1',
+    ].join('\n'), true)
+    expect(problems).toEqual(['z', 'more', 'f', 'C'].map(name => `'${name}' is declared twice`))
+  })
+
   it('shows a list or a condition written like a JSX child at the top level', async () => {
     const reply = await program().load([
       'const names = ["a", "b"]', '{names.map(name => <Item key={name} title={name} />)}', '{names.length > 5 && <Text>many</Text>}',

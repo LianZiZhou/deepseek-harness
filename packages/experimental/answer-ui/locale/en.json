@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Interactive answers service",
-    "description": "Teach the agent the interface format, or let a local model write interfaces for it."
+    "description": "Teach the agent the interface format, or have a subagent write interfaces for it."
   }
 }

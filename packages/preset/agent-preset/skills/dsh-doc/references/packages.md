@@ -242,7 +242,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 
 | Package | Config | Description |
 |---|---|---|
-| `@deepseek-ai/dsh-answer-ui` | yes | Experimental interactive answers: the ui format prompt, the render_ui tool, and the local model behind it |
+| `@deepseek-ai/dsh-answer-ui` | yes | Experimental interactive answers: the ui format prompt, and the render_ui tool whose interfaces a subagent writes |
 | `@deepseek-ai/dsh-client-ui-answer-ui` | no | Runs and draws the interfaces of experimental interactive answers in a sandboxed Worker |
 | `@deepseek-ai/dsh-client-ui-connectors` | no | Plugins page tab that lists, installs, and opens the official connectors and manages custom MCP servers |
 | `@deepseek-ai/dsh-client-ui-context-mode` | no | Plugins-page settings, totals, reports, and store reset for experimental context-mode |

@@ -1,5 +1,5 @@
 ---
-description: "启用实验性的交互式回答：代理回答中可操作的小界面。"
+description: "启用实验性的交互式回答：agent 回答中可操作的小界面。"
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-此可选 Bundle 组合[交互式回答服务](../answer-ui/README.zh.md)和它的[显示](../client-ui-answer-ui/README.zh.md)。开启后，如果问题涉及可变的数值或选项，代理可以用滑块、表格和图表作答，并在原处重新计算。也可以改由本地模型编写界面。
+此可选 Bundle 组合[交互式回答服务](../answer-ui/README.zh.md)和它的[显示](../client-ui-answer-ui/README.zh.md)。开启后，如果问题涉及可变的数值或选项，agent 可以用滑块、表格和图表作答，并在原处重新计算。Agent 自己编写界面，或交给 subagent 编写。
 
 ## 目录
 
@@ -25,11 +25,9 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用此包
 
-在**插件 → 更多**中打开**交互式回答**，然后提出一个答案取决于可变数值的问题，例如比较两种贷款。Bundle 页面选择由谁编写界面。
+在**插件 → 更多**中打开**交互式回答**，然后提出一个答案取决于可变数值的问题，例如比较两种贷款。Bundle 页面选择由谁编写界面。默认的**自动**由主 agent 为每个界面决定；**主 Agent** 和**子智能体**则始终使用对应的编写者。
 
 **允许界面使用 DeepSeek Harness** 默认关闭。开启后，界面可以列出你的会话和插件、打开会话，以及建议安装插件。界面由模型编写，可能受网页或文件误导，所以安装前请核对它建议的插件：安装后的插件会以你的权限运行代码。
-
-**使用本地模型**需要本机装有 [llama.cpp](https://github.com/ggml-org/llama.cpp)，或有一个正在运行的 OpenAI 兼容服务。默认模型的最小量化版本占用约 10 GB，因此电脑至少需要 16 GB 内存。32 GB 内存的 Apple 芯片电脑或 20 GB 显存的 GPU 可以运行更好的量化版本，速度也更快。
 
 -----
 
@@ -39,7 +37,7 @@ kind: "package-bundle"
 <details>
 <summary>维护者细节 — 点击展开</summary>
 
-`cordis.patch.yml` 插入两行：带 `storageDir: !!js dshHomePath('answer-ui')` 的 `answer-ui`，以及 `ui-answer-ui`。包入口在运行时不导出任何内容。
+`cordis.patch.yml` 插入两行：`answer-ui` 和 `ui-answer-ui`。包入口在运行时不导出任何内容。
 
 </details>
 

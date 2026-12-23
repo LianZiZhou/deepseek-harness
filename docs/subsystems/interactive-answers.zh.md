@@ -2,18 +2,20 @@
 
 [English](interactive-answers.md) | 中文
 
-实验性的交互式回答让主模型在回答中放入一个可操作的小界面：控件、数值、表格和图表会随用户的修改重新计算。[服务](../../packages/experimental/answer-ui/README.zh.md)拥有面向模型的文本和本地模型。[Client 插件](../../packages/experimental/client-ui-answer-ui/README.zh.md)运行并绘制程序。[可选 Bundle](../../packages/experimental/answer-ui-bundle/README.zh.md) 组合两者。
+实验性的交互式回答让主模型在回答中放入一个可操作的小界面：控件、数值、表格和图表会随用户的修改重新计算。[服务](../../packages/experimental/answer-ui/README.zh.md)拥有面向模型的文本和编写界面的 subagent。[Client 插件](../../packages/experimental/client-ui-answer-ui/README.zh.md)运行并绘制程序。[可选 Bundle](../../packages/experimental/answer-ui-bundle/README.zh.md) 组合两者。
 
 ## 由谁编写程序
 
-`generator` 设置在两条路径中选择一条，并且只注册该路径的模型输入。
+界面通过两种方式之一到达用户：
 
-| `generator` | 模型输入 | 程序存放位置 |
+| 编写者 | 模型输入 | 程序存放位置 |
 |---|---|---|
-| `agent` | 一个系统提示段落；对于 persona 完整的预设，则是必需的运行时上下文 | 助手消息中的 `ui` 代码块 |
-| `local` | `render_ui` 工具 | 工具结果的展示元数据 |
+| 主模型 | 一个系统提示段落；对于 persona 完整的预设，则是必需的运行时上下文 | 助手消息中的 `ui` 代码块 |
+| Subagent | `render_ui` 工具 | 工具结果的展示元数据 |
 
-两条路径都把程序保存在 Session 日志中，所以重新加载的 Session 无需模型即可绘制界面。
+`generator` 设置默认为 `auto`：主模型收到两种输入，以及一段说明何时使用哪一种的文字。`agent` 时只有主模型编写，且不注册 `render_ui`。`subagent` 时，一段简短的说明告诉主模型何时调用 `render_ui`，主模型不会收到格式。
+
+两种方式都把程序保存在父 Session 的日志中，所以重新加载的 Session 无需模型即可绘制界面。
 
 ## 程序
 
@@ -29,9 +31,9 @@
 
 `openSession(id)` 只在按钮处理函数中有效，且只能打开列表中的会话。`PluginCard` 用插件页自己的信息绘制插件；它的按钮打开插件页面，对于未列出的 npm 包，则通过 `pluginNavigation.openInstall(spec)` 打开安装对话框。程序不能检查、安装或启用插件。
 
-## 本地模型
+## 编写界面的 subagent
 
-`ctx.answerUi` 通过 [`ctx.subprocess`](subprocess.zh.md) 在回环端口上启动 llama.cpp 的 `llama-server`，并使用随机 API key；也可以把请求发送到已配置的 OpenAI 兼容服务。下载权重是单独的用户操作，所以工具调用无法触发下载。`LocalModelStatus` 报告 `Placement`：权重能放进 GPU、分布在 GPU 和 CPU 上、在 CPU 上运行，还是对这台电脑来说过大。
+`render_ui` 通过 [`ctx.subagents`](subagent.zh.md) 以 `delivery: 'caller'` 启动子 agent，所以结果返回给工具调用，不会开始新的轮次。子 agent 没有工具：它的第一条消息包含格式和请求，它的回复就是程序。除非 `subagentReasoningEffort` 指定了其他强度，它使用所选模型提供的最低思考强度。用户在子 agent 编写时就能看到界面。同一条消息中的多个调用同时运行，受 subagent 树的并发限制约束。工具不设时间限制；停止轮次会结束子 agent。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -48,21 +50,6 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 Adds interactive answers to the main model and serves the Client half.
 
 ```ts cordis-catalog
-/**
- * Describe the local model and whether this machine can run it.
- * @returns the state the Plugins page shows.
- */
-@Remote async localStatus(): Promise<LocalModelStatus>
-
-/** Download and load the local model; {@link localStatus} reports progress. */
-@Remote prepareLocal(): void
-
-/**
- * Stop the local server and free its memory.
- * @returns after its processes exit.
- */
-@Remote async stopLocal(): Promise<void>
-
 /**
  * Receive the text of a running `render_ui` call.
  * @param sessionId - Session of the call.

@@ -19,6 +19,8 @@ interface CompiledCell {
   readonly code: string
   /** Whether the code is an expression whose value belongs in the interface. */
   readonly root: boolean
+  /** Names the piece declares for the whole program. */
+  readonly names: readonly string[]
   readonly problem?: string
 }
 
@@ -46,6 +48,21 @@ const ELEMENT = '$h'
 
 const nameOf = (value: unknown): string | undefined =>
   isNode(value) && value.type === 'Identifier' && typeof value.name === 'string' ? value.name : undefined
+
+/** Names that a program's declarations add to its scope; other statements add none. */
+function declaredNames(program: SyntaxNode): string[] {
+  const bound = (value: unknown): string[] => {
+    if (Array.isArray(value)) return value.flatMap(bound)
+    if (!isNode(value)) return []
+    const name = nameOf(value)
+    // Array elements, object properties, a property's value, a name with a default, or a rest element.
+    return name === undefined ? bound(value.elements ?? value.properties ?? value.value ?? value.left ?? value.argument) : [name]
+  }
+  return childNodes(program).flatMap((statement) => {
+    if (statement.type === 'VariableDeclaration') return childNodes(statement).flatMap(({ id }) => bound(id))
+    return statement.type === 'FunctionDeclaration' || statement.type === 'ClassDeclaration' ? bound(statement.id) : []
+  })
+}
 
 /** Values that cannot throw, or whose own parts are guarded. */
 function isSafe(node: SyntaxNode): boolean {
@@ -117,10 +134,11 @@ function compileCell(cell: Cell): CompiledCell {
       production: true, keepUnusedImports: true, disableESTransforms: true,
     })
     const child = cell.kind === 'js' ? childExpression(code) : undefined
-    return { code: guard(child ?? code), root: cell.kind === 'jsx' || child !== undefined }
+    const root = cell.kind === 'jsx' || child !== undefined
+    return { code: guard(child ?? code), root, names: root ? [] : declaredNames(parseScript(code)) }
   } catch (error) {
     /* v8 ignore next -- both parsers throw Error instances */
-    return { code: '', root: false, problem: error instanceof Error ? error.message : String(error) }
+    return { code: '', root: false, names: [], problem: error instanceof Error ? error.message : String(error) }
   }
 }
 
@@ -148,10 +166,11 @@ export class ProgramCompiler {
    * Compile the text received so far.
    * @param source - program prefix.
    * @param final - whether the program is complete.
-   * @returns the script; pieces with a syntax error are left out and reported.
+   * @returns the script; pieces with a syntax error, or that declare a name again, are left out and reported.
    */
   compile(source: string, final: boolean): CompiledProgram {
     const problems: string[] = []
+    const declared = new Set<string>()
     let script = undeclaredState(source)
     let roots = 0
     let application: string | undefined
@@ -160,10 +179,14 @@ export class ProgramCompiler {
       const exported = /^export\s+default\s+(?:function\s+([A-Z]\w*)|([A-Z]\w*)\s*;?$)/.exec(cell.code)
       if (exported !== null) application = exported[1] ?? exported[2]
       if (exported?.[2] !== undefined) continue
-      const { code, root, problem } = this.cell(cell)
+      const { code, root, names, problem } = this.cell(cell)
+      // JavaScript rejects a script that declares a name twice, which would remove the whole interface.
+      const repeated = names.find(name => declared.has(name))
       if (problem !== undefined) problems.push(problem)
+      else if (repeated !== undefined) problems.push(`'${repeated}' is declared twice`)
       else if (root) script += `$root(${roots++},()=>${code.trim().replace(/;$/, '')});\n`
       else script += `${code}\n`
+      if (repeated === undefined) for (const name of names) declared.add(name)
     }
     if (application !== undefined && roots === 0) script += `$root(${roots++},()=>${ELEMENT}(${application},null));`
     return { script, roots, problems }

@@ -203,42 +203,32 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-answer-ui`
 
-- `inject`: `tools` · `systemPrompt` · `subprocess` · `typert`
+- `inject`: `tools` · `systemPrompt` · `typert`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
 - `source`: [`packages/experimental/answer-ui/src/index.ts`](../packages/experimental/answer-ui/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
 export interface Config {
-  /** Absolute directory for downloaded model weights; the bundle row sets it under the DSH home. */
-  storageDir: string
-  /** `agent`: the main model writes interfaces in its answers. `local`: it calls `render_ui` and a local model writes them. */
-  generator: Volatile<Generator>
-  /** Hugging Face `repository:quantization` or an absolute GGUF path; empty selects weights by this machine's memory. */
-  localModel: Volatile<string>
-  /** llama.cpp server program: a PATH name or an absolute path. */
-  localServer: Volatile<string>
-  /** Base URL of a running OpenAI-compatible server; empty starts llama.cpp here. */
-  localEndpoint: Volatile<string>
-  /** Minutes without a request before the local server stops. */
-  idleMinutes: Volatile<number>
+  /**
+   * Who writes interfaces. `auto`: the main model chooses for each one. `agent`: it writes them in its answers.
+   * `subagent`: it calls `render_ui`. `local`, which selected a local model in earlier versions, now means `auto`.
+   */
+  generator: Volatile<Generator | 'local'>
+  /**
+   * Reasoning effort of the subagents that write interfaces, by an id that their model offers. Omitted: the least that
+   * the model offers, because the format is fully stated and the user waits for the program.
+   */
+  subagentReasoningEffort: Volatile<string | undefined>
   /**
    * Let interfaces read the user's session titles and plugin list, open sessions, and suggest plugins. Model-written
    * programs receive that data, so the Plugins page asks the user to accept the risks first.
    */
   harnessAccess: Volatile<boolean>
-  /** Context window of the local server, in tokens. */
-  contextTokens: number
-  /** Longest interface program the local model may write, in tokens. */
-  maxOutputTokens: number
-  /** Longest wait for prepared weights to load, in milliseconds. */
-  startTimeoutMs: number
-  /** Longest `render_ui` call, in milliseconds, including loading. */
-  generateTimeoutMs: number
 }
 
-/** Which model writes the interfaces. */
-export type Generator = 'agent' | 'local'
+/** Who writes interfaces: the main model (`agent`), a subagent (`subagent`), or the one that the main model chooses each time (`auto`). */
+export type Generator = 'auto' | 'agent' | 'subagent'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-answer-ui -->
 

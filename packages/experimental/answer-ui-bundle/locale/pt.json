@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Respostas interativas",
-    "description": "O agente pode incluir uma pequena interface em uma resposta: controles, tabelas e gráficos que mudam conforme o uso. Um modelo local também pode escrevê-las.",
+    "description": "O agente pode incluir uma pequena interface em uma resposta: controles, tabelas e gráficos que mudam conforme o uso. Ele mesmo a escreve ou a passa para um subagente.",
     "detail": "docs/DETAIL.md"
   }
 }

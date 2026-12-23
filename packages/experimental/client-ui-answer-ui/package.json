@@ -63,6 +63,7 @@
     "@deepseek-ai/dsh-plugin-manager": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
+    "@deepseek-ai/dsh-util-values": "workspace:*",
     "@jitl/quickjs-singlefile-mjs-release-sync": "0.32.0",
     "@testing-library/react": "^16.3.3",
     "acorn": "8.19.2",

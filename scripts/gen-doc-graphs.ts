@@ -512,7 +512,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'answer-ui',
     title: 'Experimental interactive answers',
     mode: 'core',
-    note: 'Teaches the main model the `ui` format or registers `render_ui`, and owns the local model server behind the tool.',
+    note: 'Teaches the main model the `ui` format, and registers `render_ui`, which has a subagent write the interface.',
   },
   {
     key: 'sidechat',

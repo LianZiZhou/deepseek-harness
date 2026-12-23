@@ -4,22 +4,22 @@
 #   pnpm run verify-translation-pairing --write packages/experimental/answer-ui-bundle/README.md
 /:
   en: 5f2442c219320e37
-  zh: 4d599f76dc1acccf
+  zh: 610a1b017497b5d9
 /deepseek-ai-dsh-answer-ui-bundle:
   en: 29c7917f0bb7522c
   zh: dc653fc814406d15
 /deepseek-ai-dsh-answer-ui-bundle/summary:
-  en: 3aff47ec8aa8a23d
-  zh: 3aef12d73f0826c8
+  en: 251cd4aae4448962
+  zh: 76bc27d37a94690f
 /deepseek-ai-dsh-answer-ui-bundle/table-of-contents:
   en: d152484eb41ac6b4
   zh: 364c80ee00a374ff
 /deepseek-ai-dsh-answer-ui-bundle/use-this-package:
-  en: 020100630c2ffe81
-  zh: 3bf9f9146f783cac
+  en: ca267fc40526c6d0
+  zh: 0a0b3a23665fdf94
 /deepseek-ai-dsh-answer-ui-bundle/understand-the-implementation:
-  en: 76fc5ecb8fe89a91
-  zh: 81061943e71698a0
+  en: 797eec2b0901310c
+  zh: 2ab5d0daf90b275c
 /deepseek-ai-dsh-answer-ui-bundle/further-exploration:
   en: e40300dcad0f98c4
   zh: 7a0b2d6f007a81ff

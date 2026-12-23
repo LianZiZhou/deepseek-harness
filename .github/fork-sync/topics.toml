@@ -340,10 +340,11 @@ paths = [
 
 [[topic]]
 id = "answer-ui"
-title = "Experimental interactive answers bundle with an optional local model"
+title = "Experimental interactive answers bundle whose interfaces the main model or a subagent writes"
 paths = [
   "packages/experimental/{answer-ui,client-ui-answer-ui,answer-ui-bundle}/**",
   "docs/subsystems/interactive-answers*",
+  "docs/upgrade-guide/*/interactive-answers*/**",
 ]
 
 [[topic]]
