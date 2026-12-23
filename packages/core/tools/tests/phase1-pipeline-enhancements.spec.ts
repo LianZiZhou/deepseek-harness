@@ -50,7 +50,7 @@ describe('Phase 1 tool pipeline enhancements (#4, #12, #2)', () => {
 
       ctx.on('tools/pre-execute', async exec => ({
         kind: 'allow',
-        updatedInput: { path: `/normalized/${String((exec.arguments as { path: string }).path)}` },
+        updatedInput: { path: `/normalized/${(exec.arguments as { path: string }).path}` },
         rewriteSource: 'path-normalizer',
       }))
       ctx.on('tools/result', (exec) => { observedExec = exec })

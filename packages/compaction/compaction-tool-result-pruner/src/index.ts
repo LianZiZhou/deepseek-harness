@@ -134,6 +134,7 @@ export class ToolResultPruner extends Service {
     const { now: getNow, ...wireConfig } = config
     const rewritten = new WeakSet<GenerateOptions>()
     return this.ctx.on('llm/stream', (options, next) => {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Other packages declare the request purposes.
       if (rewritten.has(options) || options.sessionId === undefined || options.purpose !== undefined) {
         return next()
       }

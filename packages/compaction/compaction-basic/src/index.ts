@@ -499,7 +499,7 @@ export class BasicCompactionEngine extends CompactionEngine {
           void this.maybeSchedulePrecompute(agent, trigger)
         }
       }, delayMs)
-      handle.unref?.()
+      handle.unref()
       timers.add(handle)
     }
     addTimer(this.config.idlePrecomputeDelayMs, 'idle')

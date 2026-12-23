@@ -223,6 +223,7 @@ export async function runBgCliCommand(
           }
           process.stdin.pause()
         }
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The stdin listener sets it.
         if (detachedByUser) {
           resolvedIo.stderr(`\nDetached from background session ${handle.session.id} (still running).\n`)
         }
