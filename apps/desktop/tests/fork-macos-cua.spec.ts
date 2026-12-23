@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { CUA_APPLICATION, CUA_ARCHITECTURES, readCuaApplication, sealCuaApplication } from '../../../scripts/cua-helper/payload.ts'
-import { signForkCuaApplications, verifyForkCuaApplications } from '../scripts/fork-macos-cua.ts'
+import { forkCuaArchitectures, signForkCuaApplications, verifyForkCuaApplications } from '../scripts/fork-macos-cua.ts'
 import { notarizeMacOS } from '../scripts/notarize-macos.mjs'
 import { verifyMacOSNotarizedApplication, verifyMacOSRuntimeCode } from '../scripts/verify-macos-signature.mjs'
 
@@ -36,11 +36,11 @@ const environment = {
 }
 const signer = { signingIdentity: environment.DSH_DESKTOP_MACOS_SIGNING_IDENTITY, teamId: environment.DSH_DESKTOP_MACOS_TEAM_ID }
 
-function fixture() {
+function fixture(architectures: readonly (typeof CUA_ARCHITECTURES)[number][] = CUA_ARCHITECTURES) {
   const root = mkdtempSync(join(tmpdir(), 'fork-cua-test-'))
   onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
   const provider = join(root, 'provider')
-  const directories = CUA_ARCHITECTURES.map((arch) => {
+  const directories = architectures.map((arch) => {
     const directory = join(provider, 'native/bin', `darwin-${arch}`)
     const application = join(directory, 'input', CUA_APPLICATION)
     for (const name of ['MacOS', 'Helpers', 'Resources']) mkdirSync(join(application, 'Contents', name), { recursive: true })
@@ -62,6 +62,15 @@ function fixture() {
 }
 
 afterEach(() => vi.resetAllMocks())
+
+it('selects the arm64 helper alone or with x64', () => {
+  expect(forkCuaArchitectures(['darwin-arm64'])).toEqual(['arm64'])
+  expect(forkCuaArchitectures(['darwin-x64', 'darwin-arm64'])).toEqual(['arm64', 'x64'])
+})
+
+it.each([[[]], [['darwin-x64']], [['darwin-arm64', '.DS_Store']]])('rejects provider directories %j', (directories) => {
+  expect(() => forkCuaArchitectures(directories)).toThrow('Unexpected CUA architecture directories')
+})
 
 describe.skipIf(process.platform !== 'darwin')('fork updater Computer Use signing', () => {
   it('selects the stapled bytes for each architecture and verifies the extracted provider', async () => {
@@ -99,6 +108,16 @@ describe.skipIf(process.platform !== 'darwin')('fork updater Computer Use signin
       const { application } = readCuaApplication(join(extracted, 'native/bin', `darwin-${arch}`))
       expect(verifyMacOSNotarizedApplication).toHaveBeenCalledWith(application, signer)
     }
+  })
+
+  it('signs and verifies a provider staged with only the arm64 helper', async () => {
+    const f = fixture(['arm64'])
+    vi.mocked(notarizeMacOS).mockImplementation(async ({ appPath }) => { writeFileSync(join(appPath, 'Contents/CodeResources'), 'ticket') })
+    await signForkCuaApplications(f.provider, environment)
+    expect(codesign).toHaveBeenCalledTimes(2)
+    expect(readdirSync(join(f.provider, 'native/bin'))).toEqual(['darwin-arm64'])
+    verifyForkCuaApplications(f.provider, environment)
+    expect(verifyMacOSNotarizedApplication).toHaveBeenLastCalledWith(f.receipts()[0]!.application, signer)
   })
 
   it.each(['damaged receipt', 'development identifier', 'wrong slice', 'missing keychain'] as const)(
