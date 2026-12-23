@@ -52,7 +52,7 @@ export type { Blocker, DraftRule, PresetDraft } from './preset-model.ts'
 
 /** Required services (cordis fiber inject). */
 export const inject = [
-  'slots', 'sessions', 'locale', 'remote', 'remote.promptPresets', 'remote.models', 'remote.modelCatalog',
+  'slots', 'sessions', 'locale', 'remote', 'remote:promptPresets', 'remote:models', 'remote:modelCatalog',
 ]
 
 /**

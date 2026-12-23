@@ -69,7 +69,7 @@ The section mentions `render_ui` only in Sessions that can call it, which exclud
 
 #### What the model sees
 
-With `auto` or `agent`, a section at the `STRUCTURED_OUTPUT` position states when an interface helps, the format, the available components, and one example. The text is `ANSWER_UI_SECTION` in [`src/prompt.ts`](src/prompt.ts). With `auto`, `GENERATOR_CHOICE` follows it and states when to call `render_ui` instead. With `subagent`, `RENDER_UI_SECTION` takes their place and states only when to call the tool. Subagent Sessions receive none of them.
+With `auto` or `agent`, a section at order 9900, just before `HARNESS_SOURCE`, states when an interface helps, the format, the available components, and one example. The text is `ANSWER_UI_SECTION` in [`src/prompt.ts`](src/prompt.ts). With `auto`, `GENERATOR_CHOICE` follows it and states when to call `render_ui` instead. With `subagent`, `RENDER_UI_SECTION` takes their place and states only when to call the tool. Subagent Sessions receive none of them.
 
 #### Token effect
 

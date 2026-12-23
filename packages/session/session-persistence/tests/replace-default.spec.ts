@@ -11,6 +11,8 @@ class ReadOnlyBackend extends SessionPersistence {
   flush(): Promise<void> { return Promise.resolve() }
   stat(): Promise<undefined> { return Promise.resolve(undefined) }
   list(): Promise<[]> { return Promise.resolve([]) }
+  capabilities(): { delete: false } { return { delete: false } }
+  reserveDeletion(): never { throw new Error('unused') }
 }
 
 describe('SessionPersistence.replace default', () => {

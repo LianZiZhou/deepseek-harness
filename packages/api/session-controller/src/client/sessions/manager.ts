@@ -201,6 +201,7 @@ export class SessionManager {
     const session = this.sessions.get(sessionId)
     if (session !== expected) return Promise.resolve()
     this.sessions.delete(sessionId)
+    if (session.getSnapshot().removed) this.discardRemovedProjections(sessionId)
     this.addresses.delete(sessionId)
     this.pruneEngagement(sessionId, this.retainedIds(this.summaries))
     return this.startSessionDisposal(session)
@@ -706,10 +707,7 @@ export class SessionManager {
       : { kind: 'remove', sessionId })
     if (durableSubagent) this.sessions.get(sessionId)?.handleRunning(false)
     else this.sessions.get(sessionId)?.handleRemoved(true)
-    const catalog = this.projectionStores.get(sessionId)?.values().subagentCatalog
-    if (!durableSubagent && (catalog === undefined || catalog.length === 0)) {
-      this.projectionStores.delete(sessionId)
-    }
+    if (!durableSubagent) this.discardRemovedProjections(sessionId)
     this.pruneEngagement(sessionId, this.retainedIds(this.summaries))
     this.projectionInflight.get(sessionId)?.controller.abort()
     this.projectionInflight.delete(sessionId)
@@ -729,6 +727,20 @@ export class SessionManager {
     this.projectionStores.get(sessionId)?.clear()
     void this.refreshProjections(sessionId)
     void this.sessions.get(sessionId)?.resync()
+  }
+
+  /**
+   * Discard the projections of a removed Session unless they hold a subagent catalog, which keeps its children addressable.
+   * A resident Session and its subscribers hold the store, so it is emptied in place and deleted when
+   * {@link drop} releases that Session.
+   */
+  private discardRemovedProjections(sessionId: SessionId): void {
+    const store = this.projectionStores.get(sessionId)
+    const catalog = store?.values().subagentCatalog
+    if (catalog !== undefined && catalog.length > 0) return
+    if (this.sessions.has(sessionId)) store?.clear()
+    else this.projectionStores.delete(sessionId)
+    this.notifier.markDirty()
   }
 
   /**

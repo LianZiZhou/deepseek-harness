@@ -12,7 +12,6 @@ import LlmRuntime, {
   LlmAdapter,
   type GenerateOptions,
   type LlmResolvedModelInfo,
-  type Message,
   type StreamChunk,
   type ToolCallId,
 } from '@deepseek-ai/dsh-llm'
@@ -24,7 +23,6 @@ import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import BasicCompactionEngine from '../src/index.ts'
 import { CompactionCircuitBreaker } from '../src/breakers.ts'
 import { CompactionPrecomputer } from '../src/precompute.ts'
-import { trimOldestMessageGroups } from '../src/summarizer.ts'
 
 class ScriptedCompactionAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
@@ -121,30 +119,61 @@ describe('Phase 3A (#14): circuit breakers, precomputation, and PTL trimming', (
     expect(breaker.canAttempt(session, 'pressure')).toEqual({ allowed: true })
   })
 
-  it('trimOldestMessageGroups preserves leading system messages and atomic assistant tool-call/result groups', () => {
-    const c1 = brandString<ToolCallId>('c1')
-    const msgs: Message[] = [
-      createSystemMessage('SYS'),
-      createUserMessage({ content: [{ type: 'text', text: 'u1' }], source: { kind: 'user' } }),
-      createAssistantMessage({
-        content: [{ type: 'tool-call', id: c1, name: 'read', arguments: '{}' }],
-        source: { provider: 'mock', model: 'mock' },
+  it('omits the oldest messages after a rejected summary request without splitting a tool call from its result', async () => {
+    const adapter = new ScriptedCompactionAdapter(100_000, async function* (_req, idx) {
+      if (idx === 0) {
+        yield {
+          type: 'finish',
+          reason: { kind: 'error', failure: { code: CONTEXT_WINDOW_EXCEEDED_CODE, message: 'prompt too long' } },
+        }
+        return
+      }
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Short summary.' } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    })
+    const ctx = await setupCompaction(adapter, { headroomTokens: 100, auto: false })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('ptl-tool-pair') })
+    const source = { provider: 'mock', model: 'mock' }
+    const callId = brandString<ToolCallId>('c1')
+    session.append('request/header', { reason: 'initial', header: { config: source } })
+    session.append('turn/start', { turn: 1 })
+    session.append('step/start', { turn: 1, step: 1 })
+    session.append('system/message', { turn: 1, step: 1, message: createSystemMessage('SYS') }, { surfaceOp: 'append' })
+    const first = session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'A'.repeat(4000) }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' }).seq
+    session.append('assistant/message', {
+      turn: 1, step: 1, stream: [],
+      message: createAssistantMessage({
+        content: [{ type: 'text', text: 'B'.repeat(4000) }, { type: 'tool-call', id: callId, name: 'read', arguments: '{}' }],
+        source,
       }),
-      createToolResultMessage({ callId: c1, content: [{ type: 'text', text: 'res1' }], isError: false }),
-      createUserMessage({ content: [{ type: 'text', text: 'u2' }], source: { kind: 'user' } }),
-      createAssistantMessage({ content: [{ type: 'text', text: 'a2' }], source: { provider: 'mock', model: 'mock' } }),
-    ]
+    }, { surfaceOp: 'append' })
+    session.append('tool/result', {
+      turn: 1, step: 1, message: createToolResultMessage({ callId, content: [{ type: 'text', text: 'res1' }], isError: false }),
+    }, { surfaceOp: 'append' })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'u2' }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    session.append('step/end', { turn: 1, step: 1 })
+    session.append('step/start', { turn: 1, step: 2 })
+    const last = session.append('assistant/message', {
+      turn: 1, step: 2, stream: [],
+      message: createAssistantMessage({ content: [{ type: 'text', text: 'a2' }], source }),
+    }, { surfaceOp: 'append' }).seq
 
-    // 4 non-system groups: [u1], [assistant(c1)+tool(c1)], [u2], [a2]. Dropping 20% = 1 group -> drops [u1].
-    const trimmed1 = trimOldestMessageGroups(msgs, 0.2)
-    expect(trimmed1?.map(m => m.role)).toEqual(['system', 'assistant', 'tool', 'user', 'assistant'])
+    const agent = { id: session.id, session, options: source } as Agent
+    await (ctx.compaction as BasicCompactionEngine).compactRegion(first, last, agent)
 
-    // Dropping 50% of 4 groups = 2 groups -> drops [u1] AND atomic [assistant(c1)+tool(c1)] together!
-    const trimmed2 = trimOldestMessageGroups(msgs, 0.5)
-    expect(trimmed2?.map(m => m.role)).toEqual(['system', 'user', 'assistant'])
+    // The tool result alone would fit; it leaves together with its call. The trailing user message is the instruction.
+    expect(adapter.requests.map(request => request.messages.map(message => message.role))).toEqual([
+      ['system', 'user', 'assistant', 'tool', 'user', 'assistant', 'user'],
+      ['system', 'user', 'assistant', 'user'],
+    ])
   })
 
-  it('recovers from PTL during summarization by progressively trimming oldest 20% message groups', async () => {
+  it('recovers from PTL during summarization by progressively omitting the oldest messages', async () => {
     const adapter = new ScriptedCompactionAdapter(1000, async function* (_req, idx) {
       if (idx === 0) {
         yield {
@@ -187,7 +216,7 @@ describe('Phase 3A (#14): circuit breakers, precomputation, and PTL trimming', (
 
     expect(result.shadowedSeqs.length).toBe(3)
     expect(adapter.requests).toHaveLength(2)
-    // Second request trimmed the oldest group (4 messages -> 3 messages including compaction instruction)
+    // The second request omits the oldest messages.
     expect(adapter.requests[1]!.messages.length).toBeLessThan(adapter.requests[0]!.messages.length)
   })
 

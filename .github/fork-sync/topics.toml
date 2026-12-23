@@ -41,6 +41,8 @@ commands = [
 ]
 # Run with every bilingual pair whose files differ from upstream appended as arguments.
 pairing = ["pnpm", "run", "verify-translation-pairing", "--write"]
+# Plugin detail pages are bilingual without a pairing record; the command above rejects them.
+pairing_unrecorded = ["packages/**/docs/DETAIL.md"]
 
 # Taken from upstream and re-resolved against the fork's manifests, never three-way merged.
 # Existing resolutions stay; only entries the fork's package.json files add or change resolve anew.
@@ -86,6 +88,7 @@ paths = [
   "docs/subsystems/credentials*",
   ".agents/notes/implemented/architecture/2026-09-11-*",
   "python/sdk-runtime/package.json",
+  "packages/account/deepseek-auth/**",
 ]
 
 [[topic]]
@@ -131,6 +134,7 @@ paths = [
   "snapshots/session/subagent-durable-model-selection/**",
   "snapshots/sdk/system-prompt-in-history/**",
   ".gitignore",
+  "docs/upgrade-guide/*/prompt-template-stacks/**",
 ]
 
 [[topic]]
@@ -173,6 +177,10 @@ paths = [
   "packages/client/ui-open-in-app/src/client/session-open-with.ts",
   "packages/client/ui-open-in-app/tests/session-open-with.client.spec.ts",
   "packages/session-query/session-log-export/tests/{client-apply,root-overlay}.client.spec.tsx",
+  "packages/client/{ui-commands,ui-input-trigger}/**",
+  "packages/interaction/commands/**",
+  "packages/sdk/{client,server}/tests/**",
+  "python/sdk/tests/test_client.py",
 ]
 
 [[topic]]
@@ -187,6 +195,7 @@ id = "perf-snapshot"
 title = "Built-in performance snapshot plugin: process-tree CPU and memory sampling with on-disk snapshots"
 paths = [
   "packages/experimental/perf-snapshot/**",
+  "docs/upgrade-guide/*/performance-snapshots/**",
 ]
 
 [[topic]]
@@ -205,6 +214,7 @@ paths = [
   ".agents/notes/implemented/architecture/2026-10-17-*",
   "apps/web/tests/navigation-panes.e2e.ts",
   "snapshots/web/**",
+  "packages/core/session-data/**",
 ]
 
 [[topic]]
@@ -214,7 +224,7 @@ paths = ["packages/client/ui-permission-presets/**"]
 
 [[topic]]
 id = "desktop-release"
-title = "Fork Desktop packaging, signing, update feed and Linux Office engine"
+title = "Fork Desktop packaging, signing, update feed, runtime updates and Linux Office engine"
 paths = [
   "apps/desktop/**",
   "packages/document/office-kit/**",
@@ -222,11 +232,15 @@ paths = [
   "packages/computer-use/cua-macos/**",
   "patches/@deepseek-ai__libreoffice-kit@*.patch",
   "docs/upgrade-guide/*/fork-desktop-app-id/**",
+  "apps/desktop-host/**",
+  "packages/subprocess/**",
+  "packages/settings/settings/**",
+  "docs/subsystems/subprocess*",
 ]
 
 [[topic]]
 id = "sidebar-edition"
-title = "Fork edition label beside the brand"
+title = "Fork edition label beside the brand and the sidebar entry order"
 paths = ["packages/client/ui-sidebar/**"]
 
 [[topic]]
@@ -248,6 +262,8 @@ paths = [
   "snapshots/session/subagent-child-question-forwarded/**",
   "snapshots/sdk/desktop-ptc-context/**",
   "snapshots/sdk/desktop-ptc-context-scoped/**",
+  "packages/client/ui-entry-customization/**",
+  "apps/web/tests/sidebar-entries.e2e.ts",
 ]
 
 [[topic]]
@@ -302,6 +318,7 @@ paths = [
   "packages/subagent/subagent-message-debugger/**",
   "packages/subagent/{README.md,README.zh.md}",
   "packages/client/ui-subagent-debugger/**",
+  "packages/subagent/subagent/tests/service.spec.ts",
 ]
 
 [[topic]]
@@ -317,6 +334,8 @@ id = "context-mode"
 title = "Built-in context-mode bundle that runs the upstream npm package in a worker"
 paths = [
   "packages/experimental/{context-mode,client-ui-context-mode,context-mode-bundle}/**",
+  "docs/subsystems/spill*",
+  "docs/upgrade-guide/*/context-mode-workspaces/**",
 ]
 
 [[topic]]
@@ -344,13 +363,76 @@ paths = [
   "docs/upgrade-guide/*/scenario-kits/**",
   "apps/web/tests/library-kits.e2e.ts",
   "apps/web/tests/expected/{desktop-locale,models-settings-recovery,onboarding-native,settings-chrome}/**",
+  "docs/persistence-changes/*-scenario-kit-*",
 ]
+
+[[topic]]
+id = "capability-library"
+title = "Skills and MCP library: catalogs, installs, project servers, tool search and the skill catalog budget"
+paths = [
+  "packages/workspace/capability-library/**",
+  "packages/mcp/**",
+  "packages/skill/tool-skill/**",
+  "packages/core/tools/{README.md,README.zh.md,tests/**}",
+  "packages/connector/{linear,notion,tencent-docs}/tests/plugin.spec.ts",
+  "packages/experimental/client-ui-connectors/**",
+  "packages/experimental/exec-host-policy/tests/checkout-context.spec.ts",
+  "docs/subsystems/mcp*",
+  "docs/persistence-changes/*-{capability-change-source,skill-catalog-budget}*",
+  "docs/upgrade-guide/*/{capability-library,mcp-automatic-tool-search,project-mcp,skill-catalog-budget}/**",
+]
+
+[[topic]]
+id = "session-trash"
+title = "Session trash, the All sessions page and Session deletion with a Workspace"
+paths = [
+  "packages/workspace/workspace/**",
+  "packages/workspace/README*",
+  "packages/api/workspace-controller/**",
+  "packages/session-query/session-log-export/**",
+  "packages/extensions/cordis-client-runner/tests/api-catalog.client.spec.ts",
+  "docs/subsystems/workspace*",
+  "docs/upgrade-guide/*/session-trash/**",
+  "apps/web/tests/{overview-ungrouped,ungrouped-trash}.e2e.ts",
+]
+
+[[topic]]
+id = "session-references"
+title = "Session references without the three-session limit and with selectable content"
+paths = [
+  "packages/context/session-reference/**",
+  "packages/session-query/session-query/**",
+  "docs/upgrade-guide/*/unlimited-session-references/**",
+  "snapshots/session/session-reference-spill/**",
+]
+
+[[topic]]
+id = "provider-accounts"
+title = "Providers page wiring: accounts, proxies, models.dev sync and prompt-cache lifetime"
+paths = [
+  "packages/llm/{llm-deepseek,llm-deepseek-account,llm-deepseek-api-key,model-catalog-models-dev}/**",
+  "packages/util/http-proxy/**",
+  "packages/web/{web-deepseek-api,web-search-deepseek}/**",
+  "packages/client/ui-settings-web-search/**",
+  "packages/client/ui-settings/README*",
+  "packages/client/remote-connection/README*",
+  "packages/experimental/{client-ui-read-aloud,client-ui-voice-input}/src/client/locales.ts",
+  "packages/experimental/webworker-packer/src/repository.ts",
+  "docs/i18n/terminology.md",
+  "docs/user/guide/index*",
+  "docs/upgrade-guide/*/{model-catalog-download,prompt-cache-lifetime,providers-page}/**",
+]
+
+[[topic]]
+id = "windows-shell-parity"
+title = "Windows PowerShell commands that move to the background like macOS and Linux"
+paths = ["packages/shell/tool-pwsh/**"]
 
 # --- Shared wiring: registration points several topics touch. Kept last and small. ---
 
 [[topic]]
 id = "integration"
-title = "Workspace, bundle, tsconfig, catalog-generator and architecture wiring"
+title = "Workspace, bundle, tsconfig, catalog-generator, shared Web scenario and architecture wiring"
 paths = [
   "package.json",
   "pnpm-workspace.yaml",
@@ -370,4 +452,9 @@ paths = [
   "docs/subsystems/README*",
   "docs/persistence-changes/historical-formats/**",
   "apps/web/tests/expected/reference-composer/**",
+  "vitest.config.ts",
+  "packages/util/official-bundles/**",
+  "packages/client/ui-theme/tests/**",
+  "apps/web/tests/*.{ts,tsx}",
+  "apps/web/tests/expected/{agent-preset-authoring,plugin-config,plugin-manager,shortcuts-workspace,voice-input-cloud}/**",
 ]

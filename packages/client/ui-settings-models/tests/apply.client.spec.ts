@@ -159,8 +159,8 @@ describe('ui-settings-models apply', () => {
 
   it('declares the services it uses', () => {
     expect(inject).toEqual([
-      'slots', 'locale', 'remote', 'remote.authorization', 'remote.credentials', 'remote.llm', 'remote.settings', 'remote.models',
-      'remote.modelCatalog',
+      'slots', 'locale', 'remote', 'remote:authorization', 'remote:credentials', 'remote:llm', 'remote:settings', 'remote:models',
+      'remote:modelCatalog',
       'configForms', 'settingsSchema',
     ])
   })

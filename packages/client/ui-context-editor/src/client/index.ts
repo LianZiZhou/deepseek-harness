@@ -48,7 +48,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /** Required services: slots, Session bindings, locale, the Session Remote, and configuration forms. */
-export const inject = ['slots', 'sessions', 'locale', 'remote', 'remote.session', 'configForms']
+export const inject = ['slots', 'sessions', 'locale', 'remote', 'remote:session', 'configForms']
 
 /**
  * Register the Context view, Chat editing, and the Plugins page entry for the plugin's lifetime.

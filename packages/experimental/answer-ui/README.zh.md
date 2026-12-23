@@ -69,7 +69,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-`generator` 为 `auto` 或 `agent` 时，`STRUCTURED_OUTPUT` 位置的一段文字说明何时适合使用界面、格式、可用组件和一个示例。文本是 [`src/prompt.ts`](src/prompt.ts) 中的 `ANSWER_UI_SECTION`。`auto` 时，后面接着 `GENERATOR_CHOICE`，说明何时改为调用 `render_ui`。`subagent` 时改用 `RENDER_UI_SECTION`，只说明何时调用该工具。Subagent Session 中没有这些文字。
+`generator` 为 `auto` 或 `agent` 时，顺序 9900（紧接在 `HARNESS_SOURCE` 之前）的一段文字说明何时适合使用界面、格式、可用组件和一个示例。文本是 [`src/prompt.ts`](src/prompt.ts) 中的 `ANSWER_UI_SECTION`。`auto` 时，后面接着 `GENERATOR_CHOICE`，说明何时改为调用 `render_ui`。`subagent` 时改用 `RENDER_UI_SECTION`，只说明何时调用该工具。Subagent Session 中没有这些文字。
 
 #### Token 影响
 

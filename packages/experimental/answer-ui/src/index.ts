@@ -51,6 +51,8 @@ export interface Config {
 }
 
 const SECTION = 'answer-ui'
+/** After the reusable tool instructions and before the local paths that start at `HARNESS_SOURCE`. */
+const SECTION_ORDER = 9_900
 /** Placed after other runtime context, because only presets with a fixed persona receive it. */
 const CONTEXT_ORDER = 900
 
@@ -115,7 +117,7 @@ export default class AnswerUiService extends TypertRemoteService {
       return [ANSWER_UI_SECTION, ...callable ? [GENERATOR_CHOICE] : [], ...harness].join('\n\n')
     }
     systemPrompt.section({
-      name: SECTION, order: systemPrompt.getSectionOrder('STRUCTURED_OUTPUT'), interpolate: false,
+      name: SECTION, order: SECTION_ORDER, interpolate: false,
       text: context => isSubagent(context.session) ? '' : instructions(context),
     })
     // A preset with a complete persona drops every other section, so its Sessions read the instructions as context.

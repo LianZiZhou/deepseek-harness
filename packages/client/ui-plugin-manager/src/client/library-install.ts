@@ -99,7 +99,7 @@ export class InstallController {
   private disposed = false
 
   /**
-   * @param ctx - the plugin context whose `remote.capabilityLibrary` namespace answers.
+   * @param ctx - the plugin context whose `remote:capabilityLibrary` namespace answers.
    * @param library - the listing an installation changes.
    */
   constructor(private readonly ctx: ClientContext, private readonly library: LibraryController) {}

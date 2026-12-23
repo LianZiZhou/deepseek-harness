@@ -294,7 +294,7 @@ export class LibraryController {
   private manager: ClientContext | undefined
 
   /**
-   * @param ctx - the plugin context whose `remote.capabilityLibrary` namespace answers.
+   * @param ctx - the plugin context whose `remote:capabilityLibrary` namespace answers.
    * @param preferences - the view preferences store.
    */
   constructor(private readonly ctx: ClientContext, readonly preferences: SnapshotStore<LibraryPreferences>) {}
@@ -306,7 +306,7 @@ export class LibraryController {
 
   /**
    * Follow the MCP manager's server status while the Host has one.
-   * @param scope - the context whose `remote.mcpManager` namespace answers.
+   * @param scope - the context whose `remote:mcpManager` namespace answers.
    * @returns the effect that stops following.
    */
   followManager(scope: ClientContext): () => Promise<void> {
