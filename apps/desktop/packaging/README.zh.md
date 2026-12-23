@@ -80,7 +80,7 @@ Fork 更新源为 `https://github.com/LianZiZhou/deepseek-harness/releases/downl
 
 `fork-feed` 发布提供各已发布渠道的元数据。Windows x64 使用 `<channel>.yml`，Linux x64 使用 `<channel>-linux.yml`，已签名的 macOS 使用 `<channel>-mac.yml`。每份清单包含相应 NSIS EXE、AppImage 或已签名应用的 macOS ZIP 的不可变发布 URL、字节数和 base64 编码的 SHA-512 摘要。将生成的 `.blockmap` 文件与对应安装包一同发布。清单版本必须与安装包版本一致，且按 SemVer 高于已安装版本，客户端才会提供更新。
 
-macOS 和 Windows 未签名安装包使用与本地 Web 构建相同的本地化 **DSH 本地构建** 标签及版本/commit 徽标。签名安装包保留官方品牌，包括 test 部署和跳过公证的 macOS 构建。未签名构建同时传入 `--official-branding` 时改为构建并打包官方客户端 profile；不带 `--unsigned` 时该参数会被拒绝。原生应用及安装器名称不变。
+macOS 和 Windows 未签名安装包使用与本地 Web 构建相同的本地化 **DSH 本地构建** 标签及版本/commit 徽标。签名安装包保留官方品牌，包括 test 部署和跳过公证的 macOS 构建。未签名构建同时传入 `--official-branding` 时改为构建并打包官方客户端 profile；不带 `--unsigned` 时该参数会被拒绝。设置 `DSH_DESKTOP_SKIP_TYPE_CHECKS=1` 会让未签名构建跳过 TypeScript 检查；发布工作流在 Windows 和 macOS 上这样做，因为它的 Linux 构建会检查同一个提交。原生应用及安装器名称不变。
 
 本地 Windows 命令通过 `DSH_PACKAGING_CONFIG_DIR` 指定机器配置绝对目录，通过 `DSH_PACKAGING_PRESET` 选择 `test` 或 `production`。加载器读取 `presets/<preset>.env`；签名命令另读 `secrets/windows-signing.env`。相对证书和 SignTool 路径以声明它们的文件所在目录为基准。公开 preset 拒绝凭据，签名文件不能覆盖公开配置。配置缺失立即失败，不回退到 `.env.windows`；不选择 preset 的命令保留原 dotenv 行为。未签名和仅准备 preset 不读取签名文件。缓存维护也只读取公开 preset 配置。签名测试包还需现有下载 origin 和 release ID，但无需上传凭据。本地 preset 命令使用 `--build-version auto` 时仅按本地产物编号；Actions 使用运行编号和重试次数。
 

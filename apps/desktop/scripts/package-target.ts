@@ -502,7 +502,9 @@ export async function packageTarget(
     })
   }
   const unsignedProfile = invocation.officialBranding ? 'official' : 'local'
-  await execute(invocation.unsigned ? ['run', 'build', '--profile', unsignedProfile] : ['run', 'build:official'], buildEnv, REPOSITORY_ROOT)
+  // 类型检查与平台无关，并且占用约 12 GB 内存。发布流水线只在 Linux 上检查一次。
+  const unsignedBuild = buildEnv.DSH_DESKTOP_SKIP_TYPE_CHECKS === '1' ? ['build:artifacts', '--stage-dsh-docs'] : ['build']
+  await execute(['run', ...invocation.unsigned ? [...unsignedBuild, '--profile', unsignedProfile] : ['build:official']], buildEnv, REPOSITORY_ROOT)
   if (target.platform === 'darwin' || target.platform === 'win32') {
     // MSVC 默认写入链接时间，插件和随包附带的插件摘要都会随之变化。
     const reproducible = target.platform === 'win32' && invocation.unsigned && buildEnv.DSH_DESKTOP_AUTO_UPDATE_ENV === 'fork'
