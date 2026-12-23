@@ -7,6 +7,9 @@ permissions:
   contents: write
   issues: write
 
+env:
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
 jobs:
   catchup:
     uses: ./.github/workflows/fork-upstream-sync.yml

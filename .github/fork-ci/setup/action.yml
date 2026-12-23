@@ -1,0 +1,27 @@
+name: Fork CI setup
+description: Install Node.js, pnpm, Bun and the locked dependencies.
+inputs:
+  scripts:
+    description: Run the dependencies' install scripts, which build native modules and download Electron.
+    default: 'false'
+  typert:
+    description: Generate the Typert declarations that type checking and type-aware lint read.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v5.0.0
+    - uses: actions/setup-node@v7.0.0
+      with:
+        node-version: '^24.22.3'
+        package-manager-cache: false
+    - shell: bash
+      env:
+        FLAGS: ${{ inputs.scripts != 'true' && '--ignore-scripts' || '' }}
+      run: |
+        npm install --global --no-audit --no-fund bun@1.5.0 &
+        pnpm install --frozen-lockfile $FLAGS
+        wait $!
+    - if: inputs.typert == 'true'
+      shell: bash
+      run: node --import tsx/esm scripts/generate-typert.ts

@@ -18,6 +18,9 @@ concurrency:
   group: ${{ github.event_name == 'pull_request' && format('fork-pi-ai-pr-{0}', github.event.number) || 'fork-upstream-writer' }}
   queue: max
 
+env:
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
 jobs:
   update:
     if: github.repository == 'LianZiZhou/deepseek-harness' && (github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
