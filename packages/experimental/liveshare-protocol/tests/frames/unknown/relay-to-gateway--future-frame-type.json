@@ -9,7 +9,7 @@
     }
   },
   "refusal": {
-    "status": 500,
+    "status": 501,
     "body": {
       "error": "unsupported-frame"
     }
