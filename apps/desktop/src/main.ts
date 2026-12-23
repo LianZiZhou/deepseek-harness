@@ -79,6 +79,8 @@ import { DesktopMandatoryUpdateWindow } from './mandatory-update-window.ts'
 import { DesktopPolicyTestAuth } from './policy-test-auth.ts'
 import { readDesktopSettings } from './settings.ts'
 import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.ts'
+import { DesktopStartupBundles } from './startup-bundles.ts'
+import { readWorkspaceStartup, writeWorkspaceStartup } from './workspace-startup.ts'
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
@@ -97,6 +99,8 @@ function appImageDataHome(): string {
   return data && isAbsolute(data) ? data : join(app.getPath('home'), '.local', 'share')
 }
 
+/** Delay before storing changed plugin scripts, so the copy does not compete with the page's first requests. */
+const STARTUP_BUNDLES_SAVE_DELAY_MS = 3_000
 let focusPrimaryWindow = (_secondLaunch?: boolean): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
 let shuttingDown = false
@@ -482,7 +486,11 @@ async function main(): Promise<void> {
   let hostEnvironment: NodeJS.ProcessEnv = process.env
   const prepareHostEnvironment = async (): Promise<void> => { hostEnvironment = await loginShell }
   let quitting = false
+  /** Whether the user opened the application again while it was quitting; the finished quit then starts a new process. */
+  let openAgainAfterQuit = false
   let startup: Promise<void> | undefined
+  /** Host readiness within {@link startup}; the page may boot before the first window is chosen. */
+  let hostReady: Promise<void> | undefined
   let workspaceRecovery: Promise<unknown> | undefined
   let mainWindow: BrowserWindow | undefined
   let welcomeWindow: BrowserWindow | undefined
@@ -506,6 +514,17 @@ async function main(): Promise<void> {
     if (failure?.status === 'rejected') throw failure.reason
   }
   let enteredWorkspace = false
+  let workspaceStartup = readWorkspaceStartup(app.getPath('userData'))
+  if (workspaceStartup !== undefined) nativeTheme.themeSource = workspaceStartup.theme
+  /** Record whether the next launch may show the workspace window before its Host is ready. */
+  const recordWorkspaceStartup = (entered: boolean): void => {
+    const theme = entered ? nativeTheme.themeSource : undefined
+    if (theme === workspaceStartup?.theme) return
+    workspaceStartup = theme === undefined ? undefined : { theme }
+    writeWorkspaceStartup(app.getPath('userData'), workspaceStartup)
+  }
+  /** The main window is on screen with its loading page, before the Host has chosen between workspace and welcome. */
+  let showsLoading = false
   // NSIS passes --updated when it launches the application after installation.
   let raiseAfterUpdate = process.platform === 'win32' && process.argv.includes('--updated')
   let shellInstallerOwnsQuit = false
@@ -604,6 +623,16 @@ async function main(): Promise<void> {
   let hostCookie: string | undefined
   const browserGuests = new DesktopBrowserGuests(() => hostUrl)
   let injections: readonly unknown[] = []
+  const startupBundles = new DesktopStartupBundles(join(app.getPath('userData'), 'desktop', 'startup-bundles'))
+  /** Once the page has its plugin scripts, keep them for the next launch without competing with the page's first requests. */
+  const keepStartupBundles = (): void => {
+    const origin = hostUrl
+    const cookie = hostCookie
+    if (origin === undefined || cookie === undefined) return
+    setTimeout(() => {
+      if (!quitting && hostUrl === origin) void startupBundles.save(url => fetch(new URL(url, origin), { headers: { cookie } }))
+    }, STARTUP_BUNDLES_SAVE_DELAY_MS).unref()
+  }
   let welcomeBackend: DesktopWelcomeBackend | undefined
   let reportedLaunch = false
   let analyticsEnabled = false
@@ -681,6 +710,7 @@ async function main(): Promise<void> {
           .catch((error: unknown) => { console.error('desktop: legacy Host cookie cleanup failed', error) })
         if (ready.injections === undefined) throw new Error('Desktop Host did not provide boot injections')
         injections = ready.injections
+        await startupBundles.hostReady(injections)
         welcomeBackend = connectDesktopWelcome(ready.url, cookie)
         analyticsEnabled = await welcomeBackend.analyticsEnabled().catch(() => false)
         if (!reportedLaunch) { reportedLaunch = true; void track('desktop_app_launch', {}) }
@@ -811,9 +841,10 @@ async function main(): Promise<void> {
     updateStoppedHost = false
     if (!restoreHost) return Promise.resolve(false)
     // Only confirmed process exit permits replacement before another installation confirmation.
-    const hostReady = backend.start(prepareHostEnvironment)
-    startup = hostReady
-    const recovery = hostReady.then(async () => {
+    const replacement = backend.start(prepareHostEnvironment)
+    hostReady = replacement
+    startup = replacement
+    const recovery = replacement.then(async () => {
       if (quitting) return true
       // A replacement Host can have a new port, cookie, or boot injections even at the same URL.
       navigation = undefined
@@ -823,7 +854,7 @@ async function main(): Promise<void> {
     })
     workspaceRecovery = recovery
     void recovery.catch(() => { /* The caller reports this recovery's failure. */ }).finally(() => {
-      if (startup === hostReady) startup = undefined
+      if (startup === replacement) startup = undefined
       if (workspaceRecovery === recovery) workspaceRecovery = undefined
     })
     return recovery
@@ -883,10 +914,12 @@ async function main(): Promise<void> {
 
   const reconcileBackend = (): Promise<void> => {
     startup ??= (async () => {
-      await navigateMain(applicationUrl)
-      await backend.start(async () => {
+      // The page draws its loading state and requests its scripts while the Host starts.
+      const page = navigateMain(applicationUrl)
+      hostReady = backend.start(async () => {
         await Promise.all([manager.applyRelease(), prepareHostEnvironment()])
       })
+      await Promise.all([page, hostReady])
       if (backend.host !== undefined) await openInitialWindow()
       if (backend.host !== undefined) updateJournal?.action('workspace-ready')
       void resumeTasks()
@@ -1112,12 +1145,15 @@ async function main(): Promise<void> {
     if (url.hostname === 'app') {
       if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
         || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
-        return serveWebDocument(request, join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'))
+        return startupBundles.urls().then(preloads => serveWebDocument(request,
+          join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'), preloads))
       }
-      if (backend.host === undefined || hostUrl === undefined || hostCookie === undefined) {
-        return Promise.resolve(new Response(null, { status: 503 }))
-      }
-      return forwardWebRequest(request, hostUrl, hostCookie)
+      return startupBundles.serve(request).then((stored) => {
+        if (stored !== undefined) return stored
+        if (backend.host === undefined || hostUrl === undefined || hostCookie === undefined) return new Response(null, { status: 503 })
+        if (startupBundles.observe(request)) keepStartupBundles()
+        return forwardWebRequest(request, hostUrl, hostCookie)
+      })
     }
     return Promise.resolve(new Response(null, { status: 404 }))
   })
@@ -1131,7 +1167,7 @@ async function main(): Promise<void> {
 
   ipcMain.handle(DESKTOP_IPC.boot, async (event) => {
     assertDesktopSender(event, ['app'])
-    await startup
+    await hostReady
     if (backend.host === undefined || hostUrl === undefined) throw new Error('Desktop Host is unavailable')
     return { injections, streamBaseUrl: new URL(hostUrl).origin }
   })
@@ -1195,6 +1231,7 @@ async function main(): Promise<void> {
       || !event.senderFrame.url.startsWith(`${SCHEME}://app/`)) return
     if (source !== 'light' && source !== 'dark' && source !== 'system') return
     nativeTheme.themeSource = source
+    if (enteredWorkspace) recordWorkspaceStartup(true)
   })
   ipcMain.handle(DESKTOP_IPC.localeBootstrap, async (event) => {
     if (event.sender !== mainWindow?.webContents || event.senderFrame !== mainWindow.webContents.mainFrame
@@ -1929,10 +1966,13 @@ async function main(): Promise<void> {
     await navigateMain(applicationUrl)
     if (isQuitting() || recovery.active || window.isDestroyed()) return
     if (process.platform === 'win32') window.setBackgroundColor(chromeFallbackFill())
-    if (activate) window.show()
+    // A window already on screen stays where the user left it: hidden, minimized, or behind another application.
+    if (showsLoading) showsLoading = false
+    else if (activate) window.show()
     else window.showInactive()
     const wasInWorkspace = enteredWorkspace
     enteredWorkspace = true
+    recordWorkspaceStartup(true)
     if (!wasInWorkspace) refreshApplicationMenu()
     if (welcomeWindow !== undefined) {
       welcomeWindow.close()
@@ -1951,6 +1991,8 @@ async function main(): Promise<void> {
   let openingWelcome: Promise<void> | undefined
   const showWelcome = (): Promise<void> => {
     if (quitting) return Promise.resolve()
+    showsLoading = false
+    recordWorkspaceStartup(false)
     if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) {
       if (!welcomeWindow.isVisible()) void track('auth_page_view', {})
       welcomeWindow.show()
@@ -2038,7 +2080,10 @@ async function main(): Promise<void> {
   } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
 
   focusPrimaryWindow = (secondLaunch = false) => {
-    if (quitting) return
+    if (quitting) {
+      openAgainAfterQuit = true
+      return
+    }
     if (isMandatory()) {
       if (mainWindow) pendingLinuxCloses.delete(mainWindow)
       mandatoryUI?.focus()
@@ -2051,7 +2096,7 @@ async function main(): Promise<void> {
       return
     }
     // Startup and sign-out select the visible window before activation may reveal the workspace.
-    if (window === mainWindow && !enteredWorkspace) return
+    if (window === mainWindow && !enteredWorkspace && !showsLoading) return
     pendingLinuxCloses.delete(window)
     if (window.isMinimized()) window.restore()
     else if (secondLaunch && process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform') === 'wayland'
@@ -2097,7 +2142,14 @@ async function main(): Promise<void> {
       platformView.dispose(),
       disposeFileDrag(),
     ].map(cleanup => cleanup.catch((error: unknown) => { console.error(error) })))
-      .then(() => { app.quit() })
+      .then(() => {
+        if (openAgainAfterQuit && !sessionEnding) {
+          // An AppImage's own executable is unmounted when this process exits.
+          const execPath = process.env.APPIMAGE
+          app.relaunch({ args: relaunchArguments(process.argv), ...execPath === undefined ? {} : { execPath } })
+        }
+        app.quit()
+      })
   }
   app.on('before-quit', (event) => {
     if (shellInstallerOwnsQuit) {
@@ -2125,6 +2177,15 @@ async function main(): Promise<void> {
   })
 
   mainWindow = createMainWindow()
+  if (workspaceStartup !== undefined) {
+    const window = mainWindow
+    // The last launch opened the workspace, so this one shows its loading page instead of nothing until the Host is ready.
+    window.once('ready-to-show', () => {
+      if (isQuitting() || recovery.active || window.isDestroyed() || backend.state.phase !== 'starting') return
+      showsLoading = true
+      window.show()
+    })
+  }
   if (typeof manifest !== 'object' || manifest === null) throw new Error('desktop policy: invalid application manifest')
   const developmentPolicy = app.isPackaged ? undefined : process.env.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG
   const policyInput: unknown = app.isPackaged
