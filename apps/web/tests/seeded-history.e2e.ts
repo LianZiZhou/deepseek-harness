@@ -386,7 +386,9 @@ describe('web e2e: seeded history renders through cold resume', () => {
         expect(openingWindow).toMatchObject(opening)
       })(),
     ])
-    const { request } = paging.postDataJSON().payload.args
+    const { payload: { args: { request } } } = paging.postDataJSON() as {
+      payload: { args: { request: { maxMessages: number; turnWindow: unknown } } }
+    }
     expect({ maxMessages: request.maxMessages, turnWindow: request.turnWindow })
       .toEqual({ ...opening, turnWindow: { ...opening.turnWindow, minMessages: 6 } })
     await expect.poll(() => page.getByText(PROMPT, { exact: true }).count(), { timeout: 10_000 }).toBe(1)

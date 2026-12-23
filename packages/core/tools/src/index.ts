@@ -642,6 +642,7 @@ export class ToolsService extends Service implements ToolRegistry {
     try {
       await this.ctx.serial(scopeTarget(this, agent), 'tools/refresh', payload)
     } catch (error: unknown) {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The signal can abort while a listener runs.
       if (!signal.aborted) {
         this.ctx.logger.warn(`tools/refresh listener failed: ${errorMessage(error)}`)
       }

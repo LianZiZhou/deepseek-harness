@@ -267,6 +267,7 @@ export class SubagentRuntime extends TypertRemoteService {
               () => Promise.resolve<SubagentSettleDecision>({ kind: 'allow' }),
             )
           } catch (error: unknown) {
+            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The signal can abort while a listener runs.
             if (payload.signal.aborted) return { kind: 'allow' }
             this.ctx.logger.warn(`subagent/before-settle listener failed: ${error instanceof Error ? error.message : String(error)}`)
             return { kind: 'allow' }

@@ -27,7 +27,7 @@ it('shows a stored reply while opening, then hands off to the live transcript', 
       await page.routeWebSocket('**/api/remote.mux', (socket) => {
         const server = socket.connectToServer()
         socket.onMessage(async (message) => {
-          const frame: { type: string; endpoint?: string } = JSON.parse(String(message))
+          const frame = JSON.parse(String(message)) as { type: string; endpoint?: string }
           if (frame.type === 'open' && frame.endpoint === 'session/follow') await resume.promise
           server.send(message)
         })

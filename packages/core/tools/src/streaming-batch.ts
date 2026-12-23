@@ -130,6 +130,7 @@ export class StreamingToolBatch {
         }
         entry.exec = prepared.exec
         const outcome = await this.pipeline.dispatch(prepared.exec)
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The batch can be discarded during the dispatch.
         if (this.discarded) return
         entry.outcome = outcome
         entry.status = 'settled'
@@ -267,6 +268,7 @@ export class StreamingToolBatch {
           // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded index
           const block = remaining[r]!
           const batchIndex = index + r
+          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The turn can abort during an earlier call.
           if (signal.aborted) {
             skipCall(block)
             continue
@@ -321,6 +323,7 @@ export class StreamingToolBatch {
         }
         if (batchDecision.kind === 'stop') {
           concluded = true
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- commitResult can conclude the turn.
         } else if (batchDecision.kind === 'block' && !concluded) {
           contexts.push(...batchDecision.feedback)
         }

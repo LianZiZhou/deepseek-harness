@@ -29,7 +29,7 @@ function whenIdle(signal: AbortSignal, run: () => void): void {
 function fits(page: SessionPage, before: number): boolean {
   const first = before - page.records.length
   return first >= 0 && first < before && page.hasMore === (first > 0)
-    && page.records.every((record, index) => record.type === 'event' && record.event.seq === first + index)
+    && page.records.every((record, index) => record.event.seq === first + index)
 }
 
 /** 两个请求是否要求主机在同一处切出同一页。 */

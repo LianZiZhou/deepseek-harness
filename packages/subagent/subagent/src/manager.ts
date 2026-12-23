@@ -1294,6 +1294,7 @@ export class SubagentManager {
 
         const finalSeq = activation.handle.agent.session.seq
         await this.flushFinalState(activation)
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A dispose can start during the flush.
         if (activation.closing !== undefined) return
 
         // Blocking completion gate (#13): only on clean non-maintenance completions below bounce cap.
@@ -1319,6 +1320,7 @@ export class SubagentManager {
               maxBounces: MAX_SUBAGENT_SETTLE_BOUNCES,
               signal: gateSignal,
             }, activation.root)
+            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A dispose can start while the gate runs.
             if (activation.closing !== undefined) return
             if (gate.kind === 'block') {
               bounceCount += 1
