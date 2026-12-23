@@ -75,23 +75,15 @@ function Generated({ call, source, final, programs, session, compose, harness, t
 /** Props of the tool row. */
 export type RenderUiRowProps = ToolCallViewProps & PropsLocale<typeof NS> & InjectFace<GeneratedInjected>
 
-function titleOf(raw: string): string {
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    return typeof parsed === 'object' && parsed !== null && 'title' in parsed && typeof parsed.title === 'string' ? parsed.title : ''
-  } catch (_unfinishedArguments) {
-    return ''
-  }
-}
-
 /**
- * Show a `render_ui` call: the interface while the local model writes it, and its status afterwards.
+ * Show a `render_ui` call: the interface while the subagent writes it, and its status afterwards.
  * @param props - the call and its live text.
  * @returns the row.
  */
 export function RenderUiRow(props: RenderUiRowProps) {
   const { callId, phase, block, t, follow, inspect } = props
-  const running = phase === 'start'
+  // A call can already run while the model writes the next one, before its `start` phase.
+  const running = phase !== 'result'
   const [text, setText] = useState('')
   useEffect(() => running ? follow(callId, setText) : undefined, [running, callId, follow])
   const elsewhere = props.useSettledInterfaces(calls => calls.has(callId))
@@ -100,11 +92,11 @@ export function RenderUiRow(props: RenderUiRowProps) {
     ? block.content.map(item => item.type === 'text' ? item.text : '').join('\n') : ''
   const [open, setOpen] = useState(false)
   const toggle = useCallback((): void => { setOpen(value => !value) }, [])
-  const title = titleOf((phase === 'result' ? block.call?.argsRaw : phase === 'start' ? block.argsRaw : undefined) ?? '')
+  const title = block.args.text('title') ?? ''
   const status = error !== '' ? 'row.failed' : result === undefined ? 'row.running' : 'row.done'
   const source = result?.source ?? text
   return <div data-tool="render_ui" data-state={error !== '' ? 'error' : result === undefined ? 'running' : 'ok'} data-inspect-scope>
-    <DisclosureRow title={t('row.title')} icon={<IconAgentPresetOutlineRegular size={14} />} running={phase !== 'result'}
+    <DisclosureRow title={t('row.title')} icon={<IconAgentPresetOutlineRegular size={14} />} running={running}
       open={open && error !== ''} expandable={error !== ''} expandOnRowClick keepContentWhenOpen onToggle={toggle}
       collapsedContent={<span className={css.rowSummary}>{[title, t(status, { seconds: Math.round((result?.elapsedMs ?? 0) / 1000) })].filter(Boolean).join(' · ')}</span>}>
       <div className={css.rowDetail}><p>{error}</p>{inspect && <InspectButton label={t('row.inspect')} onClick={inspect} />}</div>

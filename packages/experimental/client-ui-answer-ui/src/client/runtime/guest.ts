@@ -170,11 +170,21 @@ export function installGuest(components: readonly string[], maxNodes: number): v
     current = top
     top.at = 0
     outbox = []
+    const failed: (() => void)[] = []
     try {
-      program((index, make) => { roots[index] = guarded(() => output(make(), `r${index}`)) ?? null })
+      program((index, make) => {
+        const draw = (): void => { roots[index] = guarded(() => output(make(), `r${index}`)) ?? null }
+        const known = failures.length
+        draw()
+        if (failures.length === known) return
+        failures.length = known
+        failed.push(draw)
+      })
     } catch (error) {
       failures.push(messageOf(error))
     }
+    // A part can use a name that the program declares below it; the name has its value now.
+    for (const draw of failed) draw()
     // A statement that throws stops the script, which can leave holes before later roots.
     return JSON.stringify({
       roots: Array.from(roots, root => root ?? null), send: sent, open, asks: [...asks], problems: failures.slice(0, 5),

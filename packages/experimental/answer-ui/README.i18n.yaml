@@ -3,26 +3,26 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/answer-ui/README.md
 /:
-  en: c6b6269826bbb9b3
-  zh: b96a9e9a48bad888
+  en: 699760a80d12debf
+  zh: 53d968ca29fed2f8
 /deepseek-ai-dsh-answer-ui:
   en: 6f8af0e2572bfc87
   zh: 6755d859237dcf58
 /deepseek-ai-dsh-answer-ui/summary:
-  en: 11ef0d26982565f8
-  zh: d7c60b23e82d705f
+  en: 230a2e8fc168e51b
+  zh: 063cdc243e325c34
 /deepseek-ai-dsh-answer-ui/table-of-contents:
   en: d152484eb41ac6b4
   zh: 364c80ee00a374ff
 /deepseek-ai-dsh-answer-ui/use-this-package:
-  en: 30bfb6e9dfc14e6a
-  zh: e301dc9cbd2081b8
+  en: da0b6004ce37e9ca
+  zh: 4890057bb3012ef2
 /deepseek-ai-dsh-answer-ui/understand-the-implementation:
-  en: b336ba8c04a39355
-  zh: 72cc2d0dfd6024ee
+  en: 4a2e15f6fc333d52
+  zh: 07929b3a49c76d80
 /deepseek-ai-dsh-answer-ui/further-exploration:
-  en: 437012820ff1a6c5
-  zh: a47f2e0711bef938
+  en: 1a71b8bf8ca4764d
+  zh: 622b6d60aa93eade
 /deepseek-ai-dsh-answer-ui/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -30,11 +30,11 @@
   en: bf7971b0fd72166c
   zh: c7dbeca3bbcff097
 /deepseek-ai-dsh-answer-ui/model-experience/instructions-for-writing-interfaces/what-the-model-sees:
-  en: fff91c0e92edb5e5
-  zh: 45972c80ec397486
+  en: 98a51c40e223bb9d
+  zh: 0f14e71bc86355d3
 /deepseek-ai-dsh-answer-ui/model-experience/instructions-for-writing-interfaces/token-effect:
-  en: 91b164743199237f
-  zh: 026b4ea6688aab68
+  en: f9c849e0fc23806a
+  zh: c01dd0ffbdc8e4c8
 /deepseek-ai-dsh-answer-ui/model-experience/instructions-for-writing-interfaces/kv-cache-effect:
   en: 8d8667289b61036e
   zh: 4ebeffd42740ad75
@@ -42,8 +42,8 @@
   en: 74c19016078d89c0
   zh: 74e963b7bc2b72a4
 /deepseek-ai-dsh-answer-ui/model-experience/access-to-sessions-and-plugins/what-the-model-sees:
-  en: d600a9f7aa888b87
-  zh: 63c74c5654a09344
+  en: 6067269ffce439fa
+  zh: 111128eda3b7db2a
 /deepseek-ai-dsh-answer-ui/model-experience/access-to-sessions-and-plugins/token-effect:
   en: 4335083fd09a505d
   zh: a7954661c68d9f1e
@@ -54,17 +54,29 @@
   en: 4a61fac0a46e55cf
   zh: 8fd98f6d0448050f
 /deepseek-ai-dsh-answer-ui/model-experience/the-render-ui-tool/what-the-model-sees:
-  en: 74b1eb4268801440
-  zh: c97a02a02d9c345f
+  en: 62862fa35cec0e40
+  zh: f96a4671b9a14af8
 /deepseek-ai-dsh-answer-ui/model-experience/the-render-ui-tool/token-effect:
   en: 104890cd7c89e647
   zh: 23aefb1a88126e33
 /deepseek-ai-dsh-answer-ui/model-experience/the-render-ui-tool/kv-cache-effect:
   en: 3d776d5e023ea86d
   zh: 9e9d77c589294ff5
+/deepseek-ai-dsh-answer-ui/model-experience/the-task-of-the-writing-subagent:
+  en: 8e6df22761cc4ae9
+  zh: fbe51bb92e270d4e
+/deepseek-ai-dsh-answer-ui/model-experience/the-task-of-the-writing-subagent/what-the-model-sees:
+  en: 4fc8ac1a1791201e
+  zh: 74a567212d50f115
+/deepseek-ai-dsh-answer-ui/model-experience/the-task-of-the-writing-subagent/token-effect:
+  en: 4ffa870be249991f
+  zh: 71f32575e8c34217
+/deepseek-ai-dsh-answer-ui/model-experience/the-task-of-the-writing-subagent/kv-cache-effect:
+  en: b2aef0653337e63b
+  zh: 02478894a04292d7
 /deepseek-ai-dsh-answer-ui/known-limitations-and-deferred-work:
-  en: 08e70f78f26fb357
-  zh: 16bee168981ea602
+  en: 70033b8726295e62
+  zh: dacc840733eea9a5
 /deepseek-ai-dsh-answer-ui/known-limitations-and-deferred-work/dev-note:
-  en: a7ce040ba96a5dad
-  zh: c229040a69df13b3
+  en: d20f8622a7d46b33
+  zh: 95cd7d710808e679

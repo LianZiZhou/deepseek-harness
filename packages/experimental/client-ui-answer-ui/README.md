@@ -29,7 +29,7 @@ Interfaces appear while the answer arrives: each finished statement and componen
 
 A button in an interface can prepare a message. Its text and data go to the composer, where the user reads and sends them; nothing is sent automatically.
 
-The bundle page selects who writes interfaces. With **Use a local model** on, it shows the chosen model, the memory found, and an estimate of the wait, and offers **Download and prepare** and **Stop**. **Save** applies all pending settings together.
+The bundle page selects who writes interfaces: **Automatic**, **Main agent**, or **Subagent**. **Save** applies all pending settings together.
 
 **Let interfaces use DeepSeek Harness** is off by default, and a dialog states the risks before it is turned on. While the saved setting is on, a program can list sessions and plugins, a button can open a listed session, and `PluginCard` shows a plugin. The card's title, description, and status come from the Plugins page, not from the program. A package that the Plugins page does not list is marked **Unverified**; its button opens the install dialog with the name filled in, and the user checks and installs it there. When the setting is off, the interface says so.
 
@@ -41,7 +41,7 @@ The bundle page selects who writes interfaces. With **Use a local model** on, it
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-`src/client/runtime/split.ts` finds the finished statements of a partial program, `compile.ts` translates JSX, removes the imports and wrapper component that models tend to add, declares missing state, shows a list or condition written at the top level, and lets a failing statement leave the others intact. `guest.ts` runs inside QuickJS and provides `useState`, `useMemo`, the components, and `send`. The only host function is number and date formatting.
+`src/client/runtime/split.ts` finds the finished statements of a partial program, `compile.ts` translates JSX, removes the imports and wrapper component that models tend to add, declares missing state, shows a list or condition written at the top level, and lets a failing statement leave the others intact. A second declaration of a name is reported and left out. A component that fails is drawn again after the last statement, because it can use a name declared below it. `guest.ts` runs inside QuickJS and provides `useState`, `useMemo`, the components, and `send`. The only host function is number and date formatting.
 
 Each program has 32 MB of memory, 100 ms per run, and 4,000 components. `UiPrograms` ends a Worker that does not answer within three seconds; the other programs it ran start again from their source, with their initial values, at their next use. The Worker is one file that contains the interpreter and the compiler; it starts with the first interface.
 

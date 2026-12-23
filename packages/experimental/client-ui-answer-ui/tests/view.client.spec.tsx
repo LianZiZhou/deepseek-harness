@@ -4,13 +4,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { LocalModelStatus } from '@deepseek-ai/dsh-answer-ui/types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { en } from '../src/client/locales.ts'
 import { UiPrograms, type ProgramWorker } from '../src/client/runtime/programs.ts'
 import type { HarnessLists, WorkerReply, WorkerRequest } from '../src/client/runtime/protocol.ts'
 import { Sandbox } from '../src/client/runtime/sandbox.ts'
-import { AnswerUiSettings, type AnswerUiSettingsProps, type LocalModelView } from '../src/client/settings/AnswerUiSettings.tsx'
+import { AnswerUiSettings, type AnswerUiSettingsProps } from '../src/client/settings/AnswerUiSettings.tsx'
 import { AnswerUiSettingsForm, type AnswerUiSettingsValues } from '../src/client/settings-form.ts'
 import { ProgramView } from '../src/client/view/ProgramView.tsx'
 
@@ -185,59 +184,42 @@ describe('DeepSeek Harness access', () => {
 })
 
 describe('the settings page', () => {
-  const VALUES: AnswerUiSettingsValues = {
-    generator: 'local', localModel: '', localServer: 'llama-server', localEndpoint: '', idleMinutes: 10, harnessAccess: false,
-  }
-  const READY: LocalModelStatus = {
-    phase: 'unprepared', placement: 'cpu', choice: { model: 'owner/model:Q4', bytes: 8.49e9, automatic: true },
-    machine: { platform: 'linux', arch: 'x64', memoryBytes: 16e9, serverPath: '/usr/bin/llama-server' },
-  }
+  const VALUES: AnswerUiSettingsValues = { generator: 'auto', harnessAccess: false }
 
-  function page(
-    values: Partial<AnswerUiSettingsValues> = {}, status: Partial<LocalModelStatus> = {}, view: 'page' | 'summary' = 'page',
-    shown: LocalModelView = { phase: 'ready', status: { ...READY, ...status } }, user: Partial<AnswerUiSettingsValues> = {},
-  ) {
-    const value = { ...VALUES, ...values }
+  function page(user: Partial<AnswerUiSettingsValues> = {}, view: 'page' | 'summary' = 'page') {
     const source = createSnapshotStore<ConfigFormSnapshot<AnswerUiSettingsValues>>({
-      status: 'ready', value, revision: 1, writable: true, base: { ...value, ...Object.keys(user).length > 0 && VALUES }, user,
+      status: 'ready', value: { ...VALUES, ...user }, revision: 1, writable: true, base: VALUES, user,
     })
     const mutate = vi.fn(async () => true)
     const { hooks, ...actions } = new AnswerUiSettingsForm({ ...source, mutate }).inject()
-    const local = createSnapshotStore<LocalModelView>(shown)
-    const calls = { refresh: vi.fn(async () => {}), prepareLocal: vi.fn(async () => {}), stopLocal: vi.fn(async () => {}) }
-    const props = {
-      ...actions, ...calls, view, t, useAnswerUiForm: bindSnapshotSelector(hooks.answerUiForm), useLocalModel: bindSnapshotSelector(local),
-    } as never as AnswerUiSettingsProps
+    const props = { ...actions, view, t, useAnswerUiForm: bindSnapshotSelector(hooks.answerUiForm) } as never as AnswerUiSettingsProps
     render(<AnswerUiSettings {...props} />)
-    return { ...calls, mutate }
+    return { mutate }
   }
+  const chosen = () => screen.getAllByRole('radio').filter(option => option.getAttribute('aria-checked') === 'true').map(option => option.textContent)
 
-  it('hides local options until the reader selects a local model', () => {
-    const { refresh } = page({ generator: 'agent' })
-    expect(screen.queryByText(en.localTitle)).toBeNull()
-    expect(refresh).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('switch', { name: en.useLocal }))
-    expect(screen.getByText(en.localTitle)).toBeTruthy()
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.prepare }).disabled).toBe(true)
-    expect(screen.getByText(en.saveFirst)).toBeTruthy()
-  })
-
-  it('saves the switch as the generator', async () => {
-    const { mutate } = page({ generator: 'agent' })
-    fireEvent.click(screen.getByRole('switch', { name: en.useLocal }))
+  it('saves who writes interfaces and explains the current choice', async () => {
+    const { mutate } = page()
+    expect(chosen()).toEqual([en['writer.auto']])
+    expect(screen.getByText(en['writerHint.auto'])).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: en['writer.agent'] }))
+    expect(screen.getByText(en['writerHint.agent'])).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: en['writer.subagent'] }))
+    expect(chosen()).toEqual([en['writer.subagent']])
+    expect(screen.getByText(en['writerHint.subagent'])).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: en.save }))
     await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
-    expect(JSON.stringify(mutate.mock.calls)).toContain('"generator"')
-    expect(JSON.stringify(mutate.mock.calls)).toContain('"local"')
-    cleanup()
-    const back = page()
-    fireEvent.click(screen.getByRole('switch', { name: en.useLocal }))
-    fireEvent.click(screen.getByRole('button', { name: en.save }))
-    await waitFor(() => { expect(JSON.stringify(back.mutate.mock.calls)).toContain('"agent"') })
+    expect(JSON.stringify(mutate.mock.calls)).toMatch(/"generator".*"subagent"/)
+  })
+
+  it('shows a saved local model as the automatic choice', () => {
+    page({ generator: 'local' })
+    expect(chosen()).toEqual([en['writer.auto']])
+    expect(screen.queryByText(en.unsaved)).toBeNull()
   })
 
   it('stages access to sessions and plugins only after the reader accepts the risks', async () => {
-    const { mutate } = page({ generator: 'agent' })
+    const { mutate } = page()
     const toggle = screen.getByRole('switch', { name: en.harnessAccess })
     expect(toggle.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(toggle)
@@ -256,87 +238,18 @@ describe('the settings page', () => {
     expect(JSON.stringify(mutate.mock.calls)).toContain('"harnessAccess"')
   })
 
-  it('states the expected wait and prepares the model on request', () => {
-    const { prepareLocal } = page()
-    expect(screen.getByText('owner/model:Q4')).toBeTruthy()
-    expect(screen.getByText(en['speed.cpu'])).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: en.prepare }))
-    expect(prepareLocal).toHaveBeenCalledOnce()
-  })
-
-  it.each([
-    ['a missing server', { machine: { platform: 'linux', arch: 'x64', memoryBytes: 16e9 } }, en.serverMissing],
-    ['too little memory', { placement: 'insufficient' }, en['speed.insufficient']],
-  ] as const)('explains %s and offers no download', (_name, status, text) => {
-    page({}, status)
-    expect(screen.getByText(text)).toBeTruthy()
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.prepare }).disabled).toBe(true)
-  })
-
-  it('offers to stop a loaded model and reports a failed preparation', () => {
-    const { stopLocal } = page({}, { phase: 'running' })
-    fireEvent.click(screen.getByRole('button', { name: en.stop }))
-    expect(stopLocal).toHaveBeenCalledOnce()
-    cleanup()
-    page({}, { phase: 'failed', error: 'disk full' })
-    expect(screen.getByText(/disk full/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: en.prepareAgain })).toBeTruthy()
-  })
-
-  it.each<readonly [string, Partial<LocalModelStatus>, readonly string[]]>([
-    ['a download', { phase: 'preparing', downloadedBytes: 2e9 }, ['Downloading and loading: 2 of 8.5 GB']],
-    ['a download of unknown size', { phase: 'preparing', choice: { model: 'owner/other', automatic: false } }, ['Downloading and loading: 0 of ? GB', 'owner/other']],
-    ['a prepared model', { phase: 'standby', placement: 'gpu', machine: { platform: 'darwin', arch: 'arm64', memoryBytes: 32e9, serverPath: '/x' } }, [en.standby, en.gpuShared]],
-    ['a running server elsewhere', { phase: 'external', placement: 'unknown', choice: undefined as never, machine: { platform: 'linux', arch: 'x64', memoryBytes: 16e9, gpuBytes: 24e9 } }, [en.external, '24 GB']],
-    ['a failure without a reason', { phase: 'failed' }, [en.prepareAgain]],
-  ])('shows %s', (_name, status, texts) => {
-    page({}, status)
-    for (const text of texts) expect(screen.getByText(text)).toBeTruthy()
-  })
-
-  it.each(['loading', 'unreachable'] as const)('says that the state is %s', (phase) => {
-    page({}, {}, 'page', { phase })
-    expect(screen.getByText(en[phase])).toBeTruthy()
-  })
-
-  it('reads the state again while a model is being prepared', async () => {
-    vi.useFakeTimers()
-    const { refresh } = page({}, { phase: 'preparing' })
-    await vi.advanceTimersByTimeAsync(4_000)
-    vi.useRealTimers()
-    expect(refresh).toHaveBeenCalledTimes(3)
-  })
-
-  it('turns access off without a question and resets changed settings', async () => {
-    const { mutate } = page({ harnessAccess: true, idleMinutes: 20 }, {}, 'page', undefined, { generator: 'local', harnessAccess: true, idleMinutes: 20 })
+  it('turns access off without a question and resets it', async () => {
+    const { mutate } = page({ harnessAccess: true })
     fireEvent.click(screen.getByRole('switch', { name: en.harnessAccess }))
     expect(screen.queryByText(en['risk.description'])).toBeNull()
     expect(screen.getByRole('switch', { name: en.harnessAccess }).getAttribute('aria-checked')).toBe('false')
-    const resets = screen.getAllByRole('button', { name: en.reset })
-    expect(resets.length).toBeGreaterThanOrEqual(2)
-    for (const reset of resets) fireEvent.click(reset)
+    fireEvent.click(screen.getByRole('button', { name: en.reset }))
     fireEvent.click(screen.getByRole('button', { name: en.save }))
     await waitFor(() => { expect(mutate).toHaveBeenCalled() })
   })
 
-  it('refuses an idle time the Host would reject', () => {
-    page()
-    const minutes = screen.getByDisplayValue('10')
-    for (const value of ['0', '1441', '1.5', 'x']) {
-      fireEvent.change(minutes, { target: { value } })
-      expect(screen.getByText(en.invalidMinutes)).toBeTruthy()
-    }
-    for (const value of ['1440', '']) {
-      fireEvent.change(minutes, { target: { value } })
-      expect(screen.queryByText(en.invalidMinutes)).toBeNull()
-    }
-  })
-
-  it('summarizes the current writer', () => {
-    page({}, {}, 'summary')
-    expect(document.body.textContent).toBe(en.summaryLocal)
-    cleanup()
-    page({ generator: 'agent' }, {}, 'summary')
-    expect(document.body.textContent).toBe(en.summaryAgent)
+  it.each(['auto', 'agent', 'subagent'] as const)('summarizes `%s`', (generator) => {
+    page({ generator }, 'summary')
+    expect(document.body.textContent).toBe(en[`summary.${generator}`])
   })
 })

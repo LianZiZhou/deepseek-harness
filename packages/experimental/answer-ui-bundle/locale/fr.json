@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Réponses interactives",
-    "description": "L'agent peut placer une petite interface dans une réponse : curseurs, tableaux et graphiques qui réagissent à vos actions. Un modèle local peut aussi les écrire.",
+    "description": "L'agent peut placer une petite interface dans une réponse : curseurs, tableaux et graphiques qui réagissent à vos actions. Il l'écrit lui-même ou la confie à un sous-agent.",
     "detail": "docs/DETAIL.md"
   }
 }

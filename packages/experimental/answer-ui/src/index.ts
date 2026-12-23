@@ -1,59 +1,53 @@
 /**
- * Interactive answers: the main model writes small working interfaces inside its answers, or asks a local model for one
+ * Interactive answers: the main model writes small working interfaces inside its answers, or has a subagent write one
  * through the `render_ui` tool. The Client package runs and draws the programs.
  * @see [Use this package](../README.md#use-this-package)
  * @module @deepseek-ai/dsh-answer-ui
  */
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-settings'
-import type {} from '@deepseek-ai/dsh-subprocess'
-import type {} from '@deepseek-ai/dsh-system-prompt'
-import { isAbsolute } from 'node:path'
+import type {} from '@deepseek-ai/dsh-subagent'
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { errorMessage, HarnessError } from '@deepseek-ai/dsh-error'
+import type {} from '@deepseek-ai/dsh-llm'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
-import { defineTool, ToolArgsError, type ToolExecution } from '@deepseek-ai/dsh-tools'
-import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import { LocalModel } from './local-model.ts'
-import { ANSWER_UI_SECTION, HARNESS_ACCESS, LOCAL_MODEL_SYSTEM, RENDER_UI_DESCRIPTION, RENDER_UI_HARNESS, RENDER_UI_TOOL } from './prompt.ts'
-import type { Generator, LocalModelStatus } from './types.ts'
+import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
+import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
+import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import {
+  ANSWER_UI_SECTION, GENERATOR_CHOICE, HARNESS_ACCESS, RENDER_UI_DESCRIPTION, RENDER_UI_HARNESS, RENDER_UI_SECTION, RENDER_UI_TOOL,
+  WRITER_INSTRUCTIONS,
+} from './prompt.ts'
+import type { Generator } from './types.ts'
+import { AnswerUiError, writeInterface } from './writer.ts'
 
 export type * from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    /** Interactive answers and the local model that can write them. */
+    /** Interactive answers and the text of interfaces that subagents are writing. */
     answerUi: AnswerUiService
   }
 }
 
 /** Plugin configuration. */
 export interface Config {
-  /** Absolute directory for downloaded model weights; the bundle row sets it under the DSH home. */
-  storageDir: string
-  /** `agent`: the main model writes interfaces in its answers. `local`: it calls `render_ui` and a local model writes them. */
-  generator: Volatile<Generator>
-  /** Hugging Face `repository:quantization` or an absolute GGUF path; empty selects weights by this machine's memory. */
-  localModel: Volatile<string>
-  /** llama.cpp server program: a PATH name or an absolute path. */
-  localServer: Volatile<string>
-  /** Base URL of a running OpenAI-compatible server; empty starts llama.cpp here. */
-  localEndpoint: Volatile<string>
-  /** Minutes without a request before the local server stops. */
-  idleMinutes: Volatile<number>
+  /**
+   * Who writes interfaces. `auto`: the main model chooses for each one. `agent`: it writes them in its answers.
+   * `subagent`: it calls `render_ui`. `local`, which selected a local model in earlier versions, now means `auto`.
+   */
+  generator: Volatile<Generator | 'local'>
+  /**
+   * Reasoning effort of the subagents that write interfaces, by an id that their model offers. Omitted: the least that
+   * the model offers, because the format is fully stated and the user waits for the program.
+   */
+  subagentReasoningEffort: Volatile<string | undefined>
   /**
    * Let interfaces read the user's session titles and plugin list, open sessions, and suggest plugins. Model-written
    * programs receive that data, so the Plugins page asks the user to accept the risks first.
    */
   harnessAccess: Volatile<boolean>
-  /** Context window of the local server, in tokens. */
-  contextTokens: number
-  /** Longest interface program the local model may write, in tokens. */
-  maxOutputTokens: number
-  /** Longest wait for prepared weights to load, in milliseconds. */
-  startTimeoutMs: number
-  /** Longest `render_ui` call, in milliseconds, including loading. */
-  generateTimeoutMs: number
 }
 
 const SECTION = 'answer-ui'
@@ -72,65 +66,62 @@ function labelsOf(source: string): string[] {
   return [...new Set(Array.from(source.matchAll(/\b(?:label|title)="([^"\n]{1,80})"/g), match => match[1] ?? ''))].slice(0, 20)
 }
 
+/** Whether another model, not the user, reads this Session's answers. */
+function isSubagent(session: Session | undefined): boolean {
+  return session?.header.origin === 'subagent'
+}
+
 /** Adds interactive answers to the main model and serves the Client half. */
 export default class AnswerUiService extends TypertRemoteService {
-  static inject = ['tools', 'systemPrompt', 'subprocess', 'typert']
+  static inject = ['tools', 'systemPrompt', 'typert']
   static Config = z.object({
-    storageDir: z.string().required(),
-    generator: z.union(['agent', 'local'] as const).default('agent').volatile(),
-    localModel: z.string().default('').volatile(),
-    localServer: z.string().default('llama-server').volatile(),
-    localEndpoint: z.string().default('').volatile(),
-    idleMinutes: z.natural().min(1).max(1_440).default(10).volatile(),
+    generator: z.union(['auto', 'agent', 'subagent', 'local'] as const).default('auto').volatile(),
+    subagentReasoningEffort: z.string().min(1).volatile(),
     harnessAccess: z.boolean().default(false).volatile(),
-    contextTokens: z.natural().min(4_096).default(16_384),
-    maxOutputTokens: z.natural().min(256).default(4_096),
-    startTimeoutMs: z.natural().min(1_000).default(180_000),
-    generateTimeoutMs: z.natural().min(1_000).default(900_000),
   })
 
-  private readonly model: LocalModel
+  private readonly generator: Generator
   private readonly live = new Map<string, LiveCall>()
   /** Settles when another call starts. */
   private started = Promise.withResolvers<void>()
+  /** Ends the subagents of this plugin when it unloads. */
+  private readonly lifetime = new AbortController()
 
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'answerUi')
-    if (!isAbsolute(config.storageDir)) {
-      throw new TypeError(`answer-ui: storageDir must be an absolute path, got ${JSON.stringify(config.storageDir)}`)
+    const saved = config.generator.get()
+    if (saved === 'local') {
+      ctx.logger.warn('answer-ui: the local model was removed, so `generator: local` and its settings have no effect. The main model now chooses between writing an interface itself and having a subagent write it.')
     }
-    const endpoint = config.localEndpoint.get().trim()
-    if (endpoint !== '' && !/^https?:$/.test(URL.parse(endpoint)?.protocol ?? '')) {
-      throw new TypeError(`answer-ui: localEndpoint must be an http or https URL, got ${JSON.stringify(endpoint)}`)
-    }
-    this.model = new LocalModel(ctx, {
-      storageDir: config.storageDir, model: config.localModel.get().trim(), server: config.localServer.get().trim() || 'llama-server', endpoint,
-      idleMinutes: config.idleMinutes.get(), contextTokens: config.contextTokens, maxOutputTokens: config.maxOutputTokens,
-      startTimeoutMs: config.startTimeoutMs,
-      system: config.harnessAccess.get() ? `${LOCAL_MODEL_SYSTEM}\n\n${HARNESS_ACCESS}` : LOCAL_MODEL_SYSTEM,
-    })
-    ctx.effect(() => () => this.model.dispose(), 'answer-ui: local model')
+    this.generator = saved === 'local' ? 'auto' : saved
+    ctx.effect(() => () => { this.lifetime.abort(new Error('Interactive answers were turned off or changed.')) }, 'answer-ui: subagents')
     ctx.on('loader/volatile-update', () => {
       void ctx.fiber.restart().catch((error: unknown) => { ctx.logger.error(error) })
     })
-    if (config.generator.get() === 'local') this.registerTool()
-    else this.registerInstructions()
+    this.registerInstructions()
+    if (this.generator !== 'agent') ctx.inject(['subagents', 'llm'], (child) => { this.registerTool(child) })
     // The Plugins page draws this configuration's form, so Settings builds none from the schema.
     ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
   }
 
-  /** Teach the main model the `ui` format. Subagents report to another model, so they do not receive it. */
+  /** Tell the main model when and how to show an interface. Subagents report to another model, so they do not receive it. */
   private registerInstructions(): void {
-    const { systemPrompt } = this.ctx
-    const instructions = this.config.harnessAccess.get() ? `${ANSWER_UI_SECTION}\n\n${HARNESS_ACCESS}` : ANSWER_UI_SECTION
-    const isSubagent = (session: Session | undefined): boolean => session?.header.origin === 'subagent'
+    const { systemPrompt, tools } = this.ctx
+    const harness = this.config.harnessAccess.get() ? [HARNESS_ACCESS] : []
+    const instructions = ({ scope }: AssembleContext): string => {
+      // A preset can hide the tool, and then only the main model can write interfaces.
+      const callable = tools.get(RENDER_UI_TOOL, scope) !== undefined
+      if (this.generator === 'subagent') return callable ? RENDER_UI_SECTION : ''
+      return [ANSWER_UI_SECTION, ...callable ? [GENERATOR_CHOICE] : [], ...harness].join('\n\n')
+    }
     systemPrompt.section({
       name: SECTION, order: systemPrompt.getSectionOrder('STRUCTURED_OUTPUT'), interpolate: false,
-      text: ({ session }) => isSubagent(session) ? '' : instructions,
+      text: context => isSubagent(context.session) ? '' : instructions(context),
     })
     // A preset with a complete persona drops every other section, so its Sessions read the instructions as context.
     const complete = new WeakSet<Session>()
-    this.ctx.on('system-prompt/assemble', async (assembly, { session }, next) => {
+    this.ctx.on('system-prompt/assemble', async (assembly, context, next) => {
+      const { session } = context
       if (session !== undefined) {
         if (assembly.sections.some(section => section.complete === true)) complete.add(session)
         else complete.delete(session)
@@ -138,27 +129,32 @@ export default class AnswerUiService extends TypertRemoteService {
       const result = await next()
       if (session === undefined || isSubagent(session)) return result
       // The context text was read before this assembly showed whether the persona is complete.
-      const text = complete.has(session) ? instructions : ''
+      const text = complete.has(session) ? instructions(context) : ''
       return { ...result, contexts: result.contexts.map(entry => entry.name === SECTION ? { ...entry, text } : entry) }
     })
     systemPrompt.context({
       name: SECTION, order: CONTEXT_ORDER, required: true, interpolate: false,
-      text: ({ session }) => session !== undefined && complete.has(session) && !isSubagent(session) ? instructions : '',
+      text: context => context.session !== undefined && complete.has(context.session) && !isSubagent(context.session) ? instructions(context) : '',
     })
   }
 
-  private registerTool(): void {
-    this.ctx.tools.register(defineTool({
+  /** Offer `render_ui`, whose program a subagent writes. */
+  private registerTool(ctx: Context): void {
+    const harness = this.config.harnessAccess.get()
+    const instructions = harness ? `${WRITER_INSTRUCTIONS}\n\n${HARNESS_ACCESS}` : WRITER_INSTRUCTIONS
+    const fallback = this.generator === 'auto' ? 'Write it yourself in a `ui` block, or answer without one.' : 'Answer without an interface.'
+    ctx.tools.register(defineTool({
       name: RENDER_UI_TOOL,
-      description: this.config.harnessAccess.get() ? `${RENDER_UI_DESCRIPTION} ${RENDER_UI_HARNESS}` : RENDER_UI_DESCRIPTION,
-      timeoutMs: this.config.generateTimeoutMs,
+      host: 'independent',
+      description: harness ? `${RENDER_UI_DESCRIPTION} ${RENDER_UI_HARNESS}` : RENDER_UI_DESCRIPTION,
+      isConcurrencySafe: () => true,
       parameters: {
         title: { type: 'string', required: true, description: 'Short title in the user\'s language.' },
         brief: {
           type: 'string', required: true,
-          description: 'What the user changes, with default values and ranges; which results appear and their exact formulas; the language of the labels.',
+          description: 'A short request, usually under 120 words: what the user changes, with defaults; which results appear, with a formula only where it is not common knowledge; the language of the labels. The subagent knows the components and chooses the layout, ranges and wording.',
         },
-        data: { type: 'string', description: 'Rows and figures to show, complete and exact, as JSON.' },
+        data: { type: 'string', description: 'Rows and figures the user gave or you gathered, complete and exact, as JSON. Omit it when `brief` states them.' },
       },
       output: {
         schema: {
@@ -176,17 +172,31 @@ export default class AnswerUiService extends TypertRemoteService {
       },
       execute: async (args, exec) => {
         if (args.brief.trim() === '') throw new ToolArgsError(['brief must describe the interface'])
+        const parent = exec.agent
+        if (parent === undefined) throw new ToolContextUnavailableError('render_ui needs the agent whose answer shows the interface')
+        if (isSubagent(parent.session)) {
+          throw new AnswerUiError('render_ui shows an interface in the main conversation, and a subagent has no answer there. Report the figures as text.', 'ANSWER_UI_SUBAGENT_SESSION')
+        }
         const started = performance.now()
-        const source = await this.withLiveText(exec, onText =>
-          this.model.generate({ title: args.title, brief: args.brief, data: args.data ?? '' }, onText, exec.signal))
-        return { source, elapsedMs: Math.round(performance.now() - started) }
+        const signal = AbortSignal.any([exec.signal, this.lifetime.signal])
+        try {
+          const source = await this.withLiveText(`${parent.session.id}/${exec.callId}`, onText => writeInterface(ctx, {
+            parent, instructions, onText, signal, effort: this.config.subagentReasoningEffort.get(), request: { title: args.title, brief: args.brief, data: args.data ?? '' },
+          }))
+          return { source, elapsedMs: Math.round(performance.now() - started) }
+        } catch (error) {
+          exec.signal.throwIfAborted()
+          throw new AnswerUiError(
+            `The subagent did not write the interface: ${errorMessage(error).replace(/\.$/, '')}. ${fallback}`,
+            error instanceof HarnessError ? error.code : 'ANSWER_UI_UNFINISHED', { cause: error },
+          )
+        }
       },
     }))
   }
 
   /** Publish a call's text to {@link follow} while it runs. */
-  private async withLiveText(exec: ToolExecution, run: (onText: (text: string) => void) => Promise<string>): Promise<string> {
-    const key = `${exec.agent?.session.id ?? ''}/${exec.callId}`
+  private async withLiveText(key: string, run: (onText: (text: string) => void) => Promise<string>): Promise<string> {
     const call: LiveCall = { text: '', changed: Promise.withResolvers() }
     this.live.set(key, call)
     this.started.resolve()
@@ -203,32 +213,6 @@ export default class AnswerUiService extends TypertRemoteService {
       this.live.delete(key)
       call.changed.resolve()
     }
-  }
-
-  /**
-   * Describe the local model and whether this machine can run it.
-   * @returns the state the Plugins page shows.
-   */
-  @Remote
-  async localStatus(): Promise<LocalModelStatus> {
-    return await this.model.status()
-  }
-
-  /** Download and load the local model; {@link localStatus} reports progress. */
-  @Remote
-  prepareLocal(): void {
-    this.model.prepare()
-  }
-
-  /**
-   * Stop the local server and free its memory.
-   * @returns after its processes exit.
-   */
-  @Remote
-  async stopLocal(): Promise<void> {
-    await this.model.stop().catch((error: unknown) => {
-      throw new RemoteError('answerUi/local-model', 'The local model did not stop', { code: 'LOCAL_UI_STOP_FAILED' }, { cause: error })
-    })
   }
 
   /**
