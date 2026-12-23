@@ -1,6 +1,6 @@
 ---
 description: "为 pi-ai 的 OpenAI Responses 路由提供实验性原生音频输入，面向向支持音频的模型发送音频文件的用户和维护请求载荷扩展点的开发者。"
-kind: "package-reference"
+kind: "package-bundle"
 ---
 
 # @deepseek-ai/dsh-llm-audio-input

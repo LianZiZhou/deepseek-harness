@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/tool-use-summary/README.md
+/:
+  en: cf95c86be3b2b7ac
+  zh: 15811e963be3f602
+/deepseek-ai-dsh-tool-use-summary:
+  en: 620a3ee403e01e11
+  zh: 0972ff17c7fe80b4
+/deepseek-ai-dsh-tool-use-summary/summary:
+  en: affb22a9f176f6f0
+  zh: 50b74d6d21404971
+/deepseek-ai-dsh-tool-use-summary/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: f14f34fce35a8d90
+/deepseek-ai-dsh-tool-use-summary/use-this-package:
+  en: 5c5038fe5a419e42
+  zh: da68355a8e90af50
+/deepseek-ai-dsh-tool-use-summary/understand-the-implementation:
+  en: 289eaaa611ff428b
+  zh: 2dcc84aede85fa78
+/deepseek-ai-dsh-tool-use-summary/understand-the-implementation/source-map:
+  en: 6f1c7ef7420d70cd
+  zh: 5af8b71411c76f1b
+/deepseek-ai-dsh-tool-use-summary/further-exploration:
+  en: 5ceb646b21ec2eea
+  zh: 6b83ce71849b7f4b
+/deepseek-ai-dsh-tool-use-summary/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-tool-use-summary/model-experience/summary-request:
+  en: bf10d8cd5643e6e8
+  zh: 1bacbcdee26574af
+/deepseek-ai-dsh-tool-use-summary/model-experience/summary-request/what-the-model-sees:
+  en: 6ca37584c60e59ec
+  zh: eb0e917b7ad2c89f
+/deepseek-ai-dsh-tool-use-summary/model-experience/summary-request/token-effect:
+  en: 4986e8ec1699ff9c
+  zh: 13a881c16dd4a93e
+/deepseek-ai-dsh-tool-use-summary/model-experience/summary-request/kv-cache-effect:
+  en: 833cb3d1fd9a57fc
+  zh: a0fe013c8a9c9cda
+/deepseek-ai-dsh-tool-use-summary/known-limitations-and-deferred-work:
+  en: 446712cfe4788265
+  zh: afbfd29b8d0369aa
+/deepseek-ai-dsh-tool-use-summary/known-limitations-and-deferred-work/dev-note:
+  en: 80909a11658f3e12
+  zh: 5f941e1e1ee3b04f

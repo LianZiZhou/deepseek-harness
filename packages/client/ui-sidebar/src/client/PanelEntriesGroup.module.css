@@ -12,11 +12,16 @@
   background: var(--dsw-alias-bg-module-platform);
 }
 
-.head > .reset[aria-disabled='true'],
-.head > .reset[aria-disabled='true']:hover {
+.head > .reset[aria-disabled='true'] {
   background: var(--dsw-alias-bg-module-platform);
   cursor: not-allowed;
   opacity: 0.4;
+}
+
+@media (hover: hover) {
+  .head > .reset[aria-disabled='true']:hover {
+    background: var(--dsw-alias-bg-module-platform);
+  }
 }
 
 .hint {

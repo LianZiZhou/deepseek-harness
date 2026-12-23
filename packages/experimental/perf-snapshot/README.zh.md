@@ -1,6 +1,6 @@
 ---
 description: "性能快照插件，供用户和维护者事后排查运行中 dsh 应用的 CPU 或内存占用过高问题。"
-kind: "package-reference"
+kind: "package-bundle"
 ---
 
 # @deepseek-ai/dsh-perf-snapshot

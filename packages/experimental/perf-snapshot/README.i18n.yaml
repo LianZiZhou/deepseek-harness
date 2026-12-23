@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/perf-snapshot/README.md
 /:
-  en: f09c3813f097aee3
-  zh: 4c68cef8f3f41ae3
+  en: 35c546e43ef51c3b
+  zh: a6449ee3c5729bc6
 /deepseek-ai-dsh-perf-snapshot:
   en: 3083acad9d9114f1
   zh: caec4b372d337a57

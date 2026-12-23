@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/llm-audio-input/README.md
 /:
-  en: 011ec449ff20460b
-  zh: 1dde4912409788b5
+  en: 48b8d9c55de27507
+  zh: ebe1ec0f56cf5fc1
 /deepseek-ai-dsh-llm-audio-input:
   en: eb2f8f8c1cbbb47d
   zh: aa8b62b7666615dd

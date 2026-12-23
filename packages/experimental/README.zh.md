@@ -107,6 +107,9 @@ kind: "package-group"
 | [`client-ui-im-connector`](client-ui-im-connector/README.zh.md) | IM Bundle 的机器人页面：扫码或凭据创建、编辑准入与调度会话、检查就绪 | `ctx.imConnectorController` |
 | [`im-bundle`](im-bundle/README.zh.md) | 需显式安装的飞书/Lark 与 QQ IM 自动化层，机器人在运行时创建 | — |
 | [`tool-worktree`](tool-worktree/README.zh.md) | 创建并进入工作树的可选 bundle 与模型工具 | `ctx.tools` |
+| [`prompt-suggestion`](prompt-suggestion/README.zh.md) | 在轮次完成后预测用户的下一条提示词 | `ctx.promptSuggestion` |
+| [`tool-use-summary`](tool-use-summary/README.zh.md) | 为每批工具调用记录一行摘要 | `ctx.toolUseSummary` |
+| [`turn-summary`](turn-summary/README.zh.md) | 在每个轮次后记录结构化状态 | `ctx.turnSummary` |
 | [`webworker-packer`](webworker-packer/README.zh.md) | 构建浏览器 worker 预览所消费的 gzip 压缩虚拟文件系统（VFS）镜像 | 库与 CLI（命令行界面），不使用 ctx key |
 | [`webworker-runtime`](webworker-runtime/README.zh.md) | 在专用浏览器 worker 中运行 harness 插件树 | 库与 worker 入口，不使用 ctx key |
 | [`worktree`](worktree/README.zh.md) | 为 Session 创建 Git 工作树，让新 Session 在所请求的工作树中开始，并恢复被删除的工作树 | `ctx.worktrees` |
