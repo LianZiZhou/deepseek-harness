@@ -27,8 +27,6 @@ concurrency:
 env:
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
   DSH_TYPESCRIPT_COMPILER: typescript7
-  # Two type checks beside a bundle run out of the runner's memory.
-  DSH_GATE_CONCURRENCY: '2'
 
 jobs:
   package:
@@ -53,6 +51,8 @@ jobs:
         working-directory: source
     env:
       FORK_RELEASE: ${{ inputs.release }}
+      # Two type checks beside a bundle run out of memory on the Linux runner.
+      DSH_GATE_CONCURRENCY: ${{ matrix.host.target == 'linux-x64' && '2' || '' }}
       DSH_DESKTOP_AUTO_UPDATE_ENV: fork
       DSH_DESKTOP_UPDATE_CHANNEL: ${{ fromJSON(inputs.release).channel }}
       DSH_TELEMETRY_DISABLED: '1'
