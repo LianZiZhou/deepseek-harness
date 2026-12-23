@@ -27,7 +27,7 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import { ContextModeEngine } from './engine.ts'
 import { executeAnalysis } from './analysis.ts'
 import { indexInput } from './index-input.ts'
-import { projectAccess } from './project-access.ts'
+import { projectAccess, projectsOf } from './project-access.ts'
 import { EXECUTION_TOOLS, GATED_TOOLS, INTERCEPTED_TOOLS, isIntercepted, sourceLabel, upstreamCall } from './mapping.ts'
 import type { UpstreamToolSchema } from './upstream.ts'
 import type { ContextModeStatus, InterceptedTool, ReportRequest, WorkspaceRequest } from './types.ts'
@@ -199,7 +199,7 @@ export default class ContextModeService extends TypertRemoteService {
     const status = await this.remote(() => this.engine.call('status', undefined, signal))
     const workspaces = [...status.workspaces]
     const stored = new Set(workspaces.map(row => row.directory))
-    const projects = new Set(this.ctx.get('workspaceRegistry')?.list().map(workspace => workspace.path))
+    const projects = new Set(projectsOf(this.ctx).map(project => project.path))
     for (const directory of this.overrides.keys()) projects.add(directory)
     for (const directory of projects) {
       if (stored.has(directory)) continue
@@ -254,12 +254,12 @@ export default class ContextModeService extends TypertRemoteService {
   private enabled(directory: string): boolean {
     if (!this.overrides.size) return this.config.enabledByDefault
     let path = resolve(directory)
-    const workspaces = this.ctx.get('workspaceRegistry')?.list()
+    const projects = projectsOf(this.ctx)
     for (;;) {
       const value = this.overrides.get(path)
       if (value !== undefined) return value
       const parent = dirname(path)
-      if (parent === path || workspaces?.some(workspace => workspace.path === path)) return this.config.enabledByDefault
+      if (parent === path || projects.some(project => project.path === path)) return this.config.enabledByDefault
       path = parent
     }
   }

@@ -548,7 +548,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
   async list(request: CapabilityListRequest): Promise<CapabilityListValue> {
     const counts = this.sumCounts(request.days)
     const workspace = request.workspaceId === undefined ? undefined : this.requireWorkspace(request.workspaceId)
-    const projectRoot = workspace === undefined ? undefined : await findProjectRoot(workspace.path)
+    const projectRoot = workspace === undefined ? undefined : await findProjectRoot(this.directoryOf(workspace))
     const layers = await this.layersFor(workspace, projectRoot)
     const items = new Map<string, Omit<CapabilityItemView, 'globalEnabled' | 'overrides' | 'effective' | 'calls'>>()
     const { skills, roots } = await this.skillCatalog(workspace, projectRoot)
@@ -690,7 +690,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     apply: (current: StoredOverrides) => StoredOverrides | undefined,
   ): Promise<void> {
     if (layer === 'shared') {
-      const path = sharedLayerPath(await findProjectRoot(workspace.path))
+      const path = sharedLayerPath(await findProjectRoot(this.directoryOf(workspace)))
       const next = apply(await readSharedLayer(path, validName))
       if (next !== undefined) await writeSharedLayer(path, next)
       return
@@ -806,7 +806,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
   @Remote('listSkillTrash')
   async listSkillTrash(request: CapabilitySkillTrashRequest): Promise<CapabilitySkillTrashValue> {
     const workspace = request.workspaceId === undefined ? undefined : this.requireWorkspace(request.workspaceId)
-    const root = workspace === undefined ? undefined : await findProjectRoot(workspace.path)
+    const root = workspace === undefined ? undefined : await findProjectRoot(this.directoryOf(workspace))
     return { skills: await listRecycledSkills(skillRoots(this.config.skillDiscovery, root)) }
   }
 
@@ -980,12 +980,12 @@ export default class CapabilityLibrary extends TypertRemoteService {
   async skillDetail(request: SkillDetailRequest): Promise<SkillDetailValue> {
     const { name } = request
     const workspace = request.workspaceId === undefined ? undefined : this.requireWorkspace(request.workspaceId)
-    const root = workspace === undefined ? undefined : await findProjectRoot(workspace.path)
+    const root = workspace === undefined ? undefined : await findProjectRoot(this.directoryOf(workspace))
     const skill = (await this.skillCatalog(workspace, root)).skills.get(name)
     if (skill === undefined) throw new RemoteError('capability-library/unknown-skill', `capability-library: no Skill is named "${name}"`, { name })
     const { directory } = skill.identity
     if (directory === undefined || skill.summary.path !== join(directory, 'SKILL.md')) {
-      const loaded = await this.ctx.get('skills')?.get(name, { cwd: workspace?.path })
+      const loaded = await this.ctx.get('skills')?.get(name, { cwd: workspace && this.directoryOf(workspace) })
       return { name, body: loaded?.content ?? '', files: [], findings: [] }
     }
     const { body } = readSkillText(await readFile(skill.summary.path, 'utf8'))
@@ -1236,7 +1236,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
   @Remote('projectMcp')
   async projectMcp(request: ProjectMcpRequest): Promise<ProjectMcpListValue> {
     const workspace = this.requireWorkspace(request.workspaceId)
-    const projectRoot = await findProjectRoot(workspace.path)
+    const projectRoot = await findProjectRoot(this.directoryOf(workspace))
     const path = projectMcpPath(projectRoot)
     const servers = await readProjectMcp(path)
     const grants = this.trust().get(workspace.id)?.servers ?? {}
@@ -1279,7 +1279,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
   @Remote('trustProjectMcp')
   async trustProjectMcp(request: ProjectMcpTrustRequest): Promise<void> {
     const workspace = this.requireWorkspace(request.workspaceId)
-    const servers = await readProjectMcp(projectMcpPath(await findProjectRoot(workspace.path)))
+    const servers = await readProjectMcp(projectMcpPath(await findProjectRoot(this.directoryOf(workspace))))
     for (const { name, hash } of request.servers) {
       const server = servers.get(name)
       if (server === undefined) throw unknownProjectServer(workspace.id, name)
@@ -1325,7 +1325,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
   @Remote('importProjectMcp')
   async importProjectMcp(request: ProjectMcpImportRequest): Promise<ProjectMcpImportValue> {
     const workspace = this.requireWorkspace(request.workspaceId)
-    const projectRoot = await findProjectRoot(workspace.path)
+    const projectRoot = await findProjectRoot(this.directoryOf(workspace))
     const result = await this.write(async () => {
       const path = projectMcpPath(projectRoot)
       const existing = await readProjectMcp(path)
@@ -1387,7 +1387,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
   }
 
   private async skillCatalog(workspace: Workspace | undefined, projectRoot: string | undefined) {
-    const options = { cwd: workspace?.path }
+    const options = { cwd: workspace && this.directoryOf(workspace) }
     const registered = await this.ctx.get('skills')?.snapshot(options) ?? { skills: [], complete: false }
     const found = await this.discovery?.list(options) ?? []
     const complete = registered.complete && (Array.isArray(found) || found.complete)
@@ -1398,7 +1398,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
 
   private async selectedSkills(request: CapabilitySkillSelection) {
     const workspace = request.workspaceId === undefined ? undefined : this.requireWorkspace(request.workspaceId)
-    const root = workspace === undefined ? undefined : await findProjectRoot(workspace.path)
+    const root = workspace === undefined ? undefined : await findProjectRoot(this.directoryOf(workspace))
     return this.skillCatalog(workspace, root)
   }
 
@@ -1522,7 +1522,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
 
   private async compute(session: Session): Promise<Effective> {
     const workspace = await this.workspaceOf(session)
-    const projectRoot = workspace === undefined ? undefined : await findProjectRoot(workspace.path)
+    const projectRoot = workspace === undefined ? undefined : await findProjectRoot(this.directoryOf(workspace))
     const layers = await this.layersFor(workspace, projectRoot)
     const sessionLayers = [...this.sessionLayers].flatMap(provider => provider(session) ?? [])
     if (sessionLayers.length === 0) return new Effective(layers, workspace?.id)
@@ -1538,7 +1538,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const skills = new Set<string>()
     const mcp = new Set<string>()
     if (workspace !== undefined && layers.some(layer => layer.skills?.mode === 'only')) {
-      for (const skill of await this.ctx.get('skills')?.list({ cwd: workspace.path }) ?? []) {
+      for (const skill of await this.ctx.get('skills')?.list({ cwd: this.directoryOf(workspace) }) ?? []) {
         if (skill.source.startsWith('project-')) skills.add(skill.name)
       }
     }
@@ -1566,13 +1566,22 @@ export default class CapabilityLibrary extends TypertRemoteService {
     } catch (_missing) {
       // A directory that no longer exists keeps its recorded spelling, which still matches its Workspace record.
     }
-    let found: Workspace | undefined
+    let found: { readonly workspace: Workspace; readonly path: string } | undefined
     for (const workspace of registry.list()) {
-      const prefix = workspace.path.endsWith(sep) ? workspace.path : workspace.path + sep
-      const contains = canonical === workspace.path || canonical.startsWith(prefix)
-      if (contains && (found === undefined || workspace.path.length > found.path.length)) found = workspace
+      const path = this.directoryOf(workspace)
+      const contains = canonical === path || canonical.startsWith(path.endsWith(sep) ? path : path + sep)
+      if (contains && (found === undefined || path.length > found.path.length)) found = { workspace, path }
     }
-    return found
+    return found?.workspace
+  }
+
+  /** The main directory of a registered Workspace, whose project configuration and Skills apply to it. */
+  private directoryOf(workspace: Workspace): string {
+    const registry = this.ctx.get('workspaceRegistry')
+    if (registry === undefined) {
+      throw new RemoteError('capability-library/unknown-workspace', `capability-library: no Workspace has id "${workspace.id}"`, { workspaceId: workspace.id })
+    }
+    return registry.environments.mainDirectory(workspace.defaultEnvironmentId)
   }
 
   private async layersFor(workspace: Workspace | undefined, projectRoot: string | undefined): Promise<Layers> {
@@ -1679,7 +1688,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     let failure: unknown
     if (manager !== undefined && workspace !== undefined && this.projectActive(id)) {
       try {
-        const projectRoot = await findProjectRoot(workspace.path)
+        const projectRoot = await findProjectRoot(this.directoryOf(workspace))
         const servers = await readProjectMcp(projectMcpPath(projectRoot))
         const layers = await this.layersFor(workspace, projectRoot)
         const grants = this.trust().get(id)?.servers ?? {}
@@ -1745,7 +1754,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     const approval = this.ctx.get('approval')
     const workspace = id === undefined ? undefined : this.ctx.get('workspaceRegistry')?.get(id)
     if (id === undefined || workspace === undefined || approval === undefined || (agent.session.header.delegationDepth ?? 0) > 0) return
-    const path = projectMcpPath(await findProjectRoot(workspace.path))
+    const path = projectMcpPath(await findProjectRoot(this.directoryOf(workspace)))
     let servers: Map<string, ProjectMcpServer>
     try {
       servers = await readProjectMcp(path)
@@ -1992,7 +2001,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
 
   private async installRoot(request: { readonly target: SkillInstallTarget; readonly workspaceId?: WorkspaceId }): Promise<string> {
     const workspace = request.workspaceId === undefined ? undefined : this.requireWorkspace(request.workspaceId)
-    const projectRoot = workspace === undefined ? undefined : await findProjectRoot(workspace.path)
+    const projectRoot = workspace === undefined ? undefined : await findProjectRoot(this.directoryOf(workspace))
     const root = skillRoots(this.config.skillDiscovery, projectRoot).get(request.target)
     if (root === undefined) throw new RemoteError('capability-library/project-required', 'capability-library: choose a project to install into its folder', {})
     return root

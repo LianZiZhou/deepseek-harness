@@ -29,7 +29,7 @@ import type CapabilityLibrary from '@deepseek-ai/dsh-capability-library'
 import type { CapabilityRef, CapabilitySessionLayer, CapabilitySessionLayerProvider, EffectiveCapabilities, ProjectMcpDefinitionHash } from '@deepseek-ai/dsh-capability-library'
 import type SkillRegistry from '@deepseek-ai/dsh-skill'
 import type McpServerManager from '@deepseek-ai/dsh-mcp-manager'
-import { WorkspaceId, type Workspace } from '@deepseek-ai/dsh-workspace'
+import { WorkspaceId, type EnvironmentId, type EnvironmentStore, type Workspace } from '@deepseek-ai/dsh-workspace'
 import type WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import ScenarioKitStore from '../src/index.ts'
 import type { ScenarioKit } from '../src/index.ts'
@@ -133,7 +133,7 @@ export async function harness(config: RawConfig = {}, supplied: Supplied = {}, o
     installAnchor: join(home, 'package.json'), cwd: home, home, overlayPaths: [], telemetryDisabledEnv: undefined,
   }
 
-  const workspace = { id: WorkspaceId('w1'), path: project } as Workspace
+  const workspace = { id: WorkspaceId('w1'), defaultEnvironmentId: brandString<EnvironmentId>('env-w1') } as Workspace
   const presetSelections = new Map<string, string>()
   const locked = new Set<string>()
   const providers = new Set<CapabilitySessionLayerProvider>()
@@ -148,9 +148,10 @@ export async function harness(config: RawConfig = {}, supplied: Supplied = {}, o
     root.provide('profileContext', profile)
     root.provide('appReady', { onReady: (listener: () => void) => { listener(); return () => {} } })
     root.provide('workspaceRegistry', {
+      environments: { mainDirectory: () => project } as Pick<EnvironmentStore, 'mainDirectory'> as EnvironmentStore,
       list: () => [workspace],
       get: (id: WorkspaceId) => id === workspace.id ? workspace : undefined,
-    } as Pick<WorkspaceRegistry, 'list' | 'get'> as WorkspaceRegistry)
+    } as Pick<WorkspaceRegistry, 'environments' | 'list' | 'get'> as WorkspaceRegistry)
     root.provide('skills', {
       list: () => Promise.resolve((supplied.skills ?? []).map(name => ({ name }))),
     } as Pick<SkillRegistry, 'list'> as SkillRegistry)

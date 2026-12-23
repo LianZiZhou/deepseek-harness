@@ -24,7 +24,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { type ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { WorkspaceId, type Workspace } from '@deepseek-ai/dsh-workspace'
+import { WorkspaceId, type EnvironmentId, type EnvironmentStore, type Workspace } from '@deepseek-ai/dsh-workspace'
 import type WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import CapabilityLibrary, { type CapabilitySessionLayer } from '../src/index.ts'
@@ -108,8 +108,9 @@ async function setup(options: SetupOptions = {}): Promise<World> {
   ctx.storage.mount('domain', facility)
   ctx.provide('storageDomain', facility)
 
-  const workspace = { id: WorkspaceId('w1'), path: root } as Workspace
-  const registry: Pick<WorkspaceRegistry, 'list' | 'get'> = {
+  const workspace = { id: WorkspaceId('w1'), defaultEnvironmentId: brandString<EnvironmentId>('env-w1') } as Workspace
+  const registry: Pick<WorkspaceRegistry, 'environments' | 'list' | 'get'> = {
+    environments: { mainDirectory: () => root } as Pick<EnvironmentStore, 'mainDirectory'> as EnvironmentStore,
     list: () => [workspace],
     get: id => id === workspace.id ? workspace : undefined,
   }

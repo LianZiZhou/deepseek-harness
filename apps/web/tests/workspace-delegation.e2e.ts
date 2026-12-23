@@ -29,6 +29,7 @@ it.skipIf(webSnapshotMode() === 'record')('links approved workspace tasks until 
   }
   const front = await workspace('frontend')
   const back = await workspace('backend')
+  const backDirectory = ctx.workspaceRegistry.environments.mainDirectory(back.defaultEnvironmentId)
   const other = await workspace('docs')
   await ctx.settings.update('ui-workspace-grouping', { groups: [
     { id: 'app', title: 'Application', workspaceIds: [front.id, back.id] },
@@ -88,7 +89,7 @@ it.skipIf(webSnapshotMode() === 'record')('links approved workspace tasks until 
     await input.press('Enter')
     await approval.waitFor()
     const details = await approval.innerText()
-    expect(details).toContain(back.path)
+    expect(details).toContain(backDirectory)
     expect(details).toContain(title)
     expect(details).toContain(task)
     expect(details).toContain('Agent preset: standard')
@@ -107,7 +108,7 @@ it.skipIf(webSnapshotMode() === 'record')('links approved workspace tasks until 
   if (!source || !target) throw new Error('Missing task session')
   expect(back.sessionIds).toHaveLength(1)
   expect(target).not.toBe(source)
-  expect(ctx.agents.get(target)?.session.header.cwd).toBe(back.path)
+  expect(ctx.agents.get(target)?.session.header.cwd).toBe(backDirectory)
   expect(ctx.agents.get(target)?.session.header.origin).toBeUndefined()
   await expect.poll(() => ctx.agents.get(source)?.status).toBe('idle')
   const group = page.locator('[data-workspace-group=app]')

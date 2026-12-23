@@ -16,9 +16,14 @@ export { ClientWorkspaceModel } from './model.ts'
 export type {
   WorkspaceFollowSink, WorkspaceListPhase, WorkspaceRemote, WorkspaceSnapshot,
 } from './model.ts'
-export { WorkspaceArchiveError, WorkspaceController, WorkspaceCreateError, WorkspaceTrashError } from './service.ts'
-export type { IWorkspaces, WorkspaceDeleteOptions, WorkspaceSource } from './service.ts'
+export {
+  WorkspaceArchiveError, WorkspaceCommandError, WorkspaceController, WorkspaceCreateError, WorkspaceTrashError,
+} from './service.ts'
 export type {
+  EnvironmentSource, IWorkspaces, UnavailableDirectorySource, WorkspaceDeleteOptions, WorkspaceSource,
+} from './service.ts'
+export type {
+  DirectoryResource, EnvironmentId, EnvironmentResource, EnvironmentView,
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, SessionTrashFailure,
   WorkspaceId, WorkspaceTrashListItem, WorkspaceTrashListValue, WorkspaceTrashSessionsValue, WorkspaceTrashedSession, WorkspaceView,
 } from '../types.ts'
@@ -116,6 +121,12 @@ function acceptIncrement(accept: WorkspaceFollowSink, frame: WorkspaceFollowIncr
       return
     case 'pinned':
       accept.replacePinned(frame.pinnedSessionIds)
+      return
+    case 'environment':
+      accept.upsertEnvironment(frame.environment)
+      return
+    case 'environmentRemoved':
+      accept.removeEnvironment(frame.environmentId)
       return
     /* v8 ignore next -- the generated Remote codec validates this closed union */
     default:

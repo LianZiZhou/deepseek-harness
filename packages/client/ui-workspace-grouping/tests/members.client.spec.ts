@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { WorkspaceId, WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { EnvironmentId, WorkspaceId, WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceGroupRecord } from '../src/types.ts'
 import { groupMemberRows, memberCandidates, memberKey } from '../src/client/members.ts'
 
 const sid = (id: string) => id as SessionId
 const workspace = (id: string, sessionIds: string[] = []): WorkspaceView => ({
-  workspaceId: id as WorkspaceId, path: `/repo/${id}`, title: id.toUpperCase(), sessionIds: sessionIds.map(sid),
+  workspaceId: id as WorkspaceId, defaultEnvironmentId: `env-${id}` as EnvironmentId, path: `/repo/${id}`, title: id.toUpperCase(), sessionIds: sessionIds.map(sid),
   createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
 })
 const snapshot = (items: WorkspaceView[], archived: string[] = []): WorkspaceSnapshot => ({

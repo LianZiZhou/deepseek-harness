@@ -6,7 +6,8 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import { createUserMessage, LlmAdapter, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { WorkspaceDelegation } from '@deepseek-ai/dsh-tool-session-control/types'
-import { WorkspaceId, type Workspace, type WorkspaceRegistry } from '@deepseek-ai/dsh-workspace'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { WorkspaceId, type EnvironmentId, type Workspace, type WorkspaceRegistry } from '@deepseek-ai/dsh-workspace'
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -46,17 +47,21 @@ async function setup() {
     await rm(root, { recursive: true, force: true })
   })
   const rows = new Map<WorkspaceId, Workspace>()
+  const directories = new Map<EnvironmentId, string>()
   for (const id of [front, back, WorkspaceId('outside')]) {
     const path = join(root, id)
     await mkdir(path)
-    const workspace: Pick<Workspace, 'id' | 'path' | 'title' | 'sessionIds'> = {
-      id, path, title: id === back ? 'API {{private}}' : id, sessionIds: id === front ? [current] : [],
+    const environmentId = brandString<EnvironmentId>(`env-${id}`)
+    directories.set(environmentId, path)
+    const workspace: Pick<Workspace, 'id' | 'defaultEnvironmentId' | 'title' | 'sessionIds'> = {
+      id, defaultEnvironmentId: environmentId, title: id === back ? 'API {{private}}' : id, sessionIds: id === front ? [current] : [],
     }
     rows.set(id, workspace as Workspace)
   }
   const archivedSessionIds: SessionId[] = []
   const hasSession = vi.fn(async (id: SessionId) => id === current || id === standalone)
-  const registry: Pick<WorkspaceRegistry, 'archivedSessionIds' | 'hasSession' | 'list' | 'get'> = {
+  const registry: Pick<WorkspaceRegistry, 'archivedSessionIds' | 'environments' | 'hasSession' | 'list' | 'get'> = {
+    environments: { mainDirectory: (id: EnvironmentId) => directories.get(id)! } as WorkspaceRegistry['environments'],
     archivedSessionIds, hasSession, list: () => [...rows.values()], get: (id: WorkspaceId) => rows.get(id),
   }
   ctx.provide('workspaceRegistry', registry as WorkspaceRegistry)
