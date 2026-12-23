@@ -8,7 +8,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { executeDefinitionFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import Approval, { type ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
-import type { WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import type { EnvironmentId, WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import * as plugin from '../src/index.ts'
 import { delegationProjection } from '../src/projection.ts'
@@ -23,7 +23,10 @@ class Reply extends LlmAdapter {
 }
 
 function workspace(name: string) {
-  return { kind: 'workspace' as const, id: brandString<WorkspaceId>(name), title: name, path: `/projects/${name}`, sessionIds: new Array<SessionId>() }
+  return {
+    kind: 'workspace' as const, id: brandString<WorkspaceId>(name), title: name,
+    defaultEnvironmentId: brandString<EnvironmentId>(`env-${name}`), path: `/projects/${name}`, sessionIds: new Array<SessionId>(),
+  }
 }
 
 const args = { workspace_id: 'backend', request_id: 'api-1', title: 'API review', task: 'Review endpoints' }
@@ -58,7 +61,9 @@ async function setup() {
     },
   })
   ctx.provide('workspaceRegistry', {
-    archivedSessionIds, get: (id: WorkspaceId) => [front, back, other].find(item => item.id === id),
+    archivedSessionIds,
+    environments: { mainDirectory: (id: EnvironmentId) => [front, back, other].find(item => item.defaultEnvironmentId === id)!.path },
+    get: (id: WorkspaceId) => [front, back, other].find(item => item.id === id),
   } as never)
   const create = vi.fn(async ({ workspaceId, sessionId, agentPreset }: {
     workspaceId: WorkspaceId

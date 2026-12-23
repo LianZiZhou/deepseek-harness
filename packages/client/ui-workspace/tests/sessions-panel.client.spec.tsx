@@ -31,7 +31,7 @@ const list: SessionListState = {
 }
 const workspaces: WorkspaceSnapshot = {
   items: [{
-    workspaceId: WID, path: '/projects/alpha', title: 'Alpha', sessionIds: sessions.map(row => row.id),
+    workspaceId: WID, defaultEnvironmentId: 'env-alpha' as WorkspaceSnapshot['items'][number]['defaultEnvironmentId'], path: '/projects/alpha', title: 'Alpha', sessionIds: sessions.map(row => row.id),
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   }],
   archivedSessionIds: [sid('three')], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,

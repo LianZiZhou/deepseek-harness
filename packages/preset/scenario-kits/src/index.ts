@@ -28,7 +28,7 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-prompt-presets'
 import type {} from '@deepseek-ai/dsh-mcp-manager'
 import type {} from '@deepseek-ai/dsh-skill'
-import type {} from '@deepseek-ai/dsh-workspace'
+import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-cmdline'
 // Type-only: the Loader's Fiber.entry and `loader/volatile-update` merges.
 import type {} from '@deepseek-ai/cordis-plugin-loader'
@@ -527,7 +527,7 @@ export default class ScenarioKitStore extends TypertRemoteService {
       for (const name of expansion.promptTemplates) if (!templates.has(name)) missing.push({ kind: 'prompt-template', name })
     }
     if (expansion.skills !== undefined) {
-      const skills = new Set((await this.selfCtx.get('skills')?.list(workspace === undefined ? {} : { cwd: workspace.path }) ?? []).map(skill => skill.name))
+      const skills = new Set((await this.selfCtx.get('skills')?.list(workspace === undefined ? {} : { cwd: this.directoryOf(workspace) }) ?? []).map(skill => skill.name))
       // 项目文件技能可能只在预设的私有注册表中，管理视图另有按工作区的发现结果。
       for (const item of items) if (item.kind === 'skill') skills.add(item.name)
       for (const name of expansion.skills.items) if (!skills.has(name)) missing.push({ kind: 'skill', name })
@@ -596,7 +596,7 @@ export default class ScenarioKitStore extends TypertRemoteService {
     if (own !== undefined) return { kit: own, layer: 'private' }
     const workspace = this.selfCtx.get('workspaceRegistry')?.get(workspaceId)
     if (workspace === undefined) return undefined
-    const path = join(await findProjectRoot(workspace.path), ...SHARED_DEFAULT_PATH)
+    const path = join(await findProjectRoot(this.directoryOf(workspace)), ...SHARED_DEFAULT_PATH)
     let text: string
     try {
       text = await readFile(path, 'utf8')
@@ -674,7 +674,16 @@ export default class ScenarioKitStore extends TypertRemoteService {
     if (workspace === undefined) {
       throw new RemoteError('scenario-kit/unknown-workspace', `scenario-kits: no Workspace "${workspaceId}" is registered`, { workspaceId })
     }
-    return workspace
+    return { path: this.directoryOf(workspace) }
+  }
+
+  /** The main directory of a registered Workspace. */
+  private directoryOf(workspace: Workspace): string {
+    const registry = this.selfCtx.get('workspaceRegistry')
+    if (registry === undefined) {
+      throw new RemoteError('scenario-kit/unknown-workspace', `scenario-kits: no Workspace "${workspace.id}" is registered`, { workspaceId: workspace.id })
+    }
+    return registry.environments.mainDirectory(workspace.defaultEnvironmentId)
   }
 
   private descriptor(): SettingsDescriptor | undefined {

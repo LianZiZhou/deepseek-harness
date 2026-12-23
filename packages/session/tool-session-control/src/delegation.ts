@@ -65,10 +65,17 @@ function matches(a: Binding, b: Binding): boolean {
     && a.location === b.location
 }
 
+/** 工作区当前的主目录；工作区不存在时返回 `undefined`。 */
+function directoryOf(ctx: Context, workspaceId: WorkspaceId): string | undefined {
+  const workspace = ctx.workspaceRegistry.get(workspaceId)
+  return workspace && ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)
+}
+
 function assertMember(ctx: Context, agent: Agent, workspaceId: WorkspaceId, path: string): void {
   const workspace = ctx.workspaceRegistry.get(workspaceId)
   if (ctx.fiber.uid === null || ctx.agents.get(agent.id) !== agent || agent.session.header.origin === 'subagent'
-    || workspace?.path !== path || !workspace.sessionIds.includes(agent.id) || ctx.workspaceRegistry.archivedSessionIds.includes(agent.id)
+    || !workspace || directoryOf(ctx, workspaceId) !== path || !workspace.sessionIds.includes(agent.id)
+    || ctx.workspaceRegistry.archivedSessionIds.includes(agent.id)
     || !ctx.get('workspaceGroups')?.offersDelegation(agent.id)) denied()
 }
 
@@ -189,7 +196,7 @@ function delegateTool(ctx: Context, links: Links): ToolDefinition {
         await persist(ctx, caller.session)
         if (!links.stateOf(caller.session).receipts.some(item => item.notice === notice.id)) denied()
         if (!matches(approved, await route(ctx, caller.id, targetId))
-          || ctx.workspaceRegistry.get(targetId)?.path !== approved.targetPath) denied()
+          || directoryOf(ctx, targetId) !== approved.targetPath) denied()
         assertMember(ctx, caller, approved.sourceWorkspaceId, approved.sourcePath)
         exec.signal.throwIfAborted()
         const created = await ctx.sessionController.create({

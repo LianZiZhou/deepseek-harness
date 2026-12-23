@@ -18,6 +18,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: pulls the ctx.remote merge and the forwarded-event key face
 // (settings/credentials invalidations ride the allowlist) into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import { auxiliaryActions } from './AuxiliaryModels.tsx'
+import { registerPluginModels } from './PluginModels.tsx'
 import { DeepSeekOnboardingDialog } from './DeepSeekOnboardingDialog.tsx'
 import type { DeepSeekOnboardingInjected } from './DeepSeekOnboardingDialog.tsx'
 import { WelcomeNotice } from './WelcomeNotice.tsx'
@@ -105,6 +107,15 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
   // Registration-time text (the sidebar label thunk) and the inject faces share
   // one bound translate; copy freshness rides the locale revision.
   const t: (key: ModelsKey) => string = ctx.locale.bind(NS)
+  ctx.inject(['modelDirectories'], (child) => {
+    const settings = child.configForms.describe()
+    const catalog = child.modelDirectories.catalogState
+    registerPluginModels(child, {
+      ...auxiliaryActions(controller, operations),
+      t, hooks: { settings, catalog },
+      reload: () => controller.reloadAuxiliary(),
+    })
+  })
   const deepSeekOnboardingInjected = (): DeepSeekOnboardingInjected => ({
     track: (name, attributes) => ctx.get('productAnalytics')?.track(name, attributes),
     controller,
@@ -145,6 +156,8 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
         refreshModels()
       }),
       ctx.on('connection/reset', () => { void status.reload() }),
+      ctx.remote.$on('llm/models-updated', refreshModels),
+      ctx.remote.$on('auxiliary-model/changed', refreshModels),
       ctx.on('connection/reset', refreshModels),
       ctx.on('connection/reset', refreshSignIn),
     ]

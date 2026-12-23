@@ -2,9 +2,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-user-approval'
-import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 
@@ -29,8 +30,27 @@ function rejectTarget(): never {
   throw new HarnessError('Use a current local workspace and a path inside it. Retry if the directory changed.', 'CONTEXT_MODE_PROJECT_INVALID')
 }
 
-function containing(workspaces: readonly Workspace[], path: string): Workspace | undefined {
-  let found: Workspace | undefined
+/** 工作区在本功能中的身份：环境的主目录和已登记的会话。 */
+interface Project {
+  readonly id: WorkspaceId
+  readonly path: string
+  readonly sessionIds: readonly SessionId[]
+}
+
+/**
+ * 读取当前登记的工作区，目录取环境的主目录。
+ * @param ctx 当前插件上下文。
+ * @returns 按登记顺序排列的工作区；没有登记服务时为空。
+ */
+export function projectsOf(ctx: Context): readonly Project[] {
+  const registry = ctx.get('workspaceRegistry')
+  return registry?.list().map(({ id, sessionIds, defaultEnvironmentId }) => ({
+    id, sessionIds, path: registry.environments.mainDirectory(defaultEnvironmentId),
+  })) ?? []
+}
+
+function containing(workspaces: readonly Project[], path: string): Project | undefined {
+  let found: Project | undefined
   for (const item of workspaces) {
     if (inside(item.path, path) && (!found || item.path.length > found.path.length)) found = item
   }
@@ -41,7 +61,7 @@ async function locate(ctx: Context, agent: Agent, name: string, input: Record<st
   const { session } = agent
   if (ctx.workingDirectory.host(session)) rejectTarget()
   const cwd = ctx.workingDirectory.get(session)
-  const workspaces = ctx.get('workspaceRegistry')?.list() ?? []
+  const workspaces = projectsOf(ctx)
   const source = workspaces.find(workspace => workspace.sessionIds.includes(session.id))
   const home = source?.path ?? await realpath(session.header.cwd ?? cwd)
   const requested = input.workspace
@@ -105,7 +125,7 @@ export async function projectAccess(
     }
   }
   const { root, directory, file } = before
-  const excludedRoots = (ctx.get('workspaceRegistry')?.list() ?? []).map(item => item.path)
+  const excludedRoots = projectsOf(ctx).map(item => item.path)
     .filter(path => path !== root && inside(root, path))
   const store = await realpath(storageDir)
   if (inside(store, root) || (file && inside(store, file))) rejectTarget()

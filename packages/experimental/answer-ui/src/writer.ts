@@ -7,7 +7,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { errorMessage, HarnessError } from '@deepseek-ai/dsh-error'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { parentAgentOptionsForDelegation, type SubagentActivation } from '@deepseek-ai/dsh-subagent'
+import type { SubagentActivation } from '@deepseek-ai/dsh-subagent'
 
 /** What the main model asks for. */
 export interface UiRequest {
@@ -26,9 +26,10 @@ function fencedProgram(reply: string): string {
 
 /** Choose the user's default subagent model, or the parent's, with the configured effort or the least that the model offers. */
 async function writerModel(ctx: Context, parent: Agent, effort: string | undefined, signal: AbortSignal): Promise<AgentOptions> {
-  const { provider, model } = ctx.get('subagentModelSelection')?.defaultRoute() ?? parentAgentOptionsForDelegation(parent)
+  const route = ctx.get('subagentModelSelection')?.defaultRoute() ?? parent.model.current()
   /* v8 ignore next -- an Agent that calls a tool has a model */
-  if (provider === undefined || model === undefined) return {}
+  if (route === undefined) return {}
+  const { provider, model } = route
   if (effort !== undefined) return { provider, model, reasoningEffort: brandString<ReasoningEffortId>(effort) }
   const { reasoning } = await ctx.llm.resolveModelInfo(provider, model, signal)
   return { provider, model, reasoningEffort: reasoning?.efforts[0]?.id }

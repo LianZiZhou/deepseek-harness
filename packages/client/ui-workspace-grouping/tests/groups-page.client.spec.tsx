@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { WorkspaceId, WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { EnvironmentId, WorkspaceId, WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceGroupRecord } from '../src/types.ts'
 import type { GroupingState } from '../src/client/model.ts'
@@ -19,7 +19,7 @@ afterEach(cleanup)
 const t = makeTranslate(zh) as GroupsPageProps['t']
 const sid = (id: string) => id as SessionId
 const workspace = (id: string): WorkspaceView => ({
-  workspaceId: id as WorkspaceId, path: `/repo/${id}`, title: id, sessionIds: [],
+  workspaceId: id as WorkspaceId, defaultEnvironmentId: `env-${id}` as EnvironmentId, path: `/repo/${id}`, title: id, sessionIds: [],
   createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
 })
 const workspaces: WorkspaceSnapshot = {

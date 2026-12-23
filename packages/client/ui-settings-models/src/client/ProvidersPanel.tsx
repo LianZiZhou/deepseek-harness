@@ -4,12 +4,13 @@
  * @see [Adding and deleting providers](../../README.md#adding-and-deleting-providers)
  */
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button, IconChevronLeftOutlineRegular, Modal, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { GlobalStandardProps, InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { AuxiliaryModels, auxiliaryActions } from './AuxiliaryModels.tsx'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
 import type { CustomProviderDraft } from './CustomProviderCard.tsx'
 import { DeleteProviderDialog } from './DeleteProviderDialog.tsx'
@@ -162,6 +163,10 @@ export function ProvidersPanel(props: ProvidersPanelProps): ReactNode {
   }, [openView])
 
   const piAi = state.namespaces.get(PI_AI_ADAPTER_NS)
+  const auxiliary = useMemo(() => ({
+    ...auxiliaryActions(controller, operations),
+    reload: () => controller.reloadAuxiliary(),
+  }), [controller, operations])
   const protocols = protocolChoices(piAi, PI_AI_PROFILE_PATH, schema)
   const body = (): ReactNode => {
     // The list also stands in for a page whose provider is gone, such as one deleted in another window.
@@ -259,7 +264,14 @@ export function ProvidersPanel(props: ProvidersPanelProps): ReactNode {
         signIn={signIn}
         t={t}
         writable={writable}
-        footer={renderSlot('settings.models.footer', {})}
+        footer={(
+          <>
+            {state.auxiliary === undefined
+              ? null
+              : <AuxiliaryModels {...auxiliary} data={state.auxiliary} readOnly={!writable} loading={state.status !== 'ready'} t={t} />}
+            {renderSlot('settings.models.footer', {})}
+          </>
+        )}
         onOpen={openProvider}
         onAdd={openAdd}
       />

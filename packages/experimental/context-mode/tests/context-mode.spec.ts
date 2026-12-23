@@ -25,6 +25,14 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
 
+/** A registry double whose Workspaces each use an environment with one directory. */
+function registryOf(list: () => readonly { readonly id: string; readonly path: string }[]) {
+  return {
+    list: () => list().map(item => ({ ...item, defaultEnvironmentId: item.path })),
+    environments: { mainDirectory: (path: string) => path },
+  }
+}
+
 async function tempDir(prefix: string, git = false): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), prefix))
   dirs.push(dir)
@@ -172,7 +180,7 @@ describe('context-mode', () => {
     const first = { id: 'first', path: a, sessionIds: [source.session.id] }
     const second = { id: 'second', path: b, sessionIds: [target.session.id] }
     const workspaces = [first, second]
-    ctx.provide('workspaceRegistry', { list: () => workspaces })
+    ctx.provide('workspaceRegistry', registryOf(() => workspaces))
     const query = { queries: ['apricotprojecttoken'] }
     await call(target, 'ctx_index', { content: 'apricotprojecttoken in project B', source: 'example' })
     expect(text(await call(source, 'ctx_search', query))).not.toContain('in project B')
@@ -192,7 +200,7 @@ describe('context-mode', () => {
     const source = await agent('cm-origin', a)
     const first = { kind: 'workspace', id: 'first', path: a, sessionIds: [source.session.id] }
     const second = { kind: 'workspace', id: 'second', path: b, sessionIds: [] }
-    ctx.provide('workspaceRegistry', { list: () => [first, second] })
+    ctx.provide('workspaceRegistry', registryOf(() => [first, second]))
     await writeFile(join(b, 'data.md'), 'plumprojecttoken in another file')
     await symlink(join(b, 'data.md'), join(a, 'link.md'))
     const args = { path: 'link.md' }
@@ -213,7 +221,7 @@ describe('context-mode', () => {
     const b = await realpath(await tempDir('dsh-cm-destination-', true))
     const source = await agent('cm-source', a)
     const workspaces = [{ id: 'destination', path: b, sessionIds: [] }]
-    ctx.provide('workspaceRegistry', { list: () => workspaces })
+    ctx.provide('workspaceRegistry', registryOf(() => workspaces))
     ctx.provide('approval', { request: async () => { workspaces.length = 0; return 'allowed-once' } })
     expect((await call(source, 'ctx_index', { workspace: 'destination', content: 'not delivered' })).isError).toBe(true)
     expect(workspaces).toHaveLength(0)
@@ -257,7 +265,7 @@ describe('context-mode', () => {
     const source = await agent('cm-query', a)
     const first = { id: 'initial', path: a, sessionIds: [source.session.id] }
     const second = { id: 'selected', path: b, sessionIds: [] }
-    ctx.provide('workspaceRegistry', { list: () => [first, second] })
+    ctx.provide('workspaceRegistry', registryOf(() => [first, second]))
     const grant = vi.fn(async () => 'allowed-once')
     ctx.provide('approval', { request: grant })
     await writeFile(join(b, 'input'), LOG)
@@ -289,7 +297,7 @@ describe('context-mode', () => {
     await writeFile(join(root, 'name'), 'root project')
     await writeFile(join(sub, 'name'), 'active subdirectory')
     const source = await agent('cm-child', sub)
-    ctx.provide('workspaceRegistry', { list: () => [{ id: 'root', path: root, sessionIds: [source.session.id] }] })
+    ctx.provide('workspaceRegistry', registryOf(() => [{ id: 'root', path: root, sessionIds: [source.session.id] }]))
     const result = await call(source, 'ctx_execute', { language: 'shell', code: 'cat name' })
     expect(text(result)).toContain('active subdirectory')
     expect(text(result)).not.toContain('root project')

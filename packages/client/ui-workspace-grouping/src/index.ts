@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-tool-session-control/types'
 import type {
-  Workspace, WorkspaceGroupId, WorkspaceGroupMembership, WorkspaceGroups, WorkspaceGroupWorkspace, WorkspaceId,
+  WorkspaceGroupId, WorkspaceGroupMembership, WorkspaceGroups, WorkspaceGroupWorkspace, WorkspaceId,
 } from '@deepseek-ai/dsh-workspace'
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -42,9 +42,9 @@ export const Config = z.object({
 type Source = { kind: 'workspace'; id: WorkspaceId } | { kind: 'session'; id: SessionId }
 
 /** 目录消失或被符号链接重定向时，原工作区不能代表新的目标。 */
-async function available(workspace: Workspace): Promise<boolean> {
+async function available(path: string): Promise<boolean> {
   try {
-    return await realpath(workspace.path) === workspace.path && (await stat(workspace.path)).isDirectory()
+    return await realpath(path) === path && (await stat(path)).isDirectory()
   } catch (error) {
     if (error instanceof Error && 'code' in error) return false
     throw error
@@ -79,16 +79,20 @@ async function membership(
   const registry = ctx.workspaceRegistry
   const checked = await Promise.all(group.workspaceIds.map(async (id) => {
     const workspace = registry.get(brandString<WorkspaceId>(id))
-    if (workspace !== undefined && await available(workspace)) return workspace
-    return undefined
+    if (workspace === undefined) return undefined
+    const path = registry.environments.mainDirectory(workspace.defaultEnvironmentId)
+    return await available(path) ? { workspace, path } : undefined
   }))
   // 目录检查期间可能已停用插件、移组、归档或更换来源工作区。
   const latest = select(ctx, config, caller, collaborationOnly)
   if (latest?.records !== selection.records || latest.source.kind !== source.kind || latest.source.id !== source.id) return undefined
   const workspaces: WorkspaceGroupWorkspace[] = []
-  for (const workspace of checked) {
-    if (workspace !== undefined && registry.get(workspace.id) === workspace) {
-      workspaces.push({ kind: 'workspace', id: workspace.id, title: workspace.title, path: workspace.path })
+  for (const entry of checked) {
+    if (entry === undefined) continue
+    const { workspace, path } = entry
+    // 主目录在检查期间可能已被换掉。
+    if (registry.get(workspace.id) === workspace && registry.environments.mainDirectory(workspace.defaultEnvironmentId) === path) {
+      workspaces.push({ kind: 'workspace', id: workspace.id, title: workspace.title, path })
     }
   }
   const member = source.kind === 'workspace' ? workspaces.find(workspace => workspace.id === source.id) : source
