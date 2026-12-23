@@ -261,6 +261,8 @@ export class LocalPtySession implements TerminalBackendSession {
   private promptSeen = false
   private promptTextSeen = false
   private promptTail = ''
+  /** `emulatorWrites` at the latest poll that saw a wait on stdin; undefined when it saw none. */
+  private stdinWaitAfter: Promise<void> | undefined
   private shellPgid: number | undefined
   private initializing = false
   private lastOutputAt = Date.now()
@@ -429,6 +431,7 @@ export class LocalPtySession implements TerminalBackendSession {
     this.promptSeen = false
     this.promptTextSeen = false
     this.promptTail = ''
+    this.stdinWaitAfter = undefined
   }
 
   read(request: TerminalReadRequest): TerminalReadResult {
@@ -580,7 +583,11 @@ export class LocalPtySession implements TerminalBackendSession {
       const startupHasOutput = !this.initializing || !this.scrollback.isEmpty
       const acceptsStdinWait = startupHasOutput && foreground !== undefined
         && operation.acceptsStdinWait(foreground.processGroupId, foreground.inputWaiting)
-      if (elapsed >= this.config.exactProbeAfterMs && acceptsStdinWait) {
+      // A program that queries the terminal, such as for its cursor position, waits on stdin before the
+      // query arrives here. Only a wait that outlasts one poll without output or a reply is a wait for input.
+      const quietWait = acceptsStdinWait && this.stdinWaitAfter === this.emulatorWrites
+      this.stdinWaitAfter = acceptsStdinWait ? this.emulatorWrites : undefined
+      if (elapsed >= this.config.exactProbeAfterMs && quietWait) {
         this.settleActive('stdin_read')
         return
       }
