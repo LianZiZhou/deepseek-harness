@@ -8,6 +8,8 @@ concurrency:
 env:
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
   DSH_TYPESCRIPT_COMPILER: typescript7
+  # Two type checks beside a bundle run out of the runner's memory.
+  DSH_GATE_CONCURRENCY: '2'
 jobs:
   package:
     if: github.event_name == 'pull_request'
