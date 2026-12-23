@@ -315,6 +315,9 @@ title = "Summary model, prompt and compact-at sizes from Settings, with live com
 paths = [
   "packages/client/ui-compaction/**",
   "packages/compaction/**",
+  "docs/persistence-changes/2026-12-23-compaction-summary-preferences*",
+  "docs/subsystems/commands*",
+  "snapshots/{acp,sdk,session}/*compact*/**",
 ]
 
 [[topic]]
@@ -436,7 +439,7 @@ paths = [
 [[topic]]
 id = "windows-shell-parity"
 title = "Windows PowerShell commands that move to the background like macOS and Linux"
-paths = ["packages/shell/tool-pwsh/**"]
+paths = ["packages/shell/tool-pwsh/**", "packages/terminal/terminal-bash/{src,tests}/session*"]
 
 # --- Shared wiring: registration points several topics touch. Kept last and small. ---
 
@@ -452,7 +455,7 @@ paths = [
   "packages/bundle/**",
   "packages/api/remotes/**",
   "packages/client/tsdown.client.ts",
-  "packages/client/README*",
+  "packages/{client,context,interaction,jobs}/README*",
   "packages/boot/**",
   "packages/ssh/**",
   "packages/experimental/{liveshare,timeline}/**",
