@@ -1,21 +1,21 @@
 /**
  * Choose the unit test files that a change can reach, and split them into shards by recorded time.
  *
- * Usage: `bun plan.ts <bun|node> <shard>/<shards> <output> [base]`. It writes the shard's files to
- * `output`, one per line, and adds `count=<n>` to `$GITHUB_OUTPUT`. Without `base`, every test file is
- * planned. All shards of one run compute the same plan, so no job waits for another one.
+ * Usage: `bun plan.ts <bun|node> <shard>/<shards> <output> <base>`, or `full` in place of the runtime to
+ * plan every test file. It writes the shard's files to `output`, one per line, and adds `count=<n>` to
+ * `$GITHUB_OUTPUT`. All shards of one run compute the same plan, so no job waits for another one.
  */
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { sourcePaths, type Paths } from './source-paths.ts'
 
-/** Runtime that executes one test file. */
-export type Lane = 'bun' | 'node'
+/** Runtime of the selected files, or the full regression on Node. */
+export type Lane = 'bun' | 'node' | 'full'
 
 /** Contents of `times.json`, written by `record.ts`. */
 export interface Times {
-  /** Test files that depend on Node behavior that Bun does not provide. */
+  /** Test files that depend on Node behavior that Bun does not provide, besides those of `managed`. */
   node: string[]
   /** Seconds one file takes on Bun and on Node. Files under one second on both are left out. */
   seconds: Record<string, [bun: number, node: number]>
@@ -41,6 +41,12 @@ function git(...args: string[]): string {
 const list = (...args: string[]): string[] => git(...args).split('\0').filter(Boolean)
 const read = (file: string): string => readFileSync(resolve(root, file), 'utf8')
 const packageOf = (file: string): string | undefined => /^(?:packages\/[^/]+|vendor\/im|vendor|apps)\/[^/]+(?=\/)/.exec(file)?.[0]
+
+/**
+ * Whether a test file checks how commands are contained through the systemd user manager. Every command
+ * takes several times longer that way, so other files of a pull request run without the manager.
+ */
+export const managed = (file: string): boolean => file.startsWith('packages/subprocess/')
 
 /** @returns every unit test file, as `vitest.config.ts` includes them on Linux. */
 export function testFiles(): string[] {
@@ -191,7 +197,7 @@ export function shard(files: string[], shards: number, seconds: (file: string) =
 }
 
 if (import.meta.main) {
-  const [lane, part, output, base] = Bun.argv.slice(2) as [Lane, string, string, string?]
+  const [lane, part, output, base] = Bun.argv.slice(2) as [Lane, string, string, string]
   const [index, count] = part.split('/').map(Number) as [number, number]
   const times = await Bun.file(resolve(import.meta.dirname, 'times.json')).json() as Times
   const node = new Set(times.node)
@@ -199,10 +205,9 @@ if (import.meta.main) {
     const [bun, node] = times.seconds[file] ?? [0, 0]
     return (lane === 'bun' ? bun || node : node || bun) || UNLISTED_SECONDS
   }
-  // A run without a base is the full regression, which executes every file on Node.
-  const files = base ? (await reachedTests(base)).filter(file => node.has(file) === (lane === 'node')) : testFiles()
+  const files = lane === 'full' ? testFiles() : (await reachedTests(base)).filter(file => (node.has(file) || managed(file)) === (lane === 'node'))
   const mine = shard(files, count, seconds)[index - 1]!
   writeFileSync(output, mine.join('\n'))
-  console.log(`${files.length} test files on ${lane}; shard ${part} runs ${mine.length} of them, about ${Math.round(mine.reduce((sum, file) => sum + seconds(file), 0))} s of test time`)
+  console.log(`${files.length} test files in the ${lane} lane; shard ${part} runs ${mine.length} of them, about ${Math.round(mine.reduce((sum, file) => sum + seconds(file), 0))} s of test time`)
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `count=${mine.length}\n`)
 }

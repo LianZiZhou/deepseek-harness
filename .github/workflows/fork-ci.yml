@@ -74,28 +74,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(github.event_name == 'pull_request' && '["bun 1/6","bun 2/6","bun 3/6","bun 4/6","bun 5/6","bun 6/6","node 1/4","node 2/4","node 3/4","node 4/4"]' || '["node 1/12","node 2/12","node 3/12","node 4/12","node 5/12","node 6/12","node 7/12","node 8/12","node 9/12","node 10/12","node 11/12","node 12/12"]') }}
-    env:
-      LANE: ${{ startsWith(matrix.part, 'bun') && 'bun' || 'node' }}
+        part: ${{ fromJSON(github.event_name == 'pull_request' && '["bun 1/6","bun 2/6","bun 3/6","bun 4/6","bun 5/6","bun 6/6","node 1/4","node 2/4","node 3/4","node 4/4"]' || '["full 1/12","full 2/12","full 3/12","full 4/12","full 5/12","full 6/12","full 7/12","full 8/12","full 9/12","full 10/12","full 11/12","full 12/12"]') }}
     steps:
-      # Many tests create Git repositories and databases, which wait for the disk on every write.
-      - run: sudo mount -t tmpfs -o mode=1777 tmpfs /tmp
+      # Many tests create Git repositories and databases, which wait for the disk on every write. The sandbox
+      # tests need a temporary directory other than /tmp.
+      - run: |
+          sudo mkdir /tests-tmp
+          sudo mount -t tmpfs -o mode=1777 tmpfs /tests-tmp
+          echo "TMPDIR=/tests-tmp" >> "$GITHUB_ENV"
       # A pull request is checked out as its merge commit, whose first parent is the base.
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 2
       - run: npm install --global --no-audit --no-fund bun@1.5.0
       - id: plan
-        run: bun .github/fork-ci/plan.ts ${{ matrix.part }} "$RUNNER_TEMP/tests.txt" ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        run: bun .github/fork-ci/plan.ts ${{ matrix.part }} "$RUNNER_TEMP/tests.txt" HEAD^1
       - if: steps.plan.outputs.count != '0'
         uses: ./.github/fork-ci/setup
         with:
           scripts: 'true'
           sandbox: 'true'
       - if: steps.plan.outputs.count != '0'
+        env:
+          PART: ${{ matrix.part }}
         run: |
           pnpm run build:native-system
-          bun .github/fork-ci/test.ts "$LANE" "$RUNNER_TEMP/tests.txt" "$RUNNER_TEMP/reports"
+          bun .github/fork-ci/test.ts "${PART% *}" "$RUNNER_TEMP/tests.txt" "$RUNNER_TEMP/reports"
       - if: ${{ !cancelled() && steps.plan.outputs.count != '0' }}
         uses: actions/upload-artifact@v7
         with:
