@@ -56,7 +56,7 @@ function hasReason(clause: ts.CatchClause, source: ts.SourceFile): boolean {
     (ts.getLeadingCommentRanges(source.text, position)?.length ?? 0) > 0
     || (ts.getTrailingCommentRanges(source.text, position)?.length ?? 0) > 0
   const visit = (node: ts.Node): boolean => {
-    if (ts.isJSDoc(node)) return true
+    if (ts.isJSDoc(node)) return false
     return ts.isToken(node) ? hasCommentAt(node.pos) : node.getChildren(source).some(visit)
   }
   return visit(clause) || (ts.getTrailingCommentRanges(source.text, clause.end)?.length ?? 0) > 0
