@@ -3,13 +3,14 @@ import { useCallback, useState } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DesktopChannelSource } from './desktop-channel-source.ts'
+import type { DesktopUpdateSource } from './desktop-update-source.ts'
 import css from './CurrentVersionRow.module.css'
 
 const UNLOCK_CLICKS_REQUIRED = 5
 
 /** Channel observation and optional Desktop unlock action injected into CurrentVersionRow. */
 export interface CurrentVersionRowInjected {
-  hooks: { channel: DesktopChannelSource['store'] }
+  hooks: { channel: DesktopChannelSource['store']; desktopUpdate: DesktopUpdateSource['store'] }
   unlock?: () => Promise<void>
 }
 
@@ -21,11 +22,14 @@ export type CurrentVersionRowProps =
 
 /**
  * Render the version embedded by the client build; clicking 5 times in Desktop opens the unlock confirmation.
+ * Desktop already lists the hot and core versions, so there the row stays only while Nightly can still be unlocked.
  * @param props - runtime share, localized copy, and channel observation with optional Desktop unlock controls.
- * @returns the current release label and confirmation modal, or nothing when build metadata is absent.
+ * @returns the current release label and confirmation modal, or nothing when build metadata is absent
+ * or Desktop shows its own version rows.
  */
-export function CurrentVersionRow({ t, useChannel, unlock }: CurrentVersionRowProps) {
+export function CurrentVersionRow({ t, useChannel, useDesktopUpdate, unlock }: CurrentVersionRowProps) {
   const snapshot = useChannel(value => value)
+  const listedByDesktop = useDesktopUpdate(value => value.presentation !== undefined)
   const [clicks, setClicks] = useState(0)
   const [confirming, setConfirming] = useState(false)
   const dismiss = useCallback((): void => { setConfirming(false) }, [])
@@ -38,6 +42,7 @@ export function CurrentVersionRow({ t, useChannel, unlock }: CurrentVersionRowPr
   const version = process.env.DSH_CLIENT_VERSION
   if (version === undefined) return null
   const state = snapshot.state
+  if (listedByDesktop && (unlock === undefined || state?.unlocked !== false)) return null
   const canUnlock = unlock !== undefined
     && state !== undefined
     && !state.unlocked

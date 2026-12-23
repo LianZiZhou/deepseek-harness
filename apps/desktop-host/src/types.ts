@@ -5,7 +5,33 @@
  * other: each validates every message it receives at runtime, so this module only keeps one declaration of a message
  * set. It is not a plugin API: plugins use `ctx.sharedTexture` from `@deepseek-ai/dsh-shared-texture`.
  */
+import type { DesktopUpdateActivity } from '@deepseek-ai/dsh-client-ui-settings-general/types'
 import type { SharedTextureCapabilities } from '@deepseek-ai/dsh-shared-texture'
+
+/**
+ * Update control Main runs against this Host:
+ * - `inspect` only reads the activity;
+ * - `hold` stops root Agents at their next step boundary until `release`, `unlock`, or a lease that each `hold` renews;
+ * - `lock` refuses new API requests, `unlock` admits them again and ends a hold;
+ * - `park` ends the held turns after storing what continues them in a later Host process;
+ * - `resume` continues the parked Sessions, at most once each.
+ */
+export type DesktopUpdateTaskAction = 'inspect' | 'hold' | 'release' | 'lock' | 'unlock' | 'park' | 'resume'
+
+/** Host → Main answer to one update control request, correlated by its positive safe-integer `requestId`. */
+export type DesktopUpdateTaskReply = {
+  type: 'update-tasks'
+  requestId: number
+  /** Activity after the action completed. */
+  activity: DesktopUpdateActivity
+  error?: never
+} | {
+  type: 'update-tasks'
+  requestId: number
+  /** A failed action reports no activity, so it never reads as an idle Host. */
+  activity: null
+  error: string
+}
 
 /** Host control request; Main validates every field before Electron or native work. */
 export type SharedTextureHostRequest =

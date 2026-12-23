@@ -35,7 +35,7 @@ import { en, zh } from '../src/client/locales.ts'
 import { CurrentVersionRow } from '../src/client/CurrentVersionRow.tsx'
 import { DesktopUpdateBadge } from '../src/client/DesktopUpdateIndicator.tsx'
 import { HostReleasePrompt, type HostReleasePromptProps } from '../src/client/HostReleasePrompt.tsx'
-import type { DesktopUpdateView } from '../src/types.ts'
+import type { DesktopUpdateItem, DesktopUpdateView } from '../src/types.ts'
 
 afterEach(() => { cleanup(); vi.unstubAllEnvs() })
 
@@ -58,43 +58,38 @@ const kit = {
 
 describe('Desktop collapsed update badge', () => {
   it('shows update and retry status and yields to connection feedback', () => {
-    let state: DesktopUpdateView = { failed: false, opening: false }
+    const current: DesktopUpdateItem = { current: '1.0.0', phase: 'idle' }
+    let state: DesktopUpdateView = { failed: false }
     let connection: 'connected' | 'connecting' | 'disconnected' = 'connected'
     const props = { ...kit, t,
       useDesktopUpdate: (select => select(state)) as Parameters<typeof DesktopUpdateBadge>[0]['useDesktopUpdate'],
       useConnectionState: (select => select(connection)) as Parameters<typeof DesktopUpdateBadge>[0]['useConnectionState'],
     }
     const view = render(<DesktopUpdateBadge {...props} />)
+    const show = (next: DesktopUpdateView) => { state = next; view.rerender(<DesktopUpdateBadge {...props} />) }
     expect(screen.queryByRole('img')).toBeNull()
-    state = { ...state, presentation: { phase: 'available', version: '1.0.1' } }
-    view.rerender(<DesktopUpdateBadge {...props} />)
+    show({ failed: false, presentation: { core: { ...current, phase: 'available', version: '1.0.1' } } })
     expect(screen.getByRole('img', { name: 'Update' })).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
-    state = { ...state, failed: true }
-    view.rerender(<DesktopUpdateBadge {...props} />)
+    show({ ...state, failed: true, failedAction: 'core' })
     expect(screen.getByRole('img', { name: en['desktop.update.retry'] })).toBeTruthy()
-    state = { failed: true, opening: false }
-    view.rerender(<DesktopUpdateBadge {...props} />)
+    show({ failed: true })
+    // The bridge failure has no detail beyond its label.
+    expect(screen.getByRole('img', { name: en['desktop.update.retry'] }).hasAttribute('aria-description')).toBe(false)
+    show({ failed: false, presentation: { core: { ...current, phase: 'error', failure: 'install' } } })
     expect(screen.getByRole('img', { name: en['desktop.update.retry'] })).toBeTruthy()
-    state = { failed: false, opening: false, presentation: { phase: 'error', failure: 'install' } }
-    view.rerender(<DesktopUpdateBadge {...props} />)
-    expect(screen.getByRole('img', { name: en['desktop.update.retry'] })).toBeTruthy()
-    state = { failed: false, opening: false, presentation: { phase: 'idle', configurationError: 'format' } }
-    view.rerender(<DesktopUpdateBadge {...props} />)
+    show({ failed: false, presentation: { core: current, configurationError: 'format' } })
     expect(screen.getByRole('img', { name: en['desktop.channel.unavailable'] })).toBeTruthy()
-    state = { ...state, presentation: { phase: 'ready', runtime: 'waiting', runtimePolicy: 'automatic' } }
-    view.rerender(<DesktopUpdateBadge {...props} />)
-    expect(screen.getByRole('img', { name: 'Update pending' }).getAttribute('aria-description')).toContain('agent, task, or terminal')
-    state = { ...state, presentation: { phase: 'downloading', runtime: 'downloading', runtimePolicy: 'download' } }
-    view.rerender(<DesktopUpdateBadge {...props} />)
-    expect(screen.queryByRole('img')).toBeNull()
-    state = { ...state, presentation: { phase: 'idle' } }
-    view.rerender(<DesktopUpdateBadge {...props} />)
+    show({ failed: false, presentation: { core: current, runtime: { ...current, phase: 'waiting' } } })
+    expect(screen.getByRole('img', { name: 'Update pending' }).getAttribute('aria-description')).toContain('Waiting for idle')
+    show({ failed: false, presentation: { core: current } })
     expect(screen.queryByRole('img')).toBeNull()
     for (const value of ['connecting', 'disconnected'] as const) {
       connection = value
-      view.rerender(<DesktopUpdateBadge {...props} />)
+      show({ failed: false, presentation: { core: { ...current, phase: 'available', version: '1.0.1' } } })
       expect(screen.queryByRole('img')).toBeNull()
+      show({ failed: false, presentation: { core: current, runtime: { ...current, phase: 'installing' } } })
+      expect(screen.getByRole('img', { name: en['desktop.update.installing'] })).toBeTruthy()
     }
   })
 })
@@ -316,6 +311,10 @@ describe('current version', () => {
   const inactiveUseChannel = bindSnapshotSelector(
     createSnapshotStore<import('../src/client/desktop-channel-source.ts').DesktopChannelSnapshot>({ failed: false }),
   )
+  const webUseDesktopUpdate = bindSnapshotSelector(createSnapshotStore<DesktopUpdateView>({ failed: false }))
+  const desktopUseDesktopUpdate = bindSnapshotSelector(createSnapshotStore<DesktopUpdateView>({
+    failed: false, presentation: { core: { current: '1.2.3-rc.4', phase: 'idle' } },
+  }))
 
   it.each([
     ['Current version: 1.2.3-rc.4', en],
@@ -327,14 +326,14 @@ describe('current version', () => {
       for (const [name, value] of Object.entries(params ?? {})) text = text.replace(`{${name}}`, String(value))
       return text
     }
-    render(<CurrentVersionRow {...kit} t={translate} useChannel={inactiveUseChannel} />)
+    render(<CurrentVersionRow {...kit} t={translate} useChannel={inactiveUseChannel} useDesktopUpdate={webUseDesktopUpdate} />)
     expect(screen.getByText(expected)).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
   })
 
   it('omits the row when a partial build has no version metadata', () => {
     vi.stubEnv('DSH_CLIENT_VERSION', undefined)
-    const view = render(<CurrentVersionRow {...kit} t={t} useChannel={inactiveUseChannel} />)
+    const view = render(<CurrentVersionRow {...kit} t={t} useChannel={inactiveUseChannel} useDesktopUpdate={webUseDesktopUpdate} />)
     expect(view.container.textContent).toBe('')
   })
 
@@ -354,7 +353,7 @@ describe('current version', () => {
     render(
       <>
         <DesktopChannelRow {...kit} t={t} useChannel={useChannel} select={vi.fn(async () => {})} />
-        <CurrentVersionRow {...kit} t={t} useChannel={useChannel} unlock={unlock} />
+        <CurrentVersionRow {...kit} t={t} useChannel={useChannel} useDesktopUpdate={desktopUseDesktopUpdate} unlock={unlock} />
       </>,
     )
     expect(screen.getByRole('group', { name: 'Update channel' })).toBeDefined()
@@ -376,9 +375,18 @@ describe('current version', () => {
     await waitFor(() => { expect(unlock).toHaveBeenCalledOnce() })
     expect(screen.queryByRole('dialog', { name: en['desktop.channel.unlock.title'] })).toBeNull()
     expect(screen.getByRole('button', { name: 'Update channel' }).textContent).toBe('Nightly')
+    // Once Nightly is unlocked, Desktop shows the version only in its own update rows.
+    expect(screen.queryByText(en['general.currentVersion'])).toBeNull()
+  })
 
-    for (let i = 0; i < 5; i++) fireEvent.click(versionRow)
-    expect(screen.queryByRole('dialog', { name: en['desktop.channel.unlock.title'] })).toBeNull()
+  it('leaves the version to the Desktop update rows when there is nothing to unlock', () => {
+    vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3-rc.4')
+    const view = render(<CurrentVersionRow {...kit} t={t} useChannel={inactiveUseChannel} useDesktopUpdate={desktopUseDesktopUpdate} />)
+    expect(view.container.textContent).toBe('')
+    // The channel state has not arrived yet, so the row does not appear and then disappear.
+    view.rerender(<CurrentVersionRow {...kit} t={t} useChannel={inactiveUseChannel} useDesktopUpdate={desktopUseDesktopUpdate}
+      unlock={async () => {}} />)
+    expect(view.container.textContent).toBe('')
   })
 })
 

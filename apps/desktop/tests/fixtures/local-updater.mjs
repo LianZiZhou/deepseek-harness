@@ -10,8 +10,9 @@ import { app, BrowserWindow, protocol, shell, clipboard } from 'electron'
 import { fileURLToPath } from 'node:url'
 import updaterModule from 'electron-updater'
 import { DesktopUpdateCoordinator } from '../../lib/types/update-coordinator.js'
-import { presentDesktopUpdate } from '../../lib/types/update-presentation.js'
+import { presentDesktopUpdates } from '../../lib/types/update-presentation.js'
 import { desktopUpdateWarning, resolveDesktopLocale } from '../../lib/types/locale.js'
+import { coreUpdates } from './core-updates.mjs'
 import { createUpdateServer } from './update-server.mjs'
 import { DesktopMandatoryUpdatePolicy, resolveDesktopPolicyConfig } from '../../lib/types/mandatory-update-policy.js'
 import { DesktopMandatoryUpdateWindow } from '../../lib/types/mandatory-update-window.js'
@@ -32,6 +33,7 @@ let screenshot = { captured: false, reason: 'not attempted' }
 let dialogScreenshots = []
 const { NsisUpdater } = updaterModule
 const messages = resolveDesktopLocale('zh-CN').messages
+const present = state => presentDesktopUpdates({ core: { current: '1.0.0', state } }).core
 
 async function main() {
   await app.whenReady()
@@ -60,8 +62,8 @@ async function main() {
     const states = []
     let restart = async () => true
     updater.quitAndInstall = (...args) => { installations.push(args) }
-    const coordinator = new DesktopUpdateCoordinator(state => { states.push(state); return state },
-      () => restart(), updater, () => true, () => '1.0.0')
+    const coordinator = coreUpdates(new DesktopUpdateCoordinator(state => { states.push(state) },
+      () => restart(), updater, () => true, () => '1.0.0'))
     const result = { updater, coordinator, installations, states, directory, restart: handler => { restart = handler } }
     fixtures.push(result)
     return result
@@ -148,7 +150,7 @@ async function main() {
       f.restart(async () => true)
       assert.equal((await f.coordinator.install(available.version)).phase, 'installing')
       assert.deepEqual(f.installations, [[true, true]])
-      presentations.push(...f.states.map(state => ({ phase: state.phase, ...presentDesktopUpdate(state) })))
+      presentations.push(...f.states.map(state => present(state)))
     })
     for (const mode of ['download-404', 'corrupt', 'disconnect', 'download-stall']) {
       await scenario(`${mode}-explicit-retry`, async () => {
@@ -160,7 +162,7 @@ async function main() {
         if (mode === 'corrupt') assert.match(failure.message, /checksum mismatch/i)
         if (mode === 'download-stall') assert.match(failure.message, /timed out/)
         assert.equal(f.updater.installerPath, null)
-        const presentation = presentDesktopUpdate(failure)
+        const presentation = present(failure)
         assert.equal(presentation.phase, 'error')
         assert.equal(presentation.failure, 'download')
         assert.equal(f.installations.length, 0)
@@ -208,7 +210,7 @@ async function main() {
       assert.equal(fs.createWriteStream, original)
       const cache = await readdir(join(f.directory, 'cache'), { recursive: true })
       assert.ok(!cache.some(file => file.endsWith('.exe') || file.endsWith('update-info.json')), 'Partial bytes must not remain installable')
-      const presentation = presentDesktopUpdate(f.coordinator.state)
+      const presentation = present(f.coordinator.state)
       assert.equal(presentation.phase, 'error')
       assert.equal(presentation.failure, 'download')
       assert.equal((await f.coordinator.download(available.version)).phase, 'ready')

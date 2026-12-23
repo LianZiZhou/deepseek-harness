@@ -20,6 +20,8 @@ import { closeTopModal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 // Type-only: pulls ctx.locale into this program.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+// Type-only: declares the 'conversation.composer.dock' slot.
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
@@ -35,7 +37,10 @@ import type { DesktopUpdateBridge } from '../types.ts'
 import { DesktopChannelSource, type DesktopChannelSnapshot } from './desktop-channel-source.ts'
 import { DesktopChannelRow, DesktopChannelToast } from './DesktopChannelRow.tsx'
 import { DesktopUpdateSource } from './desktop-update-source.ts'
-import { DesktopRuntimeRows, type DesktopRuntimeRowsInjected } from './DesktopRuntimeRows.tsx'
+import { registerRestartCommand } from './restart-command.ts'
+import { UpdateHint, type UpdateHintInjected } from './UpdateHint.tsx'
+import { ComposerHintRow, CoreUpdateRow, HotUpdateRow, type DesktopUpdateRowsInjected } from './DesktopUpdateRows.tsx'
+import { IdleConditionRow } from './IdleConditionRow.tsx'
 import { CloseLabel, HeaderContent, TriggerContent } from './chrome.tsx'
 import { GeneralSection, type GeneralSectionInjected } from './GeneralSection.tsx'
 import { SettingsSectionView } from './SettingsSectionView.tsx'
@@ -108,7 +113,7 @@ export function apply(ctx: ClientContext): void {
     inject: (): CurrentVersionRowInjected => {
       const desktopChannel = channel
       return {
-        hooks: { channel: desktopChannel?.store ?? inactiveChannel },
+        hooks: { channel: desktopChannel?.store ?? inactiveChannel, desktopUpdate: desktopUpdate.store },
         ...(desktopChannel === undefined ? {} : { unlock: () => desktopChannel.unlockNightly() }),
       }
     },
@@ -119,15 +124,25 @@ export function apply(ctx: ClientContext): void {
   const updates = carrier?.protocolVersion === 1 ? carrier.updates : undefined
   const desktopUpdate = new DesktopUpdateSource(updates)
   ctx.effect(() => () => { desktopUpdate.dispose() }, 'ui-settings-general: desktop update carrier')
-  if (updates?.setRuntimePolicy !== undefined) {
+  if (updates !== undefined) {
+    const updateRowsInjected = (): DesktopUpdateRowsInjected => ({
+      hooks: { desktopUpdate: desktopUpdate.store },
+      checkUpdates: (kind) => { desktopUpdate.check(kind) },
+      openUpdate: (kind) => { desktopUpdate.open(kind) },
+      setUpdatePreferences: (patch) => { desktopUpdate.setPreferences(patch) },
+    })
     ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register({
-      name: 'settings.general.group.updates.item', id: 'desktop-runtime', order: 99, locale: NS,
-      inject: (): DesktopRuntimeRowsInjected => ({
-        hooks: { desktopUpdate: desktopUpdate.store },
-        setRuntimePolicy: (policy) => { desktopUpdate.setRuntimePolicy(policy) },
-        openDesktopUpdate: () => { desktopUpdate.open() },
-      }),
-    }, DesktopRuntimeRows))
+      name: 'settings.general.group.updates.item', id: 'desktop-hot-update', order: 90, locale: NS, inject: updateRowsInjected,
+    }, HotUpdateRow))
+    ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register({
+      name: 'settings.general.group.updates.item', id: 'desktop-core-update', order: 91, locale: NS, inject: updateRowsInjected,
+    }, CoreUpdateRow))
+    ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register({
+      name: 'settings.general.group.updates.item', id: 'desktop-idle-condition', order: 92, locale: NS, inject: updateRowsInjected,
+    }, IdleConditionRow))
+    ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register({
+      name: 'settings.general.group.updates.item', id: 'desktop-composer-hint', order: 93, locale: NS, inject: updateRowsInjected,
+    }, ComposerHintRow))
   }
   const channelBridge = updates?.channels
   if (channelBridge !== undefined) {
@@ -141,7 +156,7 @@ export function apply(ctx: ClientContext): void {
     ctx.slots.inject('shell.overlay', () => ctx.slots.register({
       name: 'shell.overlay', id: 'desktop-channel-toast', locale: NS,
       inject: () => ({ hooks: { channel: desktopChannel.store },
-        dismiss: (sequence: number) => { desktopChannel.dismissNotice(sequence) }, openConfiguration: () => { desktopUpdate.open() } }),
+        dismiss: (sequence: number) => { desktopChannel.dismissNotice(sequence) }, openConfiguration: () => { desktopUpdate.open('core') } }),
     }, DesktopChannelToast))
   }
 
@@ -154,6 +169,15 @@ export function apply(ctx: ClientContext): void {
   // seat, and the nav label is a thunk the owner resolves per render — no
   // locale/change re-registration wiring.
   const t = ctx.locale.bind(NS)
+  if (updates !== undefined) {
+    const restart = () => { desktopUpdate.restart() }
+    registerRestartCommand(ctx, t, restart)
+    // After the activity (0) and usage (1) readings of ui-chat; the context meter follows the slot.
+    ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+      name: 'conversation.composer.dock', id: 'desktop-update', order: 2, locale: NS,
+      inject: (): UpdateHintInjected => ({ hooks: { desktopUpdate: desktopUpdate.store }, restart }),
+    }, UpdateHint))
+  }
   ctx.slots.inject('settings.general.group', () => ctx.slots.register({
     name: 'settings.general.group', id: 'general', order: 10,
     label: () => t('general.group.general'),
@@ -206,7 +230,7 @@ export function apply(ctx: ClientContext): void {
   let onboardingVersion = -1
   let onboardingSteps: readonly SettingsOnboardingStep[] = []
   const shellInjected = (): SettingsRootInjected => ({
-    openDesktopUpdate: () => { desktopUpdate.open() },
+    openDesktopUpdate: (kind) => { desktopUpdate.open(kind) },
     reconnect: () => { connection.reconnect() },
     hooks: {
       shortcuts: ctx.shortcuts.catalog,

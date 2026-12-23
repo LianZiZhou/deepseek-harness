@@ -25,7 +25,7 @@ function fixture(jitter = 0, random = () => 0.5) {
   })
   const updater = Object.assign(events, { checkForUpdates, downloadUpdate, quitAndInstall: vi.fn() }) as unknown as AppUpdater
   const states: DesktopUpdateState[] = []
-  const coordinator = new DesktopUpdateCoordinator((state) => { states.push(state); return state }, async () => true,
+  const coordinator = new DesktopUpdateCoordinator((state) => { states.push(state) }, async () => true,
     updater, () => true, () => '1.0.0')
   const schedule = new DesktopUpdateSchedule(coordinator, { intervalMs: 10_000, maxBackoffMs: 40_000, jitter }, random)
   cleanup.push(() => { schedule.dispose(); coordinator.dispose() })
@@ -87,7 +87,7 @@ describe('ordinary update polling', () => {
       pending.reject(new Error('offline'))
       await Promise.all([automatic, manual])
     }
-    expect(f.states).toEqual([expect.objectContaining({ phase: 'error', failedOperation: 'check' })])
+    expect(f.states).toEqual([{ phase: 'checking' }, expect.objectContaining({ phase: 'error', failedOperation: 'check' })])
     await vi.advanceTimersByTimeAsync(19_999)
     expect(f.checkForUpdates).toHaveBeenCalledOnce()
     await vi.advanceTimersByTimeAsync(1)
@@ -114,12 +114,12 @@ describe('ordinary update polling', () => {
     await f.schedule.check()
     await vi.advanceTimersByTimeAsync(10_000)
     expect(f.downloadUpdate).not.toHaveBeenCalled()
-    await f.coordinator.download('1.1.0-nightly.1')
+    await f.coordinator.download('core', '1.1.0-nightly.1')
     await vi.advanceTimersByTimeAsync(50_000)
     await f.schedule.check(true)
     expect(f.checkForUpdates).toHaveBeenCalledTimes(2)
     expect(f.downloadUpdate).toHaveBeenCalledOnce()
-    expect(f.coordinator.state).toEqual({ phase: 'ready', version: '1.1.0-nightly.1' })
+    expect(f.coordinator.state('core')).toEqual({ phase: 'ready', version: '1.1.0-nightly.1' })
   })
 
   it('retains a failed download for user retry without automatic transfers', async () => {
@@ -127,11 +127,11 @@ describe('ordinary update polling', () => {
     f.checkForUpdates.mockResolvedValue({ isUpdateAvailable: true, updateInfo: { version: '1.1.0-nightly.1' } })
     await f.schedule.check()
     f.downloadUpdate.mockRejectedValue(new Error('disk full'))
-    await f.coordinator.download('1.1.0-nightly.1')
+    await f.coordinator.download('core', '1.1.0-nightly.1')
     await vi.advanceTimersByTimeAsync(50_000)
     expect(f.checkForUpdates).toHaveBeenCalledOnce()
     expect(f.downloadUpdate).toHaveBeenCalledOnce()
-    expect(f.coordinator.state).toMatchObject({ phase: 'error', failedOperation: 'download' })
+    expect(f.coordinator.state('core')).toMatchObject({ phase: 'error', failedOperation: 'download' })
   })
 
   it('clears its timer and does not rearm after a pending check settles during disposal', async () => {
@@ -152,7 +152,7 @@ describe('ordinary update polling', () => {
       await checking
     }
     expect(vi.getTimerCount()).toBe(0)
-    expect(f.states).toEqual([{ phase: 'idle' }])
+    expect(f.states).toEqual([{ phase: 'idle' }, { phase: 'checking' }])
     await vi.advanceTimersByTimeAsync(100_000)
     expect(f.checkForUpdates).toHaveBeenCalledTimes(2)
   })

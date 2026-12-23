@@ -1,7 +1,9 @@
-/** 桌面更新通道与运行时更新策略独立读取，共用设置文件和保存失败处理。 */
+/** 桌面更新通道与更新偏好独立读取，共用设置文件和保存失败处理。 */
 import { appendFileSync } from 'node:fs'
-import type { DesktopRuntimePolicy } from './ipc.ts'
-import { DESKTOP_SETTINGS_VERSION, DesktopSettingsFile, DesktopSettingsFileError, type DesktopUpdatePreferences } from './settings-file.ts'
+import type { DesktopUpdatePreferences } from './ipc.ts'
+import {
+  DESKTOP_SETTINGS_VERSION, DesktopSettingsFile, DesktopSettingsFileError, type DesktopSettingsField, type DesktopStoredUpdates,
+} from './settings-file.ts'
 import type { DesktopUpdateChannel } from './update-channel.ts'
 
 /** Config generation reported on feed metadata requests; 0 denotes missing, unmigrated, or suspended settings. */
@@ -16,6 +18,24 @@ export type DesktopUpdateSettingsResult =
     configVersion: DesktopUpdateConfigVersion
   }
   | { kind: 'error'; error: DesktopSettingsFileError }
+
+/** 设置文件未指定时使用的更新偏好。 */
+export const DEFAULT_DESKTOP_UPDATE_PREFERENCES: DesktopUpdatePreferences = {
+  runtimePolicy: 'automatic',
+  corePolicy: 'manual',
+  idle: 'quiet',
+  awayMinutes: 10,
+  nightStartHour: 2,
+  nightEndHour: 6,
+  composerHint: true,
+}
+
+/** 当前生效的更新偏好，以及让自动更新暂停的文件问题。 */
+export interface DesktopUpdatePreferencesResult {
+  /** 策略无效时该类更新改为手动；空闲条件无效或文件无法读取时两类更新都改为手动。 */
+  readonly preferences: DesktopUpdatePreferences
+  readonly problems: readonly DesktopSettingsFileError[]
+}
 
 /** No file watching; loading and explicit UI saves share shell storage and validation. */
 export class DesktopUpdateSettings {
@@ -37,23 +57,40 @@ export class DesktopUpdateSettings {
   }
 
   /**
-   * @returns 文件或策略字段缺失时返回 automatic；读取失败或策略无效时拒绝，调用方须暂停自动更新。
+   * 读取更新偏好；缺失的字段使用默认值，无效的字段不会按默认值自动更新。
+   * @returns 生效的偏好和需要记录的问题。
    */
-  async loadRuntimePolicy(): Promise<DesktopRuntimePolicy> {
+  async loadPreferences(): Promise<DesktopUpdatePreferencesResult> {
+    const defaults = DEFAULT_DESKTOP_UPDATE_PREFERENCES
     const result = await this.file.read()
-    if (result.kind === 'error') throw result.error
-    if (result.kind === 'missing' || result.fields.runtimePolicy.kind === 'absent') return 'automatic'
-    const policy = result.fields.runtimePolicy
-    if (policy.kind === 'invalid') throw policy.error
-    return policy.value
+    if (result.kind === 'missing') return { preferences: defaults, problems: [] }
+    if (result.kind === 'error') {
+      return { preferences: { ...defaults, runtimePolicy: 'manual', corePolicy: 'manual' }, problems: [result.error] }
+    }
+    const { runtimePolicy, corePolicy, idle, awayMinutes, nightStartHour, nightEndHour, composerHint } = result.fields
+    const conditionInvalid = [idle, awayMinutes, nightStartHour, nightEndHour].some(field => field.kind === 'invalid')
+    return {
+      preferences: {
+        runtimePolicy: conditionInvalid ? 'manual' : resolveField(runtimePolicy, defaults.runtimePolicy, 'manual'),
+        corePolicy: conditionInvalid ? 'manual' : resolveField(corePolicy, defaults.corePolicy, 'manual'),
+        idle: resolveField(idle, defaults.idle),
+        awayMinutes: resolveField(awayMinutes, defaults.awayMinutes),
+        nightStartHour: resolveField(nightStartHour, defaults.nightStartHour),
+        nightEndHour: resolveField(nightEndHour, defaults.nightEndHour),
+        composerHint: resolveField(composerHint, defaults.composerHint),
+      },
+      problems: [runtimePolicy, corePolicy, idle, awayMinutes, nightStartHour, nightEndHour, composerHint]
+        .flatMap(field => field.kind === 'invalid' ? [field.error] : []),
+    }
   }
 
   /**
-   * @param policy - 已验证的运行时更新策略，可覆盖损坏的策略字段。
-   * @returns 确认写入后完成；文件损坏或无法确认写入时拒绝。
+   * @param preferences - 已验证的修改，可覆盖损坏的同名字段；其他字段保持不变。
+   * @returns 确认写入后从文件读取的生效偏好；文件损坏或无法确认写入时拒绝。
    */
-  async saveRuntimePolicy(policy: DesktopRuntimePolicy): Promise<void> {
-    await this.saveUpdates({ runtimePolicy: policy })
+  async savePreferences(preferences: Partial<DesktopUpdatePreferences>): Promise<DesktopUpdatePreferencesResult> {
+    await this.saveUpdates(preferences)
+    return this.loadPreferences()
   }
 
   /** @returns Effective startup channel and unlock state, or an error requiring suspension; never creates a missing file. */
@@ -87,7 +124,7 @@ export class DesktopUpdateSettings {
     await this.saveUpdates({ channel, channelUnlocked: unlocked })
   }
 
-  private async saveUpdates(updates: Partial<DesktopUpdatePreferences>): Promise<void> {
+  private async saveUpdates(updates: Partial<DesktopStoredUpdates>): Promise<void> {
     try { await this.file.saveUpdates(updates) } catch (error) {
       if (!(error instanceof DesktopSettingsFileError) || error.problem.kind !== 'write') throw error
       const entry = {
@@ -102,5 +139,13 @@ export class DesktopUpdateSettings {
       }
       if (error.problem.effect !== 'written') throw error
     }
+  }
+}
+
+function resolveField<T>(field: DesktopSettingsField<T>, absent: T, invalid = absent): T {
+  switch (field.kind) {
+    case 'valid': return field.value
+    case 'invalid': return invalid
+    case 'absent': return absent
   }
 }

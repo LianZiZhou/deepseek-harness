@@ -81,8 +81,8 @@ describe.skipIf(!existsSync(preload('preload-app')))('built sandboxed Desktop pr
       expect(exposed.get('dshDesktop')).not.toHaveProperty('window')
       const product = exposed.get('dshDesktop') as Pick<DshDesktopProductApi, 'deviceInfo' | 'updates'>
       invoke.mockResolvedValueOnce(undefined)
-      await expect(product.updates.setRuntimePolicy('manual')).resolves.toBeUndefined()
-      expect(invoke).toHaveBeenCalledWith('dsh-desktop:updates-runtime-policy-set', 'manual')
+      await expect(product.updates.setPreferences({ runtimePolicy: 'manual' })).resolves.toBeUndefined()
+      expect(invoke).toHaveBeenCalledWith('dsh-desktop:updates-preferences-set', { runtimePolicy: 'manual' })
       invoke.mockResolvedValueOnce('platform=darwin; memory_gib=32.0')
       await expect(product.deviceInfo()).resolves.toBe('platform=darwin; memory_gib=32.0')
       expect(invoke).toHaveBeenCalledWith('dsh-desktop:device-info')
