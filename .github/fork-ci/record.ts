@@ -14,10 +14,10 @@ const times = JSON.parse(readFileSync(path, 'utf8')) as Times
 const node = new Set(times.node)
 const seconds = new Map(Object.entries(times.seconds))
 for (const report of readdirSync(Bun.argv[2]!, { recursive: true, encoding: 'utf8' })) {
-  const lane = basename(report, '.json')
-  if (basename(report) !== `${lane}.json` || lane !== 'bun' && lane !== 'node') continue
+  const [, lane] = /^(bun|node)[^/]*\.json$/.exec(basename(report)) ?? []
+  if (lane === undefined) continue
   const directory = resolve(Bun.argv[2]!, dirname(report))
-  for (const [file, time] of Object.entries(JSON.parse(readFileSync(resolve(directory, `${lane}.json`), 'utf8')) as Record<string, number>)) {
+  for (const [file, time] of Object.entries(JSON.parse(readFileSync(resolve(Bun.argv[2]!, report), 'utf8')) as Record<string, number>)) {
     const entry = seconds.get(file) ?? [0, 0]
     entry[lane === 'bun' ? 0 : 1] = Math.round(time * 10) / 10
     seconds.set(file, entry)

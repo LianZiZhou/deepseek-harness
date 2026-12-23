@@ -1,20 +1,24 @@
 /**
  * Run the test files listed in a file and check that every one of them ran.
  *
- * Usage: `bun test.ts <bun|node> <list> <reports>`, from the repository root. A file that does not pass on
- * Bun runs again on Node, the runtime the product ships on, and the result on Node decides. The `reports`
+ * Usage: `bun test.ts <bun|node|full> <list> <reports>`, from the repository root. A file that does not pass
+ * on Bun runs again on Node, the runtime the product ships on, and the result on Node decides. The `reports`
  * directory receives the seconds per file that `record.ts` reads.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import type { Lane } from './plan.ts'
+import { managed, type Lane } from './plan.ts'
 
 const [lane, input, reports] = Bun.argv.slice(2) as [Lane, string, string]
 /** A test that never yields blocks its Bun worker for good, so the whole run has a limit. */
 const BUN_LIMIT_MS = 5 * 60_000
+/** Hides the systemd user manager, so commands start directly. */
+const DIRECT = { XDG_RUNTIME_DIR: undefined, DBUS_SESSION_BUS_ADDRESS: undefined }
 
-async function run(command: string[], env: Record<string, string> = {}, timeout?: number): Promise<number> {
+type Environment = Record<string, string | undefined>
+
+async function run(command: string[], env: Environment, timeout?: number): Promise<number> {
   // Without CI, both runners write missing snapshots instead of failing.
   return await Bun.spawn(command, { env: { ...process.env, CI: 'true', ...env }, stdio: ['ignore', 'inherit', 'inherit'], timeout }).exited
 }
@@ -24,7 +28,7 @@ async function runOnBun(files: string[]): Promise<string[]> {
   const list = resolve(reports, 'bun.txt')
   const junit = resolve(reports, 'bun.xml')
   writeFileSync(list, files.map(file => `./${file}`).join('\n'))
-  const code = await run([process.execPath, `-c=${import.meta.dirname}/bunfig.toml`, 'test', '--parallel', `--files-from=${list}`, '--reporter=junit', `--reporter-outfile=${junit}`], {}, BUN_LIMIT_MS)
+  const code = await run([process.execPath, `-c=${import.meta.dirname}/bunfig.toml`, 'test', '--parallel', `--files-from=${list}`, '--reporter=junit', `--reporter-outfile=${junit}`], DIRECT, BUN_LIMIT_MS)
   const seconds: Record<string, number> = {}
   const suites = existsSync(junit) ? readFileSync(junit, 'utf8').matchAll(/^ {2}<testsuite [^>]*\bfile="([^"]+)" tests="(\d+)"[^>]* failures="(\d+)"[^>]* time="([\d.]+)"/gm) : []
   for (const [, file, tests, failures, time] of suites) {
@@ -36,12 +40,14 @@ async function runOnBun(files: string[]): Promise<string[]> {
   return rest
 }
 
-/** Some tests start pnpm themselves and read the environment that `pnpm exec` provides. @returns whether every file ran and passed on Node. */
-async function runOnNode(files: string[]): Promise<boolean> {
-  const report = resolve(reports, 'node.json')
+/** @returns whether every file ran and passed on Node. */
+async function runOnNode(files: string[], name: string, env: Environment): Promise<boolean> {
+  if (files.length === 0) return true
+  const report = resolve(reports, `node-${name}.json`)
+  // Tests that start pnpm themselves read the environment that `pnpm exec` provides.
   const code = await run(
     ['pnpm', 'exec', 'vitest', 'run', '--reporter=default', `--reporter=${import.meta.dirname}/node-reporter.ts`, ...files],
-    { FORK_CI_REPORT: report },
+    { FORK_CI_REPORT: report, ...env },
   )
   if (!existsSync(report)) return false
   const seconds = JSON.parse(readFileSync(report, 'utf8')) as Record<string, number>
@@ -53,7 +59,11 @@ async function runOnNode(files: string[]): Promise<boolean> {
 mkdirSync(reports, { recursive: true })
 const files = readFileSync(input, 'utf8').split('\n').filter(Boolean)
 const rest = lane === 'bun' ? await runOnBun(files) : files
-if (rest.length > 0 && !await runOnNode(rest)) process.exit(1)
+const passed = lane === 'full'
+  // The user manager makes commands several times slower, so the full run has the time limit of the upstream lanes.
+  ? [await runOnNode(rest, 'managed', { DSH_COVERAGE_TEST_TIMEOUT_MS: '90000' })]
+  : [await runOnNode(rest.filter(file => !managed(file)), 'direct', DIRECT), await runOnNode(rest.filter(managed), 'managed', {})]
+if (passed.includes(false)) process.exit(1)
 if (lane === 'bun' && rest.length > 0) {
   console.log(`::warning::${rest.length} test files pass on Node but not on Bun. Add them to "node" in .github/fork-ci/times.json: ${rest.join(', ')}`)
 }
