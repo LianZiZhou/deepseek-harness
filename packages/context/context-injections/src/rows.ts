@@ -93,17 +93,21 @@ export const CONTEXT_INJECTION_ROWS = [
       {
         id: 'known',
         template: lines(
+          '<system-reminder>',
           TIME_READING,
           'Browser time zone for this request: {{zone}}. Interpret otherwise-unqualified dates and times in this zone.',
           TIME_ELAPSED,
+          '</system-reminder>',
         ),
       },
       {
         id: 'unclear',
         template: lines(
+          '<system-reminder>',
           TIME_READING,
           'Browser time zone for this request: {{zone}}. Ask the user to clarify otherwise-unqualified dates and times.',
           TIME_ELAPSED,
+          '</system-reminder>',
         ),
       },
     ],

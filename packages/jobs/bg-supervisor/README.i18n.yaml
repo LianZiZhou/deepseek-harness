@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/jobs/bg-supervisor/README.md
+/:
+  en: fe44ee9a844b8c53
+  zh: 063d62abaeccd69c
+/deepseek-ai-dsh-bg-supervisor:
+  en: 9189d592a40487e4
+  zh: 437f5276bc8fffc6
+/deepseek-ai-dsh-bg-supervisor/summary:
+  en: d0856ce899115fef
+  zh: 43c49afd725773b5
+/deepseek-ai-dsh-bg-supervisor/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: f14f34fce35a8d90
+/deepseek-ai-dsh-bg-supervisor/use-this-package:
+  en: ec6c4e7e19b60819
+  zh: b8eee62ad322b944
+/deepseek-ai-dsh-bg-supervisor/understand-the-implementation:
+  en: 3471f433bb5ede59
+  zh: ce2b8a913c6eb2ed
+/deepseek-ai-dsh-bg-supervisor/understand-the-implementation/source-map:
+  en: 2055b92131fcd904
+  zh: 8955668c15e8438e
+/deepseek-ai-dsh-bg-supervisor/further-exploration:
+  en: 2ed0e873b165c4d2
+  zh: da07e03c6a3dce7c
+/deepseek-ai-dsh-bg-supervisor/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-bg-supervisor/model-experience/background-session:
+  en: b5551f6790cb738e
+  zh: 885cf6cd18e11c4f
+/deepseek-ai-dsh-bg-supervisor/model-experience/background-session/what-the-model-sees:
+  en: 4a93697348c18385
+  zh: bdca63c683992845
+/deepseek-ai-dsh-bg-supervisor/model-experience/background-session/token-effect:
+  en: f43a20e53842726b
+  zh: c8422e8642731a0e
+/deepseek-ai-dsh-bg-supervisor/model-experience/background-session/kv-cache-effect:
+  en: 49ec2810da039b10
+  zh: dc9ad5ac2b0d2c9c
+/deepseek-ai-dsh-bg-supervisor/known-limitations-and-deferred-work:
+  en: 153fc8a07e97027f
+  zh: 899a184b57072056
+/deepseek-ai-dsh-bg-supervisor/known-limitations-and-deferred-work/dev-note:
+  en: 2effc02c9490776c
+  zh: 56b3b0b31803b486

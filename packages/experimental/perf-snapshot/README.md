@@ -1,6 +1,6 @@
 ---
 description: "Performance snapshot plugin for users and maintainers diagnosing high CPU or memory use of a running dsh application after the fact."
-kind: "package-reference"
+kind: "package-bundle"
 ---
 
 # @deepseek-ai/dsh-perf-snapshot

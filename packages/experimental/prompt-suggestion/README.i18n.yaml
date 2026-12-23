@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/prompt-suggestion/README.md
+/:
+  en: 1b5d58572e26c333
+  zh: 5d8c8d45cf9d0885
+/deepseek-ai-dsh-prompt-suggestion:
+  en: d12c2acf4887ed26
+  zh: c0f3f427fc2dc4fd
+/deepseek-ai-dsh-prompt-suggestion/summary:
+  en: ee39b0be07094792
+  zh: 581dd71494684089
+/deepseek-ai-dsh-prompt-suggestion/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: f14f34fce35a8d90
+/deepseek-ai-dsh-prompt-suggestion/use-this-package:
+  en: f910a9aaa2c8a299
+  zh: af3a1044201edfb9
+/deepseek-ai-dsh-prompt-suggestion/understand-the-implementation:
+  en: 3187eb3896fe5316
+  zh: a8da5c9dd5a4bb15
+/deepseek-ai-dsh-prompt-suggestion/understand-the-implementation/source-map:
+  en: 2143aaa622f085c5
+  zh: da4dfb4909d359a7
+/deepseek-ai-dsh-prompt-suggestion/further-exploration:
+  en: ae16c4826bdf5bb8
+  zh: fbd0f95807ed1e08
+/deepseek-ai-dsh-prompt-suggestion/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-prompt-suggestion/model-experience/prediction-request:
+  en: 4faed043fadbeadb
+  zh: a8c2e6f2b949b3b8
+/deepseek-ai-dsh-prompt-suggestion/model-experience/prediction-request/what-the-model-sees:
+  en: 81ee198f832668f8
+  zh: 3b167a48c72225c8
+/deepseek-ai-dsh-prompt-suggestion/model-experience/prediction-request/token-effect:
+  en: fb1dcaf8f02dc07f
+  zh: 7b15d0c4af5c987c
+/deepseek-ai-dsh-prompt-suggestion/model-experience/prediction-request/kv-cache-effect:
+  en: cbe4a9a99307b614
+  zh: be88434657ee25e6
+/deepseek-ai-dsh-prompt-suggestion/known-limitations-and-deferred-work:
+  en: 81db65919a7988ed
+  zh: ce88758c61537581
+/deepseek-ai-dsh-prompt-suggestion/known-limitations-and-deferred-work/dev-note:
+  en: 5b165f4c3a994452
+  zh: 6f46d8ddb125b149

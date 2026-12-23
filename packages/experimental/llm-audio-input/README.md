@@ -1,6 +1,6 @@
 ---
 description: "Experimental native audio input for pi-ai OpenAI Responses routes, for users sending audio files to audio-capable models and maintainers of the request-payload seam."
-kind: "package-reference"
+kind: "package-bundle"
 ---
 
 # @deepseek-ai/dsh-llm-audio-input

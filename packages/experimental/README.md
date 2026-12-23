@@ -107,6 +107,9 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`client-ui-im-connector`](client-ui-im-connector/README.md) | IM bot page of the IM bundle: QR-code or credential creation, access and dispatcher editing, readiness checks | `ctx.imConnectorController` |
 | [`im-bundle`](im-bundle/README.md) | Explicitly installed Feishu/Lark and QQ IM automation layer with run-time bots | — |
 | [`tool-worktree`](tool-worktree/README.md) | Optional bundle and model tool for creating and entering worktrees | `ctx.tools` |
+| [`prompt-suggestion`](prompt-suggestion/README.md) | Predicts the user's next prompt after a completed turn | `ctx.promptSuggestion` |
+| [`tool-use-summary`](tool-use-summary/README.md) | Records a one-line summary for each batch of tool calls | `ctx.toolUseSummary` |
+| [`turn-summary`](turn-summary/README.md) | Records a structured status after each turn | `ctx.turnSummary` |
 | [`webworker-packer`](webworker-packer/README.md) | Builds the gzip-compressed VFS image consumed by the browser worker preview | library and CLI — no ctx key |
 | [`webworker-runtime`](webworker-runtime/README.md) | Runs the harness plugin tree inside a dedicated browser worker | library and worker entry — no ctx key |
 | [`worktree`](worktree/README.md) | Creates Git worktrees for Sessions, starts a new Session in a requested worktree, and restores a removed one | `ctx.worktrees` |

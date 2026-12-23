@@ -27,6 +27,7 @@ jobs 组是后台工作能力家族：运行长时间工作的工具把工作注
 | [`jobs`](jobs/README.zh.md) | 定义后台任务约定：id、归属、生命周期与完成监听器 | `ctx.jobs` |
 | [`jobs-local`](jobs-local/README.zh.md) | 在本进程中运行并存储任务，按所有者隔离 | 注册到 `ctx.jobs` |
 | [`tool-jobs`](tool-jobs/README.zh.md) | 让模型读取、列出和终止任务，并投递完成通知 | 注册到 `ctx.tools` |
+| [`bg-supervisor`](bg-supervisor/README.zh.md) | 在后台运行 dsh Session 并通过命令行管理 | 库，不使用 ctx key |
 
 -----
 

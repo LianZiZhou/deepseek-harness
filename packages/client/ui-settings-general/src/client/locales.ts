@@ -827,7 +827,7 @@ export const de = {
   'desktop.update.waiting': 'Update ausstehend',
   'desktop.update.waitingHint': 'Auswählen, um jetzt zu aktualisieren.',
   'desktop.idle.title': 'Leerlaufbedingung',
-  'desktop.idle.description': 'Automatische Updates und die /restart-Option zum Neustart im Leerlauf werden ausgeführt, sobald diese Bedingung erfüllt ist.',
+  'desktop.idle.description': 'Automatische Updates und die Auswahl „Neustart im Leerlauf“ von /restart werden ausgeführt, sobald diese Bedingung erfüllt ist.',
   'desktop.idle.default': 'Standard',
   'desktop.idle.agents': 'Alle Agenten sind fertig',
   'desktop.idle.agents.description': 'Wartet nicht auf Hintergrundaufgaben. Laufende Aufgaben und Terminalbefehle werden unterbrochen.',

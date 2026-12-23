@@ -99,7 +99,7 @@ interface RecordedMessage {
 
 /** The Web snapshot normalizer replaces the elapsed reading and its full stop with `{{elapsed}}`. */
 function denormalize(text: string): string {
-  return text.endsWith(': {{elapsed}}') ? `${text}.` : text
+  return text.replace(/(?<=: )\{\{elapsed\}\}$/m, '$&.')
 }
 
 describe('recorded sessions', () => {
