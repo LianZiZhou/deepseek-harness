@@ -27,7 +27,7 @@ export class CuaCoordinates {
     for (const window of windows) {
       const { width, height } = window.bounds
       const old = previous?.get(window.windowId)
-      current.set(window.windowId, old?.width === width && old.height === height ? old : { width, height })
+      current.set(window.windowId, old ?? { width, height })
     }
     this.applications.set(appHandle, current)
   }

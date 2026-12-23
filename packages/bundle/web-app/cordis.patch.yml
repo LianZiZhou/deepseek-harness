@@ -27,7 +27,7 @@
 # to the first search so startup stays quiet.
 - id: session-query-sqlite
   config:
-    path: ':memory:'
+    path: 'sessions.db'
     openAt: never
 
 - id: typert-loader
