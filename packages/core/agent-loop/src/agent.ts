@@ -16,7 +16,7 @@ import type {
   InboxTarget,
   MaxTokensDecision,
   PreStepDecision,
-  RequestErrorAction,
+  RequestFinishAction,
 } from '@deepseek-ai/dsh-agent'
 import { AgentModel, agentEvents, assembleContextFor } from '@deepseek-ai/dsh-agent'
 import type { ContextSnapshotSection, GenerateOptions, LlmCallConfig, Message, PreparedLlmCall } from '@deepseek-ai/dsh-llm'
@@ -210,6 +210,11 @@ export class ReactLoopAgent implements Agent {
 
   inject(input: UserMessage): void {
     this.send(input, 'next-step', false)
+  }
+
+  wake(): void {
+    if (!this.inbox.hasPending || this.lifetimeSignal.aborted) return
+    this.wakeDriver(this.phase.kind !== 'idle' && this.phase.abort.signal.aborted)
   }
 
   cancel(cause: AgentCancelCause, options: CancelOptions = {}): void {
@@ -548,7 +553,9 @@ export class ReactLoopAgent implements Agent {
         : undefined
       let sawToolCallChunk = false
       let started = false
+      let action: RequestFinishAction
       try {
+        const startTime = Date.now()
         const stream = preparedCall?.stream(request) ?? this.loopCtx.llm.stream(request)
         signal.throwIfAborted()
         live.start()
@@ -567,10 +574,35 @@ export class ReactLoopAgent implements Agent {
             streamingBatch?.addTool(chunk.block)
           }
         }
+        const endTime = Math.max(startTime, Date.now())
+        signal.throwIfAborted()
+        const finish = live.finish
+        if (finish.kind === 'error' || finish.kind === 'aborted') {
+          await streamingBatch?.discard()
+          live.settle(
+            'assistant/attempt',
+            () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
+          )
+        }
+        action = await this.dispatch.waterfall(
+          'agent/request-finish', {
+            turn,
+            step,
+            attemptId: live.attemptId,
+            config,
+            reason: finish,
+            ...live.usage === undefined ? {} : { usage: live.usage },
+            startTime,
+            endTime,
+            retryPolicy: preparedCall?.retryPolicy,
+            signal,
+          },
+          () => Promise.resolve<RequestFinishAction>(undefined),
+        )
         signal.throwIfAborted()
       } catch (error: unknown) {
         await streamingBatch?.discard()
-        if (!started) throw error
+        if (!started || live.ended) throw error
         try {
           if (signal.aborted) {
             const content = live.interruptedBlocks()
@@ -612,30 +644,21 @@ export class ReactLoopAgent implements Agent {
         throw error
       }
       try {
-        const finish = live.finish
-        if (finish.kind === 'error' || finish.kind === 'aborted') {
+        if (action?.kind === 'retry') {
           await streamingBatch?.discard()
-          live.settle(
-            'assistant/attempt',
-            () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
-          )
-          const action = await this.dispatch.waterfall(
-            'agent/request-error', {
-              turn,
-              step,
-              provider: request.provider,
-              failure: finish.failure,
-              retryPolicy: preparedCall?.retryPolicy,
-              signal,
-            },
-            () => Promise.resolve<RequestErrorAction>(undefined),
-          )
-          signal.throwIfAborted()
-          if (action?.kind !== 'retry') {
-            throw LlmError.fromFailure(finish.failure)
+          if (!live.ended) {
+            live.settle(
+              'assistant/attempt',
+              () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
+            )
           }
+          signal.throwIfAborted()
+          await action.beforeResend?.()
+          signal.throwIfAborted()
           continue
         }
+        const finish = live.finish
+        if (finish.kind === 'error' || finish.kind === 'aborted') throw LlmError.fromFailure(finish.failure)
 
         const message = createAssistantMessage({
           content: live.blocks(),

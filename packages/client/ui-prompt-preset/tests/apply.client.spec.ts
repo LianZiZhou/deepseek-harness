@@ -122,9 +122,9 @@ async function bench() {
     },
   }
   const remote = new TestRemote(ctx, {})
-  ctx.provide('remote.promptPresets', promptPresets as never)
-  ctx.provide('remote.models', models as never)
-  ctx.provide('remote.modelCatalog', modelCatalog as never)
+  ctx.provide('remote:promptPresets', promptPresets as never)
+  ctx.provide('remote:models', models as never)
+  ctx.provide('remote:modelCatalog', modelCatalog as never)
   Object.assign(remote, { promptPresets, models, modelCatalog })
   return { ctx, slots: ctx.get('slots') as SlotRegistry, calls, remote }
 }
@@ -233,7 +233,7 @@ describe('the plugin halves', () => {
   })
 
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'sessions', 'locale', 'remote', 'remote.promptPresets', 'remote.models', 'remote.modelCatalog'])
+    expect(inject).toEqual(['slots', 'sessions', 'locale', 'remote', 'remote:promptPresets', 'remote:models', 'remote:modelCatalog'])
   })
 })
 

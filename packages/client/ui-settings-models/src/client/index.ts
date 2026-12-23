@@ -72,8 +72,8 @@ export function refreshIfLoaded(controller: ModelsSettingsStore): void {
  * constrained; registration depends on each slot through `slots.inject()`.
  */
 export const inject = [
-  'slots', 'locale', 'remote', 'remote.authorization', 'remote.credentials', 'remote.llm', 'remote.settings', 'remote.models',
-  'remote.modelCatalog', 'configForms', 'settingsSchema',
+  'slots', 'locale', 'remote', 'remote:authorization', 'remote:credentials', 'remote:llm', 'remote:settings', 'remote:models',
+  'remote:modelCatalog', 'configForms', 'settingsSchema',
 ]
 
 /**

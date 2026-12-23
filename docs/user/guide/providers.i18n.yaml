@@ -32,6 +32,9 @@
 /configure-models/select-a-model:
   en: 2cc05269a1b27165
   zh: 2f7f4e4b5d056fca
+/configure-models/select-a-model/auxiliary-models:
+  en: d1701c08e6d3a4b7
+  zh: d25f65399779a512
 /configure-models/advanced-configuration:
   en: e6bb6671184c0297
   zh: 7a3f45d7a435eff2
@@ -51,5 +54,5 @@
   en: 9a5445cd4dbee0a6
   zh: 44142442e2c2de85
 /configure-models/troubleshooting:
-  en: 40415a4eb2a365f9
-  zh: 0b92a9cf7ca9492b
+  en: a97e282dd5352366
+  zh: cddf805905d776b9

@@ -45,7 +45,7 @@ export class PromptPresetModelsDevController {
     return this.disposed
   }
 
-  /** @param ctx - the plugin context whose `remote.modelCatalog` answers the catalog. */
+  /** @param ctx - the plugin context whose `remote:modelCatalog` answers the catalog. */
   constructor(private readonly ctx: ClientContext) {}
 
   private set(patch: Partial<ModelsDevState>): void {

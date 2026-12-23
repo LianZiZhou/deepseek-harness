@@ -67,6 +67,8 @@ import type {
   SessionPromptValue,
   SessionRenameRequest,
   SessionRenameValue,
+  SessionResumeQueueRequest,
+  SessionResumeQueueValue,
   SessionSearchRequest,
   SessionSearchValue,
   SessionSelectModelRequest,
@@ -91,6 +93,7 @@ export interface TestSessionRemote {
   attachment(request: SessionAttachmentRequest): Promise<RemoteResult<SessionAttachmentValue>>
   updateQueue(request: SessionUpdateQueueRequest): Promise<RemoteResult<SessionUpdateQueueValue>>
   editMessage(request: SessionEditMessageRequest): Promise<RemoteResult<SessionEditMessageValue>>
+  resumeQueue(request: SessionResumeQueueRequest): Promise<RemoteResult<SessionResumeQueueValue>>
   cancel(request: SessionCancelRequest): Promise<RemoteResult<SessionCancelValue>>
   resume(request: SessionResumeRequest): Promise<RemoteResult<SessionResumeValue>>
   rewrite(request: SessionRewriteRequest): Promise<RemoteResult<SessionRewriteValue>>
@@ -472,6 +475,7 @@ export async function createSessionTestRemote(
     attachment: request => remoteResult(() => direct.attachment(request)),
     updateQueue: request => remoteResult(() => direct.updateQueue(request)),
     editMessage: request => remoteResult(() => direct.editMessage(request)),
+    resumeQueue: request => remoteResult(() => direct.resumeQueue(request)),
     cancel: request => remoteResult(() => direct.cancel(request)),
     resume: request => remoteResult(() => direct.resume(request)),
     rewrite: request => remoteResult(() => direct.rewrite(request)),

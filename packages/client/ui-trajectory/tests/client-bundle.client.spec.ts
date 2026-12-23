@@ -71,7 +71,7 @@ describe('tsdown client artifact', () => {
     expect(handoff.id).toBe(PLUGIN_ID)
     expect(exports.apply).toBeTypeOf('function')
     expect(exports.inject).toEqual([
-      'slots', 'sessions', 'uiSession', 'uiConversation', 'locale', 'remote', 'remote.toolResults',
+      'slots', 'sessions', 'uiSession', 'uiConversation', 'locale', 'remote', 'remote:toolResults',
     ])
   })
 
@@ -92,7 +92,7 @@ describe('tsdown client artifact', () => {
     const uiConversation = new UiConversation(ctx, sessions as never)
     const { events, views } = uiConversation
     ctx.provide('remote', { $on: () => () => {} } as never)
-    ctx.provide('remote.toolResults', {})
+    ctx.provide('remote:toolResults', {})
     ctx.provide('configForms', { get: () => stubConfigForm().scope } as never)
     const locale = await import('@deepseek-ai/dsh-client-locale/client')
     await ctx.plugin({ inject: [...locale.inject], apply: locale.apply })

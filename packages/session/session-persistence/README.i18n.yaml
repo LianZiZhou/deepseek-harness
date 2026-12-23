@@ -29,6 +29,9 @@
 /deepseek-ai-dsh-session-persistence/use-this-package/trash-restore-and-purge:
   en: 476f0acb28629d3c
   zh: c58e62457fdc0268
+/deepseek-ai-dsh-session-persistence/use-this-package/deleting-a-session:
+  en: 8c72eced8465bbc7
+  zh: 248e8299fed3335c
 /deepseek-ai-dsh-session-persistence/use-this-package/the-live-write-path-and-shutdown-drain:
   en: 282c5bc8a391159f
   zh: 96682e345ef301f6
@@ -75,8 +78,8 @@
   en: 70a8139de5fd1cec
   zh: 66dfba4b93e63c55
 /deepseek-ai-dsh-session-persistence/known-limitations-and-deferred-work:
-  en: 1f8a02de084751ed
-  zh: 065b5f6a7fc17dea
+  en: 94f03e5f70b40ae7
+  zh: 8858dcd74aa969f0
 /deepseek-ai-dsh-session-persistence/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

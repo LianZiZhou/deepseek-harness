@@ -14,6 +14,10 @@ import type { WorkspaceTotals } from './types.ts'
 
 /** Monotonic schema version; a store written by a newer version is not opened. */
 const SCHEMA_VERSION = 2
+/** SQLite's result code for a lock that another connection holds. */
+const SQLITE_BUSY = 5
+/** Pause between attempts to switch the store to WAL. */
+const WAL_RETRY_MS = 10
 /** Longest stored line, in UTF-16 code units; a longer line keeps its head. */
 const MAX_LINE_CHARS = 400
 /** Most lines one search returns. */
@@ -56,12 +60,30 @@ export class Sidecar {
     mkdirSync(storageDir, { recursive: true })
     this.db = new DatabaseSync(join(storageDir, 'dsh-context-mode.db'))
     try {
-      this.db.exec(`PRAGMA busy_timeout = ${timeoutMs}; PRAGMA journal_mode = WAL; BEGIN IMMEDIATE`)
+      this.db.exec(`PRAGMA busy_timeout = ${timeoutMs}`)
+      this.enableWal(timeoutMs)
+      this.db.exec('BEGIN IMMEDIATE')
       this.migrate()
       this.db.exec('COMMIT')
     } catch (error) {
       this.db.close()
       throw error
+    }
+  }
+
+  /** 首次切换 WAL 时，SQLite 遇到其他连接的写入锁会直接返回 SQLITE_BUSY，不等待 busy_timeout，因此在时限内重试。 */
+  private enableWal(timeoutMs: number): void {
+    const deadline = performance.now() + timeoutMs
+    for (;;) {
+      try {
+        this.db.exec('PRAGMA journal_mode = WAL')
+        return
+      } catch (error) {
+        const code = error instanceof Error && 'errcode' in error ? error.errcode : undefined
+        // 扩展错误码的低 8 位是主错误码。
+        if (typeof code !== 'number' || (code & 0xff) !== SQLITE_BUSY || performance.now() >= deadline) throw error
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, WAL_RETRY_MS)
     }
   }
 

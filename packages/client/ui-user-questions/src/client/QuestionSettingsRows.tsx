@@ -1,5 +1,5 @@
 /** General settings rows for the Host `user-questions` wait and subagent-question preferences. */
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { IconChevronDownOutlineRegular, Menu, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -52,12 +52,12 @@ function waitLabel(t: T, seconds: number | undefined): string {
 function useWrite() {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  const run = (write: () => Promise<boolean>) => {
+  const run = useCallback((write: () => Promise<boolean>) => {
     setFailed(false)
     setBusy(true)
     void write().then((accepted) => { setFailed(!accepted) }, () => { setFailed(true) })
       .finally(() => { setBusy(false) })
-  }
+  }, [])
   return { busy, failed, run }
 }
 
@@ -70,15 +70,23 @@ function useWrite() {
 export function QuestionWaitRow({ useQuestionSettings, setTimeout, t }: RowProps) {
   const settings = useQuestionSettings(value => value)
   const write = useWrite()
+  const { run } = write
   const [open, setOpen] = useState(false)
   const selectorRef = useRef<HTMLButtonElement>(null)
   const current = settings.value?.timeout
   const choices: readonly number[] = current === undefined || (WAIT_CHOICES as readonly number[]).includes(current)
     ? WAIT_CHOICES : [...WAIT_CHOICES, current]
   const disabled = write.busy || settings.status !== 'ready' || !settings.writable
+  const toggle = useCallback(() => { setOpen(value => !value) }, [])
+  const close = useCallback(() => { setOpen(false) }, [])
+  const select = useCallback((id: string) => {
+    selectorRef.current?.focus({ preventScroll: true })
+    setOpen(false)
+    run(() => setTimeout(id === DEFAULT_ID ? undefined : Number(id)))
+  }, [run, setTimeout])
   const selector = (
     <button ref={selectorRef} type="button" className={css.selector} aria-haspopup="menu" aria-expanded={open}
-      aria-label={t('settings.wait.title')} disabled={disabled} onClick={() => { setOpen(value => !value) }}>
+      aria-label={t('settings.wait.title')} disabled={disabled} onClick={toggle}>
       {waitLabel(t, current)}
       <IconChevronDownOutlineRegular className={css.chevron} />
     </button>
@@ -91,17 +99,13 @@ export function QuestionWaitRow({ useQuestionSettings, setTimeout, t }: RowProps
     </div>
     <Menu
       open={open}
-      onClose={() => { setOpen(false) }}
+      onClose={close}
       items={[
         { id: DEFAULT_ID, label: waitLabel(t, undefined) },
         ...choices.map(seconds => ({ id: String(seconds), label: waitLabel(t, seconds) })),
       ]}
       selectedId={current === undefined ? DEFAULT_ID : String(current)}
-      onSelect={(id) => {
-        selectorRef.current?.focus({ preventScroll: true })
-        setOpen(false)
-        write.run(() => setTimeout(id === DEFAULT_ID ? undefined : Number(id)))
-      }}
+      onSelect={select}
       align="end"
       portal
       anchor={selector}
@@ -117,6 +121,8 @@ export function QuestionWaitRow({ useQuestionSettings, setTimeout, t }: RowProps
 export function SubagentQuestionsRow({ useQuestionSettings, setAllowSubagentQuestions, t }: RowProps) {
   const settings = useQuestionSettings(value => value)
   const write = useWrite()
+  const { run } = write
+  const change = useCallback((allowed: boolean) => { run(() => setAllowSubagentQuestions(allowed)) }, [run, setAllowSubagentQuestions])
   return <div className={css.row}>
     <div className={css.text}>
       <div className={css.title}>{t('settings.subagents.title')}</div>
@@ -125,6 +131,6 @@ export function SubagentQuestionsRow({ useQuestionSettings, setAllowSubagentQues
     </div>
     <Switch checked={settings.value?.allowSubagentQuestions === true} label={t('settings.subagents.title')}
       disabled={write.busy || settings.status !== 'ready' || !settings.writable}
-      onChange={(allowed) => { write.run(() => setAllowSubagentQuestions(allowed)) }} />
+      onChange={change} />
   </div>
 }

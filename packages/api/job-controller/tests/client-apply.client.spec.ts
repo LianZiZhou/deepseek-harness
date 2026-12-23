@@ -13,7 +13,7 @@ afterEach(async () => {
   contexts.clear()
 })
 
-/** Mount the client half over a captured `remote.job` namespace and a real Gateway stream carrier. */
+/** Mount the client half over a captured `remote:job` namespace and a real Gateway stream carrier. */
 async function mount(): Promise<{
   ctx: Context
   observeCalls: unknown[]
@@ -61,7 +61,7 @@ async function mount(): Promise<{
     $stream: <Item>(options: RemoteStreamOptions<Item>) => new RemoteStream(connection, options),
     job,
   })
-  ctx.reflect.provide('remote.job', job)
+  ctx.reflect.provide('remote:job', job)
   await ctx.plugin(JobClient)
   return { ctx, observeCalls, rowsCalls, killCalls, backgroundCalls }
 }
@@ -72,7 +72,7 @@ async function flush(): Promise<void> {
 
 describe('Job Controller Client apply', () => {
   it('declares the Remote services it binds', () => {
-    expect(JobClient.inject).toEqual(['remote', 'remote.job'])
+    expect(JobClient.inject).toEqual(['remote', 'remote:job'])
   })
 
   it('installs ctx.jobs over the captured job namespace', async () => {

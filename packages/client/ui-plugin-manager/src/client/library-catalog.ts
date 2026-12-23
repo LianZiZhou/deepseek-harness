@@ -109,7 +109,7 @@ export class CatalogController {
   private disposed = false
 
   /**
-   * @param ctx - the plugin context whose `remote.capabilityLibrary` namespace answers.
+   * @param ctx - the plugin context whose `remote:capabilityLibrary` namespace answers.
    * @param library - the listing an adoption changes.
    * @param installer - installs the Skills of other agents.
    */

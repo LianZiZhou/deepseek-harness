@@ -119,7 +119,7 @@ export async function mountAnswerUi(
   ctx: Context, contribution: TypertRemoteContribution, spawn: () => ProgramWorker,
 ): Promise<() => Promise<void>> {
   const unmountRemote = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote.answerUi', ...inject.slice(1)], (child) => {
+  const ui = ctx.inject(['remote:answerUi', ...inject.slice(1)], (child) => {
     child.effect(() => child.locale.register(NS, { en, zh, ja, es, fr, de, ru, pt }))
     const settings = child.configForms.get<AnswerUiSettingsValues>(ROW)
     const harness = openHarness(child, settings, BUNDLE)

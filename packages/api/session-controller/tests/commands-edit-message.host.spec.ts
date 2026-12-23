@@ -55,6 +55,7 @@ async function editHarness(): Promise<{
       inbox.append('next-step', message)
     }),
     followup: wake,
+    wake: vi.fn(),
     cancel: vi.fn(),
   } satisfies Agent
   await registerTestAgent(ctx, agent)

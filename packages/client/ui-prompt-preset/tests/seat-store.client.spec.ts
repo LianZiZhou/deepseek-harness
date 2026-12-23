@@ -49,7 +49,7 @@ function bench(options: { unavailable?: boolean; refuse?: boolean } = {}) {
     },
   }
   const remote = new TestRemote(ctx, {})
-  ctx.provide('remote.promptPresets', promptPresets as never)
+  ctx.provide('remote:promptPresets', promptPresets as never)
   Object.assign(remote, { promptPresets })
   return { ctx, calls, promptPresets }
 }

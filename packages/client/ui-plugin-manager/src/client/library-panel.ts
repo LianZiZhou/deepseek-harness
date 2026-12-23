@@ -93,7 +93,7 @@ function installFrame(ctx: ClientContext): void {
 /** Register the Skills and MCP servers pages, the resource picker, and the selected project for other pages. */
 function installKindPages(ctx: ClientContext): void {
   const t = ctx.locale.bind(LIBRARY_NS)
-  ctx.inject(['remote.capabilityLibrary', 'workspaces', 'remoteAccess', 'slots'], (scope) => {
+  ctx.inject(['remote:capabilityLibrary', 'workspaces', 'remoteAccess', 'slots'], (scope) => {
     const controller = new LibraryController(scope, createLibraryPreferences(PREFERENCES_STORAGE_KEY))
     scope.effect(() => scope.slots.registerFactory({
       name: 'library.picker', scope: 'root', locale: LIBRARY_NS,
@@ -111,7 +111,7 @@ function installKindPages(ctx: ClientContext): void {
       controller.dispose()
     }, 'ui-plugin-manager: library controllers')
     // A Host without the MCP manager lists servers without live status and connection tests.
-    scope.inject(['remote.mcpManager'], (managed) => {
+    scope.inject(['remote:mcpManager'], (managed) => {
       managed.effect(() => controller.followManager(managed), 'ui-plugin-manager: MCP server status')
     })
     const library = controller.face(scope.workspaces.list)

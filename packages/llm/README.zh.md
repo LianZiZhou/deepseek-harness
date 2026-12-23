@@ -24,6 +24,7 @@ llm 组提供 harness 的模型调用能力：一个提供方无关的服务，�
 
 | 包 | 职责 | ctx key |
 |---|---|---|
+| [`auxiliary-model/`](auxiliary-model/README.zh.md) | 为每项辅助任务选择模型和推理等级 | `ctx.auxiliaryModel` |
 | [`llm/`](llm/README.zh.md) | 通过已注册的提供方适配器流式发起一次模型调用，并共享 harness 的消息、块与分片词汇 | `ctx.llm` |
 | [`llm-deepseek/`](llm-deepseek/README.zh.md) | 共享 Messages 协议、请求配置与模型能力 | — |
 | [`llm-deepseek-api-key/`](llm-deepseek-api-key/README.zh.md) | API key 鉴权与 official 模型发现 | `ctx.llm` |
@@ -32,7 +33,7 @@ llm 组提供 harness 的模型调用能力：一个提供方无关的服务，�
 | [`llm-zai-coding-plan/`](llm-zai-coding-plan/README.zh.md) | 让人在浏览器中登录 Z.AI 的 GLM Coding Plan，并铸造 `zai` 路由用于认证的密钥 | 向 `ctx.authorization` 贡献一个登录 |
 | [`deepseek-llm-api-extensions/`](deepseek-llm-api-extensions/README.zh.md) | 在官方 DeepSeek 请求上注册具有生命周期归属的顶层字段与 `x-deepseek-harness-` 标头 | `ctx.deepseekLlmApiExtensions` |
 | [`plugin-package-inventory-deepseek/`](plugin-package-inventory-deepseek/README.zh.md) | 为官方 DeepSeek 请求贡献当前启用的 Loader 包清单 | 贡献 `dsh_plugin_packages` |
-| [`llm-retry/`](llm-retry/README.zh.md) | 在持久 agent 步骤边界上按各提供方策略重试失败的模型请求 | 监听 `agent/request-error` |
+| [`llm-retry/`](llm-retry/README.zh.md) | 在持久 agent 步骤边界上按各提供方策略重试失败的模型请求 | 监听 `agent/request-finish` |
 | [`model-catalog-models-dev/`](model-catalog-models-dev/README.zh.md) | 保存定期刷新的 models.dev 目录：厂商、系列、版本、模型层级与路由查找 | `ctx.modelCatalog` |
 | [`token-meter/`](token-meter/README.zh.md) | 用固定启发式规则从持久会话日志测量请求与上下文压力 | `ctx.tokenMeter` |
 

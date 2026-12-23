@@ -8,7 +8,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentHandle, ResumeAgentOptions } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Message } from '@deepseek-ai/dsh-llm'
@@ -143,12 +143,11 @@ async function composed(options: { status?: 'idle' | 'running'; persistence?: fa
     })().catch(reject)
   })
   ctx.agents.setFactory({
-    createAgent: () => Promise.reject(new Error('rewrite tests resume stored sessions')),
-    createFromData: () => Promise.reject(new Error('rewrite tests resume stored sessions')),
-    resume: (_owner: Context, request: ResumeAgentOptions) => {
-      const entry = stored.get(request.resumeSessionId)
-      if (entry === undefined || failures.resume.delete(request.resumeSessionId)) return Promise.reject(new Error('not stored'))
-      return live(request.resumeSessionId, entry.events, entry.meta)
+    start: (_owner, request) => {
+      if (request.kind !== 'resume') return Promise.reject(new Error('rewrite tests resume stored sessions'))
+      const entry = stored.get(request.sessionId)
+      if (entry === undefined || failures.resume.delete(request.sessionId)) return Promise.reject(new Error('not stored'))
+      return live(request.sessionId, entry.events, entry.meta)
     },
   })
   return { ctx, stored, replace, invalidate, resumes, cancels, failures }

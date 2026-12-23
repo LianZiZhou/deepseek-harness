@@ -63,7 +63,7 @@ The `system-prompt/assemble` listener records whether a Session's persona is com
 
 #### What the model sees
 
-With `generator: agent`, a section at the `STRUCTURED_OUTPUT` position states when an interface helps, the format, the available components, and one example. The text is `ANSWER_UI_SECTION` in [`src/prompt.ts`](src/prompt.ts). It is absent in subagent Sessions.
+With `generator: agent`, a section at order 9900, just before `HARNESS_SOURCE`, states when an interface helps, the format, the available components, and one example. The text is `ANSWER_UI_SECTION` in [`src/prompt.ts`](src/prompt.ts). It is absent in subagent Sessions.
 
 #### Token effect
 

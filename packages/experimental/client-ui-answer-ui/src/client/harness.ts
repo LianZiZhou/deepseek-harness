@@ -67,7 +67,7 @@ async function pluginsOf(ctx: Context): Promise<HarnessPlugin[]> {
  */
 export function openHarness(ctx: Context, form: SettingsFormScope<AnswerUiSettingsValues>, bundle: string): HarnessFace {
   const lists = createSnapshotStore<HarnessLists | undefined>(undefined)
-  ctx.inject(['workspaces', 'remote.pluginManager'], (scope) => { followHarness(scope, form, lists) })
+  ctx.inject(['workspaces', 'remote:pluginManager'], (scope) => { followHarness(scope, form, lists) })
   return {
     lists,
     openSession: (id) => {

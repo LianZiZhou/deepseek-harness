@@ -1,4 +1,5 @@
 /** Startup policy for optional Electron shell preferences, independent of the Host. */
+import type { DesktopUpdateChannel } from './update-channel.ts'
 import { DesktopSettingsFile, type DesktopUpdatePreferences } from './settings-file.ts'
 
 /** Startup preferences for the Linux tray and optional test-auth popup. */
@@ -10,11 +11,19 @@ export interface DesktopSettings {
 /**
  * Initialize the shared document explicitly at startup, then resolve shell preferences independently.
  * @param userData - Electron userData, independent of DSH_HOME.
+ * @param defaultChannel - Package default for installations without a saved channel.
  * @returns Resolved startup preferences. The Linux tray defaults on and the test-auth popup defaults off.
  */
-export async function readDesktopSettings(userData: string): Promise<DesktopSettings> {
+export async function readDesktopSettings(userData: string, defaultChannel: DesktopUpdateChannel = 'stable'): Promise<DesktopSettings> {
   const file = new DesktopSettingsFile(userData)
-  const result = await file.initialize()
+  const initialized = await file.initialize(defaultChannel)
+  const writeError = initialized.kind === 'error' && initialized.error.problem.kind === 'write' ? initialized.error : undefined
+  const result = writeError ? await file.read() : initialized
+  if (writeError) {
+    try { console.warn(`desktop settings: initialization failed for ${file.path}, will recheck on next startup`, writeError) } catch (_error) {
+      // Logging must not block updates.
+    }
+  }
   const preference = result.kind === 'ready' ? result.fields.allowTestAuthPopupWindow : undefined
   const tray = result.kind === 'ready' ? result.fields.linuxTrayEnabled : undefined
   if (tray?.kind === 'invalid') {

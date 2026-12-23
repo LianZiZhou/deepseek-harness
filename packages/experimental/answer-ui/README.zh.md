@@ -63,7 +63,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-`generator: agent` 时，`STRUCTURED_OUTPUT` 位置的一段文字说明何时适合使用界面、格式、可用组件和一个示例。文本是 [`src/prompt.ts`](src/prompt.ts) 中的 `ANSWER_UI_SECTION`。子代理 Session 中没有这段文字。
+`generator: agent` 时，顺序 9900（紧接在 `HARNESS_SOURCE` 之前）的一段文字说明何时适合使用界面、格式、可用组件和一个示例。文本是 [`src/prompt.ts`](src/prompt.ts) 中的 `ANSWER_UI_SECTION`。子代理 Session 中没有这段文字。
 
 #### Token 影响
 

@@ -11,6 +11,9 @@ function jsonFixture(value: unknown): JsonValue {
   return value as JsonValue
 }
 
+/** One array for every read: Chat reads the item array as its change signal. */
+const NO_TURNS: readonly [] = []
+
 /** Build the canonical Chat slice consumed by Tool rows and details tests. */
 export function toolChatSnapshot(
   settled: readonly ConversationNode[] = [],
@@ -43,7 +46,7 @@ export function toolChatSnapshot(
       getTurn: () => empty,
       getStep: () => empty,
     },
-    navigation: { items: () => [] },
+    navigation: { items: () => NO_TURNS },
     timeline: { turnOrder: [], turns: new Map() },
   }
 }

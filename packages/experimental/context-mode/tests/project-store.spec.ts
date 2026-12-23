@@ -4,9 +4,11 @@ import { copyFile, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { Worker } from 'node:worker_threads'
 import { afterEach, expect, it } from 'vitest'
 import { ContextModeEngine } from '../src/engine.ts'
 import { projectRoot } from '../src/protocol.ts'
+import { Sidecar } from '../src/sidecar.ts'
 
 const engines = new Set<ContextModeEngine>()
 const roots: string[] = []
@@ -43,6 +45,31 @@ function project(engine: ContextModeEngine, directory: string) {
     after: (text: string) => engine.call('after', { ...target, tool: 'bash', callId: `call-${++id}`, label: 'log', input: { command: 'print' }, text, isError: false }),
   }
 }
+
+it('waits for another Worker that is creating the statistics store', async () => {
+  const { storageDir } = await fixture()
+  const holder = new Worker(`
+    const { parentPort, workerData } = require('node:worker_threads')
+    const { DatabaseSync } = require('node:sqlite')
+    const db = new DatabaseSync(workerData)
+    db.exec('BEGIN IMMEDIATE')
+    parentPort.postMessage('locked')
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200)
+    db.exec('COMMIT')
+    db.close()
+  `, { eval: true, workerData: join(storageDir, 'dsh-context-mode.db') })
+  const exited = new Promise(resolve => holder.once('exit', resolve))
+  try {
+    await new Promise(resolve => holder.once('message', resolve))
+    // 锁仍被占用时超过等待上限则失败，释放后打开成功。
+    expect(() => new Sidecar(storageDir, 1)).toThrow(/locked/u)
+    const sidecar = new Sidecar(storageDir, 4_000)
+    expect(sidecar.totals()).toEqual([])
+    sidecar.close()
+  } finally {
+    await exited
+  }
+})
 
 it('isolates simultaneous indexes, project searches and cleanup across Git worktrees and subdirectories', async () => {
   const { root, storageDir, directory } = await fixture()

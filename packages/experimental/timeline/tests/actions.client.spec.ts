@@ -41,6 +41,8 @@ function fixture(running = false) {
   }
   const prompt = vi.fn<SessionFace['prompt']>().mockResolvedValue({ ok: true, value: { accepted: true } })
   const session: SessionFace = {
+    workingDirectory: () => undefined,
+    executionWorkingDirectory: () => undefined,
     sessionId: id,
     getSnapshot: () => snapshot,
     subscribe: () => () => undefined,
@@ -50,6 +52,7 @@ function fixture(running = false) {
     readAttachment: vi.fn(),
     updateQueue: vi.fn(),
     editMessage: vi.fn(),
+    resumeQueue: vi.fn(),
     cancel: vi.fn(),
     resume: vi.fn(),
     rename: vi.fn(),

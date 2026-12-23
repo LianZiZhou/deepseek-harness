@@ -70,7 +70,7 @@ function bench(options: { unavailable?: boolean; refuse?: boolean; conflict?: bo
   const promptPresets = { list: () => ok({ presets: [{ promptPreset: 'terse', name: 'Terse' }] }) }
   const remote = new TestRemote(ctx, {})
   Object.assign(remote, { scenarioKits, agentPresets })
-  ctx.provide('remote.promptPresets', promptPresets as never)
+  ctx.provide('remote:promptPresets', promptPresets as never)
   return { ctx, calls, remote, change, options }
 }
 

@@ -71,6 +71,11 @@ function hasInvalidField(fields: DesktopSettingsFields): boolean {
   return Object.values(fields).some(entry => entry.kind === 'invalid')
 }
 
+function needsInitialization(current: Extract<DesktopSettingsRead, { kind: 'ready' }>): boolean {
+  return !hasInvalidField(current.fields)
+    && (current.document.version !== DESKTOP_SETTINGS_VERSION || current.fields.channel.kind === 'absent')
+}
+
 function migrateLegacyDocument(document: DesktopSettingsDocument): DesktopSettingsDocument {
   if (document.updates === undefined) return { ...document, version: DESKTOP_SETTINGS_VERSION }
   const { channelUnlocked: _legacyUnlocked, ...updates } = document.updates
@@ -145,15 +150,16 @@ export class DesktopSettingsFile {
    * Explicit startup initialization: creates version 1 defaults when missing and migrates valid
    * unversioned documents to version 1 by resetting legacy nightly preferences to stable.
    * Invalid documents or files with invalid fields are never rewritten.
+   * @param defaultChannel - Package channel to persist only when no channel is present.
    * @returns Current file state after creation or migration, or a structured failure.
    */
-  async initialize(): Promise<DesktopSettingsRead> {
+  async initialize(defaultChannel: DesktopUpdatePreferences['channel'] = 'stable'): Promise<DesktopSettingsRead> {
     const current = await this.read()
     if (current.kind === 'error') return current
-    if (current.kind === 'ready' && (current.document.version === DESKTOP_SETTINGS_VERSION || hasInvalidField(current.fields))) {
+    if (current.kind === 'ready' && !needsInitialization(current)) {
       return current
     }
-    try { return await this.mutate({ kind: 'initialize' }) } catch (error) {
+    try { return await this.mutate({ kind: 'initialize', defaultChannel }) } catch (error) {
       if (!(error instanceof DesktopSettingsFileError)) throw error
       return { kind: 'error', error }
     }
@@ -173,7 +179,7 @@ export class DesktopSettingsFile {
     if (result.kind === 'error') throw result.error
   }
 
-  private async mutate(request: { kind: 'initialize' } | { kind: 'save'; updates: Partial<DesktopUpdatePreferences> }): Promise<DesktopSettingsRead> {
+  private async mutate(request: { kind: 'initialize'; defaultChannel: DesktopUpdatePreferences['channel'] } | { kind: 'save'; updates: Partial<DesktopUpdatePreferences> }): Promise<DesktopSettingsRead> {
     let effect: 'unchanged' | 'unknown' | 'written' = 'unchanged'
     try {
       await mkdir(dirname(this.path), { recursive: true, mode: 0o700 })
@@ -182,15 +188,19 @@ export class DesktopSettingsFile {
         if (current.kind === 'error') throw current.error
         if (request.kind === 'initialize') {
           if (current.kind === 'ready') {
-            if (current.document.version === DESKTOP_SETTINGS_VERSION || hasInvalidField(current.fields)) return current
-            const next = migrateLegacyDocument(current.document)
+            if (!needsInitialization(current)) return current
+            const document = current.document.version === DESKTOP_SETTINGS_VERSION
+              ? current.document : migrateLegacyDocument(current.document)
+            const next = current.fields.channel.kind === 'absent'
+              ? { ...document, updates: { ...document.updates, channel: request.defaultChannel } }
+              : document
             const raw = `${JSON.stringify(next, null, 2)}\n`
             effect = 'unknown'
             await writeFileAtomic(this.path, raw, { mode: 0o600 })
             effect = 'written'
             return this.inspect(next)
           }
-          const next = { version: DESKTOP_SETTINGS_VERSION, updates: { allowTestAuthPopupWindow: false } }
+          const next = { version: DESKTOP_SETTINGS_VERSION, updates: { allowTestAuthPopupWindow: false, channel: request.defaultChannel } }
           const raw = `${JSON.stringify(next, null, 2)}\n`
           effect = 'unknown'
           try { await writeFile(this.path, raw, { flag: 'wx', mode: 0o600 }) } catch (error) {
