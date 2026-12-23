@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/fork-ci/setup
         with:
-          typert: 'true'
+          types: 'true'
       # The default branch checks without earlier results, so its cache never carries a stale one forward.
       - if: github.event_name == 'pull_request'
         uses: actions/cache/restore@v6.1.0
@@ -65,7 +65,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/fork-ci/setup
         with:
-          typert: ${{ startsWith(matrix.part, 'types') }}
+          types: ${{ startsWith(matrix.part, 'types') }}
       - run: bun .github/fork-ci/lint.ts ${{ matrix.part }}
 
   test:
@@ -78,6 +78,8 @@ jobs:
     env:
       LANE: ${{ startsWith(matrix.part, 'bun') && 'bun' || 'node' }}
     steps:
+      # Many tests create Git repositories and databases, which wait for the disk on every write.
+      - run: sudo mount -t tmpfs -o mode=1777 tmpfs /tmp
       # A pull request is checked out as its merge commit, whose first parent is the base.
       - uses: actions/checkout@v7.0.1
         with:
@@ -89,6 +91,7 @@ jobs:
         uses: ./.github/fork-ci/setup
         with:
           scripts: 'true'
+          sandbox: 'true'
       - if: steps.plan.outputs.count != '0'
         run: |
           pnpm run build:native-system

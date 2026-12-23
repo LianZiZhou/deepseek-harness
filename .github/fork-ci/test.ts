@@ -36,11 +36,11 @@ async function runOnBun(files: string[]): Promise<string[]> {
   return rest
 }
 
-/** @returns whether every file ran and passed on Node. */
+/** Some tests start pnpm themselves and read the environment that `pnpm exec` provides. @returns whether every file ran and passed on Node. */
 async function runOnNode(files: string[]): Promise<boolean> {
   const report = resolve(reports, 'node.json')
   const code = await run(
-    ['node', 'node_modules/vitest/vitest.mjs', 'run', '--reporter=default', `--reporter=${import.meta.dirname}/node-reporter.ts`, ...files],
+    ['pnpm', 'exec', 'vitest', 'run', '--reporter=default', `--reporter=${import.meta.dirname}/node-reporter.ts`, ...files],
     { FORK_CI_REPORT: report },
   )
   if (!existsSync(report)) return false
