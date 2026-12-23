@@ -11,17 +11,27 @@ const executable = 'dsh-cua-native'
 const companion = 'Contents/Helpers/dsh-app-cast-helper'
 const releaseId = 'com.deepseek.harness.computer-use'
 
+/**
+ * Select the helpers to sign. Release sources stage either the Apple Silicon helper alone or both architectures.
+ * @param directories Entry names of the provider's native/bin directory.
+ * @returns Architectures present, in CUA_ARCHITECTURES order.
+ * @throws When the arm64 helper is absent or an entry names no known architecture.
+ */
+export function forkCuaArchitectures(directories: readonly string[]): readonly (typeof CUA_ARCHITECTURES)[number][] {
+  const present = CUA_ARCHITECTURES.filter(arch => directories.includes(`darwin-${arch}`))
+  if (!present.includes('arm64') || present.length !== directories.length) {
+    throw new Error(`Unexpected CUA architecture directories: ${directories.join(', ') || 'none'}`)
+  }
+  return present
+}
+
 function applications(providerRoot: string) {
   const root = resolve(providerRoot)
   const bin = join(root, 'native/bin')
   for (const path of [root, join(root, 'native'), bin]) {
     if (!lstatSync(path).isDirectory()) throw new Error(`Expected a physical CUA directory at ${path}`)
   }
-  const architectures = readdirSync(bin).sort()
-  if (architectures.join(',') !== CUA_ARCHITECTURES.map(arch => `darwin-${arch}`).join(',')) {
-    throw new Error(`Unexpected CUA architecture directories at ${bin}`)
-  }
-  return CUA_ARCHITECTURES.map((arch) => {
+  return forkCuaArchitectures(readdirSync(bin)).map((arch) => {
     const name = `darwin-${arch}`
     const { application } = readCuaApplication(join(bin, name))
     const plist = join(application, 'Contents/Info.plist')
@@ -55,10 +65,10 @@ export function verifyForkCuaApplications(providerRoot: string, environment: Nod
 }
 
 /**
- * Replace both staged generations after Apple accepts both applications.
+ * Replace every staged generation after Apple accepts all of the applications.
  * @param providerRoot Physical provider package in the exclusive release staging directory.
  * @param environment Child environment supplied by withMacOSSigningKeychain, including notarization settings.
- * @returns Resolves after both stapled applications are selected by their final content digests.
+ * @returns Resolves after all stapled applications are selected by their final content digests.
  */
 export async function signForkCuaApplications(providerRoot: string, environment: NodeJS.ProcessEnv): Promise<void> {
   const keychain = environment.CSC_KEYCHAIN
