@@ -4,9 +4,9 @@ import * as atomic from '@deepseek-ai/dsh-atomic-write'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
-import { DESKTOP_SETTINGS_VERSION, DesktopSettingsFile, isDesktopRuntimePolicy, isDesktopUpdateChannel } from '../src/settings-file.ts'
+import { DESKTOP_SETTINGS_VERSION, DesktopSettingsFile, isDesktopUpdateKind, parseDesktopUpdatePreferences, isDesktopUpdateChannel } from '../src/settings-file.ts'
 import { readDesktopSettings } from '../src/settings.ts'
-import { DesktopUpdateSettings } from '../src/update-settings.ts'
+import { DEFAULT_DESKTOP_UPDATE_PREFERENCES, DesktopUpdateSettings } from '../src/update-settings.ts'
 
 vi.mock('node:fs/promises', async original => ({ ...await original<typeof import('node:fs/promises')>() }))
 vi.mock('@deepseek-ai/dsh-atomic-write', async original => ({ ...await original<typeof import('@deepseek-ai/dsh-atomic-write')>() }))
@@ -200,27 +200,51 @@ it.each([null, false, 1, 'alpha', ''])('rejects an explicit invalid channel with
   expect(await file.read()).toMatchObject({ kind: 'ready', fields: { channel: { kind: 'invalid' } } })
 })
 
-it.each(['manual', 'download', 'automatic'] as const)('persists a runtime policy accepted by IPC: %s', async (policy) => {
+it.each([
+  { runtimePolicy: 'manual' }, { runtimePolicy: 'download' }, { runtimePolicy: 'automatic' },
+  { corePolicy: 'manual' }, { corePolicy: 'download' }, { corePolicy: 'automatic' },
+  { idle: 'agents' }, { idle: 'quiet' }, { idle: 'safe-point' }, { idle: 'away' }, { idle: 'night' },
+  { awayMinutes: 1 }, { awayMinutes: 240 }, { nightStartHour: 0, nightEndHour: 23 }, { nightStartHour: 23, nightEndHour: 0 },
+  { composerHint: false }, { idle: 'away', awayMinutes: 30, corePolicy: 'automatic' },
+] as const)('persists only the update preferences accepted by IPC: %o', async (changes) => {
   const { root, file } = await fixture()
-  expect(isDesktopRuntimePolicy(policy)).toBe(true)
-  await new DesktopUpdateSettings(root).saveRuntimePolicy(policy)
-  expect(JSON.parse(await readFile(file.path, 'utf8'))).toEqual({ version: '1', updates: { runtimePolicy: policy } })
-  expect(await new DesktopUpdateSettings(root).loadRuntimePolicy()).toBe(policy)
+  expect(parseDesktopUpdatePreferences(changes)).toEqual(changes)
+  const saved = await new DesktopUpdateSettings(root).savePreferences(changes)
+  expect(saved).toEqual({ preferences: { ...DEFAULT_DESKTOP_UPDATE_PREFERENCES, ...changes }, problems: [] })
+  expect(JSON.parse(await readFile(file.path, 'utf8'))).toEqual({ version: '1', updates: changes })
+  expect(await new DesktopUpdateSettings(root).loadPreferences()).toEqual(saved)
 })
 
-it.each([null, false, 1, 'auto', ''])('rejects invalid runtime policies in IPC and storage without migrating them: %s', async (runtimePolicy) => {
-  const raw = JSON.stringify({ updates: { runtimePolicy } })
+it.each([
+  ...[null, false, 1, 'auto', ''].flatMap(value => [['runtimePolicy', value], ['corePolicy', value], ['idle', value]] as const),
+  ...[null, '10', 0, 241, 1.5].map(value => ['awayMinutes', value] as const),
+  ...[null, '2', -1, 24, 2.5].flatMap(value => [['nightStartHour', value], ['nightEndHour', value]] as const),
+  ...[null, 'true', 1].map(value => ['composerHint', value] as const),
+])('rejects invalid update preferences in IPC and storage without migrating them: %s=%s', async (field, value) => {
+  const raw = JSON.stringify({ updates: { [field]: value } })
   const { file } = await fixture(raw)
-  expect(isDesktopRuntimePolicy(runtimePolicy)).toBe(false)
-  expect(await file.initialize()).toMatchObject({ kind: 'ready', fields: { runtimePolicy: { kind: 'invalid' } } })
+  expect(parseDesktopUpdatePreferences({ [field]: value })).toBeUndefined()
+  expect(await file.initialize()).toMatchObject({ kind: 'ready', fields: { [field]: { kind: 'invalid' } } })
   expect(await readFile(file.path, 'utf8')).toBe(raw)
 })
 
-it('merges concurrent runtime policy and channel changes without replacing unrelated fields', async () => {
+it('accepts only known preference fields from IPC and drops fields that were not provided', () => {
+  for (const value of [undefined, null, 'manual', [], { channel: 'nightly' }, { runtimePolicy: 'manual', channelUnlocked: true }]) {
+    expect(parseDesktopUpdatePreferences(value)).toBeUndefined()
+  }
+  expect(parseDesktopUpdatePreferences({ runtimePolicy: undefined, idle: 'agents' })).toStrictEqual({ idle: 'agents' })
+})
+
+it('accepts only the two update kinds from IPC', () => {
+  expect(['runtime', 'core'].map(isDesktopUpdateKind)).toEqual([true, true])
+  expect(['shell', '', undefined, null, 0, ['core']].some(isDesktopUpdateKind)).toBe(false)
+})
+
+it('merges concurrent update preferences and channel changes without replacing unrelated fields', async () => {
   const { root, file } = await fixture('{"version":"1","other":4,"updates":{"future":3,"allowTestAuthPopupWindow":true}}')
   const saves = await Promise.allSettled([
     new DesktopUpdateSettings(root).save('nightly', true),
-    new DesktopUpdateSettings(root).saveRuntimePolicy('download'),
+    new DesktopUpdateSettings(root).savePreferences({ runtimePolicy: 'download' }),
   ])
   expect(saves.map(save => save.status)).toEqual(['fulfilled', 'fulfilled'])
   expect(JSON.parse(await readFile(file.path, 'utf8'))).toEqual({

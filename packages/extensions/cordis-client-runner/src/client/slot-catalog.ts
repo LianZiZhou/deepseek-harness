@@ -1480,6 +1480,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-ui-chat ActivityPill id \'activity\'',
       'client-ui-chat UsagePill id \'usage\'',
+      'client-ui-settings-general UpdateHint id \'desktop-update\'',
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.composer.dock\', () => ctx.slots.register(\n      { name: \'conversation.composer.dock\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
@@ -5964,7 +5965,10 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     declaredBy: 'an entry in \'settings.general.group\' (client-ui-settings-general), so it exists while that entry is mounted',
     occupants: [
       'client-ui-settings-general CurrentVersionRow id \'current-version\'',
-      'client-ui-settings-general DesktopRuntimeRows id \'desktop-runtime\'',
+      'client-ui-settings-general HotUpdateRow id \'desktop-hot-update\'',
+      'client-ui-settings-general CoreUpdateRow id \'desktop-core-update\'',
+      'client-ui-settings-general IdleConditionRow id \'desktop-idle-condition\'',
+      'client-ui-settings-general ComposerHintRow id \'desktop-composer-hint\'',
       'client-ui-settings-general DesktopChannelRow id \'desktop-update-channel\'',
     ],
     replaceRisk: 'none',

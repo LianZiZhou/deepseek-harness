@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { readDesktopSettings } from '../src/settings.ts'
-import { DesktopUpdateSettings } from '../src/update-settings.ts'
+import { DEFAULT_DESKTOP_UPDATE_PREFERENCES, DesktopUpdateSettings } from '../src/update-settings.ts'
 import { DesktopSettingsFile, DesktopSettingsFileError } from '../src/settings-file.ts'
 
 async function fixture(defaultChannel?: 'stable' | 'develop' | 'nightly', availableChannels?: readonly ('stable' | 'develop' | 'nightly')[]) {
@@ -21,23 +21,47 @@ it('forces stable with config version 0 for missing settings without recreating 
 
 it('defaults to automatic runtime updates only for absent preferences without creating a file', async () => {
   const settings = await fixture()
-  expect(await settings.loadRuntimePolicy()).toBe('automatic')
+  const defaults = { preferences: {
+    runtimePolicy: 'automatic', corePolicy: 'manual', idle: 'quiet', awayMinutes: 10, nightStartHour: 2, nightEndHour: 6, composerHint: true,
+  }, problems: [] }
+  expect(await settings.loadPreferences()).toEqual(defaults)
   await expect(readFile(settings.path)).rejects.toMatchObject({ code: 'ENOENT' })
   await settings.save('stable', false)
-  expect(await settings.loadRuntimePolicy()).toBe('automatic')
+  expect(await settings.loadPreferences()).toEqual(defaults)
 })
 
-it('rejects a corrupt runtime policy until an explicit save repairs it independently of the channel', async () => {
+it('pauses only the kind whose policy is corrupt until an explicit save repairs it independently of the channel', async () => {
   const settings = await fixture()
-  await writeFile(settings.path, '{"version":"1","updates":{"runtimePolicy":null,"channel":"develop"}}')
+  await writeFile(settings.path, '{"version":"1","updates":{"runtimePolicy":null,"corePolicy":"download","channel":"develop"}}')
   expect(await settings.load()).toMatchObject({ kind: 'ready', channel: 'develop' })
   await settings.save('nightly', true)
-  await expect(settings.loadRuntimePolicy()).rejects.toMatchObject({
-    problem: { kind: 'invalid', reason: 'field', field: 'runtimePolicy' },
+  expect(await settings.loadPreferences()).toMatchObject({
+    preferences: { runtimePolicy: 'manual', corePolicy: 'download' },
+    problems: [{ problem: { kind: 'invalid', reason: 'field', field: 'runtimePolicy' } }],
   })
-  await settings.saveRuntimePolicy('manual')
-  expect(await settings.loadRuntimePolicy()).toBe('manual')
+  expect((await settings.savePreferences({ runtimePolicy: 'automatic' })).problems).toEqual([])
+  expect((await settings.loadPreferences()).preferences).toMatchObject({ runtimePolicy: 'automatic', corePolicy: 'download' })
   expect(await settings.load()).toMatchObject({ kind: 'ready', channel: 'nightly', unlocked: true })
+})
+
+it.each(['idle', 'awayMinutes', 'nightStartHour', 'nightEndHour'] as const)('pauses both kinds while %s is corrupt and restores their policies after its repair', async (field) => {
+  const settings = await fixture()
+  await writeFile(settings.path, JSON.stringify({ version: '1', updates: { corePolicy: 'automatic', [field]: 'later' } }))
+  expect(await settings.loadPreferences()).toMatchObject({
+    preferences: { ...DEFAULT_DESKTOP_UPDATE_PREFERENCES, runtimePolicy: 'manual', corePolicy: 'manual' },
+    problems: [{ problem: { field } }],
+  })
+  expect(await settings.savePreferences({ [field]: DEFAULT_DESKTOP_UPDATE_PREFERENCES[field] })).toEqual({
+    preferences: { ...DEFAULT_DESKTOP_UPDATE_PREFERENCES, corePolicy: 'automatic' }, problems: [],
+  })
+})
+
+it('reports a corrupt composer hint without pausing updates', async () => {
+  const settings = await fixture()
+  await writeFile(settings.path, '{"version":"1","updates":{"composerHint":"yes"}}')
+  expect(await settings.loadPreferences()).toMatchObject({
+    preferences: DEFAULT_DESKTOP_UPDATE_PREFERENCES, problems: [{ problem: { field: 'composerHint' } }],
+  })
 })
 
 it('uses the develop package default only while no channel is selected', async () => {
@@ -105,8 +129,10 @@ it('refuses to replace malformed user JSON during a UI save', async () => {
   const settings = await fixture()
   await writeFile(settings.path, '{')
   await expect(settings.save('nightly', true)).rejects.toBeInstanceOf(DesktopSettingsFileError)
-  await expect(settings.loadRuntimePolicy()).rejects.toBeInstanceOf(DesktopSettingsFileError)
-  await expect(settings.saveRuntimePolicy('manual')).rejects.toBeInstanceOf(DesktopSettingsFileError)
+  expect(await settings.loadPreferences()).toMatchObject({
+    preferences: { runtimePolicy: 'manual', corePolicy: 'manual' }, problems: [{ problem: { kind: 'invalid', reason: 'json' } }],
+  })
+  await expect(settings.savePreferences({ runtimePolicy: 'manual' })).rejects.toBeInstanceOf(DesktopSettingsFileError)
   expect(await readFile(settings.path, 'utf8')).toBe('{')
 })
 

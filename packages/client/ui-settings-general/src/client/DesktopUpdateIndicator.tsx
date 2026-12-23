@@ -2,67 +2,111 @@
 import { IconDownloadOutlineRegular, IconLoadingOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './DesktopUpdateIndicator.module.css'
-import type { DesktopUpdateFailureKind, DesktopUpdatePresentation, DesktopUpdateView } from '../types.ts'
+import type { DesktopUpdateItem, DesktopUpdateKind, DesktopUpdatePresentation, DesktopUpdateView } from '../types.ts'
 import type { SettingsRootInjected } from './shell-contract.ts'
+import { failureText, targetText, waitingText, type SettingsTranslate } from './update-copy.ts'
 
-type SettingsTranslate = PropsLocale<'settings'>['t']
-
-const BUSY_PHASES: ReadonlySet<DesktopUpdatePresentation['phase']> = new Set([
+const BUSY_PHASES: ReadonlySet<DesktopUpdateItem['phase']> = new Set([
   'checking', 'downloading', 'verifying', 'installing',
 ])
 
-function hideUpdate(state: DesktopUpdatePresentation | undefined): boolean {
-  if (state === undefined) return true
-  if (state.configurationError !== undefined) return false
-  return state.phase === 'idle' || (state.runtime === 'downloading'
-    && (state.runtimePolicy === 'download' || state.runtimePolicy === 'automatic'))
+/** 侧栏显示的一类更新。 */
+export interface SelectedDesktopUpdate {
+  readonly kind: DesktopUpdateKind
+  readonly item: DesktopUpdateItem
 }
 
-function updateCopy(state: DesktopUpdatePresentation, t: SettingsTranslate): { label: string; detail: string } {
-  if (state.configurationError !== undefined) return { label: t('desktop.channel.unavailable'), detail: t(`desktop.update.configuration.${state.configurationError}`) }
-  const labels: Readonly<Record<DesktopUpdatePresentation['phase'], string>> = {
+/** 从最需要处理到最不需要处理；同一阶段先显示列在前面的更新。 */
+const PRIORITY: readonly { readonly phases: readonly DesktopUpdateItem['phase'][]; readonly kinds: readonly DesktopUpdateKind[] }[] = [
+  { phases: ['installing'], kinds: ['core', 'runtime'] },
+  { phases: ['ready', 'waiting'], kinds: ['core', 'runtime'] },
+  { phases: ['downloading', 'verifying'], kinds: ['runtime', 'core'] },
+  { phases: ['available'], kinds: ['runtime', 'core'] },
+  { phases: ['error'], kinds: ['runtime', 'core'] },
+  { phases: ['checking'], kinds: ['runtime', 'core'] },
+]
+
+/** 自动下载在后台进行，不占用侧栏。 */
+function inBackground(kind: DesktopUpdateKind, item: DesktopUpdateItem, { preferences }: DesktopUpdatePresentation): boolean {
+  if (item.phase !== 'downloading' && item.phase !== 'verifying') return false
+  const policy = preferences?.[`${kind}Policy`]
+  return policy === 'download' || policy === 'automatic'
+}
+
+/**
+ * 两类更新共用侧栏的一个位置，每次只显示最需要处理的一类。
+ * @param presentation - 桌面壳推送的更新状态。
+ * @returns 要显示的更新；没有更新或只有后台下载时为空。
+ */
+export function selectDesktopUpdate(presentation: DesktopUpdatePresentation): SelectedDesktopUpdate | undefined {
+  for (const { phases, kinds } of PRIORITY) {
+    for (const kind of kinds) {
+      const item = presentation[kind]
+      if (item !== undefined && phases.includes(item.phase) && !inBackground(kind, item, presentation)) return { kind, item }
+    }
+  }
+  return undefined
+}
+
+/**
+ * 安装期间 Host 会按预期断开，此时更新状态优先于连接状态。
+ * @param presentation - 桌面壳推送的更新状态。
+ * @returns 是否有一类更新正在安装。
+ */
+export function isInstalling(presentation: DesktopUpdatePresentation | undefined): boolean {
+  return presentation?.runtime?.phase === 'installing' || presentation?.core.phase === 'installing'
+}
+
+/** 侧栏控件需要的全部内容；`kind` 是点击时推进的更新。 */
+interface UpdateCopy {
+  readonly kind: DesktopUpdateKind
+  readonly label: string
+  readonly detail: string
+  readonly phase: DesktopUpdateItem['phase']
+}
+
+function updateLabel({ kind, item }: SelectedDesktopUpdate, t: SettingsTranslate): string {
+  const labels: Readonly<Record<DesktopUpdateItem['phase'], string>> = {
     idle: '',
     checking: t('desktop.update.checking'),
-    available: t(state.runtime === 'available' ? 'desktop.runtime.download' : 'desktop.update.available'),
-    downloading: t('desktop.update.progress', { percent: state.percent ?? 0 }),
+    available: t(kind === 'runtime' ? 'desktop.update.runtimeAvailable' : 'desktop.update.available'),
+    downloading: t('desktop.update.progress', { percent: item.percent ?? 0 }),
     verifying: t('desktop.update.verifying'),
     installing: t('desktop.update.installing'),
-    ready: t(state.runtime === 'ready' ? 'desktop.runtime.apply' : 'desktop.update.ready'),
+    ready: t(kind === 'runtime' ? 'desktop.update.action.apply' : 'desktop.update.ready'),
+    waiting: t('desktop.update.waiting'),
     error: t('desktop.update.retry'),
   }
-  if (state.runtime === 'waiting') {
-    const label = t('desktop.runtime.waiting')
-    const title = state.version === undefined ? label : t('desktop.update.versionDetail', { label, version: state.version })
-    return { label, detail: `${title}\n${t('desktop.runtime.waitingHint')}` }
+  return labels[item.phase]
+}
+
+/** 第一行是更新类型和版本，其余行说明标签没有表达的状态。 */
+function updateDetail({ kind, item }: SelectedDesktopUpdate, presentation: DesktopUpdatePresentation, t: SettingsTranslate): string {
+  const lines = [targetText(kind, item, t)]
+  if (item.phase === 'downloading') lines.push(t('desktop.update.downloadDetail', { percent: item.percent ?? 0 }))
+  if (item.phase === 'waiting') lines.push(waitingText(presentation, t), t('desktop.update.waitingHint'))
+  if (item.phase === 'error') lines.push(failureText(item.failure, t))
+  return lines.join('\n')
+}
+
+/** 配置错误和桥接失败没有可推进的更新，点击时由桌面壳说明原因。 */
+function updateCopy({ presentation, failed, failedAction }: DesktopUpdateView, t: SettingsTranslate): UpdateCopy | undefined {
+  const selected = presentation === undefined || presentation.configurationError !== undefined
+    ? undefined
+    : selectDesktopUpdate(presentation)
+  if (failed) {
+    const failedKind = failedAction === 'runtime' || failedAction === 'core' ? failedAction : selected?.kind
+    const label = t('desktop.update.retry')
+    return { kind: failedKind ?? 'core', label, detail: label, phase: 'error' }
   }
-  const label = labels[state.phase]
-  if (state.phase === 'checking' || state.phase === 'verifying' || state.phase === 'installing') {
-    return { label, detail: state.version ?? label }
+  if (presentation?.configurationError !== undefined) {
+    return { kind: 'core', label: t('desktop.channel.unavailable'), phase: 'error',
+      detail: t(`desktop.update.configuration.${presentation.configurationError}`) }
   }
-  if (state.phase === 'error') {
-    const failures: Readonly<Record<DesktopUpdateFailureKind, string>> = {
-      configuration: t('desktop.update.configurationFailed'),
-      check: t('desktop.update.checkFailed'),
-      'check-network': t('desktop.update.checkNetworkFailed'),
-      download: t('desktop.update.downloadFailed'),
-      'download-space': t('desktop.update.downloadSpaceFailed'),
-      'download-permission': t('desktop.update.downloadPermissionFailed'),
-      'download-busy': t('desktop.update.downloadBusyFailed'),
-      'download-network': t('desktop.update.downloadNetworkFailed'),
-      install: t('desktop.update.installFailed'),
-      'install-network': t('desktop.update.installNetworkFailed'),
-      'stop-failed': t('desktop.update.stopFailed'),
-      'tasks-unavailable': t('desktop.update.tasksUnavailable'),
-      'fullscreen-timeout': t('desktop.update.fullscreenTimeout'),
-    }
-    return { label, detail: failures[state.failure ?? 'install'] }
+  if (presentation === undefined || selected === undefined) return undefined
+  return {
+    kind: selected.kind, label: updateLabel(selected, t), detail: updateDetail(selected, presentation, t), phase: selected.item.phase,
   }
-  if (state.phase === 'downloading' && state.version !== undefined) {
-    return { label, detail: t('desktop.update.downloadDetail', { percent: state.percent ?? 0, version: state.version }) }
-  }
-  return { label, detail: state.version === undefined
-    ? label
-    : t('desktop.update.versionDetail', { label, version: state.version }) }
 }
 
 /**
@@ -75,25 +119,23 @@ export function DesktopUpdateIndicator({ wide, hidden, t, view, onOpen }: {
   hidden: boolean
   t: SettingsTranslate
   view: DesktopUpdateView
-  onOpen: () => void
+  onOpen: (kind: DesktopUpdateKind) => void
 }) {
-  const { presentation: state, failed, opening } = view
-  if (!wide || hidden || (!failed && hideUpdate(state))) return null
-  const retryLabel = t('desktop.update.retry')
-  const copy = state === undefined ? { label: retryLabel, detail: retryLabel } : updateCopy(state, t)
-  const label = failed ? retryLabel : copy.label
-  const error = failed || state?.phase === 'error' || state?.configurationError !== undefined
-  const busy = opening || (state !== undefined && state.configurationError === undefined && BUSY_PHASES.has(state.phase))
-  const disabled = opening || (busy && state?.phase !== 'downloading')
-  return <Tooltip label={failed ? retryLabel : copy.detail} side="top">
+  const copy = wide && !hidden ? updateCopy(view, t) : undefined
+  if (copy === undefined) return null
+  const error = copy.phase === 'error'
+  const opening = view.opening !== undefined
+  const busy = opening || BUSY_PHASES.has(copy.phase)
+  const disabled = opening || (busy && copy.phase !== 'downloading')
+  return <Tooltip label={copy.detail} side="top">
     <button type="button" className={css.indicator}
-      aria-label={label} aria-description={state?.runtime === undefined || failed ? undefined : copy.detail}
-      aria-disabled={disabled} onClick={() => { if (!disabled) onOpen() }}>
+      aria-label={copy.label} aria-description={copy.detail === copy.label ? undefined : copy.detail}
+      aria-disabled={disabled} onClick={() => { if (!disabled) onOpen(copy.kind) }}>
       <span className={css.icon} aria-hidden="true">
         {error ? <span className={css.errorDot} />
           : busy ? <IconLoadingOutlineRegular className={css.spinner} size={14} /> : <IconDownloadOutlineRegular size={14} />}
       </span>
-      <span className={!error && state?.phase === 'downloading' ? css.progress : undefined}>{label}</span>
+      <span className={copy.phase === 'downloading' ? css.progress : undefined}>{copy.label}</span>
     </button>
   </Tooltip>
 }
@@ -106,14 +148,12 @@ type BadgeProps = PropsRuntime<'sidebar.toggle.badge'> & PropsLocale<'settings'>
  * @returns A non-interactive brand-blue notification on the sidebar expand button.
  */
 export function DesktopUpdateBadge({ useDesktopUpdate, useConnectionState, t }: BadgeProps) {
-  const { presentation: state, failed } = useDesktopUpdate(value => value)
+  const view = useDesktopUpdate(value => value)
   const connection = useConnectionState(value => value)
-  if (((connection === 'disconnected' || connection === 'connecting') && state?.phase !== 'installing')
-    || (!failed && hideUpdate(state))) return null
-  const retryLabel = t('desktop.update.retry')
-  const copy = state === undefined ? { label: retryLabel, detail: retryLabel } : updateCopy(state, t)
-  const label = failed ? retryLabel : copy.label
-  return <Tooltip label={failed ? label : copy.detail} side="right">
-    <span role="img" aria-label={label} aria-description={state?.runtime === undefined || failed ? undefined : copy.detail} className={css.badge} />
+  const reconnecting = connection === 'disconnected' || connection === 'connecting'
+  const copy = reconnecting && !isInstalling(view.presentation) ? undefined : updateCopy(view, t)
+  if (copy === undefined) return null
+  return <Tooltip label={copy.detail} side="right">
+    <span role="img" aria-label={copy.label} aria-description={copy.detail === copy.label ? undefined : copy.detail} className={css.badge} />
   </Tooltip>
 }

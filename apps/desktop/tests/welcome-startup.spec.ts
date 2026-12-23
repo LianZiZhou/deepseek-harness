@@ -127,6 +127,7 @@ vi.mock('../src/host-process.ts', () => ({
   DesktopHostProcess: class {
     start = state.startHost
     stop = state.stopHost
+    updateTasks = vi.fn(async () => ({ agents: 0, held: 0, tasks: 0, terminals: false }))
     fetch() {
       return Promise.resolve(Response.json({
         loggedIn: false, hasApiKey: state.hasApiKey, writable: true, localePreference: state.preference,
@@ -164,8 +165,9 @@ vi.mock('../src/update-dialog.ts', () => ({ DesktopUpdateDialog: class {
   dispose() {}
 } }))
 vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class {
-  state = { phase: 'idle' }
-  check = vi.fn(async () => this.state)
+  separate = false
+  state = vi.fn(() => ({ phase: 'idle' }))
+  check = vi.fn(async () => ({}))
   dispose = vi.fn()
 } }))
 vi.mock('../src/welcome-window.ts', () => ({

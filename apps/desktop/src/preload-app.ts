@@ -79,8 +79,10 @@ function createProductApi(): DshDesktopProductApi {
         },
       },
       status: () => ipcRenderer.invoke(DESKTOP_IPC.updatesStatus) as Promise<DesktopUpdatePresentation>,
-      setRuntimePolicy: policy => ipcRenderer.invoke(DESKTOP_IPC.updatesRuntimePolicySet, policy) as Promise<void>,
-      open: () => ipcRenderer.invoke(DESKTOP_IPC.updatesOpen) as Promise<void>,
+      check: () => ipcRenderer.invoke(DESKTOP_IPC.updatesCheck) as Promise<void>,
+      open: kind => ipcRenderer.invoke(DESKTOP_IPC.updatesOpen, kind) as Promise<void>,
+      restart: () => ipcRenderer.invoke(DESKTOP_IPC.updatesRestart) as Promise<void>,
+      setPreferences: preferences => ipcRenderer.invoke(DESKTOP_IPC.updatesPreferencesSet, preferences) as Promise<void>,
       subscribe(listener) {
         const handle = (_event: Electron.IpcRendererEvent, state: DesktopUpdatePresentation): void => { listener(state) }
         ipcRenderer.on(DESKTOP_IPC.updatesPresentation, handle)

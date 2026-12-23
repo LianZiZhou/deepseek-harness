@@ -14,7 +14,8 @@ import type {} from '@deepseek-ai/dsh-deepseek-account'
 import { localDragResource } from './file-drag.ts'
 import * as sharedTexture from './shared-texture.ts'
 
-import { installDesktopUpdateTaskControl } from './update-tasks.ts'
+import { installDesktopUpdateTaskControl, isDesktopUpdateTaskAction } from './update-tasks.ts'
+import type { DesktopUpdateTaskReply } from './types.ts'
 import { installDesktopQuitInspection } from './quit-inspection.ts'
 import { installPlatformSessionPublisher } from './platform-session.ts'
 import { installOperationDiagnostics } from './operation-diagnostics.ts'
@@ -138,17 +139,18 @@ async function main(): Promise<void> {
       })().catch((error: unknown) => { console.error(error) })
       return
     }
-    if (message.type !== 'update-tasks' || !('requestId' in message) || !Number.isSafeInteger(message.requestId)
-      || !('action' in message) || !['inspect', 'lock', 'unlock'].includes(String(message.action))) return
+    if (message.type !== 'update-tasks' || !('requestId' in message) || typeof message.requestId !== 'number'
+      || !Number.isSafeInteger(message.requestId) || !('action' in message) || !isDesktopUpdateTaskAction(message.action)) return
+    const { requestId, action } = message
     void (async () => {
+      let reply: DesktopUpdateTaskReply
       try {
         if (stopping !== undefined || control.updateTasks === undefined) throw new Error('desktop update: Host is unavailable')
-        const work = await control.updateTasks(message.action as 'inspect' | 'lock' | 'unlock')
-        await send({ type: 'update-tasks', requestId: message.requestId, work })
+        reply = { type: 'update-tasks', requestId, activity: await control.updateTasks(action) }
       } catch (error) {
-        await send({ type: 'update-tasks', requestId: message.requestId, work: null,
-          error: error instanceof Error ? error.message : String(error) })
+        reply = { type: 'update-tasks', requestId, activity: null, error: error instanceof Error ? error.message : String(error) }
       }
+      await send(reply)
     })().catch((error: unknown) => { console.error(error) })
   })
   const onAuthenticationEnd = (): void => { void stop() }

@@ -1,7 +1,7 @@
 import { SHIPPED_LOCALE_IDS } from '../../../scripts/shipped-locales.ts'
 import { describe, expect, it } from 'vitest'
 import {
-  de, desktopUpdateReadyConfirmation, en, es, formatDesktopMessage, fr, ja, pt,
+  de, desktopRestartConfirmation, desktopUpdateReadyConfirmation, en, es, formatDesktopMessage, fr, ja, pt,
   resolveDesktopLocale, resolveDesktopStartupLocale, ru, zh,
 } from '../src/locale.ts'
 
@@ -100,5 +100,34 @@ describe('desktop update confirmation', () => {
     }
     expect(desktopUpdateReadyConfirmation(en, version, platform)).toEqual(expected)
     expect(desktopUpdateReadyConfirmation(en, version, platform, 'installer', true)).toEqual(expected)
+  })
+})
+
+describe('desktop restart confirmation', () => {
+  const version = '1.2.3-beta.4'
+
+  it.each([
+    ['runtime', '立即重启会应用热更新 1.2.3-beta.4 并重新加载工作区，以下任务将会中断：'],
+    ['installer', '立即重启会安装核心更新 1.2.3-beta.4 并重启应用，以下任务将会中断：'],
+  ] as const)('names the %s update, lists running work, and explains waiting for idle', (mode, effect) => {
+    expect(desktopRestartConfirmation(zh, { mode, version }, { agents: 2, tasks: 1, terminals: true }, true)).toEqual({
+      message: '仍有任务正在运行',
+      detail: `${effect}\n• Agent：2 个\n• 后台任务：1 个\n• 终端中的命令\n\n选择“空闲后重启”，将在符合设置中的空闲条件时执行。`,
+    })
+  })
+
+  it('lists only the work that is running and omits waiting when nothing is updated', () => {
+    expect(desktopRestartConfirmation(en, { mode: 'host' }, { agents: 0, tasks: 3, terminals: false }, false)).toEqual({
+      message: 'Work is still running',
+      detail: 'Restarting now reloads the workspace. It interrupts:\n• Background tasks: 3',
+    })
+  })
+
+  it.each(SHIPPED_LOCALE_IDS)('never names the process or shell in %s update copy', (id) => {
+    const { messages } = resolveDesktopLocale(id)
+    const copy = [messages.updateRuntimeVersion, messages.updateCoreVersion, messages.updateChoose, messages.updateChooseDetail,
+      messages.restartRuntimeDetail, messages.restartCoreDetail, messages.restartHostDetail, messages.restartWhenIdleDetail,
+      messages.restartFailed].join('\n')
+    expect(copy).not.toMatch(/\b(?:shell|host)\b|壳|シェル/iu)
   })
 })

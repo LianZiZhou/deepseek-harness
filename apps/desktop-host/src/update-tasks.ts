@@ -1,52 +1,60 @@
-/** Desktop installation admission and task inspection for the shared Web Host. */
+/** Desktop update admission, step holds, and task inspection for the shared Web Host. */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-agent'
-import type {} from '@deepseek-ai/dsh-jobs'
-import type {} from '@deepseek-ai/dsh-subprocess'
+import type { DesktopUpdateActivity } from '@deepseek-ai/dsh-client-ui-settings-general/types'
 import type {} from '@deepseek-ai/dsh-client-connection'
-
-/**
- * 检查停止宿主会中断的工作，包括等待审批的 Agent、排队消息、后台作业和本地 PTY。
- * @param liveAgents - 所有常驻 Agent，包括子 Agent。
- * @param jobs - 全局及各 Agent 的作业注册表。
- * @param subprocess - 宿主的子进程服务；未加载时仍检查 Agent 单独使用的提供方。
- * @returns 会话工作优先于后台作业和本地终端；没有工作时为 null。
- */
-export function desktopActiveWork(
-  liveAgents: ReturnType<Context['agents']['list']>,
-  jobs: Context['jobs'],
-  subprocess: Context['subprocess'] | undefined,
-): 'session' | 'background' | null {
-  if (liveAgents.some(agent => agent.status === 'running'
-    || agent.inbox.nextTurn.length > 0 || agent.inbox.nextStep.length > 0)) return 'session'
-  if ([undefined, ...liveAgents].some(agent => jobs.list(agent?.id)
-    .some(job => job.status === 'running' || job.status === 'stopping'))) return 'background'
-
-  const providers = new Set(liveAgents.map(agent => agent.ctx.get('subprocess')))
-  providers.add(subprocess)
-  for (const provider of providers) {
-    if (provider?.hasRunningTerminals?.()) return 'background'
-  }
-  return null
-}
+import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { ParkedSessions } from './parked-sessions.ts'
+import { SafePointGate } from './safe-point.ts'
+import type { DesktopUpdateTaskAction } from './types.ts'
+import { inspectUpdateActivity, updateTaskServices } from './update-activity.ts'
+import { DesktopUpdateTaskError } from './update-task-error.ts'
 
 const REQUEST_DRAIN_MS = 2_000
 const IDLE_GRACE_MS = 500
+/** Longer than several renewals by the shell, so one delayed renewal does not release the Agents. */
+const HOLD_LEASE_MS = 15_000
+
+const UPDATE_TASK_ACTIONS: ReadonlySet<unknown> = new Set<DesktopUpdateTaskAction>([
+  'inspect', 'hold', 'release', 'lock', 'unlock', 'park', 'resume',
+])
+
+/**
+ * Validate an action received from the shell.
+ * @param value - `action` field of an `update-tasks` message.
+ * @returns whether the Host implements the action.
+ */
+export function isDesktopUpdateTaskAction(value: unknown): value is DesktopUpdateTaskAction {
+  return UPDATE_TASK_ACTIONS.has(value)
+}
+
+/** Timing of the update control. */
+export interface DesktopUpdateTaskControlOptions {
+  /** Milliseconds after the latest `hold` before held Agents continue by themselves; 15 seconds by default. */
+  readonly holdLeaseMs?: number
+}
 
 /**
  * Register update admission on the owning Host context.
- * @param ctx - Booted Desktop profile context; disposal removes the request listener.
- * @returns Task inspector whose lock refuses new API requests, allows bounded time for admitted requests, and rechecks work.
+ * @param ctx - Booted Desktop profile context; disposal removes the listeners and makes every later action reject.
+ * @param options - Hold timing.
+ * @returns Runner of the {@link DesktopUpdateTaskAction} actions, which reports the activity after each one. `lock`
+ * refuses new API requests and allows bounded time for admitted ones. `park` and `resume` run one at a time; the other
+ * actions do not wait for them, so an `unlock` during `park` cancels it and continues the stopped turns.
  */
-export function installDesktopUpdateTaskControl(ctx: Context): (action: 'inspect' | 'lock' | 'unlock') => Promise<ReturnType<typeof desktopActiveWork>> {
-  let locked = false
-  let lockGeneration = 0
-  let stopped = false
-  ctx.effect(() => () => { stopped = true })
+export function installDesktopUpdateTaskControl(
+  ctx: Context, options: DesktopUpdateTaskControlOptions = {},
+): (action: DesktopUpdateTaskAction) => Promise<DesktopUpdateActivity> {
+  const lifetime = new AbortController()
+  ctx.effect(() => () => { lifetime.abort(new DesktopUpdateTaskError('desktop update: Host is stopping', 'DESKTOP_UPDATE_HOST_STOPPING')) })
+  /** Present while new API requests are refused; aborted once another lock or an unlock replaces it. */
+  let admission: AbortController | undefined
+  const gate = new SafePointGate(ctx, options.holdLeaseMs ?? HOLD_LEASE_MS)
+  const sessions = new ParkedSessions(ctx, gate, lifetime.signal)
+  let transfer: Promise<void> = Promise.resolve()
   const pendingRequests = new Set<Promise<void>>()
   ctx.on('connection/request', async (_request, response, next) => {
-    if (locked) {
+    if (admission !== undefined) {
       response.writeHead(503)
       response.end()
       return
@@ -56,29 +64,71 @@ export function installDesktopUpdateTaskControl(ctx: Context): (action: 'inspect
     try { await next() }
     finally { pendingRequests.delete(finished.promise); finished.resolve() }
   })
-  return async (action) => {
-    if (stopped) throw new Error('desktop update: Host is stopping')
-    if (action === 'unlock') { locked = false; lockGeneration++ }
-    const agents = ctx.get('agents')
-    const jobs = ctx.get('jobs')
-    if (agents === undefined || jobs === undefined) throw new Error('desktop update: task services are unavailable')
-    if (action === 'lock') {
-      locked = true
-      const generation = ++lockGeneration
-      // A long-lived response must not consume the shell's entire IPC deadline.
-      const idle = pendingRequests.size === 0
-      const deadline = Promise.withResolvers<undefined>()
-      const timer = setTimeout(() => { deadline.resolve(undefined) }, idle ? IDLE_GRACE_MS : REQUEST_DRAIN_MS)
-      try {
-        if (idle) await deadline.promise
-        else await Promise.race([Promise.all(pendingRequests), deadline.promise])
-      } finally {
-        clearTimeout(timer)
-      }
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Disposal can run while admitted requests drain.
-      if (stopped) throw new Error('desktop update: Host is stopping')
-      if (generation !== lockGeneration) throw new Error('desktop update: admission lock was superseded')
+
+  const unlock = (): void => {
+    admission?.abort(new DesktopUpdateTaskError('desktop update: admission lock was superseded', 'DESKTOP_UPDATE_LOCK_SUPERSEDED'))
+    admission = undefined
+  }
+  const lock = async (): Promise<void> => {
+    // Checked first: a Host whose activity is unknown keeps serving requests.
+    updateTaskServices(ctx)
+    unlock()
+    const { signal } = admission = new AbortController()
+    // A long-lived response must not consume the shell's entire IPC deadline.
+    const idle = pendingRequests.size === 0
+    const deadline = Promise.withResolvers<undefined>()
+    const timer = setTimeout(() => { deadline.resolve(undefined) }, idle ? IDLE_GRACE_MS : REQUEST_DRAIN_MS)
+    try {
+      if (idle) await deadline.promise
+      else await Promise.race([Promise.all(pendingRequests), deadline.promise])
+    } finally {
+      clearTimeout(timer)
     }
-    return desktopActiveWork(agents.list(), jobs, ctx.get('subprocess'))
+    signal.throwIfAborted()
+  }
+  const inTurn = (operation: () => Promise<void>): Promise<void> => {
+    const done = transfer.then(operation)
+    // The caller reports the failure; the next operation only waits for the end.
+    transfer = done.catch(() => undefined)
+    return done
+  }
+
+  return async (action) => {
+    lifetime.signal.throwIfAborted()
+    switch (action) {
+      case 'inspect':
+        break
+      case 'hold':
+        updateTaskServices(ctx)
+        gate.hold()
+        break
+      case 'release':
+        gate.release()
+        break
+      case 'lock':
+        await lock()
+        break
+      case 'unlock':
+        unlock()
+        gate.release()
+        break
+      case 'park':
+        await inTurn(async () => {
+          if (admission === undefined) {
+            throw new DesktopUpdateTaskError('desktop update: parking requires the admission lock', 'DESKTOP_UPDATE_NOT_LOCKED')
+          }
+          await sessions.park(admission.signal)
+        })
+        break
+      case 'resume':
+        await inTurn(() => sessions.resume())
+        break
+      /* v8 ignore next 2 -- the shell message is validated before dispatch */
+      default:
+        assertNever(action)
+    }
+    lifetime.signal.throwIfAborted()
+    const activity = await inspectUpdateActivity(ctx, gate)
+    return gate.closed ? activity : { ...activity, held: 0 }
   }
 }

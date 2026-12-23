@@ -16,42 +16,108 @@ export type DesktopUpdateFailureKind =
   | 'tasks-unavailable'
   | 'fullscreen-timeout'
 
-/** 桌面壳保存的热更新策略：手动、仅自动下载，或自动下载并应用。 */
-export type DesktopRuntimePolicy = 'manual' | 'download' | 'automatic'
+/** 桌面壳提供的两类更新：`runtime` 替换 dsh 运行时并重启 Host，`core` 替换桌面应用本身并重启应用。 */
+export type DesktopUpdateKind = 'runtime' | 'core'
 
-/** Public semantic preload fields consumed by the settings row. */
-export interface DesktopUpdatePresentation {
-  readonly phase: 'idle' | 'checking' | 'available' | 'downloading' | 'verifying' | 'installing' | 'ready' | 'error'
+/** 一类更新的处理方式：手动、仅自动下载，或自动下载并在空闲时应用。 */
+export type DesktopUpdatePolicy = 'manual' | 'download' | 'automatic'
+
+/**
+ * 自动应用更新前需要满足的空闲条件：
+ * - `agents`：所有 Agent 完成，后台任务和终端会被中断；
+ * - `quiet`：没有 Agent、后台任务和终端在运行；
+ * - `safe-point`：后台任务结束，且所有 Agent 停在两次模型请求之间，更新后自动继续；
+ * - `away`：满足 `quiet`，且电脑在 `awayMinutes` 分钟内没有键盘和鼠标输入；
+ * - `night`：满足 `quiet`，且本地时间在 `nightStartHour` 与 `nightEndHour` 之间。
+ */
+export type DesktopIdleCondition = 'agents' | 'quiet' | 'safe-point' | 'away' | 'night'
+
+/** 保存在桌面壳设置文件中的更新偏好。 */
+export interface DesktopUpdatePreferences {
+  readonly runtimePolicy: DesktopUpdatePolicy
+  readonly corePolicy: DesktopUpdatePolicy
+  readonly idle: DesktopIdleCondition
+  /** 1 到 240 的整数分钟，仅 `away` 使用。 */
+  readonly awayMinutes: number
+  /** 0 到 23 的整点；开始晚于结束时跨越午夜，两者相等表示全天。 */
+  readonly nightStartHour: number
+  readonly nightEndHour: number
+  /** 是否在输入框下方提示可用更新和 `/restart`。 */
+  readonly composerHint: boolean
+}
+
+/** 更新等待空闲时，最近一次检查到的活动。 */
+export interface DesktopUpdateActivity {
+  /** 正在运行或有排队消息的 Agent，包含已停在安全点的 Agent。 */
+  readonly agents: number
+  /** 已停在安全点、等待更新的 Agent。 */
+  readonly held: number
+  /** 后台任务和外部子代理。 */
+  readonly tasks: number
+  /** 本地终端里仍有命令在运行。 */
+  readonly terminals: boolean
+}
+
+/** 一类更新的已安装版本和进度。 */
+export interface DesktopUpdateItem {
+  /** 正在使用的版本。 */
+  readonly current: string
+  /** `waiting` 表示已经就绪，等待空闲后自动应用。 */
+  readonly phase: 'idle' | 'checking' | 'available' | 'downloading' | 'verifying' | 'ready' | 'waiting' | 'installing' | 'error'
+  /** 目标版本。 */
   readonly version?: string
   readonly percent?: number
   readonly failure?: DesktopUpdateFailureKind
+}
+
+/** 桌面壳通过预加载桥接推送的更新状态。 */
+export interface DesktopUpdatePresentation {
+  /** 当前发行版不支持热更新时不提供。 */
+  readonly runtime?: DesktopUpdateItem
+  readonly core: DesktopUpdateItem
+  /** 当前发行版不支持自动更新时不提供。 */
+  readonly preferences?: DesktopUpdatePreferences
+  /** 仅在有更新处于 `waiting` 时提供。 */
+  readonly activity?: DesktopUpdateActivity
   readonly configurationError?: DesktopChannelState['error']
-  /** 旧版桌面壳不提供此字段，设置面板不显示热更新选项。 */
-  readonly runtimePolicy?: DesktopRuntimePolicy
-  /** 热更新补丁在普通更新阶段中的操作状态；常规版本更新不提供。 */
-  readonly runtime?: 'available' | 'downloading' | 'ready' | 'waiting'
 }
 
 /** Optional carrier API; it cannot select artifacts or authorize installation. */
 export interface DesktopUpdateBridge {
   readonly channels?: DesktopChannelBridge
-  /**
-   * @param policy - 用户选择的热更新策略。
-   * @returns 桌面壳保存后完成，生效策略由订阅推送。
-   */
-  setRuntimePolicy?(policy: DesktopRuntimePolicy): Promise<void>
   status(): Promise<DesktopUpdatePresentation>
-  open(): Promise<void>
+  /** 同时检查两类更新；结果由订阅推送。 */
+  check(): Promise<void>
+  /**
+   * 推进一类更新：可用时下载，就绪时确认并应用，失败时显示原因。
+   * @param kind - 用户操作的更新。
+   */
+  open(kind: DesktopUpdateKind): Promise<void>
+  /**
+   * 应用已有的更新并重启；没有更新时重启 Host。有任务运行时由桌面壳先询问用户。
+   * @returns 重启完成、转为等待空闲或用户取消后完成。
+   */
+  restart(): Promise<void>
+  /**
+   * @param preferences - 要修改的偏好，未提供的字段保持不变。
+   * @returns 桌面壳保存后完成，生效值由订阅推送。
+   */
+  setPreferences(preferences: Partial<DesktopUpdatePreferences>): Promise<void>
   subscribe(listener: (state: DesktopUpdatePresentation) => void): () => void
 }
 
-/** Shared carrier status for the account row and collapsed sidebar badge. */
+/** Shared carrier status for the account row, the collapsed sidebar badge, settings and the composer hint. */
 export interface DesktopUpdateView {
   readonly presentation?: DesktopUpdatePresentation
   readonly failed: boolean
-  readonly opening: boolean
-  /** 设置保存结果独立于补丁下载或应用失败。 */
-  readonly runtimeSave?: 'saving' | 'failed' | 'saved'
+  /** 桥接调用失败的用户操作，用于在对应的设置行显示；启动时读取状态失败则不提供。 */
+  readonly failedAction?: DesktopUpdateKind | 'restart'
+  /** 正在由桌面壳处理的用户操作。 */
+  readonly opening?: DesktopUpdateKind | 'restart'
+  /** 设置保存结果独立于下载或应用失败。 */
+  readonly saving?: 'saving' | 'failed' | 'saved'
+  /** `saving` 对应的偏好，保存失败显示在修改它的控件旁。 */
+  readonly savingKeys?: readonly (keyof DesktopUpdatePreferences)[]
 }
 
 /** Shell-owned channel choices exposed through the isolated preload. */

@@ -1,11 +1,11 @@
 /** Startup policy for optional Electron shell preferences, independent of the Host. */
 import type { DesktopUpdateChannel } from './update-channel.ts'
-import { DesktopSettingsFile, type DesktopUpdatePreferences } from './settings-file.ts'
+import { DesktopSettingsFile, type DesktopStoredUpdates } from './settings-file.ts'
 
 /** Startup preferences for the Linux tray and optional test-auth popup. */
 export interface DesktopSettings {
   readonly linuxTrayEnabled: boolean
-  readonly updates: Pick<DesktopUpdatePreferences, 'allowTestAuthPopupWindow'>
+  readonly updates: Pick<DesktopStoredUpdates, 'allowTestAuthPopupWindow'>
 }
 
 /**
