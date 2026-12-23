@@ -13,7 +13,7 @@ OTHER = "b" * 40
 class NightlyTests(unittest.TestCase):
     def test_only_nightly_release_runs_have_targets(self):
         self.assertEqual(nightly.nightly_target({"display_title": f"Fork nightly {SHA}"}), SHA)
-        for title in ("Fork desktop release", f"Fork nightly {SHA[:12]}", ""):
+        for title in ("Fork release reconciliation", f"Fork nightly {SHA[:12]}", ""):
             with self.subTest(title=title):
                 self.assertIsNone(nightly.nightly_target({"display_title": title}))
 

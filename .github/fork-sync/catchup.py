@@ -119,6 +119,10 @@ def catchup(branch, source, upstream_branch="master", manifest=None):
     pending = git("rev-list", "--first-parent", "--reverse", target, f"^{fork}").splitlines()
     if pending and not ancestor(git("rev-parse", f"{pending[0]}^1"), fork):
         raise RuntimeError("First pending upstream commit has no integrated first parent")
+    if pending and subprocess.run(["git", "config", "--get", "remote.origin.promisor"], stdout=subprocess.DEVNULL).returncode == 0:
+        # The workflow checks out only the current files, because most hours bring nothing to integrate.
+        # A replay reads files of the whole history, and requesting them one by one takes far longer.
+        git("fetch", "--refetch", "--no-filter", "--no-tags", "origin", destination)
     integrated = 0
     for stop in stops(pending) if pending else []:
         end = pending.index(stop) + 1
@@ -186,7 +190,7 @@ def topic_body(repo, branch, error, result):
             f"Topic `{result['topic']}` conflicts with upstream {short(error.upstream)} on `{branch}`.\n\n"
             f"{origin}Conflicting paths:\n\n{files}\n"
             f"Merge {short(error.upstream)} on the default branch, resolve only these paths, run "
-            "`patchqueue.py finalize`, push, then run **Fork upstream catchup**. "
+            "`patchqueue.py finalize`, push, then run **Fork Sync · upstream recovery**. "
             f"See the [recovery steps](https://github.com/{repo}/{README}).")
 
 
@@ -194,7 +198,7 @@ def finalize_body(repo, branch, error):
     return (f"{FINALIZE_MARKER}\n"
             f"Every topic applied to upstream {short(error.upstream)}, but `{error.error.step}` failed "
             f"while rebuilding `{branch}`.\n\n```text\n{error.error.output[-4000:]}\n```\n\n"
-            f"Fix it on the default branch, then run **Fork upstream catchup**. "
+            f"Fix it on the default branch, then run **Fork Sync · upstream recovery**. "
             f"See the [recovery steps](https://github.com/{repo}/{README}).")
 
 
@@ -202,7 +206,7 @@ def unowned_body(repo, error):
     paths = "".join(f"- `{path}`\n" for path in error.paths)
     return (f"{UNOWNED_MARKER}\n"
             "These changed paths belong to no topic in `.github/fork-sync/topics.toml`:\n\n"
-            f"{paths}\nAdd them to a topic on the default branch, then run **Fork upstream catchup**. "
+            f"{paths}\nAdd them to a topic on the default branch, then run **Fork Sync · upstream recovery**. "
             f"See the [recovery steps](https://github.com/{repo}/{README}).")
 
 

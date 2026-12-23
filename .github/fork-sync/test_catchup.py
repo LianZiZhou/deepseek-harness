@@ -101,6 +101,23 @@ class CatchupTest(unittest.TestCase):
         self.assertEqual(catchup.git("show", f"{head}:upstream-a"), "first")
         self.assertEqual(catchup.catchup("fork", str(self.source)), (head, target))
 
+    def test_a_checkout_without_file_contents_integrates_upstream(self):
+        catchup.git("-C", str(self.origin), "config", "uploadpack.allowFilter", "true")
+        self.push_fork("fork-notes", "replaced")
+        self.push_fork("fork-notes", "current")
+        partial = self.root / "partial"
+        catchup.git("clone", "-q", "--filter=blob:none", "-b", "fork", self.origin.as_uri(), str(partial))
+        os.chdir(partial)
+        missing = ("rev-list", "--objects", "--missing=print", "HEAD")
+        self.assertIn("?", catchup.git(*missing))
+        catchup.catchup("fork", str(self.source))
+        self.assertIn("?", catchup.git(*missing))
+        target = self.add_commit("upstream-a", "first")
+        head, upstream = catchup.catchup("fork", str(self.source))
+        self.assertEqual((self.remote(), upstream), (head, target))
+        self.assertNotIn("?", catchup.git(*missing))
+        self.assertEqual(catchup.git("show", f"{head}:fork-notes"), "current")
+
     def test_each_upstream_product_version_keeps_its_own_checkpoint(self):
         (self.source / "apps" / "desktop").mkdir(parents=True)
         unversioned = self.add_commit("upstream-a", "before any version")

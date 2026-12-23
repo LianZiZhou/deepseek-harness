@@ -1,4 +1,4 @@
-name: Fork upstream catchup
+name: Fork Sync · upstream recovery
 
 on: workflow_dispatch
 

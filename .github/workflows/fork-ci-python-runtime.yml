@@ -1,0 +1,40 @@
+name: Fork CI · Python runtime
+
+# Builds the Python SDK's runtime executables and tests their installed wheels, which takes about 25 minutes.
+# A pull request runs it only when it changes the builder; the daily run covers everything else.
+on:
+  schedule:
+    - cron: '7 20 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build-exe-for-python-sdk.yml
+      - .github/workflows/fork-ci-python-runtime.yml
+      - python/**
+      - scripts/build-exe-for-python-sdk*
+      - scripts/build-python-release.py
+      - scripts/executable-*
+      - scripts/fixtures/python-*
+      - scripts/python-*
+      - scripts/smoke-python-runtime.py
+      - scripts/snapshots/python-sdk-single-exe/**
+
+permissions:
+  contents: read
+
+env:
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
+concurrency:
+  group: fork-ci-python-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runtime:
+    if: github.repository == 'LianZiZhou/deepseek-harness'
+    uses: ./.github/workflows/build-exe-for-python-sdk.yml
+    with:
+      targets: node24-linux-x64,node24-win-x64
+      ci: true
+    secrets:
+      DEEPSEEK_API_KEY_EXTERNAL: ${{ secrets.DEEPSEEK_API_KEY_EXTERNAL }}

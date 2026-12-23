@@ -1,4 +1,4 @@
-name: Fork macOS helper build
+name: Fork CI · macOS helper
 
 on:
   pull_request:

@@ -1,4 +1,4 @@
-name: Fork nightly
+name: Fork Release · nightly request
 
 # 推送和同步可能同时请求同一提交。串行检查已启动的发布，不中断派发。
 on:

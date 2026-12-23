@@ -6,19 +6,22 @@
 
 import { availableParallelism } from 'node:os'
 
-/** Package scripts from the `ci-static` gates of `scripts/run-gates.ts` that pass on the fork. */
+/**
+ * Package scripts from the `ci-static` gates of `scripts/run-gates.ts` that pass on the fork. The slowest
+ * come first, so every shard gets a share of them and starts with its longest command.
+ */
 const SCRIPTS = [
-  'verify-runtime-closure', 'verify-official-bundle-catalog', 'verify-provider-data', 'verify-dsh-package-licenses', 'verify-default-product-isolation',
-  'verify-package-meta', 'verify-cordis-config', 'verify-installer-locales', 'verify-client-ui-i18n', 'verify-package-dependencies', 'verify-no-bare-dispatcher',
-  'verify-client-route-resolution', 'verify-typescript-compiler', 'verify-client-packages', 'verify-exec-host-functions', 'verify-plugin-record-callers',
-  'verify-empty-catch', 'verify-css-selectors', 'verify-theme-attributes', 'verify-no-top-level-await', 'verify-cordis-service-keys', 'verify-cli-help',
-  'verify-doc-graphs', 'verify-cordis-inspect-catalog', 'verify-cordis-catalog', 'verify-client-catalog', 'verify-tool-catalog', 'verify-config-catalog',
-  'verify-persistence-catalog', 'verify-persistence-changes', 'verify-persistence-releases', 'verify-session-format-catalog',
-  'verify-plugin-packages', 'verify-tsconfig-paths', 'verify-sdk-preset-patches', 'verify-translation-pairing', 'verify-md-wrap',
-  'verify-mermaid', 'verify-concrete-terms', 'verify-doc-refs', 'verify-doc-budgets', 'verify-repository-references',
-  'verify-public-repository-links', 'verify-subsystem-pages', 'verify-package-paths', 'verify-config-source-ownership',
-  'verify-upgrade-guides', 'verify-agent-note-classification', 'verify-agent-note-format', 'verify-archived-agent-notes',
-  'verify-skill-invocation-metadata', 'verify-translation-prompt',
+  'verify-doc-graphs', 'verify-client-packages', 'verify-plugin-record-callers', 'verify-persistence-catalog', 'verify-cordis-catalog',
+  'verify-package-dependencies', 'verify-exec-host-functions', 'verify-persistence-changes', 'verify-md-wrap', 'verify-translation-pairing',
+  'verify-cli-help', 'verify-cordis-service-keys', 'verify-mermaid', 'verify-empty-catch', 'verify-default-product-isolation',
+  'verify-cordis-inspect-catalog', 'verify-client-catalog', 'verify-repository-references', 'verify-client-route-resolution',
+  'verify-public-repository-links', 'verify-tool-catalog', 'verify-client-ui-i18n', 'verify-package-meta', 'verify-config-catalog',
+  'verify-cordis-config', 'verify-persistence-releases', 'verify-no-top-level-await', 'verify-typescript-compiler', 'verify-plugin-packages',
+  'verify-concrete-terms', 'verify-no-bare-dispatcher', 'verify-package-paths', 'verify-provider-data', 'verify-official-bundle-catalog',
+  'verify-upgrade-guides', 'verify-doc-refs', 'verify-subsystem-pages', 'verify-css-selectors', 'verify-doc-budgets', 'verify-runtime-closure',
+  'verify-archived-agent-notes', 'verify-theme-attributes', 'verify-dsh-package-licenses', 'verify-sdk-preset-patches',
+  'verify-config-source-ownership', 'verify-agent-note-classification', 'verify-session-format-catalog', 'verify-tsconfig-paths',
+  'verify-agent-note-format', 'verify-skill-invocation-metadata', 'verify-translation-prompt', 'verify-installer-locales',
 ]
 const COMMANDS: Record<string, string[]> = {
   ...Object.fromEntries(SCRIPTS.map(name => [name, ['node', '--run', name]])),

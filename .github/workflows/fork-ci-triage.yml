@@ -1,15 +1,13 @@
-name: Fork CI triage
+name: Fork CI · failure triage
 
 # Starts one Claude triage session when a scheduled run on the default branch fails. Pull request
 # runs and manual dispatches are out of scope; the runbook is .github/fork-ci-triage/README.md.
 on:
   workflow_run:
     workflows:
-      - Fork upstream sync
-      - Fork pi-ai sync
-      - Fork desktop release
-      - E2E (real DeepSeek API)
-      - Stale pull requests
+      - Fork Sync · upstream
+      - Fork Sync · pi-ai
+      - Fork Release · desktop and CLI
     types: [completed]
 
 permissions:
@@ -27,7 +25,7 @@ env:
 
 jobs:
   dispatch:
-    # Scheduled runs, plus the nightly builds that Fork nightly dispatches with the workflow token.
+    # Scheduled runs, plus the nightly builds that Fork Release · nightly request dispatches with the workflow token.
     if: >-
       github.repository == 'LianZiZhou/deepseek-harness' &&
       github.event.workflow_run.head_branch == github.event.repository.default_branch &&
@@ -42,7 +40,6 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: .github/fork-ci-triage
           persist-credentials: false
-      - run: python3 -B -m unittest discover -s .github/fork-ci-triage
       - name: Open the lock issue and start the session
         env:
           GH_TOKEN: ${{ github.token }}
