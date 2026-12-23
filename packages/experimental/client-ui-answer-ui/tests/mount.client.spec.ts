@@ -37,7 +37,7 @@ async function fixture(harnessAccess = false) {
   }
   new Remote()
   const remote = { localStatus: vi.fn(), prepareLocal: vi.fn(async () => {}), stopLocal: vi.fn(async () => {}), follow: vi.fn() }
-  ctx.provide('remote.answerUi', remote)
+  ctx.provide('remote:answerUi', remote)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const snapshot: ConfigFormSnapshot<AnswerUiSettingsValues> = { status: 'ready', value: { ...VALUES, harnessAccess }, revision: 1, writable: true, base: {}, user: {} }
   const form = createSnapshotStore(snapshot)
@@ -59,7 +59,7 @@ async function fixture(harnessAccess = false) {
     { name: '@deepseek-ai/dsh-base', availability: 'installation', installed: false, enabled: true, official: true },
     { name: 'dsh-hidden', availability: 'installation', installed: false, enabled: false, official: false, listedByDefault: false },
   ] }))
-  ctx.provide('remote.pluginManager', { listBundles })
+  ctx.provide('remote:pluginManager', { listBundles })
   const navigation = { openBundle: vi.fn(), openInstall: vi.fn() }
   ctx.provide('pluginNavigation', navigation as never)
   const openSession = vi.fn()

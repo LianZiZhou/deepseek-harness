@@ -30,7 +30,7 @@ export class PromptPresetModelCatalogController {
   private generation = 0
   private disposed = false
 
-  /** @param ctx - the plugin context whose `remote.models` answers the catalog. */
+  /** @param ctx - the plugin context whose `remote:models` answers the catalog. */
   constructor(private readonly ctx: ClientContext) {}
 
   /** Read the catalog once, unless a read already ran or is running. */

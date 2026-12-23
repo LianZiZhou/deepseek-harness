@@ -109,7 +109,7 @@ function bench(options: { failList?: 'unavailable' | 'error'; refuseReorder?: bo
     },
   }
   const remote = new TestRemote(ctx, {})
-  ctx.provide('remote.promptPresets', promptPresets as never)
+  ctx.provide('remote:promptPresets', promptPresets as never)
   Object.assign(remote, { promptPresets })
   return { ctx, calls, documents, fences, change, options, controller: new PromptPresetPageController(ctx) }
 }

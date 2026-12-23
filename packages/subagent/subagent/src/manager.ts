@@ -9,6 +9,7 @@
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import type {} from '@deepseek-ai/dsh-session-data'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { FiberState, type Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentHandle, AgentOptions, CreateAgentOptions, ModelSelection } from '@deepseek-ai/dsh-agent'
@@ -19,7 +20,6 @@ import { SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { Session, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionObservation, SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
-import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import {
   appendDelegatedPolicyOverrides, applyChildComposition, assertExecHostsInheritable, captureDelegatedPolicyOverrides,
   childSessionMeta, resolveChildAgentOptions, resolveChildDepth,
@@ -46,8 +46,6 @@ import type {
   SubagentSendMessageOptions, SubagentResult, SubagentRunInfo, ResolvedSubagentStartRequest,
   SubagentBeforeSettlePayload, SubagentSettleDecision,
 } from './types.ts'
-import { attachStructuredRuntime } from './structured.ts'
-import type { StructuredAttachment } from './structured.ts'
 import type { SubagentDelivery } from './control-types.ts'
 import { ActivationPool, ChildLock, activationAgent, captureLocalResult, foldLocalResult, observeLocalFailure, requireLocalActivation } from './activation.ts'
 import { AssistantOutputFold } from './assistant-output.ts'
@@ -120,7 +118,6 @@ type MaterializeInputs = MaterializeBase & (
     }
     agentOptions: AgentOptions
     composition: ChildComposition
-    outputSchema?: ObjectJsonSchema | undefined
     /** Restore only to record durable state; see {@link Activation.maintenance}. */
     maintenance?: boolean
   }
@@ -433,7 +430,6 @@ export class SubagentManager {
           composition: { agentPreset: spec.agentPreset },
           signal,
           delivery: spec.delivery,
-          outputSchema: spec.outputSchema,
         })
         established = activation
         const child = requireLocalActivation(activation).handle.agent
@@ -946,9 +942,6 @@ export class SubagentManager {
       )
     }
     const local = requireLocalActivation(activation)
-    if (local.structured?.acceptsInput() === false) {
-      throw new SubagentError('subagent is submitting or has submitted its structured result; the message was not accepted', 'INPUT_CLOSED')
-    }
     if (delivery === 'steer') local.handle.agent.steer(message)
     else local.handle.agent.followup(message)
   }
@@ -1138,7 +1131,6 @@ export class SubagentManager {
         : await create.parent.session.readEvents(SessionLogOffset(0), create.forkAsOf)
       const forkAt = forkEvents?.findLast(event => event.type === 'turn/end')?.seq
       inputs.signal.throwIfAborted()
-      let structured: StructuredAttachment | undefined
       const setup = async (childCtx: Context, child: Agent): Promise<void> => {
         // Only fresh creation appends the descriptor and delegated policy after
         // the inherited marker; a cold resume replays those persisted events.
@@ -1160,30 +1152,21 @@ export class SubagentManager {
           await workingDirectory.set(child, create.cwd, inputs.signal, create.delegatedPolicies.execHosts?.host)
         }
         if (inputs.composition.agentPreset === undefined) await applyChildComposition(childCtx, create?.parent, inputs.composition)
-        if (inputs.outputSchema !== undefined) {
-          structured = attachStructuredRuntime(childCtx, inputs.outputSchema, () =>
-            child.inbox.nextStep.length === 0
-            && child.inbox.nextTurn.length === 0,
-          )
-        }
       }
       const agents = this.ownerCtx.agents
       const options = { agentOptions: inputs.agentOptions, signal: inputs.signal, setup }
       let handle: AgentHandle
       if (create === undefined) {
         handle = await agents.resume({ ...options, resumeSessionId: childId })
-      } else if (forkAt === undefined || forkEvents === undefined) {
+      } else if (forkAt === undefined) {
         handle = await agents.create({ ...options, sessionId: childId, meta: create.meta })
       } else {
-        const inheritedEventCount = SessionLogOffset(forkAt + 1)
-        handle = await agents.create({
-          ...options,
-          sessionId: childId,
-          meta: { ...create.meta, isSeeded: true },
-          seed: forkEvents.slice(0, inheritedEventCount),
-          inheritedEventCount,
-          parentSource: { sessionId: create.parent.id, endSeq: inheritedEventCount },
+        const data = await create.parent.session.readonlyView().fork(childId, {
+          at: forkAt,
+          meta: create.meta,
+          signal: inputs.signal,
         })
+        handle = await agents.createFromData(data, options)
       }
 
       resource = {
@@ -1193,7 +1176,6 @@ export class SubagentManager {
         work: undefined,
         outputFailure: undefined,
         workFailure: undefined,
-        structured,
         failureAt: undefined,
         poke: Promise.withResolvers<void>(),
         omitClosingText: false,

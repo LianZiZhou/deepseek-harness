@@ -193,6 +193,7 @@ SQLite 保存 Session 元数据、前驱关联的 Segment 元数据和事件。`
 - 打开时如果遇到其他进程持有的写锁（例如正在进行的升级），所在进程会被阻塞五秒的 busy 超时，随后在所有平台上都以 `SESSION_STORAGE_LOCKED` 失败。SQLite 在进程退出时释放锁，所以超出超时的锁属于仍在运行的写者；替换它的文件会让该写者继续写入没有任何 Session 读取的字节。请关闭另一个进程后重新打开。
 - 恢复是把损坏的数据库移到一旁而不是删除，所以每次恢复都会在存储根留下一份完整副本。不再需要其 Session 后，请删除 `*.unreadable-*` 文件。
 - 清除 fork 父会话时会保留其余 fork 子会话仍在读取的每个 Segment，因此共享历史只有在最后一个读取方被清除后才会回收。
+- Session 只能通过回收站删除：fork 共享父会话已存储的 Segment，因此 `capabilities()` 报告 `delete: false`，`reserveDeletion` 以 `SESSION_DELETE_UNSUPPORTED` 拒绝。请使用 `trash` 与 `purge`。
 - 恢复归档 Session 会在一个事务中提交全部内容，不会出现部分恢复。
 - 全文 Session 搜索需要配置持久化索引 `path`；使用 `:memory:` 时启动会重建索引并重新打开每个已建索引的冷 Session。
 - 新建或重建的派生表在 Session 重新打开之前无法从归档内容生成行。

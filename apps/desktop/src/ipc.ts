@@ -56,7 +56,7 @@ export const DESKTOP_IPC = {
 } as const
 
 /** Desktop release update state rendered by desktop-owned UI. */
-export type DesktopUpdatePreparationFailureKind = 'stop-failed' | 'tasks-changed' | 'tasks-unavailable' | 'fullscreen-timeout'
+export type DesktopUpdatePreparationFailureKind = 'stop-failed' | 'tasks-unavailable' | 'fullscreen-timeout'
 
 type DesktopRuntimeStatus = 'available' | 'downloading' | 'ready' | 'waiting'
 
@@ -91,7 +91,6 @@ export type DesktopUpdateFailureKind =
   | 'install'
   | 'install-network'
   | 'stop-failed'
-  | 'tasks-changed'
   | 'tasks-unavailable'
   | 'fullscreen-timeout'
 

@@ -105,6 +105,8 @@ class PatchQueueTest(unittest.TestCase):
         self.assertEqual((self.repo / "docs/catalog.md").read_text(), "new catalog\n")
         self.assertEqual(patchqueue.pair_anchors(".", ["docs/guide.zh.md", "alpha/x.ts", "docs/catalog.md"]),
                          ["docs/guide.md"])
+        self.assertEqual(patchqueue.pair_anchors(".", ["docs/guide.zh.md", "docs/guide.md"],
+                                                 patchqueue.Matcher(["**/guide.md"])), [])
         (self.repo / "alpha/x.ts").write_text("resolved\n")
         patchqueue.git("add", "alpha/x.ts")
         self.assertEqual(patchqueue.finalize(self.manifest, upstream, ".", **quiet), [])

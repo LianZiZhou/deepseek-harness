@@ -35,8 +35,6 @@
     - switch "Show coding view"
     - text: Performance & usage Choose how much performance and usage information to show
     - button "Detailed"
-    - text: Enable new file preview
-    - switch "Enable new file preview"
   - region "Sidebar entries":
     - heading "Sidebar entries" [level=3]
     - text: Drag to reorder. Entries you turn off move to the More menu. With More off too, turn them back on here.

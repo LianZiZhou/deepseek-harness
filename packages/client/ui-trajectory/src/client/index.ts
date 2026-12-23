@@ -11,7 +11,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-// Type-only: the `remote` and `remote.toolResults` namespaces.
+// Type-only: the `remote` and `remote:toolResults` namespaces.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createToolResultWatcher } from './watch-tool-result.ts'
 import { createTrajectoryDurationStore } from './duration-store.ts'
@@ -38,7 +38,7 @@ export type {
 } from './trajectory-contract.ts'
 
 /** Required services: conversation slot, registries, Session paging, the tool-result Remote, and locale. */
-export const inject = ['slots', 'sessions', 'uiSession', 'uiConversation', 'locale', 'remote', 'remote.toolResults']
+export const inject = ['slots', 'sessions', 'uiSession', 'uiConversation', 'locale', 'remote', 'remote:toolResults']
 
 /**
  * Registers the trajectory ledger for the plugin's lifetime.

@@ -76,7 +76,7 @@ function bench(refuse?: Refusal) {
       }),
   }
   const remote = new TestRemote(ctx, {})
-  ctx.provide('remote.promptPresets', promptPresets as never)
+  ctx.provide('remote:promptPresets', promptPresets as never)
   Object.assign(remote, { promptPresets })
   return { controller: new PromptPresetPageController(ctx), sent }
 }

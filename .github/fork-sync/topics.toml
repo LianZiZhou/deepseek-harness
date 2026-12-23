@@ -41,6 +41,8 @@ commands = [
 ]
 # Run with every bilingual pair whose files differ from upstream appended as arguments.
 pairing = ["pnpm", "run", "verify-translation-pairing", "--write"]
+# Plugin detail pages are bilingual without a pairing record; the command above rejects them.
+pairing_unrecorded = ["packages/**/docs/DETAIL.md"]
 
 # Taken from upstream and re-resolved against the fork's manifests, never three-way merged.
 # Existing resolutions stay; only entries the fork's package.json files add or change resolve anew.

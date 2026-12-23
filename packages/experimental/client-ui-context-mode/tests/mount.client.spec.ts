@@ -39,7 +39,7 @@ async function fixture() {
   const status = vi.fn(async (_signal: AbortSignal) => ({ ok: true as const, value: STATUS }))
   const report = vi.fn(async (_request: object, _signal: AbortSignal): Promise<Reply> => ({ ok: true, value: 'Session stats' }))
   const purge = vi.fn(async (_request: object, _signal: AbortSignal): Promise<Reply> => ({ ok: true, value: 'Purged' }))
-  ctx.provide('remote.contextMode', { status, report, purge })
+  ctx.provide('remote:contextMode', { status, report, purge })
   ctx.provide('locale', new LocaleRuntime(ctx))
   const snapshot: ConfigFormSnapshot<ContextModeSettingsValues> = { status: 'ready', value: VALUES, revision: 3, writable: true, base: {}, user: {} }
   const form = createSnapshotStore(snapshot)

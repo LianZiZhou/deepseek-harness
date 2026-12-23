@@ -79,6 +79,7 @@ class Manifest:
         self.generated = Matcher(data["generated"]["paths"])
         self.generated_commands = data["generated"].get("commands", [])
         self.pairing = data["generated"].get("pairing")
+        self.pairing_unrecorded = Matcher(data["generated"].get("pairing_unrecorded", []))
         self.lockfile = Matcher(data["lockfile"]["paths"])
         self.lockfile_commands = data["lockfile"].get("commands", [])
         self.verify_commands = data.get("verify", {}).get("commands", [])
@@ -211,8 +212,9 @@ def nul_paths(text):
     return [p for p in text.split("\0") if p]
 
 
-def pair_anchors(cwd, paths):
-    """Return the English source of every bilingual Markdown pair among `paths`."""
+def pair_anchors(cwd, paths, unrecorded=lambda _: False):
+    """Return the English source of every bilingual Markdown pair among `paths`, except the
+    sources that `unrecorded` matches, which keep no pairing record."""
     anchors = set()
     for path in paths:
         if path.endswith(".zh.md"):
@@ -222,6 +224,8 @@ def pair_anchors(cwd, paths):
         elif path.endswith(".md"):
             stem = path[:-len(".md")]
         else:
+            continue
+        if unrecorded(f"{stem}.md"):
             continue
         if (Path(cwd) / f"{stem}.md").is_file() and (Path(cwd) / f"{stem}.zh.md").is_file():
             anchors.add(f"{stem}.md")
@@ -265,7 +269,8 @@ def finalize(manifest, upstream, cwd=".", log=print):
     run("add", "-A")
     if manifest.pairing:
         anchors = pair_anchors(cwd, nul_paths(run("diff", "--cached", "--name-only", "-z",
-                                                  "--no-renames", upstream).stdout))
+                                                  "--no-renames", upstream).stdout),
+                               manifest.pairing_unrecorded)
         if anchors:
             run_step(manifest.pairing + anchors, cwd, log)
     for command in manifest.verify_commands:

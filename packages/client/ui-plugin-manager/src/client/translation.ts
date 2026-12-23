@@ -45,7 +45,7 @@ export function translationActions(ctx: Context, runs: OverviewTranslations): Tr
   return {
     show(key, translated) { runs.show(key, translated) },
     async load() {
-      const models = ctx.get('remote.models') as Context['remote']['models'] | undefined
+      const models = ctx.get('remote:models') as Context['remote']['models'] | undefined
       if (!models) throw new Error('Model catalog unavailable')
       const result = await models.catalog()
       if (!result.ok) throw result.error
@@ -64,7 +64,7 @@ export function translationActions(ctx: Context, runs: OverviewTranslations): Tr
       try {
         const sessions = ctx.get('sessions')
         const navigation = ctx.get('uiWorkspace')
-        const remote = ctx.get('remote.session') as Context['remote']['session'] | undefined
+        const remote = ctx.get('remote:session') as Context['remote']['session'] | undefined
         if (!sessions || !navigation || !remote) return failure
         const { provider, model, effort, language, instructions } = settings
         const request = [

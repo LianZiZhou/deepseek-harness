@@ -85,7 +85,7 @@ export async function mountContextMode(ctx: Context, contribution: TypertRemoteC
   const unmountRemote = await ctx.remote.$mount(contribution)
   // 远程服务在保存后可能重挂。保留当前项目，不保留旧报告或清理确认，也不把路径写进浏览器存储。
   const selection = createSnapshotStore<string | undefined>(undefined)
-  const ui = ctx.inject(['remote.contextMode', ...inject.slice(1)], (child) => { registerUi(child, selection) })
+  const ui = ctx.inject(['remote:contextMode', ...inject.slice(1)], (child) => { registerUi(child, selection) })
   try { await ui } catch (error) { await ui.dispose(); await unmountRemote(); throw error }
   return async () => { await ui.dispose(); await unmountRemote() }
 }
