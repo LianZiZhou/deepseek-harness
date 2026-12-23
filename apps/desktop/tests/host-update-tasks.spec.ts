@@ -98,10 +98,10 @@ describe('Desktop Host update task protection', () => {
   it('counts local shells even without a loaded agent and stops counting them on exit', async () => {
     let running = true
     ctx.provide('subprocess', { hasRunningTerminals: () => running })
-    expect(await inspect('inspect')).toBe(true)
-    expect(await inspect('lock')).toBe(true)
+    expect(await inspect('inspect')).toBe('background')
+    expect(await inspect('lock')).toBe('background')
     running = false
-    expect(await inspect('unlock')).toBe(false)
+    expect(await inspect('unlock')).toBeNull()
   })
 
   it('checks the execution provider of each live agent, including children', async () => {
@@ -109,9 +109,9 @@ describe('Desktop Host update task protection', () => {
     ctx.provide('subprocess', {})
     scope.provide('subprocess', { hasRunningTerminals: () => true })
     agents.push(idleAgent())
-    expect(await inspect('inspect')).toBe(false)
+    expect(await inspect('inspect')).toBeNull()
     agents.push(idleAgent('child', scope))
-    expect(await inspect('inspect')).toBe(true)
+    expect(await inspect('inspect')).toBe('background')
   })
 
   it('does not warn for reads but drains admitted requests before completing the lock', async () => {
@@ -190,7 +190,7 @@ describe('Desktop Host update task protection', () => {
       expect(await inspect('inspect')).toBeNull()
       const locking = inspect('lock')
       finish.resolve(undefined)
-      expect(await locking).toBe('session')
+      expect(await locking).toBe(kind === 'terminal' ? 'background' : 'session')
     } finally { finish.resolve(undefined); await pending.done }
   })
 

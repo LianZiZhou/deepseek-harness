@@ -124,6 +124,13 @@ tools.ask_user_question: (args: {
     selected: string[];
     custom?: string;
   }[];
+} | {
+  /** True when the questions went to the agent that delegated you instead of the user. */
+  forwarded: true;
+  /** Name of the agent that received the questions. */
+  to: string;
+  /** How the answers arrive and how to continue meanwhile. */
+  message: string;
 }>
 ```
 
@@ -148,6 +155,7 @@ tools.bash: (args: {
   cwd: string;
 } | {
   kind: "promoted";
+  promotionReason?: "timeout" | "turn_abort" | "user";
   cwd: string;
   jobId: string;
   timeoutMs: number;

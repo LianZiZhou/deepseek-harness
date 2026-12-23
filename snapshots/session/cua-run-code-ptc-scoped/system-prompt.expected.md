@@ -185,6 +185,7 @@ tools.bash: (args: {
   cwd: string;
 } | {
   kind: "promoted";
+  promotionReason?: "timeout" | "turn_abort" | "user";
   cwd: string;
   jobId: string;
   timeoutMs: number;
@@ -255,7 +256,7 @@ tools.cua_run_code: (args: {
   code: string;
   /** Clear, concise description of what this program does in active voice, 5-10 words (shown in the UI). Examples: "Count TODO markers across packages"; "Read failing test and its fixture"; "Rename config key in every cordis.yml". */
   description: string;
-  /** Positive elapsed-time budget in milliseconds, including nested tool and approval waits. Default 120000; capped at 600000. Zero does not disable the deadline. */
+  /** Positive elapsed-time budget in milliseconds, including nested tool and approval waits but not time spent waiting for the user to answer questions. Default 120000; capped at 600000. Zero does not disable the deadline. */
   timeoutMs?: number;
 }) => Promise<{
   logs: string[];

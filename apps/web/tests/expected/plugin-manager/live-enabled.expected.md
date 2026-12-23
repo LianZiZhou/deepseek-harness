@@ -13,8 +13,8 @@
   - button "网页搜索与获取"
   - button "Agent 循环"
   - button "终端"
-  - button "工作区分组"
   - button "上下文编辑器"
+  - button "工作区分组"
   - button "子代理信息调试"
   - heading "实验性" [level=2]
   - button "语音输入"
@@ -23,9 +23,7 @@
   - button "自动授权审查"
   - button "变更请求与工作树"
   - button "连接器"
-  - button "兼容旧版本插件"
-  - switch "兼容旧版本插件"
-  - button "展开其余 12 项"
+  - button "展开其余 14 项"
 - separator "调整插件侧边栏宽度"
 - heading "@fixture/bundle" [level=3]
 - text: v0.0.1

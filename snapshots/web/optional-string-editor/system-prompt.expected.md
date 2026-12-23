@@ -124,6 +124,13 @@ tools.ask_user_question: (args: {
     selected: string[];
     custom?: string;
   }[];
+} | {
+  /** True when the questions went to the agent that delegated you instead of the user. */
+  forwarded: true;
+  /** Name of the agent that received the questions. */
+  to: string;
+  /** How the answers arrive and how to continue meanwhile. */
+  message: string;
 }>
 ```
 
@@ -148,6 +155,7 @@ tools.bash: (args: {
   cwd: string;
 } | {
   kind: "promoted";
+  promotionReason?: "timeout" | "turn_abort" | "user";
   cwd: string;
   jobId: string;
   timeoutMs: number;
@@ -372,10 +380,14 @@ tools.list_agents: (args: Record<string, JsonValue>) => Promise<{
 
 Available `run_code` tool `list_subagent_models`:
 
-Inspect the routes available for explicit subagent model selection. No arguments: authorized providers. `provider`: that provider's authorized models. `provider` + `model`: that model and its reasoning efforts.
+Inspect the routes available for explicit subagent model selection. Each model line is `provider/model — name`. To find a model when you do not know its provider, pass `query` without `provider`: it searches every authorized provider. No arguments: authorized providers. `all_providers: true`: every authorized model of every provider. `provider`: that provider's authorized models. `provider` + `model`: that model and its reasoning efforts.
 ```ts
 tools.list_subagent_models: (args: {
-  /** Provider id from the no-argument listing. */
+  /** Words matched against provider and model ids and names, ignoring case, spaces, and punctuation; every word must match. Searches all providers unless `provider` is set. */
+  query?: string;
+  /** List or search models of every authorized provider; cannot be combined with `provider`. */
+  all_providers?: boolean;
+  /** Provider id from the no-argument listing; limits the listing or `query` to that provider. */
   provider?: string;
   /** Exact model id; requires provider. */
   model?: string;
@@ -1536,7 +1548,7 @@ tools.subagent: (args: {
   name?: string;
   /** The complete, self-contained task for the subagent. It does not share this conversation's context, so include everything it needs. */
   prompt: string;
-  /** LLM provider id for the subagent. Set it with `model` only when the task requires a specific model. Use a provider id listed by `list_subagent_models`. */
+  /** LLM provider id for the subagent. Set it with `model` only when the task requires a specific model. Find provider and model ids with `list_subagent_models`; its `query` searches every provider. */
   provider?: string;
   /** Model id within that provider; requires `provider`. */
   model?: string;

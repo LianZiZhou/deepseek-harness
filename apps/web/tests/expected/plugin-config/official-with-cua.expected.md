@@ -13,8 +13,8 @@
   - button "网页搜索与获取"
   - button "Agent 循环"
   - button "终端"
-  - button "工作区分组"
   - button "上下文编辑器"
+  - button "工作区分组"
   - button "子代理信息调试"
   - button "自动电脑操作"
   - heading "实验性" [level=2]
@@ -24,9 +24,7 @@
   - button "自动授权审查"
   - button "变更请求与工作树"
   - button "连接器"
-  - button "兼容旧版本插件"
-  - switch "兼容旧版本插件"
-  - button "展开其余 12 项"
+  - button "展开其余 14 项"
 - separator "调整插件侧边栏宽度"
 - heading "管理和配置你的插件" [level=2]
 - paragraph: 在这里配置官方插件，安装和管理其他插件
