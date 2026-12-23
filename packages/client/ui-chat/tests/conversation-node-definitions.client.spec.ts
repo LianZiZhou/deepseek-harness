@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type {
-  ChatConversationViewNode, ChatSnapshot,
+  ChatConversationViewNode, ChatSnapshot, CompactionSummaryNode,
 } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {
   SessionEventLikeEntry, SessionLiveEventEntry,
@@ -3009,6 +3009,54 @@ describe('built-in conversation node Definitions', () => {
       summaryEventSeq: 10, shadowedItemCount: 3,
       shadowedTokenCount: 42,
     })
+  })
+
+  it('records what a compaction achieved from its start and summary events', () => {
+    const summaryData = {
+      summary: [{ type: 'text', text: 'summary' }],
+      shadowedSeqs: [1, 2],
+      shadowedTokenCount: 100,
+      contextTokens: { before: 128_000, after: 20_800 },
+      provider: 'deepseek',
+      model: 'deepseek-v4-flash',
+      usage: { inputTokens: 400, cacheReadTokens: 118_000, outputTokens: 1_900 },
+    }
+    const outcome = {
+      contextTokens: { before: 128_000, after: 20_800 },
+      provider: 'deepseek',
+      model: 'deepseek-v4-flash',
+      usage: { input: 118_400, output: 1_900 },
+    }
+    const automatic = (compactionId: string, data: object = summaryData) => [
+      at(20, 'compaction/start', { compactionId, turn: null }),
+      at(32, 'compaction/summary', { compactionId, ...data }),
+      at(33, 'user/message', {
+        ...textMessage('checkpoint', 'checkpoint'),
+        source: { kind: 'compact-checkpoint', compactionId },
+      }, { surfaceOp: { op: 'replace', startSeq: 1, endSeq: 2 } }),
+    ]
+    const recorded = (entries: readonly SessionLiveEventEntry[], paginated = false) =>
+      node(snapshot(assembler(entries, paginated)), 'compaction')?.data as CompactionSummaryNode
+
+    expect(recorded(automatic('complete')).outcome).toEqual({ ...outcome, durationMs: 12 })
+    expect(recorded(automatic('windowed').slice(1), true).outcome).toEqual(outcome)
+    const { usage: _usage, ...unmetered } = outcome
+    expect(recorded(automatic('unmetered', { ...summaryData, usage: undefined })).outcome).toEqual({ ...unmetered, durationMs: 12 })
+    expect(recorded(automatic('malformed', { ...summaryData, contextTokens: { before: -1, after: 3 } }))).not.toHaveProperty('outcome')
+
+    const manualId = { compactionId: 'manual', sourceCommandId: 'command' }
+    const manual = [
+      at(10, 'command/run', { commandId: 'command', name: 'compact' }),
+      at(11, 'compaction/start', { ...manualId, turn: null }),
+      at(18, 'compaction/summary', { ...manualId, ...summaryData }),
+      at(19, 'user/message', {
+        ...textMessage('manual-checkpoint', 'checkpoint'), source: { kind: 'compact-checkpoint', ...manualId },
+      }, { surfaceOp: { op: 'replace', startSeq: 1, endSeq: 2 } }),
+    ]
+    for (const [entries, paginated] of [[manual, false], [manual.slice(1), true]] as const) {
+      const row = node(snapshot(assembler(entries, paginated)), 'manual-compaction')?.data as ManualCompactionChatData
+      expect(row.compaction?.outcome).toEqual({ ...outcome, durationMs: 7 })
+    }
   })
 
   it('renders a historical compaction when its start remains outside the loaded window', () => {

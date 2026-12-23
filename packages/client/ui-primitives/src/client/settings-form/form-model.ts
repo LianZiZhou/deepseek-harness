@@ -18,7 +18,7 @@ export interface SettingsFormScopeSnapshot<T> {
   user: unknown
   /** Whether the Host document accepts writes. */
   writable: boolean
-  /** Revision the snapshot was read at; a save fences its mutation with the revision its drafts started from. */
+  /** Revision the snapshot was read at; a save fences its mutation with the revision its drafts were checked against. */
   revision: number | undefined
 }
 
@@ -40,7 +40,7 @@ export interface SettingsFormScope<T> {
   /**
    * Apply ordered field edits in one revision-fenced write.
    * @param ops - the edits, in staging order.
-   * @param expectedRevision - the revision the drafts were staged against, when known.
+   * @param expectedRevision - the revision the drafts were checked against, when known.
    * @returns true for Host acceptance, false for refusal, after any recovery read.
    */
   mutate(ops: readonly SettingsFormPathOp[], expectedRevision?: number): Promise<boolean>
@@ -50,6 +50,19 @@ export interface SettingsFormScope<T> {
 export type SettingsFieldWrite =
   | { kind: 'set'; value: unknown }
   | { kind: 'clear' }
+  /**
+   * Edits to single members of the field's value, so members that another writer changes stay as they are. The
+   * field reports no override.
+   */
+  | { kind: 'members'; members: readonly SettingsMemberWrite[] }
+
+/** The edits one staged value sends. */
+export interface SettingsMemberWrite {
+  /** Path of the value inside the section; a save compares it to find what another writer changed. */
+  path: readonly string[]
+  /** The edits that store the draft, in order; none when it is stored already. */
+  ops: readonly SettingsFormPathOp[]
+}
 
 /** How one section field converts between its stored value and its draft text. */
 export interface SettingsFieldSpec {
@@ -104,6 +117,11 @@ export interface SettingsFormShell {
   saving: boolean
   /** Whether the last save did not land as staged; cleared by the next edit or save. */
   failed: boolean
+  /**
+   * Set with {@link failed} when the save sent nothing because another writer changed a value it would write.
+   * The next save overwrites that change.
+   */
+  conflict?: boolean
 }
 
 /** The write actions every plugin card's slot entry injects. */
@@ -124,18 +142,36 @@ interface StagedEdit {
   text: string
   /** True when this edit clears the field whatever text it shows. */
   clear: boolean
+  /** The accepted section the draft was last checked against; a value that differs from it was changed elsewhere. */
+  from: unknown
 }
 
 /** One staged edit resolved into the write a save performs. */
 interface PlannedWrite {
   /** Field this entry writes. */
   field: string
-  /**
-   * Perform the write and report whether the Host holds the staged value
-   * afterwards; undefined when the draft is not a value the field accepts.
-   */
+  /** Write a secret, and report whether the Host holds it afterwards. */
   run?: () => Promise<boolean>
-  op?: SettingsFormPathOp
+  /** Edits of the section; undefined together with {@link run} when the draft is not a value the field accepts. */
+  writes?: readonly SettingsMemberWrite[]
+}
+
+/** Whether a draft is not a value its field accepts, which blocks the save. */
+function isRefused(item: PlannedWrite): boolean {
+  return item.run === undefined && item.writes === undefined
+}
+
+/** Read the value at a path of the section through own members. */
+function valueAt(section: unknown, path: readonly string[]): unknown {
+  return path.reduce<unknown>(
+    (node, key) => typeof node === 'object' && node !== null && Object.hasOwn(node, key) ? (node as Record<string, unknown>)[key] : undefined,
+    section,
+  )
+}
+
+/** Whether a value differs between two accepted sections; key order counts, as it does in the stored document. */
+function changed(before: unknown, after: unknown, path: readonly string[]): boolean {
+  return JSON.stringify(valueAt(before, path)) !== JSON.stringify(valueAt(after, path))
 }
 
 /**
@@ -206,10 +242,10 @@ export class SettingsFormModel<T> {
   private readonly secretSpecs: Map<string, SettingsSecretSpec>
   private readonly staged = new Map<string, StagedEdit>()
   private readonly listeners = new Set<() => void>()
-  private baseline: SettingsFormScopeSnapshot<T> | undefined
   private readonly unsubscribe: () => void
   private saving = false
   private failed = false
+  private conflict = false
 
   /**
    * @param scope - the shared configuration form for this card's namespace.
@@ -223,7 +259,10 @@ export class SettingsFormModel<T> {
   ) {
     this.specs = new Map(specs.map(spec => [spec.field, spec]))
     this.secretSpecs = new Map(secrets.map(spec => [spec.field, spec]))
-    this.unsubscribe = scope.subscribe(() => { this.publish() })
+    this.unsubscribe = scope.subscribe(() => {
+      this.followSection()
+      this.publish()
+    })
   }
 
   /**
@@ -248,9 +287,10 @@ export class SettingsFormModel<T> {
       available: snapshot.status === 'ready',
       writable: snapshot.writable,
       dirty: plan.length > 0,
-      invalid: plan.some(item => item.run === undefined && item.op === undefined),
+      invalid: plan.some(isRefused),
       saving: this.saving,
       failed: this.failed,
+      ...this.conflict ? { conflict: true } : {},
     }
   }
 
@@ -290,8 +330,7 @@ export class SettingsFormModel<T> {
       discard: () => {
         if (this.staged.size === 0 && !this.failed) return
         this.staged.clear()
-        this.baseline = undefined
-        this.failed = false
+        this.clearFailure()
         this.publish()
       },
     }
@@ -304,21 +343,31 @@ export class SettingsFormModel<T> {
    * validators own the constraints no schema can express — so the outcome is
    * read back from the section rather than predicted here. A save that did not
    * land keeps its drafts, so the user can correct them instead of retyping.
+   *
+   * Values without a draft keep what other writers stored meanwhile. A save
+   * that would overwrite such a change sends nothing and reports a conflict;
+   * the next save overwrites it.
    * @returns settlement after every write and the read-back.
    */
   async save(): Promise<void> {
     const plan = this.plan()
-    if (!plan.length || this.saving || !this.scope.getSnapshot().writable
-      || plan.some(item => item.run === undefined && item.op === undefined)) return
+    if (!plan.length || this.saving || !this.scope.getSnapshot().writable || plan.some(isRefused)) return
     this.saving = true
-    this.failed = false
+    this.clearFailure()
     this.publish()
     try {
-      const ops = plan.flatMap(item => item.op === undefined ? [] : [item.op])
-      let landed = !ops.length || await this.scope.mutate(ops, this.baseline?.revision)
-      if (!landed) { this.failed = true; return }
+      let landed = false
+      while (!landed) {
+        const { revision } = this.snapshotOf()
+        if (this.reportConflict()) { this.failed = true; return }
+        const ops = this.plan().flatMap(item => item.writes ?? []).flatMap(write => write.ops)
+        landed = ops.length === 0 || await this.scope.mutate(ops, revision)
+        // Another writer was faster when the refusal came with a newer section; the write is then built again on that one.
+        if (!landed && this.snapshotOf().revision === revision) { this.failed = true; return }
+      }
+      for (const [field] of this.sectionDrafts()) this.staged.delete(field)
       for (const item of plan) if (item.run) landed = await item.run() && landed
-      if (landed) { this.staged.clear(); this.baseline = undefined }
+      if (landed) this.staged.clear()
       this.failed = !landed
     } catch (_error) {
       this.failed = true
@@ -346,25 +395,76 @@ export class SettingsFormModel<T> {
         if (value !== '') plan.push({ field, run: () => secret.write(value) })
         continue
       }
-      const spec = this.spec(field)
-      if (staged.clear) {
-        if (this.stored(field)) plan.push({ field, op: { op: 'unset', path: [field] } })
-        continue
-      }
-      if (staged.text === spec.format(this.sectionValue(field))) continue
-      const write = spec.parse(staged.text)
-      if (write === undefined) plan.push({ field })
-      else if (write.kind === 'clear') plan.push({ field, op: { op: 'unset', path: [field] } })
-      else plan.push({ field, op: { op: 'set', path: [field], value: write.value } })
+      const writes = this.writesOf(field, staged)
+      if (writes === undefined) plan.push({ field })
+      else if (writes.length > 0) plan.push({ field, writes })
     }
     return plan
   }
 
-  private stage(field: string, edit: StagedEdit): void {
-    this.baseline ??= this.scope.getSnapshot()
-    this.staged.set(field, edit)
-    this.failed = false
+  /** The section edits one draft stages; undefined when the draft is not a value its field accepts. */
+  private writesOf(field: string, staged: StagedEdit): readonly SettingsMemberWrite[] | undefined {
+    const path = [field]
+    if (staged.clear) return this.stored(field) ? [{ path, ops: [{ op: 'unset', path }] }] : []
+    const spec = this.spec(field)
+    if (staged.text === spec.format(this.sectionValue(field))) return []
+    const write = spec.parse(staged.text)
+    if (write === undefined) return undefined
+    switch (write.kind) {
+      case 'clear': return [{ path, ops: [{ op: 'unset', path }] }]
+      case 'set': return [{ path, ops: [{ op: 'set', path, value: write.value }] }]
+      case 'members': return write.members.filter(member => member.ops.length > 0)
+    }
+  }
+
+  /** The drafts of section fields, without the secrets. */
+  private sectionDrafts(): [string, StagedEdit][] {
+    return [...this.staged].filter(([field]) => !this.secretSpecs.has(field))
+  }
+
+  /** Whether a draft would overwrite a value that changed since the draft was last checked. */
+  private overwrites(field: string, staged: StagedEdit): boolean {
+    const section = this.snapshotOf().value
+    // A draft that is no value yet still belongs to its whole field.
+    const writes = this.writesOf(field, staged) ?? [{ path: [field] }]
+    return writes.some(write => changed(staged.from, section, write.path))
+  }
+
+  /**
+   * Stop a save that would overwrite another writer's change, and check the drafts against the current section, so
+   * the next save goes through.
+   */
+  private reportConflict(): boolean {
+    const drafts = this.sectionDrafts()
+    if (!drafts.some(([field, staged]) => this.overwrites(field, staged))) return false
+    const section = this.snapshotOf().value
+    for (const [, staged] of drafts) staged.from = section
+    this.conflict = true
+    return true
+  }
+
+  /**
+   * Check the drafts against a replaced section. A draft that had settled back on the stored value ends, so that it
+   * does not undo another writer's change. A draft whose value changed keeps its older section for the next save.
+   */
+  private followSection(): void {
+    const section = this.snapshotOf().value
+    for (const [field, staged] of this.sectionDrafts()) {
+      if (!staged.clear && staged.text === this.spec(field).format(valueAt(staged.from, [field]))) this.staged.delete(field)
+      else if (!this.overwrites(field, staged)) staged.from = section
+    }
+  }
+
+  private stage(field: string, edit: Omit<StagedEdit, 'from'>): void {
+    const held = this.staged.get(field)
+    this.staged.set(field, { ...edit, from: held === undefined ? this.snapshotOf().value : held.from })
+    this.clearFailure()
     this.publish()
+  }
+
+  private clearFailure(): void {
+    this.failed = false
+    this.conflict = false
   }
 
   private spec(field: string): SettingsFieldSpec {

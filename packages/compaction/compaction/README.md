@@ -50,6 +50,8 @@ With these two rows the feature is on: the conversation condenses automatically 
 
 Extend the provided base class and implement three operations: one that decides and performs condensation for an automatic trigger, one that condenses on demand, and one that condenses an explicit range of the conversation. Load your class as a plugin and it becomes the condensation service for the composition. The exact signatures, the failure rules, and the checkpoint marker every backend must produce are in the implementation section below and in the [compaction subsystem reference](../../../docs/subsystems/compaction.md).
 
+A backend can also apply what the user chose. `ctx.get('compactionControl')` returns the preferences for the summary model, the guidance, and the size at which each model condenses, or nothing when the composition provides none. The `./compact-at` and `./instruction` subpaths turn a size and a guidance text into the threshold and the instruction the shipped backend uses; both work without Cordis, so a settings page can preview the same result.
+
 ### Recognizing condensed history
 
 Messages a backend wrote as summaries carry a stable marker, so any consumer can recognize condensed history after persistence or cloning without knowing which backend produced it. Client programs import `CompactionCheckpointSource` and its `MessageSourceMap` entry from the type-only `./types` subpath; the Cordis-free `./checkpoint` subpath and the package root export the constructor and predicate for wire and host consumers.
@@ -90,9 +92,13 @@ Expected manual failures throw `ManualCompactionError` with a stable `code` from
 
 The Service Definition exports `toolPairingBalancedBefore(session, seq)` and `toolPairingBalancedAfter(session, seq)` for snapping and validating compaction edges. A safe edge has no unanswered assistant tool call crossing it. Each helper validates that the event sequence is in the current surface and answers from balances cached per cut in surface order, so repeated checks read no events; a replace generation rebuilds the cache, and missing seqs or an orphan `tool/result` reject as corrupt surface state.
 
+### Live progress
+
+A backend may emit `compaction/progress` while a transaction runs: `start`, then `request` and the response chunks of each summary request, `commit`, and `end`. The updates are process-local and not durable; the `compaction/*` session events stay the record. The order, the fields, and the rules for an emitter are in the [compaction subsystem reference](../../../docs/subsystems/compaction.md#live-progress).
+
 ### The surface contract
 
-A successful backend run records `compaction/start`, a log-only `compaction/summary`, the replacement `user/message` checkpoint, and `compaction/end`. The checkpoint replaces only the selected range. When the summary request could not carry all of that range, `compaction/summary` names the nodes it left out in `omittedSeqs` and the character budgets its tool results were cut to in `toolResultLimits`; `shadowedSeqs` stays the complete replaced range. The [agent loop](../../core/agent-loop/README.md#understand-the-implementation) rebuilds current system instructions before the next model attempt.
+A successful backend run records `compaction/start`, a log-only `compaction/summary`, the replacement `user/message` checkpoint, and `compaction/end`. The checkpoint replaces only the selected range. When the summary request could not carry all of that range, `compaction/summary` names the nodes it left out in `omittedSeqs` and the character budgets its tool results were cut to in `toolResultLimits`; `shadowedSeqs` stays the complete replaced range. It also names the `instruction` when it differs from the shipped one, and the estimated size of the next request before and after the replacement in `contextTokens`. The [agent loop](../../core/agent-loop/README.md#understand-the-implementation) rebuilds current system instructions before the next model attempt.
 
 The replacement sits inside the lock bracket, so a crash between `compaction/start` and `compaction/end` leaves a detectable orphaned lock rather than a `compaction/end` that falsely claims success. `deriveMessages()` renders the summary as a user-role message at the selected range’s position; the shadowed events stay in the raw log, so replay is deterministic. The per-event payloads are enumerated in the [compaction subsystem reference](../../../docs/subsystems/compaction.md).
 
@@ -105,6 +111,11 @@ The replacement sits inside the lock bracket, so a crash between `compaction/sta
 | [`src/tool-pairing.ts`](src/tool-pairing.ts) | Per-session cut-balance cache behind the two boundary helpers |
 | [`src/checkpoint.ts`](src/checkpoint.ts) | Cordis-free checkpoint source constructor and predicate (`./checkpoint` leaf) |
 | [`src/brand.ts`](src/brand.ts) | `CompactionId` branded identity |
+| [`src/control.ts`](src/control.ts) | User preferences a backend reads from `ctx.compactionControl` |
+| [`src/compact-at.ts`](src/compact-at.ts) | Cordis-free parsing of a compact-at size and its threshold on one model (`./compact-at` leaf) |
+| [`src/instruction.ts`](src/instruction.ts) | Cordis-free text of the summarization instruction (`./instruction` leaf) |
+| [`src/output-cap.ts`](src/output-cap.ts) | Summary output cap fitted to the context window, and the input budget for a minimum output |
+| [`src/progress.ts`](src/progress.ts) | Updates carried by `compaction/progress` |
 
 ### Locking and serialization
 
@@ -112,7 +123,7 @@ One log-recorded lock is shared by all entry points. Tail inspection finds the l
 
 ### Events
 
-The `compaction/*` events extend `SessionEventMap` (merge-extensible) via declaration merging — session events, not Cordis `Events`, and all log-only. The generated [persistence log event catalog](../../../docs/persistence-catalog.md) owns the per-event payloads; `compaction/prune` documents the shadow-price protocol shared with the tool-result pruner.
+The `compaction/*` events extend `SessionEventMap` (merge-extensible) via declaration merging — session events, not Cordis `Events`, and all log-only. Two Cordis events share the prefix: `compaction/summary-error` and `compaction/progress`. The generated [persistence log event catalog](../../../docs/persistence-catalog.md) owns the per-event payloads; `compaction/prune` documents the shadow-price protocol shared with the tool-result pruner.
 
 </details>
 
@@ -170,6 +181,6 @@ This Dev Note is working context for maintainers and is explicitly non-authorita
 
 - **Model-facing tool, undecided** — compaction is human-command only. A model-facing compaction tool remains an open question; it would need its own schema and interaction with the existing command path.
 - **Template and remote backends, undecided** — the `SummaryResult` contract already carries an unmarked `rawOutput` variant for summarizers that do not identify a call through `ctx.llm.stream()`, but no such backend ships.
-- **Range arguments for `/compact`, undecided** — the argument-free form keeps behavior stable across command adapters; explicit range endpoints stay the programmatic `compactRegion()` path.
+- **Range arguments for `/compact`, undecided** — the text after the command is a note to the summary; explicit range endpoints stay the programmatic `compactRegion()` path.
 
 </details>

@@ -23,7 +23,7 @@ import type { CommandContribution, CommandDecoration, CommandUiContract } from '
 import type { CommandDescriptor } from './directory.ts'
 import { CommandDirectory } from './directory.ts'
 import { PopupSelectController } from './popup.ts'
-import { builtinRowFace, sectionRows } from './presentation.ts'
+import { builtinRowFace, inputHint, sectionRows } from './presentation.ts'
 import { claimToken } from './resolution.ts'
 import type { TokenSegment } from './popup.ts'
 
@@ -216,12 +216,16 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
     const list = await this.directory.ensureReady(session.sessionId, req.signal)
     const rows: InputTriggerCandidate[] = []
     const seen = new Set<string>()
+    // Commands a pick completes, away from the start of the draft as well.
+    const runnable = new Set<string>()
     for (const c of list) {
       seen.add(c.name)
+      if (c.input === undefined || c.input.optional === true) runnable.add(c.name)
+      const hint = inputHint(c, this.t)
       rows.push({
         name: c.name,
         ...(builtinRowFace(c, this.t) ?? { description: c.description }),
-        ...(c.input !== undefined ? { hint: c.input.hint } : {}),
+        ...(hint === undefined ? {} : { hint }),
       })
     }
     for (const contribution of this.live.contributions.values()) {
@@ -236,11 +240,14 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
         ...(contribution.icon === undefined ? {} : { icon: contribution.icon }),
       })
     }
-    const visible = rows.filter(c => req.position === 'leading' || c.hint === undefined)
+    const visible = rows.filter(c => req.position === 'leading' || c.hint === undefined || runnable.has(c.name))
     return req.query === '' ? sectionRows(visible, this.t) : new TextSearchIndex(visible, row => ({ fuzzy: [row.name, row.label] })).search(req.query)
   }
 
-  /** Decision table, menu column: contribution/decorated-host → popup or action; host input → claim; host bare → detached execute. */
+  /**
+   * Decision table, menu column: contribution/decorated-host → popup or action; required host input → claim;
+   * other host commands → detached execute.
+   */
   private dispatch(pick: InputTriggerPick): PickOutcome {
     const name = pick.candidate.name
     const contribution = this.live.contributions.get(name)
@@ -258,7 +265,9 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
       this.invoke(name, decoration.ui, pick.session, { via: 'menu', span: pick.span })
       return 'handled'
     }
-    if (desc.input !== undefined) return { claim: this.leadingClaim(desc, pick.session, claimToken(desc, this.t)) }
+    if (desc.input !== undefined && desc.input.optional !== true) {
+      return { claim: this.leadingClaim(desc, pick.session, claimToken(desc, this.t)) }
+    }
     // Menu-pick execute consumes the trigger span before the detached run
     // (scoped event; the input owns the CAS guard).
     this.consumeVia(pick.session.sessionId, { via: 'menu', span: pick.span })
@@ -375,10 +384,11 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
   private leadingClaim(desc: CommandDescriptor, session: ClientSessionContext, shown: string): CommandClaim {
     const token = `/${shown} `
     const line = `/${desc.name} `
+    const hint = inputHint(desc, this.t)
     return {
       name: desc.name,
       token,
-      ...(desc.input !== undefined ? { hint: desc.input.hint } : {}),
+      ...(hint === undefined ? {} : { hint }),
       ...(desc.input?.attachments === true ? { attachments: true } : {}),
       submit: (args, _actx, attachments) => this.execute(session, line + args, attachments),
     }

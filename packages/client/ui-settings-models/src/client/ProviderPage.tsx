@@ -46,6 +46,8 @@ export interface ProviderPageProps {
   status: ProviderStatusStore
   /** What plugins add for the provider's adapter, between the header and the settings. */
   extension: ReactNode
+  /** What plugins add as sections of their own, between the prompt cache and the models. */
+  sections: ReactNode
   /** Section copy. */
   t: (key: ModelsKey) => string
   /** Disable writes. */
@@ -191,6 +193,7 @@ export function ProviderPage(props: ProviderPageProps): ReactNode {
         t,
         readOnly,
         autoFocusCredential: needsKey,
+        sections: props.sections,
         runtime: {
           status,
           signIn: signsIn ? signIn : undefined,

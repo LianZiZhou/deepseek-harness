@@ -214,8 +214,9 @@ describe('ui-settings-models apply', () => {
     expect(entry.component).toBe(ProvidersPanel)
     // Providers are configured on this page alone; Settings has no section for them.
     expect(before.slots.entries('settings.section')).toEqual([])
-    // The page claims its two extension seats in the same registration.
+    // The page claims its extension seats in the same registration.
     expect(before.slots.spec('settings.models.provider-card')).toMatchObject({ kind: 'keyed', scope: 'root' })
+    expect(before.slots.spec('settings.models.provider-section')).toMatchObject({ kind: 'list', scope: 'root' })
     expect(before.slots.spec('settings.models.footer')).toMatchObject({ kind: 'list', scope: 'root' })
     const injected = pageFace(before.slots)
     expect(injected.t('providers')).toBe('供应商')
@@ -308,6 +309,8 @@ describe('ui-settings-models apply', () => {
       () => null,
     )
     b.slots.register({ name: 'settings.models.footer', id: 'extra', order: 0 } as never, () => null)
+    b.slots.register({ name: 'settings.models.provider-section', id: 'extra', order: 0 } as never, () => null)
+    expect(b.slots.entries('settings.models.provider-section')).toHaveLength(1)
     expect(b.slots.entries('settings.models.provider-card')).toHaveLength(1)
     expect(b.slots.entries('settings.models.footer')).toHaveLength(1)
     // Extension-side HMR safety: its own disposer removes the entry.
@@ -316,6 +319,7 @@ describe('ui-settings-models apply', () => {
     // Declarer unload cascades whatever extension entries remain.
     await fiber.dispose()
     expect(b.slots.entries('settings.models.footer')).toHaveLength(0)
+    expect(b.slots.entries('settings.models.provider-section')).toHaveLength(0)
   })
 
   const catalog = { default: { provider: 'p', model: 'm' }, groups: [], routableProviders: [], failures: [] }

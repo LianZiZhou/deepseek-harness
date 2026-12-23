@@ -113,8 +113,8 @@ const VIEWER_GLOBAL_ROLE: RemoteAccessRole<'global'> = {
 }
 
 /**
- * Reads of one Session the reader can see, its goal and background jobs, the @ reference candidates,
- * the Session notifications forwarded about it, and attachment upload.
+ * Reads of one Session the reader can see, its goal, background jobs, and compaction progress, the
+ * @ reference candidates, the Session notifications forwarded about it, and attachment upload.
  *
  * The role binds every Session this share serves the reader — the shared source and each of its own
  * forks — so these actions follow visibility alone: neither the tier nor the fork switch decides them.
@@ -127,6 +127,7 @@ const VIEWER_SESSION_READ_ROLE: RemoteAccessRole<'session'> = {
   actions: [
     'agentPresets/label',
     'commands/list',
+    'compactionControl/follow',
     'fileReferences/list',
     'fileUploads/upload',
     'goals/get',

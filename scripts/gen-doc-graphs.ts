@@ -1137,6 +1137,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'The basic backend consumes post-step pressure and failed-request recovery events; there is no model-facing compact tool.',
   },
   {
+    key: 'compactionControl',
+    pkg: 'compaction-control',
+    title: 'Compaction settings and live progress',
+    mode: 'core',
+    consumers: ['compaction-basic'],
+    note: 'Keeps the User-level summary model, instruction, and compact-at sizes as volatile entry Config, and folds compaction/progress into one status per Session for the clients that follow it.',
+  },
+  {
     key: 'subagents',
     pkg: 'subagent',
     title: 'Subagent provider and continuation service',

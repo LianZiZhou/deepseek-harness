@@ -21,7 +21,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import BasicCompactionEngine from '../src/index.ts'
-import { CompactionCircuitBreaker } from '../src/breakers.ts'
+import { CompactionCircuitBreaker, CompactionPause } from '../src/breakers.ts'
 import { CompactionPrecomputer } from '../src/precompute.ts'
 
 class ScriptedCompactionAdapter extends LlmAdapter {
@@ -92,6 +92,32 @@ describe('Phase 3A (#14): circuit breakers, precomputation, and PTL trimming', (
     // Success resets consecutive failures
     breaker.recordSuccess(session, 1)
     expect(breaker.canAttempt(session, 'pressure')).toEqual({ allowed: true })
+  })
+
+  it('joins the breaker with the failure limit of one route and claims one log line per pause', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
+    onTestFinished(() => ctx.fiber.dispose())
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('pause') })
+    const pause = new CompactionPause(new CompactionCircuitBreaker({ maxConsecutiveFailures: 3 }))
+    for (let failure = 1; failure <= 3; failure += 1) pause.recordFailure(session, false)
+
+    expect(pause.cause(session, 3)).toBe('after 3 consecutive failures')
+    expect([pause.claimReport(session), pause.claimReport(session)]).toEqual([true, false])
+
+    // The breaker counts across routes, so the same pause goes on.
+    pause.clearFailures(session)
+    expect(pause.cause(session, 3)).toBe('after 3 consecutive failures')
+    expect(pause.claimReport(session)).toBe(false)
+
+    pause.recordSuccess(session)
+    expect(pause.cause(session, 3)).toBeUndefined()
+    pause.recordFailure(session, true)
+    expect(pause.cause(session, 3)).toBe('because the summary request does not fit the context window')
+    pause.recordFailure(session, false)
+    expect(pause.cause(session, 3)).toBe('because the summary request does not fit the context window')
+    expect(pause.claimReport(session)).toBe(true)
   })
 
   it('trips rapid-refill thrash breaker after 3 consecutive back-to-back compactions within < 3 turns', async () => {
@@ -281,12 +307,12 @@ describe('Phase 3A (#14): circuit breakers, precomputation, and PTL trimming', (
       source: { kind: 'user' },
     }), { surfaceOp: 'append' }).seq
 
-    precomputer.schedule(session, seq, seq, 'idle', async () => ({
+    precomputer.schedule(session, seq, seq, 'plan', 'idle', async () => ({
       summary: [{ type: 'text', text: 'stale' }],
       provider: 'mock',
       model: 'mock',
     }))
     now += 6000
-    expect(await precomputer.consume(session, seq, seq)).toBeNull()
+    expect(await precomputer.consume(session, seq, seq, 'plan')).toBeNull()
   })
 })

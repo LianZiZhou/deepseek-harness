@@ -377,6 +377,7 @@
     { "path": "./packages/fs/tool-str-replace-editor" },
     { "path": "./packages/compaction/compaction/tsconfig.host.json" },
     { "path": "./packages/compaction/compaction-basic" },
+    { "path": "./packages/compaction/compaction-control" },
     { "path": "./packages/compaction/command-compact" },
     { "path": "./packages/interaction/command-continue" },
     { "path": "./packages/compaction/compaction-tool-result-pruner" },

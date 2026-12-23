@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fittedOutputCap, inputBudget } from '@deepseek-ai/dsh-compaction-basic/src/output-cap.ts'
+import { fittedOutputCap, inputBudget } from '@deepseek-ai/dsh-compaction/src/output-cap.ts'
 
 describe('summary output cap fitted to the context window', () => {
   it.each([

@@ -115,7 +115,7 @@ pi-ai 提供方条目是一个插件条目，它的整个表单就是一条路�
 
 ### 扩展 slot
 
-本页为仓库外分发的插件声明两个区域，类型定义在 [`src/client/slot-contract.ts`](src/client/slot-contract.ts) 并从 `./client` 导出。`settings.models.provider-card`（keyed）渲染在供应商页面的设置上方，从可添加的列表打开、尚未添加的供应商也有，以服务该行的适配器的 namespace 作为 `entryKey` 分发（即该行的 `settingsNs`；pi-ai 提供方条目自成一个 namespace，其 `entryKey` 为 `llm-pi-ai`），owner props 携带该行的 `ConfigurableProviderView`、其 configured 状态与已确认的 api-key 凭据状态，因此以某适配器家族的 namespace 注册一次即可收到该家族的全部页面，含手工声明的路由；自定义接口表单尚无目录行，供应商创建之前不分发。`settings.models.footer`（list）渲染在供应商列表及其登录之后。注册方通过 `ctx.slots.inject` 激活，并以 type-only import 引入本包 `/client` 入口；没有注册方时两个区域均不渲染任何内容。
+本页为插件声明三个区域，类型定义在 [`src/client/slot-contract.ts`](src/client/slot-contract.ts) 并从 `./client` 导出。`settings.models.provider-card`（keyed）渲染在供应商页面的设置上方，从可添加的列表打开、尚未添加的供应商也有，以服务该行的适配器的 namespace 作为 `entryKey` 分发（即该行的 `settingsNs`；pi-ai 提供方条目自成一个 namespace，其 `entryKey` 为 `llm-pi-ai`），owner props 携带该行的 `ConfigurableProviderView`、其 configured 状态与已确认的 api-key 凭据状态，因此以某适配器家族的 namespace 注册一次即可收到该家族的全部页面，含手工声明的路由；自定义接口表单尚无目录行，供应商创建之前不分发。`settings.models.provider-section`（list）渲染在每个已配置供应商的页面上，位于提示词缓存与模型之间；每个条目是自带标题的完整分区，接收目录行以及页面是否只读，并自行保存改动，因为页面的保存栏不包含它。`settings.models.footer`（list）渲染在供应商列表及其登录之后。注册方通过 `ctx.slots.inject` 激活，并以 type-only import 引入本包 `/client` 入口；没有注册方时这些区域均不渲染任何内容。
 
 列表包含 **DeepSeek 账号**（`deepseek-account`，英文为 **DeepSeek Account**）。该行显示 **已登录** 状态，不能打开页面：模型来自账号的模型列表，[模型覆盖](../../llm/llm-deepseek-account/README.zh.md#use-this-package)写在 `cordis.patch.yml` 中。账号可用模型目录为空时隐藏账号行，包括登录前和退登后；账号模型恢复可用时重新显示。
 

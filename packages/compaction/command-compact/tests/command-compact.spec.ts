@@ -34,7 +34,7 @@ class StubCompactionEngine extends CompactionEngine {
   result: CompactionResult | null = RESULT
   failure: unknown
   operation: (() => Promise<CompactionResult | null>) | undefined
-  calls: { agent: ManualCompactAgentContext; signal: AbortSignal }[] = []
+  calls: { agent: ManualCompactAgentContext; signal: AbortSignal; request: string | undefined }[] = []
 
   override compactIfNeeded(
     _agent: CompactionAgentContext,
@@ -52,8 +52,9 @@ class StubCompactionEngine extends CompactionEngine {
     agent: ManualCompactAgentContext,
     signal: AbortSignal,
     sourceCommandId?: Parameters<CompactionEngine['compactNow']>[2],
+    request?: string,
   ): Promise<CompactionResult | null> {
-    this.calls.push({ agent, signal })
+    this.calls.push({ agent, signal, request })
     if (this.operation !== undefined) return this.operation()
     return this.failure === undefined
       ? Promise.resolve(this.result === null ? null : this.appendResult(agent, this.result, sourceCommandId))
@@ -157,7 +158,7 @@ function expectLastLifecycle(
 }
 
 describe('@deepseek-ai/dsh-command-compact registration', () => {
-  it('registers one argument-free command with Loader-safe exports and disposes it', async () => {
+  it('registers one command with an optional note, Loader-safe exports, and disposal', async () => {
     const test = await harness()
     expect(commandCompact.name).toBe('command-compact')
     expect(commandCompact.inject).toEqual(['commands', 'compaction'])
@@ -167,7 +168,8 @@ describe('@deepseek-ai/dsh-command-compact registration', () => {
     expect(test.ctx.commands.list(test.agent)).toContainEqual({
       definitionId: '@deepseek-ai/dsh-command-compact',
       name: 'compact',
-      description: 'Compact older conversation history',
+      description: 'Compact older conversation history, with an optional note on what to keep or drop',
+      input: { hint: '[what to keep or drop]', optional: true },
     })
 
     await test.plugin.dispose()
@@ -186,10 +188,10 @@ describe('/compact human command', () => {
       sourceEventSeq: RESULT.summarySeq,
     })
     expect(execution.commandId).toBe(expectLastLifecycle(test, '', execution.result))
-    expect(test.compact.calls).toEqual([{ agent: test.agent, signal: controller.signal }])
+    expect(test.compact.calls).toEqual([{ agent: test.agent, signal: controller.signal, request: undefined }])
   })
 
-  it('returns direct no-history and argument-rejection results', async () => {
+  it('reports that there is no history to compact', async () => {
     const test = await harness()
     test.compact.result = null
     const empty = await run(test)
@@ -198,14 +200,29 @@ describe('/compact human command', () => {
       text: 'No compactable history yet.',
     })
     expect(empty.commandId).toBe(expectLastLifecycle(test, '', empty.result))
+  })
 
-    const rejected = await run(test, ' now')
+  it.each([
+    ['  keep the test names \n', 'keep the test names'],
+    [' \n\t', undefined],
+    [` ${'\u{1F4E6}'.repeat(2_000)}`, '\u{1F4E6}'.repeat(2_000)],
+  ])('passes the trimmed note on to the summary', async (suffix, request) => {
+    const test = await harness()
+    const execution = await run(test, suffix)
+    expect(execution.result).toMatchObject({ kind: 'success' })
+    expect(test.compact.calls.map(call => call.request)).toEqual([request])
+  })
+
+  it('rejects a note above the limit without compacting', async () => {
+    const test = await harness()
+    const suffix = ` ${'x'.repeat(2_001)}`
+    const rejected = await run(test, suffix)
     expect(rejected.result).toEqual({
       kind: 'error',
-      text: 'Usage: /compact (no arguments)',
+      text: 'Usage: /compact [what to keep or drop] (at most 2000 characters; this note has 2001)',
     })
-    expect(rejected.commandId).toBe(expectLastLifecycle(test, ' now', rejected.result))
-    expect(test.compact.calls).toHaveLength(1)
+    expect(rejected.commandId).toBe(expectLastLifecycle(test, suffix, rejected.result))
+    expect(test.compact.calls).toEqual([])
   })
 
   it.each([

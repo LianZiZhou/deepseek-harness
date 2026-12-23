@@ -67,6 +67,7 @@ The kernel packages boot and serve the page; the UI feature packages present it.
 | [`ui-conversation/`](ui-conversation/README.md) | Presents the active conversation and its input surface | — |
 | [`ui-chat/`](ui-chat/README.md) | Projects and renders the Chat conversation target | — |
 | [`ui-context-editor/`](ui-context-editor/README.md) | Inspects and edits the model context in the Context view and the Chat view | — |
+| [`ui-compaction/`](ui-compaction/README.md) | Shows live compaction progress in the Chat view, and edits compaction preferences in Settings and on provider pages | — |
 | [`ui-approval/`](ui-approval/README.md) | Presents approval requests and returns user decisions | — |
 | [`ui-tool/`](ui-tool/README.md) | Composes Tool call trees and keyed per-Tool views | — |
 | [`ui-goal/`](ui-goal/README.md) | Presents and manages the current goal | — |

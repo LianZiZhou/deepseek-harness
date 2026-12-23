@@ -10,6 +10,8 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
+import type { CompactionControl } from './control.ts'
+import type { CompactionProgressUpdate } from './progress.ts'
 import type { CompactionResult } from './types.ts'
 
 export type { CompactionResult } from './types.ts'
@@ -20,6 +22,11 @@ export { toolPairingBalancedAfter, toolPairingBalancedBefore } from './tool-pair
 // source vocabulary through the type-only `./types` leaf.
 export { compactCheckpointSource, isCompactCheckpointSource } from './checkpoint.ts'
 export type { CompactionCheckpointSource } from './types.ts'
+export type * from './progress.ts'
+export type * from './control.ts'
+export * from './compact-at.ts'
+export * from './instruction.ts'
+export * from './output-cap.ts'
 
 /** Why automatic policy is asking a backend to consider compaction. */
 export type CompactionTrigger = 'pressure' | 'context-overflow'
@@ -81,8 +88,18 @@ export interface ManualCompactAgentContext extends CompactionAgentContext {
 declare module '@deepseek-ai/cordis' {
   interface Context {
     compaction: CompactionEngine
+    /** User preferences for compaction; absent when the deployment mounts no provider. */
+    compactionControl: CompactionControl
   }
   interface Events {
+    /**
+     * Report one step of a running compaction, including every chunk of the summary model's response.
+     * Updates of one transaction arrive in order, from `start` to `end`; none is durable.
+     * @param payload.session - session being compacted.
+     * @param payload.update - the step and its facts.
+     * @mode emit
+     */
+    'compaction/progress'(payload: { session: Session; update: CompactionProgressUpdate }): void
     /**
      * Recover a failed summary request by synchronously recording a durable
      * change to its selected input. Return true only after making progress;
@@ -146,6 +163,7 @@ export abstract class CompactionEngine extends Service {
    * @param agent - idle agent whose durable history should be compacted.
    * @param signal - cancellation scoped to this compaction request.
    * @param sourceCommandId - initiating command identity for a manual compaction.
+   * @param request - what the user asked this summary to keep or drop, added to the summarization directive.
    * @returns the compaction result, or `null` when no safe useful range exists.
    * @throws {@link ManualCompactionError} for expected busy, agent-cancellation,
    * changed-span, summarization/shrink, commit-stage, or persistence failures;
@@ -156,6 +174,7 @@ export abstract class CompactionEngine extends Service {
     agent: ManualCompactAgentContext,
     signal: AbortSignal,
     sourceCommandId?: CommandId,
+    request?: string,
   ): Promise<CompactionResult | null>
 
   /**

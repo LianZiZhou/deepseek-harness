@@ -1,0 +1,61 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/compaction/compaction-control/README.md
+/:
+  en: 402d534c787bf5a7
+  zh: 7c34044e09988d51
+/deepseek-ai-dsh-compaction-control:
+  en: c744df683fa4988f
+  zh: d511fea0eae4cb33
+/deepseek-ai-dsh-compaction-control/summary:
+  en: 15d91f8975b0b7f5
+  zh: 4279170655035fec
+/deepseek-ai-dsh-compaction-control/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: f14f34fce35a8d90
+/deepseek-ai-dsh-compaction-control/use-this-package:
+  en: ae10113df3a547b6
+  zh: c9dba58349aec2a0
+/deepseek-ai-dsh-compaction-control/use-this-package/configure:
+  en: c4a986c8ae4646eb
+  zh: d8ee6712cb4bd1cc
+/deepseek-ai-dsh-compaction-control/use-this-package/choose-a-compact-at-size:
+  en: 688274e7aa7a53a1
+  zh: 5efe4c1f4ca389e1
+/deepseek-ai-dsh-compaction-control/use-this-package/fix-a-rejected-value:
+  en: 1beb3dd40eb40f32
+  zh: 59bf6e23bba92076
+/deepseek-ai-dsh-compaction-control/use-this-package/follow-a-compaction:
+  en: 59be70e457766860
+  zh: 60d9d2de8ca38555
+/deepseek-ai-dsh-compaction-control/understand-the-implementation:
+  en: e0959a3db6a30ff6
+  zh: 46be9a1c25916965
+/deepseek-ai-dsh-compaction-control/understand-the-implementation/source-map:
+  en: 651d7c89cc6ca170
+  zh: a0ceef25a387692b
+/deepseek-ai-dsh-compaction-control/further-exploration:
+  en: d80836fd240aaea1
+  zh: 8ed5a43ac7eeb5d6
+/deepseek-ai-dsh-compaction-control/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-compaction-control/model-experience/summary-preferences:
+  en: a9e97be80f5cd5be
+  zh: 771efa91bf3cbabc
+/deepseek-ai-dsh-compaction-control/model-experience/summary-preferences/what-the-model-sees:
+  en: 0746d04e0f2f766e
+  zh: 80516d79eb7d8b7e
+/deepseek-ai-dsh-compaction-control/model-experience/summary-preferences/token-effect:
+  en: 5327ffb93eefb7d9
+  zh: 6120aa1b81f7444f
+/deepseek-ai-dsh-compaction-control/model-experience/summary-preferences/kv-cache-effect:
+  en: ecac50f271563683
+  zh: 232cd61575b34944
+/deepseek-ai-dsh-compaction-control/known-limitations-and-deferred-work:
+  en: b5e05acb242c6a15
+  zh: d0fc4705a17c65c1
+/deepseek-ai-dsh-compaction-control/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 9c6918ce849f6c93

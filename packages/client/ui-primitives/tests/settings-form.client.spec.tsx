@@ -60,6 +60,14 @@ it('blocks the save while a draft is invalid or one is in flight, and reports a 
   expect(screen.getByRole('status').textContent).toBe(labels.saveFailed)
 })
 
+it('says why a save was held back when another writer was first, if the owner has copy for it', () => {
+  const props = { state: { ...settled, dirty: true, failed: true, conflict: true }, onSave: vi.fn(), onDiscard: vi.fn() }
+  const { rerender } = render(<SettingsForm {...props} labels={{ ...labels, conflict: 'Changed elsewhere.' }}><span /></SettingsForm>)
+  expect(screen.getByRole('status').textContent).toBe('Changed elsewhere.')
+  rerender(<SettingsForm {...props} labels={labels} saveBar={{ unsaved: 'Unsaved.', discard: 'Discard' }}><span /></SettingsForm>)
+  expect(screen.getByRole('status').textContent).toBe(labels.saveFailed)
+})
+
 it('says the document is read-only over the controls', () => {
   renderForm({ writable: false })
 

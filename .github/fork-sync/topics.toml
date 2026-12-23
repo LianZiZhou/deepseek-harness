@@ -310,6 +310,14 @@ paths = [
 ]
 
 [[topic]]
+id = "compaction-control"
+title = "Summary model, prompt and compact-at sizes from Settings, with live compaction progress"
+paths = [
+  "packages/client/ui-compaction/**",
+  "packages/compaction/**",
+]
+
+[[topic]]
 id = "subagent-message-debugger"
 title = "Subagent message debugger: the subagent/before-message gate and its hold-and-edit window"
 paths = [

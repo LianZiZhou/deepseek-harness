@@ -13,7 +13,7 @@
 | 事件 | 载荷 | 作用 |
 |---|---|---|
 | `compaction/start` | `{ turn }` | 获取日志记录的锁；数字标识尚未结束的自动轮次，`null` 标识独立手动尝试 |
-| `compaction/summary` | `{ summary, rawOutput?, llmStreamCall?, shadowedRange, shadowedSeqs, omittedSeqs?, toolResultLimits?, shadowedTokenCount, provider, model, maxTokens?, usage? }` | 安全摘要投影、可选的完整提供方输出与 usage、生成结果时恰好通过此上下文的 `ctx.llm.stream()` 发起一次调用所带的 `llmStreamCall: true` 标记（此时必须提供完整的 `rawOutput`）、被遮蔽的 surface 边界对（`start`/`end` seq——位置跨度，而非数值区间）、按 surface 顺序排列的被遮蔽 seq、摘要请求在其模型上放不下时从中去掉的那部分 seq（`omittedSeqs`）与长工具结果被截短时所用的字符预算（`toolResultLimits`）、估算 token 数，以及摘要调用的 envelope（`provider`、`model`，若有生成上限则还包括该上限）——写入日志后，该一次性请求可由日志 + 代码重建（见可重建性 Agent Note）；未带标记的 `rawOutput` 并不能判定调用路径 |
+| `compaction/summary` | `{ summary, rawOutput?, llmStreamCall?, shadowedRange, shadowedSeqs, omittedSeqs?, toolResultLimits?, shadowedTokenCount, instruction?, contextTokens?, provider, model, reasoningEffort?, maxTokens?, usage? }` | 安全摘要投影、可选的完整提供方输出与 usage、生成结果时恰好通过此上下文的 `ctx.llm.stream()` 发起一次调用所带的 `llmStreamCall: true` 标记（此时必须提供完整的 `rawOutput`）、被遮蔽的 surface 边界对（`start`/`end` seq——位置跨度，而非数值区间）、按 surface 顺序排列的被遮蔽 seq、摘要请求在其模型上放不下时从中去掉的那部分 seq（`omittedSeqs`）与长工具结果被截短时所用的字符预算（`toolResultLimits`）、估算 token 数、与随附指令不同时的完整摘要指令（`instruction`）、替换前后下一次模型请求的估算大小（`contextTokens`），以及摘要调用的 envelope（`provider`、`model`，用户为摘要选择了推理强度或有生成上限时还包括它们）——写入日志后，该一次性请求可由日志 + 代码重建（见可重建性 Agent Note）；未带标记的 `rawOutput` 并不能判定调用路径 |
 | `compaction/end` | `{ turn, error? }` | 使用相同的数字或 `null` 归属值释放锁（`error` 记录失败尝试） |
 
 锁括住**整个**操作：先追加 `compaction/start`，然后执行摘要生成、写入 `compaction/summary` 记录与 `user/message` 替换，最后才追加 `compaction/end`。最后释放锁意味着操作中途崩溃会表现为可检测的遗留锁（有 `compaction/start` 而无匹配的 `compaction/end`），而非一个虚假声称压缩已完成的 `compaction/end`。
@@ -81,7 +81,7 @@ interface CompactionResult {
 type CompactionTrigger = 'pressure' | 'context-overflow'
 ```
 
-`CompactionEngine` 暴露 `compactIfNeeded(agent, trigger, signal)` 以执行自动 `pressure` 或 `context-overflow` 策略，暴露 `compactNow(agent, signal)` 以便即使未达到压力也对空闲会话进行一次有效缩减，还针对显式指定、两端均包含的平衡选区暴露 `compactRegion(...)`，不含开头的系统消息。`compactNow()` 作为轮次之间的 agent maintenance 运行；没有有效范围时返回 `null` 且不写入；在摘要前记录独立的 `turn: null` 标记对，并在后续排队提示词能够从新表层派生前 flush 已闭合尝试。每个后端都使用 `compactCheckpointSource(compactionId, sourceCommandId?)` 创建替换用 `user/message` 的源。Client 程序通过仅类型入口 `@deepseek-ai/dsh-compaction/types` 子路径引用 `CompactionCheckpointSource` 与压缩事件词汇；无 Cordis 的 `@deepseek-ai/dsh-compaction/checkpoint` 子路径为 wire 和 host 消费方导出构造函数、`CompactionCheckpointSource` 和 `isCompactCheckpointSource()`，包根则为 host 消费方重新导出它们。必填的事务身份会关联替换检查点，而该判定函数使检查点识别不依赖任一特定后端。实现必须把传入的 signal 转发给摘要流程。该 seam 不拥有计价 API：单例 [`ctx.tokenMeter`](token-meter.zh.md) 直接拥有估算与回放，而 `dsh-compaction-basic` 拥有保留策略、事件排序、按路由执行的摘要调用及其配置。
+`CompactionEngine` 暴露 `compactIfNeeded(agent, trigger, signal)` 以执行自动 `pressure` 或 `context-overflow` 策略，暴露 `compactNow(agent, signal, sourceCommandId?, request?)` 以便即使未达到压力也对空闲会话进行一次有效缩减（`request` 说明这次摘要应保留或舍弃什么），还针对显式指定、两端均包含的平衡选区暴露 `compactRegion(...)`，不含开头的系统消息。`compactNow()` 作为轮次之间的 agent maintenance 运行；没有有效范围时返回 `null` 且不写入；在摘要前记录独立的 `turn: null` 标记对，并在后续排队提示词能够从新表层派生前 flush 已闭合尝试。每个后端都使用 `compactCheckpointSource(compactionId, sourceCommandId?)` 创建替换用 `user/message` 的源。Client 程序通过仅类型入口 `@deepseek-ai/dsh-compaction/types` 子路径引用 `CompactionCheckpointSource` 与压缩事件词汇；无 Cordis 的 `@deepseek-ai/dsh-compaction/checkpoint` 子路径为 wire 和 host 消费方导出构造函数、`CompactionCheckpointSource` 和 `isCompactCheckpointSource()`，包根则为 host 消费方重新导出它们。必填的事务身份会关联替换检查点，而该判定函数使检查点识别不依赖任一特定后端。实现必须把传入的 signal 转发给摘要流程。该 seam 不拥有计价 API：单例 [`ctx.tokenMeter`](token-meter.zh.md) 直接拥有估算与回放，而 `dsh-compaction-basic` 拥有保留策略、事件排序、按路由执行的摘要调用及其配置。
 
 预期的手动失败使用 `ManualCompactionErrorCode`：
 
@@ -101,6 +101,124 @@ type ManualCompactionErrorCode =
 压力压缩在 `agent/pre-step` 按已提交请求 header 执行，也在 `agent/request` 按已改变的目标执行，先于其 header 记入日志。除非配置了显式摘要目标，已有助手消息的会话中每次摘要都使用产生最新一条助手消息的路由，因此第一次请求就溢出的目标不会为自己的溢出生成摘要；该路由因请求输入和取消以外的原因失败时，compaction-basic 在当前选中的模型上重试一次；切换失败会保留该 header 与已完成的缩减。一旦压力或规范化溢出满足条件，compaction-basic 会在选择范围前调用可选的 [`ctx.toolResultPruner`](../../packages/compaction/compaction-tool-result-pruner/README.zh.md)，再通过 `ctx.tokenMeter` 重新测量，并且可以在不生成摘要的情况下推进 surface。失败请求的恢复在失败的步骤关闭后通过 `agent/request-finish` 运行；仅当 surface replacement generation 前进时才返回重试动作，即便后续摘要工作在剪枝后抛异常亦如此；取消仍然优先。`LlmRuntime` 把请求的输出上限临时调低到其输入留下的空间之内（[LLM 服务](../../packages/llm/llm/README.zh.md#failures-and-recovery)）。`auto` 开启时，回复以 `max-tokens` 结束且结束原因以 `maxTokens` 带有被调低后的上限时，compaction-basic 的 `agent/request-finish` 监听器用掉一次溢出重试，并返回在 `beforeResend` 里压缩的重试动作，压缩发生在 loop 把被丢弃的尝试写入日志之后，因此即使 generation 没有前进，请求也会重发（[行为说明](../../packages/compaction/compaction-basic/README.zh.md#use-this-package)）。区域边界保持工具调用/结果配对，但不保持整个轮次，因此一个过大轮次中较早关闭的步骤可以被压缩。`dsh-compaction-basic` 拥有阈值、保留形式及其预算、溢出上限与失败处理。
 
 该 Service Definition 导出 `toolPairingBalancedBefore(session, seq)` 与 `toolPairingBalancedAfter(session, seq)`，用于检查 seq 之前与之后的工具调用/结果配对。两者都会验证当前 surface 成员关系，并拒绝缺失的 seq 与遗留结果；[包约定](../../packages/compaction/compaction/README.zh.md#tool-pairing-boundaries)定义其缓存行为。
+
+<a id="user-preferences"></a>
+## 用户偏好
+
+`ctx.compactionControl` 保存用户对压缩的决定。它是可选的：后端每次规划压缩时用 `ctx.get('compactionControl')` 读取它，用户没有决定的部分由后端自身的配置决定。[`dsh-compaction-control`](../../packages/compaction/compaction-control/README.zh.md) 提供该服务，[compaction-basic](../../packages/compaction/compaction-basic/README.zh.md#use-this-package) 说明随附后端如何应用每项选择。在所选阈值处的压缩一再失败或释放得太少时，该后端会暂停这个阈值，改在更大的阈值处开始压缩：它的已配置阈值，或模型可用的最大值。
+
+```ts type-equiv
+/** Model that writes summaries in place of the conversation's own model. */
+interface CompactionSummaryRoute {
+  readonly provider: string
+  readonly model: string
+  /** Reasoning effort sent with the request; absent uses the adapter's default. */
+  readonly reasoningEffort?: string
+}
+```
+
+```ts type-equiv
+/** How the user wants summaries written. */
+interface CompactionSummaryPreference {
+  /** Absent when the conversation's own model writes the summary. */
+  readonly route?: CompactionSummaryRoute
+  /** Whether a failed request on `route` is repeated on the conversation's own model. */
+  readonly fallback: boolean
+  /** Replaces the shipped guidance of the summarization directive; absent keeps it. */
+  readonly guidance?: string
+}
+```
+
+```ts type-equiv
+/** A parsed compact-at value: an absolute token count, or a percentage of the context window. */
+type CompactAt =
+  | { readonly kind: 'tokens'; readonly tokens: number }
+  | { readonly kind: 'percent'; readonly percent: number }
+```
+
+```ts type-equiv
+/** Preferences a compaction backend applies to the compactions it runs. */
+interface CompactionControl {
+  /**
+   * Read the current summary preference.
+   * @returns the summary model, fallback choice, and guidance.
+   */
+  summary(): CompactionSummaryPreference
+  /**
+   * Read the context size at which one model compacts automatically.
+   * @param target - exact provider and model of the conversation.
+   * @returns the most specific choice among the model, its provider, and the global default; `undefined` when the user made none.
+   */
+  compactAt(target: { readonly provider: string; readonly model: string }): CompactAt | undefined
+}
+```
+
+<a id="live-progress"></a>
+## 实时进度
+
+事务运行期间，其后端会触发 Cordis 事件 `compaction/progress`，携带会话与一项更新。同一事务的更新按以下顺序到达：追加 `compaction/start` 之后的 `start`，每次摘要请求之前的 `request`，其响应的各个 `chunk`，写入检查点之前的 `commit`，以及 `compaction/end` 之后恰好一次的 `end`。第二个 `request` 会使第一个请求的文本作废。失败的事务可以从任何位置直接进入 `end`。所有更新都不持久化，较晚开始的消费方改为读取会话事件。监听器抛出错误不得改变压缩的结果。
+
+```ts type-equiv
+/** Why a compaction transaction runs. */
+type CompactionRunTrigger = 'manual' | 'pressure' | 'context-overflow' | 'model-switch'
+```
+
+```ts type-equiv
+/**
+ * Why a summary request is sent: the first one, the same input again after a recovery listener
+ * changed it, a smaller input after the previous one did not fit, or the same input on another
+ * model after the previous model failed.
+ */
+type CompactionRequestReason = 'initial' | 'recovered' | 'smaller-request' | 'fallback-model'
+```
+
+```ts type-equiv
+/** One step of a running compaction; every update names its transaction. */
+type CompactionProgressUpdate = { readonly compactionId: CompactionId } & (
+  | {
+    /** The transaction wrote `compaction/start` and priced its input. */
+    readonly kind: 'start'
+    readonly trigger: CompactionRunTrigger
+    /** Human command that initiated a manual compaction. */
+    readonly sourceCommandId?: CommandId
+    /** Estimated size of the next model request before this compaction. */
+    readonly contextTokens: number
+    /** Estimated size of the messages the checkpoint replaces. */
+    readonly shadowedTokens: number
+    /** Number of messages the checkpoint replaces. */
+    readonly shadowedItems: number
+    /** Context window of the conversation's model, when its adapter declares one. */
+    readonly contextWindow?: number
+    /** Request size at which that model compacts automatically, when known. */
+    readonly thresholdTokens?: number
+  }
+  | {
+    /** A summary request is about to be sent. Text of an earlier request of the same transaction is void. */
+    readonly kind: 'request'
+    readonly provider: string
+    readonly model: string
+    readonly reason: CompactionRequestReason
+    /** Estimated input tokens, including the summarization directive. */
+    readonly inputTokens: number
+    /** Output cap sent with the request, when one applies. */
+    readonly maxOutputTokens?: number
+    /** The request started in the background before this transaction; its earlier chunks follow at once. */
+    readonly precomputed: boolean
+  }
+  /** One chunk of the current request's response stream. */
+  | { readonly kind: 'chunk'; readonly chunk: StreamChunk }
+  /** The summary is complete and the checkpoint is about to replace the messages. */
+  | { readonly kind: 'commit' }
+  | {
+    /** The transaction closed. */
+    readonly kind: 'end'
+    /** Estimated size of the next model request after a successful compaction. */
+    readonly contextTokens?: number
+    /** Failure text; absent after success. */
+    readonly error?: string
+  }
+)
+```
 
 ## 工具结果剪枝产出
 
@@ -175,13 +293,14 @@ abstract compactIfNeeded( agent: CompactionAgentContext, trigger: CompactionTrig
  * @param agent - idle agent whose durable history should be compacted.
  * @param signal - cancellation scoped to this compaction request.
  * @param sourceCommandId - initiating command identity for a manual compaction.
+ * @param request - what the user asked this summary to keep or drop, added to the summarization directive.
  * @returns the compaction result, or `null` when no safe useful range exists.
  * @throws {@link ManualCompactionError} for expected busy, agent-cancellation,
  * changed-span, summarization/shrink, commit-stage, or persistence failures;
  * an aborted request preserves its exact abort reason. Failed attempts remain
  * visible in the log.
  */
-abstract compactNow( agent: ManualCompactAgentContext, signal: AbortSignal, sourceCommandId?: CommandId, ): Promise<CompactionResult | null>
+abstract compactNow( agent: ManualCompactAgentContext, signal: AbortSignal, sourceCommandId?: CommandId, request?: string, ): Promise<CompactionResult | null>
 
 /**
  * Compact a balanced range of conversation nodes into a single summary node.
@@ -209,6 +328,29 @@ abstract compactRegion( start: SessionSeq, end: SessionSeq, agent: CompactionAge
 Types: [CommandId](commands.zh.md) · [SessionSeq](session.zh.md)
 
 Source: [`packages/compaction/compaction/src/index.ts`](../../packages/compaction/compaction/src/index.ts)
+
+<a id="ctxcompactioncontrol--compactioncontrol"></a>
+
+### `ctx.compactionControl` — `CompactionControl`
+
+Preferences a compaction backend applies to the compactions it runs.
+
+```ts cordis-catalog
+/**
+ * Read the current summary preference.
+ * @returns the summary model, fallback choice, and guidance.
+ */
+summary(): CompactionSummaryPreference
+
+/**
+ * Read the context size at which one model compacts automatically.
+ * @param target - exact provider and model of the conversation.
+ * @returns the most specific choice among the model, its provider, and the global default; `undefined` when the user made none.
+ */
+compactAt(target: { readonly provider: string; readonly model: string }): CompactAt | undefined
+```
+
+Source: [`packages/compaction/compaction/src/control.ts`](../../packages/compaction/compaction/src/control.ts)
 
 <a id="ctxtoolresultpruner--toolresultpruner"></a>
 
@@ -283,6 +425,27 @@ Source: [`packages/compaction/compaction-tool-result-pruner/src/index.ts`](../..
 <a id="compaction-events"></a>
 
 ### `compaction/*` events
+
+<a id="compactionprogress--emit"></a>
+
+#### `compaction/progress` — emit
+
+Report one step of a running compaction, including every chunk of the summary model's response. Updates of one transaction arrive in order, from `start` to `end`; none is durable.
+
+```ts cordis-catalog
+/**
+ * Report one step of a running compaction, including every chunk of the summary model's response.
+ * Updates of one transaction arrive in order, from `start` to `end`; none is durable.
+ * @param payload.session - session being compacted.
+ * @param payload.update - the step and its facts.
+ * @mode emit
+ */
+'compaction/progress'(payload: { session: Session; update: CompactionProgressUpdate }): void
+```
+
+Types: [Session](session.zh.md)
+
+Source: [`packages/compaction/compaction/src/index.ts`](../../packages/compaction/compaction/src/index.ts)
 
 <a id="compactionsummary-error--waterfall"></a>
 

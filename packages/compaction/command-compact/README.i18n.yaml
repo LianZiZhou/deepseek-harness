@@ -9,8 +9,8 @@
   en: 4e97e77fb62ef83f
   zh: aef1cbba63b69522
 /deepseek-ai-dsh-command-compact/summary:
-  en: 5b2c62d3505485bb
-  zh: a4d71e8106312e8e
+  en: ea8998ea280594e4
+  zh: 08b6e5e478408be7
 /deepseek-ai-dsh-command-compact/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,8 +18,8 @@
   en: ee457d37a1769e9d
   zh: 60bf7402563034a4
 /deepseek-ai-dsh-command-compact/use-this-package/using-the-command:
-  en: f04f6a29f4170376
-  zh: 16f838e848eadeb2
+  en: 672c3c0b503e60bb
+  zh: 065a023a2be38c56
 /deepseek-ai-dsh-command-compact/use-this-package/what-you-see:
   en: ee0cd9f39afcad64
   zh: ba8e5feb9f72cae7
@@ -33,14 +33,14 @@
   en: 55197024cba97312
   zh: ff3a096d2d46cd05
 /deepseek-ai-dsh-command-compact/understand-the-implementation/design-philosophy:
-  en: 1877e628fa664a42
-  zh: 8e438bf9d0dccba9
+  en: b052b4bf5cdc325f
+  zh: 5dc2c414f8acb58b
 /deepseek-ai-dsh-command-compact/understand-the-implementation/lifecycle-and-correlation:
   en: 498a645054ff192f
   zh: f993a288e1408355
 /deepseek-ai-dsh-command-compact/understand-the-implementation/source-map:
-  en: d68c7fb0aa68ce47
-  zh: 069462827640bc18
+  en: 0bb8e34b6fbf215c
+  zh: 1710ad8d6da94a5c
 /deepseek-ai-dsh-command-compact/further-exploration:
   en: 55d8dea719cd4d79
   zh: 2eca08303b5b4acf
@@ -51,8 +51,8 @@
   en: 0233c5bd155d0c78
   zh: a0c2d5cefd9c3503
 /deepseek-ai-dsh-command-compact/model-experience/human-compact-control/what-the-model-sees:
-  en: bfe6aa41237c0194
-  zh: f1b577b15b5988c3
+  en: fd3fb95fa81ef0c3
+  zh: 9ac88b41ce6fb4ea
 /deepseek-ai-dsh-command-compact/model-experience/human-compact-control/token-effect:
   en: f18e2c4147b62a08
   zh: 00409233f610a4fe
@@ -60,8 +60,8 @@
   en: 41db62c6b45d9361
   zh: 2a1b13410fb2e96d
 /deepseek-ai-dsh-command-compact/known-limitations-and-deferred-work:
-  en: beeea87558d2f6ea
-  zh: 9d6115543013aa61
+  en: 0bd4f4a7084f9bfc
+  zh: f09b0e9461c0633a
 /deepseek-ai-dsh-command-compact/known-limitations-and-deferred-work/dev-note:
-  en: 8cdea65425c059ef
-  zh: 2afb257d7a61aa16
+  en: 9393aa5fe4f2b91c
+  zh: 10fa57eb2ef21f42

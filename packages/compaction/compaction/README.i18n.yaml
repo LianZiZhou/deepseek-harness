@@ -27,8 +27,8 @@
   en: 8213b79c776f1a75
   zh: 481c0dffd342426a
 /deepseek-ai-dsh-compaction/use-this-package/implementing-a-backend:
-  en: 280b5fda4c9b9c8b
-  zh: 764ca79fccf98279
+  en: 91875aaca3966a98
+  zh: 74c497f9daf41224
 /deepseek-ai-dsh-compaction/use-this-package/recognizing-condensed-history:
   en: 36ef3a9d8db13e23
   zh: 492545e15db246b4
@@ -47,18 +47,21 @@
 /deepseek-ai-dsh-compaction/understand-the-implementation/tool-pairing-boundaries:
   en: 15dad68a04d6c86b
   zh: 3b95acf1b7e503bf
+/deepseek-ai-dsh-compaction/understand-the-implementation/live-progress:
+  en: c1377006369e75fb
+  zh: 6a614166c18fc623
 /deepseek-ai-dsh-compaction/understand-the-implementation/the-surface-contract:
-  en: 57d6d0e134e96456
-  zh: b84595815b845ae2
+  en: 06d36bf1ca2ac6cb
+  zh: 4135547927970bdf
 /deepseek-ai-dsh-compaction/understand-the-implementation/source-map:
-  en: ce5fc60e413b7bb2
-  zh: ce2cc7bc35be8a54
+  en: 1d9441e56385d03b
+  zh: 7fdc7f3f693cc289
 /deepseek-ai-dsh-compaction/understand-the-implementation/locking-and-serialization:
   en: 68caa51bed28bada
   zh: 3f8261f9dcba95ed
 /deepseek-ai-dsh-compaction/understand-the-implementation/events:
-  en: dc5faf71b27cc340
-  zh: 065f8339009c1a3a
+  en: 76ae0c7846d4e4e0
+  zh: e0100886a2044cfa
 /deepseek-ai-dsh-compaction/further-exploration:
   en: b12341c6424d7960
   zh: 09fe5b30a599146f
@@ -81,5 +84,5 @@
   en: fc4c3c601aa8602b
   zh: f3b83a3529ac3bd4
 /deepseek-ai-dsh-compaction/known-limitations-and-deferred-work/dev-note:
-  en: 98c4b3642dafbadd
-  zh: 0733519dfdf5ca49
+  en: 59d320fc4f43c3c7
+  zh: 9d951823c779e182

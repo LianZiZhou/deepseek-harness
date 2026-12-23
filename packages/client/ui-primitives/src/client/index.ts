@@ -95,7 +95,7 @@ export type { SettingsFieldProps } from './settings-form/fields.tsx'
 export { SettingsFormModel, settingsBooleanField, settingsNumberField, settingsTextField } from './settings-form/form-model.ts'
 export type {
   SettingsFieldSpec, SettingsFieldState, SettingsFieldWrite, SettingsFormActions, SettingsFormPathOp, SettingsFormScope,
-  SettingsFormScopeSnapshot, SettingsFormShell, SettingsSecretSpec,
+  SettingsFormScopeSnapshot, SettingsFormShell, SettingsMemberWrite, SettingsSecretSpec,
 } from './settings-form/form-model.ts'
 export { ActionMenu, ChoiceMenu, GlyphButton, useMenuState } from './page/ActionMenu.tsx'
 export type { ActionMenuProps, ChoiceMenuProps, GlyphButtonProps, MenuState } from './page/ActionMenu.tsx'

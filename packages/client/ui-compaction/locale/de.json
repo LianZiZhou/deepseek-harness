@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Oberfläche der Kontextkomprimierung",
+    "description": "Zeigt den Fortschritt der Komprimierung im Gespräch, mit einer Einstellungsseite und einem Schwellenwert pro Anbieter."
+  }
+}

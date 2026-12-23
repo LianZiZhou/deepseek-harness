@@ -28,6 +28,12 @@ export interface CommandInputDescriptor {
    * grammar decision, including rejecting sub-commands that cannot use them.
    */
   readonly attachments?: boolean
+  /**
+   * Whether the command is complete without input. A client menu then runs it
+   * at once when it is picked, and text typed after the name is still its
+   * input. Absent or false = a pick waits for the user to supply input.
+   */
+  readonly optional?: boolean
 }
 
 /** Expected command outcome rendered directly by the dispatching UI. */

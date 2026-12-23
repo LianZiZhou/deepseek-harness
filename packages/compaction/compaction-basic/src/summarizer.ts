@@ -10,15 +10,17 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type {
-  ContentBlock, FinishReason, GenerateOptions, RequestMessage, RequestUserInput, TokenUsage, ToolSchema,
+  ContentBlock, FinishReason, GenerateOptions, RequestMessage, RequestUserInput, StreamChunk, TokenUsage, ToolSchema,
 } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { estimateContent, ROLE_OVERHEAD } from '@deepseek-ai/dsh-token-meter/estimate'
-import { fittedOutputCap, inputBudget } from './output-cap.ts'
+import {
+  compactionInstruction, fittedOutputCap, inputBudget, SUMMARY_CLOSE_TAG, SUMMARY_OPEN_TAG,
+} from '@deepseek-ai/dsh-compaction'
+import type { CompactionRequestReason } from '@deepseek-ai/dsh-compaction'
 
-interface SummaryConfig {
-  readonly summarizationProvider: string
-  readonly summarizationModel: string
+/** Output caps of one summary request. */
+interface SummaryLimits {
   readonly maxTokens: number
   readonly minSummaryTokens: number
 }
@@ -55,42 +57,38 @@ export function isSummaryInputFailure(error: unknown): boolean {
     || (error instanceof LlmError && error.code === IMAGE_OFFLOAD_REQUIRED_CODE)
 }
 
-/** Exact provider/model pair that receives one summarization request. */
-export type SummaryRoute = Pick<GenerateOptions, 'provider' | 'model'>
+/** Exact provider/model pair that receives one summarization request, with the reasoning effort when one was chosen. */
+export type SummaryRoute = Pick<GenerateOptions, 'provider' | 'model' | 'reasoningEffort'>
 
-/** Tags wrapping the structured summary inside the landed checkpoint node. */
-const SUMMARY_OPEN_TAG = '<compacted-summary>'
-const SUMMARY_CLOSE_TAG = '</compacted-summary>'
+/** One step of a summary request, in the order it happens. */
+export type SummaryUpdate =
+  | {
+    /** The request is about to be sent; chunks of an earlier request of the same summary are void. */
+    readonly kind: 'request'
+    readonly provider: string
+    readonly model: string
+    readonly reason: CompactionRequestReason
+    /** Estimated input tokens, including the summarization directive. */
+    readonly inputTokens: number
+    /** Output cap sent with the request. */
+    readonly maxOutputTokens: number
+  }
+  /** One chunk of the current request's response stream. */
+  | { readonly kind: 'chunk'; readonly chunk: StreamChunk }
+
+/** What a compaction adds to the conversation region it asks a summarizer to condense. */
+export interface SummaryCall {
+  /** Why the summary is requested. */
+  readonly reason: CompactionRequestReason
+  /** What the user asked this compaction to keep or drop. */
+  readonly request?: string
+  /** Receives each request and response chunk; a summarizer that calls no model reports nothing. */
+  readonly report?: (update: SummaryUpdate) => void
+}
 
 /** Tags wrapping the recorded recent messages that follow the summary. */
 const RECENT_OPEN_TAG = '<recent-messages>'
 const RECENT_CLOSE_TAG = '</recent-messages>'
-
-/**
- * The summarization directive, delivered as the FINAL user message after the
- * replayed conversation rather than as a distinct summarizer system prompt.
- * Keeping the conversation's own system prompt, tools, and message prefix in
- * front of it makes the auxiliary call a genuine prefix of the last routed
- * request, so the provider's KV cache is reused instead of invalidated.
- */
-const COMPACTION_INSTRUCTION = [
-  'You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.',
-  '',
-  'Include:',
-  '- Current progress and key decisions made',
-  '- Important context, constraints, or user preferences',
-  '- What remains to be done (clear next steps)',
-  '- Any critical data, examples, or references needed to continue',
-  '',
-  'Be concise, structured, and focused on helping the next LLM seamlessly continue the work.',
-  '',
-  '- Output only the checkpoint text: do not call any tool.',
-  `- If the conversation contains an earlier ${SUMMARY_OPEN_TAG} block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.`,
-  '',
-].join('\n')
-
-/** Estimated price of the instruction message appended to every summary request. */
-const INSTRUCTION_TOKENS = estimateContent([{ type: 'text', text: COMPACTION_INSTRUCTION }]) + ROLE_OVERHEAD
 
 /**
  * Leads the conversation of a summary request that omits the oldest selected messages when the
@@ -142,7 +140,11 @@ export type SummaryResult = {
   summary: ContentBlock[]
   provider: string
   model: string
+  /** Reasoning effort sent with the request, when one was chosen for summaries. */
+  reasoningEffort?: SummaryRoute['reasoningEffort']
   maxTokens?: number
+  /** Summarization directive sent, when it differs from the shipped one. */
+  instruction?: string
   /** Provider-reported usage for this summarization request. */
   usage?: TokenUsage
 } & (
@@ -160,62 +162,73 @@ export type SummaryResult = {
   }
 )
 
+/** Model, directive, and limits of one summary request. */
+export interface SummaryRequest extends Omit<SummaryCall, 'request'> {
+  /** Model that writes the summary; `undefined` when neither the configuration nor the conversation names one. */
+  readonly route: SummaryRoute | undefined
+  /** Whether the user chose `route` for summaries; its output cap then also respects the cap of the model's ordinary requests. */
+  readonly chosen: boolean
+  /** Complete text of the final user message. */
+  readonly instruction: string
+}
+
 /**
  * Run the default cache-reusing `ctx.llm.stream()` summarization call: replay
- * the conversation prefix, then append the compaction instruction as the final
- * user message so the provider's warm prefix cache is reused.
+ * the conversation prefix, then append the summarization directive as the final
+ * user message. Keeping the conversation's own system prompt, tools, and
+ * messages in front of it, instead of a distinct summarizer system prompt,
+ * makes the call a genuine prefix of the last routed request, so the
+ * provider's KV cache is reused instead of invalidated.
  * @param ctx - context providing the LLM service.
- * @param config - resolved backend configuration.
+ * @param limits - output caps of the summary.
  * @param input - replayed conversation prefix (system, tools, and leading messages) to condense.
  * @param agent - supplies tool history and session id.
- * @param conversation - route used when `config` names no summary target; `undefined` when the conversation has none.
+ * @param request - model and directive of this request, and the observer of its progress.
  * @param signal - optional cancellation forwarded to the adapter.
  * @returns safe text-only summary blocks and the exact call envelope and output.
  */
 export async function summarizeWithLlm(
   ctx: Context,
-  config: SummaryConfig,
+  limits: SummaryLimits,
   input: SummarizationInput,
   agent: Agent,
-  conversation: SummaryRoute | undefined,
+  request: SummaryRequest,
   signal?: AbortSignal,
 ): Promise<SummaryResult> {
-  const configured = config.summarizationProvider.length === 0
-    ? undefined
-    : { provider: config.summarizationProvider, model: config.summarizationModel }
-  const target = configured ?? conversation
-  if (target === undefined) {
+  const { route, instruction } = request
+  if (route === undefined) {
     throw new Error(
       'no provider/model available for summarization: set both BasicCompactionConfig summarization fields, route one request, or set both AgentOptions fields',
     )
   }
 
-  const info = await ctx.llm.resolveModelInfo(target.provider, target.model, signal)
-  let maxTokens = config.maxTokens
+  const info = await ctx.llm.resolveModelInfo(route.provider, route.model, signal)
+  const directive: RequestUserInput = { role: 'user', content: [{ type: 'text', text: instruction }] }
+  const directiveTokens = estimateContent(directive.content) + ROLE_OVERHEAD
+  const inputTokens = input.inputTokens + directiveTokens
+  const configuredCap = Math.min(
+    limits.maxTokens, request.chosen ? info.defaultMaxTokens ?? limits.maxTokens : limits.maxTokens,
+  )
+  const minSummaryTokens = Math.min(limits.minSummaryTokens, configuredCap)
+  let maxTokens = configuredCap
   if (info.context !== undefined) {
     const { contextWindow } = info.context
-    maxTokens = fittedOutputCap(config.maxTokens, contextWindow, input.inputTokens + INSTRUCTION_TOKENS)
-    if (maxTokens < config.minSummaryTokens) {
+    maxTokens = fittedOutputCap(configuredCap, contextWindow, inputTokens)
+    if (maxTokens < minSummaryTokens) {
       throw new SummaryTooLargeError(
-        `summarization input of about ${input.inputTokens} tokens leaves fewer than ${config.minSummaryTokens} output tokens `
-        + `in the ${contextWindow}-token context window of ${target.provider}/${target.model}`,
-        inputBudget(config.minSummaryTokens, contextWindow) - INSTRUCTION_TOKENS,
+        `summarization input of about ${input.inputTokens} tokens leaves fewer than ${minSummaryTokens} output tokens `
+        + `in the ${contextWindow}-token context window of ${route.provider}/${route.model}`,
+        inputBudget(minSummaryTokens, contextWindow) - directiveTokens,
       )
     }
   }
 
   const assembler = new BlockAssembler()
-  const messages: RequestMessage[] = [
-    ...input.messages,
-    deepFreeze({
-      role: 'user',
-      content: [{ type: 'text', text: COMPACTION_INSTRUCTION }],
-    }),
-  ]
   const options: GenerateOptions = {
-    provider: target.provider,
-    model: target.model,
-    messages,
+    provider: route.provider,
+    model: route.model,
+    ...route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort },
+    messages: [...input.messages, deepFreeze(directive)],
     toolHistory: agent.session.toolHistory(),
     ...input.tools === undefined ? {} : { tools: [...input.tools] },
     maxTokens,
@@ -223,7 +236,18 @@ export async function summarizeWithLlm(
     purpose: 'compaction',
     ...signal === undefined ? {} : { signal },
   }
-  for await (const chunk of ctx.llm.stream(options)) assembler.push(chunk)
+  request.report?.({
+    kind: 'request',
+    provider: route.provider,
+    model: route.model,
+    reason: request.reason,
+    inputTokens,
+    maxOutputTokens: maxTokens,
+  })
+  for await (const chunk of ctx.llm.stream(options)) {
+    assembler.push(chunk)
+    request.report?.({ kind: 'chunk', chunk })
+  }
   const error = finishError(assembler.finish)
   if (error !== undefined) throw error
 
@@ -238,7 +262,9 @@ export async function summarizeWithLlm(
     llmStreamCall: true,
     provider: options.provider,
     model: options.model,
+    ...route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort },
     maxTokens,
+    ...instruction === compactionInstruction() ? {} : { instruction },
     ...(assembler.usage === undefined ? {} : { usage: assembler.usage }),
   }
 }

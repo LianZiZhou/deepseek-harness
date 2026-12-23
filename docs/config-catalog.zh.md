@@ -1351,6 +1351,53 @@ export interface ToolResultLimits {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-compaction-basic -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-compaction-control -->
+<a id="deepseek-aidsh-compaction-control"></a>
+
+## `@deepseek-ai/dsh-compaction-control`
+
+- `inject`: `llm` · `typert`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/compaction/compaction-control/src/index.ts`](../packages/compaction/compaction-control/src/index.ts)
+
+```ts config-catalog
+/** Plugin configuration; the settings page and the provider pages edit every volatile field. */
+export interface Config {
+  /** Provider that writes summaries; `''` with `summaryModel` uses the conversation's own model. */
+  summaryProvider: Volatile<string>
+  /** Model that writes summaries; set together with `summaryProvider`. */
+  summaryModel: Volatile<string>
+  /** Reasoning effort of the summary model; `''` uses its default. */
+  summaryEffort: Volatile<string>
+  /** Repeat a failed summary on the conversation's own model. */
+  summaryFallback: Volatile<boolean>
+  /** Guidance that replaces the shipped summary prompt; `''` keeps the shipped one. */
+  prompt: Volatile<string>
+  /** Compact-at size for models without a more specific one; `''` keeps the shipped threshold. */
+  compactAt: Volatile<string>
+  /** Compact-at sizes by provider id. */
+  providers: Volatile<Record<string, ProviderCompactAt>>
+  /** How the conversation shows a running compaction. */
+  display: Volatile<CompactionDisplay>
+  /** Most characters of `prompt`; it is sent with every summary request. */
+  maxPromptLength: number
+  /** Longest time streamed summary text waits to be sent together with later text, in milliseconds. */
+  progressFlushMs: number
+}
+
+/** Compact-at sizes of one provider, as `272k`, `200000`, `80%`, or `''` for no choice. */
+export interface ProviderCompactAt {
+  /** Applies to every model of the provider without its own size. */
+  compactAt?: string
+  /** Sizes by exact model id. */
+  models?: Record<string, string>
+}
+
+/** How the conversation shows a running compaction. */
+export type CompactionDisplay = 'stream' | 'meter' | 'bar' | 'steps' | 'outline' | 'fold' | 'line'
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-compaction-control -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-compaction-tool-result-pruner -->
 <a id="deepseek-aidsh-compaction-tool-result-pruner"></a>
 
@@ -7769,6 +7816,7 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-chat` | — | [`packages/client/ui-chat/src/index.ts`](../packages/client/ui-chat/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-code-viewer` | — | [`packages/client/ui-code-viewer/src/index.ts`](../packages/client/ui-code-viewer/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-commands` | — | [`packages/client/ui-commands/src/index.ts`](../packages/client/ui-commands/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-compaction` | — | [`packages/client/ui-compaction/src/index.ts`](../packages/client/ui-compaction/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-connector-account` | — | [`packages/client/ui-connector-account/src/index.ts`](../packages/client/ui-connector-account/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-connectors` | — | [`packages/experimental/client-ui-connectors/src/index.ts`](../packages/experimental/client-ui-connectors/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-context-editor` | — | [`packages/client/ui-context-editor/src/index.ts`](../packages/client/ui-context-editor/src/index.ts) |

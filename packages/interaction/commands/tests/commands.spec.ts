@@ -529,6 +529,19 @@ describe('command attachments', () => {
     } as unknown as CommandDefinition)).toThrow('command "flag-type" input attachments flag must be a boolean')
   })
 
+  it('lists optional input on the descriptor and rejects a flag that is no boolean', async () => {
+    const ctx = await mount()
+    const { agent } = await mintAgentScope(ctx, 'a')
+    ctx.commands.register({ ...command('note'), input: { hint: '[note]', optional: true } })
+    ctx.commands.register({ ...command('required'), input: { hint: '<text>', optional: false } })
+    const byName = new Map(ctx.commands.list(agent).map(descriptor => [descriptor.name, descriptor]))
+    expect(byName.get('note')?.input).toEqual({ hint: '[note]', optional: true })
+    expect(byName.get('required')?.input).toEqual({ hint: '<text>' })
+    const invalid: object = { ...command('flag-type'), input: { hint: 'x', optional: 'yes' } }
+    expect(() => ctx.commands.register(invalid as CommandDefinition))
+      .toThrow('command "flag-type" input optional flag must be a boolean')
+  })
+
   it('lists attachment acceptance on the descriptor and omits a false flag', async () => {
     const ctx = await mount()
     const { agent } = await mintAgentScope(ctx, 'a')

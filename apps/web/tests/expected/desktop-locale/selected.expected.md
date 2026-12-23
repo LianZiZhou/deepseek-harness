@@ -4,6 +4,7 @@
     - button "General"
     - button "Agent presets"
     - button "Context injections"
+    - button "Context compaction"
   - button "Open configuration file"
   - button "Close"
   - heading "General" [level=2]

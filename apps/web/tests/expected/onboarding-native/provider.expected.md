@@ -23,6 +23,13 @@
   - region "提示词缓存":
     - heading "提示词缓存" [level=3]
     - paragraph: 供应商会自动缓存重复的上下文，没有可调的有效期
+  - region "自动压缩":
+    - heading "自动压缩" [level=3]
+    - text: 压缩阈值
+    - paragraph: 全局设置是默认，按每个模型的窗口决定
+    - 'button "压缩阈值: 跟随全局设置"': 跟随全局设置
+    - button "按模型设置" [expanded]
+    - paragraph: 这个供应商没有可用模型
   - region "模型":
     - button "模型" [expanded]
     - text: deepseek-flash DeepSeek-V4.1-Flash

@@ -4,6 +4,7 @@
     - button "General"
     - button "Agent presets"
     - button "Context injections"
+    - button "Context compaction"
     - button "Remote connection"
   - button "Open configuration file"
   - button "Close"

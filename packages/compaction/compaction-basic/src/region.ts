@@ -16,23 +16,38 @@ import {
   toolPairingBalancedAfter,
   toolPairingBalancedBefore,
 } from '@deepseek-ai/dsh-compaction'
-import type { CompactionResult } from '@deepseek-ai/dsh-compaction'
+import type { CompactionProgressUpdate, CompactionRequestReason, CompactionResult, CompactionRunTrigger } from '@deepseek-ai/dsh-compaction'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, createUserMessage, errorChain, freezeMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, Message, ToolResultMessage, UserMessage } from '@deepseek-ai/dsh-llm'
 import type { TokenMeasurement, TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
-import { SessionSeq, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionSeq, type EpochHeader, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { recentMessages } from './recent-messages.ts'
 import type { FileText } from './recent-messages.ts'
 import { frameSummary, OMISSION_NOTE, OMISSION_NOTE_TOKENS, SummaryTooLargeError } from './summarizer.ts'
 import type { SummarizationInput, SummaryResult } from './summarizer.ts'
 import type { ToolResultLimits } from './types.ts'
+
+type WithoutId<Update> = Update extends unknown ? Omit<Update, 'compactionId'> : never
+
+/** One step of a transaction, before the transaction adds its identity. */
+export type RegionProgress = WithoutId<CompactionProgressUpdate>
+
 interface RegionDependencies {
   readonly meter: TokenMeter
   readonly fileText: FileText
-  summarize(input: SummarizationInput, agent: Agent, signal?: AbortSignal): Promise<SummaryResult>
+  /** Produce one summary; `report` receives its requests and response chunks while they happen. */
+  summarize(
+    input: SummarizationInput,
+    agent: Agent,
+    reason: CompactionRequestReason,
+    report: (update: RegionProgress) => void,
+    signal?: AbortSignal,
+  ): Promise<SummaryResult>
+  /** Announce one step of the transaction; must not throw. */
+  progress(update: CompactionProgressUpdate): void
   recover(error: unknown, agent: Agent, sourceEventSeqs: readonly SessionSeq[], signal?: AbortSignal): boolean
   /** Cut the middle of one tool result's text; `null` when it is within `limits` or no pruner is installed. */
   shorten(content: readonly ContentBlock[], limits: ToolResultLimits): ContentBlock[] | null
@@ -71,6 +86,14 @@ interface PreparedCompaction extends SurfaceSelection {
 
 type SummarizedCompaction = PreparedCompaction & SummaryResult & {
   readonly checkpointMessage: UserMessage
+  /** Price of `checkpointMessage`; it holds text only, so the price is the same on every route. */
+  readonly checkpointTokens: number
+}
+
+/** Size of the next model request before a transaction, and the part its checkpoint replaces. */
+interface RequestSize {
+  readonly contextTokens: number
+  readonly shadowedTokens: number
 }
 
 interface CompactionTransactionOptions {
@@ -78,6 +101,17 @@ interface CompactionTransactionOptions {
   readonly owner: 'current-turn' | null
   /** Surface relationship that must survive asynchronous summarization. */
   readonly stability: 'whole-surface' | 'selected-span'
+  /** Why the transaction runs. */
+  readonly trigger: CompactionRunTrigger
+  /**
+   * Envelope of the next model request when it differs from the latest logged one. It prices only the sizes that
+   * progress and the log report.
+   */
+  readonly nextHeader?: EpochHeader
+  /** Context window of the model that receives the next request, when known. */
+  readonly contextWindow?: number
+  /** Request size at which that model compacts automatically, when known. */
+  readonly thresholdTokens?: number
   /** Optional durability checkpoint after a successfully closed bracket. */
   readonly flush?: () => Promise<void>
   /** Manual command that initiated this transaction, when present. */
@@ -286,6 +320,11 @@ export async function compactSurfaceRegion(
     turn: owner,
   }
   const startEvent = session.append('compaction/start', lifecycle)
+  const report = (update: RegionProgress): void => { dependencies.progress({ compactionId, ...update }) }
+  /** Set once progress reported the start; without it the transaction reports no end either. */
+  let size: RequestSize | undefined
+  /** Set before the commit and read only after it succeeded. */
+  let contextTokensAfter = 0
   const assertStable: StabilityCheck = options.stability === 'whole-surface'
     ? assertWholeSurfaceUnchanged
     : assertSelectedSpanStable
@@ -297,7 +336,21 @@ export async function compactSurfaceRegion(
   let stage: TransactionFailure['stage'] = 'summary'
 
   try {
-    const prepared = prepareCompaction(dependencies, session, selection)
+    const measurement = dependencies.meter.measure(session)
+    size = requestSize(
+      options.nextHeader === undefined ? measurement : dependencies.meter.measure(session, options.nextHeader),
+      selection,
+    )
+    report({
+      kind: 'start',
+      trigger: options.trigger,
+      ...options.sourceCommandId === undefined ? {} : { sourceCommandId: options.sourceCommandId },
+      ...size,
+      shadowedItems: selection.shadowedSeqs.length,
+      ...options.contextWindow === undefined ? {} : { contextWindow: options.contextWindow },
+      ...options.thresholdTokens === undefined ? {} : { thresholdTokens: options.thresholdTokens },
+    })
+    const prepared = prepareCompaction(dependencies, session, selection, {}, measurement)
     const summarized = await summarizeCompaction(
       dependencies,
       prepared,
@@ -305,12 +358,18 @@ export async function compactSurfaceRegion(
       compactionId,
       options,
       assertStable,
+      report,
       signal,
     )
     if (options.owner === null) signal?.throwIfAborted()
     assertStable(dependencies, session, summarized)
     stage = 'commit'
-    const pending = commitCompactionBody(session, startEvent, summarized)
+    report({ kind: 'commit' })
+    contextTokensAfter = Math.max(0, size.contextTokens - size.shadowedTokens + summarized.checkpointTokens)
+    const pending = commitCompactionBody(session, startEvent, summarized, {
+      before: size.contextTokens,
+      after: contextTokensAfter,
+    })
     closing = true
     const endEvent = session.append('compaction/end', lifecycle)
     closed = true
@@ -326,6 +385,12 @@ export async function compactSurfaceRegion(
         failure = { error: closeError, stage: 'commit' }
       }
     }
+  }
+  if (size !== undefined) {
+    report({
+      kind: 'end',
+      ...failure === undefined ? { contextTokens: contextTokensAfter } : { error: errorChain(failure.error) },
+    })
   }
 
   if (closed && options.flush !== undefined) {
@@ -351,6 +416,18 @@ export async function compactSurfaceRegion(
   /* v8 ignore next -- every path without a result records and throws a failure above. */
   if (result === undefined) throw new Error('compaction committed without a result')
   return result
+}
+
+/**
+ * Price the next model request and the span a checkpoint replaces in it, from
+ * one snapshot. Nodes that already left the surface count for nothing.
+ */
+function requestSize(measurement: TokenMeasurement, selection: SurfaceSelection): RequestSize {
+  const shadowed = new Set(selection.shadowedSeqs)
+  return {
+    contextTokens: measurement.totalTokens,
+    shadowedTokens: measurement.nodes.reduce((total, node) => total + (shadowed.has(node.seq) ? node.tokens : 0), 0),
+  }
 }
 
 /** Classify one closed manual attempt without weakening cancellation precedence. */
@@ -463,8 +540,8 @@ function prepareCompaction(
   session: Session,
   selection: SurfaceSelection,
   previous: Partial<Pick<PreparedCompaction, 'omittedSeqs' | 'toolResultLimits' | 'inputScale'>> = {},
+  measurement: TokenMeasurement = dependencies.meter.measure(session),
 ): PreparedCompaction {
-  const measurement = dependencies.meter.measure(session)
   const selectedNodes = measurement.nodes.slice(selection.startIdx, selection.endIdx + 1)
   if (selectedNodes.length !== selection.shadowedSeqs.length
     || selectedNodes.some((node, index) => node.seq !== selection.shadowedSeqs[index])) {
@@ -615,15 +692,17 @@ async function summarizeCompaction(
   compactionId: CompactionResult['compactionId'],
   options: CompactionTransactionOptions,
   assertStable: StabilityCheck,
+  report: (update: RegionProgress) => void,
   signal?: AbortSignal,
 ): Promise<SummarizedCompaction> {
+  let reason: CompactionRequestReason = 'initial'
   let toolResultLimits: ToolResultLimits | undefined = options.toolResultLimits
   let omissionsLeft = options.maxSummaryOmissions
   let summaryResult: SummaryResult
   for (;;) {
     signal?.throwIfAborted()
     try {
-      summaryResult = await dependencies.summarize(prepared.input, agent, signal)
+      summaryResult = await dependencies.summarize(prepared.input, agent, reason, report, signal)
       break
     } catch (error: unknown) {
       if (signal?.aborted === true) throw error
@@ -631,6 +710,7 @@ async function summarizeCompaction(
       if (dependencies.recover(error, agent, prepared.inputSeqs, signal)) {
         prepared = prepareCompaction(dependencies, agent.session,
           validateSurfaceRegion(agent.session, prepared.start, prepared.end), prepared)
+        reason = 'recovered'
         continue
       }
       const limitTokens = inputLimit(error, prepared)
@@ -648,6 +728,7 @@ async function summarizeCompaction(
       }
       if (smaller === undefined) throw error
       prepared = smaller
+      reason = 'smaller-request'
     }
   }
   const source = compactCheckpointSource(compactionId, options.sourceCommandId)
@@ -697,6 +778,7 @@ async function summarizeCompaction(
     ...prepared,
     ...summaryResult,
     checkpointMessage,
+    checkpointTokens: framedSummaryTokenCount,
   }
 }
 
@@ -745,6 +827,7 @@ function commitCompactionBody(
   session: Session,
   startEvent: SessionEvent<'compaction/start'>,
   summarized: SummarizedCompaction,
+  contextTokens: { before: number; after: number },
 ): Omit<CompactionResult, 'endSeq'> {
   const {
     start,
@@ -754,8 +837,10 @@ function commitCompactionBody(
     toolResultLimits,
     shadowedTokenCount,
     summary,
+    instruction,
     provider,
     model,
+    reasoningEffort,
     maxTokens,
     usage,
     checkpointMessage,
@@ -775,8 +860,11 @@ function commitCompactionBody(
     ...omittedSeqs.length === 0 ? {} : { omittedSeqs: [...omittedSeqs] },
     ...toolResultLimits === undefined ? {} : { toolResultLimits: { ...toolResultLimits } },
     shadowedTokenCount,
+    ...instruction === undefined ? {} : { instruction },
+    contextTokens,
     provider,
     model,
+    ...reasoningEffort === undefined ? {} : { reasoningEffort },
     ...maxTokens === undefined ? {} : { maxTokens },
     ...usage === undefined ? {} : { usage },
   })

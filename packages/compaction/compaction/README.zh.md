@@ -50,6 +50,8 @@ kind: "package-reference"
 
 继承提供的基类并实现三个操作：一个针对自动触发决定并执行压缩，一个按需压缩，一个压缩对话的显式范围。把你的类作为插件加载，它就会成为该组合的压缩服务。精确签名、失败规则以及每个后端必须生成的检查点标记，见下方实现章节与[压缩子系统参考](../../../docs/subsystems/compaction.zh.md)。
 
+后端还可以应用用户的选择。`ctx.get('compactionControl')` 返回摘要模型、指引以及各模型压缩阈值的偏好；组合没有提供时返回空值。`./compact-at` 与 `./instruction` 子路径把阈值文本和指引文本转换为随附后端使用的触发大小与指令；两者都不依赖 Cordis，因此设置页面可以预览相同的结果。
+
 ### 识别压缩后的历史
 
 后端写入的摘要消息带有稳定标记，因此任何消费方都能在持久化或克隆后识别压缩历史，而无需知道是哪个后端生成的。Client 程序从仅类型入口 `./types` 子路径导入 `CompactionCheckpointSource` 及其 `MessageSourceMap` 条目；无 Cordis 依赖的 `./checkpoint` 子路径与包根为 wire 和 host 消费方导出构造函数与判定函数。
@@ -90,9 +92,13 @@ kind: "package-reference"
 
 该 Service Definition 导出 `toolPairingBalancedBefore(session, seq)` 与 `toolPairingBalancedAfter(session, seq)`，用于对齐和验证压缩边界。安全边界不会被尚未回答的 assistant 工具调用跨越。每个 helper 都会验证给定事件 seq 位于当前表层，并根据按表层顺序缓存的各切分点配对状态返回结果，因此重复检查不读取事件；replace generation 会重建缓存，缺失 seq 或孤立的 `tool/result` 会被视为表层状态损坏并遭拒绝。
 
+### 实时进度
+
+后端可以在事务运行期间触发 `compaction/progress`：先是 `start`，再是每次摘要请求的 `request` 及其响应 chunk，然后是 `commit` 与 `end`。这些更新只存在于当前进程，不会持久化；记录仍以 `compaction/*` 会话事件为准。顺序、字段以及触发方须遵守的规则见[压缩子系统参考](../../../docs/subsystems/compaction.zh.md#live-progress)。
+
 ### 表层约定
 
-成功的后端操作依次记录 `compaction/start`、仅写入日志的 `compaction/summary`、替换用的 `user/message` 检查点以及 `compaction/end`。检查点仅替换选中范围。摘要请求带不下整个范围时，`compaction/summary` 用 `omittedSeqs` 记录请求去掉的节点，用 `toolResultLimits` 记录工具结果被截短时所用的字符预算；`shadowedSeqs` 仍是完整的被替换范围。[agent loop](../../core/agent-loop/README.zh.md#understand-the-implementation) 在下一次模型尝试前重建当前系统指令。
+成功的后端操作依次记录 `compaction/start`、仅写入日志的 `compaction/summary`、替换用的 `user/message` 检查点以及 `compaction/end`。检查点仅替换选中范围。摘要请求带不下整个范围时，`compaction/summary` 用 `omittedSeqs` 记录请求去掉的节点，用 `toolResultLimits` 记录工具结果被截短时所用的字符预算；`shadowedSeqs` 仍是完整的被替换范围。指令与随附指令不同时，它还记录 `instruction`；`contextTokens` 记录替换前后下一次请求的估算大小。[agent loop](../../core/agent-loop/README.zh.md#understand-the-implementation) 在下一次模型尝试前重建当前系统指令。
 
 替换位于锁的起止范围**内**，因此 `compaction/start` 与 `compaction/end` 之间崩溃会留下可检测的遗留锁，而不是虚假声称成功的 `compaction/end`。`deriveMessages()` 在选区位置将摘要渲染为 user 角色消息；已遮蔽事件仍保留在原始日志中，因此回放具有确定性。每个事件的具体 payload 见[压缩子系统参考](../../../docs/subsystems/compaction.zh.md)。
 
@@ -105,6 +111,11 @@ kind: "package-reference"
 | [`src/tool-pairing.ts`](src/tool-pairing.ts) | 两个边界 helper 背后的每会话切分点平衡缓存 |
 | [`src/checkpoint.ts`](src/checkpoint.ts) | 无 Cordis 依赖的检查点来源构造函数与谓词（`./checkpoint` 叶子） |
 | [`src/brand.ts`](src/brand.ts) | `CompactionId` 品牌化标识 |
+| [`src/control.ts`](src/control.ts) | 后端从 `ctx.compactionControl` 读取的用户偏好 |
+| [`src/compact-at.ts`](src/compact-at.ts) | 无 Cordis 依赖的压缩阈值解析，以及它在某个模型上的触发大小（`./compact-at` 叶子） |
+| [`src/instruction.ts`](src/instruction.ts) | 无 Cordis 依赖的摘要指令文本（`./instruction` 叶子） |
+| [`src/output-cap.ts`](src/output-cap.ts) | 按上下文窗口收紧的摘要输出上限，以及保证最小输出的输入预算 |
+| [`src/progress.ts`](src/progress.ts) | `compaction/progress` 携带的更新 |
 
 ### 锁与串行化
 
@@ -112,7 +123,7 @@ kind: "package-reference"
 
 ### 事件
 
-`compaction/*` 事件通过 declaration merging 扩展 `SessionEventMap`（可合并扩展）——它们是会话事件，不是 Cordis `Events`，且都仅写入日志。生成的[持久化日志事件目录](../../../docs/persistence-catalog.zh.md)拥有每个事件的 payload；`compaction/prune` 记录了与工具结果修剪器共享的影子价格协议。
+`compaction/*` 事件通过 declaration merging 扩展 `SessionEventMap`（可合并扩展）——它们是会话事件，不是 Cordis `Events`，且都仅写入日志。有两个 Cordis 事件使用同样的前缀：`compaction/summary-error` 与 `compaction/progress`。生成的[持久化日志事件目录](../../../docs/persistence-catalog.zh.md)拥有每个事件的 payload；`compaction/prune` 记录了与工具结果修剪器共享的影子价格协议。
 
 </details>
 
@@ -170,6 +181,6 @@ kind: "package-reference"
 
 - **面向模型的工具，尚未决定**——压缩目前仅限用户命令。面向模型的压缩工具仍是开放问题；它需要自己的 schema，并与现有命令路径协调。
 - **模板与远程后端，尚未决定**——`SummaryResult` 约定已带有未标记的 `rawOutput` 变体，供不通过 `ctx.llm.stream()` 识别调用的摘要器使用，但此类后端尚未随附。
-- **`/compact` 的范围参数，尚未决定**——无参数形式使各命令适配器的行为保持稳定；显式选区端点仍由编程接口 `compactRegion()` 处理。
+- **`/compact` 的范围参数，尚未决定**——命令后面的文字是给摘要的附言；显式选区端点仍由编程接口 `compactRegion()` 处理。
 
 </details>

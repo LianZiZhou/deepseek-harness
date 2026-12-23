@@ -50,6 +50,7 @@ export function installProvidersPanel(ctx: ClientContext, face: ProvidersPanelFa
         }),
         children: {
           'settings.models.provider-card': { kind: 'keyed', scope: 'root' },
+          'settings.models.provider-section': { kind: 'list', scope: 'root' },
           'settings.models.footer': { kind: 'list', scope: 'root' },
         },
       }, ProvidersPanel))

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Interfaz de compactación",
+    "description": "Muestra el progreso de la compactación en la conversación, con una página de ajustes y un umbral en cada proveedor."
+  }
+}
