@@ -40,11 +40,10 @@ def prepare_macos_helpers():
 
 
 def prepare_native(native):
-    """Build the arm64 and x86_64 helper applications from a clean ``native`` directory."""
+    """Build the helper application of the released Apple Silicon target from a clean ``native`` directory."""
     if (native / "bin").exists():
         raise ValueError("Build the fork release from a clean Computer Use native/bin directory")
-    for architecture in ("arm64", "x86_64"):
-        run("/usr/bin/xcrun", "python3", str(native / "build_app.py"), "--arch", architecture, "--identity", "-")
+    run("/usr/bin/xcrun", "python3", str(native / "build_app.py"), "--arch", "arm64", "--identity", "-")
 
 
 def stage_macos(application, output):

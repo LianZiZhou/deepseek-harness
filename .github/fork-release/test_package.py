@@ -110,28 +110,26 @@ class DesktopPackageTests(unittest.TestCase):
             self.assertFalse((package.MAC_BUILD / package.MAC_NATIVE.name).exists())
             self.assertEqual(json.loads((package.MAC_BUILD / "shell/checkout-alignment.json").read_text()), alignment)
 
-    def test_builds_both_helpers_from_the_release_source_without_a_distribution_identity(self):
+    def test_builds_the_arm64_helper_from_the_release_source_without_a_distribution_identity(self):
         web_app = Path("packages/bundle/web-app/package.json")
         web_app.parent.mkdir(parents=True)
         web_app.write_text(json.dumps({"optionalDependencies": {"@deepseek-ai/dsh-cua-macos": "workspace:*"}}))
-        self.assert_builds_both_helpers(Path("packages/computer-use/cua-macos/native"))
+        self.assert_builds_the_arm64_helper(Path("packages/computer-use/cua-macos/native"))
 
-    def test_builds_both_helpers_from_a_source_with_the_experimental_cua_bundle(self):
+    def test_builds_the_arm64_helper_from_a_source_with_the_experimental_cua_bundle(self):
         self.cli.write_text(json.dumps({"dependencies": {"@deepseek-ai/dsh-cua-bundle": "workspace:*"}}))
-        self.assert_builds_both_helpers(Path("packages/experimental/cua-macos/native"))
+        self.assert_builds_the_arm64_helper(Path("packages/experimental/cua-macos/native"))
 
     def test_skips_helpers_without_a_macos_provider(self):
         with patch.object(package, "run") as build:
             package.prepare_macos_helpers()
         build.assert_not_called()
 
-    def assert_builds_both_helpers(self, native):
+    def assert_builds_the_arm64_helper(self, native):
         with patch.object(package, "run") as build:
             package.prepare_macos_helpers()
-            self.assertEqual([call.args for call in build.call_args_list], [
-                ("/usr/bin/xcrun", "python3", str(native / "build_app.py"), "--arch", arch, "--identity", "-")
-                for arch in ("arm64", "x86_64")
-            ])
+            build.assert_called_once_with(
+                "/usr/bin/xcrun", "python3", str(native / "build_app.py"), "--arch", "arm64", "--identity", "-")
             (native / "bin").mkdir(parents=True)
             with self.assertRaisesRegex(ValueError, "clean"):
                 package.prepare_macos_helpers()

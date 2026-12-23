@@ -26,6 +26,7 @@ concurrency:
 
 env:
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  DSH_TYPESCRIPT_COMPILER: typescript7
 
 jobs:
   package:
@@ -64,9 +65,10 @@ jobs:
           path: control
           sparse-checkout: .github/fork-release
           persist-credentials: false
+      # The space is needed only when packaging starts, minutes later.
       - name: Free space for native packaging
         if: runner.os == 'Linux'
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        run: nohup sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL > /dev/null 2>&1 &
       - uses: pnpm/action-setup@v5.0.0
         with:
           package_json_file: source/package.json
@@ -77,7 +79,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Align release package versions
         run: node --import tsx/esm ../control/.github/fork-release/align-package-versions.mjs
-      - run: pnpm run build
+      # Desktop packaging runs the complete build, with its type checks, itself.
+      - if: matrix.product == 'cli'
+        run: pnpm run build:artifacts --stage-dsh-docs
       - name: Package and check distribution
         run: ${{ runner.os == 'macOS' && 'python3' || 'python' }} -B ../control/.github/fork-release/package.py ${{ matrix.product }} ${{ matrix.host.target }}
       - uses: actions/upload-artifact@v7
@@ -144,7 +148,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Align release package versions
         run: node --import tsx/esm ../control/.github/fork-release/align-package-versions.mjs
-      - run: pnpm run build
       - name: Build and check the unsigned Apple Silicon application
         run: python3 -B ../control/.github/fork-release/package.py desktop mac-arm64
       - uses: actions/upload-artifact@v7
@@ -187,6 +190,7 @@ jobs:
           ref: ${{ github.sha }}
           path: control
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: pnpm/action-setup@v5.0.0
         with:
@@ -238,6 +242,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+          sparse-checkout: .github/fork-release
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
