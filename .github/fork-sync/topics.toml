@@ -67,6 +67,7 @@ paths = [
   ".github/fork-*/**",
   ".github/workflows/fork-*.yml",
   ".github/dependabot.yml",
+  "packages/experimental/exec-host-local/tests/loader-composition.spec.ts",
   ".github/workflows/{ci,ci-windows,build-preview-cloudflare,issue-lifecycle,issue-policy,review-workbench}.yml",
   "scripts/review-workbench/{README*,tests/workflow.spec.ts}",
   ".github/issue-management/**",
