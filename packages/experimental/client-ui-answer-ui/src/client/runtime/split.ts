@@ -33,9 +33,12 @@ const VOID_ELEMENTS = new Set(['img', 'input', 'br', 'hr'])
 const CLOSERS: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '}' }
 const COLLECTION = /^(?:const|let)\s+[\w$]+\s*=\s*[[{]/
 const NEXT_STATEMENT = /^\n+(?:const |let |function |<[A-Z])/
-const CONTINUES = /^(?:[.?:+\-*%,=&|([)\]}]|\/(?![/*])|<(?![A-Za-z>])|(?:else|catch|finally|instanceof|in)\b)/
+const CONTINUES = /^(?:[.?:+\-*%,=&|([)\]}]|\/(?![/*])|<(?![A-Za-z>/])|(?:else|catch|finally|instanceof|in)\b)/
 const TAG_NAME = /^<\/?([A-Za-z][\w.]*)?/
 const WORD = /^[\w$]+/
+/** A declaration written between the tags of a layout element. */
+const DECLARATION = /^(?:(?:const|let)\s+(?:[\w$]+\s*=|[[{])|function\s+[\w$]+\s*\()/
+const LAYOUTS: ReadonlySet<string> = new Set(['', 'Fragment', 'Card', 'Row', 'Column', 'Grid', 'Callout', 'Tabs', 'Tab', 'div', 'section'])
 
 /** One left-to-right pass over a program prefix. */
 class Scanner {
@@ -48,21 +51,26 @@ class Scanner {
   /** Latest offset at which the open JSX root can be closed by appending end tags. */
   private safe: { readonly at: number; readonly open: readonly string[] } | undefined
   private readonly cells: Cell[] = []
+  /** Ranges of the open JSX root that became pieces of their own. */
+  private moved: (readonly [from: number, to: number])[] = []
 
   constructor(private readonly source: string, private readonly final: boolean) {}
 
   /** Scan to the end. @returns the finished cells. */
   run(): SplitProgram {
-    const { source } = this
-    while (this.at < source.length) {
-      const frame = this.frames.at(-1)
-      const more = frame?.kind === 'element' ? this.children()
-        : frame?.kind === 'tag' ? this.tag(frame)
-          : frame?.kind === 'template' ? this.template()
-            : this.script()
-      if (!more) break
-    }
+    while (this.at < this.source.length && this.step());
     return { cells: this.cells, held: this.finish() }
+  }
+
+  /** Read one token. @returns false when the text ends inside it. */
+  private step(): boolean {
+    const frame = this.frames.at(-1)
+    switch (frame?.kind) {
+      case 'element': return this.children(frame.name)
+      case 'tag': return this.tag(frame)
+      case 'template': return this.template()
+      default: return this.script()
+    }
   }
 
   private finish(): number {
@@ -74,7 +82,7 @@ class Scanner {
     }
     if (this.jsx && this.safe !== undefined) {
       const { at, open } = this.safe
-      this.push(at, source.slice(start, at) + open.toReversed().map(name => `</${name}>`).join(''))
+      this.push(at, this.text(at) + open.toReversed().map(name => `</${name}>`).join(''))
       return source.length - at
     }
     return source.length - start
@@ -83,12 +91,48 @@ class Scanner {
   private push(end: number, repaired?: string): void {
     this.cells.push({
       kind: this.jsx ? 'jsx' : 'js', start: this.start,
-      code: repaired ?? this.source.slice(this.start, end), repaired: repaired !== undefined,
+      code: repaired ?? this.text(end), repaired: repaired !== undefined,
     })
     this.start = -1
     this.jsx = false
     this.afterValue = false
     this.safe = undefined
+    this.moved = []
+  }
+
+  /** Text of the open piece up to an offset, without the ranges that moved out of it. */
+  private text(end: number): string {
+    let text = ''
+    let at = this.start
+    for (const [from, to] of this.moved) {
+      if (from >= end) break
+      text += this.source.slice(at, from)
+      at = to
+    }
+    return text + this.source.slice(at, end)
+  }
+
+  /**
+   * Whether a declaration starts here, on a line or after an element of its own. Authors put state beside its control
+   * inside a card, although JSX reads the line as text.
+   */
+  private isDeclaration(): boolean {
+    const { source, at, frames } = this
+    return DECLARATION.test(source.slice(at, at + 200)) && /[>};\n]\s*$/.test(source.slice(Math.max(0, at - 200), at))
+      && frames.every(frame => frame.kind === 'element')
+  }
+
+  /** Make the declaration a piece of its own, before the open root. */
+  private moveDeclaration(): boolean {
+    const { source, at } = this
+    const inner = new Scanner(source.slice(at), false)
+    while (inner.cells.length === 0) if (inner.at >= inner.source.length || !inner.step()) return false
+    const code = inner.cells.map(cell => cell.code).join('')
+    this.cells.push({ kind: 'js', start: at, code, repaired: false })
+    this.at = at + inner.at
+    this.moved.push([at, this.at])
+    this.mark()
+    return true
   }
 
   /** Remember the current offset when only elements are open, so appended end tags complete the root. */
@@ -116,8 +160,9 @@ class Scanner {
     return true
   }
 
-  private children(): boolean {
+  private children(parent: string): boolean {
     const { source, at } = this
+    if (LAYOUTS.has(parent) && this.isDeclaration()) return this.moveDeclaration()
     const character = source[at]
     if (character === '{') return this.open({ kind: 'expression' }, 1)
     if (character !== '<') {

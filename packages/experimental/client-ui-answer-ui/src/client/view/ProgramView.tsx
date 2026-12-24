@@ -27,6 +27,8 @@ export interface ProgramViewInjected {
 /** Props of {@link ProgramView}. */
 export interface ProgramViewProps extends ProgramViewInjected {
   readonly source: string
+  /** Complete text of the same answer's interfaces above this one, whose names the program can use. */
+  readonly earlier?: readonly string[] | undefined
   /** Whether the source text is complete. */
   readonly final: boolean
   readonly t: PropsLocale<typeof NS>['t']
@@ -43,8 +45,8 @@ function Notice({ text, children }: { readonly text: string; readonly children?:
  * @param props - source text, its placement, and the code block to fall back to.
  * @returns the interface, a waiting line, or the source with the reason it cannot run.
  */
-export function ProgramView({ programs, scope, source, final, compose, harness, t, children }: ProgramViewProps) {
-  const [program] = useState(() => programs.open(scope, source))
+export function ProgramView({ programs, scope, source, earlier, final, compose, harness, t, children }: ProgramViewProps) {
+  const [program] = useState(() => programs.open(scope, source, earlier))
   useEffect(() => program.retain(), [program])
   useEffect(() => { program.update(source, final) }, [program, source, final])
   const { phase, roots, problems, refused } = useSnapshot(program.state)

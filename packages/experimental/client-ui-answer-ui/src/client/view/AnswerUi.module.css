@@ -310,7 +310,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.field > :is(.slider, .number, .input, .choice, .segments, .progress) {
+.field > :is(.track, .number, .input, .choice, .segments, .progress) {
   grid-column: 1 / -1;
   min-width: 0;
 }
@@ -341,18 +341,57 @@
     min-width: 48px;
   }
 
-  .controls > .field > :is(.slider, .number, .input, .choice, .segments, .progress) {
+  .controls > .field > :is(.track, .number, .input, .choice, .segments, .progress) {
     grid-area: 1 / 2 / auto / -1;
     justify-self: end;
   }
 
-  .controls > .field > .slider {
+  .controls > .field > .track {
     grid-column: 2;
     justify-self: stretch;
   }
 
   .controls > .field > .input {
     justify-self: stretch;
+  }
+}
+
+/* The signs of the step buttons, not their hover fills, stand on the card's text edges. */
+.track {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline: -8px;
+}
+
+.track > .slider {
+  flex: 1;
+  min-width: 0;
+}
+
+.step {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.step:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .step:hover:enabled {
+    background: var(--dsw-alias-interactive-bg-hover);
   }
 }
 
@@ -789,6 +828,64 @@ button.item {
   touch-action: pan-y;
 }
 
+.chart[data-selectable] {
+  cursor: pointer;
+  user-select: none;
+}
+
+.selection {
+  display: inline-flex;
+  gap: 8px;
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 400;
+}
+
+.selection strong {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.drawing {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.card:not([data-lone]) .drawing {
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.drawing svg {
+  display: block;
+}
+
+.drawing text {
+  user-select: none;
+}
+
+.handle {
+  outline: none;
+  cursor: pointer;
+}
+
+.handle[data-drag] {
+  cursor: grab;
+  touch-action: none;
+}
+
+.handle[data-drag]:active {
+  cursor: grabbing;
+}
+
+.handle:focus-visible > :last-child {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
 .chart text {
   fill: var(--dsw-alias-label-tertiary);
   font-size: 11px;
@@ -803,9 +900,17 @@ button.item {
   stroke: var(--dsw-alias-border-l1);
 }
 
+.chart text[data-selected] {
+  fill: var(--dsw-alias-label-primary);
+}
+
 .gridLine[data-zero],
 .crosshair {
   stroke: var(--dsw-alias-border-l3);
+}
+
+.crosshair[data-selected] {
+  stroke: var(--dsw-alias-label-tertiary);
 }
 
 .bar {
@@ -919,6 +1024,11 @@ button.item {
 }
 
 @media (pointer: coarse) {
+  .step {
+    width: 32px;
+    height: 32px;
+  }
+
   .slider {
     height: 32px;
   }

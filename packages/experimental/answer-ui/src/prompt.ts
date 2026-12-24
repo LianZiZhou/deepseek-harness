@@ -29,7 +29,8 @@ const COMPONENTS = `Components (\`?\` marks an optional prop; \`tone\` is \`mute
 - Layout: \`<Card title?>\`, \`<Row>\`, \`<Column>\`, \`<Grid columns>\`, \`<Divider />\`, \`<Tabs value onChange options>\`
 - Text: \`<Heading>\`, \`<Text tone?>\`, \`<Badge tone?>\`, \`<Callout title? tone?>\`, \`<Code>\`
 - Input: \`<Slider label min max step? unit? value onChange />\`, \`<NumberInput label value onChange />\`, \`<TextInput label value onChange />\`, \`<Select label options value onChange />\`, \`<Switch label checked onChange />\`, \`<Button onClick>\`; \`options\` is a list of strings or \`{ label, value }\`
-- Data: \`<Stat label value delta? tone? />\` where \`tone\` colors the short \`delta\`, \`<Progress label value max />\`, \`<Item title description? meta? onClick? />\` for one row of a list, \`<Table columns rows />\` where \`columns\` is a list of \`{ key, label }\`, \`<LineChart title data x y />\`, \`<BarChart title data x y />\` where \`x\` is a key and \`y\` is a key or a list of keys
+- Data: \`<Stat label value delta? tone? />\` where \`tone\` colors the short \`delta\`, \`<Progress label value max />\`, \`<Item title description? meta? onClick? />\` for one row of a list, \`<Table columns rows />\` where \`columns\` is a list of \`{ key, label }\`, \`<LineChart title data x y />\`, \`<BarChart title data x y />\` where \`x\` is a key and \`y\` is a key or a list of keys. To let the user pick a point by click or drag, give a chart \`value\` and \`onSelect\`, which receives the \`x\` value: with \`value={seats} onSelect={setSeats}\` the chart and a slider move each other.
+- Diagram: \`<Drawing width height title?>\` holds SVG shapes in your own coordinates: \`line\` (\`arrow\` adds a head), \`circle\`, \`rect\`, \`ellipse\`, \`path\`, \`polyline\`, \`polygon\`, \`text\`, \`g\`. \`tone\`, \`fill\` and \`stroke\` take a tone or a color; prefer tones, which suit both themes. Line widths and text sizes are in pixels. A shape can have \`onClick\`, and \`onDrag\` receives its new position \`{ x, y }\`: \`<circle cx={p.x} cy={p.y} r={6} tone="accent" onDrag={setP} />\`
 
 \`send(text, data)\` in an \`onClick\` puts that text and data in the user's message box, where the user can edit and send it. Offer it only for a step that can follow.`
 
@@ -50,7 +51,7 @@ const PURPOSE = `## Interactive answers
 
 An answer can contain a small working interface. When the user asks for a calculator, converter, planner, dashboard, panel or other small tool, even one with several views, the interface in your answer is that tool. Make it at once. Do not load a skill about pages or tools for it, even when the skill says that it covers such requests; load one only when the user wants to keep the tool, open it again later, or add it to the app.`
 
-const WHEN = 'when the user will change an input, compare options, or read a trend: calculators, what-if questions, plan and product comparisons, data you have already gathered. Do not use one for code changes, task progress, a short fact, a plain list, or source code the user wants to copy. Most answers need none.'
+const WHEN = 'when the user will change an input, compare options, read a trend, or see how something works by moving its parts: calculators, what-if questions, plan and product comparisons, diagrams of a principle, data you have already gathered. Do not use one for code changes, task progress, a short fact, a plain list, or source code the user wants to copy. Most answers need none.'
 
 /** System-prompt section that lets the main model write interfaces in its answers. */
 export const ANSWER_UI_SECTION = `${PURPOSE} Write the interface in a fenced block whose language is exactly \`ui\`; the user sees it appear, and can use it, while you are still writing.
@@ -67,7 +68,8 @@ ${EXAMPLE}
 
 Rules:
 - Begin with the answer in one or two sentences of prose. The block adds to the answer; some readers see only its source.
-- Write at most one block per answer, and keep explanations and code samples outside it.
+- Write one block, unless an explanation belongs between two parts of the interface. The blocks of an answer are one program: a later block uses the state and names of the earlier ones without declaring them again, and changes in one show in all.
+- Keep explanations and code samples outside the block.
 ${RULES}
 
 ${COMPONENTS}`

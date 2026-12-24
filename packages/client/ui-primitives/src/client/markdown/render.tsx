@@ -231,6 +231,8 @@ export interface MarkdownRenderContext {
   readonly footnoteOrder: string[]
   /** References rendered per identifier; drives the section's back-reference count. */
   readonly footnoteCounts: Map<string, number>
+  /** Bodies of the fences rendered so far per lowercased language; each fence receives those before it. */
+  readonly fences: Map<string, readonly string[]>
 }
 
 /**
@@ -423,9 +425,13 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
   if (lang === undefined) {
     return <FenceCodeBlock key={key} code={node.value} streaming={context.streaming} labels={context.labels.code} />
   }
+  const name = lang.toLowerCase()
+  const earlier = context.fences.get(name)
+  context.fences.set(name, [...earlier ?? [], node.value])
   return (
     <MarkdownFenceSeat
-      key={key} lang={lang} meta={node.meta ?? undefined} code={node.value} streaming={context.streaming} labels={context.labels.code}
+      key={key} lang={lang} meta={node.meta ?? undefined} earlier={earlier}
+      code={node.value} streaming={context.streaming} labels={context.labels.code}
     />
   )
 }
@@ -436,9 +442,10 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
  * delegate in this Component rather than in the render pass lets cached
  * streaming elements follow a provider change.
  */
-function MarkdownFenceSeat({ lang, meta, code, streaming, labels }: {
+function MarkdownFenceSeat({ lang, meta, earlier, code, streaming, labels }: {
   readonly lang: string
   readonly meta: string | undefined
+  readonly earlier: readonly string[] | undefined
   readonly code: string
   readonly streaming: boolean
   readonly labels: MarkdownCodeLabels
@@ -446,7 +453,7 @@ function MarkdownFenceSeat({ lang, meta, code, streaming, labels }: {
   const { renderCode } = useMarkdownDelegate()
   if (renderCode !== undefined) {
     // The seat box spaces the fence among its siblings, so the delegate's blocks carry no margins of their own.
-    return <div className={css.fenceSeat}>{renderCode({ lang: lang.toLowerCase(), code, streaming, meta })}</div>
+    return <div className={css.fenceSeat}>{renderCode({ lang: lang.toLowerCase(), code, streaming, meta, earlier })}</div>
   }
   // ```math fences render as display TeX once settled; while streaming they stay literal.
   if (!streaming && lang === 'math') return <FenceMathBlock code={code} />

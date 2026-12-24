@@ -27,6 +27,7 @@ function makeContext(): MarkdownRenderContext {
     targets: createReferenceTargets(),
     footnoteOrder: [],
     footnoteCounts: new Map(),
+    fences: new Map(),
   }
 }
 

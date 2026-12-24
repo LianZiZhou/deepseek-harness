@@ -15,9 +15,10 @@ const example = /```ui\n([\s\S]*?)\n```/.exec(ANSWER_UI_SECTION)?.[1] ?? ''
 /** One program in a fresh interpreter. */
 function program(limits = LIMITS) {
   const sandbox = new Sandbox(limits)
-  const load = (source: string, final = true): Promise<WorkerReply> => sandbox.handle({ kind: 'source', id: 1, program: 1, source, final })
+  const load = (source: string, final = true): Promise<WorkerReply> => sandbox.handle({ kind: 'source', id: 1, program: 1, blocks: [source], final })
+  const loadBlocks = (...blocks: string[]): Promise<WorkerReply> => sandbox.handle({ kind: 'source', id: 1, program: 1, blocks, final: true })
   const fire = (handler: string, value?: unknown): Promise<WorkerReply> => sandbox.handle({ kind: 'event', id: 1, program: 1, handler, value })
-  return { sandbox, load, fire }
+  return { sandbox, load, loadBlocks, fire }
 }
 
 const isElement = (node: UiNode): node is UiElement => typeof node === 'object' && node !== null && 't' in node
@@ -61,14 +62,14 @@ describe('partial text', () => {
     const complete = await load(example)
     expect(complete.frame?.roots.map(root => root !== null && typeof root !== 'string' && isElement(root) ? root.t : ''))
       .toEqual(['Slider', 'Slider', 'Row', 'BarChart'])
-    expect(complete.frame?.problems).toEqual([])
+    expect(complete.frame?.problems).toEqual([[]])
     expect(find(complete, 'Slider').p['value']).toBe(90_000)
   })
 
   it('names a value that does not exist and shows the rest', async () => {
     const reply = await program().load('<Text>{missing}</Text>\n<Text>after</Text>')
     expect(shown(reply)).toBe('Text[]Text[after]')
-    expect(reply.frame?.problems).toEqual(['\'missing\' is not defined'])
+    expect(reply.frame?.problems).toEqual([['\'missing\' is not defined']])
   })
 })
 
@@ -85,6 +86,9 @@ describe('pieces of a program', () => {
     ['fragments', '<><Text a=">" /></>', ['<><Text a=">" /></>']],
     ['statements that continue on the next line', 'const a = [1]\n  .map(x => x)\nif (a) {}\nelse {}', ['const a = [1]\n  .map(x => x)', 'if (a) {}\nelse {}']],
     ['a list that was left open', 'const a = [1, [2, 3],\n<Text>x</Text>', ['const a = [1, [2, 3]]', '<Text>x</Text>']],
+    ['declarations between the tags of a card', '<Card>\n  const [a, setA] = useState(1)\n  <Slider value={a} />const b = n => <Text>{n}</Text>; let c = a < 2\n  <Row>\n{b(c)}</Row>\n  function f() { return 1 }\n</Card>',
+      ['const [a, setA] = useState(1)', 'const b = n => <Text>{n}</Text>;', 'let c = a < 2', 'function f() { return 1 }', '<Card>\n    <Slider value={a} />   <Row>\n{b(c)}</Row>\n  </Card>']],
+    ['text that only looks like a declaration', '<Card><Code>const a = 1</Code>The const a = 1</Card>\n<Text>const a = 1</Text>', ['<Card><Code>const a = 1</Code>The const a = 1</Card>', '<Text>const a = 1</Text>']],
   ])('separates %s', (_name, source, expected) => { expect(pieces(source)).toEqual(expected) })
 
   it.each(['const a = 1\n', '/* open', '// open', "const s = 'open", 'const r = /open', 'const t = `open ${1', '<', 'x\n<', '<Card><', '<Card><!-- open', '<Card a="open'])(
@@ -97,41 +101,41 @@ describe('pieces of a program', () => {
 describe('repairs', () => {
   it('uses the named default export and ignores a second declaration of the same state', () => {
     const compiler = new ProgramCompiler()
-    const { script, roots } = compiler.compile('function Page() { return <Text>x</Text> }\nexport default Page', true)
-    expect(roots).toBe(1)
+    const { script, counts } = compiler.compile(['function Page() { return <Text>x</Text> }\nexport default Page'], true)
+    expect(counts).toEqual([1])
     expect(script).toContain('h(Page,null)')
     const declared = [
       '<Switch checked={on} onChange={setOn} />', '<Slider value={a} onChange={setB} />', '<Slider value={x} onChange={setX} />',
       '<NumberInput value={x} onChange={setX} />', '<TextInput value={y} onChange={setY} />',
     ].join('\n')
-    const states = compiler.compile(`const [x, setX] = useState(1)\nlet y = 1\nconst setY = v => { y = v }\n${declared}\n<Switch checked={on} onChange={setOn} />`, true).script
+    const states = compiler.compile([`const [x, setX] = useState(1)\nlet y = 1\nconst setY = v => { y = v }\n${declared}\n<Switch checked={on} onChange={setOn} />`], true).script
     expect(states.match(/\$s\([^)]*\)/g)).toEqual(['$s("on",false)'])
-    expect(compiler.compile('<Slider value={amount} onChange={setAmount} />', true).script).toContain('$s("amount",undefined)')
-    expect(compiler.compile('{}\nconst f = [() => 1]\nf[0]()\n<><Text>x</Text></>', true)).toMatchObject({ roots: 1, problems: [] })
+    expect(compiler.compile(['<Slider value={amount} onChange={setAmount} />'], true).script).toContain('$s("amount",undefined)')
+    expect(compiler.compile(['{}\nconst f = [() => 1]\nf[0]()\n<><Text>x</Text></>'], true)).toMatchObject({ counts: [1], problems: [[]] })
   })
 
   it('keeps shorthand properties and reports a statement that cannot be read', () => {
-    const { script, problems } = new ProgramCompiler().compile('const n = 1\n<Table rows={[{ n }]} />\nconst = 2\n{{ n }}\nfoo(1)', true)
+    const { script, problems } = new ProgramCompiler().compile(['const n = 1\n<Table rows={[{ n }]} />\nconst = 2\n{{ n }}\nfoo(1)'], true)
     expect(script).toContain('{ n }')
-    expect(problems).toHaveLength(1)
+    expect(problems[0]).toHaveLength(1)
   })
 
   it('shows a part that uses a name declared below it', async () => {
     const reply = await program().load('<Callout title="Verdict" tone={tone}><Text>{note}</Text></Callout>\n<Text>{missing}</Text>\nconst tone = "success"\nconst note = "Worth it"')
-    expect(reply.frame?.problems).toEqual(['\'missing\' is not defined'])
+    expect(reply.frame?.problems).toEqual([['\'missing\' is not defined']])
     expect(find(reply, 'Callout').p['tone']).toBe('success')
     expect(shown(reply)).toBe('Callout[Text[Worth it]]Text[]')
   })
 
   it('keeps the first of two declarations of a name, so the rest of the interface still works', async () => {
     const reply = await program().load('const total = 1\nconst total = 2\n<Stat label="Total" value={total} />')
-    expect(reply.frame?.problems).toEqual(['\'total\' is declared twice'])
+    expect(reply.frame?.problems).toEqual([['\'total\' is declared twice']])
     expect(find(reply, 'Stat').p['value']).toBe(1)
-    const { problems } = new ProgramCompiler().compile([
+    const { problems } = new ProgramCompiler().compile([[
       'const [x, , { y: [z] = [], ...more }] = [1, 2, {}]', 'function f() {}', 'class C {}', 'for (const x of []) f(x)', 'if (x) { const z = 1 }',
       'let z', 'const more = 1', 'const { f } = {}', 'const C = 1', 'const y = 1',
-    ].join('\n'), true)
-    expect(problems).toEqual(['z', 'more', 'f', 'C'].map(name => `'${name}' is declared twice`))
+    ].join('\n')], true)
+    expect(problems).toEqual([['z', 'more', 'f', 'C'].map(name => `'${name}' is declared twice`)])
   })
 
   it('shows a list or a condition written like a JSX child at the top level', async () => {
@@ -140,7 +144,23 @@ describe('repairs', () => {
       'names.length < 5 && <Text>few</Text>', 'names.push("c")', '<Text>{names.length}</Text>',
     ].join('\n'))
     expect(shown(reply)).toBe('Item[]Item[]Text[few]Text[3]')
-    expect(reply.frame?.problems).toEqual([])
+    expect(reply.frame?.problems).toEqual([[]])
+  })
+
+  it('does not add state for a control whose value and setter are declared apart', async () => {
+    const reply = await program().load('const [input, setDelay] = useState(10)\nconst delay = Math.min(input, 5)\n<Slider value={delay} onChange={setDelay} />')
+    expect(reply.frame?.problems).toEqual([[]])
+    expect(find(reply, 'Slider').p['value']).toBe(5)
+  })
+
+  it('runs declarations inside a card, also while the card grows', async () => {
+    const { load, fire } = program()
+    const source = '<Card title="Budget">\n  const [n, setN] = useState(2)\n  <Slider value={n} onChange={setN} />\n  const total = n < 5 ? n * 10 : 0\n  <Text>{total}</Text>\n</Card>'
+    const partial = await load(source.slice(0, source.indexOf('5 ?')), false)
+    expect(shown(partial)).toBe('Card[Slider[]]')
+    expect(partial.frame?.problems).toEqual([[]])
+    await fire(handler(partial, 'Slider', 'onChange'), 4)
+    expect(shown(await load(source))).toBe('Card[Slider[]Text[40]]')
   })
 
   it('declares state that the program forgot', async () => {
@@ -156,7 +176,7 @@ const send = 65 / (h * h)
 const Badge = ({ children }) => <Text>[{children}]</Text>
 <Badge>{send.toFixed(1)}</Badge>
 <Text>end</Text>`)
-    expect(reply.frame?.problems).toEqual([])
+    expect(reply.frame?.problems).toEqual([[]])
     expect(shown(reply)).toBe('Text[[22.5]]Text[end]')
   })
 
@@ -174,7 +194,42 @@ export default function App() {
   it('keeps the parts beside a failing statement and the content of an unknown component', async () => {
     const reply = await program().load('const rows = null\n<Accordion><Text>inside</Text></Accordion>\n<Table rows={rows.map(x => x)} />\n<Text>after</Text>')
     expect(shown(reply)).toBe('Unknown[Text[inside]]Table[]Text[after]')
-    expect(reply.frame?.problems).toHaveLength(1)
+    expect(reply.frame?.problems[0]).toHaveLength(1)
+  })
+})
+
+describe('several blocks of one answer', () => {
+  const input = 'const [n, setN] = useState(3)\n<Slider label="n" value={n} onChange={setN} />'
+
+  it('shares names and state, and divides the interface by block', async () => {
+    const { loadBlocks, fire } = program()
+    const first = await loadBlocks(input, '<Text>{n * 2}</Text>\n<Button onClick={() => setN(9)}>Nine</Button>')
+    expect(first.frame).toMatchObject({ counts: [1, 2], problems: [[], []] })
+    expect(shown(await fire(handler(first, 'Slider', 'onChange'), 5))).toBe('Slider[]Text[10]Button[Nine]')
+    const last = await fire(handler(first, 'Button', 'onClick'))
+    expect(find(last, 'Slider').p['value']).toBe(9)
+    expect(last.frame?.counts).toEqual([1, 2])
+  })
+
+  it('keeps the values of the first block when the second one arrives', async () => {
+    const { load, loadBlocks, fire } = program()
+    await fire(handler(await load(input), 'Slider', 'onChange'), 7)
+    expect(shown(await loadBlocks(input, '<Text>{n}</Text>'))).toBe('Slider[]Text[7]')
+  })
+
+  it('takes a repeated declaration as the same value and a different one as the block\'s own', async () => {
+    const { loadBlocks, fire } = program()
+    const reply = await loadBlocks(input, 'const [n, setN] = useState(3)\n<Text>{n}</Text>', 'const n = "own"\n<Text>{n}</Text>', '<Text>{n}</Text>')
+    expect(reply.frame?.problems).toEqual([[], [], [], []])
+    expect(shown(await fire(handler(reply, 'Slider', 'onChange'), 4))).toBe('Slider[]Text[4]Text[own]Text[4]')
+  })
+
+  it('reports a problem with the block that has it', async () => {
+    const reply = await program().loadBlocks('<Text>{late}</Text>', 'const = 1\n<Text>{missing}</Text>', '<Text>fine</Text>')
+    expect(reply.frame?.problems.map(list => list.length)).toEqual([1, 2, 0])
+    const stopped = await program().loadBlocks('<Text>a</Text>', 'null.x\n<Text>b</Text>')
+    expect(stopped.frame?.problems.map(list => list.length)).toEqual([0, 1])
+    expect(shown(stopped)).toBe('Text[a]')
   })
 })
 
@@ -212,10 +267,10 @@ describe('limits', () => {
     ['unbounded recursion', 'const f = () => f() + 1; f()'],
   ])('ends %s and keeps other programs usable', async (_name, source) => {
     const { sandbox, load } = program({ ...LIMITS, runMs: 100 })
-    const other = { kind: 'source', id: 1, program: 2, source: '<Text>fine</Text>', final: true } as const
+    const other = { kind: 'source', id: 1, program: 2, blocks: ['<Text>fine</Text>'], final: true } as const
     await sandbox.handle(other)
     const failed = await load(`${source}\n<Text>x</Text>`)
-    expect(failed.error ?? failed.frame?.problems[0]).toBeTruthy()
+    expect(failed.error ?? failed.frame?.problems[0]?.[0]).toBeTruthy()
     expect(shown(await sandbox.handle(other))).toBe('Text[fine]')
     expect(shown(await load('<Text>again</Text>'))).toBe('Text[again]')
   })
@@ -223,7 +278,7 @@ describe('limits', () => {
   it('refuses a tree above the element limit', async () => {
     const reply = await program().load('<Column>{Array.from({ length: 9000 }, (_, i) => <Text key={i}>{i}</Text>)}</Column>')
     expect(shown(reply)).toBe('')
-    expect(reply.frame?.problems).toEqual(['The interface is too large'])
+    expect(reply.frame?.problems).toEqual([['The interface is too large']])
   })
 })
 
@@ -368,6 +423,36 @@ const [id, setId] = useState(sessions[0]?.id)
     for (let index = 0; index < 30; index += 1) programs.open(`other${index}`, '').retain()()
     await vi.waitFor(() => { expect(made[0]?.requests.filter(request => request.kind === 'close').length).toBeGreaterThan(5) })
     expect(programs.open('s', '<Text>a</Text>\n')).not.toBe(first)
+    programs.dispose()
+  })
+
+  it('gives the blocks of an answer one program, also when both arrive together or one finishes the other', async () => {
+    const { made, programs } = workers()
+    const head = 'const [n, setN] = useState(1)\n'
+    const slider = '<Slider value={n} onChange={setN} />'
+    const outlineAt = (block: { state: { getSnapshot(): { roots: readonly UiNode[] } } }): string =>
+      outline(block.state.getSnapshot().roots)
+    const first = programs.open('s', head)
+    first.retain()
+    first.update(head, false)
+    // The second block's view opens before the first one passes on its last text.
+    const second = programs.open('s', '<Text>{n', [head + slider])
+    expect(programs.open('s', '<Text>{n}</Te', [head + slider])).toBe(second)
+    first.update(head + slider, false)
+    second.update('<Text>{n}</Text>', true)
+    await vi.waitFor(() => { expect([first, second].map(outlineAt)).toEqual(['Slider[]', 'Text[1]']) })
+    const [root] = first.state.getSnapshot().roots
+    await first.fire(root !== undefined && isElement(root) ? (root.p['onChange'] as { $f: string }).$f : '', 6)
+    expect(outlineAt(second)).toBe('Text[6]')
+    expect(new Set(made[0]?.requests.map(request => request.program)).size).toBe(1)
+
+    // A reloaded answer opens its blocks in one step, in any order.
+    const later = programs.open('t', '<Text>{n}</Text>', [head + slider])
+    const earlier = programs.open('t', head + slider)
+    later.update('<Text>{n}</Text>', true)
+    earlier.update(head + slider, true)
+    await vi.waitFor(() => { expect([earlier, later].map(outlineAt)).toEqual(['Slider[]', 'Text[1]']) })
+    expect(programs.open('t', '<Text>other</Text>', [head + slider])).not.toBe(later)
     programs.dispose()
   })
 

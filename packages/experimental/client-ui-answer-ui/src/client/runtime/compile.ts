@@ -6,10 +6,10 @@ import { splitProgram, type Cell } from './split.ts'
 /** One program prefix ready for the sandbox. */
 export interface CompiledProgram {
   readonly script: string
-  /** Number of top-level interface roots. */
-  readonly roots: number
-  /** Syntax problems, one message per piece that did not compile. */
-  readonly problems: readonly string[]
+  /** Number of top-level interface roots in each block. */
+  readonly counts: readonly number[]
+  /** Syntax problems of each block, one message per piece that did not compile. */
+  readonly problems: readonly (readonly string[])[]
 }
 
 /** Syntax tree node with its children reachable by key. */
@@ -146,10 +146,10 @@ const CONTROL = /<([A-Z]\w*)\b([^<]*?)\b(?:value|checked)=\{([a-z_$][\w$]*)\}([^
 const setterOf = (name: string): string => `set${name.slice(0, 1).toUpperCase()}${name.slice(1)}`
 
 /** State a control reads and sets although the program never declares it, with a start value taken from the control. */
-function undeclaredState(source: string): string {
+function undeclaredState(source: string, declared: ReadonlySet<string>): string {
   const seeds = new Map<string, string>()
   for (const [tag, component, , name, , setter] of source.matchAll(CONTROL)) {
-    if (name === undefined || setter !== setterOf(name) || seeds.has(name)) continue
+    if (name === undefined || setter !== setterOf(name) || seeds.has(name) || declared.has(name) || declared.has(setter)) continue
     if (new RegExp(`(?:const|let|var)\\s*\\[\\s*${name.replaceAll('$', '\\$')}\\b`).test(source)) continue
     if (new RegExp(`\\b${setter}\\s*=`).test(source)) continue
     const minimum = /\bmin=\{(-?[\d.]+)\}/.exec(tag)?.[1]
@@ -163,15 +163,41 @@ export class ProgramCompiler {
   private readonly cache = new Map<string, CompiledCell>()
 
   /**
-   * Compile the text received so far.
-   * @param source - program prefix.
-   * @param final - whether the program is complete.
+   * Compile the text received so far. The blocks of an answer are one program, so a later block uses the names of the
+   * earlier ones.
+   * @param blocks - blocks in order; only the last one may be a prefix.
+   * @param final - whether the last block is complete.
    * @returns the script; pieces with a syntax error, or that declare a name again, are left out and reported.
    */
-  compile(source: string, final: boolean): CompiledProgram {
-    const problems: string[] = []
+  compile(blocks: readonly string[], final: boolean): CompiledProgram {
+    const shared = new Map<string, string>()
+    const counts: number[] = []
+    const problems: string[][] = []
     const declared = new Set<string>()
-    let script = undeclaredState(source)
+    let script = ''
+    let first = 0
+    for (const [index, source] of blocks.entries()) {
+      const block = this.block(source, final || index < blocks.length - 1, first, shared)
+      script += `$block(${index});\n${block.script}`
+      first += block.roots
+      counts.push(block.roots)
+      problems.push(block.problems)
+      for (const name of block.names) declared.add(name)
+    }
+    return { script: undeclaredState(blocks.join('\n'), declared) + script, counts, problems }
+  }
+
+  /** Compile one block. `shared` holds the declarations of earlier blocks by name and receives those of this one. */
+  private block(source: string, final: boolean, first: number, shared: Map<string, string>): {
+    readonly script: string
+    readonly roots: number
+    readonly problems: string[]
+    /** Names the block declares. */
+    readonly names: Iterable<string>
+  } {
+    const problems: string[] = []
+    const declared = new Map<string, string>()
+    let script = ''
     let roots = 0
     let application: string | undefined
     for (const cell of splitProgram(source, final).cells) {
@@ -180,16 +206,21 @@ export class ProgramCompiler {
       if (exported !== null) application = exported[1] ?? exported[2]
       if (exported?.[2] !== undefined) continue
       const { code, root, names, problem } = this.cell(cell)
+      // A block that repeats a declaration of an earlier one means the same value.
+      if (names.length > 0 && names.every(name => shared.get(name) === code)) continue
       // JavaScript rejects a script that declares a name twice, which would remove the whole interface.
       const repeated = names.find(name => declared.has(name))
       if (problem !== undefined) problems.push(problem)
       else if (repeated !== undefined) problems.push(`'${repeated}' is declared twice`)
-      else if (root) script += `$root(${roots++},()=>${code.trim().replace(/;$/, '')});\n`
+      else if (root) script += `$root(${first + roots++},()=>${code.trim().replace(/;$/, '')});\n`
       else script += `${code}\n`
-      if (repeated === undefined) for (const name of names) declared.add(name)
+      if (repeated === undefined) for (const name of names) declared.set(name, code)
     }
-    if (application !== undefined && roots === 0) script += `$root(${roots++},()=>${ELEMENT}(${application},null));`
-    return { script, roots, problems }
+    if (application !== undefined && roots === 0) script += `$root(${first + roots++},()=>${ELEMENT}(${application},null));\n`
+    // Unrelated interfaces in one answer can use one name for different values; the later block then keeps its names to itself.
+    if ([...declared.keys()].some(name => shared.has(name))) script = `{\n${script}}\n`
+    else for (const [name, code] of declared) shared.set(name, code)
+    return { script, roots, problems, names: declared.keys() }
   }
 
   private cell(cell: Cell): CompiledCell {
