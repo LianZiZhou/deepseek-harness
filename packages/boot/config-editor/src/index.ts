@@ -8,7 +8,7 @@ import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@deepseek-
 import type { Entry, EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-hmr'
 import {
-  composeEntries, loadOptionalPatches, loadProfileDirectory, PatchListCache, PROFILE_PATCH_FILENAME, readProfilePatches,
+  composeEntries, loadOptionalPatches, loadProfileDirectory, PROFILE_PATCH_FILENAME, readProfilePatches,
   reconcileProfilePatches,
 } from '@deepseek-ai/dsh-app-boot'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
@@ -54,9 +54,6 @@ interface HomeLayer {
 /** Persist complete raw configs and profile rows, and apply them through the normal Loader path. */
 export class ConfigEditor extends Service {
   static inject = ['loader', 'profileContext']
-  /** Each read of the layers parses only the patch files whose text changed since the previous read. */
-  private readonly patchLists = new PatchListCache()
-
   constructor(private readonly ownerContext: Context) {
     super(ownerContext, 'configEditor')
   }
@@ -110,8 +107,8 @@ export class ConfigEditor extends Service {
 
   private load() {
     const context = this.ownerContext.profileContext
-    const profile = loadProfileDirectory('dsh', context.dir, context.installAnchor, { patchLists: this.patchLists })
-    const home = loadOptionalPatches('dsh', this.homePatchPath, this.patchLists) ?? []
+    const profile = loadProfileDirectory('dsh', context.dir, context.installAnchor)
+    const home = loadOptionalPatches('dsh', this.homePatchPath) ?? []
     const prefix = [...profile.layers.flatMap(layer => layer.patches), ...profile.patches]
     const { index } = applyEntryPatches([], structuredClone([...prefix, ...home]))
     return { profile, home, index, prefix }

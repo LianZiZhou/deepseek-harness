@@ -531,10 +531,9 @@ async function resume(ctx: Context, invalidated: readonly Entry[]): Promise<void
  * loud at boot, never be silently skipped.
  * @param binName - the diagnostic prefix on the thrown error.
  * @param file - absolute path of the patch file.
- * @param cache - parsed lists of unchanged files to reuse; omitted parses the file.
  * @returns the parsed patches, or `undefined` when the file does not exist.
  */
-export function loadOptionalPatches(binName: string, file: string, cache?: PatchListCache): PatchOptions[] | undefined {
+export function loadOptionalPatches(binName: string, file: string): PatchOptions[] | undefined {
   let content: string
   try {
     content = readFileSync(file, 'utf8')
@@ -542,7 +541,7 @@ export function loadOptionalPatches(binName: string, file: string, cache?: Patch
     if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') return undefined
     throw new Error(`${binName}: failed to read patches ${file}: ${String(error)}`)
   }
-  return readPatchList(binName, file, content, 'patches', cache)
+  return patchLists.read(file, content, () => parsePatchList(binName, file, content, 'patches'))
 }
 
 /**
@@ -552,22 +551,21 @@ export function loadOptionalPatches(binName: string, file: string, cache?: Patch
  * is a misconfiguration, not "no overlay".
  * @param binName - the diagnostic prefix on the thrown error.
  * @param file - absolute path of the overlay file.
- * @param cache - parsed lists of unchanged files to reuse; omitted parses the file.
  * @returns the parsed patch list.
  */
-export function loadOverlayPatches(binName: string, file: string, cache?: PatchListCache): PatchOptions[] {
+export function loadOverlayPatches(binName: string, file: string): PatchOptions[] {
   let content: string
   try {
     content = readFileSync(file, 'utf8')
   } catch (error) {
     throw new Error(`${binName}: failed to read overlay ${file}: ${String(error)}`)
   }
-  return readPatchList(binName, file, content, 'overlay', cache)
+  return patchLists.read(file, content, () => parsePatchList(binName, file, content, 'overlay'))
 }
 
 /**
- * Parsed patch lists of files whose text is unchanged, for an owner that loads the same files repeatedly. The owner
- * holds one instance for its lifetime; the cache keeps one list per file path it has read.
+ * Parsed patch lists of files whose text is unchanged. Starting a profile, composing its configuration, and describing
+ * its settings each load the same bundle patches; the cache keeps one list per file path it has read.
  */
 export class PatchListCache {
   private readonly lists = new Map<string, { content: string; patches: PatchOptions[] }>()
@@ -588,13 +586,8 @@ export class PatchListCache {
   }
 }
 
-/** Parse a patch list, or reuse the caller's cached list when the file's text is unchanged. */
-function readPatchList(
-  binName: string, file: string, content: string, label: string, cache: PatchListCache | undefined,
-): PatchOptions[] {
-  const parse = (): PatchOptions[] => parsePatchList(binName, file, content, label)
-  return cache === undefined ? parse() : cache.read(file, content, parse)
-}
+/** Lists shared by every load in this process. */
+const patchLists = new PatchListCache()
 
 /** Convert inserted filesystem paths to file URLs, anchoring relative paths beside the patch; keep assertion names literal. */
 function anchorInsertedPluginNames(patches: PatchOptions[], file: string): PatchOptions[] {

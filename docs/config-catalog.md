@@ -4163,6 +4163,11 @@ export interface StdioConfig {
   startupTimeoutMs?: number
   /** Budget for transport closure and local cleanup, in milliseconds (default 5000). */
   closeTimeoutMs: number
+  /**
+   * Time a closing server has to exit after its input ends before it receives `SIGTERM`, in milliseconds (default
+   * 500). Windows has no termination request, so a server there keeps the MCP SDK's own two seconds.
+   */
+  terminateAfterMs: number
   /** Resolve `${credential:…}` in transport strings at runtime and redact resolved values from diagnostics (default false). */
   expandTemplates: boolean
   /** Fail plugin activation when the initial connection or tool synchronization fails. */
@@ -5521,6 +5526,12 @@ export interface Config {
    * fingerprints). Defaults to 3.
    */
   listConcurrency?: number
+  /**
+   * Absolute path of a disposable index of header lines. With it, the first
+   * complete listing of a process opens only the logs that changed since the
+   * previous process listed them. Omission keeps no index.
+   */
+  headerIndex?: string
 }
 
 /** Physical encoding selected for JSONL session artifacts. */

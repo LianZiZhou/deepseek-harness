@@ -17,6 +17,7 @@ import { en, zh } from '../src/locale.ts'
 import { DesktopUpdatePreparationError } from '../src/update-error.ts'
 import { writeCrashReport } from '../src/crash-report.ts'
 import { runOperationReportJob } from '../src/operation-report-job.ts'
+import { readWorkspaceStartup, writeWorkspaceStartup } from '../src/workspace-startup.ts'
 
 type InvokeEvent = { sender?: unknown; senderFrame: { url: string } }
 type InvokeHandler = (event: InvokeEvent, ...args: unknown[]) => unknown
@@ -1940,7 +1941,8 @@ describe('desktop main startup', () => {
   /** Like readyForUpdate, but past backend readiness and the workspace reveal, so the Host answers quit inspections. */
   async function readyWorkspace() {
     const host = await readyForUpdate()
-    await Promise.resolve(invoke(DESKTOP_IPC.boot))
+    await harness.windows[0]!.shown.promise
+    await vi.advanceTimersByTimeAsync(0)
     return host
   }
 
@@ -3989,6 +3991,118 @@ describe('desktop main startup', () => {
     expect(signal?.aborted).toBe(true)
   })
 
+  describe('after a launch that opened the workspace', () => {
+    /** Start main with the last launch's record, up to the preparation that precedes the Host. */
+    async function relaunch() {
+      writeWorkspaceStartup(harness.app.getPath('userData'), { theme: 'dark' })
+      await import('../src/main.ts')
+      await harness.preparing.promise
+      return harness.windows[0]!
+    }
+    const hostIsReady = async () => {
+      harness.prepared.resolve()
+      await harness.hostStarted.promise
+      const host = harness.hosts[0]!
+      host.ready.resolve()
+      await host.updateTasks.mock.results[0]?.value
+      await vi.advanceTimersByTimeAsync(0)
+      return host
+    }
+
+    it('shows the loading page in the last theme while the Host starts, and enters the workspace in the same window', async () => {
+      const window = await relaunch()
+      expect(harness.nativeTheme.themeSource).toBe('dark')
+      expect(window.urls).toEqual(['dsh-app://app/'])
+      expect(window.show).not.toHaveBeenCalled()
+      window.emit('ready-to-show')
+      expect(window.show).toHaveBeenCalledOnce()
+      expect(harness.hosts).toHaveLength(0)
+      // The person may bring the loading window forward, or hide it; readiness does neither.
+      harness.app.emit('second-instance')
+      expect(window.focus).toHaveBeenCalledOnce()
+      window.show.mockClear()
+      window.focus.mockClear()
+      await hostIsReady()
+      expect(harness.windows).toEqual([window])
+      expect(window.show).not.toHaveBeenCalled()
+      expect(window.focus).not.toHaveBeenCalled()
+      expect(window.hide).not.toHaveBeenCalled()
+      // The Host reported its own preference, which the next launch starts from.
+      expect(harness.nativeTheme.themeSource).toBe('system')
+      expect(readWorkspaceStartup(harness.app.getPath('userData'))).toEqual({ theme: 'system' })
+    })
+
+    it('leaves the first show to the workspace when the Host is ready before the first paint', async () => {
+      const window = await relaunch()
+      await hostIsReady()
+      expect(window.show).toHaveBeenCalledOnce()
+      window.emit('ready-to-show')
+      expect(window.show).toHaveBeenCalledOnce()
+    })
+
+    it('replaces the loading window with the welcome window when no account is left', async () => {
+      const window = await relaunch()
+      window.emit('ready-to-show')
+      harness.prepared.resolve()
+      await harness.hostStarted.promise
+      const host = harness.hosts[0]!
+      host.fetch.mockImplementation(async () => Response.json({ loggedIn: false, hasApiKey: false, writable: true, localePreference: null, themePreference: 'system' }))
+      host.ready.resolve()
+      await vi.waitFor(() => { expect(harness.windows).toHaveLength(2) })
+      await vi.waitFor(() => { expect(window.hide).toHaveBeenCalled() })
+      expect(readWorkspaceStartup(harness.app.getPath('userData'))).toBeUndefined()
+    })
+
+    it('records a theme change for the next launch', async () => {
+      const window = await relaunch()
+      await hostIsReady()
+      const listener = harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.nativeThemeSet)![1]
+      listener({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, 'light')
+      expect(readWorkspaceStartup(harness.app.getPath('userData'))).toEqual({ theme: 'light' })
+    })
+  })
+
+  it('keeps the first window hidden until the Host chooses it when no earlier launch opened the workspace', async () => {
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    const window = harness.windows[0]!
+    window.emit('ready-to-show')
+    harness.app.emit('second-instance')
+    expect(window.show).not.toHaveBeenCalled()
+    harness.prepared.resolve()
+    await harness.hostStarted.promise
+    harness.hosts[0]!.ready.resolve()
+    await window.shown.promise
+    await vi.waitFor(() => { expect(readWorkspaceStartup(harness.app.getPath('userData'))).toEqual({ theme: 'system' }) })
+  })
+
+  it.each([
+    [undefined, {}],
+    ['/apps/DeepSeek.AppImage', { execPath: '/apps/DeepSeek.AppImage' }],
+  ])('starts again after quitting when it was opened meanwhile (AppImage %s)', async (appImage, options) => {
+    const host = await readyWorkspace()
+    if (appImage !== undefined) vi.stubEnv('APPIMAGE', appImage)
+    harness.app.quit()
+    await host.stopping.promise
+    harness.app.emit('second-instance')
+    expect(harness.app.relaunch).not.toHaveBeenCalled()
+    host.exited.resolve()
+    await harness.quitCompleted.promise
+    expect(harness.app.relaunch).toHaveBeenCalledExactlyOnceWith({ args: process.argv.slice(1), ...options })
+  })
+
+  it('stays closed when the session ends while it is being opened again', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    const host = await readyWorkspace()
+    harness.powerMonitor.emit('shutdown')
+    harness.app.quit()
+    await host.stopping.promise
+    harness.app.emit('second-instance')
+    host.exited.resolve()
+    await harness.quitCompleted.promise
+    expect(harness.app.relaunch).not.toHaveBeenCalled()
+  })
+
   it('prepares recovery offscreen and starts one Host before choosing the first visible window', async () => {
     await import('../src/main.ts')
     await harness.preparing.promise
@@ -4081,14 +4195,14 @@ describe('desktop main startup', () => {
     await harness.hostStarted.promise
     const host = harness.hosts[0]!
     host.fetch.mockReturnValueOnce(preferences.promise)
-    const startup = expect(Promise.resolve(invoke(DESKTOP_IPC.boot))).rejects.toThrow('Desktop Host is unavailable')
     host.ready.resolve()
     await vi.waitFor(() => { expect(host.fetch).toHaveBeenCalledOnce() })
     host.exited.resolve()
     host.options.onFailure!(new Error('backend exited during startup preferences'))
     await harness.dialogShown.promise
+    await expect(Promise.resolve(invoke(DESKTOP_IPC.boot))).rejects.toThrow('Desktop Host is unavailable')
     preferences.resolve(Response.json({ hasApiKey: true, localePreference: null }))
-    await startup
+    await vi.advanceTimersByTimeAsync(0)
     expect(harness.windows[0]!.urls).not.toContain('http://127.0.0.1:3080/')
     const failureDialog = harness.dialog.showMessageBox.mock.calls[0]![0] as { detail: string }
     expect(failureDialog.detail).toContain('backend exited during startup preferences')
@@ -4122,8 +4236,8 @@ it.each(['failed', 'expired'] as const)('focuses DSH once when browser authoriza
   harness.prepared.resolve()
   await harness.hostStarted.promise
   harness.hosts[0]!.ready.resolve()
-  await Promise.resolve(invoke(DESKTOP_IPC.boot))
   const window = harness.windows[0]!
+  await window.shown.promise
   window.focus.mockClear()
   const state: AccountView = {
     status: 'signed-out', links: { usageUrl: 'https://platform.deepseek.com/usage', topUpUrl: 'https://platform.deepseek.com/top_up' },

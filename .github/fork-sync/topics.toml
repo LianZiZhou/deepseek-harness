@@ -200,6 +200,16 @@ paths = [
 ]
 
 [[topic]]
+id = "startup-shutdown-speed"
+title = "Faster startup and shutdown in shared client-module and vendored Cordis code"
+paths = [
+  "packages/client/modules/**",
+  "vendor/README.md",
+  "vendor/cordis/src/fiber.ts",
+  "vendor/loader/src/config/tree.ts",
+]
+
+[[topic]]
 id = "session-rewrite"
 title = "In-place Session rewrite, session.context and the trajectory Context tab"
 paths = [

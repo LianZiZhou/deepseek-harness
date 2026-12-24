@@ -40,6 +40,7 @@ import {
 import { JsonlBackendTracker, JsonlSessionHandle, type StorageHandleState } from './storage.ts'
 import { LEASE_FILENAME, SessionWriteLease } from './lease.ts'
 import { isDeletionResidue, JsonlSessionDeletionReservation, type JsonlDeletionOwner } from './deletion.ts'
+import { readHeaderLines, writeHeaderLines, type HeaderLines, type IndexedHeaderLine } from './header-lines.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
@@ -132,6 +133,12 @@ export interface Config {
    * fingerprints). Defaults to 3.
    */
   listConcurrency?: number
+  /**
+   * Absolute path of a disposable index of header lines. With it, the first
+   * complete listing of a process opens only the logs that changed since the
+   * previous process listed them. Omission keeps no index.
+   */
+  headerIndex?: string
 }
 
 /** Logical header paired with the catalog's selected physical-generation classification. */
@@ -380,6 +387,10 @@ export class JsonlSessionPersistence extends SessionPersistence {
    * arbitrary byte changes.
    */
   private listedHeaders = new Map<string, ListedHeader>()
+  /** Lines left by an earlier process, for the first complete listing only; later listings use {@link listedHeaders}. */
+  private indexedLines: Promise<HeaderLines> | undefined
+  /** The one index write of this process, which teardown awaits. */
+  private indexWrite: Promise<void> | undefined
   /** One joinable decode/migration operation per selected historical Session file revision. */
   private readonly migrationPreparations = new Map<SessionId, MigrationPreparation>()
   /** Bookkeeping that deletion reservations update when they end. */
@@ -431,6 +442,10 @@ export class JsonlSessionPersistence extends SessionPersistence {
         error instanceof SessionFormatUnsupportedMigrationError,
     }
     this.assertUsableRoot()
+    if (config.headerIndex !== undefined) {
+      this.indexedLines = readHeaderLines(config.headerIndex, this.root)
+      ctx.effect(() => () => this.indexWrite, 'session-persistence-jsonl header index')
+    }
   }
 
   /**
@@ -1662,6 +1677,9 @@ export class JsonlSessionPersistence extends SessionPersistence {
     const generations = await this.listCheckedGenerations(signal)
     const previous = this.listedHeaders
     const listed = new Map<string, ListedHeader>()
+    const indexed = await this.indexedLines
+    const lines = new Map<string, IndexedHeaderLine>()
+    let linesRead = 0
     const headers = await settleLimited(this.listLimit, generations, async (selected) => {
       signal?.throwIfAborted()
       let identity: JsonlPhysicalIdentity
@@ -1675,9 +1693,16 @@ export class JsonlSessionPersistence extends SessionPersistence {
       signal?.throwIfAborted()
       const revision = fileRevision(identity)
       const memo = previous.get(selected.sourcePath)
-      const metadata = memo !== undefined && memo.revision === revision
-        ? memo.metadata
-        : await this.readListedHeader(selected, signal)
+      let metadata: GenerationHeader | undefined
+      if (memo !== undefined && memo.revision === revision) metadata = memo.metadata
+      else {
+        const known = indexed?.get(selected.sourcePath)
+        metadata = await this.readListedHeader(selected, signal, known?.revision === revision ? known.line : undefined, (line) => {
+          if (indexed === undefined) return
+          lines.set(selected.sourcePath, { revision, line })
+          if (known?.line !== line || known.revision !== revision) linesRead += 1
+        })
+      }
       listed.set(selected.sourcePath, { revision, metadata })
       return { selected, revision, identity, metadata }
     })
@@ -1697,16 +1722,38 @@ export class JsonlSessionPersistence extends SessionPersistence {
     }
     signal?.throwIfAborted()
     this.listedHeaders = listed
+    if (indexed !== undefined && this.indexedLines !== undefined) {
+      this.indexedLines = undefined
+      if (linesRead > 0 || lines.size !== indexed.size) this.writeHeaderIndex(lines)
+    }
     return { artifacts, revisions }
   }
 
-  /** Read one listed generation header; an unsupported or corrupt log is not a listed Session. */
+  /** Replace the header index in the background; a failure costs the next process its saved reads. */
+  private writeHeaderIndex(lines: HeaderLines): void {
+    this.indexWrite = writeHeaderLines(this.config.headerIndex as string, this.root, lines).catch((error: unknown) => {
+      this.ctx.logger.warn(`${name}: header index was not saved: ${String(error)}`)
+    })
+  }
+
+  /**
+   * Read one listed generation header; an unsupported or corrupt log is not a listed Session.
+   * @param selected - Generation to read.
+   * @param signal - Optional cancellation.
+   * @param line - Header line already known for the log's current revision; omission reads it from the log.
+   * @param onLine - Receives the header line before it is decoded.
+   */
   private async readListedHeader(
     selected: ResolvedJsonlGeneration,
     signal?: AbortSignal,
+    line?: string,
+    onLine?: (line: string) => void,
   ): Promise<GenerationHeader | undefined> {
     try {
-      return await this.readGenerationHeader(selected, undefined, signal)
+      const first = line ?? await this.readHeaderLine(selected, signal)
+      if (first === undefined) return undefined
+      onLine?.(first)
+      return await this.decodeGenerationHeader(selected, first, undefined, signal)
     } catch (error: unknown) {
       if (error instanceof SessionFormatUnsupportedError || error instanceof SessionPersistenceCorruptionError) {
         return undefined
@@ -1721,6 +1768,12 @@ export class JsonlSessionPersistence extends SessionPersistence {
     expectedId?: SessionId,
     signal?: AbortSignal,
   ): Promise<GenerationHeader | undefined> {
+    const first = await this.readHeaderLine(selected, signal)
+    return first === undefined ? undefined : await this.decodeGenerationHeader(selected, first, expectedId, signal)
+  }
+
+  /** Read one generation's header line; an absent or empty log has none. */
+  private async readHeaderLine(selected: ResolvedJsonlGeneration, signal?: AbortSignal): Promise<string | undefined> {
     let first: string | undefined
     try {
       first = this.compression === 'zstd'
@@ -1732,7 +1785,16 @@ export class JsonlSessionPersistence extends SessionPersistence {
       throw error
     }
     signal?.throwIfAborted()
-    if (first === undefined) return undefined
+    return first
+  }
+
+  /** Validate and translate one header line against the generation it came from. */
+  private async decodeGenerationHeader(
+    selected: ResolvedJsonlGeneration,
+    first: string,
+    expectedId?: SessionId,
+    signal?: AbortSignal,
+  ): Promise<GenerationHeader | undefined> {
     let value: unknown
     try {
       value = JSON.parse(first)
@@ -2382,6 +2444,7 @@ export const Config: z<Config> = z.object({
   root: z.string().required(),
   compression: JsonlCompressionSchema,
   listConcurrency: z.natural().min(1).default(DEFAULT_LIST_CONCURRENCY),
+  headerIndex: z.string(),
 })
 
 /**
