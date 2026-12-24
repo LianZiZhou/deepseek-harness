@@ -30,6 +30,10 @@
       "types": "./lib/types/compact-at.d.ts",
       "default": "./lib/types/compact-at.js"
     },
+    "./control": {
+      "types": "./lib/types/control.d.ts",
+      "default": "./lib/types/control.js"
+    },
     "./instruction": {
       "types": "./lib/types/instruction.d.ts",
       "default": "./lib/types/instruction.js"

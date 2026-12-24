@@ -2,6 +2,7 @@
 
 import type { CompactionControlSettings, CompactionDisplay } from '@deepseek-ai/dsh-compaction-control/types'
 import { parseCompactAt } from '@deepseek-ai/dsh-compaction/compact-at'
+import type { CompactionBalance } from '@deepseek-ai/dsh-compaction/control'
 import { DEFAULT_COMPACTION_GUIDANCE } from '@deepseek-ai/dsh-compaction/instruction'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import {
@@ -10,6 +11,7 @@ import {
   type SettingsFormShell,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { COMPACTION_DISPLAYS } from '../contract/progress.ts'
+import { DEFAULT_BALANCE, type BalanceChoice } from './balance/presets.ts'
 import type { ModelCatalogState, SummaryModelCatalog } from './model-catalog.ts'
 import { MAX_PROMPT_LENGTH } from './prompt-templates.ts'
 import { isBlank, ownSizes, stageSizes, withSizeEdit, type OwnSize, type ProviderSizes, type StagedSizes } from './sizes.ts'
@@ -32,6 +34,8 @@ export interface CompactionPageState extends SettingsFormShell {
   compactAt: SettingsFieldState
   /** Every provider and model with a size of its own. */
   sizes: readonly OwnSize[]
+  /** What stays after a compaction, and what that costs. */
+  balance: CompactionBalance
   /** Absent while the conversation's own model writes summaries. */
   summaryModel?: SummaryModelChoice
   /** Reasoning effort of the summary model; blank uses the model's default. */
@@ -56,6 +60,8 @@ export interface CompactionPageFace extends Pick<SettingsFormActions, 'save' | '
   editCompactAt: (value: string) => void
   /** Stage a provider's or a model's own size; `''` removes it. */
   editSize: (provider: string, model: string | undefined, value: string) => void
+  /** Stage some of what stays after a compaction, with the size for models without one of their own. */
+  editBalance: (choice: Partial<BalanceChoice>) => void
   /** Stage the model that writes summaries; `undefined` returns to the conversation's own model. */
   editSummaryModel: (choice: SummaryModelChoice | undefined) => void
   /** Stage the summary model's reasoning effort; `''` uses the model's default. */
@@ -75,6 +81,18 @@ export interface CompactionPageFace extends Pick<SettingsFormActions, 'save' | '
 /** Read a stored display; the form holds none until the Host answered, and then the first one stands in. */
 function displayOf(text: string): CompactionDisplay {
   return COMPACTION_DISPLAYS.find(display => display === text) ?? COMPACTION_DISPLAYS[0]
+}
+
+/** Read the balance the form holds; it holds none until the Host answered, and then the shipped one stands in. */
+function balanceOf(field: (name: keyof CompactionBalance) => string): CompactionBalance {
+  const amount = <Amount extends string>(name: keyof CompactionBalance, amounts: readonly Amount[], fallback: Amount): Amount =>
+    amounts.find(candidate => candidate === field(name)) ?? fallback
+  return {
+    keepRecent: amount('keepRecent', ['none', 'less', 'standard'], DEFAULT_BALANCE.keepRecent),
+    keepUserMessages: amount('keepUserMessages', ['less', 'standard', 'more'], DEFAULT_BALANCE.keepUserMessages),
+    background: field('background') !== 'false',
+    trimToolResults: field('trimToolResults') !== 'false',
+  }
 }
 
 /** Read an object field of a settings layer. */
@@ -111,6 +129,10 @@ export class CompactionPageController {
           return value.length > MAX_PROMPT_LENGTH ? undefined : { kind: 'set', value }
         },
       },
+      this.choice('keepRecent'),
+      this.choice('keepUserMessages'),
+      settingsBooleanField('background'),
+      settingsBooleanField('trimToolResults'),
       this.choice('display'),
       {
         field: 'providers',
@@ -163,6 +185,7 @@ export class CompactionPageController {
       ...this.form.shell(),
       compactAt: this.form.field('compactAt'),
       sizes: ownSizes(this.stagedSizes(this.form.field('providers').text).providers),
+      balance: balanceOf(name => this.form.field(name).text),
       ...provider === '' || model === '' ? {} : { summaryModel: { provider, model } },
       summaryEffort: this.form.field('summaryEffort').text,
       summaryFallback: this.form.field('summaryFallback'),
@@ -183,6 +206,9 @@ export class CompactionPageController {
       discard,
       editCompactAt: (value) => { edit('compactAt', value) },
       editSize: (provider, model, value) => { this.editSize(provider, model, value) },
+      editBalance: (choice) => {
+        for (const [field, value] of Object.entries(choice)) edit(field, String(value))
+      },
       editSummaryModel: (choice) => {
         edit('summaryProvider', choice?.provider ?? '')
         edit('summaryModel', choice?.model ?? '')

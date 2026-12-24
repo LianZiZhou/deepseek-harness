@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-client-ui-compaction` is the compaction interface of the Web and Desktop apps. While a compaction runs, its row in the conversation shows live progress in one of seven displays. **Settings → Context compaction** decides when conversations compact, which model writes the summary, what that model is told, and which display is used. Each provider page has an **Automatic compaction** section with the size at which that provider and each of its models compact. The preferences and the progress stream belong to [`dsh-compaction-control`](../../compaction/compaction-control/README.md); without that Host plugin, conversations keep their plain compaction rows and the settings do not appear.
+`dsh-client-ui-compaction` is the compaction interface of the Web and Desktop apps. While a compaction runs, its row in the conversation shows live progress in one of seven displays. **Settings → Context compaction** decides when conversations compact, what stays afterwards, which model writes the summary, what that model is told, and which display is used, and draws the estimated effect of each choice. Each provider page has an **Automatic compaction** section with the size at which that provider and each of its models compact. The preferences and the progress stream belong to [`dsh-compaction-control`](../../compaction/compaction-control/README.md); without that Host plugin, conversations keep their plain compaction rows and the settings do not appear.
 
 ## Table of Contents
 
@@ -39,9 +39,19 @@ The progress card takes the place of the running compaction row, for an automati
 | **Folding history** | Old messages folding into a checkpoint |
 | **Single line** | Stage, model, tokens, and time in one row |
 
+### Choose what matters more
+
+**Balanced** is the default and the best value between cost and detail kept. **Cheaper** compacts large windows at 150K and repeats fewer recent steps. **Keeps more** repeats more of what the user wrote and finishes each summary before the conversation goes on. A preset stages the settings below it, which stay editable one by one; a combination that matches no preset is named as the user's own.
+
+**Estimated effect** draws the context size over a coding task of 240 steps for the current choice and the default, with cost, number of compactions, and largest context. The menu picks the model to estimate for: its window, its thresholds, and the published price of cached input decide the result. These are estimates, not measurements. Cost covers input and summaries, and differences are rounded to 5%. Without a known window the page says that an example stands in.
+
+**What stays after a compaction** offers four settings as cards with a picture and the estimated result of each option: the user's own words, recent steps, whether old tool output is shortened first, and whether the summary is written in the background. **Tips** lists working habits that save context, each with its source.
+
 ### Choose when conversations compact
 
 **Compact at** accepts an offered size, a share of the context window, or a custom value such as `345k` or `80%`; **Default** keeps the shipped policy, which follows each model's window. A model takes its own size first, then its provider's, then this one. **Provider and model sizes** lists every size set for a single provider or model, with a remove button, and adds a provider. A provider without a page of its own, such as the DeepSeek account, is set here.
+
+**Recommended sizes** lists the user's models that have a better size than the default, the reason, and a link to its source: a price that rises for all input above a certain size, or a published measurement of how much a model still finds in a longer context. The button stages the size for those models only. The page shows the month in which the sources were checked.
 
 On a provider page, **Automatic compaction** sets the provider's size and lists its models with their window, the size at which each one compacts, and a size of its own. A size above what a model can hold is lowered to the largest possible one, and the row says so. The row also says when a model never compacts automatically because its window is too small or unknown. A model that the provider no longer offers stays listed while it has a size, so the size can be removed.
 
@@ -68,6 +78,8 @@ The Host half is an empty `apply`, present only so the package holds a Loader ro
 `src/client/settings` binds the `compaction-control` namespace through `ctx.configForms` and mounts both surfaces and the navigation icon only while the Host serves it. The settings page registers in `settings.section` at order 24 and stages its edits in `CompactionPageController` over the shared `SettingsFormModel`; `providers` is staged as a list of size edits, and a save writes one path for each, so a size stored elsewhere meanwhile stays. A blank choice clears the stored field, or stores `''` when the deployment sets a value that would come back. The provider section registers in [`settings.models.provider-section`](../ui-settings-models/README.md) and writes one path per change, with the exact model id as one path element; clearing a size also removes the objects that only it filled. Writes run one after another, and a refused one is reported at its row.
 
 `effectiveSize` repeats the Host's order of precedence with `compactAtTokens` from `dsh-compaction/compact-at`, over the window and limits that `compactionControl.describeProvider` returns. The page checks typed sizes with the same `parseCompactAt` that the Host uses.
+
+`src/client/settings/balance` holds the presets, the estimate, and the advice. `estimateRun` replays a task with the shipped engine's rules and fixed token counts per step; the counts were fitted to runs of the engine over a simulated provider, and the mean cost error of those runs is about 5%. `model-advice.ts` is the one place that names models, prices, and sources; update `ADVICE_CHECKED` with them. It lists models whose vendors publish a price for cached input; a row is no endorsement, and the order has no meaning beyond longer names first. `ModelFactsReader` reads windows and thresholds once per provider through `compactionControl.describeProvider`, and only for the estimated model and for providers that offer a model with advice.
 
 The gallery on the settings page draws the real display components on `simulatedRun`, a function of elapsed time without a model request. One timer drives the previews on screen; it stops while none is visible, and reduced motion shows one still moment. The previews are hidden from assistive technology, and the choice is a native radio group.
 
@@ -98,6 +110,8 @@ None directly. A summary written by the conversation's model reuses its cached p
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- **Estimates use one typical task** — the task has a fixed amount of tool output per step and leaves out output tokens other than summaries, so the cost of a real conversation can differ.
+- **Advice covers listed models** — `model-advice.ts` knows a model by the start of its id. Prices and measurements change; a model that is not listed gets no recommended size and is estimated with cached input at a tenth of the input price.
 - **Generic refusal text** — a refused save shows that the values were not stored, not the Host's reason, because the shared settings form reports only acceptance.
 - **Fixed prompt limit** — the page checks a prompt against the shipped `maxPromptLength` of `dsh-compaction-control`, which the Host does not send to clients. A deployment with a smaller limit refuses a prompt that the page accepts, and the page never accepts more than 20,000 characters.
 - **No saved prompt library** — the page keeps one prompt; the templates are fixed.

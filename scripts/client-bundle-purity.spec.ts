@@ -472,6 +472,7 @@ describe('client bundle purity gate', () => {
     expect(() => resolveId('@deepseek-ai/dsh-token-meter')).toThrow(/purity/)
     expect(() => resolveId('@deepseek-ai/dsh-token-meter/client/internal')).toThrow(/purity/)
     expect(resolveId('@deepseek-ai/dsh-compaction/compact-at')).toBeNull()
+    expect(resolveId('@deepseek-ai/dsh-compaction/control')).toBeNull()
     expect(resolveId('@deepseek-ai/dsh-compaction/instruction')).toBeNull()
     expect(() => resolveId('@deepseek-ai/dsh-compaction')).toThrow(/purity/)
     expect(resolveId('@deepseek-ai/dsh-prompt-presets/section-id')).toBeNull()

@@ -1,12 +1,19 @@
-/** The compaction settings page: when to compact, which model writes, what it is told, and what the conversation shows. */
+/** The compaction settings page: the balance with its estimated effect, when to compact, what stays, the summary, and its display. */
 
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { SettingsForm } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ProgressTranslate } from '../contract/progress.ts'
+import { BalanceSection } from './balance/BalanceSection.tsx'
+import { CompactionTips } from './balance/CompactionTips.tsx'
+import { KeepOptions } from './balance/KeepOptions.tsx'
+import type { ModelFacts } from './balance/model-facts.ts'
+import { advisedModels, estimatedModel, providersWithAdvice, type ModelRoute } from './balance/plan.ts'
+import type { BalanceChoice } from './balance/presets.ts'
+import { SizeAdviceList } from './balance/SizeAdviceList.tsx'
 import { CompactAtChoice } from './CompactAtChoice.tsx'
 import { DisplayGallery } from './DisplayGallery.tsx'
 import { formLabels } from './locales.ts'
@@ -23,7 +30,11 @@ export interface CompactionSettingsPageInjected extends Omit<CompactionPageFace,
   hooks: CompactionPageFace['hooks'] & {
     /** Whether the Providers page is registered, bound by the renderer as useProvidersPage. */
     providersPage: ObservableSnapshot<boolean>
+    /** Windows and thresholds of the models read so far, bound by the renderer as useModelFacts. */
+    modelFacts: ObservableSnapshot<ModelFacts>
   }
+  /** Reads the models of providers that were not read before. */
+  ensureModelFacts: (providers: readonly string[]) => void
   /** Copy of the progress displays. */
   progressT: ProgressTranslate
   /** Shows the Providers page in the main area. */
@@ -42,14 +53,27 @@ export type CompactionSettingsPageProps =
  * @returns the page.
  */
 export function CompactionSettingsPage(props: CompactionSettingsPageProps): ReactNode {
-  const { t, close, ensureCatalog, openProviders, editCompactAt } = props
-  const { useCompactionPage, useModelCatalog, useProvidersPage, useMediaQuery } = props
+  const { t, close, ensureCatalog, ensureModelFacts, openProviders, editCompactAt } = props
+  const { useCompactionPage, useModelCatalog, useModelFacts, useProvidersPage, useMediaQuery } = props
   const state = useCompactionPage(snapshot => snapshot)
   const catalog = useModelCatalog(snapshot => snapshot)
   const providersPage = useProvidersPage(registered => registered)
   const still = useMediaQuery('(prefers-reduced-motion: reduce)')
   useEffect(() => { ensureCatalog() }, [ensureCatalog])
   const names = useMemo(() => modelNames(catalog.groups), [catalog.groups])
+  const facts = useModelFacts(snapshot => snapshot)
+  const [picked, setPicked] = useState<ModelRoute | undefined>(undefined)
+  const route = picked ?? catalog.default
+  const estimated = useMemo(() => estimatedModel(route, facts), [facts, route])
+  const advised = useMemo(() => advisedModels(catalog.groups, facts), [catalog.groups, facts])
+  useEffect(() => {
+    ensureModelFacts([...route === undefined ? [] : [route.provider], ...providersWithAdvice(catalog.groups)])
+  }, [catalog.groups, ensureModelFacts, route])
+  // A size that is not valid yet estimates like none.
+  const compactAt = state.compactAt.invalid ? '' : state.compactAt.text
+  const { keepRecent, keepUserMessages, background, trimToolResults } = state.balance
+  const choice = useMemo((): BalanceChoice => ({ compactAt, keepRecent, keepUserMessages, background, trimToolResults }),
+    [background, compactAt, keepRecent, keepUserMessages, trimToolResults])
   const disabled = !state.writable || state.saving
   const showProviders = useCallback((): void => {
     close()
@@ -64,6 +88,21 @@ export function CompactionSettingsPage(props: CompactionSettingsPageProps): Reac
       <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}
         saveBar={{ unsaved: t('unsaved'), discard: t('discard') }}
       >
+        <section className={css.group} aria-labelledby="compaction-balance">
+          <h3 id="compaction-balance" className={css.groupHeading}>{t('balance.heading')}</h3>
+          <p className={css.groupIntro}>{t('balance.hint')}</p>
+          <BalanceSection
+            choice={choice}
+            sizes={state.sizes}
+            estimated={estimated}
+            catalog={catalog}
+            names={names}
+            disabled={disabled}
+            t={t}
+            onChange={props.editBalance}
+            onEstimate={setPicked}
+          />
+        </section>
         <section className={css.group} aria-labelledby="compaction-when">
           <h3 id="compaction-when" className={css.groupHeading}>{t('when.heading')}</h3>
           <div className={css.card}>
@@ -82,7 +121,7 @@ export function CompactionSettingsPage(props: CompactionSettingsPageProps): Reac
             </SettingRow>
             <SizeList
               sizes={state.sizes}
-              global={state.compactAt.invalid ? '' : state.compactAt.text}
+              global={compactAt}
               names={names}
               disabled={disabled}
               t={t}
@@ -90,6 +129,14 @@ export function CompactionSettingsPage(props: CompactionSettingsPageProps): Reac
               unsaved={state.dirty}
               onOpenProviders={providersPage ? showProviders : undefined}
             />
+            <SizeAdviceList advised={advised} sizes={state.sizes} names={names} disabled={disabled} t={t} onChange={props.editSize} />
+          </div>
+        </section>
+        <section className={css.group} aria-labelledby="compaction-keep">
+          <h3 id="compaction-keep" className={css.groupHeading}>{t('keep.heading')}</h3>
+          <p className={css.groupIntro}>{t('keep.hint')}</p>
+          <div className={css.card}>
+            <KeepOptions choice={choice} sizes={state.sizes} estimated={estimated} disabled={disabled} t={t} onChange={props.editBalance} />
           </div>
         </section>
         <section className={css.group} aria-labelledby="compaction-model">
@@ -126,6 +173,10 @@ export function CompactionSettingsPage(props: CompactionSettingsPageProps): Reac
             progressT={props.progressT}
             onChange={props.editDisplay}
           />
+        </section>
+        <section className={css.group} aria-labelledby="compaction-tips">
+          <h3 id="compaction-tips" className={css.groupHeading}>{t('tips.heading')}</h3>
+          <div className={css.card}><CompactionTips t={t} /></div>
         </section>
       </SettingsForm>
     </div>

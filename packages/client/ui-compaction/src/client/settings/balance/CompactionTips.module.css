@@ -1,0 +1,28 @@
+/* Tips inside one settings card. */
+
+.tips {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 14px 0 16px;
+  list-style: none;
+}
+
+.tip {
+  display: flex;
+  flex-direction: column;
+}
+
+.title {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.text {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}

@@ -1,0 +1,125 @@
+/* Sizes of an estimated task over its requests. Lines keep their width while the plot stretches with the page. */
+
+.chart {
+  min-width: 0;
+}
+
+.plot {
+  position: relative;
+  height: 168px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.lines {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lines path {
+  fill: none;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.current {
+  stroke: var(--dsw-alias-chart-messages);
+  stroke-width: 2;
+}
+
+.usual {
+  stroke: var(--dsw-alias-chart-system);
+  stroke-width: 1.5;
+}
+
+.threshold {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px dashed var(--dsw-alias-border-l2);
+}
+
+.thresholdLabel {
+  position: absolute;
+  bottom: 2px;
+  left: 0;
+  z-index: 1;
+  padding-right: 6px;
+  background: var(--dsw-alias-settings-card-fill);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+
+.reading {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--dsw-alias-label-tertiary);
+  pointer-events: none;
+}
+
+.readingText {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.reading[data-side='left'] .readingText {
+  right: 8px;
+  left: auto;
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 4px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.key::before {
+  width: 14px;
+  height: 2px;
+  background: var(--dsw-alias-chart-messages);
+  content: '';
+}
+
+.key[data-key='usual']::before {
+  background: var(--dsw-alias-chart-system);
+}
+
+.key[data-key='summary']::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
