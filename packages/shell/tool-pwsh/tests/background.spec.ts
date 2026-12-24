@@ -158,6 +158,32 @@ describe('background pwsh output', () => {
     expect(jobs.get(job!.id).detail).toBe('exit code: 0')
   })
 
+  it('lets another process take a command once its shell offers that', async () => {
+    const { ctx, pwsh } = await setup()
+    const started = observableProcess()
+    const foreground = observableProcess()
+    const outliveProvider = vi.fn<() => void>()
+    Object.assign(started.proc, { outliveProvider })
+    Object.assign(foreground.proc, { outliveProvider })
+    pwsh.backgroundHandler = () => started.proc
+    await call(ctx, { command: 'Get-Progress', description: 'test command', run_in_background: true })
+    const { id } = ctx.jobs.list()[0]!
+    await until(() => ctx.jobs.canHandOver(id) ? true : undefined)
+    const taken = ctx.jobs.handOver(id)
+    expect(outliveProvider).toHaveBeenCalledOnce()
+    started.finish()
+    await expect(taken.done).resolves.toMatchObject({ status: 'completed', exitCode: 0 })
+
+    pwsh.backgroundHandler = () => foreground.proc
+    const pending = call(ctx, { command: 'Get-Slow', description: 'test command', timeoutMs: 250 })
+    const waited = await until(() => ctx.jobs.list()[0])
+    expect(ctx.jobs.canHandOver(waited.id)).toBe(false)
+    await pending
+    expect(ctx.jobs.canHandOver(waited.id)).toBe(true)
+    foreground.finish()
+    await until(() => ctx.jobs.get(waited.id).status === 'completed' ? true : undefined)
+  })
+
   it('omits job description when a background pwsh call omits description', async () => {
     const { ctx, pwsh } = await setup()
     const scripted = observableProcess({ stdout: { text: 'ok\n' }, stderr: { text: '' } })

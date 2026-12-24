@@ -391,6 +391,7 @@ export function apply(ctx: Context, config: Config = {}): void {
               stopped = reason
               job.cancel(reason)
             },
+            get outliveProvider() { return job.outliveProvider },
           }
         },
       })

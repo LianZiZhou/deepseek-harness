@@ -19,8 +19,9 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { JobError, JobRegistry, type JobId } from '@deepseek-ai/dsh-jobs'
 import type {
-  JobAppendOptions, JobEvent, JobEvents, JobHandle, JobKind, JobOutcome, JobOutputRead, JobOutputSource,
-  JobRead, JobRegisteredData, JobSettleCause, JobSettledData, JobSpec, JobStatus, JobToolCall, JobView,
+  AdoptedJobHandle, HandedOverJob, JobAppendOptions, JobEvent, JobEvents, JobHandle, JobHooks, JobOutcome, JobOutputRead,
+  JobOutputSource, JobRead, JobRegisteredData, JobSettleCause, JobSettledData, JobSpec, JobStatus, JobToolCall,
+  JobTransferRecord, JobView,
 } from '@deepseek-ai/dsh-jobs'
 import { JobEventHub, JobLayer } from './events.ts'
 import { startPump } from './pump.ts'
@@ -78,7 +79,8 @@ interface ProducerState {
 interface TrackedJob {
   id: JobId
   toolCall: JobToolCall | undefined
-  kind: JobKind
+  /** Producer kind; an adopted job keeps a kind this process may not know. */
+  kind: string
   label: string
   /** Optional human-readable description shown as the UI heading when present. */
   description: string | undefined
@@ -88,6 +90,10 @@ interface TrackedJob {
   /** Exact lifecycle owner; session-id authorization is derived from it. */
   owner: Agent | undefined
   cancel: (reason?: string) => void
+  /** Reads the producer's current offer to let the work outlive its plugins. */
+  outliveProvider: () => (() => void) | undefined
+  /** Present once another process owns the record: changes go to these listeners instead of the registry's events. */
+  handedOver: { readonly listeners: Set<() => void>; settle(outcome: JobOutcome): void } | undefined
   status: JobStatus
   ring: OutputRing
   /** The model's consuming cursor; {@link JobRegistry.readAt} never moves it. */
@@ -134,6 +140,64 @@ function waitAborted(): Error {
 /** True for the three terminal {@link JobStatus} values. */
 function isTerminal(status: JobStatus): boolean {
   return status === 'completed' || status === 'killed' || status === 'failed'
+}
+
+/** Tell the process that took a job over that its record changed; a job this registry still holds has no listener. */
+function notifyHandedOver(job: TrackedJob): void {
+  for (const listener of job.handedOver?.listeners ?? []) listener()
+}
+
+/** Capture a live job for another registry. */
+function transferRecord(job: TrackedJob): JobTransferRecord {
+  const { chunks, next } = job.ring.readFrom(0)
+  return {
+    id: job.id,
+    kind: job.kind,
+    label: job.label,
+    ...job.description !== undefined ? { description: job.description } : {},
+    ...job.owner !== undefined ? { owner: job.owner.id } : {},
+    ...job.toolCall !== undefined ? { toolCall: job.toolCall } : {},
+    ...job.outputLimitBytes !== undefined ? { outputLimitBytes: job.outputLimitBytes } : {},
+    startedAt: job.startedAt,
+    ...job.status === 'stopping' ? { stopping: job.killReason === undefined ? {} : { reason: job.killReason } } : {},
+    ...job.state.progress !== undefined ? { progress: job.state.progress } : {},
+    output: {
+      chunks,
+      total: next,
+      cursor: job.modelCursor,
+      spillPaths: job.spillPaths.filter((path): path is string => path !== undefined),
+    },
+  }
+}
+
+/** Build the record of a running job around its producer's hooks. */
+function trackedJob(
+  state: ProducerState, ring: OutputRing, hooks: JobHooks,
+  identity: Pick<TrackedJob, 'id' | 'toolCall' | 'kind' | 'label' | 'description' | 'attached' | 'outputLimitBytes' | 'owner' | 'startedAt'>,
+): TrackedJob {
+  const { promise: settled, resolve: markSettled } = Promise.withResolvers<void>()
+  return {
+    ...identity,
+    cancel: hooks.cancel.bind(hooks),
+    outliveProvider: () => hooks.outliveProvider,
+    handedOver: undefined,
+    status: 'running',
+    ring,
+    modelCursor: 0,
+    resultDelivered: false,
+    state,
+    detail: undefined,
+    exitCode: undefined,
+    result: undefined,
+    finishedAt: undefined,
+    killReason: undefined,
+    settleCause: undefined,
+    settled,
+    markSettled,
+    waitResolvers: new Set(),
+    pump: undefined,
+    spillPaths: [],
+  }
 }
 
 /**
@@ -239,48 +303,22 @@ export class LocalJobRegistry extends JobRegistry {
     do {
       id = brandString<JobId>(`${spec.kind}-${randomUUID().replaceAll('-', '').slice(0, 16)}`)
     } while (this.store.has(id))
-    const toolCall = spec.toolCall === undefined ? undefined : { ...spec.toolCall }
     const ring = new OutputRing()
     const state: ProducerState = { progress: undefined, job: undefined }
-    const handle: JobHandle = {
-      id,
-      append: (text, options) => { this.appendRing(state, ring, text, options, 'producer') },
-      updateProgress: (line) => { this.updateProgress(state, line) },
-    }
-    const hooks = spec.run(handle)
-
-    let markSettled!: () => void
-    const settled = new Promise<void>((resolve) => { markSettled = resolve })
+    const hooks = spec.run(this.producerFace(id, state, ring))
     const trimmedDescription = spec.description?.trim()
     const description = trimmedDescription !== undefined && trimmedDescription.length > 0 ? trimmedDescription : undefined
-    const job: TrackedJob = {
+    const job = trackedJob(state, ring, hooks, {
       id,
-      toolCall,
+      toolCall: spec.toolCall === undefined ? undefined : { ...spec.toolCall },
       kind: spec.kind,
       label: spec.label,
       description,
       attached: spec.attached === true,
       outputLimitBytes: spec.outputLimitBytes,
       owner,
-      cancel: hooks.cancel.bind(hooks),
-      status: 'running',
-      ring,
-      modelCursor: 0,
-      resultDelivered: false,
-      state,
-      detail: undefined,
-      exitCode: undefined,
-      result: undefined,
       startedAt: Date.now(),
-      finishedAt: undefined,
-      killReason: undefined,
-      settleCause: undefined,
-      settled,
-      markSettled,
-      waitResolvers: new Set(),
-      pump: undefined,
-      spillPaths: [],
-    }
+    })
     // Binding the shared producer state is the commit: writes staged inside
     // the starter are already in the ring and `state`, and every later handle
     // call reaches the registered record for its terminal checks and signals.
@@ -292,7 +330,93 @@ export class LocalJobRegistry extends JobRegistry {
     // pump drains its sources once synchronously, and that drain may append
     // and announce output: a job's first event is always `registered`.
     this.emit({ type: 'registered', job: this.view(job) }, owner)
+    this.follow(job, hooks, spec.output)
+    return id
+  }
 
+  override canHandOver(id: JobId): boolean {
+    const job = this.store.get(id)
+    return job !== undefined && this.offeredHandOver(job) !== undefined
+  }
+
+  /** The producer's offer to outlive its plugins, while no foreground call and no waiter needs this registry's record. */
+  private offeredHandOver(job: TrackedJob): (() => void) | undefined {
+    if (isTerminal(job.status) || job.attached || this.hasForegroundWaiter(job.id) || job.waitResolvers.size > 0) return undefined
+    return job.outliveProvider()
+  }
+
+  override handOver(id: JobId): HandedOverJob {
+    const job = this.store.get(id)
+    const outliveProvider = job === undefined ? undefined : this.offeredHandOver(job)
+    if (job === undefined || outliveProvider === undefined) {
+      throw new JobError(`job ${id} cannot be handed over: it settled, a call waits on it, or its producer must end with this process`, 'JOB_NOT_TRANSFERABLE')
+    }
+    outliveProvider()
+    const settled = Promise.withResolvers<JobOutcome>()
+    const listeners = new Set<() => void>()
+    job.handedOver = { listeners, settle: settled.resolve }
+    this.store.delete(id)
+    return {
+      record: () => transferRecord(job),
+      readFrom: from => job.ring.readFrom(from),
+      subscribe: (listener) => {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+      },
+      cancel: (reason) => { job.cancel(reason) },
+      done: settled.promise,
+    }
+  }
+
+  override adopt(record: JobTransferRecord, run: (job: AdoptedJobHandle) => JobHooks): void {
+    if (this.store.has(record.id)) throw new JobError(`job ${record.id} is already registered`, 'JOB_NOT_TRANSFERABLE')
+    const owner = this.resolveOwner(record.owner)
+    if (owner !== undefined) this.ensureOwnerCleanup(owner)
+    const ring = OutputRing.restore(record.output.chunks, record.output.total)
+    const state: ProducerState = { progress: record.progress, job: undefined }
+    let spillPaths = [...record.output.spillPaths]
+    const hooks = run({
+      ...this.producerFace(record.id, state, ring),
+      updateSpillPaths: (paths) => {
+        spillPaths = [...paths]
+        if (state.job !== undefined && !isTerminal(state.job.status)) state.job.spillPaths = spillPaths
+      },
+    })
+    const job = trackedJob(state, ring, hooks, {
+      id: record.id,
+      toolCall: record.toolCall,
+      kind: record.kind,
+      label: record.label,
+      description: record.description,
+      attached: false,
+      outputLimitBytes: record.outputLimitBytes,
+      owner,
+      startedAt: record.startedAt,
+    })
+    job.modelCursor = record.output.cursor
+    job.spillPaths = spillPaths
+    if (record.stopping !== undefined) {
+      job.status = 'stopping'
+      job.settleCause = 'kill'
+      job.killReason = record.stopping.reason
+    }
+    state.job = job
+    this.store.set(job.id, job)
+    this.emit({ type: 'registered', job: this.view(job) }, owner)
+    this.follow(job, hooks, undefined)
+  }
+
+  /** The writers a producer keeps for the job's whole life. */
+  private producerFace(id: JobId, state: ProducerState, ring: OutputRing): JobHandle {
+    return {
+      id,
+      append: (text, options) => { this.appendRing(state, ring, text, options, 'producer') },
+      updateProgress: (line) => { this.updateProgress(state, line) },
+    }
+  }
+
+  /** Pump a committed job's sources and settle it once its producer finishes. */
+  private follow(job: TrackedJob, hooks: JobHooks, output: readonly JobOutputSource[] | undefined): void {
     // The producer's settlement or a registry-forced one ends the pump; the
     // pump's final drain then lands before this registry trims the ring.
     const producerDone = hooks.done.then(
@@ -303,22 +427,26 @@ export class LocalJobRegistry extends JobRegistry {
         return { outcome: { status: 'failed', detail: String(error) }, producerReported: false }
       },
     )
-    if (spec.output !== undefined && spec.output.length > 0) {
+    if (output !== undefined && output.length > 0) {
       job.pump = startPump(
-        spec.output.map(source => this.guardSource(job, source)),
+        output.map(source => this.guardSource(job, source)),
         {
-          append: (text, options) => { this.appendRing(state, ring, text, options, 'pump') },
-          spill: (index, path) => { job.spillPaths[index] = path },
+          append: (text, options) => { this.appendRing(job.state, job.ring, text, options, 'pump') },
+          spill: (index, path) => {
+            if (job.spillPaths[index] === path) return
+            job.spillPaths[index] = path
+            notifyHandedOver(job)
+          },
         },
         this.pumpPollMs,
-        Promise.race([producerDone, settled]),
+        Promise.race([producerDone, job.settled]),
       )
     }
     void producerDone.then(async ({ outcome, producerReported }) => {
       if (job.pump !== undefined) await job.pump.done
-      this.settle(job, outcome, job.settleCause ?? 'producer', producerReported)
+      if (job.handedOver === undefined) this.settle(job, outcome, job.settleCause ?? 'producer', producerReported)
+      else job.handedOver.settle(outcome)
     })
-    return id
   }
 
   list(caller?: SessionId): JobView[] {
@@ -571,7 +699,8 @@ export class LocalJobRegistry extends JobRegistry {
       return
     }
     if (!ring.append(text, options, this.retainBytes)) return
-    if (job !== undefined) this.emitOutput(job)
+    if (job?.handedOver !== undefined) notifyHandedOver(job)
+    else if (job !== undefined) this.emitOutput(job)
   }
 
   /**
@@ -614,7 +743,8 @@ export class LocalJobRegistry extends JobRegistry {
       return
     }
     state.progress = line
-    if (job !== undefined) this.emit({ type: 'progress', job: this.view(job) }, job.owner)
+    if (job?.handedOver !== undefined) notifyHandedOver(job)
+    else if (job !== undefined) this.emit({ type: 'progress', job: this.view(job) }, job.owner)
   }
 
   /**

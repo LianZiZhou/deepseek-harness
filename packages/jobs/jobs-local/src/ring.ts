@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-jobs-local/ring
  */
 
-import type { JobAppendOptions, JobChannel, JobOutputRead } from '@deepseek-ai/dsh-jobs'
+import type { JobAppendOptions, JobChannel, JobChunk, JobOutputRead } from '@deepseek-ai/dsh-jobs'
 
 /** One retained ring entry; `bytes` caches the chunk's UTF-8 length. */
 interface RingChunk {
@@ -44,6 +44,24 @@ export class OutputRing {
   total = 0
   /** Offset of the oldest retained byte (equals {@link total} when nothing is retained). */
   earliest = 0
+
+  /**
+   * Continue a stream another ring produced, at its original offsets.
+   * @param chunks - retained chunks in offset order.
+   * @param total - offset the next chunk starts at.
+   * @returns a ring holding the same bytes.
+   */
+  static restore(chunks: readonly JobChunk[], total: number): OutputRing {
+    const ring = new OutputRing()
+    for (const chunk of chunks) {
+      const bytes = Buffer.byteLength(chunk.text, 'utf8')
+      ring.chunks.push({ ...chunk, bytes })
+      ring.retainedBytes += bytes
+    }
+    ring.total = total
+    ring.earliest = ring.chunks[0]?.at ?? total
+    return ring
+  }
 
   /**
    * Append one chunk and trim the head to `cap`.

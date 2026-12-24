@@ -173,6 +173,13 @@ export interface JobHooks {
    * registry record without claiming that the work stopped.
    */
   done: Promise<JobOutcome>
+  /**
+   * Present while the work can outlive the plugins it was started from, so {@link JobRegistry.handOver} may take the
+   * job. Calling it keeps the execution resources through their disposal; the taker then owns {@link cancel}. Read
+   * when needed, because a producer that starts its work asynchronously may offer it later; the work still ends with
+   * the current Host process.
+   */
+  readonly outliveProvider?: (() => void) | undefined
 }
 
 /**
@@ -226,6 +233,75 @@ export interface JobSpec {
    * @param job - the issued id plus the ring append and progress writers.
    */
   run(job: JobHandle): JobHooks
+}
+
+/**
+ * State of one live job between the registry that hands it over and the one that adopts it. Plain data, so it can
+ * cross a process boundary.
+ */
+export interface JobTransferRecord {
+  readonly id: JobId
+  /** Producer kind, carried as an open string because the adopting process may not know it. */
+  readonly kind: string
+  readonly label: string
+  readonly description?: string
+  /** Owning session; the adopting registry needs its live Agent. */
+  readonly owner?: SessionId
+  readonly toolCall?: JobToolCall
+  readonly outputLimitBytes?: number
+  /** Epoch ms of the original registration. */
+  readonly startedAt: number
+  /** Present once a kill was requested; `reason` still joins the terminal detail. */
+  readonly stopping?: { readonly reason?: string }
+  readonly progress?: string
+  readonly output: {
+    /** Retained chunks at their original offsets, oldest first. */
+    readonly chunks: readonly JobChunk[]
+    /** Offset the next chunk starts at. */
+    readonly total: number
+    /** Offset the model has consumed up to. */
+    readonly cursor: number
+    /** Complete-stream files the job's sources keep, in source order. */
+    readonly spillPaths: readonly string[]
+  }
+}
+
+/** A live job after {@link JobRegistry.handOver}: its work and output continue here, and no registry lists it. */
+export interface HandedOverJob {
+  /**
+   * Capture the current state, including output produced since the hand-over.
+   * @returns a fresh record.
+   */
+  record(): JobTransferRecord
+  /**
+   * Read retained output, as {@link JobRegistry.readAt} does.
+   * @param from - absolute byte offset to read from.
+   * @returns retained chunks overlapping `[from, total)`, the resume offset, and the lossy flag.
+   */
+  readFrom(from: number): JobOutputRead
+  /**
+   * Observe new output, a new progress line, or a changed spill file; read them through {@link record} or
+   * {@link readFrom}.
+   * @param listener - called synchronously after each change; it must not throw.
+   * @returns disposer that removes the listener.
+   */
+  subscribe(listener: () => void): () => void
+  /**
+   * Request termination of the work, as {@link JobHooks.cancel} does.
+   * @param reason - forwarded verbatim to the producer.
+   */
+  cancel(reason?: string): void
+  /** Resolves with the producer's outcome after the last output reached {@link readFrom}; never rejects. */
+  readonly done: Promise<JobOutcome>
+}
+
+/** Producer face of an adopted job. */
+export interface AdoptedJobHandle extends JobHandle {
+  /**
+   * Replace the complete-stream files reported in {@link JobView.output}; a call after settlement is dropped.
+   * @param paths - files currently kept, in source order.
+   */
+  updateSpillPaths(paths: readonly string[]): void
 }
 
 /** Output and post-read state returned by the consuming {@link JobRegistry.read}. */
