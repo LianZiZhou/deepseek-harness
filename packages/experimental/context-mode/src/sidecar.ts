@@ -1,8 +1,7 @@
 /**
  * This package's own store beside context-mode's: per-directory replacement totals, and the lines of each replaced
- * result that contain CJK text. context-mode's full-text index matches a CJK term only when it is at least three
- * characters long or stands between spaces, so a two-character word inside a run of CJK text finds nothing; the
- * stored lines answer that search by substring. Runs only inside the Worker.
+ * result that contain CJK text. When context-mode reports no match for a CJK query, the stored lines answer it by
+ * substring. Runs only inside the Worker.
  */
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
