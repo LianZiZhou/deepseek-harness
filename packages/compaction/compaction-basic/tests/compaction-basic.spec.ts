@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, onTestFinish
 import { Context } from '@deepseek-ai/cordis'
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
 import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
-import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
+import type { BasicCompactionConfig, CompactionPolicyConfig } from '@deepseek-ai/dsh-compaction-basic'
 import { selectCompactableRange } from '@deepseek-ai/dsh-compaction-basic/src/region.ts'
 import { answeredRouteProjectionDefinition } from '@deepseek-ai/dsh-compaction-basic/src/answered-route.ts'
 import { frameSummary, OMISSION_NOTE_TOKENS, SummaryTooLargeError } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
@@ -38,6 +38,7 @@ import { agentEvents, type Agent, type RequestFinishAction } from '@deepseek-ai/
 import ToolResultPruner, {
   codePointLength, PRUNE_MARKER, resolveConfig as resolvePruneConfig,
 } from '@deepseek-ai/dsh-compaction-tool-result-pruner'
+import type { KeptAmounts } from '../src/config.ts'
 import { checkpointRowsOf, createDetachedSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
 
@@ -365,11 +366,12 @@ describe('compact configuration and defaults', () => {
 
     expect(resolved).toEqual({
       thresholdRatio: 0.8,
-      headroomTokens: 65_536,
+      thresholdCapTokens: 256_000,
       retainTail: false,
       retainRatio: 0.16,
       quoteRatio: 0.16,
       quoteTokens: 32_768,
+      userMessageRatio: 0.16,
       userMessageTokens: 16_384,
       quoteBeforeSummary: false,
       includeFailedToolCalls: true,
@@ -669,27 +671,82 @@ describe('compact configuration and defaults', () => {
   })
 
   it.each([
-    [1_048_576, 256_000, 727_040, 126_812],
-    [1_000_000, 0, 800_000, 160_000],
-    [1_000_000, 100_000, 800_000, 144_000],
-    [1_000_000, 134_464, 800_000, 138_485],
-    [1_000_000, 256_000, 678_464, 119_040],
-  ])('reserves 64K headroom in window %i with output cap %i', (window, output, threshold, retained) => {
+    // The cap of 256,000 tokens decides, also for the kept tail, which takes 16% of a window whose 80% it is.
+    [{}, 1_048_576, 256_000, 256_000, 51_200],
+    [{}, 400_000, 0, 256_000, 51_200],
+    // The fraction of the window, a tenth of the room beside the reply, and the room for a summary decide in turn.
+    [{}, 200_000, 8_000, 160_000, 30_720],
+    [{}, 200_000, 32_000, 151_200, 26_880],
+    [{}, 128_000, 8_000, 90_154, 19_200],
+    [{}, 64_000, 8_000, 34_154, 8_960],
+    // An explicit cap replaces the shipped one; a ratio or a headroom of the deployment's own removes it.
+    [{ thresholdCapTokens: 400_000 }, 1_000_000, 0, 400_000, 80_000],
+    [{ thresholdRatio: 0.8 }, 1_000_000, 0, 800_000, 160_000],
+    [{ thresholdRatio: 0.8, thresholdCapTokens: 400_000 }, 1_000_000, 0, 400_000, 80_000],
+    [{ headroomTokens: 65_536 }, 1_000_000, 100_000, 800_000, 144_000],
+    [{ headroomTokens: 65_536 }, 1_000_000, 256_000, 678_464, 119_040],
+  ])('compacts with %j in window %i with output cap %i at %i', (config, window, output, threshold, retained) => {
     const target = { provider: MODEL, model: MODEL }
 
-    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig({}), target), window, output)).toMatchObject({
+    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig(config), target), window, output)).toMatchObject({
       contextWindow: window,
       thresholdTokens: threshold,
       retainTokens: 0,
-      quoteTokens: 32_768,
+      quoteTokens: Math.min(32_768, window * 0.16),
     })
-    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig({ retainTail: true }), target), window, output))
+    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig({ ...config, retainTail: true }), target), window, output))
       .toMatchObject({
         contextWindow: window,
         thresholdTokens: threshold,
         retainTokens: retained,
         quoteTokens: 0,
       })
+  })
+
+  it('takes the cap of an exact model override, and none where the override places the threshold itself', () => {
+    const target = { provider: MODEL, model: MODEL }
+    const thresholdOf = (config: BasicCompactionConfig, override: CompactionPolicyConfig) => resolveCompactSpec(
+      resolveTargetPolicy(resolveConfig({ ...config, modelPolicies: [{ ...target, ...override }] }), target), 1_000_000, 0,
+    ).thresholdTokens
+
+    expect(thresholdOf({}, { quoteTokens: 0 })).toBe(256_000)
+    expect(thresholdOf({}, { thresholdCapTokens: 100_000 })).toBe(100_000)
+    expect(thresholdOf({}, { thresholdRatio: 0.5 })).toBe(500_000)
+    expect(thresholdOf({}, { headroomTokens: 300_000 })).toBe(700_000)
+    expect(thresholdOf({ thresholdRatio: 0.5 }, { quoteTokens: 0 })).toBe(500_000)
+    expect(thresholdOf({ thresholdCapTokens: 400_000 }, { thresholdRatio: 0.5 })).toBe(400_000)
+    expect(() => resolveConfig({ thresholdCapTokens: 0 })).toThrow(/thresholdCapTokens \(0\) must be a positive integer/)
+  })
+
+  it('refuses a window without room for a reply, a summary, and the steps between them', () => {
+    const policy = resolveTargetPolicy(resolveConfig({}), { provider: MODEL, model: MODEL })
+    expect(() => resolveCompactSpec(policy, 30_000, 8_000)).toThrow(
+      'reserves 8000 completion tokens of its 30000-token context window, leaving no pressure budget; '
+      + 'reduce the effective request maxTokens, or configure',
+    )
+  })
+
+  it('scales what a checkpoint repeats by the amounts the user wants', () => {
+    const config = resolveConfig({})
+    const target = { provider: MODEL, model: MODEL }
+    const kept = (contextWindow: number, amounts?: KeptAmounts) => {
+      const { quoteTokens, userMessageTokens } = resolveCompactSpec(resolveTargetPolicy(config, target, amounts), contextWindow, 0)
+      return [quoteTokens, userMessageTokens]
+    }
+
+    expect(kept(1_000_000)).toEqual([32_768, 16_384])
+    expect(kept(1_000_000, { keepRecent: 'less', keepUserMessages: 'less' })).toEqual([8_192, 4_096])
+    expect(kept(1_000_000, { keepRecent: 'none', keepUserMessages: 'more' })).toEqual([0, 32_768])
+    // On a small window the fraction of it decides, scaled in the same way.
+    expect(kept(100_000)).toEqual([16_000, 16_000])
+    expect(kept(100_000, { keepRecent: 'less', keepUserMessages: 'more' })).toEqual([4_000, 32_000])
+
+    const tail = (options: BasicCompactionConfig) => resolveCompactSpec(
+      resolveTargetPolicy(resolveConfig({ retainTail: true, ...options }), target, { keepRecent: 'less', keepUserMessages: 'standard' }),
+      200_000, 32_000,
+    ).retainTokens
+    expect(tail({})).toBe(6_720)
+    expect(tail({ retainTokens: 20_000 })).toBe(5_000)
   })
 
   it('resolves the quote position from the defaults and the exact model override', () => {

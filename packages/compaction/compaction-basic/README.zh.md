@@ -61,12 +61,13 @@ kind: "package-reference"
 
 ### 调整压缩开始的时机
 
-所有设置都可选。设上下文窗口为 `W`、生效请求输出上限为 `O`、余量为 `B`，默认触发阈值为 `floor(min(W × 0.8, W − O − B))`，其中 `B = 65,536` tokens。检查点重复的较早用户消息最多为 `min(16,384, floor(W × 0.16))` tokens，引用的近期对话最多为 `min(32,768, floor(W × 0.16))` tokens；设置 `retainTail: true` 后，改为把最新的、占 `W − O` 16% 的消息作为原始消息保留在检查点之后。下表列出全部设置；生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-compaction-basic)还包含字段类型。
+所有设置都可选。设上下文窗口为 `W`、生效请求输出上限为 `O`，默认触发阈值为 `floor(min(W × 0.8, (W − O) × 0.9, L, 256,000))`，其中 `L` 是仍能同时容纳一次回复和一次完整摘要请求的最大请求。窗口为 1,000,000 tokens 的模型在 256,000 tokens 处压缩，窗口 200,000、输出上限 32,000 的在 151,200 处，窗口 128,000、输出上限 8,000 的在 90,154 处。后三项的最小值不足 10,000 tokens 的模型不会因压力而压缩。检查点重复的较早用户消息最多为 `min(16,384, floor(W × 0.16))` tokens，引用的近期对话最多为 `min(32,768, floor(W × 0.16))` tokens；设置 `retainTail: true` 后，改为把最新的、占 `W − O` 16% 的消息作为原始消息保留在检查点之后。下表列出全部设置；生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-compaction-basic)还包含字段类型。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `thresholdRatio` | `0.8` | 用于 `floor(min(W × thresholdRatio, W − O − headroomTokens))` 的窗口比例。 |
-| `headroomTokens` | `65536` | 路由请求输出预留之外的额外压力余量；必须为非负整数。 |
+| `thresholdRatio` | `0.8` | 最迟在窗口的这一比例处开始压缩。 |
+| `thresholdCapTokens` | `256000`；设置了 `thresholdRatio` 或 `headroomTokens` 时没有上限 | 无论窗口多大，最迟在该大小处开始压缩；必须为正整数。 |
+| `headroomTokens` | 未设置 | 路由请求输出预留之外保留的空闲 token 数：触发阈值不超过 `W − O − headroomTokens`，取代由 `W − O` 和 `L` 得出的两个限制；必须为非负整数。 |
 | `retainTail` | `false` | 压缩后近期对话的保留形式：`false` 把最新的消息与工具调用以文本形式记录在检查点中；`true` 把最新的消息作为原始消息保留在检查点之后，并且不引用对话。 |
 | `retainRatio` | `0.16` | 设置 `retainTail` 后：保留在检查点之后的消息，以 `W − O` 的一部分表示；与 `retainTokens` 互斥。 |
 | `retainTokens` | — | 设置 `retainTail` 后：保留消息的绝对预算；与 `retainRatio` 互斥，并且必须低于已解析阈值。`0` 表示不保留。 |
@@ -77,7 +78,7 @@ kind: "package-reference"
 | `includeFailedToolCalls` | `true` | 未设置 `retainTail` 时：`true` 引用结果为错误的工具调用，并把该结果标为 `[Tool error]`；`false` 不引用这样的调用及其结果。 |
 | `summarizationProvider` | `''` | 与 `summarizationModel` 一起设置；空对使用产生最新助手消息的模型，再回退到最新已路由请求目标，最后回退到 `AgentOptions` 对。 |
 | `summarizationModel` | `''` | 与 `summarizationProvider` 一起设置；空对使用产生最新助手消息的模型，再回退到最新已路由请求目标，最后回退到 `AgentOptions` 对。 |
-| `maxTokens` | `headroomTokens`（`65536`） | 正数摘要输出上限，包含提供方计入的推理 token。显式模型上限覆盖显式全局上限；否则跟随解析后的余量。 |
+| `maxTokens` | 设置了 `headroomTokens` 时与它相同，否则为 `65536` | 正数摘要输出上限，包含提供方计入的推理 token。显式模型上限覆盖显式全局上限；否则跟随解析后的余量。 |
 | `minSummaryTokens` | `min(16384, maxTokens)` | 摘要请求发出时输出上限的最小值；正整数，且不超过 `maxTokens`。请求的输入在摘要模型的上下文窗口里留下的空间不足这个值时，请求不会发出，而是先缩小。 |
 | `maxSummaryOmissions` | `3` | 一次压缩中，放不下的摘要请求最多可以丢弃最旧消息的次数；非负整数。`0` 表示不丢弃。 |
 | `summaryToolResultLimits` | `{ thresholdChars: 2048, headChars: 1536, tailChars: 448 }` | 截去中段所用的预算：用于 检查点所记录近期消息中的长工具参数与长工具结果，也用于摘要请求放不下时的长工具结果；含义与[修剪器的设置](../compaction-tool-result-pruner/README.zh.md)相同。可以只设置三项中的任意几项，其余继承；合并后的头部、39 个字符的截断标记与尾部之和不得超过 `thresholdChars`。 |
@@ -87,7 +88,7 @@ kind: "package-reference"
 | `rapidRefillTurnWindow` | `3` | 距上一次压缩不足这么多轮的压缩，计为一次快速回填，除非它留出了[足够空间](#room-for-the-history)。 |
 | `maxRapidRefills` | `3` | 连续多少次快速回填后，步骤不再请求摘要；`0` 表示不设此限制。 |
 | `enablePrecompute` | `false` | `true` 表示在达到阈值之前先在后台请求摘要，让随后的压缩等待更短。 |
-| `precomputeThresholdRatio` | `0.7` | 后台摘要开始时的请求大小，以 `W − O` 的一部分表示，且不超过阈值；[压缩本身推迟](#room-for-the-history)时，它也随之推迟。 |
+| `precomputeThresholdRatio` | `0.7` | 后台摘要从阈值的 `precomputeThresholdRatio / 0.8` 处开始，且不超过阈值本身；[压缩本身推迟](#room-for-the-history)时，它也随之推迟。 |
 | `idlePrecomputeDelayMs` | `30000` | 空闲多少毫秒后考虑后台摘要；`0` 表示禁用这一触发。 |
 | `cacheExpiryPrecomputeMs` | `300000` | 第二次、更晚的同类检查，时间对应提供方提示词缓存的过期；`0` 表示禁用。 |
 | `userReplyTools` | `['ask_user_question', 'exit_plan_mode']` | 结果就是用户本人回答的工具；检查点像用户消息一样重复这类调用及其结果。 |
@@ -95,16 +96,19 @@ kind: "package-reference"
 | `modelPolicies` | `[]` | 针对个别模型路由的精确 `{ provider, model, ...partialPolicy }` 覆盖。 |
 | `auto` | `true` | 启用自动压缩与溢出恢复；设为 `false` 则仅手动执行。 |
 
-配置错误会快速失败：未知设置、重复的按模型覆盖、无效 token 数、不在 `(0, 1]` 内的比例、不是布尔值的 `retainTail`、`quoteBeforeSummary`、`includeFailedToolCalls` 或 `saveRecord`、不是名称列表的 `userReplyTools`、同时设置 `retainRatio` 与 `retainTokens`、`summaryToolResultLimits` 的头部加截断标记加尾部超过阈值，或 `minSummaryTokens` 高于它所对应的 `maxTokens`，都会在加载时拒绝插件。保留尾部的路由如果 `retainRatio` 不小于其 `thresholdRatio`，也会在加载时被拒绝。模型首次使用时，`W − O − B` 必须为正，尾部预算必须低于触发阈值。余量为零时，必须在全局或对应模型策略中显式设置正数 `maxTokens`。小窗口部署必须配置适合其容量的余量；降低 `thresholdRatio` 可以提早压缩。
+配置错误会快速失败：未知设置、重复的按模型覆盖、无效 token 数、不在 `(0, 1]` 内的比例、不是布尔值的 `retainTail`、`quoteBeforeSummary`、`includeFailedToolCalls` 或 `saveRecord`、不是名称列表的 `userReplyTools`、同时设置 `retainRatio` 与 `retainTokens`、`summaryToolResultLimits` 的头部加截断标记加尾部超过阈值，或 `minSummaryTokens` 高于它所对应的 `maxTokens`，都会在加载时拒绝插件。保留尾部的路由如果 `retainRatio` 不小于其 `thresholdRatio`，也会在加载时被拒绝。模型首次使用时，已配置的余量必须使 `W − O − headroomTokens` 为正，默认触发阈值必须达到 10,000 tokens，尾部预算必须低于触发阈值。余量为零时，必须在全局或对应模型策略中显式设置正数 `maxTokens`。降低 `thresholdRatio` 或 `thresholdCapTokens` 可以提早压缩。
 
 <a id="apply-user-preferences"></a>
 ### 应用用户偏好
 
 挂载 [`dsh-compaction-control`](../compaction-control/README.zh.md) 后，本后端每次规划压缩时都会读取用户的选择。选择优先于上面的设置；没有选择时，由这些设置决定。
 
-- **压缩阈值**——取代该模型的 `thresholdRatio` 与 `headroomTokens`，窗口小到放不下已配置余量时也有效。折算后不足 10,000 tokens 的百分比按 10,000 计。数值会降到仍能容纳回复，以及一份 `minSummaryTokens` 摘要连同其指令和再多一个步骤的最大请求；窗口的八分之一（最多 16,384 tokens）为后两者留空。低于已配置阈值时，引用的对话和保留的尾部按同一比例减少。重复的用户消息的上限也会降低，但不低于 `min(userMessageTokens, floor(数值 × quoteRatio))`。三者都不超过该数值的一半。
+- **压缩阈值**——取代该模型的 `thresholdRatio`、`thresholdCapTokens` 与 `headroomTokens`，窗口小到放不下已配置余量时也有效。折算后不足 10,000 tokens 的百分比按 10,000 计。数值会降到仍能容纳回复，以及一份 `minSummaryTokens` 摘要连同其指令和再多一个步骤的最大请求；窗口的八分之一（最多 16,384 tokens）为后两者留空。低于已配置阈值时，引用的对话和保留的尾部按同一比例减少。重复的用户消息的上限也会降低，但不低于 `min(userMessageTokens, floor(数值 × quoteRatio))`。三者都不超过该数值的一半。
 - **摘要模型**——代替已配置的摘要目标撰写每份摘要，使用所选的推理强度，输出不超过该模型默认发送的上限。回退开启时，除取消以外的任何失败都会改用会话自身的模型重做摘要；关闭时，失败即为最终结果。
 - **指引**——替换压缩指令的第一部分；末尾的两条规则保持不变（[模型体验](#model-experience)）。
+- **检查点重复的内容**——两个档位分别乘以上面的设置：一个乘以 `quoteRatio`、`quoteTokens` 和保留的尾部，另一个乘以重复的用户消息的比例与上限。`none` 为 0，`less` 为四分之一，`standard` 为 1，`more` 为 2。
+- **后台摘要**——关闭时不请求后台摘要，设置了 `enablePrecompute: true` 也一样。
+- **修剪旧工具结果**——关闭时，在仅靠修剪就足够的地方，因压力触发的压缩也会请求摘要。无法请求摘要时，以及切换到窗口会被工具结果占满的模型时，工具结果照样会被修剪。
 
 用户选择的压缩阈值单独统计失败次数与快速回填次数，限制与已配置阈值相同。达到其中一项限制时，该阈值暂停，并有一条警告写明改用的阈值：已配置阈值，使用它自己的预算与计数，如同用户没有选择。如果已配置阈值不大于被暂停的数值，或窗口放不下已配置的余量，则改用可用的最大数值；如果它也不更大，步骤不再请求摘要。偏好或模型改变、手动压缩成功，或者在更大阈值处的压缩或溢出后的压缩在所选数值以下留出[足够空间](#room-for-the-history)时，所选数值重新生效。
 
@@ -152,7 +156,7 @@ kind: "package-reference"
 
 步骤选定的提供方或模型与最新持久路由不同时，自动压缩会在 `agent/pre-step` 按目标模型的容量、输出预留和压力策略测量现有历史，此时已领取的输入还没有提交给步骤，失败会把它放回队列而不是丢失。会话已有助手消息时，每次摘要（包括 `/compact` 和溢出恢复）都发给产生最新一条助手消息的模型，并使用该模型的摘要设置；首条助手消息之前，摘要使用最新请求头，再回退到 `AgentOptions` 对；新选中的模型只在回退时撰写摘要。发给上一个回答模型的请求如果因输入大小和取消以外的原因失败（例如凭据被撤销或额度用尽），引擎会记录一条警告，并按当前选中模型的摘要设置在该模型上重试一次。显式配置的摘要目标优先，并且没有回退。因此，当估算放行了目标模型、而它的第一次请求因过长被拒绝时，溢出恢复会用上一个给出回答的模型生成摘要，再重试目标请求。这项检查最多生成一次摘要，只有此后历史低于目标阈值，才会继续目标请求。用户选择的压缩阈值不会拒绝放得下历史的目标：即使历史无法压缩到该数值以下，请求也会继续。失败会报告 `MODEL_SWITCH_COMPACTION_FAILED`，并保留原请求头；可选择更大窗口的模型，或修正报告的原因后重试。即使检查失败，已经完成的裁剪和已提交的检查点仍保留在会话中。输出预留取最新请求头中调用方设置的 `maxTokens`；适配器默认的上限会被丢弃，由目标适配器自行决定。`auto: false` 会禁用该检查。
 
-即使历史很短，目标也必须有已注册的适配器、已声明的上下文容量和有效的压力预算。默认 65,536 token 的余量无法适配同等或更小的窗口；请按上例为该路由设置 `modelPolicies[].headroomTokens`，或由用户为该模型选择压缩阈值。迁移方法见[升级指南](../../../docs/upgrade-guide/v0.2.1-alpha.4/model-switch-compaction/guide.zh.md)。
+即使历史很短，目标也必须有已注册的适配器、已声明的上下文容量和有效的压力预算。如果窗口在一次回复和一份摘要之外剩下的空间不足 10,000 tokens，例如窗口 36,000、输出上限 8,000 tokens，默认触发阈值就无法适配；请按上例为该路由设置 `modelPolicies[].headroomTokens`、`maxTokens` 和 `minSummaryTokens`，或由用户为该模型选择压缩阈值。迁移方法见[升级指南](../../../docs/upgrade-guide/v0.2.1-alpha.4/model-switch-compaction/guide.zh.md)。
 
 ### 通过 /compact 按需压缩
 
@@ -187,7 +191,7 @@ kind: "package-reference"
 
 当 `auto: true` 时，串行 `agent/pre-step` 监听器会在请求派生前检查压力：它通过 `ctx.tokenMeter` 为最新持久路由请求封装定价，当压力达到上限时，在剪枝与摘要之间二选一。上限为 `max(T, min(F + T / 2, L))`，其中 `T` 是阈值，`L` 是能开始压缩的最大数值，`F` 是请求中除已回答历史之外的部分。`ctx.toolResultPruner.prunableTokens()` 先为一次剪枝定价，这次剪枝要让 `上限 − F` 空出四分之一；能做到、摘要已暂停，或没有合格的范围时才剪枝，只有请求仍不低于上限时才接着摘要。否则对未经改动的已回答历史生成一次摘要：范围从初始系统消息之后的第一个节点开始，到最后一条助手消息或工具结果为止，并向头部移动到没有工具调用跨过其末端的位置。如果表层以还没有助手消息跟在后面的工具结果结尾，并且对应助手消息的每个调用都已有结果，范围改为在该助手消息之前的那个节点结束；该位置上的压缩检查点不能作为范围终点。设置 `retainTail` 后，先按路由价格留出最新的节点，直到它们达到尾部预算并包含整个未读步骤；留出的节点超出该步骤时，范围在这些节点之前的最后一条助手消息或工具结果处结束。模型切换在压缩后仍不低于上限时，会在检查点提交之后抛出错误；步骤也是如此，除非历史还有[足够空间](#room-for-the-history)。显式指定的范围也可以从对话中部开始。两端都须保持工具调用与结果配对，且范围不能包含初始系统消息。`agent/request-finish` 监听器响应提供方确认的 `CONTEXT_WINDOW_EXCEEDED`：它绕过常规阈值与尾部预算，压缩全部已回答的历史（包括未读的工具结果），并且只在 surface 替换 generation 前进后才授权重试。取消全程保持最终决定权。
 
-压力策略从拥有持久路由的适配器解析容量。容量缺失、输出预留与余量耗尽窗口，或尾部预算不小于阈值时，手动压力路径会抛出目标特定配置错误。`agent/pre-step` listener 会对该精确目标警告一次，并继续本轮；提供方确认溢出后的恢复仍然可用。模型切换检查则以 `MODEL_SWITCH_COMPACTION_FAILED` 拒绝请求，容量或适配器查找失败时亦如此。
+压力策略从拥有持久路由的适配器解析容量。容量缺失、窗口没有空间容纳阈值，或尾部预算不小于阈值时，手动压力路径会抛出目标特定配置错误。`agent/pre-step` listener 会对该精确目标警告一次，并继续本轮；提供方确认溢出后的恢复仍然可用。模型切换检查则以 `MODEL_SWITCH_COMPACTION_FAILED` 拒绝请求，容量或适配器查找失败时亦如此。
 
 `LlmRuntime` 会在请求发送时按窗口剩余空间临时调低接近填满上下文窗口的请求的输出上限，同时保持已记录的 `config.maxTokens` 不变（[LLM 服务](../../llm/llm/README.zh.md#failures-and-recovery)）。`auto: true` 时，请求以 `max-tokens` 结束且结束原因以 `maxTokens` 带有被调低后的上限、路由策略还剩一次溢出重试、且 `selectCompactableRange` 找到范围时，`agent/request-finish` 监听器计入这次重试，并返回带 `beforeResend` 回调的 `retry`，压缩在该回调里执行。循环把被截断的回复记为 `assistant/attempt`，执行压缩，然后重发请求，压缩抛错或未改变 surface 时也照样重发；取消仍会结束该步骤。
 
@@ -212,7 +216,7 @@ kind: "package-reference"
 <a id="background-summaries"></a>
 ### 后台摘要
 
-设置 `enablePrecompute: true` 后，请求达到预计算大小时，引擎会在一次响应、一个轮次或一段空闲之后在后台请求摘要。用户选择了压缩阈值时，后台摘要从该阈值的 `precomputeThresholdRatio / 0.8` 处开始，且不超过该阈值本身。压缩比阈值推迟多少，后台摘要也推迟多少。该阈值暂停期间，后台摘要为改用的阈值做准备；步骤不请求摘要时，后台也不请求。只有范围、指令、模型、推理强度和回退设置都与发出请求时相同，下一次压缩才使用后台摘要，因此 `/compact` 后的附言或改变的偏好会发出新的请求。表层每改写一次，只请求一次后台摘要：在它生成期间或之后到来的消息不会引发重复请求，因为它读过的消息保持不变。压力检查随后只替换这一较旧的部分，前提是较新的消息最多占用历史可用空间的一半；否则为全部已回答的历史请求摘要。失败的后台摘要在针对同一历史的普通请求尝试之前不会重复；仅靠修剪就足够时，也不会请求后台摘要。已收到的响应会立即报告并标记为 `precomputed`，之后的 chunk 随到随报。后台摘要失败时，会再发出一次普通请求。
+设置 `enablePrecompute: true` 后，请求达到预计算大小时，引擎会在一次响应、一个轮次或一段空闲之后在后台请求摘要。压缩比阈值推迟多少，后台摘要也推迟多少。该阈值暂停期间，后台摘要为改用的阈值做准备；步骤不请求摘要时，后台也不请求。只有范围、指令、模型、推理强度和回退设置都与发出请求时相同，下一次压缩才使用后台摘要，因此 `/compact` 后的附言或改变的偏好会发出新的请求。表层每改写一次，只请求一次后台摘要：在它生成期间或之后到来的消息不会引发重复请求，因为它读过的消息保持不变。压力检查随后只替换这一较旧的部分，前提是较新的消息最多占用历史可用空间的一半；否则为全部已回答的历史请求摘要。失败的后台摘要在针对同一历史的普通请求尝试之前不会重复；仅靠修剪就足够时，也不会请求后台摘要。已收到的响应会立即报告并标记为 `precomputed`，之后的 chunk 随到随报。后台摘要失败时，会再发出一次普通请求。
 
 ### 配置解析
 

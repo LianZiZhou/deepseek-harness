@@ -13,7 +13,8 @@ export const progressT: ProgressTranslate = makeTranslate(progressEn, commonEn)
 
 export const DEFAULTS: CompactionControlSettings = {
   summaryProvider: '', summaryModel: '', summaryEffort: '', summaryFallback: true,
-  prompt: '', compactAt: '', providers: {}, display: 'stream',
+  prompt: '', compactAt: '', providers: {},
+  keepRecent: 'standard', keepUserMessages: 'standard', background: true, trimToolResults: true, display: 'stream',
 }
 
 /** A settings document that applies path edits and refuses stale revisions as the Host does. */
@@ -85,17 +86,22 @@ export const GROUPS: readonly ModelProviderGroup[] = [
 /** A 400K window with 32K reserved for the reply. */
 export const MINI: CompactionModelFacts = {
   model: 'gpt-5.6-mini', name: 'GPT-5.6 mini', contextWindow: 400_000, reservedOutputTokens: 32_000,
-  defaultThresholdTokens: 302_464, maxThresholdTokens: 361_770,
+  defaultThresholdTokens: 256_000, maxThresholdTokens: 361_770,
 }
 
 /** A 1M window. */
 export const LARGE: CompactionModelFacts = {
   model: 'gpt-5.6', name: 'GPT-5.6', contextWindow: 1_000_000, reservedOutputTokens: 64_000,
-  defaultThresholdTokens: 800_000, maxThresholdTokens: 936_000,
+  defaultThresholdTokens: 256_000, maxThresholdTokens: 936_000,
 }
 
-/** Room for a summary, but not for the headroom of the shipped policy. */
-export const SMALL: CompactionModelFacts = { model: 'small', contextWindow: 64_000, reservedOutputTokens: 16_000, maxThresholdTokens: 34_154 }
+/** A 200K window, where the room beside the reply decides. */
+export const MEDIUM: CompactionModelFacts = {
+  model: 'gpt-5.6-nano', contextWindow: 200_000, reservedOutputTokens: 32_000, defaultThresholdTokens: 151_200, maxThresholdTokens: 161_770,
+}
+
+/** Room for a summary, but too little for the shipped policy. */
+export const SMALL: CompactionModelFacts = { model: 'small', contextWindow: 36_000, reservedOutputTokens: 8_000, maxThresholdTokens: 9_654 }
 
 /** No room for a reply and a summary. */
 export const TINY: CompactionModelFacts = { model: 'tiny', contextWindow: 16_000, reservedOutputTokens: 16_000 }

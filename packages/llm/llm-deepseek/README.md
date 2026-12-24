@@ -78,7 +78,7 @@ A request selects the route with `provider: deepseek-official`; the model id pas
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-llm-deepseek-api-key) is the exhaustive source for every accepted field and its JSDoc.
 
-When [proactive compaction](../../compaction/compaction-basic/README.md#use-this-package) is enabled, `models[].contextWindow` (or `defaultContextWindow` when absent) must exceed the effective request `maxTokens` plus the compaction policy’s `headroomTokens`. Requests without an explicit output cap use the model’s `maxTokens` or the adapter default. For small-window deployments, configure headroom within that capacity; lower `thresholdRatio` to compact earlier.
+[Proactive compaction](../../compaction/compaction-basic/README.md#tuning-when-condensation-starts) derives its threshold from `models[].contextWindow` (or `defaultContextWindow` when absent) and the effective request `maxTokens`; a window without room for a reply, a summary, and 10,000 tokens of history needs a model policy of its own. Requests without an explicit output cap use the model’s `maxTokens` or the adapter default.
 
 <a id="endpoint-and-wire-format"></a>
 ### Endpoint and wire format

@@ -19,7 +19,8 @@ usePinnedBrowserLanguages('en-US')
 
 const ROOT = 'session-1' as SessionId
 const SETTINGS: CompactionControlSettings = {
-  summaryProvider: '', summaryModel: '', summaryEffort: '', summaryFallback: true, prompt: '', compactAt: '', providers: {}, display: 'bar',
+  summaryProvider: '', summaryModel: '', summaryEffort: '', summaryFallback: true, prompt: '', compactAt: '', providers: {},
+  keepRecent: 'standard', keepUserMessages: 'standard', background: true, trimToolResults: true, display: 'bar',
 }
 const SNAPSHOT: CompactionProgressFrame = { kind: 'snapshot', run: WRITING, text: '## Goal\n', thinking: '' }
 

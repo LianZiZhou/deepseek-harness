@@ -61,9 +61,9 @@ describe('describeProvider', () => {
     }))).toEqual({
       provider: 'listed',
       models: [
-        { model: 'large', name: 'LARGE', contextWindow: 1_000_000, reservedOutputTokens: 64_000, defaultThresholdTokens: 800_000, maxThresholdTokens: 936_000 },
-        { model: 'medium', name: 'MEDIUM', contextWindow: 200_000, reservedOutputTokens: 32_000, defaultThresholdTokens: 102_464, maxThresholdTokens: 161_770 },
-        // No room for the shipped headroom: only a size of the user's own makes it compact.
+        { model: 'large', name: 'LARGE', contextWindow: 1_000_000, reservedOutputTokens: 64_000, defaultThresholdTokens: 256_000, maxThresholdTokens: 936_000 },
+        { model: 'medium', name: 'MEDIUM', contextWindow: 200_000, reservedOutputTokens: 32_000, defaultThresholdTokens: 151_200, maxThresholdTokens: 161_770 },
+        // Too little room for the shipped policy: only a size of the user's own makes it compact.
         { model: 'small', name: 'SMALL', contextWindow: 32_000, maxThresholdTokens: 6_154 },
         { model: 'tiny', name: 'TINY', contextWindow: 8_000, reservedOutputTokens: 8_000 },
         { model: 'unsized', name: 'UNSIZED', reservedOutputTokens: 4_000 },

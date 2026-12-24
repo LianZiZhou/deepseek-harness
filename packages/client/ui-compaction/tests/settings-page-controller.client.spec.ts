@@ -7,7 +7,7 @@ import { DEFAULT_COMPACTION_GUIDANCE } from '@deepseek-ai/dsh-compaction/instruc
 import { SummaryModelCatalog } from '../src/client/settings/model-catalog.ts'
 import { CompactionPageController } from '../src/client/settings/page-controller.ts'
 import { MAX_PROMPT_LENGTH } from '../src/client/settings/prompt-templates.ts'
-import { GROUPS, memoryForm, type MemoryForm } from './settings-harness.client.ts'
+import { DEFAULTS, GROUPS, memoryForm, type MemoryForm } from './settings-harness.client.ts'
 
 function bench(form: MemoryForm = memoryForm()) {
   const ctx = new Context()
@@ -53,7 +53,7 @@ describe('CompactionPageController', () => {
 
     expect(page.form.mutate).toHaveBeenCalledTimes(1)
     expect(page.form.value()).toEqual({
-      compactAt: '272k', providers: { openai: { compactAt: '200k', models: { 'gpt-5.6': '80%' } } }, summaryProvider: 'openai',
+      ...DEFAULTS, compactAt: '272k', providers: { openai: { compactAt: '200k', models: { 'gpt-5.6': '80%' } } }, summaryProvider: 'openai',
       summaryModel: 'gpt-5.6', summaryEffort: 'high', summaryFallback: false, prompt: 'Keep decisions', display: 'fold',
     })
     expect(page.state()).toMatchObject({ dirty: false, failed: false })

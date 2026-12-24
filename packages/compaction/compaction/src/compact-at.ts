@@ -11,8 +11,14 @@ import { inputBudget } from './output-cap.ts'
 /** Shipped fraction of the context window at which automatic compaction starts. */
 export const DEFAULT_THRESHOLD_RATIO = 0.8
 
-/** Shipped room left free beyond the reply's reserved output. */
-export const DEFAULT_HEADROOM_TOKENS = 65_536
+/**
+ * Shipped size above which no model waits before it compacts. A larger request costs more at every step, loses
+ * accuracy on most models with a long window, and passes the size from which several providers charge a higher price.
+ */
+export const DEFAULT_THRESHOLD_CAP_TOKENS = 256_000
+
+/** Shipped output cap of a summary request. */
+export const DEFAULT_MAX_SUMMARY_TOKENS = 65_536
 
 /** Shipped smallest output cap of a summary request. */
 export const DEFAULT_MIN_SUMMARY_TOKENS = 16_384
@@ -37,6 +43,12 @@ const SUMMARY_SLACK_TOKENS = 16_384
 
 /** The slack is one part in this many of the context window, up to {@link SUMMARY_SLACK_TOKENS}. */
 const SUMMARY_SLACK_WINDOW_SHARE = 8
+
+/**
+ * Largest share of the room beside the reply that a request fills when the shipped policy compacts it. The rest
+ * takes the steps that follow while a background summary is written; without it that summary is discarded.
+ */
+const DEFAULT_ROOM_SHARE = 0.9
 
 const TOKENS = /^(\d+(?:\.\d+)?)\s*([km])?$/i
 const PERCENT = /^(\d+(?:\.\d+)?)\s*%$/
@@ -73,11 +85,33 @@ export function parseCompactAt(value: string): CompactAt | null | undefined {
  * Request size at which the shipped policy starts compaction on one model.
  * @param contextWindow - the model's context window.
  * @param reservedOutputTokens - output tokens each request reserves inside that window.
- * @returns the size, or `undefined` when the window is too small for the shipped headroom, so the model never compacts under pressure.
+ * @returns the size, or `undefined` when {@link defaultRoomTokens} finds no room, so the model never compacts under pressure.
  */
 export function defaultCompactTokens(contextWindow: number, reservedOutputTokens: number): number | undefined {
-  const roomTokens = contextWindow - reservedOutputTokens - DEFAULT_HEADROOM_TOKENS
-  return roomTokens <= 0 ? undefined : Math.floor(Math.min(contextWindow * DEFAULT_THRESHOLD_RATIO, roomTokens))
+  const roomTokens = defaultRoomTokens(contextWindow, reservedOutputTokens)
+  return roomTokens === undefined
+    ? undefined
+    : Math.floor(Math.min(contextWindow * DEFAULT_THRESHOLD_RATIO, roomTokens, DEFAULT_THRESHOLD_CAP_TOKENS))
+}
+
+/**
+ * Largest request size that leaves the shipped room for the reply, for a summary, and for the steps taken while a
+ * background summary is written.
+ * @param contextWindow - the model's context window.
+ * @param reservedOutputTokens - output tokens each request reserves inside that window.
+ * @param minSummaryTokens - smallest output cap of the summary request.
+ * @returns the size in tokens, or `undefined` when it is below {@link MIN_COMPACT_AT_TOKENS}.
+ */
+export function defaultRoomTokens(
+  contextWindow: number,
+  reservedOutputTokens: number,
+  minSummaryTokens: number = DEFAULT_MIN_SUMMARY_TOKENS,
+): number | undefined {
+  const roomTokens = Math.floor(Math.min(
+    (contextWindow - reservedOutputTokens) * DEFAULT_ROOM_SHARE,
+    maxCompactTokens(contextWindow, reservedOutputTokens, minSummaryTokens),
+  ))
+  return roomTokens < MIN_COMPACT_AT_TOKENS ? undefined : roomTokens
 }
 
 /**

@@ -1292,7 +1292,10 @@ export interface BasicCompactionConfig extends CompactionPolicyConfig {
   maxRapidRefills?: number
   /** Enable background multi-trigger summary precomputation ahead of blocking threshold. Defaults to `false`. */
   enablePrecompute?: boolean
-  /** Context window fraction at which background precomputation triggers. Defaults to `0.7`. */
+  /**
+   * Where a background summary starts, stated like the shipped `thresholdRatio` of `0.8`: `0.7` starts it at seven
+   * eighths of the threshold in force. Defaults to `0.7`.
+   */
   precomputeThresholdRatio?: number
   /** Idle delay (ms) before triggering idle precomputation. Defaults to `30000`. */
   idlePrecomputeDelayMs?: number
@@ -1302,9 +1305,18 @@ export interface BasicCompactionConfig extends CompactionPolicyConfig {
 
 /** Policy fields shared by the default policy and exact model overrides. */
 export interface CompactionPolicyConfig {
-  /** Window fraction for pressure; capped at context window minus reserved output and `headroomTokens`. Defaults to `0.8`. */
+  /** Window fraction for pressure; `thresholdCapTokens` and `headroomTokens` apply too. Defaults to `0.8`. */
   thresholdRatio?: number
-  /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
+  /**
+   * Largest pressure threshold in tokens, whatever the window. Positive integer; defaults to `256000`, or to no cap
+   * where `thresholdRatio` or `headroomTokens` is configured.
+   */
+  thresholdCapTokens?: number
+  /**
+   * Room kept free beside the routed output reservation: the threshold is at most the window minus both. Non-negative
+   * integer. By default a tenth of the window without the reservation, or more where the summary of a request of that
+   * size needs it.
+   */
   headroomTokens?: number
   /**
    * `true` keeps the newest messages after the checkpoint; `false` records the newest messages and tool calls in
@@ -1338,7 +1350,7 @@ export interface CompactionPolicyConfig {
   summarizationProvider?: string
   /** Summary model; set together with `summarizationProvider`, or inherit the conversation target. */
   summarizationModel?: string
-  /** Provider generation cap for summarization. Defaults to the resolved `headroomTokens`; an explicit cap must be positive. */
+  /** Provider generation cap for summarization. Positive integer; defaults to `headroomTokens` where configured, else `65536`. */
   maxTokens?: number
   /**
    * Smallest output cap a summary request is sent with; an input that leaves less in the summary model's context
@@ -1410,6 +1422,14 @@ export interface Config {
   compactAt: Volatile<string>
   /** Compact-at sizes by provider id. */
   providers: Volatile<Record<string, ProviderCompactAt>>
+  /** Recent messages a checkpoint repeats word for word. */
+  keepRecent: Volatile<CompactionKeepRecent>
+  /** Earlier words of the user a checkpoint repeats. */
+  keepUserMessages: Volatile<CompactionKeepUserMessages>
+  /** Write the summary in the background before the conversation reaches its compact-at size, where the deployment enables it. */
+  background: Volatile<boolean>
+  /** Shorten old tool results first and summarize only when that frees too little. */
+  trimToolResults: Volatile<boolean>
   /** How the conversation shows a running compaction. */
   display: Volatile<CompactionDisplay>
   /** Most characters of `prompt`; it is sent with every summary request. */
@@ -1425,6 +1445,12 @@ export interface ProviderCompactAt {
   /** Sizes by exact model id. */
   models?: Record<string, string>
 }
+
+/** Recent messages a checkpoint repeats, against the standard amount. */
+export type CompactionKeepRecent = 'none' | 'less' | 'standard'
+
+/** Earlier words of the user a checkpoint repeats, against the standard amount. */
+export type CompactionKeepUserMessages = 'less' | 'standard' | 'more'
 
 /** How the conversation shows a running compaction. */
 export type CompactionDisplay = 'stream' | 'meter' | 'bar' | 'steps' | 'outline' | 'fold' | 'line'

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   effectiveSize, isBlank, ownSizes, presetOf, sizeAt, sizeLabel, sizeWrite, stageSizes, tokenLabel, withSizeEdit, type ProviderSizes,
 } from '../src/client/settings/sizes.ts'
-import { LARGE, MINI, SMALL, TINY, UNKNOWN } from './settings-harness.client.ts'
+import { LARGE, MEDIUM, MINI, SMALL, TINY, UNKNOWN } from './settings-harness.client.ts'
 
 describe('size labels', () => {
   it('shortens token counts without rounding up to 1000K', () => {
@@ -31,7 +31,7 @@ describe('effectiveSize', () => {
     expect(effectiveSize(MINI, choices)).toEqual({ kind: 'at', tokens: 100_000, level: 'model' })
     expect(effectiveSize(MINI, { ...choices, model: '' })).toEqual({ kind: 'at', tokens: 200_000, level: 'provider' })
     expect(effectiveSize(MINI, { global: '50%' })).toEqual({ kind: 'at', tokens: 200_000, level: 'global' })
-    expect(effectiveSize(MINI, {})).toEqual({ kind: 'at', tokens: 302_464, level: 'default' })
+    expect(effectiveSize(MINI, {})).toEqual({ kind: 'at', tokens: 256_000, level: 'default' })
   })
 
   it('skips a size it cannot read', () => {
@@ -44,12 +44,12 @@ describe('effectiveSize', () => {
   })
 
   it('raises a percentage below the smallest size, as the Host does', () => {
-    expect(effectiveSize(SMALL, { global: '5%' })).toEqual({ kind: 'at', tokens: 10_000, level: 'global' })
+    expect(effectiveSize(MEDIUM, { global: '5%' })).toEqual({ kind: 'at', tokens: 10_000, level: 'global' })
   })
 
   it('says when a model does not compact by size', () => {
     expect(effectiveSize(SMALL, {})).toEqual({ kind: 'never' })
-    expect(effectiveSize(SMALL, { provider: '30k' })).toEqual({ kind: 'at', tokens: 30_000, level: 'provider' })
+    expect(effectiveSize(SMALL, { provider: '30k' })).toEqual({ kind: 'at', tokens: 9_654, level: 'provider', loweredFrom: 30_000 })
     expect(effectiveSize(TINY, { provider: '40k' })).toEqual({ kind: 'never' })
     expect(effectiveSize(UNKNOWN, { model: '40k' })).toEqual({ kind: 'unknown' })
   })

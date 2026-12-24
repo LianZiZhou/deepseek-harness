@@ -16,13 +16,13 @@ function thresholds(progress: readonly CompactionProgressUpdate[]): (number | un
   return progress.flatMap(update => update.kind === 'start' ? [update.thresholdTokens] : [])
 }
 
-/** One conversation in an open turn whose model has a chosen size. */
+/** One conversation in an open turn whose model has a chosen size beside a configured headroom of 65,536 tokens. */
 async function chosen(
   { size = 12_000, contextWindow = 200_000, reply = writes('short summary'), ...config }:
     BasicCompactionConfig & { size?: number; contextWindow?: number; reply?: Reply } = {},
 ) {
   const talk = new ScriptedAdapter(reply, { context: { contextWindow } })
-  const composed = await harness({ talk }, config)
+  const composed = await harness({ talk }, { headroomTokens: 65_536, ...config })
   const session = await conversation(composed.ctx, size * 1.1)
   const agent = agentOf(session)
   composed.control.sizes['talk/talk'] = tokens(size)

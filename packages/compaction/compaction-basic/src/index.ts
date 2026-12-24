@@ -8,7 +8,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { compactionInstruction, CompactionEngine, ManualCompactionError } from '@deepseek-ai/dsh-compaction'
 import type {
-  CompactAt, CompactionProgressUpdate, CompactionResult, CompactionRunTrigger, CompactionTrigger,
+  CompactAt, CompactionBalance, CompactionProgressUpdate, CompactionResult, CompactionRunTrigger, CompactionTrigger,
 } from '@deepseek-ai/dsh-compaction'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { EpochHeader, Session, SessionSeq } from '@deepseek-ai/dsh-session'
@@ -129,10 +129,7 @@ interface PressureTrigger {
 /** Where one route compacts under a {@link PressureTrigger}. */
 interface PressureLevel {
   readonly contextWindow: number
-  readonly reservedTokens: number
   readonly spec: ResolvedCompactSpec
-  /** Size that gave `spec`; `undefined` when the configuration did. */
-  readonly compactAt: CompactAt | undefined
   /** Threshold of the size the user chose, also while it is paused. */
   readonly chosenTokens: number | undefined
   /** Whether steps request no summary. */
@@ -213,6 +210,7 @@ function conversationTarget(
 /** Schemas of the policy fields shared by the default policy and exact model overrides. */
 const policySchemas = {
   thresholdRatio: z.number(),
+  thresholdCapTokens: z.number().step(1).min(1),
   headroomTokens: z.number().step(1).min(0),
   retainTail: z.boolean(),
   retainRatio: z.number(),
@@ -419,7 +417,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       this.overflowAgents.set(agent.session, agent)
       const target = routedTarget(agent.session)
       if (target === undefined) return next()
-      const policy = resolveTargetPolicy(this.config, target)
+      const policy = this.targetPolicy(target)
       const retries = this.overflowRetries.get(agent) ?? 0
       if (retries >= policy.maxOverflowRetries) return next()
 
@@ -479,16 +477,16 @@ export class BasicCompactionEngine extends CompactionEngine {
    * @returns whether a new background request started.
    */
   async maybeSchedulePrecompute(agent: Agent, trigger: PrecomputeTrigger): Promise<boolean> {
-    if (!this.config.enablePrecompute) return false
+    if (!this.config.enablePrecompute || this.balance()?.background === false) return false
     const header = agent.session.requestHeader()
     if (header === undefined || routedTarget(agent.session) === undefined) return false
     const governing = this.pressureTrigger(agent.session, header)
     try {
-      const { spec, reservedTokens, compactAt, paused } = await this.pressureLevel(agent.session, header, governing)
+      const { spec, paused } = await this.pressureLevel(agent.session, header, governing)
       if (paused) return false
       const plan = await this.planSummary(agent)
       assertNoActiveCompaction(agent.session, 'precompute compaction')
-      const precomputeThreshold = precomputeThresholdTokens(this.config, spec, reservedTokens, compactAt)
+      const precomputeThreshold = precomputeThresholdTokens(this.config, spec.thresholdTokens)
       const size = new RequestSize(this.ctx.tokenMeter, agent.session, header)
       const room = pressureRoom(spec, keptTokens(agent.session, size, spec))
       if (size.totalTokens < precomputeThreshold + room.limitTokens - spec.thresholdTokens) return false
@@ -550,6 +548,16 @@ export class BasicCompactionEngine extends CompactionEngine {
     return this.ctx.get('compactionControl')?.compactAt({ provider: target.provider, model: target.model })
   }
 
+  /** What the user gives up for what; `undefined` without the preference service. */
+  private balance(): CompactionBalance | undefined {
+    return this.ctx.get('compactionControl')?.balance()
+  }
+
+  /** Policy of one conversation model with the amounts the user wants kept. */
+  private targetPolicy(target: Pick<SummaryRoute, 'provider' | 'model'>): ResolvedTargetPolicy {
+    return resolveTargetPolicy(this.config, target, this.balance())
+  }
+
   /**
    * Decide which threshold and which pause govern the next pressure compaction
    * on one route. Pauses belong to the route and the preferences they were
@@ -559,7 +567,7 @@ export class BasicCompactionEngine extends CompactionEngine {
   private pressureTrigger(session: Session, header: EpochHeader): PressureTrigger {
     const target = `${header.config.provider}/${header.config.model}`
     const compactAt = this.chosenCompactAt(header.config)
-    const preferences = JSON.stringify([compactAt, this.ctx.get('compactionControl')?.summary()])
+    const preferences = JSON.stringify([compactAt, this.ctx.get('compactionControl')?.summary(), this.balance()])
     const last = this.governedBy.get(session)
     this.governedBy.set(session, { target, preferences })
     if (last !== undefined && last.preferences !== preferences) {
@@ -568,7 +576,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       this.chosenPause.reset(session)
       this.configuredPause.clearFailures(session)
     }
-    const { maxPressureFailures } = resolveTargetPolicy(this.config, header.config)
+    const { maxPressureFailures } = this.targetPolicy(header.config)
     const paused = compactAt === undefined || this.chosenPause.cause(session, maxPressureFailures) !== undefined
     return { compactAt, pause: paused ? this.configuredPause : this.chosenPause }
   }
@@ -598,28 +606,27 @@ export class BasicCompactionEngine extends CompactionEngine {
         + 'configure contextWindow on that adapter model',
       )
     }
-    const policy = resolveTargetPolicy(this.config, target)
+    const policy = this.targetPolicy(target)
     const { contextWindow } = info.context
     const reservedTokens = reservedCompletionTokens(header, info.defaultMaxTokens)
-    const { compactAt } = trigger
-    const spec = resolveCompactSpec(policy, contextWindow, reservedTokens, compactAt)
-    const chosenTokens = compactAt === undefined ? undefined : spec.thresholdTokens
-    const chosen = { contextWindow, reservedTokens, spec, compactAt, chosenTokens }
+    const spec = resolveCompactSpec(policy, contextWindow, reservedTokens, trigger.compactAt)
+    const chosenTokens = trigger.compactAt === undefined ? undefined : spec.thresholdTokens
+    const chosen = { contextWindow, spec, chosenTokens }
     if (trigger.pause === this.chosenPause) return { ...chosen, paused: false }
 
     const fallback = chosenTokens === undefined
-      ? { spec }
+      ? spec
       : resolveFallbackSpec(policy, contextWindow, reservedTokens, chosenTokens)
     if (chosenTokens !== undefined) {
       this.warnPaused(session, this.chosenPause, policy, `the chosen size of ${chosenTokens} tokens`, fallback === undefined
         ? 'no larger size can start a compaction'
-        : `the threshold of ${fallback.spec.thresholdTokens} tokens applies instead`)
+        : `the threshold of ${fallback.thresholdTokens} tokens applies instead`)
     }
     if (fallback === undefined) return { ...chosen, paused: true }
     const paused = this.warnPaused(
-      session, this.configuredPause, policy, `${fallback.spec.thresholdTokens} tokens`, 'steps request no summary',
+      session, this.configuredPause, policy, `${fallback.thresholdTokens} tokens`, 'steps request no summary',
     )
-    return { ...chosen, compactAt: undefined, ...fallback, paused }
+    return { ...chosen, spec: fallback, paused }
   }
 
   /** Log a pause the first time a step finds it. */
@@ -682,7 +689,7 @@ export class BasicCompactionEngine extends CompactionEngine {
 
   /** Summary settings of one conversation model, or the defaults without one. */
   private summaryPolicy(conversation: SummaryRoute | undefined): ResolvedConfig | ResolvedTargetPolicy {
-    return conversation === undefined ? this.config : resolveTargetPolicy(this.config, conversation)
+    return conversation === undefined ? this.config : this.targetPolicy(conversation)
   }
 
   /**
@@ -953,7 +960,8 @@ export class BasicCompactionEngine extends CompactionEngine {
   /**
    * Price the pruning pass that would bring the request down to a useful size. It goes on into the newest
    * results that were read, because a summary would replace them as well, unless a kept tail would hold them.
-   * It does not suffice while the user's words are missing that a new checkpoint would repeat.
+   * It does not suffice while the user's words are missing that a new checkpoint would repeat, or when the user
+   * wants no result shortened before a summary.
    */
   private pruningPass(
     session: Session, size: RequestSize, spec: PressureSpec, room: PressureRoom,
@@ -961,7 +969,9 @@ export class BasicCompactionEngine extends CompactionEngine {
     const needed = size.estimate(size.totalTokens - room.usefulTokens)
     const freeTokens = spec.retainTokens > 0 ? 0 : needed
     const prunable = this.ctx.get('toolResultPruner')?.prunableTokens(session, { freeTokens }) ?? 0
-    return { freeTokens, suffices: prunable > 0 && prunable >= needed && !this.userWordsCrowdedOut(session, size, spec, room) }
+    const suffices = this.balance()?.trimToolResults !== false && prunable > 0 && prunable >= needed
+      && !this.userWordsCrowdedOut(session, size, spec, room)
+    return { freeTokens, suffices }
   }
 
   /**
@@ -1141,7 +1151,7 @@ export class BasicCompactionEngine extends CompactionEngine {
   > {
     const target = routedTarget(session)
     const contextWindow = session.requestContext()?.contextWindow
-    const policy = target === undefined ? this.config : resolveTargetPolicy(this.config, target)
+    const policy = target === undefined ? this.config : this.targetPolicy(target)
     const spec = target === undefined ? undefined : this.routedSpec(session, this.chosenCompactAt(target))
     return {
       quoteTokens: spec?.quoteTokens ?? resolveQuoteTokens(policy, contextWindow),
@@ -1172,7 +1182,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     const contextWindow = session.requestContext()?.contextWindow
     if (header === undefined || target === undefined || contextWindow === undefined) return undefined
     return resolveOptionalSpec(
-      resolveTargetPolicy(this.config, target), contextWindow, reservedCompletionTokens(header, undefined), compactAt,
+      this.targetPolicy(target), contextWindow, reservedCompletionTokens(header, undefined), compactAt,
     )
   }
 
