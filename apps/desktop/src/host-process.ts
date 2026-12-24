@@ -4,8 +4,9 @@ import { spawn, type ChildProcess, type Serializable } from 'node:child_process'
 import { DesktopParentAuthentication } from './parent-authentication.ts'
 import { join } from 'node:path'
 import { z } from 'zod'
-import type { DesktopUpdateActivity } from '@deepseek-ai/dsh-client-ui-settings-general/types'
-import type { DesktopUpdateTaskAction, DesktopUpdateTaskReply } from '@deepseek-ai/dsh-desktop-host/types'
+import type {
+  DesktopHostActivity, DesktopHostShutdownComplete, DesktopHostShutdownRequest, DesktopUpdateTaskAction, DesktopUpdateTaskReply,
+} from '@deepseek-ai/dsh-desktop-host/types'
 import type { PlatformSession } from '@deepseek-ai/dsh-deepseek-account'
 import { desktopNodeEnvironment } from './node-environment.ts'
 import { parsePluginOperationRecord, type PluginOperationRecord, type PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
@@ -55,7 +56,7 @@ interface PlatformSessionEvent {
 type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | {
   readonly type: 'starting'
   readonly runId: PluginOperationRunId
-} | { readonly type: 'shutdown-complete' } | {
+} | DesktopHostShutdownComplete | {
   readonly type: 'file-drag-resource'
   readonly requestId: number
   readonly resource: { readonly path: string; readonly sha256: string; readonly size: number } | null
@@ -95,12 +96,13 @@ const MAX_HOST_DIAGNOSTIC_CHARS = 64 * 1024
  */
 const HOST_MAX_SEMI_SPACE_MIB = 16
 const runIdSchema = z.uuid()
-const updateActivitySchema: z.ZodType<DesktopUpdateActivity> = z.strictObject({
+const updateActivitySchema: z.ZodType<DesktopHostActivity> = z.strictObject({
   agents: z.int().nonnegative(),
   held: z.int().nonnegative(),
   tasks: z.int().nonnegative(),
   terminals: z.boolean(),
-}).refine(activity => activity.held <= activity.agents)
+  ending: z.strictObject({ tasks: z.int().nonnegative(), terminals: z.boolean() }),
+}).refine(({ agents, held, tasks, terminals, ending }) => held <= agents && ending.tasks <= tasks && (terminals || !ending.terminals))
 
 function isOwnedHostUrl(value: unknown): value is string {
   if (typeof value !== 'string') return false
@@ -164,7 +166,29 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
   }
 }
 
-async function exitsWithin(exit: Promise<void>, milliseconds: number): Promise<boolean> {
+/** A spawned Host process whose exit is observed. */
+export interface DesktopOwnedChild {
+  readonly child: DesktopHostChild
+  /** Resolves when the process exited and its output ended. */
+  readonly exited: Promise<unknown>
+}
+
+/**
+ * Wait for a process that was asked to stop, and force it to when it takes too long.
+ * @param owned - process that received its stop request.
+ * @returns whether it exited without a signal from here; rejects when it survives SIGKILL.
+ */
+export async function awaitHostExit({ child, exited }: DesktopOwnedChild): Promise<boolean> {
+  if (await exitsWithin(exited, 10_000)) return true
+  child.kill('SIGTERM')
+  if (!await exitsWithin(exited, 5_000)) {
+    child.kill('SIGKILL')
+    if (!await exitsWithin(exited, 5_000)) throw new Error('dsh desktop host did not exit after SIGKILL')
+  }
+  return false
+}
+
+async function exitsWithin(exit: Promise<unknown>, milliseconds: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<false>((resolve) => {
     timer = setTimeout(() => { resolve(false) }, milliseconds)
@@ -248,6 +272,10 @@ export class DesktopHostProcess {
   private failureReported = false
   private stopping = false
   private shutdownCompleted = false
+  /** Receives the process when it stays behind to keep work; set while a stop allows that. */
+  private keep: ((owned: DesktopOwnedChild, units: unknown) => void) | undefined
+  private readonly released = Promise.withResolvers<void>()
+  private kept = false
   private nextControlId = 1
   private readonly controlRequests = new Map<number, {
     resolve: (response: DesktopHostControlResponse) => void
@@ -337,8 +365,13 @@ export class DesktopHostProcess {
       }
       else if (message.type === 'platform-session') this.options.onPlatformSession?.(message.session)
       else if (message.type === 'shutdown-complete') {
-        if (this.stopping) this.shutdownCompleted = true
-        else this.fail(new Error('dsh desktop host acknowledged an unrequested shutdown'))
+        if (!this.stopping) this.fail(new Error('dsh desktop host acknowledged an unrequested shutdown'))
+        this.shutdownCompleted = this.stopping
+        if (message.units !== undefined && this.keep !== undefined) {
+          this.kept = true
+          this.keep({ child, exited: this.exitPromise as Promise<void> }, message.units)
+          this.released.resolve()
+        }
       }
       else if (message.type === 'fatal') {
         const error = new DesktopHostFatalError(message.message, message.diagnostic)
@@ -373,7 +406,7 @@ export class DesktopHostProcess {
    * @returns Activity after the action. Rejects when the Host refuses the action, is unavailable, or misses the
    * action's deadline; a timed-out `park` or `resume` may still complete in the Host, and both are safe to repeat.
    */
-  async updateTasks(action: DesktopUpdateTaskAction): Promise<DesktopUpdateActivity> {
+  async updateTasks(action: DesktopUpdateTaskAction): Promise<DesktopHostActivity> {
     const response = await this.control(
       { type: 'update-tasks', action }, UPDATE_TASK_DEADLINE_MS[action], `desktop update: task ${action} timed out`, 'desktop update',
     )
@@ -443,25 +476,22 @@ export class DesktopHostProcess {
   /**
    * Request teardown and await child exit, escalating termination when needed.
    * @param requireGraceful - Reject update handoff after forced termination or unsuccessful child exit.
+   * @param keep - Allows the Host to leave its commands and terminals running for the next one. When it does, its
+   * application is disposed but the process stays; `keep` receives that process and must end it eventually.
    * @returns Completion of owned process teardown. DesktopHostUncleanExitError confirms exit but refuses installation;
    * other failures do not confirm exit.
    */
-  async stop(requireGraceful = false): Promise<void> {
+  async stop(requireGraceful = false, keep?: (owned: DesktopOwnedChild, units: unknown) => void): Promise<void> {
     const child = this.child
     if (child === undefined) return
     this.stopping = true
+    this.keep = keep
     this.options.onPlatformSession?.(null)
-    if (child.connected) child.send({ type: 'shutdown' }, (error) => { if (error !== null) this.fail(error) })
-    const exited = this.exitPromise ?? Promise.resolve()
-    const graceful = await exitsWithin(exited, 10_000)
-    if (!graceful) child.kill('SIGTERM')
-    if (!await exitsWithin(exited, 5_000)) {
-      child.kill('SIGKILL')
-      if (!await exitsWithin(exited, 5_000)) {
-        throw new Error('dsh desktop host did not exit after SIGKILL')
-      }
-    }
+    const request: DesktopHostShutdownRequest = { type: 'shutdown', ...keep === undefined ? {} : { keepWork: true } }
+    if (child.connected) child.send(request, (error) => { if (error !== null) this.fail(error) })
+    const graceful = await awaitHostExit({ child, exited: Promise.race([this.exitPromise, this.released.promise]) })
     this.child = undefined
+    if (this.kept) return
     if (requireGraceful && (!graceful || child.exitCode !== 0 || !this.shutdownCompleted)) {
       // This diagnostic reaches expandable UI; arbitrary plugin stderr can contain credentials.
       throw new DesktopHostUncleanExitError(`desktop update: Host did not complete graceful task teardown (exit ${String(child.exitCode)}, signal ${String(child.signalCode)}, shutdown acknowledged ${String(this.shutdownCompleted)}, graceful deadline exceeded ${String(!graceful)})`)
@@ -469,6 +499,8 @@ export class DesktopHostProcess {
   }
 
   private fail(error: Error): void {
+    // The session and every request belong to a later Host by now.
+    if (this.kept) return
     if (this.runId !== undefined) Object.assign(error, { hostRunId: this.runId })
     this.options.onPlatformSession?.(null)
     this.readyReject(error)

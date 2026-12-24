@@ -22,7 +22,7 @@ it('forces stable with config version 0 for missing settings without recreating 
 it('defaults to automatic runtime updates only for absent preferences without creating a file', async () => {
   const settings = await fixture()
   const defaults = { preferences: {
-    runtimePolicy: 'automatic', corePolicy: 'manual', idle: 'quiet', awayMinutes: 10, nightStartHour: 2, nightEndHour: 6, composerHint: true,
+    runtimePolicy: 'automatic', corePolicy: 'manual', idle: 'safe-point', awayMinutes: 10, nightStartHour: 2, nightEndHour: 6, composerHint: true,
   }, problems: [] }
   expect(await settings.loadPreferences()).toEqual(defaults)
   await expect(readFile(settings.path)).rejects.toMatchObject({ code: 'ENOENT' })

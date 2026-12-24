@@ -2,13 +2,15 @@
 
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { resolveDurationMs } from './duration-env.ts'
-import type { DesktopUpdateActivity, DesktopUpdatePreferences } from './ipc.ts'
+import type { DesktopHostActivity } from '@deepseek-ai/dsh-desktop-host/types'
+import type { DesktopUpdateActivity, DesktopUpdateKind, DesktopUpdatePreferences } from './ipc.ts'
 
 /** `holdable` 表示只剩可以在下一个安全点暂停的 Agent。 */
 export type DesktopIdleReadiness = 'ready' | 'holdable' | 'busy'
 
 /** 评估空闲条件所需的一次采样。 */
 export interface DesktopIdleSample {
+  /** 该条件要等待的活动，见 {@link DesktopUpdateIdle}。 */
   readonly activity: DesktopUpdateActivity
   /** 系统最近一次键盘或鼠标输入距今的秒数。 */
   readonly systemIdleSeconds: number
@@ -26,6 +28,8 @@ export interface DesktopHoldConfig {
   readonly timeoutMs: number
   /** 一次尝试超时后，再次暂停 Agent 前的等待时间。 */
   readonly retryMs: number
+  /** 用户停止键盘输入多久后才自动重启，重启会重新加载窗口。 */
+  readonly typingPauseMs: number
 }
 
 /** Host 的暂停租约为 15 秒，续期失败几次后 Agent 会自行继续。 */
@@ -41,6 +45,7 @@ export function resolveDesktopHoldConfig(env: NodeJS.ProcessEnv): DesktopHoldCon
     renewMs: HOLD_RENEW_MS,
     timeoutMs: resolveDurationMs(env, 'DSH_DESKTOP_UPDATE_HOLD_TIMEOUT_MS', 120_000),
     retryMs: resolveDurationMs(env, 'DSH_DESKTOP_UPDATE_HOLD_RETRY_MS', 300_000),
+    typingPauseMs: resolveDurationMs(env, 'DSH_DESKTOP_UPDATE_TYPING_PAUSE_MS', 5_000),
   }
 }
 
@@ -54,6 +59,18 @@ export function isNightHour(hour: number, start: number, end: number): boolean {
   if (start === end) return true
   if (start < end) return hour >= start && hour < end
   return hour >= start || hour < end
+}
+
+/**
+ * 安装核心更新会结束整个应用；热更新和只重启 Host 时，旧进程继续运行能够移交的命令和终端。
+ * @param activity - Host 最近一次报告的活动。
+ * @param replacesApp - 是否安装核心更新。
+ * @returns 只包含重启会中断的后台任务和终端的活动，Agent 不变。
+ */
+export function interruptedActivity(
+  { agents, held, tasks, terminals, ending }: DesktopHostActivity, replacesApp: boolean,
+): DesktopUpdateActivity {
+  return { agents, held, ...replacesApp ? { tasks, terminals } : ending }
 }
 
 /**
@@ -101,13 +118,16 @@ export interface DesktopUpdateIdleSource {
   /** 与 Host 活动无关的条件，例如没有打开对话框且工作区可用。 */
   allowed(): boolean
   /** Host 不可用时拒绝。 */
-  tasks(action: 'inspect' | 'hold' | 'release'): Promise<DesktopUpdateActivity>
+  tasks(action: 'inspect' | 'hold' | 'release'): Promise<DesktopHostActivity>
   systemIdleSeconds(): number
-  /** 仅在活动变化时调用。 */
+  /** 仅在等待的活动变化时调用。 */
   changed(activity: DesktopUpdateActivity): void
 }
 
-/** 保存最近一次活动，并保证同一时间只有一次安全点暂停。 */
+/**
+ * 保存最近一次活动，并保证同一时间只有一次安全点暂停。`agents` 和 `safe-point` 不等热更新能够保留的命令和终端；
+ * 其他条件要求全部任务结束，因此仍等待它们。
+ */
 export class DesktopUpdateIdle {
   private latest: DesktopUpdateActivity | undefined
   private nextHold = -Infinity
@@ -118,38 +138,43 @@ export class DesktopUpdateIdle {
    */
   constructor(private readonly source: DesktopUpdateIdleSource, private readonly config: DesktopHoldConfig) {}
 
-  /** 最近一次检查到的活动，首次检查前为 undefined。 */
+  /** 最近一次检查时空闲条件要等待的活动，首次检查前为 undefined。 */
   get activity(): DesktopUpdateActivity | undefined { return this.latest }
 
   /**
    * 在不暂停 Agent 的情况下评估空闲条件。
+   * @param kind - 等待应用的更新。
    * @returns 可以重启、可以尝试暂停，或继续等待；暂停超时后的重试间隔内不返回 `holdable`。
    */
-  async inspect(): Promise<DesktopIdleReadiness> {
+  async inspect(kind: DesktopUpdateKind): Promise<DesktopIdleReadiness> {
     if (!this.source.allowed()) return 'busy'
-    const readiness = this.evaluate(await this.source.tasks('inspect'))
+    const readiness = this.evaluate(kind, await this.source.tasks('inspect'))
     return readiness === 'holdable' && performance.now() < this.nextHold ? 'busy' : readiness
   }
 
   /**
    * 评估锁定请求后重新读取的活动。
+   * @param kind - 准备应用的更新。
    * @param activity - `lock` 返回的活动。
    * @returns 是否仍可自动重启。
    */
-  confirm(activity: DesktopUpdateActivity): boolean { return this.evaluate(activity) === 'ready' }
+  confirm(kind: DesktopUpdateKind, activity: DesktopHostActivity): boolean {
+    return this.evaluate(kind, activity) === 'ready'
+  }
 
   /**
    * 暂停所有 Agent，直到它们都停在安全点。成功后 Host 保持暂停，调用方须在租约到期前锁定请求。
+   * @param kind - 等待应用的更新。
    * @param signal - 有更优先的重启或新偏好时中止。
    * @returns 是否全部停下；其他结果都已要求 Host 继续运行 Agent。
    */
-  async hold(signal: AbortSignal): Promise<boolean> {
+  async hold(kind: DesktopUpdateKind, signal: AbortSignal): Promise<boolean> {
     const deadline = performance.now() + this.config.timeoutMs
     let held = false
     try {
       for (;;) {
         const activity = await this.source.tasks('hold')
-        const readiness = this.evaluate(activity)
+        const readiness = this.evaluate(kind, activity)
         if (signal.aborted || readiness === 'busy') return false
         if (readiness === 'ready') { held = true; return true }
         if (performance.now() >= deadline) {
@@ -161,21 +186,24 @@ export class DesktopUpdateIdle {
     } finally {
       // 释放失败时，Host 会在租约到期后自行继续。
       if (!held) {
-        await this.source.tasks('release').then((activity) => { this.observe(activity) })
+        await this.source.tasks('release').then((activity) => { this.observe(kind, activity) })
           .catch((error: unknown) => { console.warn('desktop update: could not release agents', error) })
       }
     }
   }
 
-  private observe(activity: DesktopUpdateActivity): void {
+  private observe(kind: DesktopUpdateKind, reported: DesktopHostActivity): DesktopUpdateActivity {
+    const { idle } = this.source.preferences()
+    const activity = interruptedActivity(reported, kind === 'core' || !(idle === 'agents' || idle === 'safe-point'))
     const previous = this.latest
     this.latest = activity
     if (previous === undefined || previous.agents !== activity.agents || previous.held !== activity.held
       || previous.tasks !== activity.tasks || previous.terminals !== activity.terminals) this.source.changed(activity)
+    return activity
   }
 
-  private evaluate(activity: DesktopUpdateActivity): DesktopIdleReadiness {
-    this.observe(activity)
+  private evaluate(kind: DesktopUpdateKind, reported: DesktopHostActivity): DesktopIdleReadiness {
+    const activity = this.observe(kind, reported)
     if (!this.source.allowed()) return 'busy'
     const preferences = this.source.preferences()
     return evaluateDesktopIdle(preferences, {

@@ -1218,6 +1218,21 @@
     },
     {
       "doc": "docs/subsystems/jobs.md",
+      "symbol": "JobTransferRecord",
+      "source": "packages/jobs/jobs/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/jobs.md",
+      "symbol": "HandedOverJob",
+      "source": "packages/jobs/jobs/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/jobs.md",
+      "symbol": "AdoptedJobHandle",
+      "source": "packages/jobs/jobs/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/jobs.md",
       "symbol": "JobOutcome",
       "source": "packages/jobs/jobs/src/types.ts"
     },
@@ -1627,6 +1642,11 @@
       "doc": "docs/subsystems/compaction.md",
       "symbol": "PruneResult",
       "source": "packages/compaction/compaction-tool-result-pruner/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/subagent.md",
+      "symbol": "SubagentContinuation",
+      "source": "packages/subagent/subagent/src/types.ts"
     },
     {
       "doc": "docs/subsystems/subagent.md",

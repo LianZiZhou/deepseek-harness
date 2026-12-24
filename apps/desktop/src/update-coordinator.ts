@@ -56,14 +56,18 @@ export interface DesktopUpdateAutomation {
    * @returns 当前生效的策略。
    */
   policy(kind: DesktopUpdateKind): DesktopUpdatePolicy
-  /** @returns 现在能否重启，以及是否值得尝试在安全点暂停 Agent。 */
-  inspect(): Promise<DesktopIdleReadiness>
+  /**
+   * @param kind - 等待应用的更新。
+   * @returns 现在能否重启，以及是否值得尝试在安全点暂停 Agent。
+   */
+  inspect(kind: DesktopUpdateKind): Promise<DesktopIdleReadiness>
   /**
    * 暂停 Agent，直到可以重启或放弃本次尝试。
+   * @param kind - 等待应用的更新。
    * @param signal - 有更优先的重启或新偏好时中止。
    * @returns 是否可以立即重启；为 false 时 Agent 已继续运行。
    */
-  hold(signal: AbortSignal): Promise<boolean>
+  hold(kind: DesktopUpdateKind, signal: AbortSignal): Promise<boolean>
 }
 
 /**
@@ -379,15 +383,16 @@ export class DesktopUpdateCoordinator {
     clearTimeout(this.idleRetry)
     const automation = this.automation
     for (const track of this.active) if (track.state.phase === 'waiting' && !this.appliesWhenIdle(track.kind)) track.mark('ready')
-    if (automation === undefined || this.nextWanted() === undefined) return
+    const waiting = this.nextWanted()
+    if (automation === undefined || waiting === undefined) return
     const attempt = new AbortController()
     this.idleAttempt = attempt
     let idle = false
     try {
-      const readiness = await automation.inspect()
+      const readiness = await automation.inspect(waiting.kind)
       if (readiness === 'holdable' && !attempt.signal.aborted) {
         this.waitForIdle()
-        idle = await automation.hold(attempt.signal)
+        idle = await automation.hold(waiting.kind, attempt.signal)
       } else idle = readiness === 'ready'
     } catch (error) {
       console.warn('desktop update: could not inspect activity', error)

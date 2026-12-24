@@ -206,13 +206,13 @@ describe('idle condition', () => {
       radio.getAttribute('data-condition'), radio.getAttribute('aria-checked'), radio.getAttribute('tabindex'),
       document.getElementById(radio.getAttribute('aria-describedby')!)!.textContent,
     ])).toEqual([
+      ['safe-point', 'false', '-1', zh['desktop.idle.safe-point.description']],
       ['agents', 'false', '-1', zh['desktop.idle.agents.description']],
       ['quiet', 'true', '0', zh['desktop.idle.quiet.description']],
-      ['safe-point', 'false', '-1', zh['desktop.idle.safe-point.description']],
       ['away', 'false', '-1', '全部任务结束，且 10 分钟没有键盘和鼠标操作'],
       ['night', 'false', '-1', '全部任务结束，且时间在 02:00 至 06:00 之间'],
     ])
-    expect(within(card('全部任务结束后')).getByText('默认')).toBeTruthy()
+    expect(within(card('Agent 完成当前步骤后')).getByText('默认')).toBeTruthy()
     // 参数只在所选条件需要时出现。
     expect(screen.queryByRole('button', { name: /无操作时长|开始时间/ })).toBeNull()
     fireEvent.click(card('所有 Agent 完成后'))
@@ -222,17 +222,17 @@ describe('idle condition', () => {
   it('selects and focuses the neighbouring condition with the arrow keys', () => {
     const row = mount(IdleConditionRow, shown(presentation()))
     for (const [key, target, idle] of [
-      ['ArrowRight', 'Agent 到安全点时', 'safe-point'], ['ArrowDown', 'Agent 到安全点时', 'safe-point'],
+      ['ArrowRight', '离开电脑后', 'away'], ['ArrowDown', '离开电脑后', 'away'],
       ['ArrowLeft', '所有 Agent 完成后', 'agents'], ['ArrowUp', '所有 Agent 完成后', 'agents'],
     ] as const) {
       expect(fireEvent.keyDown(card('全部任务结束后'), { key })).toBe(false)
       expect(document.activeElement).toBe(card(target))
       expect(row.setUpdatePreferences).toHaveBeenLastCalledWith({ idle })
     }
-    fireEvent.keyDown(card('所有 Agent 完成后'), { key: 'ArrowLeft' })
+    fireEvent.keyDown(card('Agent 完成当前步骤后'), { key: 'ArrowLeft' })
     expect(document.activeElement).toBe(card('夜间时段内'))
     fireEvent.keyDown(card('夜间时段内'), { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(card('所有 Agent 完成后'))
+    expect(document.activeElement).toBe(card('Agent 完成当前步骤后'))
     row.setUpdatePreferences.mockClear()
     expect(fireEvent.keyDown(card('全部任务结束后'), { key: 'Tab' })).toBe(true)
     row.show(shown(presentation(), { saving: 'saving', savingKeys: ['idle'] }))

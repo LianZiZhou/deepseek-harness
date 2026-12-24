@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { DesktopHostActivity } from '@deepseek-ai/dsh-desktop-host/types'
 import type { DesktopUpdateActivity, DesktopUpdatePreferences } from '../src/ipc.ts'
 import {
   desktopActiveWork, DesktopUpdateIdle, evaluateDesktopIdle, isNightHour, resolveDesktopHoldConfig, type DesktopIdleReadiness,
@@ -6,6 +7,12 @@ import {
 import { DEFAULT_DESKTOP_UPDATE_PREFERENCES } from '../src/update-settings.ts'
 
 const IDLE: DesktopUpdateActivity = { agents: 0, held: 0, tasks: 0, terminals: false }
+
+/** Host activity whose tasks and terminals all end with the Host unless `ending` says otherwise. */
+function reported(activity: Partial<DesktopHostActivity> = {}): DesktopHostActivity {
+  const { tasks, terminals } = { ...IDLE, ...activity }
+  return { ...IDLE, ending: { tasks, terminals }, ...activity }
+}
 
 function evaluate(preferences: Partial<DesktopUpdatePreferences>, activity: Partial<DesktopUpdateActivity>,
   sample: { systemIdleSeconds?: number; hour?: number } = {}): DesktopIdleReadiness {
@@ -63,9 +70,10 @@ describe('idle conditions', () => {
 
 describe('hold limits', () => {
   it('resolves defaults and validated environment overrides', () => {
-    expect(resolveDesktopHoldConfig({})).toEqual({ renewMs: 2_000, timeoutMs: 120_000, retryMs: 300_000 })
-    expect(resolveDesktopHoldConfig({ DSH_DESKTOP_UPDATE_HOLD_TIMEOUT_MS: '5000', DSH_DESKTOP_UPDATE_HOLD_RETRY_MS: '7000' }))
-      .toEqual({ renewMs: 2_000, timeoutMs: 5_000, retryMs: 7_000 })
+    expect(resolveDesktopHoldConfig({})).toEqual({ renewMs: 2_000, timeoutMs: 120_000, retryMs: 300_000, typingPauseMs: 5_000 })
+    expect(resolveDesktopHoldConfig({ DSH_DESKTOP_UPDATE_HOLD_TIMEOUT_MS: '5000', DSH_DESKTOP_UPDATE_HOLD_RETRY_MS: '7000',
+      DSH_DESKTOP_UPDATE_TYPING_PAUSE_MS: '9000' }))
+      .toEqual({ renewMs: 2_000, timeoutMs: 5_000, retryMs: 7_000, typingPauseMs: 9_000 })
     expect(() => resolveDesktopHoldConfig({ DSH_DESKTOP_UPDATE_HOLD_TIMEOUT_MS: '10' })).toThrow('DSH_DESKTOP_UPDATE_HOLD_TIMEOUT_MS')
     expect(() => resolveDesktopHoldConfig({ DSH_DESKTOP_UPDATE_HOLD_RETRY_MS: 'soon' })).toThrow('DSH_DESKTOP_UPDATE_HOLD_RETRY_MS')
   })
@@ -76,7 +84,7 @@ describe('idle evaluation against the Host', () => {
   afterEach(() => { vi.useRealTimers() })
 
   function fixture(preferences: Partial<DesktopUpdatePreferences> = { idle: 'safe-point' }) {
-    const host = { activity: { ...IDLE, agents: 2 } }
+    const host = { activity: reported({ agents: 2 }) }
     const tasks = vi.fn(async (_action: 'inspect' | 'hold' | 'release') => ({ ...host.activity }))
     const guard = { allowed: true }
     const changed = vi.fn()
@@ -84,24 +92,24 @@ describe('idle evaluation against the Host', () => {
     const idle = new DesktopUpdateIdle({
       preferences: () => ({ ...DEFAULT_DESKTOP_UPDATE_PREFERENCES, ...preferences }),
       allowed: () => guard.allowed, tasks, systemIdleSeconds, changed,
-    }, { renewMs: 2_000, timeoutMs: 10_000, retryMs: 60_000 })
+    }, { renewMs: 2_000, timeoutMs: 10_000, retryMs: 60_000, typingPauseMs: 1_000 })
     const actions = () => tasks.mock.calls.map(([action]) => action)
     return { idle, host, tasks, guard, changed, systemIdleSeconds, actions }
   }
 
   it('renews the hold until every agent stopped and keeps it for the restart', async () => {
     const f = fixture()
-    expect(await f.idle.inspect()).toBe('holdable')
-    const holding = f.idle.hold(new AbortController().signal)
+    expect(await f.idle.inspect('runtime')).toBe('holdable')
+    const holding = f.idle.hold('runtime', new AbortController().signal)
     await vi.advanceTimersByTimeAsync(2_000)
-    f.host.activity = { ...IDLE, agents: 2, held: 1 }
+    f.host.activity = reported({ agents: 2, held: 1 })
     await vi.advanceTimersByTimeAsync(2_000)
-    f.host.activity = { ...IDLE, agents: 2, held: 2 }
+    f.host.activity = reported({ agents: 2, held: 2 })
     await vi.advanceTimersByTimeAsync(2_000)
     expect(await holding).toBe(true)
     expect(f.actions()).toEqual(['inspect', 'hold', 'hold', 'hold', 'hold'])
-    expect(f.idle.confirm({ ...IDLE, agents: 2, held: 2 })).toBe(true)
-    expect(f.idle.confirm({ ...IDLE, agents: 2, held: 1 })).toBe(false)
+    expect(f.idle.confirm('runtime', reported({ agents: 2, held: 2 }))).toBe(true)
+    expect(f.idle.confirm('runtime', reported({ agents: 2, held: 1 }))).toBe(false)
     expect(f.changed.mock.calls).toEqual([
       [{ ...IDLE, agents: 2 }], [{ ...IDLE, agents: 2, held: 1 }], [{ ...IDLE, agents: 2, held: 2 }], [{ ...IDLE, agents: 2, held: 1 }],
     ])
@@ -110,20 +118,20 @@ describe('idle evaluation against the Host', () => {
 
   it('releases agents at the time limit and holds them again only after the retry delay', async () => {
     const f = fixture()
-    const holding = f.idle.hold(new AbortController().signal)
+    const holding = f.idle.hold('runtime', new AbortController().signal)
     await vi.advanceTimersByTimeAsync(9_999)
     expect(f.actions()).toEqual(['hold', 'hold', 'hold', 'hold', 'hold'])
     await vi.advanceTimersByTimeAsync(1)
     expect(await holding).toBe(false)
     expect(f.actions().at(-1)).toBe('release')
-    expect(await f.idle.inspect()).toBe('busy')
-    f.host.activity = IDLE
-    expect(await f.idle.inspect()).toBe('ready')
-    f.host.activity = { ...IDLE, agents: 1 }
+    expect(await f.idle.inspect('runtime')).toBe('busy')
+    f.host.activity = reported()
+    expect(await f.idle.inspect('runtime')).toBe('ready')
+    f.host.activity = reported({ agents: 1 })
     await vi.advanceTimersByTimeAsync(59_999)
-    expect(await f.idle.inspect()).toBe('busy')
+    expect(await f.idle.inspect('runtime')).toBe('busy')
     await vi.advanceTimersByTimeAsync(1)
-    expect(await f.idle.inspect()).toBe('holdable')
+    expect(await f.idle.inspect('runtime')).toBe('holdable')
   })
 
   it('gives up normally when the release itself fails, leaving the Host lease to continue the agents', async () => {
@@ -132,9 +140,9 @@ describe('idle evaluation against the Host', () => {
     const failure = new Error('Host is stopping')
     f.tasks.mockImplementation(async (action) => {
       if (action === 'release') throw failure
-      return { ...IDLE, agents: 2, tasks: 1 }
+      return reported({ agents: 2, tasks: 1 })
     })
-    expect(await f.idle.hold(new AbortController().signal)).toBe(false)
+    expect(await f.idle.hold('runtime', new AbortController().signal)).toBe(false)
     expect(warn).toHaveBeenCalledWith('desktop update: could not release agents', failure)
     warn.mockRestore()
   })
@@ -142,9 +150,9 @@ describe('idle evaluation against the Host', () => {
   it.each(['background work', 'guard', 'abort', 'Host failure'] as const)('releases agents when %s ends the attempt', async (cause) => {
     const f = fixture()
     const controller = new AbortController()
-    const holding = f.idle.hold(controller.signal)
+    const holding = f.idle.hold('runtime', controller.signal)
     await vi.advanceTimersByTimeAsync(0)
-    if (cause === 'background work') f.host.activity = { ...IDLE, agents: 2, tasks: 1 }
+    if (cause === 'background work') f.host.activity = reported({ agents: 2, tasks: 1 })
     if (cause === 'guard') f.guard.allowed = false
     if (cause === 'Host failure') f.tasks.mockRejectedValueOnce(new Error('Host is unavailable'))
     if (cause === 'abort') controller.abort()
@@ -155,36 +163,57 @@ describe('idle evaluation against the Host', () => {
     expect(vi.getTimerCount()).toBe(0)
     // Only a used-up time limit delays the next attempt.
     f.guard.allowed = true
-    f.host.activity = { ...IDLE, agents: 2 }
-    expect(await f.idle.inspect()).toBe('holdable')
+    f.host.activity = reported({ agents: 2 })
+    expect(await f.idle.inspect('runtime')).toBe('holdable')
   })
 
   it('does not contact the Host while an unrelated condition blocks a restart', async () => {
     const f = fixture()
     f.guard.allowed = false
-    expect(await f.idle.inspect()).toBe('busy')
+    expect(await f.idle.inspect('runtime')).toBe('busy')
     expect(f.tasks).not.toHaveBeenCalled()
   })
 
   it('reports each activity once and reads the system idle time only for away', async () => {
     const f = fixture({ idle: 'quiet' })
-    await f.idle.inspect()
-    await f.idle.inspect()
+    await f.idle.inspect('runtime')
+    await f.idle.inspect('runtime')
     expect(f.changed).toHaveBeenCalledOnce()
     expect(f.idle.activity).toEqual({ ...IDLE, agents: 2 })
     expect(f.systemIdleSeconds).not.toHaveBeenCalled()
     const away = fixture({ idle: 'away', awayMinutes: 1 })
-    away.host.activity = IDLE
+    away.host.activity = reported()
     away.systemIdleSeconds.mockReturnValue(60)
-    expect(await away.idle.inspect()).toBe('ready')
+    expect(await away.idle.inspect('runtime')).toBe('ready')
   })
 
   it('uses the local hour for night', async () => {
     const f = fixture({ idle: 'night', nightStartHour: 22, nightEndHour: 3 })
-    f.host.activity = IDLE
+    f.host.activity = reported()
     vi.setSystemTime(new Date(2026, 0, 1, 1, 30))
-    expect(await f.idle.inspect()).toBe('ready')
+    expect(await f.idle.inspect('runtime')).toBe('ready')
     vi.setSystemTime(new Date(2026, 0, 1, 3, 0))
-    expect(await f.idle.inspect()).toBe('busy')
+    expect(await f.idle.inspect('runtime')).toBe('busy')
+  })
+
+  it.each([
+    ['runtime', 'safe-point', 'holdable', false], ['runtime', 'agents', 'busy', false],
+    // A core update ends the application, and the other conditions ask for an end of all tasks.
+    ['core', 'safe-point', 'busy', true], ['core', 'agents', 'busy', true],
+    ['runtime', 'quiet', 'busy', true], ['runtime', 'away', 'busy', true], ['runtime', 'night', 'busy', true],
+  ] as const)('applies a %s update under %s as %s beside work that the next Host continues', async (kind, idle, readiness, counted) => {
+    const f = fixture({ idle })
+    f.host.activity = reported({ agents: 1, tasks: 3, terminals: true, ending: { tasks: 0, terminals: false } })
+    expect(await f.idle.inspect(kind)).toBe(readiness)
+    expect(f.idle.activity).toEqual({ ...IDLE, agents: 1, ...counted ? { tasks: 3, terminals: true } : {} })
+    f.host.activity = { ...f.host.activity, agents: 0 }
+    expect(await f.idle.inspect(kind)).toBe(counted && idle !== 'agents' ? 'busy' : 'ready')
+  })
+
+  it('waits at a safe point for the work that ends with the Host', async () => {
+    const f = fixture()
+    f.host.activity = reported({ tasks: 3, terminals: true, ending: { tasks: 1, terminals: false } })
+    expect(await f.idle.inspect('runtime')).toBe('busy')
+    expect(f.idle.activity).toEqual({ ...IDLE, tasks: 1 })
   })
 })

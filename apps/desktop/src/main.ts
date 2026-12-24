@@ -35,6 +35,8 @@ import { resolveDesktopPaths } from './paths.ts'
 import { DesktopProjectManager } from './project-manager.ts'
 import { createDesktopSharedTextures } from './shared-texture/main.ts'
 import { createRendererProfileChannel, profileRenderer } from './renderer-profile.ts'
+import type { DesktopHostActivity } from '@deepseek-ai/dsh-desktop-host/types'
+import { DesktopHostKeepers } from './host-keepers.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
 import { installDesktopFileDrag } from './file-drag.ts'
@@ -54,7 +56,7 @@ import {
 import type { DesktopMessages } from './locale.ts'
 import { claimDesktopSingleInstance } from './single-instance.ts'
 import { DesktopUpdateCoordinator, type DesktopRestartRequest } from './update-coordinator.ts'
-import { DesktopUpdateIdle, desktopActiveWork, hasDesktopActivity, resolveDesktopHoldConfig } from './update-idle.ts'
+import { DesktopUpdateIdle, desktopActiveWork, hasDesktopActivity, interruptedActivity, resolveDesktopHoldConfig } from './update-idle.ts'
 import { DesktopRuntimeUpdates, deliversDesktopRuntime, parseDesktopRuntimeOffer, type DesktopActiveRuntime } from './runtime-update.ts'
 import { prepareDesktopUpdateWindow } from './update-window.ts'
 import { DesktopCommandManager } from './command-management.ts'
@@ -530,6 +532,9 @@ async function main(): Promise<void> {
   let raiseAfterUpdate = process.platform === 'win32' && process.argv.includes('--updated')
   let shellInstallerOwnsQuit = false
   let requireCleanStop = false
+  /** 更新或重启时留下的旧 Host 继续运行命令和终端，直到它们结束或应用退出。 */
+  const keepers = new DesktopHostKeepers()
+  let keepWork = false
   let updateStoppedHost = false
   let updateStopFailure: DesktopHostUncleanExitError | undefined
   let appImagePathLocked = false
@@ -688,7 +693,7 @@ async function main(): Promise<void> {
       primaryRuntime,
       packageManager: resources,
       frameReceiverPath: resources.frameReceiverPath,
-      channels: [textures.channel, createRendererProfileChannel(async (durationMs) => {
+      channels: [keepers.channel, textures.channel, createRendererProfileChannel(async (durationMs) => {
         if (mainWindow === undefined || mainWindow.isDestroyed()) throw new Error('the main window is closed')
         return profileRenderer(mainWindow.webContents.debugger, durationMs)
       })],
@@ -766,7 +771,7 @@ async function main(): Promise<void> {
       stop: async () => {
         analyticsEnabled = false
         stopAccount?.()
-        try { await host.stop(requireCleanStop) }
+        try { await host.stop(requireCleanStop, keepWork ? (owned, units) => { keepers.keep(owned, units) } : undefined) }
         catch (error) {
           if (!requireCleanStop || !(error instanceof DesktopHostUncleanExitError)) throw error
           // Installation still rejects the unsuccessful task teardown after resources are released.
@@ -910,9 +915,14 @@ async function main(): Promise<void> {
     if (backend.host === undefined || welcomeBackend === undefined) throw new Error('desktop welcome: backend unavailable')
     return welcomeBackend.read()
   }
+  /** Stop the Host, then everything earlier Hosts keep running. */
+  const closeBackend = async (): Promise<void> => {
+    try { await backend.close() }
+    finally { await keepers.stop() }
+  }
   stopForRecovery = async () => {
     const reports = stopOperationReports()
-    try { await backend.close() }
+    try { await closeBackend() }
     finally { await Promise.all([operationJournal?.drain(500), reports]) }
   }
 
@@ -955,10 +965,14 @@ async function main(): Promise<void> {
   const readBundledDshVersion = (): string =>
     cachedBundledDshVersion ??= app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : app.getVersion()
   let preferenceWrites = 0
+  const holdConfig = resolveDesktopHoldConfig(process.env)
+  /** 主窗口最近一次键盘输入的时间；重启会重新加载窗口并打断输入。 */
+  let lastTyped = -Infinity
   /** 与 Host 活动无关的自动重启条件。 */
   const mayRestartAutomatically = (): boolean => preferenceWrites === 0 && !quitting && !shuttingDown
     && !sessionEnding && !isMandatory() && !recovery.active && enteredWorkspace && !updateDialog.isOpen && resumingTasks === undefined
     && promptOperation === undefined && ordinaryDialogs.size === 0 && backend.state.phase === 'ready'
+    && performance.now() - lastTyped >= holdConfig.typingPauseMs
   const updateIdle = new DesktopUpdateIdle({
     preferences: () => updatePreferences ?? DEFAULT_DESKTOP_UPDATE_PREFERENCES,
     allowed: mayRestartAutomatically,
@@ -966,7 +980,7 @@ async function main(): Promise<void> {
       /* plain-error: The idle evaluation logs this and tries again. */ new Error('desktop update: Host is unavailable')),
     systemIdleSeconds: () => powerMonitor.getSystemIdleTime(),
     changed: () => { if (updates.state('core').phase === 'waiting' || updates.state('runtime').phase === 'waiting') broadcastUpdates() },
-  }, resolveDesktopHoldConfig(process.env))
+  }, holdConfig)
   /**
    * 按重启的授权来源询问用户。
    * @param request - 要应用的更新，或不含更新的 Host 重启。
@@ -1020,8 +1034,9 @@ async function main(): Promise<void> {
     const host = backend.host
     if (host === undefined) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
     const automatic = request.authorization === 'automatic'
-    const mayContinue = (activity: DesktopUpdateActivity): boolean => mayRestartAutomatically() && backend.host === host
-      && request.mode !== 'host' && updates.appliesWhenIdle(request.kind) && updateIdle.confirm(activity)
+    const mayContinue = (activity: DesktopHostActivity): boolean => mayRestartAutomatically() && backend.host === host
+      && request.mode !== 'host' && updates.appliesWhenIdle(request.kind) && updateIdle.confirm(request.kind, activity)
+    const replacesApp = request.mode === 'installer'
     const activity = await host.updateTasks('inspect')
     if (automatic) {
       if (!mayContinue(activity)) {
@@ -1029,7 +1044,7 @@ async function main(): Promise<void> {
         return false
       }
     } else {
-      if (!await confirmRestart(request, activity)) return false
+      if (!await confirmRestart(request, interruptedActivity(activity, replacesApp))) return false
       if (request.mode !== 'host') await track('desktop_upgrade_install_restart_click', {})
     }
     if (backend.host !== host) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
@@ -1044,19 +1059,21 @@ async function main(): Promise<void> {
         return false
       }
       // 用户确认中断其余工作时没有完整的安全点，Host 会拒绝保存会话。
-      if (locked.held > 0 && locked.held === locked.agents && locked.tasks === 0) {
+      const interrupted = interruptedActivity(locked, replacesApp)
+      if (locked.held > 0 && locked.held === locked.agents && interrupted.tasks === 0) {
         // 超时的请求仍可能完成，因此失败后也要求 Host 继续这些会话。
         parked = true
         await host.updateTasks('park')
       }
-      mandatoryUI?.preparingRestart(hasDesktopActivity(locked))
+      mandatoryUI?.preparingRestart(hasDesktopActivity(interrupted))
       // The embedded Platform document holds credentials issued by the Host that is about to stop.
       await platformView.closeAndWait()
       await disposeFileDrag().catch((error: unknown) => { console.error(error) })
       // 只重启 Host 时没有要替换的文件，强制结束后仍可启动新的 Host。
       requireCleanStop = request.mode !== 'host'
+      keepWork = !replacesApp
       updateStopFailure = undefined
-      await Promise.all([backend.stop(), stopOperationReports()])
+      await Promise.all([backend.stop().then(() => replacesApp ? keepers.stop() : undefined), stopOperationReports()])
       updateStoppedHost = true
       // The backend's async cleanup callback can assign this after the reset above.
       const stopFailure = updateStopFailure as DesktopHostUncleanExitError | undefined
@@ -1077,6 +1094,7 @@ async function main(): Promise<void> {
     } finally {
       appImagePathLocked = false
       requireCleanStop = false
+      keepWork = false
     }
     return true
   }
@@ -1102,8 +1120,8 @@ async function main(): Promise<void> {
         if (preferenceWrites > 0 || isMandatory() || updatePreferences === undefined) return 'manual'
         return kind === 'runtime' ? updatePreferences.runtimePolicy : updatePreferences.corePolicy
       },
-      inspect: () => updateIdle.inspect(),
-      hold: signal => updateIdle.hold(signal),
+      inspect: kind => updateIdle.inspect(kind),
+      hold: (kind, signal) => updateIdle.hold(kind, signal),
     },
   )
 
@@ -1938,6 +1956,7 @@ async function main(): Promise<void> {
       mainWindow = undefined
       void textures.reset().catch((error: unknown) => { console.error('Shared texture cleanup failed', error) })
     })
+    window.webContents.on('before-input-event', (_event, input) => { if (input.type === 'keyDown') lastTyped = performance.now() })
     window.webContents.on('console-message', (details) => {
       if (details.level !== 'error') return
       rendererConsole.push(`${details.sourceId}:${String(details.lineNumber)} ${details.message}`)
@@ -2139,7 +2158,7 @@ async function main(): Promise<void> {
     updateDialog.dispose()
     mandatoryUI?.dispose()
     void Promise.all([stopOperationReports(), Promise.resolve(mandatoryPolicy?.dispose()).then(() => policyAuth?.dispose()),
-      backend.close().then(async () => { await operationJournal?.drain(500) }, async (error: unknown) => {
+      closeBackend().then(async () => { await operationJournal?.drain(500) }, async (error: unknown) => {
         await operationJournal?.drain(500)
         throw error
       }),

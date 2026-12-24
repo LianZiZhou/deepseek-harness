@@ -3,7 +3,7 @@ import * as childProcess from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError, QUIT_INSPECTION_DEADLINE_MS, type DesktopHostChannel } from '../src/host-process.ts'
+import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError, QUIT_INSPECTION_DEADLINE_MS, type DesktopHostChannel, type DesktopOwnedChild } from '../src/host-process.ts'
 import { OperationJournal } from '../src/operation-journal.ts'
 import { readOperationHistory } from '../src/operation-history.ts'
 import { renderCrashReport } from '../src/crash-report.ts'
@@ -14,7 +14,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...original, spawn: vi.fn(original.spawn) }
 })
 
-const NOTHING = { agents: 0, held: 0, tasks: 0, terminals: false }
+const NOTHING = { agents: 0, held: 0, tasks: 0, terminals: false, ending: { tasks: 0, terminals: false } }
 const roots: string[] = []
 const hosts: DesktopHostProcess[] = []
 
@@ -71,7 +71,7 @@ process.on('message', message => {
     return
   }
   if (message.type === 'update-tasks') {
-    const activity = { agents: 0, held: 0, tasks: 0, terminals: false }
+    const activity = { agents: 0, held: 0, tasks: 0, terminals: false, ending: { tasks: 0, terminals: false } }
     // Every action except park answers; hold and resume answer with their own activity.
     if (message.action === 'park') process.send({ type: 'update-tasks', requestId: message.requestId, activity: null, error: 'work is still running' })
     else process.send({ type: 'update-tasks', requestId: message.requestId,
@@ -269,6 +269,45 @@ ${HTTP_HOST}`)
     await expect(refused.start()).rejects.toThrow('channel refused the Host')
   })
 
+  it('hands over a Host that keeps work and ignores its later exit', async () => {
+    const runtime = projectWithHost(`
+      process.send({ type: 'starting', runId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8' })
+      process.on('message', message => {
+        if (message.type === 'desktop-auth') process.send({ type: 'ready', url: 'http://127.0.0.1:3080/' })
+        if (message.type === 'shutdown' && message.keepWork) process.send({ type: 'shutdown-complete', units: ['a command'] })
+        else if (message.type === 'shutdown') process.exit(3)
+      })
+    `)
+    const [onFailure, onPlatformSession] = [vi.fn(), vi.fn()]
+    const host = new DesktopHostProcess(process.execPath, runtime, runtime, { onFailure, onPlatformSession })
+    hosts.push(host)
+    await host.start()
+    const keep = vi.fn<(owned: DesktopOwnedChild, units: unknown) => void>()
+    await host.stop(true, keep)
+    expect(keep).toHaveBeenCalledExactlyOnceWith(expect.anything(), ['a command'])
+    const [{ child, exited }] = keep.mock.lastCall!
+    expect(child.connected).toBe(true)
+    onPlatformSession.mockClear()
+    // Stopping the replaced Host again leaves the kept process alone.
+    await host.stop()
+    expect(child.connected).toBe(true)
+    child.send({ type: 'shutdown' })
+    await exited
+    // The next Host owns the Platform session and failure reports by now.
+    expect(onPlatformSession).not.toHaveBeenCalled()
+    expect(onFailure).not.toHaveBeenCalled()
+  })
+
+  it('awaits the exit of a Host that has no work to keep', async () => {
+    const runtime = projectWithHost()
+    const host = hostProcess(runtime)
+    await host.start()
+    const keep = vi.fn()
+    await host.stop(true, keep)
+    expect(keep).not.toHaveBeenCalled()
+    expect(existsSync(join(runtime, 'stopped'))).toBe(true)
+  })
+
   it('correlates task inspections and admission changes over private IPC', async () => {
     const host = hostProcess(projectWithHost())
     await expect(host.updateTasks('inspect')).rejects.toThrow('Host is unavailable')
@@ -283,11 +322,13 @@ ${HTTP_HOST}`)
   })
 
   it.each([
-    ['a negative count', { agents: -1, held: 0, tasks: 0, terminals: false }],
-    ['a fractional count', { agents: 1, held: 0, tasks: 0.5, terminals: false }],
-    ['more held Agents than Agents', { agents: 1, held: 2, tasks: 0, terminals: false }],
-    ['a missing field', { agents: 0, held: 0, tasks: 0 }],
-    ['an unknown field', { agents: 0, held: 0, tasks: 0, terminals: false, work: null }],
+    ['a negative count', { ...NOTHING, agents: -1 }],
+    ['a fractional count', { ...NOTHING, agents: 1, tasks: 0.5 }],
+    ['more held Agents than Agents', { ...NOTHING, agents: 1, held: 2 }],
+    ['a missing field', { agents: 0, held: 0, tasks: 0, terminals: false }],
+    ['more ending tasks than tasks', { ...NOTHING, tasks: 1, ending: { tasks: 2, terminals: false } }],
+    ['ending terminals without terminals', { ...NOTHING, ending: { tasks: 0, terminals: true } }],
+    ['an unknown field', { ...NOTHING, work: null }],
     ['no activity without an error', null],
   ])('rejects a task reply with %s and terminates the Host', async (_name, activity) => {
     const failed = vi.fn()

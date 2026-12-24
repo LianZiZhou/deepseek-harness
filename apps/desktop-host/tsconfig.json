@@ -18,6 +18,7 @@
     { "path": "../../packages/subprocess/subprocess" },
     { "path": "../../packages/workspace/workspace" },
     { "path": "../../packages/api/session-controller/tsconfig.host.json" },
+    { "path": "../../packages/api/terminal-controller/tsconfig.host.json" },
     { "path": "../../packages/client/ui-settings-general/tsconfig.host.json" },
     { "path": "../../packages/goal/goal" },
     { "path": "../../packages/storage/storage-domain" },

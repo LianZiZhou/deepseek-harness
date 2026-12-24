@@ -113,7 +113,7 @@ describe('tooltip', () => {
   it.each<[Partial<DesktopUpdatePreferences>, string, string]>([
     [{ idle: 'agents' }, '所有 Agent 完成后', '等待空闲'],
     [{ idle: 'quiet' }, '全部任务结束后', '等待空闲'],
-    [{ idle: 'safe-point' }, 'Agent 到安全点时', '等待空闲'],
+    [{ idle: 'safe-point' }, 'Agent 完成当前步骤后', '等待空闲'],
     [{ idle: 'away' }, '离开电脑后', '等待空闲：10 分钟无操作'],
     [{ idle: 'night' }, '夜间时段内', '等待空闲：02:00 至 06:00'],
     [{ idle: 'night', nightStartHour: 4, nightEndHour: 4 }, '全部任务结束后', '等待空闲'],

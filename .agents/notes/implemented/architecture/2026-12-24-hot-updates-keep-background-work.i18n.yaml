@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-24-hot-updates-keep-background-work.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-24-hot-updates-keep-background-work.md
+/agent-note-hot-updates-keep-background-commands-sidebar-terminals-and-subagents:
+  en: e255aad4e6872825
+  zh: 66a0b4db948d61c3
+/agent-note-hot-updates-keep-background-commands-sidebar-terminals-and-subagents/problem:
+  en: 5b1d1e56d9dc1c98
+  zh: 7fb4c7ae6cb0ec53
+/agent-note-hot-updates-keep-background-commands-sidebar-terminals-and-subagents/decision:
+  en: 97b8191a58c23592
+  zh: 3b775961fa1eb7f5
+/agent-note-hot-updates-keep-background-commands-sidebar-terminals-and-subagents/ownership-and-failure-rules:
+  en: 0381587032a67f12
+  zh: 53a9f96b7cdc4822
+/agent-note-hot-updates-keep-background-commands-sidebar-terminals-and-subagents/alternatives-considered:
+  en: 1fc17814a4d10161
+  zh: 61601e61bc645c3b
+/agent-note-hot-updates-keep-background-commands-sidebar-terminals-and-subagents/consequences:
+  en: af414c16161dfa4e
+  zh: 6a1b024716d6a0fb

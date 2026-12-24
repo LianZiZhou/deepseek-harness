@@ -24,13 +24,15 @@ export type DesktopUpdatePolicy = 'manual' | 'download' | 'automatic'
 
 /**
  * 自动应用更新前需要满足的空闲条件：
- * - `agents`：所有 Agent 完成，后台任务和终端会被中断；
+ * - `safe-point`：所有 Agent 停在两次模型请求之间，更新后自动继续；还要等更新会中断的后台任务和终端结束；
+ * - `agents`：所有 Agent 完成，更新会中断的后台任务和终端不等待；
  * - `quiet`：没有 Agent、后台任务和终端在运行；
- * - `safe-point`：后台任务结束，且所有 Agent 停在两次模型请求之间，更新后自动继续；
  * - `away`：满足 `quiet`，且电脑在 `awayMinutes` 分钟内没有键盘和鼠标输入；
  * - `night`：满足 `quiet`，且本地时间在 `nightStartHour` 与 `nightEndHour` 之间。
+ *
+ * 热更新后，后台命令和侧栏终端继续运行；核心更新会中断全部任务。
  */
-export type DesktopIdleCondition = 'agents' | 'quiet' | 'safe-point' | 'away' | 'night'
+export type DesktopIdleCondition = 'safe-point' | 'agents' | 'quiet' | 'away' | 'night'
 
 /** 保存在桌面壳设置文件中的更新偏好。 */
 export interface DesktopUpdatePreferences {
