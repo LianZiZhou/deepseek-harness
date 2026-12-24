@@ -161,16 +161,20 @@ export class ToolResultPruner extends Service {
    * @returns estimated tokens removed, before the markers name their saved copies.
    */
   prunableTokens(session: Session, options: PruneOptions = {}): number {
+    return this.candidates(session, options).reduce((total, candidate) => total + this.freedTokens(candidate), 0)
+  }
+
+  /** Estimated tokens that pruning one result removes, before its marker names a saved copy. */
+  private freedTokens({ original, content }: PruneCandidate): number {
     const { tokenMeter } = this.ctx
-    return this.candidates(session, options).reduce((total, { original, content }) => (
-      total + tokenMeter.estimateMessage(original) - tokenMeter.estimateMessage({ ...original, content })
-    ), 0)
+    return tokenMeter.estimateMessage(original) - tokenMeter.estimateMessage({ ...original, content })
   }
 
   /**
    * Prune the over-budget tool results of the current surface. The newest
    * {@link ToolResultPruneConfig.keepRecentResults} results, and every result no
-   * assistant message has followed, stay whole unless `options.includeRecent`.
+   * assistant message has followed, stay whole unless `options.includeRecent`;
+   * `options.freeTokens` releases the newest results as far as it needs them.
    * The text of each result is first saved through `ctx.spillStore`, and its marker names the
    * copy; without a store, or after a failed write, the marker names none and the
    * Session log holds the only copy. Each replacement preserves the complete event data except for `content`,
@@ -243,14 +247,21 @@ export class ToolResultPruner extends Service {
       if (event.type === 'tool/result') results.push({ seq, event })
       else if (event.type === 'assistant/message' && session.deriveEventMessage(event) !== null) read = results.length
     }
-    const covered = options.includeRecent === true
-      ? results.length
-      : Math.max(0, Math.min(read, results.length - this.config.keepRecentResults))
-    return results.slice(0, covered).flatMap(({ seq, event }) => {
+    const covered = options.includeRecent === true ? results.length : read
+    const older = results.length - this.config.keepRecentResults
+    const { freeTokens = 0 } = options
+    const candidates: PruneCandidate[] = []
+    let freed = 0
+    for (const [index, { seq, event }] of results.slice(0, covered).entries()) {
+      if (options.includeRecent !== true && index >= older && freed >= freeTokens) break
       const original = session.deriveEventMessage(event) as ToolResultMessage
       const content = this.pruneContent(original.content)
-      return content === null ? [] : [{ seq, event, original, content }]
-    })
+      if (content === null) continue
+      const candidate = { seq, event, original, content }
+      candidates.push(candidate)
+      freed += this.freedTokens(candidate)
+    }
+    return candidates
   }
 
   /** Save the text of one result; a failure costs the locator, not the pass. */

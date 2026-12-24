@@ -274,6 +274,7 @@ export function resolveTargetPolicy(
  * A size the user chose replaces both caps, limited to the largest request
  * that still leaves room for a reply and a summary. The kept tail and the
  * recent dialogue then shrink with the threshold; see {@link scaleToThreshold}.
+ * What the user said keeps at least the cap that a window of the chosen size would have.
  *
  * @param policy - merged policy for the exact routed target.
  * @param contextWindow - positive adapter-owned capacity for that target.
@@ -349,9 +350,15 @@ export function resolveCompactSpec(
     retainTail: policy.retainTail,
     thresholdRatio: policy.thresholdRatio,
     thresholdTokens,
+    largestTokens: maxCompactTokens(contextWindow, reservedCompletionTokens, policy.minSummaryTokens),
     retainTokens,
     quoteTokens: scaled(resolveQuoteTokens(policy, contextWindow)),
-    userMessageTokens: scaled(resolveUserMessageTokens(policy, contextWindow)),
+    userMessageTokens: compactAt === undefined
+      ? resolveUserMessageTokens(policy, contextWindow)
+      : Math.max(
+        scaled(resolveUserMessageTokens(policy, contextWindow)),
+        Math.min(resolveUserMessageTokens(policy, thresholdTokens), Math.floor(thresholdTokens / 2)),
+      ),
     quoteBeforeSummary: policy.quoteBeforeSummary,
     includeFailedToolCalls: policy.includeFailedToolCalls,
     summarizationProvider: policy.summarizationProvider,

@@ -1057,15 +1057,29 @@ describe('pressure measurement and retention', () => {
     const owner = agent(session, MODEL)
     compact.error = new Error('summary unavailable')
     await expect(compact.compactIfNeeded(owner, 'pressure', SIGNAL)).rejects.toThrow('summary unavailable')
+    const callId = brandString<ToolCallId>('second')
+    session.append('step/start', { turn: 2, step: 1 })
+    session.append('assistant/message', {
+      stream: [],
+      turn: 2,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'tool-call', id: callId, name: 'bash', arguments: '{}' }],
+        source: { kind: 'model', provider: MODEL, model: MODEL },
+      }),
+    }, { surfaceOp: 'append' })
+    session.append('tool/call', { turn: 2, step: 1, callId, name: 'bash', arguments: '{}' })
     session.append('tool/result', {
       turn: 2,
       step: 1,
       message: createToolResultMessage({
-        callId: brandString<ToolCallId>('second'),
+        callId,
         content: [{ type: 'text', text: 'Y'.repeat(3_000) }],
         isError: false,
       }),
     }, { surfaceOp: 'append' })
+    session.append('step/end', { turn: 2, step: 1 })
     readResults(session)
 
     await expect(compact.compactIfNeeded(owner, 'pressure', SIGNAL)).resolves.toBeNull()

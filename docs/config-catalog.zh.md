@@ -1446,8 +1446,8 @@ export interface ToolResultPruneConfig {
   /** Maximum trailing Unicode code points retained. Defaults to `1024`. */
   tailChars?: number
   /**
-   * Newest tool results a pass leaves whole, besides those no assistant message has followed yet.
-   * Non-negative integer; defaults to `12`.
+   * Newest tool results a pass leaves whole while the older ones free enough, besides those no assistant
+   * message has followed yet. Non-negative integer; defaults to `12`.
    */
   keepRecentResults?: number
   /**

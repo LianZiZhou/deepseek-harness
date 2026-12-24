@@ -22,7 +22,7 @@ import ToolResultPruner, {
   PRUNE_MARKER,
   resolveConfig,
 } from '@deepseek-ai/dsh-compaction-tool-result-pruner'
-import type { ToolResultPruneConfig } from '@deepseek-ai/dsh-compaction-tool-result-pruner'
+import type { PruneOptions, ToolResultPruneConfig } from '@deepseek-ai/dsh-compaction-tool-result-pruner'
 
 const MODEL = 'test-model'
 const SMALL: ToolResultPruneConfig = {
@@ -388,6 +388,28 @@ describe('results a pass keeps whole and copies it saves', () => {
     const { pruned } = await service({ ...WITH_ROOM, keepRecentResults: 2 }, ctx).pruneSession(session)
 
     expect(pruned.map(entry => entry.callId)).toEqual(['call-1', 'call-2', 'call-3'])
+  })
+
+  it('prunes the newest results too, oldest first, as far as the tokens to free need them', async () => {
+    const ctx = serviceContext()
+    const prune = service({ ...WITH_ROOM, keepRecentResults: 3 }, ctx)
+    const session = await results(ctx, 5)
+    readResults(session, 6)
+    appendToolStep(session, 7, 'unread', [{ type: 'text', text: LARGE }])
+    const pass = async (options: PruneOptions): Promise<string[]> => (
+      (await prune.pruneSession(session, options)).pruned.map(entry => entry.callId)
+    )
+    // The three newest results are call-4, call-5, and the unread one.
+    const older = prune.prunableTokens(session)
+    const each = older / 3
+
+    expect(prune.prunableTokens(session, { freeTokens: older })).toBe(older)
+    expect(prune.prunableTokens(session, { freeTokens: older + 1 })).toBe(older + each)
+    expect(prune.prunableTokens(session, { freeTokens: Number.POSITIVE_INFINITY })).toBe(older + 2 * each)
+    expect(await pass({ freeTokens: older + 1 })).toEqual(['call-1', 'call-2', 'call-3', 'call-4'])
+    expect(await pass({ freeTokens: 0 })).toEqual([])
+    expect(await pass({ freeTokens: Number.POSITIVE_INFINITY })).toEqual(['call-5'])
+    expect(resultTexts(session).at(-1)).toBe(LARGE)
   })
 
   it('saves the whole text first and names the copy and the omitted size in the marker', async () => {

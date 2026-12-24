@@ -180,6 +180,8 @@ export type ResolvedCompactSpec = Omit<
   readonly contextWindow: number
   /** Pressure threshold; excludes reserved output tokens and headroom. */
   readonly thresholdTokens: number
+  /** Largest request that leaves room for a reply and for a summary of the same history; not positive in a window without that room. */
+  readonly largestTokens: number
   /** Newest messages kept after the checkpoint; `0` without `retainTail`. */
   readonly retainTokens: number
   /** Recent dialogue a checkpoint may quote for this window; `0` with `retainTail`. */

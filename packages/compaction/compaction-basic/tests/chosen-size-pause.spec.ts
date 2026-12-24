@@ -3,7 +3,7 @@ import type { CompactAt, CompactionProgressUpdate } from '@deepseek-ai/dsh-compa
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { BasicCompactionConfig } from '../src/index.ts'
 import {
-  agentOf, ask, conversation, exchange, fails, harness, inTurn, ScriptedAdapter, TALK, writes,
+  agentOf, conversation, exchange, fails, harness, inTurn, ScriptedAdapter, TALK, writes,
 } from './scripted-engine.ts'
 import type { Reply } from './scripted-engine.ts'
 
@@ -39,10 +39,15 @@ async function chosen(
 
 type Chosen = Awaited<ReturnType<typeof chosen>>
 
-/** Four compactions in one turn that each leave 85% of the chosen size in use: input that no response has answered yet. */
-async function refill({ session, check, answer }: Chosen, size = 12_000): Promise<void> {
+/** Four summaries of 85% of a size, then short ones. */
+function fills(size = 12_000): Reply {
+  const long = writes('s'.repeat(size * 0.85 * 4))
+  return inTurn(long, long, long, long, writes('short summary'))
+}
+
+/** Four compactions in one turn that each leave the size nearly full; the model replies with {@link fills}. */
+async function refill({ check, answer }: Chosen, size = 12_000): Promise<void> {
   for (let round = 1; round <= 4; round += 1) {
-    ask(session, size * 0.85)
     expect(await check()).not.toBeNull()
     answer(size * 0.2)
   }
@@ -87,7 +92,7 @@ describe('pause of the size the user chose', () => {
     ['the largest size when the configured threshold is smaller', { size: 40_000, contextWindow: 100_000 }, 65_654],
     ['the largest size when the window has no room for the headroom', { size: 12_000, contextWindow: 60_000 }, 30_654],
   ])('moves to %s after repeated refills, and logs that once', async (_case, model, fallback) => {
-    const run = await chosen(model)
+    const run = await chosen({ ...model, reply: fills(model.size) })
     await refill(run, model.size)
     expect(thresholds(run.progress)).toEqual(Array.from({ length: 4 }, () => model.size))
     expect(run.warnings).toEqual([])
@@ -103,7 +108,7 @@ describe('pause of the size the user chose', () => {
   })
 
   it('stays paused while a compaction at the larger threshold leaves the size nearly full', async () => {
-    const run = await chosen()
+    const run = await chosen({ reply: fills() })
     await refill(run)
 
     await grow(run, 6_000)
@@ -115,7 +120,7 @@ describe('pause of the size the user chose', () => {
   })
 
   it('applies again once a compaction at the larger threshold leaves enough of the size free', async () => {
-    const run = await chosen({ quoteTokens: 0, userMessageTokens: 0 })
+    const run = await chosen({ quoteTokens: 0, userMessageTokens: 0, reply: fills() })
     await refill(run)
 
     await grow(run, 60_000)
@@ -169,7 +174,7 @@ describe('pause of the size the user chose', () => {
       session.append('turn/start', { turn: 3 })
     }],
   ])('ends when %s', async (_case, change) => {
-    const run = await chosen()
+    const run = await chosen({ reply: fills() })
     await refill(run)
     expect(await run.check()).toBeNull()
 
@@ -201,18 +206,44 @@ describe('pause of the size the user chose', () => {
 })
 
 describe('pause of the configured threshold after repeated refills', () => {
-  /** A configured threshold of 24,000 tokens that one turn filled up four times. */
-  async function refilled() {
-    const run = await chosen({ thresholdRatio: 0.12, quoteTokens: 0 })
+  /** A configured threshold of 24,000 tokens. */
+  async function configured(reply?: Reply) {
+    const run = await chosen({ thresholdRatio: 0.12, quoteTokens: 0, ...reply === undefined ? {} : { reply } })
     run.control.sizes = {}
-    for (let round = 1; round <= 4; round += 1) {
-      run.answer(24_000)
-      expect(await run.check()).not.toBeNull()
-    }
+    return run
+  }
+
+  /** That threshold after four compactions in one turn that each left it nearly full. */
+  async function refilled() {
+    const run = await configured(fills(24_000))
+    run.answer(12_000)
+    await refill(run, 24_000)
     run.answer(24_000)
     expect(await run.check()).toBeNull()
     return run
   }
+
+  it('does not start while each compaction leaves enough room', async () => {
+    const run = await configured()
+    for (let step = 1; step <= 24; step += 1) {
+      run.answer(6_000)
+      await run.check()
+    }
+
+    expect(thresholds(run.progress).length).toBeGreaterThan(4)
+    expect(run.ctx.tokenMeter.measure(run.session).totalTokens).toBeLessThan(24_000)
+    expect(run.warnings).toEqual([])
+  })
+
+  it('ends when overflow recovery leaves enough room', async () => {
+    const run = await refilled()
+    run.session.append('request/context', { ...TALK, contextWindow: 200_000 })
+    expect(await run.engine.compactIfNeeded(run.agent, 'context-overflow', SIGNAL)).not.toBeNull()
+
+    run.answer(24_000)
+
+    expect(await run.check()).not.toBeNull()
+  })
 
   it('is logged once', async () => {
     const run = await refilled()
