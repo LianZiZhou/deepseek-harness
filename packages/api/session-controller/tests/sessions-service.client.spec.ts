@@ -311,6 +311,18 @@ describe('list store projection', () => {
     expect(b.svc.list.getSnapshot().byId[sid('s1')]?.projectionValues?.agentPreset).toBe('minimal')
   })
 
+  it('keeps the row object of every Session whose values did not change', async ({ bench }) => {
+    const b = bench()
+    await feedList(b, [{ id: 's1' }, { id: 's2' }])
+    const before = b.svc.list.getSnapshot().byId
+    b.svc.handleControlFrame({ type: 'projection', sessionId: sid('s1'), changes: [{ key: 'title', val: 'Changed' }], seq: 1 })
+    await Promise.resolve()
+
+    const after = b.svc.list.getSnapshot().byId
+    expect(after[sid('s1')]?.title).toBe('Changed')
+    expect(after[sid('s2')]).toBe(before[sid('s2')])
+  })
+
   it('reflects live increments (host stream via manager) into the store', async ({ bench }) => {
     const b = bench()
     await feedList(b, [{ id: 's1' }])

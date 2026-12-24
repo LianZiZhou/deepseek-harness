@@ -14,6 +14,7 @@ import {
   createClientTest, type ClientTestFixtures, webApp,
 } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import type {} from '@deepseek-ai/dsh-session-title/client'
+import { PACED_INTERVAL_MS } from '../src/client/sessions/notifier.ts'
 import { SessionManager } from '../src/client/sessions/manager.ts'
 import { ClientSessions } from '../src/client/sessions/service.ts'
 import type { SessionRemotes } from '../src/client/sessions/remotes.ts'
@@ -655,6 +656,43 @@ describe('list lifecycle', () => {
 
     expect(manager.getListSnapshot().items[0]).toMatchObject({ sessionId: S1, title: 'Newest', blank: false })
     expect(manager.projectionValues(S1)).toMatchObject({ sessionListMetadata: { blank: false, lastPromptAt: 1200 } })
+  })
+
+  it('paces list publications for running totals only, and keeps unchanged snapshots', async ({ mock, remote }) => {
+    remote.session.list.mockResolvedValue(ok({ items: [summary(S1), summary(S2)] as never[] }))
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    await manager.refreshList()
+    manager.handleControlFrame({ type: 'projection', sessionId: S2, changes: [{ key: 'title', val: 'Still' }], seq: 1 })
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    vi.advanceTimersByTime(PACED_INTERVAL_MS)
+    let publications = 0
+    manager.subscribe(() => { publications++ })
+    const still = manager.getListSnapshot().projectionsBySession[S2]
+
+    // One frame each millisecond for ten intervals.
+    for (let seq = 1; seq <= PACED_INTERVAL_MS * 10; seq++) {
+      manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'sessionStats', val: { steps: seq } }], seq })
+      await vi.advanceTimersByTimeAsync(1)
+    }
+    await vi.advanceTimersByTimeAsync(PACED_INTERVAL_MS)
+
+    expect(publications).toBeGreaterThanOrEqual(10)
+    expect(publications).toBeLessThanOrEqual(12)
+    const list = manager.getListSnapshot()
+    expect(list.projectionsBySession[S1]?.values).toMatchObject({ sessionStats: { steps: PACED_INTERVAL_MS * 10 } })
+    expect(list.projectionsBySession[S2]).toBe(still)
+
+    // A new Session decision reads `blank`, so it must not wait for the interval of a preceding total.
+    publications = 0
+    const seq = PACED_INTERVAL_MS * 10 + 1
+    manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'sessionStats', val: { steps: seq } }], seq })
+    manager.handleControlFrame({
+      type: 'projection', sessionId: S1, changes: [{ key: 'sessionListMetadata', val: { blank: false, lastPromptAt: 1200 } }], seq: seq + 1,
+    })
+    await Promise.resolve()
+    expect(publications).toBe(1)
   })
 
   it('fills cold titles from the list rows\' projections block as cached values', async ({ mock, remote }) => {
