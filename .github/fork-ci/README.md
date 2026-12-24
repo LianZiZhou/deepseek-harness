@@ -24,7 +24,7 @@ Fork 自己的工作流都叫 `fork-*.yml`，名称以类别开头，在 Actions
 | --- | --- | --- |
 | 范围 | 改动能影响到的测试 | 全部测试 |
 | 运行时 | `bun test`；[`times.json`](times.json) 的 `node` 列表用 Node | 全部用 Node，即产品的运行时 |
-| 子进程 | 直接启动；`packages/subprocess/` 的测试经过 systemd 用户管理器 | 全部经过 systemd 用户管理器 |
+| 子进程 | 直接启动；`packages/subprocess/` 的测试经过 systemd 用户管理器 | 经过 systemd 用户管理器；大量调用 Git 的几个包（`plan.ts` 的 `GIT_TESTS`）直接启动 |
 | 单个测试的时限 | Vitest 配置的默认值 | 90 秒，与上游一致，因为 systemd 让每条命令慢好几倍 |
 
 在 Bun 上没通过的测试会在同一个任务里用 Node 再跑一次，以 Node 的结果为准。这不是重试：两个运行时不同，而产品只用 Node。任务会提示把这些文件加进 `node` 列表。

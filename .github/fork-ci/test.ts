@@ -59,10 +59,12 @@ async function runOnNode(files: string[], name: string, env: Environment): Promi
 mkdirSync(reports, { recursive: true })
 const files = readFileSync(input, 'utf8').split('\n').filter(Boolean)
 const rest = lane === 'bun' ? await runOnBun(files) : files
-const passed = lane === 'full'
-  // The user manager makes commands several times slower, so the full run has the time limit of the upstream lanes.
-  ? [await runOnNode(rest, 'managed', { DSH_COVERAGE_TEST_TIMEOUT_MS: '90000' })]
-  : [await runOnNode(rest.filter(file => !managed(file)), 'direct', DIRECT), await runOnNode(rest.filter(managed), 'managed', {})]
+// The user manager makes commands several times slower, so the full run has the time limit of the upstream lanes.
+const limit: Environment = lane === 'full' ? { DSH_COVERAGE_TEST_TIMEOUT_MS: '90000' } : {}
+const passed = [
+  await runOnNode(rest.filter(file => !managed(file, lane)), 'direct', { ...DIRECT, ...limit }),
+  await runOnNode(rest.filter(file => managed(file, lane)), 'managed', limit),
+]
 if (passed.includes(false)) process.exit(1)
 if (lane === 'bun' && rest.length > 0) {
   console.log(`::warning::${rest.length} test files pass on Node but not on Bun. Add them to "node" in .github/fork-ci/times.json: ${rest.join(', ')}`)
