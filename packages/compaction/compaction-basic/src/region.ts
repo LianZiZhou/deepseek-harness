@@ -27,7 +27,7 @@ import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
 import { SessionSeq, type EpochHeader, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { recordText } from './record.ts'
-import { estimateScale, USEFUL_REMAINDER_SHARE } from './pressure-room.ts'
+import { estimateScale, scaledTotal, USEFUL_REMAINDER_SHARE } from './pressure-room.ts'
 import { recentMessages } from './recent-messages.ts'
 import type { FileText } from './recent-messages.ts'
 import { frameSummary, OMISSION_NOTE, OMISSION_NOTE_TOKENS, SummaryTooLargeError } from './summarizer.ts'
@@ -370,10 +370,9 @@ export async function compactSurfaceRegion(
 
   try {
     const measurement = dependencies.meter.measure(session)
-    size = requestSize(
-      options.nextHeader === undefined ? measurement : dependencies.meter.measure(session, options.nextHeader),
-      selection,
-    )
+    const priced = options.nextHeader === undefined ? measurement : dependencies.meter.measure(session, options.nextHeader)
+    const scale = estimateScale(priced, options.nextHeader ?? session.requestHeader())
+    size = requestSize(priced, selection, scale)
     report({
       kind: 'start',
       trigger: options.trigger,
@@ -398,7 +397,7 @@ export async function compactSurfaceRegion(
     assertStable(dependencies, session, summarized)
     stage = 'commit'
     report({ kind: 'commit' })
-    contextTokensAfter = Math.max(0, size.contextTokens - size.shadowedTokens + summarized.checkpointTokens)
+    contextTokensAfter = Math.max(0, size.contextTokens - size.shadowedTokens + Math.round(scale * summarized.checkpointTokens))
     const pending = commitCompactionBody(session, startEvent, summarized, {
       before: size.contextTokens,
       after: contextTokensAfter,
@@ -453,13 +452,14 @@ export async function compactSurfaceRegion(
 
 /**
  * Price the next model request and the span a checkpoint replaces in it, from
- * one snapshot. Nodes that already left the surface count for nothing.
+ * one snapshot and in the provider's tokens. Nodes that already left the surface
+ * count for nothing.
  */
-function requestSize(measurement: TokenMeasurement, selection: SurfaceSelection): RequestSize {
+function requestSize(measurement: TokenMeasurement, selection: SurfaceSelection, scale: number): RequestSize {
   const shadowed = new Set(selection.shadowedSeqs)
   return {
-    contextTokens: measurement.totalTokens,
-    shadowedTokens: measurement.nodes.reduce((total, node) => total + (shadowed.has(node.seq) ? node.tokens : 0), 0),
+    contextTokens: scaledTotal(measurement, scale),
+    shadowedTokens: Math.round(scale * measurement.nodes.reduce((total, node) => total + (shadowed.has(node.seq) ? node.tokens : 0), 0)),
   }
 }
 
