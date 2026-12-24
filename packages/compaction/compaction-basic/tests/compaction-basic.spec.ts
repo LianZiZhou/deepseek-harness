@@ -678,7 +678,7 @@ describe('compact configuration and defaults', () => {
     [{}, 200_000, 8_000, 160_000, 30_720],
     [{}, 200_000, 32_000, 151_200, 26_880],
     [{}, 128_000, 8_000, 90_154, 19_200],
-    [{}, 64_000, 8_000, 34_154, 8_960],
+    [{}, 80_000, 8_000, 48_154, 11_520],
     // An explicit cap replaces the shipped one; a ratio or a headroom of the deployment's own removes it.
     [{ thresholdCapTokens: 400_000 }, 1_000_000, 0, 400_000, 80_000],
     [{ thresholdRatio: 0.8 }, 1_000_000, 0, 800_000, 160_000],

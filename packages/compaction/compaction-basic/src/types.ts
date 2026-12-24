@@ -200,6 +200,8 @@ export type ResolvedCompactSpec = Omit<
   readonly contextWindow: number
   /** Pressure threshold; excludes reserved output tokens and headroom. */
   readonly thresholdTokens: number
+  /** Whether `thresholdCapTokens`, a limit on cost and accuracy, sets the threshold, so that the window has room above it. */
+  readonly capped: boolean
   /** Largest request that leaves room for a reply and for a summary of the same history; not positive in a window without that room. */
   readonly largestTokens: number
   /** Newest messages kept after the checkpoint; `0` without `retainTail`. */
