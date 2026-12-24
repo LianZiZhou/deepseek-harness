@@ -197,7 +197,8 @@ describe('switching to a model with a chosen compact-at size', () => {
 
     await expect(preStep(ctx, agentOf(session), NEXT)).resolves.toMatchObject({ kind: 'enter' })
 
-    expect(progress[0]).toMatchObject({ kind: 'start', trigger: 'model-switch', thresholdTokens: 10_000 })
+    // The unanswered input leaves the history no room below 10,000 tokens, so compaction starts later.
+    expect(progress[0]).toMatchObject({ kind: 'start', trigger: 'model-switch', thresholdTokens: 17_008 })
     expect(progress.at(-1)).toMatchObject({ kind: 'end', contextTokens: summaryOf(session).contextTokens?.after })
   })
 
