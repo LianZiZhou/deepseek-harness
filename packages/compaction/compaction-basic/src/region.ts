@@ -27,6 +27,7 @@ import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
 import { SessionSeq, type EpochHeader, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { recordText } from './record.ts'
+import { estimateScale } from './pressure-room.ts'
 import { recentMessages } from './recent-messages.ts'
 import type { FileText } from './recent-messages.ts'
 import { frameSummary, OMISSION_NOTE, OMISSION_NOTE_TOKENS, SummaryTooLargeError } from './summarizer.ts'
@@ -88,7 +89,7 @@ interface PreparedCompaction extends SurfaceSelection {
   readonly nodeTokens: readonly number[]
   /** Tool schemas and system head, which every request of this compaction carries. */
   readonly fixedTokens: number
-  /** The meter's request total over the heuristic size of tools and surface, at least `1`; fixed by the first request. */
+  /** Provider tokens per estimated token, at least `1`; fixed by the first request. */
   readonly inputScale: number
   readonly input: SummarizationInput
 }
@@ -137,7 +138,10 @@ interface CompactionTransactionOptions {
   readonly includeFailedToolCalls: boolean
   /** Tools whose result is the user's own answer. */
   readonly userReplyTools: readonly string[]
-  /** Checkpoint price at which the next request reaches the pressure threshold, when one applies. */
+  /**
+   * Checkpoint price at which the next request is compacted again, when a threshold applies. A checkpoint that
+   * takes more than half of it repeats fewer messages.
+   */
   readonly checkpointLimitTokens?: number
   /** Most times one summary step may drop its oldest messages after an input rejection; `0` never drops. */
   readonly maxSummaryOmissions: number
@@ -593,7 +597,7 @@ function prepareCompaction(
   const head = measurement.nodes[0]!
   const fixedTokens = toolsTokens + (systemHead(session, head.seq) === undefined ? 0 : head.tokens)
   const inputScale = previous.inputScale
-    ?? Math.max(1, measurement.totalTokens / (toolsTokens + measurement.surfaceTokens))
+    ?? estimateScale(measurement, session.requestHeader())
   const replay = buildSummarizationInput(session, inputSeqs, shortened)
   const regionAt = replay.messages[0]?.role === 'system' ? 1 : 0
   const noted = omittedSeqs.length > 0 && replay.messages[regionAt]?.role !== 'user'
@@ -799,14 +803,16 @@ async function summarizeCompaction(
     prepared.shadowedRouteTokenCount,
     options.checkpointLimitTokens ?? Number.POSITIVE_INFINITY,
   )
-  if (options.quoteTokens + options.userMessageTokens > 0 && framedSummaryTokenCount >= limitTokens) {
+  if (options.quoteTokens + options.userMessageTokens > 0 && (framedSummaryTokenCount >= limitTokens
+    || framedSummaryTokenCount > (options.checkpointLimitTokens ?? Number.POSITIVE_INFINITY) / 2)) {
     checkpointMessage = frame(0, 0)
     framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
-    // Repeated messages may cost half of the room the summary alone leaves below the limit. Earlier user
-    // messages take at most half of that, and the recent dialogue takes the rest.
+    // Repeated messages may cost half of the room the summary alone leaves below the limit. The recent
+    // dialogue takes at most half of that, and earlier user messages leave it the part it can use.
     const roomTokens = Math.max(0, Math.floor((limitTokens - framedSummaryTokenCount) / 2))
     const said = userMessages(session, prepared.shadowedSeqs, dependencies.fileText, replyTools).join('\n\n')
-    const userTokens = Math.min(options.userMessageTokens, Math.floor(roomTokens / 2), price([{ type: 'text', text: said }]))
+    const quoteTokens = Math.min(options.quoteTokens, Math.ceil(roomTokens / 2))
+    const userTokens = Math.min(options.userMessageTokens, roomTokens - quoteTokens, price([{ type: 'text', text: said }]))
     const shortened = frame(Math.min(options.quoteTokens, roomTokens - userTokens), userTokens)
     const shortenedTokenCount = dependencies.meter.estimateMessage(shortened)
     if (shortenedTokenCount < limitTokens) {

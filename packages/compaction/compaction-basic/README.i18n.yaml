@@ -30,8 +30,8 @@
   en: ead7d6b9a9ee8034
   zh: df7568deb3c12aee
 /deepseek-ai-dsh-compaction-basic/use-this-package/room-for-the-history:
-  en: 6ab4757d44f22445
-  zh: 4843e209a4229f43
+  en: 465647539afdb89c
+  zh: c15cbf4198810ee9
 /deepseek-ai-dsh-compaction-basic/use-this-package/what-happens-when-condensation-runs:
   en: 4543a7e9b43dd071
   zh: 6c178147722039af
@@ -39,8 +39,8 @@
   en: 64391b9eba076889
   zh: d59070fe55a1289d
 /deepseek-ai-dsh-compaction-basic/use-this-package/when-the-summary-request-does-not-fit:
-  en: 4a018860a8b876ce
-  zh: b74f5f2c7b5751e1
+  en: 45ab313c82925494
+  zh: ae2bc58c6a11d253
 /deepseek-ai-dsh-compaction-basic/use-this-package/when-a-reply-does-not-fit:
   en: 834c25b2fb9fe059
   zh: f6a366102abbd588
@@ -51,8 +51,8 @@
   en: 6545dade1062c81d
   zh: 044e17a57f1b5280
 /deepseek-ai-dsh-compaction-basic/use-this-package/trimming-oversized-tool-outputs:
-  en: d1f07c81fa453295
-  zh: 604a899644777ca0
+  en: 2388aeff17fecd2c
+  zh: 828a32f384da7e31
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation:
   en: deb655b3b1860576
   zh: 79f56e41a9dfe01f
@@ -66,20 +66,20 @@
   en: 58ab46b28dda09df
   zh: b4efa56c5f8669d1
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/the-region-transaction:
-  en: 9205ccefa73dd99c
-  zh: 21f5fe2407dfec5e
+  en: 642f12c190af09c5
+  zh: 7a25e43360075262
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/live-progress:
   en: 5b0b0569f37e83ca
   zh: c95665eb16ee3d2e
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/background-summaries:
-  en: 1b60b9c328e8e217
-  zh: 56a6259b3075b432
+  en: 79142184ae1259cf
+  zh: 892459fc9d850540
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/config-resolution:
   en: e14d6799eb8f01fb
   zh: cead06cd45ec16bb
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/source-map:
-  en: ccfd33a6bf31d7e4
-  zh: d28577d2146437ca
+  en: 81d7a5f33b02db10
+  zh: 824979786bdf098e
 /deepseek-ai-dsh-compaction-basic/further-exploration:
   en: 3b71f9a8af0ad6ca
   zh: 51a79e4fb5553230
@@ -126,8 +126,8 @@
   en: af711a02cc321745
   zh: 5a19655f6212178c
 /deepseek-ai-dsh-compaction-basic/known-limitations-and-deferred-work:
-  en: 99aabfdf8756a449
-  zh: 0ac76502ceb42539
+  en: d927a0e8825f441a
+  zh: fba729051385ae4d
 /deepseek-ai-dsh-compaction-basic/known-limitations-and-deferred-work/dev-note:
   en: d5606ebf7d0e1b56
   zh: 7309230458406034

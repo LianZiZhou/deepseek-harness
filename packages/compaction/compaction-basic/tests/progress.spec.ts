@@ -280,14 +280,17 @@ describe('live progress of a precomputed summary', () => {
     expect(talk.requests).toHaveLength(1)
   })
 
-  it('summarizes everything again when the prepared messages alone would free too little', async () => {
+  it.each([
+    ['are most of the history', 10_000, 25_000],
+    ['leave a checkpoint too little room', 13_000, 20_000],
+  ])('summarizes everything again when the messages after the prepared ones %s', async (_case, prepared, later) => {
     const talk = new ScriptedAdapter(writes('short summary'))
     const { ctx, engine } = await harness({ talk }, EARLY)
-    const session = await conversation(ctx, 10_000)
+    const session = await conversation(ctx, prepared)
     const agent = agentOf(session)
     expect(await engine.maybeSchedulePrecompute(agent, 'idle')).toBe(true)
     await vi.waitFor(() => { expect(talk.requests).toHaveLength(1) })
-    exchange(session, 25_000, 2, 1)
+    exchange(session, later, 2, 1)
     const nodes = [...session.surface.nodes]
 
     const result = await engine.compactIfNeeded(agent, 'pressure', SIGNAL)

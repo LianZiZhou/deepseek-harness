@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-compaction-tool-result-pruner` keeps oversized tool output from filling the context window. Once a compaction trigger qualifies, it replaces over-budget text of older results with a bounded head, a marker, and a bounded tail. The newest results and results the model has not read yet stay whole. With a spill backend loaded, the complete text is saved first and the marker names the file, so the model can read it again. Trimming makes no model call and may make a summary unnecessary. Character budgets only approximate token use; the token meter determines whether pressure was relieved.
+`dsh-compaction-tool-result-pruner` keeps oversized tool output from filling the context window. Once a compaction trigger qualifies, it replaces over-budget text of older results with a bounded head, a marker, and a bounded tail. Results the model has not read yet stay whole, and so do the newest results while trimming the older ones frees enough. With a spill backend loaded, the complete text is saved first and the marker names the file, so the model can read it again. Trimming makes no model call and may make a summary unnecessary. Character budgets only approximate token use; the token meter determines whether pressure was relieved.
 
 ## Table of Contents
 
