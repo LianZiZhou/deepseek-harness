@@ -1423,7 +1423,7 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
  * @param signal - subscription cancellation.
  * @returns readiness and subsequent events, without a snapshot.
  */
-@Remote({ mode: 'stream' }) observeEvent(request: SessionObserveEventRequest, signal: AbortSignal): AsyncIterable<SessionEventFrame>
+@Remote({ mode: 'stream' }) async *observeEvent(request: SessionObserveEventRequest, signal: AbortSignal): AsyncIterable<SessionEventFrame>
 
 /**
  * Subscribe to Session projection changes.
@@ -1447,7 +1447,7 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
  * @param signal - subscription cancellation.
  * @returns complete passive state replacements.
  */
-@Remote({ mode: 'stream' }) observeState(request: SessionStateRequest, signal: AbortSignal): AsyncIterable<SessionState>
+@Remote({ mode: 'stream' }) async *observeState(request: SessionStateRequest, signal: AbortSignal): AsyncIterable<SessionState>
 
 /**
  * Wait for Session quiescence or pending input with bounded assistant output.
@@ -1455,7 +1455,7 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
  * @param signal - caller cancellation.
  * @returns stopping state and bounded assistant output.
  */
-@Remote wait(request: SessionWaitRequest, signal: AbortSignal): Promise<SessionWaitValue>
+@Remote async wait(request: SessionWaitRequest, signal: AbortSignal): Promise<SessionWaitValue>
 
 /**
  * Follow one Session log from its opening or resume cursor.
@@ -1464,7 +1464,7 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
  * @returns a complete opening snapshot followed by gap-free durable event
  *   frames and optional cursorless assistant-stream frames.
  */
-@Remote({ mode: 'stream' }) follow(request: SessionFollowRequest, signal: AbortSignal): AsyncIterable<SessionFollowFrame>
+@Remote({ mode: 'stream' }) async *follow(request: SessionFollowRequest, signal: AbortSignal): AsyncIterable<SessionFollowFrame>
 
 /**
  * 只读取运行中会话或同一代次的已校验检查点。缺失时不读取历史正文。

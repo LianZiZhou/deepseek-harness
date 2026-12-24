@@ -294,6 +294,16 @@ export interface Config {
   readonly nativeOpen?: never
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
+  /**
+   * Milliseconds after which an idle Agent whose Session nobody follows is stopped to free its memory; the next use
+   * resumes it. 0 keeps every Agent until the Host stops.
+   */
+  readonly idleAgentReleaseMs?: number
+  /**
+   * Milliseconds without Agent activity after which the Host runs a full garbage collection if its heap has grown
+   * since the previous one. 0 leaves collection to V8.
+   */
+  readonly idleCollectionMs?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-api-session-controller -->
@@ -5626,6 +5636,11 @@ export interface Config extends SessionQueryConfig {
   persistedReadConcurrency?: number
   /** Maximum cold prepared-Session observations the inherited reader retains for reuse. Defaults to 5. */
   preparedSessionCacheSize?: number
+  /**
+   * Milliseconds the inherited reader retains an unused cold prepared-Session observation. 0 retains it until newer
+   * entries evict it. Defaults to 5 minutes.
+   */
+  preparedSessionCacheMs?: number
 }
 
 /** SQLite module/handle opening phase; `never` disables full-text search entirely. */

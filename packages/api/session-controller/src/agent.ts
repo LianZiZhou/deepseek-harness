@@ -127,11 +127,16 @@ export class ApiSessionAgentController {
   private readonly resumes = new Map<SessionId, Promise<Agent>>()
   /** Handles of the Agents this controller created or resumed; the only Agents it may stop. */
   private readonly handles = new WeakMap<Agent, AgentHandle>()
+  /** Idle releases in progress; a resolution of the same Session waits for them and then resumes it. */
+  private readonly releases = new Map<SessionId, Promise<void>>()
   private readonly claims = new Map<SessionId, Promise<void>>()
   private readonly imageAdmissionChains = new WeakMap<Agent, Promise<void>>()
 
-  /** @param ctx - Host context carrying Agent, model, persistence, and Typert services. */
-  constructor(private readonly ctx: Context) {}
+  /**
+   * @param ctx - Host context carrying Agent, model, persistence, and Typert services.
+   * @param used - receives each live Agent handed to a caller.
+   */
+  constructor(private readonly ctx: Context, private readonly used: (agent: Agent) => void = () => {}) {}
 
   /**
    * Configure Session and Agent lookups for Typert.
@@ -180,12 +185,44 @@ export class ApiSessionAgentController {
   }
 
   /**
+   * Whether this controller started an Agent and may therefore stop it.
+   * @param agent - live Agent.
+   * @returns true for an Agent recorded through {@link adopt}.
+   */
+  owns(agent: Agent): boolean {
+    return this.handles.has(agent)
+  }
+
+  /**
+   * Dispose an idle Agent this controller started while its Session stays listed.
+   * @param agent - idle live Agent the controller owns; any other Agent is left alone.
+   * @returns resolution once the Agent is disposed.
+   */
+  async releaseIdle(agent: Agent): Promise<void> {
+    const handle = this.handles.get(agent)
+    if (handle === undefined || this.resumes.has(agent.id) || this.releases.has(agent.id)) return
+    // Recorded before the disposal starts, whose first events already read it.
+    const release = Promise.resolve().then(() => handle.dispose()).finally(() => { this.releases.delete(agent.id) })
+    this.releases.set(agent.id, release)
+    await release
+  }
+
+  /**
+   * Whether a Session is leaving memory through {@link releaseIdle}, so it must not be announced as removed.
+   * @param sessionId - Session being disposed.
+   * @returns true from the start of the release until it settles.
+   */
+  releasing(sessionId: SessionId): boolean {
+    return this.releases.has(sessionId)
+  }
+
+  /**
    * Resolve or resume one ordinary Session, deduplicating concurrent resumes.
    * @param sessionId - ordinary Session identity.
    * @returns the live Agent or a stable Session-domain failure.
    */
   async resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult> {
-    return this.resolve(sessionId)
+    return this.resolveUsed(sessionId)
   }
 
   /**
@@ -194,7 +231,17 @@ export class ApiSessionAgentController {
    * @returns the live Agent or a stable Session-domain failure.
    */
   async resolveObservedAgent(observation: SessionObservation): Promise<ApiSessionAgentResult> {
-    return this.resolve(observation.header.id, observation)
+    return this.resolveUsed(observation.header.id, observation)
+  }
+
+  private async resolveUsed(sessionId: SessionId, observation?: SessionObservation): Promise<ApiSessionAgentResult> {
+    await this.releases.get(sessionId)?.catch((releaseError: unknown) => {
+      // The idle check reports a failed release; the resolution below reports what it finds.
+      void releaseError
+    })
+    const result = await this.resolve(sessionId, observation)
+    if ('agent' in result) this.used(result.agent)
+    return result
   }
 
   private async resolve(

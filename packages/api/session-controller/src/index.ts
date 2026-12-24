@@ -68,6 +68,9 @@ import type {
   SessionContextRequest,
   SessionContextValue,
 } from './types.ts'
+import { addressIds } from './history.ts'
+import { IdleAgentRelease } from './idle-agent-release.ts'
+import { garbageCollector, IdleCollection } from './idle-collection.ts'
 import { readSessionContext } from './context.ts'
 
 export type * from './types.ts'
@@ -89,10 +92,20 @@ export interface Config {
   readonly nativeOpen?: never
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
+  /**
+   * Milliseconds after which an idle Agent whose Session nobody follows is stopped to free its memory; the next use
+   * resumes it. 0 keeps every Agent until the Host stops.
+   */
+  readonly idleAgentReleaseMs?: number
+  /**
+   * Milliseconds without Agent activity after which the Host runs a full garbage collection if its heap has grown
+   * since the previous one. 0 leaves collection to V8.
+   */
+  readonly idleCollectionMs?: number
 }
 
 /** Deployment policy after schema defaults have been applied. */
-type ResolvedConfig = Config & { readonly listWorkSliceMs: number }
+type ResolvedConfig = Config & Required<Pick<Config, 'listWorkSliceMs' | 'idleAgentReleaseMs' | 'idleCollectionMs'>>
 
 /** Host service backing the generated `ctx.remote.session` namespace. */
 export class SessionController extends TypertRemoteService {
@@ -114,6 +127,8 @@ export class SessionController extends TypertRemoteService {
   static Config: z<Config, ResolvedConfig> = z.object({
     nativeOpen: z.never().description('Moved to the workspace-files plugin configuration.'),
     listWorkSliceMs: z.natural().min(1).default(16),
+    idleAgentReleaseMs: z.natural().default(30 * 60_000),
+    idleCollectionMs: z.natural().default(60_000),
   })
 
   private previewReader!: ProjectionHandle<string | null>
@@ -125,23 +140,33 @@ export class SessionController extends TypertRemoteService {
   private commands!: SessionCommandController
   private controlState!: SessionControlController
   private listState!: ApiSessionList
+  private idleAgents!: IdleAgentRelease
   private readonly listWorkSliceMs: number
+  private readonly idleAgentReleaseMs: number
+  private readonly idleCollectionMs: number
   private readonly promotions = new Set<Promise<void>>()
 
   /**
    * @param ctx - Host context containing the Session capability assembly.
-   * @param config - list-scheduling deployment policy.
+   * @param config - list-scheduling and idle-memory deployment policy.
    */
   constructor(ctx: Context, config: Config) {
     super(ctx, 'sessionController', { namespace: 'session' })
-    this.listWorkSliceMs = SessionController.Config(config).listWorkSliceMs
+    const resolved = SessionController.Config(config)
+    this.listWorkSliceMs = resolved.listWorkSliceMs
+    this.idleAgentReleaseMs = resolved.idleAgentReleaseMs
+    this.idleCollectionMs = resolved.idleCollectionMs
   }
 
   protected async [Service.init](): Promise<void> {
     const ctx = this.ctx
     ctx.typert.resources.register('session', { resolve: resolveSessionResource })
-    this.agents = new ApiSessionAgentController(ctx)
+    this.agents = new ApiSessionAgentController(ctx, (agent) => { this.idleAgents.touch(agent) })
+    const collection = new IdleCollection(ctx, this.idleCollectionMs, garbageCollector())
+    this.idleAgents = new IdleAgentRelease(ctx, this.agents, this.idleAgentReleaseMs, () => { collection.request() })
     this.agents.initialize()
+    this.idleAgents.start()
+    collection.start()
     this.commands = new SessionCommandController(ctx, this.agents, process.cwd())
     ctx.effect(() => ctx.fileUploads.registerAgentResolver(async (sessionId) => {
       const result = await this.agents.resolveAgent(sessionId)
@@ -177,6 +202,8 @@ export class SessionController extends TypertRemoteService {
       ctx.emit('api-session/added', this.listState.summaryFor(session))
     })
     ctx.on('session/disposed', (session) => {
+      // An idle release keeps the row; the Agent's disposal already announced that it is offline.
+      if (this.agents.releasing(session.id)) return
       ctx.emit('api-session/removed', session.id)
     })
     // A stored Session without a live instance never dispatches session/disposed.
@@ -452,8 +479,9 @@ export class SessionController extends TypertRemoteService {
    * @returns readiness and subsequent events, without a snapshot.
    */
   @Remote({ mode: 'stream' })
-  observeEvent(request: SessionObserveEventRequest, signal: AbortSignal): AsyncIterable<SessionEventFrame> {
-    return this.historyController.observeEvent(request, signal)
+  async *observeEvent(request: SessionObserveEventRequest, signal: AbortSignal): AsyncIterable<SessionEventFrame> {
+    using _hold = this.idleAgents.hold(...addressIds(request.address))
+    yield* this.historyController.observeEvent(request, signal)
   }
 
   /**
@@ -485,8 +513,9 @@ export class SessionController extends TypertRemoteService {
    * @returns complete passive state replacements.
    */
   @Remote({ mode: 'stream' })
-  observeState(request: SessionStateRequest, signal: AbortSignal): AsyncIterable<SessionState> {
-    return this.stateController.observeState(request, signal)
+  async *observeState(request: SessionStateRequest, signal: AbortSignal): AsyncIterable<SessionState> {
+    using _hold = this.idleAgents.hold(request.sessionId)
+    yield* this.stateController.observeState(request, signal)
   }
 
   /**
@@ -496,8 +525,9 @@ export class SessionController extends TypertRemoteService {
    * @returns stopping state and bounded assistant output.
    */
   @Remote
-  wait(request: SessionWaitRequest, signal: AbortSignal): Promise<SessionWaitValue> {
-    return this.stateController.wait(request, signal)
+  async wait(request: SessionWaitRequest, signal: AbortSignal): Promise<SessionWaitValue> {
+    using _hold = this.idleAgents.hold(request.sessionId)
+    return await this.stateController.wait(request, signal)
   }
 
   /**
@@ -508,8 +538,9 @@ export class SessionController extends TypertRemoteService {
    *   frames and optional cursorless assistant-stream frames.
    */
   @Remote({ mode: 'stream' })
-  follow(request: SessionFollowRequest, signal: AbortSignal): AsyncIterable<SessionFollowFrame> {
-    return this.webController.follow(request, signal)
+  async *follow(request: SessionFollowRequest, signal: AbortSignal): AsyncIterable<SessionFollowFrame> {
+    using _hold = this.idleAgents.hold(...addressIds(request.address))
+    yield* this.webController.follow(request, signal)
   }
 
   /**

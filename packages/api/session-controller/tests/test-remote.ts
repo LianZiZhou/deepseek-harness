@@ -111,6 +111,8 @@ export interface TestSessionRemoteDefaults {
   readonly cwd: string
   readonly saveDefaultModelSelection?: (selection: AgentModelSelection) => void | Promise<void>
   readonly listWorkSliceMs?: number
+  /** Idle time before an unused Agent is released; the production default applies when absent. */
+  readonly idleAgentReleaseMs?: number
 }
 
 const installed = new WeakMap<Context, SessionController>()
@@ -411,6 +413,7 @@ async function installControllers(
       ctx,
       {
         ...defaults.listWorkSliceMs === undefined ? {} : { listWorkSliceMs: defaults.listWorkSliceMs },
+        ...defaults.idleAgentReleaseMs === undefined ? {} : { idleAgentReleaseMs: defaults.idleAgentReleaseMs },
       },
     )
     await controller.initialize()

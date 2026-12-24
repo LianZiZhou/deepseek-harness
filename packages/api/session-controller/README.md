@@ -31,6 +31,8 @@ Fork keeps the inclusive `atSeq` request field and the default completed-turn cu
 
 Before a Session moves to the trash, the Workspace registry dispatches `workspace/session-release`. The controller waits for a pending resume of that Session, and when it owns the Agent, cancels a running turn as a user stop, waits for the Agent to become idle, and disposes it so the persistence write handle closes. An Agent this controller does not own is left to its owner. Once a Session has moved, `workspace/session-trashed` makes the controller publish `api-session/removed`, so every connected Client drops the row even when the Session was never live.
 
+The controller also disposes an Agent it owns after `idleAgentReleaseMs` without use, because a live Agent keeps the complete Session log in memory. It keeps an Agent whose Session a history or state stream follows, that is running, in maintenance, or holds queued input, that has an open terminal or a live subagent, whose Session is blank, or for which `workspace/session-activity` reports work. The stored log is unchanged, the Session keeps its row with `agentAvailable: false`, and the next request that needs the Agent resumes it, after an ongoing release of the same Session has finished. Plugin state that lives only in the Agent's scope ends with the release, as it does when the Host restarts. Without Session persistence no Agent is released. While no Agent works, the controller runs a full garbage collection `idleCollectionMs` after the last Agent activity when an Agent was released or the heap has grown by at least 32 MiB since the previous collection; V8 starts one only after further allocation.
+
 Prompt retries use the request identity in the first committed inbox insertion, including after the message is claimed or removed. Admission checks again after asynchronous attachment preparation, so concurrent retries accept one input. Acceptance acknowledges insertion, not execution or completion.
 
 The controller reads a Session's recorded preset through the optional `agentPresets.presetForSession(session)` service method. A null result means no preset was recorded; an absent service means preset identity is unavailable to the controller.
@@ -122,6 +124,8 @@ A successful `selectModel` response acknowledges the recorded Session selection 
 | Field | Default | Meaning |
 |---|---:|---|
 | `listWorkSliceMs` | `16` | Positive integral list-work time slice in milliseconds; checks occur between complete rows |
+| `idleAgentReleaseMs` | `1800000` | Milliseconds without use after which an unfollowed idle Agent is stopped until its next use; `0` keeps every Agent |
+| `idleCollectionMs` | `60000` | Milliseconds without Agent activity before a full garbage collection of a grown heap; `0` leaves collection to V8 |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-api-session-controller) is the exhaustive source for accepted fields and their JSDoc.
 

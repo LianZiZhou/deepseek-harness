@@ -1,6 +1,7 @@
 /**
  * `node:v8` stub. Execution environments frame their wire messages with V8 serialization; a browser worker has no
  * environment daemon to reach, so the environment rows mount and report the gap when a connection would send a frame.
+ * V8 flags have no browser equivalent; the Session controller then leaves garbage collection to the browser.
  */
 import { notImplementedFail } from '../../notImplementedFail.ts'
 
@@ -12,8 +13,11 @@ export const serialize: typeof import('node:v8').serialize = notImplementedFail(
 /** Structured-clone deserialization (unavailable). */
 export const deserialize: typeof import('node:v8').deserialize = notImplementedFail(MODULE, 'deserialize')
 
+/** V8 flag access (unavailable). */
+export const setFlagsFromString: typeof import('node:v8').setFlagsFromString = notImplementedFail(MODULE, 'setFlagsFromString')
+
 /** CommonJS interop marker consumed by the Worker module loader. */
 export const __esModule = true
 
-/** CommonJS export for the V8 serialization members the execution environment imports. */
-export default { serialize, deserialize } satisfies Partial<typeof import('node:v8')>
+/** CommonJS export for the V8 members Host packages import. */
+export default { serialize, deserialize, setFlagsFromString } satisfies Partial<typeof import('node:v8')>

@@ -27,6 +27,8 @@
     "src/list.ts",
     "src/media-references.ts",
     "src/archived-session-gate.ts",
+    "src/idle-agent-release.ts",
+    "src/idle-collection.ts",
     "src/skill-catalog.ts",
     "src/context.ts",
     "src/continuation.ts",
@@ -117,6 +119,9 @@
     },
     {
       "path": "../../subagent/subagent"
+    },
+    {
+      "path": "../../terminal/terminal"
     },
     {
       "path": "../../util/time"

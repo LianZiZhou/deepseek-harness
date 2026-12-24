@@ -5,7 +5,7 @@
  * history those edits address.
  */
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
@@ -128,6 +128,7 @@ async function composed(options: { status?: 'idle' | 'running'; persistence?: fa
           const agent = {} as Agent
           Object.assign(agent, {
             id, session, status: options.status ?? 'idle', ctx: inner, resume, cancel, whenIdle: () => Promise.resolve(), options: {},
+            inbox: { nextTurn: [], nextStep: [] },
           })
           await registerTestAgent(inner, agent)
         },
@@ -506,6 +507,119 @@ describe('workspace/session-release', () => {
     await registerTestAgent(ctx, { id: foreign, session, status: 'idle', ctx } as Agent)
     await ctx.parallel('workspace/session-release', { sessionId: foreign })
     expect(ctx.agents.get(foreign)).toBeDefined()
+    await ctx.fiber.dispose()
+  })
+})
+
+describe('idle Agent release', () => {
+  const idleMs = 600_000
+  const controlled = (ctx: Context, idleAgentReleaseMs = idleMs) => createSessionTestRemote(ctx, {
+    defaultModelSelection: () => ({ provider: 'default-provider', model: 'default-model' }),
+    cwd: '/tmp',
+    idleAgentReleaseMs,
+  })
+  const settle = () => new Promise<void>((resolve) => { setTimeout(resolve, 20) })
+  /** Advance past the idle time and let the asynchronous check finish. */
+  const idle = async (ms = idleMs + 120_000) => {
+    for (let passed = 0; passed < ms; passed += 60_000) {
+      vi.advanceTimersByTime(60_000)
+      await settle()
+    }
+  }
+  const fakeClock = () => { vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] }) }
+  afterEach(() => { vi.useRealTimers() })
+
+  it('stops an unused Agent, keeps its Session listed, and resumes it on the next use', async () => {
+    fakeClock()
+    const { ctx, stored } = await composed()
+    const id = sid('released')
+    storeConversation(stored, id)
+    const removed: SessionId[] = []
+    ctx.on('api-session/removed', (sessionId) => { removed.push(sessionId) })
+    const session = await controlled(ctx)
+    await session.resume({ sessionId: id })
+    const before = ctx.agents.get(id)
+    expect(before).toBeDefined()
+
+    await idle(idleMs - 60_000)
+    expect(ctx.agents.get(id)).toBe(before)
+    await idle()
+    expect(ctx.agents.get(id)).toBeUndefined()
+    expect(ctx.sessions.get(id)).toBeUndefined()
+    expect(removed).toEqual([])
+    const listed = await session.list({})
+    if (!listed.ok) throw listed.error
+    expect(JSON.stringify(listed.value)).toContain(id)
+
+    // The closed conversation has no turn to continue, but the request still brings the Agent back.
+    await session.resume({ sessionId: id })
+    expect(ctx.agents.get(id)).toBeDefined()
+    expect(ctx.agents.get(id)).not.toBe(before)
+    await ctx.fiber.dispose()
+  })
+
+  it('keeps a followed Session and releases it once the follow ends', async () => {
+    fakeClock()
+    const { ctx, stored } = await composed()
+    const id = sid('followed')
+    storeConversation(stored, id)
+    const session = await controlled(ctx)
+    await session.resume({ sessionId: id })
+    const abort = new AbortController()
+    const follow = session.follow({ address: { kind: 'session', sessionId: id }, activate: true }, abort.signal)[Symbol.asyncIterator]()
+    await follow.next()
+    const waiting = follow.next().catch((aborted: unknown) => aborted)
+
+    await idle()
+    expect(ctx.agents.get(id)).toBeDefined()
+    abort.abort()
+    await waiting
+    await follow.return?.()
+    await idle()
+    expect(ctx.agents.get(id)).toBeUndefined()
+    await ctx.fiber.dispose()
+  })
+
+  it('keeps Agents that are working, hold input, own Session work, or have a live subagent', async () => {
+    fakeClock()
+    const { ctx, stored } = await composed()
+    const ids = ['running', 'queued', 'active', 'maintained', 'parent'].map(sid) as [SessionId, SessionId, SessionId, SessionId, SessionId]
+    const [running, queued, active, maintained, parent] = ids
+    const session = await controlled(ctx)
+    for (const id of ids) {
+      storeConversation(stored, id)
+      await session.resume({ sessionId: id })
+    }
+    Object.assign(ctx.agents.get(running)!, { status: 'running' })
+    Object.assign(ctx.agents.get(queued)!, { inbox: { nextTurn: [{}], nextStep: [] } })
+    ctx.on('workspace/session-activity', async (request, next) => [
+      ...await next(), ...request.sessionId === active ? [{ kind: 'job', items: [] } as never] : [],
+    ])
+    Object.assign(ctx.agents.get(maintained)!, { whenIdle: () => new Promise(() => {}) })
+    const child = sid('child')
+    await registerTestAgent(ctx, {
+      id: child, session: mint(ctx, child, { meta: { cwd: '/proj', origin: 'subagent', parentSession: parent } }), status: 'idle', ctx,
+    } as Agent)
+
+    await idle()
+    for (const id of ids) expect(ctx.agents.get(id), id).toBeDefined()
+
+    Object.assign(ctx.agents.get(running)!, { status: 'idle' })
+    await idle()
+    expect(ctx.agents.get(running)).toBeUndefined()
+    // The controller did not start the child.
+    expect(ctx.agents.get(child)).toBeDefined()
+    await ctx.fiber.dispose()
+  })
+
+  it('keeps every Agent when the release time is 0', async () => {
+    fakeClock()
+    const { ctx, stored } = await composed()
+    const id = sid('kept')
+    storeConversation(stored, id)
+    await (await controlled(ctx, 0)).resume({ sessionId: id })
+    await idle()
+    expect(ctx.agents.get(id)).toBeDefined()
     await ctx.fiber.dispose()
   })
 })
