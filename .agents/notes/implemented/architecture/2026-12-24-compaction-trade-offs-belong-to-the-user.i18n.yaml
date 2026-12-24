@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-24-compaction-trade-offs-belong-to-the-user.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-24-compaction-trade-offs-belong-to-the-user.md
+/agent-note-compaction-trade-offs-belong-to-the-user:
+  en: 53d556967e660e1d
+  zh: f7abd31d1e7c0d34
+/agent-note-compaction-trade-offs-belong-to-the-user/problem:
+  en: 34e7cb0011a33b64
+  zh: be6a33ecb14aeab4
+/agent-note-compaction-trade-offs-belong-to-the-user/decision:
+  en: f3bdd5bafc15244a
+  zh: d6c950a7c48f44e3
+/agent-note-compaction-trade-offs-belong-to-the-user/alternatives-considered:
+  en: 9d44e0baa38d2f27
+  zh: 243ac064af7ead98
+/agent-note-compaction-trade-offs-belong-to-the-user/consequences:
+  en: 35c4c4938978147d
+  zh: 6646e41a9429afbe

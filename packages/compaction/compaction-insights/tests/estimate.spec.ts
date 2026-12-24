@@ -1,12 +1,14 @@
-/** The estimate on the settings page against simulations of the shipped backend with the same load. */
+/** The estimate of the settings page against simulations of the shipped backend with the same load. */
 
 import { describe, expect, it } from 'vitest'
-import { ESTIMATED_STEPS, estimateRun, keptTokens, type RunPlan } from '../src/client/settings/balance/estimate.ts'
-import { DEFAULT_BALANCE } from '../src/client/settings/balance/presets.ts'
+import { ESTIMATED_STEPS, estimateRun, keptTokens, TYPICAL_LOAD, type RunLoad, type RunPlan } from '@deepseek-ai/dsh-compaction-insights/estimate'
+import type { CompactionBalance } from '@deepseek-ai/dsh-compaction'
+
+const STANDARD: CompactionBalance = { keepRecent: 'standard', keepUserMessages: 'standard', background: true, trimToolResults: true }
 
 /** The default choice on a 200K window. */
 const PLAN: RunPlan = {
-  ...DEFAULT_BALANCE, contextWindow: 200_000, thresholdTokens: 151_200, defaultThresholdTokens: 151_200, prices: { cached: 0.1 },
+  ...STANDARD, contextWindow: 200_000, thresholdTokens: 151_200, defaultThresholdTokens: 151_200, prices: { cached: 0.1 },
 }
 
 function plan(contextWindow: number, thresholdTokens: number, choice: Partial<RunPlan> = {}): RunPlan {
@@ -69,6 +71,44 @@ describe('estimateRun', () => {
 
   it('starts later where the prompt and the tools fill most of the size', () => {
     expect(estimateRun(plan(200_000, 20_000)).largest).toBeGreaterThan(20_000)
+  })
+})
+
+describe('estimateRun with a recorded task', () => {
+  const task: RunLoad = {
+    fixed: 20_000, opening: 0, reread: 0, steps: Array.from({ length: 60 }, () => ({ text: 1_000, trimmable: 1_000, words: 0 })),
+  }
+
+  it('prices a task that never compacts by its growing requests', () => {
+    // Request i holds 20,000 + 2,000·i tokens, of which all but the newest 2,000 come from the cache.
+    const run = estimateRun(plan(1_000_000, 256_000), task)
+    expect(run.summaries).toEqual([])
+    expect(run.sizes.slice(0, 3)).toEqual([20_000, 22_000, 24_000])
+    expect(run.largest).toBe(20_000 + 59 * 2_000)
+    const cached = run.sizes.slice(0, -1).reduce((sum, size) => sum + size, 0)
+    expect(run.cost).toBeCloseTo(20_000 + 59 * 2_000 + cached * 0.1)
+  })
+
+  it('adds what the model reads again after each summary', () => {
+    const small = plan(200_000, 60_000, { trimToolResults: false })
+    const plain = estimateRun(small, task)
+    const reread = estimateRun(small, { ...task, reread: 10_000 })
+    expect(plain.summaries.length).toBeGreaterThan(0)
+    expect(reread.summaries.length).toBeGreaterThanOrEqual(plain.summaries.length)
+    expect(reread.cost - plain.cost).toBeGreaterThan(10_000)
+  })
+
+  it('stops cutting results once enough of the size is free', () => {
+    const load: RunLoad = { ...TYPICAL_LOAD, steps: Array.from({ length: 120 }, () => ({ text: 100, trimmable: 4_000, words: 0 })) }
+    const run = estimateRun(plan(1_000_000, 256_000), load)
+    const drops = run.sizes.flatMap((size, index) => size < (run.sizes[index - 1] ?? 0) ? [(run.sizes[index - 1] ?? 0) - size] : [])
+    expect(run.summaries).toEqual([])
+    expect(drops.length).toBeGreaterThan(0)
+    for (const drop of drops) expect(drop).toBeLessThan(200_000)
+  })
+
+  it('has no request without a step', () => {
+    expect(estimateRun(PLAN, { ...TYPICAL_LOAD, steps: [] })).toEqual({ sizes: [], summaries: [], largest: 0, cost: 0 })
   })
 })
 

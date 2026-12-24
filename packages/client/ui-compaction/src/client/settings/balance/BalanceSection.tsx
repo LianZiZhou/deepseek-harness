@@ -12,7 +12,8 @@ import { SelectMenu } from '../SelectMenu.tsx'
 import { tokenLabel, type OwnSize } from '../sizes.ts'
 import { ChoiceCards } from './ChoiceCards.tsx'
 import { costEffect, planEffect } from './effects.ts'
-import { ESTIMATED_STEPS, estimateRun, type RunPlan } from './estimate.ts'
+import { Fact, FactList } from './FactList.tsx'
+import { ESTIMATED_STEPS, estimateRun, type RunPlan } from '@deepseek-ai/dsh-compaction-insights/estimate'
 import { planOf, type EstimatedModel, type ModelRoute } from './plan.ts'
 import { BALANCE_PRESET_NAMES, BALANCE_PRESETS, presetOfBalance, type BalanceChoice, type BalancePreset } from './presets.ts'
 import { RunChart } from './RunChart.tsx'
@@ -78,17 +79,6 @@ Pick<BalanceSectionProps, 'estimated' | 'catalog' | 'names' | 't' | 'onEstimate'
   )
 }
 
-/** One figure below the chart. */
-function Fact({ label, value, note }: { readonly label: string; readonly value: string; readonly note: string }): ReactNode {
-  return (
-    <div className={css.fact}>
-      <dt className={css.factLabel}>{label}</dt>
-      <dd className={css.factValue}>{value}</dd>
-      <dd className={css.factNote}>{note}</dd>
-    </div>
-  )
-}
-
 /** The chart and its figures for one plan. */
 function Estimate({ plan, usualPlan, isDefault, t }: {
   readonly plan: RunPlan
@@ -109,7 +99,7 @@ function Estimate({ plan, usualPlan, isDefault, t }: {
         summary={t('estimate.alt', { steps: ESTIMATED_STEPS, summaries: run.summaries.length, largest, cost })}
         t={t}
       />
-      <dl className={css.facts}>
+      <FactList>
         <Fact label={t('estimate.cost')} value={isDefault ? t('estimate.reference') : cost} note={t('estimate.cost.note')} />
         <Fact
           label={t('estimate.summaries')}
@@ -117,7 +107,7 @@ function Estimate({ plan, usualPlan, isDefault, t }: {
           note={t('estimate.summaries.note', { count: usual.summaries.length })}
         />
         <Fact label={t('estimate.largest')} value={largest} note={t('estimate.largest.note', { window: tokenLabel(plan.contextWindow) })} />
-      </dl>
+      </FactList>
     </>
   )
 }
@@ -161,7 +151,7 @@ export function BalanceSection(props: BalanceSectionProps): ReactNode {
           ? <p className={css.note}>{t('estimate.never')}</p>
           : <Estimate plan={plan} usualPlan={usualPlan} isDefault={isDefault} t={t} />}
         <p className={css.note}>
-          {t(estimated.example ? 'estimate.example' : 'estimate.note', { steps: ESTIMATED_STEPS, window: tokenLabel(facts.contextWindow ?? 0) })}
+          {t(estimated.example ? 'estimate.example' : 'estimate.note', { steps: ESTIMATED_STEPS, window: tokenLabel(facts.contextWindow) })}
         </p>
       </div>
     </>

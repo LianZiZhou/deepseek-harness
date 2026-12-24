@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type { CompactionModelFacts } from '@deepseek-ai/dsh-compaction-control/types'
 import { costEffect } from '../src/client/settings/balance/effects.ts'
-import { estimateRun } from '../src/client/settings/balance/estimate.ts'
-import { inputPrices, sizeAdvice } from '../src/client/settings/balance/model-advice.ts'
+import { estimateRun } from '@deepseek-ai/dsh-compaction-insights/estimate'
+import { inputPrices, sizeAdvice } from '@deepseek-ai/dsh-compaction-insights/model-advice'
 import { ModelFactsReader } from '../src/client/settings/balance/model-facts.ts'
 import { advisedModels, estimatedModel, EXAMPLE_MODEL, planOf, providersWithAdvice } from '../src/client/settings/balance/plan.ts'
 import { BALANCE_PRESETS, presetOfBalance } from '../src/client/settings/balance/presets.ts'
@@ -82,6 +82,13 @@ describe('planOf', () => {
     expect(threshold({ provider: 'openai', value: '200k' })).toBe(200_000)
     expect(threshold({ provider: 'openai', value: '200k' }, { ...ROUTE, value: '100k' })).toBe(100_000)
     expect(threshold({ provider: 'other', value: '200k' })).toBe(300_000)
+  })
+
+  it('takes a chosen size for the usual one of a model without a default', () => {
+    const { defaultThresholdTokens: _none, ...facts } = LARGE
+    expect(planOf(ROUTE, facts, { ...BALANCE_PRESETS.balanced, compactAt: '200k' }, [])).toMatchObject({
+      thresholdTokens: 200_000, defaultThresholdTokens: 200_000,
+    })
   })
 
   it('has no plan for a model that does not compact by size', () => {

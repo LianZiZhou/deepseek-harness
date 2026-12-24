@@ -1,4 +1,4 @@
-/* Sizes of an estimated task over its requests. Lines keep their width while the plot stretches with the page. */
+/* A line chart. Lines keep their width while the plot stretches with the page. */
 
 .chart {
   min-width: 0;
@@ -118,8 +118,15 @@
   background: var(--dsw-alias-chart-system);
 }
 
-.key[data-key='summary']::before {
-  width: 6px;
-  height: 6px;
+.key[data-key='dot']::before,
+.key[data-key='ring']::before {
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
+}
+
+.key[data-key='ring']::before {
+  border: 2px solid var(--dsw-alias-chart-messages);
+  background: var(--dsw-alias-settings-card-fill);
 }

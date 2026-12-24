@@ -29,6 +29,7 @@ Each package below provides one piece of the feature; open a package page for ho
 | [`compaction/`](compaction/README.md) | The shared condensation contract: the operations and summary format every backend and trigger use | `ctx.compaction` |
 | [`compaction-basic/`](compaction-basic/README.md) | Automatic condensation of older history into a summary as token pressure builds | registers `ctx.compaction` |
 | [`compaction-control/`](compaction-control/README.md) | User preferences for the summary model, prompt, and compact-at sizes, and the live progress of a running compaction | `ctx.compactionControl` |
+| [`compaction-insights/`](compaction-insights/README.md) | A score and compact-at sizes computed from the user's own requests, and the estimate behind the settings page | `ctx.compactionInsights` |
 | [`compaction-tool-result-pruner/`](compaction-tool-result-pruner/README.md) | Trims older oversized tool outputs, which can make a summary unnecessary | `ctx.toolResultPruner` |
 | [`compaction-image-offload/`](compaction-image-offload/README.md) | Replaces over-budget request images with placeholders when an image-capable route rejects a request | listens to `agent/request-finish` |
 | [`command-compact/`](command-compact/README.md) | The `/compact` command to condense history on demand | registers on `ctx.commands` |

@@ -47,6 +47,10 @@ kind: "package-reference"
 
 **压缩后留下什么** 用卡片列出四项设置，每个选项都配有图示和预计结果：用户的原话、最近的步骤、是否先裁短旧的工具输出，以及是否在后台写摘要。**小技巧** 列出节省上下文的使用习惯，各自附带来源。
 
+### 查看自己的用量
+
+**你的用量** 评价用户最近 30 天的对话用各模型的窗口用得如何。满分 100 的得分有四项：缓存命中、第一次请求的大小、每次请求的增长，以及压缩大小。下方一句话说明最低的一项可以怎么改。曲线显示同样的请求在各个压缩大小下的费用，并标出现在的大小和最划算的大小；按钮只为这个模型暂存最划算的大小。Host 在后台以及这些设置更改后计算数据；**重新计算** 立即再算一次。计算方法见 [`dsh-compaction-insights`](../../compaction/compaction-insights/README.zh.md#read-the-score)。Host 没有运行该包时，不显示这一部分。
+
 ### 选择何时压缩
 
 **压缩阈值** 可以选预设大小、窗口比例，或填写 `345k`、`80%` 这样的自定义值；**默认** 沿用内置策略，按每个模型的窗口决定。模型先用自己的阈值，再用供应商的，最后用这里的。**单独设置的阈值** 列出为单个供应商或模型设置的所有阈值，可以逐个移除，也可以添加供应商。没有自己页面的供应商（例如 DeepSeek 账号）在这里设置。
@@ -79,7 +83,7 @@ Host 一半是空的 `apply`，存在只是为了让本包持有一个 Loader �
 
 `effectiveSize` 使用 `dsh-compaction/compact-at` 的 `compactAtTokens`，按与 Host 相同的优先顺序计算，窗口与上限来自 `compactionControl.describeProvider`。页面用与 Host 相同的 `parseCompactAt` 检查填写的大小。
 
-`src/client/settings/balance` 包含组合、估算和推荐。`estimateRun` 按内置引擎的规则重放一个任务，每一步使用固定的 token 数；这些数值是用引擎在模拟供应商上的运行结果拟合的，对这些运行的平均费用误差约为 5%。`model-advice.ts` 是唯一写有模型、价格和来源的地方，更新它时要一并更新 `ADVICE_CHECKED`。表中是供应商公开了缓存输入价格的模型；列入不代表认可，顺序除较长的名称在前之外没有含义。`ModelFactsReader` 通过 `compactionControl.describeProvider` 为每个供应商读取一次窗口和阈值，并且只读取估算所用的模型，以及提供了有推荐的模型的供应商。
+`src/client/settings/balance` 包含组合和估算的图示。估算本身和推荐来自 [`dsh-compaction-insights`](../../compaction/compaction-insights/README.zh.md) 中可在客户端使用的 `estimate` 和 `model-advice` 入口，因此预览与用户自己的数据采用同一套计算。`src/client/settings/usage` 在打开页面时，以及数据所依据的设置更改后，通过 `compactionInsights` Remote 命名空间读取这些数据。`ModelFactsReader` 通过 `compactionControl.describeProvider` 为每个供应商读取一次窗口和阈值，并且只读取估算所用的模型，以及提供了有推荐的模型的供应商。
 
 设置页的预览在 `simulatedRun` 上绘制真实的显示组件；它是已用时间的函数，不发起模型请求。一个计时器驱动屏幕上的预览，没有预览可见时停止；减少动态效果时只显示一个静止画面。预览对辅助技术隐藏，选择本身是原生单选组。
 
@@ -111,7 +115,7 @@ Host 一半是空的 `apply`，存在只是为了让本包持有一个 Loader �
 <a id="known-limitations-and-deferred-work"></a>
 
 - **估算只用一种典型任务**——任务每一步的工具输出量固定，除摘要外不计输出 token，因此真实对话的费用可能不同。
-- **推荐只覆盖列出的模型**——`model-advice.ts` 按模型 id 的开头识别模型。价格和测量结果会变化；没有列出的模型不会得到推荐，估算时把缓存输入按输入价格的十分之一计算。
+- **推荐只覆盖列出的模型**——`dsh-compaction-insights` 按模型 id 的开头识别模型。价格和测量结果会变化；没有列出的模型不会得到推荐，估算时把缓存输入按输入价格的十分之一计算。
 - **拒绝原因笼统**——保存被拒绝时只说明没有保存，不显示 Host 给出的原因，因为共享的设置表单只报告是否接受。
 - **提示词上限固定**——页面按 `dsh-compaction-control` 内置的 `maxPromptLength` 检查提示词，Host 不会把部署自己的值发给客户端。部署设置的上限更小时，Host 会拒绝页面已接受的提示词；页面也不会接受超过 20,000 个字符的提示词。
 - **没有提示词库**——页面只保存一份提示词，模板固定不变。

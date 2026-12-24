@@ -615,6 +615,12 @@
     - id: compaction-control
       name: '@deepseek-ai/dsh-compaction-control'
 
+    # Counts the tokens of the user's own requests per Session and computes a
+    # score and the compact-at size that would have cost least. It reads no
+    # message content and sends nothing. The Context compaction page shows it.
+    - id: compaction-insights
+      name: '@deepseek-ai/dsh-compaction-insights'
+
     # User-owned system-prompt overrides, beside the registry they override.
     # Presets live in the user settings document; a session picks one at any
     # point and the next step renders under it. The shipped `default` is empty,

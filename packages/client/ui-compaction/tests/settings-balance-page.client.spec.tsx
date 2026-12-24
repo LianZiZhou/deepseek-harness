@@ -95,6 +95,24 @@ describe('the estimate', () => {
     expect(within(box).queryByText(/^Step /)).toBeNull()
   })
 
+  it('reads one size while the default is chosen', async () => {
+    await renderBalance()
+    const box = plot()
+    vi.spyOn(box, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 239 } as DOMRect)
+    fireEvent.pointerMove(box, { clientX: 0 })
+    expect(within(box).getByText('Step 1').parentElement?.textContent).toBe('Step 1Current choice 19K')
+  })
+
+  it('marks each summary unless there are too many to tell apart', async () => {
+    await renderBalance()
+    const dots = (): number => plot().querySelectorAll('[class*="dot"]').length
+    expect(dots()).toBe(2)
+    cleanup()
+    await renderBalance({ value: { compactAt: '40k' } })
+    expect(plot().getAttribute('aria-label')).toMatch(/compactions: \d{2,}/)
+    expect(dots()).toBe(0)
+  })
+
   it('estimates for another model from the menu', async () => {
     const small = { ...MINI, contextWindow: 128_000, defaultThresholdTokens: 90_154 }
     const { describeProvider } = await renderBalance({ facts: { openai: [LARGE, small] } })

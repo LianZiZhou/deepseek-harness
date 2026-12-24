@@ -172,6 +172,11 @@ interface CompactionControl {
 }
 ```
 
+<a id="figures-of-the-users-own-requests"></a>
+## Figures of the user's own requests
+
+`ctx.compactionInsights` measures how the user's Sessions use each model's window. A Session projection folds the token counts of requests and the sizes and durations of compactions; the service computes a score and the price of other compact-at sizes from them in the background. No compaction reads the result: the settings page shows it, and a size changes only when the user applies one. [`dsh-compaction-insights`](../../packages/compaction/compaction-insights/README.md) owns the calculation, its limits, and what is kept.
+
 <a id="live-progress"></a>
 ## Live progress
 
@@ -387,9 +392,38 @@ summary(): CompactionSummaryPreference
  * @returns the most specific choice among the model, its provider, and the global default; `undefined` when the user made none.
  */
 compactAt(target: { readonly provider: string; readonly model: string }): CompactAt | undefined
+
+/**
+ * Read what the user gives up for what.
+ * @returns the amounts kept word for word and the two choices of how a compaction runs.
+ */
+balance(): CompactionBalance
 ```
 
 Source: [`packages/compaction/compaction/src/control.ts`](../../packages/compaction/compaction/src/control.ts)
+
+<a id="ctxcompactioninsights--compactioninsightsservice"></a>
+
+### `ctx.compactionInsights` — `CompactionInsightsService`
+
+Folds the token counts of every Session and computes scores and sizes from them.
+
+```ts cordis-catalog
+/**
+ * Read the newest result, or compute the first one from the Sessions counted so far.
+ * @returns figures of every model used in the period.
+ */
+@Remote async read(): Promise<CompactionInsights>
+
+/**
+ * Read some older Sessions that are not counted yet, then compute everything again. Calls during a calculation
+ * share its result.
+ * @returns the new figures.
+ */
+@Remote refresh(): Promise<CompactionInsights>
+```
+
+Source: [`packages/compaction/compaction-insights/src/index.ts`](../../packages/compaction/compaction-insights/src/index.ts)
 
 <a id="ctxtoolresultpruner--toolresultpruner"></a>
 

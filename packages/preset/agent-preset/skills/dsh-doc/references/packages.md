@@ -163,6 +163,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-compaction-basic` | yes | Token-meter-driven compaction policy and LLM summarization backend for the DeepSeek Harness |
 | `@deepseek-ai/dsh-compaction-control` | yes | Compaction preferences of the DeepSeek Harness: summary model, summary prompt, compact-at sizes per provider and model, and the live progress of a running compaction |
 | `@deepseek-ai/dsh-compaction-image-offload` | no | Durable image offload for image-capable routes: replace over-budget request images with placeholders and retry |
+| `@deepseek-ai/dsh-compaction-insights` | yes | Scores and compact-at sizes of the DeepSeek Harness computed from the user's own requests: cache use, prompt size, context growth, and what other compaction sizes would have cost |
 | `@deepseek-ai/dsh-compaction-tool-result-pruner` | yes | Replay-safe model-free head/middle/tail pruning for tool-result surface nodes |
 
 ## computer-use

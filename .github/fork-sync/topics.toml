@@ -332,6 +332,7 @@ paths = [
   "packages/spill/spill-policy/tests/spill-policy.spec.ts",
   "packages/test-support/session-snapshot/{src/normalize.ts,tests/normalize.spec.ts}",
   ".agents/notes/implemented/architecture/2026-12-24-checkpoints-keep-what-a-summary-loses*",
+  ".agents/notes/implemented/architecture/2026-12-24-compaction-trade-offs-belong-to-the-user*",
   "docs/persistence-changes/2026-12-23-compaction-summary-preferences*",
   "docs/persistence-changes/2026-12-24-compaction-records*",
   "docs/upgrade-guide/v0.4.0-alpha.1/compaction-saved-copies/**",
