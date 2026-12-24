@@ -764,6 +764,29 @@ Typed Remote control of transient Session-owned terminal processes.
 
 ```ts cordis-catalog
 /**
+ * Process ids of the terminals {@link handOver} would take now.
+ * @returns a fresh set.
+ */
+transferable(): ReadonlySet<number>
+
+/**
+ * Remove every {@link transferable} terminal without ending it, so another process can {@link adopt} it. The caller
+ * is about to dispose this controller: windows keep their streams and are not told.
+ * @returns the running terminals.
+ */
+handOver(): HandedOverTerminal[]
+
+/**
+ * Continue a terminal another process handed over, under its original id. Its Session need not be live: windows
+ * reattach by id, and the Session's Agent disposes the terminal once it exists.
+ * @param sessionId - Session whose windows show the terminal.
+ * @param record - captured state.
+ * @param handle - the running process; its output continues the captured screen.
+ * @throws Error when the Session already has a terminal with this id.
+ */
+adopt(sessionId: SessionId, record: TerminalTransferRecord, handle: SubprocessTerminalHandle): void
+
+/**
  * Read the Session's current directory and terminal limits without filesystem validation or shell lookup.
  * @param agent - Session owner supplied by the Gateway.
  * @param signal - request cancellation.
@@ -889,7 +912,7 @@ inspectActivity(agent: Agent, id: WebTerminalId): Promise<'idle' | 'busy' | 'unk
 @Remote async close(agent: Agent, id: WebTerminalId): Promise<void>
 ```
 
-Types: [Agent](core.zh.md) · [RemoteStream](typert.zh.md) · [SessionId](core.zh.md)
+Types: [Agent](core.zh.md) · [RemoteStream](typert.zh.md) · [SessionId](core.zh.md) · [SubprocessTerminalHandle](subprocess.zh.md)
 
 Source: [`packages/api/terminal-controller/src/index.ts`](../../packages/api/terminal-controller/src/index.ts)
 
