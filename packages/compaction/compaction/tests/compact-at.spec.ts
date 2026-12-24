@@ -42,9 +42,11 @@ describe('compact-at sizes on one model', () => {
     { contextWindow: 128_000, reserved: 32_000, size: 86_400 },
     // The summary request has to fit.
     { contextWindow: 128_000, reserved: 8_000, size: 90_154 },
-    { contextWindow: 64_000, reserved: 8_000, size: 34_154 },
-    { contextWindow: 36_396, reserved: 8_000, size: 10_000 },
-    { contextWindow: 36_395, reserved: 8_000, size: undefined },
+    { contextWindow: 80_000, reserved: 8_000, size: 48_154 },
+    // A smaller size would request a summary every few steps.
+    { contextWindow: 70_682, reserved: 8_000, size: 40_000 },
+    { contextWindow: 70_681, reserved: 8_000, size: undefined },
+    { contextWindow: 40_960, reserved: 8_192, size: undefined },
     { contextWindow: 8_000, reserved: 8_000, size: undefined },
   ])('starts by default at $size on a $contextWindow window', ({ contextWindow, reserved, size }) => {
     expect(defaultCompactTokens(contextWindow, reserved)).toBe(size)

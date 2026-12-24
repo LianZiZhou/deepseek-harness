@@ -31,6 +31,12 @@ export type CompactAt =
 /** Smallest size that a choice can mean; a system prompt with its tool schemas alone can use this much. */
 export const MIN_COMPACT_AT_TOKENS = 10_000
 
+/**
+ * Smallest size at which the shipped policy compacts. The system prompt with its tool schemas uses 9,000 to 16,000
+ * tokens and a checkpoint some thousand more, so a smaller size would request a summary every few steps.
+ */
+export const MIN_DEFAULT_COMPACT_TOKENS = 40_000
+
 /** Smallest accepted percentage of the context window. */
 export const MIN_COMPACT_AT_PERCENT = 5
 
@@ -100,7 +106,7 @@ export function defaultCompactTokens(contextWindow: number, reservedOutputTokens
  * @param contextWindow - the model's context window.
  * @param reservedOutputTokens - output tokens each request reserves inside that window.
  * @param minSummaryTokens - smallest output cap of the summary request.
- * @returns the size in tokens, or `undefined` when it is below {@link MIN_COMPACT_AT_TOKENS}.
+ * @returns the size in tokens, or `undefined` when it is below {@link MIN_DEFAULT_COMPACT_TOKENS}.
  */
 export function defaultRoomTokens(
   contextWindow: number,
@@ -111,7 +117,7 @@ export function defaultRoomTokens(
     (contextWindow - reservedOutputTokens) * DEFAULT_ROOM_SHARE,
     maxCompactTokens(contextWindow, reservedOutputTokens, minSummaryTokens),
   ))
-  return roomTokens < MIN_COMPACT_AT_TOKENS ? undefined : roomTokens
+  return roomTokens < MIN_DEFAULT_COMPACT_TOKENS ? undefined : roomTokens
 }
 
 /**

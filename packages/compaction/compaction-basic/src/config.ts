@@ -389,6 +389,7 @@ export function resolveCompactSpec(
     retainTail: policy.retainTail,
     thresholdRatio: policy.thresholdRatio,
     thresholdTokens,
+    capped: compactAt === undefined && thresholdTokens === policy.thresholdCapTokens,
     largestTokens: maxCompactTokens(contextWindow, reservedCompletionTokens, policy.minSummaryTokens),
     retainTokens,
     quoteTokens: scaled(resolveQuoteTokens(policy, contextWindow)),

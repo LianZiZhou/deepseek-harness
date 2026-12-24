@@ -219,16 +219,17 @@ describe('what the user gives up for what', () => {
   }
 
   it('repeats fewer or no recent messages', async () => {
-    const [standard, less, none] = await Promise.all((['standard', 'less', 'none'] as const).map(keepRecent => checkpointWith({ keepRecent })))
+    const standard = await checkpointWith({ keepRecent: 'standard' })
+    const less = await checkpointWith({ keepRecent: 'less' })
     expect(standard).toContain('<recent-messages>')
     expect(less).toContain('<recent-messages>')
     expect(less.length).toBeLessThan(standard.length)
-    expect(none).not.toContain('<recent-messages>')
+    expect(await checkpointWith({ keepRecent: 'none' })).not.toContain('<recent-messages>')
   })
 
   it('repeats less of what the user said', async () => {
-    const [standard, less] = await Promise.all((['standard', 'less'] as const)
-      .map(keepUserMessages => checkpointWith({ keepRecent: 'none', keepUserMessages })))
+    const standard = await checkpointWith({ keepRecent: 'none', keepUserMessages: 'standard' })
+    const less = await checkpointWith({ keepRecent: 'none', keepUserMessages: 'less' })
     expect(less.length).toBeLessThan(standard.length * 0.8)
     expect(less).toContain('<user-messages>')
   })
@@ -347,6 +348,20 @@ describe('switching to a model with a chosen compact-at size', () => {
 
     await expect(preStep(ctx, agentOf(await conversation(ctx, 20_000)), NEXT)).resolves.toMatchObject({ kind: 'enter' })
     expect(warnings).toEqual(['model switch compaction failed: down; next/next has room for the history'])
+  })
+
+  it.each([
+    ['cap', {}, 'enter'],
+    // This threshold follows from the window that the deployment asks to keep free.
+    ['headroom', { headroomTokens: 700_000 }, 'rejected'],
+  ] as const)('takes a history above the shipped %s over to a model with room for it', async (_limit, config, outcome) => {
+    const model = { context: { contextWindow: 1_000_000 }, defaultMaxTokens: 32_000 }
+    const down = new ScriptedAdapter(fails({ message: 'down', code: 'PROVIDER' }), model)
+    const { ctx } = await harness({ talk: down, next: new ScriptedAdapter(unused, model) }, { auto: true, ...config })
+    const switching = preStep(ctx, agentOf(await conversation(ctx, 300_000)), NEXT)
+
+    if (outcome === 'enter') await expect(switching).resolves.toMatchObject({ kind: 'enter' })
+    else await expect(switching).rejects.toMatchObject({ code: 'MODEL_SWITCH_COMPACTION_FAILED' })
   })
 
   it('still fails when the destination has no room for the history', async () => {

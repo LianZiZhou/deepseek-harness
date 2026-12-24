@@ -847,9 +847,9 @@ export class BasicCompactionEngine extends CompactionEngine {
    * Price the proposed header. A step compacts at the threshold, or later when
    * {@link pressureRoom} raises it. Switch checks require history below the
    * threshold and ignore pauses, and a paused step stops after the model-free
-   * pass. A threshold the user chose does not decide whether a model can take
-   * over: a history the destination has room for proceeds even when it could not
-   * be compacted below that size.
+   * pass. A threshold that the user chose or `thresholdCapTokens` sets does not
+   * decide whether a model can take over: a history the destination has room for
+   * proceeds even when it could not be compacted below that size.
    */
   private async compactPressure(
     agent: Agent,
@@ -865,14 +865,15 @@ export class BasicCompactionEngine extends CompactionEngine {
     assertNoActiveCompaction(session, 'automatic pressure compaction')
     if (size.totalTokens < spec.thresholdTokens) return null
     const fixedTokens = keptTokens(session, size, spec)
-    // A switch is refused at the configured threshold itself: nothing has been sent to the new model yet,
+    const belowCapacity = chosenTokens !== undefined || spec.capped
+    // A switch is refused at a threshold that follows from the window: nothing has been sent to the new model yet,
     // so the results nobody has read can still be cut to fit below it.
     const room = pressureRoom(
-      modelSwitch && chosenTokens === undefined ? { ...spec, largestTokens: spec.thresholdTokens } : spec, fixedTokens,
+      modelSwitch && !belowCapacity ? { ...spec, largestTokens: spec.thresholdTokens } : spec, fixedTokens,
     )
     const { limitTokens, leastHistoryTokens } = room
     if (size.totalTokens < limitTokens) return null
-    const mayProceed = (): boolean => modelSwitch && chosenTokens !== undefined && size.totalTokens < spec.largestTokens
+    const mayProceed = (): boolean => modelSwitch && belowCapacity && size.totalTokens < spec.largestTokens
 
     // The model-free pass and the summary are alternatives: a summary request over an untouched
     // surface reuses the provider's prefix cache and can consume the background summary.
