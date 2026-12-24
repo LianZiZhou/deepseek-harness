@@ -3,6 +3,7 @@
 import { execFile } from 'node:child_process'
 import { readdir, readFile } from 'node:fs/promises'
 import { promisify } from 'node:util'
+import { WindowsProcessTableReader } from './windows-process-table.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -196,27 +197,6 @@ export class PsProcessTableReader implements ProcessTableReader {
   }
 }
 
-/** Windows reader: the Host process only, from `process.cpuUsage()` deltas. */
-export class HostOnlyProcessTableReader implements ProcessTableReader {
-  #previous: { usage: NodeJS.CpuUsage; at: bigint } | undefined
-
-  read(): Promise<ProcessRow[]> {
-    const usage = process.cpuUsage()
-    const at = process.hrtime.bigint()
-    const before = this.#previous
-    this.#previous = { usage, at }
-    const elapsedMicros = before === undefined ? 0 : Number(at - before.at) / 1000
-    const usedMicros = before === undefined ? 0 : usage.user + usage.system - before.usage.user - before.usage.system
-    return Promise.resolve([{
-      pid: process.pid,
-      ppid: process.ppid,
-      cpuPercent: elapsedMicros > 0 ? (usedMicros / elapsedMicros) * 100 : 0,
-      rssBytes: process.memoryUsage.rss(),
-      command: process.argv.join(' '),
-    }])
-  }
-}
-
 /**
  * Select the reader for one platform.
  * @param platform - `process.platform` value.
@@ -224,7 +204,7 @@ export class HostOnlyProcessTableReader implements ProcessTableReader {
  */
 export function createProcessTableReader(platform: NodeJS.Platform): ProcessTableReader {
   if (platform === 'linux') return new LinuxProcessTableReader()
-  if (platform === 'win32') return new HostOnlyProcessTableReader()
+  if (platform === 'win32') return new WindowsProcessTableReader()
   return new PsProcessTableReader()
 }
 

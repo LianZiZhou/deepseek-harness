@@ -1,4 +1,4 @@
-/** Writes one snapshot directory: usage history, process tree, Host runtime state, a CPU profile, and an optional heap snapshot. */
+/** Writes one snapshot directory: usage history, process tree, Host runtime state, CPU profiles, and an optional heap snapshot. */
 
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { Session } from 'node:inspector/promises'
@@ -16,7 +16,7 @@ export interface CaptureSpec {
   readonly reason: CaptureReason
   /** Directory that holds every snapshot directory. */
   readonly root: string
-  /** Host CPU profile length; 0 skips the profile. */
+  /** Length of each CPU profile; 0 skips them. */
   readonly cpuProfileMs: number
   /** Whether to write a V8 heap snapshot; this blocks the Host for seconds and needs memory comparable to the heap. */
   readonly heapSnapshot: boolean
@@ -26,6 +26,10 @@ export interface CaptureSpec {
   readonly history: readonly UsageSample[]
   /** Whole tree at the latest sample. */
   readonly processes: readonly ProcessUsage[]
+  /** Records a CPU profile of the Desktop renderer; absent where the Host has no Desktop window. */
+  readonly profileRenderer?: ((durationMs: number) => Promise<unknown>) | undefined
+  /** Failures before the capture that `summary.json` and the result list first. */
+  readonly errors?: readonly string[]
 }
 
 /** Outcome of one capture. */
@@ -53,7 +57,7 @@ export async function captureSnapshot(spec: CaptureSpec, now = new Date()): Prom
   const directory = join(spec.root, name)
   await mkdir(directory, { recursive: true })
   const files: string[] = []
-  const errors: string[] = []
+  const errors: string[] = [...spec.errors ?? []]
   const write = async (file: string, produce: () => string | undefined | Promise<string | undefined>): Promise<void> => {
     try {
       const content = await produce()
@@ -65,10 +69,24 @@ export async function captureSnapshot(spec: CaptureSpec, now = new Date()): Prom
     }
   }
 
-  if (spec.cpuProfileMs > 0) await write('host.cpuprofile', async () => JSON.stringify(await profileHost(spec.cpuProfileMs)))
+  if (spec.cpuProfileMs > 0) {
+    // Both profiles cover the same period, so Host work can be matched to the renderer work it causes.
+    const { profileRenderer } = spec
+    await Promise.all([
+      write('host.cpuprofile', async () => JSON.stringify(await profileHost(spec.cpuProfileMs))),
+      ...profileRenderer === undefined ? [] : [
+        write('renderer.cpuprofile', async () => JSON.stringify(await profileRenderer(spec.cpuProfileMs))),
+      ],
+    ])
+  }
   await write('history.json', () => `${JSON.stringify(spec.history, null, 2)}\n`)
   await write('processes.json', () => `${JSON.stringify(spec.processes, null, 2)}\n`)
-  await write('host.json', () => `${JSON.stringify(describeHost(spec.rootPid), null, 2)}\n`)
+  await write('host.json', async () => {
+    const host = describeHost(spec.rootPid)
+    // The collection pauses the Host, so automatic captures, which run under load, leave it out.
+    if (spec.reason === 'manual') host.heapUsedAfterGcBytes = await heapUsedAfterGc()
+    return `${JSON.stringify(host, null, 2)}\n`
+  })
   if (spec.heapSnapshot) {
     await write('host.heapsnapshot', () => {
       writeHeapSnapshot(join(directory, 'host.heapsnapshot'))
@@ -100,6 +118,22 @@ async function profileHost(durationMs: number): Promise<unknown> {
     await new Promise(resolve => setTimeout(resolve, durationMs))
     const { profile } = await session.post('Profiler.stop')
     return profile
+  }
+  finally {
+    session.disconnect()
+  }
+}
+
+/**
+ * Run a full garbage collection and read what the Host still references.
+ * @returns `heapUsed` in bytes after the collection.
+ */
+async function heapUsedAfterGc(): Promise<number> {
+  const session = new Session()
+  session.connect()
+  try {
+    await session.post('HeapProfiler.collectGarbage')
+    return process.memoryUsage().heapUsed
   }
   finally {
     session.disconnect()

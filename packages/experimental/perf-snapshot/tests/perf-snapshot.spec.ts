@@ -17,7 +17,11 @@ import {
   resolve,
   selectTree,
   TriggerState,
+  UsageMonitor,
+  WindowsProcessTableReader,
   type ProcessRow,
+  type WindowsProcessApi,
+  type WindowsProcessUsage,
 } from '@deepseek-ai/dsh-perf-snapshot'
 
 const temporary: string[] = []
@@ -79,6 +83,74 @@ describe('process table parsing', () => {
   })
 })
 
+describe('WindowsProcessTableReader', () => {
+  interface Fake { ppid: number; createdAt: bigint; cpuTime: bigint; command?: string; denied?: boolean }
+
+  function api(processes: Map<number, Fake>, commandReads: number[] = []): WindowsProcessApi {
+    return {
+      list: () => [...processes].map(([pid, entry]) => ({ pid, ppid: entry.ppid, executable: `p${String(pid)}.exe` })),
+      usage(pid, withCommand): WindowsProcessUsage | undefined {
+        const entry = processes.get(pid)!
+        if (entry.denied === true) return undefined
+        const wanted = withCommand(entry.createdAt)
+        if (wanted) commandReads.push(pid)
+        const command = wanted ? entry.command : undefined
+        return { createdAt: entry.createdAt, cpuTime: entry.cpuTime, workingSetBytes: pid * 1024, command }
+      },
+    }
+  }
+
+  it('reports the parent of the Host with its children and derives CPU from process-time deltas', async () => {
+    const processes = new Map<number, Fake>([
+      [10, { ppid: 1, createdAt: 1n, cpuTime: 0n, command: 'app.exe' }],
+      [11, { ppid: 10, createdAt: 2n, cpuTime: 0n, command: 'app.exe --type=renderer' }],
+      [12, { ppid: 10, createdAt: 3n, cpuTime: 0n }],
+    ])
+    const commandReads: number[] = []
+    let now = 0n
+    const reader = new WindowsProcessTableReader(api(processes, commandReads), () => now)
+    expect((await reader.read()).every(entry => entry.cpuPercent === 0)).toBe(true)
+    now = 1_000_000_000n
+    processes.set(11, { ...processes.get(11)!, cpuTime: 15_000_000n })
+    expect(selectTree(await reader.read(), 10)).toEqual([
+      { pid: 10, ppid: 1, cpuPercent: 0, rssBytes: 10 * 1024, command: 'app.exe' },
+      { pid: 11, ppid: 10, cpuPercent: 150, rssBytes: 11 * 1024, command: 'app.exe --type=renderer' },
+      { pid: 12, ppid: 10, cpuPercent: 0, rssBytes: 12 * 1024, command: 'p12.exe' },
+    ])
+    expect(commandReads).toEqual([10, 11, 12])
+  })
+
+  it('separates reused PIDs and keeps processes that deny the query', async () => {
+    const processes = new Map<number, Fake>([
+      [10, { ppid: 1, createdAt: 50n, cpuTime: 0n, command: 'new app' }],
+      [11, { ppid: 10, createdAt: 5n, cpuTime: 0n, command: 'child of an exited process' }],
+      [12, { ppid: 10, createdAt: 60n, cpuTime: 0n, denied: true }],
+    ])
+    let now = 0n
+    const reader = new WindowsProcessTableReader(api(processes), () => now)
+    const first = await reader.read()
+    expect(selectTree(first, 10).map(entry => entry.pid)).toEqual([10, 12])
+    expect(first.find(entry => entry.pid === 12)).toMatchObject({ cpuPercent: 0, rssBytes: 0, command: 'p12.exe' })
+    now = 1_000_000_000n
+    processes.set(10, { ppid: 1, createdAt: 70n, cpuTime: 90_000_000n, command: 'reused' })
+    expect((await reader.read())[0]).toMatchObject({ cpuPercent: 0, command: 'reused' })
+  })
+
+  it.runIf(process.platform === 'win32')('reads this process from Windows', async () => {
+    const own = (await new WindowsProcessTableReader().read()).find(entry => entry.pid === process.pid)
+    expect(own).toMatchObject({ ppid: process.ppid })
+    expect(own!.rssBytes).toBeGreaterThan(0)
+  })
+})
+
+describe('UsageMonitor', () => {
+  it('rejects a sample whose process table lacks the root', async () => {
+    const monitor = new UsageMonitor({ read: () => Promise.resolve([row(2, 1)]) }, 1, 10)
+    try { await expect(monitor.sample()).rejects.toThrow('process 1 is missing from the process table') }
+    finally { monitor.dispose() }
+  })
+})
+
 describe('selectTree', () => {
   it('keeps the root and every descendant, root first', () => {
     const rows = [row(1, 0), row(10, 1), row(11, 10), row(12, 11), row(20, 1)]
@@ -133,6 +205,29 @@ describe('captureSnapshot', () => {
       'snapshot-2026-01-01T00-00-02-000Z-cpu',
       'unrelated',
     ])
+  })
+
+  it('records the Desktop renderer for the same length and reports a failed recording without losing other files', async () => {
+    const root = await tempDir()
+    const spec = { reason: 'cpu' as const, root, cpuProfileMs: 20, heapSnapshot: false, maxSnapshots: 5, rootPid: process.pid, history: [], processes: [] }
+    const recorded = await captureSnapshot({ ...spec, profileRenderer: durationMs => Promise.resolve({ nodes: [], durationMs }) },
+      new Date('2026-01-01T00:00:00Z'))
+    expect(JSON.parse(await readFile(join(recorded.directory, 'renderer.cpuprofile'), 'utf8'))).toEqual({ nodes: [], durationMs: 20 })
+    const failed = await captureSnapshot({ ...spec, errors: ['process table: denied'], profileRenderer: () => Promise.reject(new Error('window closed')) },
+      new Date('2026-01-01T00:00:01Z'))
+    expect(failed.errors).toEqual(['process table: denied', 'renderer.cpuprofile: window closed'])
+    expect(failed.files).toContain('host.cpuprofile')
+    expect(failed.files).not.toContain('renderer.cpuprofile')
+  })
+
+  it('reads the heap after a full collection only for a manual snapshot', async () => {
+    const root = await tempDir()
+    const spec = { root, cpuProfileMs: 0, heapSnapshot: false, maxSnapshots: 5, rootPid: process.pid, history: [], processes: [] }
+    const read = async (directory: string) => JSON.parse(await readFile(join(directory, 'host.json'), 'utf8')) as { heapUsedAfterGcBytes?: number }
+    const manual = await captureSnapshot({ ...spec, reason: 'manual' }, new Date('2026-01-01T00:00:00Z'))
+    expect((await read(manual.directory)).heapUsedAfterGcBytes).toBeGreaterThan(0)
+    const automatic = await captureSnapshot({ ...spec, reason: 'cpu' }, new Date('2026-01-01T00:00:01Z'))
+    expect(await read(automatic.directory)).not.toHaveProperty('heapUsedAfterGcBytes')
   })
 
   it('writes a heap snapshot on request', async () => {

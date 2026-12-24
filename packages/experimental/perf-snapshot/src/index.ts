@@ -8,7 +8,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { CommandDefinitionId, type CommandInvocation, type CommandResult } from '@deepseek-ai/dsh-commands'
 import { dshPath } from '@deepseek-ai/dsh-home-paths'
-import { captureSnapshot, type CaptureReason, type CaptureResult } from './capture.ts'
+import { captureSnapshot, type CaptureReason, type CaptureResult, type CaptureSpec } from './capture.ts'
 import { TriggerState, UsageMonitor, type TriggerPolicy, type UsageSample } from './monitor.ts'
 import { createProcessTableReader, type ProcessTableReader } from './process-table.ts'
 
@@ -16,7 +16,6 @@ export { captureSnapshot, type CaptureReason, type CaptureResult, type CaptureSp
 export { TriggerState, UsageMonitor, TOP_PROCESS_COUNT, type HostRuntimeSample, type TriggerPolicy, type TriggerReason, type UsageSample } from './monitor.ts'
 export {
   createProcessTableReader,
-  HostOnlyProcessTableReader,
   LinuxProcessTableReader,
   parseLinuxProcStat,
   parsePsOutput,
@@ -28,6 +27,24 @@ export {
   type ProcessTableReader,
   type ProcessUsage,
 } from './process-table.ts'
+export {
+  loadWindowsProcessApi,
+  WindowsProcessTableReader,
+  type WindowsProcessApi,
+  type WindowsProcessEntry,
+  type WindowsProcessUsage,
+} from './windows-process-table.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /**
+     * Records a CPU profile of the Desktop main window's renderer for the given number of milliseconds and resolves to
+     * a V8 `Profiler.Profile`. Only the Desktop Host provides it, and it repeats this declaration because it may not
+     * depend on an experimental package.
+     */
+    desktopRendererProfiler: (durationMs: number) => Promise<unknown>
+  }
+}
 
 export const name = 'perf-snapshot'
 
@@ -55,7 +72,7 @@ export interface Config {
   readonly sustainedSamples: number
   /** Minimum time between automatic snapshots. */
   readonly cooldownMs: number
-  /** Host CPU profile length in each snapshot; 0 records none. */
+  /** Length of the Host and Desktop renderer CPU profiles in each snapshot; 0 records none. */
   readonly cpuProfileMs: number
   /** Whether automatic snapshots include a Host heap snapshot. */
   readonly autoHeapSnapshot: boolean
@@ -143,11 +160,13 @@ export class PerfSnapshotRecorder {
    * @param spec - Resolved settings.
    * @param reader - Platform process table.
    * @param log - Receives automatic-capture results and sampling failures.
+   * @param rendererProfiler - Looks up the Desktop renderer profiler at capture time; `undefined` outside Desktop.
    */
   constructor(
     readonly spec: PerfSnapshotSpec,
     reader: ProcessTableReader,
     private readonly log: { info(message: string): void; warn(message: string, error?: unknown): void },
+    private readonly rendererProfiler: () => CaptureSpec['profileRenderer'] = () => undefined,
   ) {
     this.#monitor = new UsageMonitor(reader, spec.rootPid, spec.historySamples)
     this.#trigger = spec.trigger === undefined ? undefined : new TriggerState(spec.trigger)
@@ -177,12 +196,15 @@ export class PerfSnapshotRecorder {
    * Take a fresh sample and write one snapshot.
    * @param reason - What requested it.
    * @param heapSnapshot - Whether to include a Host heap snapshot.
-   * @returns The written snapshot, or `undefined` when another capture is still running.
+   * @returns The written snapshot, or `undefined` when another capture is still running. A process table that cannot
+   * be read is listed in the snapshot's errors, and the other files are still written.
    */
   async capture(reason: CaptureReason, heapSnapshot: boolean): Promise<CaptureResult | undefined> {
     if (this.#capturing !== undefined) return undefined
     const running = (async () => {
-      await this.#monitor.sample()
+      const errors: string[] = []
+      try { await this.#monitor.sample() }
+      catch (error) { errors.push(`process table: ${error instanceof Error ? error.message : String(error)}`) }
       return captureSnapshot({
         reason,
         root: this.spec.root,
@@ -192,6 +214,8 @@ export class PerfSnapshotRecorder {
         rootPid: this.spec.rootPid,
         history: [...this.#monitor.history()],
         processes: this.#monitor.lastTree(),
+        profileRenderer: this.rendererProfiler(),
+        errors,
       })
     })()
     this.#capturing = running
@@ -270,7 +294,7 @@ export function apply(ctx: Context, config: Config): void {
   const recorder = new PerfSnapshotRecorder(resolve(config), createProcessTableReader(process.platform), {
     info: (message) => { ctx.logger.info(message) },
     warn: (message, error) => { ctx.logger.warn(message, error) },
-  })
+  }, () => ctx.get('desktopRendererProfiler'))
   ctx.effect(() => {
     recorder.start()
     return () => { recorder.stop() }

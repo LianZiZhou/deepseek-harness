@@ -70,3 +70,20 @@ export interface SharedTextureMainReply {
   value?: unknown
   error?: string
 }
+
+/** Host → Main request for a CPU profile of the main window's renderer; `requestId` is a positive safe integer unique per Host. */
+export interface RendererProfileRequest {
+  type: 'renderer-profile'
+  requestId: number
+  /** Recording length in milliseconds. */
+  durationMs: number
+}
+
+/** Main → Host reply correlated by `requestId`; exactly one of `profile` and `error` is present. */
+export interface RendererProfileReply {
+  type: 'renderer-profile'
+  requestId: number
+  /** V8 `Profiler.Profile` object. */
+  profile?: unknown
+  error?: string
+}

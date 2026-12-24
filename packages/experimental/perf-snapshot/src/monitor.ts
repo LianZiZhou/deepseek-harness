@@ -143,10 +143,12 @@ export class UsageMonitor {
   /**
    * Read the process table once and append one sample.
    * @returns The new sample.
-   * @throws when the platform process table cannot be read.
+   * @throws when the platform process table cannot be read or does not contain the root process.
    */
   async sample(): Promise<UsageSample> {
-    const tree = selectTree(await this.reader.read(), this.rootPid)
+    const selected = selectTree(await this.reader.read(), this.rootPid)
+    if (selected.length === 0) throw new Error(`perf-snapshot: process ${String(this.rootPid)} is missing from the process table`)
+    const tree = selected
       .map(row => ({ ...row, cpuPercent: round(row.cpuPercent) }))
       .sort((left, right) => right.cpuPercent - left.cpuPercent)
     this.#lastTree = tree
@@ -164,7 +166,7 @@ export class UsageMonitor {
         heapTotalBytes: memory.heapTotal,
         externalBytes: memory.external,
         arrayBuffersBytes: memory.arrayBuffers,
-        eventLoopUtilization: round(utilization.utilization),
+        eventLoopUtilization: Math.round(utilization.utilization * 1_000) / 1_000,
         eventLoopDelayP99Ms: round(this.#delay.percentile(99) / 1e6),
         eventLoopDelayMaxMs: round(this.#delay.max / 1e6),
       },
