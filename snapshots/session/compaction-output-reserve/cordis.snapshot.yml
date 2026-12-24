@@ -1,5 +1,6 @@
-# The 1,000-token output reservation lowers the trigger from 6,050 to 5,050,
-# between the full history and its condensed replacement.
+# The 1,000-token output reservation lowers the threshold from 1,800 to 800. The system prompt, the
+# tools, and the new input exceed it, so compaction starts where the history reaches half of it. The
+# reservation lowers that size by 500 tokens, between the full history and its condensed replacement.
 
 - id: agent-instructions
   disabled: true
@@ -18,7 +19,7 @@
   name: '@deepseek-ai/dsh-compaction-basic'
   config:
     thresholdRatio: 0.8
-    headroomTokens: 1800
+    headroomTokens: 6050
     quoteTokens: 20
     maxTokens: 32
 
