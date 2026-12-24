@@ -4,7 +4,7 @@
 export const COMPONENTS = [
   'Card', 'Row', 'Column', 'Grid', 'Tabs', 'Tab', 'Divider', 'Heading', 'Text', 'Badge', 'Callout', 'Code', 'Button', 'Slider',
   'NumberInput', 'TextInput', 'Select', 'Switch', 'Checkbox', 'Segmented', 'Stat', 'Progress', 'Item', 'Table', 'LineChart',
-  'BarChart', 'PluginCard',
+  'BarChart', 'Drawing', 'PluginCard',
 ] as const
 
 /** Formats a number or a time with the page's locale data, which QuickJS lacks. */
@@ -31,9 +31,11 @@ export function installGuest(components: readonly string[], maxNodes: number): v
   let lists: Record<string, unknown[] | undefined> = {}
   const asks = new Set<string>()
   let used = false
-  let failures: string[] = []
+  let failures: [block: number, message: string][] = []
+  /** Block whose statements or elements are being evaluated. */
+  let block = 0
   let nodes = 0
-  let program: (root: (index: number, render: () => unknown) => void) => void = () => undefined
+  let program: (root: (index: number, render: () => unknown) => void, enter: (index: number) => void) => void = () => undefined
   let roots: unknown[] = []
 
   const { dshFormat } = globalThis as typeof globalThis & { dshFormat: GuestFormat }
@@ -96,7 +98,7 @@ export function installGuest(components: readonly string[], maxNodes: number): v
     try {
       return read()
     } catch (error) {
-      failures.push(messageOf(error))
+      failures.push([block, messageOf(error)])
       return undefined
     }
   }
@@ -170,18 +172,23 @@ export function installGuest(components: readonly string[], maxNodes: number): v
     current = top
     top.at = 0
     outbox = []
+    block = 0
     const failed: (() => void)[] = []
     try {
       program((index, make) => {
-        const draw = (): void => { roots[index] = guarded(() => output(make(), `r${index}`)) ?? null }
+        const home = block
+        const draw = (): void => {
+          block = home
+          roots[index] = guarded(() => output(make(), `r${index}`)) ?? null
+        }
         const known = failures.length
         draw()
         if (failures.length === known) return
         failures.length = known
         failed.push(draw)
-      })
+      }, (index) => { block = index })
     } catch (error) {
-      failures.push(messageOf(error))
+      failures.push([block, messageOf(error)])
     }
     // A part can use a name that the program declares below it; the name has its value now.
     for (const draw of failed) draw()
@@ -193,8 +200,8 @@ export function installGuest(components: readonly string[], maxNodes: number): v
   Object.assign(globalThis, {
     dshLoad: (script: string): string => {
       // The inner function lets a program declare a name that the library also provides.
-      const run = (0, eval)(`(function(${names.join(',')},$root){"use strict";(()=>{${script}\n})()})`) as (...values: unknown[]) => void
-      program = (root) => { run(...Object.values(library), root) }
+      const run = (0, eval)(`(function(${names.join(',')},$root,$block){"use strict";(()=>{${script}\n})()})`) as (...values: unknown[]) => void
+      program = (root, enter) => { run(...Object.values(library), root, enter) }
       asks.clear()
       return render()
     },

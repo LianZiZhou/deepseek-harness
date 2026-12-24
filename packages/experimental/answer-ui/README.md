@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`ctx.answerUi` lets an answer contain a small working interface: controls, figures, tables, and charts that recompute as the user changes them. The main model writes one in a `ui` code fence, or calls `render_ui` with a description and a subagent writes it. By default the main model chooses for each interface; a setting can require either way. The [Client plugin](../client-ui-answer-ui/README.md) runs and draws the programs in both cases.
+`ctx.answerUi` lets an answer contain a small working interface: controls, figures, tables, charts, and drawings that recompute as the user changes them. The main model writes one in a `ui` code fence, or calls `render_ui` with a description and a subagent writes it. By default the main model chooses for each interface; a setting can require either way. The [Client plugin](../client-ui-answer-ui/README.md) runs and draws the programs in both cases.
 
 ## Table of Contents
 
@@ -73,7 +73,7 @@ With `auto` or `agent`, a section at order 9900, just before `HARNESS_SOURCE`, s
 
 #### Token effect
 
-About 4,250 characters per request with `agent`, 4,950 with `auto`, and 950 with `subagent`, fixed.
+About 5,200 characters per request with `agent`, 5,900 with `auto`, and 1,000 with `subagent`, fixed.
 
 #### KV Cache effect
 
@@ -115,7 +115,7 @@ The subagent has no tools. Its first message holds `WRITER_INSTRUCTIONS` from [`
 
 #### Token effect
 
-About 3,250 fixed characters in each subagent, and then the request. The main conversation does not carry them.
+About 3,900 fixed characters in each subagent, and then the request. The main conversation does not carry them.
 
 #### KV Cache effect
 
@@ -126,7 +126,8 @@ The instructions precede the request, so calls share a prefix with each other. T
 <a id="known-limitations-and-deferred-work"></a>
 
 - Models make mistakes in programs. On 2026-12-23, DeepSeek-V4-Pro and DeepSeek-V4.1-Flash each answered 25 questions that suit an interface once, with `auto`. V4-Pro wrote 25 interfaces and V4.1-Flash 18; for the other seven, it called another tool first. All of them ran, and four from V4-Pro showed `NaN`, `Infinity`, or an error after an extreme value or one of the choices. Neither wrote an interface for ten questions that need none.
-- In the same measurement, subagents without reasoning wrote 51 interfaces in 4 to 22 seconds, with a median of 8. All of them ran, and four showed `NaN` or `Infinity` at an extreme value. With `high` reasoning, V4.1-Flash needed 33 to 114 seconds for six comparable ones.
+- On 2026-12-24, GPT-6.3 Astra answered 12 questions with `agent` and low reasoning effort, after drawings and several blocks in one answer were added. It wrote interfaces for the ten questions that suit one, two of them with two or three blocks, and none for the two others. All ran. DeepSeek models were not measured again with this text.
+- In the measurement of 2026-12-23, subagents without reasoning wrote 51 interfaces in 4 to 22 seconds, with a median of 8. All of them ran, and four showed `NaN` or `Infinity` at an extreme value. With `high` reasoning, V4.1-Flash needed 33 to 114 seconds for six comparable ones.
 - For a large tool, V4.1-Flash sometimes loads a skill about pages first and offers a page instead of an interface.
 - The model sees control values only when the user sends them.
 

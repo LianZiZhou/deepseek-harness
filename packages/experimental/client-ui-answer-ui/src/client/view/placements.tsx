@@ -45,8 +45,9 @@ export type UiFenceProps = PropsRuntime<'conversation.chat.markdown.fence'> & Ho
  * @param props - fence text and stream state, with its code block as `children`.
  * @returns the interface.
  */
-export function UiFence({ code, streaming, children, programs, session, compose, harness, t }: UiFenceProps) {
-  return <ProgramView programs={programs} scope={session} compose={compose} harness={harness} source={code} final={!streaming} t={t}>
+export function UiFence({ code, earlier, streaming, children, programs, session, compose, harness, t }: UiFenceProps) {
+  return <ProgramView programs={programs} scope={session} compose={compose} harness={harness} source={code} earlier={earlier}
+    final={!streaming} t={t}>
     {children}
   </ProgramView>
 }

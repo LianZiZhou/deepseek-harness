@@ -4,7 +4,7 @@ import {
   newQuickJSWASMModuleFromVariant, shouldInterruptAfterDeadline,
   type QuickJSContext, type QuickJSRuntime, type QuickJSWASMModule,
 } from 'quickjs-emscripten-core'
-import { ProgramCompiler } from './compile.ts'
+import { ProgramCompiler, type CompiledProgram } from './compile.ts'
 import { COMPONENTS, installGuest } from './guest.ts'
 import type { HarnessLists, UiFrame, WorkerReply, WorkerRequest } from './protocol.ts'
 
@@ -21,7 +21,10 @@ export interface SandboxLimits {
 const STACK_BYTES = 512 * 1024
 const MAX_FORMATTERS = 200
 
-const isFrame = (value: unknown): value is UiFrame => typeof value === 'object' && value !== null
+/** What the renderer in `guest.ts` returns; it knows the block of each problem but not where a block's roots end. */
+type GuestFrame = Omit<UiFrame, 'counts' | 'problems'> & { readonly problems: readonly (readonly [block: number, message: string])[] }
+
+const isFrame = (value: unknown): value is GuestFrame => typeof value === 'object' && value !== null
   && 'roots' in value && Array.isArray(value.roots) && 'send' in value && Array.isArray(value.send)
   && 'problems' in value && Array.isArray(value.problems) && 'asks' in value && Array.isArray(value.asks) && 'open' in value
 
@@ -59,7 +62,9 @@ class Program {
   private readonly context: QuickJSContext
   private readonly compiler = new ProgramCompiler()
   private script: string | undefined
-  private frame: UiFrame = { roots: [], send: [], open: null, asks: [], problems: [] }
+  private frame: GuestFrame = { roots: [], send: [], open: null, asks: [], problems: [] }
+  private counts: readonly number[] = []
+  private problems: CompiledProgram['problems'] = []
 
   constructor(engine: QuickJSWASMModule, private readonly limits: SandboxLimits, formatters: Formatters) {
     this.runtime = engine.newRuntime()
@@ -74,23 +79,32 @@ class Program {
     this.evaluate(`((__name)=>(${installGuest.toString()}))((f)=>f)(${JSON.stringify(COMPONENTS)},${limits.maxNodes})`)
   }
 
-  load(source: string, final: boolean): UiFrame {
-    const { script, problems } = this.compiler.compile(source, final)
+  load(blocks: readonly string[], final: boolean): UiFrame {
+    const { script, counts, problems } = this.compiler.compile(blocks, final)
+    this.counts = counts
+    this.problems = problems
     if (script !== this.script) {
       this.script = script
       this.frame = this.call(`dshLoad(${JSON.stringify(script)})`)
     }
-    return { ...this.frame, send: [], open: null, problems: [...problems, ...this.frame.problems] }
+    return { ...this.result(), send: [], open: null }
   }
 
   event(handler: string, value: unknown): UiFrame {
     this.frame = this.call(`dshEvent(${JSON.stringify(handler)},${value === undefined ? 'undefined' : JSON.stringify(value)})`)
-    return this.frame
+    return this.result()
   }
 
   supply(lists: Partial<HarnessLists>): UiFrame {
     this.frame = this.call(`dshLists(${JSON.stringify(JSON.stringify(lists))})`)
-    return this.frame
+    return this.result()
+  }
+
+  private result(): UiFrame {
+    const { frame, counts } = this
+    const problems = this.problems.map((syntax, index) =>
+      [...syntax, ...frame.problems.filter(([block]) => block === index).map(([, message]) => message)])
+    return { ...frame, counts, problems }
   }
 
   dispose(): void {
@@ -98,7 +112,7 @@ class Program {
     this.runtime.dispose()
   }
 
-  private call(expression: string): UiFrame {
+  private call(expression: string): GuestFrame {
     const text = this.evaluate(expression)
     /* v8 ignore start -- the renderer in guest.ts always returns a frame as JSON text */
     const frame: unknown = typeof text === 'string' ? JSON.parse(text) : undefined
@@ -124,7 +138,7 @@ class Program {
 
 function run(program: Program, request: Exclude<WorkerRequest, { readonly kind: 'close' }>): UiFrame {
   switch (request.kind) {
-    case 'source': return program.load(request.source, request.final)
+    case 'source': return program.load(request.blocks, request.final)
     case 'event': return program.event(request.handler, request.value)
     case 'lists': return program.supply(request.lists)
   }

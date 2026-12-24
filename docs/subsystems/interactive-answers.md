@@ -2,7 +2,7 @@
 
 English | [中文](interactive-answers.zh.md)
 
-Experimental interactive answers let the main model put a small working interface in an answer: controls, figures, tables, and charts that recompute as the user changes them. The [service](../../packages/experimental/answer-ui/README.md) owns the model-facing text and the subagents that write interfaces. The [Client plugin](../../packages/experimental/client-ui-answer-ui/README.md) runs the programs and draws them. The [optional bundle](../../packages/experimental/answer-ui-bundle/README.md) composes both.
+Experimental interactive answers let the main model put a small working interface in an answer: controls, figures, tables, charts, and drawings that recompute as the user changes them. The [service](../../packages/experimental/answer-ui/README.md) owns the model-facing text and the subagents that write interfaces. The [Client plugin](../../packages/experimental/client-ui-answer-ui/README.md) runs the programs and draws them. The [optional bundle](../../packages/experimental/answer-ui-bundle/README.md) composes both.
 
 ## Who writes the program
 
@@ -20,6 +20,10 @@ Both ways keep the program in the parent's Session log, so a reloaded Session dr
 ## The program
 
 A program is a list of JavaScript statements and JSX elements. There is no page, module, or component around it. State comes from `useState`; each `useState` stands above the control that uses it, so the finished part of a partial program is already usable. The Client compiles the finished statements each time the text grows and keeps the state of earlier controls.
+
+The `ui` fences of one text are one program, so an explanation can stand between two parts of an interface: a later fence uses the names and state of the earlier ones, and a control in one changes all of them. A fence that declares an earlier name differently keeps its own value to itself.
+
+Besides controls, a chart with `onSelect` and a shape of a `Drawing` with `onDrag` or `onClick` change state.
 
 Programs run in QuickJS inside a Web Worker. They reach no network, storage, page, or timer. Their output is a tree of component names and JSON attributes; event handlers stay in the interpreter and are addressed by id. The page checks each attribute and draws the tree with its own components, which accept no URL, HTML, or styles. `send(text, data)` in a button handler adds text to the composer, and the user decides whether to send it.
 

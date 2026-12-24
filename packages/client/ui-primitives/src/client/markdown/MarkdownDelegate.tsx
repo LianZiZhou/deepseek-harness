@@ -29,6 +29,11 @@ export interface MarkdownDelegateFenceInfo {
   readonly streaming: boolean
   /** The info string after the language word, as the author wrote it; absent when the fence names only a language. */
   readonly meta?: string | undefined
+  /**
+   * Bodies of the document's preceding fences with the same `lang`, in order; absent for the first one. They are
+   * complete, because a fence closes before the next one opens.
+   */
+  readonly earlier?: readonly string[] | undefined
 }
 
 /** Navigation capabilities supplied by the nearest Markdown owner. */

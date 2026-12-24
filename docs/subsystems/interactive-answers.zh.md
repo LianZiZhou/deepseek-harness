@@ -2,7 +2,7 @@
 
 [English](interactive-answers.md) | 中文
 
-实验性的交互式回答让主模型在回答中放入一个可操作的小界面：控件、数值、表格和图表会随用户的修改重新计算。[服务](../../packages/experimental/answer-ui/README.zh.md)拥有面向模型的文本和编写界面的 subagent。[Client 插件](../../packages/experimental/client-ui-answer-ui/README.zh.md)运行并绘制程序。[可选 Bundle](../../packages/experimental/answer-ui-bundle/README.zh.md) 组合两者。
+实验性的交互式回答让主模型在回答中放入一个可操作的小界面：控件、数值、表格、图表和示意图会随用户的修改重新计算。[服务](../../packages/experimental/answer-ui/README.zh.md)拥有面向模型的文本和编写界面的 subagent。[Client 插件](../../packages/experimental/client-ui-answer-ui/README.zh.md)运行并绘制程序。[可选 Bundle](../../packages/experimental/answer-ui-bundle/README.zh.md) 组合两者。
 
 ## 由谁编写程序
 
@@ -20,6 +20,10 @@
 ## 程序
 
 程序是一串 JavaScript 语句和 JSX 元素，外面没有页面、模块或组件。状态来自 `useState`；每个 `useState` 位于使用它的控件上方，所以未完成程序中已写完的部分就能使用。文本每次增长时，Client 都会编译已写完的语句，并保留先前控件的状态。
+
+同一段文字中的 `ui` 围栏是同一个程序，所以说明文字可以放在界面的两个部分之间：后面的围栏使用前面围栏的名字和状态，其中一个的控件会改变全部。如果某个围栏用不同的内容声明了先前的名字，它的值只在自己内部有效。
+
+除控件外，带 `onSelect` 的图表，以及 `Drawing` 中带 `onDrag` 或 `onClick` 的图形也会改变状态。
 
 程序在 Web Worker 内的 QuickJS 中运行，无法访问网络、存储、页面或计时器。程序的输出是一棵由组件名和 JSON 属性组成的树；事件处理函数留在解释器中，通过 id 引用。页面检查每个属性，并用自己的组件绘制这棵树，这些组件不接受 URL、HTML 或样式。按钮处理函数中的 `send(text, data)` 把文字加入输入框，由用户决定是否发送。
 

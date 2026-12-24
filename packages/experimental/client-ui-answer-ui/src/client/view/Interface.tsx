@@ -12,6 +12,7 @@ import { Chart } from './Chart.tsx'
 import {
   ButtonControl, NumberControl, SegmentedChoice, SelectControl, SliderControl, TextControl, ToggleControl, type Fire,
 } from './controls.tsx'
+import { Drawing } from './Drawing.tsx'
 import { grouped, isDivided, isElement, placed, roleOf, type Placed } from './flow.ts'
 import { PluginCard } from './PluginCard.tsx'
 import { columnsOf, fieldOf, handlerOf, listOf, numberOf, textOf, toneOf, type Attributes, type Tone } from './props.ts'
@@ -20,14 +21,14 @@ import css from './AnswerUi.module.css'
 const TAGS: Readonly<Record<Tone, TagTone>> = { muted: 'neutral', accent: 'info', success: 'success', warning: 'warning', danger: 'danger' }
 
 /** Inherited settings of the drawing functions. */
-interface Drawing {
+interface Surroundings {
   readonly fire: Fire
   readonly harness: HarnessFace
   readonly t: PropsLocale<typeof NS>['t']
 }
 
 /** Draw elements one after another, without a layout. */
-function drawEach(members: readonly Placed[], drawing: Drawing): ReactNode[] {
+function drawEach(members: readonly Placed[], drawing: Surroundings): ReactNode[] {
   return members.map(({ key, node }) => typeof node === 'string' ? node : <Element key={key} element={node} drawing={drawing} />)
 }
 
@@ -39,7 +40,7 @@ function plainText(nodes: readonly UiNode[]): string {
 /** Lay out nodes from top to bottom. `zones` draws the line between inputs and results. */
 function Flow({ nodes, drawing, zones = false }: {
   readonly nodes: readonly UiNode[]
-  readonly drawing: Drawing
+  readonly drawing: Surroundings
   readonly zones?: boolean
 }) {
   const groups = grouped(placed(nodes))
@@ -61,7 +62,11 @@ function Region({ divided, children }: { readonly divided: boolean; readonly chi
   return <>{divided && <hr className={css.divider} />}{children}</>
 }
 
-function Element({ element, drawing, lone = false }: { readonly element: UiElement; readonly drawing: Drawing; readonly lone?: boolean }) {
+function Element({ element, drawing, lone = false }: {
+  readonly element: UiElement
+  readonly drawing: Surroundings
+  readonly lone?: boolean
+}) {
   const { t: type, p: attributes, c: nodes } = element
   const { fire } = drawing
   const members = placed(nodes)
@@ -85,7 +90,7 @@ function Element({ element, drawing, lone = false }: { readonly element: UiEleme
       <div className={css.calloutBody}><Title text={attributes.title} /><Flow nodes={nodes} drawing={drawing} /></div></aside>
     case 'Code': case 'pre': return <pre className={css.code}>{plainText(nodes)}</pre>
     case 'Button': case 'button': return <ButtonControl attributes={attributes} fire={fire}>{inline}</ButtonControl>
-    case 'Slider': return <SliderControl attributes={attributes} fire={fire} />
+    case 'Slider': return <SliderControl attributes={attributes} fire={fire} t={drawing.t} />
     case 'NumberInput': return <NumberControl attributes={attributes} fire={fire} />
     case 'TextInput': return <TextControl attributes={attributes} fire={fire} />
     case 'Select': return <SelectControl attributes={attributes} fire={fire} />
@@ -96,8 +101,9 @@ function Element({ element, drawing, lone = false }: { readonly element: UiEleme
     case 'Progress': return <Progress attributes={attributes} />
     case 'Item': return <Item attributes={attributes} fire={fire}>{inline}</Item>
     case 'Table': return <DataTable attributes={attributes} emptyLabel={drawing.t('noData')} />
-    case 'LineChart': return <Chart attributes={attributes} kind="line" emptyLabel={drawing.t('noData')} />
-    case 'BarChart': return <Chart attributes={attributes} kind="bar" emptyLabel={drawing.t('noData')} />
+    case 'LineChart': return <Chart attributes={attributes} fire={fire} kind="line" emptyLabel={drawing.t('noData')} />
+    case 'Drawing': case 'svg': return <Drawing attributes={attributes} nodes={nodes} fire={fire} t={drawing.t} />
+    case 'BarChart': return <Chart attributes={attributes} fire={fire} kind="bar" emptyLabel={drawing.t('noData')} />
     case 'PluginCard': return <PluginCard attributes={attributes} harness={drawing.harness} t={drawing.t} />
     case 'strong': case 'b': return <strong>{inline}</strong>
     case 'em': case 'i': return <em>{inline}</em>
@@ -125,7 +131,7 @@ const isRole = (role: ReturnType<typeof roleOf>) => ({ node }: Placed): boolean 
 const isPrimaryButton = ({ node }: Placed): boolean => typeof node === 'object' && roleOf(node) === 'action' && node.p.variant === 'primary'
 
 /** Elements side by side. Figures share columns, and a primary button with a note becomes the closing line of the interface. */
-function RowLayout({ members, drawing }: { readonly members: readonly Placed[]; readonly drawing: Drawing }) {
+function RowLayout({ members, drawing }: { readonly members: readonly Placed[]; readonly drawing: Surroundings }) {
   if (members.length > 0 && members.every(isRole('stat'))) return <div className={css.stats}>{drawEach(members, drawing)}</div>
   const buttons = members.filter(isRole('action'))
   const notes = members.filter(member => !buttons.includes(member))
@@ -139,7 +145,7 @@ function RowLayout({ members, drawing }: { readonly members: readonly Placed[]; 
 function GridLayout({ columns, members, drawing }: {
   readonly columns: unknown
   readonly members: readonly Placed[]
-  readonly drawing: Drawing
+  readonly drawing: Surroundings
 }) {
   const count = Math.min(6, Math.max(1, Math.round(numberOf(columns) ?? 2)))
   const style = useMemo(() => ({ '--answer-ui-columns': count }) as CSSProperties, [count])
@@ -147,7 +153,7 @@ function GridLayout({ columns, members, drawing }: {
 }
 
 /** Panels written as `<Tab label>` children; the page keeps the selected one. */
-function TabPanels({ nodes, drawing }: { readonly nodes: readonly UiNode[]; readonly drawing: Drawing }) {
+function TabPanels({ nodes, drawing }: { readonly nodes: readonly UiNode[]; readonly drawing: Surroundings }) {
   const id = useId()
   const [selected, setSelected] = useState('0')
   const panels = placed(nodes).map(({ node }) => node).filter(node => typeof node === 'object').filter(node => node.t === 'Tab')
@@ -237,7 +243,7 @@ const cellText = (value: unknown): string => typeof value === 'number'
  * @param props.t - translator of this plugin's copy.
  * @returns the interface.
  */
-export function Interface({ roots, fire, harness, t }: { readonly roots: readonly UiNode[] } & Drawing) {
-  const drawing = useMemo<Drawing>(() => ({ fire, harness, t }), [fire, harness, t])
+export function Interface({ roots, fire, harness, t }: { readonly roots: readonly UiNode[] } & Surroundings) {
+  const drawing = useMemo<Surroundings>(() => ({ fire, harness, t }), [fire, harness, t])
   return <Flow nodes={roots} drawing={drawing} zones />
 }

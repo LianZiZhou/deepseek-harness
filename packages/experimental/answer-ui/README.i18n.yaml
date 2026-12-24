@@ -9,8 +9,8 @@
   en: 6f8af0e2572bfc87
   zh: 6755d859237dcf58
 /deepseek-ai-dsh-answer-ui/summary:
-  en: 230a2e8fc168e51b
-  zh: 063cdc243e325c34
+  en: dd0f9940dccb3c1d
+  zh: de3796c6ded23918
 /deepseek-ai-dsh-answer-ui/table-of-contents:
   en: d152484eb41ac6b4
   zh: 364c80ee00a374ff
@@ -33,8 +33,8 @@
   en: ac6a455d9eb96bf1
   zh: 372d1949606c2bce
 /deepseek-ai-dsh-answer-ui/model-experience/instructions-for-writing-interfaces/token-effect:
-  en: f9c849e0fc23806a
-  zh: c01dd0ffbdc8e4c8
+  en: b83d50bc6ee9461f
+  zh: e3257474a0a5324f
 /deepseek-ai-dsh-answer-ui/model-experience/instructions-for-writing-interfaces/kv-cache-effect:
   en: 8d8667289b61036e
   zh: 4ebeffd42740ad75
@@ -69,14 +69,14 @@
   en: 4fc8ac1a1791201e
   zh: 74a567212d50f115
 /deepseek-ai-dsh-answer-ui/model-experience/the-task-of-the-writing-subagent/token-effect:
-  en: 4ffa870be249991f
-  zh: 71f32575e8c34217
+  en: a401b99749b27575
+  zh: df84303bf12f3488
 /deepseek-ai-dsh-answer-ui/model-experience/the-task-of-the-writing-subagent/kv-cache-effect:
   en: b2aef0653337e63b
   zh: 02478894a04292d7
 /deepseek-ai-dsh-answer-ui/known-limitations-and-deferred-work:
-  en: 70033b8726295e62
-  zh: dacc840733eea9a5
+  en: 2860560e5bae5aed
+  zh: b92c5e62453324c7
 /deepseek-ai-dsh-answer-ui/known-limitations-and-deferred-work/dev-note:
   en: d20f8622a7d46b33
   zh: 95cd7d710808e679

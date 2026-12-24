@@ -2,7 +2,7 @@
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { HarnessLists, UiFrame, UiNode, UiRequests, WorkerReply, WorkerRequest } from './protocol.ts'
 
-/** What a view shows for one program. */
+/** What a view shows for one block of a program. */
 export interface ProgramState {
   readonly phase: 'loading' | 'ready' | 'failed'
   readonly roots: readonly UiNode[]
@@ -14,7 +14,7 @@ export interface ProgramState {
 /** The user's lists, or undefined while access is off. */
 export type HarnessSource = Pick<SnapshotStore<HarnessLists | undefined>, 'getSnapshot' | 'subscribe'>
 
-/** One running program. Views of the same program share its state. */
+/** One block of a running program. Views of the same block share its state, and the blocks of an answer share their values. */
 export interface UiProgram {
   readonly state: SnapshotStore<ProgramState>
   /**
@@ -30,7 +30,7 @@ export interface UiProgram {
    * @returns what the handler asked the page to do, once the new interface is published.
    */
   fire(handler: string, value?: unknown): Promise<UiRequests>
-  /** Keep the program while a view shows it. @returns the release function. */
+  /** Keep the program while a view shows the block. @returns the release function. */
   retain(): () => void
 }
 
@@ -107,13 +107,50 @@ interface WaitingEvent {
   readonly done: ((requests: UiRequests) => void)[]
 }
 
-class Program implements UiProgram {
+/** The part of a program that one `ui` fence holds. */
+class Block implements UiProgram {
   readonly state = createSnapshotStore<ProgramState>({ phase: 'loading', roots: [], problems: [], refused: false })
-  source = ''
+  final = false
   views = 0
-  private final = false
-  private sent = ''
-  private sentFinal = false
+
+  constructor(private readonly program: Program, public source: string) {}
+
+  /** Take a longer text; it runs with the next update of a view. */
+  receive(source: string): void {
+    this.source = source
+  }
+
+  update(source: string, final: boolean): void {
+    this.source = source
+    this.final = final
+    this.program.changed()
+  }
+
+  fire(handler: string, value?: unknown): Promise<UiRequests> {
+    return this.program.fire(handler, value)
+  }
+
+  retain(): () => void {
+    this.views += 1
+    let held = true
+    return () => {
+      if (!held) return
+      held = false
+      this.views -= 1
+      this.program.released()
+    }
+  }
+}
+
+/** The text a request carries. */
+interface ProgramText {
+  readonly blocks: readonly string[]
+  readonly final: boolean
+}
+
+class Program {
+  readonly blocks: Block[] = []
+  private sent: ProgramText = { blocks: [], final: false }
   /** Worker that holds this program's state; undefined before the first frame and after an error. */
   private generation: number | undefined
   private running = false
@@ -124,13 +161,44 @@ class Program implements UiProgram {
   private supplied: HarnessLists | undefined
 
   constructor(
-    readonly id: number, private readonly link: WorkerLink, private readonly harness: HarnessSource, private readonly released: () => void,
+    readonly id: number, private readonly link: WorkerLink, private readonly harness: HarnessSource, readonly released: () => void,
   ) {}
 
-  update(source: string, final: boolean): void {
-    if (this.source === source && this.final === final) return
-    this.source = source
-    this.final = final
+  get views(): number {
+    return this.blocks.reduce((sum, block) => sum + block.views, 0)
+  }
+
+  /**
+   * Find the block at a position when this program can hold it.
+   * @param earlier - complete text of the blocks before it.
+   * @param source - text received so far.
+   * @param exact - whether all texts must already be the same.
+   * @returns the block, added if the program ends just before it, or undefined.
+   */
+  blockFor(earlier: readonly string[], source: string, exact: boolean): Block | undefined {
+    const holds = earlier.every((text, index) => {
+      const block = this.blocks[index]
+      // The text that opens the next block can also bring the end of this one, before its own view passes it on.
+      return block?.source === text || !exact && block === this.blocks.at(-1) && block?.final === false && text.startsWith(block.source)
+    })
+    if (!holds) return undefined
+    const block = this.blocks[earlier.length]
+    if (exact) return block?.source === source ? block : undefined
+    // Answers can begin alike, so a first block that is on screen belongs to its own answer.
+    if (block !== undefined && !(source.startsWith(block.source) && (earlier.length > 0 || block.views === 0))) return undefined
+    earlier.forEach((text, index) => { this.blocks[index]?.receive(text) })
+    return block ?? this.add(source)
+  }
+
+  /** Append a block. */
+  add(source: string): Block {
+    const block = new Block(this, source)
+    this.blocks.push(block)
+    return block
+  }
+
+  /** Run the text of the blocks again. */
+  changed(): void {
     void this.run()
   }
 
@@ -152,24 +220,13 @@ class Program implements UiProgram {
     })
   }
 
-  retain(): () => void {
-    this.views += 1
-    let held = true
-    return () => {
-      if (!held) return
-      held = false
-      this.views -= 1
-      this.released()
-    }
-  }
-
   /** Send one request at a time, always the newest text and values. */
   private async run(): Promise<void> {
     if (this.running) return
     this.running = true
     let restarted = false
     while (true) {
-      if (this.sent !== this.source || this.sentFinal !== this.final) {
+      if (this.isStale()) {
         await this.load()
         continue
       }
@@ -191,11 +248,21 @@ class Program implements UiProgram {
     this.running = false
   }
 
+  /** A block is complete once the next one begins, so only the last block can still grow. */
+  private text(): ProgramText {
+    return { blocks: this.blocks.map(block => block.source), final: this.blocks.at(-1)?.final ?? false }
+  }
+
+  private isStale(): boolean {
+    const { blocks, final } = this.text()
+    return final !== this.sent.final || blocks.length !== this.sent.blocks.length
+      || blocks.some((text, index) => text !== this.sent.blocks[index])
+  }
+
   private async load(): Promise<void> {
-    this.sent = this.source
-    this.sentFinal = this.final
-    if (this.failures >= STREAM_FAILURES && !this.sentFinal) return
-    const reply = await this.link.request({ kind: 'source', program: this.id, source: this.sent, final: this.sentFinal })
+    this.sent = this.text()
+    if (this.failures >= STREAM_FAILURES && !this.sent.final) return
+    const reply = await this.link.request({ kind: 'source', program: this.id, ...this.sent })
     if (this.generation !== this.link.generation) this.supplied = undefined
     if (reply.frame === undefined) {
       this.failures += 1
@@ -228,7 +295,7 @@ class Program implements UiProgram {
   /** The Worker dropped this program. While text arrives, the last interface stays on screen. */
   private lose(reason: string | undefined): void {
     this.generation = undefined
-    if (this.sentFinal) this.fail(reason)
+    if (this.sent.final) this.fail(reason)
   }
 
   private publish(frame: UiFrame): void {
@@ -236,16 +303,29 @@ class Program implements UiProgram {
     this.asks = frame.asks
     // The frame with the requested lists follows at once.
     if (this.asks.length > 0 && this.harness.getSnapshot() !== this.supplied) return
-    const shown = this.state.getSnapshot()
-    const empty = frame.roots.every(root => root === null)
+    let first = 0
+    frame.counts.forEach((count, index) => {
+      const roots = frame.roots.slice(first, first + count)
+      first += count
+      const block = this.blocks[index]
+      /* v8 ignore next -- a program never loses a block */
+      if (block !== undefined) this.show(block, roots, frame.problems[index] ?? [], this.sent.final || index < frame.counts.length - 1)
+    })
+  }
+
+  private show(block: Block, roots: readonly UiNode[], problems: readonly string[], final: boolean): void {
+    const empty = roots.every(root => root === null)
     // While text arrives, a prefix that renders nothing keeps the last interface on screen.
-    if (empty && !this.sentFinal && shown.roots.length > 0) return
-    if (empty && this.sentFinal) this.fail(frame.problems[0])
-    else this.state.set({ phase: empty ? 'loading' : 'ready', roots: frame.roots, problems: frame.problems, refused: this.refused() })
+    if (empty && !final && block.state.getSnapshot().roots.length > 0) return
+    const without = final ? 'failed' : 'loading'
+    const phase = empty ? without : 'ready'
+    block.state.set({ phase, roots: phase === 'failed' ? [] : roots, problems, refused: this.refused() })
   }
 
   private fail(reason: string | undefined): void {
-    this.state.set({ phase: 'failed', roots: [], problems: reason === undefined ? [] : [reason], refused: this.refused() })
+    for (const block of this.blocks) {
+      block.state.set({ phase: 'failed', roots: [], problems: reason === undefined ? [] : [reason], refused: this.refused() })
+    }
   }
 
   private refused(): boolean {
@@ -271,20 +351,25 @@ export class UiPrograms {
   }
 
   /**
-   * Find the program that already runs an earlier or the same text, or start one.
+   * Find the block that already runs an earlier or the same text, or start one.
    * @param scope - Session, or Session and call, whose programs may match.
    * @param source - text received so far.
-   * @returns the program; it receives text only through {@link UiProgram.update}.
+   * @param earlier - complete text of the answer's blocks before this one, with which it shares its values.
+   * @returns the block; it receives text only through {@link UiProgram.update}.
    */
-  open(scope: string, source: string): UiProgram {
+  open(scope: string, source: string, earlier: readonly string[] = []): UiProgram {
     const programs = this.programs.get(scope) ?? []
     this.programs.set(scope, programs)
-    const running = programs.find(program => program.source === source)
-      ?? programs.find(program => program.source !== '' && program.views === 0 && source.startsWith(program.source))
-    if (running !== undefined) return running
+    for (const exact of [true, false]) {
+      for (const program of programs) {
+        const block = program.blockFor(earlier, source, exact)
+        if (block !== undefined) return block
+      }
+    }
     const program = new Program(++this.next, this.link, this.harness, () => { this.prune() })
     programs.push(program)
-    return program
+    for (const text of earlier) program.add(text)
+    return program.add(source)
   }
 
   /** Stop the Worker and drop every program. */

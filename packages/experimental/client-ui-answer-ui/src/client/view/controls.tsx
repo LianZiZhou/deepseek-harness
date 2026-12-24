@@ -3,6 +3,8 @@ import { useCallback, useId, useMemo, useRef, useState, type ChangeEvent, type C
 import {
   Button, Checkbox, IconChevronDownOutlineRegular, Input, Menu, SegmentedControl, Switch,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { NS } from '../locales.ts'
 import { choicesOf, handlerOf, numberOf, textOf, type Attributes } from './props.ts'
 import css from './AnswerUi.module.css'
 
@@ -14,8 +16,14 @@ interface ControlProps {
   readonly fire: Fire
 }
 
-/** Keep one edit on screen until the program answered the latest one. */
-function useEdit<Value>(attributes: Attributes, fire: Fire, name = 'onChange'): {
+/**
+ * Keep one edit on screen until the program answered the latest one.
+ * @param attributes - attributes of the control.
+ * @param fire - delivers the edit.
+ * @param name - attribute that holds the handler.
+ * @returns the edit still on its way, and the function that makes one; `sent` replaces the value the program receives.
+ */
+export function useEdit<Value>(attributes: Attributes, fire: Fire, name = 'onChange'): {
   readonly edit: Value | undefined
   readonly change: (value: Value, sent?: unknown) => void
 } {
@@ -54,24 +62,43 @@ function Label({ text, htmlFor, id }: { readonly text: string; readonly htmlFor?
     : <label id={id} htmlFor={htmlFor} className={css.fieldLabel}>{text}</label>
 }
 
+function StepIcon({ path }: { readonly path: string }) {
+  return <svg width={14} height={14} viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth={1.2} strokeLinecap="round" aria-hidden>
+    <path d={path} /></svg>
+}
+
 /**
- * Render a slider with its label and current value.
- * @param props - `label`, `min`, `max`, `step`, `unit`, `value`, and `onChange`.
+ * Render a slider with its label, its current value, and a button at each end for one step.
+ * @param props - `label`, `min`, `max`, `step`, `unit`, `value`, and `onChange`; `t` names the buttons.
  * @returns the control.
  */
-export function SliderControl({ attributes, fire }: ControlProps) {
+export function SliderControl({ attributes, fire, t }: ControlProps & { readonly t: PropsLocale<typeof NS>['t'] }) {
   const id = useId()
   const { edit, change } = useEdit<number>(attributes, fire)
   const min = numberOf(attributes.min) ?? 0
   const max = Math.max(min, numberOf(attributes.max) ?? 100)
   const value = Math.min(max, Math.max(min, edit ?? numberOf(attributes.value) ?? min))
   const onChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => { change(event.target.valueAsNumber) }, [change])
+  const step = Math.abs(numberOf(attributes.step) ?? 1) || 1
+  /** Move to the next step in a direction; the tolerance and the rounding absorb the error of steps such as 0.1. */
+  const move = (direction: 1 | -1): void => {
+    const steps = (value - min) / step
+    const next = direction > 0 ? Math.floor(steps + 1e-9) + 1 : Math.ceil(steps - 1e-9) - 1
+    change(Math.min(max, Math.max(min, Number((min + next * step).toPrecision(12)))))
+  }
+  const label = textOf(attributes.label)
   const text = withUnit(value, textOf(attributes.unit))
   const style = useMemo(() => ({ '--answer-ui-fill': `${max === min ? 0 : (value - min) / (max - min) * 100}%` }) as CSSProperties, [value, min, max])
   return <div className={css.field}>
-    <Label text={textOf(attributes.label)} htmlFor={id} />
-    <input id={id} type="range" className={css.slider} min={min} max={max} step={numberOf(attributes.step) ?? 1} value={value}
-      aria-valuetext={text} style={style} onChange={onChange} />
+    <Label text={label} htmlFor={id} />
+    <div className={css.track}>
+      <button type="button" className={css.step} tabIndex={-1} aria-label={t('decrease', { label })} disabled={value <= min}
+        onClick={() => { move(-1) }}><StepIcon path="M3 7h8" /></button>
+      <input id={id} type="range" className={css.slider} min={min} max={max} step={step} value={value}
+        aria-valuetext={text} style={style} onChange={onChange} />
+      <button type="button" className={css.step} tabIndex={-1} aria-label={t('increase', { label })} disabled={value >= max}
+        onClick={() => { move(1) }}><StepIcon path="M3 7h8M7 3v8" /></button>
+    </div>
     <output htmlFor={id} className={css.fieldValue}>{text}</output>
   </div>
 }

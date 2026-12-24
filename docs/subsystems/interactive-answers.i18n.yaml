@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/interactive-answers.md
 /interactive-answers:
-  en: 97e1efe186b69a24
-  zh: 55e9cbcad4fd5784
+  en: df39ae61e0dbaf91
+  zh: ccbcb83d5ee39aa1
 /interactive-answers/who-writes-the-program:
   en: 0b6eca7b64608374
   zh: 79fd8ee110e49ba0
 /interactive-answers/the-program:
-  en: 89af0e6309b8a411
-  zh: c98ce7cdae8a5321
+  en: eee29bc680e1883c
+  zh: f4ef227f5a2b04cd
 /interactive-answers/access-to-deepseek-harness:
   en: 2d8424345f28b866
   zh: 7b8fc83832795f9d
