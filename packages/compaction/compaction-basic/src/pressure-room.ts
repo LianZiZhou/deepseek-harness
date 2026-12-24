@@ -11,7 +11,13 @@ import type { ResolvedCompactSpec } from './types.ts'
  * checkpoint that covers only the span of a background summary, are chosen over a full compaction when they
  * reach it, so that the request does not fill up again at once.
  */
-export const USEFUL_REMAINDER_SHARE = 0.75
+const USEFUL_REMAINDER_SHARE = 0.75
+
+/**
+ * Smallest free share of the room for the history after a compaction with an effect. It is half of what a useful
+ * reduction leaves, because the messages that a checkpoint repeats can take half of what its summary leaves.
+ */
+const LEAST_FREE_SHARE = (1 - USEFUL_REMAINDER_SHARE) / 2
 
 /**
  * Smallest room for the history, as a share of the threshold. The system prompt, the tool schemas, and
@@ -66,10 +72,10 @@ export function pressureRoom(sizes: PressureSizes, fixedTokens: number): Pressur
  * @param contextTokens - size of the request after the compaction.
  * @param thresholdTokens - threshold whose room is judged.
  * @param fixedTokens - size of the request without the history the compaction replaced.
- * @returns whether at least a quarter of the room for the history is free.
+ * @returns whether at least an eighth of the room for the history is free.
  */
 export function leavesRoom(contextTokens: number, thresholdTokens: number, fixedTokens: number): boolean {
-  return contextTokens <= fixedTokens + historyRoom(thresholdTokens, fixedTokens) * USEFUL_REMAINDER_SHARE
+  return contextTokens <= fixedTokens + historyRoom(thresholdTokens, fixedTokens) * (1 - LEAST_FREE_SHARE)
 }
 
 /**

@@ -47,7 +47,7 @@ import {
   summarizationInputOf,
 } from './region.ts'
 import type { CompactableRange } from './region.ts'
-import { leavesRoom, pressureRoom, RequestSize, USEFUL_REMAINDER_SHARE } from './pressure-room.ts'
+import { leavesRoom, pressureRoom, RequestSize } from './pressure-room.ts'
 import type { PressureRoom } from './pressure-room.ts'
 import { contentText } from './recent-messages.ts'
 import type { FileText } from './recent-messages.ts'
@@ -108,7 +108,7 @@ type PressureSpec = Pick<ResolvedCompactSpec, 'thresholdTokens' | 'largestTokens
  * schemas, the kept tail, and every node no response has followed.
  */
 function keptTokens(session: Session, size: RequestSize, { retainTokens }: PressureSpec): number {
-  return size.without(selectCompactableRange(session, size.measurement, retainTokens, true))
+  return size.without(selectCompactableRange(session, size.measurement, size.estimate(retainTokens), true))
 }
 
 /** Name the size that a request has reached, with the threshold behind it when compaction starts later. */
@@ -493,7 +493,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       const room = pressureRoom(spec, keptTokens(agent.session, size, spec))
       if (size.totalTokens < precomputeThreshold + room.limitTokens - spec.thresholdTokens) return false
       if (this.pruningPass(agent.session, size, spec, room).suffices) return false
-      const range = selectCompactableRange(agent.session, size.measurement, spec.retainTokens, true)
+      const range = selectCompactableRange(agent.session, size.measurement, size.estimate(spec.retainTokens), true)
       if (range === null) return false
       const input = summarizationInputOf(
         this.regionDependencies(agent.session, range.start, range.end), agent.session, range.start, range.end,
@@ -871,7 +871,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     // surface reuses the provider's prefix cache and can consume the background summary.
     // The pass runs when it frees enough by itself or nothing else can.
     const summaryPaused = paused && !modelSwitch
-    const compactable = summaryPaused ? null : selectCompactableRange(session, size.measurement, spec.retainTokens, true)
+    const compactable = summaryPaused ? null : selectCompactableRange(session, size.measurement, size.estimate(spec.retainTokens), true)
     const pass = this.pruningPass(session, size, spec, room)
     // A switch is refused above the limit, so no request to the new model could ever follow the
     // results that a summary must leave whole. They are cut when they leave a checkpoint too little room.
@@ -886,7 +886,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     if (summaryPaused) return null
 
     const range = await this.preparedRange(agent, size, room)
-      ?? selectCompactableRange(session, size.measurement, spec.retainTokens, true)
+      ?? selectCompactableRange(session, size.measurement, size.estimate(spec.retainTokens), true)
     if (range === null) {
       if (!modelSwitch || mayProceed()) return null
       throw new Error(
@@ -918,7 +918,6 @@ export class BasicCompactionEngine extends CompactionEngine {
           includeFailedToolCalls: spec.includeFailedToolCalls,
           userReplyTools: this.config.userReplyTools,
           checkpointLimitTokens: size.estimate(limitTokens - besideTokens),
-          checkpointUsefulTokens: size.estimate((limitTokens - staysTokens) * USEFUL_REMAINDER_SHARE),
           maxSummaryOmissions: spec.maxSummaryOmissions,
           toolResultLimits: spec.summaryToolResultLimits,
         },

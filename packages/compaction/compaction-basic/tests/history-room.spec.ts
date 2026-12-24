@@ -177,6 +177,14 @@ describe('room for the history below a threshold', () => {
       { size: 20_000, output: 32_000, tools: 12_000, said: 4_000, reply: 's'.repeat(24_000) }, 1, 200, 60,
     ],
     [
+      'a chosen size whose room a summary fills to two thirds beside a short message',
+      { size: 10_000, tools: 12_000, said: 150, reply: 's'.repeat(13_200) }, 1, 300, 60,
+    ],
+    [
+      'a chosen size whose room a summary leaves no quarter free beside what the user said',
+      { size: 10_000, tools: 8_000, said: 300, reply: 's'.repeat(13_000) }, 1, 300, 60,
+    ],
+    [
       'a chosen size whose room a summary fills to more than half as the provider counts',
       { size: 40_000, tools: 8_000, said: 8_000, ratio: 2, reply: 's'.repeat(28_000) }, 1, 200, 60,
     ],
@@ -250,6 +258,21 @@ describe('room for the history below a threshold', () => {
     }
     expect(await run.check()).toBe(true)
     expect(run.warnings).toEqual([])
+  })
+
+  it('takes the budget of a kept tail in the tokens the provider counts', async () => {
+    const run = await longTurn({
+      contextWindow: 128_000, output: 8_000, tools: 10_000, said: 300, retainTail: true, ratio: 2.4, reply: 's'.repeat(6_000),
+    })
+
+    for (let step = 1; step <= 40; step += 1) {
+      run.call(2, 3_000)
+      await run.check()
+    }
+
+    // The tail of 19,200 tokens holds two steps, which leave the history room for several more.
+    expect(run.warnings).toEqual([])
+    expect(run.talk.requests.length).toBeLessThan(20)
   })
 
   it('requests no summary of a small history beside unread results that fill the window', async () => {
@@ -406,6 +429,23 @@ describe('room for the history below a threshold', () => {
     expect(run.warnings).toEqual([])
   })
 
+  it('repeats the older words of the user again when only the newest had room', async () => {
+    const run = await longTurn({
+      contextWindow: 64_000, output: 4_000, headroomTokens: 8_192, maxTokens: 8_192, minSummaryTokens: 4_096,
+      tools: 8_000, reply: 's'.repeat(6_000),
+    })
+    for (let message = 1; message <= 8; message += 1) ask(run.session, 300)
+    for (let step = 1; step <= 4; step += 1) run.call(1, 1_000)
+    run.call(4, 9_500)
+    expect(await run.check()).toBe(true)
+    expect(checkpointText(run.session)).toMatch(/user messages left out[^]*q{1200}/)
+
+    do run.call(1, 1_000)
+    while (run.total() < 51_200)
+    expect(await run.check()).toBe(true)
+    expect(checkpointText(run.session)).toMatch(/(\[User\] q{1200}\n\n){7}\[User\] q{1200}\n/)
+  })
+
   it.each([
     ['the configuration repeats none', { userMessageTokens: 0 }, 300, 6, 5, 10_000],
     ['the checkpoint had room for them', {}, 300, 8, 3, 11_000],
@@ -458,6 +498,29 @@ describe('room for the history below a threshold', () => {
     expect(checkpointText(run.session)).toContain('q'.repeat(6_000))
   })
 
+  it.each([
+    ['gives what the user said the share of a quote whose newest step is too large', 2_500, 700, false],
+    ['leaves out a quote beside which nothing the user said fits', 3_200, 300, true],
+  ])('%s', async (_case, summary, step, cut) => {
+    const run = await longTurn({ size: 10_000, tools: 6_000, said: 750, reply: 's'.repeat(summary * 4) })
+    do run.call(1, step)
+    while (!await run.check())
+
+    expect(checkpointText(run.session)).toContain('q'.repeat(1_200))
+    expect(checkpointText(run.session).includes('user messages left out')).toBe(cut)
+    expect(checkpointText(run.session)).not.toContain('<recent-messages>')
+  })
+
+  it.each(Array.from({ length: 17 }, (_, index) => 2_400 + 100 * index))(
+    'repeats what the user said beside a summary of %i tokens in a room of 5,000', async (summary) => {
+      const run = await longTurn({ size: 10_000, tools: 8_000, said: 300, reply: 's'.repeat(summary * 4) })
+      do run.call(1, 300)
+      while (!await run.check())
+
+      expect(checkpointText(run.session)).toContain('q'.repeat(1_200))
+    },
+  )
+
   it('starts a background summary as much later as the compaction itself', async () => {
     const run = await longTurn({ size: 40_000, tools: 30_000, enablePrecompute: true })
     const starts: [number, boolean][] = []
@@ -508,7 +571,7 @@ describe('room for the history below a threshold', () => {
 
   it.each([
     ['a third of the room', 12_000, 200, 70],
-    ['two thirds of the room', 25_600, 1_000, 30],
+    ['seven tenths of the room', 28_000, 200, 70],
   ])('never pauses when a background summary of %s leaves newer messages beside its checkpoint', async (_case, summary, size, steps) => {
     const run = await longTurn({
       auto: true, enablePrecompute: true, output: 32_000, tools: 12_000, said: 4_000, size: 20_000, reply: 's'.repeat(summary),
@@ -537,6 +600,20 @@ describe('room for the history below a threshold', () => {
       after: expect.closeTo((8_000 + surface) * 2.4, -3) as number,
     })
     expect(run.progress.at(-1)).toMatchObject({ kind: 'end', contextTokens: expect.closeTo((8_000 + surface) * 2.4, -3) as number })
+  })
+
+  it('saves the size after a model switch in the estimated tokens of a model without a count', async () => {
+    const run = await longTurn({ auto: true, headroomTokens: 52_000, next: 100_000, ratio: 2.4 })
+    ask(run.session, 45_000)
+    run.call(1, 10)
+    run.call(1, 1_000)
+
+    await preStep(run.ctx, run.agent, { provider: 'next', model: 'next' })
+
+    const summary = run.session.snapshotEvents().findLast(event => event.type === 'compaction/summary')
+    expect(summary?.type === 'compaction/summary' && summary.data.contextTokens).toMatchObject({
+      after: expect.closeTo(run.ctx.tokenMeter.measure(run.session).surfaceTokens, -3) as number,
+    })
   })
 
   it('ends the pause after overflow recovery also when the provider counts more than the estimate', async () => {

@@ -29,7 +29,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { recordText } from './record.ts'
 import { estimateScale, scaledTotal } from './pressure-room.ts'
 import { recentMessages } from './recent-messages.ts'
-import type { FileText } from './recent-messages.ts'
+import type { FileText, RecentMessages } from './recent-messages.ts'
 import { frameSummary, OMISSION_NOTE, OMISSION_NOTE_TOKENS, SummaryTooLargeError } from './summarizer.ts'
 import type { SummarizationInput, SummaryResult } from './summarizer.ts'
 import type { ToolResultLimits } from './types.ts'
@@ -143,11 +143,6 @@ interface CompactionTransactionOptions {
    * takes more than half of it repeats fewer messages.
    */
   readonly checkpointLimitTokens?: number
-  /**
-   * Largest checkpoint price that counts as a useful compaction, when a threshold applies. Repeated messages stay
-   * within it beside a summary that leaves them room there.
-   */
-  readonly checkpointUsefulTokens?: number
   /** Most times one summary step may drop its oldest messages after an input rejection; `0` never drops. */
   readonly maxSummaryOmissions: number
   /** Budgets for long tool arguments and results in the quote, and for the one resend that cuts long tool results in the request. */
@@ -718,6 +713,14 @@ function withOldestOmitted(
   )
 }
 
+/** One framing of a summary with the messages it repeats. */
+interface FramedCheckpoint {
+  readonly message: UserMessage
+  readonly tokens: number
+  /** Whether the user said something that the checkpoint repeats nothing of. */
+  readonly omitsUser: boolean
+}
+
 /**
  * Run the summarizer and frame its replacement checkpoint. The checkpoint
  * repeats earlier user messages and recent dialogue of the span only while that
@@ -778,56 +781,57 @@ async function summarizeCompaction(
   if (record !== undefined) records.push(record)
   const replaced = buildSummarizationInput(session, prepared.shadowedSeqs).messages
   const price = (content: ContentBlock[]): number => dependencies.meter.estimateMessage(createUserMessage({ content, source }))
+  const textPrice = (text: string): number => price([{ type: 'text', text }])
   const replyTools = new Set(options.userReplyTools)
-  const frame = (quoteTokens: number, userMessageTokens: number): UserMessage => {
-    const recent = recentMessages(
-      replaced,
-      quoteTokens,
-      message => dependencies.meter.estimateMessage(message),
-      dependencies.fileText,
-      options.toolResultLimits,
-      options.includeFailedToolCalls,
-    )
+  const quote = (budgetTokens: number): RecentMessages | undefined => recentMessages(
+    replaced,
+    budgetTokens,
+    message => dependencies.meter.estimateMessage(message),
+    dependencies.fileText,
+    options.toolResultLimits,
+    options.includeFailedToolCalls,
+  )
+  const frame = (quoteTokens: number, userMessageTokens: number): FramedCheckpoint => {
+    const recent = quote(quoteTokens)
     const earlier = userMessages(session, prepared.shadowedSeqs, dependencies.fileText, replyTools, recent?.first)
-    return createUserMessage({
+    const repeated = fitUserMessages(earlier, userMessageTokens, textPrice)
+    const message = createUserMessage({
       content: frameSummary(summaryResult.summary, {
-        userMessages: fitUserMessages(earlier, userMessageTokens, text => price([{ type: 'text', text }])),
+        userMessages: repeated,
         recentMessages: recent?.text,
         records,
         recordsComplete: record !== undefined,
       }, options),
       source,
     })
+    // The checkpoint is text-only, so its fixed-heuristic price IS its route
+    // price; comparing it against the span's route price asks the real
+    // question — does the replacement lower the next request's pressure.
+    return { message, tokens: dependencies.meter.estimateMessage(message), omitsUser: earlier.length > 0 && repeated === undefined }
   }
-  let checkpointMessage = frame(options.quoteTokens, options.userMessageTokens)
-  // The checkpoint is text-only, so its fixed-heuristic price IS its route
-  // price; comparing it against the span's route price asks the real
-  // question — does the replacement lower the next request's pressure.
-  let framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
+  let checkpoint = frame(options.quoteTokens, options.userMessageTokens)
   const pressureLimitTokens = options.checkpointLimitTokens ?? Number.POSITIVE_INFINITY
   const limitTokens = Math.min(prepared.shadowedRouteTokenCount, pressureLimitTokens)
   if (options.quoteTokens + options.userMessageTokens > 0
-    && (framedSummaryTokenCount >= limitTokens || framedSummaryTokenCount > pressureLimitTokens / 2)) {
-    checkpointMessage = frame(0, 0)
-    framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
-    // Repeated messages may cost half of the room the summary alone leaves below the limit. The recent dialogue
-    // and the user messages each have half of that and what the other cannot use.
-    // Beside a summary that has room for them there, they stay within the size that counts as useful.
-    const notes = frameSummary([], { userMessages: '', recentMessages: '' }, options)
-    const usefulTokens = (options.checkpointUsefulTokens ?? Number.POSITIVE_INFINITY) - framedSummaryTokenCount - price(notes)
-    const roomTokens = Math.max(0, Math.floor(Math.min(
-      (limitTokens - framedSummaryTokenCount) / 2, usefulTokens > 0 ? usefulTokens : Number.POSITIVE_INFINITY,
-    )))
-    const said = userMessages(session, prepared.shadowedSeqs, dependencies.fileText, replyTools).join('\n\n')
-    const quoteTokens = Math.min(options.quoteTokens, Math.ceil(roomTokens / 2))
-    const userTokens = Math.min(options.userMessageTokens, roomTokens - quoteTokens, price([{ type: 'text', text: said }]))
-    const shortened = frame(Math.min(options.quoteTokens, roomTokens - userTokens), userTokens)
-    const shortenedTokenCount = dependencies.meter.estimateMessage(shortened)
-    if (shortenedTokenCount < limitTokens) {
-      checkpointMessage = shortened
-      framedSummaryTokenCount = shortenedTokenCount
+    && (checkpoint.tokens >= limitTokens || checkpoint.tokens > pressureLimitTokens / 2)) {
+    checkpoint = frame(0, 0)
+    // Repeated messages may cost half of the room the summary alone leaves below the limit. The quote and the user
+    // messages each have half of that and what the other does not use.
+    const roomTokens = Math.max(0, Math.floor((limitTokens - checkpoint.tokens) / 2))
+    const saidTokens = textPrice(userMessages(session, prepared.shadowedSeqs, dependencies.fileText, replyTools).join('\n\n'))
+    const shorten = (mostQuoteTokens: number): FramedCheckpoint => {
+      const halfTokens = Math.min(mostQuoteTokens, Math.ceil(roomTokens / 2))
+      const quoted = quote(halfTokens)
+      const userTokens = Math.min(
+        options.userMessageTokens, roomTokens - (quoted === undefined ? 0 : textPrice(quoted.text)), saidTokens,
+      )
+      return frame(Math.max(halfTokens, Math.min(mostQuoteTokens, roomTokens - userTokens)), userTokens)
     }
+    // A quote that leaves no room for anything the user said gives way to it.
+    const shortened = [shorten(options.quoteTokens), shorten(0)].filter(candidate => candidate.tokens < limitTokens)
+    checkpoint = shortened.find(candidate => !candidate.omitsUser) ?? shortened[0] ?? checkpoint
   }
+  const { message: checkpointMessage, tokens: framedSummaryTokenCount } = checkpoint
   if (framedSummaryTokenCount >= prepared.shadowedRouteTokenCount) {
     throw new Error(
       `summary is not smaller than the shadowed content (${framedSummaryTokenCount} estimated framed tokens >= ${prepared.shadowedRouteTokenCount})`,
