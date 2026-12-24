@@ -10,6 +10,7 @@
     "src/chunks.ts",
     "src/config-projection.ts",
     "src/config-sync.ts",
+    "src/held-bundle.ts",
     "src/index.ts",
     "src/protocol.ts",
     "src/types.ts"
