@@ -63,6 +63,15 @@ export function addressId(address: SessionAddress): SessionId {
 }
 
 /**
+ * List the Sessions a reader of one address keeps in use.
+ * @param address - ordinary or subagent address.
+ * @returns the addressed Session, preceded by its parent for a subagent, because messages to a child need the live parent tree.
+ */
+export function addressIds(address: SessionAddress): SessionId[] {
+  return address.kind === 'subagent' ? [address.parentSessionId, address.childSessionId] : [address.sessionId]
+}
+
+/**
  * Reject an address that does not match the observed Session.
  * @param address - ordinary Session or direct-subagent address.
  * @param header - observed Session header.
