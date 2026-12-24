@@ -222,8 +222,9 @@ describe('ModelCatalog service', () => {
     expect(Date.parse(catalog.status().nextRefreshAt!) - failedAt).toBeGreaterThan(day - 1000)
     await vi.advanceTimersByTimeAsync(day)
     await vi.waitFor(() => { expect(catalog.status().source).toBe('downloaded') })
+    // The next refresh is scheduled after the downloaded copy reaches the disk.
+    await vi.waitFor(() => { expect(Date.parse(catalog.status().nextRefreshAt!)).toBe(Date.parse(catalog.status().checkedAt) + day) })
     expect(fetch).toHaveBeenCalledTimes(2)
-    expect(Date.parse(catalog.status().nextRefreshAt!)).toBe(Date.parse(catalog.status().checkedAt) + day)
   })
 
   it('adopts a newer copy another process stored instead of downloading', async () => {
