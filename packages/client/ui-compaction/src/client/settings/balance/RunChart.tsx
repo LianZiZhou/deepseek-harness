@@ -42,7 +42,7 @@ export function RunChart({ run, thresholdTokens, usual, summary, t }: RunChartPr
   return (
     <LinePlot
       summary={summary}
-      reference={{ share: thresholdTokens / top, label: t('estimate.threshold', { size: tokenLabel(thresholdTokens) }) }}
+      reference={{ share: thresholdTokens / top, label: t('estimate.threshold', { size: tokenLabel(thresholdTokens) }), labelSide: 'left' }}
       width={ESTIMATED_STEPS - 1}
       readingAt={readingAt}
       axis={[1, ESTIMATED_STEPS / 2, ESTIMATED_STEPS].map(step => t('estimate.step', { step }))}

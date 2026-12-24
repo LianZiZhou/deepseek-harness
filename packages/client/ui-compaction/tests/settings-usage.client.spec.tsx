@@ -221,6 +221,12 @@ describe('usage section', () => {
     expect(card.queryByText(/start large|grows fast|from the cache more/)).toBeNull()
   })
 
+  it.each([[140_000, 'right'], [256_000, 'left']] as const)('labels the cost of a size of %s on the %s, away from its mark', async (currentTokens, side) => {
+    const { betterTokens: _better, ...sizes } = SIZES
+    const { card } = await show([{ ...USED, sizes: { ...sizes, currentTokens } }])
+    expect(card.getByText('Cost now').getAttribute('data-side')).toBe(side)
+  })
+
   it('draws no curve without a compared size', async () => {
     const { card } = await show([{ ...USED, sizes: { compared: [], currentTokens: 0, roomyTokens: 0 } }])
     expect(card.queryByRole('img')).toBeNull()

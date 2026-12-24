@@ -42,14 +42,22 @@
 .thresholdLabel {
   position: absolute;
   bottom: 2px;
-  left: 0;
   z-index: 1;
-  padding-right: 6px;
   background: var(--dsw-alias-settings-card-fill);
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   line-height: 16px;
+}
+
+.thresholdLabel[data-side='left'] {
+  left: 0;
+  padding-right: 6px;
+}
+
+.thresholdLabel[data-side='right'] {
+  right: 0;
+  padding-left: 6px;
 }
 
 .reading {
