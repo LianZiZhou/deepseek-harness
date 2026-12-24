@@ -18,6 +18,8 @@ import { AgentTerminalOpener, type AgentTerminalOpenerInjected } from './AgentTe
 // import { TerminalRecovery, type TerminalRecoveryInjected } from './TerminalRecovery.tsx'
 // import { TerminalCleanup, type TerminalCleanupInjected } from './TerminalCleanup.tsx'
 import type { TerminalInjected } from './face.ts'
+// Declaration emit drops the import above, and consumers need the tab parameters that module declares.
+export type {} from './face.ts'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 
 /** Services needed by the terminal's two sidebar seats. */

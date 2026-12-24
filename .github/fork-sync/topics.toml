@@ -453,6 +453,15 @@ id = "windows-shell-parity"
 title = "Windows PowerShell commands that move to the background like macOS and Linux"
 paths = ["packages/shell/tool-pwsh/**", "packages/shell/tool-pwsh-persistent/**", "packages/terminal/terminal-bash/{src,tests}/session*", "packages/terminal/terminal-bash/README*"]
 
+[[topic]]
+id = "running-page"
+title = "Running page: every running agent, subagent, command and terminal"
+paths = [
+  "packages/client/ui-running/**",
+  "packages/client/ui-sidebar-terminal/**",
+  "packages/api/{job-controller,terminal-controller}/**",
+]
+
 # --- Shared wiring: registration points several topics touch. Kept last and small. ---
 
 [[topic]]

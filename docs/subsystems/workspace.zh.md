@@ -835,6 +835,14 @@ inspectActivity(agent: Agent, id: WebTerminalId): Promise<'idle' | 'busy' | 'unk
 @Remote({ mode: 'stream' }) async *watch(sessionId: SessionId, signal: AbortSignal): AsyncIterable<WebTerminalInfo[]>
 
 /**
+ * Stream the running terminals of every Session as whole sets, without resolving or activating an Agent.
+ * @param signal - stream cancellation.
+ * @returns the current set in opening order per Session, then a new set after any terminal's creation, removal or
+ *   published state change.
+ */
+@Remote({ mode: 'stream' }) watchRunning(signal: AbortSignal): AsyncIterable<RunningTerminal[]>
+
+/**
  * Retain an existing terminal for a window without activating its Agent or taking input control.
  * @param sessionId - owning Session identity, including an inactive saved layout.
  * @param id - retained Host terminal identity.

@@ -3055,6 +3055,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-ui-agent-preset AgentPresetLabel id \'agent-preset\'',
       'client-ui-prompt-preset PromptPresetSeat id \'prompt-preset\'',
+      'client-ui-running TerminalOpener id \'running-terminal-opener\'',
       'client-ui-sidebar-terminal AgentTerminalOpener id \'agent-terminals\'',
     ],
     replaceRisk: 'none',
@@ -4621,6 +4622,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-conversation ConversationPanel key \'conversation\'',
       'client-ui-plugin-manager PluginManagerPage',
       'client-ui-plugin-manager LibraryPanel',
+      'client-ui-running RunningPage',
       'client-ui-schedule TaskManagerPage',
       'client-ui-settings-models ProvidersPanel',
       'client-ui-workspace SessionsPanel',
@@ -7202,6 +7204,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-ui-plugin-manager PluginsPanelIcon',
       'client-ui-plugin-manager LibraryPanelIcon',
+      'client-ui-running RunningNavIcon',
       'client-ui-schedule TaskManagerIcon',
       'client-ui-settings-models ProvidersPanelIcon',
       'experimental-client-ui-forge ReviewNavIcon',
@@ -7323,6 +7326,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'factory \'sidebar.panel.trailing\' (client-ui-sidebar), so it exists while that definition is registered',
     occupants: [
+      'client-ui-running RunningNavCount',
       'experimental-client-ui-forge ReviewNavCount',
     ],
     replaceRisk: 'none',

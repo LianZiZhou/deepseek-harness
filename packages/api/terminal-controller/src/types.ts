@@ -1,5 +1,6 @@
 /** Browser terminal identities, metadata and screen-stream frames. */
 import type { Branded } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteUplinkWindow } from '@deepseek-ai/dsh-typert-protocol'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -69,6 +70,12 @@ export interface WebTerminalInfo {
   readonly agentReleased?: boolean
   /** Sandbox mode an agent terminal started under; user terminals run with system-user permissions and omit it. */
   readonly sandboxMode?: TerminalSandboxMode
+}
+
+/** Fields of one running terminal that a list across Sessions shows. */
+export interface RunningTerminal extends Pick<WebTerminalInfo, 'id' | 'title' | 'cwd' | 'origin' | 'control'> {
+  /** Session that owns the terminal. */
+  readonly sessionId: SessionId
 }
 
 /**

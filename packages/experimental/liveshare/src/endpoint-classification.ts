@@ -144,6 +144,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'commands/execute': 'owner-only', // owner executes a slash command
   'job/kill': 'owner-only', // owner background jobs
   'job/background': 'owner-only', // owner foreground commands moved to the background
+  'job/watchRunning': 'owner-only', // running commands of every Session
   'session/create': 'owner-only', // owner creates a Session
   'models/initializeDefaultModel': 'owner-only', // owner initializes the deployment default model
   'desktopFiles/open': 'owner-only', // owner opens or reveals a Host path on the desktop
@@ -173,6 +174,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'terminal/retain': 'owner-only', // owner terminals
   'terminal/shells': 'owner-only', // owner terminals
   'terminal/watch': 'owner-only', // owner terminals
+  'terminal/watchRunning': 'owner-only', // running terminals of every Session
   'directoryPicker/createDirectory': 'owner-only', // owner filesystem picker
   'directoryPicker/list': 'owner-only', // owner filesystem picker
   'directoryPicker/pick': 'owner-only', // owner filesystem picker

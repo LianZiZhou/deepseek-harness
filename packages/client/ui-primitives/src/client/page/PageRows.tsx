@@ -28,7 +28,8 @@ export interface PageRowProps {
   readonly id: string
   /** The entry's display name, which opens it. */
   readonly name: string
-  readonly onOpen: () => void
+  /** Opens the entry; without it the name is plain text. */
+  readonly onOpen?: (() => void) | undefined
   /** A mark before the name. */
   readonly icon?: ReactNode
   /** Tags after the name. */
@@ -45,12 +46,13 @@ export interface PageRowProps {
 }
 
 /**
- * Render one entry's row; a press anywhere but on its other controls opens the entry.
+ * Render one entry's row; a press anywhere but on its other controls opens an entry that has a page.
  * @param props - the entry's name, facts, and controls.
  * @returns the list item.
  */
 export function PageRow({ id, name, onOpen, icon, tags, meta = [], column, end, off, grip }: PageRowProps): ReactNode {
   const aside = column === undefined || column.text === '' ? [] : [column.text]
+  const tooltip = [name, ...meta, ...aside].join('\n')
   return (
     <OrderedRow id={id} order={grip?.order} gripLabel={grip?.label ?? ''} gripHint={grip?.hint ?? ''} off={off === true}
       className={clsx(css.row, grip === undefined && css.still)}
@@ -59,9 +61,9 @@ export function PageRow({ id, name, onOpen, icon, tags, meta = [], column, end, 
       <div className={css.identity}>
         <span className={css.nameLine}>
           {/* The button covers the row, so its tooltip carries every text of the row that may be cut off. */}
-          <button type="button" className={css.open} title={[name, ...meta, ...aside].join('\n')} data-page-entry={id} onClick={onOpen}>
-            {name}
-          </button>
+          {onOpen === undefined
+            ? <span className={css.name} title={tooltip}>{name}</span>
+            : <button type="button" className={css.open} title={tooltip} data-page-entry={id} onClick={onOpen}>{name}</button>}
           {tags}
         </span>
         {meta.length + aside.length === 0

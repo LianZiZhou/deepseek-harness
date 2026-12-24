@@ -577,6 +577,11 @@
     - id: ui-schedule
       name: '@deepseek-ai/dsh-client-ui-schedule'
 
+    # Running page: the sidebar entry and page of every running agent,
+    # subagent, command, and terminal across Sessions.
+    - id: ui-running
+      name: '@deepseek-ai/dsh-client-ui-running'
+
     # Session panel: the header toggle and the floating panel over the main
     # Conversation body, with the Environment section other plugins extend.
     - id: ui-session-panel
