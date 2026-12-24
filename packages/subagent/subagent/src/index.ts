@@ -36,6 +36,7 @@ import {
   type SubagentBeforeSettlePayload,
   type SubagentCapabilities,
   type SubagentCapacity,
+  type SubagentContinuation,
   type SubagentActivation,
   type SubagentActivationSpec,
   type SubagentInterruptAuthority,
@@ -68,6 +69,7 @@ export { ROOT_AGENT_NAME } from './names.ts'
 export type {
   SubagentCapabilities,
   SubagentCapacity,
+  SubagentContinuation,
   SubagentActivation,
   SubagentActivationSpec,
   SubagentInterruptAuthority,
@@ -444,6 +446,43 @@ export class SubagentRuntime extends TypertRemoteService {
    */
   capacityOf(caller: Agent): SubagentCapacity {
     return this.requireManager().capacityOf(caller)
+  }
+
+  /**
+   * Locate a child that {@link continueChild} can continue in a later process.
+   * @param agent - live Agent.
+   * @returns the child's tree position; undefined for a root, an Agent outside every tree, a child whose caller awaits
+   *   its result, and a closing child.
+   */
+  continuationOf(agent: Agent): SubagentContinuation | undefined {
+    return this.manager?.continuationOf(agent)
+  }
+
+  /**
+   * Keep every idle child resident while its process hands its Sessions to a later one. A child disposed meanwhile ends
+   * without a settlement notice to its creator and without `subagent/end`, because the later process continues it.
+   * @returns releases this hold, idempotently; children that ran out of work settle once every hold is released.
+   */
+  holdSettlements(): () => void {
+    return this.manager?.holdSettlements() ?? (() => {})
+  }
+
+  /**
+   * Continue a child that stopped with an earlier process, without sending it a message. The child occupies a capacity
+   * slot like a cold resume, and `subagent/start` reports its new epoch. When it cannot be restored, its live creator
+   * receives a settlement notice that reports the failure, unless `signal` is aborted or the manager is stopping.
+   * @param root - exact live subagent tree root that owns the child.
+   * @param childId - durable continuable child Session id.
+   * @param start - queues the child's input and starts its turn. Messages for the child wait until it completes. The
+   *   child settles afterwards when it has neither a turn nor queued input.
+   * @param signal - cancellation before `start` completes.
+   * @returns false without calling `start` when the child is live already.
+   * @throws when the child cannot be restored, or what `start` throws; the restored child is disposed then.
+   */
+  async continueChild(
+    root: Agent, childId: SessionId, start: (child: Agent) => Promise<void>, signal: AbortSignal,
+  ): Promise<boolean> {
+    return this.requireManager().continueChild(root, childId, start, signal)
   }
 
   /**

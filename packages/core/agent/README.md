@@ -87,6 +87,11 @@ Use `agentEvents(ctx, agent)` to dispatch events in the Agent’s scope. For dir
 
 The `agent/*` events let plugins act on live work without depending on the loop package. `agent/pre-step` can reject a proposed step or replace the messages entering it; `agent/request-finish` lets a listener retry a finished model request, failed or not; `agent/turn-stopping` runs before an otherwise completed turn closes and can steer to keep it open. `agent/assistant-stream` carries one process-local Assistant attempt's ordered start, transient chunk, and end frames. Start names the attempt's turn and step, chunk indexes are dense from zero, and `end.index` is the next chunk position. The loop commits the complete compact stream as one `assistant/message` or `assistant/attempt` before a committed end frame, so the live event remains presentation data rather than the replay source. `agent/status`, `agent/created`, and `agent/disposed` drive UI and coordination state, and the per-message `agent/inbox/*` notifications keep inbox projections in sync. Exact signatures, dispatch modes, and payload contracts live in the generated region of the [core subsystem page](../../../docs/subsystems/core.md#cordis-surface).
 
+<a id="step-end-requests"></a>
+### End a step early
+
+A host that wants to restart between two steps emits `agent/step-end-requested`, and repeats it while it waits. The event concerns every Agent. A tool that only waits for something a later step can still receive, such as a message or the end of a background job, should listen for it, end its wait and return the current state. A tool that does work must ignore it.
+
 -----
 
 <a id="understand-the-implementation"></a>

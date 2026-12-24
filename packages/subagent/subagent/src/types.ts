@@ -20,6 +20,14 @@ export interface SubagentCapacity {
   readonly limit: number
 }
 
+/** Tree position of a live child that a later process can continue. */
+export interface SubagentContinuation {
+  /** Exact live subagent tree root that owns the child. */
+  readonly root: Agent
+  /** Creation links between the root and the child; 1 for a direct child of the root. */
+  readonly depth: number
+}
+
 /** Identifies one subagent residency epoch across its lifecycle event pair. */
 export type SubagentRunId = Branded<'SubagentRunId'>
 

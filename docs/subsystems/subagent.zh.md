@@ -148,6 +148,18 @@ interface ResolvedSubagentStartRequest extends SubagentStartRequest {
 
 本地子代理拥有持久 Session，最多有一个在线 activation。Manager 预留身份和容量，在提供方继承父级上下文时把父级对话 fork 给子代理，并管理输入准入、冷恢复以及先子后父的释放顺序。activation 结果在资源释放和完成通知之后结算。释放操作单独报告清理失败，不会覆盖已捕获的结果。
 
+在所属进程即将被替换时，处于两个步骤之间的在线子级可以在下一个进程中继续，无需向其发送消息。`continuationOf(agent)` 返回其在树中的位置，`holdSettlements()` 在此期间让空闲子级继续驻留，`continueChild(root, childId, start, signal)` 在后续进程中恢复子级（[规则](../../packages/subagent/subagent/README.zh.md#continuing-children-in-a-later-process)）：
+
+```ts type-equiv
+/** Tree position of a live child that a later process can continue. */
+interface SubagentContinuation {
+  /** Exact live subagent tree root that owns the child. */
+  readonly root: Agent
+  /** Creation links between the root and the child; 1 for a direct child of the root. */
+  readonly depth: number
+}
+```
+
 ## Agent 名称
 
 Session id 仍是路由、授权、持久化和任务归属使用的唯一执行身份；名称是面向模型的引用。`SubagentActivation.name` 是子级的完整名称；当从根开始的每一级都有名称时，`listDescendants()` 的行以 `path` 携带该名称。`namesOf(agent)` 报告在线成员及其直接创建者的名称；根的名称为 `lead`。`resolveName(caller, name, signal)` 为 `lead` 或完整名称返回对应 Session id；树中不存在的其他文本原样作为 Session id 返回，而指向无成员的斜杠路径以 `AGENT_NAME_NOT_FOUND` 失败。调用方授权解析结果；解析本身不授予权限。[包 README](../../packages/subagent/subagent/README.zh.md#agent-names) 定义名称规则、默认值、失败和目录持久化。
@@ -472,6 +484,35 @@ rootOf(caller: Agent): Agent
  * @returns occupied slots and the current limit; this observation reserves no capacity.
  */
 capacityOf(caller: Agent): SubagentCapacity
+
+/**
+ * Locate a child that {@link continueChild} can continue in a later process.
+ * @param agent - live Agent.
+ * @returns the child's tree position; undefined for a root, an Agent outside every tree, a child whose caller awaits
+ *   its result, and a closing child.
+ */
+continuationOf(agent: Agent): SubagentContinuation | undefined
+
+/**
+ * Keep every idle child resident while its process hands its Sessions to a later one. A child disposed meanwhile ends
+ * without a settlement notice to its creator and without `subagent/end`, because the later process continues it.
+ * @returns releases this hold, idempotently; children that ran out of work settle once every hold is released.
+ */
+holdSettlements(): () => void
+
+/**
+ * Continue a child that stopped with an earlier process, without sending it a message. The child occupies a capacity
+ * slot like a cold resume, and `subagent/start` reports its new epoch. When it cannot be restored, its live creator
+ * receives a settlement notice that reports the failure, unless `signal` is aborted or the manager is stopping.
+ * @param root - exact live subagent tree root that owns the child.
+ * @param childId - durable continuable child Session id.
+ * @param start - queues the child's input and starts its turn. Messages for the child wait until it completes. The
+ *   child settles afterwards when it has neither a turn nor queued input.
+ * @param signal - cancellation before `start` completes.
+ * @returns false without calling `start` when the child is live already.
+ * @throws when the child cannot be restored, or what `start` throws; the restored child is disposed then.
+ */
+async continueChild( root: Agent, childId: SessionId, start: (child: Agent) => Promise<void>, signal: AbortSignal, ): Promise<boolean>
 
 /**
  * Report the model-facing names of a live tree member and its direct creator.

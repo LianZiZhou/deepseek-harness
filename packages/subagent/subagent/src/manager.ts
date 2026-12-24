@@ -42,7 +42,7 @@ import { MAX_SUBAGENT_SETTLE_BOUNCES, type SubagentRunId } from './types.ts'
 import type { SubagentBeforeMessagePayload, SubagentMessageDecision, SubagentMessageSubject } from './types.ts'
 import type {
   SubagentInterruptAuthority, SubagentCapacity, SubagentProvider,
-  SubagentActivationSpec, SubagentActivation, SubagentMemberNames, SubagentStartRequest, SubagentRun,
+  SubagentActivationSpec, SubagentActivation, SubagentContinuation, SubagentMemberNames, SubagentStartRequest, SubagentRun,
   SubagentSendMessageOptions, SubagentResult, SubagentRunInfo, ResolvedSubagentStartRequest,
   SubagentBeforeSettlePayload, SubagentSettleDecision,
 } from './types.ts'
@@ -164,6 +164,8 @@ export class SubagentManager {
   private readonly closingRoots = new Set<Agent>()
   /** Sibling names held by creations that have not committed their catalog entry. */
   private readonly names = new SiblingNameReservations()
+  /** Open {@link holdSettlements} calls. */
+  private settlementHolds = 0
   private draining = false
 
   /**
@@ -269,6 +271,86 @@ export class SubagentManager {
     for (const pending of this.materializations) pending.controller.abort()
     await Promise.all([...this.materializations].map(materialization => materialization.settled))
     await this.disposeRoots([...this.resident.values()], 'activation(s)')
+  }
+
+  /**
+   * Keep idle children resident while their process hands its Sessions to a later one.
+   * @returns releases this hold; a child without work settles once every hold is released.
+   */
+  holdSettlements(): () => void {
+    this.settlementHolds += 1
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      this.settlementHolds -= 1
+      if (this.settlementHolds === 0) for (const activation of this.resident.values()) this.wake(activation)
+    }
+  }
+
+  /**
+   * Locate a child that a later process can continue.
+   * @param agent - live Agent.
+   * @returns the child's tree position; undefined for a root and for a child that is closing or whose caller awaits its result.
+   */
+  continuationOf(agent: Agent): SubagentContinuation | undefined {
+    const activation = this.resident.get(agent.id)
+    if (activation?.kind !== 'local' || activation.handle.agent !== agent || activation.closing !== undefined
+      || activation.maintenance || activation.delivery === 'caller') return undefined
+    return { root: activation.root, depth: activation.ancestors.length }
+  }
+
+  /**
+   * Restore a child that stopped with an earlier process and continue it without a message.
+   * @param root - exact live subagent tree root that owns the child.
+   * @param childId - durable continuable child Session id.
+   * @param start - returns the child's input and starts its turn; the child settles when it leaves neither behind.
+   * @param signal - cancellation before `start` completes.
+   * @returns false without calling `start` when the child is live already.
+   */
+  async continueChild(
+    root: Agent, childId: SessionId, start: (child: Agent) => Promise<void>, signal: AbortSignal,
+  ): Promise<boolean> {
+    this.assertAdmitting(root)
+    try {
+      return await this.locks.run(childId, async () => {
+        if (this.resident.has(childId)) return false
+        const activation = await this.restoreTarget(root, childId, signal)
+        try {
+          await start(requireLocalActivation(activation).handle.agent)
+          if (activation.closing !== undefined) {
+            throw new SubagentError(`subagent "${childId}" is closing`, 'ACTIVATION_CLOSING')
+          }
+          this.accept(activation)
+          return true
+        } catch (error: unknown) {
+          await this.dispose(activation).catch((cleanupError: unknown) => { this.reportTeardownFailure(activation, cleanupError) })
+          throw error
+        }
+      })
+    } catch (error: unknown) {
+      // A stopping host keeps the child for its next process; otherwise its creator waits for a result that never comes.
+      if (!signal.aborted && !this.draining) this.notifyLostChild(root, childId)
+      throw error
+    }
+  }
+
+  /** Tell the live creator of a child that could not be continued that no result will follow. */
+  private notifyLostChild(root: Agent, childId: SessionId): void {
+    const members = [root, ...[...this.resident.values()].flatMap((item) => {
+      const agent = item.root === root ? activationAgent(item) : undefined
+      return agent === undefined ? [] : [agent]
+    })]
+    for (const member of members) {
+      const entry = this.host.catalogOf(member.session).find(item => item.id === childId)
+      if (entry === undefined) continue
+      const path = joinAgentPath(this.pathOf(member, root), 'name' in entry ? entry.name : undefined)
+      const message = createSettlementMessage(childId, agentAddress(path, childId), {
+        output: [], stopReason: 'error', diagnostic: 'The subagent could not be restored after the application restarted.',
+      }, true)
+      this.sendWaking(member, message, member.status === 'idle' ? 'queue' : 'steer')
+      return
+    }
   }
 
   /**
@@ -1378,12 +1460,16 @@ export class SubagentManager {
   ): SettlementState {
     if (activation.closing !== undefined) return 'closed'
     if (activation.poke !== observation) return 'retry'
+    if (this.settlementHolds > 0) return 'wait'
     const inbox = activation.handle.agent.inbox
     if (activation.failureAt === undefined && (inbox.nextTurn.length > 0 || inbox.nextStep.length > 0)) return 'wait'
     return 'ready'
   }
 
-  /** Stop and release one instance without affecting its creation descendants. */
+  /**
+   * Stop and release one instance without affecting its creation descendants. A child stopped while settlements are
+   * held continues in a later process, so its creator and the lifecycle observers are not told that it ended.
+   */
   private async finishDisposal(activation: Activation, stop: boolean): Promise<void> {
     this.wake(activation)
     const { childId } = activation
@@ -1450,10 +1536,11 @@ export class SubagentManager {
     this.resident.delete(childId)
     activation.releaseSlot()
     const terminal: SubagentResult = failure === undefined ? result : { output: [], stopReason: 'error' }
-    this.notifySettlement(activation, result)
+    const continues = this.settlementHolds > 0 && activation.kind === 'local'
+    if (!continues) this.notifySettlement(activation, result)
     // The sole end publication follows resource release and parent notification,
     // before result delivery.
-    if (!activation.maintenance) {
+    if (!activation.maintenance && !continues) {
       this.host.emitLifecycle('subagent/end', {
         ...this.runInfo(activation),
         stopReason: terminal.stopReason,

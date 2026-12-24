@@ -1314,6 +1314,25 @@ Types: [Scoped](scope.zh.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
 
+<a id="agentstep-end-requested--emit"></a>
+
+#### `agent/step-end-requested` — emit
+
+The host wants running Agents to finish their current step soon, for example to restart between two steps. A tool that only waits for something a later step can still receive, such as an agent message or the end of a background job, ends its wait and returns the current state. The host repeats the event while it waits, so waits that begin later end too. It concerns every Agent and carries no payload.
+
+```ts cordis-catalog
+/**
+ * The host wants running Agents to finish their current step soon, for example to restart between two steps. A tool
+ * that only waits for something a later step can still receive, such as an agent message or the end of a background
+ * job, ends its wait and returns the current state. The host repeats the event while it waits, so waits that begin
+ * later end too. It concerns every Agent and carries no payload.
+ * @mode emit
+ */
+'agent/step-end-requested'(): void
+```
+
+Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
+
 <a id="agentturn-stopping--serial"></a>
 
 #### `agent/turn-stopping` — serial

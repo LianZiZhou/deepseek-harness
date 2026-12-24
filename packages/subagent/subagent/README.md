@@ -149,6 +149,11 @@ A local Agent failure without a subsequently committed `turn/end` settles as `er
 
 Successful local creation appends a `subagent/catalog` fact to the parent Session regardless of result delivery. External creation appends a catalog fact only with `delivery: 'parent'`; caller-owned external executions retain their caller's membership records. External entries use `mode: 'external'` to identify children without a local Session. Catalog entries record membership once at creation and carry no execution status. Complete results go to the caller or the parent completion notice. Projections exclude inherited facts. Direct lists read one parent projection, so completed local children remain discoverable and can be opened or continued. Catalog payload v0 records local modes; v1 also accepts unknown mode; v2 records external executions; v3 adds the child's name to continuable and external entries. Local and parent-delivered external creation write v3, and readers support all four versions. The `subagentCatalog` projection state version remains 6: unnamed checkpoints are reused, and suffix replay appends named facts without replaying the checkpoint prefix or backfilling historical names. Historical migration appends a v1 `subagent/catalog` from a readable child header when its descriptor is unavailable. Its `mode: 'unknown'` projection keeps the child visible without claiming continuation support; an existing complete entry remains authoritative.
 
+<a id="continuing-children-in-a-later-process"></a>
+### Continuing children in a later process
+
+A host that restarts between two steps can continue children without a message to them. `continuationOf()` tells which live children qualify and where they belong in the tree; a child whose caller awaits its result does not. `holdSettlements()` keeps children that run out of work resident, and a child disposed meanwhile sends no settlement notice. In the next process, `continueChild()` restores the child as a cold resume does, runs the caller's `start` callback to queue its input and start its turn, and delivers messages for the child only after that. A child that cannot be restored is reported to its live creator as failed. Desktop uses these for [paused agents](../../../apps/desktop/README.md#updates).
+
 <a id="restoring-child-composition"></a>
 ### Restoring child composition
 
