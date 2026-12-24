@@ -22,6 +22,7 @@ import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
 import { PACKAGE_ASSET_SEGMENT, packageAssetMediaType } from './assets.ts'
 import { CLIENT_CHUNK_FILE } from './chunks.ts'
 import { exactPackageSpecifier, parseClientIsolation, parseDshClient, stripClientSuffix } from './protocol.ts'
+import { HeldBundle } from './held-bundle.ts'
 import { SyncedConfigPublisher } from './config-sync.ts'
 import type {
   ClientIsolation, ClientIsolationFlags, WebBootBatch, WebBootBatchPhase, WebBootEntry, WebBootGraph, WebBootRelease,
@@ -146,24 +147,38 @@ interface WebPluginRecord {
   sourceKey: string
   meta: PkgMeta
   /** Exact build artifact included in the startup batches. */
-  bundle: Buffer
+  bundle: HeldBundle
   /** Pre-read filesystem baseline handed to the HMR watcher. */
   baseline: ClientArtifactBaseline
 }
 
-/** Immutable inputs captured for one resource in a generated combo. */
-interface ComboResource {
+/** Identity of one resource in a generated combo. */
+interface ComboResourceRef {
   id: string
   rev: string
   clientPath: string
   fileName: string
+}
+
+/** Immutable inputs captured for one resource in a generated combo. */
+interface ComboResource extends ComboResourceRef {
   bundle: Buffer
 }
 
 /** One lazily materialized immutable response body. */
 interface LazyResponse {
   contentType: string
-  body: () => Promise<Buffer>
+  body: LazyBody
+}
+
+/** Shared body producer. */
+interface LazyBody {
+  (): Promise<Buffer>
+  /**
+   * Drop the shared result, which the next request produces again with equal bytes; responses already holding the
+   * buffer keep it. Absent when the body reads files that a later build may have replaced.
+   */
+  release?(): void
 }
 
 /** Fields shared by every generated combo plan. */
@@ -174,8 +189,8 @@ interface ComboArtifact {
   entries: string[]
   /** Absolute route URL of the map response. */
   sourceMapUrl: string
-  scriptBody: () => Promise<Buffer>
-  sourceMapBody: () => Promise<Buffer>
+  scriptBody: LazyBody
+  sourceMapBody: LazyBody
 }
 
 /**
@@ -184,6 +199,12 @@ interface ComboArtifact {
  * {@link ComboArtifact.url} is the route key.
  */
 type BatchArtifact = ComboArtifact & { descriptor: WebBootBatch }
+
+/**
+ * Quiet period after the last `/plugins` body request before composed bodies are dropped and bundle snapshots are
+ * compressed. It only has to outlast one page load, which requests every startup batch within seconds.
+ */
+const BODY_RETENTION_MS = 30_000
 
 /** Versioned code is immutable; mismatched revisions are rejected instead of serving newer bytes. */
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
@@ -423,20 +444,27 @@ function identitySectionMap(source: string, sourceUrl: string): Record<string, u
 /**
  * Run one producer in the first requester's microtask, not off-thread, and share its settlement. A rejected run is
  * dropped once it settles, so the next request produces again.
+ * @param produce - body producer.
+ * @param repeatable - whether every run returns the same bytes, so a settled result can be released.
+ * @returns the shared producer.
  */
-function lazyBody(produce: () => Buffer | Promise<Buffer>): () => Promise<Buffer> {
+function lazyBody(produce: () => Buffer | Promise<Buffer>, repeatable = false): LazyBody {
   let result: Promise<Buffer> | undefined
-  return () => {
-    result ??= Promise.resolve().then(produce).catch((error: unknown) => {
-      result = undefined
-      throw error
-    })
+  const body = (): Promise<Buffer> => {
+    if (result === undefined) {
+      const run = Promise.resolve().then(produce).catch((error: unknown) => {
+        if (result === run) result = undefined
+        throw error
+      })
+      result = run
+    }
     return result
   }
+  return repeatable ? Object.assign(body, { release: () => { result = undefined } }) : body
 }
 
 /** Derive one combo revision from the ordered immutable row revisions. */
-function comboRevision(resources: readonly ComboResource[]): string {
+function comboRevision(resources: readonly ComboResourceRef[]): string {
   return framedHash('combo', resources.flatMap(resource => [
     resource.id,
     resource.rev,
@@ -482,13 +510,16 @@ function buildCombo(
   sourceMapOf: (clientPath: string) => Record<string, unknown> | undefined,
   revision?: string,
 ): ComboArtifact {
+  // The held bundles belong to this composition; a rebuild replaces the record's bundle.
   const resources = records.map(record => ({
     id: record.entry.id,
     rev: record.entry.rev,
     clientPath: record.meta.clientPath,
     fileName: 'client.js',
-    bundle: record.bundle,
+    held: record.bundle,
   }))
+  const load = (): Promise<ComboResource[]> =>
+    Promise.all(resources.map(async ({ held, ...resource }) => ({ ...resource, bundle: await held.read() })))
   const rev = revision ?? comboRevision(resources)
   const entries = resources.map(resource => resource.id)
   const url = comboUrl(entries, rev)
@@ -499,8 +530,8 @@ function buildCombo(
     rev,
     entries,
     sourceMapUrl,
-    scriptBody: lazyBody(() => buildComboScript(resources, comboSearch(entries, rev, true))),
-    sourceMapBody: lazyBody(() => buildComboSourceMap(resources, sourceMapOf)),
+    scriptBody: lazyBody(async () => buildComboScript(await load(), comboSearch(entries, rev, true)), true),
+    sourceMapBody: lazyBody(async () => buildComboSourceMap(await load(), sourceMapOf)),
   }
 }
 
@@ -658,6 +689,8 @@ export class ClientModuleRegistry extends Service {
   /** One prior graph generation covers a request racing the HMR recomposition that replaced its URL. */
   private previousBatchResponses = new Map<string, LazyResponse>()
   private flushQueued = false
+  /** Runs {@link releaseBodies} once no body has been requested for {@link BODY_RETENTION_MS}. */
+  private retention: ReturnType<typeof setTimeout> | undefined
   private composed: WebBootGraph
   private readonly syncedConfig: SyncedConfigPublisher
 
@@ -714,6 +747,13 @@ export class ClientModuleRegistry extends Service {
       )
     }
     ctx.inject(['webServer'], registerWebCarrier)
+    ctx.effect(() => {
+      this.retainBodies()
+      return () => {
+        clearTimeout(this.retention)
+        this.retention = undefined
+      }
+    }, 'client-modules: body retention')
     ctx.on('webserver/index-inject', (table, peer) => {
       table.push(...bootInjections(this.graphFor(peer.principal)))
     })
@@ -750,8 +790,8 @@ export class ClientModuleRegistry extends Service {
    * Serve an advertised revisioned bundle, source map, chunk, or package asset
    * without a Web server. Unknown URLs return 404, unsupported methods return
    * 405, and `HEAD` returns the same immutable headers without materializing a
-   * body. Each bundle body is built once on its first `GET`; script
-   * construction never reads maps. A package asset is read on every request
+   * body. Each bundle body is built on its first `GET` and shared until no
+   * body has been requested for a while; script construction never reads maps. A package asset is read on every request
    * and answers 304 without a body when `If-None-Match` equals its entity tag;
    * its body holds the file open until the caller consumes or cancels it. A
    * bundle, map, or chunk body is the held buffer itself, not a copy, so a
@@ -795,7 +835,7 @@ export class ClientModuleRegistry extends Service {
     const baseline = this.captureArtifactBaseline(record.meta.clientPath)
     const rev = artifactRevision(baseline)
     if (rev === record.entry.rev) return rev
-    const bundle = readFileSync(record.meta.clientPath)
+    const bundle = new HeldBundle(readFileSync(record.meta.clientPath))
     record.baseline = baseline
     record.entry = { ...record.entry, rev, url: comboReference([id], rev) }
     record.bundle = bundle
@@ -1140,7 +1180,7 @@ export class ClientModuleRegistry extends Service {
       loaderName: source.loaderName,
       sourceKey: source.sourceKey,
       meta: source.meta,
-      bundle: this.readClientBundle(packageName, clientPath, () => readFileSync(clientPath)),
+      bundle: new HeldBundle(this.readClientBundle(packageName, clientPath, () => readFileSync(clientPath))),
       baseline,
     })
     return true
@@ -1187,6 +1227,26 @@ export class ClientModuleRegistry extends Service {
     }
     this.composed = composed
     this.notifyGraphChanged()
+  }
+
+  /** Keep composed bodies and original bundle bytes for another quiet period. */
+  private retainBodies(): void {
+    // Teardown cleared the timer for good.
+    if (this.ctx.fiber.uid === null) return
+    clearTimeout(this.retention)
+    this.retention = setTimeout(() => {
+      this.retention = undefined
+      void this.releaseBodies()
+    }, BODY_RETENTION_MS)
+    this.retention.unref()
+  }
+
+  /** Drop every composed script and compress the bundle snapshots, one at a time to keep the peak small. */
+  private async releaseBodies(): Promise<void> {
+    for (const responses of [this.responses, this.previousBatchResponses]) {
+      for (const response of responses.values()) response.body.release?.()
+    }
+    for (const record of [...this.table.values()]) await record.bundle.pack()
   }
 
   /** Match an exact current-revision package-local chunk URL without reading its file. */
@@ -1312,6 +1372,7 @@ export class ClientModuleRegistry extends Service {
       ?? this.previousBatchResponses.get(resourceUrl)
       ?? this.chunkResponse(requestUrl)
     if (response !== undefined) {
+      if (method === 'GET') this.retainBodies()
       return {
         status: 200,
         headers: { 'content-type': response.contentType, 'cache-control': IMMUTABLE_CACHE },
