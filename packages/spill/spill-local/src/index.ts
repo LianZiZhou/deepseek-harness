@@ -16,9 +16,11 @@ import z from '@deepseek-ai/schemastery'
 import { type SpillLocator, SpillStore } from '@deepseek-ai/dsh-spill'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SaveTextSpill, SpillRef } from '@deepseek-ai/dsh-spill'
+// Type-only: the `session-persistence/purged` event.
+import type {} from '@deepseek-ai/dsh-session-persistence'
 import { gatherSweepRoots, sweepSpillRoots } from './cleanup.ts'
 import type { SweepRoot, WarnFn } from './cleanup.ts'
-import { privateRoot, saveTextFile } from './store.ts'
+import { privateRoot, removeSessionFiles, saveTextFile } from './store.ts'
 
 export { discoverDefaultRoots, sweepSpillRoots } from './cleanup.ts'
 export type { SweepOptions, SweepRoot, WarnFn } from './cleanup.ts'
@@ -100,6 +102,13 @@ export class LocalSpillStore extends SpillStore {
       }
       yield async () => { await this.cleanup }
     }.bind(this), 'spill-local cleanup sweep')
+
+    // The files hold text of the Session, so its permanent deletion covers them.
+    ctx.on('session-persistence/purged', (sessionId) => {
+      removeSessionFiles(this.root, sessionId).catch((error: unknown) => {
+        this.ctx.logger.warn(`spill-local: failed to delete the files of purged Session ${sessionId}: ${String(error)}`)
+      })
+    })
   }
 
   /**

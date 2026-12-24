@@ -115,7 +115,7 @@ describe('pause of the size the user chose', () => {
   })
 
   it('applies again once a compaction at the larger threshold leaves enough of the size free', async () => {
-    const run = await chosen({ quoteTokens: 0 })
+    const run = await chosen({ quoteTokens: 0, userMessageTokens: 0 })
     await refill(run)
 
     await grow(run, 60_000)

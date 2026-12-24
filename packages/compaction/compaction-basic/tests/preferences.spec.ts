@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { compactionInstruction } from '@deepseek-ai/dsh-compaction'
 import type { CompactAt } from '@deepseek-ai/dsh-compaction'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import ToolResultPruner from '@deepseek-ai/dsh-compaction-tool-result-pruner'
 import {
-  CONTEXT_WINDOW_EXCEEDED_CODE, createUserMessage, IMAGE_OFFLOAD_REQUIRED_CODE,
+  CONTEXT_WINDOW_EXCEEDED_CODE, createAssistantMessage, createToolResultMessage, createUserMessage, IMAGE_OFFLOAD_REQUIRED_CODE,
 } from '@deepseek-ai/dsh-llm'
-import type { LlmModelReasoningInfo, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type { LlmModelReasoningInfo, ReasoningEffortId, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import {
   precomputeThresholdTokens, resolveCompactSpec, resolveConfig, resolveFallbackSpec, resolveTargetPolicy,
@@ -183,6 +184,32 @@ describe('switching to a model with a chosen compact-at size', () => {
 
     expect(progress[0]).toMatchObject({ kind: 'start', trigger: 'model-switch', thresholdTokens: 10_000 })
     expect(progress.at(-1)).toMatchObject({ kind: 'end', contextTokens: summaryOf(session).contextTokens?.after })
+  })
+
+  it('cuts results nobody has read when they alone keep the history from fitting', async () => {
+    const { ctx } = await harness({
+      talk: new ScriptedAdapter(writes('short summary')),
+      next: new ScriptedAdapter(unused, { context: { contextWindow: 20_000 } }),
+    }, { auto: true, headroomTokens: 4_000, maxTokens: 4_000, minSummaryTokens: 1_000 })
+    void new ToolResultPruner(ctx)
+    const session = await conversation(ctx, 20_000)
+    const calls = ['a', 'b', 'c'].map(id => brandString<ToolCallId>(id))
+    session.append('step/start', { turn: 2, step: 1 })
+    session.append('assistant/message', {
+      turn: 2, step: 1, stream: [],
+      message: createAssistantMessage({ content: calls.map(id => ({ type: 'tool-call', id, name: 'read', arguments: '{}' })), source: TALK }),
+    }, { surfaceOp: 'append' })
+    for (const callId of calls) {
+      session.append('tool/call', { turn: 2, step: 1, callId, name: 'read', arguments: '{}' })
+      session.append('tool/result', {
+        turn: 2, step: 1, message: createToolResultMessage({ callId, content: [{ type: 'text', text: 'r'.repeat(30_000) }], isError: false }),
+      }, { surfaceOp: 'append' })
+    }
+    session.append('step/end', { turn: 2, step: 1 })
+
+    await expect(preStep(ctx, agentOf(session), NEXT)).resolves.toMatchObject({ kind: 'enter' })
+
+    expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(16_000)
   })
 
   it('proceeds without a compaction when nothing can be compacted', async () => {

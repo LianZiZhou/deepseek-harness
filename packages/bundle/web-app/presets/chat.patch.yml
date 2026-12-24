@@ -40,5 +40,7 @@
                 config:
                   # Summarize ahead of the blocking threshold so compaction rarely waits.
                   enablePrecompute: true
+                  # This agent has no tool that can read a saved copy.
+                  saveRecord: false
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'

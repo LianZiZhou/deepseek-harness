@@ -9,9 +9,10 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { ToolResultLimits } from './types.ts'
 
 /** User-role sources that carry a person's or an external task's input. */
-const DIALOGUE_SOURCE_KINDS: ReadonlySet<string> = new Set([
+export const DIALOGUE_SOURCE_KINDS: ReadonlySet<string> = new Set([
   'user',
   'user-question-reply',
+  'message-edit',
   'im',
   'agent-message',
   'team-message',
@@ -29,8 +30,13 @@ type SpokenMessage = Exclude<Message, { role: 'tool' }>
 /** Id that ties a tool result to its call. */
 type CallId = Extract<Message, { role: 'tool' }>['toolCallId']
 
-/** Text of one user message or tool result; an image leaves only its name, a file its handle text. */
-function contentText(content: readonly ContentBlock[], fileText: FileText): string {
+/**
+ * Text of one user message or tool result; an image leaves only its name, a file its handle text.
+ * @param content - blocks of the message.
+ * @param fileText - renders an uploaded file.
+ * @returns the trimmed text.
+ */
+export function contentText(content: readonly ContentBlock[], fileText: FileText): string {
   const parts: string[] = []
   for (const block of content) {
     switch (block.type) {
@@ -55,8 +61,11 @@ function contentText(content: readonly ContentBlock[], fileText: FileText): stri
 /**
  * `text` with its middle replaced by the count of omitted characters when it
  * holds more than `limits.thresholdChars` Unicode code points.
+ * @param text - text to cut.
+ * @param limits - character budgets.
+ * @returns the text, cut when it is over the budget.
  */
-function cutMiddle(text: string, limits: ToolResultLimits): string {
+export function cutMiddle(text: string, limits: ToolResultLimits): string {
   if (text.length <= limits.thresholdChars) return text
   const points = Array.from(text)
   if (points.length <= limits.thresholdChars) return text
@@ -113,6 +122,14 @@ function messageEntries(
   }
 }
 
+/** Newest messages of a span as text. */
+export interface RecentMessages {
+  /** The recorded messages in conversation order. */
+  readonly text: string
+  /** Oldest message in `text`; the span's messages before it are not recorded. */
+  readonly first: Message
+}
+
 /**
  * Record the newest dialogue and tool steps of a compacted span as text:
  * whole messages from the newest backwards until the next one would exceed
@@ -126,7 +143,7 @@ function messageEntries(
  * @param fileText - renders an uploaded file of a user message or tool result.
  * @param limits - character budgets of one tool argument string or tool result.
  * @param failedToolCalls - whether to record tool calls whose result is an error; left out when omitted.
- * @returns the recorded messages in conversation order, or `undefined` when none fits.
+ * @returns the recorded messages, or `undefined` when none fits.
  */
 export function recentMessages(
   messages: readonly Message[],
@@ -135,8 +152,9 @@ export function recentMessages(
   fileText: FileText,
   limits: ToolResultLimits,
   failedToolCalls = false,
-): string | undefined {
+): RecentMessages | undefined {
   const kept: string[] = []
+  let first: Message | undefined
   const results = new Map<CallId, ToolResultMessage>()
   let usedTokens = 0
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -154,7 +172,7 @@ export function recentMessages(
     usedTokens += price({ ...message, content: [{ type: 'text', text: recorded }] })
     if (usedTokens > budgetTokens) break
     kept.push(recorded)
+    first = message
   }
-  if (kept.length === 0) return undefined
-  return kept.reverse().join('\n\n')
+  return first === undefined ? undefined : { text: kept.reverse().join('\n\n'), first }
 }

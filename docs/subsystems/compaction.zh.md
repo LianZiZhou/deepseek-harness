@@ -13,7 +13,7 @@
 | 事件 | 载荷 | 作用 |
 |---|---|---|
 | `compaction/start` | `{ turn }` | 获取日志记录的锁；数字标识尚未结束的自动轮次，`null` 标识独立手动尝试 |
-| `compaction/summary` | `{ summary, rawOutput?, llmStreamCall?, shadowedRange, shadowedSeqs, omittedSeqs?, toolResultLimits?, shadowedTokenCount, instruction?, contextTokens?, provider, model, reasoningEffort?, maxTokens?, usage? }` | 安全摘要投影、可选的完整提供方输出与 usage、生成结果时恰好通过此上下文的 `ctx.llm.stream()` 发起一次调用所带的 `llmStreamCall: true` 标记（此时必须提供完整的 `rawOutput`）、被遮蔽的 surface 边界对（`start`/`end` seq——位置跨度，而非数值区间）、按 surface 顺序排列的被遮蔽 seq、摘要请求在其模型上放不下时从中去掉的那部分 seq（`omittedSeqs`）与长工具结果被截短时所用的字符预算（`toolResultLimits`）、估算 token 数、与随附指令不同时的完整摘要指令（`instruction`）、替换前后下一次模型请求的估算大小（`contextTokens`），以及摘要调用的 envelope（`provider`、`model`，用户为摘要选择了推理强度或有生成上限时还包括它们）——写入日志后，该一次性请求可由日志 + 代码重建（见可重建性 Agent Note）；未带标记的 `rawOutput` 并不能判定调用路径 |
+| `compaction/summary` | `{ summary, rawOutput?, llmStreamCall?, shadowedRange, shadowedSeqs, omittedSeqs?, toolResultLimits?, shadowedTokenCount, instruction?, contextTokens?, provider, model, reasoningEffort?, maxTokens?, usage?, records? }` | 安全摘要投影、可选的完整提供方输出与 usage、生成结果时恰好通过此上下文的 `ctx.llm.stream()` 发起一次调用所带的 `llmStreamCall: true` 标记（此时必须提供完整的 `rawOutput`）、被遮蔽的 surface 边界对（`start`/`end` seq——位置跨度，而非数值区间）、按 surface 顺序排列的被遮蔽 seq、摘要请求在其模型上放不下时从中去掉的那部分 seq（`omittedSeqs`）与长工具结果被截短时所用的字符预算（`toolResultLimits`）、估算 token 数、与随附指令不同时的完整摘要指令（`instruction`）、替换前后下一次模型请求的估算大小（`contextTokens`）、检查点写明的被替换消息的保存副本（`records`，从最旧的部分开始），以及摘要调用的 envelope（`provider`、`model`，用户为摘要选择了推理强度或有生成上限时还包括它们）——写入日志后，该一次性请求可由日志 + 代码重建（见可重建性 Agent Note）；未带标记的 `rawOutput` 并不能判定调用路径 |
 | `compaction/end` | `{ turn, error? }` | 使用相同的数字或 `null` 归属值释放锁（`error` 记录失败尝试） |
 
 锁括住**整个**操作：先追加 `compaction/start`，然后执行摘要生成、写入 `compaction/summary` 记录与 `user/message` 替换，最后才追加 `compaction/end`。最后释放锁意味着操作中途崩溃会表现为可检测的遗留锁（有 `compaction/start` 而无匹配的 `compaction/end`），而非一个虚假声称压缩已完成的 `compaction/end`。
@@ -98,7 +98,7 @@ type ManualCompactionErrorCode =
 
 `changed` 和 `summary` 闭合失败尝试并将其持久化到日志，不写入摘要替换；恢复过程中记录的图片省略仍然有效。`commit` 可能发生在部分变更之后；`persistence` 表示内存中的标记对已闭合，但 flush 失败。取消独立于这些失败，并在完成必要清理后抛出原始 abort 原因。
 
-压力压缩在 `agent/pre-step` 按已提交请求 header 执行，也在 `agent/request` 按已改变的目标执行，先于其 header 记入日志。除非配置了显式摘要目标，已有助手消息的会话中每次摘要都使用产生最新一条助手消息的路由，因此第一次请求就溢出的目标不会为自己的溢出生成摘要；该路由因请求输入和取消以外的原因失败时，compaction-basic 在当前选中的模型上重试一次；切换失败会保留该 header 与已完成的缩减。一旦压力或规范化溢出满足条件，compaction-basic 会在选择范围前调用可选的 [`ctx.toolResultPruner`](../../packages/compaction/compaction-tool-result-pruner/README.zh.md)，再通过 `ctx.tokenMeter` 重新测量，并且可以在不生成摘要的情况下推进 surface。失败请求的恢复在失败的步骤关闭后通过 `agent/request-finish` 运行；仅当 surface replacement generation 前进时才返回重试动作，即便后续摘要工作在剪枝后抛异常亦如此；取消仍然优先。`LlmRuntime` 把请求的输出上限临时调低到其输入留下的空间之内（[LLM 服务](../../packages/llm/llm/README.zh.md#failures-and-recovery)）。`auto` 开启时，回复以 `max-tokens` 结束且结束原因以 `maxTokens` 带有被调低后的上限时，compaction-basic 的 `agent/request-finish` 监听器用掉一次溢出重试，并返回在 `beforeResend` 里压缩的重试动作，压缩发生在 loop 把被丢弃的尝试写入日志之后，因此即使 generation 没有前进，请求也会重发（[行为说明](../../packages/compaction/compaction-basic/README.zh.md#use-this-package)）。区域边界保持工具调用/结果配对，但不保持整个轮次，因此一个过大轮次中较早关闭的步骤可以被压缩。`dsh-compaction-basic` 拥有阈值、保留形式及其预算、溢出上限与失败处理。
+压力压缩在 `agent/pre-step` 执行，依据已提交的请求 header；切换模型后，则依据该步骤选中的目标。除非配置了显式摘要目标，已有助手消息的会话中每次摘要都使用产生最新一条助手消息的路由，因此第一次请求就溢出的目标不会为自己的溢出生成摘要；该路由因请求输入和取消以外的原因失败时，compaction-basic 在当前选中的模型上重试一次；切换失败会保留该 header 与已完成的缩减。压力满足条件后，compaction-basic 会向可选的 [`ctx.toolResultPruner`](../../packages/compaction/compaction-tool-result-pruner/README.zh.md) 询问一次剪枝能腾出多少空间，仅靠剪枝就足够时执行剪枝，否则对未剪枝的历史生成摘要；规范化溢出则总是先剪枝。两种情况都会通过 `ctx.tokenMeter` 重新测量，剪枝可以在不生成摘要的情况下推进 surface。失败请求的恢复在失败的步骤关闭后通过 `agent/request-finish` 运行；仅当 surface replacement generation 前进时才返回重试动作，即便后续摘要工作在剪枝后抛异常亦如此；取消仍然优先。`LlmRuntime` 把请求的输出上限临时调低到其输入留下的空间之内（[LLM 服务](../../packages/llm/llm/README.zh.md#failures-and-recovery)）。`auto` 开启时，回复以 `max-tokens` 结束且结束原因以 `maxTokens` 带有被调低后的上限时，compaction-basic 的 `agent/request-finish` 监听器用掉一次溢出重试，并返回在 `beforeResend` 里压缩的重试动作，压缩发生在 loop 把被丢弃的尝试写入日志之后，因此即使 generation 没有前进，请求也会重发（[行为说明](../../packages/compaction/compaction-basic/README.zh.md#use-this-package)）。区域边界保持工具调用/结果配对，但不保持整个轮次，因此一个过大轮次中较早关闭的步骤可以被压缩。`dsh-compaction-basic` 拥有阈值、保留形式及其预算、溢出上限与失败处理。
 
 该 Service Definition 导出 `toolPairingBalancedBefore(session, seq)` 与 `toolPairingBalancedAfter(session, seq)`，用于检查 seq 之前与之后的工具调用/结果配对。两者都会验证当前 surface 成员关系，并拒绝缺失的 seq 与遗留结果；[包约定](../../packages/compaction/compaction/README.zh.md#tool-pairing-boundaries)定义其缓存行为。
 
@@ -222,7 +222,20 @@ type CompactionProgressUpdate = { readonly compactionId: CompactionId } & (
 
 ## 工具结果剪枝产出
 
-可选的工具结果剪枝服务会报告每次持久内容替换以及 Unicode code point 的总减少量。其公开结果类型位于 [`compaction-tool-result-pruner/src/types.ts`](../../packages/compaction/compaction-tool-result-pruner/src/types.ts)。
+可选的工具结果剪枝服务会报告每次持久内容替换、完整文本的保存位置，以及 Unicode code point 的总减少量。其公开结果类型位于 [`compaction-tool-result-pruner/src/types.ts`](../../packages/compaction/compaction-tool-result-pruner/src/types.ts)。
+
+```ts type-equiv
+/** Character budgets of one result, without the choice of results. */
+type PruneLimits = Pick<ResolvedConfig, 'thresholdChars' | 'headChars' | 'tailChars'>
+```
+
+```ts type-equiv
+/** Choices of one pruning pass. */
+interface PruneOptions {
+  /** `true` also prunes the newest and unread results. Defaults to `false`. */
+  readonly includeRecent?: boolean
+}
+```
 
 ```ts type-equiv
 /** Cited source event and size accounting for one landed surface replacement. */
@@ -237,6 +250,8 @@ interface PrunedEntry {
   readonly charsBefore: number
   /** Replacement text size in Unicode code points. */
   readonly charsAfter: number
+  /** Where the text before this replacement is saved; absent without a spill store or after a failed write. */
+  readonly saved?: SpillLocator
 }
 ```
 
@@ -360,32 +375,6 @@ Deterministic head/middle/tail pruning for current tool-result surface nodes.
 
 ```ts cordis-catalog
 /**
- * Record a tool call ID whose output was explicitly withdrawn (`withdrawn_by_tool`).
- * @param sessionId - the Session that owns the tool call.
- * @param callId - the withdrawn tool call.
- */
-withdrawToolResult(sessionId: SessionId, callId: ToolCallId): void
-
-/**
- * Project wire-time request messages non-destructively using the session's
- * observed idle duration and withdrawn tool calls (#15).
- * @param sessionId - the Session whose idle time and withdrawn calls apply.
- * @param messages - the request messages to project; they are not mutated.
- * @param options - cut thresholds plus optional `now` and `idleSeconds` overrides.
- * @returns the projected messages with cut counts and cause.
- */
-projectWireMessages( sessionId: SessionId, messages: readonly RequestMessage[], options: WireToolResultCutConfig & { now?: number; idleSeconds?: number } = {}, ): WireCutProjection
-
-/**
- * Install an `llm/stream` wire-time middleware on `ctx` that applies
- * non-destructive old tool-result cuts before main conversation requests hit
- * the adapter, without mutating the durable `Session` log.
- * @param config - cut thresholds plus an optional clock.
- * @returns a disposer removing the middleware.
- */
-installWireCut( config: WireToolResultCutConfig & { now?: () => number } = {}, ): () => void
-
-/**
  * Measure text content in Unicode code points; non-text blocks cost zero.
  * @param blocks - tool-result content to measure.
  * @returns total Unicode code points across text blocks.
@@ -398,27 +387,43 @@ measureContent(blocks: readonly ContentBlock[]): number
  * boundary cannot split a surrogate pair. Grapheme clusters may still split.
  * @param blocks - original tool-result content.
  * @param limits - the three budgets for this call in place of the configured ones; validated like the plugin configuration.
+ * @param saved - saved copy of the original text, which the marker then names. A marker longer than the budgets
+ *   leave room for shortens the kept head.
  * @returns pruned content, or `null` when the text is within budget.
  * @throws when `limits` is not a valid configuration.
  */
-pruneContent( blocks: readonly ContentBlock[], limits?: { thresholdChars: number; headChars: number; tailChars: number }, ): ContentBlock[] | null
+pruneContent( blocks: readonly ContentBlock[], limits?: PruneLimits, saved?: SpillRef, ): ContentBlock[] | null
 
 /**
- * Prune every over-budget tool result from one stable current-surface snapshot.
- * Each replacement preserves the complete event data except for `content`,
+ * Price what a pass over the current surface would free, without changing the Session.
+ * @param session - session whose current surface is read.
+ * @param options - which results the pass covers.
+ * @returns estimated tokens removed, before the markers name their saved copies.
+ */
+prunableTokens(session: Session, options: PruneOptions = {}): number
+
+/**
+ * Prune the over-budget tool results of the current surface. The newest
+ * {@link ToolResultPruneConfig.keepRecentResults} results, and every result no
+ * assistant message has followed, stay whole unless `options.includeRecent`.
+ * The text of each result is first saved through `ctx.spillStore`, and its marker names the
+ * copy; without a store, or after a failed write, the marker names none and the
+ * Session log holds the only copy. Each replacement preserves the complete event data except for `content`,
  * cites the shadowed node so replay can recover the replacement input, and is
  * immediately preceded by a `compaction/prune` shadow-price event pricing the
  * shadowed node through the injected token meter, so pure consumers can
  * subtract it without per-node state.
  * @param session - session whose current surface is rewritten.
- * @returns landed replacements and aggregate Unicode-code-point savings.
+ * @param options - which results the pass covers.
+ * @returns landed replacements and aggregate Unicode-code-point savings; a result that left the
+ * surface while copies were written is not replaced.
  * @throws when the session rejects a replacement; replacements committed
  * earlier in the pass remain durable.
  */
-pruneSession(session: Session): PruneResult
+async pruneSession(session: Session, options: PruneOptions = {}): Promise<PruneResult>
 ```
 
-Types: [ContentBlock](llm-streaming.zh.md) · [RequestMessage](llm-streaming.zh.md) · [Session](session.zh.md) · [SessionId](core.zh.md) · [ToolCallId](core.zh.md)
+Types: [ContentBlock](llm-streaming.zh.md) · [Session](session.zh.md) · [SpillRef](spill.zh.md)
 
 Source: [`packages/compaction/compaction-tool-result-pruner/src/index.ts`](../../packages/compaction/compaction-tool-result-pruner/src/index.ts)
 

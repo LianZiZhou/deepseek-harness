@@ -3,11 +3,11 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/spill.md
 /spill-storage:
-  en: 6ea02ec9a8dc18c6
-  zh: 299386620eecff60
+  en: 8723831249f00154
+  zh: 65c427b8c306e203
 /spill-storage/the-save-request:
-  en: 05dd1d013c45ee55
-  zh: e2ba974827f47a54
+  en: 7e2698ca5e293bd5
+  zh: 4a29067406cae19c
 /spill-storage/the-result:
   en: e806be024ff6281a
   zh: d8b452b379d98d95

@@ -34,11 +34,16 @@ export interface CompactionPolicyConfig {
   quoteRatio?: number
   /** Without `retainTail`: absolute cap on that dialogue. Non-negative integer; `0` omits the dialogue. Defaults to `32768`. */
   quoteTokens?: number
+  /**
+   * Cap on the earlier user messages, answers to questions included, that a checkpoint repeats word for word;
+   * `quoteRatio` of the window applies too. Non-negative integer; `0` repeats none. Defaults to `16384`.
+   */
+  userMessageTokens?: number
   /** Without `retainTail`: `true` places the quoted dialogue before the summary instead of after it. Defaults to `false`. */
   quoteBeforeSummary?: boolean
   /**
    * Without `retainTail`: `true` records a tool call whose result is an error, with that result as `[Tool error]`;
-   * `false` leaves the call and its result out. Defaults to `false`.
+   * `false` leaves the call and its result out. Defaults to `true`.
    */
   includeFailedToolCalls?: boolean
   /** Summary provider; set together with `summarizationModel`, or inherit the conversation target. */
@@ -93,6 +98,16 @@ export interface ModelCompactPolicyConfig extends CompactionPolicyConfig {
 export interface BasicCompactionConfig extends CompactionPolicyConfig {
   /** Exact provider/model overrides; duplicate targets fail plugin load. */
   modelPolicies?: ModelCompactPolicyConfig[]
+  /**
+   * Tools whose result is the user's own answer, so that a checkpoint repeats it like a user message. Defaults to
+   * `['ask_user_question', 'exit_plan_mode']`.
+   */
+  userReplyTools?: string[]
+  /**
+   * `true` saves the messages each checkpoint replaces through `ctx.spillStore`, when one is loaded, and names the copy
+   * in the checkpoint. Set `false` for agents without a tool that can read it. Defaults to `true`.
+   */
+  saveRecord?: boolean
   /** Enable automatic step-boundary pressure and overflow-recovery listeners. Defaults to `true`. */
   auto?: boolean
   /** Max consecutive automatic compaction failures before tripping the breaker (`0` disables). Defaults to `3`. */
@@ -123,6 +138,7 @@ interface ResolvedPolicyFields {
   readonly retainTail: boolean
   readonly quoteRatio: number
   readonly quoteTokens: number
+  readonly userMessageTokens: number
   readonly quoteBeforeSummary: boolean
   readonly includeFailedToolCalls: boolean
   readonly summarizationProvider: string
@@ -138,6 +154,8 @@ interface ResolvedPolicyFields {
 /** Validated immutable config whose target-specific defaults remain unresolved. */
 export type ResolvedConfig = ResolvedPolicyFields & ResolvedRetention & {
   readonly modelPolicies: readonly Readonly<ModelCompactPolicyConfig>[]
+  readonly userReplyTools: readonly string[]
+  readonly saveRecord: boolean
   readonly auto: boolean
   readonly maxConsecutiveFailures: number
   readonly rapidRefillTurnWindow: number
@@ -156,7 +174,7 @@ export type ResolvedTargetPolicy = ResolvedPolicyFields & ResolvedRetention & {
 /** One routed model's concrete pressure and retention budget. */
 export type ResolvedCompactSpec = Omit<
   ResolvedTargetPolicy,
-  'retainRatio' | 'retainTokens' | 'quoteRatio' | 'quoteTokens' | 'headroomTokens'
+  'retainRatio' | 'retainTokens' | 'quoteRatio' | 'quoteTokens' | 'userMessageTokens' | 'headroomTokens'
 > & {
   /** Adapter-declared full window. */
   readonly contextWindow: number
@@ -166,4 +184,6 @@ export type ResolvedCompactSpec = Omit<
   readonly retainTokens: number
   /** Recent dialogue a checkpoint may quote for this window; `0` with `retainTail`. */
   readonly quoteTokens: number
+  /** Earlier user messages a checkpoint may repeat for this window. */
+  readonly userMessageTokens: number
 }

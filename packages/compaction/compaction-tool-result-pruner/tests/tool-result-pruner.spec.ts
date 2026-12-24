@@ -11,6 +11,8 @@ import {
 } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session-store'
 import type { SurfaceEvent } from '@deepseek-ai/dsh-session'
+import { SpillStore } from '@deepseek-ai/dsh-spill'
+import type { SaveTextSpill, SpillLocator, SpillRef } from '@deepseek-ai/dsh-spill'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
@@ -27,6 +29,7 @@ const SMALL: ToolResultPruneConfig = {
   thresholdChars: 50,
   headChars: 4,
   tailChars: 3,
+  keepRecentResults: 0,
 }
 
 /** Per-use service Context with an explicit in-memory provider for independent fixtures. */
@@ -87,6 +90,44 @@ function appendToolStep(
   return result.seq
 }
 
+/** Opens a turn whose first answer follows every tool result so far. */
+function readResults(session: Session, turn: number): void {
+  session.append('turn/start', { turn })
+  session.append('step/start', { turn, step: 1 })
+  session.append('assistant/message', {
+    stream: [],
+    turn,
+    step: 1,
+    message: createMessage({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'read' }],
+      source: { kind: 'model', provider: MODEL, model: MODEL },
+    }),
+  }, { surfaceOp: 'append' })
+}
+
+/** Keeps saved texts in memory and fails while `down`. */
+class MemorySpillStore extends SpillStore {
+  readonly saves: SaveTextSpill[] = []
+  down = false
+
+  async saveText(input: SaveTextSpill): Promise<SpillRef> {
+    if (this.down) throw new Error('disk full')
+    this.saves.push(input)
+    return {
+      locator: brandString<SpillLocator>(`/spill/${this.saves.length}.txt`),
+      bytes: input.content.length,
+      retrievalHint: 'Read it.',
+    }
+  }
+}
+
+function resultTexts(session: Session): string[] {
+  return session.deriveMessages().flatMap(message => (
+    message.role === 'tool' && message.content[0]?.type === 'text' ? [message.content[0].text] : []
+  ))
+}
+
 describe('tool-result pruning configuration', () => {
   it('preserves a logged image offload when pruning the same result later', async () => {
     const ctx = serviceContext()
@@ -98,7 +139,8 @@ describe('tool-result pruning configuration', () => {
       } },
     ])
     session.append('image/offload', { targets: [{ seq: SessionSeq(seq), imageIndexes: [0] }] })
-    const pruned = service().pruneSession(session)
+    readResults(session, 2)
+    const pruned = await service().pruneSession(session)
     expect(pruned.pruned).toHaveLength(1)
     const replacement = session.snapshotEvents().at(-1)!
     expect(replacement.type).toBe('tool/result')
@@ -111,10 +153,24 @@ describe('tool-result pruning configuration', () => {
     const raw = { thresholdChars: 100, headChars: 20, tailChars: 10 }
     const resolved = resolveConfig(raw)
     raw.headChars = 1
-    expect(resolved).toEqual({ thresholdChars: 100, headChars: 20, tailChars: 10 })
+    expect(resolved).toEqual({ thresholdChars: 100, headChars: 20, tailChars: 10, keepRecentResults: 12 })
     expect(Object.isFrozen(resolved)).toBe(true)
-    expect(DEFAULTS).toEqual({ thresholdChars: 8192, headChars: 4096, tailChars: 1024 })
+    expect(DEFAULTS).toEqual({ thresholdChars: 8192, headChars: 4096, tailChars: 1024, keepRecentResults: 12 })
     expect(Object.isFrozen(DEFAULTS)).toBe(true)
+  })
+
+  it('loads a configuration that still names the removed wireCut, and warns when it was on', () => {
+    const warned = (wireCut: boolean): string[] => {
+      const ctx = serviceContext()
+      const warnings: string[] = []
+      ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
+      // oxlint-disable-next-line typescript/no-deprecated -- Covers configurations that still name the retired setting.
+      expect(service({ wireCut }, ctx).config).toEqual(DEFAULTS)
+      return warnings
+    }
+
+    expect(warned(false)).toEqual([])
+    expect(warned(true)).toEqual([expect.stringContaining('`wireCut` was removed and has no effect')])
   })
 
   it('rejects stale keys, invalid scalars, and an output budget above threshold', () => {
@@ -122,6 +178,7 @@ describe('tool-result pruning configuration', () => {
       [{ thresholdChars: 0 }, /thresholdChars .* positive integer/],
       [{ headChars: -1 }, /headChars .* non-negative integer/],
       [{ tailChars: 1.5 }, /tailChars .* non-negative integer/],
+      [{ keepRecentResults: -1 }, /keepRecentResults .* non-negative integer/],
       [{ thresholdChars: 50, headChars: 20, tailChars: 20 }, /headChars \+ marker \+ tailChars/],
       [{ threshold: 10 }, /unknown key "threshold"/],
     ] as Array<[unknown, RegExp]>
@@ -200,7 +257,7 @@ describe('ToolResultPruner content transform', () => {
       .toEqual([{ type: 'text', text: `${'a'.repeat(20)}${PRUNE_MARKER}${'b'.repeat(10)}` }])
     expect(() => prune.pruneContent(blocks, { thresholdChars: 100, headChars: 80, tailChars: 80 }))
       .toThrow('ToolResultPruneConfig: headChars + marker + tailChars (199) must be at most thresholdChars (100)')
-    expect(prune.config).toEqual({ thresholdChars: 1_000, headChars: 100, tailChars: 100 })
+    expect(prune.config).toMatchObject({ thresholdChars: 1_000, headChars: 100, tailChars: 100 })
   })
 })
 
@@ -217,11 +274,9 @@ describe('ToolResultPruner session transaction', () => {
       meta: { diff: ['a', 'b'] },
       futureField: { nested: true },
     })
-    session.append('turn/start', {
-      turn: 2,
-    })
+    readResults(session, 2)
 
-    const result = service().pruneSession(session)
+    const result = await service().pruneSession(session)
     expect(result.pruned).toHaveLength(1)
     expect(result.charsRemoved).toBeGreaterThan(0)
     const entry = result.pruned[0]!
@@ -278,12 +333,10 @@ describe('ToolResultPruner session transaction', () => {
     appendToolStep(session, 1, 'a', [{ type: 'text', text: 'A'.repeat(100) }])
     appendToolStep(session, 2, 'b', [{ type: 'text', text: 'short' }])
     appendToolStep(session, 3, 'c', [{ type: 'text', text: 'C'.repeat(80) }])
-    session.append('turn/start', {
-      turn: 4,
-    })
+    readResults(session, 4)
     const prune = service()
-    const first = prune.pruneSession(session)
-    const second = prune.pruneSession(session)
+    const first = await prune.pruneSession(session)
+    const second = await prune.pruneSession(session)
     expect(first.pruned.map(entry => entry.callId)).toEqual([brandString<ToolCallId>('a'), brandString<ToolCallId>('c')])
     expect(first.charsRemoved).toBe(
       first.pruned.reduce((sum, entry) => sum + entry.charsBefore - entry.charsAfter, 0),
@@ -295,12 +348,112 @@ describe('ToolResultPruner session transaction', () => {
     const ctx = serviceContext()
     const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('replay') })
     appendToolStep(session, 1, 'a', [{ type: 'text', text: 'A'.repeat(100) }])
-    session.append('turn/start', {
-      turn: 2,
-    })
-    service().pruneSession(session)
+    readResults(session, 2)
+    await service().pruneSession(session)
     const replay = await createUnpublishedSession(ctx, { id: session.id, seed: session.snapshotEvents() })
     expect(replay.deriveMessages()).toEqual(session.deriveMessages())
     expect(replay.surface.replaceGeneration).toBe(session.surface.replaceGeneration)
+  })
+})
+
+describe('results a pass keeps whole and copies it saves', () => {
+  const LARGE = 'x'.repeat(1_000)
+  const WITH_ROOM: ToolResultPruneConfig = { thresholdChars: 400, headChars: 100, tailChars: 50, keepRecentResults: 0 }
+
+  async function results(ctx: Context, count: number): Promise<Session> {
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('results') })
+    for (let turn = 1; turn <= count; turn += 1) appendToolStep(session, turn, `call-${turn}`, [{ type: 'text', text: LARGE }])
+    return session
+  }
+
+  it('keeps results that no answer has followed, unless told to include them', async () => {
+    const ctx = serviceContext()
+    const prune = service(WITH_ROOM, ctx)
+    const session = await results(ctx, 2)
+    session.append('turn/start', { turn: 3 })
+
+    expect(prune.prunableTokens(session)).toBeGreaterThan(0)
+    expect((await prune.pruneSession(session)).pruned.map(entry => entry.callId)).toEqual(['call-1'])
+    expect(resultTexts(session)[1]).toBe(LARGE)
+    expect(prune.prunableTokens(session)).toBe(0)
+
+    expect((await prune.pruneSession(session, { includeRecent: true })).pruned.map(entry => entry.callId)).toEqual(['call-2'])
+  })
+
+  it('keeps the newest results the configuration names', async () => {
+    const ctx = serviceContext()
+    const session = await results(ctx, 5)
+    readResults(session, 6)
+
+    const { pruned } = await service({ ...WITH_ROOM, keepRecentResults: 2 }, ctx).pruneSession(session)
+
+    expect(pruned.map(entry => entry.callId)).toEqual(['call-1', 'call-2', 'call-3'])
+  })
+
+  it('saves the whole text first and names the copy and the omitted size in the marker', async () => {
+    const ctx = serviceContext()
+    const store = new MemorySpillStore(ctx)
+    const session = await results(ctx, 1)
+    readResults(session, 2)
+
+    const { pruned } = await service(WITH_ROOM, ctx).pruneSession(session)
+
+    expect(store.saves).toEqual([{
+      owner: { sessionId: session.id },
+      source: { kind: 'pruned-result', callId: 'call-1' },
+      suggestedName: 'tool-result.txt',
+      content: LARGE,
+    }])
+    expect(pruned[0]).toMatchObject({ saved: '/spill/1.txt' })
+    const [text] = resultTexts(session)
+    expect(text).toBe(
+      `${'x'.repeat(100)}\n\n[... 850 characters removed here to free context; the text before the removal is saved at: `
+      + `/spill/1.txt. Read it. ...]\n\n${'x'.repeat(50)}`,
+    )
+  })
+
+  it('shortens the kept head when the marker would pass the threshold, and drops the locator when it cannot fit', async () => {
+    const saved = { locator: brandString<SpillLocator>('/spill/1.txt'), bytes: 1_000, retrievalHint: 'Read it.' }
+    const blocks: ContentBlock[] = [{ type: 'text', text: LARGE }]
+    const limits = { thresholdChars: 200, headChars: 100, tailChars: 50 }
+    const prune = service()
+
+    const tight = prune.pruneContent(blocks, limits, saved)!
+    expect(prune.measureContent(tight)).toBeLessThanOrEqual(200)
+    expect(JSON.stringify(tight)).toContain('/spill/1.txt')
+
+    const longPath = { ...saved, locator: brandString<SpillLocator>(`/spill/${'d'.repeat(300)}.txt`) }
+    expect(prune.pruneContent(blocks, limits, longPath)).toEqual(prune.pruneContent(blocks, limits))
+  })
+
+  it('leaves a result alone that another rewrite replaced while its copy was written', async () => {
+    const ctx = serviceContext()
+    new MemorySpillStore(ctx)
+    const session = await results(ctx, 1)
+    readResults(session, 2)
+    const prune = service(WITH_ROOM, ctx)
+
+    const [first, second] = await Promise.all([prune.pruneSession(session), prune.pruneSession(session)])
+
+    expect(first.pruned).toHaveLength(1)
+    expect(second).toEqual({ pruned: [], charsRemoved: 0 })
+    expect(session.snapshotEvents().filter(event => event.type === 'compaction/prune')).toHaveLength(1)
+  })
+
+  it('prunes without a locator and warns when the copy cannot be saved', async () => {
+    const ctx = serviceContext()
+    const store = new MemorySpillStore(ctx)
+    store.down = true
+    const warnings: string[] = []
+    ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
+    const session = await results(ctx, 1)
+    readResults(session, 2)
+
+    const { pruned } = await service(WITH_ROOM, ctx).pruneSession(session)
+
+    expect(pruned).toHaveLength(1)
+    expect(pruned[0]).not.toHaveProperty('saved')
+    expect(resultTexts(session)[0]).toContain('[... tool result middle pruned ...]')
+    expect(warnings).toEqual([expect.stringContaining('cannot save the result of call-1: disk full')])
   })
 })

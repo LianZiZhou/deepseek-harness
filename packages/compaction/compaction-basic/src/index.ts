@@ -15,11 +15,13 @@ import type { EpochHeader, Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, errorChain } from '@deepseek-ai/dsh-llm'
 import type { LlmCallConfig, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type { TokenMeasurement } from '@deepseek-ai/dsh-token-meter'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { Agent, ModelSelection, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
-// Type-only: makes the optional sibling service available to `ctx.get()`.
+// Type-only: makes the optional services available to `ctx.get()`.
 import type {} from '@deepseek-ai/dsh-compaction-tool-result-pruner'
+import type {} from '@deepseek-ai/dsh-spill'
 import { answeredRouteProjectionDefinition } from './answered-route.ts'
 import type { AnsweredRoute } from './answered-route.ts'
 import { CompactionCircuitBreaker, CompactionPause } from './breakers.ts'
@@ -31,6 +33,7 @@ import {
   resolveOptionalSpec,
   resolveQuoteTokens,
   resolveTargetPolicy,
+  resolveUserMessageTokens,
   TargetPressureConfigError,
 } from './config.ts'
 import {
@@ -40,9 +43,11 @@ import {
 import {
   assertNoActiveCompaction,
   compactSurfaceRegion,
+  priceRange,
   selectCompactableRange,
   summarizationInputOf,
 } from './region.ts'
+import type { CompactableRange } from './region.ts'
 import { isSummaryInputFailure, isSummarySizeFailure, summarizeWithLlm } from './summarizer.ts'
 import type { SummarizationInput, SummaryCall, SummaryResult, SummaryRoute } from './summarizer.ts'
 import type {
@@ -92,9 +97,11 @@ interface SummaryPlan {
 }
 
 /**
- * Largest share of the size the user chose that a useful compaction leaves in
- * use. A chosen size can fill up several times in one turn, so reaching it soon
- * after a useful compaction is no sign of a compaction without effect.
+ * Largest share of the pressure threshold that a useful reduction leaves in use.
+ * Pruning alone, and a checkpoint that covers only the span of a background summary,
+ * are chosen over a full compaction when they reach it, so that the request does not
+ * fill up again at once. A size the user chose can fill up several times in one turn;
+ * reaching it soon after a useful compaction is no sign of a compaction without effect.
  */
 const USEFUL_REMAINDER_SHARE = 0.75
 
@@ -199,6 +206,7 @@ const policySchemas = {
   retainTokens: z.number().step(1).min(0),
   quoteRatio: z.number(),
   quoteTokens: z.number().step(1).min(0),
+  userMessageTokens: z.number().step(1).min(0),
   quoteBeforeSummary: z.boolean(),
   includeFailedToolCalls: z.boolean(),
   summarizationProvider: z.string(),
@@ -235,6 +243,8 @@ export class BasicCompactionEngine extends CompactionEngine {
   static Config: z<BasicCompactionConfig> = z.object({
     ...policySchemas,
     modelPolicies: z.array(modelPolicy),
+    userReplyTools: z.array(z.string()),
+    saveRecord: z.boolean(),
     auto: z.boolean(),
     maxConsecutiveFailures: z.number().step(1).min(0),
     rapidRefillTurnWindow: z.number().step(1).min(1),
@@ -468,6 +478,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       const precomputeThreshold = precomputeThresholdTokens(this.config, spec, reservedTokens, compactAt)
       const measurement = this.ctx.tokenMeter.measure(agent.session, header)
       if (measurement.totalTokens < precomputeThreshold) return false
+      if (this.pruningSuffices(agent.session, measurement, spec)) return false
       const range = selectCompactableRange(agent.session, measurement, spec.retainTokens, true)
       if (range === null) return false
       const input = summarizationInputOf(
@@ -753,7 +764,8 @@ export class BasicCompactionEngine extends CompactionEngine {
       case 'pressure':
         return this.compactStepPressure(agent, header, signal)
       case 'context-overflow': {
-        this.ctx.get('toolResultPruner')?.pruneSession(agent.session)
+        await this.ctx.get('toolResultPruner')?.pruneSession(agent.session, { includeRecent: true })
+        signal.throwIfAborted()
         const measurement = this.ctx.tokenMeter.measure(agent.session)
         const range = selectCompactableRange(agent.session, measurement, 0, false)
         if (range === null) return null
@@ -835,16 +847,27 @@ export class BasicCompactionEngine extends CompactionEngine {
       && measurement.totalTokens < maxCompactTokens(contextWindow, reservedTokens, spec.minSummaryTokens)
     if (measurement.totalTokens < spec.thresholdTokens) return null
 
-    // Once pressure qualifies, land the model-free pass before choosing a
-    // summary range, then remeasure through the singleton replay fold.
-    if (prune !== undefined) {
-      prune.pruneSession(agent.session)
+    // The model-free pass and the summary are alternatives: a summary request over an untouched
+    // surface reads complete tool results, reuses the provider's prefix cache, and can consume the
+    // background summary. The pass runs when it frees enough by itself or nothing else can.
+    const summaryPaused = paused && !modelSwitch
+    const compactable = summaryPaused ? null : selectCompactableRange(agent.session, measurement, spec.retainTokens, true)
+    const pruningSuffices = this.pruningSuffices(agent.session, measurement, spec)
+    // A switch is refused above the threshold, so no request to the new model could ever follow the
+    // results that a summary must leave whole. They are cut when they leave a checkpoint too little room.
+    const includeRecent = modelSwitch && !pruningSuffices
+      && measurement.totalTokens - (compactable?.tokens ?? 0) > spec.thresholdTokens * USEFUL_REMAINDER_SHARE
+    if (prune !== undefined && (pruningSuffices || includeRecent || compactable === null)) {
+      await prune.pruneSession(agent.session, { includeRecent })
+      signal.throwIfAborted()
+      assertNoActiveCompaction(agent.session, 'automatic pressure compaction')
       measurement = meter.measure(agent.session, header)
+      if (measurement.totalTokens < spec.thresholdTokens) return null
     }
-    if (measurement.totalTokens < spec.thresholdTokens) return null
-    if (paused && !modelSwitch) return null
+    if (summaryPaused) return null
 
-    const range = selectCompactableRange(agent.session, measurement, spec.retainTokens, true)
+    const range = await this.preparedRange(agent, measurement, spec)
+      ?? selectCompactableRange(agent.session, measurement, spec.retainTokens, true)
     if (range === null) {
       if (!modelSwitch || mayProceed()) return null
       throw new Error(
@@ -865,8 +888,10 @@ export class BasicCompactionEngine extends CompactionEngine {
           contextWindow,
           thresholdTokens: spec.thresholdTokens,
           quoteTokens: spec.quoteTokens,
+          userMessageTokens: spec.userMessageTokens,
           quoteBeforeSummary: spec.quoteBeforeSummary,
           includeFailedToolCalls: spec.includeFailedToolCalls,
+          userReplyTools: this.config.userReplyTools,
           checkpointLimitTokens: spec.thresholdTokens - (measurement.totalTokens - range.tokens),
           maxSummaryOmissions: spec.maxSummaryOmissions,
           toolResultLimits: spec.summaryToolResultLimits,
@@ -890,6 +915,28 @@ export class BasicCompactionEngine extends CompactionEngine {
       'compaction still above threshold '
       + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
     )
+  }
+
+  /** Whether pruning alone leaves at most {@link USEFUL_REMAINDER_SHARE} of the threshold in use. */
+  private pruningSuffices(session: Session, measurement: TokenMeasurement, spec: ResolvedCompactSpec): boolean {
+    const prunable = this.ctx.get('toolResultPruner')?.prunableTokens(session) ?? 0
+    return prunable > 0 && measurement.totalTokens - prunable <= spec.thresholdTokens * USEFUL_REMAINDER_SHARE
+  }
+
+  /**
+   * The span of the background summary, when replacing it alone leaves enough room. The messages
+   * after it stay on the surface.
+   */
+  private async preparedRange(
+    agent: Agent, measurement: TokenMeasurement, spec: ResolvedCompactSpec,
+  ): Promise<CompactableRange | null> {
+    if (this.precomputer.peek(agent.session) === undefined) return null
+    const prepared = this.precomputer.prepared(agent.session, JSON.stringify(await this.planSummary(agent)))
+    if (prepared === undefined) return null
+    const range = priceRange(measurement, prepared.startSeq, prepared.endSeq)
+    return range !== null && measurement.totalTokens - range.tokens <= spec.thresholdTokens * USEFUL_REMAINDER_SHARE
+      ? range
+      : null
   }
 
   /**
@@ -920,6 +967,9 @@ export class BasicCompactionEngine extends CompactionEngine {
     trigger: CompactionRunTrigger,
     signal?: AbortSignal,
   ): Promise<CompactionResult> {
+    const budgets = this.routedBudgets(agent.session)
+    // A provider that reported an overflow counts more tokens than the estimate, so the checkpoint repeats half as much.
+    const share = trigger === 'context-overflow' ? 0.5 : 1
     return this.compactRange(
       start,
       end,
@@ -928,7 +978,9 @@ export class BasicCompactionEngine extends CompactionEngine {
         owner: 'current-turn',
         stability: 'whole-surface',
         trigger,
-        ...this.routedBudgets(agent.session),
+        ...budgets,
+        quoteTokens: Math.floor(budgets.quoteTokens * share),
+        userMessageTokens: Math.floor(budgets.userMessageTokens * share),
       },
       signal,
     )
@@ -1027,8 +1079,8 @@ export class BasicCompactionEngine extends CompactionEngine {
    */
   private routedBudgets(session: Session): Pick<
     RegionOptions,
-    'quoteTokens' | 'quoteBeforeSummary' | 'includeFailedToolCalls' | 'maxSummaryOmissions' | 'toolResultLimits'
-    | 'contextWindow' | 'thresholdTokens'
+    'quoteTokens' | 'userMessageTokens' | 'quoteBeforeSummary' | 'includeFailedToolCalls' | 'userReplyTools'
+    | 'maxSummaryOmissions' | 'toolResultLimits' | 'contextWindow' | 'thresholdTokens'
   > {
     const header = session.requestHeader()
     const target = routedTarget(session)
@@ -1047,8 +1099,10 @@ export class BasicCompactionEngine extends CompactionEngine {
     }
     return {
       quoteTokens: spec?.quoteTokens ?? resolveQuoteTokens(policy, contextWindow),
+      userMessageTokens: spec?.userMessageTokens ?? resolveUserMessageTokens(policy, contextWindow),
       quoteBeforeSummary: policy.quoteBeforeSummary,
       includeFailedToolCalls: policy.includeFailedToolCalls,
+      userReplyTools: this.config.userReplyTools,
       maxSummaryOmissions: policy.maxSummaryOmissions,
       toolResultLimits: policy.summaryToolResultLimits,
       ...contextWindow === undefined ? {} : { contextWindow },
@@ -1104,7 +1158,38 @@ export class BasicCompactionEngine extends CompactionEngine {
         ...signal === undefined ? {} : { signal },
       }, () => false),
       shorten: (content, limits) => this.ctx.get('toolResultPruner')?.pruneContent(content, limits) ?? null,
+      saveRecord: async (compactionId, render, signal) => {
+        const store = this.config.saveRecord ? this.ctx.get('spillStore') : undefined
+        if (store === undefined) return undefined
+        try {
+          return await untilAborted(store.saveText({
+            owner: { sessionId: session.id },
+            source: { kind: 'compaction-record', compactionId },
+            suggestedName: 'conversation.txt',
+            content: render(),
+          }), signal)
+        } catch (error: unknown) {
+          signal?.throwIfAborted()
+          // The checkpoint then names no copy of this span; the Session log still holds it.
+          this.ctx.logger.warn(`compaction cannot save the messages it replaces: ${errorChain(error)}`)
+          return undefined
+        }
+      },
     }
+  }
+}
+
+/** Settle with `work`, or reject with the signal's reason once it aborts; the work itself continues. */
+async function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return work
+  const aborted = Promise.withResolvers<never>()
+  const abort = (): void => { aborted.reject(signal.reason) }
+  if (signal.aborted) abort()
+  else signal.addEventListener('abort', abort, { once: true })
+  try {
+    return await Promise.race([work, aborted.promise])
+  } finally {
+    signal.removeEventListener('abort', abort)
   }
 }
 

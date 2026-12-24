@@ -14,7 +14,7 @@ import type { CompactionControl } from './control.ts'
 import type { CompactionProgressUpdate } from './progress.ts'
 import type { CompactionResult } from './types.ts'
 
-export type { CompactionResult } from './types.ts'
+export type { CompactionRecord, CompactionResult } from './types.ts'
 export { CompactionId } from './brand.ts'
 export { toolPairingBalancedAfter, toolPairingBalancedBefore } from './tool-pairing.ts'
 // The checkpoint source constructor and predicate live on the cordis-free

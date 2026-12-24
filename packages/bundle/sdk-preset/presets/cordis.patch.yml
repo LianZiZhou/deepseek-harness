@@ -85,8 +85,6 @@
                   thresholdChars: 8192
                   headChars: 4096
                   tailChars: 1024
-                  # Cut old tool results from requests after a long idle period; the Session log keeps them.
-                  wireCut: true
           - id: tool-subagent-control
             name: '@deepseek-ai/dsh-tool-subagent-control'
             config:

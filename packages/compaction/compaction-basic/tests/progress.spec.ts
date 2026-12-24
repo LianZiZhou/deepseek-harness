@@ -3,12 +3,15 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import type { CompactionProgressUpdate } from '@deepseek-ai/dsh-compaction'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, IMAGE_OFFLOAD_REQUIRED_CODE } from '@deepseek-ai/dsh-llm'
-import type { StreamChunk } from '@deepseek-ai/dsh-llm'
+import ToolResultPruner from '@deepseek-ai/dsh-compaction-tool-result-pruner'
+import {
+  CONTEXT_WINDOW_EXCEEDED_CODE, createAssistantMessage, createToolResultMessage, IMAGE_OFFLOAD_REQUIRED_CODE,
+} from '@deepseek-ai/dsh-llm'
+import type { StreamChunk, ToolCallId } from '@deepseek-ai/dsh-llm'
 import BasicCompactionEngine from '../src/index.ts'
 import type { SummarizationInput, SummaryResult } from '../src/summarizer.ts'
 import {
-  agentOf, conversation, exchange, fails, harness, inTurn, preStep, ScriptedAdapter, writes,
+  agentOf, conversation, exchange, fails, harness, inTurn, preStep, ScriptedAdapter, TALK, writes,
 } from './scripted-engine.ts'
 import type { Reply } from './scripted-engine.ts'
 
@@ -255,6 +258,84 @@ describe('live progress of a precomputed summary', () => {
     ])
     expect(shownText(progress)).toBe('short summary')
     expect(talk.requests).toHaveLength(1)
+  })
+
+  it('replaces only the prepared messages under pressure and keeps the newer ones whole', async () => {
+    const talk = new ScriptedAdapter(writes('short summary'))
+    const { ctx, engine, progress } = await harness({ talk }, EARLY)
+    const session = await conversation(ctx, 20_000)
+    const agent = agentOf(session)
+    expect(await engine.maybeSchedulePrecompute(agent, 'idle')).toBe(true)
+    const prepared = [...session.surface.nodes]
+    exchange(session, 6_000, 2, 1)
+    exchange(session, 6_000, 2, 2)
+    const newer = session.surface.nodes.slice(prepared.length)
+    expect(await engine.maybeSchedulePrecompute(agent, 'idle')).toBe(false)
+
+    const result = await engine.compactIfNeeded(agent, 'pressure', SIGNAL)
+
+    expect(result?.shadowedSeqs).toEqual(prepared)
+    expect(session.surface.nodes.slice(1)).toEqual(newer)
+    expect(outline(progress)).toContain('request:initial:precomputed')
+    expect(talk.requests).toHaveLength(1)
+  })
+
+  it('summarizes everything again when the prepared messages alone would free too little', async () => {
+    const talk = new ScriptedAdapter(writes('short summary'))
+    const { ctx, engine } = await harness({ talk }, EARLY)
+    const session = await conversation(ctx, 10_000)
+    const agent = agentOf(session)
+    expect(await engine.maybeSchedulePrecompute(agent, 'idle')).toBe(true)
+    await vi.waitFor(() => { expect(talk.requests).toHaveLength(1) })
+    exchange(session, 25_000, 2, 1)
+    const nodes = [...session.surface.nodes]
+
+    const result = await engine.compactIfNeeded(agent, 'pressure', SIGNAL)
+
+    expect(result?.shadowedSeqs).toEqual(nodes)
+    expect(talk.requests).toHaveLength(2)
+  })
+
+  it('takes no prepared summary that was written under other guidance', async () => {
+    const talk = new ScriptedAdapter(writes('short summary'))
+    const { ctx, engine, control } = await harness({ talk }, EARLY)
+    const session = await conversation(ctx, 20_000)
+    const agent = agentOf(session)
+    expect(await engine.maybeSchedulePrecompute(agent, 'idle')).toBe(true)
+    await vi.waitFor(() => { expect(talk.requests).toHaveLength(1) })
+    exchange(session, 12_000, 2, 1)
+    const nodes = [...session.surface.nodes]
+    control.preference = { fallback: true, guidance: 'Keep every number.' }
+
+    const result = await engine.compactIfNeeded(agent, 'pressure', SIGNAL)
+
+    expect(result?.shadowedSeqs).toEqual(nodes)
+    expect(talk.requests).toHaveLength(2)
+  })
+
+  it('requests nothing in the background while pruning alone would free enough', async () => {
+    const talk = new ScriptedAdapter(writes('short summary'))
+    const { ctx, engine } = await harness({ talk }, EARLY)
+    const session = await conversation(ctx, 2_000)
+    const callId = brandString<ToolCallId>('call-1')
+    session.append('step/start', { turn: 2, step: 1 })
+    session.append('assistant/message', {
+      turn: 2, step: 1, stream: [],
+      message: createAssistantMessage({ content: [{ type: 'tool-call', id: callId, name: 'read', arguments: '{}' }], source: TALK }),
+    }, { surfaceOp: 'append' })
+    session.append('tool/call', { turn: 2, step: 1, callId, name: 'read', arguments: '{}' })
+    session.append('tool/result', {
+      turn: 2, step: 1, message: createToolResultMessage({ callId, content: [{ type: 'text', text: 'r'.repeat(80_000) }], isError: false }),
+    }, { surfaceOp: 'append' })
+    session.append('step/end', { turn: 2, step: 1 })
+    exchange(session, 100, 2, 2)
+    const agent = agentOf(session)
+    expect(await engine.maybeSchedulePrecompute(agent, 'idle')).toBe(true)
+
+    void new ToolResultPruner(ctx, { keepRecentResults: 0 })
+    engine.precomputer.invalidate(session)
+
+    expect(await engine.maybeSchedulePrecompute(agent, 'idle')).toBe(false)
   })
 
   it('replays the response so far and continues with the live chunks', async () => {

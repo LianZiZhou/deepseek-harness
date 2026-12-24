@@ -476,7 +476,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Model-free tool-result pruning',
     mode: 'core',
     consumers: ['compaction-basic'],
-    note: 'Rewrites oversized current tool results through replayable single-node surface replacements before summary compaction.',
+    note: 'Rewrites older oversized tool results through replayable single-node surface replacements; compaction uses it instead of a summary when it alone frees enough, and first after a context overflow.',
   },
   {
     key: 'sessions',
@@ -1217,8 +1217,8 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Spill storage seam',
     mode: 'seam',
     implementations: ['spill-local'],
-    consumers: ['spill-policy'],
-    note: 'The backend saves oversized tool text and returns a model-facing locator plus retrieval hint; spill-policy is the tools/post-execute consumer that decides when to spill.',
+    consumers: ['spill-policy', 'compaction-basic', 'compaction-tool-result-pruner'],
+    note: 'The backend saves text and returns a model-facing locator plus retrieval hint; spill-policy is the tools/post-execute consumer that decides when to spill, and the compaction packages save the text they remove from the conversation.',
   },
   {
     key: 'directoryPicker',
@@ -2028,7 +2028,7 @@ function renderLifecycle(): string {
     '',
     'The `assistant/message` event records every successful provider call that no `agent/request-finish` listener retries, including content-less and `max-tokens` finishes, and embeds the exact compact timed stream. Empty content stays out of derived history. A failed, retried, cancelled, or stream-error attempt that reaches settlement without a surface message records its stream as `assistant/attempt`. Live `agent/assistant-stream` chunk frames are transient; replay reads either durable settlement, and a hard process loss before settlement leaves no durable attempt stream.',
     '',
-    '`dsh-compaction-basic` uses `agent/pre-step` for pressure before request derivation and `agent/request-finish` only for canonical context overflow. Once either trigger qualifies, optional tool-result pruning runs before summary selection. Recovery runs within the open step and retries only when pruning or summarization advances the surface replacement generation; otherwise the original request error remains authoritative. Each retry prepares its call and reconciles the retained rendered assembly before request derivation, without repeating assembly, pre-step, or user admission.',
+    '`dsh-compaction-basic` uses `agent/pre-step` for pressure before request derivation and `agent/request-finish` only for canonical context overflow. Under pressure, optional tool-result pruning replaces the summary when it alone frees enough; after an overflow it runs before summary selection. Recovery runs within the open step and retries only when pruning or summarization advances the surface replacement generation; otherwise the original request error remains authoritative. Each retry prepares its call and reconciles the retained rendered assembly before request derivation, without repeating assembly, pre-step, or user admission.',
     '',
     'The returned `agent/pre-step` decision is authoritative; listeners wrapping `next()` preserve downstream messages and `startsRequestSeries` unless replacement is intentional. Steering and injected context pass through the same waterfall after a later claim operation takes their next-step batch.',
     '',

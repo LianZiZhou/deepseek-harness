@@ -51,9 +51,14 @@ function result(id: string, value: string, isError = false): Message {
   return createToolResultMessage({ callId: callId(id), content: [text(value)], isError })
 }
 
+/** Text of the recorded messages, for tests that do not need the first one. */
+function recentText(...args: Parameters<typeof recentMessages>): string | undefined {
+  return recentMessages(...args)?.text
+}
+
 /** Records every message under budgets that cut nothing unless `limits` says otherwise. */
 function record(messages: readonly Message[], limits = WIDE): string | undefined {
-  return recentMessages(messages, UNLIMITED, price, fileText, limits)
+  return recentText(messages, UNLIMITED, price, fileText, limits)
 }
 
 describe('recent messages recorded in a checkpoint', () => {
@@ -172,7 +177,7 @@ describe('recent messages recorded in a checkpoint', () => {
       result('good', 'file body'),
     ]
 
-    expect(recentMessages(messages, UNLIMITED, price, fileText, WIDE, true)).toBe([
+    expect(recentText(messages, UNLIMITED, price, fileText, WIDE, true)).toBe([
       '[Assistant] editing',
       '[Tool call] edit({"path":"a.ts"})',
       '[Tool error] old_string not found',
@@ -275,8 +280,8 @@ describe('recent messages recorded in a checkpoint', () => {
     const middle = `[Assistant] ${'a'.repeat(40)}`
 
     // The oldest message would fit the remaining budget, but recording stops at the first miss.
-    expect(recentMessages(messages, newest.length + 10, price, fileText, WIDE)).toBe(newest)
-    expect(recentMessages(messages, newest.length + middle.length, price, fileText, WIDE)).toBe(`${middle}\n\n${newest}`)
+    expect(recentText(messages, newest.length + 10, price, fileText, WIDE)).toBe(newest)
+    expect(recentText(messages, newest.length + middle.length, price, fileText, WIDE)).toBe(`${middle}\n\n${newest}`)
   })
 
   it('takes or leaves an assistant message together with the results of its tool calls', () => {
@@ -290,17 +295,17 @@ describe('recent messages recorded in a checkpoint', () => {
     const step = '[Assistant] checking\n[Tool call] read({})\n[Tool result] file body'
 
     // One token short of the whole step records neither its text nor its result.
-    expect(recentMessages(messages, newest.length + step.length - 1, price, fileText, WIDE)).toBe(newest)
-    expect(recentMessages(messages, newest.length + step.length, price, fileText, WIDE)).toBe(`${step}\n\n${newest}`)
+    expect(recentText(messages, newest.length + step.length - 1, price, fileText, WIDE)).toBe(newest)
+    expect(recentText(messages, newest.length + step.length, price, fileText, WIDE)).toBe(`${step}\n\n${newest}`)
   })
 
   it('admits a message that exactly spends the budget and none below it', () => {
     const messages = [user(text('exact'))]
     const cost = '[User] exact'.length
 
-    expect(recentMessages(messages, cost, price, fileText, WIDE)).toBe('[User] exact')
-    expect(recentMessages(messages, cost - 1, price, fileText, WIDE)).toBeUndefined()
-    expect(recentMessages(messages, 0, price, fileText, WIDE)).toBeUndefined()
+    expect(recentText(messages, cost, price, fileText, WIDE)).toBe('[User] exact')
+    expect(recentText(messages, cost - 1, price, fileText, WIDE)).toBeUndefined()
+    expect(recentText(messages, 0, price, fileText, WIDE)).toBeUndefined()
   })
 
   it('prices each message as the labelled text it records, a tool step as one message', () => {
@@ -308,7 +313,7 @@ describe('recent messages recorded in a checkpoint', () => {
     const step = assistant(call('a', 'read'))
     const priced: Message[] = []
 
-    recentMessages([message, step, result('a', 'file body')], UNLIMITED, (candidate) => {
+    recentText([message, step, result('a', 'file body')], UNLIMITED, (candidate) => {
       priced.push(candidate)
       return 1
     }, fileText, WIDE)

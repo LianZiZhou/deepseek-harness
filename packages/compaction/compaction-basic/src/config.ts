@@ -34,6 +34,12 @@ const DEFAULT_QUOTE_RATIO = 0.16
 /** Default absolute cap on that dialogue for every routed model. */
 const DEFAULT_QUOTE_TOKENS = 32_768
 
+/** Default absolute cap on the earlier user messages a checkpoint repeats. */
+const DEFAULT_USER_MESSAGE_TOKENS = 16_384
+
+/** Shipped tools whose result is the user's own answer. */
+const DEFAULT_USER_REPLY_TOOLS = ['ask_user_question', 'exit_plan_mode']
+
 const DEFAULT_SUMMARY_TOOL_RESULT_LIMITS = { thresholdChars: 2048, headChars: 1536, tailChars: 448 }
 
 /**
@@ -54,6 +60,7 @@ const POLICY_CONFIG_KEYS = [
   'retainTokens',
   'quoteRatio',
   'quoteTokens',
+  'userMessageTokens',
   'quoteBeforeSummary',
   'includeFailedToolCalls',
   'summarizationProvider',
@@ -70,6 +77,8 @@ const POLICY_CONFIG_KEYS = [
 const BASIC_COMPACT_CONFIG_KEYS: ReadonlySet<string> = new Set([
   ...POLICY_CONFIG_KEYS,
   'modelPolicies',
+  'userReplyTools',
+  'saveRecord',
   'auto',
   'maxConsecutiveFailures',
   'rapidRefillTurnWindow',
@@ -112,6 +121,13 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
   if (config.enablePrecompute !== undefined && typeof config.enablePrecompute !== 'boolean') {
     throw new Error('BasicCompactionConfig: enablePrecompute must be a boolean')
   }
+  const userReplyTools = config.userReplyTools ?? DEFAULT_USER_REPLY_TOOLS
+  if (!Array.isArray(userReplyTools) || userReplyTools.some(name => typeof name !== 'string' || name === '')) {
+    throw /* plain-error: Plugin load-time config validation matching sibling checks. */ new Error(
+      'BasicCompactionConfig: userReplyTools must be a list of tool names',
+    )
+  }
+  if (config.saveRecord !== undefined) assertBoolean('BasicCompactionConfig.saveRecord', config.saveRecord)
   const maxConsecutiveFailures = config.maxConsecutiveFailures ?? 3
   const rapidRefillTurnWindow = config.rapidRefillTurnWindow ?? 3
   const maxRapidRefills = config.maxRapidRefills ?? 3
@@ -184,8 +200,9 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
     ...retention,
     quoteRatio: config.quoteRatio ?? DEFAULT_QUOTE_RATIO,
     quoteTokens: config.quoteTokens ?? DEFAULT_QUOTE_TOKENS,
+    userMessageTokens: config.userMessageTokens ?? DEFAULT_USER_MESSAGE_TOKENS,
     quoteBeforeSummary: config.quoteBeforeSummary ?? false,
-    includeFailedToolCalls: config.includeFailedToolCalls ?? false,
+    includeFailedToolCalls: config.includeFailedToolCalls ?? true,
     summarizationProvider: config.summarizationProvider ?? '',
     summarizationModel: config.summarizationModel ?? '',
     maxTokens,
@@ -195,6 +212,8 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
     maxPressureFailures: config.maxPressureFailures ?? 3,
     maxOverflowRetries: config.maxOverflowRetries ?? 1,
     modelPolicies,
+    userReplyTools: [...userReplyTools],
+    saveRecord: config.saveRecord ?? true,
     auto: config.auto ?? true,
     maxConsecutiveFailures,
     rapidRefillTurnWindow,
@@ -230,6 +249,7 @@ export function resolveTargetPolicy(
     ...resolveRetention(override ?? {}, inheritedRetention),
     quoteRatio: override?.quoteRatio ?? config.quoteRatio,
     quoteTokens: override?.quoteTokens ?? config.quoteTokens,
+    userMessageTokens: override?.userMessageTokens ?? config.userMessageTokens,
     quoteBeforeSummary: override?.quoteBeforeSummary ?? config.quoteBeforeSummary,
     includeFailedToolCalls: override?.includeFailedToolCalls ?? config.includeFailedToolCalls,
     summarizationProvider: override?.summarizationProvider ?? config.summarizationProvider,
@@ -331,6 +351,7 @@ export function resolveCompactSpec(
     thresholdTokens,
     retainTokens,
     quoteTokens: scaled(resolveQuoteTokens(policy, contextWindow)),
+    userMessageTokens: scaled(resolveUserMessageTokens(policy, contextWindow)),
     quoteBeforeSummary: policy.quoteBeforeSummary,
     includeFailedToolCalls: policy.includeFailedToolCalls,
     summarizationProvider: policy.summarizationProvider,
@@ -469,9 +490,24 @@ export function resolveQuoteTokens(
   policy: Pick<ResolvedConfig, 'retainTail' | 'quoteRatio' | 'quoteTokens'>,
   contextWindow: number | undefined,
 ): number {
-  if (policy.retainTail) return 0
-  if (contextWindow === undefined) return policy.quoteTokens
-  return Math.min(policy.quoteTokens, Math.floor(contextWindow * policy.quoteRatio))
+  return policy.retainTail ? 0 : capToWindow(policy.quoteTokens, policy.quoteRatio, contextWindow)
+}
+
+/**
+ * Scale the cap on repeated user messages to one context window.
+ * @param policy - validated absolute cap and window fraction.
+ * @param contextWindow - positive capacity of the route that continues the conversation; `undefined` when unknown.
+ * @returns the smaller cap in tokens, or the absolute cap alone without a window.
+ */
+export function resolveUserMessageTokens(
+  policy: Pick<ResolvedConfig, 'quoteRatio' | 'userMessageTokens'>,
+  contextWindow: number | undefined,
+): number {
+  return capToWindow(policy.userMessageTokens, policy.quoteRatio, contextWindow)
+}
+
+function capToWindow(tokens: number, ratio: number, contextWindow: number | undefined): number {
+  return contextWindow === undefined ? tokens : Math.min(tokens, Math.floor(contextWindow * ratio))
 }
 
 function resolveMinSummaryTokens(name: string, configured: number | undefined, maxTokens: number): number {
@@ -529,6 +565,7 @@ function validatePolicy(
   const retainTokens = config.retainTokens
   const quoteRatio = config.quoteRatio
   const quoteTokens = config.quoteTokens
+  const userMessageTokens = config.userMessageTokens
   const quoteBeforeSummary = config.quoteBeforeSummary
   const includeFailedToolCalls = config.includeFailedToolCalls
   const maxTokens = config.maxTokens
@@ -547,6 +584,7 @@ function validatePolicy(
   }
   if (quoteRatio !== undefined) assertRatio(`${name}.quoteRatio`, quoteRatio)
   if (quoteTokens !== undefined) assertNonNegativeInteger(`${name}.quoteTokens`, quoteTokens)
+  if (userMessageTokens !== undefined) assertNonNegativeInteger(`${name}.userMessageTokens`, userMessageTokens)
   if (quoteBeforeSummary !== undefined) assertBoolean(`${name}.quoteBeforeSummary`, quoteBeforeSummary)
   if (includeFailedToolCalls !== undefined) assertBoolean(`${name}.includeFailedToolCalls`, includeFailedToolCalls)
   if (maxTokens !== undefined) assertPositiveInteger(`${name}.maxTokens`, maxTokens)

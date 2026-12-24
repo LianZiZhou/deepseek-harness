@@ -284,7 +284,7 @@ describe('minimal manual compaction', () => {
     expect(session.deriveMessages().some(message => message.id === original.data.id)).toBe(false)
   })
 
-  it('continues with the summary and the same minimal prompt and tools', () => {
+  it('continues with the summary and the same minimal prompt and tools', async () => {
     expect(requests.map(request => request.purpose)).toEqual([undefined, 'compaction', undefined])
     const summary = handle.agent.session.snapshotEvents().find(event => event.type === 'compaction/summary')
     if (summary === undefined) throw new Error('minimal compaction produced no summary')
@@ -298,12 +298,19 @@ describe('minimal manual compaction', () => {
     })
     expect(continuation.messages[0]?.id).not.toBe(initial.messages[0]?.id)
     expect(continuation.tools).toEqual(initial.tools)
-    // The checkpoint replaces the prompt and its reply. Quoting both would make it no smaller
-    // than that span, so the shortened quote holds the reply alone.
+    // The checkpoint replaces the prompt and its reply. Quoting them would make it no smaller
+    // than that short span, so it only names the file that holds both.
     const texts = continuation.messages.flatMap(message => message.content)
       .flatMap(block => block.type === 'text' ? [block.text] : [])
     expect(texts).not.toContain('MINIMAL_COMPACT_READY')
-    expect(texts.join('\n')).toContain('<recent-messages>\n[Assistant] MINIMAL_COMPACT_READY\n</recent-messages>')
+    const [record] = summary.data.records ?? []
+    if (record === undefined) throw new Error('minimal compaction saved no copy of the replaced messages')
+    expect(texts.join('\n')).toContain(`are saved, oldest part first, in:\n- ${record.locator}\n`)
+    const saved = await readFile(record.locator, 'utf8')
+    const prompt = fixtureUserPrompts(await readFile(join(snapshotDir, 'session.v4.jsonl'), 'utf8'))[0]
+    if (prompt === undefined) throw new Error('minimal compaction fixture has no prompt')
+    expect(saved).toContain(prompt)
+    expect(saved).toContain('MINIMAL_COMPACT_READY')
     expect(handle.agent.session.deriveMessages().at(-1)?.content)
       .toEqual([{ type: 'text', text: 'MINIMAL_COMPACT_OK' }])
   })
@@ -327,7 +334,7 @@ describe('minimal manual compaction', () => {
     await page.locator('[role="treeitem"]').first().click()
     await page.locator('[role="treeitem"]').nth(1).click()
     await page.getByText('MINIMAL_COMPACT_OK', { exact: true }).waitFor()
-    const card = page.getByRole('button', { name: /^compact Compacted .*View compaction summary in the sidebar$/ })
+    const card = page.getByRole('button', { name: /^compact .*View compaction summary in the sidebar$/ })
     expect(await card.getAttribute('data-compaction-seq')).toBe(String(checkpoint.seq))
     await card.click()
     const column = page.locator('[data-rightbar-col]')

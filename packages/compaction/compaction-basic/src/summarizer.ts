@@ -17,7 +17,7 @@ import { estimateContent, ROLE_OVERHEAD } from '@deepseek-ai/dsh-token-meter/est
 import {
   compactionInstruction, fittedOutputCap, inputBudget, SUMMARY_CLOSE_TAG, SUMMARY_OPEN_TAG,
 } from '@deepseek-ai/dsh-compaction'
-import type { CompactionRequestReason } from '@deepseek-ai/dsh-compaction'
+import type { CompactionRecord, CompactionRequestReason } from '@deepseek-ai/dsh-compaction'
 
 /** Output caps of one summary request. */
 interface SummaryLimits {
@@ -89,6 +89,30 @@ export interface SummaryCall {
 /** Tags wrapping the recorded recent messages that follow the summary. */
 const RECENT_OPEN_TAG = '<recent-messages>'
 const RECENT_CLOSE_TAG = '</recent-messages>'
+
+/** Tags wrapping the user messages that precede the recorded recent messages. */
+const USER_OPEN_TAG = '<user-messages>'
+const USER_CLOSE_TAG = '</user-messages>'
+
+/** Added to the preamble when the checkpoint repeats user messages. */
+const USER_MESSAGES_NOTE =
+  `${USER_OPEN_TAG} repeats the user's messages in that span word for word, oldest first, and the result of each tool call that asked the user. Their rules, preferences, and exclusions still apply unless a later message changes them; their finished requests are not to be done again.`
+
+/**
+ * Ends the checkpoint when the replaced messages are saved. It stands last, next to the messages that follow,
+ * because the model searches the files more often there than when it reads the note before the summary.
+ * @param records - saved parts of the replaced conversation, oldest first.
+ * @param complete - whether the records together hold every replaced message.
+ * @returns where the messages are and when to look them up.
+ */
+function recordsNote(records: readonly CompactionRecord[], complete: boolean): string {
+  const hints = [...new Set(records.map(record => record.retrievalHint))].join(' ')
+  return [
+    `${complete ? 'The complete messages, tool calls, and tool results' : 'Only some of the messages, tool calls, and tool results'} of that span are saved, oldest part first, in:`,
+    ...records.map(record => `- ${record.locator}`),
+    `This checkpoint leaves details out, and error texts, values, and commands in it can be shortened. When you need an exact value, error text, path, command, earlier instruction, the reason for a decision, or whether something was already done, search those files first; what is missing here ${complete ? 'is usually' : 'may be'} there. ${hints} Call a detail unknown only after searches with different words found nothing, and never fill it in from memory.`,
+  ].join('\n')
+}
 
 /**
  * Leads the conversation of a summary request that omits the oldest selected messages when the
@@ -269,28 +293,48 @@ export async function summarizeWithLlm(
   }
 }
 
+/** Text a checkpoint adds to the summary. */
+export interface CheckpointParts {
+  /** Earlier user messages of the replaced span, repeated word for word. */
+  readonly userMessages?: string | undefined
+  /** Recorded recent messages of the replaced span. */
+  readonly recentMessages?: string | undefined
+  /** Saved copies of the replaced conversation, oldest part first. */
+  readonly records?: readonly CompactionRecord[]
+  /** Whether those copies hold every replaced message; `false` after a failed save. */
+  readonly recordsComplete?: boolean
+}
+
 /**
- * Wrap raw summary blocks in the durable checkpoint framing, with the recorded
- * recent messages after the summary, or before it, when present.
+ * Wrap raw summary blocks in the durable checkpoint framing. The user messages and the recorded
+ * recent messages follow the summary, or precede it; the note about saved copies comes last.
  * @param summary - safe text-only model output.
- * @param recentMessages - recorded recent messages of the replaced span, when any are kept.
- * @param quote - `quoteBeforeSummary` places those messages before the summary instead of after it;
- *   `includeFailedToolCalls` says they include tool calls whose result is an error.
+ * @param parts - text besides the summary; absent parts leave no trace in the frame.
+ * @param quote - `quoteBeforeSummary` places both kinds of messages before the summary instead of after it;
+ *   `includeFailedToolCalls` says the recent ones include tool calls whose result is an error.
  * @returns content for the synthesized replacement user message.
  */
 export function frameSummary(
   summary: readonly ContentBlock[],
-  recentMessages?: string,
+  parts: CheckpointParts = {},
   quote: { readonly quoteBeforeSummary?: boolean; readonly includeFailedToolCalls?: boolean } = {},
 ): ContentBlock[] {
-  let head = CHECKPOINT_PREAMBLE
-  let tail = SUMMARY_CLOSE_TAG
-  if (recentMessages !== undefined) {
-    const recent = `\n\n${RECENT_OPEN_TAG}\n${recentMessages}\n${RECENT_CLOSE_TAG}`
-    head = `${CHECKPOINT_PREAMBLE} ${recentMessagesNote(quote.includeFailedToolCalls === true)}`
-    if (quote.quoteBeforeSummary === true) head += recent
-    else tail += recent
+  const { userMessages, recentMessages, records = [], recordsComplete = true } = parts
+  const notes = [CHECKPOINT_PREAMBLE]
+  let messages = ''
+  if (userMessages !== undefined) {
+    notes.push(USER_MESSAGES_NOTE)
+    messages += `\n\n${USER_OPEN_TAG}\n${userMessages}\n${USER_CLOSE_TAG}`
   }
+  if (recentMessages !== undefined) {
+    notes.push(recentMessagesNote(quote.includeFailedToolCalls === true))
+    messages += `\n\n${RECENT_OPEN_TAG}\n${recentMessages}\n${RECENT_CLOSE_TAG}`
+  }
+  let head = notes.join(' ')
+  let tail = SUMMARY_CLOSE_TAG
+  if (quote.quoteBeforeSummary === true) head += messages
+  else tail += messages
+  if (records.length > 0) tail += `\n\n${recordsNote(records, recordsComplete)}`
   return [
     { type: 'text', text: `${head}\n\n${SUMMARY_OPEN_TAG}` },
     ...summary,

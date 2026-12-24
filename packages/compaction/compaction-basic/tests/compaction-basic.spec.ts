@@ -236,6 +236,21 @@ async function toolConversation(ctx: Context, system?: string, isError = false):
   return session
 }
 
+/** Appends the answer that follows the newest tool results, so that they count as read. */
+function readResults(session: Session): void {
+  session.append('step/start', { turn: 2, step: 2 })
+  session.append('assistant/message', {
+    stream: [],
+    turn: 2,
+    step: 2,
+    message: createMessage({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'read' }],
+      source: { kind: 'model', provider: MODEL, model: MODEL },
+    }),
+  }, { surfaceOp: 'append' })
+}
+
 /** One closed routed tool step followed by an open turn for rewrite events. */
 async function oversizedToolResult(ctx: Context, chars = 3_000, withCompactablePrompt = false): Promise<Session> {
   const session = await createDetachedSession(ctx, { id: brandString<SessionId>(`oversized-tool-${chars}`) })
@@ -327,11 +342,12 @@ afterEach(async () => {
   await fixtureCtx.fiber.dispose()
 })
 
+/** An engine whose checkpoints repeat no earlier user messages, so that expected prices cover the summary and the quote alone. */
 function service(
   config: BasicCompactionConfig = { auto: false },
   ctx = fixtureCtx,
 ): TestCompactionEngine {
-  return new TestCompactionEngine(ctx, { headroomTokens: 0, maxTokens: 8192, ...config })
+  return new TestCompactionEngine(ctx, { headroomTokens: 0, maxTokens: 8192, userMessageTokens: 0, ...config })
 }
 
 async function compactIfNeeded(
@@ -354,8 +370,9 @@ describe('compact configuration and defaults', () => {
       retainRatio: 0.16,
       quoteRatio: 0.16,
       quoteTokens: 32_768,
+      userMessageTokens: 16_384,
       quoteBeforeSummary: false,
-      includeFailedToolCalls: false,
+      includeFailedToolCalls: true,
       summarizationProvider: '',
       summarizationModel: '',
       maxTokens: 65_536,
@@ -365,6 +382,8 @@ describe('compact configuration and defaults', () => {
       maxPressureFailures: 3,
       maxOverflowRetries: 1,
       modelPolicies: [],
+      userReplyTools: ['ask_user_question', 'exit_plan_mode'],
+      saveRecord: true,
       auto: true,
       maxConsecutiveFailures: 3,
       rapidRefillTurnWindow: 3,
@@ -501,7 +520,7 @@ describe('compact configuration and defaults', () => {
     const prune = () => resolvePruneConfig(limits)
     if (accepted) {
       expect(load()).toEqual(limits)
-      expect(prune()).toEqual(limits)
+      expect(prune()).toMatchObject(limits)
     } else {
       expect(load).toThrow(/must be at most thresholdChars/)
       expect(prune).toThrow(/must be at most thresholdChars/)
@@ -817,6 +836,8 @@ describe('compact configuration and defaults', () => {
       [{ quoteTokens: -1 }, /quoteTokens.*non-negative integer/],
       [{ quoteTokens: 0.5 }, /quoteTokens.*non-negative integer/],
       [{ quoteBeforeSummary: 'yes' }, /BasicCompactionConfig\.quoteBeforeSummary \(yes\) must be a boolean/],
+      [{ userReplyTools: 'ask_user_question' }, /userReplyTools must be a list of tool names/],
+      [{ userReplyTools: [''] }, /userReplyTools must be a list of tool names/],
       [{ includeFailedToolCalls: 1 }, /BasicCompactionConfig\.includeFailedToolCalls \(1\) must be a boolean/],
       [{ modelPolicies: {} }, /modelPolicies must be an array/],
       [{ modelPolicies: [1] }, /modelPolicies\[0\] must be an object/],
@@ -1030,13 +1051,12 @@ describe('pressure measurement and retention', () => {
   it('still prunes tool results while summary requests are paused', async () => {
     const ctx = createContext()
     onTestFinished(() => ctx.fiber.dispose())
-    new ToolResultPruner(ctx, { thresholdChars: 200, headChars: 60, tailChars: 40 })
+    new ToolResultPruner(ctx, { thresholdChars: 200, headChars: 60, tailChars: 40, keepRecentResults: 0 })
     const compact = service({ auto: false, thresholdRatio: 0.2, maxPressureFailures: 1 }, ctx)
     const session = await oversizedToolResult(ctx, 3_000, true)
     const owner = agent(session, MODEL)
     compact.error = new Error('summary unavailable')
     await expect(compact.compactIfNeeded(owner, 'pressure', SIGNAL)).rejects.toThrow('summary unavailable')
-    const pruned = session.snapshotEvents().filter(event => event.type === 'compaction/prune').length
     session.append('tool/result', {
       turn: 2,
       step: 1,
@@ -1046,11 +1066,12 @@ describe('pressure measurement and retention', () => {
         isError: false,
       }),
     }, { surfaceOp: 'append' })
+    readResults(session)
 
     await expect(compact.compactIfNeeded(owner, 'pressure', SIGNAL)).resolves.toBeNull()
 
     expect(compact.calls).toHaveLength(1)
-    expect(session.snapshotEvents().filter(event => event.type === 'compaction/prune')).toHaveLength(pruned + 1)
+    expect(session.snapshotEvents().filter(event => event.type === 'compaction/prune')).toHaveLength(2)
   })
 
   it('does not count a cancelled attempt or a pressure configuration error as a failure', async () => {
@@ -1597,11 +1618,11 @@ describe('pressure measurement and retention', () => {
       return checkpointText(session)
     }
 
-    expect(await pressured({})).toContain('failed tool calls left out')
-    expect(await pressured({ includeFailedToolCalls: true })).toContain(marked)
+    expect(await pressured({ includeFailedToolCalls: false })).toContain('failed tool calls left out')
+    expect(await pressured({})).toContain(marked)
 
-    expect(await region({})).not.toContain('[Tool call]')
-    const recorded = await region({ includeFailedToolCalls: true })
+    expect(await region({ includeFailedToolCalls: false })).not.toContain('[Tool call]')
+    const recorded = await region({})
     expect(recorded).toContain(marked)
     expect(recorded).toMatch(/\[Tool call\] read\(\{\}\)\n\[Tool error\] result 3 /)
   })
@@ -1816,7 +1837,7 @@ describe('pressure measurement and retention', () => {
 
 describe('optional model-free tool-result pruning', () => {
 
-  const pruneConfig = { thresholdChars: 100, headChars: 20, tailChars: 10 }
+  const pruneConfig = { thresholdChars: 100, headChars: 20, tailChars: 10, keepRecentResults: 0 }
 
   it('does not prune a below-pressure session opportunistically', async () => {
     const ctx = createContext(10_000)
@@ -1848,6 +1869,7 @@ describe('optional model-free tool-result pruning', () => {
       quoteTokens: 50,
     })
     const session = await oversizedToolResult(ctx)
+    readResults(session)
 
     expect(ctx.tokenMeter.measure(session).totalTokens).toBeGreaterThanOrEqual(500)
     expect(await compactIfNeeded(compact, session)).toBeNull()
@@ -1856,8 +1878,8 @@ describe('optional model-free tool-result pruning', () => {
     expect(session.surface.replaceGeneration).toBe(1)
   })
 
-  it('summarizes the pruned surface when pruning is insufficient', async () => {
-    const ctx = createContext(2_000)
+  it('summarizes complete tool results when pruning is insufficient', async () => {
+    const ctx = createContext(4_000)
     void new ToolResultPruner(ctx, pruneConfig)
     const compact = new TestCompactionEngine(ctx, {
       headroomTokens: 0,
@@ -1870,8 +1892,8 @@ describe('optional model-free tool-result pruning', () => {
 
     expect(await compactIfNeeded(compact, session)).not.toBeNull()
     expect(compact.calls).toHaveLength(1)
-    expect(summarizedText(compact.calls[0]!.input)).toContain('tool result middle pruned')
-    expect(summarizedText(compact.calls[0]!.input)).not.toContain('result 1 '.repeat(300))
+    expect(summarizedText(compact.calls[0]!.input)).toContain('result 1 '.repeat(300))
+    expect(session.snapshotEvents().some(event => event.type === 'compaction/prune')).toBe(false)
   })
 
   it('retains the original compaction-basic behavior without the optional plugin', async () => {
@@ -1947,19 +1969,19 @@ describe('compaction region transaction', () => {
     const block = `\n\n<recent-messages>\n${quoted}\n</recent-messages>`
     const opening = '\n\n<compacted-summary>'
     const texts = (blocks: readonly ContentBlock[]): string[] => blocks.map(item => item.type === 'text' ? item.text : '')
-    const after = texts(frameSummary(summary, quoted, { quoteBeforeSummary: false }))
+    const after = texts(frameSummary(summary, { recentMessages: quoted }, { quoteBeforeSummary: false }))
 
-    expect(texts(frameSummary(summary, quoted))).toEqual(after)
+    expect(texts(frameSummary(summary, { recentMessages: quoted }))).toEqual(after)
     expect(after.slice(1)).toEqual(['summary body', `</compacted-summary>${block}`])
     // The preamble and the note are the same text in both positions; only the block moves.
-    expect(texts(frameSummary(summary, quoted, { quoteBeforeSummary: true }))).toEqual([
+    expect(texts(frameSummary(summary, { recentMessages: quoted }, { quoteBeforeSummary: true }))).toEqual([
       `${after[0]!.slice(0, -opening.length)}${block}${opening}`,
       'summary body',
       '</compacted-summary>',
     ])
-    expect(frameSummary(summary, undefined, { quoteBeforeSummary: true })).toEqual(frameSummary(summary))
+    expect(frameSummary(summary, {}, { quoteBeforeSummary: true })).toEqual(frameSummary(summary))
     // Recording failed tool calls changes only the note's clause about them.
-    expect(texts(frameSummary(summary, quoted, { includeFailedToolCalls: true }))).toEqual([
+    expect(texts(frameSummary(summary, { recentMessages: quoted }, { includeFailedToolCalls: true }))).toEqual([
       after[0]!.replace('failed tool calls left out', 'the result of a failed tool call marked [Tool error]'),
       ...after.slice(1),
     ])
@@ -1978,7 +2000,7 @@ describe('compaction region transaction', () => {
       { type: 'text', text: 'summary body' },
       { type: 'text', text: '</compacted-summary>' },
     ])
-    expect(frameSummary(summary, '[User] question\n\n[Assistant] answer')).toEqual([
+    expect(frameSummary(summary, { recentMessages: '[User] question\n\n[Assistant] answer' })).toEqual([
       {
         type: 'text',
         text: `${preamble} <recent-messages> records the latest messages and tool calls of that span as text, `
@@ -2006,11 +2028,11 @@ describe('compaction region transaction', () => {
     // The newest tool step fits 1,600 tokens with its result cut to 1,536 and 448 characters;
     // the 758-token user message before it does not fit the rest.
     expect(session.deriveMessages().find(message => message.source.kind === 'compact-checkpoint')?.content)
-      .toEqual(frameSummary(compact.summary, [
+      .toEqual(frameSummary(compact.summary, { recentMessages: [
         `[Assistant] ${'calling 3 '.repeat(300).trim()}`,
         '[Tool call] read({})',
         `[Tool result] ${result.slice(0, 1536)}\n[... ${result.length - 1984} characters omitted ...]\n${result.slice(-448)}`,
-      ].join('\n')))
+      ].join('\n') }, { includeFailedToolCalls: true }))
   })
 
   it('caps the recorded messages by the recorded context window and the routed model policy', async () => {
@@ -2056,7 +2078,7 @@ describe('compaction region transaction', () => {
 
     // The summary alone costs 121 of the span's 543 tokens. Half of the other 422 holds two of the six messages.
     expect(await dialogueCheckpoint(3))
-      .toEqual(frameSummary(summary, `[User] ${text} user 3\n\n[Assistant] ${text} assistant 3`))
+      .toEqual(frameSummary(summary, { recentMessages: `[User] ${text} user 3\n\n[Assistant] ${text} assistant 3` }, { includeFailedToolCalls: true }))
   })
 
   it('omits the quoted dialogue when no message fits half of the room the summary leaves', async () => {
@@ -2070,7 +2092,7 @@ describe('compaction region transaction', () => {
     expect(await dialogueCheckpoint(9, 'x')).toEqual(frameSummary(summary))
     // One more turn widens the span to 221 tokens, above that checkpoint.
     expect(await dialogueCheckpoint(10, 'x'))
-      .toEqual(frameSummary(summary, '[Assistant] x assistant 9\n\n[User] x user 10\n\n[Assistant] x assistant 10'))
+      .toEqual(frameSummary(summary, { recentMessages: '[Assistant] x assistant 9\n\n[User] x user 10\n\n[Assistant] x assistant 10' }, { includeFailedToolCalls: true }))
   })
 
   it('quotes an uploaded file as the handle text a request sends for it', async () => {
@@ -2427,7 +2449,7 @@ describe('summary request that does not fit the summary route', () => {
     onTestFinished(() => ctx.fiber.dispose())
     if (pruner) new ToolResultPruner(ctx, {})
     const compact = new RefusingCompactionEngine(ctx, {
-      headroomTokens: 0, maxTokens: 8192, auto: false, quoteTokens: 3_200, summaryToolResultLimits: LIMITS, ...config,
+      headroomTokens: 0, maxTokens: 8192, auto: false, quoteTokens: 3_200, userMessageTokens: 0, summaryToolResultLimits: LIMITS, ...config,
     })
     compact.refusals = refusals
     return { ctx, compact }

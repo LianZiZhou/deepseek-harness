@@ -6,8 +6,8 @@
   en: 42d179b385203a9d
   zh: 92d12c5969b042a3
 /compaction/the-compaction-session-events:
-  en: 43f571b273f1bb49
-  zh: 51a6fe69b1147e5f
+  en: 349388ffec5f9055
+  zh: c1e4017b64944623
 /compaction/image-offload:
   en: 19632b674911826b
   zh: b29ef7ff4ae58e58
@@ -15,8 +15,8 @@
   en: 9dde333b53c14f24
   zh: 8959aafefc55f9a4
 /compaction/the-service:
-  en: 17367c3c0833ba63
-  zh: 1d492942d493f118
+  en: a006da58b5c5d1ab
+  zh: efe2a5582dcf7491
 /compaction/user-preferences:
   en: e2775c6a731a3ad0
   zh: 1c5b3fa04c5da12a
@@ -24,5 +24,5 @@
   en: 59ce6ec426068fb1
   zh: e080d0f8ffdd37bb
 /compaction/tool-result-pruning-outcomes:
-  en: 27091b0a3d454575
-  zh: e22431e27e1349f2
+  en: f054b206b1b04f41
+  zh: 81ffc749774ad032

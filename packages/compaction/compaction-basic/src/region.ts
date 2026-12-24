@@ -16,7 +16,9 @@ import {
   toolPairingBalancedAfter,
   toolPairingBalancedBefore,
 } from '@deepseek-ai/dsh-compaction'
-import type { CompactionProgressUpdate, CompactionRequestReason, CompactionResult, CompactionRunTrigger } from '@deepseek-ai/dsh-compaction'
+import type {
+  CompactionProgressUpdate, CompactionRecord, CompactionRequestReason, CompactionResult, CompactionRunTrigger,
+} from '@deepseek-ai/dsh-compaction'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, createUserMessage, errorChain, freezeMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, Message, ToolResultMessage, UserMessage } from '@deepseek-ai/dsh-llm'
@@ -24,11 +26,13 @@ import type { TokenMeasurement, TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
 import { SessionSeq, type EpochHeader, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { recordText } from './record.ts'
 import { recentMessages } from './recent-messages.ts'
 import type { FileText } from './recent-messages.ts'
 import { frameSummary, OMISSION_NOTE, OMISSION_NOTE_TOKENS, SummaryTooLargeError } from './summarizer.ts'
 import type { SummarizationInput, SummaryResult } from './summarizer.ts'
 import type { ToolResultLimits } from './types.ts'
+import { checkpointSummary, fitUserMessages, surfaceEvent, userMessages } from './user-messages.ts'
 
 type WithoutId<Update> = Update extends unknown ? Omit<Update, 'compactionId'> : never
 
@@ -51,6 +55,11 @@ interface RegionDependencies {
   recover(error: unknown, agent: Agent, sourceEventSeqs: readonly SessionSeq[], signal?: AbortSignal): boolean
   /** Cut the middle of one tool result's text; `null` when it is within `limits` or no pruner is installed. */
   shorten(content: readonly ContentBlock[], limits: ToolResultLimits): ContentBlock[] | null
+  /**
+   * Save the replaced messages for the model to look up; `undefined` without storage or after a reported failure.
+   * Rejects once `signal` aborts.
+   */
+  saveRecord(compactionId: CompactionId, render: () => string, signal?: AbortSignal): Promise<CompactionRecord | undefined>
 }
 
 /** One validated inclusive span of current surface positions. */
@@ -88,6 +97,8 @@ type SummarizedCompaction = PreparedCompaction & SummaryResult & {
   readonly checkpointMessage: UserMessage
   /** Price of `checkpointMessage`; it holds text only, so the price is the same on every route. */
   readonly checkpointTokens: number
+  /** Saved copies the checkpoint names, oldest part first. */
+  readonly records: readonly CompactionRecord[]
 }
 
 /** Size of the next model request before a transaction, and the part its checkpoint replaces. */
@@ -118,10 +129,14 @@ interface CompactionTransactionOptions {
   readonly sourceCommandId?: CommandId
   /** Most tokens of recent dialogue the checkpoint may quote; `0` quotes none. */
   readonly quoteTokens: number
+  /** Most tokens of earlier user messages the checkpoint may repeat; `0` repeats none. */
+  readonly userMessageTokens: number
   /** Whether that quote precedes the summary instead of following it. */
   readonly quoteBeforeSummary: boolean
   /** Whether that quote records tool calls whose result is an error. */
   readonly includeFailedToolCalls: boolean
+  /** Tools whose result is the user's own answer. */
+  readonly userReplyTools: readonly string[]
   /** Checkpoint price at which the next request reaches the pressure threshold, when one applies. */
   readonly checkpointLimitTokens?: number
   /** Most times one summary step may drop its oldest messages after an input rejection; `0` never drops. */
@@ -168,14 +183,6 @@ function systemHead(session: Session, headSeq: SessionSeq): SessionEvent<'system
   return head.type === 'system/message' ? head : undefined
 }
 
-/** The log event behind one current surface node. */
-function surfaceEvent(session: Session, seq: SessionSeq): SessionEvent {
-  // Surface nodes are current log seqs, so the event exists.
-  // Existing Session history read; migration deferred.
-  // oxlint-disable-next-line typescript/no-non-null-assertion, typescript/no-deprecated
-  return session.eventAt(seq)!
-}
-
 /**
  * Whether the event is an assistant message the model request carries. A step
  * that stops at its output cap before any content leaves one the request omits;
@@ -196,6 +203,28 @@ function unreadStepIndex(session: Session, surfaceNodes: readonly SessionSeq[]):
   if (assistantIdx < 0 || resultIdx < assistantIdx) return undefined
   // oxlint-disable-next-line typescript/no-non-null-assertion
   return toolPairingBalancedAfter(session, surfaceNodes[resultIdx]!) ? assistantIdx : undefined
+}
+
+/** Inclusive positional range of surface nodes with its route-priced tokens. */
+export interface CompactableRange {
+  readonly start: SessionSeq
+  readonly end: SessionSeq
+  readonly tokens: number
+}
+
+/**
+ * Price a range chosen earlier on the current surface.
+ * @param measurement - unified surface measurement from the conversation meter.
+ * @param start - inclusive first surface-node seq.
+ * @param end - inclusive last surface-node seq.
+ * @returns the range, or `null` when either node left the surface.
+ */
+export function priceRange(measurement: TokenMeasurement, start: SessionSeq, end: SessionSeq): CompactableRange | null {
+  const startIdx = measurement.nodes.findIndex(node => node.seq === start)
+  const endIdx = measurement.nodes.findIndex(node => node.seq === end)
+  if (startIdx < 0 || endIdx < startIdx) return null
+  const tokens = measurement.nodes.slice(startIdx, endIdx + 1).reduce((total, node) => total + node.tokens, 0)
+  return { start, end, tokens }
 }
 
 /**
@@ -225,7 +254,7 @@ export function selectCompactableRange(
   measurement: TokenMeasurement,
   retainTokens: number,
   keepUnread: boolean,
-): { start: SessionSeq; end: SessionSeq; tokens: number } | null {
+): CompactableRange | null {
   const pricedNodes = measurement.nodes
   if (pricedNodes.length === 0) return null
 
@@ -682,8 +711,8 @@ function withOldestOmitted(
 
 /**
  * Run the summarizer and frame its replacement checkpoint. The checkpoint
- * quotes recent dialogue of the span only while that keeps it below both the
- * span it replaces and the pressure limit.
+ * repeats earlier user messages and recent dialogue of the span only while that
+ * keeps it below both the span it replaces and the pressure limit.
  */
 async function summarizeCompaction(
   dependencies: RegionDependencies,
@@ -732,21 +761,36 @@ async function summarizeCompaction(
     }
   }
   const source = compactCheckpointSource(compactionId, options.sourceCommandId)
-  const frame = (recent?: string): UserMessage => createUserMessage({
-    content: frameSummary(summaryResult.summary, recent, options),
-    source,
-  })
-  const replaced = buildSummarizationInput(agent.session, prepared.shadowedSeqs).messages
-  const quote = (budgetTokens: number): string | undefined => recentMessages(
-    replaced,
-    budgetTokens,
-    message => dependencies.meter.estimateMessage(message),
-    dependencies.fileText,
-    options.toolResultLimits,
-    options.includeFailedToolCalls,
+  const { session } = agent
+  const records = prepared.shadowedSeqs.flatMap(seq => checkpointSummary(session, surfaceEvent(session, seq))?.data.records ?? [])
+  const record = await dependencies.saveRecord(
+    compactionId, () => recordText(session, prepared.shadowedSeqs, dependencies.fileText), signal,
   )
-  const recent = quote(options.quoteTokens)
-  let checkpointMessage = frame(recent)
+  if (record !== undefined) records.push(record)
+  const replaced = buildSummarizationInput(session, prepared.shadowedSeqs).messages
+  const price = (content: ContentBlock[]): number => dependencies.meter.estimateMessage(createUserMessage({ content, source }))
+  const replyTools = new Set(options.userReplyTools)
+  const frame = (quoteTokens: number, userMessageTokens: number): UserMessage => {
+    const recent = recentMessages(
+      replaced,
+      quoteTokens,
+      message => dependencies.meter.estimateMessage(message),
+      dependencies.fileText,
+      options.toolResultLimits,
+      options.includeFailedToolCalls,
+    )
+    const earlier = userMessages(session, prepared.shadowedSeqs, dependencies.fileText, replyTools, recent?.first)
+    return createUserMessage({
+      content: frameSummary(summaryResult.summary, {
+        userMessages: fitUserMessages(earlier, userMessageTokens, text => price([{ type: 'text', text }])),
+        recentMessages: recent?.text,
+        records,
+        recordsComplete: record !== undefined,
+      }, options),
+      source,
+    })
+  }
+  let checkpointMessage = frame(options.quoteTokens, options.userMessageTokens)
   // The checkpoint is text-only, so its fixed-heuristic price IS its route
   // price; comparing it against the span's route price asks the real
   // question — does the replacement lower the next request's pressure.
@@ -755,18 +799,19 @@ async function summarizeCompaction(
     prepared.shadowedRouteTokenCount,
     options.checkpointLimitTokens ?? Number.POSITIVE_INFINITY,
   )
-  if (recent !== undefined && framedSummaryTokenCount >= limitTokens) {
-    checkpointMessage = frame()
+  if (options.quoteTokens + options.userMessageTokens > 0 && framedSummaryTokenCount >= limitTokens) {
+    checkpointMessage = frame(0, 0)
     framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
-    // A shorter quote may cost half of the room the summary alone leaves below the limit.
-    const shorter = quote(Math.floor((limitTokens - framedSummaryTokenCount) / 2))
-    if (shorter !== undefined) {
-      const shortened = frame(shorter)
-      const shortenedTokenCount = dependencies.meter.estimateMessage(shortened)
-      if (shortenedTokenCount < limitTokens) {
-        checkpointMessage = shortened
-        framedSummaryTokenCount = shortenedTokenCount
-      }
+    // Repeated messages may cost half of the room the summary alone leaves below the limit. Earlier user
+    // messages take at most half of that, and the recent dialogue takes the rest.
+    const roomTokens = Math.max(0, Math.floor((limitTokens - framedSummaryTokenCount) / 2))
+    const said = userMessages(session, prepared.shadowedSeqs, dependencies.fileText, replyTools).join('\n\n')
+    const userTokens = Math.min(options.userMessageTokens, Math.floor(roomTokens / 2), price([{ type: 'text', text: said }]))
+    const shortened = frame(Math.min(options.quoteTokens, roomTokens - userTokens), userTokens)
+    const shortenedTokenCount = dependencies.meter.estimateMessage(shortened)
+    if (shortenedTokenCount < limitTokens) {
+      checkpointMessage = shortened
+      framedSummaryTokenCount = shortenedTokenCount
     }
   }
   if (framedSummaryTokenCount >= prepared.shadowedRouteTokenCount) {
@@ -779,6 +824,7 @@ async function summarizeCompaction(
     ...summaryResult,
     checkpointMessage,
     checkpointTokens: framedSummaryTokenCount,
+    records,
   }
 }
 
@@ -844,6 +890,7 @@ function commitCompactionBody(
     maxTokens,
     usage,
     checkpointMessage,
+    records,
   } = summarized
   const callRecord = summarized.llmStreamCall === true
     ? { rawOutput: summarized.rawOutput, llmStreamCall: true as const }
@@ -862,6 +909,7 @@ function commitCompactionBody(
     shadowedTokenCount,
     ...instruction === undefined ? {} : { instruction },
     contextTokens,
+    ...records.length === 0 ? {} : { records: records.map(record => ({ ...record })) },
     provider,
     model,
     ...reasoningEffort === undefined ? {} : { reasoningEffort },

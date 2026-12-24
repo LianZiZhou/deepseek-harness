@@ -474,8 +474,13 @@
     - id: timeout-policy
       name: '@deepseek-ai/dsh-tool-call-timeout-policy'
 
+    # Checkpoints and cut tool results name these files for as long as their Session exists. They
+    # therefore stay beside the Sessions, without an age limit, until the Session is purged.
     - id: spill-local
       name: '@deepseek-ai/dsh-spill-local'
+      config:
+        root: !!js dshHomePath('spill')
+        cleanupPeriodDays: 0
 
     - id: spill-policy
       name: '@deepseek-ai/dsh-spill-policy'
@@ -486,16 +491,14 @@
     - id: session-checkpoint-policy
       name: '@deepseek-ai/dsh-session-checkpoint-policy'
 
-    # Compacts oversized tool results before the broader conversation compactor
-    # runs, preserving the model-visible result within the configured budget.
+    # Cuts the middle of older oversized tool results when that alone frees enough
+    # context; compaction-basic otherwise summarizes the complete results.
     - id: tool-result-pruner
       name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
       config:
         thresholdChars: 8192
         headChars: 4096
         tailChars: 1024
-        # Cut old tool results from requests after a long idle period; the Session log keeps them.
-        wireCut: true
 
     # When an image-capable route rejects a request as over its image budget,
     # replace the oldest images with placeholders on the surface and retry.
