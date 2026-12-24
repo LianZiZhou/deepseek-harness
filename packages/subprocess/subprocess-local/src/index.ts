@@ -79,6 +79,11 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
   private live = new Set<LocalSubprocessHandle>()
   /** Live terminals retained through normal quiescence or host-exit finalization. */
   private terminals = new Set<LocalTerminalHandle>()
+  /**
+   * Processes and terminals whose caller took them over with `outliveProvider`: disposal leaves them running, and
+   * only the host-exit hook, which stays installed while one remains, still ends them.
+   */
+  private readonly outliving = new Set<LocalSubprocessHandle | LocalTerminalHandle>()
   /** Caller endpoints retained until close, independently of managed process lifetime. */
   private controlChannels = new Set<Duplex>()
   /** Test hook: process, spill, and platform operations forwarded to spawnSubprocess. */
@@ -103,31 +108,39 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
   constructor(ctx: Context) {
     super(ctx)
     ctx.effect(() => {
-      const onHostExit = (): void => { this.terminateForHostExit() }
+      const onHostExit = (): void => { this.forceStop([...this.live, ...this.terminals, ...this.outliving]) }
       process.prependListener('exit', onHostExit)
       return async () => {
         await this.disposeManagedProcesses()
-        process.off('exit', onHostExit)
+        if (this.outliving.size === 0) process.off('exit', onHostExit)
+        else this.outlivingEnded = () => { process.off('exit', onHostExit) }
       }
     }, 'local subprocess teardown')
+  }
+
+  /** Set by a disposal that left processes running; runs once the last of them has ended. */
+  private outlivingEnded: (() => void) | undefined
+
+  /** Move a live handle out of the disposal set until its managed range is empty. */
+  private outlive<T extends LocalSubprocessHandle | LocalTerminalHandle>(owned: Set<T>, handle: T): void {
+    if (owned.delete(handle)) this.outliving.add(handle)
+  }
+
+  /** Release one handle whose managed range is empty from whichever set holds it. */
+  private forget<T extends LocalSubprocessHandle | LocalTerminalHandle>(owned: Set<T>, handle: T): void {
+    owned.delete(handle)
+    if (this.outliving.delete(handle) && this.outliving.size === 0) this.outlivingEnded?.()
   }
 
   /** Spill failures reach the plugin logger; the log line is the only trace of why a result has no spill path. */
   private readonly reportSpillFailure = logSpillFailure(this.ctx.logger, 'subprocess-local')
 
-  private terminateForHostExit(): void {
-    for (const handle of this.live) {
+  private forceStop(handles: Iterable<LocalSubprocessHandle | LocalTerminalHandle>): void {
+    for (const handle of handles) {
       try {
         handle.terminateForHostExit()
-      } catch (_ordinaryRangeTerminationFailed) {
+      } catch (_rangeTerminationFailed) {
         // Host exit cannot await or report one target; continue with the rest.
-      }
-    }
-    for (const terminal of this.terminals) {
-      try {
-        terminal.terminateForHostExit()
-      } catch (_terminalTerminationFailed) {
-        // One terminal must not prevent final termination of another target.
       }
     }
   }
@@ -160,7 +173,7 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
     for (const outcome of outcomes) {
       if (outcome.status === 'rejected') failures.push(outcome.reason)
     }
-    if (failures.length > 0) this.terminateForHostExit()
+    if (failures.length > 0) this.forceStop([...this.live, ...this.terminals])
     if (failures.length === 1) throw failures[0]
     if (failures.length > 1) throw new AggregateError(failures, 'local subprocess teardown failed')
   }
@@ -235,7 +248,9 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
     // owned so teardown can still escalate it. For the common no-survivor
     // case waitForExit resolves immediately after settlement.
     const release = (): Promise<void> =>
-      handle.waitForExit().then(() => { this.live.delete(handle) })
+      handle.waitForExit().then(() => { this.forget(this.live, handle) })
+    // A control channel is destroyed with the provider, so its process cannot outlive the provider.
+    if (control === undefined) handle.outliveProvider = () => { this.outlive(this.live, handle) }
     void handle.done.then(release, release).catch(() => {})
     return handle
   }
@@ -299,9 +314,9 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
   }
 
   /** @inheritdoc */
-  override hasRunningTerminals(): boolean {
+  override hasRunningTerminals(except?: ReadonlySet<number>): boolean {
     for (const terminal of this.terminals) {
-      if (terminal.running) return true
+      if (terminal.running && except?.has(terminal.pid) !== true) return true
     }
     return false
   }
@@ -367,17 +382,18 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
       owner,
       scope?.resolveOutcome,
       activity,
-      () => { this.terminals.delete(handle as LocalTerminalHandle) },
+      () => { this.forget(this.terminals, handle as LocalTerminalHandle) },
       spec.shellActivity === true,
     )
     this.terminals.add(handle)
+    const allocated = handle
+    allocated.outliveProvider = () => { this.outlive(this.terminals, allocated) }
     if (linuxScope !== undefined) this.watchLinuxScopeStart(handle.done, linuxScope.generation)
     const release = async (): Promise<void> => {
       // terminate() can wait on this direct-exit promise.
       directSettlement.resolve()
       if (spec.shellActivity === true) return
       await handle.terminate()
-      this.terminals.delete(handle)
     }
     void handle.done.then(release, release).catch(() => {})
     return handle

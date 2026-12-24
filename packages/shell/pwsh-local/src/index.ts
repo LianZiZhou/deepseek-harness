@@ -408,6 +408,7 @@ export class PwshLocalExecutor extends ShellExecutor {
         running?.terminate()
         return true
       },
+      ...running?.outliveProvider === undefined ? {} : { outliveProvider: running.outliveProvider },
       result: (): Promise<ShellRunResult> => {
         resultPromise ??= proc.done.then(() => {
           // Infrastructure-failure parity with the historical foreground path:

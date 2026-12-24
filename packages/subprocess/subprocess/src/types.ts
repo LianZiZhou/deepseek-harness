@@ -193,6 +193,12 @@ export interface SubprocessHandle {
    * @throws when the selected provider can no longer observe its managed range.
    */
   waitForExit(signal?: AbortSignal): Promise<boolean>
+  /**
+   * Present while the managed range can outlive its provider. Calling it excludes the range from the provider's
+   * disposal, so the caller must {@link terminate} it or await {@link waitForExit}; repeated calls do nothing. The
+   * range still ends with this process.
+   */
+  readonly outliveProvider?: (() => void) | undefined
 }
 
 /**
@@ -294,4 +300,10 @@ export interface SubprocessTerminalHandle {
    * Providers document substrate-specific observability limits.
    */
   terminate(): Promise<void>
+  /**
+   * Present while the terminal can outlive its provider. Calling it excludes the terminal from the provider's
+   * disposal, so the caller must {@link terminate} it; repeated calls do nothing. The terminal still ends with this
+   * process.
+   */
+  readonly outliveProvider?: (() => void) | undefined
 }

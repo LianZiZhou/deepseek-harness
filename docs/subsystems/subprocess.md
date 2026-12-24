@@ -172,6 +172,12 @@ interface SubprocessHandle {
    * @throws when the selected provider can no longer observe its managed range.
    */
   waitForExit(signal?: AbortSignal): Promise<boolean>
+  /**
+   * Present while the managed range can outlive its provider. Calling it excludes the range from the provider's
+   * disposal, so the caller must {@link terminate} it or await {@link waitForExit}; repeated calls do nothing. The
+   * range still ends with this process.
+   */
+  readonly outliveProvider?: (() => void) | undefined
 }
 ```
 
@@ -244,7 +250,7 @@ interface SubprocessOutcome {
 
 `spawnTerminal(spec)` is the non-pipe process primitive. The provider allocates the controlling terminal and owns UTF-8 text transport, foreground-process-group inspection and signalling, and one awaited TERM-to-KILL operation that reaches quiescence for every session member the provider can still observe; providers document substrate-specific observability limits. The PTY backend remains responsible for prompt detection, readiness inference, scrollback, sandbox policy, and persistent-session ownership; ordinary `spawn()` cannot reconstruct controlling-terminal semantics.
 
-The terminal spec fully specifies argv, cwd, environment overrides, terminal type, dimensions, cleanup grace, and optional allocation cancellation and shell activity observation. Its handle exposes `pid`, ordered output, `done`, `write`, `resize`, `inspectForeground`, `inspectActivity`, `signalForeground`, and awaited `terminate`; [`SubprocessTerminalSpawnSpec` and `SubprocessTerminalHandle`](../../packages/subprocess/subprocess/src/types.ts) define these fields and operations. `resize(cols, rows)` updates the live PTY dimensions and rejects after process exit.
+The terminal spec fully specifies argv, cwd, environment overrides, terminal type, dimensions, cleanup grace, and optional allocation cancellation and shell activity observation. Its handle exposes `pid`, ordered output, `done`, `write`, `resize`, `inspectForeground`, `inspectActivity`, `signalForeground`, awaited `terminate`, and the optional `outliveProvider`, which excludes the terminal from the provider's disposal; [`SubprocessTerminalSpawnSpec` and `SubprocessTerminalHandle`](../../packages/subprocess/subprocess/src/types.ts) define these fields and operations. `resize(cols, rows)` updates the live PTY dimensions and rejects after process exit.
 
 `inspectActivity()` returns `SubprocessTerminalActivity`: `state` is `idle`, `busy` or `unknown`, and `revision` changes with provider-observed activity or input. A terminal request opts into supported shell lifecycle observation with `shellActivity`; provider-specific support and conservative unknown cases are documented by [subprocess-local](../../packages/subprocess/subprocess-local/README.md#running-terminal-sessions).
 
@@ -318,9 +324,10 @@ abstract spawnTerminal(spec: SubprocessTerminalSpawnSpec): Promise<SubprocessTer
 
 /**
  * 检查此提供方在本机启动的 PTY。非本地提供方可以省略此方法。
- * @returns 至少一个 PTY 的顶层进程尚未退出时为 true，包括等待输入的 shell。
+ * @param except - 不计入结果的 PTY 顶层进程 ID；省略时检查全部。
+ * @returns 至少一个计入的 PTY 顶层进程尚未退出时为 true，包括等待输入的 shell。
  */
-hasRunningTerminals?(): boolean
+hasRunningTerminals?(except?: ReadonlySet<number>): boolean
 ```
 
 Source: [`packages/subprocess/subprocess/src/index.ts`](../../packages/subprocess/subprocess/src/index.ts)

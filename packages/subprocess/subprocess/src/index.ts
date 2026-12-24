@@ -170,9 +170,10 @@ export abstract class SubprocessRuntime extends Service {
 
   /**
    * 检查此提供方在本机启动的 PTY。非本地提供方可以省略此方法。
-   * @returns 至少一个 PTY 的顶层进程尚未退出时为 true，包括等待输入的 shell。
+   * @param except - 不计入结果的 PTY 顶层进程 ID；省略时检查全部。
+   * @returns 至少一个计入的 PTY 顶层进程尚未退出时为 true，包括等待输入的 shell。
    */
-  hasRunningTerminals?(): boolean
+  hasRunningTerminals?(except?: ReadonlySet<number>): boolean
 }
 
 export default SubprocessRuntime

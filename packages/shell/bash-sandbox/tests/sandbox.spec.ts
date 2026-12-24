@@ -201,6 +201,20 @@ describe('the provider hand-off', () => {
     }
   })
 
+  it('tells the provider how long a command that outlives it still runs', async () => {
+    const retain = vi.fn<(until: Promise<unknown>) => void>()
+    const { ctx, bash } = await setup({}, argv => ({ ...passthrough(argv), retain }))
+    const process = await start(bash, bash.resolve({ command: 'exec sleep 30' }))
+    expect(retain).not.toHaveBeenCalled()
+    process.outliveProvider!()
+    expect(retain).toHaveBeenCalledExactlyOnceWith(process.done)
+    await ctx.fiber.dispose()
+    expect(process.status).toBe('running')
+    process.kill()
+    await process.done
+    expect(process.status).toBe('killed')
+  })
+
   it('hands the provider the exact bash argv and the per-call policy, and runs the returned argv', async () => {
     const { bash, calls } = await setup()
     const result = await run(bash, bash.resolve({ command: 'echo \'a b\' "c\'d"' }))

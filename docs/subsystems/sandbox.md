@@ -156,6 +156,12 @@ interface ConfinedArgv {
    * command never ran, while denial means confinement worked and blocked it.
    */
   runnerFailureRules: readonly RunnerFailureRule[]
+  /**
+   * Present when the confined command depends on resources the provider removes at its disposal. A caller that lets
+   * the command outlive the provider passes the command's settlement, and the provider keeps the resources until then.
+   * @param until - settles once the command no longer needs them; a rejection counts as settlement.
+   */
+  readonly retain?: ((until: Promise<unknown>) => void) | undefined
 }
 ```
 

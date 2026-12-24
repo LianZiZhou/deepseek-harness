@@ -270,6 +270,11 @@ export class LocalSandboxProvider extends SandboxProvider {
    */
   private readonly workspaceGrants = new Map<string, AclWriteGrant>()
   private readonly tempCapabilities = new Map<string, AclTempCapability>()
+  /** Settlements of commands that outlive this provider; disposal revokes the grants after the last one. */
+  private readonly retention = {
+    settlements: new Set<Promise<unknown>>(),
+    retain: (until: Promise<unknown>): void => { this.retention.settlements.add(until) },
+  }
 
   constructor(ctx: Context, config: Config) {
     super(ctx)
@@ -302,7 +307,9 @@ export class LocalSandboxProvider extends SandboxProvider {
     // the reuse cache; an unclean shutdown leaves them for the next
     // provision's exact-ACE skip).
     ctx.effect(() => () => {
-      this.revokeAclGrants()
+      const { settlements } = this.retention
+      if (settlements.size === 0) this.revokeAclGrants()
+      else void Promise.allSettled(settlements).then(() => { this.revokeAclGrants() })
     })
   }
 
@@ -336,6 +343,7 @@ export class LocalSandboxProvider extends SandboxProvider {
       enforcement: selected.enforcement,
       denialSignatures: DENIAL_SIGNATURES[selected.runner],
       runnerFailureRules: RUNNER_FAILURE_RULES[selected.runner],
+      ...selected.runner === 'windows-acl' ? { retain: this.retention.retain } : {},
     })
   }
 
