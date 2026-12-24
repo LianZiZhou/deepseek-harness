@@ -2,7 +2,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelCatalogSelection, ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 
 /** What the page renders of the catalog. */
@@ -11,6 +11,8 @@ export interface ModelCatalogState {
   status: 'idle' | 'loading' | 'ready' | 'error'
   /** Provider groups of the latest successful read. */
   groups: readonly ModelProviderGroup[]
+  /** Model of new conversations; absent before the first successful read. */
+  default?: ModelCatalogSelection
 }
 
 const INITIAL: ModelCatalogState = { status: 'idle', groups: [] }
@@ -48,7 +50,7 @@ export class SummaryModelCatalog {
     const response = await this.ctx.remote.models.catalog()
     if (generation !== this.generation) return
     this.store.set(response.ok
-      ? { status: 'ready', groups: response.value.groups }
+      ? { status: 'ready', groups: response.value.groups, default: response.value.default }
       : { ...this.store.getSnapshot(), status: 'error' })
   }
 }

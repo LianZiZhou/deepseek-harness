@@ -13,6 +13,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-models/client'
 import { PROGRESS_NS } from '../contract/progress.ts'
+import { ModelFactsReader } from './balance/model-facts.ts'
 import { CompactionSettingsIcon } from './CompactionSettingsIcon.tsx'
 import { CompactionSettingsPage, type CompactionSettingsPageInjected } from './CompactionSettingsPage.tsx'
 import { de, en, es, fr, ja, pt, ru, SETTINGS_NS, zh } from './locales.ts'
@@ -45,15 +46,18 @@ function mountSettings(ctx: Context): void {
   const catalog = new SummaryModelCatalog(ctx)
   const page = new CompactionPageController(scope, catalog)
   const sizes = new ProviderSizesController(ctx, scope)
+  const facts = new ModelFactsReader(ctx)
   ctx.effect(() => () => {
     page.dispose()
     sizes.dispose()
     catalog.dispose()
+    facts.dispose()
   }, 'ui-compaction: settings forms')
 
   const refresh = (): void => {
     catalog.invalidate()
     sizes.refresh()
+    facts.refresh()
   }
   ctx.effect(() => {
     const disposers = [
@@ -75,7 +79,8 @@ function mountSettings(ctx: Context): void {
     const { hooks, ...actions } = page.inject()
     return {
       ...actions,
-      hooks: { ...hooks, providersPage },
+      hooks: { ...hooks, providersPage, modelFacts: facts.store },
+      ensureModelFacts: (providers) => { facts.ensure(providers) },
       progressT,
       openProviders: () => { ctx.layout.selectPanel(PROVIDERS_PANEL) },
     }

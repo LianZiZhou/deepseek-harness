@@ -9,8 +9,8 @@
   en: 453f619db5ec29a6
   zh: 962a998670eb8253
 /deepseek-ai-dsh-client-ui-compaction/summary:
-  en: 84795b15d2352f61
-  zh: c1a83d815ac699fc
+  en: 5c92bc3d262010ca
+  zh: f1de7a3e4841b16d
 /deepseek-ai-dsh-client-ui-compaction/table-of-contents:
   en: d152484eb41ac6b4
   zh: f14f34fce35a8d90
@@ -20,15 +20,18 @@
 /deepseek-ai-dsh-client-ui-compaction/use-this-package/follow-a-running-compaction:
   en: a178422f9f1fd27f
   zh: 334082dd48577a76
+/deepseek-ai-dsh-client-ui-compaction/use-this-package/choose-what-matters-more:
+  en: a479d2104e14cac5
+  zh: cdbc186c3012dd0a
 /deepseek-ai-dsh-client-ui-compaction/use-this-package/choose-when-conversations-compact:
-  en: 2012b2ec247b2ea7
-  zh: 01bc2e38ab0863d4
+  en: b0031c00394f3a80
+  zh: e12dce52d2baa71d
 /deepseek-ai-dsh-client-ui-compaction/use-this-package/choose-who-writes-the-summary-and-how:
   en: 952d613c773bbd2f
   zh: 573c8d91b34d1235
 /deepseek-ai-dsh-client-ui-compaction/understand-the-implementation:
-  en: 516e2ddc569545d4
-  zh: a551bb4291706755
+  en: e0d64b740e1cac69
+  zh: 9103f62fdacae013
 /deepseek-ai-dsh-client-ui-compaction/further-exploration:
   en: e8c34162a17e2044
   zh: 112f4dc70198a4ed
@@ -39,8 +42,8 @@
   en: c7b34a8f032a5b0b
   zh: b1555f808f4f9475
 /deepseek-ai-dsh-client-ui-compaction/known-limitations-and-deferred-work:
-  en: 6acf6bf9584b886d
-  zh: 8ea3bf58b7f9cdc1
+  en: d612381e467baf7f
+  zh: cc5c80f0fc799f85
 /deepseek-ai-dsh-client-ui-compaction/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

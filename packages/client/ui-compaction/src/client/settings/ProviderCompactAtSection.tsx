@@ -58,7 +58,7 @@ function inheritHint(global: string, models: readonly CompactionModelFacts[], t:
 function sizeNote(facts: CompactionModelFacts, size: EffectiveSize, t: CompactionSettingsTranslate): string | undefined {
   switch (size.kind) {
     case 'unknown': return t('model.unknown')
-    // A model with room for some size only misses one because the shipped policy asks for more headroom.
+    // A model with room for some size only misses one because the shipped policy does not compact at so small a size.
     case 'never': return t(facts.maxThresholdTokens === undefined ? 'model.never' : 'model.neverDefault')
     case 'at': return size.loweredFrom === undefined
       ? undefined

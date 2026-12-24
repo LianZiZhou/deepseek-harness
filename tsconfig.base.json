@@ -307,6 +307,7 @@
       "@deepseek-ai/dsh-api-remotes/types": ["./packages/api/remotes/src/types.ts"],
       "@deepseek-ai/dsh-compaction/checkpoint": ["./packages/compaction/compaction/src/checkpoint.ts"],
       "@deepseek-ai/dsh-compaction/compact-at": ["./packages/compaction/compaction/src/compact-at.ts"],
+      "@deepseek-ai/dsh-compaction/control": ["./packages/compaction/compaction/src/control.ts"],
       "@deepseek-ai/dsh-compaction/instruction": ["./packages/compaction/compaction/src/instruction.ts"],
       "@deepseek-ai/dsh-compaction/types": ["./packages/compaction/compaction/src/types.ts"],
       "@deepseek-ai/dsh-file-reference/grammar": ["./packages/context/file-reference/src/grammar.ts"],

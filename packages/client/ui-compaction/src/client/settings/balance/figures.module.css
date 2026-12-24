@@ -1,0 +1,102 @@
+/* Small pictures inside the choice cards, and the marks they share with the large chart. */
+
+.bar {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--dsw-alias-border-l2);
+}
+
+.segment {
+  flex: none;
+  background: var(--dsw-alias-chart-system);
+  opacity: 0.55;
+}
+
+.segment[data-part='own'] {
+  background: var(--dsw-alias-chart-messages);
+  opacity: 1;
+}
+
+.spark {
+  position: relative;
+  display: block;
+  height: 44px;
+}
+
+.sparkLine {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.sparkLine path {
+  fill: none;
+  stroke: var(--dsw-alias-chart-messages);
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border: 2px solid var(--dsw-alias-settings-card-fill);
+  border-radius: 50%;
+  background: var(--dsw-alias-chart-messages);
+}
+
+.spark .dot {
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-width: 1px;
+}
+
+.tracks {
+  position: relative;
+  display: block;
+  height: 28px;
+}
+
+.track {
+  position: absolute;
+  height: 10px;
+  border-radius: 4px;
+}
+
+.track[data-track='work'],
+.track[data-track='work-after'] {
+  top: 0;
+  background: var(--dsw-alias-chart-system);
+  opacity: 0.55;
+}
+
+.track[data-track='work'] {
+  left: 0;
+  width: 35%;
+}
+
+.tracks[data-background] .track[data-track='work'] {
+  width: 100%;
+}
+
+.track[data-track='work-after'] {
+  left: 70%;
+  width: 30%;
+}
+
+.track[data-track='summary'] {
+  top: 16px;
+  left: 35%;
+  width: 35%;
+  background: var(--dsw-alias-chart-messages);
+}
+
+.tracks[data-background] .track[data-track='summary'] {
+  left: 25%;
+}

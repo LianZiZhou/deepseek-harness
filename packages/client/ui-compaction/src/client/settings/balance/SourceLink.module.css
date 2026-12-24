@@ -1,0 +1,11 @@
+/* Link to a source beside a statement; it takes the size of the text around it. */
+
+.link {
+  color: var(--dsw-alias-label-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.link:hover {
+  color: var(--dsw-alias-label-primary);
+}

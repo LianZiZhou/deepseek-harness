@@ -1,0 +1,51 @@
+/* Settings rows whose control is a row of cards below the text. */
+
+.option {
+  padding: 16px 0;
+}
+
+.title {
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.hint {
+  margin: 4px 0 10px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 8px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.entry::before {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--dsw-alias-border-l2);
+  content: '';
+}
+
+.entry[data-part='own']::before {
+  background: var(--dsw-alias-chart-messages);
+}
+
+.entry[data-part='other']::before {
+  background: var(--dsw-alias-chart-system);
+  opacity: 0.55;
+}

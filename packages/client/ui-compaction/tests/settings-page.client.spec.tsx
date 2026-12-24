@@ -6,7 +6,6 @@ import { Context } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector, RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { CompactionControlSettings } from '@deepseek-ai/dsh-compaction-control/types'
 import { COMPACTION_RULES, DEFAULT_COMPACTION_GUIDANCE } from '@deepseek-ai/dsh-compaction/instruction'
 import { CompactionSettingsPage, type CompactionSettingsPageProps } from '../src/client/settings/CompactionSettingsPage.tsx'
 import { en } from '../src/client/settings/locales.ts'
@@ -14,34 +13,9 @@ import { SummaryModelCatalog } from '../src/client/settings/model-catalog.ts'
 import { CompactionPageController } from '../src/client/settings/page-controller.ts'
 import { MAX_PROMPT_LENGTH, PROMPT_TEMPLATES } from '../src/client/settings/prompt-templates.ts'
 import { GROUPS, memoryForm, progressT, t } from './settings-harness.client.ts'
+import { renderPage } from './settings-page-harness.client.tsx'
 
 afterEach(cleanup)
-
-interface PageOptions {
-  readonly value?: Partial<CompactionControlSettings>
-  readonly providersPage?: boolean
-  readonly catalog?: object
-}
-
-function renderPage({ value = {}, providersPage = true, catalog = { ok: true, value: { groups: GROUPS } } }: PageOptions = {}) {
-  const ctx = new Context()
-  const form = memoryForm(value)
-  const read = vi.fn(() => Promise.resolve(catalog))
-  void new TestRemote(ctx, { models: { catalog: read } })
-  const face = new CompactionPageController(form.scope, new SummaryModelCatalog(ctx)).inject()
-  const { hooks, ...actions } = face
-  const close = vi.fn()
-  const openProviders = vi.fn()
-  const props = {
-    ...actions, t, progressT, close, openProviders,
-    useCompactionPage: bindSnapshotSelector(hooks.compactionPage),
-    useModelCatalog: bindSnapshotSelector(hooks.modelCatalog),
-    useProvidersPage: bindSnapshotSelector(createSnapshotStore(providersPage)),
-    useMediaQuery: () => true,
-  } as CompactionSettingsPageProps
-  const view = render(<CompactionSettingsPage {...props} />)
-  return { form, read, close, openProviders, view }
-}
 
 /** Open the menu of a named control and choose a row. */
 function choose(control: RegExp | string, row: string): void {
@@ -373,6 +347,8 @@ describe('what to show', () => {
       ...actions, t, progressT, close: vi.fn(), openProviders: vi.fn(),
       useCompactionPage: bindSnapshotSelector(hooks.compactionPage),
       useModelCatalog: bindSnapshotSelector(hooks.modelCatalog),
+      ensureModelFacts: vi.fn(),
+      useModelFacts: bindSnapshotSelector(createSnapshotStore(new Map())),
       useProvidersPage: bindSnapshotSelector(createSnapshotStore(false)),
       useMediaQuery: () => false,
     } as CompactionSettingsPageProps} />)
