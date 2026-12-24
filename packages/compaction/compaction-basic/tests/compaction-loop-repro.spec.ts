@@ -414,6 +414,7 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
         headroomTokens: 0,
         thresholdRatio: 1,
         quoteTokens: 100,
+        userMessageTokens: 0,
         maxTokens: 64,
         maxOverflowRetries: 1,
       })

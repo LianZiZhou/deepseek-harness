@@ -6742,40 +6742,29 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
-        signature: 'withdrawToolResult(sessionId: SessionId, callId: ToolCallId): void',
-        description: 'Record a tool call ID whose output was explicitly withdrawn (`withdrawn_by_tool`).',
-        parameters: [{ name: 'sessionId', description: 'the Session that owns the tool call.' }, { name: 'callId', description: 'the withdrawn tool call.' }],
-      },
-      {
-        signature: 'projectWireMessages( sessionId: SessionId, messages: readonly RequestMessage[], options: WireToolResultCutConfig & { now?: number; idleSeconds?: number } = {}, ): WireCutProjection',
-        description: 'Project wire-time request messages non-destructively using the session\'s observed idle duration and withdrawn tool calls (#15).',
-        parameters: [{ name: 'sessionId', description: 'the Session whose idle time and withdrawn calls apply.' }, { name: 'messages', description: 'the request messages to project; they are not mutated.' }, { name: 'options', description: 'cut thresholds plus optional `now` and `idleSeconds` overrides.' }],
-        returns: 'the projected messages with cut counts and cause.',
-      },
-      {
-        signature: 'installWireCut( config: WireToolResultCutConfig & { now?: () => number } = {}, ): () => void',
-        description: 'Install an `llm/stream` wire-time middleware on `ctx` that applies non-destructive old tool-result cuts before main conversation requests hit the adapter, without mutating the durable `Session` log.',
-        parameters: [{ name: 'config', description: 'cut thresholds plus an optional clock.' }],
-        returns: 'a disposer removing the middleware.',
-      },
-      {
         signature: 'measureContent(blocks: readonly ContentBlock[]): number',
         description: 'Measure text content in Unicode code points; non-text blocks cost zero.',
         parameters: [{ name: 'blocks', description: 'tool-result content to measure.' }],
         returns: 'total Unicode code points across text blocks.',
       },
       {
-        signature: 'pruneContent( blocks: readonly ContentBlock[], limits?: { thresholdChars: number; headChars: number; tailChars: number }, ): ContentBlock[] | null',
+        signature: 'pruneContent( blocks: readonly ContentBlock[], limits?: PruneLimits, saved?: SpillRef, ): ContentBlock[] | null',
         description: 'Replace an over-budget text middle while retaining rich-block order. Text slicing is by Unicode code point, not UTF-16 code unit, so a retained boundary cannot split a surrogate pair. Grapheme clusters may still split.',
-        parameters: [{ name: 'blocks', description: 'original tool-result content.' }, { name: 'limits', description: 'the three budgets for this call in place of the configured ones; validated like the plugin configuration.' }],
+        parameters: [{ name: 'blocks', description: 'original tool-result content.' }, { name: 'limits', description: 'the three budgets for this call in place of the configured ones; validated like the plugin configuration.' }, { name: 'saved', description: 'saved copy of the original text, which the marker then names. A marker longer than the budgets leave room for shortens the kept head.' }],
         returns: 'pruned content, or `null` when the text is within budget.',
         throws: ['when `limits` is not a valid configuration.'],
       },
       {
-        signature: 'pruneSession(session: Session): PruneResult',
-        description: 'Prune every over-budget tool result from one stable current-surface snapshot. Each replacement preserves the complete event data except for `content`, cites the shadowed node so replay can recover the replacement input, and is immediately preceded by a `compaction/prune` shadow-price event pricing the shadowed node through the injected token meter, so pure consumers can subtract it without per-node state.',
-        parameters: [{ name: 'session', description: 'session whose current surface is rewritten.' }],
-        returns: 'landed replacements and aggregate Unicode-code-point savings.',
+        signature: 'prunableTokens(session: Session, options: PruneOptions = {}): number',
+        description: 'Price what a pass over the current surface would free, without changing the Session.',
+        parameters: [{ name: 'session', description: 'session whose current surface is read.' }, { name: 'options', description: 'which results the pass covers.' }],
+        returns: 'estimated tokens removed, before the markers name their saved copies.',
+      },
+      {
+        signature: 'async pruneSession(session: Session, options: PruneOptions = {}): Promise<PruneResult>',
+        description: 'Prune the over-budget tool results of the current surface. The newest ToolResultPruneConfig.keepRecentResults results, and every result no assistant message has followed, stay whole unless `options.includeRecent`. The text of each result is first saved through `ctx.spillStore`, and its marker names the copy; without a store, or after a failed write, the marker names none and the Session log holds the only copy. Each replacement preserves the complete event data except for `content`, cites the shadowed node so replay can recover the replacement input, and is immediately preceded by a `compaction/prune` shadow-price event pricing the shadowed node through the injected token meter, so pure consumers can subtract it without per-node state.',
+        parameters: [{ name: 'session', description: 'session whose current surface is rewritten.' }, { name: 'options', description: 'which results the pass covers.' }],
+        returns: 'landed replacements and aggregate Unicode-code-point savings; a result that left the surface while copies were written is not replaced.',
         throws: ['when the session rejects a replacement; replacements committed earlier in the pass remain durable.'],
       },
     ],
@@ -13587,7 +13576,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PrunedEntry',
-    declaration: 'export interface PrunedEntry {\n    readonly originalSeq: SessionSeq;\n    readonly replacementSeq: SessionSeq;\n    readonly callId: ToolCallId;\n    readonly charsBefore: number;\n    readonly charsAfter: number;\n}',
+    declaration: 'export interface PrunedEntry {\n    readonly originalSeq: SessionSeq;\n    readonly replacementSeq: SessionSeq;\n    readonly callId: ToolCallId;\n    readonly charsBefore: number;\n    readonly charsAfter: number;\n    readonly saved?: SpillLocator;\n}',
+  },
+  {
+    name: 'PruneLimits',
+    declaration: 'export type PruneLimits = Pick<ResolvedConfig, \'thresholdChars\' | \'headChars\' | \'tailChars\'>;',
+  },
+  {
+    name: 'PruneOptions',
+    declaration: 'export interface PruneOptions {\n    readonly includeRecent?: boolean;\n}',
   },
   {
     name: 'PruneResult',
@@ -13907,7 +13904,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ResolvedConfig',
-    declaration: 'export interface ResolvedConfig {\n    readonly thresholdChars: number;\n    readonly headChars: number;\n    readonly tailChars: number;\n}',
+    declaration: 'export interface ResolvedConfig {\n    readonly thresholdChars: number;\n    readonly headChars: number;\n    readonly tailChars: number;\n    readonly keepRecentResults: number;\n}',
   },
   {
     name: 'ResolvedCredential',
@@ -15599,7 +15596,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SpillSource',
-    declaration: 'export type SpillSource = {\n    kind: \'tool\';\n    toolName: string;\n    callId: ToolCallId;\n    label: string;\n} | {\n    kind: \'session-reference\';\n    sessionId: SessionId;\n    label: string;\n};',
+    declaration: 'export type SpillSource = {\n    kind: \'tool\';\n    toolName: string;\n    callId: ToolCallId;\n    label: string;\n} | {\n    kind: \'session-reference\';\n    sessionId: SessionId;\n    label: string;\n} | {\n    kind: \'pruned-result\';\n    callId: ToolCallId;\n} | {\n    kind: \'compaction-record\';\n    compactionId: string;\n};',
   },
   {
     name: 'SshStreamEndpoint',
@@ -16880,18 +16877,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WeeklyScheduleRecord',
     declaration: 'export interface WeeklyScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'weekly\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly time: string;\n    readonly timeZone: string;\n    readonly weekdays: number[];\n    readonly scheduledAt: string;\n}',
-  },
-  {
-    name: 'WireCutCause',
-    declaration: 'export type WireCutCause = \'none\' | \'idle_ttl\' | \'withdrawn_by_tool\' | \'idle_ttl_and_withdrawn\';',
-  },
-  {
-    name: 'WireCutProjection',
-    declaration: 'export interface WireCutProjection {\n    readonly messages: readonly RequestMessage[];\n    readonly cutCount: number;\n    readonly savedTokens: number;\n    readonly cause: WireCutCause;\n    readonly cutCallIds: readonly ToolCallId[];\n}',
-  },
-  {
-    name: 'WireToolResultCutConfig',
-    declaration: 'export interface WireToolResultCutConfig {\n    readonly minIdleSeconds?: number;\n    readonly keepRecentToolResults?: number;\n    readonly minCuttableTokens?: number;\n}',
   },
   {
     name: 'WorkingDirectoryHost',

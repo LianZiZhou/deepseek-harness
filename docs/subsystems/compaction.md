@@ -13,7 +13,7 @@ Compaction extends [`SessionEventMap`](session.md) with three event types via de
 | Event | Payload | Role |
 |---|---|---|
 | `compaction/start` | `{ turn }` | acquires the log-recorded lock; a number identifies the open automatic turn, while `null` identifies a standalone manual attempt |
-| `compaction/summary` | `{ summary, rawOutput?, llmStreamCall?, shadowedRange, shadowedSeqs, omittedSeqs?, toolResultLimits?, shadowedTokenCount, instruction?, contextTokens?, provider, model, reasoningEffort?, maxTokens?, usage? }` | the safe summary projection, optional complete provider output and usage, an `llmStreamCall: true` marker when producing the result consumed exactly one call through this context's `ctx.llm.stream()` (which requires complete `rawOutput`), the shadowed surface-boundary pair (`start`/`end` seqs — a position span, not a numeric interval), the shadowed seqs in surface order, the subset of them the summary request left out (`omittedSeqs`) and the character budgets its long tool results were cut to (`toolResultLimits`) when that request did not fit its model, the estimated token count, the complete summarization directive when it differs from the shipped one (`instruction`), the estimated size of the next model request before and after the replacement (`contextTokens`), and the summarize call's envelope (`provider`, `model`, plus the reasoning effort the user chose for summaries and its generation cap when one applied) — logged so the one-shot request is reconstructable from log + code (the reconstructability Agent Note); unmarked `rawOutput` does not identify the call path |
+| `compaction/summary` | `{ summary, rawOutput?, llmStreamCall?, shadowedRange, shadowedSeqs, omittedSeqs?, toolResultLimits?, shadowedTokenCount, instruction?, contextTokens?, provider, model, reasoningEffort?, maxTokens?, usage?, records? }` | the safe summary projection, optional complete provider output and usage, an `llmStreamCall: true` marker when producing the result consumed exactly one call through this context's `ctx.llm.stream()` (which requires complete `rawOutput`), the shadowed surface-boundary pair (`start`/`end` seqs — a position span, not a numeric interval), the shadowed seqs in surface order, the subset of them the summary request left out (`omittedSeqs`) and the character budgets its long tool results were cut to (`toolResultLimits`) when that request did not fit its model, the estimated token count, the complete summarization directive when it differs from the shipped one (`instruction`), the estimated size of the next model request before and after the replacement (`contextTokens`), the saved copies of the replaced messages that the checkpoint names (`records`, oldest part first), and the summarize call's envelope (`provider`, `model`, plus the reasoning effort the user chose for summaries and its generation cap when one applied) — logged so the one-shot request is reconstructable from log + code (the reconstructability Agent Note); unmarked `rawOutput` does not identify the call path |
 | `compaction/end` | `{ turn, error? }` | releases the lock with the same numeric-or-null owner (`error` records an unsuccessful attempt) |
 
 The lock brackets the **whole** operation: `compaction/start` is appended first, then summarization, the `compaction/summary` record, and the `user/message` replacement all land, and only then `compaction/end`. Releasing the lock last turns a crash mid-operation into a detectable orphaned lock (a `compaction/start` with no matching `compaction/end`) rather than a `compaction/end` that falsely claims compaction finished.
@@ -98,7 +98,7 @@ type ManualCompactionErrorCode =
 
 `changed` and `summary` close and persist the failed attempt without a summary replacement; image omissions recorded during recovery remain effective. `commit` may follow partial mutation; `persistence` means the in-memory bracket closed but its flush failed. Cancellation remains separate and throws the exact abort reason after required cleanup.
 
-Pressure compaction runs at `agent/pre-step` against the committed request header and at `agent/request` against a changed destination before its header is logged. Unless an explicit summary target is configured, every summary in a session that holds an assistant message uses the route that produced the latest one, so a destination whose first request overflowed does not summarize its own overflow; when that route fails for a reason other than the request's input or cancellation, compaction-basic retries once on the currently selected model; a failed switch preserves that header and any completed reductions. Once pressure or canonical overflow qualifies, compaction-basic invokes optional [`ctx.toolResultPruner`](../../packages/compaction/compaction-tool-result-pruner/README.md) before range selection, remeasures through `ctx.tokenMeter`, and can advance the surface without a summary. Failed-request recovery runs through `agent/request-finish` after the failed step closes and returns a retry action only when the surface replacement generation advances, even if later summary work throws after pruning; cancellation still wins. `LlmRuntime` lowers the output cap of a request to the room its input leaves ([LLM service](../../packages/llm/llm/README.md#failures-and-recovery)). With `auto` on, when a reply stops with `max-tokens` and its finish reason carries the lowered cap as `maxTokens`, compaction-basic's `agent/request-finish` listener uses one overflow retry and returns a retry action whose `beforeResend` compacts after the loop logs the discarded attempt, so the request is sent again even when the generation does not advance ([behavior](../../packages/compaction/compaction-basic/README.md#use-this-package)). Region boundaries preserve tool-call/result pairing but not whole turns, allowing early closed steps of one oversized turn to compact. `dsh-compaction-basic` owns thresholds, the retention form and its budgets, overflow caps, and failure handling.
+Pressure compaction runs at `agent/pre-step`, against the committed request header or, after a model switch, against the destination that the step selected. Unless an explicit summary target is configured, every summary in a session that holds an assistant message uses the route that produced the latest one, so a destination whose first request overflowed does not summarize its own overflow; when that route fails for a reason other than the request's input or cancellation, compaction-basic retries once on the currently selected model; a failed switch preserves that header and any completed reductions. Once pressure qualifies, compaction-basic asks the optional [`ctx.toolResultPruner`](../../packages/compaction/compaction-tool-result-pruner/README.md) what a pass would free, prunes when that alone suffices, and otherwise summarizes the unpruned history; canonical overflow prunes first in any case. Either way it remeasures through `ctx.tokenMeter`, and pruning can advance the surface without a summary. Failed-request recovery runs through `agent/request-finish` after the failed step closes and returns a retry action only when the surface replacement generation advances, even if later summary work throws after pruning; cancellation still wins. `LlmRuntime` lowers the output cap of a request to the room its input leaves ([LLM service](../../packages/llm/llm/README.md#failures-and-recovery)). With `auto` on, when a reply stops with `max-tokens` and its finish reason carries the lowered cap as `maxTokens`, compaction-basic's `agent/request-finish` listener uses one overflow retry and returns a retry action whose `beforeResend` compacts after the loop logs the discarded attempt, so the request is sent again even when the generation does not advance ([behavior](../../packages/compaction/compaction-basic/README.md#use-this-package)). Region boundaries preserve tool-call/result pairing but not whole turns, allowing early closed steps of one oversized turn to compact. `dsh-compaction-basic` owns thresholds, the retention form and its budgets, overflow caps, and failure handling.
 
 The Service Definition exports `toolPairingBalancedBefore(session, seq)` and `toolPairingBalancedAfter(session, seq)` for the tool-call/result pairing checks before and after a seq. Both validate current surface membership and reject missing seqs and orphan results; the [package contract](../../packages/compaction/compaction/README.md#tool-pairing-boundaries) defines their cache behavior.
 
@@ -222,7 +222,20 @@ type CompactionProgressUpdate = { readonly compactionId: CompactionId } & (
 
 ## Tool-result pruning outcomes
 
-The optional tool-result pruning service reports each durable content replacement and the aggregate Unicode-code-point reduction. Its public result types live in [`compaction-tool-result-pruner/src/types.ts`](../../packages/compaction/compaction-tool-result-pruner/src/types.ts).
+The optional tool-result pruning service reports each durable content replacement, where the complete text was saved, and the aggregate Unicode-code-point reduction. Its public result types live in [`compaction-tool-result-pruner/src/types.ts`](../../packages/compaction/compaction-tool-result-pruner/src/types.ts).
+
+```ts type-equiv
+/** Character budgets of one result, without the choice of results. */
+type PruneLimits = Pick<ResolvedConfig, 'thresholdChars' | 'headChars' | 'tailChars'>
+```
+
+```ts type-equiv
+/** Choices of one pruning pass. */
+interface PruneOptions {
+  /** `true` also prunes the newest and unread results. Defaults to `false`. */
+  readonly includeRecent?: boolean
+}
+```
 
 ```ts type-equiv
 /** Cited source event and size accounting for one landed surface replacement. */
@@ -237,6 +250,8 @@ interface PrunedEntry {
   readonly charsBefore: number
   /** Replacement text size in Unicode code points. */
   readonly charsAfter: number
+  /** Where the text before this replacement is saved; absent without a spill store or after a failed write. */
+  readonly saved?: SpillLocator
 }
 ```
 
@@ -360,32 +375,6 @@ Deterministic head/middle/tail pruning for current tool-result surface nodes.
 
 ```ts cordis-catalog
 /**
- * Record a tool call ID whose output was explicitly withdrawn (`withdrawn_by_tool`).
- * @param sessionId - the Session that owns the tool call.
- * @param callId - the withdrawn tool call.
- */
-withdrawToolResult(sessionId: SessionId, callId: ToolCallId): void
-
-/**
- * Project wire-time request messages non-destructively using the session's
- * observed idle duration and withdrawn tool calls (#15).
- * @param sessionId - the Session whose idle time and withdrawn calls apply.
- * @param messages - the request messages to project; they are not mutated.
- * @param options - cut thresholds plus optional `now` and `idleSeconds` overrides.
- * @returns the projected messages with cut counts and cause.
- */
-projectWireMessages( sessionId: SessionId, messages: readonly RequestMessage[], options: WireToolResultCutConfig & { now?: number; idleSeconds?: number } = {}, ): WireCutProjection
-
-/**
- * Install an `llm/stream` wire-time middleware on `ctx` that applies
- * non-destructive old tool-result cuts before main conversation requests hit
- * the adapter, without mutating the durable `Session` log.
- * @param config - cut thresholds plus an optional clock.
- * @returns a disposer removing the middleware.
- */
-installWireCut( config: WireToolResultCutConfig & { now?: () => number } = {}, ): () => void
-
-/**
  * Measure text content in Unicode code points; non-text blocks cost zero.
  * @param blocks - tool-result content to measure.
  * @returns total Unicode code points across text blocks.
@@ -398,27 +387,43 @@ measureContent(blocks: readonly ContentBlock[]): number
  * boundary cannot split a surrogate pair. Grapheme clusters may still split.
  * @param blocks - original tool-result content.
  * @param limits - the three budgets for this call in place of the configured ones; validated like the plugin configuration.
+ * @param saved - saved copy of the original text, which the marker then names. A marker longer than the budgets
+ *   leave room for shortens the kept head.
  * @returns pruned content, or `null` when the text is within budget.
  * @throws when `limits` is not a valid configuration.
  */
-pruneContent( blocks: readonly ContentBlock[], limits?: { thresholdChars: number; headChars: number; tailChars: number }, ): ContentBlock[] | null
+pruneContent( blocks: readonly ContentBlock[], limits?: PruneLimits, saved?: SpillRef, ): ContentBlock[] | null
 
 /**
- * Prune every over-budget tool result from one stable current-surface snapshot.
- * Each replacement preserves the complete event data except for `content`,
+ * Price what a pass over the current surface would free, without changing the Session.
+ * @param session - session whose current surface is read.
+ * @param options - which results the pass covers.
+ * @returns estimated tokens removed, before the markers name their saved copies.
+ */
+prunableTokens(session: Session, options: PruneOptions = {}): number
+
+/**
+ * Prune the over-budget tool results of the current surface. The newest
+ * {@link ToolResultPruneConfig.keepRecentResults} results, and every result no
+ * assistant message has followed, stay whole unless `options.includeRecent`.
+ * The text of each result is first saved through `ctx.spillStore`, and its marker names the
+ * copy; without a store, or after a failed write, the marker names none and the
+ * Session log holds the only copy. Each replacement preserves the complete event data except for `content`,
  * cites the shadowed node so replay can recover the replacement input, and is
  * immediately preceded by a `compaction/prune` shadow-price event pricing the
  * shadowed node through the injected token meter, so pure consumers can
  * subtract it without per-node state.
  * @param session - session whose current surface is rewritten.
- * @returns landed replacements and aggregate Unicode-code-point savings.
+ * @param options - which results the pass covers.
+ * @returns landed replacements and aggregate Unicode-code-point savings; a result that left the
+ * surface while copies were written is not replaced.
  * @throws when the session rejects a replacement; replacements committed
  * earlier in the pass remain durable.
  */
-pruneSession(session: Session): PruneResult
+async pruneSession(session: Session, options: PruneOptions = {}): Promise<PruneResult>
 ```
 
-Types: [ContentBlock](llm-streaming.md) · [RequestMessage](llm-streaming.md) · [Session](session.md) · [SessionId](core.md) · [ToolCallId](core.md)
+Types: [ContentBlock](llm-streaming.md) · [Session](session.md) · [SpillRef](spill.md)
 
 Source: [`packages/compaction/compaction-tool-result-pruner/src/index.ts`](../../packages/compaction/compaction-tool-result-pruner/src/index.ts)
 

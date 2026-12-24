@@ -4,9 +4,10 @@
  * Launches non-blocking summarization ahead of the blocking pressure threshold
  * (on `api_response`, `after_turn`, `idle`, or `cache_expired`) and caches the
  * resulting {@link SummaryResult} keyed by `(session, startSeq, endSeq, replaceGeneration, plan)`.
- * When blocking compaction subsequently runs on the exact same range and surface
- * generation and would send the same request, it consumes the precomputed summary
- * immediately without paying a second LLM summarization round-trip, and its
+ * The session keeps growing while the summary is written, so the entry covers a prefix of
+ * the history that compaction later finds. {@link CompactionPrecomputer.prepared} names that prefix;
+ * compaction replaces it alone and leaves the newer messages as they are. It then consumes
+ * the precomputed summary without paying a second LLM summarization round-trip, and its
  * observer receives the response so far at once.
  *
  * @module @deepseek-ai/dsh-compaction-basic/precompute
@@ -17,9 +18,6 @@ import type { SummaryResult, SummaryUpdate } from './summarizer.ts'
 
 /** Triggers that may launch background summary precomputation. */
 export type PrecomputeTrigger = 'api_response' | 'after_turn' | 'idle' | 'cache_expired'
-
-/** Default TTL (ms) for a cached precomputed summary before it is discarded. */
-export const DEFAULT_PRECOMPUTE_TTL_MS = 10 * 60_000
 
 /** Receives one step of a background summary; `replayed` steps happened before the summary was consumed. */
 export type PrecomputeObserver = (update: SummaryUpdate, replayed: boolean) => void
@@ -81,7 +79,6 @@ interface PrecomputeEntry {
   /** Set once the summary failed; such an entry has nothing to consume. */
   failed: boolean
   readonly trigger: PrecomputeTrigger
-  readonly createdAt: number
   readonly controller: AbortController
   readonly promise: Promise<{ ok: true; result: SummaryResult } | { ok: false; error: unknown }>
 }
@@ -92,20 +89,12 @@ export interface PrecomputeSnapshot {
   readonly endSeq: SessionSeq
   readonly replaceGeneration: number
   readonly trigger: PrecomputeTrigger
-  readonly createdAt: number
 }
 
 /** Per-session non-blocking compaction summary precomputer. */
 export class CompactionPrecomputer {
   private readonly entries = new WeakMap<Session, PrecomputeEntry>()
   private readonly activeControllers = new Set<AbortController>()
-  private readonly ttlMs: number
-  private readonly now: () => number
-
-  constructor(options: { ttlMs?: number; now?: () => number } = {}) {
-    this.ttlMs = options.ttlMs ?? DEFAULT_PRECOMPUTE_TTL_MS
-    this.now = options.now ?? (() => Date.now())
-  }
 
   /**
    * Inspect the current precomputation metadata for a session.
@@ -120,14 +109,27 @@ export class CompactionPrecomputer {
       endSeq: entry.endSeq,
       replaceGeneration: entry.replaceGeneration,
       trigger: entry.trigger,
-      createdAt: entry.createdAt,
     }
   }
 
   /**
+   * The span whose summary is ready or being written for this surface generation and plan.
+   * @param session - session whose entry to read.
+   * @param plan - identity of the request the caller would send without an entry.
+   * @returns the span to compact with {@link consume}, or `undefined` without a usable entry.
+   */
+  prepared(session: Session, plan: string): Pick<PrecomputeSnapshot, 'startSeq' | 'endSeq'> | undefined {
+    const entry = this.entries.get(session)
+    if (entry === undefined || entry.failed || entry.plan !== plan || entry.controller.signal.aborted
+      || entry.replaceGeneration !== session.surface.replaceGeneration) return undefined
+    return { startSeq: entry.startSeq, endSeq: entry.endSeq }
+  }
+
+  /**
    * Schedule background summarization for `[startSeq, endSeq]` at the session's
-   * current `replaceGeneration`. Reuses an existing valid entry for the same
-   * span, generation, and plan; replaces and aborts any stale entry.
+   * current `replaceGeneration`. An entry with the same start, generation, and plan stays,
+   * whatever its end and outcome: the summary of a prefix does not go stale when the session
+   * grows, and a failed one is left to the blocking request. Any other entry is aborted and replaced.
    * @param session - session whose span is summarized.
    * @param startSeq - inclusive first surface-node seq.
    * @param endSeq - inclusive last surface-node seq.
@@ -147,14 +149,10 @@ export class CompactionPrecomputer {
     const generation = session.surface.replaceGeneration
     const existing = this.entries.get(session)
     if (existing !== undefined) {
-      const sameSpan = existing.startSeq === startSeq
-        && existing.endSeq === endSeq
+      if (existing.startSeq === startSeq
         && existing.replaceGeneration === generation
         && existing.plan === plan
-      const fresh = this.now() - existing.createdAt <= this.ttlMs
-      if (sameSpan && fresh && !existing.controller.signal.aborted) {
-        return false
-      }
+        && !existing.controller.signal.aborted) return false
       existing.controller.abort(new Error('compaction precompute superseded'))
       this.activeControllers.delete(existing.controller)
     }
@@ -179,7 +177,6 @@ export class CompactionPrecomputer {
       recording,
       failed: false,
       trigger,
-      createdAt: this.now(),
       controller,
       promise,
     }
@@ -190,7 +187,7 @@ export class CompactionPrecomputer {
 
   /**
    * Consume a matching precomputed summary for `(session, startSeq, endSeq)`
-   * if its surface generation, plan, and TTL are still valid. Awaits an in-flight
+   * if its surface generation and plan are still valid. Awaits an in-flight
    * precomputation (respecting `signal`) rather than duplicating the LLM call.
    * @param session - session whose span is summarized.
    * @param startSeq - inclusive first surface-node seq.
@@ -212,14 +209,11 @@ export class CompactionPrecomputer {
     if (entry === undefined) return null
     this.entries.delete(session)
 
-    const age = this.now() - entry.createdAt
     const valid = entry.startSeq === startSeq
       && entry.endSeq === endSeq
       && entry.replaceGeneration === session.surface.replaceGeneration
       && entry.plan === plan
       && !entry.failed
-      && age >= 0
-      && age <= this.ttlMs
       && !entry.controller.signal.aborted
 
     if (!valid) {

@@ -2,13 +2,13 @@
 
 English | [中文](spill.zh.md)
 
-The spill storage [capability seam](../glossary.md#capability-seam) persists caller-provided text and returns a model-facing locator with retrieval guidance. Its Service Definition is [dsh-spill](../../packages/spill/spill) (`ctx.spillStore`), and its local Service Provider is [dsh-spill-local](../../packages/spill/spill-local). Consumers include the [tool-result policy](../../packages/spill/spill-policy) and [session references](../../packages/context/session-reference/README.md). Spill is optional, not part of the [agent-loop spine](core.md); consumers own preview and spill decisions, while storage saves the supplied text verbatim.
+The spill storage [capability seam](../glossary.md#capability-seam) persists caller-provided text and returns a model-facing locator with retrieval guidance. Its Service Definition is [dsh-spill](../../packages/spill/spill) (`ctx.spillStore`), and its local Service Provider is [dsh-spill-local](../../packages/spill/spill-local). Consumers include the [tool-result policy](../../packages/spill/spill-policy), [session references](../../packages/context/session-reference/README.md), and [compaction](compaction.md), which saves the text it removes from the conversation. Spill is optional, not part of the [agent-loop spine](core.md); consumers own preview and spill decisions, while storage saves the supplied text verbatim.
 
 Source: [`packages/spill/spill/src/types.ts`](../../packages/spill/spill/src/types.ts)
 
 ## The save request
 
-`saveText` is the sole service operation: persist `content` verbatim, return an opaque locator, a backend-supplied retrieval hint, and the exact byte count. The request carries the save-time storage namespace (`owner`), descriptive producer details (`source`, never access control), and a `suggestedName` the backend may use as a naming hint, not a path. A tool source identifies the actual tool call; a session-reference source identifies the captured source session, while its owner is the target session receiving the context.
+`saveText` is the sole service operation: persist `content` verbatim, return an opaque locator, a backend-supplied retrieval hint, and the exact byte count. The request carries the save-time storage namespace (`owner`), descriptive producer details (`source`, never access control), and a `suggestedName` the backend may use as a naming hint, not a path. A tool source identifies the actual tool call; a session-reference source identifies the captured source session, while its owner is the target session receiving the context. A pruned-result source identifies the tool call whose result was cut, and a compaction-record source identifies the compaction whose replaced messages were saved.
 
 ```ts type-equiv
 /** One request to persist text to a spill artifact. */
@@ -38,12 +38,13 @@ interface SpillOwner {
 }
 ```
 
-A retention-period cleanup may expire old locators with other old session artifacts; the spill seam does not define a per-session cleanup policy.
+A backend may expire old locators after a retention period; the spill seam does not define a cleanup policy. The local backend deletes a Session's files when the Session is purged.
 
 ```ts type-equiv
 /**
- * Producer of a spilled artifact. Tool results carry their model-issued call id;
- * session references identify the captured source session instead. Descriptive
+ * Producer of a spilled artifact. Tool results and their pruned originals carry the
+ * model-issued call id; session references identify the captured source session, and
+ * compaction records the compaction that replaced the recorded messages. Descriptive
  * source description only, never access control.
  */
 type SpillSource = {
@@ -60,6 +61,14 @@ type SpillSource = {
   sessionId: SessionId
   /** Host-provided label for the referenced session. */
   label: string
+} | {
+  kind: 'pruned-result'
+  /** The model-issued call id whose result was cut. */
+  callId: ToolCallId
+} | {
+  kind: 'compaction-record'
+  /** Compaction whose replaced messages the artifact records. */
+  compactionId: string
 }
 ```
 

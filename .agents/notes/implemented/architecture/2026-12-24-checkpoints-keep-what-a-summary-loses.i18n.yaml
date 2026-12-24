@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-24-checkpoints-keep-what-a-summary-loses.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-24-checkpoints-keep-what-a-summary-loses.md
+/agent-note-checkpoints-that-keep-what-a-summary-loses:
+  en: fa08e213f0bbb06e
+  zh: 8815f60904b990ef
+/agent-note-checkpoints-that-keep-what-a-summary-loses/problem:
+  en: 51a4feb19954aa93
+  zh: c045f0e99692edc5
+/agent-note-checkpoints-that-keep-what-a-summary-loses/decision:
+  en: cf0af5717ff6f28b
+  zh: 1316ab8ff322af0b
+/agent-note-checkpoints-that-keep-what-a-summary-loses/decision/measurement:
+  en: 61dd24d9e8a5c5b7
+  zh: 4bac11bfafdbde16
+/agent-note-checkpoints-that-keep-what-a-summary-loses/alternatives-considered:
+  en: 618cb9f599ee6029
+  zh: 08bb7cf4b953fc4f
+/agent-note-checkpoints-that-keep-what-a-summary-loses/consequences:
+  en: b0e3551e39486ad6
+  zh: 20089d30cfa626dc

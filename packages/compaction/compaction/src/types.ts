@@ -7,6 +7,7 @@
  * @module @deepseek-ai/dsh-compaction/types
  */
 
+import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ContentBlock, ReasoningEffortId, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
@@ -72,6 +73,11 @@ declare module '@deepseek-ai/dsh-session/types' {
        * `shadowedTokenCount`, the difference counts the checkpoint.
        */
       contextTokens?: { before: number; after: number }
+      /**
+       * Saved copies of the messages behind the checkpoint, oldest part first: those of the earlier
+       * checkpoints it replaces, then its own. Absent when no copy exists.
+       */
+      records?: CompactionRecord[]
       /** The provider route that wrote the summary. */
       provider: string
       /**
@@ -124,6 +130,16 @@ declare module '@deepseek-ai/dsh-session/types' {
       shadowedTokenCount: number
     }
   }
+}
+
+/** Saved copy of the messages one compaction replaced. */
+export interface CompactionRecord {
+  /** Model-facing handle, the `SpillLocator` that `ctx.spillStore` returned. */
+  locator: Branded<'SpillLocator'>
+  /** Size of the copy in UTF-8 bytes. */
+  bytes: number
+  /** How the model reads the copy. */
+  retrievalHint: string
 }
 
 /** Result of a successful compaction operation. */

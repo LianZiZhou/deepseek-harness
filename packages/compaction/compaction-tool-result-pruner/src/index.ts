@@ -6,39 +6,34 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { freezeMessage } from '@deepseek-ai/dsh-llm'
-import type { ContentBlock, GenerateOptions, RequestMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { Session, SessionEvent, SessionId, SessionSeq, ToolResultMessage } from '@deepseek-ai/dsh-session'
+import { errorChain, freezeMessage } from '@deepseek-ai/dsh-llm'
+import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
+import type { ContentBlock } from '@deepseek-ai/dsh-llm'
+import type { Session, SessionEvent, SessionSeq, ToolResultMessage } from '@deepseek-ai/dsh-session'
+import type { SpillRef } from '@deepseek-ai/dsh-spill'
 // Type-only: the `compaction/*` SessionEventMap merges (the shadow-price event).
 import type {} from '@deepseek-ai/dsh-compaction'
 // Type-only: the `ctx.tokenMeter` Context merge for the declared injection.
 import type {} from '@deepseek-ai/dsh-token-meter'
-import { codePointLength, DEFAULTS, PRUNE_MARKER, resolveConfig } from './config.ts'
+import { codePointLength, DEFAULTS, PRUNE_MARKER, resolveConfig, savedPruneMarker } from './config.ts'
 import type {
   PrunedEntry,
+  PruneLimits,
+  PruneOptions,
   PruneResult,
   ResolvedConfig,
   ToolResultPruneConfig,
 } from './types.ts'
-import {
-  projectWireToolResultsCut,
-  type WireCutProjection,
-  type WireToolResultCutConfig,
-} from './wire-cut.ts'
 
 export { codePointLength, DEFAULTS, PRUNE_MARKER, resolveConfig } from './config.ts'
 export type {
   PrunedEntry,
+  PruneLimits,
+  PruneOptions,
   PruneResult,
   ResolvedConfig,
   ToolResultPruneConfig,
 } from './types.ts'
-export type {
-  WireCutCause,
-  WireCutOptions,
-  WireCutProjection,
-  WireToolResultCutConfig,
-} from './wire-cut.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -46,9 +41,13 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-interface SnapshotCandidate {
+/** One tool result over budget, with its replacement before a saved copy is named. */
+interface PruneCandidate {
   readonly seq: SessionSeq
   readonly event: SessionEvent<'tool/result'>
+  readonly original: ToolResultMessage
+  /** Pruned blocks that name no saved copy. */
+  readonly content: ContentBlock[]
 }
 
 /** Deterministic head/middle/tail pruning for current tool-result surface nodes. */
@@ -61,94 +60,20 @@ export class ToolResultPruner extends Service {
     thresholdChars: z.number().step(1).min(1).default(DEFAULTS.thresholdChars),
     headChars: z.number().step(1).min(0).default(DEFAULTS.headChars),
     tailChars: z.number().step(1).min(0).default(DEFAULTS.tailChars),
-    wireCut: z.boolean().default(false),
+    keepRecentResults: z.number().step(1).min(0).default(DEFAULTS.keepRecentResults),
+    wireCut: z.boolean(),
   })
 
   /** Resolved and immutable character budgets. */
   readonly config: ResolvedConfig
 
-  private readonly lastAssistantAt = new Map<SessionId, number>()
-  private readonly withdrawnCalls = new Map<SessionId, Set<ToolCallId>>()
-
   constructor(ctx: Context, config: ToolResultPruneConfig = {}) {
     super(ctx, 'toolResultPruner')
-    const { wireCut = false, ...budgets } = config
-    this.config = resolveConfig(budgets)
-    if (wireCut) ctx.effect(() => this.installWireCut(), 'tool-result-pruner: wire cut')
-    ctx.on('session/event', (session, event) => {
-      if (event.type === 'assistant/message') {
-        this.lastAssistantAt.set(session.id, Date.now())
-      }
-    })
-  }
-
-  /**
-   * Record a tool call ID whose output was explicitly withdrawn (`withdrawn_by_tool`).
-   * @param sessionId - the Session that owns the tool call.
-   * @param callId - the withdrawn tool call.
-   */
-  withdrawToolResult(sessionId: SessionId, callId: ToolCallId): void {
-    let set = this.withdrawnCalls.get(sessionId)
-    if (set === undefined) {
-      set = new Set()
-      this.withdrawnCalls.set(sessionId, set)
+    this.config = resolveConfig(config)
+    // oxlint-disable-next-line typescript/no-deprecated -- Reads the retired setting to report that it has no effect.
+    if (config.wireCut === true) {
+      ctx.logger.warn('tool-result prune: `wireCut` was removed and has no effect; delete it from the configuration')
     }
-    set.add(callId)
-  }
-
-  /**
-   * Project wire-time request messages non-destructively using the session's
-   * observed idle duration and withdrawn tool calls (#15).
-   * @param sessionId - the Session whose idle time and withdrawn calls apply.
-   * @param messages - the request messages to project; they are not mutated.
-   * @param options - cut thresholds plus optional `now` and `idleSeconds` overrides.
-   * @returns the projected messages with cut counts and cause.
-   */
-  projectWireMessages(
-    sessionId: SessionId,
-    messages: readonly RequestMessage[],
-    options: WireToolResultCutConfig & { now?: number; idleSeconds?: number } = {},
-  ): WireCutProjection {
-    const now = options.now ?? Date.now()
-    const last = this.lastAssistantAt.get(sessionId)
-    const idleSeconds = options.idleSeconds ?? (last === undefined ? 0 : Math.max(0, (now - last) / 1000))
-    const withdrawn = this.withdrawnCalls.get(sessionId)
-    return projectWireToolResultsCut(messages, {
-      ...options,
-      idleSeconds,
-      ...withdrawn === undefined ? {} : { withdrawnCallIds: withdrawn },
-      estimateTokens: msg => this.ctx.tokenMeter.estimateMessage(msg),
-    })
-  }
-
-  /**
-   * Install an `llm/stream` wire-time middleware on `ctx` that applies
-   * non-destructive old tool-result cuts before main conversation requests hit
-   * the adapter, without mutating the durable `Session` log.
-   * @param config - cut thresholds plus an optional clock.
-   * @returns a disposer removing the middleware.
-   */
-  installWireCut(
-    config: WireToolResultCutConfig & { now?: () => number } = {},
-  ): () => void {
-    const { now: getNow, ...wireConfig } = config
-    const rewritten = new WeakSet<GenerateOptions>()
-    return this.ctx.on('llm/stream', (options, next) => {
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Other packages declare the request purposes.
-      if (rewritten.has(options) || options.sessionId === undefined || options.purpose !== undefined) {
-        return next()
-      }
-      const projection = this.projectWireMessages(options.sessionId, options.messages, {
-        ...wireConfig,
-        ...getNow === undefined ? {} : { now: getNow() },
-      })
-      if (projection.cutCount === 0) return next()
-      const llm = this.ctx.get('llm')
-      if (llm === undefined) return next()
-      const nextOptions: GenerateOptions = { ...options, messages: [...projection.messages] }
-      rewritten.add(nextOptions)
-      return llm.stream(nextOptions)
-    })
   }
 
   /**
@@ -170,19 +95,27 @@ export class ToolResultPruner extends Service {
    * boundary cannot split a surrogate pair. Grapheme clusters may still split.
    * @param blocks - original tool-result content.
    * @param limits - the three budgets for this call in place of the configured ones; validated like the plugin configuration.
+   * @param saved - saved copy of the original text, which the marker then names. A marker longer than the budgets
+   *   leave room for shortens the kept head.
    * @returns pruned content, or `null` when the text is within budget.
    * @throws when `limits` is not a valid configuration.
    */
   pruneContent(
     blocks: readonly ContentBlock[],
-    limits?: { thresholdChars: number; headChars: number; tailChars: number },
+    limits?: PruneLimits,
+    saved?: SpillRef,
   ): ContentBlock[] | null {
     const config = limits === undefined ? this.config : resolveConfig(limits)
     const totalChars = this.measureContent(blocks)
     if (totalChars <= config.thresholdChars) return null
 
-    const removedStart = config.headChars
     const removedEnd = totalChars - config.tailChars
+    const markerFor = (headChars: number): string => saved === undefined
+      ? PRUNE_MARKER
+      : savedPruneMarker(removedEnd - headChars, saved)
+    const room = config.thresholdChars - config.tailChars - codePointLength(markerFor(0))
+    const removedStart = Math.max(0, Math.min(config.headChars, room))
+    const middleMarker = markerFor(removedStart)
     const pruned: ContentBlock[] = []
     let consumed = 0
     let markerInserted = false
@@ -199,7 +132,7 @@ export class ToolResultPruner extends Service {
       const headEnd = Math.min(points.length, Math.max(0, removedStart - blockStart))
       const tailStart = Math.min(points.length, Math.max(0, removedEnd - blockStart))
       const intersectsRemoved = blockStart < removedEnd && blockEnd > removedStart
-      const marker = intersectsRemoved && !markerInserted ? PRUNE_MARKER : ''
+      const marker = intersectsRemoved && !markerInserted ? middleMarker : ''
       if (marker.length > 0) markerInserted = true
       const text = points.slice(0, headEnd).join('')
         + marker
@@ -211,40 +144,58 @@ export class ToolResultPruner extends Service {
     /* v8 ignore next -- totalChars > threshold and valid budgets guarantee a removed text span. */
     if (!markerInserted) throw new Error('tool-result prune: failed to locate the removed text span')
     const charsAfter = this.measureContent(pruned)
-    /* v8 ignore next -- config validation fixes the emitted head + marker + tail budget. */
     if (charsAfter > config.thresholdChars || charsAfter >= totalChars) {
+      // Only the locator of a saved copy can be longer than the validated budgets allow for.
+      /* v8 ignore else -- config validation fixes the emitted head + marker + tail budget. */
+      if (saved !== undefined) return this.pruneContent(blocks, limits)
+      /* v8 ignore next -- see above. */
       throw new Error('tool-result prune: replacement must be smaller and within threshold')
     }
     return pruned
   }
 
   /**
-   * Prune every over-budget tool result from one stable current-surface snapshot.
-   * Each replacement preserves the complete event data except for `content`,
+   * Price what a pass over the current surface would free, without changing the Session.
+   * @param session - session whose current surface is read.
+   * @param options - which results the pass covers.
+   * @returns estimated tokens removed, before the markers name their saved copies.
+   */
+  prunableTokens(session: Session, options: PruneOptions = {}): number {
+    const { tokenMeter } = this.ctx
+    return this.candidates(session, options).reduce((total, { original, content }) => (
+      total + tokenMeter.estimateMessage(original) - tokenMeter.estimateMessage({ ...original, content })
+    ), 0)
+  }
+
+  /**
+   * Prune the over-budget tool results of the current surface. The newest
+   * {@link ToolResultPruneConfig.keepRecentResults} results, and every result no
+   * assistant message has followed, stay whole unless `options.includeRecent`.
+   * The text of each result is first saved through `ctx.spillStore`, and its marker names the
+   * copy; without a store, or after a failed write, the marker names none and the
+   * Session log holds the only copy. Each replacement preserves the complete event data except for `content`,
    * cites the shadowed node so replay can recover the replacement input, and is
    * immediately preceded by a `compaction/prune` shadow-price event pricing the
    * shadowed node through the injected token meter, so pure consumers can
    * subtract it without per-node state.
    * @param session - session whose current surface is rewritten.
-   * @returns landed replacements and aggregate Unicode-code-point savings.
+   * @param options - which results the pass covers.
+   * @returns landed replacements and aggregate Unicode-code-point savings; a result that left the
+   * surface while copies were written is not replaced.
    * @throws when the session rejects a replacement; replacements committed
    * earlier in the pass remain durable.
    */
-  pruneSession(session: Session): PruneResult {
-    const candidates: SnapshotCandidate[] = []
-    for (const seq of [...session.surface.nodes]) {
-      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-      const event = session.eventAt(seq)
-      /* v8 ignore next -- surface seqs are validated contiguous log references. */
-      if (event?.type === 'tool/result') candidates.push({ seq, event })
-    }
+  async pruneSession(session: Session, options: PruneOptions = {}): Promise<PruneResult> {
+    const candidates = this.candidates(session, options)
+    const copies = await Promise.all(candidates.map(candidate => this.saveOriginal(session, candidate)))
 
+    const current = new Set(session.surface.nodes)
     const pruned: PrunedEntry[] = []
     let charsRemoved = 0
-    for (const { seq, event } of candidates) {
-      const original = session.deriveEventMessage(event) as ToolResultMessage
-      const content = this.pruneContent(original.content)
-      if (content === null) continue
+    for (const [index, { seq, event, original }] of candidates.entries()) {
+      const saved = copies[index]
+      const content = this.pruneContent(original.content, undefined, saved)
+      if (content === null || !current.has(seq)) continue
       const charsBefore = this.measureContent(original.content)
       const charsAfter = this.measureContent(content)
       const message = freezeMessage<ToolResultMessage>({
@@ -272,10 +223,52 @@ export class ToolResultPruner extends Service {
         callId: event.data.message.source.callId,
         charsBefore,
         charsAfter,
+        ...saved === undefined ? {} : { saved: saved.locator },
       })
       charsRemoved += charsBefore - charsAfter
     }
     return { pruned, charsRemoved }
+  }
+
+  /** Over-budget results of the current surface that a pass covers, in surface order. */
+  private candidates(session: Session, options: PruneOptions): PruneCandidate[] {
+    const results: Array<{ seq: SessionSeq; event: SessionEvent<'tool/result'> }> = []
+    /** Results that an assistant message follows. */
+    let read = 0
+    for (const seq of session.surface.nodes) {
+      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
+      const event = session.eventAt(seq)
+      /* v8 ignore next -- surface seqs are validated contiguous log references. */
+      if (event === undefined) continue
+      if (event.type === 'tool/result') results.push({ seq, event })
+      else if (event.type === 'assistant/message' && session.deriveEventMessage(event) !== null) read = results.length
+    }
+    const covered = options.includeRecent === true
+      ? results.length
+      : Math.max(0, Math.min(read, results.length - this.config.keepRecentResults))
+    return results.slice(0, covered).flatMap(({ seq, event }) => {
+      const original = session.deriveEventMessage(event) as ToolResultMessage
+      const content = this.pruneContent(original.content)
+      return content === null ? [] : [{ seq, event, original, content }]
+    })
+  }
+
+  /** Save the text of one result; a failure costs the locator, not the pass. */
+  private async saveOriginal(session: Session, { event, original }: PruneCandidate): Promise<SpillRef | undefined> {
+    const store = this.ctx.get('spillStore')
+    if (store === undefined) return undefined
+    const { callId } = event.data.message.source
+    try {
+      return await store.saveText({
+        owner: { sessionId: session.id },
+        source: { kind: 'pruned-result', callId },
+        suggestedName: 'tool-result.txt',
+        content: extractTextContent(original.content),
+      })
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`tool-result prune: cannot save the result of ${callId}: ${errorChain(error)}`)
+      return undefined
+    }
   }
 }
 

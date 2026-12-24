@@ -1,0 +1,12 @@
+version: 1
+scenario: compaction-prune-saved
+profile: headless
+composition: compaction-prune-saved
+recording: authored
+platform: posix
+header:
+  class: compaction-prune-saved
+  pin: true
+  systemPromptSource: compaction-recovery
+  toolSchemasSource: compaction-recovery
+  changes: 1

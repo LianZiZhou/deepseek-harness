@@ -8,7 +8,7 @@
 
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync } from 'node:fs'
-import { mkdir, open } from 'node:fs/promises'
+import { mkdir, open, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -78,6 +78,16 @@ export function encodeSegment(raw: string): string {
 export function sessionDir(root: string, sessionId: string): string {
   const hash = createHash('sha256').update(sessionId).digest('hex').slice(0, 12)
   return join(root, `session-${hash}`)
+}
+
+/**
+ * Delete every file saved for one Session.
+ * @param root The spill root.
+ * @param sessionId The owning session id.
+ * @returns Resolves once the directory is gone or never existed.
+ */
+export async function removeSessionFiles(root: string, sessionId: string): Promise<void> {
+  await rm(sessionDir(root, sessionId), { recursive: true, force: true })
 }
 
 /** Inputs needed to save a local spill file. */

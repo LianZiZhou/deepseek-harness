@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -294,25 +294,50 @@ describe('Phase 3A (#14): circuit breakers, precomputation, and PTL trimming', (
     expect(adapter.requests).toHaveLength(1)
   })
 
-  it('invalidates CompactionPrecomputer entries on TTL expiry or surface generation change', async () => {
-    let now = 1000
-    const precomputer = new CompactionPrecomputer({ ttlMs: 5000, now: () => now })
+  it('keeps the summary of a prefix while the session grows and drops it when the surface is rewritten', async () => {
+    const precomputer = new CompactionPrecomputer()
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     await ctx.plugin(PersistedSessionDataService)
     onTestFinished(() => ctx.fiber.dispose())
-    const session = await createLiveSession(ctx, { id: brandString<SessionId>('precompute-ttl') })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('precompute-prefix') })
+    const say = () => session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'hello' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' }).seq
+    const first = say()
+    const summarize = async () => ({ summary: [{ type: 'text' as const, text: 'prefix' }], provider: 'mock', model: 'mock' })
+
+    expect(precomputer.schedule(session, first, first, 'plan', 'idle', summarize)).toBe(true)
+    const second = say()
+    expect(precomputer.schedule(session, first, second, 'plan', 'idle', summarize)).toBe(false)
+    expect(precomputer.prepared(session, 'plan')).toEqual({ startSeq: first, endSeq: first })
+    expect(precomputer.prepared(session, 'other plan')).toBeUndefined()
+
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'rewritten' }], source: { kind: 'user' },
+    }), { surfaceOp: { op: 'replace', startSeq: first, endSeq: first }, sourceEventSeqs: [first] })
+    expect(precomputer.prepared(session, 'plan')).toBeUndefined()
+    expect(await precomputer.consume(session, first, first, 'plan')).toBeNull()
+  })
+
+  it('does not repeat a background summary that failed until the surface changes', async () => {
+    const precomputer = new CompactionPrecomputer()
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
+    onTestFinished(() => ctx.fiber.dispose())
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('precompute-failed') })
     const seq = session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'hello' }],
       source: { kind: 'user' },
     }), { surfaceOp: 'append' }).seq
+    let requests = 0
+    const down = async (): Promise<never> => { requests += 1; throw new Error('down') }
 
-    precomputer.schedule(session, seq, seq, 'plan', 'idle', async () => ({
-      summary: [{ type: 'text', text: 'stale' }],
-      provider: 'mock',
-      model: 'mock',
-    }))
-    now += 6000
-    expect(await precomputer.consume(session, seq, seq, 'plan')).toBeNull()
+    precomputer.schedule(session, seq, seq, 'plan', 'idle', down)
+    await vi.waitFor(() => { expect(precomputer.prepared(session, 'plan')).toBeUndefined() })
+    expect(precomputer.schedule(session, seq, seq, 'plan', 'idle', down)).toBe(false)
+    expect(requests).toBe(1)
   })
 })

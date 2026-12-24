@@ -323,11 +323,18 @@ paths = [
 
 [[topic]]
 id = "compaction-control"
-title = "Summary model, prompt and compact-at sizes from Settings, with live compaction progress"
+title = "Summary model, prompt and compact-at sizes from Settings, live compaction progress, and checkpoints that repeat user messages and name saved copies"
 paths = [
   "packages/client/ui-compaction/**",
   "packages/compaction/**",
+  "packages/spill/{README.md,README.zh.md}",
+  "packages/spill/{spill,spill-local}/**",
+  "packages/spill/spill-policy/tests/spill-policy.spec.ts",
+  "packages/test-support/session-snapshot/{src/normalize.ts,tests/normalize.spec.ts}",
+  ".agents/notes/implemented/architecture/2026-12-24-checkpoints-keep-what-a-summary-loses*",
   "docs/persistence-changes/2026-12-23-compaction-summary-preferences*",
+  "docs/persistence-changes/2026-12-24-compaction-records*",
+  "docs/upgrade-guide/v0.4.0-alpha.1/compaction-saved-copies/**",
   "docs/subsystems/commands*",
   "snapshots/{acp,sdk,session}/*compact*/**",
 ]

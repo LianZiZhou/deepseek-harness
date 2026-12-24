@@ -1269,6 +1269,16 @@ export interface WorkspaceGroupRecord {
 export interface BasicCompactionConfig extends CompactionPolicyConfig {
   /** Exact provider/model overrides; duplicate targets fail plugin load. */
   modelPolicies?: ModelCompactPolicyConfig[]
+  /**
+   * Tools whose result is the user's own answer, so that a checkpoint repeats it like a user message. Defaults to
+   * `['ask_user_question', 'exit_plan_mode']`.
+   */
+  userReplyTools?: string[]
+  /**
+   * `true` saves the messages each checkpoint replaces through `ctx.spillStore`, when one is loaded, and names the copy
+   * in the checkpoint. Set `false` for agents without a tool that can read it. Defaults to `true`.
+   */
+  saveRecord?: boolean
   /** Enable automatic step-boundary pressure and overflow-recovery listeners. Defaults to `true`. */
   auto?: boolean
   /** Max consecutive automatic compaction failures before tripping the breaker (`0` disables). Defaults to `3`. */
@@ -1309,11 +1319,16 @@ export interface CompactionPolicyConfig {
   quoteRatio?: number
   /** Without `retainTail`: absolute cap on that dialogue. Non-negative integer; `0` omits the dialogue. Defaults to `32768`. */
   quoteTokens?: number
+  /**
+   * Cap on the earlier user messages, answers to questions included, that a checkpoint repeats word for word;
+   * `quoteRatio` of the window applies too. Non-negative integer; `0` repeats none. Defaults to `16384`.
+   */
+  userMessageTokens?: number
   /** Without `retainTail`: `true` places the quoted dialogue before the summary instead of after it. Defaults to `false`. */
   quoteBeforeSummary?: boolean
   /**
    * Without `retainTail`: `true` records a tool call whose result is an error, with that result as `[Tool error]`;
-   * `false` leaves the call and its result out. Defaults to `false`.
+   * `false` leaves the call and its result out. Defaults to `true`.
    */
   includeFailedToolCalls?: boolean
   /** Summary provider; set together with `summarizationModel`, or inherit the conversation target. */
@@ -1431,8 +1446,13 @@ export interface ToolResultPruneConfig {
   /** Maximum trailing Unicode code points retained. Defaults to `1024`. */
   tailChars?: number
   /**
-   * Cut old tool results from main conversation requests after a long idle
-   * period, without changing the Session log (see `installWireCut`). Defaults to `false`.
+   * Newest tool results a pass leaves whole, besides those no assistant message has followed yet.
+   * Non-negative integer; defaults to `12`.
+   */
+  keepRecentResults?: number
+  /**
+   * Former switch for omitting old tool results from requests after an idle period; accepted without effect.
+   * @deprecated Delete it from the configuration.
    */
   wireCut?: boolean
 }
