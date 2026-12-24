@@ -54,6 +54,7 @@ function fixture(prepareStream?: <Item>(stream: RemoteStream<Item>) => void, inp
     create: vi.fn<TerminalRemote['create']>(async (_sessionId, request) => success({ ...info, id: request.id })),
     close: vi.fn<TerminalRemote['close']>(async () => success(undefined)), rename: vi.fn<TerminalRemote['rename']>(async () => success(undefined)),
     handBack: vi.fn<TerminalRemote['handBack']>(async () => success('returned')),
+    watchRunning: vi.fn<TerminalRemote['watchRunning']>(streamMethod<TerminalRemote['watchRunning']>(async function* () { yield [] })),
     watch: vi.fn<TerminalRemote['watch']>(streamMethod<TerminalRemote['watch']>(async function* (_session, signal) {
       yield* rosterFrames
       await new Promise<void>((resolve) => {

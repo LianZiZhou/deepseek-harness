@@ -1,6 +1,7 @@
 /**
  * Wire types of the generated `job` Remote namespace: the per-session roster
- * stream, the per-job observation stream, and the human kill. Client-safe: no
+ * stream, the stream of every Session's running jobs, the per-job observation
+ * stream, and the human kill. Client-safe: no
  * Host imports.
  * @module @deepseek-ai/dsh-api-job-controller/types
  */
@@ -24,6 +25,34 @@ export interface JobListRequest {
 export interface JobListFrame {
   readonly type: 'rows'
   readonly jobs: readonly JobView[]
+}
+
+/** Fields of one unsettled job that a list across Sessions shows. */
+export interface RunningJobView {
+  readonly id: JobId
+  /** Producer kind as an open string, as in {@link JobView.kind}. */
+  readonly kind: string
+  /** Producer-supplied one-line label, such as the command. */
+  readonly label: string
+  /** Producer-supplied readable description. */
+  readonly description?: string
+  /** Owning Session; absent for a job no Session owns. */
+  readonly owner?: SessionId
+  /** `stopping` after a kill request, until the job settles. */
+  readonly status: 'running' | 'stopping'
+  /** Whether a tool call still awaits the job. */
+  readonly foreground: boolean
+  /** The producer's live progress line. */
+  readonly progress?: string
+  /** Epoch ms when the job was registered. */
+  readonly startedAt: number
+}
+
+/** One `job.watchRunning` frame: every listed job, so a reconnect's first frame is complete. */
+export interface RunningJobsFrame {
+  readonly type: 'running'
+  /** Unsettled jobs in start order. */
+  readonly jobs: readonly RunningJobView[]
 }
 
 /** Human-initiated cancellation of one background job visible to a session. */

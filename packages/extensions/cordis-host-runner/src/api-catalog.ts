@@ -3458,6 +3458,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the roster frames.',
       },
       {
+        signature: '@Remote({ mode: \'stream\' }) watchRunning(signal: AbortSignal): AsyncIterable<RunningJobsFrame>',
+        description: 'Stream the unsettled jobs of every live Session plus the unowned ones as whole-set frames: one on open, then one after each coalesced burst of lifecycle commits that changed a listed field. A job a tool call still awaits is listed once it is `runningForegroundAfterMs` old. The stream has no natural end; the carrier closes it.',
+        parameters: [{ name: 'signal', description: 'cancellation owned by the Remote stream carrier.' }],
+        returns: 'the running-jobs frames.',
+      },
+      {
         signature: '@Remote({ mode: \'stream\' }) follow(request: JobFollowRequest, signal: AbortSignal): AsyncIterable<JobFollowFrame>',
         description: 'Stream one job\'s retained output from an absolute byte offset, then its terminal projection once settled and drained. Non-consuming: the model-facing cursor and notice state never observe these reads. The request\'s session is the fenced read\'s caller; the registry rejects a job the session cannot see and an unknown job.',
         parameters: [{ name: 'request', description: 'target job, owning session, and optional resume offset.' }, { name: 'signal', description: 'cancellation owned by the Remote stream carrier.' }],
@@ -6464,6 +6470,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Stream the Session\'s retained terminals as whole sets, without resolving or activating an Agent.',
         parameters: [{ name: 'sessionId', description: 'watched Session identity.' }, { name: 'signal', description: 'stream cancellation.' }],
         returns: 'the current set, then a new set after creation, removal or any published state change.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) watchRunning(signal: AbortSignal): AsyncIterable<RunningTerminal[]>',
+        description: 'Stream the running terminals of every Session as whole sets, without resolving or activating an Agent.',
+        parameters: [{ name: 'signal', description: 'stream cancellation.' }],
+        returns: 'the current set in opening order per Session, then a new set after any terminal\'s creation, removal or published state change.',
       },
       {
         signature: '@Remote({ mode: \'stream\' }) retain(sessionId: SessionId, id: WebTerminalId, signal: AbortSignal): AsyncIterable<TerminalRetentionFrame>',
@@ -13880,6 +13892,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RunnerFailureRule',
     declaration: 'export interface RunnerFailureRule {\n    allowedExitCodes?: readonly number[];\n    fatalSignatures: readonly string[];\n    informationalLines?: readonly string[];\n}',
+  },
+  {
+    name: 'RunningJobsFrame',
+    declaration: 'export interface RunningJobsFrame {\n    readonly type: \'running\';\n    readonly jobs: readonly RunningJobView[];\n}',
+  },
+  {
+    name: 'RunningJobView',
+    declaration: 'export interface RunningJobView {\n    readonly id: JobId;\n    readonly kind: string;\n    readonly label: string;\n    readonly description?: string;\n    readonly owner?: SessionId;\n    readonly status: \'running\' | \'stopping\';\n    readonly foreground: boolean;\n    readonly progress?: string;\n    readonly startedAt: number;\n}',
+  },
+  {
+    name: 'RunningTerminal',
+    declaration: 'export interface RunningTerminal extends Pick<WebTerminalInfo, \'id\' | \'title\' | \'cwd\' | \'origin\' | \'control\'> {\n    readonly sessionId: SessionId;\n}',
   },
   {
     name: 'SampleRequest',

@@ -121,6 +121,13 @@ describe('the rows of a list page', () => {
     expect(within(plain!).getAllByRole('button')).toHaveLength(1)
   })
 
+  it('shows an entry without a page as plain text', () => {
+    render(<PageRows label="Jobs"><PageRow id="job" name="Shared job" meta={['No session']} /></PageRows>)
+    const job = screen.getByRole('listitem')
+    expect(within(job).queryByRole('button')).toBeNull()
+    expect(within(job).getByText('Shared job').title).toBe('Shared job\nNo session')
+  })
+
   it('names the loading state and the empty one', () => {
     render(<PageRowsSkeleton label="Loading presets" rows={2} />)
     const loading = screen.getByRole('status', { name: 'Loading presets' })

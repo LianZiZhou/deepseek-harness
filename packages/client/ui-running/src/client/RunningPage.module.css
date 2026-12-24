@@ -1,0 +1,74 @@
+/* The running page, on the Providers page's column, insets, and scroll region. */
+
+.page {
+  --running-inset: clamp(24px, 4vw, 48px);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+}
+
+.scroll {
+  height: 100%;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  --dsh-scrollbar-width: 9px;
+  --dsh-scrollbar-thumb-border: 2px;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  box-sizing: border-box;
+  max-width: calc(960px + 2 * var(--running-inset));
+  min-height: 100%;
+  margin: 0 auto;
+  /* The heading part draws its line 3px above its own box. */
+  padding: 31px var(--running-inset) 48px;
+}
+
+:global([data-platform='darwin']) .content {
+  padding-top: calc(31px + var(--dsh-frame-top-clearance, 0px));
+}
+
+@media (max-width: 767px) {
+  .page {
+    --running-inset: 20px;
+  }
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.groupTitle {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.groupCount {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.elapsed {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

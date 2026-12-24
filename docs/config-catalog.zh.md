@@ -265,7 +265,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-api-job-controller`
 
-- `inject`: `jobs` · `typert`
+- `inject`: `agents` · `jobs` · `typert`
 - `source`: [`packages/api/job-controller/src/index.ts`](../packages/api/job-controller/src/index.ts)
 
 ```ts config-catalog
@@ -275,6 +275,11 @@ export interface Config {
   readonly observeFlushMs?: number
   /** Soft byte budget per observation output frame (default 65536); one larger chunk ships whole. */
   readonly observeMaxFrameBytes?: number
+  /**
+   * Age at which `job.watchRunning` lists a job a tool call still awaits, in milliseconds (default 3000); 0 lists it
+   * from its start.
+   */
+  readonly runningForegroundAfterMs?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-api-job-controller -->
@@ -7896,6 +7901,7 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-reference` | — | [`packages/client/ui-reference/src/index.ts`](../packages/client/ui-reference/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-renderer` | — | [`packages/client/ui-renderer/src/index.ts`](../packages/client/ui-renderer/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-responsive` | — | [`packages/client/ui-responsive/src/index.ts`](../packages/client/ui-responsive/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-running` | — | [`packages/client/ui-running/src/index.ts`](../packages/client/ui-running/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-schedule` | — | [`packages/client/ui-schedule/src/index.ts`](../packages/client/ui-schedule/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-secret-mask` | — | [`packages/client/ui-secret-mask/src/index.ts`](../packages/client/ui-secret-mask/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-session` | — | [`packages/client/ui-session/src/index.ts`](../packages/client/ui-session/src/index.ts) |

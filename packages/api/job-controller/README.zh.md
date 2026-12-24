@@ -8,7 +8,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@deepseek-ai/dsh-api-job-controller` 拥有 Host 的 `ctx.jobController` 服务与生成的 Client `ctx.remote.job` namespace。它的两条 Remote 流都是 `ctx.jobs` 的投影：`job.list` 以整集帧镜像一个会话看得到的 job；`job.follow` 从绝对字节偏移发送一个 job 的保留输出；它的两条命令都代人类执行：`job.kill` 停止一个 job，`job.background` 把前台命令转到后台。Client 半侧安装 `ctx.jobs`——按引用计数的服务，会话头部任务列表渲染其名册与累积视图，其停止控件调用它的 `kill`；运行中的 Bash 卡片调用它的 `background`。两条流都不触碰模型的消耗型游标与完成通知，人类 kill 也不是模型自己的杀停。
+`@deepseek-ai/dsh-api-job-controller` 拥有 Host 的 `ctx.jobController` 服务与生成的 Client `ctx.remote.job` namespace。它的三条 Remote 流都是 `ctx.jobs` 的投影：`job.list` 以整集帧镜像一个会话看得到的 job；`job.watchRunning` 列出所有活体会话中尚未结算的 job；`job.follow` 从绝对字节偏移发送一个 job 的保留输出；它的两条命令都代人类执行：`job.kill` 停止一个 job，`job.background` 把前台命令转到后台。Client 半侧安装 `ctx.jobs`——按引用计数的服务，会话头部任务列表渲染其名册与累积视图，其停止控件调用它的 `kill`；运行中的 Bash 卡片调用它的 `background`。三条流都不触碰模型的消耗型游标与完成通知，人类 kill 也不是模型自己的杀停。
 
 ## 目录
 
@@ -24,6 +24,8 @@ kind: "package-reference"
 
 Host 控制器要求活体 Agent 注册表与 job 注册表（已发布组合里是 `dsh-jobs-local`），缺少任一则不加载。`job.list({ sessionId })` 产出该会话可见的已分离集合——自己的非附着 job 加上所有非附着无主 job——打开时一次，之后每一轮聚合过的非附着生命周期提交（注册、进度、停止中、分离、结算、移除）后再一次；附着的前台任务在分离前保持隐藏，输出追加也从不刷新名册，因为结算后的投影已经带着最终字节数。`job.follow({ sessionId?, jobId, from? })` 把 `sessionId` 传给注册表的 `get` 与 `readAt`——无主 job 不需要 session——先产出一个携带 job 投影的 `opened` 锚帧，再是聚合的 `output` 帧，job 结算且环排干后产出一个终态 `status`，随后流正常关闭；流中若通告了移除（拥有者 teardown），则以被移除 job 的终态投影收尾。两种读取都是非消耗的：模型侧 `job_output` 游标与完成播报状态永远观察不到它们。
 
+`job.watchRunning()` 产出所有活体 Agent 尚未结算的 job 以及无主 job，按启动时间排序：打开时一次，之后每一轮改变了所列字段的聚合生命周期提交后再一次。每个条目携带 id、kind、label、描述、拥有者、进度、启动时间、是否仍有工具调用在等待，以及它是运行中还是停止中。工具调用正在等待的 job 达到 `runningForegroundAfterMs` 后才会列出，因此短暂的前台命令不会产生帧。该端点只对所有者开放；[正在运行页面](../../client/ui-running/README.zh.md)读取它。
+
 `job.kill({ sessionId, jobId })` 以 `cancelled by the user` 为原因取消一个该会话看得到的 job，注册表把该原因合并进被杀 job 的 detail。它不是模型请求的杀停——`dsh-tool-jobs` 只对模型自己的 `job_kill` 与存活等待收走的结算不发通知——因此拥有者 agent 的完成通知照常送达，并带上原因；仍在等待该 job 的 shell 工具则在自己的结果里以 `[stopped: cancelled by the user]` 读到原因。它回答 `{ outcome: 'requested' }` 或 `{ outcome: 'already-finished' }`，对该会话看不到的 id 以 `job/not-found` 拒绝；注册表的所有者围栏是唯一的访问规则，因此子会话自己的 job 也能像其他 job 一样从它的列表里被杀停。
 
 `job.background({ sessionId, jobId? })` 把前台命令转到后台：每个选中的 job 继续运行，等待它的 shell 工具调用立即带着已有输出和 job id 返回，Agent 因而继续它的 Turn，并能用 job 工具读取其余输出。不带 `jobId` 时选中该会话拥有的全部 job；带上时只选中该 job，对该会话看不到的 id 以 `job/not-found` 拒绝。只有仍有工具调用在等待的 job 会被转出，其余跳过。它回答 `{ detached }`，即转出的 job id；没有等待时为空。
@@ -36,6 +38,7 @@ Client 入口安装 `ctx.jobs`（`IJobs`），由包内部的 `ClientJobsModel` 
 |---|---:|---|
 | `observeFlushMs` | `100` | 注册表提交到下一次名册或输出读取之间的聚合窗口，毫秒 |
 | `observeMaxFrameBytes` | `65,536` | 每个观测输出帧的软字节预算；更大的单块整块发送 |
+| `runningForegroundAfterMs` | `3,000` | 工具调用仍在等待的 job 达到多少毫秒后由 `job.watchRunning` 列出；`0` 表示从启动起就列出 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-api-job-controller)是所有受支持字段及其 JSDoc 的完整来源。
 
@@ -55,7 +58,7 @@ Client 入口安装 `ctx.jobs`（`IJobs`），由包内部的 `ClientJobsModel` 
 <a id="known-limitations-and-deferred-work"></a>
 
 - 环是尽力而为的实时预览，不是终端转录：生产者的拉取源按轮询轮次复制，同一轮询窗口内两条流的写入先 stdout 落地，客户端拼接 chunk 时也不区分 `channel`。
-- 两条流都是进程本地的：Host 重启丢失全部环与名册，续读的观测随后锚定在空注册表上，重开的名册从空开始。
+- 所有流都是进程本地的：Host 重启丢失全部环与名册，续读的观测随后锚定在空注册表上，重开的名册从空开始。
 - 按 session 的访问限制由注册表每次读取时的调用方参数强制；Remote 层本身服务任何已连接浏览器。
 
 <a id="dev-note"></a>

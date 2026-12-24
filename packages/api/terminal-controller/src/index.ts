@@ -13,7 +13,7 @@ import { discoverShells, findShell, resolveShell } from './shells.ts'
 import { BrowserTerminal } from './terminal.ts'
 import { TerminalRetention } from './retention.ts'
 import type {
-  TerminalShell, TerminalInput, TerminalCreateRequest, TerminalEnvironment, TerminalFrame, TerminalHandBackOutcome,
+  RunningTerminal, TerminalShell, TerminalInput, TerminalCreateRequest, TerminalEnvironment, TerminalFrame, TerminalHandBackOutcome,
   TerminalRetentionFrame, TerminalScreenPage, TerminalScreenRequest, WebTerminalId, WebTerminalInfo,
 } from './types.ts'
 
@@ -127,6 +127,8 @@ export class TerminalController extends TypertRemoteService {
 
   private readonly owners = new Map<SessionId, OwnedSession>()
   private readonly rosters = new Map<SessionId, Set<() => void>>()
+  /** Listeners notified after a terminal change of any Session. */
+  private readonly runningRosters = new Set<() => void>()
   private readonly lifetime = new AbortController()
 
   /**
@@ -277,19 +279,41 @@ export class TerminalController extends TypertRemoteService {
    */
   @Remote({ mode: 'stream' })
   async *watch(sessionId: SessionId, signal: AbortSignal): AsyncIterable<WebTerminalInfo[]> {
+    const listeners = this.rosters.get(sessionId) ?? new Set<() => void>()
+    this.rosters.set(sessionId, listeners)
+    try {
+      yield* this.follow(listeners, () => this.list(sessionId), signal)
+    } finally {
+      if (listeners.size === 0) this.rosters.delete(sessionId)
+    }
+  }
+
+  /**
+   * Stream the running terminals of every Session as whole sets, without resolving or activating an Agent.
+   * @param signal - stream cancellation.
+   * @returns the current set in opening order per Session, then a new set after any terminal's creation, removal or
+   *   published state change.
+   */
+  @Remote({ mode: 'stream' })
+  watchRunning(signal: AbortSignal): AsyncIterable<RunningTerminal[]> {
+    return this.follow(this.runningRosters, () => [...this.owners.keys()].flatMap(sessionId =>
+      this.list(sessionId).filter(terminal => terminal.state === 'running').map(({ id, title, cwd, origin, control }) =>
+        ({ sessionId, id, title, cwd, origin, control }))), signal)
+  }
+
+  /** Yield `read()` once, then again after each notification of `listeners`, until cancellation or disposal. */
+  private async *follow<T>(listeners: Set<() => void>, read: () => T, signal: AbortSignal): AsyncIterable<T> {
     const lifetime = AbortSignal.any([signal, this.lifetime.signal])
     let dirty = true
     let wake: (() => void) | undefined
     const listener = (): void => { dirty = true; wake?.() }
-    const listeners = this.rosters.get(sessionId) ?? new Set<() => void>()
-    this.rosters.set(sessionId, listeners)
     listeners.add(listener)
     lifetime.addEventListener('abort', listener, { once: true })
     try {
       while (!lifetime.aborted) {
         if (dirty) {
           dirty = false
-          yield this.list(sessionId)
+          yield read()
           continue
         }
         await new Promise<void>((resolve) => { wake = resolve })
@@ -298,7 +322,6 @@ export class TerminalController extends TypertRemoteService {
     } finally {
       lifetime.removeEventListener('abort', listener)
       listeners.delete(listener)
-      if (listeners.size === 0) this.rosters.delete(sessionId)
     }
   }
 
@@ -420,6 +443,7 @@ export class TerminalController extends TypertRemoteService {
 
   private changed(sessionId: SessionId): void {
     for (const listener of this.rosters.get(sessionId) ?? []) listener()
+    for (const listener of this.runningRosters) listener()
   }
 
   private requireCapacity(owner: OwnedSession): void {

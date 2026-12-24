@@ -80,7 +80,12 @@
   flex: 0 1 auto;
 }
 
-.open {
+.nameLine > .name {
+  flex: 0 1 auto;
+}
+
+.open,
+.name {
   min-width: 0;
   padding: 0;
   overflow: hidden;
@@ -94,6 +99,9 @@
   text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.open {
   cursor: pointer;
 }
 
@@ -178,6 +186,7 @@
 }
 
 .row[data-off] .open,
+.row[data-off] .name,
 .row[data-off] .column {
   color: var(--dsw-alias-label-tertiary);
 }
@@ -197,7 +206,7 @@
 }
 
 @media (hover: hover) {
-  .row:hover {
+  .row:has(.open):hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }

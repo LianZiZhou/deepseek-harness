@@ -9,6 +9,7 @@
     "src/index.ts",
     "src/observe.ts",
     "src/rows.ts",
+    "src/running.ts",
     "src/types.ts",
     "src/wake.ts"
   ],

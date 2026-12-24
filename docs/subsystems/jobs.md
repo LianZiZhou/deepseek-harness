@@ -439,6 +439,17 @@ Host service backing the generated `ctx.remote.job` namespace.
 @Remote({ mode: 'stream' }) list(request: JobListRequest, signal: AbortSignal): AsyncIterable<JobListFrame>
 
 /**
+ * Stream the unsettled jobs of every live Session plus the unowned ones as
+ * whole-set frames: one on open, then one after each coalesced burst of
+ * lifecycle commits that changed a listed field. A job a tool call still
+ * awaits is listed once it is `runningForegroundAfterMs` old. The stream has
+ * no natural end; the carrier closes it.
+ * @param signal - cancellation owned by the Remote stream carrier.
+ * @returns the running-jobs frames.
+ */
+@Remote({ mode: 'stream' }) watchRunning(signal: AbortSignal): AsyncIterable<RunningJobsFrame>
+
+/**
  * Stream one job's retained output from an absolute byte offset, then its
  * terminal projection once settled and drained. Non-consuming: the
  * model-facing cursor and notice state never observe these reads. The
