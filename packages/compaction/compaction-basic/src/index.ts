@@ -33,6 +33,7 @@ import {
   resolveQuoteTokens,
   resolveTargetPolicy,
   resolveUserMessageTokens,
+  switchCompactAt,
   TargetPressureConfigError,
 } from './config.ts'
 import {
@@ -482,7 +483,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     if (header === undefined || routedTarget(agent.session) === undefined) return false
     const governing = this.pressureTrigger(agent.session, header)
     try {
-      const { spec, paused } = await this.pressureLevel(agent.session, header, governing)
+      const { spec, paused } = await this.pressureLevel(agent.session, header, governing, false)
       if (paused) return false
       const plan = await this.planSummary(agent)
       assertNoActiveCompaction(agent.session, 'precompute compaction')
@@ -591,10 +592,10 @@ export class BasicCompactionEngine extends CompactionEngine {
    * Price the threshold of one route, and log each pause once. While the size
    * the user chose is paused, the configured threshold applies when it is
    * larger, else the largest size that can start a compaction; when neither is
-   * larger, steps request no summary.
+   * larger, steps request no summary. A model switch ignores pauses.
    */
   private async pressureLevel(
-    session: Session, header: EpochHeader, trigger: PressureTrigger, signal?: AbortSignal,
+    session: Session, header: EpochHeader, trigger: PressureTrigger, modelSwitch: boolean, signal?: AbortSignal,
   ): Promise<PressureLevel> {
     const target = header.config
     const targetKey = `${target.provider}/${target.model}`
@@ -609,10 +610,13 @@ export class BasicCompactionEngine extends CompactionEngine {
     const policy = this.targetPolicy(target)
     const { contextWindow } = info.context
     const reservedTokens = reservedCompletionTokens(header, info.defaultMaxTokens)
-    const spec = resolveCompactSpec(policy, contextWindow, reservedTokens, trigger.compactAt)
-    const chosenTokens = trigger.compactAt === undefined ? undefined : spec.thresholdTokens
+    const compactAt = modelSwitch
+      ? switchCompactAt(policy, contextWindow, reservedTokens, trigger.compactAt)
+      : trigger.compactAt
+    const spec = resolveCompactSpec(policy, contextWindow, reservedTokens, compactAt)
+    const chosenTokens = compactAt === undefined ? undefined : spec.thresholdTokens
     const chosen = { contextWindow, spec, chosenTokens }
-    if (trigger.pause === this.chosenPause) return { ...chosen, paused: false }
+    if (modelSwitch || trigger.pause === this.chosenPause) return { ...chosen, paused: false }
 
     const fallback = chosenTokens === undefined
       ? spec
@@ -861,7 +865,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     const { session } = agent
     const size = new RequestSize(this.ctx.tokenMeter, session, header)
     const prune = this.ctx.get('toolResultPruner')
-    const { contextWindow, spec, chosenTokens, paused } = await this.pressureLevel(session, header, trigger, signal)
+    const { contextWindow, spec, chosenTokens, paused } = await this.pressureLevel(session, header, trigger, modelSwitch, signal)
     assertNoActiveCompaction(session, 'automatic pressure compaction')
     if (size.totalTokens < spec.thresholdTokens) return null
     const fixedTokens = keptTokens(session, size, spec)
@@ -878,8 +882,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     // The model-free pass and the summary are alternatives: a summary request over an untouched
     // surface reuses the provider's prefix cache and can consume the background summary.
     // The pass runs when it frees enough by itself or nothing else can.
-    const summaryPaused = paused && !modelSwitch
-    const compactable = summaryPaused ? null : selectCompactableRange(session, size.measurement, size.estimate(spec.retainTokens), true)
+    const compactable = paused ? null : selectCompactableRange(session, size.measurement, size.estimate(spec.retainTokens), true)
     const pass = this.pruningPass(session, size, spec, room)
     // A switch is refused above the limit, so no request to the new model could ever follow the
     // results that a summary must leave whole. They are cut when they leave a checkpoint too little room.
@@ -891,7 +894,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       size.refresh()
       if (size.totalTokens < limitTokens) return null
     }
-    if (summaryPaused) return null
+    if (paused) return null
 
     const range = await this.preparedRange(agent, size, room)
       ?? selectCompactableRange(session, size.measurement, size.estimate(spec.retainTokens), true)

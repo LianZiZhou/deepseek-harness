@@ -364,6 +364,23 @@ describe('switching to a model with a chosen compact-at size', () => {
     else await expect(switching).rejects.toMatchObject({ code: 'MODEL_SWITCH_COMPACTION_FAILED' })
   })
 
+  it.each([
+    ['takes a short history over', 5_000, true, []],
+    ['compacts a history that does not fit', 60_000, true, ['model-switch']],
+    ['refuses a history that does not fit and cannot be compacted', 60_000, false, ['model-switch']],
+  ] as const)('%s to a model that has no default threshold', async (_case, history, answers, triggers) => {
+    const { ctx, progress, warnings } = await harness({
+      talk: new ScriptedAdapter(answers ? writes('short summary') : fails({ message: 'down', code: 'PROVIDER' })),
+      next: new ScriptedAdapter(unused, { context: { contextWindow: 64_000 }, defaultMaxTokens: 8_000 }),
+    }, { auto: true })
+    const switching = preStep(ctx, agentOf(await conversation(ctx, history)), NEXT)
+
+    if (answers) await expect(switching).resolves.toMatchObject({ kind: 'enter' })
+    else await expect(switching).rejects.toMatchObject({ code: 'MODEL_SWITCH_COMPACTION_FAILED' })
+    expect(progress.flatMap(event => event.kind === 'start' ? [event.trigger] : [])).toEqual(triggers)
+    expect(warnings).toEqual([])
+  })
+
   it('still fails when the destination has no room for the history', async () => {
     const down = new ScriptedAdapter(fails({ message: 'down', code: 'PROVIDER' }))
     const { ctx, control } = await harness({ talk: down, next: new ScriptedAdapter(unused) }, { auto: true })
