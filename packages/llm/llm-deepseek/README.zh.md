@@ -78,7 +78,7 @@ Messages 和 Files 直接使用提供方给出的请求头，不自行选择鉴�
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-llm-deepseek-api-key)是每个受支持字段及其 JSDoc 的穷尽式真源。
 
-[主动压缩](../../compaction/compaction-basic/README.zh.md#tuning-when-condensation-starts)根据 `models[].contextWindow`（未声明时使用 `defaultContextWindow`）和生效请求的 `maxTokens` 得出阈值；如果窗口容不下一次回复、一份摘要和 10,000 tokens 的历史，就需要单独的模型策略。请求未覆盖输出上限时，使用模型的 `maxTokens` 或适配器默认值。
+[主动压缩](../../compaction/compaction-basic/README.zh.md#tuning-when-condensation-starts)根据 `models[].contextWindow`（未声明时使用 `defaultContextWindow`）和生效请求的 `maxTokens` 得出阈值；如果为一次回复和一份摘要留出空间后，请求达不到 40,000 tokens，就没有默认阈值，需要单独的模型策略才会主动压缩。请求未覆盖输出上限时，使用模型的 `maxTokens` 或适配器默认值。
 
 <a id="endpoint-and-wire-format"></a>
 ### 端点与协议格式

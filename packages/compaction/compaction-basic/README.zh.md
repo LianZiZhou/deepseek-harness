@@ -59,6 +59,7 @@ kind: "package-reference"
         quoteTokens: 2048
 ```
 
+<a id="tuning-when-condensation-starts"></a>
 ### 调整压缩开始的时机
 
 所有设置都可选。设上下文窗口为 `W`、生效请求输出上限为 `O`，默认触发阈值为 `floor(min(W × 0.8, (W − O) × 0.9, L, 256,000))`，其中 `L` 是仍能同时容纳一次回复和一次完整摘要请求的最大请求。窗口为 1,000,000 tokens 的模型在 256,000 tokens 处压缩，窗口 200,000、输出上限 32,000 的在 151,200 处，窗口 128,000、输出上限 8,000 的在 90,154 处。后三项的最小值不足 40,000 tokens 的模型（例如窗口 64,000、输出上限 8,000）默认不会因压力而压缩，否则每隔几步就要写一次摘要；它的历史在请求放不下时才压缩。检查点重复的较早用户消息最多为 `min(16,384, floor(W × 0.16))` tokens，引用的近期对话最多为 `min(32,768, floor(W × 0.16))` tokens；设置 `retainTail: true` 后，改为把最新的、占 `W − O` 16% 的消息作为原始消息保留在检查点之后。下表列出全部设置；生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-compaction-basic)还包含字段类型。
@@ -96,7 +97,7 @@ kind: "package-reference"
 | `modelPolicies` | `[]` | 针对个别模型路由的精确 `{ provider, model, ...partialPolicy }` 覆盖。 |
 | `auto` | `true` | 启用自动压缩与溢出恢复；设为 `false` 则仅手动执行。 |
 
-配置错误会快速失败：未知设置、重复的按模型覆盖、无效 token 数、不在 `(0, 1]` 内的比例、不是布尔值的 `retainTail`、`quoteBeforeSummary`、`includeFailedToolCalls` 或 `saveRecord`、不是名称列表的 `userReplyTools`、同时设置 `retainRatio` 与 `retainTokens`、`summaryToolResultLimits` 的头部加截断标记加尾部超过阈值，或 `minSummaryTokens` 高于它所对应的 `maxTokens`，都会在加载时拒绝插件。保留尾部的路由如果 `retainRatio` 不小于其 `thresholdRatio`，也会在加载时被拒绝。模型首次使用时，已配置的余量必须使 `W − O − headroomTokens` 为正，默认触发阈值必须达到 10,000 tokens，尾部预算必须低于触发阈值。余量为零时，必须在全局或对应模型策略中显式设置正数 `maxTokens`。降低 `thresholdRatio` 或 `thresholdCapTokens` 可以提早压缩。
+配置错误会快速失败：未知设置、重复的按模型覆盖、无效 token 数、不在 `(0, 1]` 内的比例、不是布尔值的 `retainTail`、`quoteBeforeSummary`、`includeFailedToolCalls` 或 `saveRecord`、不是名称列表的 `userReplyTools`、同时设置 `retainRatio` 与 `retainTokens`、`summaryToolResultLimits` 的头部加截断标记加尾部超过阈值，或 `minSummaryTokens` 高于它所对应的 `maxTokens`，都会在加载时拒绝插件。保留尾部的路由如果 `retainRatio` 不小于其 `thresholdRatio`，也会在加载时被拒绝。模型首次使用时，已配置的余量必须使 `W − O − headroomTokens` 为正，未配置余量时默认触发阈值必须达到 40,000 tokens，尾部预算必须低于触发阈值。余量为零时，必须在全局或对应模型策略中显式设置正数 `maxTokens`。降低 `thresholdRatio` 或 `thresholdCapTokens` 可以提早压缩。
 
 <a id="apply-user-preferences"></a>
 ### 应用用户偏好
