@@ -21,6 +21,9 @@
       "path": "../../util/home-paths"
     },
     {
+      "path": "../../util/lazy-require"
+    },
+    {
       "path": "../../interaction/commands"
     }
   ]

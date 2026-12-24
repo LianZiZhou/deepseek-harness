@@ -34,6 +34,7 @@ import {
 import { resolveDesktopPaths } from './paths.ts'
 import { DesktopProjectManager } from './project-manager.ts'
 import { createDesktopSharedTextures } from './shared-texture/main.ts'
+import { createRendererProfileChannel, profileRenderer } from './renderer-profile.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
 import { installDesktopFileDrag } from './file-drag.ts'
@@ -687,7 +688,10 @@ async function main(): Promise<void> {
       primaryRuntime,
       packageManager: resources,
       frameReceiverPath: resources.frameReceiverPath,
-      channels: [textures.channel],
+      channels: [textures.channel, createRendererProfileChannel(async (durationMs) => {
+        if (mainWindow === undefined || mainWindow.isDestroyed()) throw new Error('the main window is closed')
+        return profileRenderer(mainWindow.webContents.debugger, durationMs)
+      })],
       onFailure(error) {
         void textures.dispose().catch((closeError: unknown) => { console.error('Shared texture cleanup failed', closeError) })
         onFailure(error)

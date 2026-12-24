@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-`dsh-perf-snapshot` 对运行 dsh 的进程树中每个进程采样 CPU 和常驻内存，保留最近的样本，并在负载持续偏高或用户运行 `/perf-snapshot` 时写入一个快照目录。每个快照包含占用历史、带命令行的完整进程树、Host 运行时计数，以及一份可在 Chrome DevTools 中打开的 Host 主线程 CPU 性能分析，因此 CPU 或内存尖峰过去之后仍可排查。
+`dsh-perf-snapshot` 对运行 dsh 的进程树中每个进程采样 CPU 和常驻内存，保留最近的样本，并在负载持续偏高或用户运行 `/perf-snapshot` 时写入一个快照目录。每个快照包含占用历史、带命令行的完整进程树、Host 运行时计数，以及可在 Chrome DevTools 中打开的 CPU 性能分析：Host 主线程一份，在 Desktop 上还有主窗口一份，因此 CPU 或内存尖峰过去之后仍可排查。
 
 ## 目录
 
@@ -37,8 +37,9 @@ kind: "package-bundle"
 | `summary.json` | 原因、时间、最新样本、已写入的文件和失败的部分 |
 | `history.json` | 保留的样本，最早的在前：进程树 CPU 和 RSS、进程数、Host 堆与事件循环数据，以及最忙的五个进程 |
 | `processes.json` | 捕获时进程树中的每个进程，最忙的在前，含 PID、父 PID、CPU、RSS 和命令行 |
-| `host.json` | Host 的 PID、argv、版本、`process.memoryUsage()`、`process.resourceUsage()`、活动句柄计数、V8 堆与堆空间统计，以及系统负载和内存 |
+| `host.json` | Host 的 PID、argv、版本、`process.memoryUsage()`、`process.resourceUsage()`、活动句柄计数、V8 堆与堆空间统计，以及系统负载和内存；手动快照还包含 `heapUsedAfterGcBytes`，即一次完整垃圾回收后仍在使用的堆内存 |
 | `host.cpuprofile` | 时长为 `cpuProfileMs` 的 Host 主线程 CPU 性能分析；在 Chrome DevTools 的 Performance 面板中加载 |
+| `renderer.cpuprofile` | 仅 Desktop：主窗口主线程的 CPU 性能分析，与 `host.cpuprofile` 覆盖同一时段；界面卡顿时先看这个文件 |
 | `host.heapsnapshot` | 仅在 `/perf-snapshot heap` 或 `autoHeapSnapshot` 时写入；在 Chrome DevTools 的 Memory 面板中加载 |
 
 `processes.json` 中的命令行可能包含以参数传入的密钥；分享前请检查该目录。
@@ -55,7 +56,7 @@ kind: "package-bundle"
 | `memoryThresholdMiB` | 4096 | 进程树常驻内存 |
 | `sustainedSamples` | 3 | 触发自动快照的连续高负载样本数 |
 | `cooldownMs` | 600000 | 两次自动快照的最短间隔 |
-| `cpuProfileMs` | 5000 | Host CPU 性能分析时长；0 表示不记录；至多 60000 |
+| `cpuProfileMs` | 5000 | Host 与 Desktop 渲染进程 CPU 性能分析的时长；0 表示不记录；至多 60000 |
 | `autoHeapSnapshot` | `false` | 自动快照是否包含堆快照 |
 | `maxSnapshots` | 20 | 保留的快照目录数 |
 | `directory` | 空 | 快照根目录；为空时使用 Harness 主目录下的 `state/perf-snapshot` |
@@ -76,16 +77,17 @@ kind: "package-bundle"
 |---|---|
 | [`src/index.ts`](src/index.ts) | 配置及其解析、带自动触发的采样循环，以及 `/perf-snapshot` 命令 |
 | [`src/process-table.ts`](src/process-table.ts) | 各平台的进程表读取与进程树选择 |
+| [`src/windows-process-table.ts`](src/windows-process-table.ts) | Windows 进程表读取及其系统调用 |
 | [`src/monitor.ts`](src/monitor.ts) | 样本历史、Host 事件循环与堆数据，以及持续阈值规则 |
-| [`src/capture.ts`](src/capture.ts) | 快照文件、进程内 CPU 性能分析和保留策略 |
+| [`src/capture.ts`](src/capture.ts) | 快照文件、CPU 性能分析和保留策略 |
 
 ### 采样
 
-在 Linux 上，读取器遍历 `/proc`，用两次采样之间 utime 和 stime 的时钟滴答差值计算 CPU；启动时间变化的 PID 视为新进程。在 macOS 和其他 POSIX 系统上，每次采样运行一次 `ps -A -o pid=,ppid=,pcpu=,rss=,args=`，使用内核的近期 CPU 平均值。进程树是根进程及其按父 PID 传递的全部后代。采样由定时器在上一次采样结束后安排下一次，因此采样不会重叠；失败的采样会记录日志，采样继续进行。
+在 Linux 上，读取器遍历 `/proc`，用两次采样之间 utime 和 stime 的时钟滴答差值计算 CPU；启动时间变化的 PID 视为新进程。在 macOS 和其他 POSIX 系统上，每次采样运行一次 `ps -A -o pid=,ppid=,pcpu=,rss=,args=`，使用内核的近期 CPU 平均值。在 Windows 上，它用 Tool Help API 列出进程，并用进程时间的差值计算 CPU；拒绝查询的进程（例如系统服务）保留一行，CPU 和内存为 0；若记录的父进程比子进程启动得晚，则忽略该父进程，因为 Windows 会复用 PID。进程树是根进程及其按父 PID 传递的全部后代。采样由定时器在上一次采样结束后安排下一次，因此采样不会重叠；采样失败或找不到根进程时会记录日志，采样继续进行。
 
 ### 捕获
 
-一次捕获先取一个新样本，再通过进程内的 `node:inspector` 会话记录 CPU 性能分析，因此不需要调试端口。同一时间只运行一次捕获：捕获期间运行命令会提示快照仍在写入，捕获期间的自动触发会被跳过。每个文件独立写入，失败的部分列在 `summary.json` 和命令回复中，不会中止其他部分。
+一次捕获先取一个新样本，再通过进程内的 `node:inspector` 会话记录 CPU 性能分析，因此不需要调试端口。在 Desktop 上，它还通过 `desktopRendererProfiler` 请求 Electron Main 在同一时段录制主窗口；Main 只在录制期间附加 Electron 的调试器。同一时间只运行一次捕获：捕获期间运行命令会提示快照仍在写入，捕获期间的自动触发会被跳过。每个文件独立写入，失败的部分列在 `summary.json` 和命令回复中，不会中止其他部分。
 
 </details>
 
@@ -99,8 +101,7 @@ kind: "package-bundle"
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制与延期工作
 
-- **Windows 只采样 Host** — Windows 读取器通过 `process.cpuUsage()` 报告 Host 进程，不枚举子进程。
-- **性能分析只覆盖 Host 主线程** — 子进程、Desktop 渲染进程和 Worker 线程会带着 CPU 和内存出现在 `processes.json` 中，但没有性能分析。
+- **性能分析只覆盖 Host 主线程和 Desktop 主窗口** — 子进程、其他渲染进程以及打开 Web 应用的浏览器没有性能分析；Worker 线程计入 `processes.json` 中所属的进程。
 - **macOS 上 `ps` 的 CPU 是衰减平均值** — 短暂的尖峰比 Linux 滴答差值显得更小、持续更久。
 - **从终端启动时 `parent` 树包含 shell** — 直接在交互式 shell 中运行 `dsh` 时，该 shell 的其他子进程也会被采样。
 

@@ -4506,7 +4506,7 @@ export interface Config {
   readonly sustainedSamples: number
   /** Minimum time between automatic snapshots. */
   readonly cooldownMs: number
-  /** Host CPU profile length in each snapshot; 0 records none. */
+  /** Length of the Host and Desktop renderer CPU profiles in each snapshot; 0 records none. */
   readonly cpuProfileMs: number
   /** Whether automatic snapshots include a Host heap snapshot. */
   readonly autoHeapSnapshot: boolean
