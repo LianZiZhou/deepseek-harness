@@ -203,6 +203,7 @@ paths = [
 id = "startup-shutdown-speed"
 title = "Faster startup and shutdown in shared client-module and vendored Cordis code"
 paths = [
+  "packages/experimental/webworker-packer/tests/profile-image.spec.ts",
   "packages/client/modules/**",
   "vendor/README.md",
   "vendor/cordis/src/fiber.ts",
