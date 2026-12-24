@@ -824,6 +824,7 @@ button.item {
 
 .chart {
   display: block;
+  outline: none;
   border-radius: var(--dsw-radius-xs);
   touch-action: pan-y;
 }
