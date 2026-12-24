@@ -431,6 +431,26 @@ export function resolveOptionalSpec(...args: Parameters<typeof resolveCompactSpe
 const LARGEST_SIZE: CompactAt = { kind: 'percent', percent: 100 }
 
 /**
+ * Size that decides whether a model can take over a history. A model without room for the default threshold compacts
+ * only on overflow, so the largest request that still leaves room for a reply and a summary decides for it.
+ * @param policy - merged policy for the exact routed target.
+ * @param contextWindow - positive adapter-owned capacity for that target.
+ * @param reservedCompletionTokens - output tokens one routed request reserves.
+ * @param compactAt - size the user chose for this target.
+ * @returns the size to resolve the budgets with; `undefined` when the configured or default threshold decides.
+ */
+export function switchCompactAt(
+  policy: ResolvedTargetPolicy,
+  contextWindow: number,
+  reservedCompletionTokens: number,
+  compactAt?: CompactAt,
+): CompactAt | undefined {
+  if (compactAt !== undefined || policy.headroomTokens !== undefined) return compactAt
+  const roomTokens = defaultRoomTokens(contextWindow, reservedCompletionTokens, policy.minSummaryTokens)
+  return roomTokens === undefined ? LARGEST_SIZE : undefined
+}
+
+/**
  * Resolve where a model compacts while the size the user chose is paused.
  * @param policy - merged policy for the exact routed target.
  * @param contextWindow - positive adapter-owned capacity for that target.
