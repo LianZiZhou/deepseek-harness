@@ -928,12 +928,15 @@ export class BasicCompactionEngine extends CompactionEngine {
       return null
     }
     size.refresh()
-    const hasRoom = leavesRoom(size.totalTokens, spec.thresholdTokens, fixedTokens)
+    // Messages newer than a background summary are left for the next compaction, so they do not show that this one
+    // had no effect.
+    const settledTokens = size.totalTokens - Math.max(0, besideTokens - fixedTokens)
+    const hasRoom = leavesRoom(settledTokens, spec.thresholdTokens, fixedTokens)
     if (size.totalTokens < limitTokens || mayProceed() || (hasRoom && !modelSwitch)) {
       return {
         result,
         hasRoom,
-        chosenHasRoom: chosenTokens !== undefined && leavesRoom(size.totalTokens, chosenTokens, fixedTokens),
+        chosenHasRoom: chosenTokens !== undefined && leavesRoom(settledTokens, chosenTokens, fixedTokens),
       }
     }
 
@@ -945,7 +948,7 @@ export class BasicCompactionEngine extends CompactionEngine {
 
   /**
    * Price the pruning pass that would bring the request down to `usefulTokens`. It goes on into the newest
-   * results that were read, because a summary would replace them as well; a kept tail stays whole.
+   * results that were read, because a summary would replace them as well, unless a kept tail would hold them.
    */
   private pruningPass(
     session: Session, size: RequestSize, { retainTokens }: PressureSpec, usefulTokens: number,

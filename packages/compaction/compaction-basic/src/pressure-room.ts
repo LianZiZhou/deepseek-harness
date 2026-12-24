@@ -82,6 +82,17 @@ export function estimateScale(measurement: TokenMeasurement, header: EpochHeader
 }
 
 /**
+ * Convert the request total of a measurement to the provider's tokens. The meter adds every change since the last
+ * answered request at its estimate; here it counts at the same ratio as that request.
+ * @param measurement - measurement to convert.
+ * @param scale - ratio from {@link estimateScale} for the same measurement.
+ * @returns the size of the request.
+ */
+export function scaledTotal({ totalTokens, surfaceDeltaTokens }: TokenMeasurement, scale: number): number {
+  return Math.max(0, Math.round(totalTokens + (scale - 1) * surfaceDeltaTokens))
+}
+
+/**
  * Size of a session's next request while its surface is reduced, in the provider's tokens.
  *
  * The meter's total follows the provider's count, but the price of each node is an estimate. Subtracting one from
@@ -91,6 +102,7 @@ export class RequestSize {
   /** Measurement of the current surface; its node prices are estimates. */
   measurement: TokenMeasurement
   private readonly initial: TokenMeasurement
+  private readonly initialTokens: number
   private readonly scale: number
 
   /**
@@ -105,11 +117,12 @@ export class RequestSize {
   ) {
     this.initial = this.measurement = meter.measure(session, header)
     this.scale = estimateScale(this.initial, header)
+    this.initialTokens = scaledTotal(this.initial, this.scale)
   }
 
   /** Request size of the current surface. */
   get totalTokens(): number {
-    return Math.max(0, this.initial.totalTokens - this.tokens(this.initial.surfaceTokens - this.measurement.surfaceTokens))
+    return Math.max(0, this.initialTokens - this.tokens(this.initial.surfaceTokens - this.measurement.surfaceTokens))
   }
 
   /** Measure again after the surface was reduced. */

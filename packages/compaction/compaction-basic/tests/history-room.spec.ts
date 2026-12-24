@@ -6,7 +6,7 @@ import { createAssistantMessage, createToolResultMessage } from '@deepseek-ai/ds
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { BasicCompactionConfig } from '../src/index.ts'
-import { agentOf, ask, conversation, harness, inTurn, ScriptedAdapter, TALK, writes } from './scripted-engine.ts'
+import { agentOf, ask, conversation, harness, inTurn, preStep, ScriptedAdapter, TALK, writes } from './scripted-engine.ts'
 import type { Reply } from './scripted-engine.ts'
 
 const SIGNAL = new AbortController().signal
@@ -333,6 +333,57 @@ describe('room for the history below a threshold', () => {
 
     expect(run.talk.requests).toHaveLength(1)
     expect(run.session.surface.nodes).toEqual(expect.arrayContaining([...run.unread()]))
+  })
+
+  it('never pauses when background summaries leave newer messages beside their checkpoint', async () => {
+    const run = await longTurn({
+      auto: true, enablePrecompute: true, output: 32_000, tools: 12_000, said: 4_000, size: 20_000, reply: 's'.repeat(12_000),
+    })
+
+    for (let step = 1; step <= 70; step += 1) {
+      run.call(1, 200)
+      for (let i = 0; i < 6; i += 1) await new Promise(resolve => setImmediate(resolve))
+      await preStep(run.ctx, run.agent)
+    }
+
+    expect(starts(run.progress)).toBeGreaterThan(4)
+    expect(run.warnings).toEqual([])
+  })
+
+  it('saves the size after a compaction as the provider counts it', async () => {
+    const run = await longTurn({ size: 40_000, tools: 8_000, said: 8_000, ratio: 2.4 })
+    run.call(1, 10)
+    run.call(4, 12_000)
+
+    expect(await run.check()).toBe(true)
+
+    const surface = run.ctx.tokenMeter.measure(run.session).surfaceTokens
+    const summary = run.session.snapshotEvents().findLast(event => event.type === 'compaction/summary')
+    expect(summary?.type === 'compaction/summary' && summary.data.contextTokens).toMatchObject({
+      after: expect.closeTo((8_000 + surface) * 2.4, -3) as number,
+    })
+    expect(run.progress.at(-1)).toMatchObject({ kind: 'end', contextTokens: expect.closeTo((8_000 + surface) * 2.4, -3) as number })
+  })
+
+  it('ends the pause after overflow recovery also when the provider counts more than the estimate', async () => {
+    const run = await longTurn({
+      contextWindow: 200_000, output: 8_000, size: 20_000, tools: 8_000, maxPressureFailures: 1, ratio: 2.4,
+      userMessageTokens: 0, quoteTokens: 0,
+      reply: inTurn(writes('s'.repeat(56_000)), writes('short summary')),
+    })
+    ask(run.session, 20_000)
+    run.call(1, 10)
+    await expect(run.check()).rejects.toThrow('compaction still above threshold')
+    ask(run.session, 20_000)
+    run.call(1, 10)
+    expect(await run.check()).toBe(false)
+    run.call(4, 16_000)
+
+    expect(await run.engine.compactIfNeeded(run.agent, 'context-overflow', SIGNAL)).not.toBeNull()
+
+    ask(run.session, 20_000)
+    run.call(1, 10)
+    expect(await run.check()).toBe(true)
   })
 
   it('counts a checkpoint that fills the room as a failure and pauses the size', async () => {
