@@ -8,7 +8,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createWriteStream, existsSync, mkdirSync, unlinkSync, type WriteStream } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, openSync, unlinkSync, type WriteStream } from 'node:fs'
 import { createConnection, createServer, type Server, type Socket } from 'node:net'
 import { BgSessionStore, isPidAlive } from './store.ts'
 import {
@@ -173,7 +173,8 @@ export class BgSupervisorDaemon {
   /** Launch a child process for `state` and register it in `this.managed`. */
   private launchChild(state: BgSessionState, extraEnv?: Record<string, string>): BgSessionState {
     mkdirSync(this.store.sessionDir(state.id), { recursive: true })
-    const logStream = createWriteStream(state.logPath, { flags: 'a' })
+    // Opened here, a missing or unwritable log fails this launch. The stream would open it later and end the daemon.
+    const logStream = createWriteStream(state.logPath, { fd: openSync(state.logPath, 'a') })
     const { command, argv } = this.resolveLaunchCommand(state)
     const child = spawn(command, argv, {
       cwd: state.cwd,

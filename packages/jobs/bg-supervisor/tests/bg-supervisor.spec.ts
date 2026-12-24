@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   assertNotSelfAttach,
   BgSessionStore,
@@ -148,6 +148,17 @@ describe('bg-supervisor daemon & client (#11)', () => {
       env: { [DSH_BG_SESSION_ID_ENV]: session.id },
     })
     await expect(selfClient.attach(session.id.slice(0, 5), () => {})).rejects.toThrow(SelfAttachError)
+  })
+
+  it('opens the log before the launch returns, and fails the launch when it cannot', async () => {
+    const dshHome = makeTempDir('dsh-bg-log-')
+    const daemon = await startTestDaemon(dshHome)
+    const request = { profile: 'headless', args: [], cwd: dshHome, command: process.execPath, commandArgs: ['-e', ''] }
+    expect(existsSync(daemon.spawnSession(request).logPath)).toBe(true)
+
+    vi.spyOn(daemon.store, 'logPath').mockReturnValue(join(dshHome, 'missing', 'output.log'))
+    expect(() => daemon.spawnSession(request)).toThrow('ENOENT')
+    expect(daemon.activeCount).toBe(1)
   })
 
   it('rejects ambiguous short-id prefixes cleanly', () => {
