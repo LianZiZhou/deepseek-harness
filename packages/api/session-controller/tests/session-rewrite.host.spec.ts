@@ -580,11 +580,15 @@ describe('idle Agent release', () => {
     await ctx.fiber.dispose()
   })
 
-  it('keeps Agents that are working, hold input, own Session work, or have a live subagent', async () => {
+  it('keeps Agents that are working, hold input, own Session work or a sidebar terminal, or have a live subagent', async () => {
     fakeClock()
     const { ctx, stored } = await composed()
-    const ids = ['running', 'queued', 'active', 'maintained', 'parent'].map(sid) as [SessionId, SessionId, SessionId, SessionId, SessionId]
-    const [running, queued, active, maintained, parent] = ids
+    const [running, queued, active, maintained, parent, shell] = [
+      sid('running'), sid('queued'), sid('active'), sid('maintained'), sid('parent'), sid('shell'),
+    ]
+    const ids = [running, queued, active, maintained, parent, shell]
+    const terminals = [{ id: 'terminal' }]
+    ctx.provide('terminalController', { list: (id: SessionId) => id === shell ? terminals : [] } as never)
     const session = await controlled(ctx)
     for (const id of ids) {
       storeConversation(stored, id)
@@ -605,8 +609,10 @@ describe('idle Agent release', () => {
     for (const id of ids) expect(ctx.agents.get(id), id).toBeDefined()
 
     Object.assign(ctx.agents.get(running)!, { status: 'idle' })
+    terminals.length = 0
     await idle()
     expect(ctx.agents.get(running)).toBeUndefined()
+    expect(ctx.agents.get(shell)).toBeUndefined()
     // The controller did not start the child.
     expect(ctx.agents.get(child)).toBeDefined()
     await ctx.fiber.dispose()

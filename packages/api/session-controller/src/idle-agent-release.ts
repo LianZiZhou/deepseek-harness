@@ -6,6 +6,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-api-terminal-controller'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-terminal'
 import type {} from '@deepseek-ai/dsh-workspace'
@@ -122,8 +123,9 @@ export class IdleAgentRelease {
       && agent.inbox.nextTurn.length === 0 && agent.inbox.nextStep.length === 0
       // New Session reuses a blank Session in place.
       && !ctx.sessionQuery.getListMetadata(agent.session).blank
-      // Closing an Agent closes the terminals it owns.
+      // Closing an Agent closes the terminals it owns, and those the user opened beside its Session.
       && (ctx.get('terminals')?.list(agent).length ?? 0) === 0
+      && (ctx.get('terminalController')?.list(agent.id).length ?? 0) === 0
       // A live child needs the root of its tree.
       && !ctx.agents.list().some(other => other.session.header.origin === 'subagent'
         && other.session.header.parentSession === agent.id)
