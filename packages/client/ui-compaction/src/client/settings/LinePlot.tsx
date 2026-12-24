@@ -15,8 +15,8 @@ export interface PlotReading {
 export interface LinePlotProps {
   /** Text alternative of the chart. */
   readonly summary: string
-  /** A labeled horizontal line; `share` counts from the lower edge. */
-  readonly reference: { readonly share: number; readonly label: string }
+  /** A labeled horizontal line; `share` counts from the lower edge. `labelSide` is where the paths stay away from the line. */
+  readonly reference: { readonly share: number; readonly label: string; readonly labelSide: 'left' | 'right' }
   /** Width of the path coordinates; their height is 100. */
   readonly width: number
   /** Find the reading nearest to a share of the width. */
@@ -50,7 +50,7 @@ export function LinePlot({ summary, reference, width, readingAt, axis, legend, m
     <div className={css.chart}>
       <div className={css.plot} role="img" aria-label={summary} onPointerMove={point} onPointerLeave={leave}>
         <span className={css.threshold} style={{ top: `${String(100 - reference.share * 100)}%` }}>
-          <span className={css.thresholdLabel}>{reference.label}</span>
+          <span className={css.thresholdLabel} data-side={reference.labelSide}>{reference.label}</span>
         </span>
         <svg className={css.lines} viewBox={`0 0 ${String(width)} 100`} preserveAspectRatio="none">{children}</svg>
         {marks}

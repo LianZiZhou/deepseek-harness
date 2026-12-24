@@ -50,7 +50,7 @@ export function CostCurve({ sizes, t }: { readonly sizes: InsightSizes; readonly
   return (
     <LinePlot
       summary={t('usage.curve.alt', { from: tokenLabel(from), to: tokenLabel(to), size: tokenLabel(currentTokens) })}
-      reference={{ share: 1 / top, label: t('usage.curve.reference') }}
+      reference={{ share: 1 / top, label: t('usage.curve.reference'), labelSide: shareOf(currentTokens) < 0.5 ? 'right' : 'left' }}
       width={100}
       readingAt={readingAt}
       axis={[from, (from + to) / 2, to].map(tokenLabel)}
