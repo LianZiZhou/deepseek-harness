@@ -39,9 +39,9 @@ async function chosen(
 
 type Chosen = Awaited<ReturnType<typeof chosen>>
 
-/** Four summaries of 85% of a size, then short ones. */
+/** Four summaries of 92% of a size, then short ones. */
 function fills(size = 12_000): Reply {
-  const long = writes('s'.repeat(size * 0.85 * 4))
+  const long = writes('s'.repeat(size * 0.92 * 4))
   return inTurn(long, long, long, long, writes('short summary'))
 }
 

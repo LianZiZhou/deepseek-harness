@@ -1282,7 +1282,7 @@ export interface BasicCompactionConfig extends CompactionPolicyConfig {
   /** Max consecutive automatic compaction failures before tripping the breaker (`0` disables). Defaults to `3`. */
   maxConsecutiveFailures?: number
   /**
-   * Turn gap below which back-to-back compactions count as rapid refills, unless the compaction leaves a quarter of the
+   * Turn gap below which back-to-back compactions count as rapid refills, unless the compaction leaves an eighth of the
    * room for the history free. Defaults to `3`.
    */
   rapidRefillTurnWindow?: number
