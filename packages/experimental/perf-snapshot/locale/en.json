@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Performance snapshots",
-    "description": "Records the CPU and memory use of the app and its child processes. Under sustained high load, or when you run /perf-snapshot, it saves a snapshot with a CPU profile to the Harness home for later diagnosis."
+    "description": "Records CPU, memory, and lag of the app and its child processes, and shows them live on a Performance page in the right sidebar, where you can look back at any moment of the last 24 hours. Under sustained high load, or when you run /perf-snapshot, it saves a snapshot with a CPU profile to the Harness home."
   }
 }

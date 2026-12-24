@@ -7389,6 +7389,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'experimental-client-ui-forge ChangesTab',
       'experimental-client-ui-forge ReviewTabBody',
       'client-ui-sidechat SidechatTab',
+      'perf-snapshot PerformanceTab',
       'experimental-session-inspector SessionInspectorView',
       'timeline Panel',
     ],

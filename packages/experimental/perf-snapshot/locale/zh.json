@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "性能快照",
-    "description": "记录应用及其子进程的 CPU 和内存占用。负载持续偏高或运行 /perf-snapshot 时，会把带 CPU 性能分析的快照保存到 Harness 主目录，方便日后排查。"
+    "description": "持续录制应用及其子进程的 CPU、内存和卡顿，在右侧边栏的“性能”页面实时查看，并可回看最近 24 小时的任意时刻。负载持续偏高或运行 /perf-snapshot 时，会把带 CPU 性能分析的快照保存到 Harness 主目录。"
   }
 }

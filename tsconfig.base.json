@@ -150,6 +150,8 @@
       "@deepseek-ai/dsh-read-aloud/types": ["./packages/experimental/read-aloud/src/types.ts"],
       "@deepseek-ai/dsh-answer-ui/types": ["./packages/experimental/answer-ui/src/types.ts"],
       "@deepseek-ai/dsh-context-mode/types": ["./packages/experimental/context-mode/src/types.ts"],
+      "@deepseek-ai/dsh-perf-snapshot/types": ["./packages/experimental/perf-snapshot/src/types.ts"],
+      "@deepseek-ai/dsh-perf-snapshot/client": ["./packages/experimental/perf-snapshot/src/client/index.ts"],
       "@deepseek-ai/dsh-client-ui-read-aloud/client": ["./packages/experimental/client-ui-read-aloud/src/client/index.ts"],
       "@deepseek-ai/dsh-client-ui-answer-ui/client": ["./packages/experimental/client-ui-answer-ui/src/client/index.ts"],
       "@deepseek-ai/dsh-client-ui-context-mode/client": ["./packages/experimental/client-ui-context-mode/src/client/index.ts"],

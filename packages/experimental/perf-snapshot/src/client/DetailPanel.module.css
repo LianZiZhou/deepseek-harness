@@ -1,0 +1,136 @@
+/* Lists below the timeline: a name over its location, and figures aligned at the end. */
+
+.list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stall,
+.snapshot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+}
+
+.stall {
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .stall:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.time {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.what {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.name,
+.where {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.where {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.figure {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.snapshot button {
+  flex: none;
+}
+
+.tables,
+.loaded {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.table caption {
+  padding: 0 8px 4px;
+  font-weight: 500;
+  text-align: start;
+}
+
+.table th {
+  padding: 4px 8px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  text-align: start;
+}
+
+.table th + th,
+.table td + td {
+  width: 76px;
+  text-align: end;
+}
+
+.table td {
+  padding: 6px 8px;
+  vertical-align: top;
+}
+
+.bar {
+  display: block;
+  width: calc(var(--bar) * 100%);
+  height: 2px;
+  margin-top: 2px;
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.empty,
+.note {
+  margin: 0;
+  padding: 0 8px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.empty {
+  padding-block: 16px;
+}
+
+.note {
+  font-size: 12px;
+  line-height: 18px;
+}

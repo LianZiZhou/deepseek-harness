@@ -1,15 +1,23 @@
 /** Writes one snapshot directory: usage history, process tree, Host runtime state, CPU profiles, and an optional heap snapshot. */
 
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { Session } from 'node:inspector/promises'
 import { arch, cpus, freemem, loadavg, platform, release, totalmem } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { getHeapSpaceStatistics, getHeapStatistics, writeHeapSnapshot } from 'node:v8'
 import type { ProcessUsage } from './process-table.ts'
 import type { UsageSample } from './monitor.ts'
+import type { SnapshotRow, TimelineView, TimeRange } from './types.ts'
 
 /** What started a capture. */
-export type CaptureReason = 'manual' | 'cpu' | 'memory'
+export type CaptureReason = 'manual' | 'cpu' | 'memory' | 'busy' | 'range'
+
+/** The part of the long recording that a snapshot includes. */
+export interface RecordingExcerpt extends TimelineView {
+  readonly range: TimeRange
+  /** Compressed Host CPU profiles that overlap the period. */
+  readonly profiles: readonly string[]
+}
 
 /** Inputs of one capture. */
 export interface CaptureSpec {
@@ -28,6 +36,8 @@ export interface CaptureSpec {
   readonly processes: readonly ProcessUsage[]
   /** Records a CPU profile of the Desktop renderer; absent where the Host has no Desktop window. */
   readonly profileRenderer?: ((durationMs: number) => Promise<unknown>) | undefined
+  /** Copied into the `recording` subdirectory. */
+  readonly recording?: RecordingExcerpt | undefined
   /** Failures before the capture that `summary.json` and the result list first. */
   readonly errors?: readonly string[]
 }
@@ -87,6 +97,19 @@ export async function captureSnapshot(spec: CaptureSpec, now = new Date()): Prom
     if (spec.reason === 'manual') host.heapUsedAfterGcBytes = await heapUsedAfterGc()
     return `${JSON.stringify(host, null, 2)}\n`
   })
+  const { recording } = spec
+  if (recording !== undefined) {
+    await write('recording/timeline.json', async () => {
+      await mkdir(join(directory, 'recording'))
+      return `${JSON.stringify({ range: recording.range, points: recording.points, stalls: recording.stalls }, null, 2)}\n`
+    })
+    for (const path of recording.profiles) {
+      await write(`recording/${basename(path)}`, async () => {
+        await copyFile(path, join(directory, 'recording', basename(path)))
+        return undefined
+      })
+    }
+  }
   if (spec.heapSnapshot) {
     await write('host.heapsnapshot', () => {
       writeHeapSnapshot(join(directory, 'host.heapsnapshot'))
@@ -186,4 +209,24 @@ async function prune(root: string, keep: number): Promise<void> {
   for (const name of names.slice(0, Math.max(0, names.length - keep))) {
     await rm(join(root, name), { recursive: true, force: true })
   }
+}
+
+/**
+ * List the snapshot directories.
+ * @param root - Snapshot root.
+ * @returns Every snapshot, newest first; an absent root lists none.
+ */
+export async function listSnapshots(root: string): Promise<SnapshotRow[]> {
+  let names: string[]
+  try { names = await readdir(root) }
+  catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return []
+    throw error
+  }
+  return names.sort().reverse().flatMap((name) => {
+    const match = /^snapshot-(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z-(\w+)$/u.exec(name)
+    if (match === null) return []
+    const [, day, hour, minute, second, ms, reason = ''] = match
+    return [{ directory: join(root, name), at: Date.parse(`${String(day)}T${String(hour)}:${String(minute)}:${String(second)}.${String(ms)}Z`), reason }]
+  })
 }

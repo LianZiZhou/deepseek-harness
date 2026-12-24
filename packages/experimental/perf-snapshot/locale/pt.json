@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Instantâneos de desempenho",
-    "description": "Registra o uso de CPU e memória do aplicativo e de seus processos filhos. Sob carga alta contínua, ou ao executar /perf-snapshot, salva um instantâneo com um perfil de CPU no diretório do Harness para diagnóstico posterior."
+    "description": "Registra CPU, memória e travamentos do aplicativo e de seus processos filhos e os mostra ao vivo na página Desempenho da barra lateral direita, onde você pode rever qualquer momento das últimas 24 horas. Sob carga alta contínua, ou ao executar /perf-snapshot, salva um instantâneo com um perfil de CPU no diretório do Harness."
   }
 }

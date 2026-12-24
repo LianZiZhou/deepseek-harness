@@ -297,7 +297,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-im-telegram-store` | no | Durable session storage of the Telegram IM adapter: authorization keys as credential records, update cursors and caches in a storage domain |
 | `@deepseek-ai/dsh-llm-audio-input` | yes | Experimental native audio input for pi-ai OpenAI Responses routes in DeepSeek Harness |
 | `@deepseek-ai/dsh-llm-mock` | yes | Keyless mock model route that answers every call with fixed text |
-| `@deepseek-ai/dsh-perf-snapshot` | yes | Records CPU and memory use of the running dsh process tree and writes diagnostic snapshots under sustained load or on /perf-snapshot |
+| `@deepseek-ai/dsh-perf-snapshot` | yes | Records CPU and memory use of the running dsh process tree, keeps a long recording with a live performance page, and writes diagnostic snapshots under sustained load or on request |
 | `@deepseek-ai/dsh-prompt-suggestion` | yes | Cache-reusing single-turn prompt suggestion plugin with 12-rule quality filter, tool-call abort guard, and unused-streak backoff |
 | `@deepseek-ai/dsh-read-aloud` | yes | Experimental paced read-aloud of assistant replies for browser clients |
 | `@deepseek-ai/dsh-sandbox-policy-git` | no | Grants a Session that works in a linked Git worktree write access to its repository's Git directory |

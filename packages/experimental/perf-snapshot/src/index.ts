@@ -1,39 +1,21 @@
 /**
- * Records the CPU and memory use of the process tree that runs dsh and writes diagnostic snapshots, automatically under
- * sustained load and on the `/perf-snapshot` command.
+ * Records the CPU and memory use of the process tree that runs dsh, keeps a long recording on disk for the live
+ * performance page, and writes diagnostic snapshots, automatically under sustained load and on request.
  * @module @deepseek-ai/dsh-perf-snapshot
  */
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { CommandDefinitionId, type CommandInvocation, type CommandResult } from '@deepseek-ai/dsh-commands'
-import { dshPath } from '@deepseek-ai/dsh-home-paths'
-import { captureSnapshot, type CaptureReason, type CaptureResult, type CaptureSpec } from './capture.ts'
-import { TriggerState, UsageMonitor, type TriggerPolicy, type UsageSample } from './monitor.ts'
-import { createProcessTableReader, type ProcessTableReader } from './process-table.ts'
+import type { CaptureResult } from './capture.ts'
+import { PerfSnapshotController } from './host/controller.ts'
+import type { UsageSample } from './monitor.ts'
+import { createProcessTableReader } from './process-table.ts'
+import { formatMiB, PerfSnapshotRecorder } from './recorder.ts'
+import { resolve } from './resolve.ts'
 
-export { captureSnapshot, type CaptureReason, type CaptureResult, type CaptureSpec } from './capture.ts'
-export { TriggerState, UsageMonitor, TOP_PROCESS_COUNT, type HostRuntimeSample, type TriggerPolicy, type TriggerReason, type UsageSample } from './monitor.ts'
-export {
-  createProcessTableReader,
-  LinuxProcessTableReader,
-  parseLinuxProcStat,
-  parsePsOutput,
-  PsProcessTableReader,
-  selectTree,
-  type LinuxProcStat,
-  type LinuxUnits,
-  type ProcessRow,
-  type ProcessTableReader,
-  type ProcessUsage,
-} from './process-table.ts'
-export {
-  loadWindowsProcessApi,
-  WindowsProcessTableReader,
-  type WindowsProcessApi,
-  type WindowsProcessEntry,
-  type WindowsProcessUsage,
-} from './windows-process-table.ts'
+export type { PerfSnapshotController } from './host/controller.ts'
+export type * from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -68,6 +50,11 @@ export interface Config {
   readonly cpuThresholdPercent: number
   /** Tree resident memory in MiB at or above which a sample counts as high. */
   readonly memoryThresholdMiB: number
+  /**
+   * Share of time, 0 to 100, that the Host event loop or a window's main thread is busy, at or above which a sample
+   * counts as high. One blocked window uses about one core and stays below `cpuThresholdPercent`.
+   */
+  readonly busyThresholdPercent: number
   /** Consecutive high samples that write an automatic snapshot. */
   readonly sustainedSamples: number
   /** Minimum time between automatic snapshots. */
@@ -80,6 +67,20 @@ export interface Config {
   readonly maxSnapshots: number
   /** Snapshot root; empty uses `state/perf-snapshot` under the Harness home. */
   readonly directory: string
+  /** Whether the long recording is on when the plugin starts. */
+  readonly recording: boolean
+  /** Age in hours beyond which recorded data is deleted. */
+  readonly recordingHours: number
+  /** Disk space in MiB beyond which the oldest recorded data is deleted. */
+  readonly recordingMaxMiB: number
+  /** Length of each Host CPU profile in the recording; 0 records none. */
+  readonly recordingProfileMs: number
+  /** V8 sampling interval of those profiles, in microseconds. */
+  readonly recordingProfileIntervalUs: number
+  /** Time between samples while a performance page is open. */
+  readonly liveIntervalMs: number
+  /** Shortest unresponsive period, in milliseconds, recorded as a stall. */
+  readonly stallThresholdMs: number
 }
 
 /** Runtime validation for {@link Config}. */
@@ -90,183 +91,23 @@ export const Config: z<Partial<Config>, Config> = z.object({
   autoCapture: z.boolean().default(true),
   cpuThresholdPercent: z.natural().min(1).default(200),
   memoryThresholdMiB: z.natural().min(1).default(4_096),
+  busyThresholdPercent: z.natural().min(1).max(100).default(70),
   sustainedSamples: z.natural().min(1).default(3),
   cooldownMs: z.natural().default(600_000),
   cpuProfileMs: z.natural().max(60_000).default(5_000),
   autoHeapSnapshot: z.boolean().default(false),
   maxSnapshots: z.natural().min(1).default(20),
   directory: z.string().default(''),
+  recording: z.boolean().default(true),
+  recordingHours: z.natural().min(1).default(24),
+  recordingMaxMiB: z.natural().min(1).default(256),
+  recordingProfileMs: z.natural().default(60_000),
+  recordingProfileIntervalUs: z.natural().min(100).default(10_000),
+  liveIntervalMs: z.natural().min(500).default(1_000),
+  stallThresholdMs: z.natural().min(50).default(200),
 })
 
-/** Resolved runtime settings. */
-export interface PerfSnapshotSpec {
-  readonly rootPid: number
-  readonly root: string
-  readonly sampleIntervalMs: number
-  readonly historySamples: number
-  /** Automatic-capture thresholds, or `undefined` when `autoCapture` is off. */
-  readonly trigger: TriggerPolicy | undefined
-  readonly cpuProfileMs: number
-  readonly autoHeapSnapshot: boolean
-  readonly maxSnapshots: number
-}
-
-/**
- * Resolve the configuration against this process.
- * @param config - Validated configuration.
- * @param host - The Host's own and parent PIDs.
- * @returns The runtime settings.
- */
-export function resolve(config: Config, host: { pid: number; ppid: number } = process): PerfSnapshotSpec {
-  // A parent of PID 0 or 1 is the system itself (the Host was orphaned or started by init), so the tree stops at the Host.
-  const rootPid = config.processTree === 'parent' && host.ppid > 1 ? host.ppid : host.pid
-  return {
-    rootPid,
-    root: config.directory === '' ? dshPath('state', 'perf-snapshot') : config.directory,
-    sampleIntervalMs: config.sampleIntervalMs,
-    historySamples: config.historySamples,
-    trigger: config.autoCapture ? triggerPolicy(config) : undefined,
-    cpuProfileMs: config.cpuProfileMs,
-    autoHeapSnapshot: config.autoHeapSnapshot,
-    maxSnapshots: config.maxSnapshots,
-  }
-}
-
-/**
- * Convert the threshold fields to a trigger policy.
- * @param config - Validated configuration.
- * @returns The automatic-capture thresholds.
- */
-function triggerPolicy(config: Config): TriggerPolicy {
-  return {
-    cpuThresholdPercent: config.cpuThresholdPercent,
-    memoryThresholdBytes: config.memoryThresholdMiB * 1024 * 1024,
-    sustainedSamples: config.sustainedSamples,
-    cooldownMs: config.cooldownMs,
-  }
-}
-
 const USAGE = 'Usage: /perf-snapshot [heap]'
-
-/** Sampling loop, automatic trigger, and capture serialization for one plugin instance. */
-export class PerfSnapshotRecorder {
-  readonly #monitor: UsageMonitor
-  readonly #trigger: TriggerState | undefined
-  #capturing: Promise<CaptureResult> | undefined
-  #timer: NodeJS.Timeout | undefined
-  #stopped = false
-
-  /**
-   * @param spec - Resolved settings.
-   * @param reader - Platform process table.
-   * @param log - Receives automatic-capture results and sampling failures.
-   * @param rendererProfiler - Looks up the Desktop renderer profiler at capture time; `undefined` outside Desktop.
-   */
-  constructor(
-    readonly spec: PerfSnapshotSpec,
-    reader: ProcessTableReader,
-    private readonly log: { info(message: string): void; warn(message: string, error?: unknown): void },
-    private readonly rendererProfiler: () => CaptureSpec['profileRenderer'] = () => undefined,
-  ) {
-    this.#monitor = new UsageMonitor(reader, spec.rootPid, spec.historySamples)
-    this.#trigger = spec.trigger === undefined ? undefined : new TriggerState(spec.trigger)
-  }
-
-  /** Start sampling; the first sample runs immediately so CPU deltas are ready one interval later. */
-  start(): void {
-    void this.#tick()
-  }
-
-  /** Stop sampling; a capture in progress still finishes and writes its files. */
-  stop(): void {
-    this.#stopped = true
-    if (this.#timer !== undefined) clearTimeout(this.#timer)
-    this.#monitor.dispose()
-  }
-
-  /**
-   * Read the kept samples.
-   * @returns The kept samples, oldest first.
-   */
-  history(): readonly UsageSample[] {
-    return this.#monitor.history()
-  }
-
-  /**
-   * Take a fresh sample and write one snapshot.
-   * @param reason - What requested it.
-   * @param heapSnapshot - Whether to include a Host heap snapshot.
-   * @returns The written snapshot, or `undefined` when another capture is still running. A process table that cannot
-   * be read is listed in the snapshot's errors, and the other files are still written.
-   */
-  async capture(reason: CaptureReason, heapSnapshot: boolean): Promise<CaptureResult | undefined> {
-    if (this.#capturing !== undefined) return undefined
-    const running = (async () => {
-      const errors: string[] = []
-      try { await this.#monitor.sample() }
-      catch (error) { errors.push(`process table: ${error instanceof Error ? error.message : String(error)}`) }
-      return captureSnapshot({
-        reason,
-        root: this.spec.root,
-        cpuProfileMs: this.spec.cpuProfileMs,
-        heapSnapshot,
-        maxSnapshots: this.spec.maxSnapshots,
-        rootPid: this.spec.rootPid,
-        history: [...this.#monitor.history()],
-        processes: this.#monitor.lastTree(),
-        profileRenderer: this.rendererProfiler(),
-        errors,
-      })
-    })()
-    this.#capturing = running
-    try { return await running }
-    finally { this.#capturing = undefined }
-  }
-
-  async #tick(): Promise<void> {
-    if (this.#stopped) return
-    try {
-      const sample = await this.#monitor.sample()
-      const trigger = this.#trigger
-      const reason = trigger?.observe(sample, performance.now())
-      if (trigger !== undefined && reason !== undefined && this.#capturing === undefined) {
-        trigger.markCaptured(performance.now())
-        void this.#autoCapture(reason, sample)
-      }
-    }
-    catch (error) {
-      this.log.warn('perf-snapshot: sampling the process table failed', error)
-    }
-    this.#schedule()
-  }
-
-  /** Schedule the next sample unless {@link stop} ran while the previous one was in progress. */
-  #schedule(): void {
-    if (this.#stopped) return
-    this.#timer = setTimeout(() => { void this.#tick() }, this.spec.sampleIntervalMs)
-  }
-
-  async #autoCapture(reason: CaptureReason, sample: UsageSample): Promise<void> {
-    try {
-      const result = await this.capture(reason, this.spec.autoHeapSnapshot)
-      if (result === undefined) return
-      this.log.info(`perf-snapshot: ${reason} stayed high (tree CPU ${String(sample.treeCpuPercent)}%, RSS ${formatMiB(sample.treeRssBytes)}); wrote ${result.directory}`)
-      for (const failure of result.errors) this.log.warn(`perf-snapshot: ${failure}`)
-    }
-    catch (error) {
-      this.log.warn('perf-snapshot: automatic snapshot failed', error)
-    }
-  }
-}
-
-/**
- * Format bytes as MiB.
- * @param bytes - Byte count.
- * @returns For example `1536 MiB`.
- */
-function formatMiB(bytes: number): string {
-  return `${String(Math.round(bytes / 1024 / 1024))} MiB`
-}
 
 /**
  * Render a command result for one capture.
@@ -274,7 +115,7 @@ function formatMiB(bytes: number): string {
  * @param latest - Sample taken at capture time.
  * @returns Human-readable lines.
  */
-export function describeCapture(result: CaptureResult, latest: UsageSample | undefined): string {
+function describeCapture(result: CaptureResult, latest: UsageSample | undefined): string {
   const lines = [`Wrote ${result.directory}`, `Files: ${result.files.join(', ')}`]
   if (latest !== undefined) {
     lines.push(`Tree: ${String(latest.processCount)} processes, CPU ${String(latest.treeCpuPercent)}%, RSS ${formatMiB(latest.treeRssBytes)}`)
@@ -286,7 +127,7 @@ export function describeCapture(result: CaptureResult, latest: UsageSample | und
 }
 
 /**
- * Start sampling and register `/perf-snapshot` when a command registry is mounted.
+ * Start sampling, serve the performance page, and register `/perf-snapshot` when a command registry is mounted.
  * @param ctx - Host plugin context.
  * @param config - Validated configuration.
  */
@@ -297,8 +138,9 @@ export function apply(ctx: Context, config: Config): void {
   }, () => ctx.get('desktopRendererProfiler'))
   ctx.effect(() => {
     recorder.start()
-    return () => { recorder.stop() }
+    return () => recorder.stop()
   }, 'perf-snapshot sampler')
+  new PerfSnapshotController(ctx, recorder)
   ctx.inject(['commands'], (child) => {
     child.effect(() => child.commands.register({
       definitionId: CommandDefinitionId('@deepseek-ai/dsh-perf-snapshot'),

@@ -4512,6 +4512,11 @@ export interface Config {
   readonly cpuThresholdPercent: number
   /** Tree resident memory in MiB at or above which a sample counts as high. */
   readonly memoryThresholdMiB: number
+  /**
+   * Share of time, 0 to 100, that the Host event loop or a window's main thread is busy, at or above which a sample
+   * counts as high. One blocked window uses about one core and stays below `cpuThresholdPercent`.
+   */
+  readonly busyThresholdPercent: number
   /** Consecutive high samples that write an automatic snapshot. */
   readonly sustainedSamples: number
   /** Minimum time between automatic snapshots. */
@@ -4524,6 +4529,20 @@ export interface Config {
   readonly maxSnapshots: number
   /** Snapshot root; empty uses `state/perf-snapshot` under the Harness home. */
   readonly directory: string
+  /** Whether the long recording is on when the plugin starts. */
+  readonly recording: boolean
+  /** Age in hours beyond which recorded data is deleted. */
+  readonly recordingHours: number
+  /** Disk space in MiB beyond which the oldest recorded data is deleted. */
+  readonly recordingMaxMiB: number
+  /** Length of each Host CPU profile in the recording; 0 records none. */
+  readonly recordingProfileMs: number
+  /** V8 sampling interval of those profiles, in microseconds. */
+  readonly recordingProfileIntervalUs: number
+  /** Time between samples while a performance page is open. */
+  readonly liveIntervalMs: number
+  /** Shortest unresponsive period, in milliseconds, recorded as a stall. */
+  readonly stallThresholdMs: number
 }
 
 /** Which process tree the samples cover. */
