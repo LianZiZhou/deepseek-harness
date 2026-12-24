@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-client-ui-compaction` is the compaction interface of the Web and Desktop apps. While a compaction runs, its row in the conversation shows live progress in one of seven displays. **Settings → Context compaction** decides when conversations compact, what stays afterwards, which model writes the summary, what that model is told, and which display is used, and draws the estimated effect of each choice. Each provider page has an **Automatic compaction** section with the size at which that provider and each of its models compact. The preferences and the progress stream belong to [`dsh-compaction-control`](../../compaction/compaction-control/README.md); without that Host plugin, conversations keep their plain compaction rows and the settings do not appear.
+`dsh-client-ui-compaction` is the compaction interface of the Web and Desktop apps. While a compaction runs, its row in the conversation shows live progress in one of seven displays. **Settings → Context compaction** decides when conversations compact, what stays afterwards, and how summaries are written and displayed, and draws the estimated effect of each choice. Each provider page has an **Automatic compaction** section with the sizes for that provider and its models. The preferences and the progress stream belong to [`dsh-compaction-control`](../../compaction/compaction-control/README.md); without that Host plugin, conversations keep their plain compaction rows and the settings do not appear.
 
 ## Table of Contents
 

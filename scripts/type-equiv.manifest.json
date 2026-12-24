@@ -1625,6 +1625,11 @@
     },
     {
       "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactionBalance",
+      "source": "packages/compaction/compaction/src/control.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
       "symbol": "CompactionControl",
       "source": "packages/compaction/compaction/src/control.ts"
     },

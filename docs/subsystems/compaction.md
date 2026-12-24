@@ -137,6 +137,20 @@ type CompactAt =
 ```
 
 ```ts type-equiv
+/** How the user balances what a compaction keeps against its cost and its waiting time. */
+interface CompactionBalance {
+  /** The newest messages and tool calls that a checkpoint repeats after the summary. */
+  readonly keepRecent: Exclude<CompactionKeepAmount, 'more'>
+  /** The user's earlier words that a checkpoint repeats. */
+  readonly keepUserMessages: Exclude<CompactionKeepAmount, 'none'>
+  /** `false` never requests a summary before compaction starts; `true` leaves the choice to the backend's configuration. */
+  readonly background: boolean
+  /** `false` summarizes at once instead of first shortening old tool results where that frees enough room. */
+  readonly trimToolResults: boolean
+}
+```
+
+```ts type-equiv
 /** Preferences a compaction backend applies to the compactions it runs. */
 interface CompactionControl {
   /**
@@ -150,6 +164,11 @@ interface CompactionControl {
    * @returns the most specific choice among the model, its provider, and the global default; `undefined` when the user made none.
    */
   compactAt(target: { readonly provider: string; readonly model: string }): CompactAt | undefined
+  /**
+   * Read what the user gives up for what.
+   * @returns the amounts kept word for word and the two choices of how a compaction runs.
+   */
+  balance(): CompactionBalance
 }
 ```
 
