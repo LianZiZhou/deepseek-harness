@@ -141,6 +141,7 @@ export function processJob(
       process?.kill()
     },
     done,
+    get outliveProvider() { return process?.outliveProvider },
     failure: () => failure,
   }
 }

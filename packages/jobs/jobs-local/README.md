@@ -54,7 +54,7 @@ The limit counts the exact owner's `running` and `stopping` records; all unowned
 
 ### Lifecycle
 
-Jobs belong to their owner and backend, not to the producer tool, so producer or controller reloads do not stop them. When an agent that owns jobs is disposed, its jobs are cancelled, their producers awaited, and their snapshots removed; service disposal does the same for every remaining job. A cancellation that throws during teardown force-fails the record and warns that the work may be orphaned, so teardown never deadlocks.
+Jobs belong to their owner and backend, not to the producer tool, so producer or controller reloads do not stop them. When an agent that owns jobs is disposed, its jobs are cancelled, their producers awaited, and their snapshots removed; service disposal does the same for every remaining job. A cancellation that throws during teardown force-fails the record and warns that the work may be orphaned, so teardown never deadlocks. A job that `handOver()` removed is no longer the registry's: neither disposal affects it, and its new holder must cancel it or await its end.
 
 ### Session timing records
 
@@ -105,6 +105,10 @@ This section explains the design decisions behind the registry and points at the
 ### Teardown
 
 Owner disposal (`disposeOwned`) cancels the owner's jobs, awaits their settlement, removes their records, and announces each removal — the one visible-set change no per-job record carries. Service disposal (`disposeAll`) cancels all live jobs, awaits settlement, removes every record (announcing each removal, so a subscriber mounted outside the service drops its rows), then detaches the cross-fiber owner-cleanup effects.
+
+### Hand-over between processes
+
+`handOver()` detaches the record from the registry and lets the producer's output and settlement continue into the returned `HandedOverJob`. `adopt()` rebuilds the output ring at its original offsets, keeps the model cursor and a pending kill reason, and emits `registered`; it does not append `job/registered` again and skips admission limits, because the work already runs. An adopted job can be handed over again.
 
 </details>
 

@@ -114,6 +114,28 @@ describe('background bash output', () => {
     expect(consumed).toContain('line-2')
   })
 
+  it('lets another process take a background command, which then outlives every plugin', async () => {
+    const ctx = await setup()
+    await call(ctx, { command: 'printf "early\\n"; sleep 0.5; printf "late\\n"; exit 3', description: 'test command', run_in_background: true })
+    const { id } = ctx.jobs.list()[0]!
+    await until(() => ctx.jobs.canHandOver(id) ? true : undefined)
+    const taken = ctx.jobs.handOver(id)
+    await ctx.fiber.dispose()
+    await expect(taken.done).resolves.toMatchObject({ status: 'completed', exitCode: 3 })
+    expect(taken.readFrom(0).chunks.map(chunk => chunk.text).join('')).toBe('early\nlate\n')
+  })
+
+  it('keeps a command in this process while its call waits, and offers it once it is moved to the background', async () => {
+    const ctx = await setup()
+    const pending = call(ctx, { command: 'sleep 60', description: 'test command', timeoutMs: 400 })
+    const job = await until(() => ctx.jobs.list()[0])
+    expect(ctx.jobs.canHandOver(job.id)).toBe(false)
+    await pending
+    expect(ctx.jobs.canHandOver(job.id)).toBe(true)
+    ctx.jobs.kill(job.id)
+    await until(() => ctx.jobs.get(job.id).status === 'killed' ? true : undefined)
+  })
+
   it('omits job description when a background bash call omits description', async () => {
     const ctx = await setup()
     const ack = await call(ctx, { command: 'printf "ok\\n"', run_in_background: true })

@@ -21,8 +21,11 @@
   en: 8923d586da35964e
   zh: 85437e407856cd5f
 /background-job-runtime/events:
-  en: 413216510fce678e
-  zh: 18efe733a0b35d0c
+  en: 7507d0946c6e7769
+  zh: 8b65709b8412838e
+/background-job-runtime/hand-over-between-host-processes:
+  en: e800f827d88cc7b9
+  zh: c2620866922fd581
 /background-job-runtime/service-behavior:
-  en: b4c51bdf4816f1ef
-  zh: c8f3e872dd988a7b
+  en: ec928a64800e3cd5
+  zh: 2369dc9a87f3194f

@@ -2,6 +2,29 @@ import { describe, expect, it } from 'vitest'
 import { OutputRing } from '../src/ring.ts'
 
 describe('OutputRing', () => {
+  it('continues a restored stream at its original offsets and keeps trimming it', () => {
+    const source = new OutputRing()
+    source.append('aaaa', { channel: 'stdout' }, 8)
+    source.append('hé', { channel: 'stderr' }, 8)
+    source.append('cc', undefined, 8)
+    const { chunks, next } = source.readFrom(0)
+
+    const restored = OutputRing.restore(chunks, next)
+    expect(restored.total).toBe(9)
+    expect(restored.earliest).toBe(4)
+    expect(restored.retainedBytes).toBe(5)
+    expect(restored.readFrom(0)).toEqual(source.readFrom(0))
+    restored.append('dddd', undefined, 8)
+    expect(restored.readFrom(4)).toEqual({ chunks: [{ at: 7, text: 'cc' }, { at: 9, text: 'dddd' }], next: 13, lossy: true })
+  })
+
+  it('restores a stream whose retained output was all evicted', () => {
+    const restored = OutputRing.restore([], 40)
+    expect(restored.readFrom(0)).toEqual({ chunks: [], next: 40, lossy: true })
+    restored.append('x', undefined, 8)
+    expect(restored.readFrom(40).chunks).toEqual([{ at: 40, text: 'x' }])
+  })
+
   it('assigns absolute offsets by UTF-8 byte length and drops empty chunks silently', () => {
     const ring = new OutputRing()
     expect(ring.append('', undefined, 1024)).toBe(false)

@@ -12,11 +12,16 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { installJobArchiveAdmission } from './archive-admission.ts'
-import type { JobEvents, JobId, JobOutputRead, JobRead, JobSpec, JobView } from './types.ts'
+import { JobError } from './error.ts'
+import type {
+  AdoptedJobHandle, HandedOverJob, JobEvents, JobHooks, JobId, JobOutputRead, JobRead, JobSpec, JobTransferRecord, JobView,
+} from './types.ts'
 
 export { JobId } from './brand.ts'
 export { JOB_ERROR_CODES, JobError, type JobErrorCode } from './error.ts'
 export type {
+  AdoptedJobHandle,
+  HandedOverJob,
   JobAppendOptions,
   JobChannel,
   JobChunk,
@@ -39,6 +44,7 @@ export type {
   JobSpec,
   JobStatus,
   JobToolCall,
+  JobTransferRecord,
   JobView,
 } from './types.ts'
 
@@ -194,6 +200,42 @@ export abstract class JobRegistry extends Service {
    * @param caller - removing session checked against the owner.
    */
   abstract remove(id: JobId, caller?: SessionId): void
+
+  /**
+   * Whether {@link handOver} would take a job now: it is live, no foreground call waits on it, and its producer
+   * offers {@link JobHooks.outliveProvider}. Not caller-fenced, because the Host asks for every owner.
+   * @param id - job to check.
+   * @returns false for an unknown or settled job as well, and always from a registry that cannot hand jobs over.
+   */
+  canHandOver(id: JobId): boolean {
+    void id
+    return false
+  }
+
+  /**
+   * Remove a live job from this registry without cancelling it, so another process can {@link adopt} it. Nothing is
+   * announced and no settlement is recorded: the job's Session history continues with the adopting registry. The
+   * caller owns the work from here on and must cancel it or await its end.
+   * @param id - job for which {@link canHandOver} is true.
+   * @returns the running work and its state.
+   * @throws JobError `JOB_NOT_TRANSFERABLE` when {@link canHandOver} is false.
+   */
+  handOver(id: JobId): HandedOverJob {
+    throw new JobError(`job ${id} cannot be handed over`, 'JOB_NOT_TRANSFERABLE')
+  }
+
+  /**
+   * Continue a job another registry handed over, under its original id, start time, output offsets and model cursor.
+   * Announces `registered` without recording a second registration in the owner's Session. Admission limits and
+   * controller availability are not checked, because the work already runs.
+   * @param record - state captured by {@link HandedOverJob.record}.
+   * @param run - binds the running work; the returned hooks have the meaning they have in {@link JobSpec.run}.
+   * @throws JobError when the owner has no live Agent, the id is taken, or this registry cannot adopt jobs.
+   */
+  adopt(record: JobTransferRecord, run: (job: AdoptedJobHandle) => JobHooks): void {
+    void run
+    throw new JobError(`job ${record.id} cannot be adopted by this registry`, 'JOB_NOT_TRANSFERABLE')
+  }
 
   /**
    * Attach an effect-scoped controller that can read and stop jobs. It serves the

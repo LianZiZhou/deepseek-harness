@@ -178,6 +178,13 @@ interface JobHooks {
    * registry record without claiming that the work stopped.
    */
   done: Promise<JobOutcome>
+  /**
+   * Present while the work can outlive the plugins it was started from, so {@link JobRegistry.handOver} may take the
+   * job. Calling it keeps the execution resources through their disposal; the taker then owns {@link cancel}. Read
+   * when needed, because a producer that starts its work asynchronously may offer it later; the work still ends with
+   * the current Host process.
+   */
+  readonly outliveProvider?: (() => void) | undefined
 }
 ```
 
@@ -406,9 +413,96 @@ type JobEventFilter =
   | { readonly owners: 'all' | 'scope' }
 ```
 
+<a id="hand-over-between-host-processes"></a>
+
+## 在 Host 进程之间移交
+
+即将被替换的 Host 可以把正在运行的 job 交给下一个 Host，而不取消它。`canHandOver(id)` 说明该 job 是否符合条件：生产方提供 `JobHooks.outliveProvider`，且没有前台调用在等待它。`handOver(id)` 把 job 移出注册表并返回正在运行的工作；`adopt(record, run)` 在另一个注册表中以原有的 id、开始时间、输出偏移和模型游标继续它。两次调用都不追加生命周期记录，因此 Session 历史中的 job 没有中断。注册表本身不在进程之间传输任何内容；调用方负责传递记录、后续输出、取消请求和结果，Desktop 在[热更新](../../apps/desktop/README.zh.md#work-kept-by-hot-updates)中就是这样做的。
+
+`JobTransferRecord` 是双方交换的纯数据状态：
+
+```ts type-equiv
+/**
+ * State of one live job between the registry that hands it over and the one that adopts it. Plain data, so it can
+ * cross a process boundary.
+ */
+interface JobTransferRecord {
+  readonly id: JobId
+  /** Producer kind, carried as an open string because the adopting process may not know it. */
+  readonly kind: string
+  readonly label: string
+  readonly description?: string
+  /** Owning session; the adopting registry needs its live Agent. */
+  readonly owner?: SessionId
+  readonly toolCall?: JobToolCall
+  readonly outputLimitBytes?: number
+  /** Epoch ms of the original registration. */
+  readonly startedAt: number
+  /** Present once a kill was requested; `reason` still joins the terminal detail. */
+  readonly stopping?: { readonly reason?: string }
+  readonly progress?: string
+  readonly output: {
+    /** Retained chunks at their original offsets, oldest first. */
+    readonly chunks: readonly JobChunk[]
+    /** Offset the next chunk starts at. */
+    readonly total: number
+    /** Offset the model has consumed up to. */
+    readonly cursor: number
+    /** Complete-stream files the job's sources keep, in source order. */
+    readonly spillPaths: readonly string[]
+  }
+}
+```
+
+`HandedOverJob` 是保留方进程中正在运行的工作：
+
+```ts type-equiv
+/** A live job after {@link JobRegistry.handOver}: its work and output continue here, and no registry lists it. */
+interface HandedOverJob {
+  /**
+   * Capture the current state, including output produced since the hand-over.
+   * @returns a fresh record.
+   */
+  record(): JobTransferRecord
+  /**
+   * Read retained output, as {@link JobRegistry.readAt} does.
+   * @param from - absolute byte offset to read from.
+   * @returns retained chunks overlapping `[from, total)`, the resume offset, and the lossy flag.
+   */
+  readFrom(from: number): JobOutputRead
+  /**
+   * Observe new output, a new progress line, or a changed spill file; read them through {@link record} or
+   * {@link readFrom}.
+   * @param listener - called synchronously after each change; it must not throw.
+   * @returns disposer that removes the listener.
+   */
+  subscribe(listener: () => void): () => void
+  /**
+   * Request termination of the work, as {@link JobHooks.cancel} does.
+   * @param reason - forwarded verbatim to the producer.
+   */
+  cancel(reason?: string): void
+  /** Resolves with the producer's outcome after the last output reached {@link readFrom}; never rejects. */
+  readonly done: Promise<JobOutcome>
+}
+```
+
+接收方通过 `AdoptedJobHandle` 写入输出：
+
+```ts type-equiv
+/** Producer face of an adopted job. */
+interface AdoptedJobHandle extends JobHandle {
+  /**
+   * Replace the complete-stream files reported in {@link JobView.output}; a call after settlement is dropped.
+   * @param paths - files currently kept, in source order.
+   */
+  updateSpillPaths(paths: readonly string[]): void
+}
+```
+
 ## 服务行为
 
-抽象的 [`JobRegistry`](../../packages/jobs/jobs/src/index.ts) Service Definition 规定了原子化的 `start`、各自接收调用方的 `list`、`get`、消耗式 `read`、非消耗的 `readAt`、`kill` 与有界的 `wait`、带过滤的 `events` 流，以及 `attachController`；[`LocalJobRegistry`](../../packages/jobs/jobs-local/src/index.ts) 是进程本地的 Service Provider。授权比较拥有者会话；拥有者清理与准入使用 job 启动时登记在该拥有者会话下的活体 `Agent`。本地提供方的正安全整数配置 `maxConcurrentJobsPerOwner` 默认为 `10`，按精确拥有者统计 `running` 加 `stopping` 记录，无主任务共享一个桶；生产方的终态结算释放容量；`retainBytes`（默认 262144）与 `settledRetainBytes`（默认 16384）约束每个环的运行期与结算后保留量，`pumpPollMs`（默认 150）是拉取节奏。参见 [`dsh-jobs`](../../packages/jobs/jobs/README.zh.md) 了解 Service Definition 约定，[`dsh-jobs-local`](../../packages/jobs/jobs-local/README.zh.md) 了解注册表生命周期与准入策略，[`dsh-tool-jobs`](../../packages/jobs/tool-jobs/README.zh.md) 了解面向模型的 Consumer。
+抽象的 [`JobRegistry`](../../packages/jobs/jobs/src/index.ts) Service Definition 规定了原子化的 `start`、各自接收调用方的 `list`、`get`、消耗式 `read`、非消耗的 `readAt`、`kill`、有界的 `wait` 与[在进程之间移交](#hand-over-between-host-processes)、带过滤的 `events` 流，以及 `attachController`；[`LocalJobRegistry`](../../packages/jobs/jobs-local/src/index.ts) 是进程本地的 Service Provider。授权比较拥有者会话；拥有者清理与准入使用 job 启动时登记在该拥有者会话下的活体 `Agent`。本地提供方的正安全整数配置 `maxConcurrentJobsPerOwner` 默认为 `10`，按精确拥有者统计 `running` 加 `stopping` 记录，无主任务共享一个桶；生产方的终态结算释放容量；`retainBytes`（默认 262144）与 `settledRetainBytes`（默认 16384）约束每个环的运行期与结算后保留量，`pumpPollMs`（默认 150）是拉取节奏。参见 [`dsh-jobs`](../../packages/jobs/jobs/README.zh.md) 了解 Service Definition 约定，[`dsh-jobs-local`](../../packages/jobs/jobs-local/README.zh.md) 了解注册表生命周期与准入策略，[`dsh-tool-jobs`](../../packages/jobs/tool-jobs/README.zh.md) 了解面向模型的 Consumer。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -596,6 +690,34 @@ abstract detach(id: JobId, caller?: SessionId): void
  * @param caller - removing session checked against the owner.
  */
 abstract remove(id: JobId, caller?: SessionId): void
+
+/**
+ * Whether {@link handOver} would take a job now: it is live, no foreground call waits on it, and its producer
+ * offers {@link JobHooks.outliveProvider}. Not caller-fenced, because the Host asks for every owner.
+ * @param id - job to check.
+ * @returns false for an unknown or settled job as well, and always from a registry that cannot hand jobs over.
+ */
+canHandOver(id: JobId): boolean
+
+/**
+ * Remove a live job from this registry without cancelling it, so another process can {@link adopt} it. Nothing is
+ * announced and no settlement is recorded: the job's Session history continues with the adopting registry. The
+ * caller owns the work from here on and must cancel it or await its end.
+ * @param id - job for which {@link canHandOver} is true.
+ * @returns the running work and its state.
+ * @throws JobError `JOB_NOT_TRANSFERABLE` when {@link canHandOver} is false.
+ */
+handOver(id: JobId): HandedOverJob
+
+/**
+ * Continue a job another registry handed over, under its original id, start time, output offsets and model cursor.
+ * Announces `registered` without recording a second registration in the owner's Session. Admission limits and
+ * controller availability are not checked, because the work already runs.
+ * @param record - state captured by {@link HandedOverJob.record}.
+ * @param run - binds the running work; the returned hooks have the meaning they have in {@link JobSpec.run}.
+ * @throws JobError when the owner has no live Agent, the id is taken, or this registry cannot adopt jobs.
+ */
+adopt(record: JobTransferRecord, run: (job: AdoptedJobHandle) => JobHooks): void
 
 /**
  * Attach an effect-scoped controller that can read and stop jobs. It serves the
