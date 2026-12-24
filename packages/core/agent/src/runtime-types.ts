@@ -453,6 +453,14 @@ declare module '@deepseek-ai/cordis' {
     'agent/inbox/discarded'(this: Scoped<Agent>, payload: { agent: Agent; message: UserMessage }): void
     // ---- the machine's extension points ----
     /**
+     * The host wants running Agents to finish their current step soon, for example to restart between two steps. A tool
+     * that only waits for something a later step can still receive, such as an agent message or the end of a background
+     * job, ends its wait and returns the current state. The host repeats the event while it waits, so waits that begin
+     * later end too. It concerns every Agent and carries no payload.
+     * @mode emit
+     */
+    'agent/step-end-requested'(): void
+    /**
      * Reject a proposed step or replace the messages that enter it. Calling
      * `next()` preserves the current messages.
      * @param payload.agent - the agent proposing the step.

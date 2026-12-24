@@ -463,6 +463,13 @@ export function apply(ctx: Context, config: Config): void {
       try {
         if (args.wait === true) {
           const input = new AbortController()
+          const release = (reason: string): void => {
+            if (endReleasedRead === undefined) {
+              endReleasedRead = beginReleasedRead(id)
+              releasedBy = reason
+            }
+            input.abort()
+          }
           // FIXME: A user source identifies authorship, not steering intent. Waiters need an explicit
           // signal from the operation that delivered the input. Tracked in #5965.
           const checkInput = (): void => {
@@ -470,11 +477,7 @@ export function apply(ctx: Context, config: Config): void {
             // inputs — completion notices and injected context — stay queued for
             // the next step instead of interrupting a wait the user did not.
             if (agent === undefined || !agent.inbox.nextStep.some(message => message.source.kind === 'user')) return
-            if (endReleasedRead === undefined) {
-              endReleasedRead = beginReleasedRead(id)
-              releasedBy = 'user steered'
-            }
-            input.abort()
+            release('user steered')
           }
           // Subscribe before reading pending input; each parallel wait owns its
           // listener. The notification follows the durable insertion commit.
@@ -485,6 +488,7 @@ export function apply(ctx: Context, config: Config): void {
           const unsubscribe = agent === undefined ? () => {} : ctx.on('agent/inbox/inserted', ({ agent: subject }) => {
             if (subject === agent) checkInput()
           })
+          const offStepEnd = ctx.on('agent/step-end-requested', () => { release('wait ended early by the host') })
           try {
             checkInput()
             await jobs.wait(id, Math.min(args.timeout_ms ?? waitDefault, waitCap), agent?.id, AbortSignal.any([exec.signal, input.signal]))
@@ -503,6 +507,7 @@ export function apply(ctx: Context, config: Config): void {
             }
           } finally {
             unsubscribe()
+            offStepEnd()
           }
         }
         const body = readBody(jobs.read(id, exec.agent?.id))

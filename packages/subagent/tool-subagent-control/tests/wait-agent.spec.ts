@@ -81,6 +81,15 @@ describe('wait_agent', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('returns without input when the host asks Agents to finish their step', async () => {
+    const { ctx, agent } = await setup()
+    vi.useFakeTimers()
+    const { result } = await startWait(ctx, agent, { timeout_ms: 600_000 })
+    ctx.emit('agent/step-end-requested')
+    expect(await result).toMatchObject({ isError: false, value: { timedOut: true } })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('returns for reported pending input to a different model tool call', async () => {
     const { ctx, agent } = await setup()
     agent.inject(input('reported'))

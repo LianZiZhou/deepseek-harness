@@ -148,6 +148,18 @@ Local child models use the Agent's `modelSelection` projection. Creation records
 
 A local child has a durable Session and at most one live activation. The manager reserves identity and capacity, forks the parent's conversation into the child when the provider inherits parent context, and owns input admission, cold resume, and child-first disposal. The activation result settles after resource release and completion notification. Disposal reports cleanup failure separately without replacing a captured result.
 
+When its process is about to be replaced, a live child between two steps can continue in the next process without a message to it. `continuationOf(agent)` returns its tree position, `holdSettlements()` keeps idle children resident meanwhile, and `continueChild(root, childId, start, signal)` restores the child in the later process ([rules](../../packages/subagent/subagent/README.md#continuing-children-in-a-later-process)):
+
+```ts type-equiv
+/** Tree position of a live child that a later process can continue. */
+interface SubagentContinuation {
+  /** Exact live subagent tree root that owns the child. */
+  readonly root: Agent
+  /** Creation links between the root and the child; 1 for a direct child of the root. */
+  readonly depth: number
+}
+```
+
 ## Agent names
 
 Session ids remain the only execution identity for routing, authorization, persistence, and task ownership; names are model-facing references. `SubagentActivation.name` is the child's full name, and `listDescendants()` rows carry it as `path` when every link from the root is named. `namesOf(agent)` reports the names of a live member and its direct creator; the root is `lead`. `resolveName(caller, name, signal)` returns the Session id for `lead` or a full name; any other text that names no member is returned unchanged as a Session id, while a slash-separated address that names no member fails with `AGENT_NAME_NOT_FOUND`. Callers authorize the result; resolution grants no authority. The [package README](../../packages/subagent/subagent/README.md#agent-names) defines the name rule, defaults, failures, and catalog persistence.
@@ -470,6 +482,35 @@ rootOf(caller: Agent): Agent
  * @returns occupied slots and the current limit; this observation reserves no capacity.
  */
 capacityOf(caller: Agent): SubagentCapacity
+
+/**
+ * Locate a child that {@link continueChild} can continue in a later process.
+ * @param agent - live Agent.
+ * @returns the child's tree position; undefined for a root, an Agent outside every tree, a child whose caller awaits
+ *   its result, and a closing child.
+ */
+continuationOf(agent: Agent): SubagentContinuation | undefined
+
+/**
+ * Keep every idle child resident while its process hands its Sessions to a later one. A child disposed meanwhile ends
+ * without a settlement notice to its creator and without `subagent/end`, because the later process continues it.
+ * @returns releases this hold, idempotently; children that ran out of work settle once every hold is released.
+ */
+holdSettlements(): () => void
+
+/**
+ * Continue a child that stopped with an earlier process, without sending it a message. The child occupies a capacity
+ * slot like a cold resume, and `subagent/start` reports its new epoch. When it cannot be restored, its live creator
+ * receives a settlement notice that reports the failure, unless `signal` is aborted or the manager is stopping.
+ * @param root - exact live subagent tree root that owns the child.
+ * @param childId - durable continuable child Session id.
+ * @param start - queues the child's input and starts its turn. Messages for the child wait until it completes. The
+ *   child settles afterwards when it has neither a turn nor queued input.
+ * @param signal - cancellation before `start` completes.
+ * @returns false without calling `start` when the child is live already.
+ * @throws when the child cannot be restored, or what `start` throws; the restored child is disposed then.
+ */
+async continueChild( root: Agent, childId: SessionId, start: (child: Agent) => Promise<void>, signal: AbortSignal, ): Promise<boolean>
 
 /**
  * Report the model-facing names of a live tree member and its direct creator.

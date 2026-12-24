@@ -149,6 +149,11 @@ kind: "package-reference"
 
 本地创建成功后，无论结果交付给谁，都会向父 Session 追加 `subagent/catalog` 事实。外部创建仅在使用 `delivery: 'parent'` 时追加目录事实；调用方拥有的外部执行保留调用方自己的成员记录。外部条目以 `mode: 'external'` 标记没有本地 Session 的子级。目录仅在创建时记录一次成员关系，不携带执行状态。完整结果交给调用方或父级完成通知。投影排除继承事实。直接列表读取一个父级投影，因此已完成的本地子级仍可被发现、打开或继续。Catalog 载荷 v0 记录本地模式，v1 还接受未知模式，v2 记录外部执行，v3 为可继续和外部条目增加子级名称。本地创建和父级投递的外部创建写入 v3，读取器支持全部四个版本。`subagentCatalog` 投影状态版本保持为 6：复用无名检查点，后缀回放追加具名事实，不重新回放检查点前缀，也不回填历史名称。历史迁移在 descriptor 不可用时根据可读子 header 追加 v1 `subagent/catalog`。其 `mode: 'unknown'` 投影让子会话保持可见，但不表示支持继续执行；已有完整条目仍具有权威性。
 
+<a id="continuing-children-in-a-later-process"></a>
+### 在后续进程中继续子级
+
+在两个步骤之间重启的宿主可以继续子级，而不向它们发送消息。`continuationOf()` 说明哪些在线子级符合条件及其在树中的位置；调用方正在等待结果的子级不符合。`holdSettlements()` 让没有剩余工作的子级继续驻留，在此期间释放的子级不发送结算通知。在下一个进程中，`continueChild()` 像冷恢复一样恢复子级，运行调用方的 `start` 回调以排队其输入并启动其轮次，此后才投递发给该子级的消息。无法恢复的子级会以失败报告给其在线创建者。Desktop 用它们处理[已暂停的 agent](../../../apps/desktop/README.zh.md#updates)。
+
 <a id="restoring-child-composition"></a>
 ### 恢复子级组装
 
