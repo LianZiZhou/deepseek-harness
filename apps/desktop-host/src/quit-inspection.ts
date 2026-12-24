@@ -2,6 +2,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-api-terminal-controller'
 import type {} from '@deepseek-ai/dsh-jobs'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import type {} from '@deepseek-ai/dsh-workspace'
@@ -20,12 +21,14 @@ export interface DesktopQuitInspection {
  * @param liveAgents - 所有常驻 Agent，包括子 Agent。
  * @param jobs - 全局及各 Agent 的作业注册表。
  * @param subprocess - 宿主的子进程服务；未加载时仍检查 Agent 单独使用的提供方。
+ * @param adoptedTerminals - 是否有侧栏终端在运行；更新前打开的终端由旧进程保留，不在本进程的提供方里。
  * @returns 会话工作优先于后台作业和本地终端；没有工作时为 null。
  */
 function desktopActiveWork(
   liveAgents: ReturnType<Context['agents']['list']>,
   jobs: Context['jobs'],
   subprocess: Context['subprocess'] | undefined,
+  adoptedTerminals: boolean,
 ): 'session' | 'background' | null {
   if (liveAgents.some(agent => agent.status === 'running'
     || agent.inbox.nextTurn.length > 0 || agent.inbox.nextStep.length > 0)) return 'session'
@@ -37,7 +40,7 @@ function desktopActiveWork(
   for (const provider of providers) {
     if (provider?.hasRunningTerminals?.()) return 'background'
   }
-  return null
+  return adoptedTerminals ? 'background' : null
 }
 
 /**
@@ -56,7 +59,7 @@ export function installDesktopQuitInspection(ctx: Context): () => Promise<Deskto
     const jobs = ctx.get('jobs')
     if (agents === undefined || jobs === undefined) throw new Error('desktop quit: task services are unavailable')
     const liveAgents = agents.list()
-    const activeTasks = desktopActiveWork(liveAgents, jobs, ctx.get('subprocess')) !== null
+    const activeTasks = desktopActiveWork(liveAgents, jobs, ctx.get('subprocess'), ctx.get('terminalController')?.running === true) !== null
     let scheduledTasks = false
     for (const agent of liveAgents) {
       const activity = await ctx.waterfall('workspace/session-activity', { sessionId: agent.id }, () => Promise.resolve([]))

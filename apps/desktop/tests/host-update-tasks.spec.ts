@@ -2,11 +2,11 @@ import { Context } from '@deepseek-ai/cordis'
 import { type JobId, JobRegistry } from '@deepseek-ai/dsh-jobs'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { JobStatus, JobView } from '@deepseek-ai/dsh-jobs'
-import type { DesktopUpdateActivity } from '@deepseek-ai/dsh-client-ui-settings-general/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { DesktopHostActivity } from '../../desktop-host/src/types.ts'
 import { installDesktopUpdateTaskControl, isDesktopUpdateTaskAction } from '../../desktop-host/src/update-tasks.ts'
 
 interface AgentState {
@@ -18,7 +18,10 @@ interface AgentState {
   whenIdle(): Promise<void>
 }
 
-const NOTHING: DesktopUpdateActivity = { agents: 0, held: 0, tasks: 0, terminals: false }
+const NOTHING: DesktopHostActivity = { agents: 0, held: 0, tasks: 0, terminals: false, ending: { tasks: 0, terminals: false } }
+/** Work that no later Host can continue, because this registry and these terminals support no transfer. */
+const working = ({ agents = 0, tasks = 0, terminals = false }): DesktopHostActivity =>
+  ({ ...NOTHING, agents, tasks, terminals, ending: { tasks, terminals } })
 
 let ctx: Context
 let inspect: ReturnType<typeof installDesktopUpdateTaskControl>
@@ -81,7 +84,7 @@ describe('Desktop Host update task protection', () => {
     if (kind === 'running') agent.status = 'running'
     else agent.inbox[kind].push({ queued: true })
     agents.push(agent, idleAgent('without-work'))
-    expect(await inspect('inspect')).toEqual({ ...NOTHING, agents: 1 })
+    expect(await inspect('inspect')).toEqual(working({ agents: 1 }))
     agent.status = 'idle'
     agent.inbox.nextTurn.length = 0
     agent.inbox.nextStep.length = 0
@@ -95,7 +98,7 @@ describe('Desktop Host update task protection', () => {
     agents.push(agent)
     await inspect('hold')
     // A maintenance task has no step boundary, so the Agent is never at a safe point.
-    expect(await inspect('inspect')).toEqual({ ...NOTHING, agents: 1 })
+    expect(await inspect('inspect')).toEqual(working({ agents: 1 }))
     compaction.resolve(undefined)
     expect(await inspect('inspect')).toEqual(NOTHING)
   })
@@ -105,9 +108,9 @@ describe('Desktop Host update task protection', () => {
     agent.status = 'running'
     agents.push(agent)
     jobs.set(undefined, ['running'])
-    expect(await inspect('inspect')).toEqual({ ...NOTHING, agents: 1, tasks: 1 })
+    expect(await inspect('inspect')).toEqual(working({ agents: 1, tasks: 1 }))
     agent.status = 'idle'
-    expect(await inspect('inspect')).toEqual({ ...NOTHING, tasks: 1 })
+    expect(await inspect('inspect')).toEqual(working({ tasks: 1 }))
   })
 
   it.each(['running', 'stopping'] as const)('counts global and agent-owned %s jobs', async (status) => {
@@ -115,7 +118,7 @@ describe('Desktop Host update task protection', () => {
     agents.push(agent)
     for (const owner of [undefined, agent.id]) {
       jobs.set(owner, [status, status, 'completed'])
-      expect(await inspect('inspect')).toEqual({ ...NOTHING, tasks: 2 })
+      expect(await inspect('inspect')).toEqual(working({ tasks: 2 }))
       jobs.set(owner, ['completed'])
       expect(await inspect('inspect')).toEqual(NOTHING)
     }
@@ -127,9 +130,9 @@ describe('Desktop Host update task protection', () => {
     agents.push(agent)
     jobs.set(agent.id, ['running'])
     const detach = ctx.jobs.onBackgroundRequested(brandString<JobId>(`bash-${agent.id}-1`), () => {})
-    expect(await inspect('inspect')).toEqual({ ...NOTHING, agents: 1 })
+    expect(await inspect('inspect')).toEqual(working({ agents: 1 }))
     detach()
-    expect(await inspect('inspect')).toEqual({ ...NOTHING, agents: 1, tasks: 1 })
+    expect(await inspect('inspect')).toEqual(working({ agents: 1, tasks: 1 }))
   })
 
   it('counts external subagents as tasks and local ones as Agents', async () => {
@@ -146,15 +149,16 @@ describe('Desktop Host update task protection', () => {
       },
       // One local child and two external executions.
       capacityOf: () => ({ running: 3, limit: 8 }),
+      continuationOf: () => undefined,
     } as never)
-    expect(await inspect('inspect')).toEqual({ ...NOTHING, agents: 1, tasks: 2 })
+    expect(await inspect('inspect')).toEqual(working({ agents: 1, tasks: 2 }))
   })
 
   it('counts local shells even without a loaded agent and stops counting them on exit', async () => {
     let running = true
     ctx.provide('subprocess', { hasRunningTerminals: () => running })
-    expect(await inspect('inspect')).toEqual({ ...NOTHING, terminals: true })
-    expect(await inspect('lock')).toEqual({ ...NOTHING, terminals: true })
+    expect(await inspect('inspect')).toEqual(working({ terminals: true }))
+    expect(await inspect('lock')).toEqual(working({ terminals: true }))
     running = false
     expect(await inspect('unlock')).toEqual(NOTHING)
   })
@@ -166,7 +170,7 @@ describe('Desktop Host update task protection', () => {
     agents.push(idleAgent())
     expect(await inspect('inspect')).toEqual(NOTHING)
     agents.push(idleAgent('child', scope))
-    expect(await inspect('inspect')).toEqual({ ...NOTHING, terminals: true })
+    expect(await inspect('inspect')).toEqual(working({ terminals: true }))
   })
 
   it('does not warn for reads but drains admitted requests before completing the lock', async () => {
@@ -246,7 +250,7 @@ describe('Desktop Host update task protection', () => {
       expect(await inspect('inspect')).toEqual(NOTHING)
       const locking = inspect('lock')
       finish.resolve(undefined)
-      expect(await locking).toEqual(kind === 'terminal' ? { ...NOTHING, terminals: true } : { ...NOTHING, agents: 1 })
+      expect(await locking).toEqual(kind === 'terminal' ? working({ terminals: true }) : working({ agents: 1 }))
     } finally { finish.resolve(undefined); await pending.done }
   })
 

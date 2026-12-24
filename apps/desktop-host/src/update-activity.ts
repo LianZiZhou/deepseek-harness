@@ -2,11 +2,14 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { DesktopUpdateActivity } from '@deepseek-ai/dsh-client-ui-settings-general/types'
 import type {} from '@deepseek-ai/dsh-jobs'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-subprocess'
-import { isRootAgent, type SafePointGate } from './safe-point.ts'
+import type {} from '@deepseek-ai/dsh-api-terminal-controller'
+import { agentPlacement, isTreeChild } from './agent-placement.ts'
+import { transferableJobs } from './kept-work/transferable.ts'
+import type { SafePointGate } from './safe-point.ts'
+import type { DesktopHostActivity } from './types.ts'
 import { DesktopUpdateTaskError } from './update-task-error.ts'
 
 /**
@@ -86,24 +89,33 @@ export function updateTaskServices(ctx: Context): Pick<Context, 'agents' | 'jobs
  * Inspect the work of every live Agent, job, subagent and terminal.
  * @param ctx - booted Host context.
  * @param gate - step gate whose waiting Agents are at a safe point.
- * @returns the activity, with `held` counting root Agents that wait at the gate or are idle with queued input: both
- * can stop now and continue in a later Host process. The caller reports `held` only while the gate is closed, because
- * nothing else keeps an Agent at that point.
+ * @returns the activity, with `held` counting the Agents that wait at the gate or are idle with queued input and that
+ * a later Host process can continue, and `ending` counting the tasks and terminals that none can. A subagent about to
+ * report its result counts as running. The caller reports `held` only while the gate is closed, because nothing else
+ * keeps an Agent at that point.
  * @throws {@link DesktopUpdateTaskError} when the Agent or job service is not loaded.
  */
-export async function inspectUpdateActivity(ctx: Context, gate: SafePointGate): Promise<DesktopUpdateActivity> {
+export async function inspectUpdateActivity(ctx: Context, gate: SafePointGate): Promise<DesktopHostActivity> {
   const { agents: registry, jobs } = updateTaskServices(ctx)
   const maintaining = await maintainingAgents(registry.list())
   const agents = registry.list()
-  const busy = agents.filter(agent => agent.status === 'running' || maintaining.has(agent) || hasQueuedInput(agent))
-  const held = busy.filter(agent => isRootAgent(agent)
-    && (gate.held.has(agent) || (agent.status === 'idle' && !maintaining.has(agent))))
   const subagents = ctx.get('subagents')
-  const providers = new Set([ctx.get('subprocess'), ...agents.map(agent => agent.ctx.get('subprocess'))])
+  const busy = agents.filter(agent => agent.status === 'running' || maintaining.has(agent) || hasQueuedInput(agent)
+    || (subagents !== undefined && isTreeChild(subagents, agent)))
+  const held = busy.filter(agent => agentPlacement(ctx, agent) !== undefined
+    && (gate.held.has(agent) || (agent.status === 'idle' && !maintaining.has(agent) && hasQueuedInput(agent))))
+  const providers = [...new Set([ctx.get('subprocess'), ...agents.map(agent => agent.ctx.get('subprocess'))])]
+  const terminalController = ctx.get('terminalController')
+  const tasks = backgroundJobs(jobs, agents) + (subagents === undefined ? 0 : agentlessSubagents(subagents, agents))
+  const transferable = terminalController?.transferable()
   return {
     agents: busy.length,
     held: held.length,
-    tasks: backgroundJobs(jobs, agents) + (subagents === undefined ? 0 : agentlessSubagents(subagents, agents)),
-    terminals: [...providers].some(provider => provider?.hasRunningTerminals?.() === true),
+    tasks,
+    terminals: terminalController?.running === true || providers.some(provider => provider?.hasRunningTerminals?.() === true),
+    ending: {
+      tasks: tasks - transferableJobs(ctx, jobs).length,
+      terminals: providers.some(provider => provider?.hasRunningTerminals?.(transferable) === true),
+    },
   }
 }

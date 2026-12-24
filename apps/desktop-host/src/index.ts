@@ -3,6 +3,8 @@
 import { delimiter, isAbsolute, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { randomUUID } from 'node:crypto'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import type { PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
 import { formatFatalDiagnostic, formatFatalMessage } from './fatal-diagnostic.ts'
 import { credentialsDocumentFailureOf } from '@deepseek-ai/dsh-credentials-local/document-recovery'
@@ -16,18 +18,30 @@ import * as rendererProfile from './renderer-profile.ts'
 import * as sharedTexture from './shared-texture.ts'
 
 import { installDesktopUpdateTaskControl, isDesktopUpdateTaskAction } from './update-tasks.ts'
-import type { DesktopUpdateTaskReply } from './types.ts'
+import type { DesktopHostShutdownComplete, DesktopUpdateTaskReply } from './types.ts'
+import { AdoptedWork } from './kept-work/adopted-work.ts'
+import { KeeperLinks } from './kept-work/keeper-links.ts'
+import { WorkKeeper } from './kept-work/keeper.ts'
 import { installDesktopQuitInspection } from './quit-inspection.ts'
 import { installPlatformSessionPublisher } from './platform-session.ts'
 import { installOperationDiagnostics } from './operation-diagnostics.ts'
 import { DesktopAuthenticationEnd, receiveDesktopSecret } from './authentication.ts'
 import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-desktop'
 
+/** Return the disposed application's memory now, because this process can stay behind for days. */
+async function collectGarbage(): Promise<void> {
+  setFlagsFromString('--expose-gc')
+  const collect = runInNewContext('gc') as NodeJS.GCFunction
+  // Only the last-resort flavor also releases the emptied pages.
+  await collect({ type: 'major', execution: 'async', flavor: 'last-resort' })
+}
+
 async function main(): Promise<void> {
   // Before the profile's plugins load; this entry's static imports are already compiled.
   enableLaunchCompileCache()
   const runId = randomUUID() as PluginOperationRunId
   const authentication = receiveDesktopSecret(process)
+  const links = new KeeperLinks(process)
   if (process.connected) process.send?.({ type: 'starting', runId }, (error) => {
     if (error !== null) authentication.dispose()
   })
@@ -81,16 +95,32 @@ async function main(): Promise<void> {
   const dragReads = new Map<number, AbortController>()
   const dragTasks = new Set<Promise<void>>()
   const control: {
+    adopted?: AdoptedWork
     updateTasks?: ReturnType<typeof installDesktopUpdateTaskControl>
     quitInspection?: ReturnType<typeof installDesktopQuitInspection>
   } = {}
-  const stop = (): Promise<void> => stopping ??= (async () => {
+  /** Serves the units left behind by a shutdown that keeps work, from the first one it takes. */
+  let keeper: WorkKeeper | undefined
+  const stop = (keepWork = false): Promise<void> => stopping ??= (async () => {
     for (const abort of dragReads.values()) abort.abort()
     await Promise.allSettled(dragTasks)
     // Startup failure is reported by main; shutdown only owns a tree that booted.
     const running = await application.catch(() => undefined)
+    if (keepWork && running !== undefined) {
+      const kept = new WorkKeeper(links.serve((frame) => { kept.receive(frame) }), () => { links.report(kept.units) })
+      keeper = kept
+      await control.adopted?.handOver(kept)
+    }
     await running?.shutdown.shutdown(0)
-    await send({ type: 'shutdown-complete' })
+    if (keeper !== undefined && !keeper.empty && process.connected) {
+      await send({ type: 'shutdown-complete', units: keeper.units } satisfies DesktopHostShutdownComplete)
+      await collectGarbage()
+      await keeper.finished
+      await links.idle
+      process.exit()
+    }
+    await keeper?.end()
+    await send({ type: 'shutdown-complete' } satisfies DesktopHostShutdownComplete)
     if (process.connected) process.disconnect()
     // A handle a disposed plugin left open would otherwise keep the Host alive past the shell's graceful
     // deadline; a startup failure keeps its own diagnostic exit.
@@ -98,7 +128,12 @@ async function main(): Promise<void> {
   })()
   process.on('message', (message: unknown) => {
     if (typeof message !== 'object' || message === null || !('type' in message)) return
-    if (message.type === 'shutdown') { void stop(); return }
+    if (message.type === 'shutdown') {
+      // A second request reaches a process that already keeps work: the application quits.
+      if (stopping !== undefined) void keeper?.end()
+      else void stop('keepWork' in message && message.keepWork === true)
+      return
+    }
     if (message.type === 'file-drag-cancel') {
       if ('requestId' in message && typeof message.requestId === 'number') dragReads.get(message.requestId)?.abort()
       return
@@ -154,10 +189,14 @@ async function main(): Promise<void> {
       await send(reply)
     })().catch((error: unknown) => { console.error(error) })
   })
-  const onAuthenticationEnd = (): void => { void stop() }
+  // The message listener handles the same `shutdown` message and reads whether to keep work.
+  const onAuthenticationEnd = (): void => { queueMicrotask(() => { void stop() }) }
   authentication.signal.addEventListener('abort', onAuthenticationEnd, { once: true })
   if (authentication.signal.aborted) onAuthenticationEnd()
-  process.once('disconnect', () => { void stop() })
+  process.once('disconnect', () => {
+    void stop()
+    void keeper?.end()
+  })
   const { ctx } = await application
   const canPublish = (): boolean => stopping === undefined && process.connected && !authentication.signal.aborted
   if (!canPublish()) return
@@ -166,7 +205,9 @@ async function main(): Promise<void> {
     authentication.dispose()
   }, 'desktop-host: authentication channel')
   installOperationDiagnostics(ctx, record => send({ type: 'plugin-operation', record }), 32, runId)
-  control.updateTasks = installDesktopUpdateTaskControl(ctx)
+  const adopted = control.adopted = new AdoptedWork(ctx, links)
+  await adopted.connect()
+  control.updateTasks = installDesktopUpdateTaskControl(ctx, { adopted })
   control.quitInspection = installDesktopQuitInspection(ctx)
   if (receiverPath !== undefined) ctx.provide('desktopFrameReceiver', { path: receiverPath })
   await ctx.plugin(sharedTexture)

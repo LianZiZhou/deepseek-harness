@@ -131,7 +131,7 @@ vi.mock('../src/host-process.ts', () => ({
   DesktopHostProcess: class {
     start = state.startHost
     stop = state.stopHost
-    updateTasks = vi.fn(async () => ({ agents: 0, held: 0, tasks: 0, terminals: false }))
+    updateTasks = vi.fn(async () => ({ agents: 0, held: 0, tasks: 0, terminals: false, ending: { tasks: 0, terminals: false } }))
     fetch() {
       return Promise.resolve(Response.json({
         loggedIn: false, hasApiKey: state.hasApiKey, writable: true, localePreference: state.preference,

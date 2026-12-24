@@ -561,8 +561,8 @@ describe('separate runtime and core updates', () => {
     const runtime = runtimePath(options.prepare ?? (async () => {}), options.runtimeVersion ?? RUNTIME, options.delivers ?? false)
     const automation = {
       policy: vi.fn((kind: DesktopUpdateKind) => policies[kind]),
-      inspect: vi.fn<() => Promise<DesktopIdleReadiness>>(async () => 'ready'),
-      hold: vi.fn<(signal: AbortSignal) => Promise<boolean>>(async () => true),
+      inspect: vi.fn<(kind: DesktopUpdateKind) => Promise<DesktopIdleReadiness>>(async () => 'ready'),
+      hold: vi.fn<(kind: DesktopUpdateKind, signal: AbortSignal) => Promise<boolean>>(async () => true),
       ...options.automation,
     }
     const published: string[] = []
@@ -903,11 +903,14 @@ describe('separate runtime and core updates', () => {
   it('waits visibly while agents are held and applies once they are', async () => {
     const held = Promise.withResolvers<boolean>()
     const f = separateFixture({
-      policies: { runtime: 'automatic' }, automation: { inspect: async () => 'holdable', hold: () => held.promise },
+      policies: { runtime: 'automatic' },
+      automation: { inspect: vi.fn(async () => 'holdable' as const), hold: vi.fn(() => held.promise) },
     })
     const checking = f.coordinator.check()
     await vi.waitFor(() => { expect(f.coordinator.state('runtime').phase).toBe('waiting') })
     expect(f.beforeRestart).not.toHaveBeenCalled()
+    expect(f.automation.inspect).toHaveBeenCalledWith('runtime')
+    expect(f.automation.hold).toHaveBeenCalledWith('runtime', expect.any(AbortSignal))
     held.resolve(true)
     await checking
     expect(f.runtime.apply).toHaveBeenCalledOnce()
@@ -919,7 +922,7 @@ describe('separate runtime and core updates', () => {
       policies: { runtime: 'automatic' },
       automation: {
         inspect: async () => 'holdable',
-        hold: signal => new Promise((resolve) => {
+        hold: (_kind, signal) => new Promise((resolve) => {
           signal.addEventListener('abort', () => { order.push('released'); resolve(false) }, { once: true })
         }),
       },

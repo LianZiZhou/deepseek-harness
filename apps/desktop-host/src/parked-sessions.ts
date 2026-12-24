@@ -13,7 +13,9 @@ import type { GoalId, GoalRef } from '@deepseek-ai/dsh-goal/types'
 import { SESSION_FORMAT_VERSION, type SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
 import { defineDomain, type Domain, type DomainTableSpec, type KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
-import { isRootAgent, type HeldStep, type SafePointGate } from './safe-point.ts'
+import type {} from '@deepseek-ai/dsh-subagent'
+import { agentPlacement } from './agent-placement.ts'
+import type { HeldStep, SafePointGate } from './safe-point.ts'
 import { hasQueuedInput, inspectUpdateActivity } from './update-activity.ts'
 import { DesktopUpdateTaskError } from './update-task-error.ts'
 
@@ -40,6 +42,12 @@ interface ParkedSession {
   readonly stopped?: { readonly prompt?: MessageId }
   /** Goal that was starting rounds by itself. */
   readonly goal?: GoalRef
+  /** Present for a subagent, which continues below its live root. */
+  readonly child?: {
+    readonly root: SessionId
+    /** Creation links between the root and the child. */
+    readonly depth: number
+  }
 }
 
 const messagesSchema = z.array(z.custom<UserMessage>(
@@ -55,6 +63,7 @@ const sessionsTable: DomainTableSpec<SessionId, ParkedSession> = {
     nextTurn: messagesSchema,
     stopped: z.strictObject({ prompt: z.string().transform(brandString<MessageId>).exactOptional() }).exactOptional(),
     goal: z.strictObject({ id: z.string().transform(brandString<GoalId>), revision: z.int().positive() }).exactOptional(),
+    child: z.strictObject({ root: z.string().transform(brandString<SessionId>), depth: z.int().positive() }).exactOptional(),
   }),
 }
 
@@ -76,6 +85,8 @@ function isGoalRound(message: UserMessage): boolean {
 export class ParkedSessions {
   /** Agents parked by this process: their live inbox is newer than the record. */
   private readonly parkedHere = new WeakSet<Agent>()
+  /** Lets parked subagents settle again; present after a successful {@link park}. */
+  private releaseSettlements: (() => void) | undefined
 
   /**
    * @param ctx - booted Host context.
@@ -86,28 +97,41 @@ export class ParkedSessions {
 
   /**
    * End every held turn and store what continues it, together with queued input and automatically continuing goals.
-   * Afterwards the gate stays closed without a lease, and the Host can stop without losing Session work. A failure
-   * leaves no record and continues every stopped turn, which then waits at the gate again.
+   * Afterwards the gate stays closed without a lease, parked subagents no longer settle, and the Host can stop without
+   * losing Session work. A failure leaves no record and continues every stopped turn, which then waits at the gate
+   * again.
    * @param lock - admission lock the caller holds; losing it fails the operation.
    * @returns after all records are stored and all Session logs are flushed.
-   * @throws {@link DesktopUpdateTaskError} `DESKTOP_UPDATE_WORK_RUNNING` when a turn is between boundaries or a
-   * subagent, a maintenance task, or background work runs; nothing changed then.
+   * @throws {@link DesktopUpdateTaskError} `DESKTOP_UPDATE_WORK_RUNNING` when a turn is between boundaries, a
+   * subagent is reporting its result, or a maintenance task or background work runs; nothing changed then.
    */
   async park(lock: AbortSignal): Promise<void> {
+    // Held before the inspection: a child that settled afterwards would notify a parent whose record is stored.
+    const releaseSettlements = this.ctx.get('subagents')?.holdSettlements()
+    try {
+      await this.parkAgents(lock)
+    } catch (error) {
+      releaseSettlements?.()
+      throw error
+    }
+    this.releaseSettlements = releaseSettlements
+  }
+
+  private async parkAgents(lock: AbortSignal): Promise<void> {
     await this.withRecords(async (table) => {
       const activity = await inspectUpdateActivity(this.ctx, this.gate)
       lock.throwIfAborted()
-      if (activity.agents !== activity.held || activity.tasks > 0) {
+      if (activity.agents !== activity.held || activity.ending.tasks > 0) {
         throw new DesktopUpdateTaskError('desktop update: work that cannot be parked is still running', 'DESKTOP_UPDATE_WORK_RUNNING')
       }
-      const roots = this.ctx.agents.list().filter(isRootAgent)
+      const agents = this.ctx.agents.list().filter(agent => agentPlacement(this.ctx, agent) !== undefined)
       this.gate.pin()
       // Disarmed first: ending an armed goal's round would pause the goal, and an idle goal would start its next round.
-      const goals = this.disarmGoals(roots)
+      const goals = this.disarmGoals(agents)
       const parked = new Map<Agent, ParkedSession>()
       try {
-        const stopped = await this.gate.stopTurns(roots)
-        for (const agent of roots) {
+        const stopped = await this.gate.stopTurns(agents)
+        for (const agent of agents) {
           const record = this.capture(agent, stopped.get(agent), goals.get(agent))
           if (record !== undefined) parked.set(agent, record)
         }
@@ -123,21 +147,40 @@ export class ParkedSessions {
   }
 
   /**
-   * Continue every parked Session. A Session is skipped when it no longer exists, went on by itself, or was parked
-   * more than a day ago. One that fails to load is logged and keeps its record for the next call.
+   * Continue every parked Session. One is skipped when it no longer exists, went on by itself, or was parked more than a
+   * day ago. One that fails to load is logged; a root keeps its record for the next call, and the parent of a subagent
+   * is told that no result will follow.
+   * @param adopt - lists kept jobs once their owners are live; continued turns do not enter a step before it settles.
    * @returns after every continued turn has started and every skipped record is deleted.
    */
-  async resume(): Promise<void> {
-    await this.withRecords(async (table) => {
-      // Together: the previous process held all of these Sessions in memory at once.
-      await Promise.all([...table.entries()].map(async ([sessionId, record]) => {
+  async resume(adopt: (resolveRoot: (id: SessionId) => Promise<Agent | undefined>) => Promise<void>): Promise<void> {
+    try {
+      await this.withRecords(async (table) => {
+        const records = [...table.entries()]
+        // Continued turns wait before their first step until all Sessions are live, so no subagent can finish while its
+        // parent is still missing.
+        this.gate.pin()
         try {
-          await this.resumeSession(table, sessionId, record)
-        } catch (error) {
-          this.ctx.logger.warn(`desktop update: parked session "${sessionId}" could not continue`, error)
+          const depths = [...new Set(records.map(([, { child }]) => child?.depth ?? 0))].sort((a, b) => a - b)
+          for (const depth of depths) {
+            // Together: the previous process held all of these Sessions in memory at once.
+            await Promise.all(records.filter(([, { child }]) => (child?.depth ?? 0) === depth).map(async ([sessionId, record]) => {
+              try {
+                await this.resumeSession(table, sessionId, record)
+              } catch (error) {
+                this.ctx.logger.warn(`desktop update: parked session "${sessionId}" could not continue`, error)
+              }
+            }))
+          }
+          await adopt(id => this.resolveRoot(id))
+        } finally {
+          this.gate.release()
         }
-      }))
-    })
+      })
+    } finally {
+      this.releaseSettlements?.()
+      this.releaseSettlements = undefined
+    }
   }
 
   /** Open the records for one operation. */
@@ -172,7 +215,7 @@ export class ParkedSessions {
 
   /**
    * Arrange a stopped or idle Agent's inbox for continuation and describe it.
-   * @param agent - idle root Agent.
+   * @param agent - idle Agent.
    * @param step - step at which its turn was stopped, absent when it was idle.
    * @param goal - goal disarmed for parking.
    * @returns the record, or undefined when nothing is left to continue.
@@ -192,6 +235,7 @@ export class ParkedSessions {
     const opening = prompt === undefined ? {} : { prompt }
     const stopped = step === undefined || opensGoalRound ? undefined : opening
     if (stopped === undefined && goal === undefined && !hasQueuedInput(agent)) return undefined
+    const placement = agentPlacement(this.ctx, agent)
     return {
       sessionFormat: SESSION_FORMAT_VERSION,
       parkedAt: Date.now(),
@@ -200,6 +244,7 @@ export class ParkedSessions {
       nextTurn: inbox.nextTurn,
       ...stopped === undefined ? {} : { stopped },
       ...goal === undefined ? {} : { goal },
+      ...placement === undefined || placement.depth === 0 ? {} : { child: { root: placement.root.id, depth: placement.depth } },
     }
   }
 
@@ -230,31 +275,55 @@ export class ParkedSessions {
   }
 
   private async resumeSession(table: ParkedTable, sessionId: SessionId, record: ParkedSession): Promise<void> {
+    if (Date.now() - record.parkedAt > RECORD_LIFETIME_MS) { await this.forget(table, sessionId, 'the record expired'); return }
+    if (record.sessionFormat !== SESSION_FORMAT_VERSION) { await this.forget(table, sessionId, 'the Session format changed'); return }
+    const root = await this.resolveRoot(record.child?.root ?? sessionId)
+    if (root === undefined) { await this.forget(table, sessionId, 'the Session no longer exists'); return }
+    const live = record.child === undefined ? root : this.ctx.agents.get(sessionId)
+    if (live !== undefined) { await this.continueSession(table, live, record); return }
+    const { subagents } = this.ctx
+    let continued: boolean
+    try {
+      continued = await subagents.continueChild(root, sessionId, child => this.continueSession(table, child, record), this.stopping)
+    } catch (error) {
+      // Its parent has been told that the subagent failed; a record would start it again later.
+      if (!this.stopping.aborted) await table.delete(sessionId)
+      throw error
+    }
+    if (!continued) await this.forget(table, sessionId, 'the subagent runs already')
+  }
+
+  /**
+   * Load a root Session.
+   * @param sessionId - root Session.
+   * @returns its Agent, or undefined when the Session no longer exists.
+   */
+  private async resolveRoot(sessionId: SessionId): Promise<Agent | undefined> {
     const controller = this.ctx.get('sessionController')
     if (controller === undefined) {
       throw new DesktopUpdateTaskError('desktop update: session restoration is unavailable', 'DESKTOP_UPDATE_SERVICES_UNAVAILABLE')
     }
-    const forget = async (reason: string): Promise<void> => {
-      this.ctx.logger.info(`desktop update: parked session "${sessionId}" is not continued: ${reason}`)
-      await table.delete(sessionId)
-    }
-    if (Date.now() - record.parkedAt > RECORD_LIFETIME_MS) { await forget('the record expired'); return }
-    if (record.sessionFormat !== SESSION_FORMAT_VERSION) { await forget('the Session format changed'); return }
     const resolved = await controller.resolveAgent(sessionId)
-    if ('error' in resolved) {
-      if (resolved.error.code !== 'session/not-found') throw resolved.error
-      await forget('the Session no longer exists')
-      return
-    }
-    const { agent } = resolved
+    if (!('error' in resolved)) return resolved.agent
+    if (resolved.error.code !== 'session/not-found') throw resolved.error
+    return undefined
+  }
+
+  private async forget(table: ParkedTable, sessionId: SessionId, reason: string): Promise<void> {
+    this.ctx.logger.info(`desktop update: parked session "${sessionId}" is not continued: ${reason}`)
+    await table.delete(sessionId)
+  }
+
+  /** Return the recorded input to a live Agent, delete its record, and start its stopped turn. */
+  private async continueSession(table: ParkedTable, agent: Agent, record: ParkedSession): Promise<void> {
     const unchanged = (): boolean => agent.status === 'idle'
       && this.ctx.agents.turnBoundaryOf(agent.session).lastTurn === record.turn
     if (unchanged()) await maintenanceFinished(agent)
-    if (!unchanged()) { await forget('a newer turn exists'); return }
+    if (!unchanged()) { await this.forget(table, agent.id, 'a newer turn exists'); return }
     if (!this.parkedHere.has(agent)) restoreInput(agent, record)
     await this.flush(agent)
     this.stopping.throwIfAborted()
-    await table.delete(sessionId)
+    await table.delete(agent.id)
     // Input that arrived while the record was being deleted continued the Session.
     if (unchanged()) this.continueAgent(agent, record)
   }

@@ -110,7 +110,7 @@ const COPY = {
     downloadFailed: '下载更新失败，请重试。', waitingFor: '等待空闲：2 个 Agent、1 个后台任务',
     collapse: '收起侧边栏', expand: '打开侧边栏', panel: '版本与更新', hot: '热更新', core: '核心更新',
     check: '检查更新', download: '下载', autoDownload: '自动下载', autoApply: '空闲时自动应用', autoInstall: '空闲时自动安装',
-    idle: '空闲条件', quiet: '全部任务结束后', safePoint: 'Agent 到安全点时', away: '离开电脑后', awayTime: '无操作时长', halfHour: '30 分钟',
+    idle: '空闲条件', quiet: '全部任务结束后', safePoint: 'Agent 完成当前步骤后', away: '离开电脑后', awayTime: '无操作时长', halfHour: '30 分钟',
   },
   'en-US': {
     hotAvailable: 'Download hot update', coreAvailable: 'Update', retry: 'Retry update', hotReady: 'Apply now', coreReady: 'Install and Restart',
@@ -119,7 +119,7 @@ const COPY = {
     collapse: 'Collapse sidebar', expand: 'Open sidebar', panel: 'Version and updates', hot: 'Hot update', core: 'Core update',
     check: 'Check for updates', download: 'Download', autoDownload: 'Download automatically',
     autoApply: 'Apply automatically when idle', autoInstall: 'Install automatically when idle',
-    idle: 'Idle condition', quiet: 'Nothing is running', safePoint: 'Agents reach a safe point', away: 'You step away',
+    idle: 'Idle condition', quiet: 'Nothing is running', safePoint: 'Agents finish their current step', away: 'You step away',
     awayTime: 'Time without input', halfHour: '30 minutes',
   },
 } as const

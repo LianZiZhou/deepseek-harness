@@ -10,9 +10,10 @@ import rows from './DesktopChannelRow.module.css'
 import updateCss from './DesktopUpdateRows.module.css'
 import css from './IdleConditionRow.module.css'
 
-const CONDITIONS = ['agents', 'quiet', 'safe-point', 'away', 'night'] as const satisfies readonly DesktopIdleCondition[]
+/** 按等待时间从短到长排列。 */
+const CONDITIONS = ['safe-point', 'agents', 'quiet', 'away', 'night'] as const satisfies readonly DesktopIdleCondition[]
 /** 桌面壳没有保存过选择时使用的条件。 */
-const DEFAULT_CONDITION: DesktopIdleCondition = 'quiet'
+const DEFAULT_CONDITION: DesktopIdleCondition = 'safe-point'
 const AWAY_MINUTES = [5, 10, 15, 30, 60] as const
 const HOURS: readonly number[] = Array.from({ length: 24 }, (_, hour) => hour)
 const HOUR_ITEMS: readonly MenuEntry[] = HOURS.map(hour => ({ id: String(hour), label: formatHour(hour) }))

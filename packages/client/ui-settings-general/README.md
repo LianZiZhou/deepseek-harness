@@ -54,15 +54,17 @@ Each row has two switches. **Download automatically** fetches new versions in th
 
 | Condition | Updates when |
 |---|---|
-| All agents finish | No agent is running. Background tasks and terminal commands still running are interrupted. |
-| Nothing is running (default) | No agent, background task, or terminal command is running. |
-| Agents reach a safe point | Background tasks and terminal commands have finished and every agent has paused before its next step. The agents continue after the update. |
+| Agents finish their current step (default) | Every agent has paused before its next step; the agents continue after the update. A hot update keeps background commands and terminals running and waits only for the tasks it cannot keep. A core update first waits for all background tasks and terminal commands. |
+| All agents finish | No agent is running. A hot update keeps background commands and terminals running; a core update interrupts all tasks still running. |
+| Nothing is running | No agent, background task, or terminal command is running. |
 | You step away | Nothing is running and there has been no keyboard or mouse input for 5, 10, 15, 30, or 60 minutes. |
 | Overnight | Nothing is running and the local time is between the chosen start and end hours. The range may cross midnight; equal hours mean all day. |
 
+[Work kept by hot updates](../../../apps/desktop/README.md#work-kept-by-hot-updates) lists which tasks an update can keep.
+
 Each condition has an animated drawing of when the update runs. The selected, hovered, or keyboard-focused card plays; the others, and every card under reduced motion, show the finished drawing.
 
-While an update is available, downloading at your request, ready, or waiting, a line below the message box shows its state and `/restart`. Selecting the line does the same as typing `/restart`: Desktop applies the update, downloading it first if needed, and asks first when work is running. Without an update, `/restart` restarts the background service and reloads the workspace. Turn the line off with **Show updates below the message box**. The command exists only in Desktop.
+While an update is available, downloading at your request, ready, or waiting, a line below the message box shows its state and `/restart`. Selecting the line does the same as typing `/restart`: Desktop applies the update, downloading it first if needed, and asks first when that interrupts work. Without an update, `/restart` restarts the background service and reloads the workspace. Turn the line off with **Show updates below the message box**. The command exists only in Desktop.
 
 The current release version appears at the bottom of General Settings in Web and Desktop, using the build’s `DSH_CLIENT_VERSION` metadata and the active language; partial builds without version metadata omit the row. Desktop shows the version in its update rows instead and keeps this row only while Nightly can still be unlocked: clicking **Current version** five times opens a warning confirmation dialog (with initial focus on **Cancel**) that unlocks the **Nightly** option and switches immediately to `nightly`.
 

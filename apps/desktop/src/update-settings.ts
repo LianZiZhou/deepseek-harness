@@ -23,7 +23,7 @@ export type DesktopUpdateSettingsResult =
 export const DEFAULT_DESKTOP_UPDATE_PREFERENCES: DesktopUpdatePreferences = {
   runtimePolicy: 'automatic',
   corePolicy: 'manual',
-  idle: 'quiet',
+  idle: 'safe-point',
   awayMinutes: 10,
   nightStartHour: 2,
   nightEndHour: 6,

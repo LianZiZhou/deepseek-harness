@@ -1,12 +1,12 @@
 /** Desktop update admission, step holds, and task inspection for the shared Web Host. */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { DesktopUpdateActivity } from '@deepseek-ai/dsh-client-ui-settings-general/types'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
+import type { AdoptedWork } from './kept-work/adopted-work.ts'
 import { ParkedSessions } from './parked-sessions.ts'
 import { SafePointGate } from './safe-point.ts'
-import type { DesktopUpdateTaskAction } from './types.ts'
+import type { DesktopHostActivity, DesktopUpdateTaskAction } from './types.ts'
 import { inspectUpdateActivity, updateTaskServices } from './update-activity.ts'
 import { DesktopUpdateTaskError } from './update-task-error.ts'
 
@@ -32,19 +32,21 @@ export function isDesktopUpdateTaskAction(value: unknown): value is DesktopUpdat
 export interface DesktopUpdateTaskControlOptions {
   /** Milliseconds after the latest `hold` before held Agents continue by themselves; 15 seconds by default. */
   readonly holdLeaseMs?: number
+  /** Commands and terminals that earlier Host processes keep; `resume` lists the commands again. */
+  readonly adopted?: AdoptedWork
 }
 
 /**
  * Register update admission on the owning Host context.
  * @param ctx - Booted Desktop profile context; disposal removes the listeners and makes every later action reject.
- * @param options - Hold timing.
+ * @param options - Hold timing and the work of earlier Host processes.
  * @returns Runner of the {@link DesktopUpdateTaskAction} actions, which reports the activity after each one. `lock`
  * refuses new API requests and allows bounded time for admitted ones. `park` and `resume` run one at a time; the other
  * actions do not wait for them, so an `unlock` during `park` cancels it and continues the stopped turns.
  */
 export function installDesktopUpdateTaskControl(
   ctx: Context, options: DesktopUpdateTaskControlOptions = {},
-): (action: DesktopUpdateTaskAction) => Promise<DesktopUpdateActivity> {
+): (action: DesktopUpdateTaskAction) => Promise<DesktopHostActivity> {
   const lifetime = new AbortController()
   ctx.effect(() => () => { lifetime.abort(new DesktopUpdateTaskError('desktop update: Host is stopping', 'DESKTOP_UPDATE_HOST_STOPPING')) })
   /** Present while new API requests are refused; aborted once another lock or an unlock replaces it. */
@@ -121,7 +123,7 @@ export function installDesktopUpdateTaskControl(
         })
         break
       case 'resume':
-        await inTurn(() => sessions.resume())
+        await inTurn(() => sessions.resume(async (resolveRoot) => { await options.adopted?.adoptJobs(resolveRoot) }))
         break
       /* v8 ignore next 2 -- the shell message is validated before dispatch */
       default:

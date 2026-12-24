@@ -129,7 +129,7 @@ it('lists both Desktop updates with their settings and sends each choice to the 
   expect(panel.queryByText(/当前版本：/)).toBeNull()
   await act(async () => { fireEvent.click(within(panel.getByRole('group', { name: '热更新' })).getByRole('button', { name: '检查更新' })) })
   expect(check).toHaveBeenCalledOnce()
-  await act(async () => { fireEvent.click(panel.getByRole('radio', { name: 'Agent 到安全点时' })) })
+  await act(async () => { fireEvent.click(panel.getByRole('radio', { name: 'Agent 完成当前步骤后' })) })
   await act(async () => { fireEvent.click(panel.getByRole('switch', { name: '在输入框下方提示更新' })) })
   expect(setPreferences.mock.calls).toEqual([[{ idle: 'safe-point' }], [{ composerHint: false }]])
   act(() => { publish({ core: { current: '1.0.0', phase: 'available', version: '1.0.1' } }) })

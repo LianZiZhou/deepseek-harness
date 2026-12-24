@@ -92,12 +92,6 @@
   background: var(--dsw-alias-label-caption);
 }
 
-.span[data-kind='lost'] {
-  border: 1px dashed var(--dsw-alias-state-error-secondary);
-  border-radius: 3px;
-  background: transparent;
-}
-
 .span[data-kind='held'],
 .span[data-kind='waiting'] {
   top: calc(var(--lane-height) / 2 - 1px);
@@ -142,10 +136,6 @@
 
 .mark > svg {
   display: block;
-}
-
-.mark[data-kind='cut'] {
-  color: var(--dsw-alias-state-error-primary);
 }
 
 .mark[data-kind='held'] {

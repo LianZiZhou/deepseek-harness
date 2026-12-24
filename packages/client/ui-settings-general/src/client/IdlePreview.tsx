@@ -4,7 +4,7 @@
  */
 import type { CSSProperties, ReactElement } from 'react'
 import {
-  IconAgentsOutlineRegular, IconCheckOutlineMedium, IconClockOutlineMedium, IconClockOutlineRegular, IconCloseOutlineMedium,
+  IconAgentsOutlineRegular, IconCheckOutlineMedium, IconClockOutlineMedium, IconClockOutlineRegular,
   IconCursorOutlineRegular, IconDarkOutlineMedium, IconDownloadOutlineRegular, IconLayersOutlineRegular, IconRefreshOutlineMedium,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DesktopIdleCondition } from '../types.ts'
@@ -17,16 +17,16 @@ interface Span {
   readonly to: number
   /**
    * `step` 是 Agent 的一步，`task` 是后台任务，`input` 是一次键盘或鼠标操作；
-   * `lost` 是被中断而没有执行的部分，`held` 是停在安全点的时间，`countdown` 是无操作计时，`night` 是夜间时段；
+   * `held` 是停在安全点的时间，`countdown` 是无操作计时，`night` 是夜间时段；
    * `waiting` 是更新就绪后的等待，`applied` 是新版本运行的时间。
    */
-  readonly kind: 'step' | 'task' | 'input' | 'lost' | 'held' | 'countdown' | 'night' | 'waiting' | 'applied'
+  readonly kind: 'step' | 'task' | 'input' | 'held' | 'countdown' | 'night' | 'waiting' | 'applied'
 }
 
 /** 时间轴上的一个结果，画在同一行前一段的末尾。 */
 interface Mark {
   readonly at: number
-  readonly kind: 'done' | 'cut' | 'held' | 'idle' | 'night'
+  readonly kind: 'done' | 'held' | 'idle' | 'night'
 }
 
 interface Lane {
@@ -35,7 +35,7 @@ interface Lane {
   readonly marks: readonly Mark[]
 }
 
-/** 一种空闲条件的画面：三行参与者和应用更新的时刻。 */
+/** 一种空闲条件下自动应用热更新的画面：三行参与者和应用更新的时刻。 */
 interface Scene {
   readonly lanes: readonly Lane[]
   readonly applyAt: number
@@ -53,7 +53,6 @@ const ACTOR_ICONS = {
 /** `held` 由样式画成两条竖线；带圆框的暂停图标在 8px 下无法辨认。 */
 const MARK_ICONS = {
   done: IconCheckOutlineMedium,
-  cut: IconCloseOutlineMedium,
   held: undefined,
   idle: IconClockOutlineMedium,
   night: IconDarkOutlineMedium,
@@ -64,12 +63,22 @@ function spans(kind: Span['kind'], ...edges: readonly (readonly [number, number]
 }
 
 const SCENES: Readonly<Record<DesktopIdleCondition, Scene>> = {
+  'safe-point': {
+    applyAt: 60,
+    lanes: [
+      { actor: 'agent', spans: [...spans('step', [0, 13], [13, 25], [25, 43]), ...spans('held', [53, 70]), ...spans('step', [70, 82], [82, 90], [90, 100])],
+        marks: [{ at: 43, kind: 'held' }] },
+      { actor: 'agent', spans: [...spans('step', [0, 9], [9, 22], [22, 34]), ...spans('held', [44, 70]), ...spans('step', [70, 78], [78, 93], [93, 100])],
+        marks: [{ at: 34, kind: 'held' }] },
+      { actor: 'task', spans: spans('task', [0, 100]), marks: [] },
+    ],
+  },
   'agents': {
     applyAt: 62,
     lanes: [
       { actor: 'agent', spans: spans('step', [0, 13], [13, 23], [23, 37]), marks: [{ at: 37, kind: 'done' }] },
       { actor: 'agent', spans: spans('step', [0, 9], [9, 25], [25, 38], [38, 50]), marks: [{ at: 50, kind: 'done' }] },
-      { actor: 'task', spans: [...spans('task', [0, 62]), ...spans('lost', [73, 96])], marks: [{ at: 62, kind: 'cut' }] },
+      { actor: 'task', spans: spans('task', [0, 100]), marks: [] },
     ],
   },
   'quiet': {
@@ -78,16 +87,6 @@ const SCENES: Readonly<Record<DesktopIdleCondition, Scene>> = {
       { actor: 'agent', spans: spans('step', [0, 13], [13, 23], [23, 37]), marks: [{ at: 37, kind: 'done' }] },
       { actor: 'agent', spans: spans('step', [0, 9], [9, 25], [25, 38], [38, 50]), marks: [{ at: 50, kind: 'done' }] },
       { actor: 'task', spans: spans('task', [0, 70]), marks: [{ at: 70, kind: 'done' }] },
-    ],
-  },
-  'safe-point': {
-    applyAt: 60,
-    lanes: [
-      { actor: 'agent', spans: [...spans('step', [0, 13], [13, 25], [25, 43]), ...spans('held', [53, 70]), ...spans('step', [70, 82], [82, 90], [90, 100])],
-        marks: [{ at: 43, kind: 'held' }] },
-      { actor: 'agent', spans: [...spans('step', [0, 9], [9, 22], [22, 34]), ...spans('held', [44, 70]), ...spans('step', [70, 78], [78, 93], [93, 100])],
-        marks: [{ at: 34, kind: 'held' }] },
-      { actor: 'task', spans: spans('task', [0, 22]), marks: [{ at: 22, kind: 'done' }] },
     ],
   },
   'away': {

@@ -1,8 +1,9 @@
-/** Stops root Agents at the boundary between two model steps while an update waits to restart the Host. */
+/** Stops Agents at the boundary between two model steps while an update waits to restart the Host. */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentCancelCause } from '@deepseek-ai/dsh-agent'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
+import { agentPlacement } from './agent-placement.ts'
 
 /**
  * Cause logged for a turn that stops so its Session can continue in the next Host process. `hook` with this reason
@@ -18,16 +19,6 @@ export interface HeldStep {
   readonly messages: readonly UserMessage[]
 }
 
-/**
- * Whether an Agent may stop at a step boundary. Subagent Sessions run on: their parent may be waiting inside a tool
- * call for the result, and would otherwise never reach a boundary itself.
- * @param agent - live Agent.
- * @returns true unless the Agent runs a subagent Session.
- */
-export function isRootAgent(agent: Agent): boolean {
-  return agent.session.header.origin !== 'subagent'
-}
-
 /** Resolve when the gate opens or the turn is cancelled, whichever comes first. */
 async function openedOrCancelled(opened: Promise<void>, signal: AbortSignal): Promise<void> {
   const cancelled = Promise.withResolvers<void>()
@@ -38,9 +29,10 @@ async function openedOrCancelled(opened: Promise<void>, signal: AbortSignal): Pr
 }
 
 /**
- * Admission of new steps for root Agents. While the gate is closed, each root Agent waits before its next step: the
- * previous step and its tool calls are complete and logged, and the next model request has not been built. Cancelling
- * a waiting turn ends the wait. Disposing the owning context leaves the gate as it is; the Agents end with the Host.
+ * Admission of new steps for every Agent that a later Host process can continue. While the gate is closed, each one
+ * waits before its next step: the previous step and its tool calls are complete and logged, and the next model request
+ * has not been built. Subagents whose caller awaits their result run on. Cancelling a waiting turn ends the wait.
+ * Disposing the owning context leaves the gate as it is; the Agents end with the Host.
  */
 export class SafePointGate {
   /** Settles when the gate opens; present while it is closed. */
@@ -54,24 +46,25 @@ export class SafePointGate {
    * @param ctx - Host context that owns the listener and the lease timer.
    * @param leaseMs - Milliseconds after the latest {@link hold} before the gate opens by itself.
    */
-  constructor(ctx: Context, private readonly leaseMs: number) {
+  constructor(private readonly ctx: Context, private readonly leaseMs: number) {
     // Before every other listener, so compaction and goal checks run for the step that is really entered.
     ctx.on('agent/pre-step', async ({ agent, step, messages, signal }, next) => {
-      if (isRootAgent(agent)) await this.pass(agent, { step, messages }, signal)
+      if (agentPlacement(ctx, agent) !== undefined) await this.pass(agent, { step, messages }, signal)
       return next()
     }, { prepend: true })
     ctx.effect(() => () => { clearTimeout(this.lease) }, 'desktop update: safe-point lease')
   }
 
-  /** Whether root Agents wait before their next step. */
+  /** Whether Agents wait before their next step. */
   get closed(): boolean { return this.closing !== undefined }
 
   /** Agents waiting at the gate, with the step each one was about to enter. */
   get held(): ReadonlyMap<Agent, HeldStep> { return this.waiting }
 
-  /** Close the gate, or renew the lease of a closed one. */
+  /** Close the gate, or renew the lease of a closed one, and ask tools that only wait to end their Agent's step. */
   hold(): void {
     this.pin()
+    this.ctx.emit('agent/step-end-requested')
     this.lease = setTimeout(() => { this.release() }, this.leaseMs)
   }
 
@@ -91,7 +84,7 @@ export class SafePointGate {
   /**
    * End every waiting turn and return its messages to the inbox. A turn that opens before this settles, such as one
    * woken by a message sent meanwhile, ends the same way instead of waiting.
-   * @param agents - root Agents to wait for.
+   * @param agents - Agents to wait for, all of which this gate can hold.
    * @returns the first step stopped for each Agent, once all of `agents` are idle.
    */
   async stopTurns(agents: readonly Agent[]): Promise<ReadonlyMap<Agent, HeldStep>> {

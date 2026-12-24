@@ -3546,6 +3546,25 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'id', description: 'settled job to drop.' }, { name: 'caller', description: 'removing session checked against the owner.' }],
       },
       {
+        signature: 'canHandOver(id: JobId): boolean',
+        description: 'Whether handOver would take a job now: it is live, no foreground call waits on it, and its producer offers JobHooks.outliveProvider. Not caller-fenced, because the Host asks for every owner.',
+        parameters: [{ name: 'id', description: 'job to check.' }],
+        returns: 'false for an unknown or settled job as well, and always from a registry that cannot hand jobs over.',
+      },
+      {
+        signature: 'handOver(id: JobId): HandedOverJob',
+        description: 'Remove a live job from this registry without cancelling it, so another process can adopt it. Nothing is announced and no settlement is recorded: the job\'s Session history continues with the adopting registry. The caller owns the work from here on and must cancel it or await its end.',
+        parameters: [{ name: 'id', description: 'job for which {@link canHandOver} is true.' }],
+        returns: 'the running work and its state.',
+        throws: ['JobError `JOB_NOT_TRANSFERABLE` when {@link canHandOver} is false.'],
+      },
+      {
+        signature: 'adopt(record: JobTransferRecord, run: (job: AdoptedJobHandle) => JobHooks): void',
+        description: 'Continue a job another registry handed over, under its original id, start time, output offsets and model cursor. Announces `registered` without recording a second registration in the owner\'s Session. Admission limits and controller availability are not checked, because the work already runs.',
+        parameters: [{ name: 'record', description: 'state captured by {@link HandedOverJob.record}.' }, { name: 'run', description: 'binds the running work; the returned hooks have the meaning they have in {@link JobSpec.run}.' }],
+        throws: ['JobError when the owner has no live Agent, the id is taken, or this registry cannot adopt jobs.'],
+      },
+      {
         signature: 'abstract attachController(name: string): () => void',
         description: 'Attach an effect-scoped controller that can read and stop jobs. It serves the owners its registering context\'s scope covers, and start refuses an owner no attached controller serves.',
         parameters: [{ name: 'name', description: 'diagnostic label; duplicate names remain independent.' }],
@@ -6218,6 +6237,25 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'occupied slots and the current limit; this observation reserves no capacity.',
       },
       {
+        signature: 'continuationOf(agent: Agent): SubagentContinuation | undefined',
+        description: 'Locate a child that continueChild can continue in a later process.',
+        parameters: [{ name: 'agent', description: 'live Agent.' }],
+        returns: 'the child\'s tree position; undefined for a root, an Agent outside every tree, a child whose caller awaits its result, and a closing child.',
+      },
+      {
+        signature: 'holdSettlements(): () => void',
+        description: 'Keep every idle child resident while its process hands its Sessions to a later one. A child disposed meanwhile ends without a settlement notice to its creator and without `subagent/end`, because the later process continues it.',
+        parameters: [],
+        returns: 'releases this hold, idempotently; children that ran out of work settle once every hold is released.',
+      },
+      {
+        signature: 'async continueChild( root: Agent, childId: SessionId, start: (child: Agent) => Promise<void>, signal: AbortSignal, ): Promise<boolean>',
+        description: 'Continue a child that stopped with an earlier process, without sending it a message. The child occupies a capacity slot like a cold resume, and `subagent/start` reports its new epoch. When it cannot be restored, its live creator receives a settlement notice that reports the failure, unless `signal` is aborted or the manager is stopping.',
+        parameters: [{ name: 'root', description: 'exact live subagent tree root that owns the child.' }, { name: 'childId', description: 'durable continuable child Session id.' }, { name: 'start', description: 'queues the child\'s input and starts its turn. Messages for the child wait until it completes. The child settles afterwards when it has neither a turn nor queued input.' }, { name: 'signal', description: 'cancellation before `start` completes.' }],
+        returns: 'false without calling `start` when the child is live already.',
+        throws: ['when the child cannot be restored, or what `start` throws; the restored child is disposed then.'],
+      },
+      {
         signature: 'namesOf(agent: Agent): SubagentMemberNames',
         description: 'Report the model-facing names of a live tree member and its direct creator. The root is `lead`; a descendant is the slash-separated path of names from the root, or its Session id when it or a creator below the root has no name.',
         parameters: [{ name: 'agent', description: 'exact live root or resident tree member.' }],
@@ -6337,10 +6375,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the live terminal handle after allocation succeeds.',
       },
       {
-        signature: 'hasRunningTerminals?(): boolean',
+        signature: 'hasRunningTerminals?(except?: ReadonlySet<number>): boolean',
         description: '检查此提供方在本机启动的 PTY。非本地提供方可以省略此方法。',
-        parameters: [],
-        returns: '至少一个 PTY 的顶层进程尚未退出时为 true，包括等待输入的 shell。',
+        parameters: [{ name: 'except', description: '不计入结果的 PTY 顶层进程 ID；省略时检查全部。' }],
+        returns: '至少一个计入的 PTY 顶层进程尚未退出时为 true，包括等待输入的 shell。',
       },
     ],
   },
@@ -6421,6 +6459,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     summary: 'Typed Remote control of transient Session-owned terminal processes.',
     description: 'Typed Remote control of transient Session-owned terminal processes.',
     methods: [
+      {
+        signature: 'transferable(): ReadonlySet<number>',
+        description: 'Process ids of the terminals handOver would take now.',
+        parameters: [],
+        returns: 'a fresh set.',
+      },
+      {
+        signature: 'handOver(): HandedOverTerminal[]',
+        description: 'Remove every transferable terminal without ending it, so another process can adopt it. The caller is about to dispose this controller: windows keep their streams and are not told.',
+        parameters: [],
+        returns: 'the running terminals.',
+      },
+      {
+        signature: 'adopt(sessionId: SessionId, record: TerminalTransferRecord, handle: SubprocessTerminalHandle): void',
+        description: 'Continue a terminal another process handed over, under its original id. Its Session need not be live: windows reattach by id, and the Session\'s Agent disposes the terminal once it exists.',
+        parameters: [{ name: 'sessionId', description: 'Session whose windows show the terminal.' }, { name: 'record', description: 'captured state.' }, { name: 'handle', description: 'the running process; its output continues the captured screen.' }],
+        throws: ['Error when the Session already has a terminal with this id.'],
+      },
       {
         signature: '@Remote environment(agent: Agent, signal: AbortSignal): TerminalEnvironment',
         description: 'Read the Session\'s current directory and terminal limits without filesystem validation or shell lookup.',
@@ -7926,6 +7982,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'payload', description: '.status - the status just entered (the transition\'s destination). Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.' }],
   },
   {
+    name: 'agent/step-end-requested',
+    mode: 'emit',
+    signature: '\'agent/step-end-requested\'(): void',
+    summary: 'The host wants running Agents to finish their current step soon, for example to restart between two steps.',
+    description: 'The host wants running Agents to finish their current step soon, for example to restart between two steps. A tool that only waits for something a later step can still receive, such as an agent message or the end of a background job, ends its wait and returns the current state. The host repeats the event while it waits, so waits that begin later end too. It concerns every Agent and carries no payload.',
+    parameters: [],
+  },
+  {
     name: 'agent/turn-stopping',
     mode: 'serial',
     signature: '\'agent/turn-stopping\'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; signal: AbortSignal }): Promise<void> | void',
@@ -9062,6 +9126,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type AdmittedPromptContentPart = {\n    readonly type: \'text\';\n    readonly text: string;\n} | {\n    readonly type: \'image\';\n    readonly attachment: ImageAttachmentRef;\n} | {\n    readonly type: \'file\';\n    readonly attachment: FileAttachmentRef;\n};',
   },
   {
+    name: 'AdoptedJobHandle',
+    declaration: 'export interface AdoptedJobHandle extends JobHandle {\n    updateSpillPaths(paths: readonly string[]): void;\n}',
+  },
+  {
     name: 'AfterScheduleRecord',
     declaration: 'export interface AfterScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'after\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly afterSeconds: number;\n    readonly scheduledAt: string;\n}',
   },
@@ -9979,7 +10047,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ConfinedArgv',
-    declaration: 'export interface ConfinedArgv {\n    argv: string[];\n    enforcement: SandboxEnforcement;\n    denialSignatures: readonly string[];\n    runnerFailureRules: readonly RunnerFailureRule[];\n}',
+    declaration: 'export interface ConfinedArgv {\n    argv: string[];\n    enforcement: SandboxEnforcement;\n    denialSignatures: readonly string[];\n    runnerFailureRules: readonly RunnerFailureRule[];\n    readonly retain?: ((until: Promise<unknown>) => void) | undefined;\n}',
   },
   {
     name: 'ConfinedSandboxMode',
@@ -11422,6 +11490,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GrantRecord {\n    readonly kind: \'grant\';\n    readonly payload: unknown;\n}',
   },
   {
+    name: 'HandedOverJob',
+    declaration: 'export interface HandedOverJob {\n    record(): JobTransferRecord;\n    readFrom(from: number): JobOutputRead;\n    subscribe(listener: () => void): () => void;\n    cancel(reason?: string): void;\n    readonly done: Promise<JobOutcome>;\n}',
+  },
+  {
+    name: 'HandedOverTerminal',
+    declaration: 'export interface HandedOverTerminal extends Pick<SubprocessTerminalHandle, \'pid\' | \'write\' | \'resize\' | \'inspectForeground\' | \'inspectActivity\' | \'signalForeground\'> {\n    readonly sessionId: SessionId;\n    readonly id: WebTerminalId;\n    follow(sink: TerminalTransferSink): Promise<TerminalTransferRecord>;\n    unfollow(): void;\n    update(info: Pick<WebTerminalInfo, \'title\' | \'control\' | \'agentReleased\'>): void;\n    terminate(): Promise<void>;\n}',
+  },
+  {
     name: 'HarnessError',
     declaration: 'export class HarnessError extends Error {\n    readonly code: string;\n    constructor(message: string, code: string, options?: ErrorOptions);\n}',
   },
@@ -12031,7 +12107,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'JobHooks',
-    declaration: 'export interface JobHooks {\n    cancel(reason?: string): void;\n    done: Promise<JobOutcome>;\n}',
+    declaration: 'export interface JobHooks {\n    cancel(reason?: string): void;\n    done: Promise<JobOutcome>;\n    readonly outliveProvider?: (() => void) | undefined;\n}',
   },
   {
     name: 'JobId',
@@ -12096,6 +12172,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'JobToolCall',
     declaration: 'export interface JobToolCall {\n    readonly callId: SessionEventMap[\'tool/call\'][\'callId\'];\n    readonly rootCallId: SessionEventMap[\'tool/call\'][\'callId\'];\n}',
+  },
+  {
+    name: 'JobTransferRecord',
+    declaration: 'export interface JobTransferRecord {\n    readonly id: JobId;\n    readonly kind: string;\n    readonly label: string;\n    readonly description?: string;\n    readonly owner?: SessionId;\n    readonly toolCall?: JobToolCall;\n    readonly outputLimitBytes?: number;\n    readonly startedAt: number;\n    readonly stopping?: {\n        readonly reason?: string;\n    };\n    readonly progress?: string;\n    readonly output: {\n        readonly chunks: readonly JobChunk[];\n        readonly total: number;\n        readonly cursor: number;\n        readonly spillPaths: readonly string[];\n    };\n}',
   },
   {
     name: 'JobView',
@@ -15219,7 +15299,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ShellProcess',
-    declaration: 'export interface ShellProcess {\n    status: ShellProcessStatus;\n    exitCode: number | null;\n    signal: NodeJS.Signals | null;\n    readonly done: Promise<void>;\n    sandbox?: ShellSandboxInfo;\n    readOutput(): ShellProcessRead;\n    observed: ShellObservedStreams;\n    kill(): boolean;\n}',
+    declaration: 'export interface ShellProcess {\n    status: ShellProcessStatus;\n    exitCode: number | null;\n    signal: NodeJS.Signals | null;\n    readonly done: Promise<void>;\n    sandbox?: ShellSandboxInfo;\n    readOutput(): ShellProcessRead;\n    observed: ShellObservedStreams;\n    kill(): boolean;\n    outliveProvider?: (() => void) | undefined;\n}',
   },
   {
     name: 'ShellProcessRead',
@@ -15606,6 +15686,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SubagentCatalogRow = {\n    readonly id: SessionId;\n    readonly activity: \'running\' | \'inactive\';\n} & KnownSubagentCatalogFields;',
   },
   {
+    name: 'SubagentContinuation',
+    declaration: 'export interface SubagentContinuation {\n    readonly root: Agent;\n    readonly depth: number;\n}',
+  },
+  {
     name: 'SubagentDebuggerDecision',
     declaration: 'export type SubagentDebuggerDecision = {\n    readonly action: \'send\';\n    readonly text?: string;\n} | {\n    readonly action: \'interrupt\';\n};',
   },
@@ -15707,7 +15791,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SubagentRuntime',
-    declaration: 'export class SubagentRuntime extends TypertRemoteService {\n    static Config;\n    static inject;\n    constructor(ctx: Context, private config: Config);\n    get maxActiveSubagents(): number;\n    resolveMaxDepth(configured?: number | \'provider-managed\'): number | undefined;\n    startActivation(spec: SubagentActivationSpec & {\n        readonly childId: SessionId;\n    }): Promise<SubagentActivation & {\n        readonly messageId: MessageId;\n    }>;\n    startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>;\n    rootOf(caller: Agent): Agent;\n    capacityOf(caller: Agent): SubagentCapacity;\n    namesOf(agent: Agent): SubagentMemberNames;\n    async resolveName(caller: Agent, name: string, signal: AbortSignal): Promise<SessionId>;\n    async waitForTreeWork(root: Agent): Promise<boolean>;\n    async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId>;\n    interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void;\n    async selectModel(childId: SessionId, selection: Readonly<ModelSelection>, authority: SubagentInterruptAuthority, signal: AbortSignal): Promise<ModelSelection>;\n    async drainDescendants(parents: readonly Agent[]): Promise<void>;\n    listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<SubagentDescendantListEntry[]>;\n    @Remote({ name: \'prompt\', resources: { session: request => request.childSessionId } })\n    async prompt(request: /* …truncated — full shape in source */',
+    declaration: 'export class SubagentRuntime extends TypertRemoteService {\n    static Config;\n    static inject;\n    constructor(ctx: Context, private config: Config);\n    get maxActiveSubagents(): number;\n    resolveMaxDepth(configured?: number | \'provider-managed\'): number | undefined;\n    startActivation(spec: SubagentActivationSpec & {\n        readonly childId: SessionId;\n    }): Promise<SubagentActivation & {\n        readonly messageId: MessageId;\n    }>;\n    startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>;\n    rootOf(caller: Agent): Agent;\n    capacityOf(caller: Agent): SubagentCapacity;\n    continuationOf(agent: Agent): SubagentContinuation | undefined;\n    holdSettlements(): () => void;\n    async continueChild(root: Agent, childId: SessionId, start: (child: Agent) => Promise<void>, signal: AbortSignal): Promise<boolean>;\n    namesOf(agent: Agent): SubagentMemberNames;\n    async resolveName(caller: Agent, name: string, signal: AbortSignal): Promise<SessionId>;\n    async waitForTreeWork(root: Agent): Promise<boolean>;\n    async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId>;\n    interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void;\n    async selectModel(childId: SessionId, selection: Readonly<ModelSelection>, authority: SubagentInterruptAuthority, signal: AbortSignal): Promise<ModelSelection>;\n    async drainDescendants(parents: readonly Agent[]):  /* …truncated — full shape in source */',
   },
   {
     name: 'SubagentSelectModelReceipt',
@@ -15747,7 +15831,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SubprocessHandle',
-    declaration: 'export interface SubprocessHandle {\n    readonly stdin: Writable | undefined;\n    readonly stdout: Readable | undefined;\n    readonly stderr: Readable | undefined;\n    readonly control: Duplex | undefined;\n    readonly collected: SubprocessCollectedOutputs;\n    readonly done: Promise<SubprocessOutcome>;\n    terminate(): void;\n    waitForExit(signal?: AbortSignal): Promise<boolean>;\n}',
+    declaration: 'export interface SubprocessHandle {\n    readonly stdin: Writable | undefined;\n    readonly stdout: Readable | undefined;\n    readonly stderr: Readable | undefined;\n    readonly control: Duplex | undefined;\n    readonly collected: SubprocessCollectedOutputs;\n    readonly done: Promise<SubprocessOutcome>;\n    terminate(): void;\n    waitForExit(signal?: AbortSignal): Promise<boolean>;\n    readonly outliveProvider?: (() => void) | undefined;\n}',
   },
   {
     name: 'SubprocessOutcome',
@@ -15791,7 +15875,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SubprocessTerminalHandle',
-    declaration: 'export interface SubprocessTerminalHandle {\n    readonly pid: number;\n    readonly output: Readable;\n    readonly done: Promise<SubprocessOutcome>;\n    write(data: string): Promise<void>;\n    resize(cols: number, rows: number): Promise<void>;\n    inspectForeground(): Promise<SubprocessTerminalForeground | undefined>;\n    inspectActivity(): Promise<SubprocessTerminalActivity>;\n    signalForeground(signal: SubprocessTerminalSignal): Promise<number>;\n    terminate(): Promise<void>;\n}',
+    declaration: 'export interface SubprocessTerminalHandle {\n    readonly pid: number;\n    readonly output: Readable;\n    readonly done: Promise<SubprocessOutcome>;\n    write(data: string): Promise<void>;\n    resize(cols: number, rows: number): Promise<void>;\n    inspectForeground(): Promise<SubprocessTerminalForeground | undefined>;\n    inspectActivity(): Promise<SubprocessTerminalActivity>;\n    signalForeground(signal: SubprocessTerminalSignal): Promise<number>;\n    terminate(): Promise<void>;\n    readonly outliveProvider?: (() => void) | undefined;\n}',
   },
   {
     name: 'SubprocessTerminalSignal',
@@ -16092,6 +16176,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TerminalSpawnResult',
     declaration: 'export interface TerminalSpawnResult extends TerminalSessionSnapshot {\n    motd: string;\n}',
+  },
+  {
+    name: 'TerminalTransferRecord',
+    declaration: 'export interface TerminalTransferRecord {\n    readonly info: WebTerminalInfo;\n    readonly screen: string;\n}',
+  },
+  {
+    name: 'TerminalTransferSink',
+    declaration: 'export interface TerminalTransferSink {\n    output(data: string): Promise<void> | undefined;\n    ended(info: WebTerminalInfo): void;\n}',
   },
   {
     name: 'TerminalWaitReason',

@@ -462,6 +462,18 @@ paths = [
   "packages/api/{job-controller,terminal-controller}/**",
 ]
 
+[[topic]]
+id = "hot-update-kept-work"
+title = "Background commands, sidebar terminals and subagents that continue across a hot update"
+paths = [
+  "packages/jobs/{jobs,jobs-local,tool-jobs}/**",
+  "packages/shell/{shell,bash-local,bash-sandbox,pwsh-local,pwsh-sandbox}/**",
+  "packages/sandbox/{sandbox,sandbox-local}/**",
+  "packages/subagent/{subagent,tool-subagent-control}/**",
+  "docs/subsystems/{jobs,shell,sandbox}*",
+  ".agents/notes/implemented/architecture/2026-12-24-*",
+]
+
 # --- Shared wiring: registration points several topics touch. Kept last and small. ---
 
 [[topic]]

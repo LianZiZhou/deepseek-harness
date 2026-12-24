@@ -1871,6 +1871,9 @@ function listenerPackages(listeners: Set<string>, pkgsByShort: Map<string, Pkg>)
   return [...listeners].sort().map(pkg => pkgLink(pkgsByShort.get(pkg), pkg)).join(', ')
 }
 
+/** Events that only an application under `apps/` dispatches; the relation scan covers packages. */
+const applicationDispatchedEvents: ReadonlySet<string> = new Set(['agent/step-end-requested'])
+
 function assertDeclaredEventsDispatched(
   events: readonly EventEntry[],
   relations: ReadonlyMap<string, EventRelation>,
@@ -1882,7 +1885,7 @@ function assertDeclaredEventsDispatched(
   // Context merges collide), so client dispatch sites are structurally
   // invisible here; their rows stay in the table for the declarations' sake.
   const undispatched = [...events]
-    .filter(event => !event.source.startsWith('packages/client/'))
+    .filter(event => !event.source.startsWith('packages/client/') && !applicationDispatchedEvents.has(event.name))
     .filter(event => (relations.get(event.name)?.dispatchers.size ?? 0) === 0)
     .map(event => event.name)
     .sort()
@@ -1904,7 +1907,7 @@ function renderEventRelations(pkgs: Pkg[], events: readonly EventEntry[]): strin
   lines.push(
     'This matrix shows which packages dispatch each harness-owned event and which packages listen to it. Events are many-to-many, so the dense relation data is presented as a table rather than one large graph. Receiver and event-name types also cover contained dispatch sites that deliberately bypass `ctx.emit`, such as subagent lifecycle containment.',
     '',
-    'Application listeners are outside this package matrix. Desktop Host subscribes to `plugin-manager/operation` through [`installOperationDiagnostics`](../apps/desktop-host/src/operation-diagnostics.ts) and forwards bounded records to the shell.',
+    'Applications are outside this package matrix. Desktop Host dispatches `agent/step-end-requested` while it [pauses Agents for an update](../apps/desktop-host/src/safe-point.ts). It subscribes to `plugin-manager/operation` through [`installOperationDiagnostics`](../apps/desktop-host/src/operation-diagnostics.ts) and forwards bounded records to the shell.',
     '',
   )
   const rows = ['| Event | Mode | Declared in | Dispatchers | Listeners |', '| --- | --- | --- | --- | --- |']
