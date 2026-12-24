@@ -75,6 +75,9 @@
       "path": "../../compaction/compaction-control"
     },
     {
+      "path": "../../compaction/compaction-insights"
+    },
+    {
       "path": "../../llm/model-catalog-models-dev"
     },
     {

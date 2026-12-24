@@ -1,7 +1,7 @@
 /** Words for an estimated effect. */
 
 import type { CompactionSettingsTranslate } from '../locales.ts'
-import { estimateRun, type RunEstimate, type RunPlan } from './estimate.ts'
+import { estimateRun, type RunEstimate, type RunPlan } from '@deepseek-ai/dsh-compaction-insights/estimate'
 
 /**
  * Compare the price of two runs.

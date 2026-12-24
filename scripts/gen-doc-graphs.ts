@@ -1145,6 +1145,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Keeps the User-level summary model, instruction, and compact-at sizes as volatile entry Config, and folds compaction/progress into one status per Session for the clients that follow it.',
   },
   {
+    key: 'compactionInsights',
+    pkg: 'compaction-insights',
+    title: 'Figures of the user\'s own requests',
+    mode: 'core',
+    note: 'Folds the token counts of each Session, and computes a score and the price of other compact-at sizes per model for the settings page.',
+  },
+  {
     key: 'subagents',
     pkg: 'subagent',
     title: 'Subagent provider and continuation service',

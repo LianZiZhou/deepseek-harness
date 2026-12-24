@@ -31,8 +31,12 @@ async function bench(served: readonly string[] = ['compaction-control']) {
   } } as object))
   const catalog = vi.fn(() => Promise.resolve({ ok: true, value: { groups: GROUPS } }))
   const describeProvider = vi.fn((provider: string) => Promise.resolve({ ok: true, value: { provider, models: [MINI] } }))
+  const insights = { computedAt: 1, historyDays: 30, minRequests: 50, sessions: 0, unreadSessions: 0, models: [] }
+  const readUsage = vi.fn(() => Promise.resolve({ ok: true, value: insights }))
+  const refreshUsage = vi.fn(() => Promise.resolve({ ok: true, value: insights }))
   const remote = new TestRemote(ctx, {
     settings: { describe: describeSettings }, models: { catalog }, compactionControl: { describeProvider },
+    compactionInsights: { read: readUsage, refresh: refreshUsage },
   })
   await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
   const slots = ctx.get('slots') as SlotRegistry
@@ -45,7 +49,7 @@ async function bench(served: readonly string[] = ['compaction-control']) {
   } as never, () => null)
   const fiber = ctx.plugin({ inject: ['slots', 'locale', 'remote', 'remote:compactionControl', 'configForms'], apply: applySettings })
   await fiber.await()
-  return { ctx, slots, remote, selectPanel, catalog, describeProvider, fiber }
+  return { ctx, slots, remote, selectPanel, catalog, describeProvider, readUsage, refreshUsage, fiber }
 }
 
 /** What a registration injects into its component. */
@@ -111,5 +115,22 @@ describe('applySettings', () => {
     expect(reads()).toEqual([4, 4])
     ctx.emit('connection/reset')
     expect(reads()).toEqual([5, 5])
+    page.ensureModelFacts(['anthropic'])
+    expect(reads()).toEqual([5, 6])
+  })
+
+  it('computes the user\'s own figures again after any change of the settings they depend on', async () => {
+    const { slots, remote, readUsage, refreshUsage } = await bench()
+    await vi.waitFor(() => { expect(slots.entries('settings.section')).toHaveLength(1) })
+    const page = faceOf(slots, 'settings.section') as CompactionSettingsPageInjected
+    remote.emit('settings/document-updated', ['compaction-control', 1])
+    expect(refreshUsage).not.toHaveBeenCalled()
+    page.ensureUsage()
+    await vi.waitFor(() => { expect(page.hooks.usage.getSnapshot().insights).toBeDefined() })
+    expect(readUsage).toHaveBeenCalledTimes(1)
+    remote.emit('settings/document-updated', ['compaction-control', 2])
+    remote.emit('llm/adapters-updated', [])
+    page.updateUsage()
+    expect(refreshUsage).toHaveBeenCalledTimes(3)
   })
 })

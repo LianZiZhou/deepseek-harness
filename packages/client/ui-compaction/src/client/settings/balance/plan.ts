@@ -3,8 +3,8 @@
 import type { CompactionModelFacts } from '@deepseek-ai/dsh-compaction-control/types'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { effectiveSize, type OwnSize } from '../sizes.ts'
-import type { RunPlan } from './estimate.ts'
-import { inputPrices, sizeAdvice, type SizeAdvice } from './model-advice.ts'
+import type { RunPlan } from '@deepseek-ai/dsh-compaction-insights/estimate'
+import { inputPrices, sizeAdvice, type SizeAdvice } from '@deepseek-ai/dsh-compaction-insights/model-advice'
 import type { ModelFacts } from './model-facts.ts'
 import type { BalanceChoice } from './presets.ts'
 
@@ -57,7 +57,7 @@ export function planOf(
 /** Models of one provider that share a better size. */
 export interface AdvisedModels {
   readonly provider: string
-  readonly models: readonly string[]
+  readonly models: readonly [string, ...string[]]
   readonly advice: SizeAdvice
 }
 
@@ -68,7 +68,7 @@ export interface AdvisedModels {
  * @returns one entry for each provider and size.
  */
 export function advisedModels(groups: readonly ModelProviderGroup[], facts: ModelFacts): readonly AdvisedModels[] {
-  const found = new Map<string, { provider: string; models: string[]; advice: SizeAdvice }>()
+  const found = new Map<string, { provider: string; models: [string, ...string[]]; advice: SizeAdvice }>()
   for (const group of groups) {
     for (const model of group.models) {
       const threshold = facts.get(group.id)?.find(candidate => candidate.model === model.id)?.defaultThresholdTokens
@@ -99,7 +99,7 @@ export function providersWithAdvice(groups: readonly ModelProviderGroup[]): read
 export interface EstimatedModel {
   /** Absent while the catalog names no model. */
   readonly route: ModelRoute | undefined
-  readonly facts: CompactionModelFacts
+  readonly facts: CompactionModelFacts & { readonly contextWindow: number }
   /** Whether `facts` are those of {@link EXAMPLE_MODEL}. */
   readonly example: boolean
 }
@@ -112,7 +112,6 @@ export interface EstimatedModel {
  */
 export function estimatedModel(route: ModelRoute | undefined, facts: ModelFacts): EstimatedModel {
   const own = route === undefined ? undefined : facts.get(route.provider)?.find(candidate => candidate.model === route.model)
-  return own?.contextWindow === undefined
-    ? { route, facts: route === undefined ? EXAMPLE_MODEL : { ...EXAMPLE_MODEL, model: route.model }, example: true }
-    : { route, facts: own, example: false }
+  if (own?.contextWindow !== undefined) return { route, facts: { ...own, contextWindow: own.contextWindow }, example: false }
+  return { route, facts: route === undefined ? EXAMPLE_MODEL : { ...EXAMPLE_MODEL, model: route.model }, example: true }
 }

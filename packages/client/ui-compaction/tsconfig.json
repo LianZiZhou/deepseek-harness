@@ -21,6 +21,9 @@
       "path": "../../compaction/compaction-control"
     },
     {
+      "path": "../../compaction/compaction-insights"
+    },
+    {
       "path": "../../api/remotes/tsconfig.client.json"
     },
     {

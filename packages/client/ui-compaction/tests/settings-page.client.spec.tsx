@@ -349,6 +349,9 @@ describe('what to show', () => {
       useModelCatalog: bindSnapshotSelector(hooks.modelCatalog),
       ensureModelFacts: vi.fn(),
       useModelFacts: bindSnapshotSelector(createSnapshotStore(new Map())),
+      ensureUsage: vi.fn(),
+      updateUsage: vi.fn(),
+      useUsage: bindSnapshotSelector(createSnapshotStore({ busy: false, failed: false })),
       useProvidersPage: bindSnapshotSelector(createSnapshotStore(false)),
       useMediaQuery: () => false,
     } as CompactionSettingsPageProps} />)

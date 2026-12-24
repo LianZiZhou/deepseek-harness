@@ -1,7 +1,7 @@
 /** Pictures of what a compaction setting causes. Each is hidden from assistive technology; the text beside it says the same. */
 
 import type { ReactNode } from 'react'
-import { ESTIMATED_STEPS, type KeptTokens, type RunEstimate } from './estimate.ts'
+import { ESTIMATED_STEPS, type KeptTokens, type RunEstimate } from '@deepseek-ai/dsh-compaction-insights/estimate'
 import css from './figures.module.css'
 
 /** Parts of a request after a compaction, in the order in which they stand in it. */
@@ -66,13 +66,16 @@ const MOST_DOTS = 30
  */
 export function SummaryDots({ run, top }: { readonly run: RunEstimate; readonly top: number }): ReactNode {
   if (run.summaries.length > MOST_DOTS) return null
-  return run.summaries.map(step => (
-    <span
-      key={step}
-      className={css.dot}
-      style={{ left: `${String((step - 1) / (ESTIMATED_STEPS - 1) * 100)}%`, top: `${String(100 - (run.sizes[step - 1] ?? 0) / top * 100)}%` }}
-    />
-  ))
+  return run.summaries.map((step) => {
+    const index = step - 1
+    return run.sizes.slice(index, step).map(size => (
+      <span
+        key={step}
+        className={css.dot}
+        style={{ left: `${String(index / (ESTIMATED_STEPS - 1) * 100)}%`, top: `${String(100 - size / top * 100)}%` }}
+      />
+    ))
+  })
 }
 
 /**

@@ -3,6 +3,7 @@
  *
  * Every row names the vendor page or paper it was read from. A model without a row gets the default size and the usual
  * share for cached input.
+ * @module @deepseek-ai/dsh-compaction-insights/model-advice
  */
 
 import type { InputPrices } from './estimate.ts'
@@ -88,7 +89,7 @@ const STEP_MARGIN = 0.05
 
 /** Reduce a model id to the vendor's own name: without a router's prefix and with one separator. */
 function vendorName(model: string): string {
-  return model.toLowerCase().split('/').at(-1)?.replaceAll(/[._]/g, '-') ?? ''
+  return model.toLowerCase().replace(/^.*\//, '').replaceAll(/[._]/g, '-')
 }
 
 /** Find the row of a model. */

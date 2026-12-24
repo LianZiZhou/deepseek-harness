@@ -6,7 +6,7 @@ import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { CompactionSettingsTranslate } from '../locales.ts'
 import type { ModelNames } from '../model-names.ts'
 import { sizeLabel, tokenLabel, type OwnSize } from '../sizes.ts'
-import { ADVICE_CHECKED, type SizeAdvice } from './model-advice.ts'
+import { ADVICE_CHECKED, type SizeAdvice } from '@deepseek-ai/dsh-compaction-insights/model-advice'
 import type { AdvisedModels } from './plan.ts'
 import { SourceLink } from './SourceLink.tsx'
 import css from './SizeAdviceList.module.css'
@@ -35,7 +35,7 @@ function AdviceRow({ entry, sizes, names, disabled, t, onChange }: Omit<SizeAdvi
     for (const model of models) onChange(provider, model, advice.size)
   }, [advice.size, models, onChange, provider])
   const used = models.every(model => sizes.some(size => size.provider === provider && size.model === model && size.value === advice.size))
-  const first = names.model(provider, models[0] ?? '')
+  const first = names.model(provider, models[0])
   const name = models.length === 1 ? first : t('advice.models', { name: first, count: models.length })
   return (
     <li className={css.row}>

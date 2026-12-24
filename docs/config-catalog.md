@@ -1455,6 +1455,29 @@ export type CompactionDisplay = 'stream' | 'meter' | 'bar' | 'steps' | 'outline'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-compaction-control -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-compaction-insights -->
+<a id="deepseek-aidsh-compaction-insights"></a>
+
+## `@deepseek-ai/dsh-compaction-insights`
+
+- `inject`: `llm` · `sessions` · `sessionData` · `sessionProjections` · `sessionQuery` · `typert`
+- `source`: [`packages/compaction/compaction-insights/src/index.ts`](../packages/compaction/compaction-insights/src/index.ts)
+
+```ts config-catalog
+/** Plugin configuration. */
+export interface Config {
+  /** Days back to which Sessions count, by their newest request. */
+  historyDays: number
+  /** Minutes between two calculations in the background. */
+  refreshMinutes: number
+  /** Requests to one model from which its score and its sizes are given. */
+  minRequests: number
+  /** Most Sessions from the time before this plugin whose logs one calculation reads. */
+  backfillSessions: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-compaction-insights -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-compaction-tool-result-pruner -->
 <a id="deepseek-aidsh-compaction-tool-result-pruner"></a>
 

@@ -1112,6 +1112,31 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'target', description: 'exact provider and model of the conversation.' }],
         returns: 'the most specific choice among the model, its provider, and the global default; `undefined` when the user made none.',
       },
+      {
+        signature: 'balance(): CompactionBalance',
+        description: 'Read what the user gives up for what.',
+        parameters: [],
+        returns: 'the amounts kept word for word and the two choices of how a compaction runs.',
+      },
+    ],
+  },
+  {
+    key: 'compactionInsights',
+    summary: 'Folds the token counts of every Session and computes scores and sizes from them.',
+    description: 'Folds the token counts of every Session and computes scores and sizes from them.',
+    methods: [
+      {
+        signature: '@Remote async read(): Promise<CompactionInsights>',
+        description: 'Read the newest result, or compute the first one from the Sessions counted so far.',
+        parameters: [],
+        returns: 'figures of every model used in the period.',
+      },
+      {
+        signature: '@Remote refresh(): Promise<CompactionInsights>',
+        description: 'Read some older Sessions that are not counted yet, then compute everything again. Calls during a calculation share its result.',
+        parameters: [],
+        returns: 'the new figures.',
+      },
     ],
   },
   {
@@ -9967,8 +9992,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CompactionAgentContext {\n    session: Session;\n    options: {\n        provider?: string;\n        model?: string;\n    };\n}',
   },
   {
+    name: 'CompactionBalance',
+    declaration: 'export interface CompactionBalance {\n    readonly keepRecent: Exclude<CompactionKeepAmount, \'more\'>;\n    readonly keepUserMessages: Exclude<CompactionKeepAmount, \'none\'>;\n    readonly background: boolean;\n    readonly trimToolResults: boolean;\n}',
+  },
+  {
     name: 'CompactionId',
     declaration: 'export type CompactionId = Branded<\'CompactionId\'>;',
+  },
+  {
+    name: 'CompactionInsights',
+    declaration: 'export interface CompactionInsights {\n    readonly computedAt: number;\n    readonly historyDays: number;\n    readonly minRequests: number;\n    readonly sessions: number;\n    readonly unreadSessions: number;\n    readonly models: readonly ModelInsight[];\n}',
+  },
+  {
+    name: 'CompactionKeepAmount',
+    declaration: 'export type CompactionKeepAmount = keyof typeof KEEP_SHARES;',
   },
   {
     name: 'CompactionProgressUpdate',
@@ -11999,6 +12036,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type IndexInjectionPlacement = \'head\' | \'body\';',
   },
   {
+    name: 'InsightCompactions',
+    declaration: 'export interface InsightCompactions {\n    readonly count: number;\n    readonly beforeTokens?: number;\n    readonly afterTokens?: number;\n    readonly waitMs?: number;\n}',
+  },
+  {
+    name: 'InsightScoreKind',
+    declaration: 'export type InsightScoreKind = \'cache\' | \'start\' | \'pace\' | \'size\';',
+  },
+  {
+    name: 'InsightScorePart',
+    declaration: 'export interface InsightScorePart {\n    readonly kind: InsightScoreKind;\n    readonly points: number;\n    readonly max: number;\n}',
+  },
+  {
+    name: 'InsightSize',
+    declaration: 'export interface InsightSize {\n    readonly tokens: number;\n    readonly cost: number;\n    readonly summaries: number;\n}',
+  },
+  {
+    name: 'InsightSizes',
+    declaration: 'export interface InsightSizes {\n    readonly compared: readonly InsightSize[];\n    readonly currentTokens: number;\n    readonly roomyTokens: number;\n    readonly betterTokens?: number;\n}',
+  },
+  {
     name: 'InspectOptions',
     declaration: 'export interface InspectOptions {\n    readonly registry?: Registry;\n}',
   },
@@ -12793,6 +12850,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ModelCatalogVersionNode',
     declaration: 'export interface ModelCatalogVersionNode {\n    readonly version?: string;\n    readonly models: readonly ModelCatalogEntry[];\n}',
+  },
+  {
+    name: 'ModelInsight',
+    declaration: 'export interface ModelInsight {\n    readonly provider: string;\n    readonly model: string;\n    readonly sessions: number;\n    readonly requests: number;\n    readonly cachedShare?: number;\n    readonly startTokens?: number;\n    readonly growthTokens: number;\n    readonly compactions: InsightCompactions;\n    readonly contextWindow?: number;\n    readonly score?: {\n        readonly total: number;\n        readonly parts: readonly InsightScorePart[];\n    };\n    readonly sizes?: InsightSizes;\n}',
   },
   {
     name: 'ModelMessageSource',

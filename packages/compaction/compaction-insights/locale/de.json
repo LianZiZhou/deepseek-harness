@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Komprimierungsanalyse",
+    "description": "Bewertet, wie Ihre Anfragen das Kontextfenster nutzen, und vergleicht Komprimierungsschwellen damit."
+  }
+}

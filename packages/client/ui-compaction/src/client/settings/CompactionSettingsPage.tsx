@@ -1,4 +1,4 @@
-/** The compaction settings page: the balance with its estimated effect, when to compact, what stays, the summary, and its display. */
+/** The compaction settings page: the balance, the user's own figures, when to compact, what stays, the summary, and its display. */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -23,6 +23,8 @@ import { PromptEditor } from './PromptEditor.tsx'
 import { SettingRow } from './SettingRow.tsx'
 import { SizeList } from './SizeList.tsx'
 import { SummaryModelFields } from './SummaryModelFields.tsx'
+import type { UsageState } from './usage/usage-reader.ts'
+import { UsageSection } from './usage/UsageSection.tsx'
 import css from './CompactionSettingsPage.module.css'
 
 /** What the page's registration injects. */
@@ -32,9 +34,15 @@ export interface CompactionSettingsPageInjected extends Omit<CompactionPageFace,
     providersPage: ObservableSnapshot<boolean>
     /** Windows and thresholds of the models read so far, bound by the renderer as useModelFacts. */
     modelFacts: ObservableSnapshot<ModelFacts>
+    /** Figures of the user's own requests, bound by the renderer as useUsage. */
+    usage: ObservableSnapshot<UsageState>
   }
   /** Reads the models of providers that were not read before. */
   ensureModelFacts: (providers: readonly string[]) => void
+  /** Reads the figures of the user's own requests. */
+  ensureUsage: () => void
+  /** Computes those figures again. */
+  updateUsage: () => void
   /** Copy of the progress displays. */
   progressT: ProgressTranslate
   /** Shows the Providers page in the main area. */
@@ -53,13 +61,15 @@ export type CompactionSettingsPageProps =
  * @returns the page.
  */
 export function CompactionSettingsPage(props: CompactionSettingsPageProps): ReactNode {
-  const { t, close, ensureCatalog, ensureModelFacts, openProviders, editCompactAt } = props
-  const { useCompactionPage, useModelCatalog, useModelFacts, useProvidersPage, useMediaQuery } = props
+  const { t, close, ensureCatalog, ensureModelFacts, ensureUsage, openProviders, editCompactAt } = props
+  const { useCompactionPage, useModelCatalog, useModelFacts, useUsage, useProvidersPage, useMediaQuery } = props
   const state = useCompactionPage(snapshot => snapshot)
   const catalog = useModelCatalog(snapshot => snapshot)
   const providersPage = useProvidersPage(registered => registered)
   const still = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const usage = useUsage(snapshot => snapshot)
   useEffect(() => { ensureCatalog() }, [ensureCatalog])
+  useEffect(() => { ensureUsage() }, [ensureUsage])
   const names = useMemo(() => modelNames(catalog.groups), [catalog.groups])
   const facts = useModelFacts(snapshot => snapshot)
   const [picked, setPicked] = useState<ModelRoute | undefined>(undefined)
@@ -103,6 +113,25 @@ export function CompactionSettingsPage(props: CompactionSettingsPageProps): Reac
             onEstimate={setPicked}
           />
         </section>
+        {usage.busy || usage.failed || usage.insights !== undefined
+          ? (
+            <section className={css.group} aria-labelledby="compaction-usage">
+              <h3 id="compaction-usage" className={css.groupHeading}>{t('usage.heading')}</h3>
+              {usage.insights === undefined
+                ? null
+                : <p className={css.groupIntro}>{t('usage.hint', { days: usage.insights.historyDays })}</p>}
+              <UsageSection
+                usage={usage}
+                sizes={state.sizes}
+                names={names}
+                disabled={disabled}
+                t={t}
+                onChange={props.editSize}
+                onUpdate={props.updateUsage}
+              />
+            </section>
+          )
+          : null}
         <section className={css.group} aria-labelledby="compaction-when">
           <h3 id="compaction-when" className={css.groupHeading}>{t('when.heading')}</h3>
           <div className={css.card}>

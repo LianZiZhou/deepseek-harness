@@ -21,6 +21,7 @@ import { SummaryModelCatalog } from './model-catalog.ts'
 import { COMPACTION_NS, CompactionPageController } from './page-controller.ts'
 import { ProviderCompactAtSection } from './ProviderCompactAtSection.tsx'
 import { ProviderSizesController, type ProviderSizesFace } from './provider-sizes.ts'
+import { UsageReader } from './usage/usage-reader.ts'
 
 /** Id of the page in the settings navigation, and of its icon. */
 const PAGE_ID = 'compaction'
@@ -47,23 +48,29 @@ function mountSettings(ctx: Context): void {
   const page = new CompactionPageController(scope, catalog)
   const sizes = new ProviderSizesController(ctx, scope)
   const facts = new ModelFactsReader(ctx)
+  const usage = new UsageReader(ctx)
   ctx.effect(() => () => {
     page.dispose()
     sizes.dispose()
     catalog.dispose()
     facts.dispose()
+    usage.dispose()
   }, 'ui-compaction: settings forms')
 
   const refresh = (): void => {
     catalog.invalidate()
     sizes.refresh()
     facts.refresh()
+    usage.invalidate()
   }
   ctx.effect(() => {
     const disposers = [
       ...MODEL_EVENTS.map(event => ctx.remote.$on(event, refresh)),
-      // Provider settings hold model windows too; the sizes stored here change no model.
-      ctx.remote.$on('settings/document-updated', (ns) => { if (ns !== COMPACTION_NS) refresh() }),
+      // Provider settings hold model windows too; the sizes stored here change no model, but the figures compare them.
+      ctx.remote.$on('settings/document-updated', (ns) => {
+        if (ns === COMPACTION_NS) usage.invalidate()
+        else refresh()
+      }),
       ctx.on('connection/reset', refresh),
     ]
     return () => { for (const dispose of disposers) dispose() }
@@ -79,8 +86,10 @@ function mountSettings(ctx: Context): void {
     const { hooks, ...actions } = page.inject()
     return {
       ...actions,
-      hooks: { ...hooks, providersPage, modelFacts: facts.store },
+      hooks: { ...hooks, providersPage, modelFacts: facts.store, usage: usage.store },
       ensureModelFacts: (providers) => { facts.ensure(providers) },
+      ensureUsage: () => { usage.ensure() },
+      updateUsage: () => { usage.update() },
       progressT,
       openProviders: () => { ctx.layout.selectPanel(PROVIDERS_PANEL) },
     }

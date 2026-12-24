@@ -102,6 +102,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'authorization/cancel': 'owner-only', // cancels the owner's sign-in
   'authorization/signOut': 'owner-only', // deletes the owner's stored sign-in
   'compactionControl/describeProvider': 'owner-only', // sizes shown beside the owner's compaction settings
+  'compactionInsights/read': 'owner-only', // figures computed from every Session of the owner
+  'compactionInsights/refresh': 'owner-only', // reads the owner's Session logs
   'promptPresets/list': 'owner-only', // the owner's system-prompt presets
   'promptPresets/create': 'owner-only', // writes an owner preset
   'promptPresets/update': 'owner-only', // writes an owner preset

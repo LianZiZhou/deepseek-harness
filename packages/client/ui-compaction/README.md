@@ -47,6 +47,10 @@ The progress card takes the place of the running compaction row, for an automati
 
 **What stays after a compaction** offers four settings as cards with a picture and the estimated result of each option: the user's own words, recent steps, whether old tool output is shortened first, and whether the summary is written in the background. **Tips** lists working habits that save context, each with its source.
 
+### Read your own figures
+
+**Your usage** rates how the user's conversations of the last 30 days used each model's window. The score out of 100 has four parts: cache hits, the size of the first request, growth with each request, and the compact-at size. A sentence below names what to change about the lowest part. The curve shows what the same requests would have cost at each compact-at size, with the size used now and the best one marked; the button stages the best size for that model only. The Host computes the figures in the background and after a change of these settings; **Recalculate** does so at once. [`dsh-compaction-insights`](../../compaction/compaction-insights/README.md#read-the-score) describes how. The section is absent when the Host does not run that package.
+
 ### Choose when conversations compact
 
 **Compact at** accepts an offered size, a share of the context window, or a custom value such as `345k` or `80%`; **Default** keeps the shipped policy, which follows each model's window. A model takes its own size first, then its provider's, then this one. **Provider and model sizes** lists every size set for a single provider or model, with a remove button, and adds a provider. A provider without a page of its own, such as the DeepSeek account, is set here.
@@ -79,7 +83,7 @@ The Host half is an empty `apply`, present only so the package holds a Loader ro
 
 `effectiveSize` repeats the Host's order of precedence with `compactAtTokens` from `dsh-compaction/compact-at`, over the window and limits that `compactionControl.describeProvider` returns. The page checks typed sizes with the same `parseCompactAt` that the Host uses.
 
-`src/client/settings/balance` holds the presets, the estimate, and the advice. `estimateRun` replays a task with the shipped engine's rules and fixed token counts per step; the counts were fitted to runs of the engine over a simulated provider, and the mean cost error of those runs is about 5%. `model-advice.ts` is the one place that names models, prices, and sources; update `ADVICE_CHECKED` with them. It lists models whose vendors publish a price for cached input; a row is no endorsement, and the order has no meaning beyond longer names first. `ModelFactsReader` reads windows and thresholds once per provider through `compactionControl.describeProvider`, and only for the estimated model and for providers that offer a model with advice.
+`src/client/settings/balance` holds the presets and the pictures of the estimate. The estimate itself and the advice come from the client-safe entries `estimate` and `model-advice` of [`dsh-compaction-insights`](../../compaction/compaction-insights/README.md), so the preview and the user's own figures follow one calculation. `src/client/settings/usage` reads those figures through the `compactionInsights` Remote namespace when the page opens and after a change of the settings they depend on. `ModelFactsReader` reads windows and thresholds once per provider through `compactionControl.describeProvider`, and only for the estimated model and for providers that offer a model with advice.
 
 The gallery on the settings page draws the real display components on `simulatedRun`, a function of elapsed time without a model request. One timer drives the previews on screen; it stops while none is visible, and reduced motion shows one still moment. The previews are hidden from assistive technology, and the choice is a native radio group.
 
@@ -111,7 +115,7 @@ None directly. A summary written by the conversation's model reuses its cached p
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Estimates use one typical task** — the task has a fixed amount of tool output per step and leaves out output tokens other than summaries, so the cost of a real conversation can differ.
-- **Advice covers listed models** — `model-advice.ts` knows a model by the start of its id. Prices and measurements change; a model that is not listed gets no recommended size and is estimated with cached input at a tenth of the input price.
+- **Advice covers listed models** — `dsh-compaction-insights` knows a model by the start of its id. Prices and measurements change; a model that is not listed gets no recommended size and is estimated with cached input at a tenth of the input price.
 - **Generic refusal text** — a refused save shows that the values were not stored, not the Host's reason, because the shared settings form reports only acceptance.
 - **Fixed prompt limit** — the page checks a prompt against the shipped `maxPromptLength` of `dsh-compaction-control`, which the Host does not send to clients. A deployment with a smaller limit refuses a prompt that the page accepts, and the page never accepts more than 20,000 characters.
 - **No saved prompt library** — the page keeps one prompt; the templates are fixed.

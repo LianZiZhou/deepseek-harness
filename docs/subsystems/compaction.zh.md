@@ -172,6 +172,11 @@ interface CompactionControl {
 }
 ```
 
+<a id="figures-of-the-users-own-requests"></a>
+## 用户自己请求的数据
+
+`ctx.compactionInsights` 衡量用户的 Session 如何使用各模型的窗口。一个 Session 投影折叠请求的 token 数，以及压缩的大小和用时；服务在后台据此计算评分，以及其他压缩大小的费用。压缩过程不读取这个结果：它显示在设置页，只有用户采用一个大小时，大小才会改变。计算方法、限制和保存的内容由 [`dsh-compaction-insights`](../../packages/compaction/compaction-insights/README.zh.md) 负责。
+
 <a id="live-progress"></a>
 ## 实时进度
 
@@ -387,9 +392,38 @@ summary(): CompactionSummaryPreference
  * @returns the most specific choice among the model, its provider, and the global default; `undefined` when the user made none.
  */
 compactAt(target: { readonly provider: string; readonly model: string }): CompactAt | undefined
+
+/**
+ * Read what the user gives up for what.
+ * @returns the amounts kept word for word and the two choices of how a compaction runs.
+ */
+balance(): CompactionBalance
 ```
 
 Source: [`packages/compaction/compaction/src/control.ts`](../../packages/compaction/compaction/src/control.ts)
+
+<a id="ctxcompactioninsights--compactioninsightsservice"></a>
+
+### `ctx.compactionInsights` — `CompactionInsightsService`
+
+Folds the token counts of every Session and computes scores and sizes from them.
+
+```ts cordis-catalog
+/**
+ * Read the newest result, or compute the first one from the Sessions counted so far.
+ * @returns figures of every model used in the period.
+ */
+@Remote async read(): Promise<CompactionInsights>
+
+/**
+ * Read some older Sessions that are not counted yet, then compute everything again. Calls during a calculation
+ * share its result.
+ * @returns the new figures.
+ */
+@Remote refresh(): Promise<CompactionInsights>
+```
+
+Source: [`packages/compaction/compaction-insights/src/index.ts`](../../packages/compaction/compaction-insights/src/index.ts)
 
 <a id="ctxtoolresultpruner--toolresultpruner"></a>
 

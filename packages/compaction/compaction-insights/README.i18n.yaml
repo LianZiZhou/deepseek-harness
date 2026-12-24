@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/compaction/compaction-insights/README.md
+/:
+  en: 09fb29cf0f7b81ef
+  zh: 3d006694a11d730e
+/deepseek-ai-dsh-compaction-insights:
+  en: 40e808946fe0d478
+  zh: 6536e03744c868f2
+/deepseek-ai-dsh-compaction-insights/summary:
+  en: c1944a848c8fd272
+  zh: a898c2c7415e5b8d
+/deepseek-ai-dsh-compaction-insights/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: f14f34fce35a8d90
+/deepseek-ai-dsh-compaction-insights/use-this-package:
+  en: 8ab1a0dde3598548
+  zh: 58912693d79a051b
+/deepseek-ai-dsh-compaction-insights/use-this-package/configure:
+  en: 26694cb554d573fa
+  zh: 532875cf8d606889
+/deepseek-ai-dsh-compaction-insights/use-this-package/read-the-score:
+  en: b2e98515516f26bb
+  zh: 6f188dca37328dea
+/deepseek-ai-dsh-compaction-insights/use-this-package/read-the-sizes:
+  en: 1aae33d065c36d6d
+  zh: 9a8a8be49c24e932
+/deepseek-ai-dsh-compaction-insights/use-this-package/what-is-kept-and-where:
+  en: 48baa5f699331bb1
+  zh: b68afdefe1b128c0
+/deepseek-ai-dsh-compaction-insights/understand-the-implementation:
+  en: b27816cb2d885c6d
+  zh: af395f60317e937c
+/deepseek-ai-dsh-compaction-insights/understand-the-implementation/source-map:
+  en: 87ceef6e765982b5
+  zh: 5d8a05fad4189695
+/deepseek-ai-dsh-compaction-insights/further-exploration:
+  en: d4a51381c2086961
+  zh: 62effe312ab34599
+/deepseek-ai-dsh-compaction-insights/model-experience:
+  en: 73fb3978cd45bfdb
+  zh: 988756efdd276b18
+/deepseek-ai-dsh-compaction-insights/model-experience/kv-cache-effect:
+  en: 47f982e326fe77fd
+  zh: 06124987fab6a79d
+/deepseek-ai-dsh-compaction-insights/known-limitations-and-deferred-work:
+  en: 2339595061ce29ca
+  zh: 4172267fb988f758
+/deepseek-ai-dsh-compaction-insights/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 4c879960b94cc733
