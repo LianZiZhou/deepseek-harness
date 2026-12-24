@@ -68,6 +68,21 @@ describe('compact-at size chosen by the user', () => {
     expect(resolveCompactSpec(policy, 66_000, 0, tokens(10_000)).quoteTokens).toBe(5_000)
   })
 
+  it('repeats as much of what the user said as a window of the chosen size would', () => {
+    const repeatedAt = (contextWindow: number, at?: CompactAt, config = {}): number => (
+      resolveCompactSpec(resolveTargetPolicy(resolveConfig(config), TALK), contextWindow, 0, at).userMessageTokens
+    )
+    expect(repeatedAt(1_000_000)).toBe(16_384)
+    expect(repeatedAt(1_000_000, tokens(272_000))).toBe(16_384)
+    expect(repeatedAt(1_000_000, tokens(100_000))).toBe(16_000)
+    expect(repeatedAt(1_000_000, tokens(40_000))).toBe(6_400)
+    // Where the configured threshold is a small part of the window, the proportion to it allows more.
+    expect(repeatedAt(128_000, tokens(40_000))).toBe(10_491)
+    expect(repeatedAt(1_000_000, tokens(40_000), { quoteRatio: 1 })).toBe(16_384)
+    expect(repeatedAt(1_000_000, tokens(20_000), { quoteRatio: 1 })).toBe(10_000)
+    expect(repeatedAt(1_000_000, tokens(40_000), { userMessageTokens: 0 })).toBe(0)
+  })
+
   it('shrinks a kept tail below the threshold in both of its forms', () => {
     const tail = (config: { retainRatio?: number; retainTokens?: number }): number => {
       const kept = resolveTargetPolicy(resolveConfig({ retainTail: true, ...config }), TALK)
@@ -210,6 +225,32 @@ describe('switching to a model with a chosen compact-at size', () => {
     await expect(preStep(ctx, agentOf(session), NEXT)).resolves.toMatchObject({ kind: 'enter' })
 
     expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(16_000)
+  })
+
+  it('leaves results nobody has read whole when only the chosen size is too small for them', async () => {
+    const { ctx, control } = await harness({
+      talk: new ScriptedAdapter(writes('short summary')),
+      next: new ScriptedAdapter(unused, { context: { contextWindow: 200_000 } }),
+    }, { auto: true })
+    void new ToolResultPruner(ctx)
+    control.sizes['next/next'] = tokens(12_000)
+    const session = await conversation(ctx, 20_000)
+    const callId = brandString<ToolCallId>('a')
+    session.append('step/start', { turn: 2, step: 1 })
+    session.append('assistant/message', {
+      turn: 2, step: 1, stream: [],
+      message: createAssistantMessage({ content: [{ type: 'tool-call', id: callId, name: 'read', arguments: '{}' }], source: TALK }),
+    }, { surfaceOp: 'append' })
+    session.append('tool/call', { turn: 2, step: 1, callId, name: 'read', arguments: '{}' })
+    const { seq } = session.append('tool/result', {
+      turn: 2, step: 1, message: createToolResultMessage({ callId, content: [{ type: 'text', text: 'r'.repeat(160_000) }], isError: false }),
+    }, { surfaceOp: 'append' })
+    session.append('step/end', { turn: 2, step: 1 })
+
+    await expect(preStep(ctx, agentOf(session), NEXT)).resolves.toMatchObject({ kind: 'enter' })
+
+    expect(summaryOf(session).shadowedSeqs).toHaveLength(2)
+    expect(session.surface.nodes.at(-1)).toBe(seq)
   })
 
   it('proceeds without a compaction when nothing can be compacted', async () => {

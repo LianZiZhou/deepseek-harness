@@ -11,8 +11,8 @@ export interface ToolResultPruneConfig {
   /** Maximum trailing Unicode code points retained. Defaults to `1024`. */
   tailChars?: number
   /**
-   * Newest tool results a pass leaves whole, besides those no assistant message has followed yet.
-   * Non-negative integer; defaults to `12`.
+   * Newest tool results a pass leaves whole while the older ones free enough, besides those no assistant
+   * message has followed yet. Non-negative integer; defaults to `12`.
    */
   keepRecentResults?: number
   /**
@@ -26,6 +26,11 @@ export interface ToolResultPruneConfig {
 export interface PruneOptions {
   /** `true` also prunes the newest and unread results. Defaults to `false`. */
   readonly includeRecent?: boolean
+  /**
+   * Estimated tokens the pass has to free. When the older results free less, the newest results that an
+   * assistant message has followed are pruned too, oldest first, until they do. Defaults to `0`.
+   */
+  readonly freeTokens?: number
 }
 
 /** Validated, detached, deeply immutable pruning configuration. */

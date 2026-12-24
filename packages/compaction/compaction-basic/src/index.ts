@@ -6,7 +6,7 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { compactionInstruction, CompactionEngine, ManualCompactionError, maxCompactTokens } from '@deepseek-ai/dsh-compaction'
+import { compactionInstruction, CompactionEngine, ManualCompactionError } from '@deepseek-ai/dsh-compaction'
 import type {
   CompactAt, CompactionProgressUpdate, CompactionResult, CompactionRunTrigger, CompactionTrigger,
 } from '@deepseek-ai/dsh-compaction'
@@ -97,13 +97,58 @@ interface SummaryPlan {
 }
 
 /**
- * Largest share of the pressure threshold that a useful reduction leaves in use.
+ * Largest share of the room for answered history that a useful reduction leaves in use.
  * Pruning alone, and a checkpoint that covers only the span of a background summary,
  * are chosen over a full compaction when they reach it, so that the request does not
- * fill up again at once. A size the user chose can fill up several times in one turn;
- * reaching it soon after a useful compaction is no sign of a compaction without effect.
+ * fill up again at once. One turn can fill a threshold several times; reaching it soon
+ * after a useful compaction is no sign of a compaction without effect.
  */
 const USEFUL_REMAINDER_SHARE = 0.75
+
+/**
+ * Smallest room for answered history, as a share of the threshold. The system prompt, the tool
+ * schemas, and results nobody has read can fill most of a small threshold, and no compaction
+ * removes them; without this room every step would compact again, or fail to.
+ */
+const MIN_HISTORY_SHARE = 0.5
+
+/** Request sizes that one pressure check compares with. */
+interface PressureRoom {
+  /** Size at which the request is compacted, and below which a compaction has to bring it. */
+  readonly limitTokens: number
+  /** Largest size that a useful reduction leaves. */
+  readonly usefulTokens: number
+}
+
+/**
+ * Divide one request between answered history and what no compaction removes.
+ * @param spec - threshold in force and the largest size that can start a compaction.
+ * @param fixedTokens - size of the request without its answered history.
+ * @returns the threshold, raised where it leaves the history less than {@link MIN_HISTORY_SHARE} of it, as
+ *   far as the context window allows, and the size below it that counts as useful.
+ */
+function pressureRoom(
+  { thresholdTokens, largestTokens }: Pick<ResolvedCompactSpec, 'thresholdTokens' | 'largestTokens'>, fixedTokens: number,
+): PressureRoom {
+  const limitTokens = Math.max(
+    thresholdTokens, Math.min(Math.ceil(fixedTokens + thresholdTokens * MIN_HISTORY_SHARE), largestTokens),
+  )
+  const historyTokens = Math.max(0, limitTokens - fixedTokens)
+  return { limitTokens, usefulTokens: limitTokens - historyTokens * (1 - USEFUL_REMAINDER_SHARE) }
+}
+
+/**
+ * Whether a compaction leaves enough room below one threshold, so that filling it again soon is no sign of a
+ * compaction without effect.
+ */
+function leavesRoom(contextTokens: number, spec: Parameters<typeof pressureRoom>[0], fixedTokens: number): boolean {
+  return contextTokens <= pressureRoom(spec, fixedTokens).usefulTokens
+}
+
+/** Size of the request without the answered history: the system prompt, the tool schemas, and every node no response has followed. */
+function unansweredTokens(session: Session, measurement: TokenMeasurement): number {
+  return measurement.totalTokens - (selectCompactableRange(session, measurement, 0, true)?.tokens ?? 0)
+}
 
 /** What governs the next pressure compaction on one route. */
 interface PressureTrigger {
@@ -126,13 +171,13 @@ interface PressureLevel {
   readonly paused: boolean
 }
 
-/** A pressure compaction that brought the next request below the threshold. */
+/** A pressure compaction that brought the next request below the limit. */
 interface PressureOutcome {
   readonly result: CompactionResult
-  /** Estimated size of the next request. */
-  readonly contextTokens: number
-  /** Threshold of the size the user chose, when there is one. */
-  readonly chosenTokens: number | undefined
+  /** Whether it leaves enough room below the threshold in force. */
+  readonly hasRoom: boolean
+  /** Whether it leaves enough room below the size the user chose; `false` without such a size. */
+  readonly chosenHasRoom: boolean
 }
 
 /** Whether two routes name the same provider and model. */
@@ -477,8 +522,9 @@ export class BasicCompactionEngine extends CompactionEngine {
       assertNoActiveCompaction(agent.session, 'precompute compaction')
       const precomputeThreshold = precomputeThresholdTokens(this.config, spec, reservedTokens, compactAt)
       const measurement = this.ctx.tokenMeter.measure(agent.session, header)
-      if (measurement.totalTokens < precomputeThreshold) return false
-      if (this.pruningSuffices(agent.session, measurement, spec)) return false
+      const { limitTokens, usefulTokens } = pressureRoom(spec, unansweredTokens(agent.session, measurement))
+      if (measurement.totalTokens < precomputeThreshold + limitTokens - spec.thresholdTokens) return false
+      if (this.pruningSuffices(agent.session, measurement, usefulTokens)) return false
       const range = selectCompactableRange(agent.session, measurement, spec.retainTokens, true)
       if (range === null) return false
       const input = summarizationInputOf(
@@ -772,12 +818,13 @@ export class BasicCompactionEngine extends CompactionEngine {
         try {
           const result = await this.compactOpenTurnRange(range.start, range.end, agent, 'context-overflow', signal)
           this.configuredPause.recordSuccess(agent.session)
-          this.resumeChosenSize(agent.session, {
-            contextTokens: this.ctx.tokenMeter.measure(agent.session).totalTokens,
-            chosenTokens: this.chosenCompactAt(header.config) === undefined
-              ? undefined
-              : this.routedBudgets(agent.session).thresholdTokens,
-          })
+          const contextTokens = this.ctx.tokenMeter.measure(agent.session).totalTokens
+          for (const [pause, compactAt] of [
+            [this.configuredPause, undefined], [this.chosenPause, this.chosenCompactAt(header.config)],
+          ] as const) {
+            const spec = this.routedSpec(agent.session, compactAt)
+            if (spec !== undefined && leavesRoom(contextTokens, spec, measurement.totalTokens - range.tokens)) pause.reset(agent.session)
+          }
           return result
         } catch (error: unknown) {
           if (!signal.aborted) this.breakers.recordFailure(agent.session)
@@ -793,8 +840,9 @@ export class BasicCompactionEngine extends CompactionEngine {
   /**
    * Step-boundary pressure on the routed model. The pause that governs the step
    * counts the outcome; a failed attempt counts even when its own compaction
-   * committed. A compaction that leaves the size the user chose with enough room
-   * also ends the pause of that size, whichever threshold started it.
+   * committed. A compaction that leaves enough room below a threshold is no rapid
+   * refill of it, and ends the pause of the size the user chose also when the
+   * larger threshold started it.
    */
   private async compactStepPressure(
     agent: Agent,
@@ -807,7 +855,8 @@ export class BasicCompactionEngine extends CompactionEngine {
       const outcome = await this.compactPressure(agent, header, signal, trigger, false)
       if (outcome === null) return null
       trigger.pause.recordSuccess(session)
-      this.resumeChosenSize(session, outcome)
+      if (outcome.hasRoom) trigger.pause.reset(session)
+      if (outcome.chosenHasRoom) this.chosenPause.reset(session)
       return outcome.result
     } catch (error: unknown) {
       if (!(error instanceof TargetPressureConfigError) && !signal.aborted) {
@@ -817,14 +866,9 @@ export class BasicCompactionEngine extends CompactionEngine {
     }
   }
 
-  /** End the pause and the rapid-refill count of the size the user chose after a compaction that left it with enough room. */
-  private resumeChosenSize(session: Session, outcome: Pick<PressureOutcome, 'contextTokens' | 'chosenTokens'>): void {
-    const { contextTokens, chosenTokens } = outcome
-    if (chosenTokens !== undefined && contextTokens <= chosenTokens * USEFUL_REMAINDER_SHARE) this.chosenPause.reset(session)
-  }
-
   /**
-   * Price the proposed header; switch checks require history below its
+   * Price the proposed header. A step compacts at the threshold, or later when
+   * {@link pressureRoom} raises it. Switch checks require history below the
    * threshold and ignore pauses, and a paused step stops after the model-free
    * pass. A threshold the user chose does not decide whether a model can take
    * over: a history the destination has room for proceeds even when it could not
@@ -842,37 +886,44 @@ export class BasicCompactionEngine extends CompactionEngine {
     const prune = this.ctx.get('toolResultPruner')
     const level = await this.pressureLevel(agent.session, header, trigger, signal)
     assertNoActiveCompaction(agent.session, 'automatic pressure compaction')
-    const { contextWindow, reservedTokens, spec, chosenTokens, paused } = level
-    const mayProceed = (): boolean => modelSwitch && chosenTokens !== undefined
-      && measurement.totalTokens < maxCompactTokens(contextWindow, reservedTokens, spec.minSummaryTokens)
+    const { contextWindow, spec, chosenTokens, paused } = level
     if (measurement.totalTokens < spec.thresholdTokens) return null
+    const fixedTokens = unansweredTokens(agent.session, measurement)
+    // A switch is refused at the configured threshold itself: nothing has been sent to the new model yet,
+    // so the results nobody has read can still be cut to fit below it.
+    const { limitTokens, usefulTokens } = pressureRoom(
+      modelSwitch && chosenTokens === undefined ? { ...spec, largestTokens: spec.thresholdTokens } : spec, fixedTokens,
+    )
+    if (measurement.totalTokens < limitTokens) return null
+    const mayProceed = (): boolean => modelSwitch && chosenTokens !== undefined && measurement.totalTokens < spec.largestTokens
 
     // The model-free pass and the summary are alternatives: a summary request over an untouched
     // surface reads complete tool results, reuses the provider's prefix cache, and can consume the
     // background summary. The pass runs when it frees enough by itself or nothing else can.
     const summaryPaused = paused && !modelSwitch
     const compactable = summaryPaused ? null : selectCompactableRange(agent.session, measurement, spec.retainTokens, true)
-    const pruningSuffices = this.pruningSuffices(agent.session, measurement, spec)
-    // A switch is refused above the threshold, so no request to the new model could ever follow the
+    const pruningSuffices = this.pruningSuffices(agent.session, measurement, usefulTokens)
+    // A switch is refused above the limit, so no request to the new model could ever follow the
     // results that a summary must leave whole. They are cut when they leave a checkpoint too little room.
+    const checkpointRoom = limitTokens - (measurement.totalTokens - (compactable?.tokens ?? 0))
     const includeRecent = modelSwitch && !pruningSuffices
-      && measurement.totalTokens - (compactable?.tokens ?? 0) > spec.thresholdTokens * USEFUL_REMAINDER_SHARE
+      && checkpointRoom < spec.thresholdTokens * (1 - USEFUL_REMAINDER_SHARE)
     if (prune !== undefined && (pruningSuffices || includeRecent || compactable === null)) {
-      await prune.pruneSession(agent.session, { includeRecent })
+      await prune.pruneSession(agent.session, { includeRecent, freeTokens: measurement.totalTokens - usefulTokens })
       signal.throwIfAborted()
       assertNoActiveCompaction(agent.session, 'automatic pressure compaction')
       measurement = meter.measure(agent.session, header)
-      if (measurement.totalTokens < spec.thresholdTokens) return null
+      if (measurement.totalTokens < limitTokens) return null
     }
     if (summaryPaused) return null
 
-    const range = await this.preparedRange(agent, measurement, spec)
+    const range = await this.preparedRange(agent, measurement, usefulTokens)
       ?? selectCompactableRange(agent.session, measurement, spec.retainTokens, true)
     if (range === null) {
       if (!modelSwitch || mayProceed()) return null
       throw new Error(
         'no safe compaction range can reduce context below threshold '
-        + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
+        + `(${measurement.totalTokens} estimated tokens >= threshold ${limitTokens})`,
       )
     }
     let result: CompactionResult
@@ -892,7 +943,7 @@ export class BasicCompactionEngine extends CompactionEngine {
           quoteBeforeSummary: spec.quoteBeforeSummary,
           includeFailedToolCalls: spec.includeFailedToolCalls,
           userReplyTools: this.config.userReplyTools,
-          checkpointLimitTokens: spec.thresholdTokens - (measurement.totalTokens - range.tokens),
+          checkpointLimitTokens: limitTokens - (measurement.totalTokens - range.tokens),
           maxSummaryOmissions: spec.maxSummaryOmissions,
           toolResultLimits: spec.summaryToolResultLimits,
         },
@@ -907,20 +958,26 @@ export class BasicCompactionEngine extends CompactionEngine {
       return null
     }
     measurement = meter.measure(agent.session, header)
-    if (measurement.totalTokens < spec.thresholdTokens || mayProceed()) {
-      return { result, contextTokens: measurement.totalTokens, chosenTokens }
+    if (measurement.totalTokens < limitTokens || mayProceed()) {
+      return {
+        result,
+        hasRoom: leavesRoom(measurement.totalTokens, spec, fixedTokens),
+        chosenHasRoom: chosenTokens !== undefined
+          && leavesRoom(measurement.totalTokens, { ...spec, thresholdTokens: chosenTokens }, fixedTokens),
+      }
     }
 
     throw /* plain-error: Both callers report any failure by its message; the model-switch caller supplies the code. */ new Error(
       'compaction still above threshold '
-      + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
+      + `(${measurement.totalTokens} estimated tokens >= threshold ${limitTokens})`,
     )
   }
 
-  /** Whether pruning alone leaves at most {@link USEFUL_REMAINDER_SHARE} of the threshold in use. */
-  private pruningSuffices(session: Session, measurement: TokenMeasurement, spec: ResolvedCompactSpec): boolean {
-    const prunable = this.ctx.get('toolResultPruner')?.prunableTokens(session) ?? 0
-    return prunable > 0 && measurement.totalTokens - prunable <= spec.thresholdTokens * USEFUL_REMAINDER_SHARE
+  /** Whether pruning alone brings the request down to `usefulTokens`. */
+  private pruningSuffices(session: Session, measurement: TokenMeasurement, usefulTokens: number): boolean {
+    const freeTokens = measurement.totalTokens - usefulTokens
+    const prunable = this.ctx.get('toolResultPruner')?.prunableTokens(session, { freeTokens }) ?? 0
+    return prunable > 0 && prunable >= freeTokens
   }
 
   /**
@@ -928,13 +985,13 @@ export class BasicCompactionEngine extends CompactionEngine {
    * after it stay on the surface.
    */
   private async preparedRange(
-    agent: Agent, measurement: TokenMeasurement, spec: ResolvedCompactSpec,
+    agent: Agent, measurement: TokenMeasurement, usefulTokens: number,
   ): Promise<CompactableRange | null> {
     if (this.precomputer.peek(agent.session) === undefined) return null
     const prepared = this.precomputer.prepared(agent.session, JSON.stringify(await this.planSummary(agent)))
     if (prepared === undefined) return null
     const range = priceRange(measurement, prepared.startSeq, prepared.endSeq)
-    return range !== null && measurement.totalTokens - range.tokens <= spec.thresholdTokens * USEFUL_REMAINDER_SHARE
+    return range !== null && measurement.totalTokens - range.tokens <= usefulTokens
       ? range
       : null
   }
@@ -1082,21 +1139,10 @@ export class BasicCompactionEngine extends CompactionEngine {
     'quoteTokens' | 'userMessageTokens' | 'quoteBeforeSummary' | 'includeFailedToolCalls' | 'userReplyTools'
     | 'maxSummaryOmissions' | 'toolResultLimits' | 'contextWindow' | 'thresholdTokens'
   > {
-    const header = session.requestHeader()
     const target = routedTarget(session)
     const contextWindow = session.requestContext()?.contextWindow
-    let policy: ResolvedConfig | ResolvedTargetPolicy = this.config
-    let spec: ResolvedCompactSpec | undefined
-    if (header !== undefined && target !== undefined) {
-      const routed = resolveTargetPolicy(this.config, target)
-      policy = routed
-      if (contextWindow !== undefined) {
-        // A window without a pressure budget still takes an explicit compaction; it has no threshold to report.
-        spec = resolveOptionalSpec(
-          routed, contextWindow, reservedCompletionTokens(header, undefined), this.chosenCompactAt(target),
-        )
-      }
-    }
+    const policy = target === undefined ? this.config : resolveTargetPolicy(this.config, target)
+    const spec = target === undefined ? undefined : this.routedSpec(session, this.chosenCompactAt(target))
     return {
       quoteTokens: spec?.quoteTokens ?? resolveQuoteTokens(policy, contextWindow),
       userMessageTokens: spec?.userMessageTokens ?? resolveUserMessageTokens(policy, contextWindow),
@@ -1108,6 +1154,20 @@ export class BasicCompactionEngine extends CompactionEngine {
       ...contextWindow === undefined ? {} : { contextWindow },
       ...spec === undefined ? {} : { thresholdTokens: spec.thresholdTokens },
     }
+  }
+
+  /**
+   * Budgets of the latest routed request from the log alone, or `undefined` without a route or a known
+   * window. A window without a pressure budget has none either; it still takes an explicit compaction.
+   */
+  private routedSpec(session: Session, compactAt: CompactAt | undefined): ResolvedCompactSpec | undefined {
+    const header = session.requestHeader()
+    const target = routedTarget(session)
+    const contextWindow = session.requestContext()?.contextWindow
+    if (header === undefined || target === undefined || contextWindow === undefined) return undefined
+    return resolveOptionalSpec(
+      resolveTargetPolicy(this.config, target), contextWindow, reservedCompletionTokens(header, undefined), compactAt,
+    )
   }
 
   /** Bind the effective token meter, the live progress event, and the dynamically dispatched summarizer hook. */

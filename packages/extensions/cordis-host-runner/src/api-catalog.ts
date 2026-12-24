@@ -6775,7 +6775,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async pruneSession(session: Session, options: PruneOptions = {}): Promise<PruneResult>',
-        description: 'Prune the over-budget tool results of the current surface. The newest ToolResultPruneConfig.keepRecentResults results, and every result no assistant message has followed, stay whole unless `options.includeRecent`. The text of each result is first saved through `ctx.spillStore`, and its marker names the copy; without a store, or after a failed write, the marker names none and the Session log holds the only copy. Each replacement preserves the complete event data except for `content`, cites the shadowed node so replay can recover the replacement input, and is immediately preceded by a `compaction/prune` shadow-price event pricing the shadowed node through the injected token meter, so pure consumers can subtract it without per-node state.',
+        description: 'Prune the over-budget tool results of the current surface. The newest ToolResultPruneConfig.keepRecentResults results, and every result no assistant message has followed, stay whole unless `options.includeRecent`; `options.freeTokens` releases the newest results as far as it needs them. The text of each result is first saved through `ctx.spillStore`, and its marker names the copy; without a store, or after a failed write, the marker names none and the Session log holds the only copy. Each replacement preserves the complete event data except for `content`, cites the shadowed node so replay can recover the replacement input, and is immediately preceded by a `compaction/prune` shadow-price event pricing the shadowed node through the injected token meter, so pure consumers can subtract it without per-node state.',
         parameters: [{ name: 'session', description: 'session whose current surface is rewritten.' }, { name: 'options', description: 'which results the pass covers.' }],
         returns: 'landed replacements and aggregate Unicode-code-point savings; a result that left the surface while copies were written is not replaced.',
         throws: ['when the session rejects a replacement; replacements committed earlier in the pass remain durable.'],
@@ -13605,7 +13605,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PruneOptions',
-    declaration: 'export interface PruneOptions {\n    readonly includeRecent?: boolean;\n}',
+    declaration: 'export interface PruneOptions {\n    readonly includeRecent?: boolean;\n    readonly freeTokens?: number;\n}',
   },
   {
     name: 'PruneResult',

@@ -234,6 +234,11 @@ type PruneLimits = Pick<ResolvedConfig, 'thresholdChars' | 'headChars' | 'tailCh
 interface PruneOptions {
   /** `true` also prunes the newest and unread results. Defaults to `false`. */
   readonly includeRecent?: boolean
+  /**
+   * Estimated tokens the pass has to free. When the older results free less, the newest results that an
+   * assistant message has followed are pruned too, oldest first, until they do. Defaults to `0`.
+   */
+  readonly freeTokens?: number
 }
 ```
 
@@ -405,7 +410,8 @@ prunableTokens(session: Session, options: PruneOptions = {}): number
 /**
  * Prune the over-budget tool results of the current surface. The newest
  * {@link ToolResultPruneConfig.keepRecentResults} results, and every result no
- * assistant message has followed, stay whole unless `options.includeRecent`.
+ * assistant message has followed, stay whole unless `options.includeRecent`;
+ * `options.freeTokens` releases the newest results as far as it needs them.
  * The text of each result is first saved through `ctx.spillStore`, and its marker names the
  * copy; without a store, or after a failed write, the marker names none and the
  * Session log holds the only copy. Each replacement preserves the complete event data except for `content`,

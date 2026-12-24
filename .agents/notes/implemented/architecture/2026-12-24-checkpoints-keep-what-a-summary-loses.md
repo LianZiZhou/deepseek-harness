@@ -20,7 +20,8 @@ A checkpoint holds four things: the summary, what the user said, the newest mess
 
 - **User words come from the log.** The checkpoint repeats every message a person wrote, each answer to a question, and each plan decision word for word, an edited message with its newest text, reading through earlier checkpoints to the original events. Code selects them; the summarizer is not asked to preserve them.
 - **The replaced messages are saved as one readable file** through the optional `ctx.spillStore`. The checkpoint names that file and those of earlier checkpoints, and ends by telling the model to search them first when it needs an exact detail. A cut tool result names its saved text in the same way. The shipped base keeps these files in the DSH home, beside the Sessions that name them.
-- **Pruning and summarizing are alternatives.** Pruning runs alone when it frees enough by itself; otherwise the summary reads the untouched history. Neither touches tool results the model has not read. Overflow recovery is the exception, because the provider has already rejected the request.
+- **Pruning and summarizing are alternatives.** Pruning runs alone when it frees enough by itself; otherwise the summary reads the untouched history. Before a summary is requested, pruning goes on into the newest results that the model has read, because the summary would replace all of them. Neither touches tool results the model has not read. Overflow recovery is the exception, because the provider has already rejected the request.
+- **The history always has room below a threshold.** Results the model has not read can take most of a small threshold, and no compaction may remove them. Compaction therefore starts once the history has reached half of the threshold, when that is later than the threshold itself and the window allows it. A compaction that frees a quarter of that room made progress, however soon the next one follows, so it does not count toward the pause after repeated refills.
 - **One background summary per rewrite of the surface.** Messages that arrive later stay behind the checkpoint as they are.
 - **Nothing is removed from a request without a Session event.** The cut on the wire is deleted.
 
@@ -47,6 +48,8 @@ With the milder note, 15 of the 16 misses came without a single search. The note
 **A more detailed summary.** A stricter instruction and a larger output improve what a summary keeps, but the losses depend mainly on the summarizing model, and no instruction makes a missing detail recoverable. In the measurement, a directive that also demanded exact errors, numbers, rules, and rejected approaches answered 84% of the questions, against 90% without it, so the directive is unchanged.
 
 **Keep the whole history in the window.** At DeepSeek prices this is often the cheapest choice, because cached input costs 2–3% of uncached input, and it stays the behavior until the threshold. It cannot replace compaction: the window ends, and recall of details inside a full window was lower (56%) than with a search over a stored copy (90%) in the one study that compared them ([paper](https://arxiv.org/abs/2611.39334)).
+
+**Hold a small threshold strictly.** Cutting unread results keeps every request below the number the user chose, but the model then never sees the middle of what it just asked for. Summarizing at every step, or giving up the chosen size after a few attempts, costs more context than the excess of one step's results.
 
 **Clear old tool results at every step.** This changes the request prefix each time, which costs more than it saves when cached input is cheap, and it removes results the model may still need. Clearing in rare batches roughly breaks even.
 
