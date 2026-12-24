@@ -31,6 +31,10 @@ CLI = {"linux-x64": "tar.gz", "win-x64": "zip", "mac-arm64": "tar.gz"}
 FEED_PAYLOADS = (("win-x64", "dsh-desktop-win-x64.exe", ""), ("linux-x64", APPIMAGE, "-linux"), ("mac-arm64", MAC_ZIP, "-mac"))
 # Published manifests read when listing the versions whose shell can apply a new runtime pack.
 RUNTIME_HISTORY = 30
+# Feed asset that keeps the version and shell keys of builds whose releases were deleted.
+HISTORY_FILE = "runtime-history.json"
+# Public releases kept for each of the official versions, the nightlies and the runtime patches.
+KEEP_RELEASES = 3
 SIGNING_NOTE = "The macOS DMG is signed by WWW LTD and notarized by Apple. Windows and Linux installers are unsigned."
 OLD_SIGNING_NOTE = "Packages are unsigned. macOS uses an ad-hoc signature and requires manual installation."
 
@@ -189,7 +193,7 @@ def select(rows, captured, tags, publications, pins, sync="", upstream=""):
                     raise ValueError(f"Existing fork release {fork_tag} points outside its eligible fork commits")
                 fork, master = original
             planned.append(dict(tag=fork_tag, channel="stable", version=version, commit=fork,
-                                prerelease=bool("-" in version or publication["prerelease"]),
+                                prerelease=False,
                                 upstreamCommit=master, upstreamTag=tag, upstreamTagCommit=tag_commit))
             break
         else:
@@ -239,10 +243,20 @@ def inventory(ref, sync="", upstream=""):
     return planned, unpublished(planned, fork_tags, releases)
 
 
+def newest_stable(tags):
+    """Return the official-version tags whose releases stay public, highest version first."""
+    stable = {tag for tag in tags if tag.startswith("fork-v") and VERSION.fullmatch(tag[6:])}
+    return sorted(stable, key=lambda tag: version_key(tag[6:]), reverse=True)[:KEEP_RELEASES]
+
+
 def unpublished(planned, tags, releases):
     pending = []
+    # Without this limit, every reconciliation would rebuild the versions whose releases were deleted.
+    stable = newest_stable({item["tag"] for item in planned} | {tag for tag, r in releases.items() if not r["draft"]})
     for item in planned:
         tag = item["tag"]
+        if item["channel"] == "stable" and tag not in stable:
+            continue
         if item["channel"] == "nightly":
             patch_tag = f"fork-runtime-{item['commit']}"
             if patch_tag in releases and not releases[patch_tag]["draft"]:
@@ -378,6 +392,14 @@ def publish(item, signed_dir, signed_digests, tag_token=""):
     upload_distribution(release, directory, tag_token, [signed_dir / name for name in SIGNED_MAC])
 
 
+def release_title(release):
+    """Name official builds after the official version, and nightlies after the fork's own version."""
+    if release["channel"] == "stable":
+        return f"v{release['version']}"
+    kind = "Hot update" if release["tag"].startswith("fork-runtime-") else "Nightly"
+    return f"{kind} {release['version']}"
+
+
 def upload_distribution(release, directory, tag_token, signed=()):
     tag, commit = release["tag"], release["commit"]
     nightly = release["channel"] == "nightly"
@@ -398,7 +420,7 @@ def upload_distribution(release, directory, tag_token, signed=()):
             notes += "Nightly Desktop runtime patch. Install the full nightly before applying runtime updates."
         else:
             notes += f"Download the Desktop installer or extract the CLI archive and run dsh (dsh.cmd on Windows). {SIGNING_NOTE}"
-        gh_release("create", tag, "--verify-tag", "--draft", "--title", tag, "--notes", notes)
+        gh_release("create", tag, "--verify-tag", "--draft", "--title", release_title(release), "--notes", notes)
     elif not existing["draft"]:
         raise ValueError(f"Fork release {tag} is already public")
     uploads = [*directory.iterdir(), *signed]
@@ -525,20 +547,49 @@ def update_files(release, history=(), patch=None):
     return files
 
 
-def runtime_history(available):
-    """Download the manifests of the most recently published fork builds that record runtime shell keys."""
-    builds = (tag for tag in available if tag.startswith(("fork-v", "fork-nightly-")))
-    recent = sorted(builds, key=lambda tag: available[tag]["published_at"] or "", reverse=True)[:RUNTIME_HISTORY]
-    manifests = []
-    for tag in recent:
+def runtime_history(available, recorded=()):
+    """Return the shell keys of the most recently published fork builds, newest first.
+
+    Recorded entries cover builds whose releases were deleted; other builds are read from their release manifests.
+    """
+    known = {entry["tag"]: entry for entry in recorded}
+    published = {tag: entry["publishedAt"] for tag, entry in known.items()}
+    published |= {tag: r["published_at"] or "" for tag, r in available.items() if tag.startswith(("fork-v", "fork-nightly-"))}
+    entries = []
+    for tag in sorted(published, key=published.get, reverse=True)[:RUNTIME_HISTORY]:
+        if tag in known:
+            entries.append(known[tag])
+            continue
         try:
             data = json.loads(gh_release("download", tag, "-p", "fork-release.json", "-O", "-"))
         except subprocess.CalledProcessError:
             # Releases published before CI3 have no manifest and cannot offer a shell key.
             continue
         if data.get("tag") == tag and "runtime" in data:
-            manifests.append(data)
-    return manifests
+            entries.append({"tag": tag, "version": data["version"], "publishedAt": published[tag], "runtime": data["runtime"]})
+    return entries
+
+
+def outdated(rows, available):
+    """Return the public fork builds that the retention limit removes.
+
+    Nightlies and patches count in first-parent order. Patches before the newest nightly are superseded by it.
+    """
+    stable = newest_stable(available)
+    removed = [tag for tag in available if tag.startswith("fork-v") and VERSION.fullmatch(tag[6:]) and tag not in stable]
+    nightly, patches = nightly_line(rows, available)
+    if nightly:
+        line = [tag for commit, *_ in rows if (tag := f"fork-nightly-{commit}") in available]
+        kept = {*line[:KEEP_RELEASES], *patches[:KEEP_RELEASES]}
+        removed += [tag for tag in available if tag.startswith(("fork-nightly-", "fork-runtime-")) and tag not in kept]
+    return removed
+
+
+def prune(tags):
+    """Delete releases. Official-version tags stay because they record which commit was built."""
+    for tag in tags:
+        print(f"Deleting outdated release {tag}")
+        gh_release("delete", tag, "--yes", *([] if tag.startswith("fork-v") else ["--cleanup-tag"]))
 
 
 def fetch_default_branch():
@@ -552,18 +603,19 @@ def feeds():
     releases = release_list(FORK)
     current = releases.get(FEED)
     available = {tag: r for tag, r in releases.items() if not r["draft"]}
-    stable = [tag for tag in available if tag.startswith("fork-v") and VERSION.fullmatch(tag[6:])]
-    selected = [max(stable, key=lambda tag: version_key(tag[6:]))] if stable else []
-    nightly, patches = nightly_line(history(default), available)
+    rows = history(default)
+    selected = newest_stable(available)[:1]
+    nightly, patches = nightly_line(rows, available)
     if nightly:
         selected.append(nightly)
     if not selected:
         return
-    manifests = runtime_history(available)
+    published = {a["name"]: a["digest"] for a in current["assets"]} if current else {}
+    recorded = json.loads(gh_release("download", FEED, "-p", HISTORY_FILE, "-O", "-")) if HISTORY_FILE in published else []
+    manifests = runtime_history(available, recorded)
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        published = {a["name"]: a["digest"] for a in current["assets"]} if current else {}
-        changes = []
+        files = {HISTORY_FILE: manifests}
         for tag in selected:
             data = download_manifest(tag)
             patch = None
@@ -573,11 +625,13 @@ def feeds():
                     if compatible_patch(data, manifest):
                         patch = manifest
                         break
-            for filename, content in update_files(data, manifests, patch).items():
-                path = directory / filename
-                path.write_bytes((json.dumps(content, indent=2) + "\n").encode())
-                if published.get(filename) != "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest():
-                    changes.append(str(path))
+            files |= update_files(data, manifests, patch)
+        changes = []
+        for filename, content in files.items():
+            path = directory / filename
+            path.write_bytes((json.dumps(content, indent=2) + "\n").encode())
+            if published.get(filename) != "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest():
+                changes.append(str(path))
         if not current:
             gh_release("create", FEED, "--target", os.environ["GITHUB_SHA"], "--draft", "--prerelease",
                        "--title", "Fork update feeds", "--notes", "Desktop and CLI update metadata.")
@@ -590,6 +644,8 @@ def feeds():
             with urlopen(f"{BASE_URL}/{FEED}/{path.name}", timeout=30) as response:
                 if response.read() != path.read_bytes():
                     raise ValueError(f"Public feed differs from the published manifest: {path.name}")
+    # The verified feeds now point at retained releases and the history holds the shell keys of the deleted ones.
+    prune(outdated(rows, available))
 
 
 if __name__ == "__main__":

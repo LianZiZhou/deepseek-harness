@@ -90,7 +90,7 @@ class ReleaseTests(unittest.TestCase):
         item, = self.select(ref=self.control)
         self.assertEqual((item["commit"], item["upstreamCommit"], item["upstreamTagCommit"]),
                          (self.control, self.master, self.rc))
-        self.assertTrue(item["prerelease"])
+        self.assertFalse(item["prerelease"])
         item, = self.select(activation=self.initial, ref=self.initial)
         self.assertEqual(item["commit"], self.initial)
         for ref in (self.repair, self.next, self.tip):
@@ -312,31 +312,99 @@ class ReleaseTests(unittest.TestCase):
 
         with patch.object(release, "gh_release", side_effect=download):
             history = release.runtime_history(releases)
-        self.assertEqual(downloads, [f"fork-nightly-{n}" for n in range(39, 9, -1)])
-        self.assertEqual([entry["tag"] for entry in history], [f"fork-nightly-{n}" for n in range(38, 9, -1)])
+            self.assertEqual(downloads, [f"fork-nightly-{n}" for n in range(39, 9, -1)])
+            self.assertEqual([entry["tag"] for entry in history], [f"fork-nightly-{n}" for n in range(38, 9, -1)])
+            # Deleting releases keeps their recorded entries, and recorded builds are not downloaded again.
+            downloads.clear()
+            retained = {tag: releases[tag] for tag in ("fork-nightly-38", "fork-nightly-37", "fork-feed")}
+            retained["fork-nightly-40"] = {"draft": False, "published_at": "2026-12-40"}
+            later = release.runtime_history(retained, history)
+        self.assertEqual(downloads, ["fork-nightly-40"])
+        self.assertEqual([entry["tag"] for entry in later], [f"fork-nightly-{n}" for n in (40, *range(38, 9, -1))])
 
     def test_feeds_select_the_newest_first_parent_nightly_and_pass_runtime_history(self):
         tag = f"fork-nightly-{self.git('rev-parse', 'HEAD')}"
         manifest = {"tag": tag, "channel": "nightly", "version": "1.0.0", "runtime": {}}
         content = {"version": "1.0.0"}
-        digest = "sha256:" + hashlib.sha256((json.dumps(content, indent=2) + "\n").encode()).hexdigest()
+        recorded = [{"tag": "fork-nightly-deleted", "version": "0.9.0", "publishedAt": "2026-12-01", "runtime": {}}]
+        assets = [{"name": name, "digest": "sha256:" + hashlib.sha256((json.dumps(data, indent=2) + "\n").encode()).hexdigest()}
+                  for name, data in (("nightly.json", content), (release.HISTORY_FILE, recorded))]
         releases = {tag: {"draft": False, "published_at": "2026-12-20"},
-                    release.FEED: {"draft": False, "assets": [{"name": "nightly.json", "digest": digest}]}}
+                    release.FEED: {"draft": False, "assets": assets}}
         calls = []
 
         def download(command, tag, *args):
             calls.append((command, tag))
-            return json.dumps(manifest)
+            return json.dumps(recorded if tag == release.FEED else manifest)
 
         with (patch.object(release, "fetch_default_branch", return_value="HEAD"),
               patch.object(release, "release_list", return_value=releases),
-              patch.object(release, "runtime_history", return_value=[manifest]) as runtime_history,
+              patch.object(release, "runtime_history", return_value=recorded) as runtime_history,
               patch.object(release, "update_files", return_value={"nightly.json": content}) as update_files,
               patch.object(release, "gh_release", side_effect=download)):
             release.feeds()
-        runtime_history.assert_called_once()
-        update_files.assert_called_once_with(manifest, [manifest], None)
-        self.assertEqual(calls, [("download", tag)])
+        runtime_history.assert_called_once_with(releases, recorded)
+        update_files.assert_called_once_with(manifest, recorded, None)
+        self.assertEqual(calls, [("download", release.FEED), ("download", tag)])
+
+    def test_releases_are_deleted_only_after_the_public_feed_is_verified(self):
+        tags = [f"fork-nightly-{commit}" for commit, *_ in release.history("HEAD")][:4]
+        releases = {tag: {"draft": False, "published_at": f"2026-12-{20 - n}"} for n, tag in enumerate(tags)}
+        releases[release.FEED] = {"draft": False, "assets": []}
+        uploaded, deleted = {}, []
+
+        def exchange(command, tag, *args):
+            if command == "download":
+                return json.dumps({"tag": tag, "channel": "nightly", "version": "1.0.0", "assets": [], "runtime": {}})
+            if command == "delete":
+                deleted.append(tag)
+            for path in map(Path, args[:-1] if command == "upload" else ()):
+                uploaded[path.name] = path.read_bytes()
+
+        with (patch.object(release, "fetch_default_branch", return_value="HEAD"),
+              patch.object(release, "release_list", return_value=releases),
+              patch.object(release, "gh_release", side_effect=exchange),
+              patch.object(release, "urlopen") as urlopen):
+            urlopen.side_effect = lambda url, timeout: BytesIO(b"stale")
+            with self.assertRaisesRegex(ValueError, "Public feed differs"):
+                release.feeds()
+            self.assertEqual(deleted, [])
+            urlopen.side_effect = lambda url, timeout: BytesIO(uploaded[url.split("/")[-1]])
+            release.feeds()
+        self.assertEqual(deleted, tags[3:])
+        self.assertEqual([entry["tag"] for entry in json.loads(uploaded[release.HISTORY_FILE])], tags)
+
+    def test_keeps_the_newest_three_official_versions_nightlies_and_current_patches(self):
+        rows = [[f"{n:040x}"] for n in range(9, 0, -1)]
+        nightlies = [f"fork-nightly-{n:040x}" for n in range(1, 6)]
+        patches = [f"fork-runtime-{n:040x}" for n in (2, 6, 7, 8, 9)]
+        stable = [f"fork-v{v}" for v in ("0.9.0", "1.0.0-rc.10", "1.0.0-rc.9", "1.0.0", "1.0.0-alpha.1")]
+        side = f"fork-nightly-{99:040x}"
+        available = dict.fromkeys([*nightlies, *patches, *stable, side, release.FEED, "desktop-abc", "fork-vendor"])
+        self.assertEqual(set(release.outdated(rows, available)),
+                         {*nightlies[:2], *patches[:2], "fork-v0.9.0", "fork-v1.0.0-alpha.1", side})
+        # A nightly outside the branch history is still the feed's payload until a newer one replaces it.
+        self.assertEqual(release.outdated(rows, [side]), [])
+        with patch.object(release, "gh_release") as gh:
+            release.prune(["fork-v0.9.0", side])
+        self.assertEqual([call.args for call in gh.call_args_list],
+                         [("delete", "fork-v0.9.0", "--yes"), ("delete", side, "--yes", "--cleanup-tag")])
+
+    def test_deleted_official_versions_are_not_rebuilt(self):
+        planned = [{"tag": f"fork-v1.0.{n}", "channel": "stable", "version": f"1.0.{n}", "commit": str(n)} for n in range(6)]
+        tags = {item["tag"]: item["commit"] for item in planned[:5]}
+        releases = {f"fork-v1.0.{n}": {"draft": False} for n in (2, 3, 4)}
+        self.assertEqual(release.unpublished(planned, tags, releases), [planned[5]])
+        releases["fork-v1.0.5"] = {"draft": True}
+        self.assertEqual(release.unpublished(planned, tags, releases), [planned[5]])
+        # A public version that upstream withdrew still counts, as it does when releases are deleted.
+        self.assertEqual(release.unpublished(planned[:2], tags, releases), [])
+
+    def test_titles_show_the_official_or_the_fork_version(self):
+        titles = [release.release_title({"tag": tag, "channel": channel, "version": version}) for tag, channel, version in (
+            ("fork-v1.0.0-rc.4", "stable", "1.0.0-rc.4"), ("fork-nightly-a", "nightly", "1.0.0-rc.4.12"),
+            ("fork-runtime-a", "nightly", "1.0.0-rc.4.13"))]
+        self.assertEqual(titles, ["v1.0.0-rc.4", "Nightly 1.0.0-rc.4.12", "Hot update 1.0.0-rc.4.13"])
 
     def prepare_patch(self):
         rows = release.history("HEAD")
@@ -397,6 +465,7 @@ class ReleaseTests(unittest.TestCase):
             urlopen.side_effect = lambda url, timeout: BytesIO(uploaded[url.split("/")[-1]])
             release.feeds()
         files = {name: json.loads(data) for name, data in uploaded.items()}
+        self.assertEqual([entry["version"] for entry in files.pop(release.HISTORY_FILE)], [base["version"]])
         for target, _, suffix in release.FEED_PAYLOADS:
             offer = files["nightly" + suffix + ".yml"].pop("runtimePatch")
             index, = (a for a in manifest["assets"] if a["name"] == runtime_pack.index_name(target))
@@ -501,7 +570,8 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn(f"{digest}  {path.name}", checksums)
         command, = api.call_args_list
         self.assertIn(f"repos/{release.FORK}/releases/123", command.args)
-        self.assertIn("prerelease=true", command.args)
+        self.assertIn("prerelease=false", command.args)
+        self.assertIn("make_latest=legacy", command.args)
         self.assertIn("draft=false", command.args)
         self.assertFalse(any(arg.startswith("body=") for arg in command.args))
 
