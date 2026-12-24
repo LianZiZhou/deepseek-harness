@@ -27,7 +27,7 @@ import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
 import { SessionSeq, type EpochHeader, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { recordText } from './record.ts'
-import { estimateScale } from './pressure-room.ts'
+import { estimateScale, USEFUL_REMAINDER_SHARE } from './pressure-room.ts'
 import { recentMessages } from './recent-messages.ts'
 import type { FileText } from './recent-messages.ts'
 import { frameSummary, OMISSION_NOTE, OMISSION_NOTE_TOKENS, SummaryTooLargeError } from './summarizer.ts'
@@ -799,17 +799,20 @@ async function summarizeCompaction(
   // price; comparing it against the span's route price asks the real
   // question — does the replacement lower the next request's pressure.
   let framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
-  const limitTokens = Math.min(
-    prepared.shadowedRouteTokenCount,
-    options.checkpointLimitTokens ?? Number.POSITIVE_INFINITY,
-  )
-  if (options.quoteTokens + options.userMessageTokens > 0 && (framedSummaryTokenCount >= limitTokens
-    || framedSummaryTokenCount > (options.checkpointLimitTokens ?? Number.POSITIVE_INFINITY) / 2)) {
+  const pressureLimitTokens = options.checkpointLimitTokens ?? Number.POSITIVE_INFINITY
+  const limitTokens = Math.min(prepared.shadowedRouteTokenCount, pressureLimitTokens)
+  if (options.quoteTokens + options.userMessageTokens > 0
+    && (framedSummaryTokenCount >= limitTokens || framedSummaryTokenCount > pressureLimitTokens / 2)) {
     checkpointMessage = frame(0, 0)
     framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
     // Repeated messages may cost half of the room the summary alone leaves below the limit. The recent
     // dialogue takes at most half of that, and earlier user messages leave it the part it can use.
-    const roomTokens = Math.max(0, Math.floor((limitTokens - framedSummaryTokenCount) / 2))
+    // They never take the free quarter that makes the compaction count as useful from a summary that leaves it.
+    const notes = frameSummary([], { userMessages: '', recentMessages: '' }, options)
+    const usefulTokens = pressureLimitTokens * USEFUL_REMAINDER_SHARE - framedSummaryTokenCount - price(notes)
+    const roomTokens = Math.max(0, Math.floor(Math.min(
+      (limitTokens - framedSummaryTokenCount) / 2, usefulTokens > 0 ? usefulTokens : Number.POSITIVE_INFINITY,
+    )))
     const said = userMessages(session, prepared.shadowedSeqs, dependencies.fileText, replyTools).join('\n\n')
     const quoteTokens = Math.min(options.quoteTokens, Math.ceil(roomTokens / 2))
     const userTokens = Math.min(options.userMessageTokens, roomTokens - quoteTokens, price([{ type: 'text', text: said }]))

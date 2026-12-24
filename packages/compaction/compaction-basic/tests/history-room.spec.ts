@@ -160,6 +160,10 @@ describe('room for the history below a threshold', () => {
   it.each([
     ['a chosen size', { output: 32_000, tools: 8_000, said: 4_000, size: 20_000, reply: 's'.repeat(20_000) }, 2, 600, 40],
     [
+      'a chosen size beside a summary that takes most of the room',
+      { output: 32_000, tools: 8_000, said: 4_000, size: 20_000, quoteTokens: 0, reply: 's'.repeat(24_000) }, 2, 600, 40,
+    ],
+    [
       'the threshold of a 128,000-token window',
       { contextWindow: 128_000, output: 8_000, tools: 20_000, said: 20_000, reply: 's'.repeat(12_000) }, 2, 600, 70,
     ],
