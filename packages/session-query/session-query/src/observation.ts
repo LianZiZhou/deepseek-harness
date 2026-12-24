@@ -11,7 +11,11 @@ import type {
   SessionPersistenceSnapshot,
 } from '@deepseek-ai/dsh-session-persistence'
 import type { ProjectionSnapshot } from '@deepseek-ai/dsh-session-projection'
-import { SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE, SessionQueryError } from './config.ts'
+import {
+  SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_MS,
+  SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE,
+  SessionQueryError,
+} from './config.ts'
 
 /** One exact immutable Session cut retained for the caller's read lifetime. */
 export interface SessionObservation extends Disposable {
@@ -76,6 +80,8 @@ interface PreparedEntry {
   readonly events: readonly SessionEvent[]
   /** Active observation leases; a pinned entry (`refs > 0`) is never evicted. */
   refs: number
+  /** Pending removal of an unpinned entry. */
+  expiry?: ReturnType<typeof setTimeout> | undefined
 }
 
 /** One shared cold log read and the persistence revision it was started for. */
@@ -95,7 +101,8 @@ interface InflightLoad {
  * Cold reads are cached per session id, keyed by the persistence instance and
  * the `stat` revision observed before the log read: an unchanged revision
  * reuses the opened data without re-reading the log. The cache is bounded
- * (least-recently-used unpinned entries are evicted past the capacity), and
+ * (least-recently-used unpinned entries are evicted past the capacity, and an
+ * entry without leases expires after a retention time), and
  * entries pinned by active leases survive eviction and replacement — a lease's
  * cut stays valid for the lease lifetime even after a newer revision lands.
  */
@@ -107,11 +114,18 @@ export class SessionObservationReader {
   /**
    * @param ctx - context carrying Session and optional persistence/projection services.
    * @param cacheCapacity - maximum unpinned cold observations retained for reuse.
+   * @param retentionMs - milliseconds an unpinned cold observation is retained; 0 sets no time limit.
    */
   constructor(
     private readonly ctx: Context,
     private readonly cacheCapacity: number = SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE,
-  ) {}
+    private readonly retentionMs: number = SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_MS,
+  ) {
+    ctx.effect(() => () => {
+      for (const entry of this.cache.values()) clearTimeout(entry.expiry)
+      this.cache.clear()
+    }, 'session-query: prepared observations')
+  }
 
   /**
    * Observe one live-preferred Session and retain a cold preparation until disposal.
@@ -289,9 +303,23 @@ export class SessionObservationReader {
   private store(sessionId: SessionId, entry: PreparedEntry): void {
     // Replacing a stale revision only drops the map's reference; live leases
     // keep the old entry alive through their own references.
-    this.cache.delete(sessionId)
+    this.remove(sessionId)
     this.cache.set(sessionId, entry)
     this.evictPastCapacity(entry)
+    this.scheduleExpiry(sessionId, entry)
+  }
+
+  private remove(sessionId: SessionId): void {
+    clearTimeout(this.cache.get(sessionId)?.expiry)
+    this.cache.delete(sessionId)
+  }
+
+  /** Remove an unpinned entry after the retention time unless a lease pins it first. */
+  private scheduleExpiry(sessionId: SessionId, entry: PreparedEntry): void {
+    if (this.retentionMs === 0 || this.cache.get(sessionId) !== entry) return
+    clearTimeout(entry.expiry)
+    entry.expiry = setTimeout(() => { this.remove(sessionId) }, this.retentionMs)
+    entry.expiry.unref()
   }
 
   /**
@@ -304,7 +332,7 @@ export class SessionObservationReader {
     if (this.cache.size <= this.cacheCapacity) return
     for (const [id, candidate] of this.cache) {
       if (candidate === keep || candidate.refs > 0) continue
-      this.cache.delete(id)
+      this.remove(id)
       if (this.cache.size <= this.cacheCapacity) return
     }
   }
@@ -316,6 +344,7 @@ export class SessionObservationReader {
     projections: ProjectionSnapshot | undefined,
   ): SessionObservation {
     entry.refs += 1
+    clearTimeout(entry.expiry)
     const lease = (): SessionObservation => {
       let disposed = false
       return {
@@ -338,7 +367,9 @@ export class SessionObservationReader {
           if (disposed) return
           disposed = true
           entry.refs -= 1
-          if (entry.refs === 0) this.evictPastCapacity()
+          if (entry.refs !== 0) return
+          this.evictPastCapacity()
+          this.scheduleExpiry(sessionId, entry)
         },
       }
     }
