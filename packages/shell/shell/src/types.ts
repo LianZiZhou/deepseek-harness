@@ -228,6 +228,12 @@ export interface ShellProcess {
    * (no-op); idempotent.
    */
   kill(): boolean
+  /**
+   * Present while the process can outlive this executor and its subprocess provider. Calling it leaves the process
+   * running through their disposal, so the caller must {@link kill} it or await {@link done}; repeated calls do
+   * nothing. The process still ends with the current Host process.
+   */
+  outliveProvider?: (() => void) | undefined
 }
 
 /**

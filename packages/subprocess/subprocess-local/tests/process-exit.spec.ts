@@ -9,7 +9,7 @@ import { createProcessInspector } from '../src/process-inspector.ts'
 import type { ProcessIdentity, ProcessInspector } from '../src/process-inspector.ts'
 import { taskkillProcessTree } from '../src/spawn.ts'
 
-type ExitTrigger = 'direct' | 'uncaught-exception' | 'unhandled-rejection' | 'dispose'
+type ExitTrigger = 'direct' | 'uncaught-exception' | 'unhandled-rejection' | 'dispose' | 'outlived'
 type ManagedKind = 'ordinary' | 'terminal'
 interface TreeState { root: number; descendant: number }
 
@@ -160,6 +160,14 @@ describe('synchronous cleanup on host exit', () => {
       const { outcome } = await runScenario('terminal', 'direct')
       expect(outcome.exitCode).toBe(23)
       expect(outcome.signal).toBeUndefined()
+    },
+  )
+
+  it.skipIf(process.platform === 'win32').each(['ordinary', 'terminal'] as const)(
+    'removes an %s tree that outlived its provider', { timeout: testTimeoutMs }, async (kind) => {
+      const { outcome } = await runScenario(kind, 'outlived')
+      expect(outcome.stderr).toBe('')
+      expect(outcome.exitCode).toBe(23)
     },
   )
 

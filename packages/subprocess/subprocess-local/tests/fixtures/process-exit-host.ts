@@ -7,9 +7,9 @@ import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 const [kind, trigger, root] = process.argv.slice(2)
 if ((kind !== 'ordinary' && kind !== 'terminal')
   || (trigger !== 'direct' && trigger !== 'uncaught-exception'
-    && trigger !== 'unhandled-rejection' && trigger !== 'dispose')
+    && trigger !== 'unhandled-rejection' && trigger !== 'dispose' && trigger !== 'outlived')
   || root === undefined) {
-  throw new Error('usage: process-exit-host.ts <ordinary|terminal> <direct|uncaught-exception|unhandled-rejection|dispose> <root>')
+  throw new Error('usage: process-exit-host.ts <ordinary|terminal> <direct|uncaught-exception|unhandled-rejection|dispose|outlived> <root>')
 }
 
 const treeState = join(root, 'tree.json')
@@ -34,8 +34,8 @@ const ownedListeners = process.listeners('exit').filter(listener => !listenersBe
 // Independent process-lifetime listeners may be installed after this provider.
 const unrelatedListener = (): void => {}
 if (trigger === 'dispose') process.once('exit', unrelatedListener)
-if (kind === 'ordinary') {
-  ctx.subprocess.spawn({
+const handle = kind === 'ordinary'
+  ? ctx.subprocess.spawn({
     argv: [process.execPath, managedTree, treeState],
     cwd: process.cwd(),
     stdio: {
@@ -45,8 +45,7 @@ if (kind === 'ordinary') {
     },
     graceMs: trigger === 'dispose' ? 100 : 30_000,
   })
-} else {
-  await ctx.subprocess.spawnTerminal({
+  : await ctx.subprocess.spawnTerminal({
     argv: [process.execPath, managedTree, treeState],
     cwd: process.cwd(),
     rows: 24,
@@ -54,7 +53,6 @@ if (kind === 'ordinary') {
     terminalType: 'dumb',
     graceMs: 30_000,
   })
-}
 
 await waitForFile(treeState)
 const published = JSON.parse(await readFile(treeState, 'utf8')) as { root?: unknown; descendant?: unknown }
@@ -71,6 +69,12 @@ if (trigger === 'dispose') {
     unrelatedListenerPreserved: process.listeners('exit').includes(unrelatedListener),
   }))
 } else if (trigger === 'direct') {
+  process.exit(23)
+} else if (trigger === 'outlived') {
+  handle.outliveProvider?.()
+  await fiber.dispose()
+  // Throws when disposal ended the managed tree.
+  for (const pid of [published.root, published.descendant]) process.kill(pid as number, 0)
   process.exit(23)
 } else if (trigger === 'uncaught-exception') {
   setImmediate(() => { throw new Error('host-exit-uncaught-exception') })
