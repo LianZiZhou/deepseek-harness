@@ -255,6 +255,24 @@ describe('saved copy of the replaced messages', () => {
     })
   })
 
+  it('lists only the newest copies of a long session, and every earlier one in the last file', async () => {
+    const run = await harness({ talk: new ScriptedAdapter(writes('short summary')) })
+    const store = await withStore(run.ctx)
+    const session = await conversation(run.ctx, 20_000)
+    for (let compaction = 1; compaction <= 13; compaction += 1) {
+      say(session, 'q'.repeat(8_000))
+      await compactAll(run, session)
+    }
+
+    const listed = [...checkpoint(session).matchAll(/^- (.*)$/gm)].map(match => match[1])
+    expect(listed).toEqual([
+      '[... 3 earlier files, named at the top of the last file below ...]',
+      ...Array.from({ length: 10 }, (_, index) => `/spill/${index + 4}.txt`),
+    ])
+    expect(store.saves).toHaveLength(13)
+    for (let file = 1; file <= 12; file += 1) expect(store.saves[12]!.content).toContain(`\n- /spill/${file}.txt\n`)
+  })
+
   it('records the reasoning of a reply, and the text of a checkpoint that has no summary event', async () => {
     const run = await harness({ talk: new ScriptedAdapter(writes('short summary')) })
     const store = await withStore(run.ctx)

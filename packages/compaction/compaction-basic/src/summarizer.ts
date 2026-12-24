@@ -98,18 +98,23 @@ const USER_CLOSE_TAG = '</user-messages>'
 const USER_MESSAGES_NOTE =
   `${USER_OPEN_TAG} repeats the user's messages in that span word for word, oldest first, and the result of each tool call that asked the user. Their rules, preferences, and exclusions still apply unless a later message changes them; their finished requests are not to be done again.`
 
+/** Most saved files that a checkpoint lists. */
+const LISTED_RECORDS = 10
+
 /**
  * Ends the checkpoint when the replaced messages are saved. It stands last, next to the messages that follow,
  * because the model searches the files more often there than when it reads the note before the summary.
  * @param records - saved parts of the replaced conversation, oldest first.
  * @param complete - whether the records together hold every replaced message.
- * @returns where the messages are and when to look them up.
+ * @returns where the messages are and when to look them up. A long session has hundreds of files, so only the newest
+ *   {@link LISTED_RECORDS} are listed; every file names the ones saved before it.
  */
 function recordsNote(records: readonly CompactionRecord[], complete: boolean): string {
   const hints = [...new Set(records.map(record => record.retrievalHint))].join(' ')
   return [
     `${complete ? 'The complete messages, tool calls, and tool results' : 'Only some of the messages, tool calls, and tool results'} of that span are saved, oldest part first, in:`,
-    ...records.map(record => `- ${record.locator}`),
+    ...records.length > LISTED_RECORDS ? [`- [... ${records.length - LISTED_RECORDS} earlier files, named at the top of the last file below ...]`] : [],
+    ...records.slice(-LISTED_RECORDS).map(record => `- ${record.locator}`),
     `This checkpoint leaves details out, and error texts, values, and commands in it can be shortened. When you need an exact value, error text, path, command, earlier instruction, the reason for a decision, or whether something was already done, search those files first; what is missing here ${complete ? 'is usually' : 'may be'} there. ${hints} Call a detail unknown only after searches with different words found nothing, and never fill it in from memory.`,
   ].join('\n')
 }

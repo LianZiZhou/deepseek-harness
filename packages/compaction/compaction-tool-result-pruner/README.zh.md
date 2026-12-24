@@ -45,7 +45,7 @@ kind: "package-reference"
 
 ### 设置大小限制
 
-所有设置都可选；默认不动最新的 12 个结果，把更旧的、文本超过 8,192 个字符的结果修剪为其前 4,096 加后 1,024 个字符，并用标记连接。生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-compaction-tool-result-pruner)是涵盖所有配置字段的真源。
+所有设置都可选；默认在较旧的结果足以腾出空间时保持最新的 12 个结果完整，并把更旧的、文本超过 8,192 个字符的结果修剪为其前 4,096 加后 1,024 个字符，并用标记连接。生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-compaction-tool-result-pruner)是涵盖所有配置字段的真源。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|

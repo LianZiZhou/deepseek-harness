@@ -49,6 +49,8 @@ import {
 import type { CompactableRange } from './region.ts'
 import { leavesRoom, pressureRoom, RequestSize, USEFUL_REMAINDER_SHARE } from './pressure-room.ts'
 import type { PressureRoom } from './pressure-room.ts'
+import { contentText } from './recent-messages.ts'
+import type { FileText } from './recent-messages.ts'
 import { isSummaryInputFailure, isSummarySizeFailure, summarizeWithLlm } from './summarizer.ts'
 import type { SummarizationInput, SummaryCall, SummaryResult, SummaryRoute } from './summarizer.ts'
 import type {
@@ -58,6 +60,7 @@ import type {
   ResolvedConfig,
   ResolvedTargetPolicy,
 } from './types.ts'
+import { checkpointSummary, surfaceEvent, userMessages } from './user-messages.ts'
 
 export type {
   BasicCompactionConfig,
@@ -97,8 +100,8 @@ interface SummaryPlan {
   readonly conversation: SummaryRoute | undefined
 }
 
-/** Sizes of one resolved policy that a pressure check compares with, and the tail a compaction keeps. */
-type PressureSpec = Pick<ResolvedCompactSpec, 'thresholdTokens' | 'largestTokens' | 'retainTokens'>
+/** Sizes of one resolved policy that a pressure check compares with, and what a compaction keeps or repeats. */
+type PressureSpec = Pick<ResolvedCompactSpec, 'thresholdTokens' | 'largestTokens' | 'retainTokens' | 'userMessageTokens'>
 
 /**
  * Size of the request without the history that a pressure compaction replaces: the system prompt, the tool
@@ -487,9 +490,9 @@ export class BasicCompactionEngine extends CompactionEngine {
       assertNoActiveCompaction(agent.session, 'precompute compaction')
       const precomputeThreshold = precomputeThresholdTokens(this.config, spec, reservedTokens, compactAt)
       const size = new RequestSize(this.ctx.tokenMeter, agent.session, header)
-      const { limitTokens, usefulTokens } = pressureRoom(spec, keptTokens(agent.session, size, spec))
-      if (size.totalTokens < precomputeThreshold + limitTokens - spec.thresholdTokens) return false
-      if (this.pruningPass(agent.session, size, spec, usefulTokens).suffices) return false
+      const room = pressureRoom(spec, keptTokens(agent.session, size, spec))
+      if (size.totalTokens < precomputeThreshold + room.limitTokens - spec.thresholdTokens) return false
+      if (this.pruningPass(agent.session, size, spec, room).suffices) return false
       const range = selectCompactableRange(agent.session, size.measurement, spec.retainTokens, true)
       if (range === null) return false
       const input = summarizationInputOf(
@@ -610,7 +613,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     if (chosenTokens !== undefined) {
       this.warnPaused(session, this.chosenPause, policy, `the chosen size of ${chosenTokens} tokens`, fallback === undefined
         ? 'no larger size can start a compaction'
-        : `compaction starts at ${fallback.spec.thresholdTokens} tokens instead`)
+        : `the threshold of ${fallback.spec.thresholdTokens} tokens applies instead`)
     }
     if (fallback === undefined) return { ...chosen, paused: true }
     const paused = this.warnPaused(
@@ -860,7 +863,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     const room = pressureRoom(
       modelSwitch && chosenTokens === undefined ? { ...spec, largestTokens: spec.thresholdTokens } : spec, fixedTokens,
     )
-    const { limitTokens, usefulTokens, leastHistoryTokens } = room
+    const { limitTokens, leastHistoryTokens } = room
     if (size.totalTokens < limitTokens) return null
     const mayProceed = (): boolean => modelSwitch && chosenTokens !== undefined && size.totalTokens < spec.largestTokens
 
@@ -869,11 +872,10 @@ export class BasicCompactionEngine extends CompactionEngine {
     // The pass runs when it frees enough by itself or nothing else can.
     const summaryPaused = paused && !modelSwitch
     const compactable = summaryPaused ? null : selectCompactableRange(session, size.measurement, spec.retainTokens, true)
-    const pass = this.pruningPass(session, size, spec, usefulTokens)
+    const pass = this.pruningPass(session, size, spec, room)
     // A switch is refused above the limit, so no request to the new model could ever follow the
     // results that a summary must leave whole. They are cut when they leave a checkpoint too little room.
-    const includeRecent = modelSwitch && !pass.suffices
-      && limitTokens - size.without(compactable) < spec.thresholdTokens * (1 - USEFUL_REMAINDER_SHARE)
+    const includeRecent = modelSwitch && !pass.suffices && room.cramped
     if (prune !== undefined && (pass.suffices || includeRecent || compactable === null)) {
       await prune.pruneSession(session, { includeRecent, freeTokens: pass.freeTokens })
       signal.throwIfAborted()
@@ -896,6 +898,8 @@ export class BasicCompactionEngine extends CompactionEngine {
     // too little to matter. Results nobody has read are history at the next step.
     if (!modelSwitch && size.totalTokens - fixedTokens < leastHistoryTokens) return null
     const besideTokens = size.without(range)
+    // Less than before when results nobody has read were cut.
+    const staysTokens = Math.min(fixedTokens, besideTokens)
     let result: CompactionResult
     try {
       result = await this.compactRange(
@@ -914,6 +918,7 @@ export class BasicCompactionEngine extends CompactionEngine {
           includeFailedToolCalls: spec.includeFailedToolCalls,
           userReplyTools: this.config.userReplyTools,
           checkpointLimitTokens: size.estimate(limitTokens - besideTokens),
+          checkpointUsefulTokens: size.estimate((limitTokens - staysTokens) * USEFUL_REMAINDER_SHARE),
           maxSummaryOmissions: spec.maxSummaryOmissions,
           toolResultLimits: spec.summaryToolResultLimits,
         },
@@ -930,13 +935,13 @@ export class BasicCompactionEngine extends CompactionEngine {
     size.refresh()
     // Messages newer than a background summary are left for the next compaction, so they do not show that this one
     // had no effect.
-    const settledTokens = size.totalTokens - Math.max(0, besideTokens - fixedTokens)
-    const hasRoom = leavesRoom(settledTokens, spec.thresholdTokens, fixedTokens)
+    const settledTokens = size.totalTokens - (besideTokens - staysTokens)
+    const hasRoom = leavesRoom(settledTokens, spec.thresholdTokens, staysTokens)
     if (size.totalTokens < limitTokens || mayProceed() || (hasRoom && !modelSwitch)) {
       return {
         result,
         hasRoom,
-        chosenHasRoom: chosenTokens !== undefined && leavesRoom(settledTokens, chosenTokens, fixedTokens),
+        chosenHasRoom: chosenTokens !== undefined && leavesRoom(settledTokens, chosenTokens, staysTokens),
       }
     }
 
@@ -947,16 +952,35 @@ export class BasicCompactionEngine extends CompactionEngine {
   }
 
   /**
-   * Price the pruning pass that would bring the request down to `usefulTokens`. It goes on into the newest
+   * Price the pruning pass that would bring the request down to a useful size. It goes on into the newest
    * results that were read, because a summary would replace them as well, unless a kept tail would hold them.
+   * It does not suffice while the user's words are missing that a new checkpoint would repeat.
    */
   private pruningPass(
-    session: Session, size: RequestSize, { retainTokens }: PressureSpec, usefulTokens: number,
+    session: Session, size: RequestSize, spec: PressureSpec, room: PressureRoom,
   ): { readonly freeTokens: number; readonly suffices: boolean } {
-    const needed = size.estimate(size.totalTokens - usefulTokens)
-    const freeTokens = retainTokens > 0 ? 0 : needed
+    const needed = size.estimate(size.totalTokens - room.usefulTokens)
+    const freeTokens = spec.retainTokens > 0 ? 0 : needed
     const prunable = this.ctx.get('toolResultPruner')?.prunableTokens(session, { freeTokens }) ?? 0
-    return { freeTokens, suffices: prunable > 0 && prunable >= needed }
+    return { freeTokens, suffices: prunable > 0 && prunable >= needed && !this.userWordsCrowdedOut(session, size, spec, room) }
+  }
+
+  /**
+   * Whether the newest checkpoint left out words of the user because the messages beside it filled the window,
+   * and the next checkpoint would have room for them.
+   */
+  private userWordsCrowdedOut(session: Session, size: RequestSize, spec: PressureSpec, room: PressureRoom): boolean {
+    if (room.cramped || spec.userMessageTokens === 0) return false
+    const checkpoint = size.measurement.nodes.findLast(({ seq }) => checkpointSummary(session, surfaceEvent(session, seq)) !== undefined)
+    if (checkpoint === undefined) return false
+    const event = surfaceEvent(session, checkpoint.seq)
+    const summary = checkpointSummary(session, event)?.data
+    if (event.type !== 'user/message' || summary?.contextTokens === undefined) return false
+    if (!pressureRoom(spec, summary.contextTokens.after - size.tokens(checkpoint.tokens)).cramped) return false
+    const fileText: FileText = ref => this.ctx.llm.fileRequestText(ref)
+    const text = contentText(event.data.content, fileText)
+    return userMessages(session, summary.shadowedSeqs, fileText, new Set(this.config.userReplyTools))
+      .some(words => !text.includes(words))
   }
 
   /**

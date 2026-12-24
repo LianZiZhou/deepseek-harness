@@ -13,7 +13,7 @@ const SIGNAL = new AbortController().signal
 
 /** One long turn on a model, with the shipped pruner. Sizes are estimated tokens. */
 async function longTurn({
-  contextWindow = 1_000_000, output, size, reply = 'short summary', tools = 0, said = 0, ratio, ...config
+  contextWindow = 1_000_000, output, size, reply = 'short summary', tools = 0, said = 0, ratio, next, ...config
 }: BasicCompactionConfig & {
   contextWindow?: number
   /** Default output cap of the model. */
@@ -27,11 +27,16 @@ async function longTurn({
   said?: number
   /** Provider tokens per estimated token; without it the responses report no usage. */
   ratio?: number
+  /** Context window of a second model, `next/next`. */
+  next?: number
 } = {}) {
   const talk = new ScriptedAdapter(typeof reply === 'string' ? writes(reply) : reply, {
     context: { contextWindow }, ...output === undefined ? {} : { defaultMaxTokens: output },
   })
-  const run = await harness({ talk }, config)
+  const run = await harness({
+    talk,
+    ...next === undefined ? {} : { next: new ScriptedAdapter(writes(''), { context: { contextWindow: next }, defaultMaxTokens: 8_000 }) },
+  }, config)
   void new ToolResultPruner(run.ctx)
   const session = await conversation(run.ctx, 2_000)
   if (tools > 0) {
@@ -168,6 +173,18 @@ describe('room for the history below a threshold', () => {
       { contextWindow: 128_000, output: 8_000, tools: 20_000, said: 20_000, reply: 's'.repeat(12_000) }, 2, 600, 70,
     ],
     [
+      'a chosen size whose room a summary fills to more than half',
+      { size: 20_000, output: 32_000, tools: 12_000, said: 4_000, reply: 's'.repeat(24_000) }, 1, 200, 60,
+    ],
+    [
+      'a chosen size whose room a summary fills to more than half as the provider counts',
+      { size: 40_000, tools: 8_000, said: 8_000, ratio: 2, reply: 's'.repeat(28_000) }, 1, 200, 60,
+    ],
+    [
+      'a chosen size when the provider counts more than the estimate',
+      { size: 40_000, tools: 8_000, said: 8_000, ratio: 2.4 }, 1, 600, 60,
+    ],
+    [
       'steps that read 16,000 tokens each',
       { contextWindow: 128_000, output: 8_000, tools: 12_000, said: 20_000, reply: 's'.repeat(12_000) }, 2, 8_000, 14,
     ],
@@ -210,6 +227,10 @@ describe('room for the history below a threshold', () => {
 
     // The provider counts 24,000 tokens of history beside 67,000 that stay; 20,000 are its share.
     expect(await run.check()).toBe(true)
+    // The summary request repeats the tool schemas and the history: 18,000 estimated tokens at 2.4.
+    const request = run.progress.find(update => update.kind === 'request')
+    expect(request?.inputTokens).toBeGreaterThan(43_000)
+    expect(request?.inputTokens).toBeLessThan(45_000)
     expect(run.warnings).toEqual([])
   })
 
@@ -250,8 +271,26 @@ describe('room for the history below a threshold', () => {
     expect(run.warnings).toEqual([])
   })
 
-  it('summarizes at the largest size of the window when unread results leave less than half of the threshold', async () => {
+  it.each([
+    ['a history of less than an eighth of the threshold', 14_000, false],
+    ['a larger history', 17_500, true],
+  ])('decides by the threshold whether to summarize %s beside unread results that fill the window', async (_case, history, summarized) => {
     const run = await longTurn({ contextWindow: 200_000, output: 8_000 })
+    ask(run.session, history - run.total())
+    run.call(1, 10)
+    run.call(5, 32_000)
+
+    // An eighth of the 126,464-token threshold is 15,808 tokens.
+    expect(await run.check()).toBe(summarized)
+  })
+
+  it.each([
+    ['the summary request', 8_000, 161_770],
+    ['the output of the model', 64_000, 136_000],
+  ])('summarizes at the largest size that leaves room for %s when unread results leave less than half of the threshold', async (
+    _case, output, largest,
+  ) => {
+    const run = await longTurn({ contextWindow: 200_000, output })
     ask(run.session, 45_000)
     run.call(1, 10)
     run.call(5, 23_000)
@@ -259,9 +298,65 @@ describe('room for the history below a threshold', () => {
     // Half of the threshold for the history would allow 178,000 tokens, more than the window has room for.
     expect(await run.check()).toBe(true)
 
-    expect(run.progress[0]).toMatchObject({ kind: 'start', thresholdTokens: 161_770 })
+    expect(run.progress[0]).toMatchObject({ kind: 'start', thresholdTokens: largest })
     expect(run.session.surface.nodes).toEqual(expect.arrayContaining([...run.unread()]))
     expect(run.warnings).toEqual([])
+  })
+
+  it('cuts results instead of requesting a summary when they free enough as the provider counts them', async () => {
+    const run = await longTurn({ size: 100_000, tools: 8_000, ratio: 2.4 })
+    for (let step = 1; step <= 30 && cutResults(run.session.snapshotEvents()).length === 0; step += 1) {
+      run.call(1, 3_000)
+      expect(await run.check()).toBe(false)
+    }
+
+    // The provider counts 2.4 tokens for each estimated one a cut frees, so six of the older results are enough.
+    expect(cutResults(run.session.snapshotEvents())).toHaveLength(6)
+    expect(run.talk.requests).toEqual([])
+  })
+
+  it.each([
+    ['repeats every user message when the checkpoint takes less than half of the room', 6_000, true],
+    ['shortens the user messages when the checkpoint takes more than half of the room', 12_500, false],
+  ])('%s', async (_case, said, whole) => {
+    const run = await longTurn({
+      contextWindow: 100_000, output: 8_000, headroomTokens: 52_000, tools: 10_000, quoteTokens: 0, userMessageTokens: 20_000,
+      reply: 's'.repeat(24_000),
+    })
+    ask(run.session, said)
+    do run.call(1, 1_000)
+    while (!await run.check())
+
+    expect(checkpointText(run.session).includes('q'.repeat(said * 4 - 100))).toBe(whole)
+  })
+
+  it('cuts unread results on a model switch when they leave a checkpoint less than a quarter of the threshold', async () => {
+    const run = await longTurn({ auto: true, headroomTokens: 52_000, next: 100_000 })
+    ask(run.session, 8_000)
+    run.call(1, 10)
+    run.call(3, 11_000)
+
+    await preStep(run.ctx, run.agent, { provider: 'next', model: 'next' })
+
+    // The new model compacts at 40,000 tokens. The results alone take 33,000 of them.
+    expect(cutResults(run.session.snapshotEvents())).toEqual(run.unread())
+    expect(run.talk.requests).toEqual([])
+  })
+
+  it('repeats the words of the user in the room that cut results leave on a model switch', async () => {
+    const run = await longTurn({
+      auto: true, headroomTokens: 62_000, next: 100_000, userMessageTokens: 20_000, quoteTokens: 0,
+    })
+    ask(run.session, 45_000)
+    run.call(1, 10)
+    run.call(3, 8_500)
+
+    await preStep(run.ctx, run.agent, { provider: 'next', model: 'next' })
+
+    // The new model compacts at 30,000 tokens, of which the unread results took 25,500 before they were cut.
+    expect(cutResults(run.session.snapshotEvents())).toEqual(run.unread())
+    expect(run.talk.requests).toHaveLength(1)
+    expect(checkpointText(run.session).length).toBeGreaterThan(40_000)
   })
 
   it('keeps the results of a kept tail whole and summarizes the rest', async () => {
@@ -293,6 +388,66 @@ describe('room for the history below a threshold', () => {
     expect(checkpointText(run.session)).toMatch(/<user-messages>[^]*q{4000}/)
   })
 
+  it('repeats what the user said again at the step after results filled the window', async () => {
+    const run = await longTurn({
+      contextWindow: 64_000, output: 4_000, headroomTokens: 8_192, maxTokens: 8_192, minSummaryTokens: 4_096,
+      tools: 8_000, said: 300, reply: 's'.repeat(6_000),
+    })
+    for (let step = 1; step <= 6; step += 1) run.call(1, 1_000)
+    run.call(5, 10_000)
+    expect(await run.check()).toBe(true)
+    expect(checkpointText(run.session)).not.toContain('q'.repeat(1_200))
+
+    // Cutting the five results would free enough by itself, but the checkpoint would stay without the user's words.
+    run.call(1, 1_000)
+    expect(await run.check()).toBe(true)
+    expect(checkpointText(run.session)).toContain('q'.repeat(1_200))
+
+    expect(run.warnings).toEqual([])
+  })
+
+  it.each([
+    ['the configuration repeats none', { userMessageTokens: 0 }, 300, 6, 5, 10_000],
+    ['the checkpoint had room for them', {}, 300, 8, 3, 11_000],
+    ['they exceed their budget in any checkpoint', { userMessageTokens: 1_000 }, 3_000, 45, 1, 1_000],
+  ])('requests no summary for the words of the user when %s', async (_case, config, said, steps, count, size) => {
+    const run = await longTurn({
+      contextWindow: 64_000, output: 4_000, headroomTokens: 8_192, maxTokens: 8_192, minSummaryTokens: 4_096,
+      tools: 8_000, said, reply: 's'.repeat(6_000), quoteTokens: 0, ...config,
+    })
+    for (let step = 1; step <= steps; step += 1) run.call(1, 1_000)
+    run.call(count, size)
+    expect(await run.check()).toBe(true)
+
+    if (run.total() < 40_000) run.call(4, 11_000)
+    do run.call(1, 1_000)
+    while (run.total() < 51_200)
+    expect(await run.check()).toBe(false)
+    expect(run.talk.requests).toHaveLength(1)
+    expect(cutResults(run.session.snapshotEvents()).length).toBeGreaterThan(0)
+  })
+
+  it('waits for room before it repeats the words of the user again', async () => {
+    const run = await longTurn({
+      contextWindow: 64_000, output: 4_000, headroomTokens: 8_192, maxTokens: 8_192, minSummaryTokens: 4_096,
+      tools: 8_000, said: 300, reply: 's'.repeat(6_000),
+    })
+    for (let step = 1; step <= 6; step += 1) run.call(1, 1_000)
+    run.call(5, 10_000)
+    expect(await run.check()).toBe(true)
+
+    // The next results leave a checkpoint too little room as well, and cutting the read ones is enough.
+    run.call(3, 10_300)
+    expect(await run.check()).toBe(false)
+    expect(cutResults(run.session.snapshotEvents())).toHaveLength(5)
+    expect(run.talk.requests).toHaveLength(1)
+
+    do run.call(1, 1_000)
+    while (run.total() < 51_200)
+    expect(await run.check()).toBe(true)
+    expect(checkpointText(run.session)).toContain('q'.repeat(1_200))
+  })
+
   it('gives what the user said the share of a quote that is not written', async () => {
     const run = await longTurn({ size: 20_000, tools: 16_000, said: 1_500, quoteTokens: 0, reply: 's'.repeat(12_000) })
     do run.call(1, 300)
@@ -318,6 +473,22 @@ describe('room for the history below a threshold', () => {
     expect(first?.[0]).toBeLessThan(49_500)
   })
 
+  it('starts a background summary later when a kept tail raises the size', async () => {
+    const run = await longTurn({
+      contextWindow: 100_000, output: 8_000, headroomTokens: 52_000, tools: 20_000, retainTail: true, retainTokens: 8_000,
+      enablePrecompute: true,
+    })
+    const scheduled: number[] = []
+    while (run.total() < 48_000) {
+      ask(run.session, 1_000)
+      run.call(1, 1)
+      if (await run.engine.maybeSchedulePrecompute(run.agent, 'after_turn')) scheduled.push(run.total())
+    }
+
+    // Without the tail the tool schemas leave half of the 40,000-token threshold, and the start would stay there.
+    expect(scheduled[0]).toBeGreaterThan(44_000)
+  })
+
   it('uses a background summary beside unread results that exceed the size', async () => {
     const run = await longTurn({ size: 40_000, enablePrecompute: true })
     for (let step = 1; step <= 4; step += 1) {
@@ -335,13 +506,16 @@ describe('room for the history below a threshold', () => {
     expect(run.session.surface.nodes).toEqual(expect.arrayContaining([...run.unread()]))
   })
 
-  it('never pauses when background summaries leave newer messages beside their checkpoint', async () => {
+  it.each([
+    ['a third of the room', 12_000, 200, 70],
+    ['two thirds of the room', 25_600, 1_000, 30],
+  ])('never pauses when a background summary of %s leaves newer messages beside its checkpoint', async (_case, summary, size, steps) => {
     const run = await longTurn({
-      auto: true, enablePrecompute: true, output: 32_000, tools: 12_000, said: 4_000, size: 20_000, reply: 's'.repeat(12_000),
+      auto: true, enablePrecompute: true, output: 32_000, tools: 12_000, said: 4_000, size: 20_000, reply: 's'.repeat(summary),
     })
 
-    for (let step = 1; step <= 70; step += 1) {
-      run.call(1, 200)
+    for (let step = 1; step <= steps; step += 1) {
+      run.call(1, size)
       for (let i = 0; i < 6; i += 1) await new Promise(resolve => setImmediate(resolve))
       await preStep(run.ctx, run.agent)
     }
@@ -403,6 +577,23 @@ describe('room for the history below a threshold', () => {
     expect(await run.check()).toBe(false)
     expect(run.talk.requests).toHaveLength(1)
     expect(run.warnings).toEqual([expect.stringContaining('is paused after 1 consecutive failure')])
+  })
+
+  it('keeps the pause of a size when overflow recovery leaves the history too little room', async () => {
+    const run = await longTurn({
+      size: 20_000, tools: 30_000, maxPressureFailures: 1, userMessageTokens: 0, quoteTokens: 0, reply: 's'.repeat(56_000),
+    })
+    ask(run.session, 20_000)
+    run.call(1, 10)
+    await expect(run.check()).rejects.toThrow('compaction still above threshold')
+    ask(run.session, 20_000)
+    run.call(1, 10)
+
+    expect(await run.engine.compactIfNeeded(run.agent, 'context-overflow', SIGNAL)).not.toBeNull()
+
+    ask(run.session, 20_000)
+    run.call(1, 10)
+    expect(await run.check()).toBe(false)
   })
 
   it('ends the pause of a size when overflow recovery leaves the history enough room', async () => {

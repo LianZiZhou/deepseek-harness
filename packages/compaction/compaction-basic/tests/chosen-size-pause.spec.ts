@@ -102,7 +102,7 @@ describe('pause of the size the user chose', () => {
     expect(thresholds(run.progress).at(-1)).toBe(fallback)
     expect(run.warnings).toEqual([
       `automatic compaction of talk/talk at the chosen size of ${model.size} tokens is paused after 3 rapid refills: `
-      + `compaction starts at ${fallback} tokens instead. `
+      + `the threshold of ${fallback} tokens applies instead. `
       + 'A manual compaction or a changed compaction preference ends the pause.',
     ])
   })
