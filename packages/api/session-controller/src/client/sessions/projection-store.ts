@@ -101,7 +101,7 @@ export class ProjectionValueStore {
 
   /**
    * Subscribe to any-key changes (microtask-batched) — the manager's list
-   * rebuild channel.
+   * rebuild channel. {@link applyFrame} does not notify it.
    * @param listener - change callback.
    * @returns the unsubscribe function.
    */
@@ -110,18 +110,34 @@ export class ProjectionValueStore {
   }
 
   /**
-   * Apply one finished value from the Session control stream.
+   * Apply one finished value from a Host response or list block.
    * @param key - projection key.
    * @param value - whole value computed by the host unit.
    * @param seq - the unit's watermark at emission.
    */
   apply(key: string, value: unknown, seq: SessionSeqCursor): void {
+    if (this.accept(key, value, seq)) this.anyNotifier.markDirty()
+  }
+
+  /**
+   * Apply the changes of one live control frame. Per-key subscribers are notified as for {@link apply}; any-key
+   * subscribers are not, because the caller schedules the list rebuild for the frames of all Sessions together.
+   * @param changes - whole values by key computed for one durable event.
+   * @param seq - sequence of that event.
+   */
+  applyFrame(changes: readonly { readonly key: string; readonly val: unknown }[], seq: SessionSeqCursor): void {
+    for (const { key, val } of changes) this.accept(key, val, seq)
+  }
+
+  /** Store one sequenced value unless a newer one is present; returns whether it was stored. */
+  private accept(key: string, value: unknown, seq: SessionSeqCursor): boolean {
     const row = this.rows.get(key)
     // higher seq wins among sequenced rows; replays and stale frames drop. A
     // cached row has no comparable seq and always yields.
-    if (row?.kind === 'sequenced' && seq <= row.seq) return
+    if (row?.kind === 'sequenced' && seq <= row.seq) return false
     this.rows.set(key, { kind: 'sequenced', value, seq })
-    this.changed(key)
+    this.keyChanged(key)
+    return true
   }
 
   /**
@@ -179,9 +195,13 @@ export class ProjectionValueStore {
   }
 
   private changed(key: string): void {
+    this.keyChanged(key)
+    this.anyNotifier.markDirty()
+  }
+
+  private keyChanged(key: string): void {
     this.valuesCache = undefined
     this.channels.get(key)?.notifier.markDirty()
-    this.anyNotifier.markDirty()
   }
 
   private channel(key: string): Channel {

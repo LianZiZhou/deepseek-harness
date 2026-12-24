@@ -7,7 +7,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { SESSION_SEARCH_RESULT_LIMIT, SESSION_SEARCH_SCOPE_MAX_SESSIONS } from '../../types.ts'
 import type { SessionProjectionSummaryValues } from '@deepseek-ai/dsh-session-projection/types'
 import {
-  createSnapshotStore, notifySubscribers, type ObservableSnapshot, type SnapshotStore,
+  createSnapshotStore, notifySubscribers, shallowEqual, type ObservableSnapshot, type SnapshotStore,
 } from '@deepseek-ai/dsh-client-store'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { SessionEventSource } from '../contract/events.ts'
@@ -766,6 +766,11 @@ export class ClientSessions implements ISessions {
         ...(projectionValues === undefined ? {} : { projectionValues }),
         ...(title === undefined ? {} : { title, displayTitle: title }),
       }
+    }
+    // An unchanged row keeps its object, so consumers of one row skip updates caused by other Sessions.
+    for (const id of Object.keys(byId) as SessionId[]) {
+      const previousRow = previousById[id]
+      if (previousRow !== undefined && shallowEqual(previousRow, byId[id])) byId[id] = previousRow
     }
     const previous = this.list.getSnapshot().openingPreview
     const keep = previous !== undefined && byId[previous.sessionId]?.createdAt === previousById[previous.sessionId]?.createdAt

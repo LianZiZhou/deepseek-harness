@@ -86,6 +86,17 @@ interface ProjectionInflight {
 
 type ProjectionLoad = Omit<SessionProjectionSnapshot, 'values'>
 
+const IDLE_PROJECTION_LOAD: ProjectionLoad = { state: 'idle', error: null }
+
+/**
+ * Projections of accumulated figures, which change with almost every durable event of a running Session. Parallel
+ * subagents would otherwise rebuild the whole list once per event. The list only displays these figures; every other
+ * projection, such as `sessionListMetadata`, can decide what an action does and is published without delay.
+ */
+const RUNNING_TOTAL_KEYS: ReadonlySet<string> = new Set([
+  'sessionStats', 'subagentTiming', 'tokenUsage', 'contextPressure', 'contextBreakdown',
+])
+
 type SessionListMutation =
   | { kind: 'upsert' | 'placeholder'; summary: SessionSummary }
   | { kind: 'remove'; sessionId: SessionId }
@@ -132,6 +143,8 @@ export class SessionManager {
    *  must be recovered by value or every SessionListItem memo misses on every refresh. */
   private entryCache = new Map<SessionId, SessionListEntry>()
   private itemsCache: readonly SessionListEntry[] = []
+  /** Projection snapshots of the previous rebuild; a Session whose values and load state are unchanged keeps its object. */
+  private projectionSnapshots: Readonly<Record<SessionId, SessionProjectionSnapshot>> = {}
   private readonly notifier = new Notifier(() => {
     this.listSnapshotCache = this.buildListSnapshot()
   })
@@ -331,15 +344,17 @@ export class SessionManager {
       store = new ProjectionValueStore()
       const projections = store
       store.subscribeAny(() => {
-        // Newer history or control metadata corrects a resident Session's stale list hint.
-        if (projections.values().sessionListMetadata?.blank === false) {
-          this.sessions.get(sessionId)?.handleBlank(false)
-        }
+        this.correctBlank(sessionId, projections)
         this.notifier.markDirty()
       })
       this.projectionStores.set(sessionId, store)
     }
     return store
+  }
+
+  /** Newer history or control metadata corrects a resident Session's stale list hint. */
+  private correctBlank(sessionId: SessionId, store: ProjectionValueStore): void {
+    if (store.values().sessionListMetadata?.blank === false) this.sessions.get(sessionId)?.handleBlank(false)
   }
 
   /**
@@ -644,8 +659,11 @@ export class SessionManager {
     }
     const store = this.projectionStore(frame.sessionId)
     const seq = SessionSeq(frame.seq)
-    for (const change of frame.changes) store.apply(change.key, change.val, seq)
-    this.notifier.markDirty()
+    store.applyFrame(frame.changes, seq)
+    this.correctBlank(frame.sessionId, store)
+    // Per-key subscribers of the store are notified without this pacing.
+    if (frame.changes.every(change => RUNNING_TOTAL_KEYS.has(change.key))) this.notifier.markPacedDirty()
+    else this.notifier.markDirty()
   }
 
   private replaceControlBaseline(baseline: SessionControlBaseline): void {
@@ -836,11 +854,23 @@ export class SessionManager {
       state: this.listState,
       phase: this.listPhase,
       error: this.listError,
-      projectionsBySession: Object.fromEntries([...this.projectionStores].map(([sessionId, store]) => [
-        sessionId,
-        { values: store.values(), state: 'idle', error: null, ...this.projectionLoads.get(sessionId) },
-      ])),
+      projectionsBySession: this.buildProjectionSnapshots(),
     }
+  }
+
+  private buildProjectionSnapshots(): Readonly<Record<SessionId, SessionProjectionSnapshot>> {
+    const previous = this.projectionSnapshots
+    const next: Record<SessionId, SessionProjectionSnapshot> = {}
+    for (const [sessionId, store] of this.projectionStores) {
+      const values = store.values()
+      const { state, error } = this.projectionLoads.get(sessionId) ?? IDLE_PROJECTION_LOAD
+      const kept = previous[sessionId]
+      next[sessionId] = kept !== undefined && kept.values === values && kept.state === state && kept.error === error
+        ? kept
+        : { values, state, error }
+    }
+    this.projectionSnapshots = next
+    return next
   }
 }
 
