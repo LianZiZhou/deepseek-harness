@@ -45,7 +45,7 @@ Every older tool result whose text exceeds the threshold is replaced by a trimme
 
 ### Setting the size limits
 
-All settings are optional; the defaults leave the 12 newest results alone and trim any older one with more than 8,192 text characters to its first 4,096 plus its last 1,024, joined by the marker. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-compaction-tool-result-pruner) is the exhaustive source.
+All settings are optional; the defaults leave the 12 newest results whole while the older ones free enough, and trim any older one with more than 8,192 text characters to its first 4,096 plus its last 1,024, joined by the marker. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-compaction-tool-result-pruner) is the exhaustive source.
 
 | Field | Default | Meaning |
 |---|---|---|

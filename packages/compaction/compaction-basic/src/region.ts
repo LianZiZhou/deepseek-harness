@@ -27,7 +27,7 @@ import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
 import { SessionSeq, type EpochHeader, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { recordText } from './record.ts'
-import { estimateScale, scaledTotal, USEFUL_REMAINDER_SHARE } from './pressure-room.ts'
+import { estimateScale, scaledTotal } from './pressure-room.ts'
 import { recentMessages } from './recent-messages.ts'
 import type { FileText } from './recent-messages.ts'
 import { frameSummary, OMISSION_NOTE, OMISSION_NOTE_TOKENS, SummaryTooLargeError } from './summarizer.ts'
@@ -143,6 +143,11 @@ interface CompactionTransactionOptions {
    * takes more than half of it repeats fewer messages.
    */
   readonly checkpointLimitTokens?: number
+  /**
+   * Largest checkpoint price that counts as a useful compaction, when a threshold applies. Repeated messages stay
+   * within it beside a summary that leaves them room there.
+   */
+  readonly checkpointUsefulTokens?: number
   /** Most times one summary step may drop its oldest messages after an input rejection; `0` never drops. */
   readonly maxSummaryOmissions: number
   /** Budgets for long tool arguments and results in the quote, and for the one resend that cuts long tool results in the request. */
@@ -805,11 +810,11 @@ async function summarizeCompaction(
     && (framedSummaryTokenCount >= limitTokens || framedSummaryTokenCount > pressureLimitTokens / 2)) {
     checkpointMessage = frame(0, 0)
     framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
-    // Repeated messages may cost half of the room the summary alone leaves below the limit. The recent
-    // dialogue takes at most half of that, and earlier user messages leave it the part it can use.
-    // They never take the free quarter that makes the compaction count as useful from a summary that leaves it.
+    // Repeated messages may cost half of the room the summary alone leaves below the limit. The recent dialogue
+    // and the user messages each have half of that and what the other cannot use.
+    // Beside a summary that has room for them there, they stay within the size that counts as useful.
     const notes = frameSummary([], { userMessages: '', recentMessages: '' }, options)
-    const usefulTokens = pressureLimitTokens * USEFUL_REMAINDER_SHARE - framedSummaryTokenCount - price(notes)
+    const usefulTokens = (options.checkpointUsefulTokens ?? Number.POSITIVE_INFINITY) - framedSummaryTokenCount - price(notes)
     const roomTokens = Math.max(0, Math.floor(Math.min(
       (limitTokens - framedSummaryTokenCount) / 2, usefulTokens > 0 ? usefulTokens : Number.POSITIVE_INFINITY,
     )))

@@ -31,6 +31,8 @@ export interface PressureRoom {
   readonly usefulTokens: number
   /** Smallest history whose compaction can be useful. */
   readonly leastHistoryTokens: number
+  /** Whether the window leaves a checkpoint too little room to repeat what the user said. */
+  readonly cramped: boolean
 }
 
 /** Room for the history below one threshold when the context window sets no limit. */
@@ -53,6 +55,7 @@ export function pressureRoom(sizes: PressureSizes, fixedTokens: number): Pressur
     limitTokens,
     usefulTokens: limitTokens - Math.max(0, limitTokens - fixedTokens) * (1 - USEFUL_REMAINDER_SHARE),
     leastHistoryTokens: room * (1 - USEFUL_REMAINDER_SHARE),
+    cramped: limitTokens - fixedTokens < thresholdTokens * (1 - USEFUL_REMAINDER_SHARE),
   }
 }
 

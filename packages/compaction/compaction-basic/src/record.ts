@@ -61,8 +61,8 @@ function unpruned(session: Session, event: SessionEvent): SessionEvent {
 
 /**
  * Render the surface nodes a compaction replaces, one headed section per message, with complete tool arguments
- * and results. An earlier checkpoint is named only when its compaction saved a record; otherwise the messages
- * behind it are rendered here.
+ * and results. An earlier checkpoint whose compaction saved a record is named with the files behind it; the messages
+ * behind any other checkpoint are rendered here.
  * @param session - session holding the nodes.
  * @param seqs - replaced surface nodes in order.
  * @param fileText - renders an uploaded file.
@@ -70,7 +70,11 @@ function unpruned(session: Session, event: SessionEvent): SessionEvent {
  */
 export function recordText(session: Session, seqs: readonly SessionSeq[], fileText: FileText): string {
   const sections = originalEvents(session, seqs, summary => savedOwnRecord(session, summary.data)).flatMap((event) => {
-    if (checkpointSummary(session, event) !== undefined) return [`===== [${event.seq}] checkpoint of the part before this record =====`]
+    const summary = checkpointSummary(session, event)
+    if (summary !== undefined) {
+      const files = (summary.data.records ?? []).map(record => `- ${record.locator}`)
+      return [`===== [${event.seq}] checkpoint of the part before this record =====\n${['Saved in, oldest part first:', ...files].join('\n')}`]
+    }
     const message = session.deriveEventMessage(unpruned(session, event))
     return message === null ? [] : [`===== [${event.seq}] ${label(message)} =====\n${messageText(message, fileText)}`]
   })
