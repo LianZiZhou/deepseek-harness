@@ -82,6 +82,18 @@ describe('catalog-route model discovery', () => {
     expect(models.find(model => model.id === 'gpt-6-astra')).toMatchObject({ inputModalities: installed?.input })
   })
 
+  it('states what models inherit from the route\'s catalog, from a same-named model, or from neither', async () => {
+    const ctx = await harness()
+    const vision = getBuiltinModels('openai').find(model => model.id === 'gpt-6-astra')
+    expect(ctx.llm.describeModelDefaults('llm-pi-ai', { provider: 'openai', models: ['gpt-6-astra'] }))
+      .toEqual([{ id: 'gpt-6-astra', inputModalities: vision?.input, reasoning: vision?.reasoning }])
+    expect(ctx.llm.describeModelDefaults('llm-pi-ai', { api: 'openai-completions', models: ['anthropic/claude-opus-4.8', 'house'] }))
+      .toEqual([
+        { id: 'anthropic/claude-opus-4.8', inputModalities: ['text', 'image'], reasoning: true },
+        { id: 'house', reasoning: false },
+      ])
+  })
+
   it('answers from the installed registry, with capacities and no network call', async () => {
     const server = await listingServer({ body: JSON.stringify({ data: [{ id: 'from-the-endpoint' }] }) })
     const ctx = await harness()

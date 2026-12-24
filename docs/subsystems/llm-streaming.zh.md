@@ -872,6 +872,32 @@ interface LlmDiscoveredModel {
 }
 ```
 
+`ctx.llm.describeModelDefaults()` 说明配置条目只写 id 时模型沿用的能力，答案来自为该设置命名空间调用了 `registerModelDefaults()` 的适配器的目录，不会向供应商发送请求。
+
+```ts type-equiv
+/** Models of a provider draft whose inherited capabilities a configuration surface shows before anything is stored. */
+interface LlmModelDefaultsRequest {
+  /** Route the draft is editing, when it edits an existing one. */
+  provider?: string
+  /** Wire protocol the draft names, when it names one. */
+  api?: string
+  /** Model ids as the draft spells them. */
+  models: readonly string[]
+}
+```
+
+```ts type-equiv
+/** What a model inherits when its configuration entry declares nothing but its id. */
+interface LlmModelDefaults {
+  /** Model id as the request spells it. */
+  id: string
+  /** Input types the adapter's catalogs state for the model; absent when they state none. */
+  inputModalities?: readonly ModelModality[]
+  /** Whether the model inherits reasoning levels. */
+  reasoning: boolean
+}
+```
+
 `ctx.llm.testConnection()` 经由同一份草稿的代理访问其端点，不发送模型请求；前提是拥有该设置命名空间的适配器用 `registerConnectionTest()` 注册了测试。端点无法访问是一种结果，不是错误。
 
 ```ts type-equiv
@@ -1271,6 +1297,23 @@ async discoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, sig
  * @throws RemoteError with `llm/model-discovery-rejected` when discovery refuses or fails.
  */
 @Remote('discoverModels') async remoteDiscoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal, ): Promise<LlmDiscoveredModel[]>
+
+/**
+ * Offer to state what models of one settings namespace inherit from the adapter's catalogs. Disposed with the fiber.
+ * @param settingsNs - the namespace whose profiles this answers for.
+ * @param describe - answers from installed data, without a request to the provider.
+ * @returns the disposer that withdraws the offer.
+ */
+registerModelDefaults( settingsNs: string, describe: (request: LlmModelDefaultsRequest) => LlmModelDefaults[], ): () => void
+
+/**
+ * State what the named models inherit when their configuration entries declare nothing but an id.
+ * @param settingsNs - namespace whose registered adapter answers.
+ * @param request - the draft's route, protocol, and model ids.
+ * @returns one answer per requested id, in request order.
+ * @throws RemoteError with `llm/model-defaults-rejected` when no adapter answers for the namespace.
+ */
+@Remote describeModelDefaults(settingsNs: string, request: LlmModelDefaultsRequest): LlmModelDefaults[]
 
 /**
  * Offer to test the connection of provider drafts in one settings namespace, including the proxy and credential a

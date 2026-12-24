@@ -796,6 +796,15 @@ describe('reasoning borrowed by model name', () => {
     expect(model.baseUrl).toBe('https://acme.test')
   })
 
+  it('accepts the input types of the same-named model unless the entry declares its own', () => {
+    const maker = shipped('anthropic', 'claude-opus-4-8').input
+    expect(maker).toEqual(['text', 'image'])
+    expect(modelOf(declared([{ id: 'claude-opus-4.8' }])).input).toEqual(maker)
+    expect(modelOf(declared([{ id: 'claude-opus-4.8', input: [] }])).input).toEqual(maker)
+    expect(modelOf(declared([{ id: 'claude-opus-4.8', input: ['text'] }])).input).toEqual(['text'])
+    expect(modelOf(declared([{ id: 'acme-house-model' }])).input).toEqual(['text'])
+  })
+
   it('matches a dotted or vendor-prefixed spelling of the maker\'s id', () => {
     const maker = shipped('anthropic', 'claude-opus-4-8').thinkingLevelMap
     expect(modelOf(declared([{ id: 'claude-opus-4.8' }])).thinkingLevelMap).toEqual(maker)

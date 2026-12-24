@@ -7,16 +7,19 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-api-remotes/client'
+import type { LlmDiscoveredModel, ModelCatalogEntry } from '@deepseek-ai/dsh-api-remotes/client'
 import { AnimatedRows, Button, IconPlusOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { formatCapacity, modelRowFailures, parseCapacity } from './DeepSeekModelsEditor.tsx'
 import type { ModelsOperations } from './operations.ts'
 import type { DeepSeekModelDraft, ModelRowFailures } from './DeepSeekModelsEditor.tsx'
 import { FoldSection } from './FoldSection.tsx'
+import { CatalogModelPicker } from './CatalogModelPicker.tsx'
+import { catalogRow } from './catalog-row.ts'
 import type { en } from './locales.ts'
 import { ModelRow } from './ModelRow.tsx'
 import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
+import { useModelDefaults } from './useModelDefaults.ts'
 import { shownFailures, useModelRows } from './useModelRows.ts'
 import type { CapacityField, ModelRowField, ModelRowOrder } from './useModelRows.ts'
 import styles from './ModelsSection.module.css'
@@ -74,8 +77,10 @@ export interface ModelListEditorProps {
   reasoningLevels?: readonly string[] | undefined
   /** Whether the route's protocol accepts only {@link reasoningLevels}, each sent under its own name. */
   reasoningLevelsOnly?: boolean | undefined
-  /** Route input types for models absent from the installed catalog. */
+  /** Route input types for models absent from the installed catalog; a same-named catalog model adds its own. */
   defaultInput?: readonly string[] | undefined
+  /** Whether the stored route completes its models from models.dev, which changes what a row inherits. */
+  synced?: boolean
   /** Whether the user layer currently owns the whole array; absent on a create. */
   overridden?: boolean
   /** Whether the heading folds the list; a card that requires a model passes `false`. */
@@ -239,6 +244,40 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   }, [catalogProvider, operations, probe.settingsNs])
   const catalog = inheritedCatalog?.provider === catalogProvider ? inheritedCatalog?.models : undefined
   const inputDefaults = useMemo(() => new Map(catalog?.map(model => [model.id, model.inputModalities])), [catalog])
+  // What rows inherit by name when the route's own catalog does not list them, as every row of a custom route.
+  const inherited = useModelDefaults({
+    ids: catalogProvider !== undefined && catalog === undefined
+      ? []
+      : models.map(model => textOf(model, 'id')).filter(id => !inputDefaults.has(id)),
+    settingsNs: probe.settingsNs, provider: probe.provider, api: probe.api, synced: props.synced === true,
+    operations, onRefused: setFailure,
+  })
+  const inputFallback = (id: string): readonly string[] | undefined => {
+    const own = inputDefaults.get(id)
+    if (own !== undefined) return own
+    const byName = inherited.get(id)?.inputModalities
+    return byName === undefined ? props.defaultInput : [...props.defaultInput ?? ['text'], ...byName]
+  }
+  const [choosing, setChoosing] = useState(false)
+  const openCatalog = useCallback((): void => { setChoosing(true) }, [])
+  const closeCatalog = useCallback((): void => { setChoosing(false) }, [])
+  const { reasoningLevels } = props
+  const addFromCatalog = useCallback(async (entries: readonly ModelCatalogEntry[]): Promise<void> => {
+    const listed = new Map(catalog?.map(model => [model.id, model]))
+    const outside = entries.map(({ id }) => id).filter(id => !listed.has(id))
+    // A refused answer leaves the rows with everything models.dev states.
+    const answer = outside.length === 0 ? undefined : await operations.describeModelDefaults(probe.settingsNs, {
+      ...probe.provider === undefined ? {} : { provider: probe.provider },
+      ...probe.api === undefined ? {} : { api: probe.api },
+      models: outside,
+    })
+    const defaults = new Map(answer?.kind === 'described' ? answer.models.map(model => [model.id, model]) : [])
+    onChange([...models, ...entries.map((entry) => {
+      const own = listed.get(entry.id)
+      return own === undefined ? catalogRow(entry, defaults.get(entry.id), reasoningLevels ?? []) : adopt(own)
+    })])
+    setChoosing(false)
+  }, [catalog, models, onChange, operations, probe.api, probe.provider, probe.settingsNs, reasoningLevels])
   const [candidates, setCandidates] = useState<readonly LlmDiscoveredModel[] | undefined>(undefined)
   // Candidates whose checkbox the user flipped from its default. The default
   // is read from the list at render, so a row drafted while the fetch was in
@@ -435,7 +474,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
             order={order}
             expanded={expanded}
             failures={shownFailures(marked, failures[index] as ModelRowFailures)}
-            inputFallback={inputDefaults.get(textOf(model, 'id')) ?? props.defaultInput}
+            inputFallback={inputFallback(textOf(model, 'id'))}
             inputLoading={catalogProvider !== undefined && catalog === undefined}
             reasoningLevels={props.reasoningLevels}
             reasoningLevelsOnly={props.reasoningLevelsOnly}
@@ -448,15 +487,23 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
           />
         ))}
       </AnimatedRows>
-      <button
-        type="button"
-        className={styles['addModelButton']}
-        disabled={disabled}
-        onClick={() => { onChange([...models, { id: '' }]) }}
-      >
-        <IconPlusOutlineRegular size={14} />
-        {t('addModel')}
-      </button>
+      <div className={styles['addModelActions']}>
+        <button
+          type="button"
+          className={styles['addModelButton']}
+          disabled={disabled}
+          onClick={() => { onChange([...models, { id: '' }]) }}
+        >
+          <IconPlusOutlineRegular size={14} />
+          {t('addModel')}
+        </button>
+        <button type="button" className={styles['addModelButton']} disabled={disabled} onClick={openCatalog}>
+          {t('catalogChoose')}
+        </button>
+      </div>
+      {choosing
+        ? <CatalogModelPicker configured={configuredIds} operations={operations} t={t} onAdd={addFromCatalog} onClose={closeCatalog} />
+        : null}
       <Modal
         open={candidates !== undefined}
         onClose={closePicker}

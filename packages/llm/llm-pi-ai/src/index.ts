@@ -28,7 +28,7 @@ import { assertServiceable, Config, resolveProfiles } from './config.ts'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { connectionProbe } from './connection-test.ts'
 import type { StoredConnection } from './connection-test.ts'
-import { discoverModels } from './discovery.ts'
+import { describeModelDefaults, discoverModels } from './discovery.ts'
 import { registerPiAiFlows } from './login.ts'
 import { promptCacheGroups } from './prompt-cache.ts'
 import { providerDefaultsOf } from './provider-data.ts'
@@ -368,6 +368,10 @@ export function apply(ctx: Context, config: Config): void {
     () => draftFetch(request),
     ctx.get('modelCatalog'),
   ))
+  ctx.llm.registerModelDefaults(settingsNs, (request) => {
+    const synced = profiles().get(request.provider ?? '')?.syncModels === true
+    return describeModelDefaults(request, synced ? ctx.get('modelCatalog') : undefined)
+  })
   ctx.llm.registerConnectionTest(settingsNs, async (request, signal) => probeEndpoint({
     ...await connectionProbe(request, storedConnection(request)),
     fetch: await draftFetch(request),

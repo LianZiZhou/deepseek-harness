@@ -36,6 +36,8 @@ The Provider ID is permanent because requests, saved sessions, model defaults, a
 
 Under **Models**, choose **Fetch available models** to ask the endpoint which models it serves. The request uses the base URL, protocol, and key currently in the form, or a saved provider's stored key, and the reply opens a searchable picker: models already in the list start ticked, so search, tick the models to add, untick the ones to remove, and choose **Update list**. Configured models the endpoint does not list stay. Nothing is stored until you save or create the provider.
 
+**Choose from models.dev** adds models without asking the endpoint: search the public [models.dev](https://models.dev) list, tick models, and choose **Add**. Each one brings its name, context window, output limit, input types, and reasoning levels. If your provider uses another model ID, change it on the added row. **Add model** starts an empty row for a model that neither list contains.
+
 Discovery reads the listing formats common gateways publish, but not every endpoint answers in one of them, so treat it as a convenience rather than a guarantee: when it fails or lists nothing, add the model ids by hand and they work just the same. A built-in provider is always answered from the installed catalog, even when its base URL points at a gateway, so fetch through a custom provider to see what the gateway really serves.
 
 ## Use several keys or accounts
@@ -100,7 +102,7 @@ For the standard Web UI launch with `dsh web`, `<profile>` is `web`, so the path
 
 ### Image input
 
-On the provider's page, expand the model's **Model options**. **Input types** occupies its own row below the capacity fields. Select **Image** for a model that accepts images, and save. **Text** starts selected for a new custom model with no inherited image capability. At least one type must remain selected; select Image before clearing Text for an image-only model.
+On the provider's page, expand the model's **Model options**. **Input types** occupies its own row below the capacity fields. A model you enter by hand starts with the input types of the built-in model with the same name, or with **Text** when there is none. Select **Image** for a model that accepts images, or clear it when your endpoint does not, and save. At least one type must remain selected; select Image before clearing Text for an image-only model.
 
 The checkboxes save `input` for pi-ai models and `inputModalities` for the direct DeepSeek adapter. You can also edit the model in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`; for example, this custom pi-ai provider declares one text-only model and one vision model:
 
@@ -120,7 +122,7 @@ These examples show config fields inside a profile patch. A Cordis config overri
             input: [text, image]
 ```
 
-Pi-ai's `input` accepts `text` and `image` and applies to that model alone. An explicit nonempty selection takes priority. An omitted or empty `input` inherits the installed catalog's input types, then the route's `defaultInput`, which defaults to `[text]`. The checkboxes display these inherited values without saving an override when you merely open the row.
+Pi-ai's `input` accepts `text` and `image` and applies to that model alone. An explicit nonempty selection takes priority. An omitted or empty `input` inherits the input types that the provider's installed catalog lists for the model. A model that catalog does not describe takes the route's `defaultInput`, which defaults to `[text]`, plus the input types of the built-in model with the same name. The checkboxes display these inherited values without saving an override when you merely open the row.
 
 A model added in the DeepSeek editor starts with Text and Image selected and saves both. DeepSeek treats an omitted `inputModalities` as text-only and rejects an empty list. Clearing Image also removes that model's `imagePixelBudget` and `imageTargetBytes`, because DeepSeek rejects image limits on a text-only model. Set those limits again if you later enable images and need custom limits.
 

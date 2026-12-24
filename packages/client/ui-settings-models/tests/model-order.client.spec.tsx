@@ -29,6 +29,8 @@ function Editor(props: {
       {...shared} probe={{ settingsNs: 'llm-pi-ai' }}
       operations={{
         discoverModels: vi.fn(), storeCredential: vi.fn(), removeCredential: vi.fn(), writeSettings: vi.fn(), testConnection: vi.fn(),
+        listCatalogModels: vi.fn(),
+        describeModelDefaults: (_ns, { models }) => Promise.resolve({ kind: 'described', models: models.map(id => ({ id, reasoning: false })) }),
       }}
     />
 }

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import Schema from '@deepseek-ai/schemastery'
 import { Context } from '@deepseek-ai/cordis'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
-import type { SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
+import type { LlmModelDefaultsRequest, SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ProvidersView } from '../src/client/ProvidersPanel.tsx'
 import { CustomProviderCard } from '../src/client/CustomProviderCard.tsx'
@@ -131,6 +131,8 @@ function scriptedFace(options: {
         })),
       ))),
       discoverModels: discover,
+      describeModelDefaults: (_ns: string, { models }: LlmModelDefaultsRequest) =>
+        Promise.resolve(remoteOk(models.map(id => ({ id, reasoning: false })))),
     },
     settings: {
       describe: vi.fn(() => Promise.resolve(remoteOk({ writable: true, namespaces: [namespace] }))),

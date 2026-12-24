@@ -675,6 +675,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   LlmNativeAuth: 'llm-streaming.md',
   LlmModelDiscoveryRequest: 'llm-streaming.md',
   LlmEndpointDraft: 'llm-streaming.md',
+  LlmModelDefaultsRequest: 'llm-streaming.md',
+  LlmModelDefaults: 'llm-streaming.md',
   LlmConnectionTestResult: 'llm-streaming.md',
   LlmAccountStatus: 'llm-streaming.md',
   LlmDiscoveredModel: 'llm-streaming.md',

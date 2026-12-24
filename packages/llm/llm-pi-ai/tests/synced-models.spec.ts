@@ -195,6 +195,10 @@ describe('syncing with the models.dev catalog', () => {
     expect(models.at(-1)).toEqual({ provider: 'openai', id: 'gpt-99', name: 'Listed gpt-99', inputModalities: ['text', 'image'], badge: { text: 'models.dev', tone: 'neutral' } })
     expect(models.filter(({ badge }) => badge !== undefined)).toHaveLength(1)
     expect(ctx.llm.listConfigurableProviders().find(({ provider }) => provider === 'openai')?.syncedModels).toEqual(['gpt-99'])
+    // A model known only from models.dev is described for a route that syncs, and for no other.
+    expect(ctx.llm.describeModelDefaults('llm-pi-ai', { provider: 'openai', models: ['gpt-99'] }))
+      .toEqual([{ id: 'gpt-99', inputModalities: ['text', 'image'], reasoning: true }])
+    expect(ctx.llm.describeModelDefaults('llm-pi-ai', { provider: 'anthropic', models: ['gpt-99'] })).toEqual([{ id: 'gpt-99', reasoning: false }])
     // Only the listing of the route that syncs is stored.
     await vi.waitFor(async () => {
       expect(Object.keys((JSON.parse(await readFile(file, 'utf8')) as { listings: object }).listings)).toEqual(['openai'])

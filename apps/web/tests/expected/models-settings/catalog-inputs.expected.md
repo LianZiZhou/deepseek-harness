@@ -82,6 +82,7 @@
       - tabpanel "自动":
         - paragraph: 沿用内置目录中该模型 ID 的档位；目录中没有时，沿用同名内置模型的档位。都没有匹配时，该模型不推理。
     - button "添加模型"
+    - button "从 models.dev 选择"
   - region "请求选项":
     - heading "请求选项" [level=3]
     - region "推理":

@@ -917,6 +917,12 @@
   font-size: 13px;
 }
 
+.addModelActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .addModelButton {
   box-sizing: border-box;
   align-self: flex-start;
@@ -1165,6 +1171,46 @@ select.input {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.catalogText {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.catalogName,
+.catalogId {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalogName {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.catalogId {
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.catalogFacts {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.catalogMore {
+  margin: 8px 0 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .candidateEmpty {
