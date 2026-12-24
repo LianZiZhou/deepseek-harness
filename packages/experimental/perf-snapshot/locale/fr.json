@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Instantanés de performance",
-    "description": "Enregistre l'utilisation du processeur et de la mémoire de l'application et de ses processus enfants. En cas de charge élevée prolongée, ou avec /perf-snapshot, un instantané avec un profil CPU est enregistré dans le dossier Harness pour un diagnostic ultérieur."
+    "description": "Enregistre le processeur, la mémoire et les blocages de l’application et de ses processus enfants, et les affiche en direct sur la page Performances de la barre latérale droite, où vous pouvez revoir n’importe quel moment des dernières 24 heures. En cas de charge élevée prolongée, ou avec /perf-snapshot, il enregistre un instantané avec un profil CPU dans le répertoire Harness."
   }
 }

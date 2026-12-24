@@ -3,44 +3,53 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/perf-snapshot/README.md
 /:
-  en: 35c546e43ef51c3b
-  zh: a6449ee3c5729bc6
+  en: f748de7a010ac13c
+  zh: 5a4af3198f9e8fac
 /deepseek-ai-dsh-perf-snapshot:
   en: 3083acad9d9114f1
   zh: caec4b372d337a57
 /deepseek-ai-dsh-perf-snapshot/summary:
-  en: 80ff7670b5ebf7d0
-  zh: 37f17a90bccb75cd
+  en: a49581a3fae4b119
+  zh: db8d41de8f2476c3
 /deepseek-ai-dsh-perf-snapshot/table-of-contents:
   en: 76368b6b1da79c80
   zh: 52384aee991ac542
 /deepseek-ai-dsh-perf-snapshot/use-this-package:
-  en: bb22ecc7ca6f777f
-  zh: c91a5601f8e121ac
+  en: 3fd1fcc7018d4f8f
+  zh: 8d608038b4e3de44
+/deepseek-ai-dsh-perf-snapshot/use-this-package/performance-page:
+  en: 9e97388f9e70e1ad
+  zh: b69b441bf628842b
 /deepseek-ai-dsh-perf-snapshot/use-this-package/snapshots:
-  en: 321059e1337aa130
-  zh: a69c3cd0162a17de
+  en: f6dba9805ae21397
+  zh: f274f2f3ab8f78ed
 /deepseek-ai-dsh-perf-snapshot/use-this-package/configuration:
-  en: bf522564441dab9d
-  zh: 642f8375be932ffb
+  en: cde9c9cbc6c62dbb
+  zh: 7f9cc965e37e7e78
 /deepseek-ai-dsh-perf-snapshot/understand-the-implementation:
   en: 42b15ac6321706aa
   zh: c8011788e17a2cd6
 /deepseek-ai-dsh-perf-snapshot/understand-the-implementation/source-map:
-  en: d3f5cb0ca00ba995
-  zh: 3a07b9478597a454
+  en: 061fb61e84bf571b
+  zh: 52e0d82fe99da394
 /deepseek-ai-dsh-perf-snapshot/understand-the-implementation/sampling:
   en: 2a9f742c33b42ec5
   zh: d27fc9c7184a4600
+/deepseek-ai-dsh-perf-snapshot/understand-the-implementation/recording:
+  en: 7e79d38ff550c220
+  zh: 740ceb2703638bb3
 /deepseek-ai-dsh-perf-snapshot/understand-the-implementation/capture:
   en: 53896aede818c6e2
   zh: 89a36128aebcd0ce
 /deepseek-ai-dsh-perf-snapshot/model-experience:
-  en: a987a8589c65e66c
-  zh: 33309838d26a8042
+  en: 39aef1adc32c1bf7
+  zh: 5fd93320b4fdbc3e
+/deepseek-ai-dsh-perf-snapshot/model-experience/kv-cache-effect:
+  en: a92ca919c47b6d16
+  zh: a7433d78ebeee7ea
 /deepseek-ai-dsh-perf-snapshot/known-limitations-and-deferred-work:
-  en: 68a00f55fa0ca3da
-  zh: 2e964224ec08cd82
+  en: b36f6fc9c3fa1d7b
+  zh: bbb024964d26ed39
 /deepseek-ai-dsh-perf-snapshot/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 6c5f9788c6536776

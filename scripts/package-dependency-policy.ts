@@ -113,6 +113,10 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/cordis-plugin-loader': ['Group'],
   // Agent notifications must use the installed Agent and scope dispatch implementation.
   '@deepseek-ai/dsh-agent': ['emitAgentEvent'],
+  // Stateless; the performance snapshot command registers with the injected command service, which stays a peer.
+  '@deepseek-ai/dsh-commands': ['CommandDefinitionId'],
+  // Snapshots belong to the home that the installed Host resolved.
+  '@deepseek-ai/dsh-home-paths': ['dshPath'],
   // Task declarations and selection use the profile's installed auxiliary service.
   '@deepseek-ai/dsh-auxiliary-model': ['AuxiliaryModel'],
   // File queries and launches use the Host's installed desktop integration.

@@ -9,20 +9,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { CommandDefinition, CommandInvocation } from '@deepseek-ai/dsh-commands'
 import * as plugin from '@deepseek-ai/dsh-perf-snapshot'
-import {
-  captureSnapshot,
-  LinuxProcessTableReader,
-  parseLinuxProcStat,
-  parsePsOutput,
-  resolve,
-  selectTree,
-  TriggerState,
-  UsageMonitor,
-  WindowsProcessTableReader,
-  type ProcessRow,
-  type WindowsProcessApi,
-  type WindowsProcessUsage,
-} from '@deepseek-ai/dsh-perf-snapshot'
+import { captureSnapshot } from '../src/capture.ts'
+import { TriggerState, UsageMonitor } from '../src/monitor.ts'
+import { LinuxProcessTableReader, parseLinuxProcStat, parsePsOutput, selectTree, type ProcessRow } from '../src/process-table.ts'
+import { resolve } from '../src/resolve.ts'
+import { WindowsProcessTableReader, type WindowsProcessApi, type WindowsProcessUsage } from '../src/windows-process-table.ts'
 
 const temporary: string[] = []
 afterEach(async () => {
@@ -160,24 +151,30 @@ describe('selectTree', () => {
 })
 
 describe('TriggerState', () => {
-  const policy = { cpuThresholdPercent: 200, memoryThresholdBytes: 1_000, sustainedSamples: 2, cooldownMs: 1_000 }
+  const policy = { cpuThresholdPercent: 200, memoryThresholdBytes: 1_000, busyThresholdPercent: 70, sustainedSamples: 2, cooldownMs: 1_000 }
 
   it('fires after consecutive high samples, preferring CPU, then waits out the cooldown', () => {
     const state = new TriggerState(policy)
-    expect(state.observe({ treeCpuPercent: 250, treeRssBytes: 2_000 }, 0)).toBeUndefined()
-    expect(state.observe({ treeCpuPercent: 250, treeRssBytes: 2_000 }, 10)).toBe('cpu')
+    expect(state.observe({ treeCpuPercent: 250, treeRssBytes: 2_000, busyPercent: 0 }, 0)).toBeUndefined()
+    expect(state.observe({ treeCpuPercent: 250, treeRssBytes: 2_000, busyPercent: 0 }, 10)).toBe('cpu')
     state.markCaptured(10)
-    expect(state.observe({ treeCpuPercent: 250, treeRssBytes: 0 }, 20)).toBeUndefined()
-    expect(state.observe({ treeCpuPercent: 250, treeRssBytes: 0 }, 500)).toBeUndefined()
-    expect(state.observe({ treeCpuPercent: 0, treeRssBytes: 2_000 }, 1_100)).toBeUndefined()
-    expect(state.observe({ treeCpuPercent: 0, treeRssBytes: 2_000 }, 1_200)).toBe('memory')
+    expect(state.observe({ treeCpuPercent: 250, treeRssBytes: 0, busyPercent: 0 }, 20)).toBeUndefined()
+    expect(state.observe({ treeCpuPercent: 250, treeRssBytes: 0, busyPercent: 0 }, 500)).toBeUndefined()
+    expect(state.observe({ treeCpuPercent: 0, treeRssBytes: 2_000, busyPercent: 0 }, 1_100)).toBeUndefined()
+    expect(state.observe({ treeCpuPercent: 0, treeRssBytes: 2_000, busyPercent: 0 }, 1_200)).toBe('memory')
   })
 
   it('restarts the streak after a low sample', () => {
     const state = new TriggerState(policy)
-    state.observe({ treeCpuPercent: 250, treeRssBytes: 0 }, 0)
-    state.observe({ treeCpuPercent: 10, treeRssBytes: 0 }, 1)
-    expect(state.observe({ treeCpuPercent: 250, treeRssBytes: 0 }, 2)).toBeUndefined()
+    state.observe({ treeCpuPercent: 250, treeRssBytes: 0, busyPercent: 0 }, 0)
+    state.observe({ treeCpuPercent: 10, treeRssBytes: 0, busyPercent: 0 }, 1)
+    expect(state.observe({ treeCpuPercent: 250, treeRssBytes: 0, busyPercent: 0 }, 2)).toBeUndefined()
+  })
+
+  it('triggers on a busy main thread although the CPU stays below its threshold', () => {
+    const state = new TriggerState(policy)
+    expect(state.observe({ treeCpuPercent: 100, treeRssBytes: 0, busyPercent: 90 }, 0)).toBeUndefined()
+    expect(state.observe({ treeCpuPercent: 100, treeRssBytes: 0, busyPercent: 90 }, 1)).toBe('busy')
   })
 })
 
@@ -252,14 +249,19 @@ describe('resolve', () => {
   it('turns off the trigger with autoCapture and honors an explicit directory', () => {
     expect(resolve(plugin.Config({ autoCapture: false, directory: '/tmp/x' }))).toMatchObject({ trigger: undefined, root: '/tmp/x' })
     expect(resolve(config).trigger).toEqual({
-      cpuThresholdPercent: 200, memoryThresholdBytes: 4_096 * 1024 * 1024, sustainedSamples: 3, cooldownMs: 600_000,
+      cpuThresholdPercent: 200, memoryThresholdBytes: 4_096 * 1024 * 1024,
+      busyThresholdPercent: 70, sustainedSamples: 3, cooldownMs: 600_000,
     })
   })
 })
 
 describe('/perf-snapshot', () => {
+  const mounted: Context[] = []
+  afterEach(async () => { await Promise.all(mounted.splice(0).map(ctx => ctx.fiber.dispose())) })
+
   async function mount(directory: string): Promise<CommandDefinition> {
     const ctx = new Context()
+    mounted.push(ctx)
     const definitions: CommandDefinition[] = []
     ctx.provide('commands', { register: (definition: CommandDefinition) => { definitions.push(definition); return () => {} } })
     await ctx.plugin(plugin, plugin.Config({ directory, cpuProfileMs: 0, autoCapture: false }))
@@ -276,7 +278,7 @@ describe('/perf-snapshot', () => {
     const result = await invoke(await mount(directory), '')
     expect(result.kind).toBe('success')
     expect(result.kind === 'success' && result.text).toMatch(/^Wrote .*snapshot-.*-manual\n/u)
-    expect(await readdir(directory)).toHaveLength(1)
+    expect((await readdir(directory)).filter(name => name.startsWith('snapshot-'))).toHaveLength(1)
   })
 
   it('rejects unknown arguments', async () => {

@@ -226,6 +226,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   cuaAnimationPreference: 'profile setting for native Computer Use — packages/computer-use/cua/README.md owns its storage and the animation plugin it configures',
   desktopFrameReceiver: 'internal Desktop receiver for the frame-forwarding plugin — packages/shared-texture/frame-forwarding/README.md owns its availability and lifecycle',
   desktopRendererProfiler: 'internal Desktop renderer CPU profiler for performance snapshots — packages/experimental/perf-snapshot/README.md owns its availability and output',
+  perfSnapshot: 'experimental Remote of the performance page — packages/experimental/perf-snapshot/README.md owns its behavior',
   timeline: 'experimental session data service internal to the bundle — packages/experimental/timeline/README.md owns its behavior',
   contextMenus: 'client-side interface-typed menu registry — packages/client/ui-context-menu/README.md owns the API',
   deviceRecognition: 'client-side evidence request for the active device recognizer — packages/host/device-hub/README.md owns the API',

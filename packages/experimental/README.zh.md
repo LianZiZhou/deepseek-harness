@@ -41,7 +41,7 @@ kind: "package-group"
 | [`tool-session-query`](tool-session-query/README.zh.md) | 按工作区授权的模型会话搜索、追踪与事件读取 | — |
 | [`session-search`](session-search/README.zh.md) | 可选实验性全局会话搜索工具 | — |
 | [`session-auto-resume`](session-auto-resume/README.zh.md) | 可选继续被 Host 重启中断的会话，并提供 Web 恢复卡片 | `ctx.sessionAutoResume` |
-| [`perf-snapshot`](perf-snapshot/README.zh.md) | 进程树 CPU 与内存采样，负载持续偏高或运行 `/perf-snapshot` 时写入快照 | — |
+| [`perf-snapshot`](perf-snapshot/README.zh.md) | 长期录制 CPU、内存和卡顿并提供实时页面，负载持续偏高或运行 `/perf-snapshot` 时写入快照 | — |
 | [`terminal-bundle`](terminal-bundle/README.zh.md) | 可选全局持久终端工具 | — |
 | [`badge-skill-bundle`](badge-skill-bundle/README.zh.md) | 可选 powered-by-dsh 徽章技能 | — |
 | [`session-titles-bundle`](session-titles-bundle/README.zh.md) | 随对话中人类提示更新的可选标题 | — |

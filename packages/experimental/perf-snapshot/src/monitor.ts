@@ -1,6 +1,6 @@
 /** Rolling usage history of one process tree and the sustained-threshold rule that requests automatic captures. */
 
-import { monitorEventLoopDelay, performance, type EventLoopUtilization, type IntervalHistogram } from 'node:perf_hooks'
+import { monitorEventLoopDelay, performance, type IntervalHistogram } from 'node:perf_hooks'
 import { selectTree, type ProcessTableReader, type ProcessUsage } from './process-table.ts'
 
 /** Host-process runtime counters taken with each sample. */
@@ -10,11 +10,15 @@ export interface HostRuntimeSample {
   readonly heapTotalBytes: number
   readonly externalBytes: number
   readonly arrayBuffersBytes: number
-  /** Fraction of wall time the Host event loop was busy since the previous sample, 0 to 1. */
+  /**
+   * Fraction of wall time the Host main thread was busy since the previous sample, 0 to 1: its CPU time, or the longest
+   * delay when a synchronous call waited longer than that. `performance.eventLoopUtilization()` is not used, because a
+   * running CPU profile interrupts the idle wait on Linux and makes it report about half of the idle time as busy.
+   */
   readonly eventLoopUtilization: number
   /** 99th percentile event-loop delay since the previous sample, in milliseconds. */
   readonly eventLoopDelayP99Ms: number
-  /** Largest event-loop delay since the previous sample, in milliseconds. */
+  /** Longest time the event loop was blocked since the previous sample, in milliseconds, without system sleep. */
   readonly eventLoopDelayMaxMs: number
 }
 
@@ -35,6 +39,70 @@ export interface UsageSample {
 /** Number of processes each sample keeps in `top`. */
 export const TOP_PROCESS_COUNT = 5
 
+/** One period in which the Host event loop could not run anything else. */
+export interface LoopDelay {
+  /** Start in Unix milliseconds. */
+  readonly at: number
+  readonly durationMs: number
+}
+
+/** Time between event-loop checks. */
+const CHECK_INTERVAL_MS = 20
+/** Shorter delays are not listed one by one. */
+const LISTED_DELAY_MS = 50
+/** A longer delay without CPU time is the system sleeping; a shorter one is a synchronous call that waited. */
+const LONGEST_WAIT_MS = 30_000
+
+/**
+ * Finds the periods in which the event loop was blocked. `monitorEventLoopDelay()` misses a period that begins right
+ * after its histogram was reset, and it does not tell when a delay happened.
+ */
+class DelayWatch {
+  readonly #timer: NodeJS.Timeout
+  #checkedAt = performance.now()
+  #cpu = process.threadCpuUsage()
+  #longestMs = 0
+  #delays: LoopDelay[] = []
+
+  constructor() {
+    this.#timer = setInterval(() => { this.#check() }, CHECK_INTERVAL_MS)
+    this.#timer.unref()
+  }
+
+  /**
+   * End the current observation period and start the next one.
+   * @returns The CPU time of the thread, the longest delay, and the delays worth listing.
+   */
+  take(): { readonly cpuMs: number; readonly longestMs: number; readonly delays: readonly LoopDelay[] } {
+    // A delay that just ended may still wait for its timer.
+    this.#check()
+    const taken = { cpuMs: this.#cpuMs(), longestMs: this.#longestMs, delays: this.#delays }
+    this.#cpu = process.threadCpuUsage()
+    this.#longestMs = 0
+    this.#delays = []
+    return taken
+  }
+
+  dispose(): void {
+    clearInterval(this.#timer)
+  }
+
+  #check(): void {
+    const now = performance.now()
+    const durationMs = now - this.#checkedAt - CHECK_INTERVAL_MS
+    this.#checkedAt = now
+    if (durationMs <= this.#longestMs && durationMs < LISTED_DELAY_MS) return
+    if (durationMs > LONGEST_WAIT_MS && this.#cpuMs() < durationMs / 2) return
+    this.#longestMs = Math.max(this.#longestMs, durationMs)
+    if (durationMs >= LISTED_DELAY_MS) this.#delays.push({ at: Math.round(Date.now() - durationMs), durationMs: Math.round(durationMs) })
+  }
+
+  #cpuMs(): number {
+    const { user, system } = process.threadCpuUsage(this.#cpu)
+    return (user + system) / 1_000
+  }
+}
+
 /** Thresholds that turn sustained load into an automatic capture. */
 export interface TriggerPolicy {
   /** Tree CPU, in percent of one core, at or above which a sample counts as high. */
@@ -43,17 +111,28 @@ export interface TriggerPolicy {
   readonly memoryThresholdBytes: number
   /** Consecutive high samples that request a capture. */
   readonly sustainedSamples: number
+  /** Share of time the Host event loop or a window's main thread was busy, 0 to 100, at or above which a sample counts as high. */
+  readonly busyThresholdPercent: number
   /** Minimum time between automatic captures. */
   readonly cooldownMs: number
 }
 
 /** Why an automatic capture was requested. */
-export type TriggerReason = 'cpu' | 'memory'
+export type TriggerReason = 'cpu' | 'memory' | 'busy'
+
+/** The load of one sampling interval that the thresholds judge. */
+export interface LoadSample {
+  readonly treeCpuPercent: number
+  readonly treeRssBytes: number
+  /** The busier of the Host event loop and the window main threads, 0 to 100. */
+  readonly busyPercent: number
+}
 
 /** Counts consecutive high samples and enforces the cooldown between automatic captures. */
 export class TriggerState {
   #cpuStreak = 0
   #memoryStreak = 0
+  #busyStreak = 0
   #lastCaptureMs: number | undefined
 
   /** @param policy - Thresholds, read on every observation so a replaced policy applies to the next sample. */
@@ -69,27 +148,30 @@ export class TriggerState {
 
   /**
    * Count one sample.
-   * @param sample - Tree totals.
+   * @param sample - Load of one sampling interval.
    * @param nowMs - Monotonic or wall time in milliseconds, the same clock as {@link markCaptured}.
-   * @returns The reason to capture now, CPU first when both qualify, or `undefined`.
+   * @returns The reason to capture now, CPU first and memory last when several qualify, or `undefined`.
    */
-  observe(sample: Pick<UsageSample, 'treeCpuPercent' | 'treeRssBytes'>, nowMs: number): TriggerReason | undefined {
+  observe(sample: LoadSample, nowMs: number): TriggerReason | undefined {
     this.#cpuStreak = sample.treeCpuPercent >= this.policy.cpuThresholdPercent ? this.#cpuStreak + 1 : 0
     this.#memoryStreak = sample.treeRssBytes >= this.policy.memoryThresholdBytes ? this.#memoryStreak + 1 : 0
+    this.#busyStreak = sample.busyPercent >= this.policy.busyThresholdPercent ? this.#busyStreak + 1 : 0
     if (this.#lastCaptureMs !== undefined && nowMs - this.#lastCaptureMs < this.policy.cooldownMs) return undefined
     if (this.#cpuStreak >= this.policy.sustainedSamples) return 'cpu'
+    if (this.#busyStreak >= this.policy.sustainedSamples) return 'busy'
     if (this.#memoryStreak >= this.policy.sustainedSamples) return 'memory'
     return undefined
   }
 
   /**
-   * Start the cooldown and reset both streaks.
+   * Start the cooldown and reset every streak.
    * @param nowMs - Capture time on the clock passed to {@link observe}.
    */
   markCaptured(nowMs: number): void {
     this.#lastCaptureMs = nowMs
     this.#cpuStreak = 0
     this.#memoryStreak = 0
+    this.#busyStreak = 0
   }
 }
 
@@ -97,7 +179,9 @@ export class TriggerState {
 export class UsageMonitor {
   readonly #history: UsageSample[] = []
   readonly #delay: IntervalHistogram
-  #utilization: EventLoopUtilization
+  readonly #watch = new DelayWatch()
+  #delays: readonly LoopDelay[] = []
+  #sampledAt = performance.now()
   #lastTree: ProcessUsage[] = []
 
   /**
@@ -110,9 +194,8 @@ export class UsageMonitor {
     readonly rootPid: number,
     private historySamples: number,
   ) {
-    this.#delay = monitorEventLoopDelay({ resolution: 20 })
+    this.#delay = monitorEventLoopDelay({ resolution: CHECK_INTERVAL_MS })
     this.#delay.enable()
-    this.#utilization = performance.eventLoopUtilization()
   }
 
   /**
@@ -152,8 +235,12 @@ export class UsageMonitor {
       .map(row => ({ ...row, cpuPercent: round(row.cpuPercent) }))
       .sort((left, right) => right.cpuPercent - left.cpuPercent)
     this.#lastTree = tree
-    const utilization = performance.eventLoopUtilization(this.#utilization)
-    this.#utilization = performance.eventLoopUtilization()
+    const now = performance.now()
+    const { cpuMs, longestMs, delays } = this.#watch.take()
+    this.#delays = delays
+    const busyMs = Math.max(cpuMs, longestMs)
+    const eventLoopUtilization = Math.round(Math.min(1, busyMs / Math.max(1, now - this.#sampledAt)) * 1_000) / 1_000
+    this.#sampledAt = now
     const memory = process.memoryUsage()
     const sample: UsageSample = {
       at: new Date().toISOString(),
@@ -166,9 +253,9 @@ export class UsageMonitor {
         heapTotalBytes: memory.heapTotal,
         externalBytes: memory.external,
         arrayBuffersBytes: memory.arrayBuffers,
-        eventLoopUtilization: Math.round(utilization.utilization * 1_000) / 1_000,
+        eventLoopUtilization,
         eventLoopDelayP99Ms: round(this.#delay.percentile(99) / 1e6),
-        eventLoopDelayMaxMs: round(this.#delay.max / 1e6),
+        eventLoopDelayMaxMs: round(longestMs),
       },
       top: tree.slice(0, TOP_PROCESS_COUNT),
     }
@@ -178,8 +265,17 @@ export class UsageMonitor {
     return sample
   }
 
-  /** Stop the event-loop delay histogram. */
+  /**
+   * Read the periods in which the event loop was blocked before the latest sample.
+   * @returns Delays of at least 50 ms since the sample before it, oldest first.
+   */
+  delays(): readonly LoopDelay[] {
+    return this.#delays
+  }
+
+  /** Stop measuring the event loop. */
   dispose(): void {
+    this.#watch.dispose()
     this.#delay.disable()
   }
 
