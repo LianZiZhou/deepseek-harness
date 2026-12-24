@@ -418,6 +418,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly settingsNs: string
       readonly baseURL?: string
     }
+    /** No adapter describes the models of a settings namespace. */
+    'llm/model-defaults-rejected': {
+      readonly settingsNs: string
+    }
     /** No adapter can test the connection of a provider draft, or the draft is incomplete. */
     'llm/connection-test-rejected': {
       readonly settingsNs: string
@@ -441,6 +445,26 @@ export interface LlmDiscoveredModel {
   maxTokens?: number
   /** Accepted input types when disclosed by the catalog or endpoint; absent means unknown. */
   inputModalities?: readonly ModelModality[]
+}
+
+/** Models of a provider draft whose inherited capabilities a configuration surface shows before anything is stored. */
+export interface LlmModelDefaultsRequest {
+  /** Route the draft is editing, when it edits an existing one. */
+  provider?: string
+  /** Wire protocol the draft names, when it names one. */
+  api?: string
+  /** Model ids as the draft spells them. */
+  models: readonly string[]
+}
+
+/** What a model inherits when its configuration entry declares nothing but its id. */
+export interface LlmModelDefaults {
+  /** Model id as the request spells it. */
+  id: string
+  /** Input types the adapter's catalogs state for the model; absent when they state none. */
+  inputModalities?: readonly ModelModality[]
+  /** Whether the model inherits reasoning levels. */
+  reasoning: boolean
 }
 
 /**

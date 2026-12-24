@@ -3742,6 +3742,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError with `llm/model-discovery-rejected` when discovery refuses or fails.'],
       },
       {
+        signature: 'registerModelDefaults( settingsNs: string, describe: (request: LlmModelDefaultsRequest) => LlmModelDefaults[], ): () => void',
+        description: 'Offer to state what models of one settings namespace inherit from the adapter\'s catalogs. Disposed with the fiber.',
+        parameters: [{ name: 'settingsNs', description: 'the namespace whose profiles this answers for.' }, { name: 'describe', description: 'answers from installed data, without a request to the provider.' }],
+        returns: 'the disposer that withdraws the offer.',
+      },
+      {
+        signature: '@Remote describeModelDefaults(settingsNs: string, request: LlmModelDefaultsRequest): LlmModelDefaults[]',
+        description: 'State what the named models inherit when their configuration entries declare nothing but an id.',
+        parameters: [{ name: 'settingsNs', description: 'namespace whose registered adapter answers.' }, { name: 'request', description: 'the draft\'s route, protocol, and model ids.' }],
+        returns: 'one answer per requested id, in request order.',
+        throws: ['RemoteError with `llm/model-defaults-rejected` when no adapter answers for the namespace.'],
+      },
+      {
         signature: 'registerConnectionTest( settingsNs: string, test: (request: LlmEndpointDraft, signal?: AbortSignal) => Promise<LlmConnectionTestResult>, ): () => void',
         description: 'Offer to test the connection of provider drafts in one settings namespace, including the proxy and credential a draft names. Disposed with the fiber.',
         parameters: [{ name: 'settingsNs', description: 'the namespace whose profiles this test serves.' }, { name: 'test', description: 'reaches one endpoint without sending a model request; it reports an unreachable endpoint as a result.' }],
@@ -12279,6 +12292,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface LlmModelContext {\n    contextWindow: number;\n}',
   },
   {
+    name: 'LlmModelDefaults',
+    declaration: 'export interface LlmModelDefaults {\n    id: string;\n    inputModalities?: readonly ModelModality[];\n    reasoning: boolean;\n}',
+  },
+  {
+    name: 'LlmModelDefaultsRequest',
+    declaration: 'export interface LlmModelDefaultsRequest {\n    provider?: string;\n    api?: string;\n    models: readonly string[];\n}',
+  },
+  {
     name: 'LlmModelDiscoveryRequest',
     declaration: 'export interface LlmModelDiscoveryRequest extends LlmEndpointDraft {\n    provider?: string;\n}',
   },
@@ -12324,7 +12345,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmRuntime',
-    declaration: 'export class LlmRuntime extends TypertRemoteService {\n    constructor(ctx: Context);\n    registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle;\n    @Remote\n    listProviders(): LlmProviderInfo[];\n    registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): DirectoryRegistrationHandle;\n    @Remote\n    listConfigurableProviders(): LlmConfigurableProvider[];\n    registerModelDiscovery(settingsNs: string, discover: (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>): () => void;\n    async discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal?: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    @Remote(\'discoverModels\')\n    async remoteDiscoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    registerConnectionTest(settingsNs: string, test: (request: LlmEndpointDraft, signal?: AbortSignal) => Promise<LlmConnectionTestResult>): () => void;\n    @Remote\n    async testConnection(settingsNs: string, request: LlmEndpointDraft, signal: AbortSignal): Promise<LlmConnectionTestResult>;\n    @Remote\n    listAccountStatuses(): LlmAccountStatus[];\n    providerRetryPolicy(provider: string): ResolvedRetryPolicy;\n    imageRequestPricing(provider: string, model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef): ImageRequestTarget;\n     /* …truncated — full shape in source */',
+    declaration: 'export class LlmRuntime extends TypertRemoteService {\n    constructor(ctx: Context);\n    registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle;\n    @Remote\n    listProviders(): LlmProviderInfo[];\n    registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): DirectoryRegistrationHandle;\n    @Remote\n    listConfigurableProviders(): LlmConfigurableProvider[];\n    registerModelDiscovery(settingsNs: string, discover: (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>): () => void;\n    async discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal?: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    @Remote(\'discoverModels\')\n    async remoteDiscoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    registerModelDefaults(settingsNs: string, describe: (request: LlmModelDefaultsRequest) => LlmModelDefaults[]): () => void;\n    @Remote\n    describeModelDefaults(settingsNs: string, request: LlmModelDefaultsRequest): LlmModelDefaults[];\n    registerConnectionTest(settingsNs: string, test: (request: LlmEndpointDraft, signal?: AbortSignal) => Promise<LlmConnectionTestResult>): () => void;\n    @Remote\n    async testConnection(settingsNs: string, request: LlmEndpointDraft, signal: AbortSignal): Promise<LlmConnectionTestResult>;\n    @Remote\n    listAccountStatuses(): LlmAccountStatus[];\n    providerRetryPolicy(pr /* …truncated — full shape in source */',
   },
   {
     name: 'LlmTranslationSpec',

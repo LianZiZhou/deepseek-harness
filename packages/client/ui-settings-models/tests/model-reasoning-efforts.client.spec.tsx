@@ -323,6 +323,8 @@ describe('reasoning levels in the model list', () => {
     removeCredential: vi.fn(),
     writeSettings: vi.fn(),
     testConnection: vi.fn(),
+    listCatalogModels: vi.fn(),
+    describeModelDefaults: (_ns, { models }) => Promise.resolve({ kind: 'described', models: models.map(id => ({ id, reasoning: false })) }),
   }
 
   /** Render the list over local state, reporting every write. */

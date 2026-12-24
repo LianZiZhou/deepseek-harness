@@ -872,6 +872,32 @@ interface LlmDiscoveredModel {
 }
 ```
 
+`ctx.llm.describeModelDefaults()` states what a model inherits when its configuration entry declares only an id, from the catalogs of the adapter that called `registerModelDefaults()` for the settings namespace. It sends no request to the provider.
+
+```ts type-equiv
+/** Models of a provider draft whose inherited capabilities a configuration surface shows before anything is stored. */
+interface LlmModelDefaultsRequest {
+  /** Route the draft is editing, when it edits an existing one. */
+  provider?: string
+  /** Wire protocol the draft names, when it names one. */
+  api?: string
+  /** Model ids as the draft spells them. */
+  models: readonly string[]
+}
+```
+
+```ts type-equiv
+/** What a model inherits when its configuration entry declares nothing but its id. */
+interface LlmModelDefaults {
+  /** Model id as the request spells it. */
+  id: string
+  /** Input types the adapter's catalogs state for the model; absent when they state none. */
+  inputModalities?: readonly ModelModality[]
+  /** Whether the model inherits reasoning levels. */
+  reasoning: boolean
+}
+```
+
 `ctx.llm.testConnection()` reaches the endpoint of the same draft through its proxy without a model request, when the adapter that owns the settings namespace registered a test with `registerConnectionTest()`. An endpoint that cannot be reached is a result, not an error.
 
 ```ts type-equiv
@@ -1271,6 +1297,23 @@ async discoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, sig
  * @throws RemoteError with `llm/model-discovery-rejected` when discovery refuses or fails.
  */
 @Remote('discoverModels') async remoteDiscoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal, ): Promise<LlmDiscoveredModel[]>
+
+/**
+ * Offer to state what models of one settings namespace inherit from the adapter's catalogs. Disposed with the fiber.
+ * @param settingsNs - the namespace whose profiles this answers for.
+ * @param describe - answers from installed data, without a request to the provider.
+ * @returns the disposer that withdraws the offer.
+ */
+registerModelDefaults( settingsNs: string, describe: (request: LlmModelDefaultsRequest) => LlmModelDefaults[], ): () => void
+
+/**
+ * State what the named models inherit when their configuration entries declare nothing but an id.
+ * @param settingsNs - namespace whose registered adapter answers.
+ * @param request - the draft's route, protocol, and model ids.
+ * @returns one answer per requested id, in request order.
+ * @throws RemoteError with `llm/model-defaults-rejected` when no adapter answers for the namespace.
+ */
+@Remote describeModelDefaults(settingsNs: string, request: LlmModelDefaultsRequest): LlmModelDefaults[]
 
 /**
  * Offer to test the connection of provider drafts in one settings namespace, including the proxy and credential a

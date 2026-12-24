@@ -355,6 +355,15 @@ describe('a custom provider', () => {
     expect(suggestRoute('中转站', 'http://127.0.0.1:8080', [])).toBe('')
   })
 
+  it('offers every model of the models.dev tree, newest first', async () => {
+    await mountPanel({ view: { page: 'custom' }, catalog: true })
+    click(en.catalogChoose)
+    const options = await screen.findAllByRole('checkbox')
+    expect(options.map(option => option.closest('label')?.textContent?.trim())).toEqual([
+      'rocket-mini rocket-mini', 'rocket-2 rocket-2', 'anvil anvil', 'undated undated',
+    ])
+  })
+
   it('opens from a search that found nothing, and stores its keys, proxy, and headers with one profile', async () => {
     const { view, mutate, providers, remote, testConnection } = await mountPanel({ view: { page: 'add' } })
     fireEvent.change(screen.getByRole('searchbox', { name: en.providerSearch }), { target: { value: 'Acme Gateway' } })

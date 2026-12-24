@@ -27,6 +27,7 @@ import type {
 
 import { modalitiesOf, modelsDevParameters, reasoningOf, syncedModels } from './synced-models.ts'
 import type { ModelsDevSource } from './synced-models.ts'
+import type { ModelCatalogParameters } from '@deepseek-ai/dsh-model-catalog-models-dev'
 
 /**
  * Pricing for a model the installed catalog does not describe. The harness
@@ -264,16 +265,16 @@ const ORIGIN_PROVIDERS: readonly string[] = [
   'anthropic', 'openai', 'google', 'xai', 'deepseek', 'zai', 'moonshotai', 'minimax', 'mistral', 'meta', 'xiaomi',
 ]
 
-/** One reasoning-capable catalog model and the route that ships it. */
-export interface CatalogReasoningSource {
+/** One catalog model that lends a capability to a same-named model, and the route that ships it. */
+export interface CatalogModelSource {
   /** The catalog route the capability is borrowed from. */
   readonly provider: string
-  /** The catalog model whose `reasoning` and `thinkingLevelMap` are borrowed. */
+  /** The catalog model whose capability is borrowed. */
   readonly model: Model<Api>
 }
 
-/** Reasoning-capable catalog models by normalized id; built once, the catalog being static. */
-let reasoningIndex: Map<string, CatalogReasoningSource[]> | undefined
+/** Catalog models by normalized id; built once, the catalog being static. */
+let nameIndex: Map<string, CatalogModelSource[]> | undefined
 
 /**
  * The spelling-insensitive form of a model id: case folded, a leading
@@ -305,49 +306,82 @@ export function takesPromptCacheOptions(model: Model<Api>): boolean {
   return hasApi(model, 'openai-responses') && model.compat?.supportsExplicitPromptCacheMode === true
 }
 
-/** The lazily built index {@link catalogReasoningFor} reads. */
-function reasoningCatalog(): Map<string, CatalogReasoningSource[]> {
-  if (reasoningIndex !== undefined) return reasoningIndex
-  const normalized = new Map<string, CatalogReasoningSource[]>()
+/** The lazily built index {@link catalogModelFor} reads. */
+function catalogByName(): Map<string, CatalogModelSource[]> {
+  if (nameIndex !== undefined) return nameIndex
+  const normalized = new Map<string, CatalogModelSource[]>()
   for (const provider of catalogProviderIds()) {
     for (const model of catalogModels(provider).values()) {
-      if (!model.reasoning) continue
       const key = normalizedModelId(model.id)
       const list = normalized.get(key)
       if (list === undefined) normalized.set(key, [{ provider, model }])
       else list.push({ provider, model })
     }
   }
-  reasoningIndex = normalized
-  return reasoningIndex
+  nameIndex = normalized
+  return nameIndex
 }
 
 /**
- * The installed catalog model a route's model borrows its reasoning capability
- * from when the route's own catalog does not describe it — a custom gateway
- * serving `grok-4.7`, or a built-in route proxying another maker's model.
+ * The installed catalog model a route's model borrows its input types from
+ * when the route's own catalog does not describe it — a custom gateway serving
+ * `grok-4.7`, or a built-in route proxying another maker's model.
  *
  * Candidates share the normalized id. The model maker's own route wins, even
  * over a reseller that ships the exact spelling; then an exact spelling, then
  * a route speaking the requesting route's protocol, then the route id in
  * code-unit order so the answer never depends on catalog iteration order.
- * Only reasoning models are candidates: a name match that does not reason has
- * nothing to lend.
  * @param id - the model id the route serves.
  * @param api - the wire protocol the requesting route speaks.
+ * @param lends - whether a candidate has the wanted capability; every candidate by default.
  * @returns the source to borrow from, or undefined when no catalog model matches.
  */
-export function catalogReasoningFor(id: string, api: string): CatalogReasoningSource | undefined {
-  const candidates = reasoningCatalog().get(normalizedModelId(id))
+export function catalogModelFor(
+  id: string, api: string, lends: (model: Model<Api>) => boolean = () => true,
+): CatalogModelSource | undefined {
+  const candidates = catalogByName().get(normalizedModelId(id))?.filter(({ model }) => lends(model))
   if (candidates === undefined) return undefined
-  const origin = (source: CatalogReasoningSource): number => {
+  const origin = (source: CatalogModelSource): number => {
     const at = ORIGIN_PROVIDERS.indexOf(source.provider)
     return at === -1 ? ORIGIN_PROVIDERS.length : at
   }
-  const spelling = (source: CatalogReasoningSource): number => source.model.id === id ? 0 : 1
-  const protocol = (source: CatalogReasoningSource): number => source.model.api === api ? 0 : 1
-  return [...candidates].sort((a, b) => origin(a) - origin(b) || spelling(a) - spelling(b)
+  const spelling = (source: CatalogModelSource): number => source.model.id === id ? 0 : 1
+  const protocol = (source: CatalogModelSource): number => source.model.api === api ? 0 : 1
+  return candidates.sort((a, b) => origin(a) - origin(b) || spelling(a) - spelling(b)
     || protocol(a) - protocol(b) || a.provider.localeCompare(b.provider, 'en'))[0]
+}
+
+/**
+ * The installed catalog model a route's model borrows its reasoning capability from, chosen as
+ * {@link catalogModelFor} does among reasoning models only: a name match that does not reason has nothing to lend.
+ * @param id - the model id the route serves.
+ * @param api - the wire protocol the requesting route speaks.
+ * @returns the source to borrow from, or undefined when no reasoning catalog model matches.
+ */
+export function catalogReasoningFor(id: string, api: string): CatalogModelSource | undefined {
+  return catalogModelFor(id, api, model => model.reasoning)
+}
+
+/** What the catalogs state about a model that its route's own catalog does not describe. */
+export interface BorrowedCapabilities {
+  /** Input types of a same-named model; absent when no catalog names one. */
+  readonly input?: Model<Api>['input']
+  /** Thinking levels of a same-named model; absent when none reasons. */
+  readonly reasoning?: Pick<Model<Api>, 'thinkingLevelMap'>
+}
+
+/**
+ * The capabilities a model outside its route's own catalog inherits by name, from the installed catalogs first and
+ * then from models.dev.
+ * @param id - the model id the route serves.
+ * @param api - the wire protocol the route speaks.
+ * @param listed - what models.dev states about the model, when the route synchronizes with it.
+ * @returns the inherited capabilities.
+ */
+export function borrowedCapabilities(id: string, api: string, listed: ModelCatalogParameters | undefined): BorrowedCapabilities {
+  const input = catalogModelFor(id, api)?.model.input ?? (listed === undefined ? undefined : modalitiesOf(listed))
+  const reasoning = catalogReasoningFor(id, api)?.model ?? reasoningOf(listed)
+  return { ...input === undefined ? {} : { input }, ...reasoning === undefined ? {} : { reasoning } }
 }
 
 /**
@@ -842,7 +876,9 @@ export interface PiAiModelProfile {
   /**
    * Request modalities this model accepts. Absent — or empty, which describes
    * a model that accepts nothing and so states no answer either — keeps the
-   * installed catalog entry's modalities, then the route's `defaultInput`.
+   * installed catalog entry's modalities. A model this route's catalog does
+   * not describe adds the modalities of another catalog model of the same name
+   * (see {@link catalogModelFor}) to the route's `defaultInput`.
    * Declaring images is what makes a hand-declared vision model usable, and
    * declaring text alone corrects a catalog model whose gateway does not serve
    * what the catalog records. This is a claim about the endpoint, not a check
@@ -892,7 +928,7 @@ export interface RouteCatalogRequest {
   defaultContextWindow: number
   /** Output capability for a model neither the entry nor the catalog sizes, and the most models.dev may state for one. */
   defaultMaxTokens: number
-  /** Modalities for a model neither the entry nor the catalog declares; models.dev may add to them. */
+  /** Modalities for a model neither the entry nor the route's catalog declares; {@link borrowedCapabilities} may add to them. */
   defaultInput: Model<Api>['input']
   /** The models.dev catalog that completes the installed one; absent when the route or the deployment turns it off. */
   modelsDev?: ModelsDevSource
@@ -913,8 +949,10 @@ function invalid(provider: string, detail: string): never {
  * already use. A route whose shipped models disagree (an OpenAI-style catalog
  * spanning Responses and Chat Completions) has no such answer, so a model it
  * does not describe must name its protocol at the route.
+ * @param defaults - the route's catalog models by id.
+ * @returns the protocol, or undefined for an empty or mixed catalog.
  */
-function sharedCatalogApi(defaults: ReadonlyMap<string, Model<Api>>): string | undefined {
+export function sharedCatalogApi(defaults: ReadonlyMap<string, Model<Api>>): string | undefined {
   const apis = new Set<string>()
   for (const model of defaults.values()) apis.add(model.api)
   return apis.size === 1 ? [...apis][0] : undefined
@@ -1178,11 +1216,9 @@ export function resolveRouteModels(
     if (!Number.isInteger(maxTokens) || maxTokens <= 0) {
       invalid(provider, `model "${entry.id}" maxTokens must be a positive integer`)
     }
-    // Only the capability is borrowed: compat, cost and capacities describe the
+    // Only capabilities are borrowed: compat, cost and capacities describe the
     // source catalog's own endpoint, not this route's.
-    const borrowed = base === undefined && entry.reasoningEfforts === undefined
-      ? catalogReasoningFor(entry.id, api)?.model ?? reasoningOf(listed)
-      : undefined
+    const borrowed = base === undefined ? borrowedCapabilities(entry.id, api, listed) : {}
     // Only a value the profile named is a deployment choice; the catalog's is
     // the model's capability and stays out of request defaults.
     if (entry.maxTokens !== undefined) configuredMaxTokens.set(entry.id, entry.maxTokens)
@@ -1199,11 +1235,11 @@ export function resolveRouteModels(
       provider,
       baseUrl,
       input: declaredInput(entry.input) ?? base?.input
-        ?? [...new Set([...request.defaultInput, ...listed === undefined ? [] : modalitiesOf(listed)])],
+        ?? [...new Set([...request.defaultInput, ...borrowed.input ?? []])],
       cost: base?.cost ?? NO_COST,
       contextWindow,
       maxTokens,
-      ...resolveModelReasoning(provider, entry, base, borrowed),
+      ...resolveModelReasoning(provider, entry, base, borrowed.reasoning),
       ...resolveModelCompat(provider, entry, request.compat, base, api),
     }
   }

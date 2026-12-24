@@ -20,6 +20,8 @@ import type {
   LlmFailure,
   LlmImageRequestPricing,
   LlmModelContext,
+  LlmModelDefaults,
+  LlmModelDefaultsRequest,
   LlmModelDiscoveryRequest,
   LlmModelInfo,
   LlmResolvedModelInfo,
@@ -370,6 +372,8 @@ export class LlmRuntime extends TypertRemoteService {
     (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>
   >()
 
+  private modelDefaults = new Map<string, (request: LlmModelDefaultsRequest) => LlmModelDefaults[]>()
+
   private connectionTests = new Map<
     string,
     (request: LlmEndpointDraft, signal?: AbortSignal) => Promise<LlmConnectionTestResult>
@@ -674,6 +678,44 @@ export class LlmRuntime extends TypertRemoteService {
         { cause: error },
       )
     }
+  }
+
+  /**
+   * Offer to state what models of one settings namespace inherit from the adapter's catalogs. Disposed with the fiber.
+   * @param settingsNs - the namespace whose profiles this answers for.
+   * @param describe - answers from installed data, without a request to the provider.
+   * @returns the disposer that withdraws the offer.
+   */
+  registerModelDefaults(
+    settingsNs: string,
+    describe: (request: LlmModelDefaultsRequest) => LlmModelDefaults[],
+  ): () => void {
+    const dispose = this.ctx.effect(function* (this: LlmRuntime) {
+      if (this.modelDefaults.has(settingsNs)) {
+        throw new LlmError(`model defaults for "${settingsNs}" are already registered`, 'DUPLICATE_DISCOVERY')
+      }
+      this.modelDefaults.set(settingsNs, describe)
+      yield () => {
+        this.modelDefaults.delete(settingsNs)
+      }
+    }.bind(this), 'llm.registerModelDefaults()')
+    return () => void dispose()
+  }
+
+  /**
+   * State what the named models inherit when their configuration entries declare nothing but an id.
+   * @param settingsNs - namespace whose registered adapter answers.
+   * @param request - the draft's route, protocol, and model ids.
+   * @returns one answer per requested id, in request order.
+   * @throws RemoteError with `llm/model-defaults-rejected` when no adapter answers for the namespace.
+   */
+  @Remote
+  describeModelDefaults(settingsNs: string, request: LlmModelDefaultsRequest): LlmModelDefaults[] {
+    const describe = this.modelDefaults.get(settingsNs)
+    if (describe === undefined) {
+      throw new RemoteError('llm/model-defaults-rejected', `no model defaults are registered for "${settingsNs}"`, { settingsNs })
+    }
+    return describe(request)
   }
 
   /**

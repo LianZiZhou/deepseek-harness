@@ -3670,10 +3670,11 @@ export interface PiAiProviderProfile extends ProviderAccountsConfig {
   defaultMaxTokens?: number
   /**
    * Request modalities for a model this route lists that neither its entry's
-   * {@link PiAiModelProfile.input} nor the installed catalog declares (default
-   * `[text]`). A fallback like the capacities above, not an override: a
-   * catalog model keeps the modalities the catalog records for it, and this
-   * value never narrows one. A gateway serving vision models the catalog does
+   * {@link PiAiModelProfile.input} nor the route's installed catalog declares
+   * (default `[text]`). A fallback like the capacities above, not an override: a
+   * catalog model keeps the modalities the catalog records for it, a model with
+   * the name of another catalog's model adds that model's, and this value never
+   * narrows one. A gateway serving vision models the catalog does
    * not describe declares `[text, image]` once here instead of on every entry.
    * Unlike an entry's list, this one may not be empty — nothing sits below it
    * to answer instead.
@@ -3759,7 +3760,9 @@ export interface PiAiModelProfile {
   /**
    * Request modalities this model accepts. Absent — or empty, which describes
    * a model that accepts nothing and so states no answer either — keeps the
-   * installed catalog entry's modalities, then the route's `defaultInput`.
+   * installed catalog entry's modalities. A model this route's catalog does
+   * not describe adds the modalities of another catalog model of the same name
+   * (see {@link catalogModelFor}) to the route's `defaultInput`.
    * Declaring images is what makes a hand-declared vision model usable, and
    * declaring text alone corrects a catalog model whose gateway does not serve
    * what the catalog records. This is a claim about the endpoint, not a check

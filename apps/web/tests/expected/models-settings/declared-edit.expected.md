@@ -116,6 +116,7 @@
         - button "删除档位 off"
         - button "添加档位"
     - button "添加模型"
+    - button "从 models.dev 选择"
   - region "请求选项":
     - heading "请求选项" [level=3]
     - region "推理":

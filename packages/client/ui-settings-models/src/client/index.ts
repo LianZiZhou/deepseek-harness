@@ -54,7 +54,9 @@ const ABSENT_CREDENTIAL_ONBOARDING = true
 export type {
   ModelsSettingsState, ProviderDirectoryEntry, ProviderRow,
 } from './store.ts'
-export type { ModelDiscoveryOutcome, ModelsOperations, SettingsWriteOutcome } from './operations.ts'
+export type {
+  CatalogModelsOutcome, ModelDefaultsOutcome, ModelDiscoveryOutcome, ModelsOperations, SettingsWriteOutcome,
+} from './operations.ts'
 export { SignInStore } from './sign-in-store.ts'
 export type { SignInAttempt, SignInRemote, SignInState } from './sign-in-store.ts'
 

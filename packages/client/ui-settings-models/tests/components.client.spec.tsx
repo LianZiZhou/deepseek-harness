@@ -15,7 +15,7 @@ import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/type
 import { Context } from '@deepseek-ai/cordis'
 import { bindSnapshotSelector, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type {
-  CredentialInfo, RemoteResult, SettingsNamespaceView,
+  CredentialInfo, LlmModelDefaultsRequest, RemoteResult, SettingsNamespaceView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { providerCopy, providerTargetLabel, removeProviderProfile } from '../src/client/provider-target.tsx'
@@ -248,6 +248,8 @@ function scriptedFace(overrides: {
         { provider: 'plain', displayName: 'plain', settingsNs: 'llm-plain', settingsPath: ['profiles', 'plain'], active: false },
       ].map(({ active: _active, ...entry }) => entry)))),
       discoverModels: vi.fn(() => Promise.resolve(remoteOk([]))),
+      describeModelDefaults: (_ns: string, { models }: LlmModelDefaultsRequest) =>
+        Promise.resolve(remoteOk(models.map(id => ({ id, reasoning: false })))),
     },
     settings: {
       describe: vi.fn(() => Promise.resolve(remoteOk({ writable: true, hasDocument: false, namespaces: wireNamespaces() }))),

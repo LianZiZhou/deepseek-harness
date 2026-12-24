@@ -76,6 +76,7 @@
     - button "模型选项 3"
     - button "删除模型 3"
     - button "添加模型"
+    - button "从 models.dev 选择"
   - region "请求选项":
     - heading "请求选项" [level=3]
     - region "推理":

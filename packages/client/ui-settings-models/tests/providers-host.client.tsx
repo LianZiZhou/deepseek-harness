@@ -7,7 +7,7 @@ import { bindSnapshotSelector, RemoteError } from '@deepseek-ai/dsh-client-test-
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
   CredentialInfo, LlmAccountStatus, LlmConfigurableProvider, LlmConnectionTestResult, LlmEndpointDraft,
-  ModelCatalogStatus, SettingsNamespaceView,
+  LlmModelDefaultsRequest, ModelCatalogEntry, ModelCatalogHierarchy, ModelCatalogStatus, SettingsNamespaceView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { AuthorizationEntryView } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -62,9 +62,27 @@ const CLAUDE_CACHE = [{
   standard: { duration: '5m', writeCost: 1.25 }, extended: { duration: '1h', writeCost: 2 },
 }]
 
+/** A catalog model without parameters, as the bundled copy lists it. */
+function catalogEntry(id: string, releaseDate?: string): ModelCatalogEntry {
+  return { id, name: id, vendor: 'acme', familyPath: [], ...releaseDate === undefined ? {} : { releaseDate } }
+}
+
 const CATALOG: ModelCatalogStatus = {
   source: 'downloaded', url: 'https://models.dev/api.json', retrievedAt: new Date().toISOString(), checkedAt: new Date().toISOString(),
   modelCount: 9, networkEnabled: true, refreshing: false,
+}
+
+/** One model in each position of the catalog tree. */
+const HIERARCHY: ModelCatalogHierarchy = {
+  retrievedAt: CATALOG.retrievedAt,
+  vendors: [{
+    vendor: 'acme',
+    families: [{
+      family: 'rocket', versions: [{ version: '2', models: [catalogEntry('rocket-2', '2026-02-01')] }],
+      families: [{ family: 'rocket-mini', families: [], versions: [{ models: [catalogEntry('rocket-mini', '2026-03-01')] }] }],
+    }],
+    models: [catalogEntry('anvil', '2026-01-01'), catalogEntry('undated')],
+  }],
 }
 
 const REACHED: LlmConnectionTestResult = { reachable: true, latencyMs: 87.4, status: 200 }
@@ -177,6 +195,9 @@ export function scriptedHost(options: ScriptedHostOptions = {}) {
         value: directory(providers).map(entry => ({ ...entry, ...options.entries?.[entry.provider] })),
       }),
       discoverModels: () => Promise.resolve({ ok: true as const, value: [] }),
+      describeModelDefaults: (_ns: string, { models }: LlmModelDefaultsRequest) => Promise.resolve({
+        ok: true as const, value: models.map(id => ({ id, reasoning: false })),
+      }),
       listAccountStatuses: () => Promise.resolve({ ok: true as const, value: options.statuses ?? [] }),
       testConnection,
     },
@@ -201,6 +222,9 @@ export function scriptedHost(options: ScriptedHostOptions = {}) {
     modelCatalog: {
       status: () => Promise.resolve(options.catalog === true
         ? { ok: true as const, value: CATALOG }
+        : { ok: false as const, error: new RemoteError('gateway/internal', 'no catalog', {}) }),
+      hierarchy: () => Promise.resolve(options.catalog === true
+        ? { ok: true as const, value: HIERARCHY }
         : { ok: false as const, error: new RemoteError('gateway/internal', 'no catalog', {}) }),
       refresh,
     },

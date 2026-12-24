@@ -7,7 +7,8 @@
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {
-  LlmConnectionTestResult, LlmDiscoveredModel, LlmEndpointDraft, LlmModelDiscoveryRequest,
+  LlmConnectionTestResult, LlmDiscoveredModel, LlmEndpointDraft, LlmModelDefaults, LlmModelDefaultsRequest,
+  LlmModelDiscoveryRequest, ModelCatalogEntry, ModelCatalogFamilyNode, ModelCatalogHierarchy,
   SettingsNamespaceView, SettingsPathOpView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 
@@ -30,6 +31,20 @@ export type ModelDiscoveryOutcome =
   /** The candidates the provider disclosed, in its own order. */
   | { readonly kind: 'found'; readonly models: readonly LlmDiscoveredModel[] }
   /** The interrogation was refused, with the Host's own diagnostic. */
+  | { readonly kind: 'refused'; readonly message: string }
+
+/** What the adapter's catalogs state about a draft's models. */
+export type ModelDefaultsOutcome =
+  /** One answer per requested id. */
+  | { readonly kind: 'described'; readonly models: readonly LlmModelDefaults[] }
+  /** The adapter gave no answer, with the Host's own diagnostic. */
+  | { readonly kind: 'refused'; readonly message: string }
+
+/** What reading the models.dev catalog answered. */
+export type CatalogModelsOutcome =
+  /** Every canonical model, newest release first. */
+  | { readonly kind: 'found'; readonly models: readonly ModelCatalogEntry[] }
+  /** The catalog could not be read, with the Host's own diagnostic. */
   | { readonly kind: 'refused'; readonly message: string }
 
 /** What one connection test answered. */
@@ -75,6 +90,18 @@ export interface ModelsOperations {
    */
   discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest): Promise<ModelDiscoveryOutcome>
   /**
+   * State what models inherit when their rows declare only an id.
+   * @param settingsNs - namespace whose adapter family answers.
+   * @param request - the draft's route, protocol, and model ids.
+   * @returns the inherited input types and reasoning, or the refusal.
+   */
+  describeModelDefaults(settingsNs: string, request: LlmModelDefaultsRequest): Promise<ModelDefaultsOutcome>
+  /**
+   * Read the models of the Host's models.dev catalog.
+   * @returns the models, or the refusal.
+   */
+  listCatalogModels(): Promise<CatalogModelsOutcome>
+  /**
    * Reach a provider endpoint through its proxy without a model request.
    * @param settingsNs - namespace whose adapter family tests.
    * @param request - endpoint, key, and proxy as the form currently shows them.
@@ -83,10 +110,23 @@ export interface ModelsOperations {
   testConnection(settingsNs: string, request: LlmEndpointDraft): Promise<ConnectionTestOutcome>
 }
 
+/** Newest release first, then name and id. */
+function byRelease(a: ModelCatalogEntry, b: ModelCatalogEntry): number {
+  return (b.releaseDate ?? '').localeCompare(a.releaseDate ?? '', 'en')
+    || a.name.localeCompare(b.name, 'en') || a.id.localeCompare(b.id, 'en')
+}
+
+/** Every model of the catalog's vendor and family tree in one list. */
+function catalogEntries({ vendors }: ModelCatalogHierarchy): ModelCatalogEntry[] {
+  const ofFamily = (node: ModelCatalogFamilyNode): ModelCatalogEntry[] =>
+    [...node.families.flatMap(ofFamily), ...node.versions.flatMap(({ models }) => models)]
+  return vendors.flatMap(vendor => [...vendor.families.flatMap(ofFamily), ...vendor.models]).sort(byRelease)
+}
+
 /**
  * Bind the page's Host operations to the plugin's own Remote namespaces.
  * @param ctx - the page plugin's context, which declares `remote:credentials`,
- * `remote:llm`, and `remote:settings` in its own `inject`.
+ * `remote:llm`, `remote:modelCatalog`, and `remote:settings` in its own `inject`.
  * @returns the callbacks the section and its cards are injected with.
  */
 export function createModelsOperations(ctx: ClientContext): ModelsOperations {
@@ -111,6 +151,18 @@ export function createModelsOperations(ctx: ClientContext): ModelsOperations {
       const response = await ctx.remote.llm.discoverModels(settingsNs, request)
       return response.ok
         ? { kind: 'found', models: response.value }
+        : { kind: 'refused', message: response.error.message }
+    },
+    describeModelDefaults: async (settingsNs, request) => {
+      const response = await ctx.remote.llm.describeModelDefaults(settingsNs, request)
+      return response.ok
+        ? { kind: 'described', models: response.value }
+        : { kind: 'refused', message: response.error.message }
+    },
+    listCatalogModels: async () => {
+      const response = await ctx.remote.modelCatalog.hierarchy()
+      return response.ok
+        ? { kind: 'found', models: catalogEntries(response.value) }
         : { kind: 'refused', message: response.error.message }
     },
     testConnection: async (settingsNs, request) => {

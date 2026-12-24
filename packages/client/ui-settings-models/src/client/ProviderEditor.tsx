@@ -792,6 +792,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           reasoningLevels={reasoning.levels}
           reasoningLevelsOnly={reasoning.levelsOnly}
           {...Array.isArray(defaultInput) && { defaultInput }}
+          synced={layered('syncModels') === true}
           probe={probe}
           probeBlocked={probeBlocked}
           operations={operations}

@@ -8,10 +8,10 @@
 
 import { normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import { INVALID_CREDENTIAL_CODE, LlmError } from '@deepseek-ai/dsh-llm'
-import type { LlmDiscoveredModel, LlmModelDiscoveryOperation } from '@deepseek-ai/dsh-llm'
+import type { LlmDiscoveredModel, LlmModelDefaults, LlmModelDefaultsRequest, LlmModelDiscoveryOperation } from '@deepseek-ai/dsh-llm'
 import { attributionHeaders } from '@deepseek-ai/dsh-llm'
-import { catalogModels } from './catalog.ts'
-import { syncedModels } from './synced-models.ts'
+import { borrowedCapabilities, catalogModels, sharedCatalogApi } from './catalog.ts'
+import { modelsDevParameters, syncedModels } from './synced-models.ts'
 import type { ModelsDevSource } from './synced-models.ts'
 
 /**
@@ -260,6 +260,26 @@ function usableProbeKey(raw: string): string {
       : 'this provider\'s API key contains characters no HTTP header can carry; paste the raw key only',
     INVALID_CREDENTIAL_CODE,
   )
+}
+
+/**
+ * State what the models of one draft inherit, as {@link resolveRouteModels} resolves an entry that declares only its
+ * id. The route's `defaultInput` is left to the caller, whose draft may change it.
+ * @param request - the draft's route, protocol, and model ids.
+ * @param modelsDev - the models.dev catalog, when the route synchronizes with it.
+ * @returns one answer per requested id, in request order.
+ */
+export function describeModelDefaults(request: LlmModelDefaultsRequest, modelsDev?: ModelsDevSource): LlmModelDefaults[] {
+  const { provider = '' } = request
+  const installed = catalogModels(provider)
+  const api = request.api ?? sharedCatalogApi(installed) ?? ''
+  const { known } = syncedModels(provider, installed, modelsDev)
+  return request.models.map((id): LlmModelDefaults => {
+    const own = installed.get(id) ?? known.get(id)
+    if (own !== undefined) return { id, inputModalities: [...own.input], reasoning: own.reasoning }
+    const { input, reasoning } = borrowedCapabilities(id, api, modelsDevParameters(provider, id, modelsDev))
+    return { id, ...input === undefined ? {} : { inputModalities: [...input] }, reasoning: reasoning !== undefined }
+  })
 }
 
 /** Host-owned profile inputs that a configuration draft deliberately omits. */

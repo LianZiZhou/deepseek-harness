@@ -28,6 +28,7 @@
     - button "获取可用模型"
     - paragraph: 正在使用内置目录的全部模型；挑选或添加模型后，只提供列表中的模型
     - button "添加模型"
+    - button "从 models.dev 选择"
   - region "请求选项":
     - heading "请求选项" [level=3]
     - region "推理":
