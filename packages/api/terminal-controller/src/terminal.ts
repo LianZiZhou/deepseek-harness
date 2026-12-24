@@ -9,6 +9,7 @@ import { AgentTerminalError } from './agent.ts'
 import { cursorLineStart, lastContentRow, pageLines, renderLines } from './screen.ts'
 import { TerminalFollower } from './stream.ts'
 import { TerminalRetention, type TerminalRetentionPolicy } from './retention.ts'
+import type { HandedOverTerminal, TerminalTransferSink } from './transfer.ts'
 import type {
   TerminalEnvironment, TerminalHandBackOutcome, TerminalInput, TerminalFrame, TerminalRetentionFrame, TerminalScreenMark,
   TerminalScreenPage, TerminalScreenRequest, WebTerminalInfo,
@@ -34,6 +35,8 @@ export class BrowserTerminal {
   private changes = 0
   private readonly waiters = new Set<() => void>()
   private stateListener: (() => void) | undefined
+  /** Receiver in the process that continues this terminal. */
+  private sink: TerminalTransferSink | undefined
 
   /**
    * @param handle - allocated terminal process range.
@@ -41,6 +44,7 @@ export class BrowserTerminal {
    * @param scrollback - maximum retained scrollback rows.
    * @param maxBufferedBytes - per-follower queue cap.
    * @param release - removes files the launch created once the process has ended; it must not throw.
+   * @param screen - serialized screen of a terminal another process handed over, applied before any new output.
    */
   constructor(
     private readonly handle: SubprocessTerminalHandle,
@@ -48,12 +52,14 @@ export class BrowserTerminal {
     scrollback: number,
     private readonly maxBufferedBytes: number,
     private readonly release: () => Promise<void> = () => Promise.resolve(),
+    screen?: string,
   ) {
     const { Terminal } = requireHeadless()
     const { SerializeAddon } = requireSerialize()
     this.screen = new Terminal({ cols: info.cols, rows: info.rows, scrollback, allowProposedApi: true })
     this.serializer = new SerializeAddon()
     this.screen.loadAddon(this.serializer)
+    if (screen !== undefined) void this.enqueue(() => new Promise<void>((resolve) => { this.screen.write(screen, resolve) }))
     this.drained = this.consume()
   }
 
@@ -146,10 +152,7 @@ export class BrowserTerminal {
             case 'resize':
               if (!Number.isSafeInteger(command.cols) || command.cols < 2 || command.cols > limits.maxCols
                 || !Number.isSafeInteger(command.rows) || command.rows < 1 || command.rows > limits.maxRows) throw new Error('Terminal dimensions exceed the configured limits')
-              await this.handle.resize(command.cols, command.rows)
-              this.screen.resize(command.cols, command.rows)
-              this.info = { ...this.info, cols: command.cols, rows: command.rows }
-              this.broadcastState()
+              await this.resize(command.cols, command.rows)
               break
             /* v8 ignore next -- the Gateway codec validates this closed union. */
             default: assertNever(command)
@@ -165,6 +168,13 @@ export class BrowserTerminal {
         } else throw error
       }
     }
+  }
+
+  private async resize(cols: number, rows: number): Promise<void> {
+    await this.handle.resize(cols, rows)
+    this.screen.resize(cols, rows)
+    this.info = { ...this.info, cols, rows }
+    this.broadcastState()
   }
 
   private writable(follower: TerminalFollower): boolean {
@@ -189,6 +199,45 @@ export class BrowserTerminal {
    */
   async inspectActivity(): Promise<SubprocessTerminalActivity['state']> {
     return (await this.handle.inspectActivity()).state
+  }
+
+  /**
+   * Whether {@link handOver} would work now: the process runs, its provider lets it outlive the plugins, and no Agent
+   * holds its handle, which exists only in this process.
+   */
+  get transferable(): boolean {
+    return !this.exited && this.closing === undefined && this.info.state === 'running'
+      && (this.info.origin === 'user' || this.info.agentReleased === true) && this.handle.outliveProvider !== undefined
+  }
+
+  /**
+   * Leave this terminal running for another process, which reattaches its windows; this one stops its idle
+   * reclamation. The caller has already removed it from its Session owner.
+   * @returns the running terminal and its state.
+   */
+  handOver(): Omit<HandedOverTerminal, 'sessionId'> {
+    this.handle.outliveProvider?.()
+    this.retention?.release()
+    this.retention = undefined
+    this.stateListener = undefined
+    return {
+      id: this.info.id,
+      pid: this.pid,
+      follow: sink => this.enqueue(() => {
+        this.sink = sink
+        return { info: this.info, screen: this.serializer.serialize() }
+      }),
+      unfollow: () => { this.sink = undefined },
+      write: data => this.enqueue(() => this.handle.write(data)),
+      resize: (cols, rows) => this.enqueue(() => this.resize(cols, rows)),
+      inspectForeground: () => this.handle.inspectForeground(),
+      inspectActivity: () => this.handle.inspectActivity(),
+      signalForeground: signal => this.enqueue(() => this.handle.signalForeground(signal)),
+      update: ({ title, control, agentReleased }) => {
+        this.info = { ...this.info, title, control, ...agentReleased === undefined ? {} : { agentReleased } }
+      },
+      terminate: () => this.closeProcess(),
+    }
   }
 
   /** Top-level terminal process id reported by the provider. */
@@ -421,14 +470,19 @@ export class BrowserTerminal {
       this.info = { ...this.info, state: 'failed', error: error instanceof Error ? error.message : String(error) }
     }
     this.broadcastState()
+    // Without a receiver nothing waits here, so a write the process never accepted cannot delay the close.
+    if (this.sink !== undefined) await this.enqueue(() => { this.sink?.ended(this.info) })
   }
 
   private async output(data: string): Promise<void> {
     if (data.length === 0) return
-    await this.enqueue(async () => {
+    const forwarded = await this.enqueue(async () => {
       await new Promise<void>((resolve) => { this.screen.write(data, resolve) })
       this.broadcast({ type: 'output', sequence: ++this.sequence, data })
       this.advance()
+      return { accepted: this.sink?.output(data) }
     })
+    // Waited for outside the queue, so a slow receiver delays the next output and never input.
+    await forwarded.accepted
   }
 }

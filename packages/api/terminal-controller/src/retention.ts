@@ -94,6 +94,13 @@ export class TerminalRetention {
     finally { await observation }
   }
 
+  /** Stop monitoring and end every hold without terminating the process, which another owner continues. */
+  release(): void {
+    this.disposed = true
+    this.cancelTimer()
+    this.lifetime.abort(new Error('Terminal handed over'))
+  }
+
   private cancelTimer(): void { clearTimeout(this.timer); this.timer = undefined }
 
   private schedule(delay: number): void {
