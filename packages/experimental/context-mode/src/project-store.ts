@@ -94,7 +94,7 @@ export function indexCounts(project: ProjectStore): { sources: number; chunks: n
 /**
  * 上游允许用标签或句柄指向来源，两者可以重名。只按实际消失的句柄清除辅助检索行。
  * @param project - 已核对归属的独立项目。
- * @returns 当前索引中 2.2.22 使用的来源句柄集合。
+ * @returns 当前索引中的来源句柄集合。
  */
 export function sourceHandles(project: ProjectStore): Set<string> {
   if (!project.database) blocked()

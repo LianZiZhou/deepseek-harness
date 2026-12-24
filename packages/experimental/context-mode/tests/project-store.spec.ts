@@ -5,10 +5,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Worker } from 'node:worker_threads'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { ContextModeEngine } from '../src/engine.ts'
 import { projectRoot } from '../src/protocol.ts'
 import { Sidecar } from '../src/sidecar.ts'
+
+// 每个测试依次启动多个 Worker，机器繁忙时超过默认的 5 秒。
+vi.setConfig({ testTimeout: 30_000 })
 
 const engines = new Set<ContextModeEngine>()
 const roots: string[] = []

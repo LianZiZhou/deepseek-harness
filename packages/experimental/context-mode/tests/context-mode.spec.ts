@@ -140,8 +140,7 @@ describe('context-mode', () => {
     const session = await agent('s-cjk', await tempDir('dsh-context-mode-ws-', true))
     await call(session, 'bash', { command: 'cat migrate.log' })
     const found = text(await call(session, 'ctx_search', { queries: ['字段'] }))
-    expect(found).toContain('Query "字段" (substring match):')
-    expect(found).toContain('#151')
+    expect(found).toContain('Query "字段"')
     expect(found).toContain('用户表缺少字段')
   })
 

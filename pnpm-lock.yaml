@@ -14396,8 +14396,8 @@ importers:
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
       context-mode:
-        specifier: 2.2.22
-        version: 2.2.22
+        specifier: 2.2.24
+        version: 2.2.24
       ignore:
         specifier: 7.0.8
         version: 7.0.8
@@ -31565,8 +31565,8 @@ packages:
     resolution: {integrity: sha512-mj7UPXE0jaqaOsukNZRUEfEi2AcL7C/vwmwcHV0O97eO1E1pxBZuyjlZrx5seTaNBg1U6+o35wpa35Qfcc+7ag==}
     engines: {node: '>=18'}
 
-  context-mode@2.2.22:
-    resolution: {integrity: sha512-XEtnhYmh5AYNgLq6e/T1uuh12XtvF25fp0+M3UUP8ULXYRtrJ7Ec8QdMzGPg5RCvi8+s9qIhR29cJq16/+DUGA==}
+  context-mode@2.2.24:
+    resolution: {integrity: sha512-M2TQuN93CzrhdxXsZgzPwN8CLBqrsLcC+oA8pwxlAXOZd4CERBujRKnTkIMt/pB8Myi8r4qYHbB1vWhTlNeTMg==}
     engines: {node: '>=24.15.0'}
     hasBin: true
 
@@ -39700,7 +39700,7 @@ snapshots:
 
   content-type@2.1.0: {}
 
-  context-mode@2.2.22: {}
+  context-mode@2.2.24: {}
 
   convert-source-map@2.0.0: {}
 
