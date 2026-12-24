@@ -42,11 +42,15 @@ const list = (...args: string[]): string[] => git(...args).split('\0').filter(Bo
 const read = (file: string): string => readFileSync(resolve(root, file), 'utf8')
 const packageOf = (file: string): string | undefined => /^(?:packages\/[^/]+|vendor\/im|vendor|apps)\/[^/]+(?=\/)/.exec(file)?.[0]
 
+/** Packages whose tests start hundreds of Git commands and check nothing about how a command is contained. */
+const GIT_TESTS = /^packages\/(?:experimental\/(?:client-ui-forge|client-ui-worktree|worktree)|deliverables\/workspace-changes)\//
+
 /**
- * Whether a test file checks how commands are contained through the systemd user manager. Every command
- * takes several times longer that way, so other files of a pull request run without the manager.
+ * Whether the commands of a test file start through the systemd user manager, which makes each one several
+ * times slower. A pull request needs that only for the tests of the containment itself. The full run needs
+ * it for every file except those of `GIT_TESTS`, which take minutes that way.
  */
-export const managed = (file: string): boolean => file.startsWith('packages/subprocess/')
+export const managed = (file: string, lane: Lane): boolean => lane === 'full' ? !GIT_TESTS.test(file) : file.startsWith('packages/subprocess/')
 
 /** @returns every unit test file, as `vitest.config.ts` includes them on Linux. */
 export function testFiles(): string[] {
@@ -205,7 +209,7 @@ if (import.meta.main) {
     const [bun, node] = times.seconds[file] ?? [0, 0]
     return (lane === 'bun' ? bun || node : node || bun) || UNLISTED_SECONDS
   }
-  const files = lane === 'full' ? testFiles() : (await reachedTests(base)).filter(file => (node.has(file) || managed(file)) === (lane === 'node'))
+  const files = lane === 'full' ? testFiles() : (await reachedTests(base)).filter(file => (node.has(file) || managed(file, lane)) === (lane === 'node'))
   const mine = shard(files, count, seconds)[index - 1]!
   writeFileSync(output, mine.join('\n'))
   console.log(`${files.length} test files in the ${lane} lane; shard ${part} runs ${mine.length} of them, about ${Math.round(mine.reduce((sum, file) => sum + seconds(file), 0))} s of test time`)
