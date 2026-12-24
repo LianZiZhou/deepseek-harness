@@ -1318,6 +1318,8 @@ describe('session-query exact reads', () => {
       { persistedReadConcurrency: Number.MAX_SAFE_INTEGER + 1 },
       { preparedSessionCacheSize: 0 },
       { preparedSessionCacheSize: Number.MAX_SAFE_INTEGER + 1 },
+      { preparedSessionCacheMs: -1 },
+      { preparedSessionCacheMs: 2 ** 31 },
     ]) {
       const invalid = new Context()
       await invalid.plugin(SessionStore)
