@@ -34,12 +34,18 @@ describe('compact-at text', () => {
 
 describe('compact-at sizes on one model', () => {
   it.each([
-    // The free room below the window decides on this model; the ratio does on the larger one.
-    { contextWindow: 200_000, reserved: 32_000, size: 102_464 },
-    { contextWindow: 1_048_576, reserved: 65_536, size: 838_860 },
-    { contextWindow: 97_537, reserved: 32_000, size: 1 },
-    { contextWindow: 97_536, reserved: 32_000, size: undefined },
-    { contextWindow: 32_000, reserved: 8_000, size: undefined },
+    // The cap decides on this model, and the fraction of the window on the next one.
+    { contextWindow: 1_048_576, reserved: 65_536, size: 256_000 },
+    { contextWindow: 200_000, reserved: 8_000, size: 160_000 },
+    // A tenth of the room beside the reply stays free for the steps taken while a background summary is written.
+    { contextWindow: 200_000, reserved: 32_000, size: 151_200 },
+    { contextWindow: 128_000, reserved: 32_000, size: 86_400 },
+    // The summary request has to fit.
+    { contextWindow: 128_000, reserved: 8_000, size: 90_154 },
+    { contextWindow: 64_000, reserved: 8_000, size: 34_154 },
+    { contextWindow: 36_396, reserved: 8_000, size: 10_000 },
+    { contextWindow: 36_395, reserved: 8_000, size: undefined },
+    { contextWindow: 8_000, reserved: 8_000, size: undefined },
   ])('starts by default at $size on a $contextWindow window', ({ contextWindow, reserved, size }) => {
     expect(defaultCompactTokens(contextWindow, reserved)).toBe(size)
   })

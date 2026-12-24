@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { compactionInstruction } from '@deepseek-ai/dsh-compaction'
-import type { CompactAt } from '@deepseek-ai/dsh-compaction'
+import type { CompactAt, CompactionBalance } from '@deepseek-ai/dsh-compaction'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import ToolResultPruner from '@deepseek-ai/dsh-compaction-tool-result-pruner'
 import {
@@ -34,8 +34,8 @@ const unused: Reply = () => { throw new Error('this model must not be asked') }
 describe('compact-at size chosen by the user', () => {
   const policy = resolveTargetPolicy(resolveConfig(), TALK)
 
-  it('replaces the ratio and the headroom of the configured threshold', () => {
-    expect(resolveCompactSpec(policy, 1_000_000, 32_000).thresholdTokens).toBe(800_000)
+  it('replaces the ratio, the cap, and the free room of the configured threshold', () => {
+    expect(resolveCompactSpec(policy, 1_000_000, 32_000).thresholdTokens).toBe(256_000)
     expect(resolveCompactSpec(policy, 1_000_000, 32_000, tokens(272_000)).thresholdTokens).toBe(272_000)
     expect(resolveCompactSpec(policy, 1_000_000, 32_000, percent(90)).thresholdTokens).toBe(900_000)
     // The reply of the next request and the summary, which reads the same history, still have to fit.
@@ -43,10 +43,11 @@ describe('compact-at size chosen by the user', () => {
     expect(resolveCompactSpec(policy, 1_000_000, 8_000, percent(100)).thresholdTokens).toBe(961_770)
   })
 
-  it('gives a pressure budget to a window that the shipped headroom fills', () => {
-    expect(() => resolveCompactSpec(policy, 64_000, 8_000)).toThrow(/leaving no pressure budget/)
-    expect(resolveCompactSpec(policy, 64_000, 8_000, tokens(30_000)).thresholdTokens).toBe(30_000)
-    expect(resolveCompactSpec(policy, 64_000, 8_000, percent(80)).thresholdTokens).toBe(34_154)
+  it('gives a pressure budget to a window that a configured headroom fills', () => {
+    const wide = resolveTargetPolicy(resolveConfig({ headroomTokens: 60_000 }), TALK)
+    expect(() => resolveCompactSpec(wide, 64_000, 8_000)).toThrow(/leaving no pressure budget/)
+    expect(resolveCompactSpec(wide, 64_000, 8_000, tokens(30_000)).thresholdTokens).toBe(30_000)
+    expect(resolveCompactSpec(wide, 64_000, 8_000, percent(80)).thresholdTokens).toBe(34_154)
   })
 
   it('still refuses a window without room for messages or for a summary', () => {
@@ -58,14 +59,15 @@ describe('compact-at size chosen by the user', () => {
   it('shrinks the recent dialogue with the threshold and never enlarges it', () => {
     const quoteAt = (at?: CompactAt): number => resolveCompactSpec(policy, 1_000_000, 0, at).quoteTokens
     expect(quoteAt()).toBe(32_768)
-    expect(quoteAt(tokens(800_000))).toBe(32_768)
+    expect(quoteAt(tokens(256_000))).toBe(32_768)
     expect(quoteAt(tokens(900_000))).toBe(32_768)
-    expect(quoteAt(tokens(400_000))).toBe(16_384)
-    expect(quoteAt(tokens(50_000))).toBe(2_048)
+    expect(quoteAt(tokens(128_000))).toBe(16_384)
+    expect(quoteAt(tokens(16_000))).toBe(2_048)
     // Without a configured threshold to compare with, the window fraction stands in for it.
-    expect(resolveCompactSpec(policy, 64_000, 8_000, tokens(25_600)).quoteTokens).toBe(5_120)
+    const wide = resolveTargetPolicy(resolveConfig({ headroomTokens: 65_536 }), TALK)
+    expect(resolveCompactSpec(wide, 64_000, 8_000, tokens(25_600)).quoteTokens).toBe(5_120)
     // The configured threshold is 464 tokens here, so the proportion alone would keep the whole quote.
-    expect(resolveCompactSpec(policy, 66_000, 0, tokens(10_000)).quoteTokens).toBe(5_000)
+    expect(resolveCompactSpec(wide, 66_000, 0, tokens(10_000)).quoteTokens).toBe(5_000)
   })
 
   it('repeats as much of what the user said as a window of the chosen size would', () => {
@@ -77,7 +79,7 @@ describe('compact-at size chosen by the user', () => {
     expect(repeatedAt(1_000_000, tokens(100_000))).toBe(16_000)
     expect(repeatedAt(1_000_000, tokens(40_000))).toBe(6_400)
     // Where the configured threshold is a small part of the window, the proportion to it allows more.
-    expect(repeatedAt(128_000, tokens(40_000))).toBe(10_491)
+    expect(repeatedAt(128_000, tokens(40_000), { headroomTokens: 65_536 })).toBe(10_491)
     expect(repeatedAt(1_000_000, tokens(40_000), { quoteRatio: 1 })).toBe(16_384)
     expect(repeatedAt(1_000_000, tokens(20_000), { quoteRatio: 1 })).toBe(10_000)
     expect(repeatedAt(1_000_000, tokens(40_000), { userMessageTokens: 0 })).toBe(0)
@@ -89,34 +91,34 @@ describe('compact-at size chosen by the user', () => {
       return resolveCompactSpec(kept, 1_000_000, 0, tokens(80_000)).retainTokens
     }
     expect(tail({})).toBe(16_000)
-    expect(tail({ retainTokens: 100_000 })).toBe(10_000)
+    expect(tail({ retainTokens: 32_000 })).toBe(10_000)
     expect(tail({ retainTokens: 700_000 })).toBe(40_000)
   })
 
   it('applies the configured threshold with its own budgets while a smaller size is paused', () => {
-    expect(resolveFallbackSpec(policy, 1_000_000, 0, 50_000)).toEqual({ spec: resolveCompactSpec(policy, 1_000_000, 0) })
+    expect(resolveFallbackSpec(policy, 1_000_000, 0, 50_000)).toEqual(resolveCompactSpec(policy, 1_000_000, 0))
     const kept = resolveTargetPolicy(resolveConfig({ retainTail: true }), TALK)
-    expect(resolveFallbackSpec(kept, 1_000_000, 0, 50_000)?.spec).toMatchObject({ thresholdTokens: 800_000, retainTokens: 160_000 })
+    expect(resolveFallbackSpec(kept, 1_000_000, 0, 50_000)).toMatchObject({ thresholdTokens: 256_000, retainTokens: 51_200 })
   })
 
   it.each([
-    ['the configured threshold is not larger than the paused size', {}, 100_000, 34_464, 65_654],
-    ['the window has no room for the configured headroom', {}, 60_000, 12_000, 30_654],
-    ['the configured tail does not fit below the configured threshold', { retainTail: true, retainTokens: 140_000 }, 200_000, 12_000, 161_770],
+    ['the configured threshold is not larger than the paused size', { headroomTokens: 65_536 }, 100_000, 34_464, 65_654],
+    ['the window has no room for the configured headroom', { headroomTokens: 65_536 }, 60_000, 12_000, 30_654],
+    ['the configured tail does not fit below the configured threshold', { headroomTokens: 65_536, retainTail: true, retainTokens: 140_000 }, 200_000, 12_000, 161_770],
   ])('applies the largest size when %s', (_case, config, contextWindow, paused, largest) => {
     const fallback = resolveFallbackSpec(resolveTargetPolicy(resolveConfig(config), TALK), contextWindow, 0, paused)
-    expect(fallback).toMatchObject({ spec: { thresholdTokens: largest }, compactAt: percent(100) })
+    expect(fallback?.thresholdTokens).toBe(largest)
   })
 
   it('has no size to apply while the largest one is paused', () => {
     expect(resolveFallbackSpec(policy, 60_000, 0, 30_654)).toBeUndefined()
   })
 
-  it('starts the background summary in the shipped proportion to the chosen size', () => {
+  it('starts the background summary in the shipped proportion to the threshold', () => {
     const early = (at?: CompactAt, precomputeThresholdRatio = 0.7): number => precomputeThresholdTokens(
-      { precomputeThresholdRatio }, resolveCompactSpec(policy, 1_000_000, 100_000, at), 100_000, at,
+      { precomputeThresholdRatio }, resolveCompactSpec(policy, 1_000_000, 100_000, at).thresholdTokens,
     )
-    expect(early()).toBe(630_000)
+    expect(early()).toBe(224_000)
     expect(early(tokens(200_000))).toBe(175_000)
     expect(early(tokens(200_000), 0.9)).toBe(200_000)
   })
@@ -124,7 +126,7 @@ describe('compact-at size chosen by the user', () => {
   it('decides pressure compaction, below and above the configured threshold', async () => {
     // Window 100,000 with 65,536 headroom: the configured threshold is 34,464 tokens.
     const talk = new ScriptedAdapter(writes('short summary'))
-    const { ctx, engine, control, progress } = await harness({ talk })
+    const { ctx, engine, control, progress } = await harness({ talk }, { headroomTokens: 65_536 })
     const session = await conversation(ctx, 40_000)
     const agent = agentOf(session)
 
@@ -136,9 +138,9 @@ describe('compact-at size chosen by the user', () => {
     expect(progress[0]).toMatchObject({ kind: 'start', contextWindow: 100_000, thresholdTokens: 12_000 })
   })
 
-  it('compacts a window that the shipped headroom fills', async () => {
+  it('compacts a window that the configured headroom fills', async () => {
     const talk = new ScriptedAdapter(writes('short summary'), { context: { contextWindow: 60_000 } })
-    const { ctx, engine, control } = await harness({ talk })
+    const { ctx, engine, control } = await harness({ talk }, { headroomTokens: 65_536 })
     const session = await conversation(ctx, 30_000)
     const agent = agentOf(session)
 
@@ -183,6 +185,75 @@ describe('compact-at size chosen by the user', () => {
       expect(summaryOf(session)).not.toHaveProperty('omittedSeqs')
     },
   )
+})
+
+describe('what the user gives up for what', () => {
+  /** One step whose only tool result holds `size` tokens. */
+  function toolStep(session: Session, size: number, step: number): void {
+    const callId = brandString<ToolCallId>(`call-${step}`)
+    session.append('step/start', { turn: 2, step })
+    session.append('assistant/message', {
+      turn: 2, step, stream: [],
+      message: createAssistantMessage({ content: [{ type: 'tool-call', id: callId, name: 'read', arguments: '{}' }], source: TALK }),
+    }, { surfaceOp: 'append' })
+    session.append('tool/call', { turn: 2, step, callId, name: 'read', arguments: '{}' })
+    session.append('tool/result', {
+      turn: 2, step,
+      message: createToolResultMessage({ callId, content: [{ type: 'text', text: 'r'.repeat(size * 4) }], isError: false }),
+    }, { surfaceOp: 'append' })
+    session.append('step/end', { turn: 2, step })
+  }
+
+  /** A checkpoint of one session under the given choices. */
+  async function checkpointWith(choices: Partial<CompactionBalance>): Promise<string> {
+    const { ctx, engine, control } = await harness({ talk: new ScriptedAdapter(writes('short summary')) })
+    control.choices = { ...control.choices, ...choices }
+    const session = await conversation(ctx, 1_000)
+    ask(session, 6_000)
+    for (let step = 1; step <= 20; step += 1) toolStep(session, 1_000, step)
+    expect(await engine.compactIfNeeded(agentOf(session), 'context-overflow', SIGNAL)).not.toBeNull()
+    const checkpoint = session.snapshotEvents().findLast(event => event.type === 'user/message')
+    return checkpoint?.type === 'user/message'
+      ? checkpoint.data.content.map(block => block.type === 'text' ? block.text : '').join('')
+      : ''
+  }
+
+  it('repeats fewer or no recent messages', async () => {
+    const [standard, less, none] = await Promise.all((['standard', 'less', 'none'] as const).map(keepRecent => checkpointWith({ keepRecent })))
+    expect(standard).toContain('<recent-messages>')
+    expect(less).toContain('<recent-messages>')
+    expect(less.length).toBeLessThan(standard.length)
+    expect(none).not.toContain('<recent-messages>')
+  })
+
+  it('repeats less of what the user said', async () => {
+    const [standard, less] = await Promise.all((['standard', 'less'] as const)
+      .map(keepUserMessages => checkpointWith({ keepRecent: 'none', keepUserMessages })))
+    expect(less.length).toBeLessThan(standard.length * 0.8)
+    expect(less).toContain('<user-messages>')
+  })
+
+  it('writes no summary in the background once the user turned that off', async () => {
+    const talk = new ScriptedAdapter(writes('short summary'))
+    const { ctx, engine, control } = await harness({ talk }, { enablePrecompute: true, thresholdRatio: 0.3 })
+    const agent = agentOf(await conversation(ctx, 29_000))
+    control.choices = { ...control.choices, background: false }
+    expect(await engine.maybeSchedulePrecompute(agent, 'idle')).toBe(false)
+    control.choices = { ...control.choices, background: true }
+    expect(await engine.maybeSchedulePrecompute(agent, 'idle')).toBe(true)
+  })
+
+  it.each([[true, 0], [false, 1]])('with trimming of old tool results %s, requests %i summaries', async (trimToolResults, summaries) => {
+    const talk = new ScriptedAdapter(writes('short summary'))
+    const { ctx, engine, control } = await harness({ talk }, { thresholdRatio: 0.3 })
+    void new ToolResultPruner(ctx)
+    control.choices = { ...control.choices, trimToolResults }
+    const session = await conversation(ctx, 1_000)
+    for (let step = 1; step <= 8; step += 1) toolStep(session, 4_000, step)
+    await engine.compactIfNeeded(agentOf(session), 'pressure', SIGNAL)
+    expect(talk.requests).toHaveLength(summaries)
+    expect(session.snapshotEvents().some(event => event.type === 'compaction/prune')).toBe(trimToolResults)
+  })
 })
 
 describe('switching to a model with a chosen compact-at size', () => {
@@ -429,7 +500,7 @@ describe('summary model chosen by the user', () => {
     const down = fails({ message: 'down', code: 'PROVIDER' })
     const talk = new ScriptedAdapter(writes('short summary'))
     const writer = new ScriptedAdapter(down)
-    const { ctx, engine, control } = await harness({ talk, writer }, { maxPressureFailures: 3 })
+    const { ctx, engine, control } = await harness({ talk, writer }, { maxPressureFailures: 3, thresholdRatio: 0.3 })
     control.preference = { route: { provider: 'writer', model: 'tidy' }, fallback: false }
     const agent = agentOf(await conversation(ctx, 40_000))
 

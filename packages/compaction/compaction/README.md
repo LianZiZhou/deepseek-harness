@@ -50,7 +50,7 @@ With these two rows the feature is on: the conversation condenses automatically 
 
 Extend the provided base class and implement three operations: one that decides and performs condensation for an automatic trigger, one that condenses on demand, and one that condenses an explicit range of the conversation. Load your class as a plugin and it becomes the condensation service for the composition. The exact signatures, the failure rules, and the checkpoint marker every backend must produce are in the implementation section below and in the [compaction subsystem reference](../../../docs/subsystems/compaction.md).
 
-A backend can also apply what the user chose. `ctx.get('compactionControl')` returns the preferences for the summary model, the guidance, and the size at which each model condenses, or nothing when the composition provides none. The `./compact-at` and `./instruction` subpaths turn a size and a guidance text into the threshold and the instruction the shipped backend uses; both work without Cordis, so a settings page can preview the same result.
+A backend can also apply what the user chose. `ctx.get('compactionControl')` returns the preferences for the summary model, the guidance, the size at which each model condenses, and the balance between what is kept and what it costs, or nothing when the composition provides none. The `./compact-at` and `./instruction` subpaths turn a size and a guidance text into the threshold and the instruction the shipped backend uses; both work without Cordis, so a settings page can preview the same result.
 
 ### Recognizing condensed history
 

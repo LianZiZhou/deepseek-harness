@@ -2,7 +2,7 @@
 
 import type { Volatile } from '@deepseek-ai/cordis'
 import { DEFAULT_COMPACTION_GUIDANCE, parseCompactAt } from '@deepseek-ai/dsh-compaction'
-import type { CompactAt, CompactionSummaryPreference } from '@deepseek-ai/dsh-compaction'
+import type { CompactAt, CompactionBalance, CompactionSummaryPreference } from '@deepseek-ai/dsh-compaction'
 import type { CompactionControlSettings, ProviderCompactAt } from './types.ts'
 
 /** The stored fields, each behind the live reference the Loader updates. */
@@ -65,6 +65,20 @@ export function readSummaryPreference(settings: LiveSettings): CompactionSummary
     ...provider === '' || model === '' ? {} : { route },
     fallback: settings.summaryFallback.get(),
     ...guidance === '' || guidance === DEFAULT_COMPACTION_GUIDANCE ? {} : { guidance },
+  }
+}
+
+/**
+ * Read what the user gives up for what.
+ * @param settings - the live settings.
+ * @returns the four choices as stored.
+ */
+export function readBalance(settings: LiveSettings): CompactionBalance {
+  return {
+    keepRecent: settings.keepRecent.get(),
+    keepUserMessages: settings.keepUserMessages.get(),
+    background: settings.background.get(),
+    trimToolResults: settings.trimToolResults.get(),
   }
 }
 

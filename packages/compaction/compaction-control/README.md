@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-compaction-control` holds what a person decides about context compaction: which model writes the summary, which prompt it gets, at which context size each provider or model compacts, and how the conversation shows a running compaction. It also reports the progress of a running compaction, including the summary text and the tokens in and out, to any client that follows a Session. The compaction itself belongs to [`dsh-compaction-basic`](../compaction-basic/README.md), which reads these preferences for each compaction, so a change applies to the next one without a restart.
+`dsh-compaction-control` holds what a person decides about context compaction: which model writes the summary, which prompt it gets, at which context size each provider or model compacts, what a compaction keeps word for word, and how the conversation shows a running compaction. It also reports the progress of a running compaction, including the summary text and the tokens in and out, to any client that follows a Session. The compaction itself belongs to [`dsh-compaction-basic`](../compaction-basic/README.md), which reads these preferences for each compaction, so a change applies to the next one without a restart.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-The shipped `dsh` base mounts the row as `compaction-control` with every preference empty, so compaction works as its backend is configured until a person chooses otherwise. The Web and Desktop apps edit it from **Settings → Context compaction** and from the **Automatic compaction** section of each provider page, both provided by [`dsh-client-ui-compaction`](../../client/ui-compaction/README.md).
+The shipped `dsh` base mounts the row as `compaction-control` without a choice in any preference, so compaction works as its backend is configured until a person chooses otherwise. The Web and Desktop apps edit it from **Settings → Context compaction** and from the **Automatic compaction** section of each provider page, both provided by [`dsh-client-ui-compaction`](../../client/ui-compaction/README.md).
 
 ### Configure
 
@@ -52,6 +52,10 @@ The shipped `dsh` base mounts the row as `compaction-control` with every prefere
 | `compactAt` | `''` | Compact-at size of every model without a more specific one. No size, not even a token count, has an effect on a model without a declared context window |
 | `providers.<id>.compactAt` | unset | Compact-at size of every model of one provider |
 | `providers.<id>.models.<model>` | unset | Compact-at size of one model |
+| `keepRecent` | `standard` | Newest messages and tool calls that a checkpoint repeats after the summary: `none`, `less` (a quarter), or `standard` |
+| `keepUserMessages` | `standard` | Earlier words of the user that a checkpoint repeats: `less` (a quarter), `standard`, or `more` (twice) |
+| `background` | `true` | Write the summary in the background shortly before the compact-at size, where the backend is configured to; `false` always waits for it |
+| `trimToolResults` | `true` | Shorten old tool results first and summarize only when that frees too little; `false` summarizes at once |
 | `display` | `stream` | What the conversation shows during a compaction: `stream`, `meter`, `bar`, `steps`, `outline`, `fold`, or `line` |
 | `maxPromptLength` | `20000` | Most characters of `prompt` |
 | `progressFlushMs` | `80` | Longest time in milliseconds that streamed text waits to be sent together with later text |
@@ -63,6 +67,17 @@ All fields except the last two are volatile: an edit reaches the running service
 A compact-at size is a token count of at least 10k, written as `272k`, `1.5m`, or `200000`, or a percentage of the model's context window from `5%` to `100%`. `k` and `m` are decimal. An empty value makes no choice. The size of the model applies first, then the size of its provider, then the global one; without any of them the backend's own threshold decides. A percentage that comes to less than 10k tokens counts as 10k. A size larger than the model can use is lowered to the largest size at which a reply and a complete summary request still fit. A request can exceed a small size when the system prompt, the tools, and unread tool results fill most of it ([details](../compaction-basic/README.md#room-for-the-history)). When compactions at a size keep failing or free too little, the backend pauses that size and compacts at a larger one ([details](../compaction-basic/README.md#apply-user-preferences)).
 
 A provider id is the route id that requests carry, such as `deepseek-official`; the accounts of one provider share it. Provider and model ids match exactly. A model id can contain `/`, `.`, or `:` and stays one key.
+
+### Balance what stays against cost and waiting
+
+Four fields have no value that is best for everyone. Their defaults cost least for what they keep on typical coding conversations.
+
+| Field | What the other choices change |
+|---|---|
+| `keepRecent` | Less leaves more room after each compaction, so compactions are rarer and each step costs less, but the model knows its last steps only through the summary |
+| `keepUserMessages` | More keeps instructions and corrections in the user's own words for longer and takes that room from the history; less does the opposite |
+| `background` | Off never spends a request on a summary that is not used and lets the summary read the newest messages, but the conversation stands still while it is written |
+| `trimToolResults` | Off keeps every tool result whole until a summary replaces it and roughly doubles the number of summaries |
 
 ### Fix a rejected value
 

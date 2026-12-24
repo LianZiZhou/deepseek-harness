@@ -9,6 +9,12 @@ import type { CompactionId, CompactionRequestReason, CompactionRunTrigger } from
 /** How the conversation shows a running compaction. */
 export type CompactionDisplay = 'stream' | 'meter' | 'bar' | 'steps' | 'outline' | 'fold' | 'line'
 
+/** Recent messages a checkpoint repeats, against the standard amount. */
+export type CompactionKeepRecent = 'none' | 'less' | 'standard'
+
+/** Earlier words of the user a checkpoint repeats, against the standard amount. */
+export type CompactionKeepUserMessages = 'less' | 'standard' | 'more'
+
 /** Compact-at sizes of one provider, as `272k`, `200000`, `80%`, or `''` for no choice. */
 export interface ProviderCompactAt {
   /** Applies to every model of the provider without its own size. */
@@ -33,6 +39,14 @@ export interface CompactionControlSettings {
   compactAt: string
   /** Compact-at sizes by provider id. */
   providers: Record<string, ProviderCompactAt>
+  /** Recent messages a checkpoint repeats word for word. */
+  keepRecent: CompactionKeepRecent
+  /** Earlier words of the user a checkpoint repeats. */
+  keepUserMessages: CompactionKeepUserMessages
+  /** Write the summary in the background before the conversation reaches its compact-at size, where the deployment enables it. */
+  background: boolean
+  /** Shorten old tool results first and summarize only when that frees too little. */
+  trimToolResults: boolean
   /** How the conversation shows a running compaction. */
   display: CompactionDisplay
 }

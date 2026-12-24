@@ -6,7 +6,7 @@ import { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { CompactAt, CompactionControl, CompactionProgressUpdate, CompactionSummaryPreference } from '@deepseek-ai/dsh-compaction'
+import type { CompactAt, CompactionBalance, CompactionControl, CompactionProgressUpdate, CompactionSummaryPreference } from '@deepseek-ai/dsh-compaction'
 import LlmRuntime, { createAssistantMessage, createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmFailure, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
@@ -84,6 +84,7 @@ export class ScriptedAdapter extends LlmAdapter {
 export class ScriptedControl extends Service implements CompactionControl {
   preference: CompactionSummaryPreference = { fallback: true }
   sizes: Record<string, CompactAt> = {}
+  choices: CompactionBalance = { keepRecent: 'standard', keepUserMessages: 'standard', background: true, trimToolResults: true }
 
   constructor(ctx: Context) {
     super(ctx, 'compactionControl')
@@ -95,6 +96,10 @@ export class ScriptedControl extends Service implements CompactionControl {
 
   compactAt(target: { readonly provider: string; readonly model: string }): CompactAt | undefined {
     return this.sizes[`${target.provider}/${target.model}`]
+  }
+
+  balance(): CompactionBalance {
+    return this.choices
   }
 }
 

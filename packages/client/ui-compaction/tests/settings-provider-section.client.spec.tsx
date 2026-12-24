@@ -9,7 +9,7 @@ import type { CompactionControlSettings, CompactionModelFacts } from '@deepseek-
 import { ProviderCompactAtSection, type ProviderCompactAtSectionProps } from '../src/client/settings/ProviderCompactAtSection.tsx'
 import { en } from '../src/client/settings/locales.ts'
 import { ProviderSizesController } from '../src/client/settings/provider-sizes.ts'
-import { LARGE, memoryForm, MINI, SMALL, t, TINY, UNKNOWN } from './settings-harness.client.ts'
+import { LARGE, MEDIUM, memoryForm, MINI, SMALL, t, TINY, UNKNOWN } from './settings-harness.client.ts'
 
 afterEach(cleanup)
 
@@ -49,16 +49,16 @@ function choose(control: HTMLElement, choice: string): void {
 
 describe('what a provider follows', () => {
   it('says what the shipped policy comes to while nothing is set', async () => {
-    renderSection()
+    renderSection({ models: [LARGE, MEDIUM] })
     expect(screen.getByText(en['model.loading'])).toBeTruthy()
     expect(hint()).toBe(en['provider.hint.default'])
-    await waitFor(() => { expect(hint()).toBe('The global setting is the default; these models compact at 302K–800K') })
+    await waitFor(() => { expect(hint()).toBe('The global setting is the default; these models compact at 151K–256K') })
     expect(providerSize().textContent).toBe(en['provider.inherit'])
   })
 
   it('names one size when every model compacts at it', async () => {
     renderSection({ models: [MINI, SMALL] })
-    await waitFor(() => { expect(hint()).toBe('The global setting is the default, which compacts at 302K') })
+    await waitFor(() => { expect(hint()).toBe('The global setting is the default, which compacts at 256K') })
   })
 
   it('names the global size, and its own scope once it has a size', async () => {
@@ -79,7 +79,7 @@ describe('where each model compacts', () => {
     act(() => { form.publish({ value: { ...form.value(), providers: {} } }) })
     expect(window('gpt-5.6')).toBe('100K of a 1M window')
     act(() => { form.publish({ value: { ...form.value(), compactAt: '', providers: {} } }) })
-    expect(window('gpt-5.6-mini')).toBe('302K of a 400K window')
+    expect(window('gpt-5.6-mini')).toBe('256K of a 400K window')
   })
 
   it('says when a size was lowered and when a model never compacts by size', async () => {
@@ -94,7 +94,7 @@ describe('where each model compacts', () => {
 
     act(() => { form.publish({ value: { ...form.value(), compactAt: '' } }) })
     expect(within(row('small')).getByText(en['model.neverDefault'])).toBeTruthy()
-    expect(within(row('small')).getByText(/64K/).textContent).toBe('— / 64K')
+    expect(within(row('small')).getByText(/36K/).textContent).toBe('— / 36K')
   })
 
   it('opens a short list by itself and folds a long one behind a filter', async () => {

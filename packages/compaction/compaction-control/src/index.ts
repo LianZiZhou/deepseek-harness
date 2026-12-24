@@ -5,15 +5,17 @@
 
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type { CompactAt, CompactionControl, CompactionSummaryPreference } from '@deepseek-ai/dsh-compaction'
+import type { CompactAt, CompactionBalance, CompactionControl, CompactionSummaryPreference } from '@deepseek-ai/dsh-compaction'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 // Type-only: the optional settings service's Context merge.
 import type {} from '@deepseek-ai/dsh-settings'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { CompactionProgressFeed } from './feed.ts'
 import { describeProviderModels } from './models.ts'
-import { assertSettings, readCompactAt, readSummaryPreference } from './settings.ts'
-import type { CompactionDisplay, CompactionProgressFrame, CompactionProviderFacts, ProviderCompactAt } from './types.ts'
+import { assertSettings, readBalance, readCompactAt, readSummaryPreference } from './settings.ts'
+import type {
+  CompactionDisplay, CompactionKeepRecent, CompactionKeepUserMessages, CompactionProgressFrame, CompactionProviderFacts, ProviderCompactAt,
+} from './types.ts'
 
 export type * from './types.ts'
 
@@ -33,6 +35,14 @@ export interface Config {
   compactAt: Volatile<string>
   /** Compact-at sizes by provider id. */
   providers: Volatile<Record<string, ProviderCompactAt>>
+  /** Recent messages a checkpoint repeats word for word. */
+  keepRecent: Volatile<CompactionKeepRecent>
+  /** Earlier words of the user a checkpoint repeats. */
+  keepUserMessages: Volatile<CompactionKeepUserMessages>
+  /** Write the summary in the background before the conversation reaches its compact-at size, where the deployment enables it. */
+  background: Volatile<boolean>
+  /** Shorten old tool results first and summarize only when that frees too little. */
+  trimToolResults: Volatile<boolean>
   /** How the conversation shows a running compaction. */
   display: Volatile<CompactionDisplay>
   /** Most characters of `prompt`; it is sent with every summary request. */
@@ -53,6 +63,10 @@ export class CompactionControlService extends TypertRemoteService implements Com
     prompt: z.string().default('').volatile(),
     compactAt: z.string().default('').volatile(),
     providers: z.dict(z.object({ compactAt: z.string(), models: z.dict(z.string()) })).default({}).volatile(),
+    keepRecent: z.union([z.const('none'), z.const('less'), z.const('standard')]).default('standard').volatile(),
+    keepUserMessages: z.union([z.const('less'), z.const('standard'), z.const('more')]).default('standard').volatile(),
+    background: z.boolean().default(true).volatile(),
+    trimToolResults: z.boolean().default(true).volatile(),
     display: z.union([
       z.const('stream'), z.const('meter'), z.const('bar'), z.const('steps'), z.const('outline'), z.const('fold'), z.const('line'),
     ]).default('stream').volatile(),
@@ -92,6 +106,10 @@ export class CompactionControlService extends TypertRemoteService implements Com
 
   compactAt(target: { readonly provider: string; readonly model: string }): CompactAt | undefined {
     return readCompactAt(this.config, target)
+  }
+
+  balance(): CompactionBalance {
+    return readBalance(this.config)
   }
 
   /**

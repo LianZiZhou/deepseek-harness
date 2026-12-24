@@ -32,6 +32,22 @@ describe('the summary preference', () => {
   })
 })
 
+describe('the balance', () => {
+  it('starts at the shipped choices and follows every edit', async () => {
+    const { ctx, control } = await harness()
+    expect(control.balance()).toEqual({ keepRecent: 'standard', keepUserMessages: 'standard', background: true, trimToolResults: true })
+    const choices = { keepRecent: 'none', keepUserMessages: 'more', background: false, trimToolResults: false }
+    await ctx.settings.update(ENTRY, choices)
+    expect(control.balance()).toEqual(choices)
+  })
+
+  it.each([{ keepRecent: 'more' }, { keepUserMessages: 'none' }])('refuses %j, an amount that this part does not offer', async (edit) => {
+    const { ctx, control } = await harness()
+    await expect(ctx.settings.update(ENTRY, edit)).rejects.toThrow()
+    expect(control.balance()).toMatchObject({ keepRecent: 'standard', keepUserMessages: 'standard' })
+  })
+})
+
 describe('the compact-at size', () => {
   it('prefers the model over its provider and the provider over the global size', async () => {
     const { control } = await harness({

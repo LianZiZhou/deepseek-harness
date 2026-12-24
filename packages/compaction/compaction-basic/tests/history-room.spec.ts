@@ -113,8 +113,8 @@ describe('room for the history below a threshold', () => {
     ['a size smaller than one step of results', { size: 40_000 }, 4, 12_000, 72_000],
     ['a size that one step nearly fills', { size: 40_000 }, 3, 8_000, 48_000],
     ['a larger size', { size: 100_000 }, 4, 12_000, 100_000],
-    ['the threshold of a 200,000-token window', { contextWindow: 200_000 }, 4, 12_000, 134_464],
-    ['the threshold of a 128,000-token window', { contextWindow: 128_000 }, 4, 12_000, 80_000],
+    ['the threshold of a 200,000-token window', { contextWindow: 200_000 }, 4, 12_000, 160_000],
+    ['the threshold of a 128,000-token window', { contextWindow: 128_000 }, 4, 12_000, 90_154],
   ])('keeps every request of a long turn bounded and every unread result whole at %s', async (_case, model, count, size, bound) => {
     const run = await longTurn({ ...model, reply: 's'.repeat(6_000) })
 
@@ -130,7 +130,7 @@ describe('room for the history below a threshold', () => {
     expect(run.warnings).toEqual([])
     // Cutting results that were read takes most of the pressure; a summary follows after several steps.
     expect(starts(run.progress)).toBeGreaterThan(0)
-    expect(starts(run.progress)).toBeLessThan(15)
+    expect(starts(run.progress)).toBeLessThan(20)
   })
 
   it('leaves the history alone until it fills half of a size that unread results exceed', async () => {
@@ -194,7 +194,7 @@ describe('room for the history below a threshold', () => {
     ],
     [
       'steps that read 16,000 tokens each',
-      { contextWindow: 128_000, output: 8_000, tools: 12_000, said: 20_000, reply: 's'.repeat(12_000) }, 2, 8_000, 14,
+      { contextWindow: 128_000, output: 8_000, tools: 12_000, said: 20_000, reply: 's'.repeat(12_000) }, 2, 8_000, 28,
     ],
   ])('never pauses while a checkpoint repeats long user messages at %s', async (_case, options, count, size, steps) => {
     const run = await longTurn(options)
@@ -211,11 +211,11 @@ describe('room for the history below a threshold', () => {
 
   it.each([
     ['a chosen size', { size: 100_000 }, 105_000],
-    ['the threshold of a 200,000-token window', { contextWindow: 200_000 }, 107_000],
+    ['the threshold of a 200,000-token window', { contextWindow: 200_000 }, 156_000],
   ])('starts at %s when the provider counts more than the estimate', async (_case, model, bound) => {
     const run = await longTurn({ ...model, output: 32_000, tools: 8_000, ratio: 2.4 })
 
-    for (let step = 1; step <= 40 && starts(run.progress) === 0; step += 1) {
+    for (let step = 1; step <= 60 && starts(run.progress) === 0; step += 1) {
       run.call(1, 1_000)
       await run.check()
     }
@@ -295,15 +295,15 @@ describe('room for the history below a threshold', () => {
   })
 
   it.each([
-    ['a history of less than an eighth of the threshold', 14_000, false],
-    ['a larger history', 17_500, true],
+    ['a history of less than an eighth of the threshold', 18_000, false],
+    ['a larger history', 23_000, true],
   ])('decides by the threshold whether to summarize %s beside unread results that fill the window', async (_case, history, summarized) => {
     const run = await longTurn({ contextWindow: 200_000, output: 8_000 })
     ask(run.session, history - run.total())
     run.call(1, 10)
     run.call(5, 32_000)
 
-    // An eighth of the 126,464-token threshold is 15,808 tokens.
+    // An eighth of the 160,000-token threshold is 20,000 tokens.
     expect(await run.check()).toBe(summarized)
   })
 
@@ -384,7 +384,7 @@ describe('room for the history below a threshold', () => {
 
   it('keeps the results of a kept tail whole and summarizes the rest', async () => {
     const run = await longTurn({ contextWindow: 200_000, retainTail: true })
-    for (let step = 1; step <= 3; step += 1) {
+    for (let step = 1; step <= 4; step += 1) {
       ask(run.session, 24_000)
       run.call(1, 10)
     }
@@ -499,11 +499,11 @@ describe('room for the history below a threshold', () => {
   })
 
   it.each([
-    ['gives what the user said the share of a quote whose newest step is too large', 2_500, 700, false],
-    ['leaves out a quote beside which nothing the user said fits', 3_200, 300, true],
-  ])('%s', async (_case, summary, step, cut) => {
+    ['gives what the user said the share of a quote whose newest step is too large', 2_500, 3, 700, false],
+    ['leaves out a quote beside which nothing the user said fits', 3_200, 1, 300, true],
+  ])('%s', async (_case, summary, count, step, cut) => {
     const run = await longTurn({ size: 10_000, tools: 6_000, said: 750, reply: 's'.repeat(summary * 4) })
-    do run.call(1, step)
+    do run.call(count, step)
     while (!await run.check())
 
     expect(checkpointText(run.session)).toContain('q'.repeat(1_200))
@@ -548,8 +548,8 @@ describe('room for the history below a threshold', () => {
       if (await run.engine.maybeSchedulePrecompute(run.agent, 'after_turn')) scheduled.push(run.total())
     }
 
-    // Without the tail the tool schemas leave half of the 40,000-token threshold, and the start would stay there.
-    expect(scheduled[0]).toBeGreaterThan(44_000)
+    // Without the tail the tool schemas leave half of the 40,000-token threshold, and the start would stay at 35,000.
+    expect(scheduled[0]).toBeGreaterThan(42_000)
   })
 
   it('uses a background summary beside unread results that exceed the size', async () => {

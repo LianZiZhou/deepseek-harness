@@ -23,7 +23,7 @@ export { toolPairingBalancedAfter, toolPairingBalancedBefore } from './tool-pair
 export { compactCheckpointSource, isCompactCheckpointSource } from './checkpoint.ts'
 export type { CompactionCheckpointSource } from './types.ts'
 export type * from './progress.ts'
-export type * from './control.ts'
+export * from './control.ts'
 export * from './compact-at.ts'
 export * from './instruction.ts'
 export * from './output-cap.ts'

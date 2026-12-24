@@ -97,7 +97,7 @@ describe('live progress of a transaction', () => {
 
   it('names what started each automatic compaction', async () => {
     const talk = new ScriptedAdapter(writes('short summary'))
-    const { ctx, engine, progress } = await harness({ talk, next: new ScriptedAdapter(writes('')) }, { auto: true })
+    const { ctx, engine, progress } = await harness({ talk, next: new ScriptedAdapter(writes('')) }, { auto: true, thresholdRatio: 0.35 })
     const session = await conversation(ctx, 40_000)
     const agent = agentOf(session)
 

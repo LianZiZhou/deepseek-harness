@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-compaction-control` 保存用户对上下文压缩的选择：由哪个模型写摘要、使用什么提示词、每个供应商或模型在多大的上下文时压缩，以及对话如何显示正在进行的压缩。它还向跟踪某个会话的任意客户端报告压缩的实时进度，包括摘要文字和输入、输出的 token 数。压缩本身由 [`dsh-compaction-basic`](../compaction-basic/README.zh.md) 执行，它在每次压缩时读取这些偏好，因此修改从下一次压缩开始生效，无需重启。
+`dsh-compaction-control` 保存用户对上下文压缩的选择：由哪个模型写摘要、使用什么提示词、每个供应商或模型在多大的上下文时压缩、压缩时哪些内容逐字保留，以及对话如何显示正在进行的压缩。它还向跟踪某个会话的任意客户端报告压缩的实时进度，包括摘要文字和输入、输出的 token 数。压缩本身由 [`dsh-compaction-basic`](../compaction-basic/README.zh.md) 执行，它在每次压缩时读取这些偏好，因此修改从下一次压缩开始生效，无需重启。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-随附的 `dsh` 基础组合以 `compaction-control` 挂载此条目，所有偏好都为空，因此在用户做出选择之前，压缩按后端的配置工作。Web 与桌面应用通过 **设置 → 上下文压缩** 以及每个供应商页面的 **自动压缩** 分区编辑它，两者都由 [`dsh-client-ui-compaction`](../../client/ui-compaction/README.zh.md) 提供。
+随附的 `dsh` 基础组合以 `compaction-control` 挂载此条目，所有偏好都未做选择，因此在用户做出选择之前，压缩按后端的配置工作。Web 与桌面应用通过 **设置 → 上下文压缩** 以及每个供应商页面的 **自动压缩** 分区编辑它，两者都由 [`dsh-client-ui-compaction`](../../client/ui-compaction/README.zh.md) 提供。
 
 ### 配置
 
@@ -52,6 +52,10 @@ kind: "package-reference"
 | `compactAt` | `''` | 没有更具体设置的所有模型的压缩阈值。对没有声明上下文窗口的模型，任何阈值都不起作用，写成 token 数也一样 |
 | `providers.<id>.compactAt` | 未设置 | 一个供应商的所有模型的压缩阈值 |
 | `providers.<id>.models.<model>` | 未设置 | 一个模型的压缩阈值 |
+| `keepRecent` | `standard` | 检查点在摘要之后重复多少最新的消息与工具调用：`none`、`less`（四分之一）或 `standard` |
+| `keepUserMessages` | `standard` | 检查点重复多少用户先前的原话：`less`（四分之一）、`standard` 或 `more`（两倍） |
+| `background` | `true` | 在快到压缩阈值时于后台撰写摘要，前提是后端配置允许；`false` 总是等待摘要写完 |
+| `trimToolResults` | `true` | 先缩短旧的工具结果，释放得太少时才写摘要；`false` 直接写摘要 |
 | `display` | `stream` | 压缩进行时对话显示的内容：`stream`、`meter`、`bar`、`steps`、`outline`、`fold` 或 `line` |
 | `maxPromptLength` | `20000` | `prompt` 的最大字符数 |
 | `progressFlushMs` | `80` | 流式文字等待与后续文字合并发送的最长时间，单位为毫秒 |
@@ -63,6 +67,17 @@ kind: "package-reference"
 压缩阈值是不小于 10k 的 token 数，写作 `272k`、`1.5m` 或 `200000`；或者是模型上下文窗口的百分比，范围为 `5%` 到 `100%`。`k` 与 `m` 按十进制计算。空值表示不做选择。模型自己的阈值最优先，其次是所属供应商的阈值，再次是全局阈值；都没有时由后端自己的阈值决定。折算后不足 10k tokens 的百分比按 10k 计。超过模型可用范围的阈值会降低到仍能容纳一次回复和一次完整摘要请求的最大值。系统提示词、工具和未读的工具结果占去较小阈值的大部分时，请求可能超过该阈值（[详情](../compaction-basic/README.zh.md#room-for-the-history)）。在某个阈值处的压缩一再失败或释放得太少时，后端会暂停该阈值，改在更大的阈值处压缩（[详情](../compaction-basic/README.zh.md#apply-user-preferences)）。
 
 供应商 id 是请求携带的路由 id，例如 `deepseek-official`；同一供应商的多个账号共用它。供应商 id 与模型 id 都按完全一致匹配。模型 id 可以包含 `/`、`.` 或 `:`，仍然是一个键。
+
+### 在保留的内容与费用、等待之间取舍
+
+有四个字段没有对所有人都最好的取值。默认值在典型的编程对话中以最低的费用保留这些内容。
+
+| 字段 | 其他选项改变什么 |
+|---|---|
+| `keepRecent` | 减少后，每次压缩会留出更多空间，因此压缩更少、每一步更便宜，但模型只能通过摘要了解自己最近的步骤 |
+| `keepUserMessages` | 增加后，用户的指令与更正会以原话保留更久，并占用历史的空间；减少则相反 |
+| `background` | 关闭后，不会为没用上的摘要花费请求，摘要也能读到最新的消息，但撰写期间对话会停下等待 |
+| `trimToolResults` | 关闭后，每条工具结果在被摘要取代之前都保持完整，摘要次数大约翻倍 |
 
 ### 修复被拒绝的值
 
