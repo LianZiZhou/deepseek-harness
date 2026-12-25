@@ -88,10 +88,9 @@ kind: "package-reference"
 
 该请求在现有前缀之后延伸，因此对话的下一次请求仍能命中缓存。
 
------
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-## 已知限制与延期工作
 
 - **没有随附界面**——客户端需要自行渲染建议。
 

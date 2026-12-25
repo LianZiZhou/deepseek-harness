@@ -24,11 +24,20 @@
   en: 2fa456670338d974
   zh: a250b1db79d8c17c
 /deepseek-ai-dsh-client-ui-running/model-experience:
-  en: 25f26301f812c611
-  zh: 2635f7936d8c9859
-/deepseek-ai-dsh-client-ui-running/model-experience/kv-cache-effect:
-  en: 96ef822d4b118d90
-  zh: 57d515f7b8521a52
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-client-ui-running/model-experience/monitoring-and-stopping-work:
+  en: f77ca1bc252025bb
+  zh: 61fcc922e977e51a
+/deepseek-ai-dsh-client-ui-running/model-experience/monitoring-and-stopping-work/what-the-model-sees:
+  en: b2c83783626325ab
+  zh: a57b90e02ea21d81
+/deepseek-ai-dsh-client-ui-running/model-experience/monitoring-and-stopping-work/token-effect:
+  en: 4b9593eaa687b7c8
+  zh: 6fc1e2988e228a9d
+/deepseek-ai-dsh-client-ui-running/model-experience/monitoring-and-stopping-work/kv-cache-effect:
+  en: c0f3de78fdf6ee47
+  zh: cd26cec0e5c8e9c8
 /deepseek-ai-dsh-client-ui-running/known-limitations-and-deferred-work:
   en: 174a3f1aca21ae38
   zh: ba819ef8ed6132ef

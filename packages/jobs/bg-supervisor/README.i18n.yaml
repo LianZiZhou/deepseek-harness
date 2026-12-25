@@ -31,19 +31,19 @@
   zh: a311da3843709f90
 /deepseek-ai-dsh-bg-supervisor/model-experience/background-session:
   en: b5551f6790cb738e
-  zh: 885cf6cd18e11c4f
+  zh: 58b02e80e2f97eac
 /deepseek-ai-dsh-bg-supervisor/model-experience/background-session/what-the-model-sees:
-  en: 4a93697348c18385
-  zh: bdca63c683992845
+  en: 2c1ff4a44c0f83f0
+  zh: db97d4e7e5de78d7
 /deepseek-ai-dsh-bg-supervisor/model-experience/background-session/token-effect:
-  en: f43a20e53842726b
-  zh: c8422e8642731a0e
+  en: e1fca66c523c42bf
+  zh: d471710e3952fa44
 /deepseek-ai-dsh-bg-supervisor/model-experience/background-session/kv-cache-effect:
-  en: 49ec2810da039b10
-  zh: dc9ad5ac2b0d2c9c
+  en: 552e054eeabdde26
+  zh: 55c318e2467ab7b3
 /deepseek-ai-dsh-bg-supervisor/known-limitations-and-deferred-work:
-  en: 153fc8a07e97027f
-  zh: 899a184b57072056
+  en: f967bb8c80f62f82
+  zh: 500faf6de85d9042
 /deepseek-ai-dsh-bg-supervisor/known-limitations-and-deferred-work/dev-note:
   en: 2effc02c9490776c
   zh: 56b3b0b31803b486

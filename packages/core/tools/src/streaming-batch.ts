@@ -80,9 +80,8 @@ export class StreamingToolBatch {
   }
 
   /**
-   * Enqueue a completed `tool-call` block observed during SSE streaming.
-   * Starts it immediately iff it is concurrency-safe, no exclusive barrier
-   * precedes it, and the parallel pool has capacity.
+   * 按调用 ID 去重并排队。仅在允许并发、前方无独占调用且有空位时提前执行。
+   * @param block - 模型流中已完整接收的 `tool-call` 块。
    */
   addTool(block: ToolCallBlock): void {
     if (!this.streamOpen || this.discarded || this.fusedSignal.aborted) return
@@ -162,9 +161,10 @@ export class StreamingToolBatch {
   }
 
   /**
-   * Seal the stream after `assistant/message` commits, reuse all speculatively
-   * settled results in strict model order, execute remaining calls, and run
-   * `tools/post-batch`.
+   * 在 `assistant/message` 提交后关闭批次输入，复用提前执行的结果，按序执行其余调用并处理批次决策。
+   * @param finalCalls - 已提交消息中按模型顺序排列的工具调用。
+   * @returns 按调用顺序排列的结果、追加上下文和本轮是否结束。
+   * @throws 执行失败时，`ToolBatchExecutionError` 携带已收集的部分结果。
    */
   async finish(finalCalls: readonly ToolCallBlock[]): Promise<ToolBatchResult> {
     this.streamOpen = false

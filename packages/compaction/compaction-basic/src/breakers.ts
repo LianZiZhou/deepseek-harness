@@ -79,7 +79,11 @@ export class CompactionCircuitBreaker {
     return state
   }
 
-  /** Read a detached snapshot of a session's breaker counters. */
+  /**
+   * 读取压缩熔断状态，修改返回值不会影响后续判断。
+   * @param session - 要查询的会话。
+   * @returns 失败和快速回填计数，以及最近压缩和当前观察到的轮次。
+   */
   stateOf(session: Session): SessionBreakerState {
     const s = this.getOrCreate(session)
     return {
@@ -90,15 +94,21 @@ export class CompactionCircuitBreaker {
     }
   }
 
-  /** Advance the observed turn number for a session. */
+  /**
+   * 只在轮次递增时更新计数依据。
+   * @param session - 轮次所属的会话。
+   * @param turn - 观察到的轮次编号。
+   */
   observeTurn(session: Session, turn: number): void {
     const state = this.getOrCreate(session)
     if (turn > state.currentTurn) state.currentTurn = turn
   }
 
   /**
-   * Decide whether automatic compaction is allowed to run.
-   * `context-overflow` always bypasses both breakers (provider-confirmed escape hatch).
+   * 判断能否自动压缩。供应商报告上下文溢出时，两项熔断限制都不生效。
+   * @param session - 要压缩的会话。
+   * @param trigger - 本次压缩的触发原因。
+   * @returns 是否允许压缩；拒绝时附带原因和计数快照。
    */
   canAttempt(
     session: Session,
@@ -115,7 +125,11 @@ export class CompactionCircuitBreaker {
     return { allowed: true }
   }
 
-  /** Record a successful compaction, resetting failures and updating rapid-refill cadence. */
+  /**
+   * 压缩成功后清零失败计数，并按两次压缩的轮次间隔更新快速回填计数。
+   * @param session - 已完成压缩的会话。
+   * @param turn - 本次压缩的轮次，默认使用会话已观察到的最新轮次。
+   */
   recordSuccess(session: Session, turn?: number): void {
     const state = this.getOrCreate(session)
     const effectiveTurn = turn ?? state.currentTurn
@@ -132,13 +146,19 @@ export class CompactionCircuitBreaker {
     state.lastCompactTurn = effectiveTurn
   }
 
-  /** Record a failed automatic compaction attempt. */
+  /**
+   * 将一次自动压缩失败计入连续失败次数。
+   * @param session - 压缩失败的会话。
+   */
   recordFailure(session: Session): void {
     const state = this.getOrCreate(session)
     state.consecutiveFailures += 1
   }
 
-  /** Reset failure and rapid-refill counters (for example after explicit manual compaction). */
+  /**
+   * 清零失败和快速回填计数，保留已观察到的轮次与上次压缩轮次。
+   * @param session - 要重置计数的会话，例如刚手动压缩的会话。
+   */
   reset(session: Session): void {
     const state = this.getOrCreate(session)
     state.consecutiveFailures = 0

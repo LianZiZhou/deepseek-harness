@@ -45,15 +45,23 @@ export class ReviewReadAheadCache<TDecision, TSchema> {
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
-  /** Number of currently cached entries for one session (for diagnostics/tests). */
+  /**
+   * 读取会话缓存中的条目数，包括尚未取用的已完成分类。
+   * @param session - 要查询的会话。
+   * @returns 当前条目数，无缓存时为零。
+   */
   sizeOf(session: Session): number {
     return this.bySession.get(session)?.size ?? 0
   }
 
   /**
-   * Launch a speculative read-ahead classification for one upcoming call.
-   * Silently skips if the session already holds {@link MAX_PREFETCH_CALLS} entries,
-   * the call is already prefetched, or the arguments are not JSON-serializable.
+   * 为待执行的调用提前分类。已取消、缓存已满、调用重复或参数无法无损表示为 JSON 时跳过。
+   * @param session - 持有预审缓存的会话。
+   * @param call - 待分类调用及同批次中已出错的调用数。
+   * @param parentSignal - 所属批次的取消信号。
+   * @param lifecycleSignal - 预审服务的停用信号。
+   * @param run - 使用合并后的取消信号执行分类。
+   * @returns 是否启动分类并缓存其Promise。
    */
   schedule(
     session: Session,
@@ -101,8 +109,10 @@ export class ReviewReadAheadCache<TDecision, TSchema> {
   }
 
   /**
-   * Consume a matching speculative read-ahead entry if all invariants still hold;
-   * otherwise abort and discard it and return `undefined`.
+   * 按调用 ID 取出一次预审结果。条目过期、会话内容被替换、参数改写或调用信息不匹配时取消并丢弃。
+   * @param session - 待执行调用所属的会话。
+   * @param exec - 用于核对工具名、参数及同批错误数的实际调用。
+   * @returns 分类成功或失败的异步结果；条目不存在或已失效时返回 `undefined`。
    */
   take(
     session: Session,
@@ -132,7 +142,11 @@ export class ReviewReadAheadCache<TDecision, TSchema> {
     return entry.promise
   }
 
-  /** Abort and discard every pending speculative entry for one session. */
+  /**
+   * 移除该会话的全部缓存条目并取消其中的预审。
+   * @param session - 要清理的会话。
+   * @param reason - 传给预审任务的取消错误消息。
+   */
   abortSession(session: Session, reason = 'auto-review: speculative read-ahead aborted'): void {
     const bucket = this.bySession.get(session)
     if (bucket === undefined) return
@@ -143,7 +157,10 @@ export class ReviewReadAheadCache<TDecision, TSchema> {
     }
   }
 
-  /** Abort every live speculative classification across all sessions. */
+  /**
+   * 取消所有会话中仍在执行的预审任务。
+   * @param reason - 传给各任务的取消错误消息。
+   */
   abortAll(reason = 'auto-review: integration disposed'): void {
     const error = new Error(reason)
     for (const controller of [...this.activeControllers]) {

@@ -86,10 +86,9 @@ None by default. With `useLlm`, one small request per batch with at most `maxTok
 
 None. The request does not share the conversation prefix.
 
------
+## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-## Known Limitations and Deferred Work
 
 - **No bundled surface** — a client must render the labels itself.
 

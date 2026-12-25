@@ -77,20 +77,19 @@ The first command starts the daemon. Commands talk to it over a local socket in 
 
 #### What the model sees
 
-Nothing from this package. A background Session sends the same requests as one in the foreground.
+The supervisor sets `DSH_BG_SESSION_ID` in the child process environment without appending it to model requests. The session uses the prompts and tools of its selected profile.
 
 #### Token effect
 
-None.
+Running in the background adds no request tokens.
 
 #### KV Cache effect
 
-None.
+The supervisor leaves the session’s request prefix unchanged.
 
------
+## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-## Known Limitations and Deferred Work
 
 - **One machine** — the daemon manages Sessions of the local DSH home only.
 

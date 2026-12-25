@@ -8,7 +8,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@deepseek-ai/dsh-api-job-controller` 拥有 Host 的 `ctx.jobController` 服务与生成的 Client `ctx.remote.job` namespace。它的三条 Remote 流都是 `ctx.jobs` 的投影：`job.list` 以整集帧镜像一个会话看得到的 job；`job.watchRunning` 列出所有活体会话中尚未结算的 job；`job.follow` 从绝对字节偏移发送一个 job 的保留输出；它的两条命令都代人类执行：`job.kill` 停止一个 job，`job.background` 把前台命令转到后台。Client 半侧安装 `ctx.jobs`——按引用计数的服务，会话头部任务列表渲染其名册与累积视图，其停止控件调用它的 `kill`；运行中的 Bash 卡片调用它的 `background`。三条流都不触碰模型的消耗型游标与完成通知，人类 kill 也不是模型自己的杀停。
+用 `job.list` 查看一个会话可见的全部作业，或用 `job.watchRunning` 查看所有活跃会话中尚未结束的作业。`job.follow` 从指定的绝对字节偏移开始读取保留的输出。这些数据流不会移动模型的读取游标，也不会消耗完成通知。用户可以在会话顶部通过 `job.kill` 停止作业，也可以在 Bash 卡片上通过 `job.background` 将前台命令转入后台。系统会区分用户和模型发起的停止操作。
 
 ## 目录
 

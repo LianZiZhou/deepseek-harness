@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-prompt-presets` lets a person own the system prompt their sessions run under. A preset is a named, ordered rule stack: add text before or after the assembled prompt, replace it outright, remove sections by name, or rewrite matching text. Several presets, also called templates, can apply to one session at once, in a global order: those its model matches and those turned on in it by hand, and the choice can change at any point. The transform is the prompt registry's single final override, running after every other contribution and after a `complete: true` section is restored, so what a preset produces is what the model receives. Writes are bounds-checked; a rule that still cannot run at assembly is skipped with a warning rather than failing the turn.
+Customize a session’s system prompt with named presets. Each preset applies ordered rules to prepend or append text, replace the prompt, remove named sections, or rewrite matches. You can change the selection at any time. Presets that match the model and those you enable manually run in global order, after all other contributions and restoration of any `complete: true` section. The resulting prompt goes to the model. Limits apply on save. Rules that cannot run during assembly produce a warning and are skipped without failing the turn.
 
 ## Table of Contents
 

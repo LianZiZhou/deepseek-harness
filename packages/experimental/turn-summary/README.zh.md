@@ -85,10 +85,9 @@ kind: "package-reference"
 
 没有。该请求不共享对话前缀。
 
------
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-## 已知限制与延期工作
 
 - **没有随附界面**——客户端需要自行渲染状态。
 

@@ -30,6 +30,13 @@ interface AssembleContext {
    * sees the same sections, tools, and variables a real step would.
    */
   preview?: boolean
+  /**
+   * Freeze the first committed system prompt for subsequent steps and resumes
+   * until compaction, a provider or model change, or
+   * {@link SystemPrompt.invalidateSnapshot} requests a fresh render.
+   * Overrides the service-level {@link Config.snapshot} default when set.
+   */
+  snapshot?: boolean
 }
 ```
 

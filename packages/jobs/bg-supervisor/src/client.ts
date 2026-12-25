@@ -21,7 +21,9 @@ import {
 
 /** Thrown when a process inside a background session attempts to attach to itself. */
 export class SelfAttachError extends Error {
+  /** 供调用方识别会话连接自身的固定错误码。 */
   readonly code = 'SELF_ATTACH_FORBIDDEN'
+  /** 当前进程所属且尝试连接的后台会话 ID。 */
   readonly sessionId: string
 
   constructor(sessionId: string) {
@@ -33,6 +35,7 @@ export class SelfAttachError extends Error {
 
 /** Error returned by the supervisor daemon with an optional machine-readable code. */
 export class BgSupervisorRpcError extends Error {
+  /** 守护进程提供的错误码；只有错误消息时此字段缺省。 */
   readonly code?: string
 
   constructor(message: string, code?: string) {
@@ -43,8 +46,10 @@ export class BgSupervisorRpcError extends Error {
 }
 
 /**
- * Guard against recursive self-attach loops inside supervised background sessions.
- * @throws {SelfAttachError} when `env.DSH_BG_SESSION_ID` matches `targetSessionId`.
+ * 防止后台进程递归连接自身。
+ * @param targetSessionId - 已解析的完整目标会话 ID。
+ * @param env - 提供 `DSH_BG_SESSION_ID` 的环境，默认使用当前进程环境。
+ * @throws {SelfAttachError} 目标 ID 与环境中非空的当前会话 ID 相同时抛出。
  */
 export function assertNotSelfAttach(
   targetSessionId: string,
@@ -56,6 +61,7 @@ export function assertNotSelfAttach(
   }
 }
 
+/** 客户端的状态目录、守护进程启动命令及环境配置。 */
 export interface BgSupervisorClientOptions {
   /** Override `$DSH_HOME` directory. */
   dshHome?: string
@@ -65,6 +71,7 @@ export interface BgSupervisorClientOptions {
   env?: NodeJS.ProcessEnv
 }
 
+/** 已建立的输出流连接。调用方可断开连接而不停止后台会话，并通过 `done` 等待连接结束。 */
 export interface AttachStreamHandle {
   /** Session snapshot received when the stream connected. */
   readonly session: BgSessionState
@@ -76,7 +83,9 @@ export interface AttachStreamHandle {
   readonly done: Promise<BgSessionState | undefined>
 }
 
+/** 通过本地 IPC 管理后台会话，守护进程不可达时可从磁盘查询状态和日志。 */
 export class BgSupervisorClient {
+  /** 用于定位守护进程、解析会话 ID 和读取离线状态的本地存储。 */
   readonly store: BgSessionStore
   private readonly daemonLauncher: { command: string; args: string[] }
   private readonly env: NodeJS.ProcessEnv
@@ -138,7 +147,10 @@ export class BgSupervisorClient {
     })
   }
 
-  /** Check whether a supervisor daemon is currently listening. */
+  /**
+   * 探测已有守护进程，不尝试启动它。
+   * @returns 进程 ID 和活跃会话数；超时、连接失败或未收到有效响应时返回 `undefined`。
+   */
   async ping(): Promise<{ pid: number; activeCount: number } | undefined> {
     try {
       const res = await this.sendRequest({ op: 'ping' }, 1_000)
@@ -149,7 +161,11 @@ export class BgSupervisorClient {
     }
   }
 
-  /** Ensure the supervisor daemon is running, spawning it detached if needed. */
+  /**
+   * 在探测失败时启动独立的守护进程并等待其响应。
+   * @param startupTimeoutMs - 启动后允许轮询的毫秒数。
+   * @throws 超时仍未收到有效响应时拒绝。
+   */
   async ensureDaemon(startupTimeoutMs = 5_000): Promise<void> {
     if ((await this.ping()) !== undefined) return
     const child = spawn(this.daemonLauncher.command, this.daemonLauncher.args, {
@@ -180,14 +196,21 @@ export class BgSupervisorClient {
     return response as Extract<BgRpcResponse, { ok: true; op: Op }>
   }
 
-  /** Spawn a new background session (auto-starting the daemon if needed). */
+  /**
+   * 新建后台会话，必要时先启动守护进程。
+   * @param request - 启动配置、参数、工作目录和可选环境。
+   * @returns 新会话的启动状态，不等待子进程退出。
+   */
   async spawn(request: BgSpawnRequest): Promise<BgSessionState> {
     await this.ensureDaemon()
     const res = await this.sendRequest({ op: 'spawn', request })
     return this.unwrap(res, 'spawn').session
   }
 
-  /** List all background sessions, falling back to disk state if daemon is not running. */
+  /**
+   * 列出后台会话。探测守护进程失败时，根据进程存活情况更新磁盘记录。
+   * @returns 守护进程返回的会话列表，或本地可读取的会话状态。
+   */
   async list(): Promise<BgSessionState[]> {
     if ((await this.ping()) === undefined) {
       return this.store.listStates(true)
@@ -196,7 +219,12 @@ export class BgSupervisorClient {
     return this.unwrap(res, 'list').sessions
   }
 
-  /** Read tail logs for one session (falls back to disk if daemon is not running). */
+  /**
+   * 一次性读取日志末尾，探测守护进程失败时改读本地文件。
+   * @param idOrPrefix - 完整的后台会话 ID 或能唯一确定会话的前缀。
+   * @param lines - 保留的末尾行数，非正数表示读取全部。
+   * @returns 会话状态和日志文本。
+   */
   async logs(idOrPrefix: string, lines = 200): Promise<{ session: BgSessionState; content: string }> {
     if ((await this.ping()) === undefined) {
       const session = this.store.reconcileState(this.store.resolveId(idOrPrefix))
@@ -207,7 +235,12 @@ export class BgSupervisorClient {
     return { session: unwrapped.session, content: unwrapped.content }
   }
 
-  /** Gracefully stop a running background session. */
+  /**
+   * 请求后台会话正常退出。守护进程不可达且会话已停止时直接返回磁盘状态。
+   * @param idOrPrefix - 完整的后台会话 ID 或能唯一确定会话的前缀。
+   * @param timeoutMs - 发送 `SIGTERM` 后等待退出的毫秒数，超时不自动强制终止。
+   * @returns 退出或等候超时时的状态，可能仍在运行。
+   */
   async stop(idOrPrefix: string, timeoutMs = 3_000): Promise<BgSessionState> {
     if ((await this.ping()) === undefined) {
       const state = this.store.reconcileState(this.store.resolveId(idOrPrefix))
@@ -218,21 +251,36 @@ export class BgSupervisorClient {
     return this.unwrap(res, 'stop').session
   }
 
-  /** Force-kill a background session immediately. */
+  /**
+   * 请求守护进程用 `SIGKILL` 强制终止会话。
+   * @param idOrPrefix - 完整的后台会话 ID 或能唯一确定会话的前缀。
+   * @returns 守护进程报告的会话状态。
+   */
   async kill(idOrPrefix: string): Promise<BgSessionState> {
     await this.ensureDaemon()
     const res = await this.sendRequest({ op: 'kill', id: idOrPrefix })
     return this.unwrap(res, 'kill').session
   }
 
-  /** Respawn an exited background session with its original configuration. */
+  /**
+   * 使用已保存的启动参数重新启动停止的会话。
+   * @param idOrPrefix - 完整的后台会话 ID 或能唯一确定会话的前缀。
+   * @returns 沿用原 ID 的新进程状态。
+   * @throws 会话仍在启动或运行时拒绝。
+   */
   async respawn(idOrPrefix: string): Promise<BgSessionState> {
     await this.ensureDaemon()
     const res = await this.sendRequest({ op: 'respawn', id: idOrPrefix })
     return this.unwrap(res, 'respawn').session
   }
 
-  /** Remove one background session, honoring two-step worktree confirmation flags. */
+  /**
+   * 检查关联工作树后删除会话记录和日志。守护进程不可达时仅允许在本地删除已停止的会话。
+   * @param idOrPrefix - 完整的后台会话 ID 或能唯一确定会话的前缀。
+   * @param options - 强制停止选项，以及对未提交修改和未推送提交的独立确认。
+   * @returns 已删除会话的完整 ID。
+   * @throws 会话仍在运行且无法强制停止，或缺少工作树确认时拒绝。
+   */
   async remove(idOrPrefix: string, options: BgRemoveOptions = {}): Promise<string> {
     if ((await this.ping()) !== undefined) {
       const res = await this.sendRequest({ op: 'rm', id: idOrPrefix, options })
@@ -257,9 +305,12 @@ export class BgSupervisorClient {
   }
 
   /**
-   * Attach to a live (or recently exited) background session, streaming backlog
-   * and live output chunks to `onOutput` and returning a handle for stdin & detach.
-   * Refuses recursive self-attach when `DSH_BG_SESSION_ID` matches the target session.
+   * 连接现有守护进程，接收会话的历史输出和实时输出。
+   * @param idOrPrefix - 完整的后台会话 ID 或能唯一确定会话的前缀。
+   * @param onOutput - 依次接收非空的历史输出及后续输出片段。
+   * @param options - `lines` 指定历史行数，`followOnly` 表示只跟踪日志而不接管输入。
+   * @returns 可发送输入、断开连接和等待流结束的句柄。
+   * @throws {SelfAttachError} 非只读连接的目标是当前进程所属会话时拒绝。
    */
   async attach(
     idOrPrefix: string,

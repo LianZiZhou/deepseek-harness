@@ -88,10 +88,9 @@ One extra request per completed turn, mostly cached input, with at most `maxToke
 
 The request extends the existing prefix, so the conversation's next request still finds its cache.
 
------
+## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-## Known Limitations and Deferred Work
 
 - **No bundled surface** — a client must render the suggestion itself.
 

@@ -45,7 +45,12 @@ const APOLOGY_RE = /^(sorry|i apologize|i'm sorry|as an ai|i cannot |i can't )/i
 const MARKDOWN_STRUCTURE_RE = /^(#{1,6}\s|[-*+]\s|\d+\.\s|>\s)/
 const MALFORMED_SLASH_RE = /^\/(?:\s|$|[^a-zA-Z0-9_-])/
 
-/** Apply the 12-rule filter to a raw LLM prompt suggestion candidate. */
+/**
+ * 过滤模型生成的后续提示词建议。
+ * @param raw - 模型返回的原始候选文本。
+ * @param options - 长度限制和用于去重的上一条用户提示词。
+ * @returns 通过检查的清理后文本，或首条拒绝该建议的规则。
+ */
 export function filterPromptSuggestion(
   raw: string,
   options: FilterOptions = {},

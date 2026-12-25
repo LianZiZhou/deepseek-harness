@@ -520,15 +520,19 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     return this.groups.get(target)?.store as ConversationGroupedView<ConversationGroupData<Target>> | undefined
   }
 
-  /** @returns 当前折叠持有的输入条目数。 */
+  /**
+   * 按事件序号统计组装器保留的输入，不受视图暂停影响。
+   * @returns 当前折叠持有的输入条目数。
+   */
   loadedInputCount(): number {
     return this.inputs.size
   }
 
   /**
+   * 检查能否在不重放事件的情况下复用当前组装进度。
    * @param entries - 控制器按序提供的可见窗口。
    * @param hasMore - 窗口之前是否还有历史。
-   * @returns 窗口中的每个条目是否仍是组装时的对象；同序号的替代事件不算命中。
+   * @returns 历史标记和条目数是否一致，且每个序号仍对应同一对象。
    */
   matchesWindow(entries: readonly SessionEventLikeEntry[], hasMore: boolean): boolean {
     return this.hasMore === hasMore && this.inputs.size === entries.length

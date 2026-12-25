@@ -178,8 +178,9 @@ None of its own; an `only` list usually shrinks the Skill catalog and the MCP to
 
 Applying a kit to a blank Session changes nothing the model has read. Applying one to a started Session changes the system prompt when it changes the template stack, and the tool list when it changes MCP visibility, so the next request shares no cached prefix past the first changed token.
 
-<a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
 
 - **Template order is global** — a kit's `promptTemplates` order decides which templates it turns on, not the order they apply in; the stack applies in the prompt-preset store's global order.
 - **Clearing a kit hands templates back to model matching** — a template the kit turned on that the user had also turned on by hand is reset with it.

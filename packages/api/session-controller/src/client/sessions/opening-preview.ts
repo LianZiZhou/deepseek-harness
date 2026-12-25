@@ -26,6 +26,7 @@ export class OpeningPreview {
   constructor(private readonly remote: SessionRemote, private readonly list: SnapshotStore<SessionListState>) {}
 
   /**
+   * 预读会话快照。同一会话的打开请求可复用尚未过期的预读结果。
    * @param id - 当前指向或打开的会话。
    * @param opening - 只有主视图持有的打开请求才允许展示预览。
    * @returns 独立预读的完成信号，调用者无需等待它再打开历史。
@@ -58,7 +59,10 @@ export class OpeningPreview {
     return intent.ready ?? Promise.resolve()
   }
 
-  /** @param id - 只清除该会话；不传时取消整个连接的意图。 */
+  /**
+   * 取消预读并撤下对应的预览。
+   * @param id - 只清除该会话；不传时取消整个连接的意图。
+   */
   clear(id?: SessionId): void {
     const intent = this.current
     if (intent === undefined || (id !== undefined && id !== intent.id)) return

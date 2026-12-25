@@ -269,6 +269,26 @@ interface AgentOptions {
   reasoningEffort?: ReasoningEffortId | undefined
   /** Maximum output tokens for each conversation-model request. */
   maxTokens?: number
+  /**
+   * Freeze the first committed system prompt across subsequent steps and resumes
+   * until compaction or an explicit render-point invalidation.
+   */
+  systemPromptSnapshot?: boolean
+  /**
+   * Skip mid-turn `tools/refresh` hooks for this agent (used by pinned/restricted
+   * subagents so dynamic global MCP reloads cannot widen their tool catalog).
+   */
+  freezeTools?: boolean
+  /**
+   * Maximum automatic continuation attempts when a step finishes with `max-tokens` (#7).
+   * Overrides `AgentLoop.Config.maxOutputTokensRecoveryAttempts`; 0 disables automatic recovery.
+   */
+  maxOutputTokensRecoveryAttempts?: number
+  /**
+   * Overlap concurrency-safe tool execution with an open model stream (#1).
+   * Overrides `AgentLoop.Config.enableStreamingToolExecution`.
+   */
+  enableStreamingToolExecution?: boolean
 }
 ```
 
@@ -413,6 +433,12 @@ interface CancelOptions {
    * later turn and no canceled inbox splice is logged.
    */
   keepInbox?: boolean | undefined
+  /**
+   * Preserve running foreground tools (such as `bash`) as background jobs
+   * instead of killing their subprocesses when the turn is cancelled (#10).
+   * Ignored for `disposed` cancellations so teardown still cleans up cleanly.
+   */
+  backgroundRunningTools?: boolean | undefined
 }
 ```
 

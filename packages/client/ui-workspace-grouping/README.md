@@ -43,7 +43,7 @@ Groups are the volatile `groups` field of the plugin's Host configuration, writt
 
 #### What the model sees
 
-With collaboration on, the runtime context lists the IDs and titles of other available Workspaces in the same group. It includes titles and statuses only for delegations this Session sent or received whose two Workspaces still belong to that group. It omits directory paths, other Session IDs, and message bodies.
+With `collaboration` enabled, the runtime context lists the IDs and titles of other available Workspaces in the same group. It includes titles and statuses only for delegations this Session sent or received whose two Workspaces still belong to that group. It omits directory paths, other Session IDs, and message bodies.
 
 #### Token effect
 

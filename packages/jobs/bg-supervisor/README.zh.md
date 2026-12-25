@@ -73,24 +73,23 @@ kind: "package-reference"
 <a id="model-experience"></a>
 ## 模型体验
 
-### 后台 Session
+### 后台会话
 
 #### 模型看到的内容
 
-本包不提供任何内容。后台 Session 发送的请求与前台相同。
+守护进程将 `DSH_BG_SESSION_ID` 写入子进程环境，不将其附加到模型请求。会话仍使用所选配置的提示词和工具。
 
 #### Token 影响
 
-没有。
+在后台运行本身不会增加请求的 token 数。
 
 #### KV Cache 影响
 
-没有。
+守护进程不改变会话的请求前缀。
 
------
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-## 已知限制与延期工作
 
 - **仅限一台机器**——守护进程只管理本地 DSH home 中的 Session。
 

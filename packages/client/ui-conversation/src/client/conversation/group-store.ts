@@ -54,7 +54,10 @@ export class ConversationGroupStore<Data> implements ConversationGroupedView<Dat
     return this.released ? EMPTY_ENTRIES : this.root
   }
 
-  /** @param released - 暂停展示时清空现有订阅者看到的分组，但不重建分组。 */
+  /**
+   * 保留分组数据，并将现有订阅标记为待更新。
+   * @param released - 为真时隐藏分组，恢复展示时无需重建。
+   */
   setReleased(released: boolean): void {
     this.released = released
     for (const key of this.sources.keys()) this.dirty.add(key)

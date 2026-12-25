@@ -19,7 +19,7 @@ Affected: deployments that relied on the limit of three, code that imports `MAX_
 
 ## Migration
 
-1. To keep a limit, set `maxReferences` on the `@deepseek-ai/dsh-session-reference` row. A configured value from `1` to `3` keeps its meaning, so remove the key to lift the limit; see the [session-reference reference](../../../../packages/context/session-reference/README.md#configuration).
+1. To keep a limit, set `maxReferences` on the `@deepseek-ai/dsh-session-reference` row. A configured value from `1` to `3` keeps its meaning, so remove the key to lift the limit; see the [session-reference configuration table under Use this package](../../../../packages/context/session-reference/README.md#use-this-package).
 2. Replace imports of `MAX_REFERENCES` with your own configured value.
 3. To read a completed session's earlier messages, use the full snapshot named in the `## Reference omissions` section.
 4. Add `latestTurnEnd` to constructed `SessionSurfaceSnapshot` values: the newest turn's end reason, or `null`.

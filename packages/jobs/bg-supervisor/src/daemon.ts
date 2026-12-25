@@ -30,6 +30,7 @@ interface ManagedChild {
   exitPromise: Promise<BgSessionState>
 }
 
+/** 守护进程的状态目录和用于启动会话的 CLI 入口。 */
 export interface BgSupervisorDaemonOptions {
   /** Override `$DSH_HOME` directory (defaults to `resolveDshHome()`). */
   dshHome?: string
@@ -78,6 +79,7 @@ async function isSocketReachable(socketPath: string): Promise<boolean> {
  * Local IPC supervisor daemon owning detached background sessions.
  */
 export class BgSupervisorDaemon {
+  /** 保存会话元数据和日志并提供本地 IPC 地址的存储。 */
   readonly store: BgSessionStore
   private readonly cliLauncher: { command: string; prefixArgs: string[] }
   private server: Server | undefined
@@ -259,7 +261,11 @@ export class BgSupervisorDaemon {
     return runningState
   }
 
-  /** Spawn a brand-new supervised background session. */
+  /**
+   * 分配会话 ID 并启动受守护进程管理的子进程。
+   * @param request - 启动配置、参数、工作目录和初始环境。
+   * @returns 子进程启动时的会话状态，不等待其退出。
+   */
   spawnSession(request: BgSpawnRequest): BgSessionState {
     const id = this.store.generateShortId()
     const now = Date.now()
@@ -283,7 +289,12 @@ export class BgSupervisorDaemon {
     return this.launchChild(initial, request.env)
   }
 
-  /** Gracefully stop a session (SIGTERM, waiting up to `timeoutMs`). */
+  /**
+   * 向运行中的会话发送 `SIGTERM` 并限时等待退出。
+   * @param idOrPrefix - 完整的后台会话 ID 或能唯一确定会话的前缀。
+   * @param timeoutMs - 发送 `SIGTERM` 后等待退出的毫秒数，超时不自动强制终止。
+   * @returns 退出时的状态，超时时返回最近可读取的状态，可能仍在运行。
+   */
   async stopSession(idOrPrefix: string, timeoutMs = 3_000): Promise<BgSessionState> {
     const state = this.store.reconcileState(this.store.resolveId(idOrPrefix))
     const entry = this.managed.get(state.id)
@@ -306,7 +317,11 @@ export class BgSupervisorDaemon {
     return this.store.reconcileState(this.store.readState(state.id) ?? state)
   }
 
-  /** Force-kill a session immediately with SIGKILL. */
+  /**
+   * 向会话进程发送 `SIGKILL`，最多等待两秒。
+   * @param idOrPrefix - 完整的后台会话 ID 或能唯一确定会话的前缀。
+   * @returns 受管子进程的退出状态或超时时的记录；非受管会话会写入 `killed` 状态。
+   */
   async killSession(idOrPrefix: string): Promise<BgSessionState> {
     const state = this.store.reconcileState(this.store.resolveId(idOrPrefix))
     const entry = this.managed.get(state.id)
@@ -337,7 +352,12 @@ export class BgSupervisorDaemon {
     return killed
   }
 
-  /** Respawn an exited/killed/failed session with its original launch arguments. */
+  /**
+   * 沿用原会话 ID 和已保存的启动参数重新启动子进程。
+   * @param idOrPrefix - 完整的后台会话 ID 或能唯一确定会话的前缀。
+   * @returns 启动次数已递增的会话状态。
+   * @throws 会话仍在启动或运行时抛出。
+   */
   respawnSession(idOrPrefix: string): BgSessionState {
     const state = this.store.reconcileState(this.store.resolveId(idOrPrefix))
     if (state.status === 'running' || state.status === 'starting') {
@@ -352,7 +372,13 @@ export class BgSupervisorDaemon {
     return this.launchChild(next)
   }
 
-  /** Remove one background session after running the two-step worktree guard. */
+  /**
+   * 删除会话状态和日志。启用 `force` 时先强制终止活跃会话，再检查关联工作树。
+   * @param idOrPrefix - 完整的后台会话 ID 或能唯一确定会话的前缀。
+   * @param options - 强制停止选项，以及对未提交修改和未推送提交的独立确认。
+   * @returns 已删除会话的完整 ID。
+   * @throws 未允许停止活跃会话或缺少工作树确认时拒绝。
+   */
   async removeSession(idOrPrefix: string, options: BgRemoveOptions = {}): Promise<string> {
     let state = this.store.reconcileState(this.store.resolveId(idOrPrefix))
     if (state.status === 'running' || state.status === 'starting') {
