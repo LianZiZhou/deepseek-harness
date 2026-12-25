@@ -50,9 +50,22 @@ export function durationText(ms: number, t: PerfTranslate): string {
 export function timeText(at: number, t: PerfTranslate, seconds = true): string {
   const date = new Date(at)
   const today = date.toDateString() === new Date().toDateString()
-  return new Intl.DateTimeFormat(t('dateLocale'), {
-    ...today ? {} : { month: 'numeric', day: 'numeric' }, hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...seconds ? { second: '2-digit' } : {},
-  }).format(date)
+  return timeFormat(t('dateLocale'), !today, seconds).format(date)
+}
+
+/** Formatters by locale and fields; creating one takes far longer than using it, and the timeline formats on every pointer move. */
+const timeFormats = new Map<string, Intl.DateTimeFormat>()
+
+function timeFormat(locale: string, day: boolean, seconds: boolean): Intl.DateTimeFormat {
+  const key = `${locale} ${String(day)} ${String(seconds)}`
+  let format = timeFormats.get(key)
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat(locale, {
+      ...day ? { month: 'numeric', day: 'numeric' } : {}, hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...seconds ? { second: '2-digit' } : {},
+    })
+    timeFormats.set(key, format)
+  }
+  return format
 }
 
 /**
