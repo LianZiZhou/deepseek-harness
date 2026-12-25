@@ -231,8 +231,9 @@ export class UsageMonitor {
   async sample(): Promise<UsageSample> {
     const selected = selectTree(await this.reader.read(), this.rootPid)
     if (selected.length === 0) throw new Error(`perf-snapshot: process ${String(this.rootPid)} is missing from the process table`)
+    const known = new Map(this.#lastTree.map(({ command }) => [command, command]))
     const tree = selected
-      .map(row => ({ ...row, cpuPercent: round(row.cpuPercent) }))
+      .map(row => ({ ...row, cpuPercent: round(row.cpuPercent), command: known.get(row.command) ?? detached(row.command) }))
       .sort((left, right) => right.cpuPercent - left.cpuPercent)
     this.#lastTree = tree
     const now = performance.now()
@@ -282,6 +283,16 @@ export class UsageMonitor {
   #trim(): void {
     if (this.#history.length > this.historySamples) this.#history.splice(0, this.#history.length - this.historySamples)
   }
+}
+
+/**
+ * Copy a string out of the text it was cut from. V8 represents a substring as a reference to the whole text, so a kept
+ * command line would keep the complete process table of its sample in memory.
+ * @param text - A string of well-formed Unicode.
+ * @returns An equal string with its own characters.
+ */
+function detached(text: string): string {
+  return Buffer.from(text).toString()
 }
 
 /**
