@@ -42,7 +42,7 @@ Mount the service with `@deepseek-ai/dsh-session-projection`, a provider, and th
     toolName: subagent
 ```
 
-The tool returns the child's name immediately. The parent receives a completion notice when the background activation settles. Mounting the service alone enables no delegation.
+The tool returns the child's name immediately. When the background activation settles, the parent receives a completion notice unless the child already sent its final message. Mounting the service alone enables no delegation.
 
 ### Delegation settings
 
@@ -88,7 +88,7 @@ Selecting a cold child's model restores the child for maintenance under its live
 
 ### Messaging, interrupting, and discovering
 
-`sendMessage()` lets the live root and resident continuable subagents contact any other root or continuable member in the same tree by Session id. The target receives Steer input at its next step or starts an idle turn. Only the cold target resumes, under the subagent tree root; its creation ancestors stay offline and the message retains its actual sender. `rootOf()` resolves the caller’s live root. Agent interruption requires ancestor authority. Browser prompts and user interrupts address only the child Session; the Gateway checks the corresponding action on that Session before any side effect. Parent or global grants do not imply child access. Prompts require a live subagent tree root; the creator may be offline. User interrupts perform no restoration and accept absent targets as no-ops. They select Queue or Steer and admit image batches through the attachment store; incompatible target models reject images. `listDescendants()` discovers members recursively through parent-owned `subagentCatalog` projections. It preserves catalog order, reads each reachable Session once, skips external leaves, and reports unreadable branches without activating Agents.
+`sendMessage()` lets the live root and resident continuable subagents contact any other root or continuable member in the same tree by Session id. The target receives Steer input at its next step or starts an idle turn. Only the cold target resumes, under the subagent tree root; its creation ancestors stay offline and the message retains its actual sender. `final: true` marks the sender’s finished result for its direct parent and replaces its [settlement notice](#settlement-notice); the caller must then end the sender’s turn. It fails with `FINAL_MESSAGE_NOT_ALLOWED` for the root, another target, or a child using caller delivery. `rootOf()` resolves the caller’s live root. Agent interruption requires ancestor authority. Browser prompts and user interrupts address only the child Session; the Gateway checks the corresponding action on that Session before any side effect. Parent or global grants do not imply child access. Prompts require a live subagent tree root; the creator may be offline. User interrupts perform no restoration and accept absent targets as no-ops. They select Queue or Steer and admit image batches through the attachment store; incompatible target models reject images. `listDescendants()` discovers members recursively through parent-owned `subagentCatalog` projections. It preserves catalog order, reads each reachable Session once, skips external leaves, and reports unreadable branches without activating Agents.
 
 ### Delivery gate
 
@@ -206,15 +206,16 @@ One short author prefix per initial delegated task or agent-to-agent message. Hu
 
 The initial task follows any inherited history; later messages append without changing retained history.
 
+<a id="settlement-notice"></a>
 ### Settlement notice
 
 #### What the model sees
 
-Parent delivery sends a user-role status notice to the resident direct parent in the same tree, including an idle parent. It does not restore an offline parent. Its opening line names the child by its full name, such as `Background subagent reviewer finished and will do no further work unless you send it more.` The notice contains the child’s nonempty final text blocks. When the child's last action before that text was a message to its parent, with no input claimed and no tool call logged after it, the notice replaces them with `It sent you a message just before finishing, so its closing message is omitted.`; the parent recovers omitted closing text only by messaging the child again. External notices also state that further messages are unsupported. Reasoning and other nontext blocks are excluded. When present, the provider’s safe diagnostic appears in a separate text block. For a local child, the runtime writes the diagnostic from how its last turn ended: an error gives its code and any HTTP status, such as `Subagent failure (code: RATE_LIMIT; HTTP status: 429)`, without the error message, and a stop the user requested gives `The user stopped this subagent.` Empty closing text is reported as `It left no closing message.` Caller delivery emits no notice; SDK lifecycle notifications retain complete child output when cleanup succeeds.
+Parent delivery sends a user-role status notice to the resident direct parent in the same tree, including an idle parent. It does not restore an offline parent. Its opening line names the child by its full name, such as `Background subagent reviewer finished and will do no further work unless you send it more.` The notice contains the child’s nonempty final text blocks. When the child's last action before that text was a message to its parent, with no input claimed and no tool call logged after it, the notice replaces them with `It sent you a message just before finishing, so its closing message is omitted.`; the parent recovers omitted closing text only by messaging the child again. External notices also state that further messages are unsupported. Reasoning and other nontext blocks are excluded. When present, the provider’s safe diagnostic appears in a separate text block. For a local child, the runtime writes the diagnostic from how its last turn ended: an error gives its code and any HTTP status, such as `Subagent failure (code: RATE_LIMIT; HTTP status: 429)`, without the error message, and a stop the user requested gives `The user stopped this subagent.` Empty closing text is reported as `It left no closing message.` A child that completes right after a `sendMessage()` with `final: true`, with no later input or tool call, sends no notice: the parent already has `Agent reviewer finished with this message:` followed by the result. Caller delivery emits no notice; SDK lifecycle notifications retain complete child output when cleanup succeeds.
 
 #### Token effect
 
-One notice per settled activation using parent delivery; a default name such as `agent-1` is shorter than the 36-character Session id that names a child without a recorded name. Caller delivery adds no completion message; its consumer owns result presentation.
+At most one notice per settled activation using parent delivery; a default name such as `agent-1` is shorter than the 36-character Session id that names a child without a recorded name. Caller delivery adds no completion message; its consumer owns result presentation.
 
 #### KV Cache effect
 
@@ -229,7 +230,7 @@ Local children using `delivery: 'parent'` receive the result-delivery guidance b
 ##### Return guidance
 
 ```markdown
-Your final answer is delivered automatically if your parent is still online. Include the result and relevant evidence in that answer; the parent does not receive your full transcript, tool output, or reasoning. If your last action is a message to your parent, the completion notice omits your final answer; include the result and relevant evidence in that message.
+Your final answer is delivered automatically if your parent is still online. Include the result and relevant evidence in that answer; the parent does not receive your full transcript, tool output, or reasoning. If your last action is a message to your parent, your final answer is not delivered; include the result and relevant evidence in that message.
 ```
 
 #### Token effect

@@ -44,7 +44,7 @@ Set `config.interrupt: false` to omit `interrupt_agent`. The default is `true`. 
 
 ### send_message
 
-Sends a message to another agent in the same subagent tree. `agent` takes a name from `list_agents`: `lead` for the root or a full name such as `reviewer/checker`. Text that is not a name in the tree is treated as a Session id, so Session ids also work, including for members listed by Session id. The caller must be the live root or a resident continuable subagent. A working target receives Steer input at its next step; an inactive target starts or resumes a turn. Only the target resumes; its creation ancestors stay offline. Success returns inbox acceptance (`messageId`), never a reply. Self, unrelated trees, unsupported targets, unknown names or ids, unavailable history, and rejected admission return errors.
+Sends a message to another agent in the same subagent tree. `agent` takes a name from `list_agents`: `lead` for the root or a full name such as `reviewer/checker`. Text that is not a name in the tree is treated as a Session id, so Session ids also work, including for members listed by Session id. The caller must be the live root or a resident continuable subagent. A working target receives Steer input at its next step; an inactive target starts or resumes a turn. Only the target resumes; its creation ancestors stay offline. Success returns inbox acceptance (`messageId`), never a reply. A child sets `end_turn: true` on its finished result: once the message to the agent that delegated it is accepted, the child’s turn ends without another model request, and the message replaces the [completion notice](../subagent/README.md#settlement-notice). Input that is already pending still runs, and the child then settles with an ordinary notice. `end_turn: true` is rejected before delivery for the root, for any other target, and for a child whose caller awaits its final answer. Self, unrelated trees, unsupported targets, unknown names or ids, unavailable history, and rejected admission return errors.
 
 ### interrupt_agent
 
@@ -77,7 +77,7 @@ Messaging, interruption, and discovery delegate to `ctx.subagents`; residency, c
 
 ### Delivery and signal ownership
 
-The execution signal owns work only until inbox acceptance. Accepted messages cannot be cancelled through this tool. Every message is framed as `Agent <sender-name> sent a message:` and recorded with `{ kind: 'agent-message', form: 'relay', senderSessionId: sender.id }`. Tree membership authorizes communication; the subagent tree root owns runtime instances and capacity.
+The execution signal owns work only until inbox acceptance. Accepted messages cannot be cancelled through this tool. Every message is framed as `Agent <sender-name> sent a message:`, or `Agent <sender-name> finished with this message:` with `end_turn: true`, and recorded with `{ kind: 'agent-message', form: 'relay', senderSessionId: sender.id }`. Tree membership authorizes communication; the subagent tree root owns runtime instances and capacity.
 
 ### Listing projection
 
@@ -127,7 +127,7 @@ Prefix-stable; the schemas do not change at runtime, and a parent and its contin
 
 #### What the model sees
 
-Required `subagent:identity` runtime context identifies each agent by name. Its identity lines are independent of Team mode and tool filtering. When the live root is available, identity context includes messaging and discovery instructions independently for each admitted standard tool. While Team mode is off, a subagent with `send_message` is also told to send a self-contained result to the agent that delegated it when it finishes, and to message any agent as soon as a finding changes what that agent should do next. The root sees `You are the root agent. Your name is "lead".` followed by the same messaging and discovery guidance. A missing live root is reported with the agent's Session id, without preventing independent work. Automatic result delivery remains owned by the subagent service. A child of the root named `reviewer`, with both tools admitted, sees:
+Required `subagent:identity` runtime context identifies each agent by name. Its identity lines are independent of Team mode and tool filtering. When the live root is available, identity context includes messaging and discovery instructions independently for each admitted standard tool. While Team mode is off, a subagent is also told to send a self-contained result with `end_turn: true` to the agent that delegated it when it finishes, unless its caller awaits the final answer, and to message any agent as soon as a finding changes what that agent should do next. The root sees `You are the root agent. Your name is "lead".` followed by the same messaging and discovery guidance. A missing live root is reported with the agent's Session id, without preventing independent work. Automatic result delivery remains owned by the subagent service. A child of the root named `reviewer`, with both tools admitted, sees:
 
 ##### Subagent identity
 
@@ -137,7 +137,7 @@ Your name is "reviewer".
 The root agent of your collaboration tree is "lead".
 
 To message other agents, use send_message({ agent: "<agent-name>", message: "..." }).
-When you finish, use send_message to send a self-contained result to the agent that delegated you. Message any agent as soon as a finding changes what it should do next; sending a message does not end your turn.
+When you finish, use send_message with end_turn: true to send a self-contained result to the agent that delegated you. Message any agent as soon as a finding changes what it should do next; a message without end_turn does not end your turn.
 Use list_agents({}) to find your collaborator agents and their names.
 ```
 
@@ -171,7 +171,7 @@ Append-only; each result follows the reusable request prefix.
 
 #### Token effect
 
-One short acknowledgement per call; replies arrive as separately addressed messages. Use names from `list_agents` for follow-ups across the subagent tree.
+One short acknowledgement per call; `end_turn: true` saves the child’s closing model request and the parent’s completion notice. Replies arrive as separately addressed messages. Use names from `list_agents` for follow-ups across the subagent tree.
 
 #### KV Cache effect
 

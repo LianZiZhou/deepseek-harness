@@ -44,7 +44,7 @@ kind: "package-reference"
 
 ### send_message
 
-向同一 subagent 树中的另一个 agent 发送消息。`agent` 接受 `list_agents` 中的名称：根为 `lead`，其他成员为完整名称，例如 `reviewer/checker`。不是树中名称的文本按 Session id 处理，因此 Session id 同样可用，包括以 Session id 列出的成员。调用方必须是在线根代理或驻留的可继续子代理。工作中的目标在下一步接收 Steer 输入；不活跃目标开始或恢复一个轮次。只恢复目标，其创建祖先保持离线。成功返回收件箱接受结果（`messageId`），不返回回复。自身、无关树、不支持的目标、未知名称或 id、不可用历史和被拒绝的输入都会返回错误。
+向同一 subagent 树中的另一个 agent 发送消息。`agent` 接受 `list_agents` 中的名称：根为 `lead`，其他成员为完整名称，例如 `reviewer/checker`。不是树中名称的文本按 Session id 处理，因此 Session id 同样可用，包括以 Session id 列出的成员。调用方必须是在线根代理或驻留的可继续子代理。工作中的目标在下一步接收 Steer 输入；不活跃目标开始或恢复一个轮次。只恢复目标，其创建祖先保持离线。成功返回收件箱接受结果（`messageId`），不返回回复。子代理在完成的结果上设置 `end_turn: true`：发给委派方的消息被接受后，子代理的轮次立即结束，不再请求模型，这条消息也取代[完成通知](../subagent/README.zh.md#settlement-notice)。已在等待的输入仍会运行，此后子代理以普通通知结算。根代理、其他目标，以及调用方正在等待最终回答的子代理使用 `end_turn: true` 时，会在投递前被拒绝。自身、无关树、不支持的目标、未知名称或 id、不可用历史和被拒绝的输入都会返回错误。
 
 ### interrupt_agent
 
@@ -77,7 +77,7 @@ kind: "package-reference"
 
 ### 投递与信号所有权
 
-执行信号只负责收件箱接受前的工作。已接受的消息不能通过此工具撤回。每条消息以 `Agent <sender-name> sent a message:` 为前缀，并记录 `{ kind: 'agent-message', form: 'relay', senderSessionId: sender.id }`。树成员身份授予通信权限；subagent 树根管理运行时实例和容量。
+执行信号只负责收件箱接受前的工作。已接受的消息不能通过此工具撤回。每条消息以 `Agent <sender-name> sent a message:` 为前缀，使用 `end_turn: true` 时为 `Agent <sender-name> finished with this message:`，并记录 `{ kind: 'agent-message', form: 'relay', senderSessionId: sender.id }`。树成员身份授予通信权限；subagent 树根管理运行时实例和容量。
 
 ### 列表投影
 
@@ -127,7 +127,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-必需的 `subagent:identity` 运行时上下文按名称标识每个 agent。其中的身份行独立于 Team 模式和工具过滤。活动根可用时，身份上下文会分别根据标准工具的获准情况提供通信与发现指引。Team 模式关闭时，获准 `send_message` 的 subagent 还会被要求在完成时把自包含结果发送给委派它的 agent，并在某项发现改变任一 agent 的下一步行动时立即通知该 agent。根看到 `You are the root agent. Your name is "lead".`，后接相同的通信与发现指引。活动根缺失时，上下文使用该 agent 的 Session id 明确报告，但不阻止独立工作。自动结果交付仍由 subagent 服务负责。根的子级名为 `reviewer`、两个工具均获准时，它看到：
+必需的 `subagent:identity` 运行时上下文按名称标识每个 agent。其中的身份行独立于 Team 模式和工具过滤。活动根可用时，身份上下文会分别根据标准工具的获准情况提供通信与发现指引。Team 模式关闭时，subagent 还会被要求在完成时以 `end_turn: true` 把自包含结果发送给委派它的 agent（调用方正在等待其最终回答时除外），并在某项发现改变任一 agent 的下一步行动时立即通知该 agent。根看到 `You are the root agent. Your name is "lead".`，后接相同的通信与发现指引。活动根缺失时，上下文使用该 agent 的 Session id 明确报告，但不阻止独立工作。自动结果交付仍由 subagent 服务负责。根的子级名为 `reviewer`、两个工具均获准时，它看到：
 
 ##### Subagent 身份
 
@@ -137,7 +137,7 @@ Your name is "reviewer".
 The root agent of your collaboration tree is "lead".
 
 To message other agents, use send_message({ agent: "<agent-name>", message: "..." }).
-When you finish, use send_message to send a self-contained result to the agent that delegated you. Message any agent as soon as a finding changes what it should do next; sending a message does not end your turn.
+When you finish, use send_message with end_turn: true to send a self-contained result to the agent that delegated you. Message any agent as soon as a finding changes what it should do next; a message without end_turn does not end your turn.
 Use list_agents({}) to find your collaborator agents and their names.
 ```
 
@@ -171,7 +171,7 @@ Use list_agents({}) to find your collaborator agents and their names.
 
 #### Token 影响
 
-每次调用返回一条简短确认；回复通过单独指定收件人的消息到达。使用 `list_agents` 中的名称向 subagent 树内成员发送后续消息。
+每次调用返回一条简短确认；`end_turn: true` 省去子代理收尾的模型请求和父级的完成通知。回复通过单独指定收件人的消息到达。使用 `list_agents` 中的名称向 subagent 树内成员发送后续消息。
 
 #### KV Cache 影响
 

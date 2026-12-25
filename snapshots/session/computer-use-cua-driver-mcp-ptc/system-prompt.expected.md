@@ -438,6 +438,8 @@ tools.send_message: (args: {
   agent: string;
   /** The message to deliver to the agent. */
   message: string;
+  /** Set to true only when this message is your finished result for the agent that delegated you. Your turn ends once it is delivered, with no further summary. Defaults to false. */
+  end_turn?: boolean;
 }) => Promise<{
   messageId: string;
 }>
@@ -470,7 +472,7 @@ tools.skill: (args: {
 
 Available `run_code` tool `subagent`:
 
-Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
+Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its final message or a completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
 ```ts
 tools.subagent: (args: {
   /** A short (3-5 word) description of the delegated task, for display. Use the language of the user's current request. */
@@ -487,7 +489,7 @@ tools.subagent: (args: {
 
 Available `run_code` tool `subagent_fork`:
 
-Delegate a task to a subagent that inherits this conversation: a child agent seeded with all completed turns so far (it does not see the current in-flight turn). Use this when the subtask builds on this conversation's context — a follow-up analysis, a review, a continuation — without consuming this conversation's context for the work itself. You receive its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
+Delegate a task to a subagent that inherits this conversation: a child agent seeded with all completed turns so far (it does not see the current in-flight turn). Use this when the subtask builds on this conversation's context — a follow-up analysis, a review, a continuation — without consuming this conversation's context for the work itself. You receive its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its final message or a completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
 ```ts
 tools.subagent_fork: (args: {
   /** A short (3-5 word) description of the delegated task, for display. Use the language of the user's current request. */

@@ -65,6 +65,8 @@ export type SubagentErrorCode =
   | 'CANCELLED'
   /** A `subagent/before-message` listener stopped the message before delivery. */
   | 'MESSAGE_INTERRUPTED'
+  /** A final message does not address the sender's direct parent, or the sender's caller awaits its result. */
+  | 'FINAL_MESSAGE_NOT_ALLOWED'
   /** A cold child cannot be restored from its persisted state. */
   | 'NOT_RESUMABLE'
   /** The child was not started as continuable and accepts no follow-up. */

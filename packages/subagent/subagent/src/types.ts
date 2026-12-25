@@ -86,6 +86,8 @@ export interface SubagentMemberNames {
   readonly self: string
   /** The direct creator's name by the same rule; absent for the root. */
   readonly parent?: string
+  /** Present when the code that started this agent awaits its final answer, so the parent receives no result message. */
+  readonly resultAwaited?: true
 }
 
 /**
@@ -101,6 +103,13 @@ export type SubagentInterruptAuthority =
 export interface SubagentSendMessageOptions {
   /** Caller cancellation, owning the operation only until inbox acceptance. */
   readonly signal: AbortSignal
+  /**
+   * Whether the sender finishes with this message. It must address the sender's
+   * direct parent, and it replaces the settlement notice when the sender then
+   * completes without another tool call or claimed input. The caller ends the
+   * sender's turn. Defaults to false.
+   */
+  readonly final?: boolean | undefined
 }
 
 /**

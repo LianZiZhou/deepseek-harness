@@ -667,7 +667,11 @@ export class SubagentManager {
     const parentPath = activation.path === undefined
       ? parentId === root.id ? '' : this.resident.get(parentId)?.path
       : parentAgentPath(activation.path)
-    return { self: agentAddress(activation.path, agent.id), parent: agentAddress(parentPath, parentId) }
+    return {
+      self: agentAddress(activation.path, agent.id),
+      parent: agentAddress(parentPath, parentId),
+      ...activation.delivery === 'caller' ? { resultAwaited: true as const } : {},
+    }
   }
 
   /**
@@ -675,7 +679,7 @@ export class SubagentManager {
    * @param sender - exact live root or resident continuable Agent.
    * @param targetId - another member's durable Session id.
    * @param content - model-authored message blocks.
-   * @param options - cancellation before inbox acceptance.
+   * @param options - cancellation before inbox acceptance, and whether the message is the sender's final one.
    * @returns the accepted inbox message id.
    */
   async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId> {
@@ -683,15 +687,18 @@ export class SubagentManager {
     const root = this.rootOf(sender)
     if (sender.id === targetId) throw new SubagentError('send_message requires another agent in the subagent tree', 'UNAUTHORIZED')
     this.assertAdmitting(sender)
-    const delivered = await this.gateRequest(root, sender, targetId, content, options.signal)
-    const message = createAgentMessage(sender, agentAddress(this.pathOf(sender, root), sender.id), delivered)
     const activation = this.resident.get(sender.id)
+    if (options.final === true && (activation === undefined || activation.delivery === 'caller' || activation.ancestors.at(-1) !== targetId)) {
+      throw new SubagentError('only a message to the agent that delegated you can end your turn; send this message without end_turn', 'FINAL_MESSAGE_NOT_ALLOWED')
+    }
+    const delivered = await this.gateRequest(root, sender, targetId, content, options.signal)
+    const message = createAgentMessage(sender, agentAddress(this.pathOf(sender, root), sender.id), delivered, options.final)
     return this.deliverToMember(root, targetId, [...message.content], {
       signal: options.signal, delivery: 'steer', source: message.source,
       authorize: () => { this.assertAdmitting(sender) },
       onAccepted: () => {
         if (activation?.kind === 'local' && activation.ancestors.at(-1) === targetId) {
-          activation.omitClosingText = true
+          activation.closingReport = options.final === true ? 'final' : 'message'
         }
       },
     })
@@ -1260,7 +1267,7 @@ export class SubagentManager {
         workFailure: undefined,
         failureAt: undefined,
         poke: Promise.withResolvers<void>(),
-        omitClosingText: false,
+        closingReport: undefined,
       }
     }
     const childId = resource.kind === 'local' ? resource.handle.agent.id : resource.run.id
@@ -1291,7 +1298,7 @@ export class SubagentManager {
         activation.handle.agent.ctx.on('agent/inbox/claimed', () => {
           // Claimed input means the closing text may report work the child's
           // last message to its parent did not.
-          activation.omitClosingText = false
+          activation.closingReport = undefined
           wakeSettlement()
         })
         activation.handle.agent.ctx.on('agent/inbox/discarded', wakeSettlement)
@@ -1299,7 +1306,7 @@ export class SubagentManager {
         // cannot be skipped by tool policy. `send_message` is not concurrency
         // safe, so a later call in its step is logged after it executes.
         activation.handle.agent.ctx.on('session/event', (_session, event) => {
-          if (event.type === 'tool/call') activation.omitClosingText = false
+          if (event.type === 'tool/call') activation.closingReport = undefined
         })
       }
       // Listeners may read the resident Agent or drain it immediately. Publish
@@ -1555,9 +1562,12 @@ export class SubagentManager {
   /** Deliver the captured execution result to the durable direct parent after cleanup. */
   private notifySettlement(activation: Activation, terminal: SubagentResult): void {
     if (!activation.accepted || activation.delivery === 'caller') return
+    // The final message already told the parent that the child finished and what it found.
+    if (activation.kind === 'local' && activation.closingReport === 'final'
+      && terminal.stopReason === 'completed' && terminal.diagnostic === undefined) return
     const message = createSettlementMessage(
       activation.childId, agentAddress(activation.path, activation.childId), terminal,
-      activation.kind === 'local', activation.kind === 'local' && activation.omitClosingText,
+      activation.kind === 'local', activation.kind === 'local' && activation.closingReport !== undefined,
     )
     if (this.host.hasBeforeMessageListeners(activation.root)) {
       void this.gateSettlement(activation, message, terminal.stopReason)

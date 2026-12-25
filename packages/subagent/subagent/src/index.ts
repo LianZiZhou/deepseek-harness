@@ -545,9 +545,9 @@ export class SubagentRuntime extends TypertRemoteService {
    * @param sender - exact live root or resident continuable Agent originating the message.
    * @param targetId - another root or continuable member's durable Session id.
    * @param content - model-authored content to deliver.
-   * @param options - caller cancellation before inbox acceptance.
+   * @param options - caller cancellation before inbox acceptance, and whether the message is the sender's final one.
    * @returns the accepted message's inbox id.
-   * @throws when the target is outside the tree, cannot resume, or rejects input.
+   * @throws when the target is outside the tree, cannot resume, or rejects input, or when a final message is not allowed.
    */
   async sendMessage(
     sender: Agent,

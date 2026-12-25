@@ -93,11 +93,12 @@ export type ActivationResource =
     /** Renewed when local settlement must recheck input. */
     poke: PromiseWithResolvers<void>
     /**
-     * Whether this child's settlement notice omits its closing text: true while
-     * the child's last logged tool call was a message to its direct parent and
-     * no input was claimed since.
+     * How the child last reported to its direct parent, while that message was
+     * its last logged tool call and no input was claimed since. After
+     * `message`, the settlement notice omits the closing text; after `final`, a
+     * completed child sends no notice.
      */
-    omitClosingText: boolean
+    closingReport: 'message' | 'final' | undefined
   }
   | {
     readonly kind: 'external'
