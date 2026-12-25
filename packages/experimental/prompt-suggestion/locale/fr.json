@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Suggestions du prochain message",
+    "description": "Une fois un tour terminé, le modèle prédit le message que vous pourriez envoyer ensuite, pour que d’autres plugins l’affichent."
+  }
+}

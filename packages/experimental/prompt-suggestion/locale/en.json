@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Next message suggestions",
+    "description": "When a turn completes, asks the model to predict the message you may send next, for other plugins to show."
+  }
+}

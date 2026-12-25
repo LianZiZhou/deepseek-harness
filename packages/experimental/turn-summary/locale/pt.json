@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Resumos do estado dos turnos",
+    "description": "Ao fim de cada turno, grava no registro da sessão como ele terminou, qual foi a última ação e se você precisa intervir."
+  }
+}

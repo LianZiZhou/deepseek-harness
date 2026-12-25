@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Turn status summaries",
+    "description": "When a turn ends, writes to the session log how it ended, what it did last, and whether you need to act."
+  }
+}
