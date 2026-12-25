@@ -16,7 +16,9 @@ import type { PromptPresetSeatProps } from '../src/client/PromptPresetSeat.tsx'
 import { PresetsPage } from '../src/client/PresetsPage.tsx'
 import type { PromptPresetPageProps } from '../src/client/PresetsPage.tsx'
 import { PromptPresetPreview } from '../src/client/PromptPreview.tsx'
-import type { ModelCatalogState, ModelsDevState, PromptPresetSeatState, PromptPresetPageState } from '../src/client/index.ts'
+import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelsDevState, PromptPresetSeatState, PromptPresetPageState } from '../src/client/index.ts'
 import { mintRuleKey } from '../src/client/preset-model.ts'
 import { en } from '../src/client/locales.ts'
 
@@ -126,14 +128,14 @@ function renderSeat(state: Partial<PromptPresetSeatState> = {}, overrides: Parti
   return { select, toggle, reset, props }
 }
 
-const CATALOG_READY: ModelCatalogState = {
+const CATALOG_READY = {
   status: 'ready',
-  partial: false,
-  groups: [
+  error: null,
+  value: { default: { provider: 'magpie', model: 'kimi/k3.1-pro' }, routableProviders: [], failures: [], groups: [
     { id: 'deepseek-account', name: 'DeepSeek Account', models: [{ id: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash' }] },
     { id: 'magpie', name: 'Magpie', models: [{ id: 'kimi/k3.1-pro', name: 'K3.1 Pro' }] },
-  ],
-}
+  ] },
+} satisfies ModelCatalogState
 
 const ENTRY = (id: string, name: string, family: string, version: string): ModelCatalogEntry => ({
   canonicalId: `anthropic/${id}` as CanonicalModelId, vendor: 'anthropic', id, name, family,
@@ -197,7 +199,7 @@ function renderPage(
     setDescription: vi.fn(),
     setAutoModels: vi.fn(),
     setAutoScope: vi.fn(),
-    ensureModelCatalog: vi.fn(),
+    pickerGroups: (groups: readonly ModelProviderGroup[]) => groups,
     refreshModelCatalog: vi.fn(),
     ensureModelsDev: vi.fn(),
     refreshModelsDev: vi.fn(),
@@ -1180,7 +1182,6 @@ describe('automatic selection in the editor', () => {
 
   it('offers catalog models by provider and toggles their patterns into the text', () => {
     const actions = renderPatterns({ selectedId: 'shout', draft: { ...draftOf()!, autoModels: 'kimi/*\nmagpie/kimi/k3.1-pro' } })
-    expect(actions.ensureModelCatalog).toHaveBeenCalled()
     const list = screen.getByRole('group', { name: en['autoSelect.catalog'] })
     expect(within(list).getByText('DeepSeek Account')).toBeTruthy()
 
@@ -1205,15 +1206,17 @@ describe('automatic selection in the editor', () => {
   })
 
   it('reports catalog loading, failure, partial, and empty answers', () => {
-    renderPatterns({ selectedId: 'shout', draft: draftOf()! }, {}, { status: 'loading', groups: [] })
+    renderPatterns({ selectedId: 'shout', draft: draftOf()! }, {}, { status: 'loading', value: null })
     expect(screen.getByText(en['autoSelect.catalogLoading'])).toBeTruthy()
     expect(screen.getByRole<HTMLButtonElement>('button', { name: en['autoSelect.catalogRefresh'] }).disabled).toBe(true)
     cleanup()
-    renderPatterns({ selectedId: 'shout', draft: draftOf()! }, {}, { status: 'error', partial: true })
+    renderPatterns({ selectedId: 'shout', draft: draftOf()! }, {}, {
+      status: 'error', value: { ...CATALOG_READY.value, failures: [{ id: 'other', name: 'Other', message: 'down' }] },
+    })
     expect(screen.getByText(en['autoSelect.catalogFailed'])).toBeTruthy()
     expect(screen.getByText(en['autoSelect.catalogPartial'])).toBeTruthy()
     cleanup()
-    renderPatterns({ selectedId: 'shout', draft: draftOf()! }, {}, { groups: [] })
+    renderPatterns({ selectedId: 'shout', draft: draftOf()! }, {}, { value: { ...CATALOG_READY.value, groups: [] } })
     expect(screen.getByText(en['autoSelect.catalogEmpty'])).toBeTruthy()
   })
 

@@ -30,7 +30,9 @@ const PAGE_ID = 'compaction'
 const PROVIDERS_PANEL = 'providers' as MainPanelId
 
 /** Host events after which a provider can serve other models, or the same ones with other windows. */
-const MODEL_EVENTS = ['llm/adapters-updated', 'llm/models-updated', 'model-catalog/updated'] as const
+const MODEL_EVENTS = [
+  'credentials/record-updated', 'credentials/reference-updated', 'llm/adapters-updated', 'llm/models-updated', 'model-catalog/updated',
+] as const
 
 /**
  * Register the settings page and the provider section while the Host serves the compaction settings.

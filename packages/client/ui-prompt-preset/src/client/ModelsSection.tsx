@@ -96,7 +96,7 @@ function ScopeCheckbox({ scope, checked, disabled, label, onScope }: {
 /** Model-name patterns with their own agents; folded until the preset has one. */
 function Patterns(props: EditorPartProps): ReactNode {
   const {
-    draft, disabled, setAutoModels, setAutoScope, usePromptPresetModelCatalog, ensureModelCatalog, refreshModelCatalog, t,
+    draft, disabled, setAutoModels, setAutoScope, usePromptPresetModelCatalog, pickerGroups, refreshModelCatalog, t,
   } = props
   const catalog = usePromptPresetModelCatalog(value => value)
   const count = draftPatterns(draft).length
@@ -132,7 +132,7 @@ function Patterns(props: EditorPartProps): ReactNode {
             autoModels={draft.autoModels}
             onChange={setAutoModels}
             catalog={catalog}
-            ensure={ensureModelCatalog}
+            groups={pickerGroups(catalog.value?.groups ?? [])}
             refresh={refreshModelCatalog}
             disabled={disabled}
             t={t}

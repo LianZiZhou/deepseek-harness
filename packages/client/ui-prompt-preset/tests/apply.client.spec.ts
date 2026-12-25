@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import { ModelDirectoryResolver } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { PromptPresetInput, PromptPresetRoster } from '@deepseek-ai/dsh-prompt-presets/types'
@@ -31,6 +32,14 @@ const SHOUT = {
   enabled: true,
   order: 0,
   exclusive: false,
+}
+
+/** The Host's answer for the chat model catalog: the listed provider ids, each with one model. */
+function catalogOf(providers: readonly string[]) {
+  return { ok: true as const, value: {
+    default: { provider: 'magpie', model: 'chat' }, routableProviders: [], failures: [],
+    groups: providers.map(id => ({ id, name: id, models: [{ id: 'chat', name: 'Chat' }] })),
+  } }
 }
 
 /** The context, the slot registry, and every Remote call this apply makes. */
@@ -112,21 +121,12 @@ async function bench() {
       return Promise.resolve({ ok: true as const, value: { outcome: 'not-modified' as const, status } })
     },
   }
-  const models = {
-    catalog: () => {
-      calls.push('modelCatalog')
-      return Promise.resolve({
-        ok: true as const,
-        value: { default: { provider: 'p', model: 'm' }, routableProviders: [], groups: [], failures: [] },
-      })
-    },
-  }
-  const remote = new TestRemote(ctx, {})
+  const models = vi.fn(() => Promise.resolve(catalogOf(['magpie'])))
+  const remote = new TestRemote(ctx, { models: { catalog: models }, session: {}, subagents: {} })
   ctx.provide('remote:promptPresets', promptPresets as never)
-  ctx.provide('remote:models', models as never)
   ctx.provide('remote:modelCatalog', modelCatalog as never)
-  Object.assign(remote, { promptPresets, models, modelCatalog })
-  return { ctx, slots: ctx.get('slots') as SlotRegistry, calls, remote }
+  Object.assign(remote, { promptPresets, modelCatalog })
+  return { ctx, slots: ctx.get('slots') as SlotRegistry, calls, models, remote }
 }
 
 /** The root declarations the Library page waits for. */
@@ -199,16 +199,23 @@ function sessionsDouble(ctx: Context, state: { byId: Record<string, SessionRow> 
   }
 }
 
+/** Provide a sessions double and the chat model catalog, then mount the plugin over them. */
+async function mountOver(ctx: Context, sessions: ReturnType<typeof sessionsDouble>) {
+  ctx.provide('conversation', {} as never)
+  ctx.provide('sessions', sessions as never)
+  await ctx.plugin(ModelDirectoryResolver).await()
+  const fiber = ctx.plugin({ inject: [...inject, 'conversation'], apply })
+  await fiber.await()
+  return fiber
+}
+
 /** Mount the plugin with both slot declarations and a sessions double in place. */
 async function mounted(options: { byId?: Record<string, SessionRow> } = {}) {
   const stage = await bench()
   const root = declareRoot(stage.slots)
   const conversation = declareConversation(stage.slots)
   const sessions = sessionsDouble(stage.ctx, { byId: options.byId ?? {} })
-  stage.ctx.provide('conversation', {} as never)
-  stage.ctx.provide('sessions', sessions as never)
-  const fiber = stage.ctx.plugin({ inject: [...inject, 'conversation'], apply })
-  await fiber.await()
+  const fiber = await mountOver(stage.ctx, sessions)
   return { ...stage, fiber, sessions, root, conversation }
 }
 
@@ -233,7 +240,7 @@ describe('the plugin halves', () => {
   })
 
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'sessions', 'locale', 'remote', 'remote:promptPresets', 'remote:models', 'remote:modelCatalog'])
+    expect(inject).toEqual(['slots', 'sessions', 'locale', 'remote', 'remote:promptPresets', 'remote:modelCatalog', 'modelDirectories'])
   })
 })
 
@@ -267,9 +274,7 @@ describe('registration', () => {
 
   it('registers into a declaration that arrives after apply', async () => {
     const { ctx, slots } = await bench()
-    ctx.provide('conversation', {} as never)
-    ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
-    await ctx.plugin({ inject: [...inject, 'conversation'], apply }).await()
+    await mountOver(ctx, sessionsDouble(ctx, { byId: {} }))
 
     declareRoot(slots)
     declareConversation(slots)
@@ -448,9 +453,7 @@ describe('the switcher face', () => {
     declareRoot(stage.slots)
     declareConversation(stage.slots)
     const sessions = sessionsDouble(stage.ctx, { byId: { task: { id: 'task' } } })
-    stage.ctx.provide('conversation', {} as never)
-    stage.ctx.provide('sessions', sessions as never)
-    await stage.ctx.plugin({ inject: [...inject, 'conversation'], apply }).await()
+    await mountOver(stage.ctx, sessions)
 
     const first = await bindingOf(stage.ctx, 'task')
     sessions.rebind('task', first.binding)
@@ -520,23 +523,35 @@ describe('roster refresh', () => {
     await vi.waitFor(() => { expect(calls.length).toBe(edited + 2) })
   })
 
-  it('reads the model catalog on demand, again on refresh and adapter changes, and anew after a reconnect', async () => {
-    const { ctx, slots, calls, remote } = await mounted()
+  it.each([
+    ['a stored provider key', 'credentials/reference-updated'],
+    ['a stored sign-in', 'credentials/record-updated'],
+    ['a synchronized model list', 'llm/models-updated'],
+    ['a changed adapter', 'llm/adapters-updated'],
+    ['a changed settings document', 'settings/document-updated'],
+  ] as const)('lists the models %s adds without reopening the page', async (_change, event) => {
+    const { slots, models, remote } = await mounted()
     const page = pageFace(slots)
-    remote.emit('llm/adapters-updated', [])
-    expect(calls).toEqual([])
+    const providers = () => page.hooks.promptPresetModelCatalog.getSnapshot().value?.groups.map(({ id }) => id)
+    await vi.waitFor(() => { expect(providers()).toEqual(['magpie']) })
 
-    page.ensureModelCatalog()
-    page.ensureModelCatalog()
-    await vi.waitFor(() => { expect(page.hooks.promptPresetModelCatalog.getSnapshot().status).toBe('ready') })
-    expect(calls).toEqual(['modelCatalog'])
+    models.mockResolvedValue(catalogOf(['magpie', 'anthropic']))
+    remote.emit(event, [] as never)
 
+    await vi.waitFor(() => { expect(providers()).toEqual(['magpie', 'anthropic']) })
+  })
+
+  it('reads the model catalog again on request and names the account provider as the chat menu does', async () => {
+    const { slots, models } = await mounted()
+    const page = pageFace(slots)
+    const groups = () => page.pickerGroups(page.hooks.promptPresetModelCatalog.getSnapshot().value?.groups ?? [])
+    await vi.waitFor(() => { expect(groups()).toHaveLength(1) })
+
+    models.mockResolvedValue(catalogOf(['magpie', 'deepseek-account']))
     page.refreshModelCatalog()
-    remote.emit('llm/adapters-updated', [])
-    expect(calls).toEqual(['modelCatalog', 'modelCatalog', 'modelCatalog'])
 
-    ctx.emit('connection/reset')
-    expect(page.hooks.promptPresetModelCatalog.getSnapshot().status).toBe('idle')
+    await vi.waitFor(() => { expect(groups().map(({ id }) => id)).toEqual(['deepseek-account', 'magpie']) })
+    expect(groups()[0]!.name).not.toBe('deepseek-account')
   })
 
   it('reads models.dev on demand, refreshes it, re-reads it on a Host update, and forgets it on reconnect', async () => {
