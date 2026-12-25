@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Sugestões da próxima mensagem",
+    "description": "Quando um turno é concluído, o modelo prevê a mensagem que você pode enviar em seguida, para que outros plugins a mostrem."
+  }
+}

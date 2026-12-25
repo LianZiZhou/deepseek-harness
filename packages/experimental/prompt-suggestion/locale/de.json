@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Vorschläge für die nächste Nachricht",
+    "description": "Nach einer abgeschlossenen Runde sagt das Modell voraus, welche Nachricht Sie als Nächstes senden könnten. Andere Plugins können sie anzeigen."
+  }
+}
