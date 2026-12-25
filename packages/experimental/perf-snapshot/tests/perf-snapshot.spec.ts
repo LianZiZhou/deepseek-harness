@@ -5,6 +5,8 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { CommandDefinition, CommandInvocation } from '@deepseek-ai/dsh-commands'
@@ -24,6 +26,14 @@ async function tempDir(): Promise<string> {
   const path = await mkdtemp(join(tmpdir(), 'perf-snapshot-'))
   temporary.push(path)
   return path
+}
+
+/** V8's collector, obtained without starting the test process with `--expose-gc`. */
+function garbageCollector(): () => void {
+  setFlagsFromString('--expose-gc')
+  const collect = runInNewContext('gc') as () => void
+  setFlagsFromString('--no-expose-gc')
+  return collect
 }
 
 function row(pid: number, ppid: number, cpuPercent = 0): ProcessRow {
@@ -138,6 +148,30 @@ describe('UsageMonitor', () => {
   it('rejects a sample whose process table lacks the root', async () => {
     const monitor = new UsageMonitor({ read: () => Promise.resolve([row(2, 1)]) }, 1, 10)
     try { await expect(monitor.sample()).rejects.toThrow('process 1 is missing from the process table') }
+    finally { monitor.dispose() }
+  })
+
+  it('keeps the command lines of its samples without the process tables they came from', async () => {
+    const collect = garbageCollector()
+    const tables = 40
+    let reads = 0
+    // Each table is a new string of 0.4 MB, as `ps` prints it; a kept substring would hold all of it.
+    const read = (): Promise<ProcessRow[]> => {
+      reads += 1
+      const other = `${String(1_000 + reads)} 1 0.0 1024 /usr/bin/other ${'x'.repeat(1_000)}`
+      return Promise.resolve(parsePsOutput(Buffer.from(`1 0 ${String(reads)}.0 1024 /usr/bin/app --profile default\n${`${other}\n`.repeat(400)}`).toString()))
+    }
+    const monitor = new UsageMonitor({ read: async () => (await read()).filter(({ pid }) => pid === 1) }, 1, tables)
+    try {
+      await monitor.sample()
+      collect()
+      const before = process.memoryUsage().heapUsed
+      for (let sample = 0; sample < tables; sample++) await monitor.sample()
+      collect()
+      expect(monitor.history()).toHaveLength(tables)
+      expect(monitor.history().at(-1)?.top[0]?.command).toBe('/usr/bin/app --profile default')
+      expect((process.memoryUsage().heapUsed - before) / 1e6).toBeLessThan(tables * 0.1)
+    }
     finally { monitor.dispose() }
   })
 })
