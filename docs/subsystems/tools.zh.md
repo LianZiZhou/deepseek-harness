@@ -129,6 +129,11 @@ interface ToolDefinition extends ToolSchema {
    */
   isConcurrencySafe?(args: unknown): boolean
   /**
+   * Whether `tools/pre-execute` listeners may rewrite this tool's input via `updatedInput`.
+   * Defaults to true; set false for sensitive tools whose inputs may only be allowed or denied.
+   */
+  readonly allowInputRewrite?: boolean
+  /**
    * Optional: how to present the PENDING state of one call in a UI, derived from
    * the call's `args` (parsed arguments, `unknown` — the tool validates/narrows
    * its own input). Returns a {@link ToolCallView} (a `card`-tagged render intent),
@@ -442,6 +447,8 @@ interface ToolExecutionInput {
   readonly parent?: ToolCallParent
   /** Required caller-owned cancellation for this invocation. */
   readonly signal: AbortSignal
+  /** Transient batch-sibling metadata supplied by the step batch scheduler. */
+  readonly siblingContext?: ToolBatchSiblingContext
 }
 ```
 
@@ -543,6 +550,18 @@ interface ToolExecution extends ToolExecutionInput {
    * observers read the same value.
    */
   readonly host?: ToolHostTarget
+  /**
+   * Original frozen model arguments before a `tools/pre-execute` hook rewrote
+   * {@link arguments}; absent when no rewrite occurred.
+   */
+  readonly originalArguments?: unknown
+  /** Optional identifier of the hook or policy that rewrote {@link arguments}. */
+  readonly rewriteSource?: string
+  /**
+   * Transient batch-sibling metadata supplied by the step batch scheduler so
+   * permission reviewers can inspect preceding calls and errors in the same turn.
+   */
+  readonly siblingContext?: ToolBatchSiblingContext
 }
 ```
 
@@ -652,14 +671,21 @@ interface ToolErrorInfo {
  * the canonical cancellation result without presenting a policy denial; `ask`
  * runs only after an approval service returns `allowed-once` and otherwise
  * denies; its `reason` is the audited approval reason and its optional
- * `displayReason` is the localized prompt text. Input rewriting is excluded because arguments are already logged and
- * presented.
+ * `displayReason` is the localized prompt text. `allow` and `ask` may carry a
+ * validated `updatedInput` rewrite, which is schema-checked, reserved-key-guarded,
+ * and re-evaluated against approval and monotonic guards before dispatch.
  */
 type PreToolDecision =
-  | { kind: 'allow' }
+  | { kind: 'allow'; updatedInput?: JsonValue; rewriteSource?: string }
   | { kind: 'deny'; reason: string; info?: ToolErrorInfo }
   | { kind: 'cancel' }
-  | { kind: 'ask'; reason?: string; displayReason?: { readonly en: string; readonly [locale: string]: string } }
+  | {
+    kind: 'ask'
+    reason?: string
+    displayReason?: { readonly en: string; readonly [locale: string]: string }
+    updatedInput?: JsonValue
+    rewriteSource?: string
+  }
 ```
 
 ```ts type-equiv
@@ -674,7 +700,7 @@ type PostToolDecision =
   | { kind: 'block'; feedback: ContentBlock[]; info?: ToolErrorInfo; additionalContexts?: UserMessage[] }
 ```
 
-调用 `next()` 获取默认决策，或直接返回一个决策以短路。前置策略可以 deny 或 ask；只有 `allowed-once` 才继续执行，而未授权、缺少审批通道或服务、或无 agent 的请求都会变为拒绝。拒绝可以附带结构化身份与用户可见详情，而不改变其模型可见原因。Guard 仍可施加最终拒绝。参数不可被改写，因为历史记录、审计、UI 和执行必须保持一致。
+调用 `next()` 采用默认决策，或直接返回决策。前置策略可以拒绝调用，也可以通过 `ask` 请求审批。只有审批结果为 `allowed-once` 时，`ask` 才允许执行。未获授权、缺少审批通道或服务、请求没有关联的 agent 时，系统均拒绝调用。拒绝时可附带结构化错误标识和用户可见的详情，不改变模型看到的原因。除非工具设置了 `allowInputRewrite: false`，否则 `allow` 和 `ask` 可通过 `updatedInput` 改写参数。系统先校验新参数，再按新参数审批和执行 Guard 检查。Guard 仍可拒绝调用。
 
 后置策略可以替换内容或值，但不能同时替换两者。替换内容会保留规范值和现有元数据；替换值会重新校验并重新计算内容/元数据；阻止会移除值，并转为包含纠正反馈的 `isError`。内容替换是展示策略，而非保密策略；需要隐藏程序化值的监听器必须阻止或替换该值。`tools/result` 在归一化后接收冻结的执行和结果；观察者无法对其进行变换，观察者的失败也会被隔离。未知工具和抛出异常的工具都会变为结构化错误（`ToolNotFoundError` 映射为 `UNKNOWN_TOOL`），调用失败但不终止当前轮次。工具主体所需的 Agent、服务或进行中的 turn 不存在时，抛出 `ToolContextUnavailableError`（`TOOL_CONTEXT_UNAVAILABLE`）。
 

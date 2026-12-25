@@ -85,10 +85,9 @@ None by default. With `useLlmFallback`, one small request per ambiguous turn wit
 
 None. The request does not share the conversation prefix.
 
------
+## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-## Known Limitations and Deferred Work
 
 - **No bundled surface** — a client must render the status itself.
 

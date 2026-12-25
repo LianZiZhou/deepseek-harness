@@ -19,7 +19,7 @@ description: "一条消息可以引用任意数量的会话；已完成的会话
 
 ## 迁移
 
-1. 要保留上限，在 `@deepseek-ai/dsh-session-reference` 行上设置 `maxReferences`。已配置的 `1` 到 `3` 保持原有含义，因此要取消上限需删除该键；参见[会话引用参考](../../../../packages/context/session-reference/README.zh.md#configuration)。
+1. 要保留上限，在 `@deepseek-ai/dsh-session-reference` 行上设置 `maxReferences`。已配置的 `1` 到 `3` 保持原有含义，因此要取消上限需删除该键；参见[会话引用的用法与配置表](../../../../packages/context/session-reference/README.zh.md#use-this-package)。
 2. 把对 `MAX_REFERENCES` 的导入替换为你自己的配置值。
 3. 要读取已完成会话的更早消息，使用 `## Reference omissions` 一节给出的完整快照。
 4. 为构造的 `SessionSurfaceSnapshot` 值添加 `latestTurnEnd`：最新一轮的结束原因，或 `null`。

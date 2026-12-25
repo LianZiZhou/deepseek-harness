@@ -36,9 +36,9 @@ async function runGit(cwd: string, args: string[]): Promise<string | undefined> 
 }
 
 /**
- * Inspect a directory for git worktree dirty state and unpushed commits.
- * Returns `{ isWorktree: false, dirtyFiles: [], unpushedCommits: 0 }` when the
- * path is not inside a git worktree or git is unavailable.
+ * 检查 Git 工作树的未提交修改和未推送提交。无法获取上游差异时，按所有远端引用检查本地提交。
+ * @param dir - 执行 Git 查询的目录。
+ * @returns 工作树状态；Git 不可用或不在工作树中时返回 `isWorktree: false`、空修改列表和零提交数。
  */
 export async function inspectWorktree(dir: string): Promise<BgWorktreeStatus> {
   const inside = await runGit(dir, ['rev-parse', '--is-inside-work-tree'])
@@ -74,10 +74,10 @@ export async function inspectWorktree(dir: string): Promise<BgWorktreeStatus> {
 }
 
 /**
- * Enforce the two-step removal confirmation policy for a background session's
- * worktree:
- * 1. Uncommitted changes require `forceRemoveWorktree: true` (`--force-remove-worktree`).
- * 2. Unpushed commits require `discardUnpushed: true` (`--discard-unpushed`).
+ * 分别检查未提交修改和未推送提交的删除确认，不执行删除。
+ * @param status - 待删除会话关联的工作树状态。
+ * @param options - `forceRemoveWorktree` 确认未提交修改，`discardUnpushed` 确认未推送提交。
+ * @returns 是否允许删除；拒绝时附带首个未确认风险的错误码和原因。
  */
 export function checkWorktreeRemovalGuard(
   status: BgWorktreeStatus,

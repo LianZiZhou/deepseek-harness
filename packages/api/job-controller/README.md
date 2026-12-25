@@ -8,7 +8,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@deepseek-ai/dsh-api-job-controller` owns the Host `ctx.jobController` service and the generated Client `ctx.remote.job` namespace. Its three Remote streams are projections of `ctx.jobs`: `job.list` mirrors the jobs one session can see as whole-set frames, `job.watchRunning` lists the unsettled jobs of every live Session, and `job.follow` delivers one job's retained output from an absolute byte offset; its two commands act on a human's behalf: `job.kill` stops a job, and `job.background` moves foreground commands to the background. The Client half installs `ctx.jobs`, the reference-counted service whose rosters and accumulated views the session-header job list renders and whose `kill` its stop control calls; the running Bash card calls its `background`. No stream touches the model's consuming cursor or its completion notices, and a human kill is not the model's own.
+Track the jobs visible to one session with `job.list`, or watch unsettled jobs across all live sessions with `job.watchRunning`. Use `job.follow` to read retained output from an absolute byte offset. These streams leave the model’s read cursor and completion notices untouched. Users can stop jobs from the session header with `job.kill` or move a foreground command to the background from its Bash card with `job.background`. A user stop remains distinct from a model stop.
 
 ## Table of Contents
 

@@ -273,6 +273,12 @@ interface SessionRunState {
 /** Post-turn structured summary service with supersede race guard. */
 export class TurnSummaryService extends Service {
   static inject = ['sessionProjections']
+  /**
+   * 解析备用模型返回的轮次摘要，JSON 无效或字段不符合要求时返回 `null`。
+   * @param raw - 可带代码围栏的 JSON 文本。
+   * @param turn - 写入摘要记录的轮次编号。
+   * @returns 校验并截短文本后的摘要，或 `null`。
+   */
   static readonly parseLlmSummary = parseLlmTurnSummary
 
   static Config: z<TurnSummaryConfig> = z.object({

@@ -62,11 +62,19 @@ The terminal services are optional: without them the page lists the other groups
 <a id="model-experience"></a>
 ## Model Experience
 
-None, as the page adds no tools, prompts, or Session events. Its stop controls act as the user, with the same effects as the existing stop controls of a conversation, the Session panel, and a terminal tab.
+### Monitoring and stopping work
+
+#### What the model sees
+
+The page uses `followRunningItems` to display activity without adding tools, prompts, or Session events. Its stop controls act on the user’s behalf, just like the controls in the conversation, Session panel, and terminal tab.
+
+#### Token effect
+
+Displaying activity adds no request tokens.
 
 #### KV Cache effect
 
-None; the page does not assemble model requests.
+The page neither assembles model requests nor changes their prefixes.
 
 ## Known Limitations and Deferred Work
 

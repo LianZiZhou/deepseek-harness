@@ -10,7 +10,7 @@
 - 生成文件、双语哈希记录、`pnpm-lock.yaml` 几乎每次都冲突，但它们本来应该重新生成，而不是手工合并；
 - 冲突 issue 只说明“哪个 upstream 提交冲突”，不说明“fork 的哪一块功能受影响”。
 
-用本次追赶（upstream `6cadb01157` → `841f76d3c5`，170 个 first-parent 提交）的真实历史复算：
+以下数据来自 `fork-v0.2.3-alpha.3` 发布前的追赶。upstream 从合入 PR #8062 的提交到合入 PR #9462 的提交，共前进 170 个 first-parent 提交。第 5 节给出这两个基点的复算命令。
 
 | 度量 | 现行流程 |
 | --- | --- |
@@ -25,7 +25,7 @@
 
 ## 2. fork 改动盘点
 
-基准：`git diff 841f76d3c5 a44147f01c`（当前默认分支相对 upstream 的全部改动），共 631 个文件：275 新增、355 修改、1 删除。按 [`topics.toml`](topics.toml) 分类（`patchqueue.py classify --base upstream/master --head HEAD`）：
+基准：`git diff fork-v0.2.3-alpha.3~3^2 fork-v0.2.3-alpha.3~1`（追赶完成后的 fork 相对当时 upstream 的全部改动），共 631 个文件：275 新增、355 修改、1 删除。下表按当时的主题划分统计，复算方法见第 5 节。
 
 | 类别 | 文件数 | 说明 |
 | --- | --- | --- |
@@ -134,16 +134,24 @@ git commit && git push
 
 ## 5. 原型验证
 
-在本分支运行（均只用 Git 底层命令，不触碰工作区与引用）：
+在含有 `fork-v0.2.3-alpha.3` 和 `fork-v0.2.3-alpha.4` 标签及完整历史的仓库根目录运行。`checkpoint` 是追赶前的最后一次同步，`base` 是它合入的 upstream（PR #8062）。`onto` 是目标 upstream（PR #9462），`integrated` 是完成追赶并重录快照后的 fork。脚本与清单取自原型提交，导出到临时目录，不切换分支。
 
 ```sh
-python3 .github/fork-sync/patchqueue.py classify --base upstream/master --head HEAD
-python3 .github/fork-sync/patchqueue.py queue --base 6cadb01157 --head 42d0ba2b9d --onto 841f76d3c5 --blame
-python3 .github/fork-sync/patchqueue.py export --base upstream/master --head HEAD --out /tmp/fork-patches
-python3 -m unittest discover -s .github/fork-sync
+release=fork-v0.2.3-alpha.3
+checkpoint="$release~173"
+base="$checkpoint^2"
+onto="$release~3^2"
+integrated="$release~1"
+prototype=$(mktemp -d)
+git archive fork-v0.2.3-alpha.4~24 .github/fork-sync | tar -x -C "$prototype"
+patchqueue() { python3 "$prototype/.github/fork-sync/patchqueue.py" "$@"; }
+git rev-list --first-parent --count "$base..$onto"
+patchqueue classify --base "$onto" --head "$integrated"
+patchqueue export --base "$onto" --head "$integrated" --out "$prototype/patches"
+patchqueue queue --base "$base" --head "$checkpoint" --onto "$onto" --blame
 ```
 
-`42d0ba2b9d` 是本次追赶前最后一个干净 checkpoint，`6cadb01157` 是它集成的 upstream 提交。把它的主题队列一次性重放到 `841f76d3c5`（约 3 秒）：
+下表保留当时一次重放的实测结果（约 3 秒，有冲突时命令返回 1）。与当时的统计相比，已提交的原型清单在第 2 节和本节都把一个文件从 `integration` 归入 `pi-ai-catalog`，总数不变。当前分支的清单按现有路径分类，不适合复算这组历史数据。
 
 | 主题 | 文件 | 冲突 | 首个冲突 upstream 提交（`--blame`） |
 | --- | --- | --- | --- |
@@ -170,8 +178,8 @@ python3 -m unittest discover -s .github/fork-sync
 
 另外两项核对：
 
-- **往返一致**：把当前 `HEAD` 的改动重放回它自己的 upstream（`841f76d3c5`），除生成物与 lockfile 外与 `HEAD` 逐字节相同，证明拆分不丢改动。
-- **语义改动**：干净重放的结果与人工追赶后的 `HEAD` 仍有 38 个文件不同（`ui-prompt-preset`、`ui-settings-context-injections` 改成 `/client` 导入与 React 19 适配、`sign-fork-macos.ts` 适配四参数构建配置、录制快照重录等）。这类改动任何文本合并都发现不了，所以 4.2 第 4 步必须包含 fork 包的构建与测试，并把失败归入对应主题。
+- **往返一致**：把 `integrated` 的改动重放回 `onto`，除生成物与 lockfile 外与 `integrated` 逐字节相同，证明拆分不丢改动。
+- **语义改动**：干净重放的结果与人工追赶后的 `integrated` 仍有 38 个文件不同（`ui-prompt-preset`、`ui-settings-context-injections` 改成 `/client` 导入与 React 19 适配、`sign-fork-macos.ts` 适配四参数构建配置、录制快照重录等）。这类改动任何文本合并都发现不了，所以 4.2 第 4 步必须包含 fork 包的构建与测试，并把失败归入对应主题。
 
 ## 6. 缩小补丁面（与同步改造并行）
 

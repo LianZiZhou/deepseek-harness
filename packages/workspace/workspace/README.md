@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to keep an ordered, persistent list of projects, the sessions grouped under each, and the saved environment each project starts its sessions in. A project owns one environment, an ordered list of directories on this machine; new sessions start in the first, and a session stays in its project whatever directory it works in. Hosts can build project sidebars, hide sessions without deleting histories, move sessions to a trash they can be restored from until it expires, and remove projects without deleting folders or files. It adds no model-visible surface of its own (the optional [listing tools](../../session-query/tool-session-list/README.md) expose Workspace metadata to models), but requires session persistence and storage backends.
+Organize sessions into an ordered, persistent list of projects. Each project saves an ordered list of local directories as its environment. Sessions start in the first directory and stay in the project when they change directories. Hosts can build project sidebars, hide sessions without deleting history, restore trashed sessions before expiry, and remove projects without deleting files or folders. Session persistence and storage backends are required. The optional [listing tools](../../session-query/tool-session-list/README.md) can expose Workspace metadata to the model.
 
 ## Table of Contents
 
@@ -183,7 +183,7 @@ Read these pages when this package's view is not enough: the subsystem reference
 
 #### What the model sees
 
-Nothing directly. The registry contributes no tools, prompts, or Session events. The [grouping plugin](../../client/ui-workspace-grouping/README.md#model-experience) controls which group details reach the model.
+Nothing directly. `ctx.workspaceRegistry` contributes no tools, prompts, or Session events. The [grouping plugin](../../client/ui-workspace-grouping/README.md#model-experience) controls which group details reach the model.
 
 #### Token effect
 

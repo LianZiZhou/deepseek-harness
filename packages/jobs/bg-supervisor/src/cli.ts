@@ -30,6 +30,7 @@ export type BgCliInvocation =
   | { subcommand: 'rm'; args: string[] }
   | { subcommand: '_bg-daemon'; args: string[] }
 
+/** 后台命令使用的输出通道、工作目录和可覆盖的进程环境。 */
 export interface BgCliIo {
   stdout: (text: string) => void
   stderr: (text: string) => void
@@ -54,7 +55,12 @@ function formatAge(createdAt: number, now = Date.now()): string {
   return `${Math.floor(hours / 24)}d`
 }
 
-/** Format background sessions as an aligned plain-text table. */
+/**
+ * 按输入顺序排版后台会话。缺少摘要时显示工作目录。
+ * @param sessions - 要展示的会话状态。
+ * @param now - 计算会话存续时间的基准时间，以 Unix 毫秒计。
+ * @returns 以换行符结尾的纯文本表格，或没有后台会话时的提示。
+ */
 export function formatAgentsTable(sessions: readonly BgSessionState[], now = Date.now()): string {
   if (sessions.length === 0) return 'No background sessions.\n'
   const header = ['ID', 'STATUS', 'PROFILE', 'PID', 'AGE', 'SUMMARY']
@@ -100,7 +106,10 @@ function readFlagValue(args: readonly string[], flag: string): string | undefine
 }
 
 /**
- * Execute one background supervisor CLI command and return the intended exit code.
+ * 执行一个后台管理命令，由调用方决定何时退出进程。
+ * @param invocation - 已选定的子命令及其参数。
+ * @param io - 覆盖进程默认的输出、目录或环境。
+ * @returns 建议的退出码，成功为 0，参数缺失或命令报错时为 1。
  */
 export async function runBgCliCommand(
   invocation: BgCliInvocation,

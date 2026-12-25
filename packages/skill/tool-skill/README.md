@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Agents can discover and load skills during a session. For every Agent in the scope where the `skill` tool is registered, model-invocable skills or incomplete discovery produce a durable catalog before the first request. The tool loads full instructions; users can invoke user-invocable skills with `/name`. The catalog lists every name and keeps descriptions, ranked by recent use, within a budget of `catalogBudgetRatio` of the context window, at most `catalogBudgetMaxTokens`. Later entry changes append a change notice; completeness changes and compaction append a full replacement catalog. Incomplete discovery publishes confirmed skills with a warning, including when none are confirmed. Configure `catalogDescriptionMaxLength` to cap each description.
+Agents load full instructions with `skill`. Users invoke eligible skills with `/name`. Before the first request, each agent in scope receives a persistent catalog if model-invocable skills exist or discovery is incomplete. Incomplete discovery warns even when no skills are confirmed. The catalog lists all confirmed names and prioritizes descriptions by recent use. `catalogBudgetRatio` and `catalogBudgetMaxTokens` limit the description budget, while `catalogDescriptionMaxLength` caps each description. Entry changes append notices. Discovery completeness changes and compaction trigger replacement catalogs.
 
 ## Table of Contents
 
@@ -116,7 +116,7 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-For every Agent that inherits this plugin's `skill` registration, including one that restricts or shadows the tool, if either model-invocable skills exist or discovery is incomplete, the agent receives the catalog template below as a durable user-role message before the first request, with one described line per sorted skill whose description fits the budget and, when some do not fit, the name-only line below naming the rest. Later membership, description, or model-invocability changes append the change notice template below; completeness changes and the first step after compaction removed the catalog append a replacement using the same `<available_skills>` envelope, and an empty replacement carries an explicit instruction not to use older names. The template's closing sentence is the rule against double-loading: the user-explicit gesture boundary (the pre-step listener below) injects the same `renderSkillContent` output (shared from `@deepseek-ai/dsh-skill`) inline, and the catalog tells the model to follow that block instead of re-loading the skill through the tool; the replacement-catalog template carries the same anti-double-loading rule in both arms, including the emptied catalog.
+For every Agent that inherits this plugin's `skill` registration, including one that restricts or shadows the tool, if either model-invocable skills exist or discovery is incomplete, the agent receives the catalog template below as a durable user-role message before the first request, with one described line per sorted skill whose description fits the budget and, when some do not fit, the name-only line below naming the rest. Later membership, description, or model-invocability changes append the change notice template below; completeness changes and the first step after compaction removed the catalog append a replacement using the same `<available_skills>` envelope, and an empty replacement carries an explicit instruction not to use older names. The template's closing sentence is the rule against double-loading: the user-explicit gesture boundary (the pre-step listener below) injects the same `renderSkillContent` output (shared from `@deepseek-ai/dsh-skill`) inline, and the catalog tells the model to follow that block instead of re-loading the skill through the tool; the replacement-catalog template carries the same anti-double-loading rule in both arms, including the emptied catalog. A notice's change lines hold only the groups that changed; an added or changed skill whose description does not fit the budget appears as its name alone.
 
 ##### Incomplete discovery notice
 
@@ -159,8 +159,6 @@ A user may also invoke a skill directly; its <skill_content> block then appears 
 ```
 
 ##### Change lines
-
-A notice's change lines hold only the groups that changed; an added or changed skill whose description does not fit the budget appears as its name alone.
 
 ```markdown
 Added:

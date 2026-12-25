@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The llm group provides the harness's model-call capability: one provider-neutral service through which any composition streams requests to a model provider, plus adapters, provider-specific request metadata, retry execution, and measurement. The core `llm` package defines the message, content-block, and stream-chunk vocabulary every plugin and the session log use; provider adapters translate a provider's wire format into that vocabulary; DeepSeek request-extension plugins contribute lifecycle-owned metadata outside model input; `llm-retry` re-runs failed requests at durable agent-step boundaries; `token-meter` measures request and context pressure from the durable log; and `model-catalog-models-dev` keeps a refreshed models.dev catalog for matching models by vendor, family, and version. This page maps the group; each package README owns its per-package contract.
+Stream model requests through one API across providers. Adapters translate provider formats into the messages, content blocks, and stream chunks that `llm` defines for plugins and session logs. DeepSeek extensions add request metadata outside model input. `llm-retry` retries failed requests at recorded agent steps, and `token-meter` measures request size and context pressure from the log. Use the refreshed models.dev catalog in `model-catalog-models-dev` to match models by vendor, family, and version.
 
 ## Table of Contents
 

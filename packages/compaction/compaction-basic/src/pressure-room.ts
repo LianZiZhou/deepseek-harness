@@ -97,7 +97,8 @@ export function estimateScale(measurement: TokenMeasurement, header: EpochHeader
  * @param scale - ratio from {@link estimateScale} for the same measurement.
  * @returns the size of the request.
  */
-export function scaledTotal({ totalTokens, surfaceDeltaTokens }: TokenMeasurement, scale: number): number {
+export function scaledTotal(measurement: TokenMeasurement, scale: number): number {
+  const { totalTokens, surfaceDeltaTokens } = measurement
   return Math.max(0, Math.round(totalTokens + (scale - 1) * surfaceDeltaTokens))
 }
 

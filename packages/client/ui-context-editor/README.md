@@ -84,11 +84,11 @@ The Host half declares the `ui-context-editor` Config with both preferences as `
 <a id="model-experience"></a>
 ## Model Experience
 
-None directly: the package registers no model surface. An applied rewrite changes the logged history that later model requests send, which is the purpose of the edit.
+None, as the editor adds no model input of its own and only changes saved through `session.rewrite` reach later requests.
 
 #### KV Cache effect
 
-An applied rewrite changes the request prefix from the first edited message on, so the next request misses the provider's prefix cache from that point.
+After a rewrite, only the prefix before the first edited message remains reusable.
 
 ## Known Limitations and Deferred Work
 

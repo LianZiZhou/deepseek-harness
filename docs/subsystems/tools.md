@@ -129,6 +129,11 @@ interface ToolDefinition extends ToolSchema {
    */
   isConcurrencySafe?(args: unknown): boolean
   /**
+   * Whether `tools/pre-execute` listeners may rewrite this tool's input via `updatedInput`.
+   * Defaults to true; set false for sensitive tools whose inputs may only be allowed or denied.
+   */
+  readonly allowInputRewrite?: boolean
+  /**
    * Optional: how to present the PENDING state of one call in a UI, derived from
    * the call's `args` (parsed arguments, `unknown` — the tool validates/narrows
    * its own input). Returns a {@link ToolCallView} (a `card`-tagged render intent),
@@ -440,6 +445,8 @@ interface ToolExecutionInput {
   readonly parent?: ToolCallParent
   /** Required caller-owned cancellation for this invocation. */
   readonly signal: AbortSignal
+  /** Transient batch-sibling metadata supplied by the step batch scheduler. */
+  readonly siblingContext?: ToolBatchSiblingContext
 }
 ```
 
@@ -541,6 +548,18 @@ interface ToolExecution extends ToolExecutionInput {
    * observers read the same value.
    */
   readonly host?: ToolHostTarget
+  /**
+   * Original frozen model arguments before a `tools/pre-execute` hook rewrote
+   * {@link arguments}; absent when no rewrite occurred.
+   */
+  readonly originalArguments?: unknown
+  /** Optional identifier of the hook or policy that rewrote {@link arguments}. */
+  readonly rewriteSource?: string
+  /**
+   * Transient batch-sibling metadata supplied by the step batch scheduler so
+   * permission reviewers can inspect preceding calls and errors in the same turn.
+   */
+  readonly siblingContext?: ToolBatchSiblingContext
 }
 ```
 
@@ -650,14 +669,21 @@ Each interception waterfall returns a typed **Decision** (the idiom shared with 
  * the canonical cancellation result without presenting a policy denial; `ask`
  * runs only after an approval service returns `allowed-once` and otherwise
  * denies; its `reason` is the audited approval reason and its optional
- * `displayReason` is the localized prompt text. Input rewriting is excluded because arguments are already logged and
- * presented.
+ * `displayReason` is the localized prompt text. `allow` and `ask` may carry a
+ * validated `updatedInput` rewrite, which is schema-checked, reserved-key-guarded,
+ * and re-evaluated against approval and monotonic guards before dispatch.
  */
 type PreToolDecision =
-  | { kind: 'allow' }
+  | { kind: 'allow'; updatedInput?: JsonValue; rewriteSource?: string }
   | { kind: 'deny'; reason: string; info?: ToolErrorInfo }
   | { kind: 'cancel' }
-  | { kind: 'ask'; reason?: string; displayReason?: { readonly en: string; readonly [locale: string]: string } }
+  | {
+    kind: 'ask'
+    reason?: string
+    displayReason?: { readonly en: string; readonly [locale: string]: string }
+    updatedInput?: JsonValue
+    rewriteSource?: string
+  }
 ```
 
 ```ts type-equiv
@@ -672,7 +698,7 @@ type PostToolDecision =
   | { kind: 'block'; feedback: ContentBlock[]; info?: ToolErrorInfo; additionalContexts?: UserMessage[] }
 ```
 
-Call `next()` for the default or return a decision to short-circuit. Pre-policy may deny or ask; only `allowed-once` proceeds, while a non-grant, missing approval channel or service, or agent-less request becomes a denial. A deny may attach structured identity and user-facing detail without changing its model-facing reason. Guards may still impose a final denial. Arguments cannot be rewritten because history, audit, UI, and execution must agree.
+Call `next()` for the default or return a decision to short-circuit. Pre-policy may deny a call or request approval with `ask`. Only `allowed-once` permits an `ask` to proceed. A non-grant, missing approval channel or service, or agent-less request results in denial. A denial may attach structured error identity and user-facing details without changing the model-facing reason. Unless the tool sets `allowInputRewrite: false`, `allow` and `ask` may rewrite arguments via `updatedInput`. The pipeline validates the new arguments before approval and guard checks. Guards may still deny the call.
 
 Post-policy may replace either content or value, never both. Content replacement preserves the canonical value and existing metadata; value replacement is revalidated and recomputes content/metadata; a block removes the value and becomes an `isError` containing corrective feedback. Content replacement is presentation policy, not confidentiality policy: a listener that must hide the programmatic value blocks or replaces it. `tools/result` receives the frozen execution and result after normalization; observers cannot transform them, and observer failures are contained. Unknown and throwing tools both become structured errors (`ToolNotFoundError` maps to `UNKNOWN_TOOL`), so the call fails without ending the turn. A tool body whose composition or call lacks a required Agent, service, or open turn throws `ToolContextUnavailableError` (`TOOL_CONTEXT_UNAVAILABLE`).
 

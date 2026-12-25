@@ -437,11 +437,9 @@ export class ToolExecutionPipeline {
   }
 
   /**
-   * Speculative variant of {@link prepare} for streaming tool execution (#1).
-   * Runs `tools/pre-execute`, input rewrite validation, and guards, but never
-   * invokes interactive `serviceAsk` while the model stream is still open; any
-   * `ask`, denial, cancellation, or refusal returns `{ kind: 'defer' }` so
-   * ordered post-stream execution handles it with full committed log context.
+   * 在模型仍输出时执行前置策略、参数改写校验和 Guard 检查，不发起交互审批。
+   * @param input - 流中已解析的工具调用。
+   * @returns 可立即执行的上下文；需要审批、被拒绝、已取消或检查失败时返回 `defer`，待消息提交后按序处理。
    */
   async prepareSpeculative(
     input: ToolExecutionInput,
@@ -470,9 +468,9 @@ export class ToolExecutionPipeline {
   }
 
   /**
-   * Run the `tools/post-batch` waterfall once after every call in a step batch
-   * has settled. Cancellation or listener errors degrade cleanly to `continue`
-   * unless caller cancellation is active.
+   * 在同一步的工具调用都结束后运行一次 `tools/post-batch`。
+   * @param batch - 已结束的调用、结果及批次取消信号。
+   * @returns 监听器的决策；批次为空、调用前已取消或监听器抛错时返回 `continue`。
    */
   async postBatch(batch: PostToolBatchContext): Promise<PostToolBatchDecision> {
     if (batch.signal.aborted || batch.entries.length === 0) return { kind: 'continue' }
@@ -491,8 +489,8 @@ export class ToolExecutionPipeline {
   }
 
   /**
-   * Announce upcoming batch calls for read-only speculative pre-classification (#3).
-   * Listener errors are contained so speculative listeners never disrupt execution.
+   * 向只读预审监听器预告后续调用。空批次或已取消的批次不发送，监听器异常不影响执行。
+   * @param payload - 待预审的工具调用及其取消信号。
    */
   emitPrefetch(payload: ToolsPrefetchPayload): void {
     if (payload.signal.aborted || payload.calls.length === 0) return

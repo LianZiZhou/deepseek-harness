@@ -162,6 +162,7 @@ function formatBatchForPrompt(entries: readonly PostToolBatchEntry[]): string {
 /** Non-blocking per-batch tool-use summary service. */
 export class ToolUseSummaryService extends Service {
   static inject = ['sessionProjections']
+  /** 会话投影用于识别每批工具调用摘要的插件记录类型。 */
   static readonly RECORD_TYPE = TOOL_USE_SUMMARY_RECORD
 
   static Config: z<ToolUseSummaryConfig> = z.object({
