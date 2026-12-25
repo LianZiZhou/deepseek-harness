@@ -41,3 +41,18 @@ export function Checkbox({ checked, onChange, label, disabled = false, title, cl
     </label>
   )
 }
+
+/**
+ * Render the checkbox's box for an element that is itself the control, such as a tree item with `aria-checked`.
+ * @param props.checked - the state the owning element exposes; `mixed` draws the dash.
+ * @param props.className - extra class for the box's placement.
+ * @returns the decorative box, hidden from assistive technology.
+ */
+export function CheckboxMark({ checked, className }: { checked: boolean | 'mixed'; className?: string | undefined }) {
+  return (
+    <span className={clsx(css.control, css.box, className)} data-checked={checked === false ? undefined : String(checked)} aria-hidden="true">
+      <span className={css.mark}><IconCheckOutlineRegular size={12} /></span>
+      <span className={css.dash} />
+    </span>
+  )
+}

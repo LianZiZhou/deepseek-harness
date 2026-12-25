@@ -34,7 +34,7 @@ export type { HoverMarquee, HoverMarqueeOptions, MarqueeTextProps } from './Marq
 export { Switch } from './Switch.tsx'
 export { SegmentedControl } from './SegmentedControl.tsx'
 export type { SegmentedControlOption } from './SegmentedControl.tsx'
-export { Checkbox } from './Checkbox.tsx'
+export { Checkbox, CheckboxMark } from './Checkbox.tsx'
 export { Input } from './Input.tsx'
 export { InlineEditor } from './InlineEditor.tsx'
 export { useRetryMenu, type MenuRetry } from './useRetryMenu.tsx'
