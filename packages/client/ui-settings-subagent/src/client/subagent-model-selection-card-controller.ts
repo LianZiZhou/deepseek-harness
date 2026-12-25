@@ -1,8 +1,10 @@
 /** Staged editor for the Host-owned subagent default route and model allowlist. */
 
-import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
-import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type {
+  ModelCatalog, ModelCatalogFailure, ModelCatalogModel, ModelProviderGroup,
+} from '@deepseek-ai/dsh-api-settings-controller/types'
+import { createSnapshotStore, type ObservableSnapshot, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { SettingsFormScope, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** Namespace of the Host-owned subagent model-selection preference. */
@@ -24,6 +26,12 @@ export interface SubagentModelSelectionSettings {
   defaultModel?: AllowedSubagentModel
 }
 
+/** Label an adapter attaches to a model, in the current UI language. */
+export interface SubagentModelBadge {
+  text: string
+  tone: NonNullable<ModelCatalogModel['badge']>['tone']
+}
+
 /** One catalog row joined with a stored route that may no longer be advertised. */
 export interface SubagentModelCandidate extends AllowedSubagentModel {
   /** Stable opaque identity used only for lookup. */
@@ -34,26 +42,53 @@ export interface SubagentModelCandidate extends AllowedSubagentModel {
   modelName: string
   /** Whether the current adapter catalog advertises this exact route. */
   available: boolean
-  /** Whether the current draft authorizes this route. */
-  selected: boolean
+  /** Whether the adapter lists reasoning efforts for this route. */
+  reasoning: boolean
+  /** Whether the adapter lists image input for this route. */
+  images: boolean
+  /** Model maker as models.dev names it; absent when unknown. */
+  vendor?: string
+  /** Adapter-owned description, matched by the search. */
+  description?: string
+  badge?: SubagentModelBadge
 }
 
 /** State rendered by the staged allowlist card. */
 export interface SubagentModelSelectionCardState extends SettingsFormShell {
   /** Whether the draft enables model-facing child route selection. */
   enabled: boolean
-  /** Live catalog joined with stored routes. */
+  /** Live catalog joined with stored routes; the same array until the catalog, the language, or the retained routes change. */
   candidates: readonly SubagentModelCandidate[]
-  /** Live catalog joined with the stored default route; `selected` marks the draft default. */
+  /** Keys of the routes the current draft authorizes. */
+  selectedKeys: ReadonlySet<string>
+  /** Keys of the routes the Host stores. */
+  savedKeys: ReadonlySet<string>
+  /** Changes when a draft is dropped or lands and when the stored routes change, so a view can forget steps taken on the previous draft. */
+  draftGeneration: number
+  /** Live catalog joined with the stored default route. */
   defaultCandidates: readonly SubagentModelCandidate[]
   /** Key of the draft default route, or undefined to inherit the parent route. */
   defaultKey: string | undefined
   /** Adapter-directory request state. */
-  catalogStatus: 'idle' | 'loading' | 'ready' | 'error'
-  /** Whether any provider-local catalog request failed. */
-  catalogPartial: boolean
+  catalogStatus: ModelCatalogState['status']
+  /** Whether this Host generation answered a catalog, which stays shown while a refresh runs or fails. */
+  catalogLoaded: boolean
+  /** Providers whose own catalog request failed. */
+  catalogFailures: readonly ModelCatalogFailure[]
   /** Whether a newer Host revision invalidated the current draft. */
   conflicted: boolean
+}
+
+/** The model catalog the chat model menu shows, as the `modelDirectories` service shares it. */
+export interface SubagentModelDirectory {
+  /** Current catalog and load state; the service refreshes it whenever a Host model input changes. */
+  readonly catalogState: ObservableSnapshot<ModelCatalogState>
+  /** Request the catalog again. */
+  refreshCatalog: () => Promise<void>
+  /** Order and name provider groups as the chat model menu does. */
+  pickerGroups: (groups: readonly ModelProviderGroup[]) => readonly ModelProviderGroup[]
+  /** Read a localized catalog text in the current UI language. */
+  resolveText: (text: NonNullable<ModelCatalogModel['badge']>['text']) => string
 }
 
 /** Registration-side face for the subagent model-selection card. */
@@ -64,8 +99,8 @@ export interface SubagentModelSelectionCardFace {
   }
   /** Stage the enabled state. */
   toggleEnabled: () => void
-  /** Stage one exact route as allowed or denied. */
-  toggleModel: (key: string) => void
+  /** Stage the complete set of allowed routes by candidate key; keys without a candidate are ignored. */
+  selectModels: (keys: ReadonlySet<string>) => void
   /** Stage the default route by candidate key, or undefined to inherit the parent route. */
   selectDefault: (key: string | undefined) => void
   /** Retry the adapter directory. */
@@ -88,14 +123,14 @@ export function subagentModelKey(route: AllowedSubagentModel): string {
 /**
  * Join live adapter metadata with stored routes that remain removable after disappearance.
  * @param groups - Current model directory grouped by provider.
- * @param stored - Routes in the effective settings value.
- * @param selected - Opaque route keys selected in the current draft.
+ * @param stored - Routes that stay listed without an adapter that advertises them.
+ * @param resolveText - Reader of localized catalog text.
  * @returns Candidate rows for the card.
  */
 export function subagentModelCandidates(
   groups: readonly ModelProviderGroup[],
   stored: readonly AllowedSubagentModel[],
-  selected: ReadonlySet<string>,
+  resolveText: SubagentModelDirectory['resolveText'],
 ): SubagentModelCandidate[] {
   const storedByKey = new Map(stored.map(route => [subagentModelKey(route), route]))
   const candidates = groups.flatMap(group => group.models.map((model): SubagentModelCandidate => {
@@ -108,21 +143,44 @@ export function subagentModelCandidates(
       providerName: group.name,
       modelName: model.name,
       available: true,
-      selected: selected.has(key),
+      reasoning: model.reasoning !== undefined && model.reasoning.efforts.length > 0,
+      images: model.inputModalities?.includes('image') ?? false,
+      ...model.vendor === undefined ? {} : { vendor: model.vendor },
+      ...model.description === undefined ? {} : { description: model.description },
+      ...model.badge === undefined ? {} : { badge: { text: resolveText(model.badge.text), tone: model.badge.tone } },
     }
   }))
-  for (const route of storedByKey.values()) {
-    const key = subagentModelKey(route)
+  for (const [key, route] of storedByKey) {
     candidates.push({
-      ...route,
+      provider: route.provider,
+      model: route.model,
       key,
       providerName: route.provider,
       modelName: route.model,
       available: false,
-      selected: selected.has(key),
+      reasoning: false,
+      images: false,
     })
   }
   return candidates
+}
+
+/** The groups and failures of one catalog under the names the chat model menu shows. */
+interface NamedCatalog {
+  readonly source: ModelCatalog | null
+  readonly groups: readonly ModelProviderGroup[]
+  readonly failures: readonly ModelCatalogFailure[]
+}
+
+/** One computed list and the text its inputs produced. */
+interface CandidateMemo {
+  readonly catalog: NamedCatalog
+  readonly retained: string
+  readonly candidates: readonly SubagentModelCandidate[]
+}
+
+function sameKeys(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  return left.size === right.size && [...left].every(key => right.has(key))
 }
 
 function sameDefault(left: AllowedSubagentModel | undefined, right: AllowedSubagentModel | undefined): boolean {
@@ -137,11 +195,12 @@ function sameRoutes(left: readonly AllowedSubagentModel[], right: readonly Allow
   return left.every(route => rightKeys.has(subagentModelKey(route)))
 }
 
-/** Bridges one configuration form and the live adapter directory onto a staged card. */
+/** Bridges one configuration form and the shared model catalog onto a staged card. */
 export class SubagentModelSelectionCardController {
-  private catalogGroups: readonly ModelProviderGroup[] = []
-  private catalogPartial = false
-  private catalogStatus: SubagentModelSelectionCardState['catalogStatus'] = 'idle'
+  private named: NamedCatalog | undefined
+  private listed: CandidateMemo | undefined
+  private savedKeys: ReadonlySet<string> = new Set()
+  private draftGeneration = 0
   private draftEnabled: boolean | undefined
   private draftRoutes: Map<string, AllowedSubagentModel> | undefined
   private draftDefault: AllowedSubagentModel | undefined
@@ -151,38 +210,35 @@ export class SubagentModelSelectionCardController {
   private conflicted = false
   private disposed = false
   private saveGeneration = 0
-  private catalogGeneration = 0
   private readonly store: SnapshotStore<SubagentModelSelectionCardState>
-  private readonly unsubscribe: () => void
+  private readonly unsubscribe: readonly (() => void)[]
 
   /**
    * @param scope - bound `subagent-model-selection` configuration form.
-   * @param ctx - the card plugin's context, whose `remote:models` namespace
-   * answers the Host model catalog.
+   * @param directory - the model catalog shared with the chat model menu.
    */
   constructor(
     private readonly scope: SettingsFormScope<SubagentModelSelectionSettings>,
-    private readonly ctx: ClientContext,
+    private readonly directory: SubagentModelDirectory,
   ) {
+    this.adoptSaved()
     this.store = createSnapshotStore(this.projection())
-    this.unsubscribe = scope.subscribe(() => {
+    this.unsubscribe = [scope.subscribe(() => {
       if (!this.saving && this.draftRoutes !== undefined
         && this.scope.getSnapshot().revision !== this.draftRevision) {
         if (this.matchesHost()) this.clearDraft()
         else this.conflicted = true
       }
-      if (this.catalogWanted()) void this.loadCatalog()
+      this.adoptSaved()
       this.publish()
-    })
-    if (this.catalogWanted()) void this.loadCatalog()
+    }), directory.catalogState.subscribe(() => { this.publish() })]
   }
 
   /** Stop observing settings and suppress late directory/write settlements. */
   dispose(): void {
     this.disposed = true
     this.saveGeneration += 1
-    this.catalogGeneration += 1
-    this.unsubscribe()
+    for (const unsubscribe of this.unsubscribe) unsubscribe()
   }
 
   /**
@@ -193,9 +249,9 @@ export class SubagentModelSelectionCardController {
     return {
       hooks: { subagentModelSelectionCard: this.store },
       toggleEnabled: () => { this.toggleEnabled() },
-      toggleModel: (key) => { this.toggleModel(key) },
+      selectModels: (keys) => { this.selectModels(keys) },
       selectDefault: (key) => { this.selectDefault(key) },
-      retryCatalog: () => { void this.loadCatalog() },
+      retryCatalog: () => { void this.directory.refreshCatalog() },
       save: () => { void this.save() },
       discard: () => { this.discard() },
     }
@@ -220,9 +276,12 @@ export class SubagentModelSelectionCardController {
       && sameDefault(this.currentDefault(), this.desiredDefault())
   }
 
-  /** The default-route choice is always shown, so the catalog loads once the form is ready. */
-  private catalogWanted(): boolean {
-    return this.catalogStatus === 'idle' && this.scope.getSnapshot().status === 'ready'
+  /** Record the stored routes; a different set starts a new generation. */
+  private adoptSaved(): void {
+    const saved = new Set(this.currentRoutes().map(subagentModelKey))
+    if (sameKeys(saved, this.savedKeys)) return
+    this.savedKeys = saved
+    this.draftGeneration += 1
   }
 
   private currentEnabled(): boolean {
@@ -230,7 +289,7 @@ export class SubagentModelSelectionCardController {
   }
 
   private selected(): Set<string> {
-    return new Set(this.draftRoutes?.keys() ?? this.currentRoutes().map(subagentModelKey))
+    return new Set(this.draftRoutes?.keys() ?? this.savedKeys)
   }
 
   private enabled(): boolean {
@@ -270,13 +329,14 @@ export class SubagentModelSelectionCardController {
     this.publish()
   }
 
-  private toggleModel(key: string): void {
-    if (!this.enabled() || this.saving || !this.scope.getSnapshot().writable) return
-    const candidate = this.candidates().find(candidate => candidate.key === key)
-    if (candidate === undefined) return
+  private selectModels(keys: ReadonlySet<string>): void {
+    if (this.disposed || !this.enabled() || this.saving || !this.scope.getSnapshot().writable) return
+    const candidates = this.candidates()
     const routes = this.beginDraft()
-    if (routes.has(key)) routes.delete(key)
-    else routes.set(key, { provider: candidate.provider, model: candidate.model })
+    for (const { key, provider, model } of candidates) {
+      if (!keys.has(key)) routes.delete(key)
+      else if (!routes.has(key)) routes.set(key, { provider, model })
+    }
     this.failed = false
     this.publish()
   }
@@ -286,6 +346,7 @@ export class SubagentModelSelectionCardController {
     this.draftRoutes = undefined
     this.draftDefault = undefined
     this.draftRevision = undefined
+    this.draftGeneration += 1
     this.failed = false
     this.conflicted = false
   }
@@ -296,10 +357,39 @@ export class SubagentModelSelectionCardController {
     this.publish()
   }
 
-  private candidates(): SubagentModelCandidate[] {
+  /** The catalog under its displayed names, recomputed only for another catalog or language. */
+  private namedCatalog(): NamedCatalog {
+    const source = this.directory.catalogState.getSnapshot().value
+    if (this.named === undefined || this.named.source !== source) {
+      const failures = source?.failures ?? []
+      const names = new Map(this.directory.pickerGroups(failures.map(({ id, name }) => ({ id, name, models: [] })))
+        .map(group => [group.id, group.name]))
+      this.named = {
+        source,
+        groups: this.directory.pickerGroups(source?.groups ?? []),
+        failures: failures.map(failure => ({ ...failure, name: names.get(failure.id) ?? failure.name })),
+      }
+    }
+    return this.named
+  }
+
+  private candidates(): readonly SubagentModelCandidate[] {
+    const catalog = this.namedCatalog()
     const retained = new Map(this.currentRoutes().map(route => [subagentModelKey(route), route]))
     for (const [key, route] of this.draftRoutes ?? []) retained.set(key, route)
-    return subagentModelCandidates(this.catalogGroups, [...retained.values()], this.selected())
+    for (const { id, models } of catalog.groups) {
+      for (const model of models) retained.delete(subagentModelKey({ provider: id, model: model.id }))
+    }
+    const missing = [...retained]
+    const identity = JSON.stringify(missing.map(([key]) => key))
+    if (this.listed?.catalog !== catalog || this.listed.retained !== identity) {
+      this.listed = {
+        catalog,
+        retained: identity,
+        candidates: subagentModelCandidates(catalog.groups, missing.map(([, route]) => route), this.directory.resolveText),
+      }
+    }
+    return this.listed.candidates
   }
 
   private defaultCandidates(): SubagentModelCandidate[] {
@@ -307,9 +397,7 @@ export class SubagentModelSelectionCardController {
     for (const route of [this.currentDefault(), this.desiredDefault()]) {
       if (route !== undefined) retained.set(subagentModelKey(route), route)
     }
-    const desired = this.desiredDefault()
-    return subagentModelCandidates(this.catalogGroups, [...retained.values()],
-      new Set(desired === undefined ? [] : [subagentModelKey(desired)]))
+    return subagentModelCandidates(this.namedCatalog().groups, [...retained.values()], this.directory.resolveText)
   }
 
   private desiredRoutes(): AllowedSubagentModel[] {
@@ -354,41 +442,18 @@ export class SubagentModelSelectionCardController {
     this.publish()
   }
 
-  /** Invalidate and reload model candidates after a Host model input changes. */
-  refreshCatalog(): void {
-    if (this.disposed) return
-    this.catalogGeneration += 1
-    this.catalogStatus = 'idle'
-    this.catalogPartial = false
-    if (this.catalogWanted()) void this.loadCatalog()
-    else this.publish()
+  /** Name providers and badges again after the UI language changes. */
+  relabel(): void {
+    this.named = undefined
+    this.publish()
   }
 
-  /** Drop Host-specific candidates and drafts, then reload after reconnecting. */
+  /** Drop drafts of the previous Host generation; the shared catalog reloads by itself. */
   resetConnection(): void {
     if (this.disposed) return
     this.saveGeneration += 1
     this.saving = false
     this.clearDraft()
-    this.catalogGroups = []
-    this.refreshCatalog()
-  }
-
-  private async loadCatalog(): Promise<void> {
-    if (this.disposed || this.catalogStatus === 'loading') return
-    const generation = this.catalogGeneration
-    this.catalogStatus = 'loading'
-    this.catalogPartial = false
-    this.publish()
-    const response = await this.ctx.remote.models.catalog()
-    if (generation !== this.catalogGeneration) return
-    if (response.ok) {
-      this.catalogGroups = response.value.groups
-      this.catalogPartial = response.value.failures.length > 0
-      this.catalogStatus = 'ready'
-    } else {
-      this.catalogStatus = 'error'
-    }
     this.publish()
   }
 
@@ -397,6 +462,7 @@ export class SubagentModelSelectionCardController {
     const desired = this.desiredRoutes()
     const desiredDefault = this.desiredDefault()
     const enabled = this.enabled()
+    const { status, value } = this.directory.catalogState.getSnapshot()
     return {
       available: snapshot.status === 'ready',
       writable: snapshot.writable,
@@ -406,10 +472,14 @@ export class SubagentModelSelectionCardController {
       failed: this.failed,
       enabled,
       candidates: this.candidates(),
+      selectedKeys: this.selected(),
+      savedKeys: this.savedKeys,
+      draftGeneration: this.draftGeneration,
       defaultCandidates: this.defaultCandidates(),
       defaultKey: desiredDefault === undefined ? undefined : subagentModelKey(desiredDefault),
-      catalogStatus: this.catalogStatus,
-      catalogPartial: this.catalogPartial,
+      catalogStatus: status,
+      catalogLoaded: value !== null,
+      catalogFailures: this.namedCatalog().failures,
       conflicted: this.conflicted,
     }
   }

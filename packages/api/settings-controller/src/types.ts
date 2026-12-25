@@ -9,7 +9,7 @@
  */
 
 import type { AuxiliarySlotDescriptor } from '@deepseek-ai/dsh-auxiliary-model/types'
-import type { LlmModelBadge } from '@deepseek-ai/dsh-llm/types'
+import type { LlmModelBadge, ModelModality } from '@deepseek-ai/dsh-llm/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
@@ -172,6 +172,10 @@ export interface ModelCatalogModel {
   readonly name: string
   readonly description?: string
   readonly reasoning?: ModelReasoning
+  /** Accepted request modalities as the adapter lists them; absent means unknown. */
+  readonly inputModalities?: readonly ModelModality[]
+  /** Model maker as models.dev names it, such as `anthropic`; absent when the model catalog lists no maker or is not installed. */
+  readonly vendor?: string
   /** Provider-authored label shown beside the name; display data only. */
   readonly badge?: LlmModelBadge
 }

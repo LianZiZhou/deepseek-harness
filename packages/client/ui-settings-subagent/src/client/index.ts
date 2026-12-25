@@ -14,7 +14,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 // Type-only: the Plugins page's SlotMap merge (the 'plugins.item' entry).
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-// Type-only: the ctx.remote Context merge and the forwarded-event key face.
+// Type-only: the ctx.modelDirectories Context merge.
+import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
+// Type-only: the `connection/reset` event.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { SubagentCard } from './SubagentCard.tsx'
@@ -50,7 +52,7 @@ export const NS = 'settings.subagent'
 export const SUBAGENT_NS = 'subagent'
 
 /** Required services (cordis fiber inject). */
-export const inject = ['slots', 'locale', 'remote', 'remote:models', 'configForms']
+export const inject = ['slots', 'locale', 'configForms', 'modelDirectories']
 
 /**
  * Mount the Subagent settings page while the Host serves either of its namespaces.
@@ -61,25 +63,26 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-settings-subagent: dictionaries')
   const limits = new SubagentLimitsCardController(ctx.configForms.get(SUBAGENT_NS))
   ctx.effect(() => () => { limits.dispose() }, 'ui-settings-subagent: limits form subscription')
+  // The chat model menu shows this same catalog, so both lists refresh on the same Host changes.
+  const directory = ctx.modelDirectories
   const models = new SubagentModelSelectionCardController(
     ctx.configForms.get(SUBAGENT_MODEL_SELECTION_NS),
-    ctx,
+    {
+      catalogState: directory.catalogState,
+      refreshCatalog: () => directory.refreshCatalog(),
+      pickerGroups: groups => directory.pickerGroups(groups),
+      resolveText: text => ctx.locale.resolveText(text),
+    },
   )
   const limitsFace = limits.inject()
   const modelsFace = models.inject()
-  // The model catalogue is not part of any settings section: adapters come and
-  // go, and a document commit elsewhere can change which routes are stored.
-  ctx.effect(
-    () => ctx.remote.$on('llm/adapters-updated', () => { models.refreshCatalog() }),
-    'ui-settings-subagent: adapter invalidations',
-  )
-  ctx.effect(
-    () => ctx.remote.$on('settings/document-updated', () => { models.refreshCatalog() }),
-    'ui-settings-subagent: settings invalidations',
-  )
   ctx.effect(
     () => ctx.on('connection/reset', () => { models.resetConnection() }),
     'ui-settings-subagent: connection generation',
+  )
+  ctx.effect(
+    () => ctx.on('locale/change', () => { models.relabel() }),
+    'ui-settings-subagent: catalog names',
   )
   ctx.effect(() => () => { models.dispose() }, 'ui-settings-subagent: model preference')
   ctx.effect(() => ctx.configForms.whileServed([SUBAGENT_NS, SUBAGENT_MODEL_SELECTION_NS], () => ctx.slots.inject('plugins.item', () => ctx.slots.register({
