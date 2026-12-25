@@ -30,6 +30,7 @@ kind: "package-group"
 | [`compaction-basic/`](compaction-basic/README.zh.md) | 随 token 压力上升自动把较早历史压缩为摘要 | 注册 `ctx.compaction` |
 | [`compaction-control/`](compaction-control/README.zh.md) | 摘要模型、提示词与压缩阈值的用户偏好，以及正在进行的压缩的实时进度 | `ctx.compactionControl` |
 | [`compaction-insights/`](compaction-insights/README.zh.md) | 根据用户自己的请求计算的评分和压缩大小，以及设置页背后的估算 | `ctx.compactionInsights` |
+| [`idle-context/`](idle-context/README.zh.md) | 按模型或供应商为闲置对话保住提示词缓存并压缩它们；默认关闭 | `ctx.idleContext` |
 | [`compaction-tool-result-pruner/`](compaction-tool-result-pruner/README.zh.md) | 修剪较旧的超大工具输出，可以让摘要不再必要 | `ctx.toolResultPruner` |
 | [`compaction-image-offload/`](compaction-image-offload/README.zh.md) | 支持图片的路由拒绝请求时，把超出预算的请求图片替换为占位文本 | 监听 `agent/request-finish` |
 | [`command-compact/`](command-compact/README.zh.md) | 按需压缩历史的 `/compact` 命令 | 注册到 `ctx.commands` |

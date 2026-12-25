@@ -379,6 +379,7 @@
     { "path": "./packages/compaction/compaction-basic" },
     { "path": "./packages/compaction/compaction-control" },
     { "path": "./packages/compaction/compaction-insights" },
+    { "path": "./packages/compaction/idle-context" },
     { "path": "./packages/compaction/command-compact" },
     { "path": "./packages/interaction/command-continue" },
     { "path": "./packages/compaction/compaction-tool-result-pruner" },

@@ -51,7 +51,7 @@ const GLOBAL_ACTIONS = [
 /** Session reads the served page's startup and render paths need; see {@link GLOBAL_ACTIONS}. */
 const SESSION_READS = [
   'agentPresets/label',
-  'commands/list', 'compactionControl/follow', 'fileReferences/list', 'fileUploads/upload', 'goals/get', 'goals/edit',
+  'commands/list', 'compactionControl/follow', 'fileReferences/list', 'fileUploads/upload', 'idleContext/follow', 'goals/get', 'goals/edit',
   'goals/clear', 'goals/complete', 'goals/create', 'goals/pause', 'goals/resume', 'job/list', 'job/follow',
   'session/attachment', 'session/control',
   'session/events', 'session/follow', 'session/list', 'session/observeEvent', 'session/observeProjections',

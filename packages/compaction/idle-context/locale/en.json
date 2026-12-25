@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Idle context",
+    "description": "Refresh the prompt cache and compact the context of idle conversations by model or provider. Off by default."
+  }
+}

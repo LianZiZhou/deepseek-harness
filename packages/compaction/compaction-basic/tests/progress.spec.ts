@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { agentEvents } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import type { CompactionProgressUpdate } from '@deepseek-ai/dsh-compaction'
@@ -78,6 +79,15 @@ describe('live progress of a transaction', () => {
     const after = ctx.tokenMeter.measure(session).totalTokens
     expect(summary?.data).toMatchObject({ contextTokens: { before: before.totalTokens, after } })
     expect(progress.at(-1)).toMatchObject({ kind: 'end', contextTokens: after })
+  })
+
+  it('compacts an idle Agent on request of the idle-context service', async () => {
+    const { ctx, progress } = await harness({ talk: new ScriptedAdapter(writes('short summary')) }, { auto: false })
+    const agent = agentOf(await conversation(ctx, 1_000, false))
+    const result = await agentEvents(ctx, agent).waterfall('idle-context/compact', { signal: SIGNAL }, () => Promise.resolve(null))
+    expect(result).not.toBeNull()
+    expect(progress[0]).toMatchObject({ kind: 'start', trigger: 'idle' })
+    expect(progress.at(-1)).toMatchObject({ kind: 'end' })
   })
 
   it('prices the request input with the directive that was sent', async () => {

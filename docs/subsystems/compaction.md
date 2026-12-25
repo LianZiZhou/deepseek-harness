@@ -177,6 +177,11 @@ interface CompactionControl {
 
 `ctx.compactionInsights` measures how the user's Sessions use each model's window. A Session projection folds the token counts of requests and the sizes and durations of compactions; the service computes a score and the price of other compact-at sizes from them in the background. No compaction reads the result: the settings page shows it, and a size changes only when the user applies one. [`dsh-compaction-insights`](../../packages/compaction/compaction-insights/README.md) owns the calculation, its limits, and what is kept.
 
+<a id="idle-conversations"></a>
+## Idle conversations
+
+`ctx.idleContext` acts on a Session that the user has left: it repeats the last request before the provider's prompt cache expires, and it asks for a compaction after a chosen idle time. Both are off by default and are set for every model, a provider, or a model. The compaction is requested through the agent-scoped waterfall `idle-context/compact`, whose default result is `null`; compaction-basic answers it with the compaction that `/compact` runs and reports the trigger `idle`. [`dsh-idle-context`](../../packages/compaction/idle-context/README.md) owns the rules, the timing, and the status that clients follow.
+
 <a id="live-progress"></a>
 ## Live progress
 
@@ -184,7 +189,7 @@ While a transaction runs, its backend emits the Cordis event `compaction/progres
 
 ```ts type-equiv
 /** Why a compaction transaction runs. */
-type CompactionRunTrigger = 'manual' | 'pressure' | 'context-overflow' | 'model-switch'
+type CompactionRunTrigger = 'manual' | 'idle' | 'pressure' | 'context-overflow' | 'model-switch'
 ```
 
 ```ts type-equiv
@@ -434,6 +439,43 @@ Folds the token counts of every Session and computes scores and sizes from them.
 
 Source: [`packages/compaction/compaction-insights/src/index.ts`](../../packages/compaction/compaction-insights/src/index.ts)
 
+<a id="ctxidlecontext--idlecontextservice"></a>
+
+### `ctx.idleContext` — `IdleContextService`
+
+Refreshes prompt caches and compacts idle Sessions; the `idleContext` Remote namespace reports what is planned.
+
+```ts cordis-catalog
+/**
+ * Whether a refresh or a compaction of a Session is planned or running, so that its Agent must stay loaded.
+ * @param sessionId - the Session.
+ * @returns `false` also for a Session without an Agent.
+ */
+pending(sessionId: SessionId): boolean
+
+/**
+ * Follow what is planned for one Session while it is idle and the user wants to see it.
+ *
+ * The Gateway names this call's Session resource from `sessionId` through the session controller's
+ * resolver. The call does not load the Session.
+ * @param sessionId - Session to follow.
+ * @param signal - Remote generation lifetime.
+ * @returns the current status, then every change, until cancellation.
+ */
+@Remote({ mode: 'stream' }) async *follow(sessionId: SessionId, signal: AbortSignal): AsyncIterable<IdleStatusFrame>
+
+/**
+ * Refresh the prompt cache of one idle Session now, also when refreshes are off for its model.
+ * @param sessionId - the Session.
+ * @returns what the request found.
+ */
+@Remote async refreshNow(sessionId: SessionId): Promise<IdleRefreshOutcome>
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/compaction/idle-context/src/index.ts`](../../packages/compaction/idle-context/src/index.ts)
+
 <a id="ctxtoolresultpruner--toolresultpruner"></a>
 
 ### `ctx.toolResultPruner` — `ToolResultPruner`
@@ -546,4 +588,31 @@ Recover a failed summary request by synchronously recording a durable change to 
 Types: [Session](session.md) · [SessionSeq](session.md)
 
 Source: [`packages/compaction/compaction/src/index.ts`](../../packages/compaction/compaction/src/index.ts)
+
+<a id="idle-context-events"></a>
+
+### `idle-context/*` events
+
+<a id="idle-contextcompact--waterfall"></a>
+
+#### `idle-context/compact` — waterfall
+
+Compact the history of an Agent that has been idle for the time the user chose. The compaction backend of the Agent's preset answers without calling `next()`.
+
+```ts cordis-catalog
+/**
+ * Compact the history of an Agent that has been idle for the time the user chose. The compaction backend of the
+ * Agent's preset answers without calling `next()`.
+ * @param payload.agent - the idle Agent.
+ * @param payload.signal - ends when the service stops.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+ * @param next - delegate; the innermost default resolves to `null`, which means that nothing was compacted.
+ * @mode waterfall
+ */
+'idle-context/compact'(this: Scoped<Agent>, payload: { agent: Agent; signal: AbortSignal }, next: () => Promise<CompactionResult | null>): Promise<CompactionResult | null>
+```
+
+Types: [Agent](core.md) · [Scoped](scope.md)
+
+Source: [`packages/compaction/idle-context/src/index.ts`](../../packages/compaction/idle-context/src/index.ts)
 <!-- END GENERATED cordis-surface -->

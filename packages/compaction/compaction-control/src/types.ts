@@ -4,6 +4,7 @@
  */
 
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
+import type { LlmModelPromptCache } from '@deepseek-ai/dsh-llm'
 import type { CompactionId, CompactionRequestReason, CompactionRunTrigger } from '@deepseek-ai/dsh-compaction/types'
 
 /** How the conversation shows a running compaction. */
@@ -143,6 +144,8 @@ export interface CompactionModelFacts {
   defaultThresholdTokens?: number
   /** Largest size at which compaction can still start; a larger choice is lowered to it. */
   maxThresholdTokens?: number
+  /** Prompt cache of the model's requests under the provider's settings; absent when no lifetime is known. */
+  promptCache?: LlmModelPromptCache
 }
 
 /** Compaction sizes of one provider's models. */

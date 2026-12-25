@@ -128,6 +128,7 @@ const VIEWER_SESSION_READ_ROLE: RemoteAccessRole<'session'> = {
     'agentPresets/label',
     'commands/list',
     'compactionControl/follow',
+    'idleContext/follow',
     'fileReferences/list',
     'fileUploads/upload',
     'goals/get',

@@ -566,6 +566,24 @@ export type SystemPromptUpdate = 'in-history'
  */
 export type ToolUpdate = 'in-history' | 'addition-only'
 
+/** What happens to the prompt cache of one model's requests under its route's current configuration. */
+export type LlmModelPromptCache =
+  /** Requests are sent without a cache. */
+  | { kind: 'off' }
+  | {
+    /** The cache expires after a published time without use. */
+    kind: 'timed'
+    /** That time as the endpoint spells it: a whole number followed by `s`, `m`, `h`, or `d`. */
+    duration: string
+    /** Price of writing a cached token, as a multiple of the input price; absent when the vendor publishes none. */
+    writeCost?: number
+    /**
+     * `true` when a reasoning request carries a token budget derived from its output cap, so that the same request with
+     * another cap does not find the cache.
+     */
+    reasoningBudget?: true
+  }
+
 /** Exact-route model metadata resolved by its owning adapter. */
 export interface LlmResolvedModelInfo extends LlmModelInfo {
   /** Provider-owned context capacity when known. */
@@ -578,6 +596,8 @@ export interface LlmResolvedModelInfo extends LlmModelInfo {
   systemPromptUpdate?: SystemPromptUpdate
   /** Declared mid-conversation tool declaration handling; absent means every request declares the complete tool list. */
   toolUpdate?: ToolUpdate
+  /** Prompt cache of the model's requests; absent when the adapter knows no lifetime. */
+  promptCache?: LlmModelPromptCache
 }
 
 /**

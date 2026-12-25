@@ -31,6 +31,7 @@ import permissionPresetsRemote from '@deepseek-ai/dsh-permission-presets/remote'
 import promptPresetsRemote from '@deepseek-ai/dsh-prompt-presets/remote'
 import compactionControlRemote from '@deepseek-ai/dsh-compaction-control/remote'
 import compactionInsightsRemote from '@deepseek-ai/dsh-compaction-insights/remote'
+import idleContextRemote from '@deepseek-ai/dsh-idle-context/remote'
 import scenarioKitsRemote from '@deepseek-ai/dsh-scenario-kits/remote'
 import sessionFeedbackRemote from '@deepseek-ai/dsh-command-feedback/remote'
 import fileUploadsRemote from '@deepseek-ai/dsh-client-file-upload/remote'
@@ -91,6 +92,8 @@ export type {} from '@deepseek-ai/dsh-compaction-control/remote'
 export type * from '@deepseek-ai/dsh-compaction-control/types'
 export type {} from '@deepseek-ai/dsh-compaction-insights/remote'
 export type * from '@deepseek-ai/dsh-compaction-insights/types'
+export type {} from '@deepseek-ai/dsh-idle-context/remote'
+export type * from '@deepseek-ai/dsh-idle-context/types'
 export type {} from '@deepseek-ai/dsh-prompt-presets/remote'
 export type * from '@deepseek-ai/dsh-prompt-presets/types'
 export type {} from '@deepseek-ai/dsh-scenario-kits/remote'
@@ -235,7 +238,8 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
       toolResultsRemote,
       messageFeedbackRemote, sessionFeedbackRemote,
       fileUploadsRemote, fileReferencesRemote, sessionReferencesRemote,
-      permissionPresetsRemote, promptPresetsRemote, compactionControlRemote, compactionInsightsRemote, scenarioKitsRemote,
+      permissionPresetsRemote, promptPresetsRemote, compactionControlRemote, compactionInsightsRemote, idleContextRemote,
+      scenarioKitsRemote,
       subagentsRemote, sessionRemote, sessionStatusRemote, jobRemote,
       workspaceRemote, workspaceFilesRemote, terminalRemote,
       officeKitRemote, userQuestionsRemote, webRemote, actionCardsRemote, pluginRecommendationsRemote,

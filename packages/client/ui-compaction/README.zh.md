@@ -1,5 +1,5 @@
 ---
-description: "dsh Web 客户端的上下文压缩：对话中的实时进度、“上下文压缩”设置页，以及每个供应商页面的自动压缩部分。"
+description: "dsh Web 客户端的上下文压缩：对话中的实时进度、“上下文压缩”与“闲置上下文”设置页、每个供应商页面的相应部分，以及闲置对话的倒计时。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-client-ui-compaction` 在 Web 和桌面应用的对话中显示压缩进度。在 **设置 → 上下文压缩** 中，可以选择何时压缩、保留哪些内容、如何写摘要，并在保存前比较预计费用和摘要次数。供应商页面的 **自动压缩** 可设置该供应商和各模型的阈值。Host 未启用 [`dsh-compaction-control`](../../compaction/compaction-control/README.zh.md) 时，对话只显示普通压缩记录，界面不显示这些设置。
+`dsh-client-ui-compaction` 在 Web 和桌面应用的对话中显示压缩进度。在 **设置 → 上下文压缩** 中，可以选择何时压缩、保留哪些内容、如何写摘要，并在保存前比较预计费用和摘要次数。供应商页面的 **自动压缩** 可设置该供应商和各模型的阈值。**设置 → 闲置上下文** 为闲置的对话刷新提示词缓存并压缩它们，默认关闭，带有效果预览。Host 未启用 [`dsh-compaction-control`](../../compaction/compaction-control/README.zh.md) 时，对话只显示普通压缩记录，界面不显示这些设置；未启用 [`dsh-idle-context`](../../compaction/idle-context/README.zh.md) 时，只是不显示闲置设置。
 
 ## 目录
 
@@ -69,6 +69,14 @@ kind: "package-reference"
 
 设置页上的修改在点 **保存** 后才生效，离开页面会丢弃，因此有未保存的修改时，通往供应商页面的链接不可用，保存或放弃后恢复。保存时会保留其他窗口在此期间的修改。如果双方改了同一项设置，第一次 **保存** 不会写入并会说明原因，再次保存才会覆盖。供应商页面上的阈值和对话中的显示方式菜单会立即生效。
 
+### 设置离开期间做什么
+
+**闲置上下文** 有两项功能，默认都关闭：在提示词缓存快过期时刷新它，以及在闲置一段时间后压缩对话。**应用到** 下方的按钮可以打开所有模型的规则，或某个供应商、某个模型的规则；那里的每一行在修改之前显示沿用的值，**恢复沿用** 会移除这条规则。每个时间和大小都可以选预设值或自己填写。修改立即生效。供应商页面可以为该供应商开启或关闭这两项功能。
+
+**效果预览** 按打开的规则播放一次离开的过程：缓存能保留多久、何时刷新、何时压缩对话，以及回来后第一条消息的花费与什么都不做时的对比。滑块选择离开多久，菜单选择某个模型的缓存和对话的大小。预览不发送请求，也不改变设置。两项功能都关闭时，预览按开启来展示。
+
+闲置的对话有功能开启时，输入框下方的倒计时显示缓存还能保留多久、何时压缩对话。某项功能没有动作时，悬停提示会说明原因；点一下会立即刷新缓存。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -86,6 +94,8 @@ Host 通过空的 `apply` 注册 Loader 条目。浏览器中的 `src/client/pro
 `effectiveSize` 使用 `dsh-compaction/compact-at` 的 `compactAtTokens`，按与 Host 相同的优先顺序计算，窗口与上限来自 `compactionControl.describeProvider`。页面用与 Host 相同的 `parseCompactAt` 检查填写的大小。
 
 `src/client/settings/balance` 使用 [`dsh-compaction-insights`](../../compaction/compaction-insights/README.zh.md) 的 `estimate` 和 `model-advice` 入口。`src/client/settings/usage` 在打开页面或相关设置变化后读取 `compactionInsights`。`ModelFactsReader` 通过 `compactionControl.describeProvider` 读取所选模型、单独设过阈值的模型以及有参考值的供应商的窗口和阈值。
+
+`src/client/settings/idle` 包含闲置页面、它在供应商页面的部分和倒计时。`IdleSettingsController` 把每次修改立即写成一次路径编辑，写入逐个执行。预览用 [`dsh-idle-context`](../../compaction/idle-context/README.zh.md) 中可在客户端使用的 `plan` 入口的 `idleTimeline` 计算时间线，与 Host 规划所用的函数相同。倒计时注册到 `conversation.composer.dock`，只在其输入框挂载期间跟踪 `idleContext.follow`。
 
 设置页的预览在 `simulatedRun` 上绘制真实的显示组件；它是已用时间的函数，不发起模型请求。一个计时器驱动屏幕上的预览，没有预览可见时停止；减少动态效果时只显示一个静止画面。预览对辅助技术隐藏，选择本身是原生单选组。
 
@@ -118,6 +128,7 @@ Host 通过空的 `apply` 注册 Loader 条目。浏览器中的 `src/client/pro
 
 - **估算只用一种典型任务**——任务每一步的工具输出量固定，除摘要外不计输出 token，因此真实对话的费用可能不同。
 - **模型参考范围**——只有与版本表匹配的型号才有公开参考。未列出的型号仍可根据个人用量获得建议。没有已知费率时，按普通输入价格的十分之一估算缓存输入。
+- **闲置预览是估算**——它假定缓存输入为输入价格的十分之一，摘要为 3,000 token，输出为输入价格的五倍。
 - **拒绝原因笼统**——保存被拒绝时只说明没有保存，不显示 Host 给出的原因，因为共享的设置表单只报告是否接受。
 - **提示词上限固定**——页面按 `dsh-compaction-control` 内置的 `maxPromptLength` 检查提示词，Host 不会把部署自己的值发给客户端。部署设置的上限更小时，Host 会拒绝页面已接受的提示词；页面也不会接受超过 20,000 个字符的提示词。
 - **没有提示词库**——页面只保存一份提示词，模板固定不变。

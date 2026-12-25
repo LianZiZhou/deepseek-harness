@@ -9,7 +9,7 @@ import LlmRuntime, { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { LlmPromptCacheGroup } from '@deepseek-ai/dsh-llm'
 import * as PiAi from '../src/index.ts'
 import { catalogModels, catalogProviderIds } from '../src/catalog.ts'
-import { modelPromptCache, promptCacheGroups, promptCacheRequest, writeCacheLifetime } from '../src/prompt-cache.ts'
+import { modelPromptCache, promptCacheGroups, promptCacheInfo, promptCacheRequest, writeCacheLifetime } from '../src/prompt-cache.ts'
 import { assemble } from './assemble.ts'
 import { anthropicTextEvents, closeMockServers, mockServer, textEvents } from './mock-server.ts'
 
@@ -166,4 +166,17 @@ it('describes the prompt cache of a gateway by its protocol and its model names'
   expect(groups['relay-plain']).toEqual([{ family: 'other', models: 1, custom: false, optional: false }])
   expect(groups['relay-marked']).toEqual([{ family: 'claude', models: 1, standard: { duration: '5m', writeCost: 1.25 }, custom: false, optional: true }])
   expect(ctx.llm.listConfigurableProviders().find(entry => entry.provider === 'amazon-bedrock')?.catalogName).toBe('Amazon Bedrock')
+})
+
+it('states the lifetime that a preference gives each model', () => {
+  const adaptive = [...catalogModels('anthropic').values()].find(({ compat }) => (compat as { forceAdaptiveThinking?: boolean } | undefined)?.forceAdaptiveThinking === true)
+  if (adaptive === undefined) throw new Error('the catalog lists no Claude model with adaptive thinking')
+  expect(promptCacheInfo(undefined, adaptive)).toEqual({ kind: 'timed', duration: '5m', writeCost: 1.25 })
+  expect(promptCacheInfo('long', adaptive)).toEqual({ kind: 'timed', duration: '1h', writeCost: 2 })
+  expect(promptCacheInfo('45m', adaptive)).toEqual({ kind: 'timed', duration: '45m', writeCost: 2 })
+  expect(promptCacheInfo('none', adaptive)).toEqual({ kind: 'off' })
+  // The budget of its reasoning follows the output cap, so a shorter repeat misses the cache.
+  expect(promptCacheInfo('short', { ...adaptive, compat: {} })).toMatchObject({ reasoningBudget: true })
+  const [vendorManaged] = catalogModels('deepseek').values()
+  expect(promptCacheInfo(undefined, vendorManaged!)).toBeUndefined()
 })

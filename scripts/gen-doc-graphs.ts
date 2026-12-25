@@ -1152,6 +1152,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Folds the token counts of each Session, and computes a score and the price of other compact-at sizes per model for the settings page.',
   },
   {
+    key: 'idleContext',
+    pkg: 'idle-context',
+    title: 'Idle Sessions',
+    mode: 'core',
+    consumers: ['compaction-basic', 'session-controller'],
+    note: 'Repeats the last request of an idle Session before its prompt cache expires, and asks the compaction backend of its preset to compact it, by the rule of its model, provider, or the global level.',
+  },
+  {
     key: 'subagents',
     pkg: 'subagent',
     title: 'Subagent provider and continuation service',

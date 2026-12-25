@@ -3177,6 +3177,31 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'idleContext',
+    summary: 'Refreshes prompt caches and compacts idle Sessions; the `idleContext` Remote namespace reports what is planned.',
+    description: 'Refreshes prompt caches and compacts idle Sessions; the `idleContext` Remote namespace reports what is planned.',
+    methods: [
+      {
+        signature: 'pending(sessionId: SessionId): boolean',
+        description: 'Whether a refresh or a compaction of a Session is planned or running, so that its Agent must stay loaded.',
+        parameters: [{ name: 'sessionId', description: 'the Session.' }],
+        returns: '`false` also for a Session without an Agent.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *follow(sessionId: SessionId, signal: AbortSignal): AsyncIterable<IdleStatusFrame>',
+        description: 'Follow what is planned for one Session while it is idle and the user wants to see it.\n\nThe Gateway names this call\'s Session resource from `sessionId` through the session controller\'s resolver. The call does not load the Session.',
+        parameters: [{ name: 'sessionId', description: 'Session to follow.' }, { name: 'signal', description: 'Remote generation lifetime.' }],
+        returns: 'the current status, then every change, until cancellation.',
+      },
+      {
+        signature: '@Remote async refreshNow(sessionId: SessionId): Promise<IdleRefreshOutcome>',
+        description: 'Refresh the prompt cache of one idle Session now, also when refreshes are off for its model.',
+        parameters: [{ name: 'sessionId', description: 'the Session.' }],
+        returns: 'what the request found.',
+      },
+    ],
+  },
+  {
     key: 'im',
     summary: 'Single-process IM host; module wiring only — behaviour lives in the per-concern modules.',
     description: 'Single-process IM host; module wiring only — behaviour lives in the per-concern modules.',
@@ -8367,6 +8392,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'reloads', description: 'Replaced plugins and their module locations.' }],
   },
   {
+    name: 'idle-context/compact',
+    mode: 'waterfall',
+    signature: '\'idle-context/compact\'(this: Scoped<Agent>, payload: { agent: Agent; signal: AbortSignal }, next: () => Promise<CompactionResult | null>): Promise<CompactionResult | null>',
+    summary: 'Compact the history of an Agent that has been idle for the time the user chose.',
+    description: 'Compact the history of an Agent that has been idle for the time the user chose. The compaction backend of the Agent\'s preset answers without calling `next()`.',
+    parameters: [{ name: 'payload', description: '.signal - ends when the service stops. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.' }, { name: 'next', description: 'delegate; the innermost default resolves to `null`, which means that nothing was compacted.' }],
+  },
+  {
     name: 'im/activity',
     mode: 'emit',
     signature: '\'im/activity\'(activity: ImActivity, change: ImActivityChange): void',
@@ -10040,7 +10073,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CompactionRunTrigger',
-    declaration: 'export type CompactionRunTrigger = \'manual\' | \'pressure\' | \'context-overflow\' | \'model-switch\';',
+    declaration: 'export type CompactionRunTrigger = \'manual\' | \'idle\' | \'pressure\' | \'context-overflow\' | \'model-switch\';',
   },
   {
     name: 'CompactionSummaryPreference',
@@ -11583,6 +11616,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type HostResolver = (hostname: string) => Promise<readonly string[]>;',
   },
   {
+    name: 'IdleRefreshOutcome',
+    declaration: 'export type IdleRefreshOutcome = \'refreshed\' | \'cache-lost\' | \'failed\' | \'unavailable\';',
+  },
+  {
+    name: 'IdleSkip',
+    declaration: 'export type IdleSkip = \'cache-off\' | \'unknown-lifetime\' | \'not-repeatable\' | \'small-context\';',
+  },
+  {
+    name: 'IdleStatus',
+    declaration: 'export interface IdleStatus {\n    readonly provider: string;\n    readonly model: string;\n    readonly answeredAt: number;\n    readonly contextTokens?: number;\n    readonly cache?: {\n        readonly lifetimeMs: number;\n        readonly expiresAt: number;\n    };\n    readonly refresh?: {\n        readonly running: boolean;\n        readonly sent: number;\n        readonly cachedTokens: number;\n        readonly left?: number;\n        readonly nextAt?: number;\n        readonly stop?: IdleStop;\n    };\n    readonly compact?: {\n        readonly running: boolean;\n        readonly at?: number;\n        readonly done: boolean;\n        readonly stop?: IdleStop;\n    };\n}',
+  },
+  {
+    name: 'IdleStatusFrame',
+    declaration: 'export type IdleStatusFrame = {\n    readonly kind: \'none\';\n} | {\n    readonly kind: \'status\';\n    readonly now: number;\n    readonly status: IdleStatus;\n};',
+  },
+  {
+    name: 'IdleStop',
+    declaration: 'export type IdleStop = IdleSkip | \'cache-lost\' | \'expired\' | \'failed\' | \'finished\' | \'other-sessions\' | \'rewritten\' | \'nothing-to-compact\';',
+  },
+  {
     name: 'ImActivity',
     declaration: 'export interface ImActivity {\n    session: ImSessionRecord;\n    turn: number;\n    status: \'running\' | \'done\' | \'cancelled\' | \'error\';\n    disposed?: boolean;\n    segments: readonly ImSegment[];\n    trigger?: ImMessage;\n    error?: string;\n    startedAt: number;\n    updatedAt: number;\n}',
   },
@@ -12371,6 +12424,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface LlmModelInfo {\n    provider: string;\n    id: string;\n    name: string;\n    description?: string;\n    inputModalities?: readonly ModelModality[];\n    badge?: LlmModelBadge;\n}',
   },
   {
+    name: 'LlmModelPromptCache',
+    declaration: 'export type LlmModelPromptCache = {\n    kind: \'off\';\n} | {\n    kind: \'timed\';\n    duration: string;\n    writeCost?: number;\n    reasoningBudget?: true;\n};',
+  },
+  {
     name: 'LlmModelReasoningInfo',
     declaration: 'export interface LlmModelReasoningInfo {\n    efforts: readonly LlmReasoningEffortInfo[];\n    defaultEffort?: ReasoningEffortId;\n}',
   },
@@ -12404,7 +12461,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmResolvedModelInfo',
-    declaration: 'export interface LlmResolvedModelInfo extends LlmModelInfo {\n    context?: LlmModelContext;\n    defaultMaxTokens?: number;\n    reasoning?: LlmModelReasoningInfo;\n    systemPromptUpdate?: SystemPromptUpdate;\n    toolUpdate?: ToolUpdate;\n}',
+    declaration: 'export interface LlmResolvedModelInfo extends LlmModelInfo {\n    context?: LlmModelContext;\n    defaultMaxTokens?: number;\n    reasoning?: LlmModelReasoningInfo;\n    systemPromptUpdate?: SystemPromptUpdate;\n    toolUpdate?: ToolUpdate;\n    promptCache?: LlmModelPromptCache;\n}',
   },
   {
     name: 'LlmRuntime',

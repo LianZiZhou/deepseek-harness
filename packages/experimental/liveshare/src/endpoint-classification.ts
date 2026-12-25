@@ -73,6 +73,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'session/state': 'reader-session-read', // the page reads a visible Session's passive state
   'session/wait': 'reader-session-read', // the page waits on a visible Session's passive state
   'compactionControl/follow': 'reader-session-read', // the page follows the running compaction of a visible Session
+  'idleContext/follow': 'reader-session-read', // the page follows what is planned for a visible idle Session
   'toolResults/watch': 'reader-session-read', // the page inspects retained tool results of a visible Session
 
   // ── reader-workspace-read ─────────────────────────────────────────────────────────────
@@ -104,6 +105,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'compactionControl/describeProvider': 'owner-only', // sizes shown beside the owner's compaction settings
   'compactionInsights/read': 'owner-only', // figures computed from every Session of the owner
   'compactionInsights/refresh': 'owner-only', // reads the owner's Session logs
+  'idleContext/refreshNow': 'owner-only', // sends a request the owner pays for
   'promptPresets/list': 'owner-only', // the owner's system-prompt presets
   'promptPresets/create': 'owner-only', // writes an owner preset
   'promptPresets/update': 'owner-only', // writes an owner preset

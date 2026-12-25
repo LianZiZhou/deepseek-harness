@@ -684,7 +684,29 @@ interface LlmResolvedModelInfo extends LlmModelInfo {
   systemPromptUpdate?: SystemPromptUpdate
   /** Declared mid-conversation tool declaration handling; absent means every request declares the complete tool list. */
   toolUpdate?: ToolUpdate
+  /** Prompt cache of the model's requests; absent when the adapter knows no lifetime. */
+  promptCache?: LlmModelPromptCache
 }
+```
+
+```ts type-equiv
+/** What happens to the prompt cache of one model's requests under its route's current configuration. */
+type LlmModelPromptCache =
+  /** Requests are sent without a cache. */
+  | { kind: 'off' }
+  | {
+    /** The cache expires after a published time without use. */
+    kind: 'timed'
+    /** That time as the endpoint spells it: a whole number followed by `s`, `m`, `h`, or `d`. */
+    duration: string
+    /** Price of writing a cached token, as a multiple of the input price; absent when the vendor publishes none. */
+    writeCost?: number
+    /**
+     * `true` when a reasoning request carries a token budget derived from its output cap, so that the same request with
+     * another cap does not find the cache.
+     */
+    reasoningBudget?: true
+  }
 ```
 
 辅助调用方可以提供不含持久身份或来源的 user 内容。既有 `Message[]` 历史仍然是有效的请求输入。Session 写入、Agent 投递和已记录的标题请求仍然要求持久消息。

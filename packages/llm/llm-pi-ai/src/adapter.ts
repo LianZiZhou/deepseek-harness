@@ -59,11 +59,14 @@ import { conversationUpdates, createModels, getSupportedThinkingLevels } from '.
 import { toStreamChunks } from './stream.ts'
 import { bindThinkingToPrefix } from './prefix-binding.ts'
 import type { PrefixDigests } from './prefix-binding.ts'
-import { promptCacheRequest, writeCacheLifetime } from './prompt-cache.ts'
+import { promptCacheInfo, promptCacheRequest, writeCacheLifetime } from './prompt-cache.ts'
 import type { PromptCacheRequest } from './prompt-cache.ts'
 import { proxyOptions } from './proxy.ts'
 import { replayableBy } from './replay.ts'
 import type { PiAiPayloadContext, PiAiRequestHeaderContext } from './types.ts'
+
+/** Purpose of a request that `dsh-idle-context` repeats only to keep its prompt cache. */
+const CACHE_REFRESH = 'cache-refresh'
 
 /** Marks a model that models.dev lists and the installed pi-ai catalog does not; the site's name is the same in every language. */
 const MODELS_DEV_BADGE: LlmModelBadge = { text: 'models.dev', tone: 'neutral' }
@@ -543,6 +546,7 @@ export class PiAiAdapter extends LlmAdapter {
     // Only a cap the deployment configured is a request default; the
     // catalog's `maxTokens` sizes the model and stops there.
     const configuredMaxTokens = profile.configuredMaxTokens.get(model)
+    const promptCache = promptCacheInfo(profile.cacheRetention, resolvedModel)
     return {
       provider,
       id: model,
@@ -552,6 +556,7 @@ export class PiAiAdapter extends LlmAdapter {
       ...configuredMaxTokens === undefined ? {} : { defaultMaxTokens: configuredMaxTokens },
       ...reasoningInfo(resolvedModel, defaultLevel),
       ...conversationUpdates(resolvedModel),
+      ...promptCache === undefined ? {} : { promptCache },
     }
   }
 
@@ -665,6 +670,8 @@ export class PiAiAdapter extends LlmAdapter {
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
         ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
+        // A repeated request must not become the point the provider continues the conversation from.
+        ...(options.purpose as string | undefined) === CACHE_REFRESH ? { disableContinuation: true } : {},
         signal: watchdog.signal,
         headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
         ...payloadHook(options, model, promptCache.lifetime, this.config.preparePayload, payloadFailure),
