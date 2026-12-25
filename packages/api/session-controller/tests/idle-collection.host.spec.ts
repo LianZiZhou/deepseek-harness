@@ -22,13 +22,14 @@ describe('IdleCollection', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] }) })
   afterEach(() => { vi.useRealTimers() })
 
-  it('collects once per idle period and again only after the heap has grown', async () => {
+  it('collects once per idle period and again only after an Agent worked and the heap has grown', async () => {
     const { ctx, heap, collect } = collection()
     await vi.advanceTimersByTimeAsync(180_000)
     expect(collect).toHaveBeenCalledOnce()
 
+    ctx.emit('session/event', {} as never, {} as never)
     heap.used += 31 * MIB
-    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.advanceTimersByTimeAsync(120_000)
     expect(collect).toHaveBeenCalledOnce()
     heap.used += MIB
     await vi.advanceTimersByTimeAsync(60_000)
@@ -37,6 +38,18 @@ describe('IdleCollection', () => {
     heap.used += 100 * MIB
     await vi.advanceTimersByTimeAsync(120_000)
     expect(collect).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves heap growth without Agent work to V8', async () => {
+    const { ctx, heap, collect } = collection()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(collect).toHaveBeenCalledOnce()
+    for (let minute = 0; minute < 10; minute++) {
+      heap.used += 42 * MIB
+      await vi.advanceTimersByTimeAsync(60_000)
+    }
+    expect(collect).toHaveBeenCalledOnce()
+    await ctx.fiber.dispose()
   })
 
   it('waits for working Agents and restarts the idle period on Session activity', async () => {

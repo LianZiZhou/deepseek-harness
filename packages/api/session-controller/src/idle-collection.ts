@@ -38,6 +38,8 @@ export function garbageCollector(): CollectGarbage | undefined {
 export class IdleCollection {
   private lastActivity = performance.now()
   private collectedHeap = 0
+  /** Whether an Agent worked, or a caller asked, since the previous collection. */
+  private due = true
   private collecting = false
 
   /**
@@ -57,7 +59,10 @@ export class IdleCollection {
   start(): void {
     if (this.idleMs === 0 || this.collect === undefined) return
     const { ctx } = this
-    const active = (): void => { this.lastActivity = performance.now() }
+    const active = (): void => {
+      this.lastActivity = performance.now()
+      this.due = true
+    }
     ctx.on('agent/status', active, { global: true })
     ctx.on('session/event', active, { global: true })
     ctx.effect(() => {
@@ -74,15 +79,21 @@ export class IdleCollection {
   /** Collect at the next idle check even if the heap has not grown, because live objects became garbage. */
   request(): void {
     this.collectedHeap = 0
+    this.due = true
   }
 
-  /** Collect when every Agent has been idle long enough and the heap has grown since the previous collection. */
+  /**
+   * Collect when every Agent has been idle long enough and the heap has grown since the previous collection. Growth
+   * without Agent work, such as from a plugin's timer, is left to V8: a full collection blocks the Host in proportion
+   * to its live heap, and would otherwise repeat at every check.
+   */
   async check(): Promise<void> {
-    if (this.collect === undefined || this.collecting
+    if (this.collect === undefined || this.collecting || !this.due
       || performance.now() - this.lastActivity < this.idleMs
       || this.ctx.agents.list().some(agent => agent.status !== 'idle')
       || this.heapUsed() - this.collectedHeap < MIN_GROWTH_BYTES) return
     this.collecting = true
+    this.due = false
     try {
       // A request during the collection replaces this marker and asks for another one.
       this.collectedHeap = Infinity
