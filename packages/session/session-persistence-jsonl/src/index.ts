@@ -58,6 +58,7 @@ import {
   PURGING_DIRNAME, TRASH_DIRNAME, TRASH_MARKER_FILENAME,
   decodeSegment, decodeTrashMarker, encodeTrashMarker, purgingDir, trashProjectDir,
 } from './trash.ts'
+import { ProjectNameCache } from './project-names.ts'
 import { verifyCurrentGenerationInWorker } from './migration-verifier.ts'
 import { prepareCatalogFacts } from './catalog-migration.ts'
 import {
@@ -382,11 +383,13 @@ export class JsonlSessionPersistence extends SessionPersistence {
    */
   private readonly coldLogMemo = new Map<SessionId, StoredLog>()
   /**
-   * Replace the header cache on complete listings only. A matching path and stat revision can reuse
+   * Replaced by complete listings; `stat()` adds the headers it reads in between. A matching path and stat revision can reuse
    * the identity check because generation headers are never rewritten in place. Metadata cannot detect
    * arbitrary byte changes.
    */
   private listedHeaders = new Map<string, ListedHeader>()
+  /** Lets {@link findLog} open only the projects that have an entry for the requested Session. */
+  private readonly projectNames = new ProjectNameCache()
   /** Lines left by an earlier process, for the first complete listing only; later listings use {@link listedHeaders}. */
   private indexedLines: Promise<HeaderLines> | undefined
   /** The one index write of this process, which teardown awaits. */
@@ -973,13 +976,22 @@ export class JsonlSessionPersistence extends SessionPersistence {
     }
     const selected = await this.findLog(id, options?.signal)
     if (selected === undefined) return undefined
-    const metadata = await this.readGenerationHeader(selected, id, options?.signal)
-    if (metadata === undefined) return undefined
     try {
-      const identity = await stat(selected.sourcePath, { bigint: true })
+      let identity = await stat(selected.sourcePath, { bigint: true })
       options?.signal?.throwIfAborted()
+      const listed = this.listedHeaders.get(selected.sourcePath)
+      let metadata = listed?.revision === fileRevision(identity) && listed.metadata?.header.id === id ? listed.metadata : undefined
+      if (metadata === undefined) {
+        metadata = await this.readGenerationHeader(selected, id, options?.signal)
+        if (metadata === undefined) return undefined
+        identity = await stat(selected.sourcePath, { bigint: true })
+        options?.signal?.throwIfAborted()
+        this.listedHeaders.set(selected.sourcePath, { revision: fileRevision(identity), metadata })
+      }
       return {
-        ...metadata,
+        // Detached from the header the listing cache retains.
+        header: { ...metadata.header },
+        formatStatus: metadata.formatStatus,
         revision: selected.sourceVersion < SESSION_FORMAT_VERSION
           ? brandString<PersistenceRevision>(`${fileRevision(identity)}:${await this.historicalCorpusRevision(options?.signal)}`)
           : fileRevision(identity),
@@ -2170,8 +2182,20 @@ export class JsonlSessionPersistence extends SessionPersistence {
 
   /** Find the unique authoritative generation for an id across project directories. */
   private async findLog(id: SessionId, signal?: AbortSignal): Promise<ResolvedJsonlGeneration | undefined> {
+    const projects = await this.listProjectDirs(signal)
+    const candidates = await this.projectNames.candidates(projects, id)
+    signal?.throwIfAborted()
+    const found = await this.findLogIn(candidates, id, signal)
+    // Remembered names can miss an entry, so only a look into every project reports an absent Session.
+    return found ?? (candidates.length === projects.length ? undefined : await this.findLogIn(projects, id, signal))
+  }
+
+  /** Find the unique authoritative generation for an id in the given project directories. */
+  private async findLogIn(
+    projects: readonly string[], id: SessionId, signal?: AbortSignal,
+  ): Promise<ResolvedJsonlGeneration | undefined> {
     const matches: ResolvedJsonlGeneration[] = []
-    for (const project of await this.listProjectDirs(signal)) {
+    for (const project of projects) {
       signal?.throwIfAborted()
       await this.rejectLegacyFlatArtifact(project, id, signal)
       signal?.throwIfAborted()
