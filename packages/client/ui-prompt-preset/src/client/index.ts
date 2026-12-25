@@ -18,6 +18,8 @@ import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/cli
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Type-only: pulls the ctx.remote merge and the forwarded-event key face.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
+// Type-only: pulls the ctx.modelDirectories merge.
+import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 // Type-only: pulls the Library's SlotMap merge (the 'library.page' entry).
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -28,7 +30,6 @@ import { PromptPresetSeat } from './PromptPresetSeat.tsx'
 import type { PromptPresetSeatInjected } from './PromptPresetSeat.tsx'
 import { PromptPresetPageController } from './page-store.ts'
 import { PromptPresetRosterReader, PromptPresetSeatController } from './seat-store.ts'
-import { PromptPresetModelCatalogController } from './model-catalog-store.ts'
 import { PromptPresetModelsDevController } from './models-dev-store.ts'
 import { de, en, es, fr, ja, pt, ru, zh, type PromptPresetKey } from './locales.ts'
 
@@ -47,12 +48,11 @@ export type { PromptPresetSeatInjected, PromptPresetSeatProps } from './PromptPr
 export type { PromptPresetPageState, PreviewState, PreviewScope, PageNotice } from './page-store.ts'
 export type { ModelsDevState } from './models-dev-store.ts'
 export type { PromptPresetSeatState, PresetOption } from './seat-store.ts'
-export type { ModelCatalogState } from './model-catalog-store.ts'
 export type { Blocker, DraftRule, PresetDraft } from './preset-model.ts'
 
 /** Required services (cordis fiber inject). */
 export const inject = [
-  'slots', 'sessions', 'locale', 'remote', 'remote:promptPresets', 'remote:models', 'remote:modelCatalog',
+  'slots', 'sessions', 'locale', 'remote', 'remote:promptPresets', 'remote:modelCatalog', 'modelDirectories',
 ]
 
 /**
@@ -68,8 +68,8 @@ export function apply(ctx: ClientContext): void {
   }
   const page = new PromptPresetPageController(ctx, reloadSeats)
   ctx.effect(() => () => { page.dispose() }, 'ui-prompt-preset: preview debounce')
-  const catalog = new PromptPresetModelCatalogController(ctx)
-  ctx.effect(() => () => { catalog.dispose() }, 'ui-prompt-preset: model catalog')
+  // The chat model menu shows this same catalog, so both lists refresh on the same Host changes.
+  const directory = ctx.modelDirectories
   const modelsDev = new PromptPresetModelsDevController(ctx)
   ctx.effect(() => () => { modelsDev.dispose() }, 'ui-prompt-preset: models.dev catalog')
 
@@ -102,11 +102,9 @@ export function apply(ctx: ClientContext): void {
       }),
       ctx.remote.$on('prompt-preset/changed', () => { refresh() }),
       ctx.on('connection/reset', () => {
-        catalog.reset()
         modelsDev.reset()
         refresh()
       }),
-      ctx.remote.$on('llm/adapters-updated', () => { catalog.invalidate() }),
       ctx.remote.$on('model-catalog/updated', () => { modelsDev.invalidate() }),
     ]
     return () => { for (const dispose of disposers) dispose() }
@@ -124,12 +122,12 @@ export function apply(ctx: ClientContext): void {
   const pageInjected = (): PromptPresetPageInjected => ({
     hooks: {
       promptPresetPage: page.store,
-      promptPresetModelCatalog: catalog.store,
+      promptPresetModelCatalog: directory.catalogState,
       promptPresetModelsDev: modelsDev.store,
       locale: ctx.locale,
     },
-    ensureModelCatalog: () => { catalog.ensure() },
-    refreshModelCatalog: () => { void catalog.refresh() },
+    pickerGroups: groups => directory.pickerGroups(groups),
+    refreshModelCatalog: () => { void directory.refreshCatalog() },
     ensureModelsDev: () => { modelsDev.ensure() },
     refreshModelsDev: () => { void modelsDev.refresh() },
     setEnabled: (id, enabled) => page.setEnabled(id, enabled),

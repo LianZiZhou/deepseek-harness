@@ -113,10 +113,13 @@ describe('applySettings', () => {
     remote.emit('llm/models-updated', [])
     remote.emit('model-catalog/updated', [])
     expect(reads()).toEqual([4, 4])
+    remote.emit('credentials/reference-updated', [] as never)
+    remote.emit('credentials/record-updated', [] as never)
+    expect(reads()).toEqual([6, 6])
     ctx.emit('connection/reset')
-    expect(reads()).toEqual([5, 5])
+    expect(reads()).toEqual([7, 7])
     page.ensureModelFacts(['anthropic'])
-    expect(reads()).toEqual([5, 6])
+    expect(reads()).toEqual([7, 8])
   })
 
   it('computes the user\'s own figures again after any change of the settings they depend on', async () => {

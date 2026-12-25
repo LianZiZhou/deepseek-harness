@@ -5,11 +5,12 @@
  * typed by hand and catalog choices share one list.
  */
 
-import { useCallback, useEffect, type ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { Checkbox, GlyphButton, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { modelRouteMatches } from '@deepseek-ai/dsh-prompt-presets/auto-select'
 import type { PromptPresetKey } from './locales.ts'
-import type { ModelCatalogState } from './model-catalog-store.ts'
 import { catalogPattern, draftPatterns, listsPattern, togglePattern } from './preset-model.ts'
 import css from './AutoModelCatalog.module.css'
 
@@ -19,9 +20,10 @@ export interface AutoModelCatalogProps {
   autoModels: string
   /** Replace the draft's pattern text. */
   onChange: (autoModels: string) => void
+  /** Status and failures of the catalog read. */
   catalog: ModelCatalogState
-  /** Read the catalog once, when it has not been read yet. */
-  ensure: () => void
+  /** Provider groups of the latest successful read, in display order. */
+  groups: readonly ModelProviderGroup[]
   /** Read the catalog again now. */
   refresh: () => void
   disabled: boolean
@@ -34,8 +36,7 @@ export interface AutoModelCatalogProps {
  * @returns the catalog fieldset.
  */
 export function AutoModelCatalog(props: AutoModelCatalogProps) {
-  const { autoModels, onChange, catalog, ensure, refresh, disabled, t } = props
-  useEffect(() => { ensure() }, [ensure])
+  const { autoModels, onChange, catalog, groups, refresh, disabled, t } = props
 
   const lines = draftPatterns({ autoModels })
   const toggle = useCallback((pattern: string): void => {
@@ -50,20 +51,20 @@ export function AutoModelCatalog(props: AutoModelCatalogProps) {
           <IconRefreshOutlineRegular size={14} />
         </GlyphButton>
       </div>
-      {catalog.status === 'loading' && catalog.groups.length === 0
+      {catalog.status === 'loading' && groups.length === 0
         ? <p className={css.notice} role="status">{t('autoSelect.catalogLoading')}</p>
         : null}
       {catalog.status === 'error'
         ? <p className={css.error} role="alert">{t('autoSelect.catalogFailed')}</p>
         : null}
-      {catalog.partial ? <p className={css.notice}>{t('autoSelect.catalogPartial')}</p> : null}
-      {catalog.status === 'ready' && catalog.groups.length === 0
+      {(catalog.value?.failures.length ?? 0) > 0 ? <p className={css.notice}>{t('autoSelect.catalogPartial')}</p> : null}
+      {catalog.status === 'ready' && groups.length === 0
         ? <p className={css.notice}>{t('autoSelect.catalogEmpty')}</p>
         : null}
-      {catalog.groups.length > 0
+      {groups.length > 0
         ? (
           <fieldset className={css.models} aria-label={t('autoSelect.catalog')}>
-            {catalog.groups.map(group => (
+            {groups.map(group => (
               <div key={group.id} className={css.modelGroup} role="group" aria-label={group.name}>
                 <div className={css.providerName} aria-hidden="true">{group.name}</div>
                 <PatternRow name={t('autoSelect.catalogAllModels')} pattern={catalogPattern(group.id)} disabled={disabled}

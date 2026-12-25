@@ -7,6 +7,8 @@ import { useCallback, useEffect, type ReactNode } from 'react'
 import { Button, IconPersonalizationOutlineRegular, Modal, PageBlank, PageRoot, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { LocaleSnapshot } from '@deepseek-ai/dsh-client-locale/client'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   PromptPresetScope, PromptRule, PromptRuleKind, PromptTemplateSelector,
@@ -14,7 +16,6 @@ import type {
 // Type-only: the `library.page` slot this page registers into.
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import type { ModelCatalogState } from './model-catalog-store.ts'
 import type { ModelsDevState } from './models-dev-store.ts'
 import type { PageNotice, PreviewScope, PromptPresetPageState } from './page-store.ts'
 import type { Blocker } from './preset-model.ts'
@@ -27,8 +28,8 @@ export interface PromptPresetPageInjected {
   hooks: {
     /** Page state bound by the renderer as usePromptPresetPage. */
     promptPresetPage: SnapshotStore<PromptPresetPageState>
-    /** Model catalog bound by the renderer as usePromptPresetModelCatalog. */
-    promptPresetModelCatalog: SnapshotStore<ModelCatalogState>
+    /** Catalog of the chat model menu, bound by the renderer as usePromptPresetModelCatalog. */
+    promptPresetModelCatalog: ObservableSnapshot<ModelCatalogState>
     /** models.dev catalog bound by the renderer as usePromptPresetModelsDev. */
     promptPresetModelsDev: SnapshotStore<ModelsDevState>
     /** Active locale bound by the renderer as useLocale, for dates. */
@@ -54,8 +55,8 @@ export interface PromptPresetPageInjected {
   setDescription: (description: string) => void
   /** Replace the model-name patterns, one per line. */
   setAutoModels: (autoModels: string) => void
-  /** Read the model catalog once, when it has not been read yet. */
-  ensureModelCatalog: () => void
+  /** Order and name provider groups as the chat model menu does. */
+  pickerGroups: (groups: readonly ModelProviderGroup[]) => readonly ModelProviderGroup[]
   /** Read the model catalog again now. */
   refreshModelCatalog: () => void
   /** Read the models.dev catalog once, when it has not been read yet. */
