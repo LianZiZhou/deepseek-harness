@@ -18,8 +18,8 @@
   en: f4d324eb0803246b
   zh: 72630d869e096e34
 /deepseek-ai-dsh-subagent/use-this-package/enabling-delegation:
-  en: c0718955687ff245
-  zh: eb2d3cdbe92e0fe2
+  en: 20d6c815293c3a63
+  zh: 50186c86463148e4
 /deepseek-ai-dsh-subagent/use-this-package/delegation-settings:
   en: 86c982223fab1a3a
   zh: 3d220d8ed84eab9a
@@ -39,8 +39,8 @@
   en: b4ee1232d08ec008
   zh: d0922a79de56db96
 /deepseek-ai-dsh-subagent/use-this-package/messaging-interrupting-and-discovering:
-  en: bf3175c2218a16dd
-  zh: 4be9271efe71ddb7
+  en: 279e4004cd10e39a
+  zh: 02c3429161138e0c
 /deepseek-ai-dsh-subagent/use-this-package/delivery-gate:
   en: 268150cfbf6ad63f
   zh: 23768b9fb32080ea
@@ -87,17 +87,17 @@
   en: 8611aab0a4bcb5b4
   zh: c2286d8a73b818ac
 /deepseek-ai-dsh-subagent/model-experience/message-authorship/kv-cache-effect:
-  en: 55d5610dcc9049e3
-  zh: 382e85de9c81cb11
+  en: fe555a1356390358
+  zh: 49f2f246051fd96a
 /deepseek-ai-dsh-subagent/model-experience/settlement-notice:
   en: f7cec22ba9d3fb4f
   zh: 67b1d40f9b136f71
 /deepseek-ai-dsh-subagent/model-experience/settlement-notice/what-the-model-sees:
-  en: a511c6380d89fa50
-  zh: 54433918aec2329c
+  en: f410981ac96b4646
+  zh: 9278149e74778a1d
 /deepseek-ai-dsh-subagent/model-experience/settlement-notice/token-effect:
-  en: 435e801179ee02c8
-  zh: 72551f95c5ee7bca
+  en: 66d38c21ea0ef406
+  zh: 3075c791105f1bab
 /deepseek-ai-dsh-subagent/model-experience/settlement-notice/kv-cache-effect:
   en: d6b1d618083da79b
   zh: 9a28942b7d53c382

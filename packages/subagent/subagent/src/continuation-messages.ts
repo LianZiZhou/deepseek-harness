@@ -59,16 +59,18 @@ function agentMessageSource(sender: Agent): AgentMessageSource {
  * @param sender - exact live Agent that authored the message.
  * @param senderName - the sender's model-facing name in its subagent tree.
  * @param content - model-visible message blocks supplied by the sender.
+ * @param final - whether the sender finishes with this message, which then replaces its settlement notice.
  * @returns the durable user-message representation delivered to the recipient.
  */
 export function createAgentMessage(
   sender: Agent,
   senderName: string,
   content: ContentBlock[],
+  final = false,
 ): ReturnType<typeof createUserMessage> {
   return createUserMessage({
     content: [
-      { type: 'text' as const, text: `Agent ${senderName} sent a message: ` },
+      { type: 'text' as const, text: final ? `Agent ${senderName} finished with this message: ` : `Agent ${senderName} sent a message: ` },
       ...content,
     ],
     source: agentMessageSource(sender),
@@ -90,7 +92,7 @@ export function withResultDeliveryGuidance(
       text: 'Your final answer is delivered automatically if your '
         + 'parent is still online. Include the result and relevant evidence in that answer; the parent does not '
         + 'receive your full transcript, tool output, or reasoning. If your last action is a message to your '
-        + 'parent, the completion notice omits your final answer; include the result and relevant evidence in that message.',
+        + 'parent, your final answer is not delivered; include the result and relevant evidence in that message.',
     },
   ]
 }

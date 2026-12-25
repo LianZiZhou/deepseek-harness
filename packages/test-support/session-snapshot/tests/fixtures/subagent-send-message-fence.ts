@@ -1,6 +1,6 @@
 /**
  * Loader fixture that holds the child until its parent's spawn turn ends,
- * then parks the parent until settlement follows its Agent message.
+ * then parks the parent until the child's settlement notice or final message arrives.
  * @module subagent-send-message-fence
  */
 
@@ -43,7 +43,9 @@ export function apply(ctx: Context): void {
     const disposeInbox = ctx[Context.root].on('agent/inbox/inserted', ({ agent, message }) => {
       if (
         agent.session.header.parentSession === undefined &&
-        message.source.kind === 'subagent-settled'
+        // A final message replaces the settlement notice.
+        (message.source.kind === 'subagent-settled' || message.content.some(block =>
+          block.type === 'text' && block.text.endsWith(' finished with this message: ')))
       ) {
         childSettled.resolve(undefined)
       }

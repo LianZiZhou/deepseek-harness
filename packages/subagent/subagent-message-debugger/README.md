@@ -92,6 +92,7 @@ None beyond the message itself: an edited message is new content at the end of t
 
 - **A hold waits for a browser** — without a connected browser a held message waits until one connects or the sender stops waiting, so turn holding off before running unattended.
 - **Policies are captured after the hold** — a held initial task delays child creation, so the child captures the parent's sandbox and approval policies when it is sent, not when it was delegated.
+- **A final message is held once** — a child that reports with `end_turn: true` sends no completion notice, so hold `send_message` messages as well to stop its result.
 
 <a id="dev-note"></a>
 ### Dev Note

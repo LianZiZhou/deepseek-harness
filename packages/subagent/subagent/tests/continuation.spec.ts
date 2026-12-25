@@ -4053,6 +4053,114 @@ describe('continuable settlement delivery', () => {
     )
   })
 
+  /** Script a child that sends `end_turn: true` first and answers in text afterwards. */
+  function finalMessageScript(target: 'parent' | 'lead' = 'parent') {
+    const childRequests: GenerateOptions[] = []
+    const respond = (options: GenerateOptions): StreamChunk[] => {
+      const history = JSON.stringify(options.messages)
+      if (!history.includes('You are a subagent delegated by agent')) return textResponse('parent ack')
+      childRequests.push(options)
+      if (childRequests.length > 1) return textResponse('the answer')
+      const parentName = /You are a subagent delegated by agent \\"([^\\]+)\\"/.exec(history)![1]!
+      return toolCallResponse('final', 'send_message', {
+        agent: target === 'parent' ? parentName : target, message: 'the result', end_turn: true,
+      })
+    }
+    return { childRequests, script: Array.from({ length: 6 }, () => respond) }
+  }
+
+  /** Texts of the messages that agents sent to `agent`. */
+  function agentMessages(agent: Agent): string[] {
+    return agent.session.snapshotEvents().flatMap(event => event.type === 'user/message' && event.data.source.kind === 'agent-message'
+      ? [event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')] : [])
+  }
+
+  it('ends the child turn at a final message and sends the parent no settlement notice', async () => {
+    const { childRequests, script } = finalMessageScript()
+    const { ctx, parent } = await setup(script)
+    await ctx.plugin(SubagentControl)
+    const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    await expect(started.result).resolves.toMatchObject({ stopReason: 'completed' })
+    await waitNoActivation(ctx, started.childId)
+    await parent.whenIdle()
+
+    expect(childRequests).toHaveLength(1)
+    expect(agentMessages(parent)).toEqual([`Agent ${started.name} finished with this message: the result`])
+    expect(settlementNotices(parent)).toEqual([])
+  })
+
+  it('sends a settlement notice when input keeps the child working after its final message', async () => {
+    const { childRequests, script } = finalMessageScript()
+    const { ctx, parent } = await setup(script)
+    await ctx.plugin(SubagentControl)
+    let steered = false
+    ctx.on('tools/result', (exec) => {
+      if (exec.name !== 'send_message' || steered) return
+      steered = true
+      exec.agent!.steer(createUserMessage({ content: message('one more thing'), source: { kind: 'user' } }))
+    })
+    const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    await waitNoActivation(ctx, started.childId)
+
+    expect(childRequests).toHaveLength(2)
+    await vi.waitFor(() => { expect(settlementNotices(parent)).toHaveLength(1) })
+    expect(settlementNotices(parent)[0]!.text).toContain('Its closing message:\nthe answer')
+  })
+
+  it('rejects a final message from a child whose caller awaits its answer', async () => {
+    const { childRequests, script } = finalMessageScript('lead')
+    const { ctx, parent } = await setup(script)
+    await ctx.plugin(SubagentControl)
+    const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'caller' })
+    await expect(started.result).resolves.toMatchObject({ output: [{ type: 'text', text: 'the answer' }] })
+
+    expect(childRequests).toHaveLength(2)
+    expect(JSON.stringify(childRequests[0]!.messages)).not.toContain('When you finish, use send_message')
+    expect(JSON.stringify(childRequests[1]!.messages)).toContain('send this message without end_turn')
+    expect(agentMessages(parent)).toEqual([])
+  })
+
+  it('rejects a final message from the root or to an agent other than the direct parent', async () => {
+    const release = Promise.withResolvers<undefined>()
+    const { ctx, parent } = await setupWith(new GatedAdapter([
+      { chunks: textResponse('first'), gate: release.promise },
+      { chunks: textResponse('second'), gate: release.promise },
+    ]))
+    parkParent(ctx, parent)
+    const [first, second] = [
+      await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' }),
+      await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' }),
+    ]
+    const options = { signal: testSignal, final: true }
+    await expect(ctx.subagents.sendMessage(parent, first.childId, message('x'), options))
+      .rejects.toMatchObject({ code: 'FINAL_MESSAGE_NOT_ALLOWED' })
+    await expect(ctx.subagents.sendMessage(ctx.agents.get(first.childId)!, second.childId, message('x'), options))
+      .rejects.toMatchObject({ code: 'FINAL_MESSAGE_NOT_ALLOWED' })
+    release.resolve(undefined)
+    await waitNoActivation(ctx, first.childId)
+    await waitNoActivation(ctx, second.childId)
+  })
+
+  it('sends the settlement notice when a child fails after its final message', async () => {
+    const release = Promise.withResolvers<undefined>()
+    const { ctx, parent } = await setupWith(new GatedAdapter([
+      { chunks: maxTokensResponse('cut off'), gate: release.promise },
+      { chunks: textResponse('parent ack') },
+      { chunks: textResponse('parent ack') },
+    ]))
+    const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    const child = await vi.waitFor(() => {
+      const live = ctx.agents.get(started.childId)
+      expect(live?.status).toBe('running')
+      return live!
+    })
+    await ctx.subagents.sendMessage(child, parent.id, message('the result'), { signal: testSignal, final: true })
+    release.resolve(undefined)
+    await waitNoActivation(ctx, started.childId)
+    await vi.waitFor(() => { expect(settlementNotices(parent)).toHaveLength(1) })
+    expect(settlementNotices(parent)[0]!.text).toContain('ran out of room before it finished')
+  })
+
   it('delivers the terminal reason when the child never had a chance to report', async () => {
     const { ctx, parent } = await setup([maxTokensResponse('half an ans'), textResponse('parent ack')])
     const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })

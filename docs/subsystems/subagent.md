@@ -171,12 +171,14 @@ interface SubagentMemberNames {
   readonly self: string
   /** The direct creator's name by the same rule; absent for the root. */
   readonly parent?: string
+  /** Present when the code that started this agent awaits its final answer, so the parent receives no result message. */
+  readonly resultAwaited?: true
 }
 ```
 
 ## Messages, interruption, and model selection
 
-`sendMessage` requires the exact live sender and a target Session id in the same root tree. Root and continuable members can message across branches; admission revalidates the sender and root. Running targets receive Steer; only an absent target cold-resumes, while its creation ancestors may remain offline. External executions reject follow-ups. Local and external executions report final text, diagnostics, and status to their direct creator only while it is online; caller delivery suppresses those notices. `drainDescendants` awaits whole-tree teardown; an activation receipt’s `dispose()` releases only that execution.
+`sendMessage` requires the exact live sender and a target Session id in the same root tree. Root and continuable members can message across branches; admission revalidates the sender and root. Running targets receive Steer; only an absent target cold-resumes, while its creation ancestors may remain offline. External executions reject follow-ups. Local and external executions report final text, diagnostics, and status to their direct creator only while it is online; caller delivery suppresses those notices, and a child’s completed `final` message replaces its notice. `drainDescendants` awaits whole-tree teardown; an activation receipt’s `dispose()` releases only that execution.
 
 `selectModel` uses the target child’s Session id and user or exact-live-ancestor authority. Selection and image admission share the child lock. An absent child is restored for maintenance under its live root: it takes no capacity slot, publishes no lifecycle events, runs no task, and produces no completion notice. The remote `selectModelByUser` operation checks target Session authorization and leaves user defaults unchanged. The [model-selection rules](../../packages/subagent/subagent/README.md#child-model-choices) define creation, step timing, and compatibility.
 
@@ -217,6 +219,13 @@ interface SubagentSettledMessageSource {
 interface SubagentSendMessageOptions {
   /** Caller cancellation, owning the operation only until inbox acceptance. */
   readonly signal: AbortSignal
+  /**
+   * Whether the sender finishes with this message. It must address the sender's
+   * direct parent, and it replaces the settlement notice when the sender then
+   * completes without another tool call or claimed input. The caller ends the
+   * sender's turn. Defaults to false.
+   */
+  readonly final?: boolean | undefined
 }
 ```
 
@@ -556,9 +565,9 @@ async waitForTreeWork(root: Agent): Promise<boolean>
  * @param sender - exact live root or resident continuable Agent originating the message.
  * @param targetId - another root or continuable member's durable Session id.
  * @param content - model-authored content to deliver.
- * @param options - caller cancellation before inbox acceptance.
+ * @param options - caller cancellation before inbox acceptance, and whether the message is the sender's final one.
  * @returns the accepted message's inbox id.
- * @throws when the target is outside the tree, cannot resume, or rejects input.
+ * @throws when the target is outside the tree, cannot resume, or rejects input, or when a final message is not allowed.
  */
 async sendMessage( sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions, ): Promise<MessageId>
 

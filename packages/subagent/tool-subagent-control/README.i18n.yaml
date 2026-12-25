@@ -21,8 +21,8 @@
   en: d224de77b41ed4e4
   zh: f1e94f9cc9e04384
 /deepseek-ai-dsh-tool-subagent-control/use-this-package/send-message:
-  en: fa4b7d45c45e172f
-  zh: d74e402d32b48b1c
+  en: 48397d3319d00584
+  zh: 345d7c4046246cd0
 /deepseek-ai-dsh-tool-subagent-control/use-this-package/interrupt-agent:
   en: ac4cfa54d61e96a7
   zh: 367e4109549eac31
@@ -39,8 +39,8 @@
   en: 171cc10f5b343249
   zh: ab7fa6bf4394b61c
 /deepseek-ai-dsh-tool-subagent-control/understand-the-implementation/delivery-and-signal-ownership:
-  en: c4dffa4789053044
-  zh: 5c890ec2393f3261
+  en: 2e0ebc1ea822d698
+  zh: 2d5534308b8dff06
 /deepseek-ai-dsh-tool-subagent-control/understand-the-implementation/listing-projection:
   en: 34b0b770c7ae6726
   zh: d8c589b6bd62be0b
@@ -69,8 +69,8 @@
   en: fc88c8ffb8ebc083
   zh: 0baf2e5df37d813e
 /deepseek-ai-dsh-tool-subagent-control/model-experience/identity-and-communication-context/what-the-model-sees:
-  en: 2398af9e6e80f928
-  zh: 4585ff2e63441896
+  en: bc92823af84a2c46
+  zh: 32534dd6f2732813
 /deepseek-ai-dsh-tool-subagent-control/model-experience/identity-and-communication-context/what-the-model-sees/subagent-identity:
   en: fc2b3383d52ded16
   zh: d5074e59b79c7afd
@@ -99,8 +99,8 @@
   en: 0b55f549e3a6fd6c
   zh: 837e8b38ac42548a
 /deepseek-ai-dsh-tool-subagent-control/model-experience/delivery-result/token-effect:
-  en: 9454662d08749312
-  zh: 7c3cf7788f461a1a
+  en: d39144342b653e52
+  zh: 3e37ea82d14d3d56
 /deepseek-ai-dsh-tool-subagent-control/model-experience/delivery-result/kv-cache-effect:
   en: f5d5f97a153f7c70
   zh: 3d6bc05b9eadfbc2
