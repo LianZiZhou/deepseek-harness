@@ -1,0 +1,445 @@
+/* The models agents may choose: a toolbar and group headers that stay in view, over one card of rows. */
+
+.root {
+  /* The toolbar stops where the Plugins page tells its details to, and a group header under the toolbar. */
+  --model-list-top: var(--plugin-detail-top, 0px);
+  /* One line of toolbar controls with the gap below it. */
+  --model-list-line: 42px;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.notice {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.toolbar {
+  position: sticky;
+  top: var(--model-list-top);
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-end: -8px;
+  padding-block: 8px;
+  background: var(--dsw-alias-bg-base);
+}
+
+.search {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.arrange {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: calc(var(--model-list-line) - 8px);
+}
+
+/* The compact segments share the search field's height. */
+.scope [role='radio'] {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.grouping {
+  display: inline-flex;
+  min-width: 0;
+  margin-inline-start: 4px;
+}
+
+/* Clipping, unlike hidden overflow, leaves the page as the scroll container of the sticky headers. */
+.card {
+  /* The ids, the folded groups' selections, and the errors share one start line. */
+  --model-list-name: clamp(180px, 30cqi, 288px);
+  --model-list-head-top: calc(var(--model-list-top) + var(--model-list-line) + 8px);
+  min-width: 0;
+  overflow: clip;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.bulk {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding-inline: 14px 8px;
+}
+
+.all {
+  flex: none;
+  gap: 10px;
+  min-height: 32px;
+  font-size: 13px;
+}
+
+.note {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-inline: 8px 4px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.keysButton {
+  display: inline-flex;
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 4px 32px;
+  margin: 0;
+  padding: 10px 14px 12px;
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.keys[hidden] {
+  display: none;
+}
+
+.keys > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.keys dt {
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.keys dd {
+  flex: none;
+  margin: 0;
+}
+
+/* A Shift+click selects rows, not the text between them. */
+.tree {
+  user-select: none;
+}
+
+.group {
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.head,
+.row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.head {
+  position: sticky;
+  top: var(--model-list-head-top);
+  z-index: 1;
+  min-height: 44px;
+  padding-inline-end: 14px;
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.rows {
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.row {
+  min-height: 36px;
+  padding-inline: 26px 14px;
+  /* Room for the toolbar and the group header above a row that the keyboard reaches, and for the save bar below it. */
+  scroll-margin-block: calc(var(--model-list-head-top) + 48px) 72px;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 36px;
+}
+
+.tree[aria-disabled='true'] .row,
+.tree[aria-disabled='true'] .check {
+  cursor: default;
+}
+
+.tree[aria-disabled='true'] .check {
+  opacity: 0.5;
+}
+
+.head:focus,
+.row:focus {
+  outline: none;
+}
+
+.head:focus-visible,
+.row:focus-visible {
+  border-radius: var(--dsw-radius-sm);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.head[data-ranged],
+.row[data-ranged] {
+  background: var(--dsw-alias-interactive-bg-hover-solid);
+}
+
+.check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: stretch;
+  min-width: 16px;
+  padding-inline: 14px 10px;
+  cursor: pointer;
+}
+
+.title {
+  display: flex;
+  flex: 0 0 calc(var(--model-list-name) + 26px);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-inline-end: 12px;
+}
+
+.groupName {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  flex: none;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.chevron {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.summary,
+.explain,
+.failure {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.summary {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explain {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.failure {
+  padding-block: 6px;
+  color: var(--dsw-alias-state-error-primary);
+  overflow-wrap: anywhere;
+}
+
+.main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.name {
+  display: flex;
+  flex: 0 0 var(--model-list-name);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.row[aria-checked='true'] .name {
+  color: var(--dsw-alias-label-primary);
+}
+
+.tag {
+  display: inline-flex;
+  flex: none;
+}
+
+.nameText,
+.id,
+.owner {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.id,
+.owner,
+.capability {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.id {
+  flex: 1 1 0;
+  font-family: var(--ds-font-family-code);
+}
+
+.owner {
+  flex: 0 0 96px;
+}
+
+/* A model without the capability keeps the word's space, so the words form columns in every language. */
+.capability {
+  flex: none;
+  margin-inline-start: 12px;
+}
+
+.capability[data-off] {
+  visibility: hidden;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 40px 16px;
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+  text-align: center;
+}
+
+.empty > p {
+  margin: 0;
+}
+
+@media (hover: hover) {
+  .head:hover,
+  .row:hover {
+    background: var(--dsw-alias-interactive-bg-hover-solid);
+  }
+}
+
+@container (max-width: 640px) {
+  .arrange {
+    flex: 1 1 100%;
+  }
+
+  .grouping {
+    margin-inline-start: auto;
+  }
+
+  .card {
+    --model-list-head-top: calc(var(--model-list-top) + 2 * var(--model-list-line) + 8px);
+  }
+
+  .head {
+    flex-wrap: wrap;
+  }
+
+  .head > .check {
+    align-self: center;
+    padding-block: 14px;
+  }
+
+  .title {
+    flex: 1 1 0;
+    margin-inline-end: 0;
+  }
+
+  .explain,
+  .failure {
+    flex: 1 1 100%;
+    order: 1;
+    margin-block-start: -8px;
+    padding: 0 0 10px 40px;
+  }
+
+  .row {
+    min-height: 52px;
+    padding-inline: 12px;
+    contain-intrinsic-block-size: auto 52px;
+  }
+
+  .main {
+    display: grid;
+    grid-template-columns: fit-content(70%) minmax(0, 1fr);
+    align-content: center;
+    gap: 0 8px;
+  }
+
+  .name,
+  .id:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .id:empty,
+  .summary {
+    display: none;
+  }
+}
+
+/* A touch screen has no keyboard to name keys of, and its targets are larger. */
+@media (pointer: coarse) {
+  .root {
+    --model-list-line: 44px;
+  }
+
+  .keysButton,
+  .keys,
+  .note[data-teaching] {
+    display: none;
+  }
+
+  .row {
+    min-height: 52px;
+    contain-intrinsic-block-size: auto 52px;
+  }
+
+  .scope [role='radio'] {
+    height: 28px;
+  }
+}

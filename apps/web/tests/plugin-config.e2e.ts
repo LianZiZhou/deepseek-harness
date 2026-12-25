@@ -342,7 +342,8 @@ describe('web e2e: plugin configuration pages', () => {
     await depth.fill('2')
     await capacity.fill('12')
     await panel.getByRole('button', { name: '保存', exact: true }).click()
-    await expect.poll(() => panel.getByRole('button', { name: '保存', exact: true }).isDisabled()).toBe(true)
+    // The save bar, whose button reads 保存中 meanwhile, leaves once the write lands.
+    await panel.getByRole('button', { name: /^保存/ }).waitFor({ state: 'detached' })
     await expect.poll(settingsDocument).toContain('maxActiveSubagents: 12')
     await expect.poll(settingsDocument).toContain('maxDepth: 2')
     await openPlugins()
@@ -357,7 +358,7 @@ describe('web e2e: plugin configuration pages', () => {
     await panel.getByRole('button', { name: '恢复默认', exact: true }).first().click()
     await panel.getByRole('button', { name: '恢复默认', exact: true }).first().click()
     await panel.getByRole('button', { name: '保存', exact: true }).click()
-    await expect.poll(() => panel.getByRole('button', { name: '保存', exact: true }).isDisabled()).toBe(true)
+    await panel.getByRole('button', { name: /^保存/ }).waitFor({ state: 'detached' })
     await openPlugins()
     await openPage(panel, '子智能体')
     expect(await depth.inputValue()).toBe('1')
@@ -400,15 +401,14 @@ describe('web e2e: plugin configuration pages', () => {
     await panel.getByRole('button', { name: '子智能体默认模型 与父 Agent 相同' }).click()
     await page.getByRole('menuitem', { name: 'DeepSeek-V4-Flash · DeepSeek', exact: true }).click()
     await toggle.click()
-    const models = panel.getByRole('group', { name: 'Agent 可选择的模型' })
+    const models = panel.getByRole('tree', { name: 'Agent 可选择的模型' })
     await models.waitFor({ timeout: 10_000 })
-    const firstModel = models.getByRole('checkbox').first()
-    await firstModel.check()
+    await models.getByRole('treeitem', { level: 2 }).first().click()
     const save = panel.getByRole('button', { name: '保存', exact: true })
     await save.click()
 
-    // The Save label returns only after both namespace controllers settle.
-    await expect.poll(() => save.isDisabled(), { timeout: 10_000 }).toBe(true)
+    // The save bar leaves only after both namespace controllers settle.
+    await panel.getByRole('button', { name: /^保存/ }).waitFor({ state: 'detached', timeout: 10_000 })
     const saved = await settingsDocument()
     expect(saved).toContain('id: subagent-model-selection-settings')
     expect(saved).toContain('maxDepth: 2')
