@@ -197,7 +197,7 @@ describe('/compact human command', () => {
     const empty = await run(test)
     expect(empty.result).toEqual({
       kind: 'success',
-      text: 'No compactable history yet.',
+      text: 'Nothing to compact yet.',
     })
     expect(empty.commandId).toBe(expectLastLifecycle(test, '', empty.result))
   })
@@ -226,11 +226,11 @@ describe('/compact human command', () => {
   })
 
   it.each([
-    ['busy', 'Compaction is unavailable because this process has an active compaction, or the agent is not idle.'],
+    ['busy', 'Cannot compact now because the agent is busy or another compaction is running. Try again when it finishes.'],
     ['cancelled', 'Compaction cancelled.'],
-    ['changed', 'The history selected for compaction changed before it could be replaced. The attempt is recorded in the session log.'],
-    ['summary', 'Compaction could not produce a useful summary. The attempt is recorded in the session log.'],
-    ['commit', 'Compaction did not finish cleanly; some session history may have changed. Inspect the current session state before retrying.'],
+    ['changed', 'The history changed during compaction, so the summary was not used. Try again, or check the session log for details.'],
+    ['summary', 'Compaction could not produce a usable summary. Check the session log for the cause.'],
+    ['commit', 'Compaction failed while replacing history, so part of the history may have changed. Check the conversation before you try again.'],
     ['persistence', 'Compaction finished, but the session could not be saved.'],
   ] as const)('maps expected %s failures to direct errors', async (code, text) => {
     const test = await harness()

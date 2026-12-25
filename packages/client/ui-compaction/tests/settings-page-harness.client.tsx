@@ -5,7 +5,10 @@ import { Context } from '@deepseek-ai/cordis'
 import { vi, type Mock } from 'vitest'
 import { bindSnapshotSelector, RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { CompactionControlSettings, CompactionModelFacts } from '@deepseek-ai/dsh-compaction-control/types'
+import type { CompactionProgressInput } from '../src/client/contract/progress.ts'
+import { CompactionProgressView } from '../src/client/progress/CompactionProgressView.tsx'
 import { ModelFactsReader } from '../src/client/settings/balance/model-facts.ts'
 import { CompactionSettingsPage, type CompactionSettingsPageProps } from '../src/client/settings/CompactionSettingsPage.tsx'
 import { SummaryModelCatalog } from '../src/client/settings/model-catalog.ts'
@@ -32,6 +35,10 @@ export interface RenderedPage {
   readonly view: RenderResult
 }
 
+/** Draws the registered progress view without a Slot renderer; progress-factory.client.spec covers the registration. */
+export const renderFactorySlot: PropsRenderFactories['renderFactorySlot'] = (_name, input) =>
+  <CompactionProgressView {...input as CompactionProgressInput} t={progressT} />
+
 /**
  * Render the page.
  * @param options - stored settings, the catalog, and the facts of its models by provider.
@@ -56,7 +63,7 @@ export function renderPage(options: PageOptions = {}): RenderedPage {
   const close = vi.fn()
   const openProviders = vi.fn()
   const props = {
-    ...actions, t, progressT, close, openProviders,
+    ...actions, t, progressT, renderFactorySlot, close, openProviders,
     useCompactionPage: bindSnapshotSelector(hooks.compactionPage),
     useModelCatalog: bindSnapshotSelector(hooks.modelCatalog),
     ensureModelFacts: (providers: readonly string[]) => { reader.ensure(providers) },

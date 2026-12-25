@@ -109,7 +109,6 @@
 
 .totalLevel,
 .partFigure,
-.staged,
 .status,
 .note {
   color: var(--dsw-alias-label-tertiary);
@@ -157,6 +156,7 @@
   margin: -5px 0 0 -5px;
   border: 2px solid var(--dsw-alias-chart-messages);
   border-radius: 50%;
+  corner-shape: round;
   background: var(--dsw-alias-settings-card-fill);
 }
 

@@ -13,6 +13,7 @@ import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import type { CompactionControl } from './control.ts'
 import type { CompactionProgressUpdate } from './progress.ts'
 import type { CompactionResult } from './types.ts'
+import { defaultCompactTokens, maxCompactTokens } from './compact-at.ts'
 
 export type { CompactionRecord, CompactionResult } from './types.ts'
 export { CompactionId } from './brand.ts'
@@ -27,6 +28,29 @@ export * from './control.ts'
 export * from './compact-at.ts'
 export * from './instruction.ts'
 export * from './output-cap.ts'
+
+/** 未应用用户偏好时的压缩阈值与用户可选上限。非正上限表示不可用。 */
+export interface ModelCompactionSizes {
+  readonly defaultTokens: number | undefined
+  readonly largestTokens: number
+}
+
+/**
+ * 读取当前实现的部署策略。未提供查询的实现沿用随附策略。
+ * @param ctx - 设置或用量分析所在的运行上下文。
+ * @param target - 会话的供应商与模型。
+ * @param contextWindow - 适配器声明的窗口。
+ * @param reservedOutputTokens - 模型的默认输出预留。
+ * @returns 供设置和费用估算共用的大小，不含单次请求覆写和会话压力修正。
+ */
+export function modelCompactionSizes(
+  ctx: Context, target: { provider: string; model: string }, contextWindow: number, reservedOutputTokens: number,
+): ModelCompactionSizes {
+  return ctx.get('compaction')?.configuredSizes?.(target, contextWindow, reservedOutputTokens) ?? {
+    defaultTokens: defaultCompactTokens(contextWindow, reservedOutputTokens),
+    largestTokens: maxCompactTokens(contextWindow, reservedOutputTokens),
+  }
+}
 
 /** Why automatic policy is asking a backend to consider compaction. */
 export type CompactionTrigger = 'pressure' | 'context-overflow'
@@ -130,6 +154,17 @@ export abstract class CompactionEngine extends Service {
   constructor(ctx: Context) {
     super(ctx, 'compaction')
   }
+
+  /**
+   * 按当前部署解析一个模型的阈值，不读取用户选择或操作中的会话。
+   * @param target - 会话的供应商与模型。
+   * @param contextWindow - 模型窗口。
+   * @param reservedOutputTokens - 模型默认预留的输出大小。
+   * @returns 默认大小与安全上限。
+   */
+  configuredSizes?(
+    target: { provider: string; model: string }, contextWindow: number, reservedOutputTokens: number,
+  ): ModelCompactionSizes
 
   /**
    * Consider automatic compaction for one explicit trigger. Pressure policy

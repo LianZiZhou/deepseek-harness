@@ -1,14 +1,8 @@
 /** Values the progress displays derive from a run, its text, and the elapsed time. */
 
 import type { CompactionRunStatus, CompactionStage } from '@deepseek-ai/dsh-compaction-control/types'
+import type { ProgressSample } from '../contract/progress.ts'
 import type { ProgressTranslate } from './locales.ts'
-
-/** One point of the output-over-time record. */
-export interface ProgressSample {
-  /** Time since the start of the run. */
-  readonly atMs: number
-  readonly outputTokens: number
-}
 
 /**
  * Compact token count: 517, 12.2K, 517K, 1.2M.

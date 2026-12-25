@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Historische Bilder deinstallieren",
-    "description": "Ersetzen Sie historische Bilder, die das Modellbildbudget überschreiten, durch Anhangsverweise und wiederholen Sie die Anfrage."
+    "title": "Ältere Bilder auslagern",
+    "description": "Überschreiten die Bilder das Limit des Modells, werden ältere durch Verweise auf Anhänge ersetzt und die Anfrage wird wiederholt."
   }
 }

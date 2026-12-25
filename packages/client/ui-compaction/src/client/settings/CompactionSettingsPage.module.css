@@ -37,6 +37,12 @@
   margin-top: 28px;
 }
 
+/* 键盘焦点移到控件时，把它滚到保存栏上方。窄屏上保存失败的提示会换行，
+   保存栏和它下面的留白最多占 146px，其余留给焦点框。 */
+.group :is(a, button, input):focus-visible {
+  scroll-margin-bottom: 160px;
+}
+
 .groupHeading {
   margin: 0;
   font-size: 13px;

@@ -9,6 +9,12 @@ import type { SettingsFormPathOp, SettingsMemberWrite } from '@deepseek-ai/dsh-c
 /** Token sizes offered without typing, smallest first. */
 export const SIZE_PRESETS = ['128k', '200k', '272k'] as const
 
+/** 只提供给大窗口模型的大小，从小到大。 */
+export const LARGE_SIZES = ['256k', '400k', '800k'] as const
+
+/** 从这个窗口起提供 {@link LARGE_SIZES}。 */
+export const LARGE_WINDOW_TOKENS = 1_000_000
+
 /** Shares of the context window offered without typing. */
 export const PERCENT_PRESETS = ['60%', '70%', '80%', '90%'] as const
 
@@ -33,17 +39,43 @@ export function isBlank(value: unknown): boolean {
 }
 
 /**
+ * 判断两个值是否表示同一个大小，例如 `272k` 和 `272000`。
+ * @param left - 已保存或输入的大小。
+ * @param right - 另一个大小。
+ * @returns 两者都能读懂且相同时为 `true`；比例和 token 数从不相同。
+ */
+export function sameSize(left: string, right: string): boolean {
+  const [a, b] = [parseCompactAt(left), parseCompactAt(right)]
+  return a !== undefined && a !== null && b !== undefined && b !== null && a.kind === b.kind && amountOf(a) === amountOf(b)
+}
+
+/**
  * Find the offered choice that a value spells, such as `272k` for `272000`.
  * @param value - stored or typed size.
  * @returns the choice; `undefined` for a blank, unreadable, or other size.
  */
 export function presetOf(value: string): string | undefined {
-  const at = parseCompactAt(value)
-  if (at === undefined || at === null) return undefined
-  return [...SIZE_PRESETS, ...PERCENT_PRESETS].find((preset) => {
-    const offered = parseCompactAt(preset)
-    return offered !== undefined && offered !== null && amountOf(offered) === amountOf(at) && offered.kind === at.kind
-  })
+  return [...SIZE_PRESETS, ...LARGE_SIZES, ...PERCENT_PRESETS].find(preset => sameSize(preset, value))
+}
+
+/**
+ * 列出菜单里的 token 大小。
+ * @param large - 是否包括 {@link LARGE_SIZES}。
+ * @param chosen - 当前选中的预设；它总在列表里，窗口较小的模型也能看到已经保存的大小。
+ * @returns 从小到大的大小。
+ */
+export function offeredSizes(large: boolean, chosen: string | undefined): readonly string[] {
+  const extra = LARGE_SIZES.filter(size => large || size === chosen)
+  return [...SIZE_PRESETS, ...extra].toSorted((left, right) => Number.parseInt(left, 10) - Number.parseInt(right, 10))
+}
+
+/**
+ * 判断模型的窗口是否大到可以选 {@link LARGE_SIZES}。
+ * @param facts - 模型信息；还没读到时省略。
+ * @returns 窗口已知且达到 {@link LARGE_WINDOW_TOKENS} 时为 `true`。
+ */
+export function isLargeWindow(facts: CompactionModelFacts | undefined): boolean {
+  return (facts?.contextWindow ?? 0) >= LARGE_WINDOW_TOKENS
 }
 
 /** The number a parsed size holds: tokens, or a percentage. */

@@ -13,7 +13,7 @@ import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { CompactAtChoice } from './CompactAtChoice.tsx'
 import type { CompactionSettingsTranslate } from './locales.ts'
 import type { ProviderSizesFace } from './provider-sizes.ts'
-import { effectiveSize, isBlank, ownSizes, sizeAt, sizeLabel, tokenLabel, type EffectiveSize } from './sizes.ts'
+import { effectiveSize, isBlank, isLargeWindow, ownSizes, sizeAt, sizeLabel, tokenLabel, type EffectiveSize } from './sizes.ts'
 import css from './ProviderCompactAtSection.module.css'
 
 /** Props the renderer binds for the section. */
@@ -127,6 +127,7 @@ function ModelSizeRow({ provider, facts, listed, own, inherited, disabled, t, st
           inherit={t('model.inheritProvider')}
           disabled={disabled}
           quiet
+          large={isLargeWindow(facts)}
           describedBy={note === undefined ? undefined : `${id}-note`}
           t={t}
           onChange={change}

@@ -182,7 +182,7 @@ describe('CompactionItem text', () => {
 
   it('keeps the item and token counts when the events record no context size', () => {
     expect(row({})).toBe('上下文已压缩已压缩 2 条历史记录（约 30 tokens）')
-    expect(row({ shadowedItemCount: null })).toBe('上下文已压缩较早的历史已压缩为摘要')
+    expect(row({ shadowedItemCount: null })).toBe('上下文已压缩较早的内容已换成摘要')
   })
 
   it('keeps each detail in its own element, so a narrow row leaves out whole details', () => {

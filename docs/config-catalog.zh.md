@@ -1468,7 +1468,7 @@ export type CompactionDisplay = 'stream' | 'meter' | 'bar' | 'steps' | 'outline'
 ```ts config-catalog
 /** Plugin configuration. */
 export interface Config {
-  /** Days back to which Sessions count, by their newest request. */
+  /** 各会话按路由的最后一次有效请求筛选，入选后计入该路由保留的全部请求。 */
   historyDays: number
   /** Minutes between two calculations in the background. */
   refreshMinutes: number

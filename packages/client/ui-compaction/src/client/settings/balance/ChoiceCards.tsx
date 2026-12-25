@@ -10,6 +10,8 @@ export interface ChoiceCard<Value extends string> {
   readonly label: string
   /** What the choice does. */
   readonly description: string
+  /** 选之前需要知道的限制，例如被降低的大小或计价阶梯。 */
+  readonly notes?: readonly string[]
   /** Estimated effect; absent without an estimate. */
   readonly effect?: string | undefined
   /** Picture of the effect, which the texts describe as well. */
@@ -31,7 +33,7 @@ export interface ChoiceCardsProps<Value extends string> {
 
 function Card<Value extends string>({ card, name, selected, disabled, onChange }:
 Pick<ChoiceCardsProps<Value>, 'name' | 'disabled' | 'onChange'> & { readonly card: ChoiceCard<Value>; readonly selected: boolean }): ReactNode {
-  const { value, label, description, effect, figure } = card
+  const { value, label, description, notes = [], effect, figure } = card
   const choose = useCallback((): void => { onChange(value) }, [onChange, value])
   const id = `${name}-${value}`
   return (
@@ -51,6 +53,7 @@ Pick<ChoiceCardsProps<Value>, 'name' | 'disabled' | 'onChange'> & { readonly car
       <span className={css.name}>{label}</span>
       <span id={id} className={css.texts}>
         <span className={css.description}>{description}</span>
+        {notes.map(note => <span key={note} className={css.note}>{note}</span>)}
         {effect === undefined ? null : <span className={css.effect}>{effect}</span>}
       </span>
     </label>

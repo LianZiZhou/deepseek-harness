@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, within } from '@testing-library/react'
 import type { CompactionDisplay, CompactionRunStatus } from '@deepseek-ai/dsh-compaction-control/types'
 import { CompactionProgressView, type CompactionProgressViewProps } from '../src/client/progress/CompactionProgressView.tsx'
-import { COMPACTION_DISPLAYS } from '../src/client/progress/displays.ts'
+import { COMPACTION_DISPLAYS } from '../src/client/contract/progress.ts'
 import { DONE, REQUEST, SUMMARY, t, WRITING } from './progress-harness.client.ts'
 
 afterEach(() => { cleanup() })
@@ -59,7 +59,7 @@ describe('every display', () => {
     expect(notes({ trigger: 'manual' })).toContain('Manual')
     expect(notes({ stage: 'waiting', request: { ...REQUEST, precomputed: true } }))
       .toContain('Reading historyStarted earlier in the background · Automatic')
-    expect(notes({ request: { ...REQUEST, reason: 'fallback-model', attempt: 2 } })).toContain('Using the conversation model · Automatic')
+    expect(notes({ request: { ...REQUEST, reason: 'fallback-model', attempt: 2 } })).toContain(`${t('note.fallback-model')} · Automatic`)
     expect(notes({ request: { ...REQUEST, reason: 'smaller-request', attempt: 2 } })).toContain('Retried with less input · Automatic')
     expect(notes({ stage: 'failed', error: 'HTTP 429' })).toContain('Compaction failedHTTP 429')
     expect(notes({ stage: 'failed' })).toContain('Compaction failedGoal')
@@ -124,10 +124,10 @@ describe('meters', () => {
 describe('context window', () => {
   it('compares the sizes and marks the threshold', () => {
     const running = show('bar').text()
-    for (const fact of ['128K→~18.8K', '~85% saved', 'Window 200K', 'Kept18K', 'To replace110K', 'Threshold128K']) expect(running).toContain(fact)
+    for (const fact of ['128K→~18.8K', '~85% smaller', 'Window 200K', 'Kept18K', 'To replace110K', 'Threshold128K']) expect(running).toContain(fact)
     cleanup()
     const done = show('bar', { run: DONE }).text()
-    for (const fact of ['128K→20K', '84% saved', 'Summary2K', 'Replaced110K']) expect(done).toContain(fact)
+    for (const fact of ['128K→20K', '84% smaller', 'Summary2K', 'Replaced110K']) expect(done).toContain(fact)
   })
 
   it('leaves out an unknown window and threshold', () => {
@@ -183,7 +183,7 @@ describe('display menu', () => {
     fireEvent.click(getByRole('button', { name: 'Progress display' }))
     const items = await findAllByRole('menuitem')
     expect(items.map(item => item.textContent)).toEqual([
-      'Live text', 'Token meters', 'Context window', 'Steps', 'Summary outline', 'Folding history', 'Single line',
+      'Live text', 'Token usage', 'Context window', 'Steps', 'Summary outline', 'Folding animation', 'Single line',
     ])
     expect(items.findIndex(item => item.querySelector('[data-icon="dsw-icon-check-outline-regular"]') !== null)).toBe(2)
     fireEvent.click(items[3]!)

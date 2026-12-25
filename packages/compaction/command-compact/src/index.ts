@@ -33,24 +33,24 @@ function expectedFailure(error: ManualCompactionError): CommandResult {
     case 'busy':
       return {
         kind: 'error',
-        text: 'Compaction is unavailable because this process has an active compaction, or the agent is not idle.',
+        text: 'Cannot compact now because the agent is busy or another compaction is running. Try again when it finishes.',
       }
     case 'cancelled':
       return { kind: 'error', text: 'Compaction cancelled.' }
     case 'changed':
       return {
         kind: 'error',
-        text: 'The history selected for compaction changed before it could be replaced. The attempt is recorded in the session log.',
+        text: 'The history changed during compaction, so the summary was not used. Try again, or check the session log for details.',
       }
     case 'summary':
       return {
         kind: 'error',
-        text: 'Compaction could not produce a useful summary. The attempt is recorded in the session log.',
+        text: 'Compaction could not produce a usable summary. Check the session log for the cause.',
       }
     case 'commit':
       return {
         kind: 'error',
-        text: 'Compaction did not finish cleanly; some session history may have changed. Inspect the current session state before retrying.',
+        text: 'Compaction failed while replacing history, so part of the history may have changed. Check the conversation before you try again.',
       }
     case 'persistence':
       return {
@@ -79,7 +79,7 @@ async function executeCompact(
     const result = await ctx.compaction.compactNow(
       invocation.agent, invocation.signal, invocation.commandId, note.length === 0 ? undefined : note,
     )
-    if (result === null) return { kind: 'success', text: 'No compactable history yet.' }
+    if (result === null) return { kind: 'success', text: 'Nothing to compact yet.' }
     return {
       kind: 'success',
       text: `Compacted ${result.shadowedSeqs.length} history items (~${result.shadowedTokenCount} tokens).`,

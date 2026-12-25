@@ -504,7 +504,7 @@ describe('the shipped Web composition', () => {
       expect(handle.agent.ctx.get('compaction')).toBeUndefined()
       expect(ctx.commands.find(handle.agent, 'compact')).toBeDefined()
       expect(await ctx.commands.execute(handle.agent, '/compact', [], new AbortController().signal))
-        .toMatchObject({ result: { kind: 'success', text: 'No compactable history yet.' } })
+        .toMatchObject({ result: { kind: 'success', text: 'Nothing to compact yet.' } })
       expect(handle.agent.session.snapshotEvents().some(event => event.type === 'compaction/start')).toBe(false)
     } finally {
       await handle.dispose()

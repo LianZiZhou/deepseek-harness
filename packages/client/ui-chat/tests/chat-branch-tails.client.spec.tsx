@@ -917,7 +917,7 @@ describe('MessageItem arms', () => {
     }} />)
     const row = view.getByRole('button', { name: /上下文已压缩/ })
     expect(row).toHaveProperty('disabled', true)
-    expect(view.getByText('较早的历史已压缩为摘要')).toBeTruthy()
+    expect(view.getByText('较早的内容已换成摘要')).toBeTruthy()
     expect(view.queryByText('在侧栏查看压缩摘要')).toBeNull()
     fireEvent.click(row)
   })

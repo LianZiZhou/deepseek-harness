@@ -13,7 +13,7 @@ import { SummaryModelCatalog } from '../src/client/settings/model-catalog.ts'
 import { CompactionPageController } from '../src/client/settings/page-controller.ts'
 import { MAX_PROMPT_LENGTH, PROMPT_TEMPLATES } from '../src/client/settings/prompt-templates.ts'
 import { GROUPS, memoryForm, progressT, t } from './settings-harness.client.ts'
-import { renderPage } from './settings-page-harness.client.tsx'
+import { renderFactorySlot, renderPage } from './settings-page-harness.client.tsx'
 
 afterEach(cleanup)
 
@@ -46,7 +46,7 @@ describe('when to compact', () => {
   it('takes a size of the user\'s own and calls it wrong only once the field is left', async () => {
     const { form } = renderPage()
     choose(COMPACT_AT, en['compactAt.custom'])
-    const field = screen.getByRole('textbox', { name: 'Compact at, custom size' })
+    const field = screen.getByRole('textbox', { name: t('compactAt.field', { label: en['compactAt.label'] }) })
     await waitFor(() => { expect(document.activeElement).toBe(field) })
 
     fireEvent.change(field, { target: { value: '9k' } })
@@ -67,29 +67,29 @@ describe('when to compact', () => {
 
   it('gives the field up when it is left empty or the edit is discarded', () => {
     renderPage({ value: { compactAt: '345k' } })
-    fireEvent.change(screen.getByRole('textbox', { name: 'Compact at, custom size' }), { target: { value: '9' } })
+    fireEvent.change(screen.getByRole('textbox', { name: t('compactAt.field', { label: en['compactAt.label'] }) }), { target: { value: '9' } })
     fireEvent.click(screen.getByRole('button', { name: en.discard }))
-    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Compact at, custom size' })
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: t('compactAt.field', { label: en['compactAt.label'] }) })
     expect(field.value).toBe('345k')
     fireEvent.change(field, { target: { value: '' } })
     fireEvent.blur(field)
-    expect(screen.queryByRole('textbox', { name: 'Compact at, custom size' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: t('compactAt.field', { label: en['compactAt.label'] }) })).toBeNull()
     expect(screen.getByRole('button', { name: COMPACT_AT }).textContent).toBe(en['compactAt.inherit'])
   })
 
   it('lists sizes under their names, edits them, removes them, and adds a provider', async () => {
     const { form } = renderPage({ value: { providers: { openai: { compactAt: '200k', models: { 'gpt-5.6': '80%', 'old/one': '345k' } }, gone: { compactAt: '1m' } } } })
-    await screen.findByText('GPT-5.6')
+    await screen.findByRole('button', { name: 'Compaction threshold for GPT-5.6: 80%' })
     const rows = [...document.querySelectorAll<HTMLElement>('[data-size]')]
     expect(rows.map(row => row.dataset['size'])).toEqual(['openai', 'openai/gpt-5.6', 'openai/old/one', 'gone'])
     expect(within(rows[0]!).getByText(en['sizes.allModels'])).toBeTruthy()
     expect(within(rows[1]!).getByText('OpenAI')).toBeTruthy()
 
-    choose('Compact at for GPT-5.6: 80%', '60%')
-    const own = screen.getByRole('textbox', { name: 'Compact at for old/one, custom size' })
+    choose('Compaction threshold for GPT-5.6: 80%', '60%')
+    const own = screen.getByRole('textbox', { name: 'Compaction threshold for old/one, custom value' })
     fireEvent.change(own, { target: { value: '1.5m' } })
     fireEvent.blur(own)
-    fireEvent.click(screen.getByRole('button', { name: 'Remove the size for gone' }))
+    fireEvent.click(screen.getByRole('button', { name: t('sizes.remove', { name: 'gone' }) }))
     choose(en['sizes.add'], 'Ollama')
     await save()
 
@@ -99,6 +99,23 @@ describe('when to compact', () => {
     expect(screen.queryByRole('button', { name: en['sizes.add'] })).toBeNull()
   })
 
+  it('offers the long-context sizes in the list only to a model with a 1M window', async () => {
+    const { form } = renderPage({ value: { providers: { openai: { compactAt: '200k', models: { 'gpt-5.6': '80%', 'gpt-5.6-mini': '70%' } } } } })
+    const offered = async (control: string): Promise<boolean> => {
+      fireEvent.click(await screen.findByRole('button', { name: control }))
+      const found = screen.queryByRole('menuitem', { name: '400K' }) !== null
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+      await waitFor(() => { expect(screen.queryByRole('menu')).toBeNull() })
+      return found
+    }
+    await waitFor(async () => { expect(await offered('Compaction threshold for GPT-5.6: 80%')).toBe(true) })
+    expect(await offered('Compaction threshold for GPT-5.6 mini: 70%')).toBe(false)
+    expect(await offered('Compaction threshold for OpenAI: 200K')).toBe(false)
+    choose('Compaction threshold for GPT-5.6: 80%', '400K')
+    await save()
+    expect(form.value().providers).toEqual({ openai: { compactAt: '200k', models: { 'gpt-5.6': '400k', 'gpt-5.6-mini': '70%' } } })
+  })
+
   it('starts an added provider from the size above and closes an unused menu', async () => {
     renderPage({ value: { compactAt: '90%' } })
     const add = await screen.findByRole('button', { name: en['sizes.add'] })
@@ -106,7 +123,7 @@ describe('when to compact', () => {
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
     await waitFor(() => { expect(screen.queryByRole('menu')).toBeNull() })
     choose(en['sizes.add'], 'OpenAI')
-    expect(screen.getByRole('button', { name: 'Compact at for OpenAI: 90%' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Compaction threshold for OpenAI: 90%' })).toBeTruthy()
   })
 
   it('opens the Providers page only where one is registered', () => {
@@ -344,7 +361,7 @@ describe('what to show', () => {
     void new TestRemote(ctx, { models: { catalog: () => new Promise(() => {}) } })
     const { hooks, ...actions } = new CompactionPageController(form.scope, new SummaryModelCatalog(ctx)).inject()
     render(<CompactionSettingsPage {...{
-      ...actions, t, progressT, close: vi.fn(), openProviders: vi.fn(),
+      ...actions, t, progressT, renderFactorySlot, close: vi.fn(), openProviders: vi.fn(),
       useCompactionPage: bindSnapshotSelector(hooks.compactionPage),
       useModelCatalog: bindSnapshotSelector(hooks.modelCatalog),
       ensureModelFacts: vi.fn(),

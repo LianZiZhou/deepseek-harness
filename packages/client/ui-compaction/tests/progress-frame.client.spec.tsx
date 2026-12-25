@@ -214,7 +214,7 @@ describe('display setting', () => {
     await choose('Single line')
     await vi.waitFor(() => { expect(warn).toHaveBeenCalledTimes(1) })
     b.form.set.mockRejectedValueOnce(new Error('disconnected'))
-    await choose('Token meters')
+    await choose('Token usage')
     await vi.waitFor(() => { expect(warn).toHaveBeenCalledTimes(2) })
   })
 })

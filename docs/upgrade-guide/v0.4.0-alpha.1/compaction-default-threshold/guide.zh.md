@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: "@deepseek-ai/dsh-compaction-basic 最迟在 256,000 tokens 处开始自动压缩，并且默认不再保留 65,536 tokens 的空闲空间；依赖旧阈值的部署需要设置 thresholdRatio 与 headroomTokens。"
+description: "@deepseek-ai/dsh-compaction-basic 把默认压力阈值的上限设为 256,000 tokens，不再固定预留 65,536 tokens。要保留旧阈值，请设置 thresholdRatio 和 headroomTokens。"
 ---
 
 # `@deepseek-ai/dsh-compaction-basic` 默认在不同的大小处压缩
@@ -21,9 +21,9 @@ description: "@deepseek-ai/dsh-compaction-basic 最迟在 256,000 tokens 处开�
 
 受影响的是含有 `@deepseek-ai/dsh-compaction-basic` 条目、且该条目或它的 `modelPolicies` 项既没有设置 `thresholdRatio` 也没有设置 `headroomTokens` 的组合。设置了这两个键的地方照旧工作，只是单独设置 `thresholdRatio` 时，保留的是新的空闲空间而不是 65,536 tokens。新键 `thresholdCapTokens` 可以替换 256,000 这一上限；设置了 `thresholdRatio` 或 `headroomTokens` 的地方没有这一上限。
 
-`precomputeThresholdRatio` 过去是 `W − O` 的一部分。后台摘要现在从阈值的 `precomputeThresholdRatio / 0.8` 处开始，例如默认值 `0.7`、阈值 256,000 时从 224,000 tokens 处开始。
+`precomputeThresholdRatio` 过去是 `W − O` 的一部分。后台摘要现在从阈值的 `min(1, precomputeThresholdRatio / 0.8)` 处开始，例如默认值 `0.7`、阈值 256,000 时从 224,000 tokens 处开始。
 
-`@deepseek-ai/dsh-compaction` 的 `CompactionControl` 接口新增了方法 `balance()`，该包也不再导出 `DEFAULT_HEADROOM_TOKENS`。
+`@deepseek-ai/dsh-compaction` 的 `CompactionControl` 接口新增了方法 `balance()`，该包也不再导出 `DEFAULT_HEADROOM_TOKENS`。 使用 `@deepseek-ai/dsh-compaction-insights` 的客户端须处理没有合格值时缺省的 `InsightSizes.roomyTokens`，以及 `SizeAdvice` 的 `vendor` 和 `estimate` 分支。`vendor` 的 `figures.tool` 为 `window` 时，只展示窗口，不应用为阈值。
 
 ## 迁移
 
@@ -38,8 +38,8 @@ description: "@deepseek-ai/dsh-compaction-basic 最迟在 256,000 tokens 处开�
 
    只想改变上限时，设置 `thresholdCapTokens`。用户也可以在 **设置 → 上下文压缩** 中为单个模型选择大小。
 
-2. 如果该条目设置了 `precomputeThresholdRatio`，把旧值乘以 `0.8 × (W − O) / 阈值`，后台摘要就会在与以前相同的大小处开始。
+2. 要保留原后台摘要起点，把 `precomputeThresholdRatio` 设为 `旧值 × 0.8 × (W − O) / T`，其中 `T` 是新阈值。结果须大于 0 且小于 1。若旧起点晚于 `T`，就无法还原，请保留旧阈值或提前开始。
 
 3. 如果用自己的服务注册为 `compactionControl`，请实现 `balance()`。返回 `{ keepRecent: 'standard', keepUserMessages: 'standard', background: true, trimToolResults: true }` 不会改变任何行为。
 
-4. 要确认结果，打开 **设置 → 模型**，选择供应商，在 **自动压缩** 中查看每个模型在多大时压缩。
+4. 在 **设置 → 模型** 中选择供应商，查看 **自动压缩**。显示的阈值包含部署策略和个人设置；单次请求的输出预留和不可压缩的固定输入仍可能改变实际触发位置。

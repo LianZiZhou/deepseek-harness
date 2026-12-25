@@ -1,0 +1,44 @@
+/* 给单个模型设大小的一块，位于“何时压缩”卡片内。 */
+
+.block {
+  padding: 16px 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 22px;
+}
+
+.note {
+  margin: 4px 0 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.now {
+  margin: 12px 0 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+}
+
+.cards {
+  margin-top: 12px;
+}
+
+.cards > .note {
+  margin-top: 8px;
+}

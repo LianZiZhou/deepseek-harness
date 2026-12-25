@@ -6,7 +6,7 @@ import { createAssistantMessage, type TokenUsage } from '@deepseek-ai/dsh-llm'
 import {
   SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq, type SessionEvent, type SessionHeader, type SessionId,
 } from '@deepseek-ai/dsh-session'
-import { requestHistoryDefinition, type RequestHistory } from '../src/history.ts'
+import { requestHistoryDefinition, type RequestHistory, type SessionHistory } from '../src/history.ts'
 
 /** Provider and model of the scripted requests. */
 export const ROUTE = { provider: 'test', model: 'test-model' }
@@ -72,10 +72,15 @@ export function header(id: string, fields: Partial<SessionHeader> = {}): Session
   return { version: SESSION_FORMAT_VERSION, id: brandString<SessionId>(id), createdAt: 1, isSeeded: false, ...fields }
 }
 
-/** Fold a log the way the Session state does. */
-export function historyOf(log: Log, inherited = 0): RequestHistory {
-  return log.events.reduce<RequestHistory>(
+/** 按会话投影规则折叠日志，保留所有入选路由。 */
+export function sessionHistoryOf(log: Log, inherited = 0): SessionHistory {
+  return log.events.reduce<SessionHistory>(
     requestHistoryDefinition.apply,
     requestHistoryDefinition.init(header('scripted'), SessionLogOffset(inherited)),
   )
+}
+
+/** 读取当前路由的统计。 */
+export function historyOf(log: Log, inherited = 0): RequestHistory {
+  return sessionHistoryOf(log, inherited).current
 }

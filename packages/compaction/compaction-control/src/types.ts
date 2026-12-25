@@ -35,7 +35,7 @@ export interface CompactionControlSettings {
   summaryFallback: boolean
   /** Guidance that replaces the shipped summary prompt; `''` keeps the shipped one. */
   prompt: string
-  /** Compact-at size for models without a more specific one; `''` keeps the shipped threshold. */
+  /** 没有更具体偏好时的阈值。空串沿用部署策略。 */
   compactAt: string
   /** Compact-at sizes by provider id. */
   providers: Record<string, ProviderCompactAt>
@@ -139,7 +139,7 @@ export interface CompactionModelFacts {
   contextWindow?: number
   /** Output tokens each request reserves inside the window. */
   reservedOutputTokens?: number
-  /** Size at which the shipped policy compacts; absent when the window is too small for its headroom. */
+  /** 应用用户偏好前的部署阈值。未启用或没有可用的压力阈值时省略。 */
   defaultThresholdTokens?: number
   /** Largest size at which compaction can still start; a larger choice is lowered to it. */
   maxThresholdTokens?: number

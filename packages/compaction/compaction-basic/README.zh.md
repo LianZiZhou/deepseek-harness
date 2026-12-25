@@ -62,15 +62,15 @@ kind: "package-reference"
 <a id="tuning-when-condensation-starts"></a>
 ### 调整压缩开始的时机
 
-所有设置都可选。设上下文窗口为 `W`、生效请求输出上限为 `O`，默认触发阈值为 `floor(min(W × 0.8, (W − O) × 0.9, L, 256,000))`，其中 `L` 是仍能同时容纳一次回复和一次完整摘要请求的最大请求。窗口为 1,000,000 tokens 的模型在 256,000 tokens 处压缩，窗口 200,000、输出上限 32,000 的在 151,200 处，窗口 128,000、输出上限 8,000 的在 90,154 处。后三项的最小值不足 40,000 tokens 的模型（例如窗口 64,000、输出上限 8,000）默认不会因压力而压缩，否则每隔几步就要写一次摘要；它的历史在请求放不下时才压缩。检查点重复的较早用户消息最多为 `min(16,384, floor(W × 0.16))` tokens，引用的近期对话最多为 `min(32,768, floor(W × 0.16))` tokens；设置 `retainTail: true` 后，改为把最新的、占 `W − O` 16% 的消息作为原始消息保留在检查点之后。下表列出全部设置；生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-compaction-basic)还包含字段类型。
+所有设置都可选。设上下文窗口为 `W`、生效请求输出上限为 `O`，默认触发阈值为 `floor(min(W × 0.8, (W − O) × 0.9, L, 256,000))`，其中 `L` 是仍能同时容纳一次回复和一次完整摘要请求的最大请求。窗口为 1,000,000 tokens 的模型阈值为 256,000 tokens，窗口 200,000、输出上限 32,000 的在 151,200 处，窗口 128,000、输出上限 8,000 的在 90,154 处。后三项的最小值不足 40,000 tokens 的模型（例如窗口 64,000、输出上限 8,000）默认不会因压力而压缩，否则每隔几步就要写一次摘要；它的历史在请求放不下时才压缩。检查点重复的较早用户消息最多为 `min(16,384, floor(W × 0.16))` tokens，引用的近期对话最多为 `min(32,768, floor(W × 0.16))` tokens；设置 `retainTail: true` 后，改为按下表的 `retainRatio` 预算把近期原始消息保留在检查点之后。下表列出全部设置；生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-compaction-basic)还包含字段类型。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `thresholdRatio` | `0.8` | 最迟在窗口的这一比例处开始压缩。 |
-| `thresholdCapTokens` | `256000`；设置了 `thresholdRatio` 或 `headroomTokens` 时没有上限 | 无论窗口多大，最迟在该大小处开始压缩；必须为正整数。 |
+| `thresholdCapTokens` | `256000`；设置了 `thresholdRatio` 或 `headroomTokens` 时没有上限 | 压力阈值的正整数上限。固定输入过大时，实际压缩可迟于这个值。 |
 | `headroomTokens` | 未设置 | 路由请求输出预留之外保留的空闲 token 数：触发阈值不超过 `W − O − headroomTokens`，取代由 `W − O` 和 `L` 得出的两个限制；必须为非负整数。 |
 | `retainTail` | `false` | 压缩后近期对话的保留形式：`false` 把最新的消息与工具调用以文本形式记录在检查点中；`true` 把最新的消息作为原始消息保留在检查点之后，并且不引用对话。 |
-| `retainRatio` | `0.16` | 设置 `retainTail` 后：保留在检查点之后的消息，以 `W − O` 的一部分表示；与 `retainTokens` 互斥。 |
+| `retainRatio` | `0.16` | 设置 `retainTail` 后，取 `min(W − O, thresholdCapTokens / thresholdRatio)` 的这一比例作为预算。用户选更小阈值时还会缩减；与 `retainTokens` 互斥。 |
 | `retainTokens` | — | 设置 `retainTail` 后：保留消息的绝对预算；与 `retainRatio` 互斥，并且必须低于已解析阈值。`0` 表示不保留。 |
 | `quoteRatio` | `0.16` | 检查点引用的近期对话的上限，也单独作为它重复的较早用户消息的上限，以 `W` 的一部分表示；取值在 `(0, 1]` 内。它与 `quoteTokens` 或 `userMessageTokens` 中较小的一个生效。 |
 | `quoteTokens` | `32768` | 未设置 `retainTail` 时：这部分对话的绝对上限；非负整数。`0` 表示不引用对话。 |
@@ -134,7 +134,7 @@ kind: "package-reference"
 
 ### 除摘要外检查点还保留什么
 
-- **用户说过的话**——被替换历史中由人写下的每条消息，以及 `userReplyTools` 的调用与结果，逐字重复，从最旧的开始，最多 `userMessageTokens`。用户后来编辑过的消息以最新文本出现。由目标、定时任务、webhook 或其他 agent（智能体）写出的提示留给摘要处理。它们从会话日志读取，因此较早检查点背后的消息会再次原样重复，而不是被第二次摘要。近期对话引用中已有的消息不再重复。超出预算时，先截去最长文本的中段，每条最短截到 2,048 个字符；仍然超出时，先略去第一条之后最旧的消息，并在原处写明略去的条数，再略去第一条。只要还保留任何消息，就不会略去最新的一条。
+- **用户说过的话**——被替换历史中由人写下的每条消息，以及 `userReplyTools` 的调用与结果，逐字重复，从最旧的开始，最多 `userMessageTokens`。用户后来编辑过的消息以最新文本出现。由目标、定时任务、webhook 或其他 agent（智能体）写出的提示留给摘要处理。它们从会话日志读取，因此较早检查点背后的消息会再次原样重复，而不是被第二次摘要。只有近期对话已完整引用的用户消息或回答才不再重复。引用截短或省略了回答时，提问和回答仍按 `userMessageTokens` 的预算保留。超出预算时，先截去最长文本的中段，每条最短截到 2,048 个字符；仍然超出时，先略去第一条之后最旧的消息，并在原处写明略去的条数，再略去第一条。只要还保留任何消息，就不会略去最新的一条。
 - **其余内容在哪里**——设置 `saveRecord: true`（默认值）且加载了溢出存储后端时，被替换的消息会在检查点提交前写入一个纯文本文件。随附的 `dsh` 基础组合把这些文件保存在 `<DSH_HOME>/spill` 中，直到会话被永久删除。文件包含每条消息连同其推理、完整的工具参数和完整的工具结果，先前被修剪截去的结果也写入完整文本。检查点写明这个文件以及它所替换的较早检查点的文件，并在末尾要求模型需要确切细节时先搜索这些文件。检查点列出最新的 10 个文件和更早文件的数量；每个文件都写明在它之前保存的文件。`compaction/summary` 事件的 `records` 字段保存完整列表。文件无法写入时，会记录一条警告，检查点说明只保存了部分消息并写明较早的文件，下一次压缩会把缺少的部分连同自己的部分一起保存；无论如何，会话日志都保存着这些消息。
 
 ### 摘要请求放不下时
@@ -267,7 +267,7 @@ kind: "package-reference"
 
 #### 模型看到的内容
 
-成功步骤越过阈值后，如果改写较旧的超大工具结果本身就能腾出足够空间，可选修剪器会改写它们。否则，下一个请求从头节点接收当前系统指令，并从选区位置接收检查点。检查点由下方前导、一个空行、`<compacted-summary>`、返回的摘要和 `</compacted-summary>` 组成。重复较早的用户消息时，下方的用户消息说明以一个空格接在前导之后，`</compacted-summary>` 之后隔一个空行有一个 `<user-messages>` 块。块内每条消息对应一条 `[User] …`；每个已回答的提问对应 `[Assistant asked] name(arguments)`，下一行是 `[User reply] …`；各条之间以空行分隔。被截短的文本带有 `[... N characters omitted ...]`，放不下的消息以 `[... N user messages left out ...]` 代替。引用近期对话时，近期消息说明再以一个空格接在后面，用户消息之后还有一个 `<recent-messages>` 块；没有用户消息时，它接在 `</compacted-summary>` 之后，隔一个空行；设置 `quoteBeforeSummary: true` 后，这两个块改在说明与 `<compacted-summary>` 之间，前后各隔一个空行。块内按对话顺序排列：每条被引用的用户消息对应一条 `[User] …`；每个被引用的步骤在助手消息有文本时先写一条 `[Assistant] …`，再为每个工具调用各写一条 `[Tool call] name(arguments)` 与一条 `[Tool result] …`。同一步骤内的条目以换行分隔，消息与步骤之间以空行分隔。按 `summaryToolResultLimits` 截短的工具参数字符串或工具结果，在被截去的位置单独一行写 `[... N characters omitted ...]`；结果为错误的工具调用以 `[Tool error] …` 代替 `[Tool result] …`。设置 `includeFailedToolCalls: false` 后，这样的调用没有条目，说明中的 `the result of a failed tool call marked [Tool error]` 也改为 `failed tool calls left out`。有保存的副本时，下方的记录说明隔一个空行放在检查点末尾，最新的 10 个文件各占一行，更早的文件以 `- [... N earlier files, named at the top of the last file below ...]` 代替。保存失败后，第一句改以 `Only some of the messages, tool calls, and tool results` 开头，`is usually there` 改为 `may be there`。设置 `retainTail: true` 后，检查点不引用对话，留出的最新消息作为原始消息接在它之后。模型尚未读到的工具结果作为原始消息接在检查点之后，排在发起这些调用的助手消息后面；溢出恢复则把它们和其余历史一起压缩。被替换范围之外的消息维持相对顺序。摘要请求在其模型上放不下时，摘要只覆盖该范围中最新的部分，引用的对话和替换仍然覆盖整个范围。溢出恢复根据这份已记录历史派生立即重试。
+成功步骤越过阈值后，如果改写较旧的超大工具结果本身就能腾出足够空间，可选修剪器会改写它们。否则，下一个请求从头节点接收当前系统指令，并从选区位置接收检查点。检查点由下方前导、一个空行、`<compacted-summary>`、返回的摘要和 `</compacted-summary>` 组成。重复较早的用户消息时，下方的用户消息说明以一个空格接在前导之后，`</compacted-summary>` 之后隔一个空行有一个 `<user-messages>` 块。块内每条消息对应一条 `[User] …`；每个已回答的提问对应 `[Assistant asked] name(arguments)`，下一行是 `[Result] …`；各条之间以空行分隔。被截短的文本带有 `[... N characters omitted ...]`，放不下的消息以 `[... N user messages left out ...]` 代替。引用近期对话时，近期消息说明再以一个空格接在后面，用户消息之后还有一个 `<recent-messages>` 块；没有用户消息时，它接在 `</compacted-summary>` 之后，隔一个空行；设置 `quoteBeforeSummary: true` 后，这两个块改在说明与 `<compacted-summary>` 之间，前后各隔一个空行。块内按对话顺序排列：每条被引用的用户消息对应一条 `[User] …`；每个被引用的步骤在助手消息有文本时先写一条 `[Assistant] …`，再为每个工具调用各写一条 `[Tool call] name(arguments)` 与一条 `[Tool result] …`。同一步骤内的条目以换行分隔，消息与步骤之间以空行分隔。按 `summaryToolResultLimits` 截短的工具参数字符串或工具结果，在被截去的位置单独一行写 `[... N characters omitted ...]`；结果为错误的工具调用以 `[Tool error] …` 代替 `[Tool result] …`。设置 `includeFailedToolCalls: false` 后，这样的调用没有条目，说明中的 `the result of a failed tool call marked [Tool error]` 也改为 `failed tool calls left out`。有保存的副本时，下方的记录说明隔一个空行放在检查点末尾，最新的 10 个文件各占一行，更早的文件以 `- [... N earlier files, named at the top of the last file below ...]` 代替。保存失败后，第一句改以 `Only some of the messages, tool calls, and tool results` 开头，`is usually there` 改为 `may be there`。设置 `retainTail: true` 后，检查点不引用对话，留出的最新消息作为原始消息接在它之后。模型尚未读到的工具结果作为原始消息接在检查点之后，排在发起这些调用的助手消息后面；溢出恢复则把它们和其余历史一起压缩。被替换范围之外的消息维持相对顺序。摘要请求在其模型上放不下时，摘要只覆盖该范围中最新的部分，引用的对话和替换仍然覆盖整个范围。溢出恢复根据这份已记录历史派生立即重试。
 
 ##### 会话检查点前导
 

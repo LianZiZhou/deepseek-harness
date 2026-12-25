@@ -1,0 +1,12 @@
+/* 设好大小后仍留在原位的按钮。 */
+
+.button {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 已经生效的按钮只说明状态，不响应指针。 */
+.button.used {
+  color: var(--dsw-alias-label-tertiary);
+  pointer-events: none;
+}

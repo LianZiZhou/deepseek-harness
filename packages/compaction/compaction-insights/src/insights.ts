@@ -2,7 +2,10 @@
 
 import { scheduler } from 'node:timers/promises'
 import type { CompactionBalance } from '@deepseek-ai/dsh-compaction'
-import { estimateRun, keptTokens, TRIMMABLE_SHARE, type LoadStep, type RunLoad, type RunPlan } from './estimate.ts'
+import { DEFAULT_THRESHOLD_CAP_TOKENS, MIN_COMPACT_AT_TOKENS } from '@deepseek-ai/dsh-compaction/compact-at'
+import {
+  estimateRun, REQUESTS_BETWEEN_COMPACTIONS, TRIMMABLE_SHARE, type InputPrices, type LoadStep, type RunLoad,
+} from './estimate.ts'
 import { REREAD_REQUESTS, type RequestHistory } from './history.ts'
 import { inputPrices } from './model-advice.ts'
 import type {
@@ -38,19 +41,13 @@ const SCORE = {
   size: { max: 20, best: 0, worst: 0.5 },
 } as const satisfies Record<InsightScoreKind, { max: number; best: number; worst: number }>
 
-/** Sizes are compared in steps of this many tokens, and of a tenth where that is more. */
+/** 候选按 5K 对齐；窗口越大，比较点之间的倍率越高。 */
 const SIZE_STEP = 5_000
+const SIZE_STEPS = 40
+const COMPARISON_SIZES = [DEFAULT_THRESHOLD_CAP_TOKENS, 400_000, 800_000]
 /** Smallest compared size, and its smallest ratio to the first request, which no compaction makes shorter. */
 const SMALLEST_SIZE = 20_000
 const SMALLEST_START_RATIO = 2.5
-/** Largest compared size against the one in use and the shipped one. */
-const LARGEST_RATIO = 1.5
-
-/**
- * Requests that fit between two compactions at every size worth changing to. A smaller size can cost less still, but
- * each summary loses details and makes the user wait.
- */
-const REQUESTS_BETWEEN_COMPACTIONS = 20
 
 /** Difference in price that the estimate can tell apart. */
 const PRICE_MARGIN = 0.05
@@ -129,55 +126,80 @@ function loadOf(history: RequestHistory, startTokens: number, reread: number): R
   }
 }
 
-/** Choose the sizes to compare. */
+/** 当前值作为计价基准，比较范围包括可选的部署默认值、常用档位和安全上限。 */
 function sizesToCompare(startTokens: number, { currentTokens, defaultTokens, largestTokens }: ModelSizes): readonly number[] {
-  const shippedTokens = defaultTokens ?? largestTokens
-  const sizes = new Set([currentTokens, shippedTokens])
-  const largest = Math.min(largestTokens, Math.max(currentTokens, shippedTokens) * LARGEST_RATIO)
+  const sizes = new Set([currentTokens, largestTokens])
+  for (const anchor of [defaultTokens, ...COMPARISON_SIZES]) {
+    if (anchor !== undefined && anchor <= largestTokens) sizes.add(anchor)
+  }
   const smallest = Math.max(SMALLEST_SIZE, Math.ceil(startTokens * SMALLEST_START_RATIO / SIZE_STEP) * SIZE_STEP)
-  for (let tokens = smallest; tokens <= largest; tokens = Math.max(tokens + SIZE_STEP, Math.round(tokens * 1.1 / SIZE_STEP) * SIZE_STEP)) {
+  const ratio = Math.max(1.1, (largestTokens / smallest) ** (1 / SIZE_STEPS))
+  let tokens = smallest
+  for (let step = 0; step < SIZE_STEPS && tokens < largestTokens; step += 1) {
     sizes.add(tokens)
+    tokens = Math.max(tokens + SIZE_STEP, Math.round(tokens * ratio / SIZE_STEP) * SIZE_STEP)
   }
   return [...sizes].toSorted((left, right) => left - right)
 }
 
-/** Find the smallest size with room for {@link REQUESTS_BETWEEN_COMPACTIONS} beside what a compaction leaves. */
-function roomyTokens(plan: RunPlan, histories: readonly RequestHistory[], startTokens: number, growthTokens: number): number {
-  const kept = keptTokens(plan, startTokens)
-  const afterTokens = compactionsOf(histories).afterTokens ?? kept.fixed + kept.summary + kept.recent
-  const tokens = afterTokens + Math.max(afterTokens / 2, growthTokens * REQUESTS_BETWEEN_COMPACTIONS)
-  return Math.min(Math.ceil(tokens / SIZE_STEP) * SIZE_STEP, plan.defaultThresholdTokens)
+/** 新增输入已按全价计费，只有可复用的前缀需要按实测命中比例折算。无样本时沿用前缀全命中的估算。 */
+function replayPrices(prices: InputPrices, { cachedTokens, cacheReusableTokens }: RequestHistory): InputPrices {
+  if (cachedTokens === null || cacheReusableTokens === 0) return prices
+  const hit = cachedTokens / cacheReusableTokens
+  return { ...prices, cached: hit * prices.cached + (1 - hit) }
+}
+
+/** 每条历史独立计算间隔；只写一次或不写摘要时，没有过近的相邻摘要。 */
+function spaced(summaries: readonly number[]): boolean {
+  return summaries.every((request, index) => {
+    const previous = summaries[index - 1]
+    return previous === undefined || request - previous >= REQUESTS_BETWEEN_COMPACTIONS
+  })
 }
 
 /** Repeat the recorded requests with each size. */
 async function compareSizes(
-  { model, histories }: ModelHistory, sizes: ModelSizes, balance: CompactionBalance, startTokens: number, growthTokens: number,
+  { provider, model, histories }: ModelHistory, sizes: ModelSizes, balance: CompactionBalance, startTokens: number, growthTokens: number,
 ): Promise<InsightSizes> {
   const { contextWindow, currentTokens, largestTokens } = sizes
   const defaultThresholdTokens = sizes.defaultTokens ?? largestTokens
-  const plan: RunPlan = {
-    ...balance, contextWindow, thresholdTokens: defaultThresholdTokens, defaultThresholdTokens, prices: inputPrices(model),
-  }
-  const roomy = roomyTokens(plan, histories, startTokens, growthTokens)
+  const prices = inputPrices(model, provider)
   const reread = rereadTokens(histories, growthTokens)
-  const loads = histories.map(history => loadOf(history, startTokens, reread))
+  const tasks = histories.map(history => ({
+    load: loadOf(history, startTokens, reread), prices: replayPrices(prices, history),
+  }))
+  const peak = histories.reduce((max, history) => Math.max(max, (history.firstTokens ?? 0) + grownTokens(history)), 0)
   const compared: InsightSize[] = []
+  const eligible: InsightSize[] = []
+  let currentCost = 0
+  let uncompressedCost: number | undefined
   for (const thresholdTokens of sizesToCompare(startTokens, sizes)) {
-    const runs = loads.map(load => estimateRun({ ...plan, thresholdTokens }, load))
-    compared.push({ tokens: thresholdTokens, cost: sum(runs, run => run.cost), summaries: sum(runs, run => run.summaries.length) })
-    await scheduler.yield()
+    let cost = uncompressedCost ?? 0
+    let summaries = 0
+    let selectable = uncompressedCost === undefined && thresholdTokens >= MIN_COMPACT_AT_TOKENS && thresholdTokens <= largestTokens
+    if (uncompressedCost === undefined) {
+      for (const task of tasks) {
+        const run = estimateRun({ ...balance, contextWindow, thresholdTokens, defaultThresholdTokens, prices: task.prices }, task.load)
+        cost += run.cost
+        summaries += run.summaries.length
+        if (!spaced(run.summaries)) selectable = false
+      }
+      // 超过未压缩的重放峰值后不再触发修剪或摘要。更大档位仅用于比较，不据此推荐用满窗口。
+      if (thresholdTokens > peak) uncompressedCost = cost
+      await scheduler.yield()
+    }
+    const size = { tokens: thresholdTokens, cost, summaries }
+    compared.push(size)
+    if (thresholdTokens === currentTokens) currentCost = cost
+    if (selectable) eligible.push(size)
   }
-  const current = compared.find(size => size.tokens === currentTokens) as InsightSize
-  // A model finds less in a longer context, so a size above the shipped one is never the better one.
-  const eligible = compared.filter(size => size.tokens >= roomy && size.tokens <= defaultThresholdTokens)
   const lowest = Math.min(...eligible.map(size => size.cost))
-  // Fewer summaries lose fewer details, so among sizes of about the same price the largest one is the best.
-  const best = eligible.findLast(size => size.cost <= lowest * (1 + PRICE_MARGIN)) as InsightSize
+  const best = eligible.findLast(size => size.cost <= lowest * (1 + PRICE_MARGIN))
   return {
-    compared: compared.map(size => ({ ...size, cost: size.cost / current.cost })),
+    compared: compared.map(size => ({ ...size, cost: size.cost / currentCost })),
     currentTokens,
-    roomyTokens: roomy,
-    ...best.cost < current.cost * (1 - PRICE_MARGIN) ? { betterTokens: best.tokens } : {},
+    ...eligible[0] === undefined ? {} : { roomyTokens: eligible[0].tokens },
+    ...best !== undefined && best.cost < currentCost * (1 - PRICE_MARGIN) ? { betterTokens: best.tokens } : {},
   }
 }
 
@@ -214,14 +236,13 @@ export async function describeModel(
 ): Promise<ModelInsight> {
   const { provider, model, histories } = history
   const requests = sum(histories, entry => entry.requests)
-  // The first request of a Session has nothing to grow from.
-  const growthTokens = sum(histories, grownTokens) / Math.max(1, requests - histories.length)
+  const growthTokens = sum(histories, grownTokens) / Math.max(1, sum(histories, entry => entry.growthSamples))
   const startTokens = median(histories.flatMap(({ inheritedEvents, firstTokens }) =>
     inheritedEvents === 0 && firstTokens !== null ? [firstTokens] : []))
-  const reported = histories.flatMap(({ cachedTokens, inputTokens }) => cachedTokens === null ? [] : [{ cachedTokens, inputTokens }])
-  const cachedShare = reported.length === 0
+  const reported = sum(histories, entry => entry.cacheReportedInputTokens)
+  const cachedShare = reported === 0
     ? undefined
-    : sum(reported, entry => entry.cachedTokens) / sum(reported, entry => entry.inputTokens)
+    : sum(histories, entry => entry.cachedTokens ?? 0) / reported
   const rated = sizes !== undefined && requests >= minRequests
   const compared = rated && sizes.largestTokens > 0
     ? await compareSizes(history, sizes, balance, startTokens ?? USUAL_START_TOKENS, growthTokens)

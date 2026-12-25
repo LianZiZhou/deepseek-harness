@@ -12,7 +12,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 // Type-only: ctx.configForms and the SlotMap rows this module registers into.
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-models/client'
-import { PROGRESS_NS } from '../contract/progress.ts'
 import { ModelFactsReader } from './balance/model-facts.ts'
 import { CompactionSettingsIcon } from './CompactionSettingsIcon.tsx'
 import { CompactionSettingsPage, type CompactionSettingsPageInjected } from './CompactionSettingsPage.tsx'
@@ -79,7 +78,7 @@ function mountSettings(ctx: Context): void {
   }, 'ui-compaction: model refresh')
 
   const t = ctx.locale.bind(SETTINGS_NS)
-  const progressT = ctx.locale.bind(PROGRESS_NS)
+  const progressT = ctx.locale.bind('compaction.progress')
   const providersPage: ObservableSnapshot<boolean> = {
     getSnapshot: () => ctx.slots.entries('main').some(entry => entry.options.key === PROVIDERS_PANEL),
     subscribe: listener => ctx.slots.subscribe('main', listener),

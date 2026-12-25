@@ -10,7 +10,7 @@ import { parseCompactAt } from '@deepseek-ai/dsh-compaction/compact-at'
 import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { CompactionSettingsTranslate } from './locales.ts'
 import { SelectMenu } from './SelectMenu.tsx'
-import { isBlank, PERCENT_PRESETS, presetOf, SIZE_PRESETS, sizeLabel } from './sizes.ts'
+import { isBlank, offeredSizes, PERCENT_PRESETS, presetOf, sizeLabel } from './sizes.ts'
 import css from './CompactAtChoice.module.css'
 
 /** Menu row that opens the field; no size starts with a letter. */
@@ -31,6 +31,8 @@ export interface CompactAtChoiceProps {
   readonly live?: boolean
   /** Draw the button without a fill, for a table. */
   readonly quiet?: boolean
+  /** 是否提供只适合大窗口模型的大小；只在控件对应一个已知的大窗口模型时设置。 */
+  readonly large?: boolean
   /** Id of the text that explains the choice. */
   readonly describedBy?: string | undefined
   readonly t: CompactionSettingsTranslate
@@ -50,7 +52,7 @@ interface Draft {
  * @returns the menu button, with the field beside it for a size of the user's own.
  */
 export function CompactAtChoice(props: CompactAtChoiceProps): ReactNode {
-  const { id, label, value, inherit, disabled, live = false, quiet = false, describedBy, t, onChange } = props
+  const { id, label, value, inherit, disabled, live = false, quiet = false, large = false, describedBy, t, onChange } = props
   const [draft, setDraft] = useState<Draft | undefined>(undefined)
   /** Whether the field was left since the last keystroke; a size half typed is not called wrong. */
   const [settled, setSettled] = useState(true)
@@ -65,12 +67,12 @@ export function CompactAtChoice(props: CompactAtChoiceProps): ReactNode {
   const items = useMemo((): MenuEntry[] => [
     { id: '', label: inherit },
     { type: 'label', id: 'sizes', text: t('compactAt.sizes') },
-    ...SIZE_PRESETS.map(size => ({ id: size, label: sizeLabel(size) })),
+    ...offeredSizes(large, preset).map(size => ({ id: size, label: sizeLabel(size) })),
     { type: 'label', id: 'percents', text: t('compactAt.percents') },
     ...PERCENT_PRESETS.map(percent => ({ id: percent, label: percent })),
     { type: 'separator', id: 'own' },
     { id: CUSTOM, label: t('compactAt.custom') },
-  ], [inherit, t])
+  ], [inherit, large, preset, t])
 
   const select = useCallback((next: string): void => {
     setSettled(true)

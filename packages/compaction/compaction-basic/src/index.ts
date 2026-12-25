@@ -6,9 +6,10 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { compactionInstruction, CompactionEngine, ManualCompactionError } from '@deepseek-ai/dsh-compaction'
+import { compactionInstruction, CompactionEngine, ManualCompactionError, maxCompactTokens } from '@deepseek-ai/dsh-compaction'
 import type {
   CompactAt, CompactionBalance, CompactionProgressUpdate, CompactionResult, CompactionRunTrigger, CompactionTrigger,
+  ModelCompactionSizes,
 } from '@deepseek-ai/dsh-compaction'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { EpochHeader, Session, SessionSeq } from '@deepseek-ai/dsh-session'
@@ -342,8 +343,8 @@ export class BasicCompactionEngine extends CompactionEngine {
           signal.throwIfAborted()
           const message = error instanceof Error ? error.message : String(error)
           throw new LlmError(
-            `Cannot switch to ${modelSelection.provider}/${modelSelection.model}: context compaction failed: ${message}. `
-            + 'The previous request model is preserved; retry or select a model with a larger context window.',
+            `Could not switch to ${modelSelection.provider}/${modelSelection.model}: the conversation could not be compacted to fit (${message}). `
+            + 'Try again, switch back to the previous model, or choose one with a larger context window.',
             'MODEL_SWITCH_COMPACTION_FAILED',
             { cause: error },
           )
@@ -552,6 +553,18 @@ export class BasicCompactionEngine extends CompactionEngine {
   /** What the user gives up for what; `undefined` without the preference service. */
   private balance(): CompactionBalance | undefined {
     return this.ctx.get('compactionControl')?.balance()
+  }
+
+  override configuredSizes(
+    target: Pick<SummaryRoute, 'provider' | 'model'>, contextWindow: number, reservedOutputTokens: number,
+  ): ModelCompactionSizes {
+    if (!this.config.auto) return { defaultTokens: undefined, largestTokens: 0 }
+    const policy = resolveTargetPolicy(this.config, target)
+    const spec = resolveOptionalSpec(policy, contextWindow, reservedOutputTokens)
+    return {
+      defaultTokens: spec?.thresholdTokens,
+      largestTokens: maxCompactTokens(contextWindow, reservedOutputTokens, policy.minSummaryTokens),
+    }
   }
 
   /** Policy of one conversation model with the amounts the user wants kept. */

@@ -2,7 +2,7 @@
 export const zh = {
   'viewer.label': 'Markdown',
   'summary.title': '上下文摘要',
-  'summary.expired': '此预览已失效，重新加载页面后不再保留之前窗口打开的内容',
+  'summary.expired': '重新加载页面后不保留摘要，请从对话中重新打开',
   'code.copy': '复制',
   'code.copied': '已复制',
   'footnotes': '脚注',
@@ -15,7 +15,7 @@ export type MarkdownPreviewKey = keyof typeof zh
 export const en = {
   'viewer.label': 'Markdown',
   'summary.title': 'Context summary',
-  'summary.expired': 'This preview is no longer available. Content from a previous window is not kept after reload.',
+  'summary.expired': 'The summary is not kept after a page reload. Open it again from the conversation.',
   'code.copy': 'Copy',
   'code.copied': 'Copied',
   'footnotes': 'Footnotes',
@@ -32,7 +32,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export const ja = {
   'viewer.label': 'Markdown',
   'summary.title': 'コンテキストの要約',
-  'summary.expired': 'このプレビューは利用できなくなりました。以前のウィンドウで開いた内容は再読み込み後に保持されません。',
+  'summary.expired': 'ページを再読み込みすると要約は保持されません。会話からもう一度開いてください。',
   'code.copy': 'コピー',
   'code.copied': 'コピーしました',
   'footnotes': '脚注',
@@ -42,7 +42,7 @@ export const ja = {
 export const es = {
   'viewer.label': 'Markdown',
   'summary.title': 'Resumen del contexto',
-  'summary.expired': 'Esta vista previa ya no está disponible. El contenido de una ventana anterior no se conserva al recargar.',
+  'summary.expired': 'El resumen no se conserva al recargar la página. Vuelva a abrirlo desde la conversación.',
   'code.copy': 'Copiar',
   'code.copied': 'Copiado',
   'footnotes': 'Notas a pie de página',
@@ -52,7 +52,7 @@ export const es = {
 export const fr = {
   'viewer.label': 'Markdown',
   'summary.title': 'Résumé du contexte',
-  'summary.expired': 'Cet aperçu n’est plus disponible. Le contenu d’une fenêtre précédente n’est pas conservé après un rechargement.',
+  'summary.expired': 'Le résumé n’est pas conservé après le rechargement de la page. Rouvrez-le depuis la conversation.',
   'code.copy': 'Copier',
   'code.copied': 'Copié',
   'footnotes': 'Notes de bas de page',
@@ -62,7 +62,7 @@ export const fr = {
 export const de = {
   'viewer.label': 'Markdown',
   'summary.title': 'Kontextzusammenfassung',
-  'summary.expired': 'Diese Vorschau ist nicht mehr verfügbar. Inhalte aus einem früheren Fenster bleiben nach dem Neuladen nicht erhalten.',
+  'summary.expired': 'Nach dem Neuladen der Seite bleibt die Zusammenfassung nicht erhalten. Öffnen Sie sie im Gespräch erneut.',
   'code.copy': 'Kopieren',
   'code.copied': 'Kopiert',
   'footnotes': 'Fußnoten',
@@ -72,7 +72,7 @@ export const de = {
 export const ru = {
   'viewer.label': 'Markdown',
   'summary.title': 'Сводка контекста',
-  'summary.expired': 'Этот предпросмотр больше недоступен. Содержимое из предыдущего окна не сохраняется после перезагрузки.',
+  'summary.expired': 'После перезагрузки страницы сводка не сохраняется. Откройте ее снова из диалога.',
   'code.copy': 'Копировать',
   'code.copied': 'Скопировано',
   'footnotes': 'Сноски',
@@ -82,7 +82,7 @@ export const ru = {
 export const pt = {
   'viewer.label': 'Markdown',
   'summary.title': 'Resumo do contexto',
-  'summary.expired': 'Esta visualização não está mais disponível. O conteúdo de uma janela anterior não é mantido após recarregar.',
+  'summary.expired': 'O resumo não é mantido após recarregar a página. Abra-o novamente pela conversa.',
   'code.copy': 'Copiar',
   'code.copied': 'Copiado',
   'footnotes': 'Notas de rodapé',

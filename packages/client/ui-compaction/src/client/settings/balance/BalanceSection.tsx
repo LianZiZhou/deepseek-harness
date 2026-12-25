@@ -1,19 +1,16 @@
 /** The ready-made balances, and an estimate of how the current choice plays out over a long task. */
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import type { ReactNode } from 'react'
-import type { ModelCatalogModel } from '@deepseek-ai/dsh-api-settings-controller/types'
-import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { CompactionSettingsTranslate } from '../locales.ts'
 import type { ModelCatalogState } from '../model-catalog.ts'
 import type { ModelNames } from '../model-names.ts'
-import { SelectMenu } from '../SelectMenu.tsx'
 import { tokenLabel, type OwnSize } from '../sizes.ts'
 import { ChoiceCards } from './ChoiceCards.tsx'
 import { costEffect, planEffect } from './effects.ts'
 import { Fact, FactList } from './FactList.tsx'
 import { ESTIMATED_STEPS, estimateRun, type RunPlan } from '@deepseek-ai/dsh-compaction-insights/estimate'
+import { ModelMenu } from './ModelMenu.tsx'
 import { planOf, type EstimatedModel, type ModelRoute } from './plan.ts'
 import { BALANCE_PRESET_NAMES, BALANCE_PRESETS, presetOfBalance, type BalanceChoice, type BalancePreset } from './presets.ts'
 import { RunChart } from './RunChart.tsx'
@@ -34,49 +31,6 @@ export interface BalanceSectionProps {
   readonly onChange: (choice: Partial<BalanceChoice>) => void
   /** Estimate for another model. */
   readonly onEstimate: (route: ModelRoute) => void
-}
-
-/** Key of a menu row: ids of providers and models can hold any character. */
-function routeKey(route: ModelRoute): string {
-  return JSON.stringify([route.provider, route.model])
-}
-
-/** The menu of models to estimate for. */
-function EstimateMenu({ estimated, catalog, names, t, onEstimate }:
-Pick<BalanceSectionProps, 'estimated' | 'catalog' | 'names' | 't' | 'onEstimate'>): ReactNode {
-  const [query, setQuery] = useState('')
-  const { route } = estimated
-  const indexes = useMemo(() => catalog.groups.map(group => ({
-    group,
-    index: new TextSearchIndex(group.models, (model: ModelCatalogModel) => ({ fuzzy: [model.name, model.id, group.name], substring: [] })),
-  })), [catalog.groups])
-  const items = useMemo((): MenuEntry[] => indexes.flatMap(({ group, index }): MenuEntry[] => {
-    const models = index.search(query)
-    return models.length === 0
-      ? []
-      : [
-        { type: 'label', id: `provider:${group.id}`, text: group.name },
-        ...models.map(model => ({ id: routeKey({ provider: group.id, model: model.id }), label: model.name })),
-      ]
-  }), [indexes, query])
-  const select = useCallback((key: string): void => {
-    const [provider, model] = JSON.parse(key) as [string, string]
-    onEstimate({ provider, model })
-  }, [onEstimate])
-  if (route === undefined) return null
-  return (
-    <SelectMenu
-      id="compaction-estimate-model"
-      label={t('estimate.model')}
-      value={names.model(route.provider, route.model)}
-      items={items}
-      selected={routeKey(route)}
-      disabled={false}
-      quiet
-      search={{ label: t('model.search'), value: query, emptyMessage: t('model.searchEmpty'), onChange: setQuery }}
-      onSelect={select}
-    />
-  )
 }
 
 /** The chart and its figures for one plan. */
@@ -118,7 +72,7 @@ function Estimate({ plan, usualPlan, isDefault, t }: {
  * @returns the section's content.
  */
 export function BalanceSection(props: BalanceSectionProps): ReactNode {
-  const { choice, sizes, estimated, disabled, t, onChange } = props
+  const { choice, sizes, estimated, catalog, names, disabled, t, onChange, onEstimate } = props
   const { route, facts } = estimated
   const plan = useMemo(() => planOf(route, facts, choice, sizes), [choice, facts, route, sizes])
   // The default is what the page would show with nothing set, so sizes of single models are left out as well.
@@ -145,7 +99,9 @@ export function BalanceSection(props: BalanceSectionProps): ReactNode {
       <div className={css.estimate} role="group" aria-labelledby="compaction-estimate">
         <div className={css.head}>
           <h4 id="compaction-estimate" className={css.title}>{t('estimate.title')}</h4>
-          <EstimateMenu {...props} />
+          <ModelMenu
+            id="compaction-estimate-model" label={t('estimate.model')} route={route} catalog={catalog} names={names} quiet t={t} onSelect={onEstimate}
+          />
         </div>
         {plan === undefined || usualPlan === undefined
           ? <p className={css.note}>{t('estimate.never')}</p>

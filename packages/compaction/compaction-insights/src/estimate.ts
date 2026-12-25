@@ -12,6 +12,9 @@ import { KEEP_SHARES, type CompactionBalance } from '@deepseek-ai/dsh-compaction
 /** Requests of the estimated task. */
 export const ESTIMATED_STEPS = 240
 
+/** 推荐大小时，同一条模拟历史内两次相邻摘要至少相隔的请求数。 */
+export const REQUESTS_BETWEEN_COMPACTIONS = 20
+
 /** What one request leaves behind it in the history, in tokens. */
 export interface LoadStep {
   /** What stays until a summary replaces it. */
@@ -78,8 +81,8 @@ const OUTPUT_PRICE = 5
 export interface InputPrices {
   /** Price of input read from the prompt cache. */
   readonly cached: number
-  /** Request size above which every price of the request is multiplied. */
-  readonly tier?: { readonly above: number; readonly factor: number } | undefined
+  /** 请求超过 above 时所有费用乘以 factor。inclusive 为 true 时等于 above 也涨价，默认只在超过时涨价。 */
+  readonly tier?: { readonly above: number; readonly factor: number; readonly inclusive?: boolean } | undefined
 }
 
 /** One choice of the settings on one model. */
@@ -110,10 +113,19 @@ export interface RunEstimate {
   readonly cost: number
 }
 
-/** Scale a budget to a chosen size the way the backend does. */
-function budget(tokens: number, share: number, plan: RunPlan): number {
-  const whole = Math.min(tokens * share, plan.contextWindow * REPEAT_WINDOW_SHARE * share)
-  return Math.min(whole * Math.min(1, plan.thresholdTokens / plan.defaultThresholdTokens), plan.thresholdTokens / 2)
+/** 与后端一致，降低阈值时按比例缩减近期对话，但原话预算至少保留新阈值本身允许的份额。 */
+function repeatBudgets(plan: RunPlan): Pick<KeptTokens, 'words' | 'recent'> {
+  const { contextWindow, thresholdTokens, defaultThresholdTokens } = plan
+  const scale = Math.min(1, thresholdTokens / defaultThresholdTokens)
+  const half = Math.floor(thresholdTokens / 2)
+  const scaled = (tokens: number): number => Math.min(Math.floor(tokens * scale), half)
+  const cap = (tokens: number, share: number, window: number): number =>
+    Math.min(tokens * share, Math.floor(window * REPEAT_WINDOW_SHARE * share))
+  const wordsAt = (window: number): number => cap(USER_WORD_TOKENS, KEEP_SHARES[plan.keepUserMessages], window)
+  return {
+    words: Math.max(scaled(wordsAt(contextWindow)), Math.min(wordsAt(thresholdTokens), half)),
+    recent: scaled(cap(QUOTE_TOKENS, KEEP_SHARES[plan.keepRecent], contextWindow)),
+  }
 }
 
 /**
@@ -123,8 +135,7 @@ function budget(tokens: number, share: number, plan: RunPlan): number {
  * @returns the largest amounts; a short conversation has fewer messages to repeat.
  */
 export function keptTokens(plan: RunPlan, fixed: number = TYPICAL_LOAD.fixed): KeptTokens {
-  const words = budget(USER_WORD_TOKENS, KEEP_SHARES[plan.keepUserMessages], plan)
-  const recent = budget(QUOTE_TOKENS, KEEP_SHARES[plan.keepRecent], plan)
+  const { words, recent } = repeatBudgets(plan)
   // Repeated messages share half of what the summary leaves free.
   const room = Math.max(0, (plan.thresholdTokens - fixed - SUMMARY_TOKENS) / 2)
   const scale = Math.min(1, room / Math.max(1, words + recent))
@@ -190,13 +201,15 @@ class History {
 export function estimateRun(plan: RunPlan, load: RunLoad = TYPICAL_LOAD): RunEstimate {
   const { thresholdTokens, prices } = plan
   const { fixed } = load
-  const quoteTokens = budget(QUOTE_TOKENS, KEEP_SHARES[plan.keepRecent], plan)
-  const wordTokens = budget(USER_WORD_TOKENS, KEEP_SHARES[plan.keepUserMessages], plan)
+  const { words: wordTokens, recent: quoteTokens } = repeatBudgets(plan)
   // The backend starts later where the fixed part would leave the history less than half of the size.
   const limit = fixed + Math.max(thresholdTokens - fixed, thresholdTokens / 2)
   const room = limit - fixed
   const { tier } = prices
-  const price = (tokens: number, size: number): number => tier !== undefined && size > tier.above ? tokens * tier.factor : tokens
+  const price = (tokens: number, size: number): number => {
+    if (tier === undefined || size < tier.above || (size === tier.above && !tier.inclusive)) return tokens
+    return tokens * tier.factor
+  }
   const sizes: number[] = []
   const summaries: number[] = []
   const history = new History()
