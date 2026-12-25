@@ -9,8 +9,8 @@
   en: 453f619db5ec29a6
   zh: 962a998670eb8253
 /deepseek-ai-dsh-client-ui-compaction/summary:
-  en: 6a118d56cd20cd51
-  zh: 65109659ccff34aa
+  en: 25132e43be386ce1
+  zh: d28ed1c4870f0d35
 /deepseek-ai-dsh-client-ui-compaction/table-of-contents:
   en: d152484eb41ac6b4
   zh: f14f34fce35a8d90
@@ -18,23 +18,23 @@
   en: bbff250eba0f1b89
   zh: 0a618f05cc88ee2b
 /deepseek-ai-dsh-client-ui-compaction/use-this-package/follow-a-running-compaction:
-  en: a178422f9f1fd27f
-  zh: 334082dd48577a76
-/deepseek-ai-dsh-client-ui-compaction/use-this-package/choose-what-matters-more:
-  en: a479d2104e14cac5
-  zh: cdbc186c3012dd0a
-/deepseek-ai-dsh-client-ui-compaction/use-this-package/read-your-own-figures:
-  en: 82b51e1b5ed34a62
-  zh: 5e69d64728c56eab
+  en: 1a3655a62e83809d
+  zh: 1a0449ad7081b504
+/deepseek-ai-dsh-client-ui-compaction/use-this-package/choose-a-preset:
+  en: eab7cadbf8c69c39
+  zh: 39bcf1aeaa853cc0
+/deepseek-ai-dsh-client-ui-compaction/use-this-package/check-recent-usage:
+  en: 98aa83d56cee4322
+  zh: 3ae3017cdd4fd980
 /deepseek-ai-dsh-client-ui-compaction/use-this-package/choose-when-conversations-compact:
-  en: b0031c00394f3a80
-  zh: e12dce52d2baa71d
+  en: 97b94d6d63330c3c
+  zh: 61bd75a7eac73d9f
 /deepseek-ai-dsh-client-ui-compaction/use-this-package/choose-who-writes-the-summary-and-how:
-  en: 952d613c773bbd2f
-  zh: 573c8d91b34d1235
+  en: a4da88945505ecb0
+  zh: 03f2dec84de93e07
 /deepseek-ai-dsh-client-ui-compaction/understand-the-implementation:
-  en: 4f14a9945b98c5e1
-  zh: 8129c969fb82710a
+  en: 73c451f5c2c95906
+  zh: 9ea1e09ae122f2ea
 /deepseek-ai-dsh-client-ui-compaction/further-exploration:
   en: e8c34162a17e2044
   zh: 112f4dc70198a4ed
@@ -45,8 +45,8 @@
   en: c7b34a8f032a5b0b
   zh: b1555f808f4f9475
 /deepseek-ai-dsh-client-ui-compaction/known-limitations-and-deferred-work:
-  en: 08d88f7c7eaa60b3
-  zh: eb287cca921616ba
+  en: 28b6b0981ef91844
+  zh: 37bc7b4104783d47
 /deepseek-ai-dsh-client-ui-compaction/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

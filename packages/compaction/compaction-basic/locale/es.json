@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Compresión de contexto",
-    "description": "Utilice el modelo para resumir el contenido histórico cuando el contexto alcance un umbral."
+    "title": "Compactación del contexto",
+    "description": "Cuando la conversación alcanza el umbral de compactación, un resumen escrito por el modelo sustituye su parte más antigua."
   }
 }

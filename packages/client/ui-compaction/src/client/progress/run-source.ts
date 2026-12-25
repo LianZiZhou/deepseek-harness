@@ -2,7 +2,7 @@
 
 import type { CompactionProgressFrame, CompactionRunStatus } from '@deepseek-ai/dsh-compaction-control/types'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-import type { ProgressSample } from './facts.ts'
+import type { ProgressSample } from '../contract/progress.ts'
 
 /** Everything known about the running compaction. */
 export interface LiveRun {

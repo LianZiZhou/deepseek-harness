@@ -15,6 +15,12 @@
   config:
     thresholdRatio: 0.99
     maxTokens: 32
+    # 用固定文本模拟返回用户决定的工具，同时覆盖近期引用中部被裁剪的情况。
+    userReplyTools: [bash]
+    summaryToolResultLimits:
+      thresholdChars: 80
+      headChars: 12
+      tailChars: 12
 
 - insert:
     - id: llm-replay

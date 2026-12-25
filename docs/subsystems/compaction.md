@@ -81,7 +81,7 @@ Automatic callers state why policy is running; implementations may treat confirm
 type CompactionTrigger = 'pressure' | 'context-overflow'
 ```
 
-`CompactionEngine` exposes `compactIfNeeded(agent, trigger, signal)` for automatic `pressure` or `context-overflow` policy, `compactNow(agent, signal, sourceCommandId?, request?)` for one useful idle-session reduction even below pressure, where `request` says what this summary should keep or drop, and `compactRegion(...)` for an explicit inclusive balanced range that excludes the initial system message. `compactNow()` runs as agent maintenance between turns, returns `null` without writing when no useful range exists, records a standalone `turn: null` bracket before summarization, and flushes a closed attempt before later queued prompts may derive from the new surface. Every backend creates its replacement `user/message` source with `compactCheckpointSource(compactionId, sourceCommandId?)`. Client programs name `CompactionCheckpointSource` and the compaction event vocabulary through the type-only `@deepseek-ai/dsh-compaction/types` subpath; the cordis-free `@deepseek-ai/dsh-compaction/checkpoint` subpath exports the constructor, `CompactionCheckpointSource`, and `isCompactCheckpointSource()` for wire and host consumers, and the package root re-exports them for host consumers. The required transaction identity correlates the replacement checkpoint, while the predicate keeps recognition independent of any one backend. Implementations must forward the supplied signal to summarization. The seam owns no pricing API: the singleton [`ctx.tokenMeter`](token-meter.md) directly owns estimation and replay, while `dsh-compaction-basic` owns retention, event sequencing, routed summarization calls, and their configuration.
+`CompactionEngine` exposes `compactIfNeeded(agent, trigger, signal)` for automatic `pressure` or `context-overflow` policy, `compactNow(agent, signal, sourceCommandId?, request?)` for one useful idle-session reduction even below pressure, where `request` says what this summary should keep or drop, and `compactRegion(...)` for an explicit inclusive balanced range that excludes the initial system message. `compactNow()` runs as agent maintenance between turns, returns `null` without writing when no useful range exists, records a standalone `turn: null` bracket before summarization, and flushes a closed attempt before later queued prompts may derive from the new surface. Every backend creates its replacement `user/message` source with `compactCheckpointSource(compactionId, sourceCommandId?)`. Client programs name `CompactionCheckpointSource` and the compaction event vocabulary through the type-only `@deepseek-ai/dsh-compaction/types` subpath; the cordis-free `@deepseek-ai/dsh-compaction/checkpoint` subpath exports the constructor, `CompactionCheckpointSource`, and `isCompactCheckpointSource()` for wire and host consumers, and the package root re-exports them for host consumers. The required transaction identity correlates the replacement checkpoint, while the predicate keeps recognition independent of any one backend. Implementations must forward the supplied signal to summarization. The seam owns no pricing API: the singleton [`ctx.tokenMeter`](token-meter.md) directly owns estimation and replay, while `dsh-compaction-basic` owns retention, event sequencing, routed summarization calls, and their configuration. The optional `configuredSizes()` returns `ModelCompactionSizes`: `defaultTokens` is the deployed pressure threshold before user preferences, or `undefined` if none applies; `largestTokens` is the selection limit, zero if disabled.
 
 Expected manual failures use `ManualCompactionErrorCode`:
 
@@ -309,6 +309,15 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 Abstract compaction service. Implementations own trigger policy, retention, and summarization, and may consume a separate measurement service. A successful run replaces the selected surface span with one summary node and prevents concurrent compaction of the same session. The replacement user message uses compactCheckpointSource with the transaction identity so consumers recognize and correlate it independently of the backend. Load one implementation per context as `ctx.compaction`.
 
 ```ts cordis-catalog
+/**
+ * 按当前部署解析一个模型的阈值，不读取用户选择或操作中的会话。
+ * @param target - 会话的供应商与模型。
+ * @param contextWindow - 模型窗口。
+ * @param reservedOutputTokens - 模型默认预留的输出大小。
+ * @returns 默认大小与安全上限。
+ */
+configuredSizes?( target: { provider: string; model: string }, contextWindow: number, reservedOutputTokens: number, ): ModelCompactionSizes
+
 /**
  * Consider automatic compaction for one explicit trigger. Pressure policy
  * uses the latest durable routed request, while context-overflow policy may

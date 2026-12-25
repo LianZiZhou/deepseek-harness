@@ -6,8 +6,8 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { CompactionDisplay, CompactionRunStatus } from '@deepseek-ai/dsh-compaction-control/types'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { COMPACTION_DISPLAYS } from './displays.ts'
-import { isActive, splitOutput, type ProgressSample } from './facts.ts'
+import { COMPACTION_DISPLAYS, type CompactionProgressInput, type ProgressSample } from '../contract/progress.ts'
+import { isActive, splitOutput } from './facts.ts'
 import { FoldDisplay } from './FoldDisplay.tsx'
 import type { ProgressTranslate } from './locales.ts'
 import { MeterDisplay } from './MeterDisplay.tsx'
@@ -17,19 +17,9 @@ import { OutlineDisplay, StreamDisplay } from './TextDisplays.tsx'
 import { WindowDisplay } from './WindowDisplay.tsx'
 import css from './progress.module.css'
 
-/** Everything one progress display needs; the settings gallery passes simulated runs. */
-export interface CompactionProgressViewProps {
-  display: CompactionDisplay
-  run: CompactionRunStatus
-  /** Summary text received so far. */
-  text: string
-  /** Reasoning text received so far. */
-  thinking: string
-  /** Time since the start of the run, advanced by the owner between frames. */
-  elapsedMs: number
-  /** Output tokens over time for the speed line, oldest first. */
-  samples: readonly ProgressSample[]
-  /** Translate function bound to `PROGRESS_NS`: `ctx.locale.bind(PROGRESS_NS)` or the slot's own locale seat. */
+/** Everything one progress display needs. */
+export interface CompactionProgressViewProps extends CompactionProgressInput {
+  /** Translate function of `PROGRESS_NS`, from the locale seat of the Slot or Factory that renders the view. */
   t: ProgressTranslate
   /** Changes the display from the in-card menu; absent hides the menu. */
   onSelectDisplay?: ((display: CompactionDisplay) => void) | undefined

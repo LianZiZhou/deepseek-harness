@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Kontextkomprimierung",
-    "description": "Verwenden Sie das Modell, um historische Inhalte zusammenzufassen, wenn der Kontext einen Schwellenwert erreicht."
+    "description": "Erreicht das Gespräch die Schwelle für die Komprimierung, ersetzt eine vom Modell geschriebene Zusammenfassung den älteren Teil."
   }
 }

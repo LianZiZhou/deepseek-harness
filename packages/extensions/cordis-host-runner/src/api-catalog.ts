@@ -1074,6 +1074,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Abstract compaction service. Implementations own trigger policy, retention, and summarization, and may consume a separate measurement service. A successful run replaces the selected surface span with one summary node and prevents concurrent compaction of the same session. The replacement user message uses compactCheckpointSource with the transaction identity so consumers recognize and correlate it independently of the backend. Load one implementation per context as `ctx.compaction`.',
     methods: [
       {
+        signature: 'configuredSizes?( target: { provider: string; model: string }, contextWindow: number, reservedOutputTokens: number, ): ModelCompactionSizes',
+        description: '按当前部署解析一个模型的阈值，不读取用户选择或操作中的会话。',
+        parameters: [{ name: 'target', description: '会话的供应商与模型。' }, { name: 'contextWindow', description: '模型窗口。' }, { name: 'reservedOutputTokens', description: '模型默认预留的输出大小。' }],
+        returns: '默认大小与安全上限。',
+      },
+      {
         signature: 'abstract compactIfNeeded( agent: CompactionAgentContext, trigger: CompactionTrigger, signal: AbortSignal, ): Promise<CompactionResult | null>',
         description: 'Consider automatic compaction for one explicit trigger. Pressure policy uses the latest durable routed request, while context-overflow policy may force a useful balanced reduction even below the normal threshold. Return `null` when no safe range can be compacted. A single oversized retained unit or request envelope cannot be repaired through surface compaction.',
         parameters: [{ name: 'agent', description: 'agent context owning the session surface and routing options.' }, { name: 'trigger', description: 'normal pressure or provider-confirmed context overflow.' }, { name: 'signal', description: 'cancellation signal; model-backed implementations must forward it.' }],
@@ -12066,7 +12072,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'InsightSizes',
-    declaration: 'export interface InsightSizes {\n    readonly compared: readonly InsightSize[];\n    readonly currentTokens: number;\n    readonly roomyTokens: number;\n    readonly betterTokens?: number;\n}',
+    declaration: 'export interface InsightSizes {\n    readonly compared: readonly InsightSize[];\n    readonly currentTokens: number;\n    readonly roomyTokens?: number;\n    readonly betterTokens?: number;\n}',
   },
   {
     name: 'InspectOptions',
@@ -12871,6 +12877,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ModelCatalogVersionNode',
     declaration: 'export interface ModelCatalogVersionNode {\n    readonly version?: string;\n    readonly models: readonly ModelCatalogEntry[];\n}',
+  },
+  {
+    name: 'ModelCompactionSizes',
+    declaration: 'export interface ModelCompactionSizes {\n    readonly defaultTokens: number | undefined;\n    readonly largestTokens: number;\n}',
   },
   {
     name: 'ModelInsight',

@@ -5,10 +5,11 @@ import type { ReactNode } from 'react'
 import {
   Button, IconCloseOutlineRegular, IconPlusOutlineRegular, GlyphButton, Menu, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ModelFacts } from './balance/model-facts.ts'
 import { CompactAtChoice } from './CompactAtChoice.tsx'
 import type { CompactionSettingsTranslate } from './locales.ts'
 import type { ModelNames } from './model-names.ts'
-import type { OwnSize } from './sizes.ts'
+import { isLargeWindow, type OwnSize } from './sizes.ts'
 import css from './SizeList.module.css'
 
 /** Size a newly added provider starts from while the page names none. */
@@ -20,6 +21,8 @@ export interface SizeListProps {
   /** The size staged for every other model. */
   readonly global: string
   readonly names: ModelNames
+  /** 已读到的模型信息，决定哪些模型的菜单提供大窗口的大小。 */
+  readonly facts: ModelFacts
   readonly disabled: boolean
   readonly t: CompactionSettingsTranslate
   readonly onChange: (provider: string, model: string | undefined, value: string) => void
@@ -30,7 +33,7 @@ export interface SizeListProps {
 }
 
 /** One provider's or model's size with its remove button. */
-function SizeRow({ size, names, disabled, t, onChange }: Pick<SizeListProps, 'names' | 'disabled' | 't' | 'onChange'> & {
+function SizeRow({ size, names, facts, disabled, t, onChange }: Pick<SizeListProps, 'names' | 'facts' | 'disabled' | 't' | 'onChange'> & {
   readonly size: OwnSize
 }): ReactNode {
   const { provider, model, value } = size
@@ -51,6 +54,7 @@ function SizeRow({ size, names, disabled, t, onChange }: Pick<SizeListProps, 'na
         inherit={t(model === undefined ? 'provider.inherit' : 'model.inheritProvider')}
         disabled={disabled}
         quiet
+        large={isLargeWindow(facts.get(provider)?.find(candidate => candidate.model === model))}
         t={t}
         onChange={change}
       />
@@ -62,7 +66,7 @@ function SizeRow({ size, names, disabled, t, onChange }: Pick<SizeListProps, 'na
 }
 
 /** The menu of providers without a size of their own. */
-function AddProvider({ sizes, global, names, disabled, t, onChange }: Omit<SizeListProps, 'unsaved' | 'onOpenProviders'>): ReactNode {
+function AddProvider({ sizes, global, names, disabled, t, onChange }: Omit<SizeListProps, 'facts' | 'unsaved' | 'onOpenProviders'>): ReactNode {
   const [open, setOpen] = useState(false)
   const items = useMemo((): MenuEntry[] => {
     const taken = new Set(sizes.filter(size => size.model === undefined).map(size => size.provider))
@@ -114,7 +118,7 @@ function ProvidersLink({ unsaved, t, onOpen }: Pick<SizeListProps, 'unsaved' | '
  * @returns the block below the default size.
  */
 export function SizeList(props: SizeListProps): ReactNode {
-  const { sizes, names, disabled, t, onChange, unsaved, onOpenProviders } = props
+  const { sizes, names, facts, disabled, t, onChange, unsaved, onOpenProviders } = props
   return (
     <div className={css.block}>
       <div className={css.label}>{t('sizes.label')}</div>
@@ -128,6 +132,7 @@ export function SizeList(props: SizeListProps): ReactNode {
                 key={JSON.stringify([size.provider, size.model])}
                 size={size}
                 names={names}
+                facts={facts}
                 disabled={disabled}
                 t={t}
                 onChange={onChange}

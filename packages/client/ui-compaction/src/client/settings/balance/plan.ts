@@ -2,8 +2,8 @@
 
 import type { CompactionModelFacts } from '@deepseek-ai/dsh-compaction-control/types'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
-import { effectiveSize, type OwnSize } from '../sizes.ts'
-import type { RunPlan } from '@deepseek-ai/dsh-compaction-insights/estimate'
+import { effectiveSize, type EffectiveSize, type OwnSize } from '../sizes.ts'
+import type { InputPrices, RunPlan } from '@deepseek-ai/dsh-compaction-insights/estimate'
 import { inputPrices, sizeAdvice, type SizeAdvice } from '@deepseek-ai/dsh-compaction-insights/model-advice'
 import type { ModelFacts } from './model-facts.ts'
 import type { BalanceChoice } from './presets.ts'
@@ -25,6 +25,27 @@ function storedSize(sizes: readonly OwnSize[], provider: string, model?: string)
 }
 
 /**
+ * 按暂存的设置算出一个模型在哪里压缩。
+ * @param route - 模型；示例模型没有。
+ * @param facts - 模型的窗口和上限。
+ * @param choice - 没有单独设置的模型所用的全局大小。
+ * @param sizes - 供应商和模型自己的大小，优先于全局大小。
+ * @returns 实际大小和决定它的那一层设置。
+ */
+export function effectiveSizeOf(
+  route: ModelRoute | undefined,
+  facts: CompactionModelFacts,
+  choice: Pick<BalanceChoice, 'compactAt'>,
+  sizes: readonly OwnSize[],
+): EffectiveSize {
+  return effectiveSize(facts, {
+    model: route === undefined ? undefined : storedSize(sizes, route.provider, route.model),
+    provider: route === undefined ? undefined : storedSize(sizes, route.provider),
+    global: choice.compactAt,
+  })
+}
+
+/**
  * Combine a choice with a model.
  * @param route - the model; absent for the example.
  * @param facts - the model's window and thresholds.
@@ -38,23 +59,29 @@ export function planOf(
   choice: BalanceChoice,
   sizes: readonly OwnSize[],
 ): RunPlan | undefined {
-  const { compactAt, ...balance } = choice
-  const at = effectiveSize(facts, {
-    model: route === undefined ? undefined : storedSize(sizes, route.provider, route.model),
-    provider: route === undefined ? undefined : storedSize(sizes, route.provider),
-    global: compactAt,
-  })
+  const { compactAt: _global, ...balance } = choice
+  const at = effectiveSizeOf(route, facts, choice, sizes)
   if (at.kind !== 'at' || facts.contextWindow === undefined) return undefined
   return {
     ...balance,
     contextWindow: facts.contextWindow,
     thresholdTokens: at.tokens,
     defaultThresholdTokens: facts.defaultThresholdTokens ?? at.tokens,
-    prices: inputPrices(facts.model),
+    prices: inputPrices(facts.model, route?.provider),
   }
 }
 
-/** Models of one provider that share a better size. */
+/**
+ * 判断压缩前的请求会不会进入更贵的计价阶梯。
+ * @param tokens - 触发压缩的大小。
+ * @param tier - 计价阶梯。
+ * @returns 会进入时为 `true`。阶梯含边界时，刚好等于也算。
+ */
+export function passesStep(tokens: number, tier: NonNullable<InputPrices['tier']>): boolean {
+  return tokens > tier.above || (tier.inclusive === true && tokens === tier.above)
+}
+
+/** 同一供应商下，默认大小越过同一条价格拐点或论文数据的模型。 */
 export interface AdvisedModels {
   readonly provider: string
   readonly models: readonly [string, ...string[]]
@@ -62,10 +89,10 @@ export interface AdvisedModels {
 }
 
 /**
- * Collect the sizes that suit the listed models better than the default.
+ * 收集默认大小会越过价格拐点，或有论文数据的模型。各工具的默认值只在选中模型时显示，不在这里列出。
  * @param groups - catalog groups.
  * @param facts - facts read so far; a provider without them is left out.
- * @returns one entry for each provider and size.
+ * @returns 每个供应商和依据一项；依据完全相同的型号才合在一起，并逐个列出。
  */
 export function advisedModels(groups: readonly ModelProviderGroup[], facts: ModelFacts): readonly AdvisedModels[] {
   const found = new Map<string, { provider: string; models: [string, ...string[]]; advice: SizeAdvice }>()
@@ -74,6 +101,8 @@ export function advisedModels(groups: readonly ModelProviderGroup[], facts: Mode
       const threshold = facts.get(group.id)?.find(candidate => candidate.model === model.id)?.defaultThresholdTokens
       if (threshold === undefined) continue
       for (const advice of sizeAdvice(model.id, threshold)) {
+        // 默认大小没有越过价格拐点时，这条依据只在选中模型后供比较。
+        if (advice.reason === 'price' && !passesStep(threshold, advice.figures)) continue
         const key = JSON.stringify([group.id, advice])
         const entry = found.get(key)
         if (entry === undefined) found.set(key, { provider: group.id, models: [model.id], advice })

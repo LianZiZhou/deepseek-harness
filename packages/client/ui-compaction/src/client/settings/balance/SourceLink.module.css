@@ -6,6 +6,8 @@
   text-underline-offset: 2px;
 }
 
-.link:hover {
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .link:hover {
+    color: var(--dsw-alias-label-primary);
+  }
 }

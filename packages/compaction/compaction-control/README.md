@@ -70,7 +70,7 @@ A provider id is the route id that requests carry, such as `deepseek-official`; 
 
 ### Balance what stays against cost and waiting
 
-Four fields have no value that is best for everyone. Their defaults cost least for what they keep on typical coding conversations.
+These four settings affect both cost and what the model can use after compaction. The defaults are a starting point, not a cost guarantee.
 
 | Field | What the other choices change |
 |---|---|
@@ -90,7 +90,7 @@ The `compactionControl` Remote namespace serves two methods; [`src/types.ts`](sr
 | Method | Result |
 |---|---|
 | `follow(sessionId)` | A stream that stays open between compactions. Its first frame is `idle` or a `snapshot` of the running compaction. Each new run then opens with a `snapshot`, and each `delta` carries the complete status and the text to append |
-| `describeProvider(provider)` | The context window, reserved output, shipped threshold, and largest usable compact-at size of each model of a provider |
+| `describeProvider(provider)` | The context window, reserved output, deployed threshold before user overrides, and largest usable compact-at size of each model of a provider |
 
 The status names the trigger, the stage and when each stage began, the summary request with its attempt number, and the token counts. Output tokens are estimated while text arrives; `usage.exact` turns `true` when the response is complete and the provider reported its use. A `delta` with `restarted` voids the earlier text, because another request replaced the one that wrote it. A client that reads slowly receives everything it missed in one frame.
 

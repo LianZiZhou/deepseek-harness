@@ -131,11 +131,15 @@ async function store(ctx: Context, stored: SessionHeader, log: Log): Promise<voi
 /** One turn of `count` requests that ends `age` before now. */
 function requests(count: number, options: { growth?: number; route?: typeof ROUTE; age?: number } = {}): Log {
   const { growth = 4_000, route = ROUTE, age = 0 } = options
+  return turn(count, (log, step) => log.answer(20_000 + (step - 1) * growth, { route, cached: 0 }), age)
+}
+
+function turn(count: number, answer: (log: Log, step: number) => void, age = 0): Log {
   const log = new Log(NOW - age - count * 1_000).push({ type: 'turn/start', data: { turn: 1 } }, 0)
   for (let step = 1; step <= count; step += 1) {
     log.push({ type: 'step/start', data: { turn: 1, step } }, 0)
-      .answer(20_000 + (step - 1) * growth, { route, cached: 0 })
-      .push({ type: 'step/end', data: { turn: 1, step } }, 0)
+    answer(log, step)
+    log.push({ type: 'step/end', data: { turn: 1, step } }, 0)
   }
   return log.push({ type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } }, 0)
 }
@@ -156,6 +160,83 @@ async function record(ctx: Context, stored: SessionHeader, log: Log) {
 }
 
 describe('compaction insights in the shipped composition', () => {
+  it('keeps 49 requests to one model and a single request to another below the rating threshold', async () => {
+    const { ctx, insights } = await boot(await directory())
+    const other = { ...ROUTE, model: 'small' }
+    const log = turn(50, (log, step) => {
+      if (step <= 49) log.answer(20_000, { cached: 18_600 })
+      else log.answer(30_000, { route: other, cached: 0 })
+    })
+    await store(ctx, header('mixed', { createdAt: NOW }), log)
+    const { sessions, models } = await insights.refresh()
+    expect(sessions).toBe(1)
+    expect(models).toMatchObject([
+      { ...ROUTE, sessions: 1, requests: 49, cachedShare: 0.93 },
+      { ...other, sessions: 1, requests: 1, cachedShare: 0 },
+    ])
+    for (const model of models) {
+      expect(model.score).toBeUndefined()
+      expect(model.sizes).toBeUndefined()
+    }
+  })
+
+  it('counts a returning model once per Session with only comparable growth and reported cache input', async () => {
+    const root = await directory()
+    const before = await boot(root)
+    const other = { ...ROUTE, model: 'small' }
+    const log = turn(4, (log, step) => {
+      if (step === 1) log.answer(10_000)
+      if (step === 2) log.answer(12_000, { cached: 10_000 })
+      if (step === 3) log.answer(30_000, { route: other })
+      if (step === 4) log.answer(50_000, { cached: 0 })
+    })
+    const session = await record(before.ctx, header('returning', { createdAt: NOW }), log)
+    const live = await before.insights.refresh()
+    expect(live.sessions).toBe(1)
+    expect(live.models).toMatchObject([
+      { ...ROUTE, sessions: 1, requests: 3, cachedShare: 10_000 / 62_000, growthTokens: 2_000 },
+      { ...other, sessions: 1, requests: 1, startTokens: 30_000 },
+    ])
+    expect(live.models[1]?.cachedShare).toBeUndefined()
+    await before.ctx.sessionProjectionCache.write(session)
+    await before.stop()
+    const after = await boot(root)
+    expect(await after.insights.read()).toEqual(live)
+  })
+
+  it('selects each route by its own latest request instead of the last request of the Session', async () => {
+    const { ctx, insights } = await boot(await directory(), { historyDays: 1 })
+    const other = { ...ROUTE, model: 'small' }
+    const log = turn(2, (log, step) => log.answer(10_000, { route: step === 1 ? ROUTE : other }))
+    await store(ctx, header('dated', { createdAt: NOW - 2_000 }), log)
+    expect((await insights.refresh()).models).toHaveLength(2)
+    vi.setSystemTime(NOW + DAY)
+    expect(await insights.refresh()).toMatchObject({ sessions: 1, models: [{ ...other, requests: 1 }] })
+  })
+
+  it('rebuilds version-one checkpoints from the log instead of using their totals', async () => {
+    const root = await directory()
+    const before = await boot(root)
+    const stored = header('legacy', { createdAt: NOW })
+    const entry = [...before.ctx.loader.entries()].find(({ options }) => options.id === 'compaction-insights')
+    await entry?.fiber?.dispose()
+    // 即使旧值能通过新结构的校验，旧版计数口径也不能复用。
+    await before.ctx.sessionProjections.register({ ...requestHistoryDefinition, stateVersion: 1, apply: state => state })
+    const other = { ...ROUTE, model: 'small' }
+    const log = turn(3, (log, step) => log.answer(10_000, { route: step === 2 ? other : ROUTE }))
+    const session = await record(before.ctx, stored, log)
+    await before.ctx.sessionProjectionCache.write(session)
+    await before.stop()
+
+    const after = await boot(root)
+    const rows = after.ctx.sessionProjectionCache.checkpointRowsForHeader(stored)
+    expect(rows?.[requestHistoryDefinition.key]?.ver).toBe(1)
+    expect(await after.insights.read()).toMatchObject({ sessions: 0, unreadSessions: 1, models: [] })
+    expect(await after.insights.refresh()).toMatchObject({
+      sessions: 1, unreadSessions: 0, models: [{ ...ROUTE, requests: 2 }, { ...other, requests: 1 }],
+    })
+  })
+
   it('reads older logs only on refresh, newest first and no more than configured', async () => {
     const { ctx, insights } = await boot(await directory(), { backfillSessions: 2 })
     for (const [id, age] of [['oldest', 3], ['middle', 2], ['newest', 1]] as const) {
@@ -304,6 +385,6 @@ describe('compaction insights in the shipped composition', () => {
     expect(vi.getTimerCount()).toBe(0)
     expect(ctx.get('compactionInsights')).toBeUndefined()
     // The key is free again, also for another version of the state.
-    await expect(ctx.sessionProjections.register({ ...requestHistoryDefinition, stateVersion: 2 })).resolves.toBeDefined()
+    await expect(ctx.sessionProjections.register({ ...requestHistoryDefinition, stateVersion: 1 })).resolves.toBeDefined()
   })
 })

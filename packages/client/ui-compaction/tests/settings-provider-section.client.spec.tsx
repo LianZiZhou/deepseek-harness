@@ -52,18 +52,18 @@ describe('what a provider follows', () => {
     renderSection({ models: [LARGE, MEDIUM] })
     expect(screen.getByText(en['model.loading'])).toBeTruthy()
     expect(hint()).toBe(en['provider.hint.default'])
-    await waitFor(() => { expect(hint()).toBe('The global setting is the default; these models compact at 151K–256K') })
+    await waitFor(() => { expect(hint()).toBe(t('provider.hint.range', { from: '151K', to: '256K' })) })
     expect(providerSize().textContent).toBe(en['provider.inherit'])
   })
 
   it('names one size when every model compacts at it', async () => {
     renderSection({ models: [MINI, SMALL] })
-    await waitFor(() => { expect(hint()).toBe('The global setting is the default, which compacts at 256K') })
+    await waitFor(() => { expect(hint()).toBe(t('provider.hint.single', { size: '256K' })) })
   })
 
   it('names the global size, and its own scope once it has a size', async () => {
     renderSection({ value: { compactAt: '272k' } })
-    expect(hint()).toBe('The global setting is 272K now')
+    expect(hint()).toBe(t('provider.hint.global', { size: '272K' }))
     choose(providerSize(), '200K')
     await waitFor(() => { expect(hint()).toBe(en['provider.hint.own']) })
     expect(providerSize().textContent).toBe('200K')
@@ -74,18 +74,37 @@ describe('where each model compacts', () => {
   it('resolves model, provider, global, and shipped sizes as the Host does', async () => {
     const { form } = renderSection({ value: { compactAt: '100k', providers: { openai: { compactAt: '200k', models: { 'gpt-5.6': '80%' } } } } })
     await waitFor(() => { expect(row('gpt-5.6')).toBeTruthy() })
-    expect(window('gpt-5.6')).toBe('800K of a 1M window')
-    expect(window('gpt-5.6-mini')).toBe('200K of a 400K window')
+    expect(window('gpt-5.6')).toBe(t('model.ofWindow', { tokens: '800K', window: '1M' }))
+    expect(window('gpt-5.6-mini')).toBe(t('model.ofWindow', { tokens: '200K', window: '400K' }))
     act(() => { form.publish({ value: { ...form.value(), providers: {} } }) })
-    expect(window('gpt-5.6')).toBe('100K of a 1M window')
+    expect(window('gpt-5.6')).toBe(t('model.ofWindow', { tokens: '100K', window: '1M' }))
     act(() => { form.publish({ value: { ...form.value(), compactAt: '', providers: {} } }) })
-    expect(window('gpt-5.6-mini')).toBe('256K of a 400K window')
+    expect(window('gpt-5.6-mini')).toBe(t('model.ofWindow', { tokens: '256K', window: '400K' }))
+  })
+
+  it('offers the long-context sizes only for a model with a 1M window', async () => {
+    const { form } = renderSection()
+    await waitFor(() => { expect(row('gpt-5.6')).toBeTruthy() })
+    const offered = (control: HTMLElement): readonly string[] => {
+      fireEvent.click(control)
+      const labels = screen.getAllByRole('menuitem').map(item => item.textContent)
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+      return labels.filter(label => label.endsWith('K'))
+    }
+    expect(offered(providerSize())).toEqual(['128K', '200K', '272K'])
+    await waitFor(() => { expect(screen.queryByRole('menu')).toBeNull() })
+    expect(offered(within(row('gpt-5.6-mini')).getByRole('button'))).toEqual(['128K', '200K', '272K'])
+    await waitFor(() => { expect(screen.queryByRole('menu')).toBeNull() })
+    choose(within(row('gpt-5.6')).getByRole('button'), '400K')
+    await waitFor(() => { expect(form.value().providers).toEqual({ openai: { models: { 'gpt-5.6': '400k' } } }) })
+    expect(window('gpt-5.6')).toBe(t('model.ofWindow', { tokens: '400K', window: '1M' }))
+    expect(window('gpt-5.6-mini')).toBe(t('model.ofWindow', { tokens: '256K', window: '400K' }))
   })
 
   it('says when a size was lowered and when a model never compacts by size', async () => {
     const { form } = renderSection({ value: { compactAt: '390k' }, models: [MINI, SMALL, TINY, UNKNOWN] })
     await waitFor(() => { expect(row('unknown')).toBeTruthy() })
-    expect(within(row('gpt-5.6-mini')).getByText('390K is more than this model allows, so 362K applies')).toBeTruthy()
+    expect(within(row('gpt-5.6-mini')).getByText(t('model.lowered', { from: '390K', to: '362K' }))).toBeTruthy()
     expect(within(row('tiny')).getByText(en['model.never'])).toBeTruthy()
     expect(within(row('unknown')).getByText(en['model.unknown'])).toBeTruthy()
     expect(window('unknown')).toBeUndefined()
@@ -120,7 +139,7 @@ describe('where each model compacts', () => {
     const { form } = renderSection({ value: { providers: { openai: { models: { gone: '345k' } }, other: { models: { x: '1m' } } } } })
     await waitFor(() => { expect(row('gone')).toBeTruthy() })
     expect(within(row('gone')).getByText(en['model.missing'])).toBeTruthy()
-    expect(screen.getByText('1 with a size of their own')).toBeTruthy()
+    expect(screen.getByText(t('provider.modelsOwn', { count: 1 }))).toBeTruthy()
     choose(within(row('gone')).getByRole('button'), en['model.inheritProvider'])
     await waitFor(() => { expect(row('gone')).toBeNull() })
     expect(form.value().providers).toEqual({ other: { models: { x: '1m' } } })
@@ -183,7 +202,7 @@ describe('immediate writes', () => {
     expect(form.mutate).not.toHaveBeenCalled()
     fireEvent.keyDown(field, { key: 'Enter' })
     await waitFor(() => { expect(form.value().providers).toEqual({ openai: { models: { 'gpt-5.6': '345k' } } }) })
-    expect(window('gpt-5.6')).toBe('345K of a 1M window')
+    expect(window('gpt-5.6')).toBe(t('model.ofWindow', { tokens: '345K', window: '1M' }))
 
     choose(within(row('gpt-5.6')).getByRole('button'), en['model.inheritProvider'])
     await waitFor(() => { expect(form.value().providers).toEqual({}) })
@@ -228,7 +247,7 @@ describe('immediate writes', () => {
     await waitFor(() => { expect(row('gpt-5.6')).toBeTruthy() })
     expect(screen.getByRole<HTMLInputElement>('textbox').disabled).toBe(true)
     expect(within(row('gpt-5.6')).getByRole<HTMLButtonElement>('button').disabled).toBe(true)
-    expect(window('gpt-5.6')).toBe('345K of a 1M window')
+    expect(window('gpt-5.6')).toBe(t('model.ofWindow', { tokens: '345K', window: '1M' }))
   })
 })
 

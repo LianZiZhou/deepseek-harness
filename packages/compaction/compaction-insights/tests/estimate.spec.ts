@@ -69,6 +69,12 @@ describe('estimateRun', () => {
     expect(tiered(200_000)).toBeLessThan(flat * 2)
   })
 
+  it.each([[false, 200_000], [true, 400_000]] as const)('applies a tier at its boundary only when inclusive is %s', (inclusive, expected) => {
+    const prices = { cached: 0.1, tier: { above: 200_000, factor: 2, inclusive } }
+    const load = { fixed: 200_000, opening: 0, reread: 0, steps: [{ text: 0, trimmable: 0, words: 0 }] }
+    expect(estimateRun(plan(1_000_000, 256_000, { prices }), load).cost).toBe(expected)
+  })
+
   it('starts later where the prompt and the tools fill most of the size', () => {
     expect(estimateRun(plan(200_000, 20_000)).largest).toBeGreaterThan(20_000)
   })
@@ -120,9 +126,27 @@ describe('keptTokens', () => {
     expect(keptTokens(plan(1_000_000, 256_000, { keepRecent: 'none' })).recent).toBe(0)
   })
 
-  it('shrinks them with a chosen size and with the room it leaves', () => {
-    const half = keptTokens({ ...plan(1_000_000, 128_000), defaultThresholdTokens: 256_000 })
-    expect([half.words, half.recent]).toEqual([8_192, 16_384])
+  it('keeps the user message budget at 128K while halving the recent dialogue budget', () => {
+    const half = plan(1_048_576, 128_000, { defaultThresholdTokens: 256_000 })
+    expect(keptTokens(half)).toMatchObject({ words: 16_384, recent: 16_384 })
+    expect(keptTokens({ ...half, keepUserMessages: 'more' }).words).toBe(32_768)
+    expect(keptTokens({ ...half, thresholdTokens: 64_000 }).words).toBe(10_240)
+  })
+
+  it('repeats the previewed user messages in the simulated request after a summary', () => {
+    const choice = plan(1_048_576, 128_000, { defaultThresholdTokens: 256_000, keepRecent: 'none' })
+    const task = {
+      fixed: 15_000, opening: 0, reread: 0,
+      steps: [
+        { text: 100_000, trimmable: 0, words: 20_000 },
+        { text: 15_000, trimmable: 0, words: 0 },
+        { text: 0, trimmable: 0, words: 0 },
+      ],
+    }
+    expect(estimateRun(choice, task).sizes).toEqual([15_000, 115_000, 15_000 + 4_000 + 16_384 + 15_000])
+  })
+
+  it('limits the combined budgets to the room available after a summary', () => {
     const small = keptTokens(plan(64_000, 30_000))
     expect(small.words + small.recent).toBeLessThanOrEqual((30_000 - 19_000) / 2 + 1)
   })

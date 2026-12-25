@@ -26,7 +26,7 @@ export const guideEn = {
   guideChatIntro: 'Choose Chat mode when starting a new task that is a conversation: ask a question, talk through an idea, or have it look something up on the web.',
   guideChatExplanation: [
     '### What is included',
-    'A one-sentence system prompt, web search, and link reading. With each message the model is told the date, weekday, and language. Older history is compacted automatically under context pressure; use /compact while the agent is idle to compact it manually. The built-in preset does not load Skills, planning, file tools, or a terminal.',
+    'A one-sentence system prompt, web search, and link reading. With each message the model is told the date, weekday, and language. When the conversation reaches the compaction threshold, a summary automatically replaces its older part. You can also type /compact while the agent is idle to compact it yourself. The built-in preset does not load Skills, planning, file tools, or a terminal.',
     '### When to choose it',
     'Use it for conversation and for answers that need current information from the web. It cannot read or change files in the workspace or run commands; choose Standard mode for that work.',
   ].join('\n\n'),
@@ -58,7 +58,7 @@ export const guideEn = {
   guideMinimalIntro: 'Choose Minimal mode for a new task. For a comparison, hold the model, permissions, input, and starting workspace state constant across runs.',
   guideMinimalExplanation: [
     '### What is included',
-    'One persistent shell tool, read_image, and a fixed system prompt. Image reading requires an image-capable model. Older history is compacted automatically under context pressure; use /compact while the agent is idle to compact it manually. The built-in preset does not load Skills, planning, or the standard runtime context.',
+    'One persistent shell tool, read_image, and a fixed system prompt. Image reading requires an image-capable model. When the conversation reaches the compaction threshold, a summary automatically replaces its older part. You can also type /compact while the agent is idle to compact it yourself. The built-in preset does not load Skills, planning, or the standard runtime context.',
     '### When to choose it',
     'Use it as a baseline for experiments and comparisons. It can still read files and execute scripts through shell commands, but offers fewer built-in ways to manage a long task. Fewer tools does not necessarily make it easier for a beginner.',
   ].join('\n\n'),
@@ -120,7 +120,7 @@ export const guideZh: Record<PresetGuideKey, string> = {
   guideChatIntro: '新建任务时选择「聊天模式」，直接提问、讨论想法，或让它上网查资料。',
   guideChatExplanation: [
     '### 包含哪些能力',
-    '系统提示词只有一句，工具只有联网搜索和阅读链接。每次发消息时会把日期、星期和语言告诉模型。上下文压力达到阈值时自动压缩较早历史；Agent 空闲时可输入 /compact 手动压缩。内置预设不加载 Skills、计划、文件工具和终端。',
+    '系统提示词只有一句，工具只有联网搜索和阅读链接。每次发消息时会把日期、星期和语言告诉模型。对话达到压缩阈值时，会自动把较早的内容压缩成摘要；Agent 空闲时也可以输入 /compact 手动压缩。内置预设不加载 Skills、计划、文件工具和终端。',
     '### 什么时候选',
     '适合对话，以及需要从网上获取最新信息的问题。它不能读取或修改工作区里的文件，也不能运行命令；这类工作请用标准模式。',
   ].join('\n\n'),
@@ -152,7 +152,7 @@ export const guideZh: Record<PresetGuideKey, string> = {
   guideMinimalIntro: '新建任务时选择「极简模式」。做对照测试时，保持模型、权限、任务输入和工作区起始状态一致。',
   guideMinimalExplanation: [
     '### 保留哪些能力',
-    '提供持久 Shell 和 read_image 工具，并使用固定系统提示词。读取图片需要支持图片输入的模型。上下文压力达到阈值时自动压缩较早历史；Agent 空闲时可输入 /compact 手动压缩。内置预设不加载 Skills、计划，也不注入标准运行时上下文。',
+    '提供持久 Shell 和 read_image 工具，并使用固定系统提示词。读取图片需要支持图片输入的模型。对话达到压缩阈值时，会自动把较早的内容压缩成摘要；Agent 空闲时也可以输入 /compact 手动压缩。内置预设不加载 Skills、计划，也不注入标准运行时上下文。',
     '### 什么时候选',
     '适合作为实验和对照测试的基线。Agent 仍能通过终端命令读写文件、运行脚本，但缺少管理长任务的内置辅助能力。工具少，不代表对新手更容易。',
   ].join('\n\n'),
@@ -198,7 +198,7 @@ export const guideJa = {
   'guideChatIntro': '会話として進めたい新しいタスクにはチャットモードを選びます。質問する、アイデアを相談する、ウェブで調べてもらう、といった使い方ができます。',
   'guideChatExplanation': [
     '### 含まれるもの',
-    '1 文だけのシステムプロンプト、ウェブ検索、リンクの読み取り。メッセージごとに日付、曜日、言語がモデルに伝えられます。古い履歴はコンテキストの負荷に応じて自動的に圧縮されます。エージェントがアイドル状態のときに /compact を使うと手動で圧縮できます。この組み込みプリセットは、スキル、計画、ファイルツール、ターミナルを読み込みません。',
+    '1 文だけのシステムプロンプト、ウェブ検索、リンクの読み取り。メッセージごとに日付、曜日、言語がモデルに伝えられます。会話が圧縮のしきい値に達すると、古い部分は自動的に要約に置き換えられます。エージェントがアイドル状態のときに /compact と入力すれば、手動でも圧縮できます。この組み込みプリセットは、スキル、計画、ファイルツール、ターミナルを読み込みません。',
     '### 選ぶ場面',
     '会話や、ウェブ上の最新情報が必要な質問に使います。ワークスペース内のファイルの読み取りや変更、コマンドの実行はできません。そうした作業には標準モードを選んでください。',
   ].join('\n\n'),
@@ -214,7 +214,7 @@ export const guideJa = {
   'guidePtcExplanation': '### ツールの呼び出され方\n\nPTC は Programmatic Tool Calling の略です。この組み込みプリセットでは、エージェントは run_code を使い、生成された SDK 経由でツールを呼び出す TypeScript プログラムを書きます。プログラムではループ、条件分岐、エラー処理、必要に応じて並行呼び出しを利用できます。\n\n### モデルに届くもの\n\nツールの結果はまずプログラムに届き、そこでフィルタリングや結合ができます。モデルが受け取るのはプログラムが出力または返した内容です。画像の結果は別途添付されます。ネストされたツール呼び出しも記録され、ツール権限の対象のままです。\n\n### 標準モードとの比較\n\nどちらのモードもコーディングや一括処理のタスクを扱えます。標準モードは個々のツールを直接公開し、PTC はツール呼び出しをコードで整理します。速度とトークン消費はタスクやプログラムの結果の扱い方によって変わります。',
   'guidePtcUsage': '### 設定ファイルのセットを検証する\n\n> configs/ 内のすべての JSON ファイルを検査してください。schema.json に基づき、必須フィールドの欠落と無効な値を一覧にしてください。問題ごとに 1 行の CSV を保存してください。読み取れないファイルもレポートに含め、残りの検査は続けてください。元のファイルは変更しないでください。\n\n期待される出力: 問題の要約と CSV レポート。プログラムは同じ検査を繰り返し、個々の失敗に対処し、結果を集約できます。\n\n### エラーログを要約する\n\n> logs/ 内のログファイルを分析してください。エラーをサービスとエラー種別でグループ化し、頻度上位 10 グループと各 1 件の例を示してください。完全な件数を CSV に保存してください。\n\n期待される出力: 上位のエラーグループと完全な件数表。中間データは要約がモデルに届く前にプログラム内で集約できます。',
   'guideMinimalIntro': '新しいタスクには最小モードを選びます。比較を行う場合は、モデル、権限、入力、開始時のワークスペース状態を実行間で一定に保ってください。',
-  'guideMinimalExplanation': '### 含まれるもの\n\n永続的なシェルツール 1 つ、read_image、固定のシステムプロンプト。画像の読み取りには画像対応モデルが必要です。古い履歴はコンテキストの負荷に応じて自動的に圧縮されます。エージェントがアイドル状態のときに /compact を使えば手動で圧縮できます。この組み込みプリセットはスキル、計画、標準のランタイムコンテキストを読み込みません。\n\n### 選ぶべき場面\n\n実験や比較のベースラインとして使用します。シェルコマンド経由でファイルの読み取りやスクリプトの実行はできますが、長いタスクを管理するための組み込み手段は少なくなります。ツールが少ないからといって、初心者にとって必ずしも簡単になるわけではありません。',
+  'guideMinimalExplanation': '### 含まれるもの\n\n永続的なシェルツール 1 つ、read_image、固定のシステムプロンプト。画像の読み取りには画像対応モデルが必要です。会話が圧縮のしきい値に達すると、古い部分は自動的に要約に置き換えられます。エージェントがアイドル状態のときに /compact と入力すれば、手動でも圧縮できます。この組み込みプリセットはスキル、計画、標準のランタイムコンテキストを読み込みません。\n\n### 選ぶべき場面\n\n実験や比較のベースラインとして使用します。シェルコマンド経由でファイルの読み取りやスクリプトの実行はできますが、長いタスクを管理するための組み込み手段は少なくなります。ツールが少ないからといって、初心者にとって必ずしも簡単になるわけではありません。',
   'guideMinimalUsage': '### 小さなバグ修正で性能を比較する\n\n> このプロジェクトのテストを実行し、失敗の原因を見つけて最小限の修正をしてください。関連するテストを再度実行し、結果を報告してください。\n\n同じ開始状態から、標準モードと最小モードで同じタスクを別々に実行します。タスクの完了状況、ツール呼び出し、生じた変更を比較してください。最小モードはターミナルコマンドを通じて作業を行います。',
   'guideCordisIntro': '新しいタスクにはクリエイターモードを選びます。実現したい機能、表示される場所、確認方法を説明してください。',
   'guideCordisExplanation': '### 作成できるもの\n\nクリエイターモードは DSH のカスタマイズに重点を置いています。読み取り専用のランタイム検査と dsh-doc のガイドを標準モードと共有しています。エージェントは機能や UI を追加するプラグインを作成することも、特定の作業向けにツールとプロンプトを組み合わせたプリセットを作成することもできます。\n\n### プラグインとモード\n\nプラグインはツール、サービス接続、UI エントリなど、DSH に機能を追加します。モードはエージェントプリセットであり、ツールを選択し、タスク内でのエージェントの動作を定義します。プラグインはカスタムプリセットに含めることができます。\n\n### 結果を反映させる方法\n\nソースコードを生成するだけでなく、エージェントにインストールと確認を依頼してください。プラグインは変更内容によっては即座に読み込まれるか、再起動が必要になる場合があります。新しく作成したプリセットは、新しいタスクを始めるときに選択されます。',
@@ -248,7 +248,7 @@ export const guideEs = {
   guideChatIntro: 'Elija el modo chat cuando la nueva tarea sea una conversación: haga una pregunta, comente una idea o pida que busque algo en la web.',
   guideChatExplanation: [
     '### Qué incluye',
-    'Un prompt del sistema de una sola frase, búsqueda web y lectura de enlaces. Con cada mensaje se indica al modelo la fecha, el día de la semana y el idioma. El historial más antiguo se compacta automáticamente bajo presión de contexto; use /compact mientras el agente está inactivo para compactarlo manualmente. El preset integrado no carga Skills, planificación, herramientas de archivos ni terminal.',
+    'Un prompt del sistema de una sola frase, búsqueda web y lectura de enlaces. Con cada mensaje se indica al modelo la fecha, el día de la semana y el idioma. Cuando la conversación alcanza el umbral de compactación, un resumen sustituye automáticamente su parte más antigua. También puede escribir /compact mientras el agente está inactivo para compactarla manualmente. El preset integrado no carga Skills, planificación, herramientas de archivos ni terminal.',
     '### Cuándo elegirlo',
     'Úselo para conversar y para respuestas que necesitan información actual de la web. No puede leer ni modificar archivos del espacio de trabajo ni ejecutar comandos; elija el modo estándar para ese trabajo.',
   ].join('\n\n\n\n'),
@@ -280,7 +280,7 @@ export const guideEs = {
   guideMinimalIntro: 'Elija el modo mínimo para una nueva tarea. Para realizar una comparación, mantenga constantes el modelo, los permisos, la entrada y el estado inicial del espacio de trabajo en todas las ejecuciones.',
   guideMinimalExplanation: [
     '### ¿Qué está incluido?',
-    'Una herramienta de shell persistente, read_image, y un indicador de sistema fijo. La lectura de imágenes requiere un modelo compatible con imágenes. La historia más antigua se compacta automáticamente bajo la presión del contexto; use /compact mientras el agente esté inactivo para compactarlo manualmente. El ajuste preestablecido integrado no carga las habilidades, la planificación ni el contexto de tiempo de ejecución estándar.',
+    'Una herramienta de shell persistente, read_image, y un indicador de sistema fijo. La lectura de imágenes requiere un modelo compatible con imágenes. Cuando la conversación alcanza el umbral de compactación, un resumen sustituye automáticamente su parte más antigua. También puede escribir /compact mientras el agente está inactivo para compactarla manualmente. El ajuste preestablecido integrado no carga las habilidades, la planificación ni el contexto de tiempo de ejecución estándar.',
     '### Cuándo elegirlo',
     'Úselo como base para experimentos y comparaciones. Todavía puede leer archivos y ejecutar scripts mediante comandos de shell, pero ofrece menos formas integradas de gestionar una tarea larga. Menos herramientas no necesariamente lo hace más fácil para un principiante.',
   ].join('\n\n\n\n'),
@@ -338,7 +338,7 @@ export const guideFr = {
   guideChatIntro: "Choisissez le mode discussion lorsque la nouvelle tâche est une conversation : posez une question, discutez d'une idée ou demandez une recherche sur le web.",
   guideChatExplanation: [
     '### Ce qui est inclus',
-    "Un prompt système d'une seule phrase, la recherche web et la lecture de liens. À chaque message, le modèle reçoit la date, le jour de la semaine et la langue. L'historique plus ancien est compacté automatiquement sous la pression du contexte ; utilisez /compact lorsque l'agent est inactif pour le compacter manuellement. Le preset intégré ne charge ni Skills, ni planification, ni outils de fichiers, ni terminal.",
+    "Un prompt système d'une seule phrase, la recherche web et la lecture de liens. À chaque message, le modèle reçoit la date, le jour de la semaine et la langue. Quand la conversation atteint le seuil de compactage, un résumé remplace automatiquement sa partie la plus ancienne. Vous pouvez aussi taper /compact lorsque l'agent est inactif pour la compacter manuellement. Le preset intégré ne charge ni Skills, ni planification, ni outils de fichiers, ni terminal.",
     '### Quand le choisir',
     "Utilisez-le pour converser et pour les réponses qui nécessitent des informations récentes du web. Il ne peut ni lire ni modifier les fichiers de l'espace de travail, ni exécuter de commandes ; choisissez le mode standard pour ce travail.",
   ].join('\n\n\n\n'),
@@ -370,7 +370,7 @@ export const guideFr = {
   guideMinimalIntro: 'Choisissez le mode Minimal pour une nouvelle tâche. À des fins de comparaison, maintenez le modèle, les autorisations, l’entrée et l’état de départ de l’espace de travail constants d’une exécution à l’autre.',
   guideMinimalExplanation: [
     '### Ce qui est inclus',
-    "Un outil shell persistant, read_image et une invite système fixe. La lecture d'images nécessite un modèle compatible avec les images. L’historique plus ancien est automatiquement compacté sous la pression du contexte ; utilisez /compact pendant que l'agent est inactif pour le compacter manuellement. Le préréglage intégré ne charge pas les compétences, la planification ou le contexte d'exécution standard.",
+    "Un outil shell persistant, read_image et une invite système fixe. La lecture d'images nécessite un modèle compatible avec les images. Quand la conversation atteint le seuil de compactage, un résumé remplace automatiquement sa partie la plus ancienne. Vous pouvez aussi taper /compact lorsque l'agent est inactif pour la compacter manuellement. Le préréglage intégré ne charge pas les compétences, la planification ou le contexte d'exécution standard.",
     '### Quand le choisir',
     'Utilisez-le comme base de référence pour des expériences et des comparaisons. Il peut toujours lire des fichiers et exécuter des scripts via des commandes shell, mais offre moins de moyens intégrés pour gérer une tâche longue. Moins d’outils ne facilite pas nécessairement la tâche d’un débutant.',
   ].join('\n\n\n\n'),
@@ -428,7 +428,7 @@ export const guideDe = {
   guideChatIntro: 'Wählen Sie den Chatmodus, wenn die neue Aufgabe ein Gespräch ist: Stellen Sie eine Frage, besprechen Sie eine Idee oder lassen Sie etwas im Web nachschlagen.',
   guideChatExplanation: [
     '### Was enthalten ist',
-    'Ein Systemprompt aus einem Satz, Websuche und das Lesen von Links. Mit jeder Nachricht erfährt das Modell Datum, Wochentag und Sprache. Älterer Verlauf wird unter Kontextdruck automatisch komprimiert; verwenden Sie /compact, während der Agent inaktiv ist, um ihn manuell zu komprimieren. Das integrierte Preset lädt keine Skills, keine Planung, keine Dateiwerkzeuge und kein Terminal.',
+    'Ein Systemprompt aus einem Satz, Websuche und das Lesen von Links. Mit jeder Nachricht erfährt das Modell Datum, Wochentag und Sprache. Erreicht das Gespräch die Schwelle für die Komprimierung, ersetzt eine Zusammenfassung automatisch den älteren Teil. Solange der Agent inaktiv ist, können Sie mit /compact auch manuell komprimieren. Das integrierte Preset lädt keine Skills, keine Planung, keine Dateiwerkzeuge und kein Terminal.',
     '### Wann Sie ihn wählen',
     'Verwenden Sie ihn für Gespräche und für Antworten, die aktuelle Informationen aus dem Web benötigen. Er kann keine Dateien im Arbeitsbereich lesen oder ändern und keine Befehle ausführen; wählen Sie dafür den Standardmodus.',
   ].join('\n\n\n\n'),
@@ -460,7 +460,7 @@ export const guideDe = {
   guideMinimalIntro: 'Wählen Sie den Minimalmodus für eine neue Aufgabe. Halten Sie für einen Vergleich das Modell, die Berechtigungen, die Eingabe und den Status des Startarbeitsbereichs über alle Ausführungen hinweg konstant.',
   guideMinimalExplanation: [
     '### Was ist enthalten',
-    'Ein persistentes Shell-Tool, read_image, und eine feste Systemeingabeaufforderung. Das Lesen von Bildern erfordert ein bildfähiges Modell. Der ältere Verlauf wird unter Kontextdruck automatisch komprimiert; Verwenden Sie /compact, während der Agent inaktiv ist, um ihn manuell zu komprimieren. Die integrierte Voreinstellung lädt weder Skills, Planung noch den Standardlaufzeitkontext.',
+    'Ein persistentes Shell-Tool, read_image, und eine feste Systemeingabeaufforderung. Das Lesen von Bildern erfordert ein bildfähiges Modell. Erreicht das Gespräch die Schwelle für die Komprimierung, ersetzt eine Zusammenfassung automatisch den älteren Teil. Solange der Agent inaktiv ist, können Sie mit /compact auch manuell komprimieren. Die integrierte Voreinstellung lädt weder Skills, Planung noch den Standardlaufzeitkontext.',
     '### Wann man es wählt',
     'Verwenden Sie es als Grundlage für Experimente und Vergleiche. Es kann weiterhin Dateien lesen und Skripte über Shell-Befehle ausführen, bietet jedoch weniger integrierte Möglichkeiten zur Verwaltung einer langen Aufgabe. Weniger Werkzeuge machen es einem Anfänger nicht unbedingt einfacher.',
   ].join('\n\n\n\n'),
@@ -519,7 +519,7 @@ export const guideRu = {
   guideChatIntro: 'Выберите режим чата, если новая задача представляет собой диалог: задайте вопрос, обсудите идею или попросите найти что-нибудь в интернете.',
   guideChatExplanation: [
     '### Что включено',
-    'Системный промпт из одного предложения, веб-поиск и чтение ссылок. С каждым сообщением модель получает дату, день недели и язык. Ранняя история автоматически сжимается, когда контекст почти заполнен; используйте /compact, пока агент бездействует, чтобы сжать ее вручную. Встроенный пресет не загружает навыки, планирование, файловые инструменты и терминал.',
+    'Системный промпт из одного предложения, веб-поиск и чтение ссылок. С каждым сообщением модель получает дату, день недели и язык. Когда диалог достигает порога сжатия, его ранняя часть автоматически заменяется сводкой. Пока агент бездействует, можно ввести /compact и сжать диалог вручную. Встроенный пресет не загружает навыки, планирование, файловые инструменты и терминал.',
     '### Когда его выбирать',
     'Используйте его для диалога и для ответов, которым нужна актуальная информация из интернета. Он не может читать или изменять файлы рабочего пространства и выполнять команды; для такой работы выберите стандартный режим.',
   ].join('\n\n\n\n'),
@@ -551,7 +551,7 @@ export const guideRu = {
   guideMinimalIntro: 'Выберите минимальный режим для новой задачи. При сравнении не меняйте между запусками модель, разрешения, входные данные и начальное состояние рабочего пространства.',
   guideMinimalExplanation: [
     '### Что включено',
-    'Один инструмент постоянной оболочки, инструмент read_image и фиксированный системный промпт. Для чтения изображений требуется модель с поддержкой изображений. Ранняя история автоматически сжимается, когда контекст почти заполнен; используйте /compact, пока агент бездействует, чтобы сжать ее вручную. Встроенный пресет не загружает навыки, планирование и стандартный контекст среды выполнения.',
+    'Один инструмент постоянной оболочки, инструмент read_image и фиксированный системный промпт. Для чтения изображений требуется модель с поддержкой изображений. Когда диалог достигает порога сжатия, его ранняя часть автоматически заменяется сводкой. Пока агент бездействует, можно ввести /compact и сжать диалог вручную. Встроенный пресет не загружает навыки, планирование и стандартный контекст среды выполнения.',
     '### Когда его выбирать',
     'Используйте его как базовый уровень для экспериментов и сравнений. Он по-прежнему может читать файлы и выполнять сценарии с помощью команд оболочки, но предлагает меньше встроенных способов управления длительными задачами. Меньшее количество инструментов не обязательно облегчает работу новичку.',
   ].join('\n\n\n\n'),
@@ -609,7 +609,7 @@ export const guidePt = {
   guideChatIntro: 'Escolha o modo de conversa quando a nova tarefa for uma conversa: faça uma pergunta, discuta uma ideia ou peça para pesquisar algo na web.',
   guideChatExplanation: [
     '### O que está incluído',
-    'Um prompt de sistema de uma única frase, pesquisa na web e leitura de links. A cada mensagem, o modelo é informado da data, do dia da semana e do idioma. O histórico mais antigo é compactado automaticamente sob pressão de contexto; use /compact enquanto o agente está ocioso para compactá-lo manualmente. O preset integrado não carrega Skills, planejamento, ferramentas de arquivos nem terminal.',
+    'Um prompt de sistema de uma única frase, pesquisa na web e leitura de links. A cada mensagem, o modelo é informado da data, do dia da semana e do idioma. Quando a conversa atinge o limite de compactação, um resumo substitui automaticamente a parte mais antiga. Você também pode digitar /compact enquanto o agente está ocioso para compactá-la manualmente. O preset integrado não carrega Skills, planejamento, ferramentas de arquivos nem terminal.',
     '### Quando escolher',
     'Use-o para conversar e para respostas que precisam de informações atuais da web. Ele não pode ler nem alterar arquivos do espaço de trabalho nem executar comandos; escolha o modo padrão para esse trabalho.',
   ].join('\n\n\n\n'),
@@ -641,7 +641,7 @@ export const guidePt = {
   guideMinimalIntro: 'Escolha o modo Mínimo para uma nova tarefa. Para uma comparação, mantenha o modelo, as permissões, a entrada e o estado inicial do espaço de trabalho constantes em todas as execuções.',
   guideMinimalExplanation: [
     '### O que está incluído',
-    'Uma ferramenta de shell persistente, read_image, e um prompt de sistema fixo. A leitura de imagens requer um modelo com capacidade de imagem. O histórico mais antigo é compactado automaticamente sob pressão do contexto; use /compact enquanto o agente estiver ocioso para compactá-lo manualmente. A predefinição integrada não carrega habilidades, planejamento ou contexto de tempo de execução padrão.',
+    'Uma ferramenta de shell persistente, read_image, e um prompt de sistema fixo. A leitura de imagens requer um modelo com capacidade de imagem. Quando a conversa atinge o limite de compactação, um resumo substitui automaticamente a parte mais antiga. Você também pode digitar /compact enquanto o agente está ocioso para compactá-la manualmente. A predefinição integrada não carrega habilidades, planejamento ou contexto de tempo de execução padrão.',
     '### Quando escolher',
     'Use-o como base para experimentos e comparações. Ele ainda pode ler arquivos e executar scripts por meio de comandos shell, mas oferece menos maneiras integradas de gerenciar uma tarefa longa. Menos ferramentas não torna necessariamente mais fácil para um iniciante.',
   ].join('\n\n\n\n'),

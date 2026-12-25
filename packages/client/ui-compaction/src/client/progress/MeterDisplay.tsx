@@ -1,7 +1,8 @@
 /** Token meters: input with its cached share, output with its reasoning share, speed, and output cap share. */
 
 import type { ReactNode } from 'react'
-import { averageSpeed, formatEstimate, formatTokens, outputSpeed, percentOf, speedLine, type ProgressSample } from './facts.ts'
+import type { ProgressSample } from '../contract/progress.ts'
+import { averageSpeed, formatEstimate, formatTokens, outputSpeed, percentOf, speedLine } from './facts.ts'
 import type { DisplayProps } from './parts.tsx'
 import css from './progress.module.css'
 

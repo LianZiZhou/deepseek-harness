@@ -213,7 +213,7 @@ export const zh = {
   'layout.toolsRemoved': '移除：{names}',
   'layout.toolsRemovedCount': '移除 {count} 个',
   'layout.systemPromptAndToolsUpdated': '系统提示词和工具已更新',
-  'layout.compactionInterrupted': '上下文压缩在完成前被中断。',
+  'layout.compactionInterrupted': '上下文压缩已中断',
 } as const
 
 /** The trajectory dictionary key union. */
@@ -440,7 +440,7 @@ export const en: Record<TrajectoryKey, string> = {
   'layout.toolsRemoved': 'Removed: {names}',
   'layout.toolsRemovedCount': '{count} removed',
   'layout.systemPromptAndToolsUpdated': 'System Prompt and Tools Updated',
-  'layout.compactionInterrupted': 'Compaction was interrupted before completion.',
+  'layout.compactionInterrupted': 'Compaction interrupted',
 }
 
 /** Japanese copy, checked against the English keys. */
@@ -590,9 +590,9 @@ export const ja = {
   'history.loadEarlier': '以前の履歴を読み込む',
   'history.clickToLoadEarlier': 'クリックして以前の履歴を読み込む',
   'request.label': 'リクエスト #{request}',
-  'request.labelCompaction': 'リクエスト #{request} · コンパクション',
-  'request.compaction': 'コンパクション · {section}',
-  'request.compactionPurpose': 'コンパクション',
+  'request.labelCompaction': 'リクエスト #{request} · 圧縮',
+  'request.compaction': '圧縮 · {section}',
+  'request.compactionPurpose': '圧縮',
   'request.retryProgress': '{retry} / {maximum}',
   'request.collapsedSummary': '折りたたまれた {kind} の概要、{summary}',
   'request.collapsedTurn': 'ターン',
@@ -600,7 +600,7 @@ export const ja = {
   'request.collapsedTool': '子呼び出し',
   'request.rowAria': '{request}{kind}、{content}',
   'request.rowPrefix': 'リクエスト {request}、',
-  'request.rowAriaCompaction': 'リクエスト {request}、コンパクション',
+  'request.rowAriaCompaction': 'リクエスト {request}、圧縮',
   'request.noContent': 'コンテンツなし',
   'summary.toolCalls.one': 'ツール呼び出し {count} 件',
   'summary.toolCalls.other': 'ツール呼び出し {count} 件',
@@ -653,7 +653,7 @@ export const ja = {
   'layout.toolsRemoved': '削除: {names}',
   'layout.toolsRemovedCount': '{count} 件削除',
   'layout.systemPromptAndToolsUpdated': 'システムプロンプトとツールを更新',
-  'layout.compactionInterrupted': '圧縮は完了前に中断されました。',
+  'layout.compactionInterrupted': '圧縮が中断されました',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -813,7 +813,7 @@ export const es = {
   'request.collapsedTool': 'subllamadas',
   'request.rowAria': '{request}{kind}, {content}',
   'request.rowPrefix': 'Solicitar {request}, ',
-  'request.rowAriaCompaction': 'Solicitar {request}, compactación',
+  'request.rowAriaCompaction': 'Solicitud {request}, compactación',
   'request.noContent': 'sin contenido',
   'summary.toolCalls.one': 'Llamada a la herramienta {count}',
   'summary.toolCalls.other': 'Llamadas a herramientas {count}',
@@ -835,7 +835,7 @@ export const es = {
   'details.retry': 'Reintentar',
   'details.retryDelay': 'Retraso de reintento',
   'details.result': 'Resultado',
-  'details.compacted': 'compactado',
+  'details.compacted': 'Compactado',
   'details.assistantMessage': 'Mensaje del asistente',
   'details.source': 'Fuente',
   'details.hierarchy': 'Jerarquía',
@@ -846,7 +846,7 @@ export const es = {
   'timeline.total': 'Total {duration}',
   'timeline.started': 'Iniciado {time}',
   'timeline.ttftDecoding': 'TTFT {ttft} · Decodificación {decoding}',
-  'layout.compacting': 'Contexto de compactación…',
+  'layout.compacting': 'Compactando el contexto…',
   'layout.compactionFailed': 'Falló la compactación',
   'layout.compacted': 'Contexto compactado',
   'layout.toolCallOnly': 'Sólo llamada de herramienta',
@@ -866,7 +866,7 @@ export const es = {
   'layout.toolsRemoved': 'Eliminado: {names}',
   'layout.toolsRemovedCount': '{count} eliminado',
   'layout.systemPromptAndToolsUpdated': 'Aviso del sistema y herramientas actualizadas',
-  'layout.compactionInterrupted': 'La compactación se interrumpió antes de finalizar.',
+  'layout.compactionInterrupted': 'Compactación interrumpida',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -1059,7 +1059,7 @@ export const fr = {
   'timeline.total': 'Total {duration}',
   'timeline.started': 'Démarré {time}',
   'timeline.ttftDecoding': 'TTFT {ttft} · Décodage {decoding}',
-  'layout.compacting': 'Contexte de compactage…',
+  'layout.compacting': 'Compactage du contexte…',
   'layout.compactionFailed': 'Échec du compactage',
   'layout.compacted': 'Contexte compacté',
   'layout.toolCallOnly': "Appel d'outil uniquement",
@@ -1079,7 +1079,7 @@ export const fr = {
   'layout.toolsRemoved': 'Supprimé : {names}',
   'layout.toolsRemovedCount': '{count} supprimé',
   'layout.systemPromptAndToolsUpdated': 'Invite système et outils mis à jour',
-  'layout.compactionInterrupted': 'Le compactage a été interrompu avant la fin.',
+  'layout.compactionInterrupted': 'Compactage interrompu',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -1120,7 +1120,7 @@ export const de = {
   'section.betweenTurns': 'Zwischen den Runden',
   'group.message': 'Nachricht',
   'group.step': 'Schritt {step}',
-  'group.compaction': 'Verdichtung {seq}',
+  'group.compaction': 'Komprimierung {seq}',
   'status.failed': 'Fehlgeschlagen',
   'status.pending': 'Ausstehend',
   'status.completed': 'Abgeschlossen',
@@ -1230,8 +1230,8 @@ export const de = {
   'history.clickToLoadEarlier': 'Klicken Sie hier, um den früheren Verlauf zu laden',
   'request.label': 'Fordern Sie #{request} an',
   'request.labelCompaction': 'Anfrage #{request} · Komprimierung',
-  'request.compaction': 'Verdichtung · {section}',
-  'request.compactionPurpose': 'Verdichtung',
+  'request.compaction': 'Komprimierung · {section}',
+  'request.compactionPurpose': 'Komprimierung',
   'request.retryProgress': '{retry} von {maximum}',
   'request.collapsedSummary': 'Reduzierte {kind}-Zusammenfassung, {summary}',
   'request.collapsedTurn': 'Runde',
@@ -1239,7 +1239,7 @@ export const de = {
   'request.collapsedTool': 'Unteraufrufe',
   'request.rowAria': '{request}{kind}, {content}',
   'request.rowPrefix': 'Anfrage {request}, ',
-  'request.rowAriaCompaction': 'Anfrage {request}, Verdichtung',
+  'request.rowAriaCompaction': 'Anfrage {request}, Komprimierung',
   'request.noContent': 'kein Inhalt',
   'summary.toolCalls.one': 'Werkzeugaufruf {count}',
   'summary.toolCalls.other': '{count} Toolaufrufe',
@@ -1261,7 +1261,7 @@ export const de = {
   'details.retry': 'Erneut versuchen',
   'details.retryDelay': 'Wiederholungsverzögerung',
   'details.result': 'Ergebnis',
-  'details.compacted': 'Verdichtet',
+  'details.compacted': 'Komprimiert',
   'details.assistantMessage': 'Assistentennachricht',
   'details.source': 'Quelle',
   'details.hierarchy': 'Hierarchie',
@@ -1272,9 +1272,9 @@ export const de = {
   'timeline.total': 'Insgesamt {duration}',
   'timeline.started': '{time} gestartet',
   'timeline.ttftDecoding': 'TTFT {ttft} · Dekodierung {decoding}',
-  'layout.compacting': 'Kontext verdichten…',
-  'layout.compactionFailed': 'Die Komprimierung ist fehlgeschlagen',
-  'layout.compacted': 'Kontext verdichtet',
+  'layout.compacting': 'Kontext wird komprimiert…',
+  'layout.compactionFailed': 'Komprimierung fehlgeschlagen',
+  'layout.compacted': 'Kontext komprimiert',
   'layout.toolCallOnly': 'Nur Werkzeugaufruf',
   'attachment.list': 'Anhänge',
   'attachment.imageName': 'Bild {index}',
@@ -1292,7 +1292,7 @@ export const de = {
   'layout.toolsRemoved': 'Entfernt: {names}',
   'layout.toolsRemovedCount': '{count} entfernt',
   'layout.systemPromptAndToolsUpdated': 'Systemaufforderung und Tools aktualisiert',
-  'layout.compactionInterrupted': 'Die Verdichtung wurde vor der Fertigstellung unterbrochen.',
+  'layout.compactionInterrupted': 'Komprimierung unterbrochen',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -1505,7 +1505,7 @@ export const ru = {
   'layout.toolsRemoved': 'Удалено: {names}',
   'layout.toolsRemovedCount': 'Удалено: {count}',
   'layout.systemPromptAndToolsUpdated': 'Системный промпт и инструменты обновлены',
-  'layout.compactionInterrupted': 'Сжатие было прервано до завершения.',
+  'layout.compactionInterrupted': 'Сжатие прервано',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -1698,7 +1698,7 @@ export const pt = {
   'timeline.total': 'Total {duration}',
   'timeline.started': 'Iniciado {time}',
   'timeline.ttftDecoding': 'TTFT {ttft} · Decodificação {decoding}',
-  'layout.compacting': 'Contexto compactado…',
+  'layout.compacting': 'Compactando o contexto…',
   'layout.compactionFailed': 'Falha na compactação',
   'layout.compacted': 'Contexto compactado',
   'layout.toolCallOnly': 'Somente chamada de ferramenta',
@@ -1718,5 +1718,5 @@ export const pt = {
   'layout.toolsRemoved': 'Removido: {names}',
   'layout.toolsRemovedCount': '{count} removido',
   'layout.systemPromptAndToolsUpdated': 'Prompt do sistema e ferramentas atualizadas',
-  'layout.compactionInterrupted': 'A compactação foi interrompida antes da conclusão.',
+  'layout.compactionInterrupted': 'Compactação interrompida',
 } satisfies Record<keyof typeof en, string>

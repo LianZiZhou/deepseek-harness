@@ -31,21 +31,21 @@ Type `/compact` in a chat UI when the conversation has grown long and you want t
 
 | Input | Result |
 |---|---|
-| `/compact` | Condense one useful balanced older span even below automatic pressure, then report the replaced history-item count and estimated tokens. |
-| `/compact` with no compactable history | `No compactable history yet.` — nothing changes. |
+| `/compact` | Replace earlier messages with a summary, even below the automatic threshold. The reply reports how many history items were replaced and their estimated token count. |
+| `/compact` with nothing to summarize | `Nothing to compact yet.` — nothing changes. |
 | `/compact keep the test names` | The same, and the text is added to the instruction of this one summary. |
 | `/compact` with more than 2,000 characters of text | `Usage: /compact [what to keep or drop] (at most 2000 characters; this note has N)` — nothing changes. |
 
 ### What you see
 
-The command turns each expected failure into a stable message you can show directly; the situation on the left is what produced the message on the right.
+If compaction fails, check the message before retrying.
 
 | Situation | Message you see |
 |---|---|
-| Compaction already running, or the agent is mid-turn | `Compaction is unavailable because this process has an active compaction, or the agent is not idle.` |
-| The history changed while condensing | `The history selected for compaction changed before it could be replaced. The attempt is recorded in the session log.` |
-| No useful summary could be produced | `Compaction could not produce a useful summary. The attempt is recorded in the session log.` |
-| Condensation did not finish cleanly | `Compaction did not finish cleanly; some session history may have changed. Inspect the current session state before retrying.` |
+| Another compaction is running or the agent is busy | `Cannot compact now because the agent is busy or another compaction is running. Try again when it finishes.` |
+| History changed during compaction | `The history changed during compaction, so the summary was not used. Try again, or check the session log for details.` |
+| No usable summary | `Compaction could not produce a usable summary. Check the session log for the cause.` |
+| Replacing the older messages failed | `Compaction failed while replacing history, so part of the history may have changed. Check the conversation before you try again.` |
 | The conversation could not be saved | `Compaction finished, but the session could not be saved.` |
 
 Cancelling the command stops the wait: the backend finishes its required cleanup, and the command settles as `Compaction cancelled.` while the UI stops waiting. Failures other than these expected cases surface as errors rather than being silently converted.

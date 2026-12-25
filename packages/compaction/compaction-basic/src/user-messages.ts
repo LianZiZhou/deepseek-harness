@@ -9,7 +9,7 @@
  */
 
 import { isCompactCheckpointSource } from '@deepseek-ai/dsh-compaction'
-import type { Message, ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { Message, MessageId, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
 import { contentText, cutMiddle } from './recent-messages.ts'
 import type { FileText } from './recent-messages.ts'
@@ -85,8 +85,7 @@ function revisionOf(message: Message): { readonly id: string; readonly text: str
  * @param seqs - surface nodes of the span in order.
  * @param fileText - renders an uploaded file.
  * @param replyTools - tools that ask the user, whose results are included.
- * @param until - first message of the span that the checkpoint records elsewhere, with every later one. The messages
- *   behind a later checkpoint are still collected.
+ * @param quotedIds - 近期引用已完整保留的用户消息和工具结果的消息 ID。
  * @returns one text per message, or per question with its result.
  */
 export function userMessages(
@@ -94,11 +93,9 @@ export function userMessages(
   seqs: readonly SessionSeq[],
   fileText: FileText,
   replyTools: ReadonlySet<string>,
-  until?: Message,
+  quotedIds?: ReadonlySet<MessageId>,
 ): string[] {
-  const messagesOf = (nodes: readonly SessionSeq[]): Message[] =>
-    originalEvents(session, nodes).flatMap(event => session.deriveEventMessage(event) ?? [])
-  const messages = messagesOf(seqs)
+  const messages = originalEvents(session, seqs).flatMap(event => session.deriveEventMessage(event) ?? [])
   const revisions = new Map(messages.flatMap((message) => {
     const revision = revisionOf(message)
     return revision === undefined ? [] : [[revision.id, revision.text] as const]
@@ -117,14 +114,9 @@ export function userMessages(
   }
   const entries: string[] = []
   const questions = new Map<ToolCallId, string>()
-  const quotedFrom = until === undefined
-    ? -1
-    : seqs.findIndex(seq => session.deriveEventMessage(surfaceEvent(session, seq))?.id === until.id)
-  const collected = quotedFrom < 0
-    ? messages
-    : messagesOf(seqs.filter((seq, index) => index < quotedFrom || checkpointSummary(session, surfaceEvent(session, seq)) !== undefined))
-  for (const message of collected) {
+  for (const message of messages) {
     if (message.role === 'user') {
+      if (quotedIds?.has(message.id)) continue
       const text = userText(message)
       if (text.length > 0) entries.push(`[User] ${text}`)
     } else if (message.role === 'assistant') {
@@ -135,6 +127,7 @@ export function userMessages(
       const question = questions.get(message.toolCallId)
       if (question === undefined) continue
       questions.delete(message.toolCallId)
+      if (quotedIds?.has(message.id)) continue
       entries.push(`[Assistant asked] ${question}\n[Result] ${contentText(message.content, fileText)}`)
     }
   }

@@ -31,21 +31,21 @@ kind: "package-reference"
 
 | 输入 | 结果 |
 |---|---|
-| `/compact` | 即使未达到自动压力，也压缩一段有效、平衡的较早范围，然后报告被替换的历史项数量与估算 token 数。 |
-| `/compact`，但没有可压缩历史 | `No compactable history yet.`——不会有任何改变。 |
+| `/compact` | 即使未达到自动压缩阈值，也可以用摘要替换较早的一段对话。命令会报告替换了多少条记录，以及估算的 token 数。 |
+| `/compact`，但没有可压缩的内容 | `Nothing to compact yet.`——对话内容不变。 |
 | `/compact keep the test names` | 同上，并把这段文字加入这一次摘要的指令。 |
 | `/compact` 后面的文字超过 2,000 个字符 | `Usage: /compact [what to keep or drop] (at most 2000 characters; this note has N)`——不会有任何改变。 |
 
 ### 你会看到什么
 
-命令会把每个预期失败转换为可直接展示的稳定消息；左列的情形产生右列的消息。
+压缩失败时，先根据提示检查对话或会话日志，再决定是否重试。
 
 | 情形 | 你看到的消息 |
 |---|---|
-| 压缩已在运行，或 agent 正在轮次中 | `Compaction is unavailable because this process has an active compaction, or the agent is not idle.` |
-| 压缩过程中历史发生了变化 | `The history selected for compaction changed before it could be replaced. The attempt is recorded in the session log.` |
-| 无法产生有用的摘要 | `Compaction could not produce a useful summary. The attempt is recorded in the session log.` |
-| 压缩未干净地完成 | `Compaction did not finish cleanly; some session history may have changed. Inspect the current session state before retrying.` |
+| 另一次压缩正在进行，或智能体正忙 | `Cannot compact now because the agent is busy or another compaction is running. Try again when it finishes.` |
+| 压缩过程中对话内容发生变化 | `The history changed during compaction, so the summary was not used. Try again, or check the session log for details.` |
+| 未能生成可用的摘要 | `Compaction could not produce a usable summary. Check the session log for the cause.` |
+| 替换较早的消息时出错 | `Compaction failed while replacing history, so part of the history may have changed. Check the conversation before you try again.` |
 | 会话无法保存 | `Compaction finished, but the session could not be saved.` |
 
 取消命令会停止等待：后端完成必需的清理，命令以 `Compaction cancelled.` 结算，UI 停止等待。除这些预期情形外的失败会以错误形式呈现，而不会被静默转换。

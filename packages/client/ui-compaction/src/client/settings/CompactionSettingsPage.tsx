@@ -3,17 +3,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { SettingsForm } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-import type { ProgressTranslate } from '../contract/progress.ts'
 import { BalanceSection } from './balance/BalanceSection.tsx'
 import { CompactionTips } from './balance/CompactionTips.tsx'
 import { KeepOptions } from './balance/KeepOptions.tsx'
 import type { ModelFacts } from './balance/model-facts.ts'
-import { advisedModels, estimatedModel, providersWithAdvice, type ModelRoute } from './balance/plan.ts'
+import { ModelSizeSection } from './balance/ModelSizeSection.tsx'
+import { estimatedModel, providersWithAdvice, type ModelRoute } from './balance/plan.ts'
 import type { BalanceChoice } from './balance/presets.ts'
-import { SizeAdviceList } from './balance/SizeAdviceList.tsx'
 import { CompactAtChoice } from './CompactAtChoice.tsx'
 import { DisplayGallery } from './DisplayGallery.tsx'
 import { formLabels } from './locales.ts'
@@ -43,8 +42,8 @@ export interface CompactionSettingsPageInjected extends Omit<CompactionPageFace,
   ensureUsage: () => void
   /** Computes those figures again. */
   updateUsage: () => void
-  /** Copy of the progress displays. */
-  progressT: ProgressTranslate
+  /** Names of the progress displays. */
+  progressT: TranslateNS<'compaction.progress'>
   /** Shows the Providers page in the main area. */
   openProviders: () => void
 }
@@ -52,6 +51,7 @@ export interface CompactionSettingsPageInjected extends Omit<CompactionPageFace,
 /** Props the renderer binds for the page. */
 export type CompactionSettingsPageProps =
   PropsRuntime<'settings.section'>
+  & PropsRenderFactories
   & PropsLocale<'settings.compaction'>
   & InjectFace<CompactionSettingsPageInjected>
 
@@ -75,10 +75,11 @@ export function CompactionSettingsPage(props: CompactionSettingsPageProps): Reac
   const [picked, setPicked] = useState<ModelRoute | undefined>(undefined)
   const route = picked ?? catalog.default
   const estimated = useMemo(() => estimatedModel(route, facts), [facts, route])
-  const advised = useMemo(() => advisedModels(catalog.groups, facts), [catalog.groups, facts])
   useEffect(() => {
-    ensureModelFacts([...route === undefined ? [] : [route.provider], ...providersWithAdvice(catalog.groups)])
-  }, [catalog.groups, ensureModelFacts, route])
+    // 单独设置过的模型也要知道窗口，菜单才能列出适合它的大小。
+    const sized = state.sizes.flatMap(({ provider, model }) => model === undefined ? [] : [provider])
+    ensureModelFacts([...route === undefined ? [] : [route.provider], ...sized, ...providersWithAdvice(catalog.groups)])
+  }, [catalog.groups, ensureModelFacts, route, state.sizes])
   // A size that is not valid yet estimates like none.
   const compactAt = state.compactAt.invalid ? '' : state.compactAt.text
   const { keepRecent, keepUserMessages, background, trimToolResults } = state.balance
@@ -152,13 +153,17 @@ export function CompactionSettingsPage(props: CompactionSettingsPageProps): Reac
               sizes={state.sizes}
               global={compactAt}
               names={names}
+              facts={facts}
               disabled={disabled}
               t={t}
               onChange={props.editSize}
               unsaved={state.dirty}
               onOpenProviders={providersPage ? showProviders : undefined}
             />
-            <SizeAdviceList advised={advised} sizes={state.sizes} names={names} disabled={disabled} t={t} onChange={props.editSize} />
+            <ModelSizeSection
+              route={route} facts={facts} choice={choice} sizes={state.sizes} catalog={catalog} names={names}
+              disabled={disabled} t={t} onChange={props.editSize} onSelect={setPicked}
+            />
           </div>
         </section>
         <section className={css.group} aria-labelledby="compaction-keep">
@@ -200,6 +205,7 @@ export function CompactionSettingsPage(props: CompactionSettingsPageProps): Reac
             still={still}
             t={t}
             progressT={props.progressT}
+            renderFactorySlot={props.renderFactorySlot}
             onChange={props.editDisplay}
           />
         </section>

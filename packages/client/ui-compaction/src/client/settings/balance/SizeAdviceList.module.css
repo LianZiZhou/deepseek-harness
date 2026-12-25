@@ -1,17 +1,19 @@
-/* Better sizes for single models, below the sizes that are set. */
+/* 选中模型的参考依据，以及列出公开数据的其他模型。 */
 
 .advice {
-  padding: 16px 0;
+  margin-top: 20px;
 }
 
 .title {
+  margin: 0;
   color: var(--dsw-alias-label-primary);
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
 }
 
 .hint {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
@@ -20,37 +22,68 @@
 .rows {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin: 10px 0 0;
+  gap: 14px;
+  margin: 12px 0 0;
   padding: 0;
   list-style: none;
 }
 
+/* 窄屏时按钮换到说明下面。 */
 .row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 16px;
+  gap: 6px 16px;
 }
 
 .text {
   display: flex;
   flex: 1 1 220px;
   flex-direction: column;
+  gap: 2px;
   min-width: 0;
 }
 
-.name {
-  overflow-wrap: anywhere;
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.size {
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
   line-height: 20px;
 }
 
-.reason,
-.used {
+.reason {
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
+}
+
+.models {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.provider {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 型号名只在末尾不同，所以长名称换行，不截断。 */
+.models > .model {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  padding-block: 3px;
+  overflow-wrap: anywhere;
+  text-align: start;
 }

@@ -76,7 +76,7 @@
   flex-direction: column;
   padding: 6px 8px;
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
-  border-radius: 8px;
+  border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
   font-size: 12px;
@@ -132,6 +132,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  corner-shape: round;
 }
 
 .key[data-key='ring']::before {

@@ -2,7 +2,8 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  effectiveSize, isBlank, ownSizes, presetOf, sizeAt, sizeLabel, sizeWrite, stageSizes, tokenLabel, withSizeEdit, type ProviderSizes,
+  effectiveSize, isBlank, isLargeWindow, offeredSizes, ownSizes, presetOf, sameSize, sizeAt, sizeLabel, sizeWrite, stageSizes, tokenLabel,
+  withSizeEdit, type ProviderSizes,
 } from '../src/client/settings/sizes.ts'
 import { LARGE, MEDIUM, MINI, SMALL, TINY, UNKNOWN } from './settings-harness.client.ts'
 
@@ -17,7 +18,21 @@ describe('size labels', () => {
 
   it('recognizes an offered choice in another spelling', () => {
     expect(['272k', '272000', '0.272m', '80%', '80.0 %'].map(presetOf)).toEqual(['272k', '272k', '272k', '80%', '80%'])
+    expect(['256000', '0.4m', '800k'].map(presetOf)).toEqual(['256k', '400k', '800k'])
     expect(['', '9k', '300k', '55%', 'soon'].map(presetOf)).toEqual([undefined, undefined, undefined, undefined, undefined])
+  })
+
+  it('compares sizes by what they mean, and tells a share from a token count', () => {
+    expect([['400k', '400000'], ['80%', '80.0 %'], ['400k', '256k'], ['80%', '80k'], ['', ''], ['soon', 'soon']].map(([a, b]) => sameSize(a!, b!)))
+      .toEqual([true, true, false, false, false, false])
+  })
+
+  it('offers the long-context sizes from a 1M window on, and always the size in use', () => {
+    expect(offeredSizes(false, undefined)).toEqual(['128k', '200k', '272k'])
+    expect(offeredSizes(true, undefined)).toEqual(['128k', '200k', '256k', '272k', '400k', '800k'])
+    expect(offeredSizes(false, '400k')).toEqual(['128k', '200k', '272k', '400k'])
+    expect(isLargeWindow(LARGE)).toBe(true)
+    expect([{ ...LARGE, contextWindow: 999_999 }, MINI, UNKNOWN, undefined].some(isLargeWindow)).toBe(false)
   })
 
   it('treats absent and blank values as no choice', () => {

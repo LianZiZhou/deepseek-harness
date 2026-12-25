@@ -43,7 +43,7 @@ The shipped `dsh` base mounts the row as `compaction-insights`. The figures appe
 |---|---|---|
 | `historyDays` | `30` | Sessions whose newest request is at most this many days old count |
 | `refreshMinutes` | `60` | Minutes between two calculations in the background, at most a day |
-| `minRequests` | `50` | Requests to one model from which its score and its sizes are given; with fewer, the page shows the plain counts |
+| `minRequests` | `50` | Requests to one provider and model from which its score and its sizes are given; with fewer, the page shows the plain counts |
 | `backfillSessions` | `20` | Most Sessions from the time before this plugin whose logs one calculation reads; `0` reads none |
 
 <a id="read-the-score"></a>
@@ -60,13 +60,13 @@ The score adds up the parts that apply and is scaled to 100. Each part falls eve
 
 ### Read the sizes
 
-The package repeats the recorded requests in a calculation with each size in a list: how large every request would have been, where compactions would have started, and what the model reads again after each. It uses the same estimate as the settings page's preview, with the user's own growth, first requests, and compaction results instead of a typical task. The published prices of [`src/model-advice.ts`](src/model-advice.ts) decide what cached input and long requests cost.
+The estimate replays request growth, starting sizes and rereads for each provider and model. When the provider reports cache hits, each history’s observed share of reusable input adjusts the price of repeated input. Missing reports count neither as hits nor as misses. The comparison includes the current size, the largest available size, and the deployed default and 256K, 400K and 800K where they fit.
 
-A better size is the largest one within 5% of the lowest price, and is offered only when it costs at least 5% less than the size in use. Two limits keep the advice from trading memory for price: a size below which fewer than 20 requests fit between two compactions is never offered, and neither is one above the shipped default, because models find less in a longer context.
+Any two consecutive summaries in a simulated conversation must be at least 20 requests apart. A trim alone is not a summary. Larger sizes than the default can qualify, but only the first size above the simulated uncompressed peak is eligible beyond that peak. Of the sizes within 5% of the lowest eligible cost, the largest is suggested only if it saves more than 5% over the current size. With no eligible size there is no lower bound or suggestion.
 
 ### What is kept, and where
 
-The Session projection keeps token counts, the time of the newest request, the provider and model ids, and the number, sizes, and duration of compactions. It holds at most 128 numbers for the growth of one Session. The projection cache stores it with the other Session states in the DSH home. The computed figures stay in memory. No message, tool result, title, or path is read into either, and nothing leaves the Host except the figures that a connected client asks for.
+Each Session keeps counts for its eight most recently used provider and model pairs. For each pair the projection stores its last request time, up to 128 growth entries, and compaction counts, sizes and durations. The time filter checks the last request of each pair and includes all retained counts of qualifying pairs. The projection cache lives in DSH home; calculated results stay in memory. The projection stores no text, tool results, titles or paths. Only connected clients requesting the figures receive them.
 
 -----
 
@@ -80,9 +80,11 @@ The Session projection keeps token counts, the time of the newest request, the p
 
 The calculation yields to the event loop after each size and each log. The size in use comes from `ctx.compactionControl` when it is mounted, in the order that compaction itself applies.
 
-After 128 entries the projection adds each pair of growth entries together, so a long Session keeps its course with fewer, longer steps. A request that is smaller than the one before, uses another model, or follows a compaction adds no growth. The growth of the first five requests after a compaction is counted separately, because it holds what the model reads again.
+The projection merges adjacent growth entries in pairs when it reaches its limit. It counts requests but not growth across model switches, decreases or a compaction. It tracks growth in the first five requests after a compaction separately to estimate rereads. The preceding main request identifies which model owns the compaction, even if another model writes the summary.
 
-`estimateRun` follows the shipped engine's rules. For the settings page's preview it runs a typical task with fixed token counts per step; the counts were fitted to runs of the engine over a simulated provider, and the mean cost error of those runs is about 5%. `model-advice.ts` is the one place that names models, prices, and sources; update `ADVICE_CHECKED` with them. It lists models whose vendors publish a price for cached input; a row is no endorsement, and the order has no meaning beyond longer names first.
+`estimateRun` uses the same retention budgets as the default engine. The settings preview uses a synthetic task; the usage page replays observed growth. [`model-advice.ts`](src/model-advice.ts) matches specific versions. Check the linked sources and update `ADVICE_CHECKED` together. Cache price references include [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing), [Kimi](https://platform.kimi.ai/docs/guide/context-caching), [BigModel](https://docs.bigmodel.cn/cn/guide/start/pricing), [Z.ai](https://docs.z.ai/guides/overview/pricing).
+
+Tool defaults are comparison points, not universal optima. With window `W`, Gemini CLI uses 50%, Codex at most 90%, and Kimi Code and Qwen Code normally use the smaller of 85% and `W` less 50,000 and 33,000 tokens respectively. Claude Code’s automatic mode and opt-in Messages API compaction have separate triggers. A vendor’s window example is read-only. DSH estimates a trigger at 80% of the smaller of that window and the actual one. A trigger above the local limit becomes a DSH estimate at 90% of the limit.
 
 The idea of a context score and of repeating one's own requests with other sizes comes from [magpie](https://github.com/yetone/magpie) (MIT); this implementation shares no code with it.
 
@@ -125,7 +127,7 @@ None; the package never assembles or sends provider requests.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Prices are relative estimates** — only input and summaries count, so an answer's output is left out, and a provider's discounts or subscription limits are unknown. The figures rank sizes; they are not a bill.
+- **Costs are relative estimates** — The calculation includes input and summaries, not reply output or subscription discounts. A price step applies to a request, not a compaction threshold. The suggested price margin cannot prevent one large step from crossing it.
 - **The course of the requests is assumed to stay the same** — another size could make a model take other steps, which no calculation from past requests can show.
 - **Counts of provider requests outside the loop are missing** — titles, translations, and other auxiliary requests are not part of a Session's requests.
 - **Token counts can lag behind a crash** — a stored state follows at the end of each turn; after a crash inside a turn the next resume folds the rest of the log.

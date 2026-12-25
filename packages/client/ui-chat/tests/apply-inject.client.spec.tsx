@@ -518,14 +518,14 @@ describe('Chat inject API', () => {
           { summary: [{ type: 'image' }, { type: 'text', text: ' ' }] }].map(data => ({ ...event, data }))]
       for (const invalid of records) {
         b.events.mockResolvedValueOnce({ ok: true, value: { cursor: 42, hasMore: false, records: [{ type: 'event', event: invalid }] } })
-        expect(await row.openCompaction(42, signal)).toContain('摘要不可用')
+        expect(await row.openCompaction(42, signal)).toBe('无法显示摘要：记录缺失、为空或已损坏')
       }
       b.events.mockRejectedValueOnce(new Error('offline'))
       expect(await row.openCompaction(42, signal)).toBe('无法读取摘要')
       b.events.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'offline', {}) })
       expect(await row.openCompaction(42, signal)).toBe('无法读取摘要')
       b.events.mockResolvedValueOnce({ ok: true, value: { cursor: 42, hasMore: false, records: [] } })
-      expect(await row.openCompaction(42, signal)).toContain('摘要不可用')
+      expect(await row.openCompaction(42, signal)).toBe('无法显示摘要：记录缺失、为空或已损坏')
       expect(await row.openCompaction(42, AbortSignal.abort())).toBeNull()
       const pending = new AbortController()
       b.events.mockImplementationOnce(async () => {

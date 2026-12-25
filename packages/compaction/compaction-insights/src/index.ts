@@ -7,13 +7,13 @@ import { scheduler } from 'node:timers/promises'
 import { Service, type Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import {
-  compactAtTokens, defaultCompactTokens, maxCompactTokens, type CompactionBalance,
+  compactAtTokens, modelCompactionSizes, type CompactionBalance,
 } from '@deepseek-ai/dsh-compaction'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type { SessionRecord } from '@deepseek-ai/dsh-session-query'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import { REQUEST_HISTORY_KEY, requestHistoryDefinition, type RequestHistory } from './history.ts'
+import { REQUEST_HISTORY_KEY, requestHistoryDefinition, type RequestHistory, type SessionHistory } from './history.ts'
 import { describeModel, type ModelHistory, type ModelSizes } from './insights.ts'
 import type { CompactionInsights, ModelInsight } from './types.ts'
 
@@ -35,7 +35,7 @@ const STANDARD_BALANCE: CompactionBalance = {
 
 /** Plugin configuration. */
 export interface Config {
-  /** Days back to which Sessions count, by their newest request. */
+  /** 各会话按路由的最后一次有效请求筛选，入选后计入该路由保留的全部请求。 */
   historyDays: number
   /** Minutes between two calculations in the background. */
   refreshMinutes: number
@@ -49,7 +49,7 @@ export interface Config {
 interface Collected {
   /** Number of Sessions with a request in the period. */
   readonly sessions: number
-  /** Those Sessions by the model of their newest request. */
+  /** 同一会话在用过的每个模型下至多出现一次。 */
   readonly models: readonly ModelHistory[]
   /** Sessions of the period without a stored state, newest first. */
   readonly unread: readonly SessionHeader[]
@@ -66,9 +66,9 @@ export class CompactionInsightsService extends TypertRemoteService {
     backfillSessions: z.natural().default(20),
   })
 
-  private history!: ProjectionHandle<RequestHistory>
+  private history!: ProjectionHandle<SessionHistory>
   /** Counts read from logs that no stored state covers; `null` for a log that cannot be read. */
-  private readonly backfilled = new Map<SessionId, RequestHistory | null | undefined>()
+  private readonly backfilled = new Map<SessionId, SessionHistory | null | undefined>()
   private readonly lifetime = new AbortController()
   private latest: CompactionInsights | undefined
   private running: Promise<CompactionInsights> | undefined
@@ -144,9 +144,9 @@ export class CompactionInsightsService extends TypertRemoteService {
    * Fold the log of one stored Session. The lease has its own function, because esbuild rethrows an earlier error from a
    * `using` inside a loop.
    */
-  private async readLog(id: SessionId): Promise<RequestHistory | undefined> {
+  private async readLog(id: SessionId): Promise<SessionHistory | undefined> {
     using observation = await this.ctx.sessionQuery.observeSession(id, { projectionMode: 'none', signal: this.lifetime.signal })
-    return observation.data.getState(REQUEST_HISTORY_KEY)?.value as RequestHistory | undefined
+    return observation.data.getState(REQUEST_HISTORY_KEY)?.value as SessionHistory | undefined
   }
 
   private async compute(): Promise<CompactionInsights> {
@@ -189,25 +189,30 @@ export class CompactionInsightsService extends TypertRemoteService {
         if (header.createdAt >= since && isReadable(record)) unread.push(header)
         continue
       }
-      if (history === null || history.route === null || history.lastTime < since) continue
-      const { provider, model } = history.route
-      const key = JSON.stringify([provider, model])
-      const group = models.get(key) ?? { provider, model, histories: [] }
-      group.histories.push(history)
-      models.set(key, group)
-      sessions += 1
+      if (history === null) continue
+      let counted = false
+      for (const entry of [history.current, ...history.previous]) {
+        if (entry.route === null || entry.lastTime < since) continue
+        const { provider, model } = entry.route
+        const key = JSON.stringify([provider, model])
+        const group = models.get(key) ?? { provider, model, histories: [] }
+        group.histories.push(entry)
+        models.set(key, group)
+        counted = true
+      }
+      if (counted) sessions += 1
     }
     for (const id of this.backfilled.keys()) if (!listed.has(id)) this.backfilled.delete(id)
     return { sessions, models: [...models.values()], unread }
   }
 
   /** Token counts of one Session: live, stored, or read from its log earlier; `undefined` without any of them. */
-  private historyOf(header: SessionHeader): RequestHistory | null | undefined {
+  private historyOf(header: SessionHeader): SessionHistory | null | undefined {
     const live = this.ctx.sessions.get(header.id)
     if (live !== undefined) return this.history.stateOf(live)
     // The service decodes a stored state through the schema of its definition.
     const stored = this.ctx.sessionData.getStatesFromCache(header, [REQUEST_HISTORY_KEY])?.states[REQUEST_HISTORY_KEY]
-    return stored as RequestHistory | undefined ?? this.backfilled.get(header.id)
+    return stored as SessionHistory | undefined ?? this.backfilled.get(header.id)
   }
 
   /** Window and sizes of one model; `undefined` when no adapter knows them now. */
@@ -216,8 +221,7 @@ export class CompactionInsightsService extends TypertRemoteService {
       const { context, defaultMaxTokens = 0 } = await this.ctx.llm.resolveModelInfo(provider, model, this.lifetime.signal)
       if (context === undefined) return undefined
       const { contextWindow } = context
-      const largestTokens = maxCompactTokens(contextWindow, defaultMaxTokens)
-      const defaultTokens = defaultCompactTokens(contextWindow, defaultMaxTokens)
+      const { defaultTokens, largestTokens } = modelCompactionSizes(this.ctx, { provider, model }, contextWindow, defaultMaxTokens)
       const chosen = this.ctx.get('compactionControl')?.compactAt({ provider, model })
       return {
         contextWindow,

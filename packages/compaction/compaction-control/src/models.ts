@@ -1,7 +1,7 @@
-/** Compaction sizes of a provider's models under the shipped policy. */
+/** 按当前后端的部署策略列出供应商模型的压缩大小。 */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { defaultCompactTokens, maxCompactTokens } from '@deepseek-ai/dsh-compaction'
+import { modelCompactionSizes } from '@deepseek-ai/dsh-compaction'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { LlmModelInfo } from '@deepseek-ai/dsh-llm'
 import type { CompactionModelFacts, CompactionProviderFacts } from './types.ts'
@@ -18,10 +18,11 @@ async function modelFacts(ctx: Context, listed: LlmModelInfo): Promise<Compactio
     if (context === undefined) return facts
     const { contextWindow } = context
     facts.contextWindow = contextWindow
-    const shipped = defaultCompactTokens(contextWindow, defaultMaxTokens ?? 0)
-    const largest = maxCompactTokens(contextWindow, defaultMaxTokens ?? 0)
-    if (shipped !== undefined) facts.defaultThresholdTokens = shipped
-    if (largest > 0) facts.maxThresholdTokens = largest
+    const { defaultTokens, largestTokens } = modelCompactionSizes(
+      ctx, { provider: listed.provider, model: listed.id }, contextWindow, defaultMaxTokens ?? 0,
+    )
+    if (defaultTokens !== undefined) facts.defaultThresholdTokens = defaultTokens
+    if (largestTokens > 0) facts.maxThresholdTokens = largestTokens
     return facts
   } catch (error) {
     // One misconfigured model must not hide the sizes of the others; its own requests report the failure.

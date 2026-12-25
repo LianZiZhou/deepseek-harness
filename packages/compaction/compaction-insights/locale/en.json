@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Compaction insights",
-    "description": "Rate how your requests use the context window and compare compaction sizes with them."
+    "description": "Rate how your requests use the context window and compare compaction thresholds with them."
   }
 }

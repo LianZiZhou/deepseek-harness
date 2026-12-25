@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Context compaction",
-    "description": "Choose the model and prompt for compaction, set a compact-at size per provider, and report live compaction progress."
+    "description": "Choose the model and prompt for compaction, set a compaction threshold per provider, and report live compaction progress."
   }
 }

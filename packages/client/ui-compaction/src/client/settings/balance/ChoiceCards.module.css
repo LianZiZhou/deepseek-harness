@@ -6,6 +6,11 @@
   gap: 10px;
 }
 
+/* 四张卡排成两行两列，不留下单独的一张。 */
+.cards:has(> :nth-child(4)) {
+  grid-template-columns: repeat(auto-fit, minmax(max(150px, 40%), 1fr));
+}
+
 .card {
   position: relative;
   display: flex;
@@ -73,6 +78,10 @@
 
 .description {
   color: var(--dsw-alias-label-tertiary);
+}
+
+.note {
+  color: var(--dsw-alias-label-secondary);
 }
 
 /* Effects of one row share a line, whatever the length of the descriptions. */

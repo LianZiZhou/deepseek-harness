@@ -2,7 +2,7 @@
 
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
 import type { CompactionRunStatus, CompactionStage } from '@deepseek-ai/dsh-compaction-control/types'
-import type { CompactionProgressViewProps } from '../contract/progress.ts'
+import type { CompactionProgressInput } from '../contract/progress.ts'
 
 /** Localized text of the simulated response. */
 export interface SampleText {
@@ -11,7 +11,7 @@ export interface SampleText {
 }
 
 /** What a simulated moment gives the progress view. */
-export type SimulatedMoment = Pick<CompactionProgressViewProps, 'run' | 'text' | 'thinking' | 'elapsedMs' | 'samples'>
+export type SimulatedMoment = Omit<CompactionProgressInput, 'display'>
 
 /** Start of each stage in the order it is reached. */
 const STAGE_STARTS = [

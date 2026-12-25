@@ -793,7 +793,7 @@ async function summarizeCompaction(
   )
   const frame = (quoteTokens: number, userMessageTokens: number): FramedCheckpoint => {
     const recent = quote(quoteTokens)
-    const earlier = userMessages(session, prepared.shadowedSeqs, dependencies.fileText, replyTools, recent?.first)
+    const earlier = userMessages(session, prepared.shadowedSeqs, dependencies.fileText, replyTools, recent?.wholeIds)
     const repeated = fitUserMessages(earlier, userMessageTokens, textPrice)
     const message = createUserMessage({
       content: frameSummary(summaryResult.summary, {

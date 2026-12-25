@@ -13,24 +13,20 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 // Type-only: the SlotMap row this module registers into.
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import { CompactionFrame, type CompactionFrameInjected } from './CompactionFrame.tsx'
+import { CompactionProgressView } from './CompactionProgressView.tsx'
 import { de, en, es, fr, ja, PROGRESS_NS, pt, ru, zh } from './locales.ts'
 import { createRunSource, type LiveRun } from './run-source.ts'
-
-export { CompactionProgressView } from './CompactionProgressView.tsx'
-export type { CompactionProgressViewProps } from './CompactionProgressView.tsx'
-export { COMPACTION_DISPLAYS } from './displays.ts'
-export { PROGRESS_NS } from './locales.ts'
-export type { ProgressKey, ProgressTranslate } from './locales.ts'
 
 /** Settings entry whose `display` field the in-card menu writes. */
 const SETTINGS_ENTRY = 'compaction-control'
 
 /**
- * Register the live progress card around compaction rows.
+ * Register the live progress card around compaction rows, and the Factory that draws its view on other surfaces.
  * @param ctx - the browser plugin context.
  */
 export function applyProgress(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(PROGRESS_NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-compaction: progress dictionaries')
+  ctx.slots.registerFactory({ name: 'compaction.progress.view', scope: 'root', locale: PROGRESS_NS }, CompactionProgressView)
   const settings = ctx.configForms.get<CompactionControlSettings>(SETTINGS_ENTRY)
   const sources = new WeakMap<SessionBinding, ObservableSnapshot<LiveRun | null>>()
   const runOf = (sessionId: SessionId): ObservableSnapshot<LiveRun | null> => {

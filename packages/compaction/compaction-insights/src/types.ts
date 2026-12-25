@@ -18,7 +18,7 @@ export interface InsightScorePart {
 /** The user's own requests repeated in a calculation with one compact-at size. */
 export interface InsightSize {
   readonly tokens: number
-  /** Price of all input and summaries, against the size in use. */
+  /** 相对当前大小的输入和摘要费用。有缓存样本时按可复用前缀的实测命中比例折算，否则假设前缀都命中。 */
   readonly cost: number
   /** Summaries that the requests would have needed. */
   readonly summaries: number
@@ -30,12 +30,9 @@ export interface InsightSizes {
   readonly compared: readonly InsightSize[]
   /** Size in use now, one of `compared`. */
   readonly currentTokens: number
-  /**
-   * Smallest size that leaves room for 20 requests between two compactions; the shipped size where even that has less.
-   * A smaller size is never the better one, even when it costs less.
-   */
-  readonly roomyTokens: number
-  /** Size worth changing to, one of `compared`; absent when the size in use costs about as little. */
+  /** 各条模拟历史的相邻摘要均相隔至少 20 次请求的最小可选值。更大档位需单独检查，无合格值时省略。 */
+  readonly roomyTokens?: number
+  /** 满足摘要间隔且值得更换的大小。超过未压缩重放峰值时只考虑首个档位；无合格值或节省不足时省略。 */
   readonly betterTokens?: number
 }
 
@@ -53,7 +50,7 @@ export interface ModelInsight {
   readonly model: string
   readonly sessions: number
   readonly requests: number
-  /** Share of the input read from the prompt cache; absent when the provider never reported it. */
+  /** 已上报缓存用量的请求中，缓存读取占总输入的比例。供应商从未上报时省略。 */
   readonly cachedShare?: number
   /** Middle value of the first request's size; absent when every Session continues an earlier one. */
   readonly startTokens?: number

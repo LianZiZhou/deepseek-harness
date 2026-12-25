@@ -22,7 +22,7 @@ import type { ClientSessionContext, ConsumeTokenRequest, InputTriggerPick, Input
 import type { CommandContribution, CommandDecoration, PopupSelectSpec, SelectOption } from '../src/client/contract.ts'
 import type { CommandDescriptor } from '../src/client/directory.ts'
 import { CommandUiRuntime } from '../src/client/service.ts'
-import { en, zh, type CommandKey } from '../src/client/locales.ts'
+import { de, en, es, fr, ja, pt, ru, zh, type CommandKey } from '../src/client/locales.ts'
 
 const sid = (k: string): SessionId => k as SessionId
 
@@ -536,6 +536,31 @@ describe('candidates', () => {
       executeCalls.length = 0
       expect(await source.matchEnter!(proj('s1'), '/压缩', new AbortController().signal, { attachments: 0 })).toBe('handled')
       await vi.waitFor(() => { expect(executeCalls).toEqual([{ sessionId: sid('s1'), line: '/compact', images: [] }]) })
+    })
+
+    it.each([
+      ['zh', zh], ['en', en], ['ja', ja], ['es', es], ['fr', fr], ['de', de], ['ru', ru], ['pt', pt],
+    ] as const)('the %s spelling of the compact command works when typed, beside its localized menu label', async (_locale, dictionary) => {
+      const compact: CommandDescriptor = {
+        definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-compact'),
+        name: 'compact', description: 'Compact', input: { hint: '[note]', optional: true },
+      }
+      const { fiber, source, warm, executeCalls } = await bench({
+        commands: () => Promise.resolve({ commands: [compact] }),
+        translate: (_namespace, key) => dictionary[key as CommandKey],
+      })
+      onTestFinished(() => fiber.dispose())
+      await warm(proj('s1'))
+      const [row] = await source.candidates(proj('s1'), req(''))
+      expect(row?.label).toBe(dictionary['label.compact'])
+      for (const spelling of [dictionary['token.compact'], '压缩']) {
+        expect(source.matchSpace!(proj('s1'), `/${spelling}`)).toHaveProperty('claim.name', 'compact')
+        const enter = await source.matchEnter!(proj('s1'), `/${spelling} keep the plan`, new AbortController().signal, { attachments: 0 })
+        if (enter === undefined || enter === 'handled' || !('claim' in enter)) throw new Error('expected the compact claim')
+        executeCalls.length = 0
+        await enter.claim.submit('keep the plan', new Context(), [])
+        expect(executeCalls).toEqual([{ sessionId: sid('s1'), line: '/compact keep the plan', images: [] }])
+      }
     })
   })
 })

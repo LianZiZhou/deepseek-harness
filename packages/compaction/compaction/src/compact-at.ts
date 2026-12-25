@@ -11,10 +11,7 @@ import { inputBudget } from './output-cap.ts'
 /** Shipped fraction of the context window at which automatic compaction starts. */
 export const DEFAULT_THRESHOLD_RATIO = 0.8
 
-/**
- * Shipped size above which no model waits before it compacts. A larger request costs more at every step, loses
- * accuracy on most models with a long window, and passes the size from which several providers charge a higher price.
- */
+/** 默认压力阈值的上限。固定输入过大时，实际压缩可迟于该值。 */
 export const DEFAULT_THRESHOLD_CAP_TOKENS = 256_000
 
 /** Shipped output cap of a summary request. */

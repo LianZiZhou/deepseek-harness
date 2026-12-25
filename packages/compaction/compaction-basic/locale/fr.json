@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Compression du contexte",
-    "description": "Utilisez le modèle pour résumer le contenu historique lorsque le contexte atteint un seuil."
+    "title": "Compactage du contexte",
+    "description": "Quand la conversation atteint le seuil de compactage, un résumé rédigé par le modèle remplace sa partie la plus ancienne."
   }
 }

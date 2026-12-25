@@ -2,17 +2,18 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { parseCompactAt } from '@deepseek-ai/dsh-compaction/compact-at'
+import { REQUESTS_BETWEEN_COMPACTIONS } from '@deepseek-ai/dsh-compaction-insights/estimate'
 import type {
   CompactionInsights, InsightCompactions, InsightSize, InsightSizes, ModelInsight,
 } from '@deepseek-ai/dsh-compaction-insights/types'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { costEffect } from '../balance/effects.ts'
 import { Fact, FactList } from '../balance/FactList.tsx'
+import { UseSizeButton } from '../balance/UseSizeButton.tsx'
 import type { CompactionSettingsTranslate } from '../locales.ts'
 import type { ModelNames } from '../model-names.ts'
 import { SelectMenu } from '../SelectMenu.tsx'
-import { tokenLabel, type OwnSize } from '../sizes.ts'
+import { sameSize, tokenLabel, type OwnSize } from '../sizes.ts'
 import { CostCurve } from './CostCurve.tsx'
 import { ScoreMeters } from './ScoreMeters.tsx'
 import { updatedText } from './score.ts'
@@ -73,10 +74,13 @@ function ModelChoice({ models, shown, names, t, onSelect }: {
 /** What the sentence about a better size needs. */
 type BetterSizeProps = { readonly insight: ModelInsight } & Pick<UsageSectionProps, 'sizes' | 'names' | 'disabled' | 't' | 'onChange'>
 
-/** The cheaper size, or that the one in use is fine. */
+/** 预计更省的大小；没有时说明是没有明显更省的，还是没有间隔足够的。 */
 function BetterSize({ compared, ...props }: BetterSizeProps & { readonly compared: InsightSizes }): ReactNode {
   const better = compared.compared.find(size => size.tokens === compared.betterTokens)
   const current = compared.compared.find(size => size.tokens === compared.currentTokens)
+  if (compared.roomyTokens === undefined) {
+    return <p className={css.tip}>{props.t('usage.better.crowded', { count: REQUESTS_BETWEEN_COMPACTIONS })}</p>
+  }
   if (better === undefined || current === undefined) return <p className={css.tip}>{props.t('usage.better.none')}</p>
   return <SizeOffer better={better} current={current} {...props} />
 }
@@ -85,26 +89,18 @@ function BetterSize({ compared, ...props }: BetterSizeProps & { readonly compare
 function SizeOffer({ insight, better, current, sizes, names, disabled, t, onChange }:
 BetterSizeProps & { readonly better: InsightSize; readonly current: InsightSize }): ReactNode {
   const { provider, model } = insight
-  const use = useCallback((): void => {
-    onChange(provider, model, storedSize(better.tokens))
-  }, [better.tokens, model, onChange, provider])
+  const stored = storedSize(better.tokens)
+  const use = useCallback((): void => { onChange(provider, model, stored) }, [model, onChange, provider, stored])
   const size = tokenLabel(better.tokens)
-  const staged = parseCompactAt(sizes.find(own => own.provider === provider && own.model === model)?.value ?? '')
+  const staged = sizes.find(own => own.provider === provider && own.model === model)?.value ?? ''
   return (
     <div className={css.better}>
       <span className={css.betterText}>
         {t('usage.better', { size, cost: costEffect(t, better.cost, current.cost), to: better.summaries, from: current.summaries })}
       </span>
-      {staged?.kind === 'tokens' && staged.tokens === better.tokens
-        ? <span className={css.staged}>{t('advice.used', { size })}</span>
-        : (
-          <Button
-            variant="outline" size="sm" disabled={disabled} onClick={use}
-            aria-label={t('advice.useFor', { size, name: names.model(provider, model) })}
-          >
-            {t('advice.use', { size })}
-          </Button>
-        )}
+      <UseSizeButton
+        size={size} name={names.model(provider, model)} used={sameSize(staged, stored)} disabled={disabled} t={t} onUse={use}
+      />
     </div>
   )
 }
@@ -135,7 +131,10 @@ function ModelFigures(props: { readonly insight: ModelInsight; readonly insights
         : (
           <div className={css.curve}>
             <h5 className={css.curveTitle}>{t('usage.curve')}</h5>
-            <p className={css.note}>{t('usage.curve.hint', { size: tokenLabel(sizes.roomyTokens) })}</p>
+            <p className={css.note}>{t('usage.curve.hint')}</p>
+            {sizes.roomyTokens === undefined
+              ? null
+              : <p className={css.note}>{t('usage.curve.room', { size: tokenLabel(sizes.roomyTokens), count: REQUESTS_BETWEEN_COMPACTIONS })}</p>}
             <CostCurve sizes={sizes} t={t} />
             <BetterSize {...props} compared={sizes} />
           </div>

@@ -119,6 +119,54 @@ describe('user messages a checkpoint repeats', () => {
     expect(checkpoint(session)).toContain('still apply unless a later message changes them')
   })
 
+  it.each([
+    [2_100, 'user-messages'],
+    [30, 'recent-messages'],
+  ] as const)('keeps the answer with %i characters around a rule in <%s> only', async (padding, section) => {
+    const run = await harness({ talk: new ScriptedAdapter(writes('short summary')) }, { quoteTokens: 2048 })
+    const session = await conversation(run.ctx, 20_000)
+    const answer = `${'A'.repeat(padding)}NEVER DEPLOY${'Z'.repeat(padding)}`
+    act(session, 'ask_user_question', '{"question":"Any restrictions?"}', answer)
+
+    await compactAll(run, session)
+
+    const text = checkpoint(session)
+    expect(between(text, 'recent-messages')).toContain('[Tool result] A')
+    expect(text.match(/NEVER DEPLOY/g)).toEqual(['NEVER DEPLOY'])
+    expect(between(text, section)).toContain(answer)
+  })
+
+  it('keeps a short answer with its question when the pair exceeds the quote budget', async () => {
+    const run = await harness({ talk: new ScriptedAdapter(writes('short summary')) }, { quoteTokens: 100 })
+    const session = await conversation(run.ctx, 20_000)
+    const args = JSON.stringify({ question: 'Q'.repeat(800) })
+    act(session, 'ask_user_question', args, 'No release.')
+    say(session, 'Run the tests.')
+
+    await compactAll(run, session)
+
+    const text = checkpoint(session)
+    expect(between(text, 'recent-messages')).toBe('[User] Run the tests.')
+    expect(between(text, 'user-messages')).toContain(`[Assistant asked] ask_user_question(${args})\n[Result] No release.`)
+  })
+
+  it('keeps feedback from a failed question even when failed calls are not quoted', async () => {
+    const run = await harness({ talk: new ScriptedAdapter(writes('short summary')) }, {
+      includeFailedToolCalls: false, quoteTokens: 200,
+    })
+    const session = await conversation(run.ctx, 20_000)
+    say(session, 'Review the plan.')
+    act(session, 'exit_plan_mode', '{}', 'Split it in two.', true)
+    act(session, 'bash', '{}', 'unrelated error', true)
+
+    await compactAll(run, session)
+
+    const text = checkpoint(session)
+    expect(between(text, 'recent-messages')).toBe('[User] Review the plan.')
+    expect(between(text, 'user-messages')).toContain('[Assistant asked] exit_plan_mode({})\n[Result] Split it in two.')
+    expect(text).not.toContain('unrelated error')
+  })
+
   it('leaves out empty messages and those that the recent quote already records', async () => {
     const run = await harness({ talk: new ScriptedAdapter(writes('short summary')) }, { quoteTokens: 200 })
     const session = await conversation(run.ctx, 20_000)
