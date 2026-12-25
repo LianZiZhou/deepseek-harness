@@ -684,7 +684,29 @@ interface LlmResolvedModelInfo extends LlmModelInfo {
   systemPromptUpdate?: SystemPromptUpdate
   /** Declared mid-conversation tool declaration handling; absent means every request declares the complete tool list. */
   toolUpdate?: ToolUpdate
+  /** Prompt cache of the model's requests; absent when the adapter knows no lifetime. */
+  promptCache?: LlmModelPromptCache
 }
+```
+
+```ts type-equiv
+/** What happens to the prompt cache of one model's requests under its route's current configuration. */
+type LlmModelPromptCache =
+  /** Requests are sent without a cache. */
+  | { kind: 'off' }
+  | {
+    /** The cache expires after a published time without use. */
+    kind: 'timed'
+    /** That time as the endpoint spells it: a whole number followed by `s`, `m`, `h`, or `d`. */
+    duration: string
+    /** Price of writing a cached token, as a multiple of the input price; absent when the vendor publishes none. */
+    writeCost?: number
+    /**
+     * `true` when a reasoning request carries a token budget derived from its output cap, so that the same request with
+     * another cap does not find the cache.
+     */
+    reasoningBudget?: true
+  }
 ```
 
 Auxiliary callers can provide user content without a durable identity or source. Existing `Message[]` histories remain valid request inputs. Session writes, Agent delivery, and recorded title requests continue to require durable messages.

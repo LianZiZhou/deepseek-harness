@@ -11,7 +11,7 @@ import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { CompactionId } from './brand.ts'
 
 /** Why a compaction transaction runs. */
-export type CompactionRunTrigger = 'manual' | 'pressure' | 'context-overflow' | 'model-switch'
+export type CompactionRunTrigger = 'manual' | 'idle' | 'pressure' | 'context-overflow' | 'model-switch'
 
 /**
  * Why a summary request is sent: the first one, the same input again after a recovery listener

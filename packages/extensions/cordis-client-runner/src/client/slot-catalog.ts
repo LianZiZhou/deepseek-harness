@@ -1481,6 +1481,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-ui-chat ActivityPill id \'activity\'',
       'client-ui-chat UsagePill id \'usage\'',
+      'client-ui-compaction IdleStatusPill',
       'client-ui-settings-general UpdateHint id \'desktop-update\'',
     ],
     replaceRisk: 'none',
@@ -6311,6 +6312,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'main\' (client-ui-settings-models), so it exists while that entry is mounted',
     occupants: [
+      'client-ui-compaction ProviderIdleSection',
       'client-ui-compaction ProviderCompactAtSection',
     ],
     replaceRisk: 'none',
@@ -6603,6 +6605,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-remote-connection RemoteConnectionSettings id \'remote-connection\'',
       'client-ui-agent-preset AgentPresetSection id \'agent-presets\'',
+      'client-ui-compaction IdleSettingsPage',
       'client-ui-compaction CompactionSettingsPage',
       'client-ui-settings-account AccountSection id \'account\'',
       'client-ui-settings-context-injections ContextInjectionsSection id \'context-injections\'',
@@ -6664,6 +6667,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'sidebar.settings\' (client-ui-settings-general), so it exists while that entry is mounted',
     occupants: [
+      'client-ui-compaction IdleSettingsIcon',
       'client-ui-compaction CompactionSettingsIcon',
     ],
     replaceRisk: 'none',

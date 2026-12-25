@@ -5,6 +5,11 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { ModelCatalogSelection, ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 
+/** Host events after which a provider can serve other models, or the same ones with other windows or caches. */
+export const MODEL_EVENTS = [
+  'credentials/record-updated', 'credentials/reference-updated', 'llm/adapters-updated', 'llm/models-updated', 'model-catalog/updated',
+] as const
+
 /** What the page renders of the catalog. */
 export interface ModelCatalogState {
   /** `idle` before the first read. */

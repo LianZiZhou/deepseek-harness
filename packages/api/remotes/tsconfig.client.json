@@ -78,6 +78,9 @@
       "path": "../../compaction/compaction-insights"
     },
     {
+      "path": "../../compaction/idle-context"
+    },
+    {
       "path": "../../llm/model-catalog-models-dev"
     },
     {

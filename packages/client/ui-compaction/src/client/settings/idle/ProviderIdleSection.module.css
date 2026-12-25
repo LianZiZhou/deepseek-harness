@@ -1,0 +1,5 @@
+/* The rows of the provider card; its measures come from the compact-at section. */
+
+.rows > * + * {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}

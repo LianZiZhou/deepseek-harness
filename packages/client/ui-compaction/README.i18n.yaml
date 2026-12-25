@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-compaction/README.md
 /:
-  en: 9ca6f4f5937ebf65
-  zh: f8f8124786859645
+  en: 34adcd336020bfe7
+  zh: 2adda06865dc85e9
 /deepseek-ai-dsh-client-ui-compaction:
   en: 453f619db5ec29a6
   zh: 962a998670eb8253
 /deepseek-ai-dsh-client-ui-compaction/summary:
-  en: 25132e43be386ce1
-  zh: d28ed1c4870f0d35
+  en: 2287b8f5b606b83a
+  zh: 6268c6fc3e9e1cf6
 /deepseek-ai-dsh-client-ui-compaction/table-of-contents:
   en: d152484eb41ac6b4
   zh: f14f34fce35a8d90
@@ -30,11 +30,14 @@
   en: 97b94d6d63330c3c
   zh: 61bd75a7eac73d9f
 /deepseek-ai-dsh-client-ui-compaction/use-this-package/choose-who-writes-the-summary-and-how:
-  en: a4da88945505ecb0
-  zh: 03f2dec84de93e07
+  en: 88e33026cd1b565b
+  zh: d2f4bb676429e9b9
+/deepseek-ai-dsh-client-ui-compaction/use-this-package/set-what-happens-while-you-are-away:
+  en: af84dabc90d0e0e0
+  zh: 20251eba619f0b27
 /deepseek-ai-dsh-client-ui-compaction/understand-the-implementation:
-  en: 73c451f5c2c95906
-  zh: 9ea1e09ae122f2ea
+  en: 2d5b4ab75cbd5965
+  zh: ff725f835a0e46bf
 /deepseek-ai-dsh-client-ui-compaction/further-exploration:
   en: e8c34162a17e2044
   zh: 112f4dc70198a4ed
@@ -45,8 +48,8 @@
   en: c7b34a8f032a5b0b
   zh: b1555f808f4f9475
 /deepseek-ai-dsh-client-ui-compaction/known-limitations-and-deferred-work:
-  en: 28b6b0981ef91844
-  zh: 37bc7b4104783d47
+  en: ae50b54f8ece5341
+  zh: 66bd33f8a5b0390c
 /deepseek-ai-dsh-client-ui-compaction/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

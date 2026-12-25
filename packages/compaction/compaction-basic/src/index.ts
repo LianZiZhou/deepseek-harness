@@ -21,6 +21,7 @@ import type { Agent, ModelSelection, PreStepDecision } from '@deepseek-ai/dsh-ag
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 // Type-only: makes the optional services available to `ctx.get()`.
 import type {} from '@deepseek-ai/dsh-compaction-tool-result-pruner'
+import type {} from '@deepseek-ai/dsh-idle-context'
 import type {} from '@deepseek-ai/dsh-spill'
 import { answeredRouteProjectionDefinition } from './answered-route.ts'
 import type { AnsweredRoute } from './answered-route.ts'
@@ -300,6 +301,8 @@ export class BasicCompactionEngine extends CompactionEngine {
       this.clearAllPrecomputeTimers()
       this.precomputer.abortAll()
     }, 'compaction-basic precompute cleanup')
+    // The user turns idle compaction on in the settings, independently of the pressure policy.
+    this.ctx.on('idle-context/compact', ({ agent, signal }) => this.compactWhileIdle(agent, signal, 'idle'))
     if (this.config.auto) this._registerAutomaticCompaction()
   }
 
@@ -1070,7 +1073,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     )
   }
 
-  /** Run one region transaction; a committed manual checkpoint ends every pause of step-boundary summaries. */
+  /** Run one region transaction; a committed manual or idle checkpoint ends every pause of step-boundary summaries. */
   private async compactRange(
     start: SessionSeq,
     end: SessionSeq,
@@ -1082,7 +1085,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     const result = await compactSurfaceRegion(
       this.regionDependencies(agent.session, start, end, request), agent.session, start, end, agent, options, signal,
     )
-    if (options.trigger === 'manual') this.resetPauses(agent.session)
+    if (options.trigger === 'manual' || options.trigger === 'idle') this.resetPauses(agent.session)
     return result
   }
 
@@ -1099,6 +1102,17 @@ export class BasicCompactionEngine extends CompactionEngine {
   override compactNow(
     agent: Agent,
     signal: AbortSignal,
+    sourceCommandId?: CommandId,
+    request?: string,
+  ): Promise<CompactionResult | null> {
+    return this.compactWhileIdle(agent, signal, 'manual', sourceCommandId, request)
+  }
+
+  /** Compact an Agent between two turns, for the user or because the user has been away. */
+  private compactWhileIdle(
+    agent: Agent,
+    signal: AbortSignal,
+    trigger: 'manual' | 'idle',
     sourceCommandId?: CommandId,
     request?: string,
   ): Promise<CompactionResult | null> {
@@ -1125,7 +1139,7 @@ export class BasicCompactionEngine extends CompactionEngine {
             {
               owner: null,
               stability: 'selected-span',
-              trigger: 'manual',
+              trigger,
               ...this.routedBudgets(agent.session),
               ...sourceCommandId === undefined ? {} : { sourceCommandId },
               flush: async () => {

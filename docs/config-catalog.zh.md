@@ -3359,6 +3359,79 @@ export interface TlsConfig {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-host-webserver -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-idle-context -->
+<a id="deepseek-aidsh-idle-context"></a>
+
+## `@deepseek-ai/dsh-idle-context`
+
+- `inject`: `agents` · `llm` · `typert`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/compaction/idle-context/src/index.ts`](../packages/compaction/idle-context/src/index.ts)
+
+```ts config-catalog
+/** Plugin configuration; the settings pages edit every volatile field. */
+export interface Config {
+  /** Rule of every model; each absent field has its shipped default, and both features are off. */
+  rule: Volatile<IdleRule>
+  /** Rules by provider id. */
+  providers: Volatile<Record<string, ProviderIdleRules>>
+  /** Refresh only this many of the most recently used Sessions; 0 sets no limit. */
+  maxRefreshedSessions: Volatile<number>
+  /** Show what is planned for the open Session below the message box. */
+  showStatus: Volatile<boolean>
+  /** Longest time a refresh request may take, in milliseconds. */
+  requestTimeoutMs: number
+  /** Time between two attempts of a failed refresh, in milliseconds. */
+  retryDelayMs: number
+  /** Attempts after which a refresh that keeps failing stops. */
+  maxAttempts: number
+  /** Longest time between two looks at the clock, in milliseconds; a computer that slept is noticed after it. */
+  checkIntervalMs: number
+}
+
+/** The fields one level sets; an absent field is taken from the next, less specific level. */
+export type IdleRule = Partial<ResolvedIdleRule>
+
+/** Rules of one provider. */
+export interface ProviderIdleRules {
+  /** Applies to every model of the provider. */
+  rule?: IdleRule
+  /** Rules by exact model id. */
+  models?: Record<string, IdleRule>
+}
+
+/** Every field of a rule with a value. Durations are written as `90s`, `5m`, `1.5h`, or `1d`. */
+export interface ResolvedIdleRule {
+  /** Repeat the last request shortly before its prompt cache expires. */
+  readonly refresh: boolean
+  /** Lifetime of the prompt cache; `''` uses the one the provider's settings request. */
+  readonly cacheLifetime: string
+  /** Time before the end of the cache at which the refresh is sent; `''` is one or two minutes. */
+  readonly refreshLead: string
+  /**
+   * Time after the last answer in which refreshes are sent, or `unlimited`; `''` stops where the refreshes would cost
+   * as much as writing the cache again, after four hours at the latest.
+   */
+  readonly refreshFor: string
+  /** Most refreshes after one answer; 0 sets no number. */
+  readonly refreshLimit: number
+  /** Smallest conversation to refresh: tokens such as `20k`, a percentage of the context window, or `0`. */
+  readonly refreshMinContext: string
+  /** What follows a refresh that found no cache. */
+  readonly afterMiss: IdleAfterMiss
+  /** Compact the conversation after it has been idle for some time. */
+  readonly compact: boolean
+  /** Idle time before the compaction; `''` waits until shortly before the cache expires, 20 minutes at least. */
+  readonly compactAfter: string
+  /** Smallest conversation to compact, written as in `refreshMinContext`. */
+  readonly compactMinContext: string
+}
+
+/** What to do after a refresh finds that the provider dropped the cache early. */
+export type IdleAfterMiss = 'stop' | 'continue'
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-idle-context -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-im -->
 <a id="deepseek-aidsh-im"></a>
 

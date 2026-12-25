@@ -1990,6 +1990,11 @@
     },
     {
       "doc": "docs/subsystems/llm-streaming.md",
+      "symbol": "LlmModelPromptCache",
+      "source": "packages/llm/llm/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/llm-streaming.md",
       "symbol": "LlmPromptCacheGroup",
       "source": "packages/llm/llm/src/types.ts"
     },

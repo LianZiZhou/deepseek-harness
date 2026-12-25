@@ -366,6 +366,9 @@ flowchart LR
   svc_compactionControl["ctx.compactionControl<br/>Compaction settings and live progress"]
   pkg_compaction_insights["compaction-insights"]
   svc_compactionInsights["ctx.compactionInsights<br/>Figures of the user's own requests"]
+  pkg_idle_context["idle-context"]
+  svc_idleContext["ctx.idleContext<br/>Idle Sessions"]
+  pkg_session_controller["session-controller"]
   svc_subagents["ctx.subagents<br/>Subagent provider and continuation service"]
   pkg_subagent_spawn_in_process["subagent-spawn-in-process"]
   pkg_subagent_fork_in_process["subagent-fork-in-process"]
@@ -530,6 +533,7 @@ flowchart LR
   pkg_host_directory_picker_native --> svc_directoryPicker
   pkg_host_product_telemetry_otel --> svc_productTelemetry
   pkg_host_webserver --> svc_webServer
+  pkg_idle_context --> svc_idleContext
   pkg_im --> svc_im
   pkg_im_connector --> svc_imConnector
   pkg_inspector --> svc_inspector
@@ -710,6 +714,8 @@ flowchart LR
   svc_fs --> pkg_tool_fs
   svc_headlessStartup --> pkg_headless
   svc_hmr --> pkg_app_boot
+  svc_idleContext --> pkg_compaction_basic
+  svc_idleContext --> pkg_session_controller
   svc_im --> pkg_client_ui_im_connector
   svc_im --> pkg_im_connector
   svc_im --> pkg_im_session_commands
@@ -993,6 +999,7 @@ flowchart LR
 | `ctx.compaction` | `seam` | [`compaction`](../packages/compaction/compaction) | [`compaction-basic`](../packages/compaction/compaction-basic) | [`compaction-basic`](../packages/compaction/compaction-basic) | - | 基础后端消费步骤后的压力事件和失败请求恢复事件；不存在面向模型的压缩工具。 |
 | `ctx.compactionControl` | `core` | [`compaction-control`](../packages/compaction/compaction-control) | - | [`compaction-basic`](../packages/compaction/compaction-basic) | - | 以条目自身的 volatile Config 保存用户级的摘要模型、提示词与压缩阈值，并把 compaction/progress 折叠为每个会话一份状态，供跟踪它的客户端读取。 |
 | `ctx.compactionInsights` | `core` | [`compaction-insights`](../packages/compaction/compaction-insights) | - | - | - | 折叠每个 Session 的 token 数，并为设置页按模型计算评分和其他压缩大小的费用。 |
+| `ctx.idleContext` | `core` | [`idle-context`](../packages/compaction/idle-context) | - | [`compaction-basic`](../packages/compaction/compaction-basic), `session-controller` | - | 在提示词缓存过期前重发闲置 Session 的上一个请求，并按其模型、供应商或全局的规则，请求其预设的压缩后端压缩它。 |
 | `ctx.subagents` | `seam` | [`subagent`](../packages/subagent/subagent) | [`subagent-spawn-in-process`](../packages/subagent/subagent-spawn-in-process), [`subagent-fork-in-process`](../packages/subagent/subagent-fork-in-process), [`subagent-acp`](../packages/subagent/subagent-acp), [`subagent-codex`](../packages/subagent/subagent-codex), [`subagent-claude-code`](../packages/subagent/subagent-claude-code), [`subagent-dsh-sdk`](../packages/subagent/subagent-dsh-sdk) | [`tool-subagent`](../packages/subagent/tool-subagent), [`tool-subagent-control`](../packages/subagent/tool-subagent-control) | - | 提供方准备本地子智能体或执行外部任务，同一个 activation 管理器管理两者的生命周期。委派工具选择后端，控制工具向本地子智能体发送后续消息。 |
 | `ctx.speechToText` | `seam` | [`experimental-speech-to-text`](../packages/experimental/speech-to-text) | [`experimental-speech-to-text-sensevoice`](../packages/experimental/speech-to-text-sensevoice) | [`experimental-api-speech-to-text`](../packages/experimental/api-speech-to-text) | - | 路由显式选择的识别器；浏览器使用带认证的 Remote，并在提交前将转写保留在草稿中。 |
 | `ctx.textToSpeech` | `seam` | [`text-to-speech`](../packages/experimental/text-to-speech) | [`text-to-speech-deepseek`](../packages/experimental/text-to-speech-deepseek) | [`read-aloud`](../packages/experimental/read-aloud) | - | 把文本路由到配置的合成器并流式返回其 PCM；朗读 Remote 是使用方。 |

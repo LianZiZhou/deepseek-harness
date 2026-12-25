@@ -2,12 +2,12 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { LlmAdapter } from '@deepseek-ai/dsh-llm'
-import type { LlmModelInfo, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { LlmModelInfo, LlmModelPromptCache, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import CompactionControlService from '@deepseek-ai/dsh-compaction-control'
 
 /** What the adapter knows about one model; `undefined` makes its resolution fail. */
-type Facts = { window?: number; reserved?: number } | undefined
+type Facts = { window?: number; reserved?: number; promptCache?: LlmModelPromptCache } | undefined
 
 /** Lists and resolves scripted models, and counts simultaneous resolutions. */
 class ListingAdapter extends LlmAdapter {
@@ -33,6 +33,7 @@ class ListingAdapter extends LlmAdapter {
       provider, id, name: id,
       ...facts.window === undefined ? {} : { context: { contextWindow: facts.window } },
       ...facts.reserved === undefined ? {} : { defaultMaxTokens: facts.reserved },
+      ...facts.promptCache === undefined ? {} : { promptCache: facts.promptCache },
     }
   }
 
@@ -56,7 +57,7 @@ describe('describeProvider', () => {
       medium: { window: 200_000, reserved: 32_000 },
       small: { window: 32_000 },
       tiny: { window: 8_000, reserved: 8_000 },
-      unsized: { reserved: 4_000 },
+      unsized: { reserved: 4_000, promptCache: { kind: 'timed', duration: '1h', writeCost: 2 } },
       unknown: undefined,
     }))).toEqual({
       provider: 'listed',
@@ -66,7 +67,7 @@ describe('describeProvider', () => {
         // Too little room for the shipped policy: only a size of the user's own makes it compact.
         { model: 'small', name: 'SMALL', contextWindow: 32_000, maxThresholdTokens: 6_154 },
         { model: 'tiny', name: 'TINY', contextWindow: 8_000, reservedOutputTokens: 8_000 },
-        { model: 'unsized', name: 'UNSIZED', reservedOutputTokens: 4_000 },
+        { model: 'unsized', name: 'UNSIZED', reservedOutputTokens: 4_000, promptCache: { kind: 'timed', duration: '1h', writeCost: 2 } },
       ],
     })
   })

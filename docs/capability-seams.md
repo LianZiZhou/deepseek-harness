@@ -364,6 +364,9 @@ flowchart LR
   svc_compactionControl["ctx.compactionControl<br/>Compaction settings and live progress"]
   pkg_compaction_insights["compaction-insights"]
   svc_compactionInsights["ctx.compactionInsights<br/>Figures of the user's own requests"]
+  pkg_idle_context["idle-context"]
+  svc_idleContext["ctx.idleContext<br/>Idle Sessions"]
+  pkg_session_controller["session-controller"]
   svc_subagents["ctx.subagents<br/>Subagent provider and continuation service"]
   pkg_subagent_spawn_in_process["subagent-spawn-in-process"]
   pkg_subagent_fork_in_process["subagent-fork-in-process"]
@@ -528,6 +531,7 @@ flowchart LR
   pkg_host_directory_picker_native --> svc_directoryPicker
   pkg_host_product_telemetry_otel --> svc_productTelemetry
   pkg_host_webserver --> svc_webServer
+  pkg_idle_context --> svc_idleContext
   pkg_im --> svc_im
   pkg_im_connector --> svc_imConnector
   pkg_inspector --> svc_inspector
@@ -708,6 +712,8 @@ flowchart LR
   svc_fs --> pkg_tool_fs
   svc_headlessStartup --> pkg_headless
   svc_hmr --> pkg_app_boot
+  svc_idleContext --> pkg_compaction_basic
+  svc_idleContext --> pkg_session_controller
   svc_im --> pkg_client_ui_im_connector
   svc_im --> pkg_im_connector
   svc_im --> pkg_im_session_commands
@@ -991,6 +997,7 @@ flowchart LR
 | `ctx.compaction` | `seam` | [`compaction`](../packages/compaction/compaction) | [`compaction-basic`](../packages/compaction/compaction-basic) | [`compaction-basic`](../packages/compaction/compaction-basic) | - | The basic backend consumes post-step pressure and failed-request recovery events; there is no model-facing compact tool. |
 | `ctx.compactionControl` | `core` | [`compaction-control`](../packages/compaction/compaction-control) | - | [`compaction-basic`](../packages/compaction/compaction-basic) | - | Keeps the User-level summary model, instruction, and compact-at sizes as volatile entry Config, and folds compaction/progress into one status per Session for the clients that follow it. |
 | `ctx.compactionInsights` | `core` | [`compaction-insights`](../packages/compaction/compaction-insights) | - | - | - | Folds the token counts of each Session, and computes a score and the price of other compact-at sizes per model for the settings page. |
+| `ctx.idleContext` | `core` | [`idle-context`](../packages/compaction/idle-context) | - | [`compaction-basic`](../packages/compaction/compaction-basic), `session-controller` | - | Repeats the last request of an idle Session before its prompt cache expires, and asks the compaction backend of its preset to compact it, by the rule of its model, provider, or the global level. |
 | `ctx.subagents` | `seam` | [`subagent`](../packages/subagent/subagent) | [`subagent-spawn-in-process`](../packages/subagent/subagent-spawn-in-process), [`subagent-fork-in-process`](../packages/subagent/subagent-fork-in-process), [`subagent-acp`](../packages/subagent/subagent-acp), [`subagent-codex`](../packages/subagent/subagent-codex), [`subagent-claude-code`](../packages/subagent/subagent-claude-code), [`subagent-dsh-sdk`](../packages/subagent/subagent-dsh-sdk) | [`tool-subagent`](../packages/subagent/tool-subagent), [`tool-subagent-control`](../packages/subagent/tool-subagent-control) | - | Providers prepare local children or execute external tasks. One activation manager owns both lifecycles. The delegation tool selects a backend, and control tools deliver local follow-ups. |
 | `ctx.speechToText` | `seam` | [`experimental-speech-to-text`](../packages/experimental/speech-to-text) | [`experimental-speech-to-text-sensevoice`](../packages/experimental/speech-to-text-sensevoice) | [`experimental-api-speech-to-text`](../packages/experimental/api-speech-to-text) | - | Routes explicit recognizers; the browser uses the authenticated Remote and keeps transcripts in the draft until submission. |
 | `ctx.textToSpeech` | `seam` | [`text-to-speech`](../packages/experimental/text-to-speech) | [`text-to-speech-deepseek`](../packages/experimental/text-to-speech-deepseek) | [`read-aloud`](../packages/experimental/read-aloud) | - | Routes text to the configured synthesizer and streams its PCM; the read-aloud Remote is the consumer. |

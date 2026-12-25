@@ -621,6 +621,13 @@
     - id: compaction-insights
       name: '@deepseek-ai/dsh-compaction-insights'
 
+    # Repeats the last request of an idle Session before its prompt cache
+    # expires, and compacts Sessions that stay idle. Both are off until the
+    # user turns them on for a model, a provider, or everything on the Context
+    # compaction page.
+    - id: idle-context
+      name: '@deepseek-ai/dsh-idle-context'
+
     # User-owned system-prompt overrides, beside the registry they override.
     # Presets live in the user settings document; a session picks one at any
     # point and the next step renders under it. The shipped `default` is empty,

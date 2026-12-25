@@ -7,7 +7,7 @@
 
 import { hasApi } from '@earendil-works/pi-ai'
 import type { Api, CacheRetention, Model, OpenAICompletionsCompat } from '@earendil-works/pi-ai'
-import type { LlmPromptCacheGroup } from '@deepseek-ai/dsh-llm'
+import type { LlmModelPromptCache, LlmPromptCacheGroup } from '@deepseek-ai/dsh-llm'
 import { catalogProvider, openAIModel, takesPromptCacheOptions } from './catalog.ts'
 
 /** A lifetime such as `45m` or `12h`, sent to the endpoint exactly as written. */
@@ -143,6 +143,29 @@ export function promptCacheRequest(
     }
     default: return modelPromptCache(model).custom ? { cacheRetention: 'long', lifetime: configured } : {}
   }
+}
+
+/**
+ * Describe what the configured preference means for one model.
+ * @param configured - the profile's `cacheRetention`; `undefined` leaves the provider's default.
+ * @param model - the resolved model descriptor.
+ * @returns the lifetime in force with its price, `off` where the preference turns the cache off, or `undefined` when
+ *   the endpoint publishes no lifetime.
+ */
+export function promptCacheInfo(
+  configured: CacheRetention | PromptCacheDuration | undefined,
+  model: Model<Api>,
+): LlmModelPromptCache | undefined {
+  const { standard, extended, custom, optional } = modelPromptCache(model)
+  if (configured === 'none' && optional) return { kind: 'off' }
+  const lifetime = configured === 'long' ? extended ?? standard : standard
+  // The price of a lifetime of the user's own is not published; the longest published one is the closest.
+  const own = custom && configured !== undefined && PROMPT_CACHE_DURATION.test(configured)
+    ? { ...extended, duration: configured }
+    : lifetime
+  if (own === undefined) return undefined
+  const budget = hasApi(model, 'anthropic-messages') && model.reasoning && model.compat?.forceAdaptiveThinking !== true
+  return { kind: 'timed', ...own, ...budget ? { reasoningBudget: true } : {} }
 }
 
 /** Narrow one JSON value of a payload to an object with string keys. */

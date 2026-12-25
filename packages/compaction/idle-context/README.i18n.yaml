@@ -1,0 +1,58 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/compaction/idle-context/README.md
+/:
+  en: 713a4498c9ff15b0
+  zh: 03f3044f4517c8e2
+/deepseek-ai-dsh-idle-context:
+  en: c0bc0de7d581d9c4
+  zh: 41f972deea3dd5ba
+/deepseek-ai-dsh-idle-context/summary:
+  en: ffdd59b6f1f4d129
+  zh: 1cbd4f1170dac7aa
+/deepseek-ai-dsh-idle-context/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: f14f34fce35a8d90
+/deepseek-ai-dsh-idle-context/use-this-package:
+  en: fb7e8f8a81a49d1c
+  zh: 31a13ab75e9fe135
+/deepseek-ai-dsh-idle-context/use-this-package/configure:
+  en: af19232d17fa2f8b
+  zh: 9ed7a3d2696566f2
+/deepseek-ai-dsh-idle-context/use-this-package/write-a-rule:
+  en: ad11a64c4616b2da
+  zh: ba4b7c65143eb8a7
+/deepseek-ai-dsh-idle-context/use-this-package/follow-a-session:
+  en: 3fdd347b09ba9a29
+  zh: 9660641561ecf23a
+/deepseek-ai-dsh-idle-context/understand-the-implementation:
+  en: 3f4305d014a74706
+  zh: 9b07bd9267121e04
+/deepseek-ai-dsh-idle-context/understand-the-implementation/source-map:
+  en: 9cd18d02464cba00
+  zh: fa50b78c8f31136f
+/deepseek-ai-dsh-idle-context/further-exploration:
+  en: 9764e43413149a12
+  zh: 06aa1bc4c994cbd7
+/deepseek-ai-dsh-idle-context/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-idle-context/model-experience/idle-requests:
+  en: a0bed473aafc8fa2
+  zh: 6e2fc4871585847a
+/deepseek-ai-dsh-idle-context/model-experience/idle-requests/what-the-model-sees:
+  en: 89163e7c47cd0f29
+  zh: 04f4ee7a937c920a
+/deepseek-ai-dsh-idle-context/model-experience/idle-requests/token-effect:
+  en: 7b7d9e62e7621829
+  zh: 82d4edd1418ecc8c
+/deepseek-ai-dsh-idle-context/model-experience/idle-requests/kv-cache-effect:
+  en: b36f5f4c4e6ff53e
+  zh: 16b01f3b4d2d5129
+/deepseek-ai-dsh-idle-context/known-limitations-and-deferred-work:
+  en: 1926228cfffbe8ad
+  zh: a703bc8d1a30b609
+/deepseek-ai-dsh-idle-context/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 9c6918ce849f6c93

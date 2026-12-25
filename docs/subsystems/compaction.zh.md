@@ -177,6 +177,11 @@ interface CompactionControl {
 
 `ctx.compactionInsights` 衡量用户的 Session 如何使用各模型的窗口。一个 Session 投影折叠请求的 token 数，以及压缩的大小和用时；服务在后台据此计算评分，以及其他压缩大小的费用。压缩过程不读取这个结果：它显示在设置页，只有用户采用一个大小时，大小才会改变。计算方法、限制和保存的内容由 [`dsh-compaction-insights`](../../packages/compaction/compaction-insights/README.zh.md) 负责。
 
+<a id="idle-conversations"></a>
+## 闲置的对话
+
+`ctx.idleContext` 处理用户已经离开的 Session：它在供应商的提示词缓存过期前重发上一个请求，并在所选的闲置时间之后请求一次压缩。两者默认关闭，可以为所有模型、某个供应商或某个模型设置。压缩通过 agent 作用域的 waterfall `idle-context/compact` 请求，其默认结果为 `null`；compaction-basic 以 `/compact` 所执行的压缩作答，并报告触发原因 `idle`。规则、时间安排和供客户端跟踪的状态由 [`dsh-idle-context`](../../packages/compaction/idle-context/README.zh.md) 负责。
+
 <a id="live-progress"></a>
 ## 实时进度
 
@@ -184,7 +189,7 @@ interface CompactionControl {
 
 ```ts type-equiv
 /** Why a compaction transaction runs. */
-type CompactionRunTrigger = 'manual' | 'pressure' | 'context-overflow' | 'model-switch'
+type CompactionRunTrigger = 'manual' | 'idle' | 'pressure' | 'context-overflow' | 'model-switch'
 ```
 
 ```ts type-equiv
@@ -434,6 +439,43 @@ Folds the token counts of every Session and computes scores and sizes from them.
 
 Source: [`packages/compaction/compaction-insights/src/index.ts`](../../packages/compaction/compaction-insights/src/index.ts)
 
+<a id="ctxidlecontext--idlecontextservice"></a>
+
+### `ctx.idleContext` — `IdleContextService`
+
+Refreshes prompt caches and compacts idle Sessions; the `idleContext` Remote namespace reports what is planned.
+
+```ts cordis-catalog
+/**
+ * Whether a refresh or a compaction of a Session is planned or running, so that its Agent must stay loaded.
+ * @param sessionId - the Session.
+ * @returns `false` also for a Session without an Agent.
+ */
+pending(sessionId: SessionId): boolean
+
+/**
+ * Follow what is planned for one Session while it is idle and the user wants to see it.
+ *
+ * The Gateway names this call's Session resource from `sessionId` through the session controller's
+ * resolver. The call does not load the Session.
+ * @param sessionId - Session to follow.
+ * @param signal - Remote generation lifetime.
+ * @returns the current status, then every change, until cancellation.
+ */
+@Remote({ mode: 'stream' }) async *follow(sessionId: SessionId, signal: AbortSignal): AsyncIterable<IdleStatusFrame>
+
+/**
+ * Refresh the prompt cache of one idle Session now, also when refreshes are off for its model.
+ * @param sessionId - the Session.
+ * @returns what the request found.
+ */
+@Remote async refreshNow(sessionId: SessionId): Promise<IdleRefreshOutcome>
+```
+
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/compaction/idle-context/src/index.ts`](../../packages/compaction/idle-context/src/index.ts)
+
 <a id="ctxtoolresultpruner--toolresultpruner"></a>
 
 ### `ctx.toolResultPruner` — `ToolResultPruner`
@@ -546,4 +588,31 @@ Recover a failed summary request by synchronously recording a durable change to 
 Types: [Session](session.zh.md) · [SessionSeq](session.zh.md)
 
 Source: [`packages/compaction/compaction/src/index.ts`](../../packages/compaction/compaction/src/index.ts)
+
+<a id="idle-context-events"></a>
+
+### `idle-context/*` events
+
+<a id="idle-contextcompact--waterfall"></a>
+
+#### `idle-context/compact` — waterfall
+
+Compact the history of an Agent that has been idle for the time the user chose. The compaction backend of the Agent's preset answers without calling `next()`.
+
+```ts cordis-catalog
+/**
+ * Compact the history of an Agent that has been idle for the time the user chose. The compaction backend of the
+ * Agent's preset answers without calling `next()`.
+ * @param payload.agent - the idle Agent.
+ * @param payload.signal - ends when the service stops.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+ * @param next - delegate; the innermost default resolves to `null`, which means that nothing was compacted.
+ * @mode waterfall
+ */
+'idle-context/compact'(this: Scoped<Agent>, payload: { agent: Agent; signal: AbortSignal }, next: () => Promise<CompactionResult | null>): Promise<CompactionResult | null>
+```
+
+Types: [Agent](core.zh.md) · [Scoped](scope.zh.md)
+
+Source: [`packages/compaction/idle-context/src/index.ts`](../../packages/compaction/idle-context/src/index.ts)
 <!-- END GENERATED cordis-surface -->

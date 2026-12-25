@@ -12,9 +12,10 @@ const CONCURRENT_LOOKUPS = 8
 /** Read one model's window and derive its sizes; `undefined` when the adapter cannot resolve it. */
 async function modelFacts(ctx: Context, listed: LlmModelInfo): Promise<CompactionModelFacts | undefined> {
   try {
-    const { context, defaultMaxTokens } = await ctx.llm.resolveModelInfo(listed.provider, listed.id)
+    const { context, defaultMaxTokens, promptCache } = await ctx.llm.resolveModelInfo(listed.provider, listed.id)
     const facts: CompactionModelFacts = { model: listed.id, name: listed.name }
     if (defaultMaxTokens !== undefined) facts.reservedOutputTokens = defaultMaxTokens
+    if (promptCache !== undefined) facts.promptCache = promptCache
     if (context === undefined) return facts
     const { contextWindow } = context
     facts.contextWindow = contextWindow

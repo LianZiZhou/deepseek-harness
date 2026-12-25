@@ -618,6 +618,23 @@ describe('idle Agent release', () => {
     await ctx.fiber.dispose()
   })
 
+  it('keeps an Agent with a planned cache refresh or idle compaction', async () => {
+    fakeClock()
+    const { ctx, stored } = await composed()
+    const id = sid('planned')
+    storeConversation(stored, id)
+    let pending = true
+    ctx.provide('idleContext', { pending: (sessionId: SessionId) => pending && sessionId === id } as never)
+    const session = await controlled(ctx)
+    await session.resume({ sessionId: id })
+    await idle()
+    expect(ctx.agents.get(id)).toBeDefined()
+    pending = false
+    await idle()
+    expect(ctx.agents.get(id)).toBeUndefined()
+    await ctx.fiber.dispose()
+  })
+
   it('keeps every Agent when the release time is 0', async () => {
     fakeClock()
     const { ctx, stored } = await composed()

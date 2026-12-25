@@ -16,7 +16,7 @@ import { ModelFactsReader } from './balance/model-facts.ts'
 import { CompactionSettingsIcon } from './CompactionSettingsIcon.tsx'
 import { CompactionSettingsPage, type CompactionSettingsPageInjected } from './CompactionSettingsPage.tsx'
 import { de, en, es, fr, ja, pt, ru, SETTINGS_NS, zh } from './locales.ts'
-import { SummaryModelCatalog } from './model-catalog.ts'
+import { MODEL_EVENTS, SummaryModelCatalog } from './model-catalog.ts'
 import { COMPACTION_NS, CompactionPageController } from './page-controller.ts'
 import { ProviderCompactAtSection } from './ProviderCompactAtSection.tsx'
 import { ProviderSizesController, type ProviderSizesFace } from './provider-sizes.ts'
@@ -27,11 +27,6 @@ const PAGE_ID = 'compaction'
 
 /** Main panel of the Providers page, registered by ui-settings-models. */
 const PROVIDERS_PANEL = 'providers' as MainPanelId
-
-/** Host events after which a provider can serve other models, or the same ones with other windows. */
-const MODEL_EVENTS = [
-  'credentials/record-updated', 'credentials/reference-updated', 'llm/adapters-updated', 'llm/models-updated', 'model-catalog/updated',
-] as const
 
 /**
  * Register the settings page and the provider section while the Host serves the compaction settings.

@@ -31,7 +31,7 @@ fork 保留包含截点的 `atSeq` 请求字段，并默认选择已完成轮次
 
 会话移入回收站之前，Workspace 注册表派发 `workspace/session-release`。控制器等待该会话进行中的恢复；若它持有该 Agent，则以用户停止的方式取消正在运行的回合，等待 Agent 空闲，再释放它，使持久化写句柄关闭。不由本控制器持有的 Agent 交给其所有者处理。会话移入之后，控制器收到 `workspace/session-trashed` 便发布 `api-session/removed`，因此即使该会话从未处于 live 状态，所有已连接的 Client 也会移除对应的行。
 
-控制器还会在其持有的 Agent 连续 `idleAgentReleaseMs` 未被使用后释放它，因为 live Agent 会把完整的 Session 日志留在内存中。以下 Agent 会保留：其 Session 正被历史或状态流跟随；正在运行、处于维护中或有排队输入；有打开的终端（包括侧栏终端）或 live subagent；其 Session 为空白；或 `workspace/session-activity` 报告它仍有工作。已存储的日志不变，Session 保留其列表行并标记 `agentAvailable: false`；下一个需要该 Agent 的请求会恢复它，若同一 Session 的释放仍在进行，则先等待释放完成。只存在于 Agent 作用域内的插件状态随释放结束，与 Host 重启时相同。没有 Session 持久化时不释放任何 Agent。没有 Agent 工作时，若曾释放 Agent，或堆自上次回收以来至少增长了 32 MiB，控制器会在最后一次 Agent 活动后 `idleCollectionMs` 执行一次完整垃圾回收；V8 自身只在继续分配内存后才会启动回收。
+控制器还会在其持有的 Agent 连续 `idleAgentReleaseMs` 未被使用后释放它，因为 live Agent 会把完整的 Session 日志留在内存中。以下 Agent 会保留：其 Session 正被历史或状态流跟随；正在运行、处于维护中或有排队输入；有打开的终端（包括侧栏终端）或 live subagent；其 Session 为空白；[`dsh-idle-context`](../../compaction/idle-context/README.zh.md) 为其计划了缓存刷新或压缩；或 `workspace/session-activity` 报告它仍有工作。已存储的日志不变，Session 保留其列表行并标记 `agentAvailable: false`；下一个需要该 Agent 的请求会恢复它，若同一 Session 的释放仍在进行，则先等待释放完成。只存在于 Agent 作用域内的插件状态随释放结束，与 Host 重启时相同。没有 Session 持久化时不释放任何 Agent。没有 Agent 工作时，若曾释放 Agent，或堆自上次回收以来至少增长了 32 MiB，控制器会在最后一次 Agent 活动后 `idleCollectionMs` 执行一次完整垃圾回收；V8 自身只在继续分配内存后才会启动回收。
 
 提示重试按首次已提交入队记录中的请求标识去重，消息被领取或删除后仍然有效。异步附件准备结束后再次检查，因此并发重试只接受一条输入。接受确认入队，不代表执行或完成。
 
