@@ -49,7 +49,7 @@
   display: block;
   height: 28px;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
