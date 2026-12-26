@@ -17205,7 +17205,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceTotals',
-    declaration: 'export interface WorkspaceTotals {\n    readonly directory: string;\n    readonly replaced: number;\n    readonly originalBytes: number;\n    readonly pointerBytes: number;\n    readonly updatedAt: number;\n    readonly calls?: number;\n    readonly days?: readonly {\n        readonly date: string;\n        readonly calls?: number;\n        readonly replaced: number;\n        readonly originalBytes: number;\n        readonly pointerBytes: number;\n    }[];\n    readonly sources?: number;\n    readonly chunks?: number;\n    readonly purgeBlocked?: boolean;\n    readonly indexError?: string;\n    readonly legacy?: boolean;\n}',
+    declaration: 'export interface WorkspaceTotals {\n    readonly directory: string;\n    readonly replaced: number;\n    readonly originalBytes: number;\n    readonly pointerBytes: number;\n    readonly updatedAt: number;\n    readonly health?: {\n        readonly failures: number;\n        readonly lastFailureAt: number;\n        readonly reason: \'index\' | \'processing\';\n        readonly lastSuccessAt?: number;\n    };\n    readonly calls?: number;\n    readonly days?: readonly {\n        readonly date: string;\n        readonly calls?: number;\n        readonly replaced: number;\n        readonly originalBytes: number;\n        readonly pointerBytes: number;\n    }[];\n    readonly sources?: number;\n    readonly chunks?: number;\n    readonly purgeBlocked?: boolean;\n    readonly indexError?: string;\n    readonly legacy?: boolean;\n}',
   },
   {
     name: 'WorkspaceTrashedSession',

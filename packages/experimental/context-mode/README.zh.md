@@ -45,7 +45,7 @@ kind: "package-reference"
 
 每个工作目录使用独立的 Worker，`CONTEXT_MODE_DATA_DIR` 固定指向 `storageDir/workspaces` 下的专属目录。Worker 按 DSH 会话标识保存上游实例。关联的 Git 工作树不共用索引。主机和 Worker 双向验证消息。
 
-`tools/post-execute` 监听器运行在 spill-policy 之内，所以在溢出之前看到工具自身的文本。只有在之前没有策略改写结果、内容全是文本、且 Agent 和工具都在本机时，它才替换结果。`run_code` 保留完整对象，直接对该对象调用 `inspect` 时显示搜索指针。子调用不受直接调用的门禁限制。用户提示经 `agent/pre-step` 送到上游；`compaction/start` 被转发，成功的 `compaction/end` 或 `agent/disposed` 关闭该 Session 的实例，使下一个实例的说明带上恢复状态。
+`tools/post-execute` 监听器运行在 spill-policy 之内，所以在溢出之前看到工具自身的文本。只有在之前没有策略改写结果、内容全是文本、且 Agent 和工具都在本机时，它才替换结果。`run_code` 保留完整对象，直接对该对象调用 `inspect` 时显示搜索指针。子调用不受直接调用的门禁限制。在 `agent/pre-step` 中，Worker 等待上游完成可缓存的会话初始化，再把用户提示交给后台写入；`compaction/start` 被转发，成功的 `compaction/end` 或 `agent/disposed` 关闭该 Session 的实例，使下一个实例的说明带上恢复状态。
 
 `storageDir` 下的 `dsh-context-mode.db`（SQLite `user_version` 2）保存目录身份、每日统计和中日韩文检索数据。macOS 重新挂载卷时可能改变设备号。只有目录、Git 标记（若有）和已绑定数据库的路径及文件标识（inode 和出生时间）匹配，新旧设备号一一对应且工作树归属通过验证，才能重新绑定。上游未命中时，Worker 在已替换结果的保存行中查找子串。[升级说明](../../../docs/upgrade-guide/v0.3.0-rc.4/context-mode-workspaces/guide.zh.md)列出仍可查看的旧版累计数据。
 
