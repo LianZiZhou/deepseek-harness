@@ -27,6 +27,12 @@
       "path": "../../api/session-controller/tsconfig.client.json"
     },
     {
+      "path": "../../api/workspace-controller/tsconfig.client.json"
+    },
+    {
+      "path": "../../util/workspace-path"
+    },
+    {
       "path": "../locale/tsconfig.client.json"
     },
     {
@@ -52,6 +58,9 @@
     },
     {
       "path": "../ui-slots"
+    },
+    {
+      "path": "../ui-workspace/tsconfig.client.json"
     }
   ]
 }

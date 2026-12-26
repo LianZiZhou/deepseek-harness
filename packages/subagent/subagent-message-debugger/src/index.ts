@@ -1,6 +1,6 @@
 /**
- * Subagent message debugger, Host half: the preferences that choose which
- * messages between agents are held, and the `subagent/before-message`
+ * Subagent message debugger, Host half: the preferences that choose the
+ * Sessions and the messages between agents that are held, and the `subagent/before-message`
  * listener that holds each selected message on the forwarded
  * `subagent-debugger/intercept` waterfall until a browser sends, edits, or
  * interrupts it, and optionally shows the other messages read-only. The window is `@deepseek-ai/dsh-client-ui-subagent-debugger`.
@@ -15,13 +15,24 @@ import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { SubagentBeforeMessagePayload } from '@deepseek-ai/dsh-subagent'
 import z from '@deepseek-ai/schemastery'
 import { applyDecision, parseDecision, textOf } from './decision.ts'
-import { messageTypeOf, SubagentDebuggerSettingsFields, treatmentOf } from './settings.ts'
+import { coversSession } from './scope.ts'
+import { messageTypeOf, SubagentDebuggerSettingsFields, treatmentOf, type SubagentDebuggerScope } from './settings.ts'
 import type { SubagentDebuggerDecision, SubagentDebuggerInterceptRequest } from './types.ts'
 
 export type * from './types.ts'
 
 /** Live preferences projected to the browser. */
 export interface Config {
+  /** Sessions the debugger is active in: all of them or the selected ones. */
+  scope: Volatile<SubagentDebuggerScope>
+  /** Workspace groups covered by the selected scope. */
+  scopeGroupIds: Volatile<readonly string[]>
+  /** Workspaces covered by the selected scope. */
+  scopeWorkspaceIds: Volatile<readonly string[]>
+  /** Whether the selected scope covers Sessions outside every Workspace. */
+  scopeOutsideWorkspaces: Volatile<boolean>
+  /** Cover only Sessions whose first turn starts at or after this Unix time in milliseconds; 0 covers older ones too. */
+  newSessionsSince: Volatile<number>
   /** Hold a new subagent's initial task. */
   initialTasks: Volatile<boolean>
   /** Hold `send_message` messages between agents. */
@@ -38,6 +49,11 @@ export interface Config {
 
 /** Live preferences projected to the browser. */
 export const Config = z.object({
+  scope: SubagentDebuggerSettingsFields.scope.volatile(),
+  scopeGroupIds: SubagentDebuggerSettingsFields.scopeGroupIds.volatile(),
+  scopeWorkspaceIds: SubagentDebuggerSettingsFields.scopeWorkspaceIds.volatile(),
+  scopeOutsideWorkspaces: SubagentDebuggerSettingsFields.scopeOutsideWorkspaces.volatile(),
+  newSessionsSince: SubagentDebuggerSettingsFields.newSessionsSince.volatile(),
   initialTasks: SubagentDebuggerSettingsFields.initialTasks.volatile(),
   agentMessages: SubagentDebuggerSettingsFields.agentMessages.volatile(),
   settlements: SubagentDebuggerSettingsFields.settlements.volatile(),
@@ -47,7 +63,7 @@ export const Config = z.object({
 })
 
 /**
- * Hold the selected messages of every subagent tree, show the others when
+ * Hold the selected messages of every covered subagent tree, show the others when
  * asked, and present the settings form.
  * @param ctx - plugin context.
  * @param config - live preferences.
@@ -56,6 +72,11 @@ export function apply(ctx: Context, config: Config): void {
   ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
   ctx.on('subagent/before-message', async (payload: SubagentBeforeMessagePayload, next) => {
     const settings = {
+      scope: config.scope.get(),
+      scopeGroupIds: config.scopeGroupIds.get(),
+      scopeWorkspaceIds: config.scopeWorkspaceIds.get(),
+      scopeOutsideWorkspaces: config.scopeOutsideWorkspaces.get(),
+      newSessionsSince: config.newSessionsSince.get(),
       initialTasks: config.initialTasks.get(),
       agentMessages: config.agentMessages.get(),
       settlements: config.settlements.get(),
@@ -64,7 +85,7 @@ export function apply(ctx: Context, config: Config): void {
       showUnheld: config.showUnheld.get(),
     }
     const treatment = treatmentOf(settings, messageTypeOf(payload.kind, payload.initial), payload.direction)
-    if (treatment === 'skip') return next()
+    if (treatment === 'skip' || !await coversSession(ctx, settings, payload.root.session)) return next()
     const { text, attachments } = textOf(payload.content)
     const passThrough: SubagentDebuggerDecision = { action: 'send' }
     const request: SubagentDebuggerInterceptRequest = {
