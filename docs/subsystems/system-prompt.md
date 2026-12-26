@@ -60,7 +60,7 @@ interface ToolProviderResult {
 
 The exported `PERSONA_PREFIX_SECTION` (`deployment:persona-prefix`) and `PERSONA_SUFFIX_SECTION` (`deployment:persona-suffix`) name ordinary sections whose deployment defaults are registered by the system service. Plugins override either name through `section()`; prefix registrations may carry complete mode. Their `PromptSectionOrderName` entries are `DEPLOYMENT_PERSONA_PREFIX` and `DEPLOYMENT_PERSONA_SUFFIX`; the [package README](../../packages/core/system-prompt/README.md#configure-the-prompt) owns placement and template configuration.
 
-`PromptSection` registers text and optional replacement and retirement notices. The nearest scope wins a name; within that scope, the latest live registration wins. `AssembledSection` retains `name` and `order` with resolved text; `PromptAssembly` adds provider-owned tools and `systemUpdates()` to the waterfall’s `PromptPresentation`. Each returned `SystemUpdate` pairs one system message with its surface intent: ordinary deltas append, while a rebuild empties later system nodes and then replaces the head with one full prompt. The comparison uses the captured source state and that Session’s committed text at the time of the call. Cordis disposal removes one registration; assembly selects retirement only for a committed name with no remaining visible registration. Committing retirement removes that name from the latest projection. After compaction, the next model attempt commits a full reset from the captured sources as the baseline for later comparisons. The [package README](../../packages/core/system-prompt/README.md) owns timing, canonical content-block metadata, and reconstruction semantics. A registered finalizer can supply a complete replacement in its chosen section order.
+`PromptSection` registers text and optional replacement and retirement notices. The nearest scope wins a name; within that scope, the latest live registration wins. `AssembledSection` retains `name` and `order` with resolved text; `PromptAssembly` adds provider-owned tools and `systemUpdates()` to the waterfall’s `PromptPresentation`. Each returned `SystemUpdate` pairs one system message with its surface intent: ordinary deltas append, sending only the inserted lines of a section that grew, while a rebuild empties later system nodes and then replaces the head with one full prompt. The comparison uses the captured source state and that Session’s committed text at the time of the call. Cordis disposal removes one registration; assembly selects retirement only for a committed name with no remaining visible registration. Committing retirement removes that name from the latest projection. After compaction, the next model attempt commits a full reset from the captured sources as the baseline for later comparisons. The [package README](../../packages/core/system-prompt/README.md) owns timing, canonical content-block metadata, and reconstruction semantics. A registered finalizer can supply a complete replacement in its chosen section order.
 
 ```ts type-equiv
 /** One contributed section of the system prompt (registry input). */
@@ -85,12 +85,16 @@ interface PromptSection {
    * Treat this contribution as the complete system prompt. Assembly still
    * runs the cooperative waterfall so tools, contexts, and variables can be
    * resolved, then restores this exact section as the sole prompt section.
-   * Admission appends prospective supersession notices on entry, changes,
-   * and exit; earlier messages retain their positions until compaction.
+   * Admission appends prospective supersession notices on entry, exit, and
+   * changes other than pure additions; earlier messages retain their positions until compaction.
    * More than one effective complete section makes assembly fail.
    */
   readonly complete?: boolean
-  /** Optional trimmed notice before changed text; blank text suppresses this notice. */
+  /**
+   * Optional trimmed notice before changed text; blank text suppresses this notice.
+   * A change that only inserts lines sends those lines under their own notice
+   * instead, unless this notice is blank.
+   */
   readonly replacement?: string
   /**
    * Literal notice, nonempty after trimming, sent when no visible registration remains

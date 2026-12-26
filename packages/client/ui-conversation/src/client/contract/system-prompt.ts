@@ -1,5 +1,5 @@
 /** Immutable system-only interpretation of the loaded Session surface. */
-import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
+import { extendSectionText, extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import { isSurfaceEvent } from '@deepseek-ai/dsh-session/types'
 import type {
@@ -10,6 +10,11 @@ import type {
 interface SectionRecords {
   readonly reset: boolean
   readonly active: readonly EffectiveSystemSection[]
+  readonly extended: readonly {
+    readonly name: string
+    readonly order: number
+    readonly additions: readonly { readonly line: number; readonly text: string }[]
+  }[]
   readonly retired: readonly string[]
 }
 
@@ -36,7 +41,8 @@ export interface SystemPromptState {
   readonly introduced: SystemPromptNode | undefined
   /**
    * Instructions in force per source, including sources cleared to empty text.
-   * Undefined while unavailable: a retained nonempty message lacks section metadata, or the prompt is uncertain.
+   * Undefined while unavailable: a retained nonempty message lacks section metadata, a retained message extends
+   * text outside the loaded window, or the prompt is uncertain.
    */
   readonly sections: readonly EffectiveSystemSection[] | undefined
 }
@@ -65,6 +71,7 @@ function readSections(
   const before = new Map((baseline ?? []).map(section => [section.name, section]))
   const attributed = new Set<number>()
   const active: EffectiveSystemSection[] = []
+  const extended: SectionRecords['extended'][number][] = []
   const retired: string[] = []
   const positioned: { readonly at: number; readonly change: SystemSectionChange }[] = []
   for (const section of source.sections) {
@@ -76,6 +83,28 @@ function readSections(
       positioned.push({
         at: Math.min(...noticeIndex, Infinity),
         change: { name: section.name, change: 'removed', text: '', notices },
+      })
+      continue
+    }
+    if (section.state === 'extended') {
+      extended.push({
+        name: section.name,
+        order: section.order,
+        additions: section.additions.map(({ line, contentIndex }) => {
+          const block = event.data.message.content[contentIndex]
+          return { line, text: block?.type === 'text' ? block.text : '' }
+        }),
+      })
+      section.additions.forEach(({ contentIndex }, index) => {
+        attributed.add(contentIndex)
+        const notice = notices[index]
+        positioned.push({
+          at: contentIndex,
+          change: {
+            name: section.name, change: 'extended', text: blockText(event, contentIndex),
+            notices: notice === undefined ? [] : [notice],
+          },
+        })
       })
       continue
     }
@@ -102,14 +131,15 @@ function readSections(
         .filter(Boolean),
       reset,
     },
-    records: { reset, active, retired },
+    records: { reset, active, extended, retired },
   }
 }
 
 /**
  * Fold the retained system messages into the instructions in force per source.
  * @param nodes - Retained system nodes in surface order.
- * @returns Sources by prompt order then name, or undefined when a nonempty message without section metadata still applies.
+ * @returns Sources by prompt order then name, or undefined when a nonempty message without section metadata still
+ *   applies or a message extends text that is not retained.
  */
 function effectiveSections(nodes: readonly PositionedSystem[]): readonly EffectiveSystemSection[] | undefined {
   let sections: Map<string, EffectiveSystemSection> | undefined = new Map()
@@ -121,6 +151,12 @@ function effectiveSections(nodes: readonly PositionedSystem[]): readonly Effecti
     if (records.reset) sections = new Map()
     if (sections === undefined) continue
     for (const section of records.active) sections.set(section.name, section)
+    for (const { name, order, additions } of records.extended) {
+      const earlier = sections.get(name)
+      const text = earlier && extendSectionText(earlier.text, additions)
+      if (text === undefined) return undefined
+      sections.set(name, { name, order, text })
+    }
     for (const name of records.retired) sections.delete(name)
   }
   if (sections === undefined) return undefined

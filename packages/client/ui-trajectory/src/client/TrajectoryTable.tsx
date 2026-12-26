@@ -1595,9 +1595,10 @@ function SystemPromptUpdate({
             {message.notices.map((notice, index) => (
               <p className={css.promptSourceNotice} key={index}>{notice}</p>
             ))}
-            {message.changes.map(change => (
+            {message.changes.map((change, index) => (
+              // Index key: a source with several insertions has one entry for each.
               <PromptSourceSection
-                key={change.name}
+                key={index}
                 name={change.name}
                 label={t(`record.systemSection.${change.change}`)}
                 notices={change.notices}

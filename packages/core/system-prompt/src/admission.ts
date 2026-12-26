@@ -2,6 +2,8 @@
 
 import { createMessage } from '@deepseek-ai/dsh-llm'
 import type { SystemMessage, SystemPromptSectionState, TextBlock } from '@deepseek-ai/dsh-llm'
+import { lineAdditions } from './additions.ts'
+import type { SectionAddition } from './additions.ts'
 import type { CommittedSection, SectionAdmissions } from './projection.ts'
 
 /** Persona prefix name for deployment defaults and ordinary scoped section overrides. */
@@ -36,7 +38,7 @@ function parts(): MessageParts {
   return { content: [], sections: [] }
 }
 
-/** Each contribution occupies one trimmed text block; adapters own separators. */
+/** Each complete contribution or notice occupies one trimmed text block; adapters own separators. */
 function appendText(target: MessageParts, text: string): number {
   const index = target.content.length
   target.content.push({ type: 'text', text: text.trim() })
@@ -51,6 +53,39 @@ function appendSection(target: MessageParts, section: CommittedSection, notice?:
     state: 'active',
     contentIndex: appendText(target, section.text),
     ...noticeIndex === undefined ? {} : { noticeIndex },
+  })
+}
+
+/** Longest quoted line that locates an insertion. */
+const ANCHOR_LENGTH = 80
+
+/** Tell the model where the lines that follow belong in the earlier instructions. */
+function additionNotice(name: string, earlier: readonly string[], line: number): string {
+  if (line === earlier.length) return `The following is added at the end of the earlier instructions from ${name}, which still apply.`
+  // A line without letters or digits, such as a closing brace, does not identify a place.
+  const anchor = earlier.slice(0, line).findLast(text => /[\p{L}\p{N}]/u.test(text))?.trim()
+  if (anchor === undefined) return `The following is added at the beginning of the earlier instructions from ${name}, which still apply.`
+  const characters = Array.from(anchor)
+  const quoted = characters.length > ANCHOR_LENGTH
+    ? `starting with "${characters.slice(0, ANCHOR_LENGTH).join('')}"`
+    : `"${anchor}"`
+  return `The following is added below the line ${quoted} in the earlier instructions from ${name}, which still apply.`
+}
+
+/** Publish only inserted lines; without any, the record updates the committed order and sends no text. */
+function appendAdditions(
+  target: MessageParts, committed: CommittedSection, order: number, additions: readonly SectionAddition[],
+): void {
+  const earlier = committed.text.split('\n')
+  const noticeIndex: number[] = []
+  const records = additions.map(({ line, text }) => {
+    noticeIndex.push(appendText(target, additionNotice(committed.name, earlier, line)))
+    // Blank edge lines are part of the insertion, so the block is not trimmed.
+    return { line, contentIndex: target.content.push({ type: 'text', text }) - 1 }
+  })
+  target.sections.push({
+    name: committed.name, order, state: 'extended', additions: records,
+    ...noticeIndex.length === 0 ? {} : { noticeIndex },
   })
 }
 
@@ -130,7 +165,8 @@ export function assembleSystemAdmission(
   if (updates.length === 0) return { kind: 'append', messages: [] }
 
   if (complete) {
-    return { kind: 'append', messages: [replaceSystemPrompt(state, eligibleSections, complete)] }
+    const message = extendCompletePrompt(state, eligibleSections) ?? replaceSystemPrompt(state, eligibleSections, complete)
+    return { kind: 'append', messages: [message] }
   }
 
   const result = parts()
@@ -146,6 +182,15 @@ export function assembleSystemAdmission(
       continue
     }
 
+    // A blank replacement notice declares that each version of the text is read whole.
+    if (committed.order === section.order && committed.text !== '' && section.replacement !== '') {
+      const additions = lineAdditions(committed.text, section.text)
+      if (additions !== undefined) {
+        appendAdditions(result, committed, section.order, additions)
+        continue
+      }
+    }
+
     let notice = section.replacement
     if (notice === undefined) {
       notice = section.text.length === 0
@@ -159,6 +204,44 @@ export function assembleSystemAdmission(
     content: result.content,
     source: { kind: 'system-prompt', sections: result.sections },
   })] }
+}
+
+/**
+ * Extend a complete prompt whose earlier text all remains, in the same sequence.
+ * New sections are published whole and extended sections by their inserted lines.
+ * @returns the additions, or undefined when anything was removed, rewritten, or moved.
+ */
+function extendCompletePrompt(state: SectionAdmissions, contributions: readonly RenderedSection[]): SystemMessage | undefined {
+  const committed = [...state.sections].sort((a, b) => a.order - b.order || (a.name < b.name ? -1 : 1))
+  const result = parts()
+  let kept = 0
+  for (const section of contributions) {
+    if (section.kind === 'retired') return undefined
+    const earlier = committed[kept]
+    if (earlier?.name !== section.name) {
+      // A committed name out of sequence leaves `kept` short of the committed count below.
+      appendSection(result, section)
+      continue
+    }
+    kept++
+    if (earlier.text === section.text) {
+      // Finalized sections are numbered by position, so an insertion renumbers the ones after it.
+      if (earlier.order !== section.order) appendAdditions(result, earlier, section.order, [])
+      continue
+    }
+    if (earlier.text === '') {
+      appendSection(result, section)
+      continue
+    }
+    const additions = lineAdditions(earlier.text, section.text)
+    if (additions === undefined) return undefined
+    appendAdditions(result, earlier, section.order, additions)
+  }
+  if (kept < committed.length) return undefined
+  return createMessage({
+    role: 'system', content: result.content,
+    source: { kind: 'system-prompt', sections: result.sections, complete: true },
+  })
 }
 
 /** A whole-prompt replacement republishes every active section. */

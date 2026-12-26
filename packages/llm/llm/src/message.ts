@@ -30,6 +30,14 @@ export interface ToolMessageSource {
   callId: ToolCallId
 }
 
+/** Lines one system message inserts into a source's earlier instructions. */
+export interface SystemPromptAddition {
+  /** Number of lines of the earlier instructions that precede the inserted lines. */
+  readonly line: number
+  /** Index of the inserted lines in message.content; the block keeps their blank edge lines. */
+  readonly contentIndex: number
+}
+
 /** One source's effective instructions and associated notices within a system message. */
 export type SystemPromptSectionState = {
   /** Stable registration name. */
@@ -43,6 +51,15 @@ export type SystemPromptSectionState = {
   readonly order: number
   /** Index of the source's actual text in message.content, including empty text. */
   readonly contentIndex: number
+} | {
+  /** This record keeps the source's earlier instructions and inserts lines into them. */
+  readonly state: 'extended'
+  /** Ascending prompt order, with code-unit name order breaking ties. */
+  readonly order: number
+  /** Insertions by strictly ascending line; empty when only the recorded order changes. */
+  readonly additions: readonly SystemPromptAddition[]
+  /** The complete text is derived from the earlier instructions, not carried by this message. */
+  readonly contentIndex?: never
 } | {
   /** This record retires the source. */
   readonly state: 'retired'
@@ -59,6 +76,26 @@ export interface SystemPromptMessageSource {
   readonly reset?: true
   /** Source states referencing instruction and notice blocks; absent on legacy whole-prompt messages. */
   readonly sections?: readonly SystemPromptSectionState[]
+}
+
+/**
+ * Insert lines into a source's earlier instructions.
+ * @param text - the source's instructions before the insertions.
+ * @param additions - inserted text by strictly ascending line; each `line` counts the lines of `text` before it.
+ * @returns the extended instructions, or undefined when a line lies outside `text`.
+ */
+export function extendSectionText(
+  text: string, additions: readonly { readonly line: number; readonly text: string }[],
+): string | undefined {
+  const lines = text.split('\n')
+  const result: string[] = []
+  let copied = 0
+  for (const addition of additions) {
+    if (addition.line > lines.length) return undefined
+    result.push(...lines.slice(copied, addition.line), addition.text)
+    copied = addition.line
+  }
+  return [...result, ...lines.slice(copied)].join('\n')
 }
 
 /**

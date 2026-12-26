@@ -119,6 +119,8 @@ function foldLegacyPrompt(state: LegacyPrompt, event: SessionEvent): LegacyPromp
       else web = null
       continue
     }
+    // Inserted lines leave an admitted legacy paragraph in place, and no current source writes a new one.
+    if (section.state === 'extended') continue
     const text = (content[section.contentIndex] as TextBlock).text
     if (section.name === HARNESS_SOURCE) source = legacyParagraph(text, LEGACY_SOURCE)
     else web = legacyParagraph(text, LEGACY_WEB_SURFACE)

@@ -16424,12 +16424,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export class SystemPrompt extends Service {\n    static inject;\n    static Config;\n    constructor(ctx: Context, config: Config);\n    section(section: PromptSection): () => void;\n    getSectionOrder(name: PromptSectionOrderName): number;\n    getContextOrder(name: PromptContextOrderName): number;\n    context(context: PromptContext): () => void;\n    suppressRuntimeContext(): () => void;\n    tools(provider: (context: AssembleContext) => ToolProviderResult): () => void;\n    variable(name: string, provider: (context: AssembleContext) => string | undefined): () => void;\n    finalize(finalizer: PromptFinalizer): () => void;\n    refreshContext(assembly: PromptAssembly, context: AssembleContext = {}): PromptAssembly;\n    async assemble(context: AssembleContext = {}): Promise<PromptAssembly>;\n    invalidateSnapshot(session: Session): void;\n}',
   },
   {
+    name: 'SystemPromptAddition',
+    declaration: 'export interface SystemPromptAddition {\n    readonly line: number;\n    readonly contentIndex: number;\n}',
+  },
+  {
     name: 'SystemPromptMessageSource',
     declaration: 'export interface SystemPromptMessageSource {\n    kind: \'system-prompt\';\n    readonly complete?: true;\n    readonly reset?: true;\n    readonly sections?: readonly SystemPromptSectionState[];\n}',
   },
   {
     name: 'SystemPromptSectionState',
-    declaration: 'export type SystemPromptSectionState = {\n    readonly name: string;\n    readonly noticeIndex?: readonly number[];\n} & ({\n    readonly state: \'active\';\n    readonly order: number;\n    readonly contentIndex: number;\n} | {\n    readonly state: \'retired\';\n    readonly contentIndex?: never;\n});',
+    declaration: 'export type SystemPromptSectionState = {\n    readonly name: string;\n    readonly noticeIndex?: readonly number[];\n} & ({\n    readonly state: \'active\';\n    readonly order: number;\n    readonly contentIndex: number;\n} | {\n    readonly state: \'extended\';\n    readonly order: number;\n    readonly additions: readonly SystemPromptAddition[];\n    readonly contentIndex?: never;\n} | {\n    readonly state: \'retired\';\n    readonly contentIndex?: never;\n});',
   },
   {
     name: 'SystemPromptUpdate',

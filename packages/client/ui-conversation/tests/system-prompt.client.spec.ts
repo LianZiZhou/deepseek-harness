@@ -123,6 +123,29 @@ describe('loaded system surface interpretation', () => {
     expect(inspectSystemPrompt(undefined, system(2, '')).effective).toBeUndefined()
   })
 
+  it('lists each insertion of an extended source and derives its complete text', () => {
+    const base = system(4, '')
+    const extension: SessionEvent<'system/message'> = { ...base, data: { ...base.data, message: {
+      ...base.data.message,
+      content: ['at start', 'first', 'at end', '\nlast'].map(text => ({ type: 'text' as const, text })),
+      source: { kind: 'system-prompt', sections: [
+        { name: 'plan', state: 'extended', order: 100, noticeIndex: [0, 2], additions: [{ line: 0, contentIndex: 1 }, { line: 2, contentIndex: 3 }] },
+        { name: 'memo', state: 'extended', order: 7, additions: [] },
+      ] },
+    } } }
+    const state = fold([sectioned(1, [['plan', 'one\ntwo'], ['memo', 'M']]), extension])
+    expect(state?.introduced?.message).toEqual({ reset: false, notices: [], changes: [
+      { name: 'plan', change: 'extended', text: 'first', notices: ['at start'] },
+      { name: 'plan', change: 'extended', text: 'last', notices: ['at end'] },
+    ] })
+    expect(state?.sections).toEqual([
+      { name: 'memo', order: 7, text: 'M' },
+      { name: 'plan', order: 100, text: 'first\none\ntwo\n\nlast' },
+    ])
+    // Without the earlier text in the loaded window, the instructions in force are unknown.
+    expect(fold([extension])?.sections).toBeUndefined()
+  })
+
   it('classifies each source of an update against the instructions in force before it', () => {
     const head = fold([sectioned(1, [['identity', 'I'], ['plan', 'on'], ['tool', 'T'], ['memo', 'M']], { order: { identity: 1 } })])
     expect(head?.introduced?.message).toBeUndefined()

@@ -108,6 +108,7 @@ describe('canonical event payload acceptance', () => {
   it('validates canonical section text references through every persisted event entry path', async () => {
     const ctx = await memoryContext()
     const section = { name: 'policy', order: 0, state: 'active', contentIndex: 1, noticeIndex: [0] } as const
+    const extended = { name: 'policy', order: 0, state: 'extended', noticeIndex: [0], additions: [{ line: 0, contentIndex: 1 }] } as const
     const message = createMessage({ role: 'system', content: [
       { type: 'text', text: 'Replacement notice.\n\n' },
       { type: 'text', text: 'instructions' },
@@ -128,6 +129,10 @@ describe('canonical event payload acceptance', () => {
         { ...section, contentIndex: 0.5 }, { ...section, contentIndex: '1' }, { name: 'policy', order: 0, state: 'active' },
         { ...section, state: 'retired' },
         ...[null, 0, '0', [-1], [3], [0.5], ['0'], [0, 0], [1]].map(noticeIndex => ({ ...section, noticeIndex })),
+        { name: 'policy', order: 0, state: 'extended' }, { ...extended, order: '0' }, { ...extended, contentIndex: 1 },
+        ...[null, {}, { line: 0 }, { line: -1, contentIndex: 1 }, { line: 0.5, contentIndex: 1 }, { line: 0, contentIndex: 0 }]
+          .map(addition => ({ ...extended, additions: [addition] })),
+        { ...extended, additions: [{ line: 1, contentIndex: 1 }, { line: 1, contentIndex: 2 }] },
       ]
       for (const sections of [null, ...invalidEntries.map(entry => [entry]), [section, section],
         [section, { ...section, name: 'second' }], [section, { ...section, name: 'second', contentIndex: 2 }]]) {
@@ -147,9 +152,12 @@ describe('canonical event payload acceptance', () => {
         { kind: 'system-prompt', sections: [{ ...section, noticeIndex: [] }] },
         { kind: 'system-prompt', sections: [{ name: 'policy', state: 'retired', noticeIndex: [0] }] },
         { kind: 'system-prompt', sections: [{ name: 'policy', order: 0, state: 'retired' }] },
+        { kind: 'system-prompt', sections: [extended] },
+        { kind: 'system-prompt', sections: [{ name: 'policy', order: 1, state: 'extended', additions: [] }] },
       ]) await expect(accept(ctx, withSource(source))).resolves.toBeDefined()
       for (const source of [
         { kind: 'system-prompt', reset: true },
+        { kind: 'system-prompt', reset: true, sections: [extended] },
       ]) await expect(accept(ctx, withSource(source))).rejects.toThrow(/section attribution/)
     }
   })
