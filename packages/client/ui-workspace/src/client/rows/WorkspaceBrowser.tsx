@@ -1155,6 +1155,7 @@ function SearchResults({
     return groupIndex.search(query).map(group => ({ group, memberCount: counts.get(group.id) ?? 0 }))
   }, [groupIndex, groups, query])
   const sectioned = groups !== undefined
+  const empty = !skeleton && results.items.length === 0 && workspaceMatches.length === 0 && groupMatches.length === 0
   const currentId = panelActive
     ? undefined
     : currentRowSessionId(list)
@@ -1241,11 +1242,10 @@ function SearchResults({
             {results.items.length === 0 && skeleton}
           </div>
         )}
-        {!skeleton && results.items.length === 0 && currentRemote.status === 'unavailable' && (
+        {empty && currentRemote.status === 'unavailable' && (
           <div className={css.empty}>{t('search.metadataOnly')}</div>
         )}
-        {!skeleton && results.items.length === 0 && workspaceMatches.length === 0 && groupMatches.length === 0
-          && (currentRemote.status === 'ready' || currentRemote.status === 'error') && (
+        {empty && (currentRemote.status === 'ready' || currentRemote.status === 'error') && (
           <div className={css.empty}>
             {onLocateGroup !== undefined
               ? t('search.noMatches.groups')

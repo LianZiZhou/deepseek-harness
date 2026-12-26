@@ -1621,7 +1621,7 @@ describe('WorkspaceBrowser', () => {
           }
         },
       })
-      fireEvent.change(screen.getByPlaceholderText(dictionary['search.placeholder']), { target: { value: 'needle' } })
+      fireEvent.change(screen.getByPlaceholderText(dictionary['search.placeholder.workspaces']), { target: { value: 'needle' } })
       const status = screen.getByRole('status', { name: dictionary['search.pending'] })
       expect(status.textContent).toBe('')
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
@@ -1647,7 +1647,7 @@ describe('WorkspaceBrowser', () => {
         }
       })
       mount({ useSessions: hook(sessionState([summary('one', 1), summary('two', 2)])), searchSessions })
-      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
+      fireEvent.change(screen.getByPlaceholderText('搜索工作区和会话'), { target: { value: 'needle' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       expect(screen.getByRole('status', { name: '正在搜索会话历史…' }).childElementCount).toBe(1)
       await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
@@ -1666,9 +1666,9 @@ describe('WorkspaceBrowser', () => {
     mount({ searchSessions: async function* (): AsyncGenerator<SessionSearchFrame> {
       yield { type: 'done', available: true, complete: false, hasMore: false, progress: { state: 'settled' } }
     } })
-    fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
+    fireEvent.change(screen.getByPlaceholderText('搜索工作区和会话'), { target: { value: 'needle' } })
     // An incomplete index with no hits reads like any other empty search.
-    expect(await screen.findByText('无匹配会话')).toBeTruthy()
+    expect(await screen.findByText('无匹配的工作区或会话')).toBeTruthy()
   })
 
   it('expands at the bottom, caches subsequent pages and resets on a new query', async () => {
@@ -1680,7 +1680,7 @@ describe('WorkspaceBrowser', () => {
         expanded ? hits.slice(20) : hits.slice(0, 20), !expanded,
       ))
       mount({ useSessions: hook(sessionState(rows)), searchSessions })
-      const input = screen.getByPlaceholderText('搜索会话')
+      const input = screen.getByPlaceholderText('搜索工作区和会话')
       fireEvent.change(input, { target: { value: 'needle' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       expect(screen.getAllByRole('treeitem')).toHaveLength(20)
@@ -1720,7 +1720,7 @@ describe('WorkspaceBrowser', () => {
         rows.slice(expanded ? 20 : 0, expanded ? 40 : 20).map(row => contentHit(row.id, 'needle')), !expanded,
       ))
       mount({ useSessions: hook(sessionState(rows)), searchSessions })
-      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
+      fireEvent.change(screen.getByPlaceholderText('搜索工作区和会话'), { target: { value: 'needle' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       expect(screen.getByRole('button', { name: '更多' })).toBeTruthy()
       // The whole first page fits, so the unscrolled list area already shows its bottom.
@@ -1983,7 +1983,7 @@ describe('WorkspaceBrowser', () => {
     const workspaceTree = screen.getByRole('tree', { name: '工作区结果' })
     const sessionTree = screen.getByRole('tree', { name: '搜索结果' })
     expect(within(workspaceTree).getAllByRole('treeitem').map(row => row.textContent)).toEqual(['Alpha/projects/alpha'])
-    expect(within(sessionTree).getByText('Alpha notes')).toBeTruthy()
+    expect(within(sessionTree).getByText(shown('Alpha notes'))).toBeTruthy()
     const separator = screen.getByRole('separator')
     expect(workspaceTree.compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(separator.compareDocumentPosition(sessionTree) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -2026,13 +2026,13 @@ describe('WorkspaceBrowser', () => {
     })
     b.store.actions.setGroupBy('flat')
     rerender(b, {})
-    fireEvent.change(screen.getByPlaceholderText('搜索会话名称'), { target: { value: 'alpha' } })
+    fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'alpha' } })
     expect(screen.queryByRole('tree', { name: '工作区结果' })).toBeNull()
     expect(screen.queryByRole('separator')).toBeNull()
     b.store.actions.setGroupBy('workspace')
     b.store.actions.setArchivedFilter('only')
     rerender(b, {})
-    expect(screen.getByPlaceholderText('搜索会话名称')).toBeTruthy()
+    expect(screen.getByPlaceholderText('搜索会话')).toBeTruthy()
     expect(screen.queryByRole('tree', { name: '工作区结果' })).toBeNull()
   })
 
@@ -2071,14 +2071,14 @@ describe('WorkspaceBrowser', () => {
         useSessions: hook(sessionState([summary('local', 1, { displayTitle: 'Needle title' })])),
         searchSessions,
       })
-      const input = screen.getByPlaceholderText('搜索会话')
+      const input = screen.getByPlaceholderText('搜索工作区和会话')
       for (const query of ['needle', 'absent']) {
         fireEvent.change(input, { target: { value: query } })
         expect(screen.getByRole('status', { name: '正在搜索会话历史…' })).toBeTruthy()
         await act(async () => { await vi.advanceTimersByTimeAsync(150) })
         expect(screen.queryByRole('status')).toBeNull()
         expect(screen.queryByText('仅搜索会话标题、工作区和会话 ID') !== null).toBe(query === 'absent')
-        expect(screen.queryByText('无匹配会话')).toBeNull()
+        expect(screen.queryByText('无匹配的工作区或会话')).toBeNull()
         expect(screen.queryByRole('treeitem') !== null).toBe(query === 'needle')
       }
     } finally {
@@ -2109,7 +2109,7 @@ describe('WorkspaceBrowser', () => {
       })
       expect(screen.getByText(shown('Needle title'))).toBeTruthy()
       expect(screen.queryByText('内容搜索暂不可用，仅显示名称匹配。')).toBeNull()
-      expect(screen.queryByText('无匹配会话')).toBeNull()
+      expect(screen.queryByText('无匹配的工作区或会话')).toBeNull()
     } finally {
       vi.useRealTimers()
     }
@@ -2120,14 +2120,14 @@ describe('WorkspaceBrowser', () => {
     try {
       const held = heldSearchStream()
       mount({ searchSessions: vi.fn(() => held.stream) })
-      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'absent' } })
+      fireEvent.change(screen.getByPlaceholderText('搜索工作区和会话'), { target: { value: 'absent' } })
       await act(async () => {
         await vi.advanceTimersByTimeAsync(150)
         held.fail(new Error('index unavailable'))
         await vi.advanceTimersByTimeAsync(0)
       })
       expect(screen.queryByRole('status')).toBeNull()
-      expect(screen.getByText('无匹配会话')).toBeTruthy()
+      expect(screen.getByText('无匹配的工作区或会话')).toBeTruthy()
     } finally {
       vi.useRealTimers()
     }
@@ -2206,7 +2206,7 @@ describe('WorkspaceBrowser', () => {
         useSessions: hook(sessionState([summary('early', 1, { displayTitle: 'Early result' })])),
         searchSessions,
       })
-      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'excerpt' } })
+      fireEvent.change(screen.getByPlaceholderText('搜索工作区和会话'), { target: { value: 'excerpt' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       expect(screen.getByText('Early result')).toBeTruthy()
       expect(screen.getByRole('status', { name: '正在搜索会话历史…' })).toBeTruthy()
@@ -2229,14 +2229,14 @@ describe('WorkspaceBrowser', () => {
         yield { type: 'done', hasMore: false, available: true, complete: false }
       })
       const b = mount({ searchSessions })
-      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
+      fireEvent.change(screen.getByPlaceholderText('搜索工作区和会话'), { target: { value: 'needle' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       rerender(b, { wide, collapsed: true })
       expect(searchSessions.mock.calls[0]?.[1].aborted).toBe(true)
       await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
       expect(searchSessions).toHaveBeenCalledOnce()
       rerender(b, { wide: true, collapsed: false })
-      expect(screen.getByPlaceholderText<HTMLInputElement>('搜索会话').value).toBe('needle')
+      expect(screen.getByPlaceholderText<HTMLInputElement>('搜索工作区和会话').value).toBe('needle')
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       expect(searchSessions).toHaveBeenCalledTimes(2)
       expect(searchSessions).toHaveBeenLastCalledWith({ query: 'needle', archived: 'exclude' }, expect.any(AbortSignal))
@@ -2252,7 +2252,7 @@ describe('WorkspaceBrowser', () => {
         yield { type: 'done', hasMore: false, available: true, complete: false }
       })
       mount({ searchSessions })
-      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
+      fireEvent.change(screen.getByPlaceholderText('搜索工作区和会话'), { target: { value: 'needle' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       const calls: number[] = []
       for (const pause of [2000, 4000, 8000, 16_000, 30_000, 30_000]) {
@@ -2278,7 +2278,7 @@ describe('WorkspaceBrowser', () => {
         useSearchRetryMs: selector => selector(undefined),
         useSearchRetryMaxMs: selector => selector(undefined),
       })
-      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
+      fireEvent.change(screen.getByPlaceholderText('搜索工作区和会话'), { target: { value: 'needle' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150 + 60_000) })
       expect(searchSessions).toHaveBeenCalledOnce()
       rerender(b, { useSearchRetryMs: selector => selector(1000), useSearchRetryMaxMs: selector => selector(30_000) })
@@ -2311,7 +2311,7 @@ describe('WorkspaceBrowser', () => {
         ])),
         searchSessions,
       })
-      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
+      fireEvent.change(screen.getByPlaceholderText('搜索工作区和会话'), { target: { value: 'needle' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       expect(screen.getByText('Recent title')).toBeTruthy()
       expect(screen.getByRole('status', { name: '正在搜索会话历史…' }).childElementCount).toBe(1)
@@ -2320,8 +2320,8 @@ describe('WorkspaceBrowser', () => {
       expect(screen.getByText('Recent title')).toBeTruthy()
       // A failed refresh stops retries and removes the skeleton.
       expect(screen.queryByRole('status')).toBeNull()
-      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needles' } })
-      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
+      fireEvent.change(screen.getByPlaceholderText('搜索工作区和会话'), { target: { value: 'needles' } })
+      fireEvent.change(screen.getByPlaceholderText('搜索工作区和会话'), { target: { value: 'needle' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       expect(screen.getByText('Older title')).toBeTruthy()
       expect(screen.queryByRole('status')).toBeNull()
@@ -2342,7 +2342,7 @@ describe('WorkspaceBrowser', () => {
       const searchSessions = vi.fn(() => searchStream())
       const b = mount({ searchSessions })
       act(() => { b.store.actions.setArchivedFilter(filter) })
-      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
+      fireEvent.change(screen.getByPlaceholderText(filter === 'only' ? '搜索会话' : '搜索工作区和会话'), { target: { value: 'needle' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       expect(searchSessions).toHaveBeenCalledExactlyOnceWith({ query: 'needle', archived }, expect.any(AbortSignal))
     } finally {
@@ -2355,7 +2355,7 @@ describe('WorkspaceBrowser', () => {
     try {
       const searchSessions = vi.fn(() => searchStream())
       const b = mount({ searchSessions })
-      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
+      fireEvent.change(screen.getByPlaceholderText('搜索工作区和会话'), { target: { value: 'needle' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       // Unarchiving a Session elsewhere can add a content match that the first search left out.
       rerender(b, { useWorkspaces: hook(workspaceState([], [sid('old')])) })
@@ -2394,7 +2394,7 @@ describe('WorkspaceBrowser', () => {
         ])),
         searchSessions,
       })
-      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'alpha beta' } })
+      fireEvent.change(screen.getByPlaceholderText('搜索工作区和会话'), { target: { value: 'alpha beta' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       const excerpt = screen.getByText('alpha', { selector: 'mark' }).parentElement
       expect([...excerpt?.querySelectorAll('mark') ?? []].map(mark => mark.textContent)).toEqual(['alpha', 'beta', ' here'])

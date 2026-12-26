@@ -69,6 +69,10 @@ class FakePersistence {
     return Promise.resolve(entry === undefined ? undefined : this.snapshot(entry))
   }
 
+  listTrash(): Promise<readonly []> {
+    return Promise.resolve([])
+  }
+
   capabilities(): { readonly delete: boolean } {
     return { delete: this.deleteSupported }
   }
