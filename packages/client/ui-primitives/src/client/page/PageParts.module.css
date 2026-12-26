@@ -148,7 +148,7 @@ button.create {
   padding-block: 12px;
 }
 
-.card > * + * {
+.card > :where(:nth-child(n + 2)) {
   border-block-start: 0.5px solid var(--dsw-alias-border-l2);
 }
 
