@@ -15,6 +15,7 @@ import { isAtOrOutside } from '../contract/group-tree.ts'
 import type { ChatFlowHookContext, ChatViewSlotProps, OpenFileOptions } from '../contract/slots.ts'
 import type { ChatSnapshot } from '../contract/snapshot.ts'
 import { markdownLabels } from '../markdown-labels.ts'
+import { FlowLayoutAnchor } from './FlowLayoutAnchor.tsx'
 import { TurnNavigator } from './TurnNavigator.tsx'
 import { ChatAside } from './ChatAside.tsx'
 import { mergeTurnRailItems } from './turn-rail-items.ts'
@@ -95,6 +96,8 @@ export function ChatView({
   const hasMore = useSession(s => s.hasMore) && !inheritedFolded
   const deferCompletedTurns = usePresentation(policy => policy.collapseTiming === 'next-input')
   const transcriptView = usePresentation(policy => policy.mode)
+  const foldedContent = usePresentation(policy => policy.foldedContent)
+  const stepGrouping = usePresentation(policy => policy.stepGrouping)
   // The rail's items are accumulated in the Chat snapshot, so this selector is
   // both the data and its change signal: the array identity moves only when a
   // Turn enters, leaves, or changes its preview.
@@ -314,6 +317,8 @@ export function ChatView({
                 cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt, resume, loadImage,
               }, { hookContext: flowContext })}
             </MarkdownDelegateProvider>
+            <FlowLayoutAnchor foldedContent={foldedContent} stepGrouping={stepGrouping}
+              capture={scroll.captureRows} restore={scroll.restoreRows} />
             <div ref={interactionSurfaceRef} className={css.textInteraction} data-text-interaction-surface=""
               aria-hidden={textInteraction.active === null}>
               {textInteraction.active !== null && renderSlot('conversation.chat.text-interaction', {

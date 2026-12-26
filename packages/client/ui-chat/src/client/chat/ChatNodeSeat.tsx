@@ -87,6 +87,14 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
     && routedNode?.kind === 'assistant-step'
     && groupPart !== 'reasoning'
     && hasAssistantReplyContent(routedNode.data.blocks)
+  const foldedContent = usePresentation(policy => policy.foldedContent)
+  // A disclosure whose every row is folded by content type has nothing left to open.
+  const hasContent = !interleavedInput && processSpec !== undefined
+    && ((processSpec.inlineReasoning && !foldedContent.includes('reasoning'))
+      || processPresentation?.processContent.some((content) => {
+        if (content === 'reply') return !keepReplies
+        return content === 'other' || !foldedContent.includes(content)
+      }) === true)
   const processMember = routedNode !== undefined
     && processWindowReady
     && !replyRow
@@ -108,14 +116,11 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
     : {
       spec: processSpec,
       foldable,
-      hasContent: !interleavedInput && (processSpec.inlineReasoning || (keepReplies
-        ? processPresentation?.hasNonReplyProcess === true
-        : processPresentation?.hasExternalProcess === true)),
+      hasContent,
       open: processOpen,
       setOpen,
     }, [
-    foldable, interleavedInput, keepReplies, processOpen, processSpec,
-    processPresentation?.hasExternalProcess, processPresentation?.hasNonReplyProcess, setOpen,
+    foldable, hasContent, processOpen, processSpec, setOpen,
   ])
   const controllerInactive = routedNode?.kind === 'turn-process'
     && foldCompleted && !foldable

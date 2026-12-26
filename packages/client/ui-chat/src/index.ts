@@ -2,7 +2,9 @@
 import type {} from '@deepseek-ai/dsh-settings'
 
 import type { Volatile, Context } from '@deepseek-ai/cordis'
-import type { ChatSettings, CollapseTiming, FoldedReplies, LinkOpening, PerformanceUsageMode } from './chat-settings.ts'
+import type {
+  ChatContentType, ChatSettings, CollapseTiming, FoldedReplies, LinkOpening, PerformanceUsageMode, ProcessRuns,
+} from './chat-settings.ts'
 import z from '@deepseek-ai/schemastery'
 import { TRANSCRIPT_VIEW_FIELD } from './chat-settings.ts'
 
@@ -22,6 +24,10 @@ export interface Config {
   collapseTiming: Volatile<CollapseTiming>
   /** Assistant replies kept visible while a completed Turn folds its process. */
   foldedReplies: Volatile<FoldedReplies>
+  /** Content types left out of the Chat flow. */
+  foldedContent: Volatile<ChatContentType[]>
+  /** Display of consecutive reasoning and tool rows. */
+  processRuns: Volatile<ProcessRuns>
   /** Performance and usage detail level. */
   performanceUsage: Volatile<PerformanceUsageMode>
   /** Default destination for Chat HTTP(S) links. */
@@ -33,6 +39,8 @@ export const Config = z.object({
   [TRANSCRIPT_VIEW_FIELD]: ChatSettingsFields[TRANSCRIPT_VIEW_FIELD].volatile(),
   collapseTiming: ChatSettingsFields.collapseTiming.volatile(),
   foldedReplies: ChatSettingsFields.foldedReplies.volatile(),
+  foldedContent: ChatSettingsFields.foldedContent.volatile(),
+  processRuns: ChatSettingsFields.processRuns.volatile(),
   performanceUsage: ChatSettingsFields['performanceUsage'].volatile(),
   linkOpening: ChatSettingsFields.linkOpening.volatile(),
 })

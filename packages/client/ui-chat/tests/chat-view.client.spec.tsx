@@ -39,6 +39,7 @@ import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { createChatStore } from '../src/client/stores.ts'
+import type { ChatContentType, ProcessRuns } from '../src/chat-settings.ts'
 import { derivePresentationPolicy, type CollapseTiming, type FoldedReplies } from '../src/client/presentation-policy.ts'
 import { CHAT_FLOW_INJECT, CHAT_NODE_INJECT } from '../src/client/apply.ts'
 import { ChatView } from '../src/client/chat/ChatView.tsx'
@@ -470,6 +471,8 @@ function makeHarness(
   const transcriptView = createSnapshotStore<TranscriptViewMode>('compact')
   const collapseTiming = createSnapshotStore<CollapseTiming>('completion')
   const foldedReplies = createSnapshotStore<FoldedReplies>('all')
+  const foldedContent = createSnapshotStore<readonly ChatContentType[]>([])
+  const processRuns = createSnapshotStore<ProcessRuns>('mode')
   const performanceUsage = createSnapshotStore<'compact' | 'detailed'>('detailed')
   const originRenderer = createSnapshotStore<UserChainState>({ renderer: undefined })
   const t = makeTranslate(zh, commonZh)
@@ -603,7 +606,9 @@ function makeHarness(
     actions: chat.actions,
     useInteractionIds: bindSnapshotSelector(createSnapshotStore<readonly string[]>([])),
     dispatchInteraction: () => null,
-    usePresentation: bindSnapshotSelector(derivePresentationPolicy(transcriptView, collapseTiming, foldedReplies)),
+    usePresentation: bindSnapshotSelector(derivePresentationPolicy({
+      mode: transcriptView, collapseTiming, foldedReplies, foldedContent, processRuns,
+    })),
     // The fixture implements the concrete flow dispatch behind the generic slot signature.
     renderSlot: renderSlot as ChatViewSlotProps['renderSlot'],
     SessionProvider: SessionProviderStub,
@@ -660,6 +665,8 @@ function makeHarness(
     },
     setTranscriptView: (mode: TranscriptViewMode) => { transcriptView.set(mode) },
     setCollapseTiming: (timing: CollapseTiming) => { collapseTiming.set(timing) },
+    setFoldedContent: (types: readonly ChatContentType[]) => { foldedContent.set(types) },
+    setProcessRuns: (runs: ProcessRuns) => { processRuns.set(runs) },
     setFoldedReplies: (replies: FoldedReplies) => { foldedReplies.set(replies) },
     setNodeRenderer: (renderer: NodeRenderer) => { nodeSlotOverride = renderer },
     setImageRenderer: (renderer: ImageRenderer) => { imageSlotOverride = renderer },
@@ -3132,6 +3139,47 @@ describe('ChatView', () => {
     act(() => { h.setFoldedReplies('all') })
     expect(stage.getAttribute('hidden')).toBeNull()
     expect(notice.getAttribute('hidden')).toBeNull()
+  })
+
+  it('folds chosen content types out of the flow and brings them back in place', () => {
+    const builder = new ChatSnapshotBuilder()
+    const groups = new ConversationGroupStore<ProcessGroupData>()
+    const h = makeHarness({ chat: installGroupedSnapshot(builder, new ProcessState(), groups, chatSnapshotFixture({
+      nodes: [
+        userInTurn(1, 'question', 1),
+        reasoningAssistant(2, 'inspect the repository', 1, 1),
+        assistant(3, 'stage reply', 1, 2),
+        toolResult(4, 'a'),
+        assistant(5, 'final answer', 1, 3),
+      ],
+      turnTimings: new Map([[1, { startTime: 0 }]]),
+      turnEnds: new Map([[1, 6]]),
+    })) })
+    h.setGrouped(groups)
+    const view = render(<h.ChatView {...h.props} />)
+    const kinds = () => [...view.container.querySelectorAll<HTMLElement>('[data-chat-flow-kind]')]
+      .map(row => row.dataset.chatGroupPart ?? row.dataset.chatFlowKind)
+    const before = kinds()
+    const control = view.container.querySelector<HTMLButtonElement>('[data-turn-process]')!
+    expect(before).toContain('reasoning')
+    expect(before).toContain('tool-call')
+    expect(control.disabled).toBe(false)
+
+    act(() => { h.setFoldedContent(['tool']) })
+    expect(kinds()).toEqual(before.filter(kind => kind !== 'tool-call'))
+    // Thinking is still behind the Turn control.
+    expect(control.disabled).toBe(false)
+
+    act(() => { h.setFoldedContent(['reasoning', 'tool']) })
+    expect(kinds()).toEqual(before.filter(kind => kind !== 'tool-call' && kind !== 'reasoning'))
+    expect(view.getByText('stage reply').closest('[hidden]')).toBeNull()
+    expect(view.getByText('final answer').closest('[hidden]')).toBeNull()
+    expect(view.container.querySelector('[data-step-process]')).toBeNull()
+    expect(control.disabled).toBe(true)
+
+    act(() => { h.setFoldedContent([]) })
+    expect(kinds()).toEqual(before)
+    expect(control.disabled).toBe(false)
   })
 
   it('folds Think and Tool rows around visible replies without unmounting them', () => {

@@ -18,6 +18,7 @@ File-mention providers receive the viewed Session ID with the closing-turn owner
 
 - [Reference previews](#reference-previews)
 - [Hidden Chat rows](#system-prompt-row)
+- [Content types](#content-types)
 - [Command and failure rows](#command-and-failure-rows)
 - [Inherited history divider](#inherited-history-divider)
 - [Turn token usage](#turn-token-usage)
@@ -71,6 +72,15 @@ When an Assistant attempt retires without a visible message, Chat hides its alre
 The model-retry chain renders as one shared [DisclosureRow](../ui-primitives/README.md#component-catalog) in the process flow: the Wi-Fi glyph, the localized retry state with the attempt count in parentheses as the title, the delay as the summary after the separator dot, and the recorded delay and failure reason under it. The glyph carries the chain's outcome — the plain Wi-Fi arcs while the chain waits or has retried, the arcs crossed by a slash once the owning Turn ended with an error after its last retry started, and the warning glyph when the retried failure was an empty model answer. The row reads as retrying from the delay until its retried request settles, so the label does not flip between attempts. Its text size follows its neighbours: the step-row size while the Turn shows its step runs flat (an open Turn, or the latest one in Detailed), and the group-header size once they are grouped (Compact, Standard, and older Turns in Detailed). The Chat Node seat passes that state to every renderer as `stepRunsGrouped`. While a Trajectory View is visible, the expanded row offers the same Inspect action as a tool row and opens that request's record.
 
 Text and reasoning contribute to Assistant visibility only when they contain a non-whitespace character. Streaming appends reuse each block's visibility; block replacement and finalized messages recalculate it while preserving the original text.
+
+<a id="content-types"></a>
+## Content types
+
+While the Chat View is active, the eye button at the end of the Session header utilities opens a menu of the content types that the flow shows: thinking, tool calls, subagents, context injections, system prompt updates, context compaction, commands, notices and automated tasks, and model retries. Clearing a type removes its rows from the flow and from process summaries without a placeholder; setting it again restores them. A process group whose rows are all folded disappears, and a Turn left without other process rows keeps its status line without a disclosure. User messages, replies, errors, Turn footers, and rows that other packages own always stay. Messages and replies only folds every type at once, and Show everything clears the choice. The button shows a crossed eye while any type is folded, and its label gives the count. Folding changes neither Session events nor Trajectory.
+
+The same menu groups consecutive thinking and tool calls into one row, or shows each on its own row, in place of what Work details decides. A choice that matches Work details stores no override, so a later change of that mode still applies. Detailed counts as grouped, because it groups historical Turns.
+
+Both choices apply to every Session and are saved in Host settings: `ui-chat.foldedContent` lists the folded types (default `[]`), and `ui-chat.processRuns` is `mode` (default), `grouped`, or `separate`. When rows appear or disappear, the first visible row that remains keeps its screen position unless the reader follows the tail.
 
 <a id="command-and-failure-rows"></a>
 ## Command and failure rows

@@ -18,6 +18,8 @@ type MenuRowProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
   & {
     /** Whether this data row is the menu's current selection. */
     selected?: boolean
+    /** On/off state of an option row; it also shows the trailing check. */
+    checked?: boolean | undefined
     /** Selection marker: a trailing check, or the row fill. */
     selection?: 'check' | 'fill'
     /** Keep an empty icon column so grouped rows stay aligned. */
@@ -33,22 +35,24 @@ type MenuRowProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
  * @returns one menu item; explained disabled rows remain focusable but never activate.
  */
 export function MenuRow({ children, icon, shortcut, current, disabled = false, disabledReason, danger,
-  separatorBefore, selected, selection = 'check', reserveIcon, decorativeIcon = true, wrapperProps, ...button }: MenuRowProps) {
+  separatorBefore, checked, selected = false, selection = 'check', reserveIcon, decorativeIcon = true, wrapperProps, ...button }: MenuRowProps) {
   const reasonId = useId()
+  const marked = checked ?? selected
   const explained = disabled && disabledReason !== undefined
   // Tooltip remains mounted when the explanation changes, preserving button focus.
   return <div {...wrapperProps} className={css.itemWrap}>
     {separatorBefore && <div className={css.separator} role="separator" />}
     <Tooltip label={disabledReason ?? ''} disabled={!explained} side="bottom" delayMs={500} maxWidth={300} portal>
-      <button {...button} type="button" role="menuitem"
-        className={clsx(css.item, selected && (selection === 'fill' ? css.selectedFill : css.selected), danger && css.danger)}
+      <button {...button} type="button" role={checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={checked}
+        className={clsx(css.item, marked && (selection === 'fill' ? css.selectedFill : css.selected), danger && css.danger)}
         disabled={disabled && !explained} aria-disabled={explained || undefined}
         aria-describedby={explained ? reasonId : undefined} aria-keyshortcuts={shortcut?.aria}
         aria-current={current === true ? 'page' : undefined} onClick={explained ? undefined : button.onClick}>
         {(icon !== undefined || reserveIcon) && <span aria-hidden={decorativeIcon || undefined} className={css.itemIcon}>{icon}</span>}
         <span className={css.itemLabel}>{children}</span>
         {shortcut !== undefined && <span aria-hidden="true" className={css.shortcut}><ShortcutKeys keys={shortcut.keys} className={css.shortcutKeys} /></span>}
-        {selected && selection === 'check' && <IconCheckOutlineRegular className={css.check} />}
+        {marked && selection === 'check' && <IconCheckOutlineRegular className={css.check} />}
+        {checked === false && selection === 'check' && <span aria-hidden="true" className={css.check} />}
         {button['aria-haspopup'] === 'menu' && <IconChevronRightOutlineRegular aria-hidden="true" className={css.check} />}
       </button>
     </Tooltip>

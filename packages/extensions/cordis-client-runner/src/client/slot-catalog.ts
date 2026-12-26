@@ -3241,7 +3241,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       },
     ],
     ownerProps: [
-      '/** Header actions derive their state from standard Session props. */\nexport interface ConversationHeaderActionOwnerProps {\n  /** Marker field: entries receive no owner-specific values. */\n  children?: never\n}',
+      '/** What the header tells each Session utility. */\nexport interface ConversationHeaderUtilityOwnerProps {\n  /** Id of the Conversation View on display, for a utility that acts on one View; absent while no View is registered. */\n  view?: string | undefined\n}',
     ],
     ownerPropsReferences: [],
     standardProps: [
@@ -3275,6 +3275,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'conversation.session.header\' (client-ui-conversation), so it exists while that entry is mounted',
     occupants: [
+      'client-ui-chat ContentMenu id \'chat-content\'',
       'client-ui-schedule ScheduleCatalogAction id \'schedule-catalog\'',
       'client-ui-session-panel SessionPanelToggle id \'session-panel\'',
       'experimental-liveshare LiveshareShareAction id \'liveshare-share\'',

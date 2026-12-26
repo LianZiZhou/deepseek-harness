@@ -1,8 +1,9 @@
 import { isVisibleChatNode } from '../contract/chat-visibility.ts'
 import type { ChatNode } from '../contract/chat-nodes.ts'
 import type {
-  ChatLocationNodeIndex, ChatNodeStore, ChatTurnProcessPresentation,
+  ChatLocationNodeIndex, ChatNodeStore, ChatTurnProcessPresentation, ProcessContent,
 } from '../contract/snapshot.ts'
+import { chatContentType } from '../contract/content-type.ts'
 import { isAtOrOutside } from '../contract/group-tree.ts'
 
 function nodeTurn(node: ChatNode | undefined): number | undefined {
@@ -19,8 +20,8 @@ function samePresentation(
     && left.turn === right.turn
     && left.turnStarted === right.turnStarted
     && left.turnClosed === right.turnClosed
-    && left.hasExternalProcess === right.hasExternalProcess
-    && left.hasNonReplyProcess === right.hasNonReplyProcess
+    && left.processContent.length === right.processContent.length
+    && left.processContent.every((content, index) => content === right.processContent[index])
     && left.hasInterleavedInput === right.hasInterleavedInput)
 }
 
@@ -47,8 +48,7 @@ function derivePresentation(
     }
   }
 
-  let hasExternalProcess = false
-  let hasNonReplyProcess = false
+  const processContent = new Set<ProcessContent>()
   let hasInterleavedInput = false
   for (const key of keys) {
     const node = nodes.get(key) as ChatNode | undefined
@@ -61,11 +61,11 @@ function derivePresentation(
       || node.anchorSeq < spec.processStartSeq
       || (spec.answerAnchorSeq !== null && node.anchorSeq >= spec.answerAnchorSeq)) continue
     if (node.kind !== 'assistant-step' || spec.answerStep === null || node.data.step !== spec.answerStep) {
-      hasExternalProcess = true
-      // When every reply stays visible, another Step's reply folds only its reasoning.
-      if (node.kind !== 'assistant-step'
-        || node.data.blocks.some(block => block.kind === 'reasoning' && block.text.trim() !== '')) {
-        hasNonReplyProcess = true
+      if (node.kind !== 'assistant-step') processContent.add(chatContentType(node) ?? 'other')
+      else {
+        // One Assistant Node owns a reply row and a reasoning row, which fold separately.
+        processContent.add('reply')
+        if (node.data.blocks.some(block => block.kind === 'reasoning' && block.text.trim() !== '')) processContent.add('reasoning')
       }
     }
   }
@@ -74,8 +74,7 @@ function derivePresentation(
     spec,
     turnStarted: location.turn.start !== undefined,
     turnClosed: location.turn.status === 'closed',
-    hasExternalProcess,
-    hasNonReplyProcess,
+    processContent: [...processContent],
     hasInterleavedInput,
   }
 }

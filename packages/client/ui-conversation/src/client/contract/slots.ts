@@ -261,7 +261,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'conversation.session.header.utilities': {
       kind: 'list'
       scope: 'session'
-      owner: ConversationHeaderActionOwnerProps
+      owner: ConversationHeaderUtilityOwnerProps
     }
     /** Global navigation before the Session title, available without a Session. */
     'conversation.header.leading': {
@@ -490,6 +490,12 @@ export interface HeroAgentPresetOwnerProps {
 export interface ConversationHeaderActionOwnerProps {
   /** Marker field: entries receive no owner-specific values. */
   children?: never
+}
+
+/** What the header tells each Session utility. */
+export interface ConversationHeaderUtilityOwnerProps {
+  /** Id of the Conversation View on display, for a utility that acts on one View; absent while no View is registered. */
+  view?: string | undefined
 }
 
 /** The header corner's occupant derives its state from standard Session props. */
