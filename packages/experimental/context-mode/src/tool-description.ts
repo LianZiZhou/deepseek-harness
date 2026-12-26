@@ -10,10 +10,10 @@ export function toolDescription(schema: UpstreamToolSchema): string {
   switch (schema.name) {
     case 'ctx_batch':
       return 'Search the combined output of read-only shell commands without network access. '
-        + 'Example: {commands:["git status --short","git diff --stat"],queries:["src"]}.'
+        + 'Example: {commands:["ls","wc -l *.md"],queries:["README"]}.'
     case 'ctx_execute':
       return 'Run a foreground script in a read-only project sandbox without network access. Print only the answer. '
-        + 'Example: {language:"shell",code:"git rev-list --count HEAD"}. Languages: shell, javascript, typescript, python. '
+        + 'Example: {language:"shell",code:"ls -1 | wc -l"}. Languages: shell, javascript, typescript, python. '
         + 'Use file for a local path exposed as CTX_FILE and intent to search large output.'
     case 'ctx_search':
       return 'Search indexed output and documents, not live files. Example: {queries:["timeout","retry"]}. '
