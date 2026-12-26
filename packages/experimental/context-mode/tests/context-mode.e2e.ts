@@ -30,5 +30,5 @@ it('stores a large read and offers the ctx tools and instructions to the model',
   const result = JSON.stringify(request?.messages.at(-1))
   expect(result).toContain('ctx_search')
   expect(result).not.toContain('compiled module-250.ts')
-  expect(JSON.stringify(request?.messages[0])).toContain('context-mode keeps large output out of the conversation')
+  expect(JSON.stringify(request?.messages[0])).toContain('Use ctx_search to revisit indexed output')
 }, LOADER_SMOKE_TEST_TIMEOUT_MS)

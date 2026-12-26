@@ -7,13 +7,15 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import { z } from 'zod'
 import { indexCounts, sourceHandles } from './project-store.ts'
 import { Sidecar, hasCjk, type SidecarHit } from './sidecar.ts'
-import { UpstreamInstance, upstreamVersion } from './upstream.ts'
+import { UPSTREAM_FAILED, UpstreamInstance, upstreamVersion } from './upstream.ts'
 import { workerMethods, type WorkerArgs, type WorkerMethod, type WorkerResults } from './protocol.ts'
 
 /** Session id upstream journals the Plugins page's reports under, so they never mix with a conversation's. */
 const REPORT_SESSION = 'dsh-plugins-page'
 /** The first words upstream's `ctx_search` answers with when nothing matched. */
 const NO_HITS = 'No hits'
+/** 上游 OpenCode 钩子仅替换严格大于此字节数的结果。 */
+const UPSTREAM_INLINE_BYTES = 4096
 
 const purgeScope = z.union([
   z.strictObject({ project: z.literal(true) }),
@@ -44,8 +46,9 @@ export class WorkerEngine {
   /**
    * @param storageDir - 共享统计和独立项目索引的存储目录。
    * @param timeoutMs - 共享数据库的写入等待上限。
+   * @param replaceTriggerBytes - 当前项目开始替换工具结果的字节数。
    */
-  constructor(private readonly storageDir: string, timeoutMs: number) {
+  constructor(private readonly storageDir: string, timeoutMs: number, private readonly replaceTriggerBytes: number) {
     this.sidecar = new Sidecar(storageDir, timeoutMs)
   }
 
@@ -88,21 +91,26 @@ export class WorkerEngine {
       case 'before': {
         const call = args as WorkerArgs<'before'>
         const deny = await (await this.instance(call.directory, call.session)).before(call)
+        this.sidecar.project(call.directory, 'bind')
         return deny === undefined ? {} : { deny }
       }
       case 'after': return this.after(args as WorkerArgs<'after'>)
       case 'prompt': {
         const prompt = args as WorkerArgs<'prompt'>
         await (await this.instance(prompt.directory, prompt.session)).prompt(prompt.text)
+        this.sidecar.project(prompt.directory, 'bind')
         return undefined
       }
       case 'system': {
         const target = args as WorkerArgs<'system'>
-        return { texts: await (await this.instance(target.directory, target.session)).system() }
+        const texts = await (await this.instance(target.directory, target.session)).system()
+        this.sidecar.project(target.directory, 'bind')
+        return { texts }
       }
       case 'compaction': {
         const target = args as WorkerArgs<'compaction'>
         await (await this.instance(target.directory, target.session)).compaction()
+        this.sidecar.project(target.directory, 'bind')
         return undefined
       }
       case 'release': {
@@ -154,7 +162,19 @@ export class WorkerEngine {
 
   private async after(call: WorkerArgs<'after'>): Promise<WorkerResults['after']> {
     const instance = await this.instance(call.directory, call.session)
-    let replacement = await instance.after(call, call.text, call.isError)
+    const bytes = Buffer.byteLength(call.text)
+    const ranged = call.tool === 'read' && (call.input.offset !== undefined || call.input.limit !== undefined)
+    const eligible = !call.isError && !ranged && bytes >= this.replaceTriggerBytes
+    let replacement: string | undefined
+    if (call.isError || ranged || eligible || bytes <= UPSTREAM_INLINE_BYTES) {
+      replacement = await instance.after(call, call.text, call.isError)
+    }
+    if (eligible && bytes <= UPSTREAM_INLINE_BYTES && replacement === undefined) {
+      const receipt = await instance.tool('ctx_index', { content: call.text, source: call.label }, call.callId)
+      const source = /^Indexed 1 source\(s\), [1-9]\d* chunk\(s\) from (s[0-9a-z]+)\./u.exec(receipt)?.[1]
+      if (!source) throw new HarnessError('Context-mode did not confirm the indexed result.', UPSTREAM_FAILED)
+      replacement = `Cut, ${bytes} B. Call ctx_search({queries:[""], source:"${source}"})`
+    }
     if (replacement === undefined) {
       this.sidecar.record(call.directory)
       return {}

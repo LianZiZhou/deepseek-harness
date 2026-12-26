@@ -3,6 +3,7 @@ import { Worker } from 'node:worker_threads'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { projectRoot, type WorkerArgs, type WorkerBoot, type WorkerMethod, type WorkerResults } from './protocol.ts'
 import { request, WORKER_FAILED } from './rpc.ts'
+import type { WorkspaceTotals } from './types.ts'
 
 /** Claude Code's variables would make upstream resolve a project, host, or session other than the one this plugin names. */
 const HOST_ENV: ReadonlySet<string> = new Set(['CLAUDE_PROJECT_DIR', 'CLAUDE_PID', 'CLAUDE_CODE_SESSION_ID'])
@@ -11,7 +12,7 @@ const HOST_ENV: ReadonlySet<string> = new Set(['CLAUDE_PROJECT_DIR', 'CLAUDE_PID
 export interface EngineSpec {
   /** Absolute directory holding the stores. */
   readonly storageDir: string
-  /** Result size, in UTF-8 bytes, from which upstream stores a result and returns a pointer. */
+  /** 启用替换的最小 UTF-8 字节数。 */
   readonly replaceTriggerBytes: number
   /** Longest wait for one Worker request, in milliseconds. */
   readonly timeoutMs: number
@@ -25,14 +26,14 @@ export interface EngineSpec {
 export function workerEnv(spec: EngineSpec): NodeJS.ProcessEnv {
   const inherited = Object.entries(process.env).filter(([name]) => !HOST_ENV.has(name))
   return {
-    ...Object.fromEntries(inherited), CONTEXT_MODE_DATA_DIR: spec.storageDir, CTX_REPLACE_TRIGGER_BYTES: String(spec.replaceTriggerBytes),
+    ...Object.fromEntries(inherited), CONTEXT_MODE_DATA_DIR: spec.storageDir,
   }
 }
 
 function spawn(spec: EngineSpec, directory: string): Worker {
   const env = workerEnv(spec)
   if (directory !== '') env.CONTEXT_MODE_DATA_DIR = projectRoot(spec.storageDir, directory)
-  const workerData = { storageDir: spec.storageDir, timeoutMs: spec.timeoutMs } satisfies WorkerBoot
+  const workerData = { ...spec } satisfies WorkerBoot
   const options = { workerData, execArgv: [], env }
   /* v8 ignore next -- built packages start the bundled Worker; tests run from source. */
   if (!import.meta.url.endsWith('.ts')) return new Worker(new URL('./worker.js', import.meta.url), options)
@@ -49,6 +50,8 @@ interface ActiveWorker {
 
 /** 管理页请求结束或最后一个会话释放后，关闭对应的项目 Worker。 */
 export class ContextModeEngine {
+  /** 保留本次运行的失败摘要，即使项目尚无可用的统计库。 */
+  readonly failures = new Map<string, NonNullable<WorkspaceTotals['health']>>()
   private readonly workers = new Map<string, ActiveWorker>()
   private closed = false
 
@@ -78,8 +81,22 @@ export class ContextModeEngine {
       const directory = args && 'directory' in args ? args.directory : ''
       const active = this.start(directory)
       if (args && 'session' in args) active.sessions.add(args.session)
-      return await this.send(directory, active, method, args, combined) as WorkerResults[M]
+      const result = await this.send(directory, active, method, args, combined) as WorkerResults[M]
+      if (method === 'purge' || (args && 'name' in args && args.name === 'ctx_purge' && 'project' in args.args)) {
+        this.failures.delete(directory)
+      }
+      return result
     } catch (error) {
+      if (args && 'directory' in args && 'session' in args && !signal?.aborted) {
+        const code = error instanceof HarnessError ? error.code : undefined
+        if (code !== 'CONTEXT_MODE_INVALID_SCOPE' && code !== 'CONTEXT_MODE_BUSY') {
+          this.failures.set(args.directory, {
+            failures: (this.failures.get(args.directory)?.failures ?? 0) + 1,
+            lastFailureAt: Date.now(),
+            reason: code === 'CONTEXT_MODE_UNVERIFIED_STORE' ? 'index' : 'processing',
+          })
+        }
+      }
       if (timeout.aborted && !(signal?.aborted ?? false)) {
         throw new HarnessError(`context-mode ${method} did not finish within ${this.spec.timeoutMs} ms`, WORKER_FAILED, { cause: error })
       }
