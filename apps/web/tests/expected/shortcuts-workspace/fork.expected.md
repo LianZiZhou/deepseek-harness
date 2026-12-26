@@ -1,6 +1,6 @@
 - text: Workspaces
 - button "Search sessions"
-- textbox "Search workspaces and sessions"
+- textbox "Search groups, workspaces, and sessions"
 - button "View options"
 - button "Add workspace"
 - tree "Sessions":

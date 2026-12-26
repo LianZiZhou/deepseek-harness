@@ -76,7 +76,7 @@ async function ensureSeedOpen(page: Page): Promise<void> {
   // Search is a collapsed header action; expand it so the input is actionable.
   const searchButton = page.getByRole('button', { name: 'Search sessions' })
   if (await searchButton.getAttribute('aria-expanded') !== 'true') await searchButton.click()
-  const search = page.getByPlaceholder('Search workspaces and sessions', { exact: false })
+  const search = page.getByPlaceholder('Search groups, workspaces, and sessions', { exact: false })
   if (await chat.count() === 0) {
     await search.fill('WATERFALL')
     const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
@@ -103,7 +103,7 @@ it.skipIf(MODE === 'record')('reveals more content hits by scrolling and by keyb
   await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await page.getByText('Ungrouped', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Search sessions' }).click()
-  await page.getByPlaceholder('Search sessions').fill('WATERFALL')
+  await page.getByPlaceholder('Search groups, workspaces, and sessions').fill('WATERFALL')
   const rows = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
   const seat = page.locator('[data-sidebar-list-area]').filter({ has: rows })
   const more = seat.getByRole('button', { name: 'More', exact: true })
@@ -232,11 +232,11 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
     // Search is a collapsed header action; expand it so the input is actionable.
     const searchButton = page.getByRole('button', { name: 'Search sessions' })
     if (await searchButton.getAttribute('aria-expanded') !== 'true') await searchButton.click()
-    const search = page.getByPlaceholder('Search workspaces and sessions', { exact: false })
+    const search = page.getByPlaceholder('Search groups, workspaces, and sessions', { exact: false })
     // The cold row has not been opened, so only the persisted log can satisfy
     // this query. First search lazily reconciles the SQLite content index.
     await search.fill('zzzqx-no-such-session')
-    await page.getByText('No matching sessions').waitFor({ timeout: 30_000 })
+    await page.getByText('No matching groups, workspaces, or sessions').waitFor({ timeout: 30_000 })
     await expect.poll(
       () => page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem').count(),
       { timeout: 10_000 },
