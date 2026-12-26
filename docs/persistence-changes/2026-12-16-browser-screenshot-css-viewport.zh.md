@@ -27,8 +27,8 @@ id: 2026-12-16-browser-screenshot-css-viewport
 baseline: false
 changes:
   - root: "event:agent/inbox/spliced"
-    previous: "2026-11-25-latest-reminder-source"
-    after: "064abf4a542493ad90cdd42f52ed034337eea53d31e0fc9e5f07199f5151b409"
+    previous: "2026-12-23-compaction-summary-preferences"
+    after: "00bde411cf9d127fb802205b5dec24965b77b2b93930514192e5bbb6edec40d5"
     decision: same-version
   - root: "event:assistant/attempt"
     previous: "2026-12-23-max-tokens-lowered-cap"
@@ -39,16 +39,16 @@ changes:
     after: "a45a01321b7adfd7ee48b35a7de5cd6a569b79e0470754f3e86560a0b3dcf3b8"
     decision: same-version
   - root: "event:compaction/summary"
-    previous: "2026-12-13-compaction-summary-request-omissions"
-    after: "f151c803f717d852766ce71c23ad0b9ecf42c752ac529d240f31d36998055674"
+    previous: "2026-12-24-compaction-records"
+    after: "1a98437855c36141c362969c9e58c9d266a08c2c716305d714b8c40b8686df7e"
     decision: same-version
   - root: "event:developer/message"
-    previous: "2026-11-25-latest-reminder-source"
-    after: "2e8625ba2484145038031ef1e70c05298574d4ecd35b80b2974d5ea4888df597"
+    previous: "2026-12-23-compaction-summary-preferences"
+    after: "8800179afe2c1a861c080335f71b0b733bdf8a14bad5a2879d0e6616f3a5b95e"
     decision: same-version
   - root: "event:session/title-llm-request"
-    previous: "2026-11-25-latest-reminder-source"
-    after: "934873e3036cb8354cc0677f821b6b61f2bc5d83fb56154bd7a3027a9118986a"
+    previous: "2026-12-23-compaction-summary-preferences"
+    after: "0d8905f9ce9166c8fa5502012e6a1d989eab74a140ca52153a6deb8ad4b9cb4f"
     decision: same-version
   - root: "event:system/message"
     previous: "2026-10-21-system-section-admissions"
@@ -67,8 +67,8 @@ changes:
     after: "17192b50dbce4e099357665050a752401e2e8a24524215e39349bab8ac9b5d05"
     decision: same-version
   - root: "event:user/message"
-    previous: "2026-11-25-latest-reminder-source"
-    after: "41f33aa1ade0e3abfbe9faf9651c900ee02162a549b4d8e9cfaa07835cfd3cec"
+    previous: "2026-12-23-compaction-summary-preferences"
+    after: "2a1bbbc112f3a418b336c3bc101f02d39399b544ca88531acec884c892d4bb8b"
     decision: same-version
 ```
 

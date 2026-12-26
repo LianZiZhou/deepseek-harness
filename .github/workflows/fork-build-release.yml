@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: ${{ inputs.runtime_only && github.run_attempt == 1 }}
 
 env:
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
   DSH_TYPESCRIPT_COMPILER: typescript7
 
 jobs:

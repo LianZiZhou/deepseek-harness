@@ -25,7 +25,7 @@ describe('PR preview workflow', () => {
       uses: 'deepseek-harness/dsh-api-map-pages/.github/workflows/api-map-pr.yml@dev/api-map-viewer',
     })
     expect(preview.needs).toBe('api-map')
-    expect(preview.if).toBe('${{ !cancelled() }}')
+    expect(preview.if).toBe("${{ !cancelled() && github.repository == 'deepseek-harness/deepseek-harness' }}")
     // The required outcome is the build, so the lane runs on four vCPUs; the
     // hosted label stays as the fallback when the Blacksmith pool is not chosen.
     expect(preview['runs-on']).toContain('blacksmith-4vcpu-ubuntu-2404')

@@ -21,7 +21,7 @@ description: "@deepseek-ai/dsh-compaction-basic 把默认压力阈值的上限�
 
 受影响的是含有 `@deepseek-ai/dsh-compaction-basic` 条目、且该条目或它的 `modelPolicies` 项既没有设置 `thresholdRatio` 也没有设置 `headroomTokens` 的组合。设置了这两个键的地方照旧工作，只是单独设置 `thresholdRatio` 时，保留的是新的空闲空间而不是 65,536 tokens。新键 `thresholdCapTokens` 可以替换 256,000 这一上限；设置了 `thresholdRatio` 或 `headroomTokens` 的地方没有这一上限。
 
-[压力触发阈值指南](../compaction-pressure-trigger/guide.zh.md)描述的是官方发行版的另一种公式，默认值为 `0.9` 和 `32768`。本发行版保留上述阈值，该指南不适用。
+[压力触发阈值指南](../compaction-pressure-trigger/guide.zh.md)针对官方发行版，不适用于本发行版。
 
 `precomputeThresholdRatio` 过去是 `W − O` 的一部分。后台摘要现在从阈值的 `min(1, precomputeThresholdRatio / 0.8)` 处开始，例如默认值 `0.7`、阈值 256,000 时从 224,000 tokens 处开始。
 
@@ -44,4 +44,4 @@ description: "@deepseek-ai/dsh-compaction-basic 把默认压力阈值的上限�
 
 3. 如果用自己的服务注册为 `compactionControl`，请实现 `balance()`。返回 `{ keepRecent: 'standard', keepUserMessages: 'standard', background: true, trimToolResults: true }` 不会改变任何行为。
 
-4. 在 **设置 → 模型** 中选择供应商，查看 **自动压缩**。显示的阈值包含部署策略和个人设置；单次请求的输出预留和不可压缩的固定输入仍可能改变实际触发位置。
+4. 在 **设置 → 模型** 中选择供应商，查看 **自动压缩**。显示的阈值包含个人设置；单次请求的输出预留和不可压缩的固定输入仍可能改变实际触发位置。
