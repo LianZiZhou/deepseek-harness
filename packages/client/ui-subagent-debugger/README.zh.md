@@ -27,7 +27,19 @@ kind: "package-reference"
 
 ### 设置
 
-插件页上的「子代理信息调试」卡片在控件变化时立即写入 Host 条目的设置。「启用范围」选择在哪些会话中生效：「全部会话」，或「指定范围」。后者列出工作区分组及其工作区、其他工作区，以及「工作区之外的会话」。选中分组会覆盖组内全部工作区和会话。选中的分组或工作区不存在后，会以「已不可用」保留在列表中，直到你取消勾选。「仅新会话」进一步限制为开启之后开始的会话；关闭再开启会把起点改为当前时间。「拦截」逐一选择信息类型：「首条任务」（新子代理的第一条任务）、「Agent 消息」（代理之间的 `send_message`）和「完成通知」（子代理结束时创建者收到的通知）。「方向」选择「主 → 子」和「子 → 主」。在范围内的会话中，信息的类型和方向都开启时才会被拦截。三种类型默认关闭，因此在你开启其中之一之前不会拦截任何信息。「显示」下的「只读显示未拦截的信息」会把范围内会话的其余信息以只读条目列在窗口中；这类信息会立即送达，列出它既不会打开窗口，也不会改变选中项。「打开调试窗口」会打开窗口。
+插件页上的「子代理信息调试」卡片在控件变化时立即写入 Host 条目的设置；写入被拒绝时控件恢复原值，并以短暂提示说明。
+
+- 「拦截」逐一选择信息类型：「首条任务」（新子代理的第一条任务）、「Agent 消息」（代理之间的 `send_message`）和「完成通知」（子代理结束时创建者收到的通知）。三种类型默认关闭，因此在你开启其中之一之前不会拦截任何信息。
+- 「类型」选择「主 → 子」和「子 → 主」两个方向。在范围内的会话中，信息的类型和方向都开启时才会被拦截。
+- 「显示」下的「只读显示未拦截的信息」会把范围内会话的其余信息以只读条目列在窗口中；这类信息会立即送达，列出它既不会打开窗口，也不会改变选中项。「调试窗口」的「打开」按钮会打开窗口。
+- 「启用范围」选择在哪些会话中生效。「仅新会话」只覆盖开启之后开始的会话；关闭再开启会把起点改为当前时间。「只在指定的分组和工作区启用」只覆盖在下方列表中勾选的会话，什么都没勾选时不覆盖任何会话；关闭它会保留勾选，供以后使用。两者叠加生效。
+
+启用范围列表显示工作区分组及其工作区、未分组的工作区，以及「工作区之外的会话」，每项注明上次使用时间或「运行中」。行上的复选框就是设置本身。
+
+- **分组。** 勾选分组标题即选中分组本身：组内会话、组内工作区，以及以后加入的工作区。取消已选分组中的一个工作区后，其余工作区改为逐个选中。搜索或筛选隐藏了组内部分工作区时，标题只勾选显示出来的工作区。列表超过 24 项时，分组默认折叠。
+- **搜索和筛选。** 搜索覆盖名称、分组名称和路径。筛选条件有「最近 7 天用过」「有会话正在运行」和「未分组的工作区」；「已选」只显示已勾选的项。列表可按侧边栏顺序、最近使用或名称排列。结果和顺序在条件变化时计算，因此取消勾选后该行仍留在原位。
+- **批量操作和按键**与[子智能体页的模型列表](../ui-settings-subagent/README.zh.md#use-this-package)相同：「全选」「反选」「清空」、Shift+点击连续勾选，以及 Ctrl 或 ⌘ 加 Z 撤销。
+- **不可用的项。** 已勾选但不再存在的分组或工作区排在最后的「已保存但当前不可用」下；工作区分组功能关闭时，已勾选的分组也在这里。取消勾选即移除；只要同时涉及存在的项，批量操作就不会把它加回来。
 
 ### 窗口
 
@@ -48,7 +60,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-`apply` 创建一个 `createDebuggerStore()` 句柄，并用 `store.hold` 回应转发来的 `subagent-debugger/intercept` waterfall：它追加一条待处理条目、请求打开窗口，并返回由 `store.answer` 以决定结算的 promise。`readOnly: true` 的请求成为 `observed` 条目，并立即以放行决定结束。请求的 signal 中止时，条目变为 `cancelled`，拦截以 Host 会忽略的放行决定结束。弹窗控制器跟随 store 的 `open` 标志：它调用 `window.open('', 'dsh-popup:subagent-debugger')`，把主页面的样式表和根元素属性复制到空白弹窗并保持同步，`shell.overlay` 条目通过 React portal 把窗口渲染进弹窗，因此状态仍留在主页面。被拦截的 `window.open` 不返回窗口，控制器会记录下来供启动按钮使用。启动按钮有两种形式，共用一个标签：`ComposerLauncher` 是 `conversation.input.dock` 条目，通过 portal 把一行渲染进主对话的输入区；`shell.overlay` 条目的浮动按钮在前者报告已停靠时不显示。没有消息的新会话和嵌入右侧边栏的对话不停靠启动按钮。桌面端把针对 `about:blank` 的 `dsh-popup:` 请求作为应用窗口打开（[Desktop README](../../../apps/desktop/README.zh.md#application-overview)）。编辑器是带搜索面板的 CodeMirror。插件页卡片在 `subagent-message-debugger` 配置表单可用时注册到 `plugins.item`，并通过 `ctx.configForms` 写入字段；启用范围列表来自 `ctx.workspaces.list` 和 `ctx.uiWorkspace.grouping`。
+`apply` 创建一个 `createDebuggerStore()` 句柄，并用 `store.hold` 回应转发来的 `subagent-debugger/intercept` waterfall：它追加一条待处理条目、请求打开窗口，并返回由 `store.answer` 以决定结算的 promise。`readOnly: true` 的请求成为 `observed` 条目，并立即以放行决定结束。请求的 signal 中止时，条目变为 `cancelled`，拦截以 Host 会忽略的放行决定结束。弹窗控制器跟随 store 的 `open` 标志：它调用 `window.open('', 'dsh-popup:subagent-debugger')`，把主页面的样式表和根元素属性复制到空白弹窗并保持同步，`shell.overlay` 条目通过 React portal 把窗口渲染进弹窗，因此状态仍留在主页面。被拦截的 `window.open` 不返回窗口，控制器会记录下来供启动按钮使用。启动按钮有两种形式，共用一个标签：`ComposerLauncher` 是 `conversation.input.dock` 条目，通过 portal 把一行渲染进主对话的输入区；`shell.overlay` 条目的浮动按钮在前者报告已停靠时不显示。没有消息的新会话和嵌入右侧边栏的对话不停靠启动按钮。桌面端把针对 `about:blank` 的 `dsh-popup:` 请求作为应用窗口打开（[Desktop README](../../../apps/desktop/README.zh.md#application-overview)）。编辑器是带搜索面板的 CodeMirror。插件页卡片在 `subagent-message-debugger` 配置表单可用时注册到 `plugins.item`，并通过 `ctx.configForms` 写入字段，多个字段合并为一次 `mutate`；改动立即显示，并保留到 Host 回应为止。`scope-list.ts` 根据 `ctx.workspaces.list`、`ctx.uiWorkspace.grouping` 和 `ctx.sessions.list` 计算启用范围列表的条目、分组和勾选规则，不依赖 React；`ScopeList` 用 `ui-primitives` 的共享 `SelectionList` 渲染它们。
 
 </details>
 
