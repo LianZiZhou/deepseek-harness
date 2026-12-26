@@ -30,6 +30,9 @@
       "path": "../../api/workspace-controller/tsconfig.client.json"
     },
     {
+      "path": "../../util/text-search"
+    },
+    {
       "path": "../../util/workspace-path"
     },
     {

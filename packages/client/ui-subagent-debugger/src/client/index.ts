@@ -95,10 +95,12 @@ export function apply(ctx: Context): void {
     name: 'plugins.item', id: 'subagent-debugger', order: 45, label: () => t('title'), locale: NS,
     inject: (): SettingsCardInjected => ({
       hooks: {
-        debuggerSettings: form, workspaceList: ctx.workspaces.list, workspaceGrouping: ctx.uiWorkspace.grouping,
-        hostInfo, locale: ctx.locale,
+        debuggerSettings: form, workspaceList: ctx.workspaces.list, sessionList: ctx.sessions.list,
+        workspaceGrouping: ctx.uiWorkspace.grouping, hostInfo, locale: ctx.locale,
       },
-      setField: (field, value) => form.set(field, value),
+      save: patch => form.mutate(Object.entries(patch).map(([field, value]) => ({
+        op: 'set', path: [field], value: typeof value === 'object' ? [...value] : value,
+      }))),
       openWindow: () => { store.setOpen(true) },
     }),
   }, SettingsCard))), 'ui-subagent-debugger: page')
