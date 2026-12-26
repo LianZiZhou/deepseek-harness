@@ -31,6 +31,7 @@ runTrashContract('sqlite', async () => {
   const fixture = await persistenceFixture()
   const backend = await fixture.mount('sqlite')
   return {
+    context: backend.context,
     persistence: backend.persistence,
     dispose: () => backend.context.fiber.dispose(),
     reopen: async () => {

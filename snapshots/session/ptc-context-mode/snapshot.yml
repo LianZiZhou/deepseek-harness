@@ -6,4 +6,4 @@ recording: authored
 header:
   class: ptc-context-mode
   pin: true
-  toolSchemasSource: ptc-turn
+  toolSchemasSource: ptc-turn-scoped

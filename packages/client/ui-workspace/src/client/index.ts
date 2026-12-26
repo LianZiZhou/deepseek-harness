@@ -186,11 +186,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workspace: dictionaries')
   const shortcutControls = createWorkspaceShortcutControls()
 
-  const searchSessions: WorkspaceBrowserInjected['searchSessions'] = async (query, signal) => {
-    const result = await sessions.search(query, signal)
-    if (!result.ok) throw new Error(result.error.message)
-    return result.value
-  }
+  const searchSessions: WorkspaceBrowserInjected['searchSessions'] = (request, signal) => sessions.searchStream(request, signal)
 
   // Stable per-surface occupancy sources (the renderer's hook cache keys by
   // source identity): true while the surface's directory-flow hole is filled.
@@ -350,7 +346,8 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   }
   registerSessionsPanel(ctx, {
     sessions, workspaces, openSession, notify, exporter: uiWorkspace.sessionExporter,
-    pins: uiWorkspace, grouping: uiWorkspace.grouping, t: key => ctx.locale.bind(NS)(key),
+    pins: uiWorkspace, grouping: uiWorkspace.grouping,
+    searchRetryMs: config.searchRetryMs, searchRetryMaxMs: config.searchRetryMaxMs, t: key => ctx.locale.bind(NS)(key),
   })
   const editProjectInjected = (): EditProjectDialogInjected => ({
     hooks: {
@@ -454,7 +451,9 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     closeAddWorkspace: shortcutControls.closeAdd,
     setDirectoryBusy: shortcutControls.directoryBusy,
     hooks: { workspaceActionRequest, contextMenuOpener: ctx.contextMenus.opener, directoryFlow: browserFlowSource, hostInfo,
-      headerActionCount, workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog, trashRetention,
+      headerActionCount,
+      searchRetryMs: config.searchRetryMs, searchRetryMaxMs: config.searchRetryMaxMs,
+      workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog, trashRetention,
       workspaceGrouping: uiWorkspace.grouping },
   })
   const pickerInjected = (directoryFlow: HostObservable<boolean>) => (): WorkspacePickerInjected => ({

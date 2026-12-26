@@ -6,7 +6,7 @@ import type {
   HostObservable, InjectFace, PropsLocale, PropsRuntime,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionActivity, WorkspaceId, WorkspaceTrashListItem } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import type { SessionSearchResultItem } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionSearchItem } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceGroupingState } from '../grouping.ts'
 // Type-only: the `main` slot declaration this page registers into.
@@ -94,10 +94,16 @@ export type SessionsPanelInjected = {
   /** Open one unarchived Session in the Conversation. */
   open: (sessionId: SessionId) => void
   /**
-   * Content-search the named Sessions; every hit among them is returned.
-   * @returns the hits, best match first; rejects when the Host search fails.
+   * Content-search the named Sessions; every hit among them is returned. While the Host index is still reading
+   * Sessions, the search repeats and `onPartial` receives the hits found so far.
+   * @returns the hits, best match first; rejects when the Host search fails or is unavailable.
    */
-  searchContent: (query: string, sessionIds: readonly SessionId[], signal: AbortSignal) => Promise<readonly SessionSearchResultItem[]>
+  searchContent: (
+    query: string,
+    sessionIds: readonly SessionId[],
+    signal: AbortSignal,
+    onPartial: (items: readonly SessionSearchItem[]) => void,
+  ) => Promise<readonly SessionSearchItem[]>
   /** The most Sessions one content search may name. */
   searchScopeMaxSessions: number
   /** 固定本次选择及已知不可执行的项目。 */

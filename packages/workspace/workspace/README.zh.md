@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-按项目整理会话并持久保存项目顺序。每个项目的环境是一组有序的本机目录。会话从第一个目录启动，切换目录不会改变所属项目。宿主可以构建项目侧边栏、隐藏会话而不删除历史、在回收站到期前恢复会话，也可移除项目而不删除文件或文件夹。此包需要会话持久化与存储后端。可选的[列表工具](../../session-query/tool-session-list/README.zh.md)可向模型提供工作区元数据。
+按项目整理会话并持久保存项目顺序。每个项目的环境是一组有序的本机目录。会话从第一个目录启动，切换目录不会改变所属项目。宿主可以构建项目侧边栏、隐藏会话而不删除历史、在回收站到期前恢复会话、永久删除会话，也可移除项目而不删除文件或文件夹。此包需要会话持久化与存储后端。可选的[列表工具](../../session-query/tool-session-list/README.zh.md)可向模型提供工作区元数据。
 
 ## 目录
 
@@ -51,6 +51,8 @@ kind: "package-reference"
 `indexConcurrency`（默认 `4`）限制一次性历史归组期间同时进行的目录查询（`realpath` 与 `stat`）数量，归组对每个不同的会话目录只解析一次。已初始化的注册表不读取任何会话目录。
 
 `trashRetentionDays`（默认 `30`）是已删除会话在注册表清除它之前保持可恢复的天数；为 `0` 时，回收站中的会话会一直保留，直到被显式清除。`trashSweepIntervalMs`（默认一小时）设置注册表运行期间清除过期会话的间隔。
+
+`deleteReleaseTimeoutMs`（默认 `3000`）是会话删除在获取写锁之前等待 `workspace/session-stop` 监听器停止并释放其 live 会话的时长；监听器超过这个时长时，删除失败，注册表状态不变，会话保持可见。
 
 ### 创建与排序项目
 
@@ -103,6 +105,10 @@ environments.mainDirectory(project.defaultEnvironmentId) // the main directory; 
 
 不再需要会话历史时删除它：它会连同它启动的子代理与旁路会话一起移入回收站，从所有列表、搜索与项目中消失，并失去置顶。仍有工作在跑时的拒绝或停止方式与隐藏完全相同。回收站中的会话在保留期结束前都可以恢复；恢复后它回到与其目录匹配的项目，但不恢复原来的置顶。保留期结束后，或用户清除它时，该会话的历史会被永久删除。会话附加的文件与其他会话共享，仍保留在附件存储中。
 
+### 删除会话
+
+当会话的历史应当消失时，永久删除它：该会话、它创建的每个子代理、从它发起的每个侧边对话，会一起从会话持久化和项目列表中移除。该会话的普通 fork 保留自己的历史副本，不受影响。创建它的会话仍然存在时，子代理不能单独删除；另一进程（例如终端或 SDK 进程）正打开着的会话，在任何改动之前就会被拒绝。删除进行期间，这些会话的 live Agent 被释放，schedule 等所有者删除各自的数据。删除失败时，仍然存在的会话保留原有的归档状态和置顶。删除需要支持删除的会话持久化后端；SQLite 后端不支持。
+
 Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操作必须单独命名、获得明确确认，并执行所有权与安全检查。
 
 -----
@@ -128,13 +134,15 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 
 该 API 由两个对象负责：`WorkspaceRegistry` 创建、排序与删除项目及其环境，管理会话记账，并置顶、取消置顶、归档或恢复会话；`Workspace` 实体暴露显示标题、默认环境的 id 与会话投影；`environments` 读取环境、替换它的资源，并报告不可用的资源。置顶要求会话已知且未归档；归档在同一次持久化写入中清除置顶，恢复会话不会恢复置顶。各方法的精确约定见 [src/index.ts](src/index.ts) 与 [src/entity.ts](src/entity.ts)。
 
-归档准入是本包声明并派发的两个宿主事件之上的能力接缝：`workspace/session-activity`（waterfall）向已组合的提供方询问某会话还有什么在跑，`workspace/session-stop`（parallel）请它们停止这些工作。`archiveSession(sessionId)` 只询问一次活动 waterfall，对非空答案以 `WorkspaceActiveSessionError` 拒绝，其 `activity` 按族列出各项——键由各提供方自己合并进本包留空的 `SessionActivityKindMap`；`archiveSession(sessionId, { stopActivity: true })` 跳过活动检查，先写入归档，再派发停止事件，因此持久化的归档集合已经拦住停止所引发的每一次唤醒；提供方抛错只记日志，归档保留。调用在每个提供方的停止请求都已发出后返回，被停止的工作自行收敛。两种询问都在存在性检查之后进行，对已归档 id 从不发生。随附的提供方是 Agent 注册表（运行中的回合）、任务注册表接缝（所属任务）、Subagent runtime（运行中的子孙）与 Schedule 插件（活跃提醒）；没有提供方的组合可自由归档。`archiveAllSessions(workspaceId)` 以一次同时取消置顶的写入归档工作区名下所有未归档会话；它对每个候选询问活动 waterfall，只要有任一活跃就以列出全部活跃会话的 `WorkspaceActiveSessionsError` 拒绝且不写入，从不停止工作，并保留工作区及所有账目位置。`archiveSessions(sessionIds, { stopActivity })` 对指定集合应用同样的规则：跳过已归档 id，对未知 id 以 `WorkspaceUnknownSessionError` 拒绝，只要任一候选仍活跃就以 `WorkspaceArchiveActiveSessionsError` 拒绝且不写入；设置 `stopActivity` 时先写入归档，再为每个候选派发停止事件；它返回新归档的 id。
+归档准入是本包声明并派发的两个宿主事件之上的能力接缝：`workspace/session-activity`（waterfall）向已组合的提供方询问某会话还有什么在跑，`workspace/session-stop`（parallel）请它们停止这些工作，并释放为该会话持有的资源。`archiveSession(sessionId)` 只询问一次活动 waterfall，对非空答案以 `WorkspaceActiveSessionError` 拒绝，其 `activity` 按族列出各项——键由各提供方自己合并进本包留空的 `SessionActivityKindMap`；`archiveSession(sessionId, { stopActivity: true })` 跳过活动检查，先写入归档，再派发停止事件，因此持久化的归档集合已经拦住停止所引发的每一次唤醒；提供方抛错只记日志，归档保留。调用在每个提供方的停止请求都已发出后返回，被停止的工作自行收敛。两种询问都在存在性检查之后进行，对已归档 id 从不发生。随附的提供方是 Agent 注册表（运行中的回合）、任务注册表接缝（所属任务）、Subagent runtime（托管的子孙，先 drain 再 dispose）与 Schedule 插件（活跃提醒）；没有提供方的组合可自由归档。`archiveAllSessions(workspaceId)` 以一次同时取消置顶的写入归档工作区名下所有未归档会话；它对每个候选询问活动 waterfall，只要有任一活跃就以列出全部活跃会话的 `WorkspaceActiveSessionsError` 拒绝且不写入，从不停止工作，并保留工作区及所有账目位置。`archiveSessions(sessionIds, { stopActivity })` 对指定集合应用同样的规则：跳过已归档 id，对未知 id 以 `WorkspaceUnknownSessionError` 拒绝，只要任一候选仍活跃就以 `WorkspaceArchiveActiveSessionsError` 拒绝且不写入；设置 `stopActivity` 时先写入归档，再为每个候选派发停止事件；它返回新归档的 id。
 
 `workspace/session-archived` 在归档持久化并发出停止请求后，接纳可选的后续工作。它在注册表的写队列内派发，因此监听器只登记工作并返回；工作本身及其所需的无界 I/O 在之后执行。提供方负责取消、失败报告和释放；准入失败会记录日志，但不撤销归档。`workspace/session-unarchiving` 让提供方在移除归档标记前取消或结束后续工作。注册表不包含 Git 清理策略。
 
 `archiveSessions` 和 `trashSessions` 接受上次拒绝时返回的活动清单 `confirmedActivity`。注册表在操作队列内复核会话、活动类型及可用的任务标识。若发现新活动，会在停止任何会话前拒绝整批并返回最新清单。回合没有单项标识。显式确认清单优先于 `stopActivity`。
 
 `trashSessions(sessionIds, { stopActivity })` 把每个会话，以及其 header 记为子会话的子代理与旁路会话，移入持久化回收站。它对每个成员询问活动 waterfall，任一成员仍活跃时以 `WorkspaceSessionsActiveError` 拒绝整个请求；设置 `stopActivity` 时则改为派发 `workspace/session-stop`。每次移动之前，它派发 `workspace/session-release`（parallel），让在用 Agent 的所有者取消并关闭它，释放写所有权。移动完成后，它为每个已移入的会话（无论是否 live）派发 `workspace/session-trashed`（emit），然后才移除其 Workspace 记账。它返回已移入的 id 与 `failures` 列表（`not-found`、`held` 或 `failed`），把已移入的 id 从 Workspace 记账与置顶集合中移除，但保留在归档集合中。`listTrashedSessions()` 返回每个回收站根会话及其后代与清除期限，`restoreSession(id)` 恢复根会话及其后代并按目录重新归入项目，`purgeSession(id)` 先清除后代再清除根会话，并移除它们的归档条目。`delete(workspaceId, { deleteSessions: true })` 先把 Workspace 的会话移入回收站，任一会话未能移入时以 `WorkspaceSessionsTrashError` 拒绝，且不删除登记。
+
+`deleteSession(sessionId)` 永久删除一个会话，返回被删除的 id，root 排第一。删除集合从 root 沿 `parentSession` 出发，只进入 `origin` 为 `subagent` 或 `side` 的子会话（[src/deletion.ts](src/deletion.ts)）。删除在自己的串行链上逐个执行；只有最后的注册表更新进入注册表写队列，因此其他归档、置顶调用不会等待释放。获取写锁之前，调用对未知 root 以 `WorkspaceUnknownSessionError` 拒绝，对创建者仍然存在的子代理 root 以 `WorkspaceSessionDeleteOriginError` 拒绝，对 `capabilities().delete` 为 false 的后端以 `WorkspaceSessionDeleteUnsupportedError` 拒绝。它为整个集合派发一次 `workspace/session-stop`（parallel，最多等待 `deleteReleaseTimeoutMs`）：监听器停止成员的工作，释放自己持有的 live Agent，并记下清理所需的所有者数据；超时抛出 `WorkspaceSessionReleaseTimeoutError`。注册表随后为每个成员取得删除预留；成员仍被其他进程占用时抛出 `SessionAlreadyOwnedError`，两种失败都会释放已经取得的预留，并且不写注册表状态就结束删除。删除之后，已不存在的成员在一次队列更新中从头部索引、所在 Workspace 的记账以及归档和置顶集合中移除；仍然存在的成员保留注册表状态。注册表随后以已删除的成员派发一次 `workspace/session-deleted`，且不等待它；监听器删除这些成员的所有者数据。没有删除任何成员的删除（包括被拒绝或超时的）不派发 `workspace/session-deleted`。两个事件的监听器失败都只记日志，不会使删除失败。删除不派发 `workspace/session-archived`，也不询问活动提供方。删除运行期间注册表不写任何状态，因此读取归档集合的准入闸门不会挡住这些成员；某个成员释放后又开始的工作可能使删除失败。已存储历史按后代优先的顺序删除，因此某个子会话删除失败时 root 仍然存在，可以作为重试入口。取得预留之后的失败以 `WorkspaceSessionDeleteFailedError` 拒绝，其 `remainingSessionIds` 列出仍然存在的成员。被进程退出打断的删除不会恢复，也不派发 `workspace/session-deleted`，因此它的所有者清理不会执行。
 
 ### 源码地图
 
@@ -146,6 +154,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 | [`src/spec.ts`](src/spec.ts) | 领域声明：记录 schema、注册表状态、`defineDomain` 规范 |
 | [`src/types.ts`](src/types.ts) | 公开的 `Workspace`、`Environment`、`EnvironmentResource`、`DirectoryResource`、`EnvironmentStore` 类型与 id 品牌 |
 | [`src/paths.ts`](src/paths.ts) | `realpath` 规范 |
+| [`src/deletion.ts`](src/deletion.ts) | 会话删除的删除集合 |
 
 ### 持久形态
 
@@ -158,6 +167,8 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 ### 失败与恢复
 
 版本 2 的记录（那时工作区拥有一个目录）会变成一个新建的、只有一个资源的环境（id 是生成的），加一条用 `defaultEnvironmentId` 保存这个 id、不含目录的工作区记录；停在两次写入之间的改写会在下次启动时把两次写入都重做一遍，这次启动随后删除第一次尝试留下的环境，第一次写入把介质标记为版本 3，更早的版本会拒绝它（[升级指南](../../../docs/upgrade-guide/v0.4.0-alpha.1/workspace-environment/guide.zh.md)）。创建项目时先写待定标记，再依次写环境记录、工作区记录和注册表顺序；某次写入失败时，两条记录和缓存都会回滚。删除时先删工作区记录，再删它的环境；删除工作区记录失败时，缓存与先前顺序会恢复。当操作与回滚都失败时，持久标记仍指明被中断的操作，下一次启动会删除被标记 id 的工作区记录，再删除所有没有工作区记录指向的环境记录。已提交的删除即使环境删除或标记清理失败仍报告成功，下一次启动会删除该环境并幂等地清除标记。只有中途停下的创建、删除、版本 2 改写或历史引导会留下没有工作区记录指向的环境记录；待定变更的恢复会删除所有这样的记录，每次启动在恢复和版本 2 改写之后也会删除它们。
+
+会话删除不保存自己的状态。已存储历史删除之后，已不存在的成员从头部索引、所在 Workspace 的记账、归档集合和置顶集合中移除；仍然存在的成员保留注册表状态。进程退出或写入失败打断这次更新时，已删除会话的 Workspace 记账会像其他无效候选一样在读取时被过滤，它们的归档和置顶条目仍留在已存储的集合中。
 
 </details>
 
@@ -173,6 +184,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 - [领域 KV 存储 Agent Note](../../../.agents/notes/implemented/architecture/2026-07-24-domain-kv-storage-and-workspace.zh.md)——为什么项目记录使用领域数据形式。
 - [会话环境决策](../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.zh.md)——为什么项目按 id 分组并各自拥有一个已保存环境。
 - [Workspace UI 产品流 Agent Note](../../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md)——首次启动如何从会话历史构建项目，以及 GUI 如何排序。
+- [永久删除会话 Agent Note](../../../.agents/notes/proposed/feature/2026-12-03-permanent-session-deletion.zh.md)——删除为何按释放、预留、所有者清理、删除、注册表更新的顺序执行，以及哪些方案被否决。
 - [历史删除 Workspace 注册记录决策](../../../.agents/notes/archived/feature/2026-07-27-workspace-registration-deletion.md)——为什么移除项目绝不会删除其文件夹或会话。
 
 -----
@@ -201,8 +213,11 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 
 这些限制说明项目列表何时不合适，或何时需要特别的运维注意。它们是当前包约束，不是任务积压。
 
-- **移除绝不删除文件夹**——移除项目会保留其文件夹与文件；除非调用方把其会话移入回收站，否则这些会话变成 Ungrouped，而文件夹移除是尚未提供的功能。
+- **移除绝不删除文件夹**——移除项目会保留其文件夹与文件；除非调用方把其会话移入回收站，否则这些会话变成 Ungrouped。`deleteSession` 不经回收站，直接永久删除一个会话；文件夹移除是尚未提供的功能。
 - **回收站过期只在注册表运行时执行**——宿主在保留期结束后仍未启动时，会在下次启动时清除过期会话。
+- **删除失败不撤销已发生的效果**——取得预留之后删除失败时，仍然存在的会话保留原有的归档状态和置顶，但已释放的 Agent、已停止的回合和已取消的后台工作保持停止，已执行的所有者清理也保留。释放超时时，释放在后台继续，会话在释放结束前一直被占用写锁。
+- **删除不阻止准入**——删除运行期间注册表不写任何状态，因此某个成员释放后才开始的 fork、恢复或消息可能使删除失败；在这段时间里 fork 出的侧边对话会在来源删除后保留来源的历史。
+- **删除集合只计算一次**——计算集合之后，运行中的回合新建的子代理不会被删除，其日志留在会话持久化中；创建它的会话删除之后，该子代理可以单独删除。
 - **环境只在本机**——资源是某台主机上的一个目录，但记录里不存主机，资源都在本机；`EnvironmentResource` 是按 `kind` 区分的联合类型，以便以后加入别的种类，目前只有一个成员。[Workspace Controller](../../api/workspace-controller/README.zh.md#environments) 经 Remote 替换环境的资源，Web 应用的编辑工作区对话框调用它；Web 应用创建的项目起初拥有一个只含一个资源的环境。
 - **在项目之间移动会话是两次写入**——先在一个项目上 `detachSession`，再在另一个项目上 `attachSession`；两者之间失败会让会话变成未分组。
 - **一个环境只属于一个项目**——两个项目不能共用一个环境，所以在同一组目录里工作的第二个项目要在自己的环境里再列一遍；移除项目会删除它的环境，资源列表也随之删除。

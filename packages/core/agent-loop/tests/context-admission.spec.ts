@@ -6,7 +6,7 @@ import type { ContextFormed, RequestMessage, UserMessage } from '@deepseek-ai/ds
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -45,7 +45,7 @@ describe('agent/admit-messages', () => {
   it('sees what every pre-step listener appended, however late it registered', async () => {
     const adapter = new MockAdapter([textResponse('done')])
     const ctx = await harness(adapter)
-    const agent = await ctx.agentLoop.create(SessionId('admit-messages-order'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('admit-messages-order'), { provider: 'mock', model: 'mock' })
     const seen: string[][] = []
     ctx.on('agent/admit-messages', async ({ messages }, next) => {
       seen.push(messages.map(message => message.source.kind))
@@ -72,7 +72,7 @@ describe('agent/admit-messages', () => {
   it('closes a first step it empties without a model call', async () => {
     const adapter = new MockAdapter([])
     const ctx = await harness(adapter)
-    const agent = await ctx.agentLoop.create(SessionId('admit-messages-empty'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('admit-messages-empty'), { provider: 'mock', model: 'mock' })
     ctx.on('agent/admit-messages', () => Promise.resolve([]))
 
     await send(agent, 'ignored')
@@ -90,7 +90,7 @@ describe('agent/admit-context', () => {
     let hidden = 'hidden-one'
     ctx.systemPrompt.context({ name: 'policy', order: 0, text: 'Mode: read-only.' })
     ctx.systemPrompt.context({ name: 'hidden', order: 1, text: () => hidden })
-    const agent = await ctx.agentLoop.create(SessionId('admit-context'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('admit-context'), { provider: 'mock', model: 'mock' })
     const calls: { turn: number; step: number; names: string[] }[] = []
     ctx.on('agent/admit-context', async ({ sections, turn, step }, next) => {
       calls.push({ turn, step, names: sections.map(section => section.name) })

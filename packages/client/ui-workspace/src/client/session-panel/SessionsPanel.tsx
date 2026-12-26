@@ -139,10 +139,12 @@ function SessionsView({
     const scope = scopeKey.split('\n') as SessionId[]
     const controller = new AbortController()
     const timer = setTimeout(() => {
-      searchContent(trimmed, scope, controller.signal).then((items) => {
+      const show = (items: Awaited<ReturnType<typeof searchContent>>): void => {
+        if (controller.signal.aborted) return
         setSearchFailed(false)
         setContent({ query: trimmed, items })
-      }).catch((reason: unknown) => {
+      }
+      searchContent(trimmed, scope, controller.signal, show).then(show).catch((reason: unknown) => {
         if (controller.signal.aborted) return
         console.warn('workspace session content search failed:', reason)
         setSearchFailed(true)

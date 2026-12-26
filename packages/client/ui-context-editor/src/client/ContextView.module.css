@@ -1,14 +1,16 @@
 /* Model-context inspector. Toolbar.module.css owns the toolbar and role
    tags, Editor.module.css the shared editors; this sheet owns the ledger rows
-   and the staged-change chrome. Like the Trajectory view, the root elects the
-   Conversation composer overlay: the ledger scrolls in `.body`, full-bleed,
-   and the Chat width handles are hidden. */
+   and the staged-change chrome. Like the Trajectory view, the root is a
+   flex item whose negative end margin reaches under the composer by its published
+   height: the ledger scrolls in `.body`, full-bleed, above the Chat width handles. */
 .root {
   isolation: isolate;
+  z-index: 1;
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
-  height: 100%;
   min-height: 0;
+  margin-block: 1px calc(-1 * var(--dsh-composer-height, 152px));
   width: 100%;
   box-sizing: border-box;
   overflow: hidden;

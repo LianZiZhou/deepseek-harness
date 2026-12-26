@@ -4,7 +4,7 @@
  * @see [All sessions](../../../README.md#all-sessions)
  */
 import type { Context } from '@deepseek-ai/cordis'
-import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { ISessions, SessionSearchItem } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { IWorkspaces, WorkspaceArchiveError, WorkspaceTrashError } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -40,6 +40,60 @@ export interface SessionsPanelDeps {
   readonly t: (key: 'menu.allSessions' | 'menu.allChats' | 'menu.archiveAll' | 'menu.trashAll') => string
   readonly pins: Pick<UiWorkspace, 'pinSession' | 'unpinSession'>
   readonly grouping: ObservableSnapshot<WorkspaceGroupingState | null>
+  /** First pause in milliseconds before an incomplete content search repeats; later pauses double. */
+  readonly searchRetryMs: ObservableSnapshot<number | undefined>
+  /** Longest such pause in milliseconds. */
+  readonly searchRetryMaxMs: ObservableSnapshot<number | undefined>
+}
+
+/**
+ * Read every hit one scoped content search has now, page by page.
+ * @param sessions - Session service that streams the search.
+ * @param request - search text, Session scope, and whether the search follows an earlier pass.
+ * @param signal - cancellation of the search.
+ * @returns the hits, and whether the Host index covers every Session.
+ */
+async function readScopedHits(
+  sessions: ISessions,
+  request: { readonly query: string; readonly sessionIds: readonly SessionId[]; readonly continuation: boolean },
+  signal: AbortSignal,
+): Promise<{ readonly items: readonly SessionSearchItem[]; readonly complete: boolean }> {
+  const items: SessionSearchItem[] = []
+  for (;;) {
+    const before = items.length
+    let more = false
+    let complete = true
+    for await (const frame of sessions.searchStream({
+      query: request.query, sessionIds: request.sessionIds, archived: 'include',
+      ...before === 0 ? {} : { seen: items.map(item => item.sessionId) },
+      ...request.continuation || before > 0 ? { continuation: true } : {},
+    }, signal)) {
+      if (frame.type === 'matches') {
+        items.push(...frame.items)
+        continue
+      }
+      if (!frame.available) throw new Error('session search is unavailable')
+      more = frame.hasMore
+      complete = frame.complete || (frame.progress !== undefined && frame.progress.state !== 'indexing')
+    }
+    if (!more || items.length === before) return { items, complete }
+  }
+}
+
+/** Wait `ms`, or reject with the abort reason as soon as `signal` aborts. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted()
+    const stop = (): void => {
+      clearTimeout(timer)
+      reject(signal.reason as Error)
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop)
+      resolve()
+    }, ms)
+    signal.addEventListener('abort', stop, { once: true })
+  })
 }
 
 function messageOf(reason: unknown): string {
@@ -267,10 +321,18 @@ export function registerSessionsPanel(ctx: Context, deps: SessionsPanelDeps): vo
     },
     closePanel: () => { ctx.layout.selectPanel(null) },
     open: deps.openSession,
-    searchContent: async (query, sessionIds, signal) => {
-      const result = await sessions.search(query, signal, { sessionIds })
-      if (!result.ok) throw new Error(result.error.message)
-      return result.value.items
+    searchContent: async (query, sessionIds, signal, onPartial) => {
+      let delay: number | undefined
+      for (;;) {
+        const { items, complete } = await readScopedHits(sessions, { query, sessionIds, continuation: delay !== undefined }, signal)
+        const first = deps.searchRetryMs.getSnapshot()
+        const max = deps.searchRetryMaxMs.getSnapshot()
+        // Without the synced pauses an incomplete search is not repeated.
+        if (complete || first === undefined || max === undefined) return items
+        onPartial(items)
+        delay = Math.min(delay === undefined ? first : delay * 2, max)
+        await pause(delay, signal)
+      }
     },
     searchScopeMaxSessions: sessions.searchScopeMaxSessions,
     prepareBulk,

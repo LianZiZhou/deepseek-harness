@@ -3,9 +3,9 @@
 import { Context } from '@deepseek-ai/cordis'
 import { makeTranslate, TestRemote, TestSessions } from '@deepseek-ai/dsh-client-test-runtime'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
-import type { CommandContribution } from '@deepseek-ai/dsh-client-ui-commands/client'
+import type { CommandContribution, CommandUi } from '@deepseek-ai/dsh-client-commands/client'
 import { CommandUiRuntime } from '@deepseek-ai/dsh-client-ui-commands/src/client/service.ts'
-import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type { InputTriggerSource } from '@deepseek-ai/dsh-client-input-trigger/client'
 import { IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ok } from '@deepseek-ai/dsh-remote-mock'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -21,7 +21,7 @@ const assembled = createClientTest({ roster: webApp })
 const COLD_BOOT_TIMEOUT_MS = 60_000
 
 /** A named contribution is refused while another one holds the name. */
-function commandTaken(commandUi: CommandUiRuntime, name: string): boolean {
+function commandTaken(commandUi: CommandUi, name: string): boolean {
   const probe: CommandContribution = { name, available: () => false, ui: { kind: 'action', run: () => {} } }
   try {
     commandUi.register(probe)()

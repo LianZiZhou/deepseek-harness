@@ -1,7 +1,7 @@
 /**
  * 按标题所属范围推导会话目录、搜索范围、排序和选择。
  */
-import type { SessionListState, SessionSearchResultItem, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionListState, SessionSearchItem, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -61,7 +61,7 @@ export interface PanelRowsInput {
   /** User query; blank lists every Session the filter admits. */
   readonly query: string
   /** Content hits for the same query. */
-  readonly contentHits: readonly SessionSearchResultItem[]
+  readonly contentHits: readonly Pick<SessionSearchItem, 'sessionId' | 'snippet'>[]
 }
 
 /**

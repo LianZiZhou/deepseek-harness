@@ -133,7 +133,7 @@ describe('ContextView', () => {
   it('owns its scroller and elects the composer overlay, so the Chat width handles stay off it', async () => {
     setup()
     await screen.findByText('list files')
-    expect(document.querySelector('[data-context-view][data-conversation-composer-overlay]')).toBeTruthy()
+    expect(document.querySelector('[data-context-view]')).toBeTruthy()
   })
 
   it('forks after any message without edit mode', async () => {

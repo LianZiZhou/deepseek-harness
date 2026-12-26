@@ -501,10 +501,12 @@ export async function packageTarget(
         { cwd: APP_ROOT, env: electronBuilderEnv, timeoutMs: 60_000 })
     })
   }
+  // Desktop consumes target-specific helpers, not the build host's source helper.
   const unsignedProfile = invocation.officialBranding ? 'official' : 'local'
   // 类型检查与平台无关，并且占用约 12 GB 内存。发布流水线只在 Linux 上检查一次。
   const unsignedBuild = buildEnv.DSH_DESKTOP_SKIP_TYPE_CHECKS === '1' ? ['build:artifacts', '--stage-dsh-docs'] : ['build']
-  await execute(['run', ...invocation.unsigned ? [...unsignedBuild, '--profile', unsignedProfile] : ['build:official']], buildEnv, REPOSITORY_ROOT)
+  await execute(['run', ...invocation.unsigned ? [...unsignedBuild, '--profile', unsignedProfile] : ['build:official']],
+    { ...buildEnv, DSH_SKIP_CUA_HELPER_BUILD: '1' }, REPOSITORY_ROOT)
   if (target.platform === 'darwin' || target.platform === 'win32') {
     // MSVC 默认写入链接时间，插件和随包附带的插件摘要都会随之变化。
     const reproducible = target.platform === 'win32' && invocation.unsigned && buildEnv.DSH_DESKTOP_AUTO_UPDATE_ENV === 'fork'
@@ -533,10 +535,10 @@ export async function packageTarget(
     })
     await packagingStep(run?.directory, 'windows:app-cast-helper', async () => {
       const provider = 'packages/computer-use/app-cast'
-      // The package ships every Windows helper under this directory, so a helper left for another CPU goes too.
       clearHelperOutput(join(REPOSITORY_ROOT, provider, 'native/bin'), 'dsh-app-cast-helper.exe')
-      await executePreparation(['--dir', provider, 'run', 'build:native', '--arch', target.arch],
-        nativeBuildEnvironment(target.arch, buildEnv), REPOSITORY_ROOT)
+      await executePreparation(['--dir', provider, 'run', 'build:native', '--arch', target.arch,
+        '--output-directory', `../cua-windows/native/bin/win-${target.arch}`],
+      nativeBuildEnvironment(target.arch, buildEnv), REPOSITORY_ROOT)
     })
   }
   const pack = async (): Promise<void> => {

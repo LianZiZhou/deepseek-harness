@@ -1,3 +1,4 @@
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -107,7 +108,7 @@ describe('Phase 2A (#1): streaming tool execution', () => {
       },
     }))
 
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('streaming-parallel'), {
+    const agent = await createTestAgent(ctx, brandString<SessionId>('streaming-parallel'), {
       provider: 'mock',
       model: 'mock',
     })
@@ -184,7 +185,7 @@ describe('Phase 2A (#1): streaming tool execution', () => {
       },
     }))
 
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('streaming-barrier'), {
+    const agent = await createTestAgent(ctx, brandString<SessionId>('streaming-barrier'), {
       provider: 'mock',
       model: 'mock',
     })
@@ -232,7 +233,7 @@ describe('Phase 2A (#1): streaming tool execution', () => {
       },
     }))
 
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('streaming-discard'), {
+    const agent = await createTestAgent(ctx, brandString<SessionId>('streaming-discard'), {
       provider: 'mock',
       model: 'mock',
     })
@@ -256,7 +257,7 @@ describe('Phase 2B (#7): max-tokens truncation recovery', () => {
       textResponse('Part 3 complete.'),
     ])
     const ctx = await createHarness(adapter, { maxOutputTokensRecoveryAttempts: 3 })
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('max-tokens-recover'), {
+    const agent = await createTestAgent(ctx, brandString<SessionId>('max-tokens-recover'), {
       provider: 'mock',
       model: 'mock',
     })
@@ -283,7 +284,7 @@ describe('Phase 2B (#7): max-tokens truncation recovery', () => {
       maxTokensResponse('Chunk 3'),
     ])
     const ctx = await createHarness(adapter, { maxOutputTokensRecoveryAttempts: 2 })
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('max-tokens-exhausted'), {
+    const agent = await createTestAgent(ctx, brandString<SessionId>('max-tokens-exhausted'), {
       provider: 'mock',
       model: 'mock',
     })
@@ -330,7 +331,7 @@ describe('Phase 2B (#7): max-tokens truncation recovery', () => {
       },
     }))
 
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('max-tokens-reset'), {
+    const agent = await createTestAgent(ctx, brandString<SessionId>('max-tokens-reset'), {
       provider: 'mock',
       model: 'mock',
     })
@@ -374,7 +375,7 @@ describe('Phase 2B (#7): max-tokens truncation recovery', () => {
       }
     })
 
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('max-tokens-custom'), {
+    const agent = await createTestAgent(ctx, brandString<SessionId>('max-tokens-custom'), {
       provider: 'mock',
       model: 'mock',
     })
