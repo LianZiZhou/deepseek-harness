@@ -280,6 +280,114 @@ describe('section admission', () => {
     expect(await h.commit()).toEqual(['Retired.'])
   })
 
+  it('sends only the inserted lines of an extended section and keeps its complete text', async () => {
+    const h = await harness()
+    let text = '# Rules\n- First.\n- Second.\n\n# Style\nBe brief.'
+    h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: () => text, replacement: 'The policy changed.' })
+    await h.commit()
+
+    text = 'Read this first.\n# Rules\n- First.\n- Second.\n- Third.\n\n# Style\nBe brief.\n\n# Tests\nRun them.'
+    const extended = await h.ctx.systemPrompt.assemble({ session: h.session })
+    expect(admittedMessages(extended)).toMatchObject([{
+      content: [
+        { type: 'text', text: 'The following is added at the beginning of the earlier instructions from policy, which still apply.' },
+        { type: 'text', text: 'Read this first.' },
+        { type: 'text', text: 'The following is added below the line "- Second." in the earlier instructions from policy, which still apply.' },
+        { type: 'text', text: '- Third.' },
+        { type: 'text', text: 'The following is added at the end of the earlier instructions from policy, which still apply.' },
+        { type: 'text', text: '\n# Tests\nRun them.' },
+      ],
+      source: { sections: [{
+        name: 'policy', order: 1, state: 'extended', noticeIndex: [0, 2, 4],
+        additions: [{ line: 0, contentIndex: 1 }, { line: 3, contentIndex: 3 }, { line: 6, contentIndex: 5 }],
+      }] },
+    }])
+    await h.commit(h.session, {}, extended)
+    expect(await h.commit()).toEqual([])
+    expect(canonical(await rebuildCandidate(h.ctx, h.session))).toEqual([{ name: 'policy', order: 1, text }])
+    const replay = await createSession(h.ctx, SessionId('extended-replay'), h.session.snapshotEvents())
+    expect(await h.commit(replay)).toEqual([])
+
+    text = text.replace('- First.\n', '') + '\nAlways.'
+    expect(await h.commit()).toEqual([`The policy changed.\n\n${text}`])
+  })
+
+  it.each([
+    ['a removed line', 'One.\nTwo.', 'One.\nThree.\nFour.', undefined],
+    ['text added inside a line', 'One.\nTwo.', 'One.\nTwo. And more.\nThree.', undefined],
+    ['moved lines', 'One.\nTwo.', 'Two.\nOne.\nThree.', undefined],
+    ['only blank lines added', 'One.\nTwo.', 'One.\n\nTwo.', undefined],
+    ['a source that reads each version whole', 'One.', 'One.\nTwo.', ''],
+  ])('sends the whole section for %s', async (_case, before, after, replacement) => {
+    const h = await harness()
+    let text = before
+    h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: () => text, ...replacement === undefined ? {} : { replacement } })
+    await h.commit()
+    text = after
+    expect(await h.commit()).toEqual([
+      replacement === '' ? after : `The following replaces the earlier instructions from policy.\n\n${after}`,
+    ])
+    expect(await h.commit()).toEqual([])
+  })
+
+  it('locates an insertion by the nearest line with letters or digits and shortens a long one', async () => {
+    const h = await harness()
+    const long = 'x'.repeat(100)
+    let text = `${long}\n}\n\nend`
+    h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: () => text })
+    await h.commit()
+    text = `${long}\n}\nadded\n\nend`
+    expect(await h.commit()).toEqual([
+      `The following is added below the line starting with "${'x'.repeat(80)}" in the earlier instructions from policy, which still apply.\n\nadded`,
+    ])
+  })
+
+  it('sends only additions to a finalized prompt and replaces it once anything is removed', async () => {
+    const h = await harness()
+    let sections = [{ name: 'a', text: 'A.' }, { name: 'blank', text: '' }, { name: 'z', text: 'Z.' }]
+    h.ctx.systemPrompt.finalize(assembly => ({
+      ...assembly, sections: sections.map((section, order) => ({ ...section, order })),
+    }))
+    await h.commit()
+
+    sections = [{ name: 'a', text: 'A.\nMore.' }, { name: 'new', text: 'New.' }, { name: 'blank', text: 'Filled.' }, { name: 'z', text: 'Z.' }]
+    const extended = await h.ctx.systemPrompt.assemble({ session: h.session })
+    const [message] = admittedMessages(extended)
+    expect(message?.source).toMatchObject({ complete: true, sections: [
+      { name: 'a', state: 'extended', order: 0 },
+      { name: 'new', state: 'active', order: 1 },
+      { name: 'blank', state: 'active', order: 2 },
+      { name: 'z', state: 'extended', order: 3, additions: [] },
+    ] })
+    expect(message?.source.reset).toBeUndefined()
+    expect(await h.commit(h.session, {}, extended)).toEqual([
+      'The following is added at the end of the earlier instructions from a, which still apply.\n\nMore.\n\nNew.\n\nFilled.',
+    ])
+    expect(await h.commit()).toEqual([])
+    expect(canonical(await rebuildCandidate(h.ctx, h.session)).map(section => section.text)).toEqual(['A.\nMore.', 'New.', 'Filled.', 'Z.'])
+
+    const notice = 'From this point onward, the following complete system prompt replaces all earlier system-prompt sections.'
+    const [a, added, blank, z] = sections
+    sections = [a!, blank!, z!, { name: 'last', text: 'Last.' }]
+    expect(await h.commit()).toEqual([`${notice}\n\nA.\nMore.\n\nFilled.\n\nZ.\n\nLast.`])
+    sections = [blank!, a!, z!, { name: 'last', text: 'Last.' }, added!]
+    expect(await h.commit()).toEqual([`${notice}\n\nFilled.\n\nA.\nMore.\n\nZ.\n\nLast.\n\nNew.`])
+    sections = [blank!, { name: 'a', text: 'A.' }, z!, { name: 'last', text: 'Last.' }, added!]
+    expect(await h.commit()).toEqual([`${notice}\n\nFilled.\n\nA.\n\nZ.\n\nLast.\n\nNew.`])
+  })
+
+  it('rebuilds the prompt when the text that an insertion extends is no longer in the log', async () => {
+    const h = await harness()
+    h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: 'One.\nTwo.' })
+    h.session.append('system/message', { turn: 1, step: 1, message: {
+      ...createSystemMessage('Two.'),
+      source: { kind: 'system-prompt', sections: [{ name: 'policy', order: 1, state: 'extended', additions: [{ line: 1, contentIndex: 0 }] }] },
+    } }, { surfaceOp: 'append' })
+    expect(needsRebuild(h.session)).toBe(true)
+    expect(await h.commit()).toEqual(['One.\nTwo.'])
+    expect(needsRebuild(h.session)).toBe(false)
+  })
+
   it('does not advance admission when a prepared update is not committed', async () => {
     const h = await harness()
     h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: 'Policy.' })

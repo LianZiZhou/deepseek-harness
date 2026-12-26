@@ -41,13 +41,16 @@ export interface EffectiveSystemSection {
   text: string
 }
 
-/** One source's part of a single system message, classified against the instructions in force before it. */
+/** One part of a source's change in a single system message, classified against the instructions in force before it. */
 export interface SystemSectionChange {
   /** Registration name of the source. */
   name: string
-  /** `cleared` updates the text to empty; `removed` retires the source; `unchanged` restates identical text. */
-  change: 'added' | 'updated' | 'cleared' | 'reordered' | 'removed' | 'unchanged'
-  /** Text this message carries for the source; empty for `cleared` and `removed`. */
+  /**
+   * `extended` inserts lines into text that stays in force; `cleared` updates the text to empty; `removed` retires
+   * the source; `unchanged` restates identical text.
+   */
+  change: 'added' | 'extended' | 'updated' | 'cleared' | 'reordered' | 'removed' | 'unchanged'
+  /** Text this message carries for the source, only the inserted lines for `extended`; empty for `cleared` and `removed`. */
   text: string
   /** Replacement or retirement notices this message associates with the source. */
   notices: readonly string[]
@@ -55,7 +58,10 @@ export interface SystemSectionChange {
 
 /** Section-attributed reading of one system message, in the order the model read its blocks. */
 export interface SystemMessageSections {
-  /** One entry per source the message names. */
+  /**
+   * One entry per source the message names, except that an extended source has one entry per insertion.
+   * A source whose record only updates its order number has none, because the model reads nothing for it.
+   */
   changes: readonly SystemSectionChange[]
   /** Nonempty text blocks that no source record references, such as whole-prompt supersession notices. */
   notices: readonly string[]

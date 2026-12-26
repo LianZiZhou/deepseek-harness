@@ -359,6 +359,8 @@ export default class PromptPresetStore extends TypertRemoteService {
     const sections = message.source.sections
     if (sections !== undefined && message.source.complete !== true) return
     this.produced.delete(sessionId)
+    // An extension carries only added text; the system-prompt service derived it from the captured prompt.
+    if (sections !== undefined && message.source.reset !== true) return
     const content = sections === undefined ? message.content : sections.flatMap(section =>
       section.state === 'active' ? [message.content[section.contentIndex]] : [])
     const committed = content.flatMap(part => part?.type === 'text' && part.text !== '' ? [part.text] : []).join('\n\n')

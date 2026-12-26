@@ -11,6 +11,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { assembleContextFor } from '@deepseek-ai/dsh-agent'
+import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Session } from '@deepseek-ai/dsh-session'
@@ -81,6 +82,29 @@ describe('checking the committed prompt', () => {
 
     commit(one.session, 'whatever the registry produced')
 
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('says nothing when a commit carries only the text added to the prompt', async () => {
+    const { ctx, store, agent } = await harness({
+      presets: { tail: { name: 'Tail', rules: [{ kind: 'append', text: 'BE LOUD.' }] } }, default: 'tail',
+    })
+    let text = 'One.'
+    ctx.systemPrompt.section({ name: 'policy', order: 1, text: () => text })
+    const one = agent()
+    await store.select(one, 'tail')
+    const warn = vi.spyOn(ctx.logger, 'warn')
+    const step = async (): Promise<string> => {
+      const assembly = await ctx.systemPrompt.assemble(assembleContextFor(one))
+      return assembly.systemUpdates(false).map(({ message, intent }) => {
+        one.session.append('system/message', { turn: 1, step: 1, message }, intent)
+        return extractTextContent(message.content, { separator: '\n\n' })
+      }).join()
+    }
+    expect(await step()).toContain('BE LOUD.')
+    text = 'One.\nTwo.'
+
+    expect(await step()).toBe('The following is added at the end of the earlier instructions from policy, which still apply.\n\nTwo.')
     expect(warn).not.toHaveBeenCalled()
   })
 

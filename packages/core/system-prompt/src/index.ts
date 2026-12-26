@@ -101,12 +101,16 @@ export interface PromptSection {
    * Treat this contribution as the complete system prompt. Assembly still
    * runs the cooperative waterfall so tools, contexts, and variables can be
    * resolved, then restores this exact section as the sole prompt section.
-   * Admission appends prospective supersession notices on entry, changes,
-   * and exit; earlier messages retain their positions until compaction.
+   * Admission appends prospective supersession notices on entry, exit, and
+   * changes other than pure additions; earlier messages retain their positions until compaction.
    * More than one effective complete section makes assembly fail.
    */
   readonly complete?: boolean
-  /** Optional trimmed notice before changed text; blank text suppresses this notice. */
+  /**
+   * Optional trimmed notice before changed text; blank text suppresses this notice.
+   * A change that only inserts lines sends those lines under their own notice
+   * instead, unless this notice is blank.
+   */
   readonly replacement?: string
   /**
    * Literal notice, nonempty after trimming, sent when no visible registration remains

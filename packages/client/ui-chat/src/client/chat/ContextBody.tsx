@@ -429,11 +429,12 @@ export function SystemSectionsBody({ message, t }: { message: SystemMessageSecti
         <p key={index} className={css.catalogNotice} data-system-notice>{boundedText(notice, t)}</p>
       ))}
       <dl className={css.sections} data-system-sections>
-        {message.changes.map(change => (
-          <div key={change.name} className={css.section} data-system-section={change.change}>
+        {message.changes.map((change, index) => (
+          // Index key: a source with several insertions has one entry for each.
+          <div key={index} className={css.section} data-system-section={change.change}>
             <dt className={css.sectionName}>{t(`message.systemSection.${change.change}`, { name: change.name })}</dt>
-            {change.notices.map((notice, index) => (
-              <dd key={index} className={css.sectionNotice} data-system-notice>{boundedText(notice, t)}</dd>
+            {change.notices.map((notice, noticeIndex) => (
+              <dd key={noticeIndex} className={css.sectionNotice} data-system-notice>{boundedText(notice, t)}</dd>
             ))}
             {change.text !== '' && <dd className={css.sectionText}>{boundedText(change.text, t)}</dd>}
           </div>
