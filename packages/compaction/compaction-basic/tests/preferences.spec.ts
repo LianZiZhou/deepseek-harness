@@ -412,6 +412,20 @@ describe('summary model chosen by the user', () => {
     expect(summaryOf(session)).toMatchObject({ provider: 'writer', model: 'tidy', reasoningEffort: 'high', instruction })
   })
 
+  it('sends the chosen effort instead of the conversation effort on the conversation route', async () => {
+    const low = brandString<ReasoningEffortId>('low')
+    const reasoning: LlmModelReasoningInfo = { efforts: [{ id: HIGH, name: 'High' }, { id: low, name: 'Low' }] }
+    const talk = new ScriptedAdapter(writes('short summary'), { reasoning })
+    const { ctx, engine, control } = await harness({ talk })
+    control.preference = { route: { ...TALK, reasoningEffort: 'high' }, fallback: false }
+    const session = await conversation(ctx, 1_000, false)
+    session.append('request/header', { reason: 'change', header: { config: { ...TALK, reasoningEffort: low } } })
+
+    await engine.compactNow(agentOf(session), SIGNAL)
+
+    expect(talk.requests[0]).toMatchObject({ ...TALK, reasoningEffort: 'high' })
+  })
+
   it('logs neither an instruction nor an effort without a choice', async () => {
     const talk = new ScriptedAdapter(writes('short summary'))
     const { ctx, engine } = await harness({ talk })

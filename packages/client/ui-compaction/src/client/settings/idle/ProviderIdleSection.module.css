@@ -1,5 +1,5 @@
 /* The rows of the provider card; its measures come from the compact-at section. */
 
-.rows > * + * {
+.rows > :where(:nth-child(n + 2)) {
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }

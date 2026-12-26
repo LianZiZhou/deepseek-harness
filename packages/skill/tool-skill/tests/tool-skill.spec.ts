@@ -25,7 +25,7 @@ import type { ExecHostPolicyService } from '@deepseek-ai/dsh-exec-host-policy'
 import * as toolSkill from '@deepseek-ai/dsh-tool-skill'
 import type CapabilityLibrary from '@deepseek-ai/dsh-capability-library'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'dsh-tool-skill': { kind: 'dsh-tool-skill' } & ContextFormed
     'later-contribution': { kind: 'later-contribution' } & ContextFormed

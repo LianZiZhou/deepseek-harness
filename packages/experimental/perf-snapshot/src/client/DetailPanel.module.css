@@ -100,8 +100,8 @@
   text-align: start;
 }
 
-.table th + th,
-.table td + td {
+.table th:not(:first-child),
+.table td:not(:first-child) {
   width: 76px;
   text-align: end;
 }

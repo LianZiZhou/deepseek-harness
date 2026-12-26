@@ -123,7 +123,7 @@ export type {
 } from './types.ts'
 export type { SubagentCatalogEntry, SubagentIdentityProjection, SubagentTimingProjection } from './projection-types.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** Feedback injected when `subagent/before-settle` blocks a local subagent from settling (#13). */
     'subagent-settle-gate': { kind: 'subagent-settle-gate'; bounce: number }

@@ -29,7 +29,7 @@ declare module '@deepseek-ai/dsh-system-prompt' {
   }
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** Continuation prompt injected by bounded max-output-tokens recovery (#7). */
     'truncation-recovery': { kind: 'truncation-recovery'; attempt: number }

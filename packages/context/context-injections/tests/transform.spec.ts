@@ -7,7 +7,7 @@ import { compileTemplate } from '../src/template.ts'
 import { admitMessages, admitSections, rewriteText } from '../src/transform.ts'
 import type { InjectionSetting, InjectionVariantSetting } from '../src/transform.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'transform-notice': { kind: 'transform-notice' } & ContextFormed
     'transform-snapshot': { kind: 'transform-snapshot' } & ContextFormed

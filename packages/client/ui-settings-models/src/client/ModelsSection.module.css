@@ -1287,7 +1287,8 @@ select.input {
   padding: 12px 0;
 }
 
-.pageCard > :is(.field, ul, [data-page-row]) + :is(.field, ul, [data-page-row]) {
+.pageCard > :is(.field, ul, [data-page-row]) + :is(.field, [data-page-row]),
+.pageCard > :is(.field, [data-page-row]) + ul {
   border-block-start: 0.5px solid var(--dsw-alias-border-l2);
 }
 
