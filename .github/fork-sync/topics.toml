@@ -533,10 +533,12 @@ paths = [
   "docs/{capability-seams,tool-catalog,graph-atlas,agent-lifecycle,tool-execution-pipeline}.zh.md",
   "docs/subsystems/README*",
   "docs/persistence-changes/historical-formats/**",
+  "docs/persistence-changes/2026-12-16-browser-screenshot-css-viewport*",
+  "packages/api/workspace-files/tests/scope.spec.ts",
   "apps/web/tests/expected/reference-composer/**",
   "vitest.config.ts",
   "packages/util/official-bundles/**",
   "packages/client/ui-theme/tests/**",
   "apps/web/tests/*.{ts,tsx}",
-  "apps/web/tests/expected/{agent-preset-authoring,plugin-config,plugin-manager,shortcuts-workspace,voice-input-cloud}/**",
+  "apps/web/tests/expected/{agent-preset-authoring,plugin-config,plugin-manager,shortcuts,shortcuts-workspace,voice-input-cloud}/**",
 ]
