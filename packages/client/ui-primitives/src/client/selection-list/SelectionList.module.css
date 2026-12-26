@@ -1,10 +1,10 @@
-/* The models agents may choose: a toolbar and group headers that stay in view, over one card of rows. */
+/* Items chosen by ticking them: a toolbar and group headers that stay in view, over one card of rows. */
 
 .root {
   /* The toolbar stops where the Plugins page tells its details to, and a group header under the toolbar. */
-  --model-list-top: var(--plugin-detail-top, 0px);
+  --selection-list-top: var(--plugin-detail-top, 0px);
   /* One line of toolbar controls with the gap below it. */
-  --model-list-line: 42px;
+  --selection-list-line: 42px;
   container-type: inline-size;
   display: flex;
   flex-direction: column;
@@ -12,16 +12,9 @@
   min-width: 0;
 }
 
-.notice {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
-}
-
 .toolbar {
   position: sticky;
-  top: var(--model-list-top);
+  top: var(--selection-list-top);
   z-index: 2;
   display: flex;
   flex-wrap: wrap;
@@ -43,7 +36,12 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  min-height: calc(var(--model-list-line) - 8px);
+  min-height: calc(var(--selection-list-line) - 8px);
+}
+
+/* The segments keep their width, and the order's name is cut instead. */
+.scope {
+  flex: none;
 }
 
 /* The compact segments share the search field's height. */
@@ -55,17 +53,21 @@
   font-variant-numeric: tabular-nums;
 }
 
-.grouping {
+.order {
   display: inline-flex;
   min-width: 0;
   margin-inline-start: 4px;
 }
 
+.order > * {
+  min-width: 0;
+}
+
 /* Clipping, unlike hidden overflow, leaves the page as the scroll container of the sticky headers. */
 .card {
-  /* The ids, the folded groups' selections, and the errors share one start line. */
-  --model-list-name: clamp(180px, 30cqi, 288px);
-  --model-list-head-top: calc(var(--model-list-top) + var(--model-list-line) + 8px);
+  /* The rows' details, the folded groups' selections, and the errors share one start line. */
+  --selection-list-name: clamp(180px, 30cqi, 288px);
+  --selection-list-head-top: calc(var(--selection-list-top) + var(--selection-list-line) + 8px);
   min-width: 0;
   overflow: clip;
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
@@ -84,8 +86,9 @@
 }
 
 .all {
-  flex: none;
+  flex: 0 1 auto;
   gap: 10px;
+  min-width: 0;
   min-height: 32px;
   font-size: 13px;
 }
@@ -101,6 +104,10 @@
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.note:empty {
+  margin-inline: 0;
 }
 
 .keysButton {
@@ -160,7 +167,7 @@
 
 .head {
   position: sticky;
-  top: var(--model-list-head-top);
+  top: var(--selection-list-head-top);
   z-index: 1;
   min-height: 44px;
   padding-inline-end: 14px;
@@ -175,7 +182,7 @@
   min-height: 36px;
   padding-inline: 26px 14px;
   /* Room for the toolbar and the group header above a row that the keyboard reaches, and for the save bar below it. */
-  scroll-margin-block: calc(var(--model-list-head-top) + 48px) 72px;
+  scroll-margin-block: calc(var(--selection-list-head-top) + 48px) 72px;
   content-visibility: auto;
   contain-intrinsic-block-size: auto 36px;
 }
@@ -218,11 +225,22 @@
 
 .title {
   display: flex;
-  flex: 0 0 calc(var(--model-list-name) + 26px);
+  flex: 0 0 calc(var(--selection-list-name) + 26px);
   align-items: center;
   gap: 8px;
   min-width: 0;
   margin-inline-end: 12px;
+}
+
+/* Fixed copy after the name leaves it its full width, and a name with nothing after it takes the line. */
+.title:has(+ .explain) {
+  flex: 0 0 auto;
+  min-width: calc(var(--selection-list-name) + 26px);
+  max-width: 60%;
+}
+
+.title:not(:has(+ :is(.summary, .explain, .failure))) {
+  flex: 1 1 auto;
 }
 
 .groupName {
@@ -285,7 +303,7 @@
 
 .name {
   display: flex;
-  flex: 0 0 var(--model-list-name);
+  flex: 0 0 var(--selection-list-name);
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -304,7 +322,7 @@
 }
 
 .nameText,
-.id,
+.detail,
 .owner {
   min-width: 0;
   overflow: hidden;
@@ -312,15 +330,15 @@
   white-space: nowrap;
 }
 
-.id,
+.detail,
 .owner,
-.capability {
+.mark {
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
 }
 
-.id {
+.detail {
   flex: 1 1 0;
   font-family: var(--ds-font-family-code);
 }
@@ -329,13 +347,13 @@
   flex: 0 0 96px;
 }
 
-/* A model without the capability keeps the word's space, so the words form columns in every language. */
-.capability {
+/* A hidden mark keeps its space, so the marks of all rows form columns in every language. */
+.mark {
   flex: none;
   margin-inline-start: 12px;
 }
 
-.capability[data-off] {
+.mark[data-off] {
   visibility: hidden;
 }
 
@@ -368,12 +386,20 @@
     flex: 1 1 100%;
   }
 
-  .grouping {
+  .scope [role='radio'] {
+    padding-inline: 8px;
+  }
+
+  .order {
     margin-inline-start: auto;
   }
 
+  .bulk {
+    gap: 0;
+  }
+
   .card {
-    --model-list-head-top: calc(var(--model-list-top) + 2 * var(--model-list-line) + 8px);
+    --selection-list-head-top: calc(var(--selection-list-top) + 2 * var(--selection-list-line) + 8px);
   }
 
   .head {
@@ -385,8 +411,11 @@
     padding-block: 14px;
   }
 
-  .title {
+  .title,
+  .title:has(+ .explain) {
     flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
     margin-inline-end: 0;
   }
 
@@ -412,11 +441,11 @@
   }
 
   .name,
-  .id:last-child {
+  .detail:last-child {
     grid-column: 1 / -1;
   }
 
-  .id:empty,
+  .detail:empty,
   .summary {
     display: none;
   }
@@ -425,7 +454,7 @@
 /* A touch screen has no keyboard to name keys of, and its targets are larger. */
 @media (pointer: coarse) {
   .root {
-    --model-list-line: 44px;
+    --selection-list-line: 44px;
   }
 
   .keysButton,

@@ -74,6 +74,7 @@
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-subagent-message-debugger": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
+    "@deepseek-ai/dsh-util-text-search": "workspace:*",
     "@deepseek-ai/dsh-util-workspace-path": "workspace:*",
     "clsx": "^2.1.1",
     "react": "^19.3.1",

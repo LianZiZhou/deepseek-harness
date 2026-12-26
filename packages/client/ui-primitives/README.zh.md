@@ -84,6 +84,7 @@ kind: "package-reference"
 | `PageColumns`、`PageSaveBar` | 条目的设置与其结果并排显示。容器窄于 800px 时一次只显示一半，由用户切换。保存条由调用方决定是否渲染，悬浮在设置末尾，显示已暂存的内容或无法保存的原因；保存期间，`busy` 让其按钮仍可聚焦。 |
 | `ChoiceMenu`、`ActionMenu`、`GlyphButton`、`useMenuState` | 显示当前选项并打开其他选项的按钮、打开操作菜单的图标按钮，以及带提示的普通 28px 图标按钮。后两者与 `Switch` 一样接受 `busy`。`useMenuState` 保存锚定在其他控件上的菜单的打开状态。 |
 | `TextArea` | `Input` 的多行版本：高度随文本从 `rows` 增长到 `maxRows`，之后滚动。 |
+| `SelectionList`、`SelectionListHeader`、`SelectionListRow`、`SelectionListNote`、`SelectionListMark`、`selectionLines`、`linesBetween`、`isNarrowed`、`EVERY_ITEM` | 用复选框勾选的分组条目，用于一次涉及许多条目的设置：工具栏含搜索、筛选菜单、全部与已选切换、由调用方提供的排序菜单和全部折叠，并与分组标题一起停留在视图中；一行作用于整个结果的批量操作；以及支持 Shift 连续勾选、撤销和按键的树。列表自身保存折叠状态、焦点和撤销步骤。调用方负责匹配、分组和排序条目，提供本地化的 `copy`，渲染每个标题和行，并传入 `rules`，说明一次勾选会改变什么、每一行显示什么状态，因此标题既可以代表其成员，也可以代表一个独立的对象。`locked` 保持勾选不变，搜索和折叠仍可使用；不传 `toolbar` 时列表没有条件控件。工具栏固定在 `--plugin-detail-top` 处。 |
 | `SettingsForm`、`SettingsValueField`、`SettingsTextAreaField`、`SettingsSwitchField`、`SettingsSecretField` | 插件设置页的框架与控件：框架以 `labels` 接收文案，只在按钮点击时保存，卸载即丢弃；外层页面管理首部间距时，`flushStart` 去掉首个直接子元素的顶部内边距；`saveBar` 用停留在滚动区底部的保存条取代末尾的保存按钮，只在有暂存编辑或保存被拒绝时出现；值字段与多行文本字段显示暂存文本以及已覆盖标签和重置；`unit` 把较短的值和单位放到标签行上；开关字段通过标签行上的开关暂存 `'true'` 或 `'false'`；密文字段每次为空，请求浏览器不要自动填入已保存的密码，只报告是否已配置。 |
 | `SettingsFormModel`、`settingsNumberField`、`settingsTextField`、`settingsBooleanField` | 这类页面背后基于设置 scope 的暂存编辑模型：草稿先暂存、保存时写入，字段是否被覆盖看用户层是否含有它，保存会保留其他写入方在此期间存入的值，若会替换对方对同一个值的修改，则先以 `conflict` 停下一次，未落地的保存保留草稿。 |
 | `JsonTree`、`JsonBlock` | 只读 JSON 查看。 |

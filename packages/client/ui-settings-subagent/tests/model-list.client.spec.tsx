@@ -7,7 +7,7 @@ import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SubagentModelList, type SubagentModelListProps } from '../src/client/SubagentModelList.tsx'
 import {
-  groupModels, invertModels, listItems, modelsBetween, selectionState, selectModels, startsFolded, type ModelListGroup,
+  groupModels, invertModels, selectionState, selectModels, startsFolded, type ModelListGroup,
 } from '../src/client/model-list.ts'
 import type { SubagentModelCandidate, SubagentModelSelectionCardState } from '../src/client/subagent-model-selection-card-controller.ts'
 import { en } from '../src/client/locales.ts'
@@ -436,15 +436,15 @@ describe('groups of a model list', () => {
   const held = candidate('relay', 'kept', { available: false })
   const failure = { id: 'relay', name: 'Relay', message: 'offline' }
   const labels = { narrowed: false, unknownVendor: '?', stale: 'Stale' }
-  const group = (models: readonly SubagentModelCandidate[], kind: ModelListGroup['kind'] = 'listed'): ModelListGroup => (
-    { id: 'group', kind, name: 'Group', models }
+  const group = (items: readonly SubagentModelCandidate[], kind: ModelListGroup['kind'] = 'listed'): ModelListGroup => (
+    { id: 'group', kind, name: 'Group', items }
   )
 
   it('puts failed providers first with their stored routes and unlisted routes last', () => {
     const candidates = [...MODELS, stale, held]
     const state = { candidates, catalogFailures: [failure], catalogLoaded: true }
     const shown = groupModels(candidates, state, 'provider', labels)
-    expect(shown.map(({ id, models }) => [id, models.length])).toEqual([['failed:relay', 1], ['provider:alpha', 3], ['provider:beta', 3], ['stale', 1]])
+    expect(shown.map(({ id, items }) => [id, items.length])).toEqual([['failed:relay', 1], ['provider:alpha', 3], ['provider:beta', 3], ['stale', 1]])
     // A failed provider without a match has nothing to say about a search.
     expect(groupModels([stale], state, 'provider', { ...labels, narrowed: true }).map(({ id }) => id)).toEqual(['stale'])
     // Stored routes are not called unlisted before the first catalog arrives.
@@ -464,11 +464,5 @@ describe('groups of a model list', () => {
     const large = group(Array.from({ length: 9 }, (_, at) => candidate('alpha', `m${String(at)}`)))
     expect([startsFolded(large, 20), startsFolded(large, 21), startsFolded(group(MODELS), 21)]).toEqual([false, true, false])
     expect([startsFolded(group(MODELS), 101), startsFolded(group([stale], 'stale'), 101)]).toEqual([true, false])
-  })
-
-  it('finds no range when an end left the screen', () => {
-    const items = listItems([group(MODELS)], () => false)
-    expect(modelsBetween(items, 'alpha/a1', 'gone')).toEqual([])
-    expect(modelsBetween(items, 'beta/b1', 'alpha/a3').map(model => model.model)).toEqual(['a3', 'b1'])
   })
 })

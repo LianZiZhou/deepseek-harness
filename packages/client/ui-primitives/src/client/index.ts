@@ -113,6 +113,13 @@ export { PageRow, PageRows } from './page/PageRows.tsx'
 export type { PageRowGrip, PageRowProps } from './page/PageRows.tsx'
 export { OrderedRow, useRowOrder } from './page/OrderedRows.tsx'
 export type { OrderedRowProps, RowOrder } from './page/OrderedRows.tsx'
+export { EVERY_ITEM, isNarrowed, SelectionList } from './selection-list/SelectionList.tsx'
+export type {
+  SelectionListConditions, SelectionListCopy, SelectionListProps, SelectionListScope, SelectionListToolbar,
+} from './selection-list/SelectionList.tsx'
+export { SelectionListHeader, SelectionListMark, SelectionListNote, SelectionListRow } from './selection-list/SelectionListLines.tsx'
+export type { SelectionLineState, SelectionListHeaderProps, SelectionListRowProps } from './selection-list/SelectionListLines.tsx'
+export type { SelectionListGroup, SelectionListItem, SelectionListLine, SelectionListRules, SelectionState } from './selection-list/selection-lines.ts'
 export { TextArea } from './page/TextArea.tsx'
 export type { TextAreaProps } from './page/TextArea.tsx'
 export { CODE_HIGHLIGHT_EXTENSIONS, languageForPath, useCodeHighlighter } from './code-highlighting.ts'
