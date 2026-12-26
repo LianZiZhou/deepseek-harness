@@ -167,6 +167,8 @@ export class UpstreamInstance {
    * @param text - one user prompt, journaled as the Session's latest request.
    */
   async prompt(text: string): Promise<void> {
+    // 上游在后台写提示日志。先等待该会话缓存的初始化结果，确保首次绑定时数据库已就绪。
+    await this.system()
     await this.hook('session.prompt')({ sessionID: this.session, prompt: { text } })
   }
 
