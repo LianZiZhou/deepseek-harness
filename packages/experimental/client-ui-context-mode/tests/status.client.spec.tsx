@@ -176,6 +176,41 @@ it('puts several days in one bar when all time is longer than the chart', () => 
   expect(readout(usage())).toBe('Jan 1\u2009–\u20092 · 0B')
 })
 
+it('shows calls on a zero-savings row for the selected period', () => {
+  const day = { date: '2025-03-15', calls: 7, replaced: 0, originalBytes: 0, pointerBytes: 0 }
+  draw(ready([{ ...empty, updatedAt: 1, calls: 7, days: [day] }]))
+  expect(metric(usage(), en.calls)).toBe('7')
+  expect(metric(usage(), en.replaced)).toBe('0')
+  expect(row(empty.directory).textContent).toContain('Calls: 7')
+  period(en.week)
+  expect(row(empty.directory).textContent).not.toContain('Calls: 7')
+})
+
+it('shows a failed first attempt without offering cleanup or counting it as usage', () => {
+  const health = { failures: 2, lastFailureAt: 1000, reason: 'index' } as const
+  draw(ready([{ ...empty, health }]))
+  expect(screen.queryByText(en.empty)).toBeNull()
+  expect(row(empty.directory).textContent).toContain('Indexing failed')
+  fireEvent.click(row(empty.directory))
+  expect(item(empty.directory).getByText('Failures this run: 2')).toBeTruthy()
+  expect(item(empty.directory).getByText(en.noSuccess)).toBeTruthy()
+  expect(screen.queryByText(en.unused)).toBeNull()
+  expect(screen.queryByText(en.purge)).toBeNull()
+})
+
+it('keeps the failure count after a later success and distinguishes earlier history', () => {
+  const health = { failures: 1, lastFailureAt: 100000, reason: 'processing', lastSuccessAt: 1 } as const
+  const { state } = draw(ready([{ ...app, health }]))
+  fireEvent.click(row(app.directory))
+  expect(row(app.directory).textContent).toContain('Processing failed')
+  const time = new Intl.DateTimeFormat(en.dateLocale, { dateStyle: 'medium', timeStyle: 'short' })
+  expect(screen.getByText(`Last success: ${time.format(1)}`)).toBeTruthy()
+  act(() => { state.set(ready([{ ...app, health: { ...health, lastSuccessAt: 200000 } }])) })
+  expect(row(app.directory).textContent).toContain('Recovered')
+  expect(screen.getByText('Failures this run: 1')).toBeTruthy()
+  expect(screen.getByText(`Last success: ${time.format(200000)}`)).toBeTruthy()
+})
+
 it('says a period is quiet instead of drawing an empty chart', () => {
   draw(ready([{ ...app, days: [] }]))
   expect(usage().getByText(en.quiet)).toBeTruthy()

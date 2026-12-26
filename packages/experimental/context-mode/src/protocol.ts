@@ -19,6 +19,8 @@ export function projectRoot(storageDir: string, directory: string): string {
 export const workerBootSchema = z.object({
   /** Absolute directory holding context-mode's stores and this package's own index of short CJK terms. */
   storageDir: z.string().min(1),
+  /** 工具结果开始替换的 UTF-8 字节数。 */
+  replaceTriggerBytes: z.number().int().positive(),
   /** 共享统计库遇到其他 Worker 写入时的最长等待毫秒数。 */
   timeoutMs: z.number().int().positive(),
 }).strict()

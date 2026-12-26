@@ -326,6 +326,50 @@ describe('context-mode', () => {
     expect(section?.text).toContain('ctx_search')
   })
 
+  it('reports a rejected index without losing the tool output and shows recovery on the next successful result', async () => {
+    const { agent, call, ctx } = await fixture()
+    const directory = await tempDir('dsh-context-mode-recover-', true)
+    const session = await agent('s-recover', directory)
+    const signal = new AbortController().signal
+    await call(session, 'bash', { command: 'small' })
+    const [before] = (await ctx.contextMode.status(signal)).workspaces
+    const marker = join(directory, '.git')
+    const original = join(directory, 'original')
+    await rename(marker, original)
+    await mkdir(marker)
+    expect(text(await call(session, 'bash', { command: 'cat log' }))).toBe(LOG)
+    const [failed] = (await ctx.contextMode.status(signal)).workspaces
+    expect(failed).toMatchObject({
+      directory, calls: 1, purgeBlocked: true,
+      health: { failures: 2, reason: 'index', lastSuccessAt: before?.updatedAt },
+    })
+    expect(failed?.health?.lastFailureAt).toBeTypeOf('number')
+    expect((await call(session, 'ctx_stats', {})).isError).toBe(true)
+    await rename(marker, join(directory, 'replacement'))
+    await rename(original, marker)
+    expect(text(await call(session, 'bash', { command: 'small' }))).toBe('ok')
+    const [recovered] = (await ctx.contextMode.status(signal)).workspaces
+    expect(recovered).toMatchObject({
+      directory, calls: 2, purgeBlocked: false, health: { failures: 3, lastSuccessAt: recovered?.updatedAt },
+    })
+    await ctx.contextMode.purge({ directory }, signal)
+    expect((await ctx.contextMode.status(signal)).workspaces).toEqual([])
+  })
+
+  it('shows failure before the first recorded call without granting report or cleanup access', async () => {
+    const { agent, call, ctx } = await fixture()
+    const directory = await tempDir('dsh-context-mode-missing-')
+    const session = await agent('s-missing', join(directory, 'missing'))
+    const signal = new AbortController().signal
+    expect(text(await call(session, 'bash', { command: 'small' }))).toBe('ok')
+    expect((await ctx.contextMode.status(signal)).workspaces).toMatchObject([{
+      updatedAt: 0, calls: 0, purgeBlocked: true, health: { reason: 'processing', failures: 2 },
+    }])
+    const request = { directory: join(directory, 'missing') }
+    await expect(ctx.contextMode.purge(request, signal)).rejects.toThrow('stored nothing')
+    await expect(ctx.contextMode.report({ ...request, kind: 'doctor' }, signal)).rejects.toThrow('stored nothing')
+  })
+
   it('reports and purges what one directory stored through the Remote', async () => {
     const { ctx, agent, call } = await fixture()
     const directory = await tempDir('dsh-context-mode-ws-', true)

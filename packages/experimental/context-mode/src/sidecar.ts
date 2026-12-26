@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { indexCounts, projectStore, type ProjectStore } from './project-store.ts'
+import { deviceRenumbered, indexCounts, projectStore, type ProjectStore } from './project-store.ts'
 import type { WorkspaceTotals } from './types.ts'
 
 /** Monotonic schema version; a store written by a newer version is not opened. */
@@ -113,21 +113,33 @@ export class Sidecar {
   }
 
   /**
-   * 仅首次使用空分区时登记身份。旧库、重建的工作目录或未经登记的数据库不能成为清理目标。
+   * 仅在空分区登记目录。数据库需经成功的上游操作确认后才能用于清理。
    * @param directory - 会话工作目录。
-   * @param mode - 预检不创建记录；仅在正常打开项目时允许建立绑定。
-   * @returns 当前已绑定的独立项目。
+   * @param mode - 预检和清理只读；打开时可刷新设备号，操作成功后才能绑定新建的库。
+   * @returns 当前已核实的独立项目。
    */
-  project(directory: string, mode: 'verify' | 'open' | 'existing' = 'existing'): ProjectStore {
+  project(directory: string, mode: 'verify' | 'open' | 'bind' | 'existing' = 'existing'): ProjectStore {
     const store = projectStore(this.storageDir, directory)
     if (mode === 'open' && !store.database) {
       this.db.prepare('INSERT OR IGNORE INTO projects (directory, identity) VALUES (?, ?)').run(directory, store.identity)
     }
     const row = this.db.prepare('SELECT identity, database_id FROM projects WHERE directory = ?').get(directory)
     if (mode === 'verify' && !row && !store.database) return store
-    if (row?.identity !== store.identity || (row.database_id === null ? mode === 'existing' : row.database_id !== store.databaseId)) {
+    if (row?.identity === store.identity && row.database_id === store.databaseId) return store
+    if (row?.identity === store.identity && row.database_id === null && mode !== 'existing') {
+      if (!store.databaseId) return store
+      indexCounts(store)
+      if (mode !== 'bind') return store
+    } else if (typeof row?.identity === 'string' && typeof row.database_id === 'string' && store.databaseId
+      && deviceRenumbered(store, row.identity, row.database_id)) {
+      indexCounts(store)
+      if (mode !== 'open') return store
+    } else {
       throw new HarnessError('This working directory does not match its context-mode index.', 'CONTEXT_MODE_UNVERIFIED_STORE')
     }
+    const result = this.db.prepare(`UPDATE projects SET identity = ?, database_id = ?
+      WHERE directory = ? AND identity = ? AND database_id IS ?`).run(store.identity, store.databaseId, directory, row.identity, row.database_id)
+    if (!result.changes) return this.project(directory)
     return store
   }
 
@@ -139,11 +151,8 @@ export class Sidecar {
   record(directory: string, entry?: { session: string; label: string; text: string; pointer: string }): void {
     const now = Date.now()
     const date = new Date(now).toISOString().slice(0, 10)
-    const { databaseId } = this.project(directory, 'open')
     this.transaction(() => {
-      if (databaseId) {
-        this.db.prepare('UPDATE projects SET database_id = ? WHERE directory = ? AND database_id IS NULL').run(databaseId, directory)
-      }
+      this.project(directory, 'bind')
       this.db.prepare(`INSERT INTO daily VALUES (?, ?, 1, ?, ?, ?, ?) ON CONFLICT (directory, date) DO UPDATE SET
         calls = calls + 1, replaced = replaced + excluded.replaced, original_bytes = original_bytes + excluded.original_bytes,
         pointer_bytes = pointer_bytes + excluded.pointer_bytes, updated_at = max(updated_at, excluded.updated_at)`)

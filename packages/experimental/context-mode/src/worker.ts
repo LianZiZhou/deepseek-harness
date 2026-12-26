@@ -11,7 +11,7 @@ import { WorkerEngine } from './worker-engine.ts'
 const port = parentPort
 if (port === null) throw new Error('context-mode Worker requires a parent')
 const boot = workerBootSchema.parse(workerData)
-const engine = new WorkerEngine(boot.storageDir, boot.timeoutMs)
+const engine = new WorkerEngine(boot.storageDir, boot.timeoutMs, boot.replaceTriggerBytes)
 const isMethod = (method: string): method is WorkerMethod => Object.hasOwn(workerMethods, method)
 
 port.on('message', (raw: unknown) => {

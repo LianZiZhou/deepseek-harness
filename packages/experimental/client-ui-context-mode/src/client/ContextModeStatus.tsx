@@ -113,7 +113,7 @@ export function ContextModeStatus({ view, refresh, t, children, ...list }: Statu
                 {view.phase === 'loading' && <span role="status" aria-label={t('loading')}><StateDot state="ongoing" /></span>}
                 {view.phase === 'failed' && <p className={css.failure} role="status">{t('loadFailed')}</p>}
                 {view.phase === 'failed' && <Button size="sm" variant="outline" onClick={read}>{t('retry')}</Button>}
-                {ready !== undefined && <p className={css.muted}>{t('empty')}</p>}
+                {ready !== undefined && <p className={css.muted}>{t(rows.some(row => row.health) ? 'noData' : 'empty')}</p>}
               </div>
             </div>
           )}

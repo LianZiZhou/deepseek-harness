@@ -28,6 +28,7 @@ import { ContextModeEngine } from './engine.ts'
 import { executeAnalysis } from './analysis.ts'
 import { indexInput } from './index-input.ts'
 import { projectAccess, projectsOf } from './project-access.ts'
+import { contextModeInstructions, toolDescription } from './tool-description.ts'
 import { EXECUTION_TOOLS, GATED_TOOLS, INTERCEPTED_TOOLS, isIntercepted, sourceLabel, upstreamCall } from './mapping.ts'
 import type { UpstreamToolSchema } from './upstream.ts'
 import type { ContextModeStatus, InterceptedTool, ReportRequest, WorkspaceRequest } from './types.ts'
@@ -201,11 +202,18 @@ export default class ContextModeService extends TypertRemoteService {
     const stored = new Set(workspaces.map(row => row.directory))
     const projects = new Set(projectsOf(this.ctx).map(project => project.path))
     for (const directory of this.overrides.keys()) projects.add(directory)
+    for (const directory of this.engine.failures.keys()) projects.add(directory)
     for (const directory of projects) {
       if (stored.has(directory)) continue
-      workspaces.push({ directory, replaced: 0, originalBytes: 0, pointerBytes: 0, updatedAt: 0, purgeBlocked: true })
+      workspaces.push({ directory, calls: 0, replaced: 0, originalBytes: 0, pointerBytes: 0, updatedAt: 0, purgeBlocked: true })
     }
-    return { ...status, workspaces, storageDir: this.config.storageDir }
+    const rows = workspaces.map((row) => {
+      const failure = this.engine.failures.get(row.directory)
+      if (!failure) return row
+      const health = row.updatedAt ? { ...failure, lastSuccessAt: row.updatedAt } : failure
+      return { ...row, health }
+    })
+    return { ...status, workspaces: rows, storageDir: this.config.storageDir }
   }
 
   /**
@@ -278,15 +286,12 @@ export default class ContextModeService extends TypertRemoteService {
     if (schema.name !== 'ctx_purge') {
       fields.workspace = { type: 'string', minLength: 1, description: 'Registered workspace ID or absolute root. Defaults to the current project. Other groups require one-time approval.' }
     }
-    let description = schema.description
+    const description = toolDescription(schema)
     if (schema.name === 'ctx_execute') {
-      description = 'Run foreground analysis in a read-only project sandbox without network access. Print only the answer. Large results stay in the selected project index.'
       fields.language = { type: 'string', enum: ['shell', 'javascript', 'typescript', 'python'] }
       fields.file = { type: 'string', description: 'Local input file exposed as CTX_FILE. A path in another registered workspace selects that project.' }
       delete fields.background
       delete fields.summary
-    } else if (schema.name === 'ctx_batch') {
-      description = 'Run read-only shell commands without network access. Search their combined output in the selected project index.'
     }
     return {
       name: schema.name,
@@ -324,11 +329,11 @@ export default class ContextModeService extends TypertRemoteService {
     }
   }
 
-  /** Whether the call is a host tool call context-mode handles: a direct call on this host with an Agent. */
+  /** 只处理本机项目的工具，程序化调用的父任务也必须在本机。 */
   private handled(exec: Readonly<ToolExecution>): { name: InterceptedTool; target: Target } | undefined {
     const name = exec.name
     if (!isIntercepted(name) || !this.config.tools.includes(name)) return undefined
-    if (exec.agent === undefined || exec.parent !== undefined || exec.host !== undefined) return undefined
+    if (exec.agent === undefined || exec.parent?.host !== undefined || exec.host !== undefined) return undefined
     const target = this.target(exec.agent.session)
     return target === undefined ? undefined : { name, target }
   }
@@ -340,7 +345,8 @@ export default class ContextModeService extends TypertRemoteService {
       return downstream.kind === 'allow' && reason !== undefined ? { ...downstream, kind: 'ask', reason } : downstream
     }
     const handled = this.handled(exec)
-    if (!this.config.gate || handled === undefined || !GATED_TOOLS.has(handled.name)) return next()
+    // 子调用仍可在程序内处理完整结果，只有直接调用需要限制整文件读取。
+    if (exec.parent || !this.config.gate || handled === undefined || !GATED_TOOLS.has(handled.name)) return next()
     if (handled.name !== 'read' && !this.config.executionTools) return next()
     try {
       const call = upstreamCall(handled.name, this.absoluteRead(handled.name, exec.arguments, handled.target.directory), exec.callId)
@@ -368,6 +374,8 @@ export default class ContextModeService extends TypertRemoteService {
     const decision = await next()
     const handled = this.handled(exec)
     if (handled === undefined || decision.kind !== 'accept' || decision.value !== undefined) return decision
+    // 程序化调用仅在展示对象时使用文本投影，基本类型不会使用替换后的文本。
+    if (exec.parent && (result.isError || result.value === null || typeof result.value !== 'object')) return decision
     // A result another policy already rewrote is not the tool's own output any more.
     if (decision.content !== undefined && !isDeepStrictEqual(decision.content, result.content)) return decision
     const text = textOnly(result)
@@ -411,7 +419,8 @@ export default class ContextModeService extends TypertRemoteService {
     const cached = this.instructions.get(id)
     if (cached !== undefined || preview) return cached
     try {
-      const text = (await this.engine.call('system', target, signal)).texts.join('\n\n')
+      const { texts } = await this.engine.call('system', target, signal)
+      const text = contextModeInstructions(texts, this.config.executionTools && process.platform === 'darwin')
       this.instructions.set(id, text)
       return text
     } catch (error) {

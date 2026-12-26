@@ -53,12 +53,13 @@ export function ProjectList({ rows, overrides, edit, directory, children, ...sha
   const index = useMemo(() => new TextSearchIndex(rows, row => ({ substring: [row.directory] })), [rows])
   const ranked = useMemo(() => {
     const kept = new Map(rows.map(row => [row, usageTotals([row], today, range).kept]))
-    return rows.filter(row => row.updatedAt > 0).sort((a, b) => Number(kept.get(b)) - Number(kept.get(a)))
+    return rows.filter(row => row.updatedAt > 0 || row.health !== undefined)
+      .sort((a, b) => Number(kept.get(b)) - Number(kept.get(a)))
   }, [rows, today, range])
   const filtering = query.trim() !== ''
   const matches = new Set(filtering ? index.search(query) : rows)
   const used = ranked.filter(row => matches.has(row))
-  const unused = rows.filter(row => row.updatedAt === 0 && matches.has(row))
+  const unused = rows.filter(row => row.updatedAt === 0 && row.health === undefined && matches.has(row))
   const showUnused = filtering || unfolded || unused.some(row => row.directory === directory)
   const draw = (row: WorkspaceTotals) => (
     <ProjectRow key={row.directory} {...shared} project={row} open={row.directory === directory} setOverride={setOverride}

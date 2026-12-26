@@ -1,11 +1,13 @@
 /** 用真实 Worker 与临时工作树验证项目隔离、清理和历史统计。 */
 import { execFileSync } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { copyFile, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Worker } from 'node:worker_threads'
 import { afterEach, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import { ContextModeEngine } from '../src/engine.ts'
 import { projectRoot } from '../src/protocol.ts'
 import { Sidecar } from '../src/sidecar.ts'
@@ -21,8 +23,8 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
 
-function start(storageDir: string): ContextModeEngine {
-  const engine = new ContextModeEngine({ storageDir, replaceTriggerBytes: 4096, timeoutMs: 10_000 })
+function start(storageDir: string, replaceTriggerBytes = 4096): ContextModeEngine {
+  const engine = new ContextModeEngine({ storageDir, replaceTriggerBytes, timeoutMs: 10_000 })
   engines.add(engine)
   return engine
 }
@@ -241,4 +243,119 @@ it('rejects a database replaced with another index for the same Git worktree and
   await expect(project(second, directory).purge({ project: true })).rejects.toThrow()
   await expect(project(second, directory).search('siblingquartz')).rejects.toThrow()
   expect(await project(second, sibling).search('siblingquartz')).toContain('siblingquartz')
+})
+
+it('requires a successful operation to finish a partial binding and never adopts an unregistered index', async () => {
+  const { storageDir, directory } = await fixture()
+  const engine = start(storageDir)
+  const current = project(engine, directory)
+  await current.index('boundquartz')
+  const db = new DatabaseSync(join(storageDir, 'dsh-context-mode.db'))
+  const index = new DatabaseSync(await indexPath(storageDir, directory))
+  try {
+    db.exec('UPDATE projects SET database_id = NULL')
+    await expect(engine.call('purge', { directory })).rejects.toThrow()
+    await expect(current.purge({ project: true })).rejects.toThrow()
+    index.prepare('UPDATE sources SET worktree = ?').run(join(directory, 'other'))
+    await expect(current.search('boundquartz')).rejects.toThrow()
+    expect(db.prepare('SELECT database_id FROM projects').get()?.database_id).toBeNull()
+    index.prepare('UPDATE sources SET worktree = ?').run(realpathSync.native(directory))
+    expect(await current.search('boundquartz')).toContain('boundquartz')
+    expect(db.prepare('SELECT database_id FROM projects').get()?.database_id).toBeTypeOf('string')
+    db.exec('DELETE FROM projects')
+    await expect(current.search('boundquartz')).rejects.toThrow()
+    await expect(engine.call('purge', { directory })).rejects.toThrow()
+    expect(index.prepare('SELECT count(*) AS n FROM sources').get()?.n).toBe(1)
+  } finally {
+    index.close()
+    db.close()
+  }
+})
+
+it.each(['prompt', 'system'] as const)('binds a database created by the first %s hook without counting a tool', async (hook) => {
+  const { storageDir, directory } = await fixture()
+  const engine = start(storageDir)
+  const target = { directory, session: 'first-session' }
+  if (hook === 'prompt') await engine.call('prompt', { ...target, text: 'first request' })
+  else await engine.call('system', target)
+  const sidecar = new Sidecar(storageDir, 4_000)
+  try {
+    const database = await indexPath(storageDir, directory)
+    expect(sidecar.project(directory).database).toBe(database)
+    expect(sidecar.totals()).toEqual([])
+  } finally {
+    sidecar.close()
+  }
+})
+
+it.each([256, 4096, 8192])('honors the configured byte threshold at %i and keeps indexed text retrievable', async (threshold) => {
+  const { directory, storageDir } = await fixture()
+  const engine = start(storageDir, threshold)
+  const session = project(engine, directory)
+  const text = '线索 proofquartz ' + 'a'.repeat(threshold - Buffer.byteLength('线索 proofquartz '))
+  expect((await session.after(text.slice(0, -1))).replacement).toBeUndefined()
+  expect((await session.after(text)).replacement).toContain('ctx_search')
+  expect(await session.search('proofquartz')).toContain('proofquartz')
+  expect((await engine.call('status', undefined)).workspaces).toMatchObject([{ calls: 3, replaced: 1, originalBytes: threshold }])
+})
+
+it('recovers only a fully bound macOS index after a consistent device renumbering', async () => {
+  const { storageDir, directory } = await fixture()
+  const first = start(storageDir)
+  await project(first, directory).index('devquartz')
+  await first.close()
+  engines.delete(first)
+  const db = new DatabaseSync(join(storageDir, 'dsh-context-mode.db'))
+  const sidecar = new Sidecar(storageDir, 4_000)
+  try {
+    const binding = () => db.prepare('SELECT identity, database_id FROM projects WHERE directory = ?').get(directory)
+    const original = binding()
+    if (typeof original?.identity !== 'string' || typeof original.database_id !== 'string') throw new Error('Missing binding')
+    const [real, rootId, worktree, marker] = z.array(z.string()).parse(JSON.parse(original.identity))
+    if (!real || !rootId || !worktree || !marker) throw new Error('Missing Git identity')
+    const change = (id: string) => id.replace(/^\d+/u, '1234567')
+    const root = change(rootId)
+    const git = change(marker)
+    const database = change(original.database_id)
+    const set = db.prepare('UPDATE projects SET identity = ?, database_id = ? WHERE directory = ?')
+    const drift = JSON.stringify([real, root, worktree, git])
+    for (const [identity, id] of [
+      [drift, null], [drift, original.database_id], [drift, database + '1'],
+      [original.identity, database],
+      [JSON.stringify([real, root.replace(/:\d+:/u, ':0:'), worktree, git]), database],
+      [JSON.stringify([real + '/other', root, worktree, git]), database],
+      [JSON.stringify([real, root, worktree, git + '1']), database],
+      [JSON.stringify([real, root + '1', worktree, git]), database],
+      [JSON.stringify([real, root, directory + '/other', git]), database],
+      ['invalid', database],
+    ] as const) {
+      set.run(identity, id, directory)
+      expect(() => sidecar.project(directory, 'open')).toThrow(/does not match/u)
+      expect(() => sidecar.project(directory)).toThrow()
+      expect(binding()).toEqual({ identity, database_id: id })
+    }
+    set.run(drift, database, directory)
+    if (process.platform !== 'darwin') {
+      expect(() => sidecar.project(directory, 'open')).toThrow()
+      return
+    }
+    const index = new DatabaseSync(await indexPath(storageDir, directory))
+    try {
+      index.prepare('UPDATE sources SET worktree = ?').run(join(directory, 'foreign'))
+      expect(() => sidecar.project(directory, 'open')).toThrow()
+      expect(binding()).toEqual({ identity: drift, database_id: database })
+      index.prepare('UPDATE sources SET worktree = ?').run(realpathSync.native(directory))
+    } finally {
+      index.close()
+    }
+    sidecar.project(directory, 'verify')
+    expect(binding()).toEqual({ identity: drift, database_id: database })
+    const restarted = start(storageDir)
+    expect(await project(restarted, directory).search('devquartz')).toContain('devquartz')
+    expect(binding()).toEqual(original)
+    await restarted.call('purge', { directory })
+  } finally {
+    sidecar.close()
+    db.close()
+  }
 })

@@ -27,6 +27,16 @@ export interface WorkspaceTotals {
   readonly pointerBytes: number
   /** 最近一次处理工具结果或调用上游工具的时间（Unix 毫秒）。 */
   readonly updatedAt: number
+  /** 本次插件运行出现过失败时提供；不存储原始错误或工具参数。 */
+  readonly health?: {
+    /** 处理请求失败次数，预检和结果处理分开计数。 */
+    readonly failures: number
+    /** 最后一次失败的时间（Unix 毫秒）。 */
+    readonly lastFailureAt: number
+    readonly reason: 'index' | 'processing'
+    /** 最近一条成功的工具统计时间（Unix 毫秒），可早于本次启动。 */
+    readonly lastSuccessAt?: number
+  }
   /** 已处理的宿主工具结果和显式工具调用数；缺少历史计数时省略。 */
   readonly calls?: number
   /** 按 UTC 自然日记录的增量。没有记录的日期不补零。 */
