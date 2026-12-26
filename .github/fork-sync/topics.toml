@@ -292,8 +292,9 @@ paths = [
 
 [[topic]]
 id = "subagent-model-search"
-title = "list_subagent_models searches models across all providers"
+title = "Subagent model choice: list_subagent_models across all providers and the allowed model list in Settings"
 paths = [
+  "packages/client/ui-settings-subagent/**",
   "packages/subagent/tool-subagent/**",
   "snapshots/sdk/subagent-dsh-sdk-dynamic-route/**",
 ]
@@ -326,6 +327,8 @@ id = "compaction-control"
 title = "Summary model, prompt and compact-at sizes from Settings, live compaction progress, and checkpoints that repeat user messages and name saved copies"
 paths = [
   "packages/client/ui-compaction/**",
+  "packages/client/ui-sidebar-documentpreview/src/client/markdown/locales.ts",
+  "packages/experimental/client-ui-stats/src/client/locales.ts",
   "packages/compaction/**",
   "packages/spill/{README.md,README.zh.md}",
   "packages/spill/{spill,spill-local}/**",
@@ -335,7 +338,7 @@ paths = [
   ".agents/notes/implemented/architecture/2026-12-24-compaction-trade-offs-belong-to-the-user*",
   "docs/persistence-changes/2026-12-23-compaction-summary-preferences*",
   "docs/persistence-changes/2026-12-24-compaction-records*",
-  "docs/upgrade-guide/v0.4.0-alpha.1/compaction-saved-copies/**",
+  "docs/upgrade-guide/*/{compaction-default-threshold,compaction-saved-copies}/**",
   "docs/subsystems/commands*",
   "snapshots/{acp,sdk,session}/*compact*/**",
 ]
@@ -453,7 +456,7 @@ paths = [
   "packages/experimental/webworker-packer/src/repository.ts",
   "docs/i18n/terminology.md",
   "docs/user/guide/index*",
-  "docs/upgrade-guide/*/{model-catalog-download,prompt-cache-lifetime,providers-page}/**",
+  "docs/upgrade-guide/*/{custom-model-input-types,model-catalog-download,prompt-cache-lifetime,providers-page}/**",
 ]
 
 [[topic]]
@@ -481,6 +484,31 @@ paths = [
   "docs/subsystems/{jobs,shell,sandbox}*",
   ".agents/notes/implemented/architecture/2026-12-24-*",
 ]
+
+[[topic]]
+id = "standby-memory"
+title = "Lower standby memory: caches that expire while idle and generated modules that stay one byte per character"
+paths = [
+  "packages/session-query/session-query-sqlite/**",
+  "packages/typert/generator/**",
+  "packages/experimental/webworker-runtime/src/node/builtin_modules/mock/v8.ts",
+  "docs/subsystems/client-modules*",
+]
+
+[[topic]]
+id = "subagent-final-message"
+title = "send_message end_turn: a child ends its turn with its final message"
+paths = [
+  "packages/test-support/session-snapshot/tests/fixtures/subagent-send-message-fence.ts",
+  ".agents/notes/implemented/architecture/2026-10-22-subagent-tool-owned-communication*",
+]
+
+# A changed tool description or prompt section rewrites the expected output of many scenarios.
+# Scenarios that one feature owns are listed in that feature's topic above.
+[[topic]]
+id = "recorded-snapshots"
+title = "Recorded-session expected output that several features change"
+paths = ["snapshots/{sdk,session}/**"]
 
 # --- Shared wiring: registration points several topics touch. Kept last and small. ---
 
