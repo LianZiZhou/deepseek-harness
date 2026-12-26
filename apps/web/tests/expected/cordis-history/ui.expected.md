@@ -1,6 +1,7 @@
 - banner:
   - navigation "Session hierarchy": Use only Cordis tools. First
   - button "Session panel"
+  - button "Choose what the chat shows"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:

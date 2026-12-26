@@ -1,6 +1,7 @@
 - banner:
   - navigation "Session hierarchy": Inline code links
   - button "Session panel"
+  - button "Choose what the chat shows"
   - button "More actions"
   - tablist:
     - tab "Chat" [selected]
