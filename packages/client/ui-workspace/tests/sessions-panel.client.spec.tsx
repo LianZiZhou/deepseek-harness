@@ -116,11 +116,11 @@ describe('Workspace Sessions page', () => {
   })
 
   it('adds content-search hits scoped to the Workspace Sessions after the query settles', async () => {
-    const searchContent = vi.fn(async () => [{ sessionId: sid('two'), snippet: 'deploy the fix' }])
+    const searchContent = vi.fn(async () => [{ sessionId: sid('two'), field: 'response' as const, snippet: 'deploy the fix', highlights: [] }])
     mount({ searchContent })
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search titles and messages' }), { target: { value: 'deploy' } })
     await waitFor(() => { expect(screen.getByText('deploy the fix')).toBeTruthy() })
-    expect(searchContent).toHaveBeenCalledWith('deploy', ['one', 'two'], expect.any(AbortSignal))
+    expect(searchContent).toHaveBeenCalledWith('deploy', ['one', 'two'], expect.any(AbortSignal), expect.any(Function))
     expect(rowTitles()).toHaveLength(1)
   })
 
@@ -210,7 +210,7 @@ describe('Workspace Sessions page', () => {
   })
 
   it('confines ungrouped counts, matching rows and message search to the same sidebar members', async () => {
-    const searchContent = vi.fn(async () => ['one', 'two', 'other'].map(id => ({ sessionId: sid(id), snippet: `hit ${id}` })))
+    const searchContent = vi.fn(async () => ['one', 'two', 'other'].map(id => ({ sessionId: sid(id), field: 'response' as const, snippet: `hit ${id}`, highlights: [] })))
     mount({ ungrouped: true, searchContent, grouped: true })
     fireEvent.click(screen.getByRole('button', { name: 'Select' }))
     expect(screen.getByRole('checkbox', { name: 'Select all 1 matching' })).toBeTruthy()
@@ -218,7 +218,7 @@ describe('Workspace Sessions page', () => {
     expect(screen.queryByText('Old plan')).toBeNull()
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'deploy' } })
     await screen.findByText('hit one')
-    expect(searchContent).toHaveBeenCalledWith('deploy', ['one'], expect.any(AbortSignal))
+    expect(searchContent).toHaveBeenCalledWith('deploy', ['one'], expect.any(AbortSignal), expect.any(Function))
     expect(screen.queryByText('hit two')).toBeNull()
     expect(screen.queryByText('hit other')).toBeNull()
   })

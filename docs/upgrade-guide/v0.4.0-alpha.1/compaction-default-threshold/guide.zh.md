@@ -21,6 +21,8 @@ description: "@deepseek-ai/dsh-compaction-basic 把默认压力阈值的上限�
 
 受影响的是含有 `@deepseek-ai/dsh-compaction-basic` 条目、且该条目或它的 `modelPolicies` 项既没有设置 `thresholdRatio` 也没有设置 `headroomTokens` 的组合。设置了这两个键的地方照旧工作，只是单独设置 `thresholdRatio` 时，保留的是新的空闲空间而不是 65,536 tokens。新键 `thresholdCapTokens` 可以替换 256,000 这一上限；设置了 `thresholdRatio` 或 `headroomTokens` 的地方没有这一上限。
 
+[压力触发阈值指南](../compaction-pressure-trigger/guide.zh.md)描述的是官方发行版的另一种公式，默认值为 `0.9` 和 `32768`。本发行版保留上述阈值，该指南不适用。
+
 `precomputeThresholdRatio` 过去是 `W − O` 的一部分。后台摘要现在从阈值的 `min(1, precomputeThresholdRatio / 0.8)` 处开始，例如默认值 `0.7`、阈值 256,000 时从 224,000 tokens 处开始。
 
 `@deepseek-ai/dsh-compaction` 的 `CompactionControl` 接口新增了方法 `balance()`，该包也不再导出 `DEFAULT_HEADROOM_TOKENS`。 使用 `@deepseek-ai/dsh-compaction-insights` 的客户端须处理没有合格值时缺省的 `InsightSizes.roomyTokens`，以及 `SizeAdvice` 的 `vendor` 和 `estimate` 分支。`vendor` 的 `figures.tool` 为 `window` 时，只展示窗口，不应用为阈值。

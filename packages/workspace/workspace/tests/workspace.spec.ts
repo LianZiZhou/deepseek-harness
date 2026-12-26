@@ -1333,7 +1333,7 @@ describe('registry-global session archive', () => {
       order.push(`activity:${sessionId}`)
       return [{ kind: 'probe' }, ...(await next())]
     })
-    result.ctx.on('workspace/session-stop', ({ sessionId }) => { order.push(`stop:${sessionId}`) })
+    result.ctx.on('workspace/session-stop', ({ sessionIds }) => { order.push(`stop:${sessionIds.join(',')}`) })
     result.ctx.on('workspace/session-stop', () => { throw new Error('job kill exploded') })
     result.ctx.on('domain/changed', (change) => { if (change.table === '') order.push('write') })
     const warn = vi.spyOn(result.ctx.logger, 'warn').mockImplementation(() => {})
@@ -1876,7 +1876,7 @@ describe('archiving selected sessions', () => {
     const result = await harness({ sessions: [header('busy', dir, 100), header('quiet', dir, 200)] })
     const ids = [sid('busy'), sid('quiet')]
     const stopped: string[] = []
-    result.ctx.on('workspace/session-stop', ({ sessionId }) => { stopped.push(sessionId) })
+    result.ctx.on('workspace/session-stop', ({ sessionIds }) => { stopped.push(...sessionIds) })
     result.ctx.on('workspace/session-activity', async ({ sessionId }, next) => [
       { kind: 'probe', items: [{ id: sessionId }] }, ...await next(),
     ])
@@ -1896,7 +1896,7 @@ describe('archiving selected sessions', () => {
     result.ctx.on('workspace/session-activity', async ({ sessionId }, next) =>
       sessionId === 'busy' ? [{ kind: 'probe' }, ...await next()] : next())
     const stopped: SessionId[] = []
-    result.ctx.on('workspace/session-stop', ({ sessionId }) => { stopped.push(sessionId) })
+    result.ctx.on('workspace/session-stop', ({ sessionIds }) => { stopped.push(...sessionIds) })
 
     const refusal = result.registry.archiveSessions([sid('quiet'), sid('busy')])
     await expect(refusal).rejects.toBeInstanceOf(WorkspaceArchiveActiveSessionsError)

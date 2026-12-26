@@ -15,7 +15,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -54,7 +54,7 @@ async function harness(capable = new MockAdapter(Array.from({ length: 8 }, () =>
     const assembly = await next()
     return { ...assembly, sections: assembly.sections.filter(section => section.name === 'test') }
   })
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('admission'), { provider: 'capable', model: 'model' })
+  const agent = await createTestAgent(ctx, brandString<SessionId>('admission'), { provider: 'capable', model: 'model' })
   installModelSelection(agent.ctx)
   ctx.on('llm/stream', async function* (request, next) {
     // Rebuild from copied source events, not the live projection's cached state.
@@ -551,7 +551,7 @@ describe('prepared-route prompt admission', () => {
     const adapter = new MockAdapter([textResponse('first reply'), textResponse('second reply'), textResponse('third reply')])
     adapter.systemPromptUpdate = 'in-history'
     ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('persona-model-switch'), { provider: 'mock', model: 'model-a' })
+    const agent = await createTestAgent(ctx, brandString<SessionId>('persona-model-switch'), { provider: 'mock', model: 'model-a' })
 
     await send(agent, 'hello')
     expect(systemTexts(adapter.requests[0]!)).toEqual([

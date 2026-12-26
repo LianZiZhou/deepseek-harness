@@ -1,7 +1,7 @@
 /** 同组委派使用真实会话、审批服务、工具执行器和收件箱。 */
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { checkpointRowsOf, MemorySessionDataService, mountAgentLoopTestDependencies, mountAgentLoopTestHarness, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, checkpointRowsOf, MemorySessionDataService, mountAgentLoopTestDependencies, mountAgentLoopTestHarness, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, LlmAdapter, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -451,8 +451,8 @@ describe('workspace_delegate', () => {
     const { ctx, caller, group, message, resolveAgent } = await setup()
     await ctx.plugin(plugin)
     group.collaboration = false
-    const unrelated = await ctx.agentLoop.create(
-      brandString<SessionId>('unrelated'), { provider: 'fixture', model: 'reply' }, { cwd: '/projects/other' },
+    const unrelated = await createTestAgent(
+      ctx, brandString<SessionId>('unrelated'), { provider: 'fixture', model: 'reply' }, { cwd: '/projects/other' },
     )
     resolveAgent.mockResolvedValueOnce({ agent: unrelated })
     expect(await message(caller, unrelated.id, 'Hello', 'session_send_message')).toMatchObject({ isError: false })

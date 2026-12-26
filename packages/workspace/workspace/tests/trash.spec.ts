@@ -150,7 +150,7 @@ describe('WorkspaceRegistry trash', () => {
     ctx.on('workspace/session-activity', async (request, next) =>
       request.sessionId === sessionId ? [...activity, ...await next()] : next())
     const stops: string[] = []
-    ctx.on('workspace/session-stop', (request) => { stops.push(request.sessionId) })
+    ctx.on('workspace/session-stop', (request) => { stops.push(...request.sessionIds) })
     await expect(registry.trashSessions([id('root')], {
       confirmedActivity: [{ sessionId, activity: [{ kind: 'probe', items: [{ id: 'old' }] }] }],
     })).rejects.toMatchObject({ sessions: [{ sessionId, activity }] })
@@ -164,7 +164,7 @@ describe('WorkspaceRegistry trash', () => {
     const { ctx, registry, persistence } = await harness()
     const order: string[] = []
     ctx.on('workspace/session-activity', async (_request, next) => [{ kind: 'probe' }, ...await next()])
-    ctx.on('workspace/session-stop', ({ sessionId }) => { order.push(`stop ${sessionId}`) })
+    ctx.on('workspace/session-stop', ({ sessionIds }) => { order.push(...sessionIds.map(sessionId => `stop ${sessionId}`)) })
     ctx.on('workspace/session-release', ({ sessionId }) => {
       order.push(`release ${sessionId}`)
       persistence.held.delete(sessionId)

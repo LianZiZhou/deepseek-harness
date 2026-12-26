@@ -58,10 +58,11 @@ runTrashContract('jsonl-zstd', async () => {
   const instance = async () => {
     const ctx = new Context()
     const fiber = await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
-    return { persistence: ctx.sessionPersistence, dispose: async () => { await fiber.dispose() } }
+    return { context: ctx, persistence: ctx.sessionPersistence, dispose: async () => { await fiber.dispose() } }
   }
   const primary = await instance()
   return {
+    context: primary.context,
     persistence: primary.persistence,
     dispose: async () => {
       await primary.dispose()

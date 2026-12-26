@@ -292,7 +292,7 @@ export function ContextView({
   }
 
   return (
-    <div className={css.root} data-context-view data-conversation-composer-overlay="">
+    <div className={css.root} data-context-view>
       <div className={bar.root}>
         <div className={bar.inner} role="toolbar" aria-label={t('toolbar')}>
           <div className={bar.actions}>

@@ -27,6 +27,8 @@ exe 使用 [@yao-pkg/pkg](https://github.com/yao-pkg/pkg)（vercel/pkg 归档后
 
 该补丁还设定 pkg SEA 归档压缩的 Brotli 质量。上游 `resolveCompressor` 返回不带参数的 `zlib.brotliCompressSync`，每个归档都以 Brotli 默认质量 11 压缩；补丁传入 `BROTLI_PARAM_QUALITY` 10。Linux 运行时 wheel 必须低于 PyPI 单文件上传上限 100,000,000 字节，因此归档大小优先于构建时间，而质量 11 让压缩步骤耗时翻倍，只换来很小的额外缩减。实测（linux-x64、node24 构建目标、pkg 6.21.0，整个运行时归档，4 核 CPU 上单线程压缩）：质量 6 为 54.42 MB、7 s，质量 10 为 49.99 MB、约 191 s，质量 11 为 48.65 MB、约 410 s；质量 6 时 Linux wheel 为 100,242,256 字节，超出上限。SSH 辅助程序也运行 pkg，但不传 `--compress`，因此不受该质量影响；Desktop 通道不使用 pkg。
 
+Windows 从当前盘的根目录解析 `/snapshot/addon.node` 这类路径。工作目录在 D 盘时，Node 会在调用 `process.dlopen` 前将其解析为 `D:\snapshot\addon.node`。对于带盘符的快照路径，pkg 6.21.0 的 SEA 钩子只识别 `C:` 和 `V:`，遇到 `D:` 就跳过解包。补丁通过 `virtualFs.internalModuleStat(filename) === 0` 判断文件是否在已挂载的归档内，无论盘符是什么，都只解包归档内的文件。
+
 同一补丁还让 VFS 的 `stat`、`lstat`、它们的同步形式以及 `fs.promises` 遵守 `{ bigint: true }`。上游无论选项如何都返回同一份数值型 stats，而 `dsh-fs-local` 与 `dsh-fs-sandbox` 通过 BigInt stats 读取 VFS 路径，因此经 `ctx.fs` 访问打包文件时都会以 `Cannot mix BigInt and other types` 失败：`read` 工具打不开打包的 skill 文件，位于 VFS 内的 `skill-filesystem` 根使 skill 发现不完整。补丁把 VFS 条目的数值转换为 `BigIntStats` 字段，其中纳秒时间由毫秒值换算；VFS 之外的路径仍使用 Node 自身的结果。
 
 术语提醒：pkg 的 `/snapshot` VFS 与本仓库测试体系的「快照」（ACP（Agent Client Protocol）回放预期输出、`$DSH_SNAPSHOT`）无关，本文用「VFS」指前者。

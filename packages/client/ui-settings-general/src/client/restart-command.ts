@@ -1,7 +1,7 @@
 /** `/restart` 只在本机执行：不写入会话记录，也不发送给模型。 */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the ctx.commandUi merge.
-import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
+import type {} from '@deepseek-ai/dsh-client-commands/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
 import { IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
