@@ -1,23 +1,16 @@
-/** Lines of the subagent model list: a three-state group header and a model. The list handles their clicks and keys. */
+/** What the subagent model list writes on its lines: a provider or vendor, and a model. */
 
 import { memo, useId, type ReactNode } from 'react'
 import {
-  Button, CheckboxMark, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, Tag,
+  Button, SelectionListHeader, SelectionListMark, SelectionListNote, SelectionListRow, Tag,
+  type SelectionLineState, type SelectionState,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { ModelListGroup, SelectionState } from './model-list.ts'
+import type { ModelListGroup } from './model-list.ts'
 import type { SubagentModelCandidate } from './subagent-model-selection-card-controller.ts'
-import css from './SubagentModelList.module.css'
-
-const CHECKED = { none: false, some: 'mixed', all: true } as const
 
 /** Props every line shares. */
-interface LineProps extends PropsLocale<'settings.subagent'> {
-  /** Whether the line is the list's one tab stop. */
-  readonly tabbable: boolean
-  /** Whether a Shift+click here and now would reach the line. */
-  readonly ranged: boolean
-}
+type LineProps = PropsLocale<'settings.subagent'> & SelectionLineState
 
 /** Props of {@link GroupHeader}. */
 export interface GroupHeaderProps extends LineProps {
@@ -37,38 +30,27 @@ export interface GroupHeaderProps extends LineProps {
  * @returns the header as a level-one tree item.
  */
 export const GroupHeader = memo(function GroupHeader({
-  group, folded, state, selected, summary, retrying, onRetry, tabbable, ranged, t,
+  group, folded, state, selected, summary, retrying, onRetry, t, ...line
 }: GroupHeaderProps): ReactNode {
   const failureId = useId()
-  const total = group.models.length
-  const Chevron = folded ? IconChevronRightOutlineRegular : IconChevronDownOutlineRegular
+  const total = group.items.length
+  const filled = total === 0 ? {} : { state, folded, count: selected === 0 || selected === total ? String(total) : `${selected} / ${total}` }
   return (
-    <div role="treeitem" className={css.head} data-item={group.id} data-ranged={ranged || undefined}
-      aria-level={1} aria-selected={false} {...total === 0 ? {} : { 'aria-checked': CHECKED[state], 'aria-expanded': !folded }} tabIndex={tabbable ? 0 : -1}
-      aria-label={t('subagentModelListGroup', { name: group.name, selected: String(selected), total: String(total) })}
-      aria-describedby={group.failure === undefined ? undefined : failureId}
+    <SelectionListHeader {...line} {...filled} id={group.id} name={group.name}
+      label={t('subagentModelListGroup', { name: group.name, selected: String(selected), total: String(total) })}
+      describedBy={group.failure === undefined ? undefined : failureId}
     >
-      <span className={css.check} data-check="">{total === 0 ? null : <CheckboxMark checked={CHECKED[state]} />}</span>
-      <span className={css.title}>
-        <span className={css.groupName}>{group.name}</span>
-        {total === 0 ? null : (
-          <>
-            <span className={css.count}>{selected === 0 || selected === total ? total : `${selected} / ${total}`}</span>
-            <Chevron size={14} className={css.chevron} aria-hidden="true" />
-          </>
-        )}
-      </span>
       {group.failure === undefined ? null : (
         <>
-          <span id={failureId} className={css.failure}>{t('subagentModelListFailed', { reason: group.failure })}</span>
+          <SelectionListNote kind="failure" id={failureId}>{t('subagentModelListFailed', { reason: group.failure })}</SelectionListNote>
           <Button variant="outline" size="sm" disabled={retrying} aria-label={t('subagentModelListRetry', { name: group.name })} onClick={onRetry}>
             {t('subagentModelSelectionRetry')}
           </Button>
         </>
       )}
-      {group.kind === 'stale' ? <span className={css.explain}>{t('subagentModelListStaleHint')}</span> : null}
-      {group.kind === 'listed' && folded && summary !== '' ? <span className={css.summary}>{summary}</span> : null}
-    </div>
+      {group.kind === 'stale' ? <SelectionListNote kind="explain">{t('subagentModelListStaleHint')}</SelectionListNote> : null}
+      {group.kind === 'listed' && folded && summary !== '' ? <SelectionListNote kind="summary">{summary}</SelectionListNote> : null}
+    </SelectionListHeader>
   )
 })
 
@@ -89,30 +71,21 @@ export interface ModelRowProps extends LineProps {
  * @param props - the model, its selection, and what its group leaves open.
  * @returns the row as a level-two tree item.
  */
-export const ModelRow = memo(function ModelRow({
-  model, checked, isDefault, owner, stale, tabbable, ranged, t,
-}: ModelRowProps): ReactNode {
+export const ModelRow = memo(function ModelRow({ model, checked, isDefault, owner, stale, t, ...line }: ModelRowProps): ReactNode {
   const detail = stale ? model.providerName : model.model === model.modelName ? '' : model.model
   const label = [
     model.modelName, isDefault ? t('subagentModelListDefault') : '', model.badge?.text, detail, owner,
     model.images ? t('subagentModelListImagesTag') : '', model.reasoning ? t('subagentModelListReasoningTag') : '',
   ].filter(Boolean).join(', ')
   return (
-    <div role="treeitem" className={css.row} data-item={model.key} data-ranged={ranged || undefined}
-      aria-level={2} aria-checked={checked} aria-selected={false} aria-label={label} tabIndex={tabbable ? 0 : -1}
+    <SelectionListRow {...line} id={model.key} name={model.modelName} label={label} checked={checked} detail={detail} owner={owner}
+      tags={[
+        ...isDefault ? [<Tag key="default" tone="neutral">{t('subagentModelListDefault')}</Tag>] : [],
+        ...model.badge === undefined ? [] : [<Tag key="badge" tone={model.badge.tone}>{model.badge.text}</Tag>],
+      ]}
     >
-      <span className={css.check}><CheckboxMark checked={checked} /></span>
-      <span className={css.main}>
-        <span className={css.name}>
-          <span className={css.nameText} title={model.modelName}>{model.modelName}</span>
-          {isDefault ? <span className={css.tag}><Tag tone="neutral">{t('subagentModelListDefault')}</Tag></span> : null}
-          {model.badge === undefined ? null : <span className={css.tag}><Tag tone={model.badge.tone}>{model.badge.text}</Tag></span>}
-        </span>
-        <span className={css.id} title={detail}>{detail}</span>
-        {owner === undefined ? null : <span className={css.owner} title={owner}>{owner}</span>}
-      </span>
-      <span className={css.capability} data-off={!model.images || undefined}>{t('subagentModelListImagesTag')}</span>
-      <span className={css.capability} data-off={!model.reasoning || undefined}>{t('subagentModelListReasoningTag')}</span>
-    </div>
+      <SelectionListMark hidden={!model.images}>{t('subagentModelListImagesTag')}</SelectionListMark>
+      <SelectionListMark hidden={!model.reasoning}>{t('subagentModelListReasoningTag')}</SelectionListMark>
+    </SelectionListRow>
   )
 })
