@@ -46,7 +46,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-宿主半侧是一个空的 `apply`，只为让本包占一条 Loader 行，客户端模块系统据此送出浏览器半侧。浏览器半侧通过 `ctx.configForms.get` 分别绑定两个命名空间：`SubagentLimitsCardController` 用 `ui-primitives` 的共享 `SettingsFormModel` 暂存运行限制，字段规格只接受不低于各自下限的安全整数；`SubagentModelSelectionCardController` 自己维护草稿，因为它的三个字段要作为一次带修订栅栏的 `mutate` 保存（清除默认路由即取消设置该字段），它把已存储的路由与 `ui-model-selection` 的 `modelDirectories` 服务所持有的目录合并，连接重置时丢弃草稿。该服务持有聊天模型菜单显示的同一份目录，并在每个可能改变目录的 Host 事件（包括凭据变化）后刷新，因此本页不订阅这些事件。`model-list.ts` 不依赖 React，计算分组、范围和批量操作；`SubagentModelList` 把搜索、折叠、范围起点和撤销步骤作为视图状态保存，并通过 `selectModels` 把每次改动作为一份完整的选择暂存。`subagentCardFace` 把两者合成 `SubagentCard` 在共享 `SettingsForm` 里渲染的一个 face，保存时校验两部分并写入有改动的那些。页面通过 `ctx.configForms.whileServed` 监视两个命名空间，注册进插件页的 `plugins.item` slot。
+宿主半侧是一个空的 `apply`，只为让本包占一条 Loader 行，客户端模块系统据此送出浏览器半侧。浏览器半侧通过 `ctx.configForms.get` 分别绑定两个命名空间：`SubagentLimitsCardController` 用 `ui-primitives` 的共享 `SettingsFormModel` 暂存运行限制，字段规格只接受不低于各自下限的安全整数；`SubagentModelSelectionCardController` 自己维护草稿，因为它的三个字段要作为一次带修订栅栏的 `mutate` 保存（清除默认路由即取消设置该字段），它把已存储的路由与 `ui-model-selection` 的 `modelDirectories` 服务所持有的目录合并，连接重置时丢弃草稿。该服务持有聊天模型菜单显示的同一份目录，并在每个可能改变目录的 Host 事件（包括凭据变化）后刷新，因此本页不订阅这些事件。`model-list.ts` 不依赖 React，计算分组和勾选规则；`SubagentModelList` 用 `ui-primitives` 的共享 `SelectionList` 渲染它们，折叠、连续勾选和撤销步骤由后者保存，并通过 `selectModels` 把每次改动作为一份完整的选择暂存。`subagentCardFace` 把两者合成 `SubagentCard` 在共享 `SettingsForm` 里渲染的一个 face，保存时校验两部分并写入有改动的那些。页面通过 `ctx.configForms.whileServed` 监视两个命名空间，注册进插件页的 `plugins.item` slot。
 
 </details>
 
