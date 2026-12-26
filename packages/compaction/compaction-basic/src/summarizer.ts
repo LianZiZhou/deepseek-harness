@@ -207,11 +207,13 @@ export interface SummaryRequest extends Omit<SummaryCall, 'request'> {
  * user message. Keeping the conversation's own system prompt, tools, and
  * messages in front of it, instead of a distinct summarizer system prompt,
  * makes the call a genuine prefix of the last routed request, so the
- * provider's KV cache is reused instead of invalidated.
+ * provider's KV cache is reused instead of invalidated. When the summary targets
+ * the latest routed request's route and names no reasoning effort of its own, it carries that request's
+ * effort so the request parameters match the cached request.
  * @param ctx - context providing the LLM service.
  * @param limits - output caps of the summary.
  * @param input - replayed conversation prefix (system, tools, and leading messages) to condense.
- * @param agent - supplies tool history and session id.
+ * @param agent - supplies tool history, session id, and the latest routed request header.
  * @param request - model and directive of this request, and the observer of its progress.
  * @param signal - optional cancellation forwarded to the adapter.
  * @returns safe text-only summary blocks and the exact call envelope and output.
@@ -253,14 +255,23 @@ export async function summarizeWithLlm(
   }
 
   const assembler = new BlockAssembler()
+  const routed = agent.session.requestHeader()?.config
+  const routedEffort = routed !== undefined && routed.provider === route.provider && routed.model === route.model
+    ? routed.reasoningEffort
+    : undefined
+  const inheritedEffort = routedEffort !== undefined
+    && info.reasoning?.efforts.some(effort => effort.id === routedEffort) === true
+    ? routedEffort
+    : undefined
+  const reasoningEffort = route.reasoningEffort ?? inheritedEffort
   const options: GenerateOptions = {
     provider: route.provider,
     model: route.model,
-    ...route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort },
     messages: [...input.messages, deepFreeze(directive)],
     toolHistory: agent.session.toolHistory(),
     ...input.tools === undefined ? {} : { tools: [...input.tools] },
     maxTokens,
+    ...reasoningEffort === undefined ? {} : { reasoningEffort },
     sessionId: agent.session.id,
     purpose: 'compaction',
     ...signal === undefined ? {} : { signal },

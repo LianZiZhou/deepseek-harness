@@ -48,7 +48,7 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface LlmRequestPurposeMap {
     /** Repeats a conversation's last request with a one-token reply, so that its prompt cache does not expire. */
     'cache-refresh': true
