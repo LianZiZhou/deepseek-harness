@@ -2,6 +2,7 @@
   - navigation "Session hierarchy": Reply with the single word
   - text: Standard mode
   - button "Session panel"
+  - button "Choose what the chat shows"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:

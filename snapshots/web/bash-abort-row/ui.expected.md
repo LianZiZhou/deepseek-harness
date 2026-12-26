@@ -1,6 +1,7 @@
 - banner:
   - navigation "Session hierarchy": "Run two shell commands: wait"
   - button "Session panel"
+  - button "Choose what the chat shows"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:

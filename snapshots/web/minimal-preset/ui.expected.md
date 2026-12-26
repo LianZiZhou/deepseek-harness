@@ -2,6 +2,7 @@
   - navigation "Session hierarchy": Use the bash tool to
   - text: Minimal mode
   - button "Session panel"
+  - button "Choose what the chat shows"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:

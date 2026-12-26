@@ -6,6 +6,7 @@
     - text: /
     - 'button "Switch subagent: example editor"': example editor
   - button "Session panel"
+  - button "Choose what the chat shows"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:
