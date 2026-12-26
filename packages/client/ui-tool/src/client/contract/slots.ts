@@ -40,8 +40,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     /**
      * Controls under a shell command while it runs, such as moving the command
      * to the background. The call tree renders the entries in order below the
-     * toolview of every shell tool (`bash`, `pwsh`), only while the call has
-     * started and not settled; without registrants nothing renders.
+     * toolview of every shell tool (`bash`, `pwsh`), only while the row is
+     * expanded and the call has started and not settled.
      */
     'tool.call.running-actions': { kind: 'list'; scope: 'session'; owner: ToolRunningActionsOwnerProps }
   }
@@ -67,7 +67,7 @@ export interface ToolImagesOwnerProps {
 
 /** Standard owner currency supplied to every atomic Tool view. */
 export interface ToolCallCommonProps {
-  /** Stable Hook; each invocation owns its open state and subscribes to enclosing-Turn resets. */
+  /** Open state that resets with the enclosing Turn; call once per row. A shell row's Hook reads its branch's state. */
   useDisclosure: UseDisclosure
   /** Call identity, stable across all stages. */
   callId: string

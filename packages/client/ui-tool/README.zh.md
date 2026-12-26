@@ -79,7 +79,7 @@ owner 载荷为 `ToolCallOwnerProps`：`callId`、`toolName`、`phase` 判别字
 
 `ToolCallTree` 接收一个 Tool 节点、会话 `cwd` 和导航回调。每个分支接收稳定的 block，并缓存显式阶段 props，因此一个子调用变化不会重渲染未变化的兄弟分支。它通过 `tool.call.toolview` 按工具名分发。已派发的根调用保留递归 `subCalls`，准备阶段没有子调用。调用的 `subCalls` 渲染在 `data-subcalls` 容器内。子调用超过 `SUB_CALL_LIST_LIMIT` 个时，容器只挂载前 `SUB_CALL_LIST_INITIAL` 个分支，其后是一个 `data-subcalls-omitted` 按钮行；被省略的调用不分发工具视图。每次激活该行，挂载的数量翻倍，直到全部挂载。该数量是 `data-subcalls` 容器的本地状态，因此容器重新挂载时会重置。工具的行变体为 `code` 的调用渲染一个 `data-program-call` 标题行，该属性的值是 wire 工具名称，同时带有 `data-state`。`sharedSubCallActivity` 按内置工具名称的硬编码映射和 `subagent_` 名称前缀给出该调用的直接子调用共同所属的活动，标题行的标题和图标取自该活动；其他工具名称不属于任何活动。该行默认折叠，展示策略的 `programCallsOpen` 为真时始终展开且没有开合控件；只在展开时挂载调用自身的工具视图及其 `data-subcalls` 容器，因此折叠的程序调用不分发任何工具视图；准备阶段的程序调用不可展开。折叠的程序调用除标题行外不挂载任何行：标题行的标题、图标和数量就是对程序正在做什么的完整实时说明。程序工具自身的行 `SourceCodeRow` 不显示描述，因为描述已由标题行显示。标题行与其他行使用同一个 `useDisclosure` Hook，并随所属 Turn 重置。每个根调用和已挂载的子调用包装层都保留 `data-chat-anchor-key="call:<id>"` 与 `data-chat-call-id` DOM 约定，供分页和选择使用。Tool 节点在三个阶段保持同一个 callId。
 
-Tool 所有者属性将 Chat 注入的稳定 `useDisclosure` 钩子传给根调用及嵌套调用。工具行在拥有展开正文的位置调用它，程序调用的分支也因渲染该行及其展开正文而调用它；其余中间 renderer 不订阅。每次调用拥有独立展开状态，外层轮次收起时重置该状态，不替换 React 身份。展示模式切换保留该状态。程序调用行在工作步骤展示策略的 `programCallsOpen` 为真或其自身开合状态为展开时展开，因此离开完全展开后恢复用户的选择。
+Tool 所有者属性将 Chat 注入的稳定 `useDisclosure` 钩子传给根调用及嵌套调用。工具行在拥有展开正文的位置调用它，程序调用的分支因渲染该行及其展开正文而调用它，Shell 调用的分支因只在行展开时显示运行中命令的控件而调用它，并向其行传入读取同一状态的 Hook；其余中间 renderer 不订阅。每次调用拥有独立展开状态，外层轮次收起时重置该状态，不替换 React 身份。展示模式切换保留该状态。程序调用行在工作步骤展示策略的 `programCallsOpen` 为真或其自身开合状态为展开时展开，因此离开完全展开后恢复用户的选择。
 
 
 Tool Definition 拥有[懒计算参数视图](../../util/values/README.zh.md)。工具行通过读器选择字段和更新粒度，不另设订阅或注册。delta 追加时不扫描；按帧合批的发布会刷新已观察答案，仅在答案变化时替换块引用。需要完整派发参数的卡片模型继续读取 `argsRaw`。
@@ -87,7 +87,7 @@ Tool Definition 拥有[懒计算参数视图](../../util/values/README.zh.md)。
 ### 卡片
 
 
-每张卡片都直接在调用树中查看；选中调用后不会再显示第二个全高视图。行 renderer 为 terminal、read、diff、search 和 web 卡片各复用同一个纯 card model，image 卡片的图库经由工具自有 `tool.call.images` slot 渲染，其下显示完整的记录路径以及每张附件图片的像素尺寸（缩小时附原图尺寸）和字节数。这些 model 校验原始调用参数、结果内容、失败状态、持久 metadata、PTC dispatch 的 `parentCallId` 与会话路径信息。不受支持或格式错误的输入使用压平的工具结果文本。文件路径摘要经属主的 `openFile` 打开文件，chat 视图把它路由到右侧 Sidebar 的文本预览；`inspect` 打开轨迹视图；该视图不可用时不提供此回调，卡片随之隐藏 Inspect。terminal、diff、read、search 与 web 卡片的上限与 fallback 规则仍由 [ui-primitives README](../ui-primitives/README.zh.md) 负责；image 卡片的 fallback 规则由本包内的 card model 自行承载。`bash` 或 `pwsh` 调用已开始且尚未结算时，调用树在其行下渲染 `tool.call.running-actions` 列表 slot，owner 为 `{ callId, toolName }`；[`ui-jobs`](../ui-jobs/README.zh.md) 在这里注册转到后台控件。
+每张卡片都直接在调用树中查看；选中调用后不会再显示第二个全高视图。行 renderer 为 terminal、read、diff、search 和 web 卡片各复用同一个纯 card model，image 卡片的图库经由工具自有 `tool.call.images` slot 渲染，其下显示完整的记录路径以及每张附件图片的像素尺寸（缩小时附原图尺寸）和字节数。这些 model 校验原始调用参数、结果内容、失败状态、持久 metadata、PTC dispatch 的 `parentCallId` 与会话路径信息。不受支持或格式错误的输入使用压平的工具结果文本。文件路径摘要经属主的 `openFile` 打开文件，chat 视图把它路由到右侧 Sidebar 的文本预览；`inspect` 打开轨迹视图；该视图不可用时不提供此回调，卡片随之隐藏 Inspect。terminal、diff、read、search 与 web 卡片的上限与 fallback 规则仍由 [ui-primitives README](../ui-primitives/README.zh.md) 负责；image 卡片的 fallback 规则由本包内的 card model 自行承载。`bash` 或 `pwsh` 调用已开始、尚未结算且其行已展开时，调用树在其行下渲染 `tool.call.running-actions` 列表 slot，owner 为 `{ callId, toolName }`；[`ui-jobs`](../ui-jobs/README.zh.md) 在这里注册转到后台控件。
 
 搜索卡片将值恰好为空字符串的 `include` 视为省略；类型错误、仅含空白的值、否定过滤器和逗号分隔列表仍使用通用显示。
 
