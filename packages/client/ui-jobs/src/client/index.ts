@@ -2,7 +2,7 @@
  * Background-job plugin, browser half: reports each Session's jobs through
  * `sessionPanelActivities`, registers the keyed section icon and lazy expanded
  * terminal output slot, and moves running shell commands to the background
- * from a control under each running command and a shortcut. Job rows, per-row observation streams, and human kill
+ * from a control in each running command's expanded row and a shortcut. Job rows, per-row observation streams, and human kill
  * all go through the `jobs` client service; this plugin holds no transport
  * state of its own.
  */

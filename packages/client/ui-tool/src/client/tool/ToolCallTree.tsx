@@ -1,5 +1,5 @@
 /** Root/subcall Tool composition with one keyed atomic dispatch path. */
-import { memo, useCallback, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { memo, useCallback, useMemo, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type { ToolCallBlock } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { DisclosureRow, IconEllipsisOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -50,6 +50,28 @@ const ToolCall = memo(function ToolCall({
       entryKey: toolName,
       fallback: renderFallback(owner),
     })
+})
+
+type ShellCallProps = Omit<ComponentProps<typeof ToolCall>, 'key'>
+
+/**
+ * Render a shell call's view and, while its command runs in an open row, the
+ * `tool.call.running-actions` entries below it. This component owns the open
+ * state for every stage of the call, so settlement leaves an open row open.
+ * @param props - The props of the dispatched view.
+ * @returns The view and its running-command controls.
+ */
+const ShellCall = memo(function ShellCall({ useDisclosure, ...view }: ShellCallProps) {
+  const { renderSlot, callId, toolName, call } = view
+  const { expanded, setExpanded, toggle } = useDisclosure()
+  // The view reads this component's open state; the identity changes with it, so the memoized view re-renders.
+  const useRowDisclosure = useCallback(() => ({ expanded, setExpanded, toggle }), [expanded, setExpanded, toggle])
+  return (
+    <>
+      <ToolCall {...view} useDisclosure={useRowDisclosure} />
+      {expanded && call.phase === 'start' && renderSlot('tool.call.running-actions', { callId, toolName })}
+    </>
+  )
 })
 
 /** Sub-call count above which a call lists only its first sub-calls, followed by an omission row. */
@@ -152,8 +174,10 @@ const ToolCallBranch = memo(function ToolCallBranch({
   const call = useMemo(() => toolCallPhase(block), [block])
   const callId = block.callId
   const toolName = callName(call)
+  const variant = classifyTool(toolName)
+  const CallView = variant === 'bash' ? ShellCall : ToolCall
   const view = (
-    <ToolCall
+    <CallView
       renderSlot={renderSlot}
       callId={callId}
       toolName={toolName}
@@ -182,16 +206,13 @@ const ToolCallBranch = memo(function ToolCallBranch({
       programCallsOpen={programCallsOpen}
     />
   ) : null
-  const runningActions = call.phase === 'start' && classifyTool(toolName) === 'bash'
-    ? renderSlot('tool.call.running-actions', { callId, toolName })
-    : null
   return (
     <div
       className={css.callRow}
       data-chat-anchor-key={`call:${callId}`}
       data-chat-call-id={callId}
     >
-      {classifyTool(toolName) === 'code' ? (
+      {variant === 'code' ? (
         <ProgramCallBranch
           toolName={toolName}
           block={block}
@@ -207,7 +228,6 @@ const ToolCallBranch = memo(function ToolCallBranch({
       ) : (
         <>
           {view}
-          {runningActions}
           {subCallRows !== null && <div className={css.nested}>{subCallRows}</div>}
         </>
       )}

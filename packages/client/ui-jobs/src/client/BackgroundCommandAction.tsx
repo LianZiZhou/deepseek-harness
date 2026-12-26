@@ -1,5 +1,5 @@
 /**
- * The control under a running shell command that moves it to the background
+ * The control in a running shell command's expanded row that moves it to the background
  * (`tool.call.running-actions`): the command keeps running as a background
  * job and the waiting tool call returns, so the Agent continues its Turn.
  */
