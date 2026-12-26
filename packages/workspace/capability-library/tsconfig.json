@@ -4,6 +4,11 @@
     "rootDir": "src",
     "outDir": "lib/types"
   },
+  // Load the entry first: it imports `@deepseek-ai/cordis` before the `/types` modules that only augment its
+  // events. Otherwise TypeScript merges those augmentations into a Context separate from `vendor/cordis`'s own.
+  "files": [
+    "src/index.ts"
+  ],
   "include": [
     "src"
   ],

@@ -420,11 +420,18 @@
   padding-bottom: 16px;
 }
 
-.flatList > * + *,
-.groupMembers > * + *,
+.flatList > *,
+.groupMembers > *,
 .searchTree > [role='treeitem'] + [role='treeitem'],
-.groupSection > * + * {
+.groupSection > * {
   margin-top: 2px;
+}
+
+/* `:where()` leaves the first child its own margin, such as `.emptyState`'s. */
+.flatList > :where(:first-child),
+.groupMembers > :where(:first-child),
+.groupSection > :where(:first-child) {
+  margin-top: 0;
 }
 
 /* Separates Workspace results above from Session results below. */
