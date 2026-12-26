@@ -7,11 +7,14 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 // Type-only: the Context merges of the services the plugin injects.
-import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 // Type-only: the SlotMap rows the plugin registers into.
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -41,8 +44,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
-/** Required services: slots, Session scopes, locale, Remote events, and configuration forms. */
-export const inject = ['slots', 'sessions', 'locale', 'remote', 'configForms']
+/** Required services: slots, Session scopes, locale, Remote events, configuration forms, and the Workspace and group lists. */
+export const inject = ['slots', 'sessions', 'locale', 'remote', 'configForms', 'workspaces', 'uiWorkspace']
 
 /**
  * Answer held messages and register the window and the Plugins page entry for the plugin's lifetime.
@@ -84,10 +87,17 @@ export function apply(ctx: Context): void {
     }),
   }, ComposerLauncher))
 
+  const hostInfo: HostObservable<RemoteHostFacts> = {
+    getSnapshot: () => ctx.remote.$host,
+    subscribe: listener => ctx.on('connection/reset', listener),
+  }
   ctx.effect(() => ctx.configForms.whileServed([SUBAGENT_DEBUGGER_SETTINGS_NAMESPACE], () => ctx.slots.inject('plugins.item', () => ctx.slots.register({
     name: 'plugins.item', id: 'subagent-debugger', order: 45, label: () => t('title'), locale: NS,
     inject: (): SettingsCardInjected => ({
-      hooks: { debuggerSettings: form },
+      hooks: {
+        debuggerSettings: form, workspaceList: ctx.workspaces.list, workspaceGrouping: ctx.uiWorkspace.grouping,
+        hostInfo, locale: ctx.locale,
+      },
       setField: (field, value) => form.set(field, value),
       openWindow: () => { store.setOpen(true) },
     }),

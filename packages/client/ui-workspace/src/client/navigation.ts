@@ -173,6 +173,8 @@ export interface UiWorkspace {
    * @throws when another provider is registered.
    */
   provideGrouping(provider: WorkspaceGroupingProvider): () => void
+  /** Groups of the registered grouping provider, or null while none is registered. */
+  readonly grouping: ObservableSnapshot<WorkspaceGroupingState | null>
 }
 
 /** Download one Session's log for the All sessions page; settles when that download ends. */
@@ -213,7 +215,6 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   private readonly recentViews: RecentSessionViews
   private restorationNavigation: AbortSignal | undefined
   private groupingProvider: WorkspaceGroupingProvider | undefined
-  /** Groups of the registered grouping provider, or null while none is registered. */
   readonly grouping = createSnapshotStore<WorkspaceGroupingState | null>(null)
 
   /**

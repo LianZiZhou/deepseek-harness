@@ -6,8 +6,24 @@ import type { SubagentDebuggerDirection, SubagentDebuggerKind, SubagentDebuggerM
 /** Settings namespace owned by the debugger: its cordis row id in the shipped bundles. */
 export const SUBAGENT_DEBUGGER_SETTINGS_NAMESPACE = 'subagent-message-debugger'
 
-/** Which messages the debugger holds, and whether it shows the others. */
+/** Where the debugger is active: in every Session, or only in the selected places. */
+export const SUBAGENT_DEBUGGER_SCOPES = ['all', 'selected'] as const
+
+/** One value of {@link SUBAGENT_DEBUGGER_SCOPES}. */
+export type SubagentDebuggerScope = typeof SUBAGENT_DEBUGGER_SCOPES[number]
+
+/** Which Sessions the debugger is active in, which messages it holds there, and whether it shows the others. */
 export interface SubagentDebuggerSettings {
+  /** `all` covers every Session; `selected` covers the groups, Workspaces, and Sessions chosen below. */
+  readonly scope: SubagentDebuggerScope
+  /** Workspace groups covered by the `selected` scope, with every member Workspace and Session. */
+  readonly scopeGroupIds: readonly string[]
+  /** Workspaces covered by the `selected` scope. */
+  readonly scopeWorkspaceIds: readonly string[]
+  /** Whether the `selected` scope covers Sessions outside every Workspace. */
+  readonly scopeOutsideWorkspaces: boolean
+  /** Cover only Sessions whose first turn starts at or after this Unix time in milliseconds; 0 covers older ones too. */
+  readonly newSessionsSince: number
   /** Hold a new subagent's initial task. */
   readonly initialTasks: boolean
   /** Hold `send_message` messages between agents. */
@@ -24,6 +40,11 @@ export interface SubagentDebuggerSettings {
 
 /** Preferences used before the Host serves the namespace or when a field is unset: nothing is held or shown. */
 export const DEFAULT_SUBAGENT_DEBUGGER_SETTINGS: SubagentDebuggerSettings = {
+  scope: 'all',
+  scopeGroupIds: [],
+  scopeWorkspaceIds: [],
+  scopeOutsideWorkspaces: false,
+  newSessionsSince: 0,
   initialTasks: false,
   agentMessages: false,
   settlements: false,
@@ -34,6 +55,16 @@ export const DEFAULT_SUBAGENT_DEBUGGER_SETTINGS: SubagentDebuggerSettings = {
 
 /** Field schemas of the debugger preferences. */
 export const SubagentDebuggerSettingsFields = {
+  scope: z.union(SUBAGENT_DEBUGGER_SCOPES.map(value => z.const(value))).default(DEFAULT_SUBAGENT_DEBUGGER_SETTINGS.scope)
+    .description('Sessions the debugger is active in: all of them, or only the selected groups, Workspaces, and Sessions outside every Workspace.'),
+  scopeGroupIds: z.array(z.string()).default([])
+    .description('Workspace groups covered by the selected scope.'),
+  scopeWorkspaceIds: z.array(z.string()).default([])
+    .description('Workspaces covered by the selected scope.'),
+  scopeOutsideWorkspaces: z.boolean().default(DEFAULT_SUBAGENT_DEBUGGER_SETTINGS.scopeOutsideWorkspaces)
+    .description('Whether the selected scope covers Sessions outside every Workspace.'),
+  newSessionsSince: z.natural().default(DEFAULT_SUBAGENT_DEBUGGER_SETTINGS.newSessionsSince)
+    .description('Cover only Sessions whose first turn starts at or after this Unix time in milliseconds; 0 covers older Sessions too.'),
   initialTasks: z.boolean().default(DEFAULT_SUBAGENT_DEBUGGER_SETTINGS.initialTasks)
     .description('Hold the initial task that starts a subagent.'),
   agentMessages: z.boolean().default(DEFAULT_SUBAGENT_DEBUGGER_SETTINGS.agentMessages)

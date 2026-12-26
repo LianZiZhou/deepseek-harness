@@ -20,3 +20,102 @@
 .open {
   padding-top: 16px;
 }
+
+/* The scope row is built here because the settings form has no segmented
+   field; it copies the metrics of the form's fields. */
+.scopeField {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.scopeHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.scopeCopy {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.scopeLabel {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.hint {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.scopeList {
+  display: flex;
+  flex-direction: column;
+}
+
+.scopeRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+}
+
+/* A member's checkbox starts under its group's title: the 16px checkbox and its 8px gap. */
+.scopeNested {
+  padding-inline-start: 24px;
+}
+
+.scopeRow .scopeTitle {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.scopeTitle > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scopeMissing > span:last-child {
+  color: var(--dsw-alias-label-caption);
+}
+
+.scopeKind {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.scopePath {
+  flex: 0 1 auto;
+  overflow: hidden;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scopeMark {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}

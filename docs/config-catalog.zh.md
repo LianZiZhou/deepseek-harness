@@ -6492,6 +6492,16 @@ export interface Config {
 ```ts config-catalog
 /** Live preferences projected to the browser. */
 export interface Config {
+  /** Sessions the debugger is active in: all of them or the selected ones. */
+  scope: Volatile<SubagentDebuggerScope>
+  /** Workspace groups covered by the selected scope. */
+  scopeGroupIds: Volatile<readonly string[]>
+  /** Workspaces covered by the selected scope. */
+  scopeWorkspaceIds: Volatile<readonly string[]>
+  /** Whether the selected scope covers Sessions outside every Workspace. */
+  scopeOutsideWorkspaces: Volatile<boolean>
+  /** Cover only Sessions whose first turn starts at or after this Unix time in milliseconds; 0 covers older ones too. */
+  newSessionsSince: Volatile<number>
   /** Hold a new subagent's initial task. */
   initialTasks: Volatile<boolean>
   /** Hold `send_message` messages between agents. */
@@ -6505,6 +6515,9 @@ export interface Config {
   /** Show messages that are not held as read-only entries. */
   showUnheld: Volatile<boolean>
 }
+
+/** One value of {@link SUBAGENT_DEBUGGER_SCOPES}. */
+export type SubagentDebuggerScope = typeof SUBAGENT_DEBUGGER_SCOPES[number]
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-subagent-message-debugger -->
 

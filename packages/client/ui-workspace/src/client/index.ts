@@ -64,7 +64,7 @@ export type {
 } from './contract/slots.ts'
 export type { WorkspaceKey } from './locales.ts'
 export type {
-  WorkspaceGroupId, WorkspaceGroupingProvider, WorkspaceGroupMember, WorkspaceGroupView,
+  WorkspaceGroupId, WorkspaceGroupingProvider, WorkspaceGroupingState, WorkspaceGroupMember, WorkspaceGroupView,
 } from './grouping.ts'
 
 /** Localized follow-up text for the existing archive notice. */
