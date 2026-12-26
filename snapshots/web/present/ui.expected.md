@@ -2,6 +2,7 @@
   - navigation "Session hierarchy": Use one run_code program to
   - text: PTC mode
   - button "Session panel"
+  - button "Choose what the chat shows"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:

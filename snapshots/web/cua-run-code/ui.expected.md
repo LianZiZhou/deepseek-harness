@@ -2,6 +2,7 @@
   - navigation "Session hierarchy": Use cua_run_code to select test.fixture,
   - text: Standard mode
   - button "Session panel"
+  - button "Choose what the chat shows"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:

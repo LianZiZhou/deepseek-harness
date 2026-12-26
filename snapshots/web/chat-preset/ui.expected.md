@@ -2,6 +2,7 @@
   - navigation "Session hierarchy": Reply exactly CHAT_PRESET_REQUEST_OK and
   - text: Chat mode
   - button "Session panel"
+  - button "Choose what the chat shows"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:

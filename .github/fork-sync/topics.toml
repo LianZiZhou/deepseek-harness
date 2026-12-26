@@ -543,5 +543,9 @@ paths = [
   "packages/util/official-bundles/**",
   "packages/client/ui-theme/tests/**",
   "apps/web/tests/*.{ts,tsx}",
+  # The content menu in every Session header changes these ARIA outputs.
+  "apps/web/tests/expected/{agent-preset-selection,clickable-links-gallery,cordis-history,github-ready-review,goal-command-presentation}/**",
+  "apps/web/tests/expected/{markdown-*,math-rendering,sidebar-subagent-activity,skill-user-invoke,stats-paged-history,steer-all}/**",
+  "apps/web/tests/snapshots/streaming-fence-highlight/**",
   "apps/web/tests/expected/{agent-preset-authoring,plugin-config,plugin-manager,shortcuts,shortcuts-workspace,voice-input-cloud}/**",
 ]

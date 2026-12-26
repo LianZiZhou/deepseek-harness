@@ -1,6 +1,7 @@
 - banner:
   - navigation "Session hierarchy": Load the editing-cordis-compositions ski
   - button "Session panel"
+  - button "Choose what the chat shows"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:
