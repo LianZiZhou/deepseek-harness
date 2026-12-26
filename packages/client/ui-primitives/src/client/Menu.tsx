@@ -25,6 +25,8 @@ export interface MenuItem {
   shortcut?: { keys: readonly string[]; aria?: string | undefined }
   /** Leading icon (figma .Menu_cell gap 8). */
   icon?: ReactNode
+  /** On/off state of an option row, exposed to assistive technology and shown as a trailing check; omitted for actions. */
+  checked?: boolean
   /** Destructive row: error-colored text/icon and danger hover fill. */
   danger?: boolean
   /** Child choices opened by hover, focus, click, or ArrowRight; placement follows available space. */
@@ -99,6 +101,12 @@ export function MenuItemButton({ onSelect, ...props }: MenuItemButtonProps) {
   return <MenuRow {...props} decorativeIcon={false} onClick={onSelect} />
 }
 
+/** Whether an element is a menu row: an action or an on/off option. */
+function isMenuItem(element: Element): boolean {
+  const role = element.getAttribute('role')
+  return role === 'menuitem' || role === 'menuitemcheckbox'
+}
+
 /** Buttons reachable by keyboard within a menu row group. */
 function menuButtons(container: HTMLElement | null): HTMLButtonElement[] {
   return Array.from(container?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
@@ -130,7 +138,7 @@ function MenuEntryRow({ entry, reserveIcon, selected, selection, submenu, onSele
   return (
     <MenuRow icon={entry.icon} reserveIcon={reserveIcon}
       disabled={entry.disabled} danger={entry.danger} shortcut={entry.shortcut}
-      selected={selected} selection={selection}
+      checked={entry.checked} selected={selected} selection={selection}
       aria-haspopup={hasSub ? 'menu' : undefined}
       aria-expanded={hasSub ? submenu.entry?.id === entry.id && !submenu.hidden : undefined}
       wrapperProps={hasSub ? { onPointerEnter: enter, onPointerLeave: leave } : undefined}
@@ -447,7 +455,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
       if (inSearch && e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault()
         if (!e.repeat) menuButtons(viewportRef.current).find(button =>
-          button.getAttribute('role') === 'menuitem' && button.getAttribute('aria-disabled') !== 'true')?.click()
+          isMenuItem(button) && button.getAttribute('aria-disabled') !== 'true')?.click()
         return
       }
       if (e.key === 'Escape' && !e.shiftKey) {
@@ -487,7 +495,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
         // Tab settles a focused row. Other controls inside the list keep
         // native traversal unless they belong to the search field.
         if (insideList && !inSearch && !onClearSearch) {
-          if (focused instanceof Element && focused.getAttribute('role') === 'menuitem') {
+          if (focused instanceof Element && isMenuItem(focused)) {
             e.preventDefault()
             if (focused.getAttribute('aria-disabled') === 'true') {
               onClose()
@@ -605,7 +613,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
 
   const stopListClick = useCallback((event: ReactMouseEvent<HTMLDivElement>): void => {
     event.stopPropagation()
-    const row = event.target instanceof Element ? event.target.closest('button[role="menuitem"]') : null
+    const row = event.target instanceof Element ? event.target.closest('button[role^="menuitem"]') : null
     if (row !== null && row.getAttribute('aria-haspopup') !== 'menu') refocusAfterSelection()
   }, [refocusAfterSelection])
 

@@ -103,7 +103,7 @@ export function useMenuSubmenu(options: {
   }, [visible, entry, trigger, listRef])
   const focusFirstChild = (): void => {
     const panel = panelRef.current
-    const first = panel?.querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled):not([data-menu-back])')
+    const first = panel?.querySelector<HTMLButtonElement>('button[role^="menuitem"]:not(:disabled):not([data-menu-back])')
       ?? panel?.querySelector<HTMLButtonElement>('button:not(:disabled)')
     first?.focus()
   }
@@ -160,7 +160,7 @@ export function useMenuSubmenu(options: {
 
   const collapseFrom = (event: SyntheticEvent<HTMLDivElement>): void => {
     // React DOM normalizes text-node event targets to their parent element.
-    const row = (event.target as Element).closest('button[role="menuitem"]')
+    const row = (event.target as Element).closest('button[role^="menuitem"]')
     if (row === null || row.getAttribute('aria-haspopup') === 'menu') return
     const rootRows = searchRowsRef.current ?? listRef.current
     if (rootRows !== null && row.closest(menuPopupSelector) === rootRows) collapse()

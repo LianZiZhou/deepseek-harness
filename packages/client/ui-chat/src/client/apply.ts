@@ -43,6 +43,7 @@ import { registerConversationNodes } from './conversation-nodes/register.ts'
 import { registerFenceLayers } from './fence/register.ts'
 import { QuotaNoticeHost } from './chat/QuotaNoticeHost.tsx'
 import { en, ja, es, fr, de, ru, pt, NS, zh } from './locale.ts'
+import { ContentMenu, type ContentMenuInjected } from './header/ContentMenu.tsx'
 import { TranscriptViewRow, type TranscriptViewRowInjected } from './settings/TranscriptViewRow.tsx'
 import { createChatStore } from './stores.ts'
 import { TranscriptViewPolicy } from './transcript-view.ts'
@@ -190,7 +191,7 @@ export function apply(ctx: Context): void {
     }, LinkOpeningRow))
   })
   const transcriptView = new TranscriptViewPolicy(chatSettings, 'dshDesktop' in globalThis ? 'standard' : DEFAULT_TRANSCRIPT_VIEW_MODE)
-  const presentation = derivePresentationPolicy(transcriptView.mode, transcriptView.collapseTiming, transcriptView.foldedReplies)
+  const presentation = derivePresentationPolicy(transcriptView)
   const performancePolicy = new PerformanceUsagePolicy(chatSettings)
   ctx.effect(() => () => { transcriptView.dispose(); performancePolicy.dispose() })
   const performanceUsage = performancePolicy.mode
@@ -227,6 +228,23 @@ export function apply(ctx: Context): void {
       setFoldedReplies: (replies) => { transcriptView.setFoldedReplies(replies) },
     }),
   }, TranscriptViewRow))
+
+  ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
+    name: 'conversation.session.header.utilities',
+    id: 'chat-content',
+    // The last utility, directly before the header's own More menu.
+    order: 10,
+    locale: NS,
+    inject: (): ContentMenuInjected => ({
+      hooks: {
+        foldedContent: transcriptView.foldedContent,
+        processRuns: transcriptView.processRuns,
+        transcriptView: transcriptView.mode,
+      },
+      setFoldedContent: (types) => { transcriptView.setFoldedContent(types) },
+      setProcessRuns: (runs) => { transcriptView.setProcessRuns(runs) },
+    }),
+  }, ContentMenu))
 
   const connectionState = (ctx.get('connection') as ConnectionHandle).state
   const nodeSources = (binding: SessionBinding): Pick<ChatViewInjected, 'keyedHooks'> => {

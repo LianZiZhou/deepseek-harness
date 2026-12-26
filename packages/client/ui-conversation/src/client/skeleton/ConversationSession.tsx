@@ -216,7 +216,7 @@ export function ConversationSessionHeader({
               </div>
             </div>
             <div className={css.headerUtilities}>
-              {renderSlot('conversation.session.header.utilities', {})}
+              {renderSlot('conversation.session.header.utilities', { view: active?.id })}
               {renderFactorySlot('contextMenu.button', {
                 target: { kind: 'sessionHeader', value: { sessionId, view: active?.id } },
                 label: t('header.more'), size: 'sm',

@@ -1,0 +1,13 @@
+/* The shared compact Button owns the radius, height, and interaction fills, as for the header's other utilities. */
+.trigger {
+  flex: none;
+  width: 28px;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* Some content is folded: the entry keeps the hover fill, so an incomplete flow is visible at a glance. */
+.active {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}

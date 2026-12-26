@@ -7,6 +7,30 @@ import { TranscriptViewPolicy } from '../src/client/transcript-view.ts'
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('TranscriptViewPolicy', () => {
+  it('persists folded content and the run display, and adopts accepted Host values once', () => {
+    const host = stubConfigForm<ChatSettings>()
+    const policy = new TranscriptViewPolicy(host.scope)
+    const changed = vi.fn()
+    policy.foldedContent.subscribe(changed)
+    expect(policy.foldedContent.getSnapshot()).toEqual([])
+    policy.setFoldedContent([])
+    expect(host.set).not.toHaveBeenCalled()
+    policy.setFoldedContent(['reasoning', 'tool'])
+    policy.setFoldedContent(['reasoning', 'tool'])
+    expect(host.set).toHaveBeenCalledExactlyOnceWith('foldedContent', ['reasoning', 'tool'])
+    policy.setProcessRuns('separate')
+    policy.setProcessRuns('separate')
+    expect(host.set).toHaveBeenCalledTimes(2)
+    expect(host.set).toHaveBeenLastCalledWith('processRuns', 'separate')
+    host.publish({ value: { linkOpening: 'sidebar', performanceUsage: 'detailed', foldedContent: ['reasoning', 'tool'], processRuns: 'grouped' }, revision: 2 })
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect(policy.processRuns.getSnapshot()).toBe('grouped')
+    host.publish({ value: { linkOpening: 'sidebar', performanceUsage: 'detailed' }, revision: 3 })
+    expect(policy.foldedContent.getSnapshot()).toEqual([])
+    expect(policy.processRuns.getSnapshot()).toBe('mode')
+    policy.dispose()
+  })
+
   it('defaults to completion and persists explicit timing without reading or writing browser storage', () => {
     const storageReads = vi.spyOn(Storage.prototype, 'getItem').mockReturnValue('"next-input"')
     const storageWrites = vi.spyOn(Storage.prototype, 'setItem')

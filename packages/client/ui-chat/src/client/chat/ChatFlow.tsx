@@ -1,6 +1,7 @@
 /** Ordered Chat rows, local echoes, and running status share the flow slot's parent. */
 import { memo, type ReactElement } from 'react'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
+import { unfoldedReferences } from '../contract/content-type.ts'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { ChatFlowSlotProps } from '../contract/slots.ts'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
@@ -51,7 +52,9 @@ export const ChatFlow = memo(function ChatFlow({
     useStore, actions, renderSlot, t, useGroupAction, deferCollapse,
     cwd, openFile, inspectCall, inspectRequest, forkAt, resume, loadImage,
   }
-  const rows = entries.map((entry) => {
+  const foldedContent = usePresentation(policy => policy.foldedContent)
+  const rows = entries.filter(entry => entry.kind === 'group'
+    || unfoldedReferences([entry], nodeStore, foldedContent).length > 0).map((entry) => {
     switch (entry.kind) {
       case 'node':
         return <ChatNodeSeat {...seatProps} key={chatRenderKey(entry)} nodeKey={entry.key} flowWindow={flowWindow}

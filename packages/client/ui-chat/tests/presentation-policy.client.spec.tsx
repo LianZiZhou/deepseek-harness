@@ -3,7 +3,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
-import type { TranscriptViewMode } from '../src/chat-settings.ts'
+import type { ChatContentType, ProcessRuns, TranscriptViewMode } from '../src/chat-settings.ts'
 import {
   COLLAPSE_TIMINGS, FOLDED_REPLIES, derivePresentationPolicy, presentationPolicyFor,
   type ChatPresentationPolicy, type CollapseTiming, type FoldedReplies,
@@ -23,7 +23,7 @@ describe('Chat presentation policy', () => {
     const policy = presentationPolicyFor(mode)
     expect(policy).toEqual({
       mode, collapseTiming: 'completion', foldedReplies: 'all', foldCompletedTurns, stepGrouping, settledReasoningPreview,
-      liveProcessDetail, programCallsOpen,
+      liveProcessDetail, programCallsOpen, foldedContent: [],
     })
     expect(presentationPolicyFor(mode)).toBe(policy)
     expect(presentationPolicyFor(mode, 'completion')).toBe(policy)
@@ -47,11 +47,40 @@ describe('Chat presentation policy', () => {
     expect(policies.size).toBe(16)
   })
 
+  it('layers folded content and the run display over the mode, keeping one policy object per choice', () => {
+    const mode = createSnapshotStore<TranscriptViewMode>('standard')
+    const foldedContent = createSnapshotStore<readonly ChatContentType[]>([])
+    const processRuns = createSnapshotStore<ProcessRuns>('mode')
+    const policy = derivePresentationPolicy({
+      mode, collapseTiming: createSnapshotStore<CollapseTiming>('completion'),
+      foldedReplies: createSnapshotStore<FoldedReplies>('all'), foldedContent, processRuns,
+    })
+    const listener = vi.fn()
+    const dispose = policy.subscribe(listener)
+    foldedContent.set(['tool'])
+    expect(policy.getSnapshot()).toEqual({ ...presentationPolicyFor('standard'), foldedContent: ['tool'] })
+    expect(policy.getSnapshot()).toBe(policy.getSnapshot())
+    processRuns.set('separate')
+    expect(policy.getSnapshot()).toMatchObject({ foldedContent: ['tool'], stepGrouping: 'none' })
+    mode.set('verbose')
+    processRuns.set('grouped')
+    expect(policy.getSnapshot()).toMatchObject({ mode: 'verbose', stepGrouping: 'collapsed' })
+    expect(listener).toHaveBeenCalledTimes(4)
+    foldedContent.set([])
+    processRuns.set('mode')
+    expect(policy.getSnapshot()).toBe(presentationPolicyFor('verbose'))
+    dispose()
+    foldedContent.set(['tool'])
+    expect(listener).toHaveBeenCalledTimes(6)
+  })
+
   it('forwards all three preferences and removes their subscriptions on disposal', () => {
     const mode = createSnapshotStore<TranscriptViewMode>('compact')
     const timing = createSnapshotStore<CollapseTiming>('completion')
     const replies = createSnapshotStore<FoldedReplies>('all')
-    const policy = derivePresentationPolicy(mode, timing, replies)
+    const foldedContent = createSnapshotStore<readonly ChatContentType[]>([])
+    const processRuns = createSnapshotStore<ProcessRuns>('mode')
+    const policy = derivePresentationPolicy({ mode, collapseTiming: timing, foldedReplies: replies, foldedContent, processRuns })
     const listener = vi.fn()
     const dispose = policy.subscribe(listener)
     expect(policy.getSnapshot()).toBe(presentationPolicyFor('compact'))
@@ -76,7 +105,10 @@ describe('Chat presentation policy', () => {
   it('renders only consumers whose selected field changes', () => {
     const mode = createSnapshotStore<TranscriptViewMode>('compact')
     const timing = createSnapshotStore<CollapseTiming>('completion')
-    const usePresentation = bindSnapshotSelector(derivePresentationPolicy(mode, timing, createSnapshotStore<FoldedReplies>('all')))
+    const usePresentation = bindSnapshotSelector(derivePresentationPolicy({
+      mode, collapseTiming: timing, foldedReplies: createSnapshotStore<FoldedReplies>('all'),
+      foldedContent: createSnapshotStore<readonly ChatContentType[]>([]), processRuns: createSnapshotStore<ProcessRuns>('mode'),
+    }))
     const foldRender = vi.fn()
     const previewRender = vi.fn()
     function Fold() {

@@ -1,5 +1,5 @@
 /** Stable process container; display policy changes visibility, never member parents. */
-import { memo, useCallback, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import {
   IconAgentsOutlineRegular, IconApiOutlineRegular, IconBrowseOutlineRegular, IconChevronDownOutlineRegular,
   IconChevronUpOutlineRegular, IconCodeOutlineRegular, IconContextInjectionOutlineRegular, IconEditOutlineRegular,
@@ -7,7 +7,9 @@ import {
   IconThinkOutlineRegular, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { GroupKey, NodeReference } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { ProcessActivity, RunningProcessActivity } from '../contract/process-groups.ts'
+import { activityContentType, unfoldedReferences } from '../contract/content-type.ts'
+import type { ProcessActivity, ProcessActivitySummary, RunningProcessActivity } from '../contract/process-groups.ts'
+import type { ChatContentType } from '../../chat-settings.ts'
 import type { ChatStoreState } from '../contract/store.ts'
 import type { ChatFlowSlotProps } from '../contract/slots.ts'
 import { turnProcessOpen } from '../stores.ts'
@@ -94,6 +96,13 @@ const GroupMembers = memo(function GroupMembers({ members, ...props }: SeatProps
     {...member.groupPart === undefined ? {} : { groupPart: member.groupPart }} />)
 })
 
+/** Leave the activity of folded content types out of a header, so it names only the rows below it. */
+function unfoldedSummary(summary: ProcessActivitySummary, folded: readonly ChatContentType[]): ProcessActivitySummary {
+  const counts = summary.counts.filter(({ kind }) => !folded.includes(activityContentType(kind)))
+  if (!folded.includes(summary.running === undefined ? 'reasoning' : activityContentType(summary.running))) return { ...summary, counts }
+  return { counts, running: undefined, runningDetail: '' }
+}
+
 const ProcessGroupHeader = memo(function ProcessGroupHeader({ groupKey, useChatGroup, usePresentation, t, open, bodyId, toggle }: {
   readonly groupKey: GroupKey
   readonly useChatGroup: ChatFlowSlotProps['useChatGroup']
@@ -104,20 +113,23 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({ groupKey, useChatG
   readonly toggle: () => void
 }) {
   const data = useChatGroup(groupKey, group => group?.data)
+  const folded = usePresentation(policy => policy.foldedContent)
+  const summary = useMemo(() => data === undefined || folded.length === 0 ? data?.summary : unfoldedSummary(data.summary, folded),
+    [data, folded])
   const detailed = usePresentation(policy => data?.closed === false && policy.liveProcessDetail)
   const live = useStableLiveProcessTitle({
-    activity: data?.summary.running ?? 'thinking',
-    detail: data?.summary.runningDetail ?? '',
-    preparing: data?.summary.preparing === true,
-    thinking: data === undefined || data.closed || data.summary.running !== undefined ? '' : thinkingTitle(data.summary, t),
+    activity: summary?.running ?? 'thinking',
+    detail: summary?.runningDetail ?? '',
+    preparing: summary?.preparing === true,
+    thinking: summary === undefined || data?.closed !== false || summary.running !== undefined ? '' : thinkingTitle(summary, t),
   }, data !== undefined && !data.closed)
-  if (data === undefined) return null
-  const label = data.closed ? processTitle(data.summary, t)
+  if (data === undefined || summary === undefined) return null
+  const label = data.closed ? processTitle(summary, t)
     : live.preparing ? t(`message.stepProcess.prepare.${live.activity === 'thinking' ? 'tools' : live.activity}`)
       : live.activity === 'thinking' ? live.thinking : t(`message.stepProcess.${live.activity}`)
   const detail = detailed && !data.closed ? live.detail : ''
   const title = detail === '' ? label : `${label}${t('message.turnProcess.separator')}${detail}`
-  const activity = data.closed ? data.summary.counts[0]?.kind ?? 'thinking' : live.activity
+  const activity = data.closed ? summary.counts[0]?.kind ?? 'thinking' : live.activity
   return (
     <button type="button" className={css.title} aria-expanded={open} aria-controls={bodyId}
       data-process-activity={activity} onClick={(event) => { event.currentTarget.focus(); toggle() }}>
@@ -134,16 +146,24 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({ groupKey, useChatG
   )
 })
 
+/** Render the members whose content types are shown; a group without any renders nothing and holds no state. */
+export const ChatGroupSeat = memo(function ChatGroupSeat(props: ChatGroupSeatProps) {
+  const { groupKey, nodeStore, useChatGroup, usePresentation } = props
+  const all = useChatGroup(groupKey, group => group?.members)
+  const folded = usePresentation(policy => policy.foldedContent)
+  const members = useMemo(() => all === undefined ? [] : unfoldedReferences(all, nodeStore, folded), [all, nodeStore, folded])
+  return members.length === 0 ? null : <ProcessGroupSeat {...props} members={members} />
+})
+
 /** Render a process group with local disclosure and the existing outer-Turn visibility. */
-export const ChatGroupSeat = memo(function ChatGroupSeat({
-  groupKey, useChatGroup, useGroupHeaderAction, deferMembers, ...props
-}: ChatGroupSeatProps) {
-  const members = useChatGroup(groupKey, group => group?.members)
+const ProcessGroupSeat = memo(function ProcessGroupSeat({
+  groupKey, useChatGroup, useGroupHeaderAction, deferMembers, members, ...props
+}: ChatGroupSeatProps & { readonly members: readonly NodeReference[] }) {
   const turn = useChatGroup(groupKey, group => group?.data.turn)
   const closed = useChatGroup(groupKey, group => group?.data.closed)
   const foldCompleted = props.usePresentation(policy => policy.foldCompletedTurns)
   const { expanded: open, setExpanded: setOpen } = useDisclosure()
-  const firstKey = members?.[0]?.key ?? ''
+  const firstKey = members[0]?.key ?? ''
   const bottom = props.useChatNodeBottom(firstKey)
   const deferCollapse = bottom === true && props.deferCollapse
   const presentation = props.useChatNodeProcess(firstKey)
@@ -194,7 +214,6 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({
   const needed = !deferMembers || !grouped || open || closed !== true || turnLocation?.status === 'open'
   const [mounted, setMounted] = useState(needed)
   if (needed && !mounted) setMounted(true)
-  if (members === undefined) return null
   const capped = grouped && (!deferCompletedTurns || (shownCap ?? closingCap))
   const classes = [css.body, !capped ? css.expandedBody : '',
     capped && edges.canScrollUp ? css.fadeTop : '', capped && edges.canScrollDown ? css.fadeBottom : '']

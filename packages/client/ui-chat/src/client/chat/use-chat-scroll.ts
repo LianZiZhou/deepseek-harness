@@ -5,7 +5,7 @@ import type { ChatSnapshot } from '../contract/snapshot.ts'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { useChatNavigation, type ChatNavigation, type ChatNavigationInput } from './use-chat-navigation.ts'
 import { useChatReading, type ChatReadingState } from './use-chat-reading.ts'
-import { useChatViewport } from './use-chat-viewport.ts'
+import { useChatViewport, type RowPositions } from './use-chat-viewport.ts'
 import type { FlowMotionRows } from './flow-motion.ts'
 
 /** Committed content and Session operations used to reconcile scroll ownership. */
@@ -30,6 +30,10 @@ interface ChatScrollState extends ChatReadingState {
   readonly listRef: RefObject<HTMLDivElement | null>
   readonly columnRef: RefObject<HTMLDivElement | null>
   readonly busyTurn: number | null
+  /** Measure the shown rows before a display choice changes them; null while the reader follows the tail. */
+  readonly captureRows: () => RowPositions | null
+  /** Keep the reader's place after that change. */
+  readonly restoreRows: (positions: RowPositions) => void
   readonly navigateToTurn: ChatNavigation['navigateToTurn']
   readonly loadEarlier: ChatNavigation['loadEarlier']
   readonly historyInputHeld: boolean
@@ -204,6 +208,12 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     })
   }, [transcriptView, viewport, reading, cancelPendingFollow])
 
+  const captureRows = useCallback(() => reading.followingTail ? null : viewport.captureRows(), [reading, viewport])
+  const restoreRows = useCallback((positions: RowPositions) => {
+    const landing = viewport.restoreRows(positions)
+    if (landing !== null) reading.preservePosition(landing)
+  }, [reading, viewport])
+
   const returnToBottom = useCallback(() => {
     cancelPendingFollow()
     navigation.cancel()
@@ -211,7 +221,7 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
   }, [navigation, reading, cancelPendingFollow])
 
   return {
-    listRef, columnRef, ...state, busyTurn, motion: viewport.motion,
+    listRef, columnRef, captureRows, restoreRows, ...state, busyTurn, motion: viewport.motion,
     navigateToTurn: navigation.navigateToTurn,
     loadEarlier: navigation.loadEarlier,
     historyPending,
