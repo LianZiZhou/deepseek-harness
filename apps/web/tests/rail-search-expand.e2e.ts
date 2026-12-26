@@ -38,7 +38,7 @@ describe('web e2e: search focus in the expanded sidebar and collapsed rail', () 
 
   it('accepts typing immediately after clicking Search in the expanded sidebar', async () => {
     await page.getByRole('button', { name: 'Search sessions' }).click()
-    const input = page.getByPlaceholder('Search workspaces and sessions')
+    const input = page.getByPlaceholder('Search groups, workspaces, and sessions')
     await page.keyboard.type('PR#')
     expect(await input.inputValue()).toBe('PR#')
     await page.keyboard.press('Escape')
@@ -59,7 +59,7 @@ describe('web e2e: search focus in the expanded sidebar and collapsed rail', () 
 
     const wideSearch = page.getByRole('button', { name: 'Search sessions' })
     await expect.poll(async () => wideSearch.getAttribute('aria-expanded'), { timeout: 10_000 }).toBe('true')
-    const input = page.getByPlaceholder('Search workspaces and sessions')
+    const input = page.getByPlaceholder('Search groups, workspaces, and sessions')
     await page.keyboard.type('PR#')
     expect(await input.inputValue()).toBe('PR#')
     await page.keyboard.press('Backspace')
