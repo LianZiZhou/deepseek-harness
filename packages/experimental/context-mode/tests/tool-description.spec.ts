@@ -7,8 +7,8 @@ it('shows arguments for large-output tools without changing unrelated descriptio
     toolDescription({ name, description: 'Original description', parameters: {} }))
   expect(descriptions).toMatchInlineSnapshot(`
     [
-      "Search the combined output of read-only shell commands without network access. Example: {commands:["git status --short","git diff --stat"],queries:["src"]}.",
-      "Run a foreground script in a read-only project sandbox without network access. Print only the answer. Example: {language:"shell",code:"git rev-list --count HEAD"}. Languages: shell, javascript, typescript, python. Use file for a local path exposed as CTX_FILE and intent to search large output.",
+      "Search the combined output of read-only shell commands without network access. Example: {commands:["ls","wc -l *.md"],queries:["README"]}.",
+      "Run a foreground script in a read-only project sandbox without network access. Print only the answer. Example: {language:"shell",code:"ls -1 | wc -l"}. Languages: shell, javascript, typescript, python. Use file for a local path exposed as CTX_FILE and intent to search large output.",
       "Search indexed output and documents, not live files. Example: {queries:["timeout","retry"]}. Filter by source, or use queries:[""] with source to page through it using offset. Scope defaults to worktree; use scope:"session" for this session. For sort:"timeline", page with after.",
       "Original description",
     ]
