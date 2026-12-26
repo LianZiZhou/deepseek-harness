@@ -824,8 +824,11 @@ describe('reasoning borrowed by model name', () => {
   })
 
   it('borrows a reasoning model that spells no level map', () => {
-    expect(shipped('amazon-bedrock', 'amazon.nova-2-lite-v1:0').thinkingLevelMap).toBeUndefined()
-    const model = modelOf(declared([{ id: 'amazon.nova-2-lite-v1:0' }]))
+    // Which models ship without a level map changes between pi-ai releases; the maker's own route wins the name match.
+    const maker = (getBuiltinModels('anthropic') as Model<Api>[])
+      .find(entry => entry.reasoning && entry.thinkingLevelMap === undefined)
+    if (maker === undefined) throw new Error('the installed catalog ships no anthropic reasoning model without a level map')
+    const model = modelOf(declared([{ id: maker.id }]))
     expect(model.reasoning).toBe(true)
     expect(model.thinkingLevelMap).toBeUndefined()
   })
