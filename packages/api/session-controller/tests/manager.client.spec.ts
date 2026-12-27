@@ -641,9 +641,9 @@ describe('list lifecycle', () => {
     onTestFinished(() => manager.dispose())
     await manager.refreshList()
     manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'title', val: 'Newest' }], seq: 4 })
-    await new Promise(resolve => setTimeout(resolve, 0))
-    // Bracket access reaches the private list notifier; projection-store notifiers stay out of the count.
-    const markDirty = vi.spyOn(manager['notifier'], 'markDirty')
+    await Promise.resolve()
+    const publish = vi.fn()
+    onTestFinished(manager.subscribe(publish))
 
     manager.handleControlFrame({
       type: 'projection', sessionId: S1, seq: 3, changes: [
@@ -651,11 +651,43 @@ describe('list lifecycle', () => {
         { key: 'sessionListMetadata', val: { blank: false, lastPromptAt: 1200 } },
       ],
     })
-    expect(markDirty).toHaveBeenCalledOnce()
-    await new Promise(resolve => setTimeout(resolve, 0))
+    await Promise.resolve()
+    expect(publish).toHaveBeenCalledOnce()
 
-    expect(manager.getListSnapshot().items[0]).toMatchObject({ sessionId: S1, title: 'Newest', blank: false })
+    const snapshot = manager.getListSnapshot()
+    expect(snapshot.items[0]).toMatchObject({ sessionId: S1, title: 'Newest', blank: false, updatedAt: 1200 })
     expect(manager.projectionValues(S1)).toMatchObject({ sessionListMetadata: { blank: false, lastPromptAt: 1200 } })
+
+    manager.handleControlFrame({
+      type: 'projection', sessionId: S1, seq: 3, changes: [
+        { key: 'title', val: 'Stale' },
+        { key: 'sessionListMetadata', val: { blank: true, lastPromptAt: null } },
+      ],
+    })
+    await Promise.resolve()
+    expect(publish).toHaveBeenCalledOnce()
+    expect(manager.getListSnapshot()).toBe(snapshot)
+
+    manager.handleControlFrame({ type: 'baseline', value: { projections: { [S1]: { asOfSeq: 5, values: {} } } } })
+    const row = manager.getListSnapshot().items[0]
+    expect(row).toMatchObject({ blank: true, updatedAt: 100 })
+    expect(row?.title).toBeUndefined()
+  })
+
+  it('publishes an empty projection store once and keeps the projection index across status changes', ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    manager.handleSessionAdded(summary(S1))
+    const before = manager.getListSnapshot()
+    manager.handleControlFrame({ type: 'projection', sessionId: S1, seq: 1, changes: [] })
+    const first = manager.getListSnapshot()
+    expect(first.projectionsBySession).not.toBe(before.projectionsBySession)
+    expect(first.projectionsBySession[S1]).toEqual({ state: 'idle', error: null, values: {} })
+    manager.handleControlFrame({ type: 'projection', sessionId: S1, seq: 2, changes: [] })
+    expect(manager.getListSnapshot()).toBe(first)
+    manager.handleSessionStatus(S1, true)
+    expect(manager.getListSnapshot().projectionsBySession).toBe(first.projectionsBySession)
+    manager.handleSessionRemoved(S1)
+    expect(manager.getListSnapshot().projectionsBySession[S1]).toBeUndefined()
   })
 
   it('paces list publications for running totals only, and keeps unchanged snapshots', async ({ mock, remote }) => {
@@ -1392,10 +1424,20 @@ describe('remaining branches', () => {
     expect(after.items).not.toBe(before.items)
     const beforeS1 = before.items.find(e => e.sessionId === S1)
     const afterS1 = after.items.find(e => e.sessionId === S1)
-    expect(afterS1).toBe(beforeS1) // untouched entry keeps identity (entryCache)
+    expect(afterS1).toBe(beforeS1)
     // Same-order same-entries snapshot reuses the items array.
     manager.handleSessionError(S1, 'x')
     expect(manager.getListSnapshot().items).toBe(after.items)
+  })
+
+  it('updates a placeholder when a refresh supplies its creation time', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    manager.handleSessionAdded(summary(S1))
+    const placeholder = manager.getListSnapshot().items[0]
+    remote.session.list.mockResolvedValue(ok({ items: [{ ...summary(S1), createdAt: 50 }] }))
+    await manager.refreshList()
+    expect(manager.getListSnapshot().items[0]?.createdAt).toBe(50)
+    expect(placeholder?.createdAt).toBeUndefined()
   })
 
   it('reuses refreshed rows and evicts missing rows independently of Client instances', async ({ mock, remote }) => {

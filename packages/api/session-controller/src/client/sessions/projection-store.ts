@@ -124,9 +124,14 @@ export class ProjectionValueStore {
    * subscribers are not, because the caller schedules the list rebuild for the frames of all Sessions together.
    * @param changes - whole values by key computed for one durable event.
    * @param seq - sequence of that event.
+   * @returns 至少一个键接受了该帧时返回 true。
    */
-  applyFrame(changes: readonly { readonly key: string; readonly val: unknown }[], seq: SessionSeqCursor): void {
-    for (const { key, val } of changes) this.accept(key, val, seq)
+  applyFrame(changes: readonly { readonly key: string; readonly val: unknown }[], seq: SessionSeqCursor): boolean {
+    let accepted = false
+    for (const { key, val } of changes) {
+      if (this.accept(key, val, seq)) accepted = true
+    }
+    return accepted
   }
 
   /** Store one sequenced value unless a newer one is present; returns whether it was stored. */

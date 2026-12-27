@@ -66,7 +66,7 @@ export interface SessionSummary {
 export interface SessionListState {
   /** 只在主视图等待正式历史时存在，不进入会话列表行或消息。 */
   readonly openingPreview?: { readonly sessionId: SessionId; readonly text: string }
-  /** Host list order; every id has a matching byId row in the same snapshot. */
+  /** 按列表显示顺序排列，每个 ID 都有对应行。成员和顺序不变时复用数组。 */
   ids: SessionId[]
   /** Host/catalog rows plus retained subagent fallbacks; only `ids` expresses Host-list membership. */
   byId: Record<SessionId, SessionSummary>
@@ -272,6 +272,8 @@ export class ClientSessions implements ISessions {
   /** The object-layer instance cluster and frame dispatch entry. */
   private readonly preview: OpeningPreview
   private readonly manager: SessionManager
+  /** 只缓存目录覆盖前的列表行。条目失效后，旧行可随条目一起释放。 */
+  private readonly baseRows = new WeakMap<SessionListEntry, SessionSummary>()
   private readonly scopes = new Map<SessionId, ScopeRecord>()
   /** Stable per-id sources retained for the Client root lifetime, including across generation replacement. */
   private readonly retainObservers = new Map<SessionId, RetentionObserver>()
@@ -687,19 +689,26 @@ export class ClientSessions implements ISessions {
 
   /** Project the manager's list snapshot into the store (title derivation is display-only). */
   private projectList(): void {
-    const previousById = this.list.getSnapshot().byId
+    const current = this.list.getSnapshot()
+    const previousById = current.byId
     const {
       items, phase, projectionsBySession,
     } = this.manager.getListSnapshot()
-    const ids: SessionId[] = []
+    const sameOrder = items.length === current.ids.length && items.every((entry, i) => entry.sessionId === current.ids[i])
+    const ids = sameOrder ? current.ids : items.map(entry => entry.sessionId)
     const byId: Record<SessionId, SessionSummary> = {}
     for (const entry of items) {
-      ids.push(entry.sessionId)
-      byId[entry.sessionId] = {
+      const retainedBy = this.retentionSnapshot(entry.sessionId).retainedBy
+      const cached = this.baseRows.get(entry)
+      if (cached?.retainedBy === retainedBy) {
+        byId[entry.sessionId] = cached
+        continue
+      }
+      const row: SessionSummary = {
         id: entry.sessionId,
         displayTitle: displayTitleOf(entry.title, entry.cwd, entry.sessionId),
         running: entry.running,
-        retainedBy: this.retentionSnapshot(entry.sessionId).retainedBy,
+        retainedBy,
         blank: entry.blank,
         updatedAt: entry.updatedAt,
         ...(entry.createdAt === undefined ? {} : { createdAt: entry.createdAt }),
@@ -712,9 +721,13 @@ export class ClientSessions implements ISessions {
         ...(entry.parentSessionId !== undefined ? { parentId: entry.parentSessionId } : {}),
         ...(entry.origin !== undefined ? { origin: entry.origin } : {}),
       }
+      this.baseRows.set(entry, row)
+      byId[entry.sessionId] = row
     }
-    for (const [parentId, projection] of Object.entries(projectionsBySession)) {
-      for (const child of projection.values.subagentCatalog ?? []) {
+    for (const parentId of Object.keys(projectionsBySession) as SessionId[]) {
+      const catalog = projectionsBySession[parentId]?.values.subagentCatalog
+      if (catalog === undefined) continue
+      for (const child of catalog) {
         if (child.mode === 'external') continue
         const childId = child.id
         const summary = byId[childId]
@@ -724,7 +737,7 @@ export class ClientSessions implements ISessions {
         const displayTitle = title ?? child.label ?? childId
         if (summary === undefined) {
           byId[childId] = {
-            id: childId, displayTitle, parentId: parentId as SessionId,
+            id: childId, displayTitle, parentId,
             origin: 'subagent', running: this.scopes.get(childId)?.session.getSnapshot().running ?? false, blank: false, updatedAt: 0,
             retainedBy: this.retentionSnapshot(childId).retainedBy,
             ...(projectionValues === undefined ? {} : { projectionValues }),
@@ -764,14 +777,20 @@ export class ClientSessions implements ISessions {
       }
     }
     // An unchanged row keeps its object, so consumers of one row skip updates caused by other Sessions.
-    for (const id of Object.keys(byId) as SessionId[]) {
+    const keys = Object.keys(byId) as SessionId[]
+    let unchanged = true
+    for (const id of keys) {
       const previousRow = previousById[id]
+      if (previousRow === byId[id]) continue
       if (previousRow !== undefined && shallowEqual(previousRow, byId[id])) byId[id] = previousRow
+      else unchanged = false
     }
-    const previous = this.list.getSnapshot().openingPreview
+    const rows = unchanged && keys.length === Object.keys(previousById).length ? previousById : byId
+    if (sameOrder && rows === previousById && phase === current.phase && projectionsBySession === current.projectionsBySession) return
+    const previous = current.openingPreview
     const keep = previous !== undefined && byId[previous.sessionId]?.createdAt === previousById[previous.sessionId]?.createdAt
     if (previous !== undefined && !keep) this.preview.clear(previous.sessionId)
-    this.list.set({ ids, byId, phase, projectionsBySession, ...keep ? { openingPreview: previous } : {} })
+    this.list.set({ ids, byId: rows, phase, projectionsBySession, ...keep ? { openingPreview: previous } : {} })
   }
 
   private startScopeDrop(
