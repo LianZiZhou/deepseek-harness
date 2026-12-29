@@ -108,7 +108,7 @@ TypeScript 中的 `read_image` 与 CUA 截图操作返回 `Image`，其中包含
 
 #### 模型看到什么
 
-PTC mode 会公开生成的 [`run_code` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-registry-ptc)、下方 SDK 说明，以及生成的精确 TypeScript SDK 块。当活动运行时支持沙箱约束（`runtime.sandboxMode !== undefined`）时，`renderSdk` 与运行期绑定会从内层工具声明中省略规范的 `sandbox_permissions` 与 `justification` 字段，使模型在外层 `run_code` 统一申请提权。schema 将 `code` 列在 `description` 前；这是呈现顺序，不强制 JSON 成员顺序。REPL 与 Script 运行时共用通用工具描述和 SDK 说明；语法与状态规则由各自的 `executionInstructions` 提供。TypeScript SDK 声明 `inspect(...values)`，并在所有执行模式的 bash 示例中使用它。说明将生成声明明确标为只能在程序内使用的绑定。当当前 `bash` 参数 schema 接受示例参数时，说明还会给出以 `run_code` 包住 `tools.bash(...)` 的完整调用。`tools:sdk` 段使用 first-party 顺序 5000，并关闭提示词变量插值，使 TypeScript 程序原样保留工具描述和 schema 中的 `{{…}}` 文本。当某个步骤声明 PTC 根注册表的 `run_code` 条目时，提示词还会带上处于更早 first-party 顺序的 `tools:ptc-only` 规则，让模型先读到「可以调用哪些工具」再读「每个工具做什么」。 工具调用额度耗尽时，`run_code` 返回失败结果，说明额度、被拒绝的调用序号、程序已终止，以及可能存在死循环。运行时清理诊断和已捕获的输出仍然可见。 TypeScript 程序通过 `inspect(...values)` 展示选定的值。每个参数独立渲染。注册表省略函数返回值和末尾表达式的值。Node 提供方保留完整的原生 console，并捕获其 stdout 和 stderr 写入；模型指引要求程序使用 `inspect`。
+PTC mode 会公开生成的 [`run_code` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-registry-ptc)、下方 SDK 说明，以及生成的精确 TypeScript SDK 块。当活动运行时支持沙箱约束（`runtime.sandboxMode !== undefined`）时，`renderSdk` 与运行期绑定会从内层工具声明中省略规范的 `sandbox_permissions` 与 `justification` 字段，使模型在外层 `run_code` 统一申请提权。schema 将 `code` 列在 `description` 前；这是呈现顺序，不强制 JSON 成员顺序。REPL 与 Script 运行时共用通用工具描述和 SDK 说明；语法与状态规则由各自的 `executionInstructions` 提供。TypeScript SDK 声明 `inspect(...values)`，并在所有执行模式的 bash 示例中使用它。说明将生成声明明确标为只能在程序内使用的绑定。当当前 `bash` 参数 schema 接受示例参数时，说明还会给出以 `run_code` 包住 `tools.bash(...)` 的完整调用。当 `bash` 或 `pwsh` 声明了 `run_in_background` 时，说明会要求把较长的等待放进后台 shell job，而不是在程序内使用计时器；示例使用两者中第一个声明该参数的工具。`tools:sdk` 段使用 first-party 顺序 5000，并关闭提示词变量插值，使 TypeScript 程序原样保留工具描述和 schema 中的 `{{…}}` 文本。当某个步骤声明 PTC 根注册表的 `run_code` 条目时，提示词还会带上处于更早 first-party 顺序的 `tools:ptc-only` 规则，让模型先读到「可以调用哪些工具」再读「每个工具做什么」。 工具调用额度耗尽时，`run_code` 返回失败结果，说明额度、被拒绝的调用序号、程序已终止，以及可能存在死循环。运行时清理诊断和已捕获的输出仍然可见。 TypeScript 程序通过 `inspect(...values)` 展示选定的值。每个参数独立渲染。注册表省略函数返回值和末尾表达式的值。Node 提供方保留完整的原生 console，并捕获其 stdout 和 stderr 写入；模型指引要求程序使用 `inspect`。
 
 ##### 带 bash 的 TypeScript PTC mode SDK 说明
 
@@ -126,6 +126,7 @@ Inside the program:
 - Independent read-only calls MAY overlap under `Promise.all` (safe calls run concurrently; mutating calls run alone, in submission order). Sequence dependent work with `await`.
 - Show selected values and images with `inspect(...values)`; every other intermediate result stays out of the conversation, so extract just what you need.
 - Inspecting a tool result directly shows the text that tool call returns; for example, `inspect(await tools.read({ file_path: 'README.md' }))` prints its line-numbered content.
+- A delay or polling loop inside the program, such as `setTimeout`, blocks your turn, and the user cannot move it to the background. Run any wait longer than a few seconds as a shell job, for example `inspect(await tools.bash({ description: 'Wait for the installer', command: 'sleep 75', run_in_background: true }))`, and end the program. Check the result when the job's completion notice arrives. If a command can test the condition, loop in the shell until it holds, with a time limit, instead of using a fixed delay.
 
 Program-only SDK bindings:
 ```

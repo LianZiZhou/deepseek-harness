@@ -262,16 +262,30 @@ function renderSdkInstructions(programFormat: PtcProgramFormat): string {
 }
 
 /** Render tool execution and output instructions for the selected execution syntax. */
-function renderSdkProgramInstructions(): string {
+function renderSdkProgramInstructions(schemas: ToolSdkSchema[]): string {
   return `Inside the program:
 
 - Call tools as \`await tools.name(args)\` — quoted access for exotic names: \`tools["my-tool"](args)\`. Every call resolves to its declared value, which may be an Image. Tool arguments must be lossless JSON.
 - A FAILED tool call rejects with \`ToolCallError\`, whose \`toolName\` identifies the failed tool and whose \`message\` is human-readable — \`try/catch\` it to handle and continue.
 - Independent read-only calls MAY overlap under \`Promise.all\` (safe calls run concurrently; mutating calls run alone, in submission order). Sequence dependent work with \`await\`.
 - Show selected values and images with \`inspect(...values)\`; every other intermediate result stays out of the conversation, so extract just what you need.
-- Inspecting a tool result directly shows the text that tool call returns; for example, \`inspect(await tools.read({ file_path: 'README.md' }))\` prints its line-numbered content.
+- Inspecting a tool result directly shows the text that tool call returns; for example, \`inspect(await tools.read({ file_path: 'README.md' }))\` prints its line-numbered content.${renderWaitInstruction(schemas)}
 
 Program-only SDK bindings:`
+}
+
+/** Delay command of each shell binding, in preference order. */
+const SHELL_DELAYS = [['bash', 'sleep 75'], ['pwsh', 'Start-Sleep -Seconds 75']] as const
+
+/** Direct waits to a shell job when a declared shell binding can run in the background. */
+function renderWaitInstruction(schemas: ToolSdkSchema[]): string {
+  const shell = SHELL_DELAYS.find(([name]) => {
+    const parameters = schemas.find(schema => schema.name === name)?.parameters as JsonSchemaNode | undefined
+    return parameters?.properties?.run_in_background?.type === 'boolean'
+  })
+  if (shell === undefined) return ''
+  const [name, command] = shell
+  return `\n- A delay or polling loop inside the program, such as \`setTimeout\`, blocks your turn, and the user cannot move it to the background. Run any wait longer than a few seconds as a shell job, for example \`inspect(await tools.${name}({ description: 'Wait for the installer', command: '${command}', run_in_background: true }))\`, and end the program. Check the result when the job's completion notice arrives. If a command can test the condition, loop in the shell until it holds, with a time limit, instead of using a fixed delay.`
 }
 
 /** Whether one string schema accepts the literal used by the bash example. */
@@ -381,7 +395,7 @@ export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat:
       : `${heading}\n${signature}`
   })
   const instructions = renderSdkInstructions(programFormat)
-  const programInstructions = renderSdkProgramInstructions()
+  const programInstructions = renderSdkProgramInstructions(sorted)
   const blocks = [`\`\`\`ts\n${preamble}\n\`\`\``, ...toolSections]
   return `${instructions}${renderBashExample(sorted)}\n\n${programInstructions}\n\n${blocks.join('\n\n')}`
 }

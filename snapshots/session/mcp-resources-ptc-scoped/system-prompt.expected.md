@@ -53,6 +53,7 @@ Inside the program:
 - Independent read-only calls MAY overlap under `Promise.all` (safe calls run concurrently; mutating calls run alone, in submission order). Sequence dependent work with `await`.
 - Show selected values and images with `inspect(...values)`; every other intermediate result stays out of the conversation, so extract just what you need.
 - Inspecting a tool result directly shows the text that tool call returns; for example, `inspect(await tools.read({ file_path: 'README.md' }))` prints its line-numbered content.
+- A delay or polling loop inside the program, such as `setTimeout`, blocks your turn, and the user cannot move it to the background. Run any wait longer than a few seconds as a shell job, for example `inspect(await tools.bash({ description: 'Wait for the installer', command: 'sleep 75', run_in_background: true }))`, and end the program. Check the result when the job's completion notice arrives. If a command can test the condition, loop in the shell until it holds, with a time limit, instead of using a fixed delay.
 
 Program-only SDK bindings:
 
