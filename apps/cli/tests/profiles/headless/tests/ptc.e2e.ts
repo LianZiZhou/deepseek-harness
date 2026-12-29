@@ -340,6 +340,30 @@ describe('PTC mode typed values (scoped REPL): keyless real-process contracts', 
     expect(settled).toMatchObject({ job: { id: job!.id, status: 'killed' } })
   })
 
+  it('continues the program when the user moves its foreground command to the background', { timeout: 15_000, retry: 0 }, async () => {
+    workdir = await mkdtemp(join(tmpdir(), 'dsh-ptc-user-background-'))
+    ctx = await backgroundPtcModeHarness(mode, workdir)
+    const harness = ctx
+    const outer = runCode(harness, `
+      const waited = await tools.bash({ command: 'until test -f release; do sleep 0.05; done; echo released', description: 'Wait for release' });
+      inspect(JSON.stringify({ kind: waited.kind, reason: waited.promotionReason, jobId: waited.jobId }));
+    `)
+    const jobId = await vi.waitFor(() => {
+      const job = harness.jobs.list()[0]
+      if (job === undefined || job.status !== 'running' || !harness.jobs.hasForegroundWaiter(job.id)) {
+        throw new Error('the nested command is not waiting yet')
+      }
+      return job.id
+    }, { timeout: 10_000 })
+
+    expect(harness.jobs.requestBackground(jobId, undefined, 'user')).toBe('requested')
+    expect(completion(await outer)).toEqual({ kind: 'promoted', reason: 'user', jobId })
+    expect(harness.jobs.get(jobId).status).toBe('running')
+
+    await writeFile(join(workdir, 'release'), '')
+    expect((await harness.jobs.wait(jobId, 10_000)).status).toBe('completed')
+  })
+
   it('keeps foreground bash coupled to the outer signal', async () => {
     workdir = await mkdtemp(join(tmpdir(), 'dsh-ptc-foreground-cancel-'))
     ctx = await backgroundPtcModeHarness(mode, workdir)
