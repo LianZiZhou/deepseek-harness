@@ -87,7 +87,7 @@ jobs:
   # scheduled drills run in ci-standby.yml. Native Windows jobs and their
   # separate DSH_CI_FAILOVER_WINDOWS switch live in ci-windows.yml.
   node-24:
-    if: *validate
+    if: &pools (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')) && github.repository == 'deepseek-harness/deepseek-harness'
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-8vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -171,7 +171,7 @@ jobs:
           job-index: ${{ strategy.job-index || 0 }}
 
   node-24-coverage:
-    if: *validate
+    if: *pools
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-16vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -308,7 +308,7 @@ jobs:
   # A failed shard skips this job, and the skipped result fails all-checks-passed.
   node-24-coverage-report:
     needs: node-24-coverage
-    if: *validate
+    if: *pools
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-8vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -388,7 +388,7 @@ jobs:
   # full rerun. The lane compiles package declarations because oxlint's
   # type-aware rules read them.
   node-24-lint:
-    if: *validate
+    if: *pools
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-8vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -622,7 +622,7 @@ jobs:
   # for the downstream consumer and web snapshot jobs, which restore it
   # instead of rebuilding.
   node-24-build:
-    if: *validate
+    if: *pools
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-16vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -795,7 +795,7 @@ jobs:
 
   node-24-consumers:
     needs: node-24-build
-    if: *validate
+    if: *pools
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-16vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -933,7 +933,7 @@ jobs:
 
   node-24-web-snapshot:
     needs: node-24-build
-    if: *validate
+    if: *pools
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-16vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -1241,7 +1241,10 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')) }}
     steps:
       - name: Fail if any needed job did not succeed
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        # Forks skip the jobs pinned to the upstream organization's runner pools.
+        if: >-
+          contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+          || github.repository == 'deepseek-harness/deepseek-harness' && contains(needs.*.result, 'skipped')
         run: |
           echo "::error::Needed job results: ${{ join(needs.*.result, ', ') }}"
           exit 1

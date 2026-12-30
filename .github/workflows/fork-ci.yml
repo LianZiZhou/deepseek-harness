@@ -1,0 +1,145 @@
+name: Fork CI
+
+# Pull requests run the tests that the change can reach; the default branch runs every test on Node.
+# .github/fork-ci/README.md describes the jobs and how to keep them fast.
+on:
+  pull_request:
+  push:
+    branches: [merge/upstream-0.2.2-rc.1]
+  # Pushes with the built-in token, such as an hourly sync without FORK_SYNC_TOKEN, start no workflow.
+  schedule:
+    - cron: '37 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DSH_TELEMETRY_DISABLED: '1'
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
+  DSH_TYPESCRIPT_COMPILER: typescript7
+
+# A new commit replaces the run of its pull request. On the default branch, the running commit finishes
+# and only the newest waiting one follows it.
+concurrency:
+  group: fork-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/fork-ci/setup
+        with:
+          types: 'true'
+      # The default branch checks without earlier results, so its cache never carries a stale one forward.
+      - if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: &check-results |
+            *.bun-check.tsbuildinfo
+            */*/lib/*.bun-check.tsbuildinfo
+            */*/*/lib/*.bun-check.tsbuildinfo
+            */*/*/*/lib/*.bun-check.tsbuildinfo
+          key: bun-check-1.5.0-${{ github.sha }}
+          restore-keys: bun-check-1.5.0-
+      - run: bun check --no-script -b -p tsconfig.host.json
+      - if: ${{ !cancelled() }}
+        run: bun check --no-script -b -p tsconfig.client.json
+      - if: github.event_name != 'pull_request'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: *check-results
+          key: bun-check-1.5.0-${{ github.sha }}
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [types 1/2, types 2/2, plugins 1/1]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/fork-ci/setup
+        with:
+          types: ${{ startsWith(matrix.part, 'types') }}
+      - run: bun .github/fork-ci/lint.ts ${{ matrix.part }}
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(github.event_name == 'pull_request' && '["bun 1/6","bun 2/6","bun 3/6","bun 4/6","bun 5/6","bun 6/6","node 1/4","node 2/4","node 3/4","node 4/4"]' || '["full 1/12","full 2/12","full 3/12","full 4/12","full 5/12","full 6/12","full 7/12","full 8/12","full 9/12","full 10/12","full 11/12","full 12/12"]') }}
+    steps:
+      # Many tests create Git repositories and databases, which wait for the disk on every write. The sandbox
+      # tests need a temporary directory other than /tmp.
+      - run: |
+          sudo mkdir /tests-tmp
+          sudo mount -t tmpfs -o mode=1777 tmpfs /tests-tmp
+          echo "TMPDIR=/tests-tmp" >> "$GITHUB_ENV"
+      # A pull request is checked out as its merge commit, whose first parent is the base.
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+      - run: npm install --global --no-audit --no-fund bun@1.5.0
+      - id: plan
+        run: bun .github/fork-ci/plan.ts ${{ matrix.part }} "$RUNNER_TEMP/tests.txt" HEAD^1
+      - if: steps.plan.outputs.count != '0'
+        uses: ./.github/fork-ci/setup
+        with:
+          scripts: 'true'
+          sandbox: 'true'
+      - if: steps.plan.outputs.count != '0'
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          pnpm run build:native-system
+          bun .github/fork-ci/test.ts "${PART% *}" "$RUNNER_TEMP/tests.txt" "$RUNNER_TEMP/reports"
+      - if: ${{ !cancelled() && steps.plan.outputs.count != '0' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-times-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/reports/*.json
+          retention-days: 7
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/fork-ci/setup
+        with:
+          scripts: 'true'
+      - run: pnpm run build:artifacts
+
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+      - uses: ./.github/fork-ci/setup
+      - run: bun .github/fork-ci/checks.ts ${{ matrix.part }}
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v6.3.0
+        with:
+          python-version: '3.10'
+      - run: python -m pip install uv==0.11.23
+      - run: uv run --python 3.10 --group test --with pytest-xdist==3.8.0 --project python/sdk pytest -n auto
+      - if: ${{ !cancelled() }}
+        run: uv run --python 3.10 --with-requirements .github/review-ownership/requirements.txt python -m unittest discover -s .github/review-ownership -p 'test_*.py'

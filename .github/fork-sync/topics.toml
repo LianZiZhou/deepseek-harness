@@ -1,0 +1,552 @@
+# Fork patch queue: every path the fork changes relative to upstream belongs to exactly one
+# topic, to `generated`, or to `lockfile`. Topics are matched in order; the first matching
+# glob wins. `patchqueue.py classify` fails on a changed path that no topic claims.
+# Glob syntax: `*` matches within one path segment, `**/` matches any directory prefix,
+# a trailing `/**` matches everything below a directory, a bare `**` matches every path, and
+# `{a,b}` lists alternatives.
+
+# Derived from sources; never carried in a topic patch. Rebuilt after the queue applies.
+[generated]
+paths = [
+  "docs/{event-producer-consumer,config-catalog,persistence-catalog,module-graph,capability-seams,tool-catalog,cli-help,graph-atlas,agent-lifecycle,tool-execution-pipeline,experimental-persistence-catalog}.md",
+  # Chinese pages the generators write or splice; other `.zh.md` siblings of generated pages are
+  # authored translations and stay in topics.
+  "docs/{event-producer-consumer,config-catalog,persistence-catalog,module-graph,cli-help,experimental-persistence-catalog}.zh.md",
+  "docs/persistence-schema.json",
+  "packages/extensions/cordis-host-runner/src/api-catalog.ts",
+  "packages/extensions/cordis-client-runner/src/client/{api,slot}-catalog.ts",
+  "packages/llm/llm-pi-ai/src/provider-data.generated.ts",
+  "THIRD_PARTY_NOTICES.md",
+  # Bilingual pairing records hash the paired Markdown; re-recorded for every pair a topic touches.
+  "**/*.i18n.yaml",
+]
+# Path aliases first: later generators resolve workspace imports through them.
+commands = [
+  ["pnpm", "run", "gen-tsconfig-paths"],
+  ["pnpm", "run", "gen-provider-data"],
+  ["pnpm", "run", "gen-cordis-catalog"],
+  ["pnpm", "run", "gen-cordis-api"],
+  ["pnpm", "run", "gen-cordis-inspect-catalog"],
+  ["pnpm", "run", "gen-client-catalog"],
+  ["pnpm", "run", "gen-config-catalog"],
+  ["pnpm", "run", "gen-persistence-catalog"],
+  ["pnpm", "run", "gen-session-format-catalog"],
+  ["pnpm", "run", "gen-dependency-catalog"],
+  ["pnpm", "run", "gen-official-bundle-catalog"],
+  ["pnpm", "run", "gen-module-graph"],
+  ["pnpm", "run", "gen-doc-graphs"],
+  ["pnpm", "run", "gen-tool-catalog"],
+  ["pnpm", "run", "gen-cli-help"],
+  ["pnpm", "run", "gen-third-party-notices"],
+]
+# Run with every bilingual pair whose files differ from upstream appended as arguments.
+pairing = ["pnpm", "run", "verify-translation-pairing", "--write"]
+# Plugin detail pages are bilingual without a pairing record; the command above rejects them.
+pairing_unrecorded = ["packages/**/docs/DETAIL.md"]
+
+# Taken from upstream and re-resolved against the fork's manifests, never three-way merged.
+# Existing resolutions stay; only entries the fork's package.json files add or change resolve anew.
+# The same install provides the dependencies that the generator commands run on.
+[lockfile]
+paths = ["pnpm-lock.yaml"]
+commands = [["pnpm", "install", "--no-frozen-lockfile"]]
+
+# Run after regeneration; a failure stops the sync before any checkpoint is written.
+[verify]
+commands = [
+  ["pnpm", "run", "verify-translation-pairing"],
+  ["pnpm", "run", "typecheck"],
+]
+
+# --- Overlay topics: fork-owned files that upstream does not have. ---
+
+[[topic]]
+id = "fork-infra"
+title = "Fork sync, release and CI gating"
+paths = [
+  ".github/fork-*/**",
+  ".github/workflows/fork-*.yml",
+  ".github/dependabot.yml",
+  "packages/experimental/exec-host-local/tests/loader-composition.spec.ts",
+  ".github/workflows/{ci,ci-windows,build-preview-cloudflare,issue-lifecycle,issue-policy,review-workbench}.yml",
+  "scripts/review-workbench/{README*,tests/workflow.spec.ts}",
+  ".github/issue-management/**",
+  "scripts/ci-workflow.spec.ts",
+  "scripts/tests/ci-master-platforms.spec.ts",
+]
+
+[[topic]]
+id = "provider-sign-in"
+title = "Contributed pi-ai logins, the authorization seam and Z.AI GLM Coding Plan"
+paths = [
+  "packages/llm/llm-zai-coding-plan/**",
+  "packages/llm/llm-pi-ai/src/{external-login,login,index}.ts",
+  "packages/llm/llm-pi-ai/tests/external-login.spec.ts",
+  "packages/llm/llm/**",
+  "packages/llm/README*",
+  "packages/api/settings-controller/**",
+  "packages/client/ui-settings-models/src/client/{SignInSection.tsx,SignInSection.module.css,sign-in-store.ts}",
+  "packages/client/ui-settings-models/tests/sign-in-*",
+  "docs/subsystems/credentials*",
+  ".agents/notes/implemented/architecture/2026-09-11-*",
+  "python/sdk-runtime/package.json",
+  "packages/account/deepseek-auth/**",
+]
+
+[[topic]]
+id = "pi-ai-catalog"
+title = "pi-ai version, dependency patch and model catalog"
+paths = [
+  "packages/llm/llm-pi-ai/**",
+  "patches/@earendil-works__pi-ai@*.patch",
+  "docs/upgrade-guide/*/pi-ai-*/**",
+  "apps/web/tests/expected/{models-settings,onboarding-deepseek-config,onboarding-usable-provider,deepseek-messages-settings}/**",
+]
+
+[[topic]]
+id = "reasoning-effort-ui"
+title = "Automatic / None / Custom reasoning levels on the Providers page"
+paths = [
+  "packages/client/ui-settings-models/**",
+  "apps/web/tests/models-settings.e2e.ts",
+  "docs/user/guide/providers*",
+]
+
+[[topic]]
+id = "prompt-presets"
+title = "User-owned prompt presets and the /prompt-preset command"
+paths = [
+  "packages/client/ui-prompt-preset/**",
+  "packages/preset/prompt-presets/**",
+  "packages/preset/README*",
+  "packages/core/system-prompt/**",
+  "packages/core/scope/**",
+  "packages/core/session/src/known-event-types.ts",
+  "packages/client/ui-conversation/**",
+  "packages/client/ui-settings-general/**",
+  "deploy/**",
+  "docs/subsystems/{prompt-presets,system-prompt,scope,slots}*",
+  "docs/persistence-changes/*-prompt-preset-*",
+  "docs/upgrade-guide/*/{prompt-preset-section-ids,system-prompt-integrations,system-section-additions}/**",
+  "docs/persistence-changes/2026-12-26-system-section-additions*",
+  "packages/context/harness-dev-context/**",
+  "packages/core/session-store/tests/canonical-envelopes.spec.ts",
+  "docs/cookbook/extension-cookbook*",
+  ".agents/notes/implemented/architecture/2026-09-1{8,9}-*",
+  "apps/web/tests/prompt-preset-sections.e2e.ts",
+  "apps/web/tests/expected/prompt-preset-sections/**",
+  "snapshots/session/prompt-preset-section-rewrite/**",
+  "snapshots/session/subagent-durable-model-selection/**",
+  "snapshots/sdk/system-prompt-in-history/**",
+  ".gitignore",
+  "docs/upgrade-guide/*/prompt-template-stacks/**",
+]
+
+[[topic]]
+id = "agent-loop-hooks"
+title = "Agent.resume() and the agent/admit-context, agent/admit-messages waterfalls"
+paths = [
+  "packages/core/agent/**",
+  "packages/core/agent-loop/**",
+  "docs/subsystems/{core,llm-streaming}*",
+]
+
+[[topic]]
+id = "context-injections"
+title = "Per-injection switches and rewrites from Settings"
+paths = [
+  "packages/context/context-injections/**",
+  "packages/client/ui-settings-context-injections/**",
+  "packages/client/ui-primitives/**",
+  "packages/preset/agent-preset/**",
+  ".agents/notes/implemented/architecture/2026-11-18-*",
+  "snapshots/session/model-switch-*/**",
+]
+
+[[topic]]
+id = "continue-command"
+title = "/continue and the Continue button for interrupted turns"
+paths = [
+  "packages/interaction/command-continue/**",
+]
+
+[[topic]]
+id = "chat-ui"
+title = "Fork-anytime, Continue seat and session-relative image paths in chat"
+paths = [
+  "packages/client/ui-chat/**",
+  "packages/client/ui-workspace/**",
+  "packages/client/ui-tool/**",
+  "packages/client/ui-user-questions/**",
+  "packages/fs/tool-fs/**",
+  "packages/client/ui-open-in-app/src/client/session-open-with.ts",
+  "packages/client/ui-open-in-app/tests/session-open-with.client.spec.ts",
+  "packages/session-query/session-log-export/tests/{client-apply,root-overlay}.client.spec.tsx",
+  "packages/client/{ui-commands,ui-input-trigger}/**",
+  "packages/interaction/commands/**",
+  "packages/sdk/{client,server}/tests/**",
+  "python/sdk/tests/test_client.py",
+]
+
+[[topic]]
+id = "workspace-grouping"
+title = "Built-in Workspace grouping plugin: sidebar groups of Workspaces and Ungrouped Sessions"
+paths = [
+  "packages/client/ui-workspace-grouping/**",
+]
+
+[[topic]]
+id = "perf-snapshot"
+title = "Built-in performance snapshot plugin: process-tree CPU and memory sampling with on-disk snapshots"
+paths = [
+  "packages/experimental/perf-snapshot/**",
+  "docs/upgrade-guide/*/performance-snapshots/**",
+]
+
+[[topic]]
+id = "startup-shutdown-speed"
+title = "Faster startup and shutdown in shared client-module and vendored Cordis code"
+paths = [
+  "packages/experimental/webworker-packer/tests/profile-image.spec.ts",
+  "packages/client/modules/**",
+  "vendor/README.md",
+  "vendor/cordis/src/fiber.ts",
+  "vendor/loader/src/config/tree.ts",
+]
+
+[[topic]]
+id = "session-rewrite"
+title = "In-place Session rewrite, session.context and the trajectory Context tab"
+paths = [
+  "packages/api/session-controller/**",
+  "packages/core/session/**",
+  "packages/core/session-store/tests/rewrite.spec.ts",
+  "packages/session/**",
+  "packages/client/ui-trajectory/**",
+  "packages/client/ui-context-editor/**",
+  "packages/test-support/client-runtime/**",
+  "docs/subsystems/{session,persistence,session-projection}*",
+  "docs/upgrade-guide/*/trajectory-context-editor/**",
+  ".agents/notes/implemented/architecture/2026-10-17-*",
+  "apps/web/tests/navigation-panes.e2e.ts",
+  "snapshots/web/**",
+  "packages/core/session-data/**",
+]
+
+[[topic]]
+id = "permission-full-access"
+title = "Full access without a confirmation dialog"
+paths = ["packages/client/ui-permission-presets/**"]
+
+[[topic]]
+id = "desktop-release"
+title = "Fork Desktop packaging, signing, update feed, runtime updates and Linux Office engine"
+paths = [
+  "apps/desktop/**",
+  "packages/document/office-kit/**",
+  "packages/computer-use/app-cast/native/build.mjs",
+  "packages/computer-use/cua-macos/**",
+  "patches/@deepseek-ai__libreoffice-kit@*.patch",
+  "docs/upgrade-guide/*/fork-desktop-app-id/**",
+  "apps/desktop-host/**",
+  "packages/subprocess/**",
+  "packages/settings/settings/**",
+  "docs/subsystems/subprocess*",
+]
+
+[[topic]]
+id = "sidebar-edition"
+title = "Fork edition label beside the brand and the sidebar entry order"
+paths = ["packages/client/ui-sidebar/**"]
+
+[[topic]]
+id = "ask-user-settings"
+title = "Question wait setting, forwarded subagent questions, the goal pause on question timeout and the run_code deadline pause while a question waits"
+paths = [
+  "packages/interaction/user-questions/**",
+  "packages/interaction/tool-ask-user/**",
+  "packages/core/tool-registry-ptc/**",
+  "packages/core/tools/src/{contracts,schema}.ts",
+  "packages/ptc-runtime/**",
+  "docs/subsystems/{ptc-runtime,tools}*",
+  "snapshots/sdk/{cua-run-code,tool-error-details,tool-error-details-scoped}/tool-schemas.expected.json",
+  "snapshots/session/{advanced-toolchain,advanced-toolchain-scoped,computer-use-cua-driver-mcp-ptc,cua-run-code,cua-run-code-scoped,office-progressive-ptc}/tool-schemas.expected.json",
+  "snapshots/session/ptc-*/tool-schemas.expected.json",
+  "snapshots/session/cua-run-code-ptc*/system-prompt.expected.md",
+  "packages/goal/goal-round-driver/**",
+  "docs/subsystems/user-questions*",
+  "snapshots/session/subagent-child-question-forwarded/**",
+  "snapshots/sdk/desktop-ptc-context/**",
+  "snapshots/sdk/desktop-ptc-context-scoped/**",
+  "packages/client/ui-entry-customization/**",
+  "apps/web/tests/sidebar-entries.e2e.ts",
+]
+
+[[topic]]
+id = "python-runtime-size"
+title = "Python runtime wheel under the PyPI single-file limit: no SenseVoice binding, Brotli quality 10"
+paths = [
+  "packages/experimental/speech-to-text-sensevoice/**",
+  "patches/@yao-pkg__pkg@*.patch",
+  "python/sdk-runtime/README*",
+  ".github/workflows/build-exe-for-python-sdk.yml",
+  ".agents/notes/implemented/architecture/2026-07-10-*",
+]
+
+[[topic]]
+id = "subagent-model-search"
+title = "Subagent model choice: list_subagent_models across all providers and the allowed model list in Settings"
+paths = [
+  "packages/client/ui-settings-subagent/**",
+  "packages/subagent/tool-subagent/**",
+  "snapshots/sdk/subagent-dsh-sdk-dynamic-route/**",
+]
+
+[[topic]]
+id = "claude-code-parity"
+title = "Claude Code parity: streaming tool execution, compaction breakers, Team gates, hooks and background supervisor"
+paths = [
+  "packages/api/job-controller/{README.md,README.zh.md,src/**,tests/client-apply.client.spec.ts,tests/kill.host.spec.ts}",
+  "packages/client/ui-jobs/{README.md,README.zh.md,package.json,tsconfig.json,src/client/BackgroundCommandAction.*,src/client/index.ts,src/client/locales.ts,tests/background-command.client.spec.tsx}",
+  "packages/compaction/compaction-basic/{src,tests}/**",
+  "packages/compaction/compaction-tool-result-pruner/{src,tests}/**",
+  "packages/core/tools/src/{batch,error-codes,events,index,pipeline,streaming-batch}.ts",
+  "packages/core/tools/tests/phase1-pipeline-enhancements.spec.ts",
+  "packages/experimental/auto-review/{src,tests}/**",
+  "packages/experimental/hook-protocol/src/merge.ts",
+  "packages/experimental/{hooks-claude-code,prompt-suggestion,tool-use-summary,turn-summary}/**",
+  "packages/jobs/bg-supervisor/**",
+  "packages/jobs/jobs/src/index.ts",
+  "packages/mcp/mcp-client/src/connection.ts",
+  "packages/shell/tool-bash/{src,tests}/**",
+  "packages/subagent/subagent/src/{index,manager,types}.ts",
+  "packages/team/agent-team/{src,tests}/**",
+  "python/sdk/tests/test_plan_example.py",
+  "docs/subsystems/{agent-team,compaction,jobs,subagent}*",
+]
+
+[[topic]]
+id = "compaction-control"
+title = "Summary model, prompt and compact-at sizes from Settings, live compaction progress, and checkpoints that repeat user messages and name saved copies"
+paths = [
+  "packages/client/ui-compaction/**",
+  "packages/client/ui-sidebar-documentpreview/src/client/markdown/locales.ts",
+  "packages/experimental/client-ui-stats/src/client/locales.ts",
+  "packages/compaction/**",
+  "packages/spill/{README.md,README.zh.md}",
+  "packages/spill/{spill,spill-local}/**",
+  "packages/spill/spill-policy/tests/spill-policy.spec.ts",
+  "packages/test-support/session-snapshot/{src/normalize.ts,tests/normalize.spec.ts}",
+  ".agents/notes/implemented/architecture/2026-12-24-checkpoints-keep-what-a-summary-loses*",
+  ".agents/notes/implemented/architecture/2026-12-24-compaction-trade-offs-belong-to-the-user*",
+  "docs/persistence-changes/2026-12-23-compaction-summary-preferences*",
+  "docs/persistence-changes/2026-12-24-compaction-records*",
+  "docs/upgrade-guide/*/{compaction-default-threshold,compaction-saved-copies}/**",
+  "docs/subsystems/commands*",
+  "snapshots/{acp,sdk,session}/*compact*/**",
+]
+
+[[topic]]
+id = "subagent-message-debugger"
+title = "Subagent message debugger: the subagent/before-message gate and its hold-and-edit window"
+paths = [
+  "packages/subagent/subagent/src/error.ts",
+  "packages/subagent/subagent/{README.md,README.zh.md}",
+  "packages/subagent/subagent/tests/before-message.spec.ts",
+  "packages/subagent/subagent-message-debugger/**",
+  "packages/subagent/{README.md,README.zh.md}",
+  "packages/client/ui-subagent-debugger/**",
+  "packages/subagent/subagent/tests/service.spec.ts",
+]
+
+[[topic]]
+id = "audio-input"
+title = "Experimental native audio input and the pi-ai request-payload waterfall"
+paths = [
+  "packages/experimental/llm-audio-input/**",
+  "packages/experimental/{README.md,README.zh.md}",
+]
+
+[[topic]]
+id = "context-mode"
+title = "Built-in context-mode bundle that runs the upstream npm package in a worker"
+paths = [
+  "packages/experimental/{context-mode,client-ui-context-mode,context-mode-bundle}/**",
+  "docs/subsystems/spill*",
+  "docs/upgrade-guide/*/context-mode-workspaces/**",
+]
+
+[[topic]]
+id = "answer-ui"
+title = "Experimental interactive answers bundle whose interfaces the main model or a subagent writes"
+paths = [
+  "packages/experimental/{answer-ui,client-ui-answer-ui,answer-ui-bundle}/**",
+  "docs/subsystems/interactive-answers*",
+  "docs/upgrade-guide/*/interactive-answers*/**",
+]
+
+[[topic]]
+id = "legacy-plugins"
+title = "Legacy plugin compatibility switch on the plugin manager page"
+paths = [
+  "packages/client/ui-plugin-manager/**",
+  "docs/subsystems/boot*",
+]
+
+[[topic]]
+id = "scenario-kits"
+title = "Scenario kits, their Library page and the settings trees without the kit and prompt pages"
+paths = [
+  "packages/preset/scenario-kits/**",
+  "packages/client/ui-agent-preset/**",
+  "docs/upgrade-guide/*/scenario-kits/**",
+  "apps/web/tests/library-kits.e2e.ts",
+  "apps/web/tests/expected/{desktop-locale,models-settings-recovery,onboarding-native,settings-chrome}/**",
+  "docs/persistence-changes/*-scenario-kit-*",
+]
+
+[[topic]]
+id = "capability-library"
+title = "Skills and MCP library: catalogs, installs, project servers, tool search and the skill catalog budget"
+paths = [
+  "packages/workspace/capability-library/**",
+  "packages/mcp/**",
+  "packages/skill/tool-skill/**",
+  "packages/core/tools/{README.md,README.zh.md,tests/**}",
+  "packages/connector/{linear,notion,tencent-docs}/tests/plugin.spec.ts",
+  "packages/experimental/client-ui-connectors/**",
+  "packages/experimental/exec-host-policy/tests/checkout-context.spec.ts",
+  "docs/subsystems/mcp*",
+  "docs/persistence-changes/*-{capability-change-source,skill-catalog-budget}*",
+  "docs/upgrade-guide/*/{capability-library,mcp-automatic-tool-search,project-mcp,skill-catalog-budget}/**",
+]
+
+[[topic]]
+id = "session-trash"
+title = "Session trash, the All sessions page and Session deletion with a Workspace"
+paths = [
+  "packages/workspace/workspace/**",
+  "packages/workspace/README*",
+  "packages/api/workspace-controller/**",
+  "packages/session-query/README*",
+  "packages/session-query/session-log-export/**",
+  "packages/extensions/cordis-client-runner/tests/api-catalog.client.spec.ts",
+  "docs/subsystems/workspace*",
+  "docs/upgrade-guide/*/session-trash/**",
+  "apps/web/tests/{overview-ungrouped,ungrouped-trash}.e2e.ts",
+]
+
+[[topic]]
+id = "session-references"
+title = "Session references without the three-session limit and with selectable content"
+paths = [
+  "packages/context/session-reference/**",
+  "packages/session-query/session-query/**",
+  "docs/upgrade-guide/*/unlimited-session-references/**",
+  "snapshots/session/session-reference-spill/**",
+]
+
+[[topic]]
+id = "provider-accounts"
+title = "Providers page wiring: accounts, proxies, models.dev sync and prompt-cache lifetime"
+paths = [
+  "packages/llm/{llm-deepseek,llm-deepseek-account,llm-deepseek-api-key,model-catalog-models-dev}/**",
+  "packages/util/http-proxy/**",
+  "packages/web/{web-deepseek-api,web-search-deepseek}/**",
+  "packages/client/ui-settings-web-search/**",
+  "packages/client/ui-settings/README*",
+  "packages/client/remote-connection/README*",
+  "packages/experimental/{client-ui-read-aloud,client-ui-voice-input}/src/client/locales.ts",
+  "packages/experimental/webworker-packer/src/repository.ts",
+  "docs/i18n/terminology.md",
+  "docs/user/guide/index*",
+  "docs/upgrade-guide/*/{custom-model-input-types,model-catalog-download,prompt-cache-lifetime,providers-page}/**",
+]
+
+[[topic]]
+id = "windows-shell-parity"
+title = "Windows PowerShell commands that move to the background like macOS and Linux"
+paths = ["packages/shell/tool-pwsh/**", "packages/shell/tool-pwsh-persistent/**", "packages/terminal/terminal-bash/{src,tests}/session*", "packages/terminal/terminal-bash/README*"]
+
+[[topic]]
+id = "running-page"
+title = "Running page: every running agent, subagent, command and terminal"
+paths = [
+  "packages/client/ui-running/**",
+  "packages/client/ui-sidebar-terminal/**",
+  "packages/api/{job-controller,terminal-controller}/**",
+]
+
+[[topic]]
+id = "hot-update-kept-work"
+title = "Background commands, sidebar terminals and subagents that continue across a hot update"
+paths = [
+  "packages/jobs/{jobs,jobs-local,tool-jobs}/**",
+  "packages/shell/{shell,bash-local,bash-sandbox,pwsh-local,pwsh-sandbox}/**",
+  "packages/sandbox/{sandbox,sandbox-local}/**",
+  "packages/subagent/{subagent,tool-subagent-control}/**",
+  "docs/subsystems/{jobs,shell,sandbox}*",
+  ".agents/notes/implemented/architecture/2026-12-24-*",
+]
+
+[[topic]]
+id = "standby-memory"
+title = "Lower standby memory: caches that expire while idle and generated modules that stay one byte per character"
+paths = [
+  "packages/session-query/session-query-sqlite/**",
+  "packages/typert/generator/**",
+  "packages/experimental/webworker-runtime/src/node/builtin_modules/mock/v8.ts",
+  "docs/subsystems/client-modules*",
+]
+
+[[topic]]
+id = "subagent-final-message"
+title = "send_message end_turn: a child ends its turn with its final message"
+paths = [
+  "packages/test-support/session-snapshot/tests/fixtures/subagent-send-message-fence.ts",
+  ".agents/notes/implemented/architecture/2026-10-22-subagent-tool-owned-communication*",
+]
+
+# A changed tool description or prompt section rewrites the expected output of many scenarios.
+# Scenarios that one feature owns are listed in that feature's topic above.
+[[topic]]
+id = "recorded-snapshots"
+title = "Recorded-session expected output that several features change"
+paths = ["snapshots/{sdk,session}/**"]
+
+# --- Shared wiring: registration points several topics touch. Kept last and small. ---
+
+[[topic]]
+id = "integration"
+title = "Workspace, bundle, tsconfig, catalog-generator, shared Web scenario and architecture wiring"
+paths = [
+  "package.json",
+  "pnpm-workspace.yaml",
+  "tsconfig*.json",
+  "apps/web/tsconfig.json",
+  "apps/cli/**",
+  "packages/bundle/**",
+  "packages/api/remotes/**",
+  "packages/client/tsdown.client.ts",
+  "packages/{client,context,interaction,jobs}/README*",
+  "packages/boot/**",
+  "packages/ssh/**",
+  "packages/experimental/{liveshare,timeline}/**",
+  "scripts/**",
+  "docs/architecture*",
+  "docs/{capability-seams,tool-catalog,graph-atlas,agent-lifecycle,tool-execution-pipeline}.zh.md",
+  "docs/subsystems/README*",
+  "docs/persistence-changes/historical-formats/**",
+  "docs/persistence-changes/2026-12-16-browser-screenshot-css-viewport*",
+  "packages/api/workspace-files/tests/scope.spec.ts",
+  "apps/web/tests/expected/reference-composer/**",
+  "vitest.config.ts",
+  "packages/util/official-bundles/**",
+  "packages/client/ui-theme/tests/**",
+  "apps/web/tests/*.{ts,tsx}",
+  # The content menu in every Session header changes these ARIA outputs.
+  "apps/web/tests/expected/{agent-preset-selection,clickable-links-gallery,cordis-history,github-ready-review,goal-command-presentation}/**",
+  "apps/web/tests/expected/{markdown-*,math-rendering,sidebar-subagent-activity,skill-user-invoke,stats-paged-history,steer-all}/**",
+  "apps/web/tests/snapshots/streaming-fence-highlight/**",
+  "apps/web/tests/expected/{agent-preset-authoring,plugin-config,plugin-manager,shortcuts,shortcuts-workspace,voice-input-cloud}/**",
+]

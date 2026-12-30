@@ -109,7 +109,8 @@ describe('local execution host through Loader', () => {
     const pending = hold(owner.execHosts.handle('local-test'), { node: process.execPath, file }, { signal: new AbortController().signal })
     const rejected = expect(pending).rejects.toThrow()
     let pid = 0
-    await vi.waitFor(async () => { pid = Number(await readFile(file, 'utf8')); expect(pid).toBeGreaterThan(0) })
+    // The daemon and its child are two Node starts, which take longer than the 1 s default on a loaded machine.
+    await vi.waitFor(async () => { pid = Number(await readFile(file, 'utf8')); expect(pid).toBeGreaterThan(0) }, { timeout: 30_000 })
     try {
       await owner.fiber.dispose()
       await rejected

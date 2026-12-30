@@ -36,14 +36,15 @@ const workflow = z.object({
 
 const { select, reviewers, generate, publish } = workflow.jobs
 
-test('PR updates include drafts and every target, while title and body edits and disabled automation do no work', () => {
+test('PR updates include drafts and every target, while title and body edits, disabled automation, and copies of the repository do no work', () => {
   expect(workflow.on).toEqual({
     pull_request: { types: ['opened', 'synchronize', 'reopened', 'edited'] },
     workflow_dispatch: {
       inputs: { pull_number: { description: 'Open PR number, including drafts', type: 'string', required: true } },
     },
   })
-  expect(select.if?.replace(/\s+/g, ' ')).toBe("github.event_name == 'workflow_dispatch' || (vars.REVIEW_WORKBENCH_MODE != 'off' && " +
+  expect(select.if?.replace(/\s+/g, ' ')).toBe("github.event_name == 'workflow_dispatch' || " +
+    "(github.repository == 'deepseek-harness/deepseek-harness' && vars.REVIEW_WORKBENCH_MODE != 'off' && " +
     "(github.event.action != 'edited' || github.event.changes.base.ref.from != null))")
   expect(workflow.env.PULL_NUMBER).toBe('${{ github.event.pull_request.number || inputs.pull_number }}')
   expect(workflow.env.EVENT_HEAD).toBe('${{ github.event.pull_request.head.sha }}')

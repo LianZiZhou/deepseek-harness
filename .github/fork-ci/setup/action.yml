@@ -1,0 +1,45 @@
+name: Fork CI setup
+description: Install Node.js, pnpm, Bun and the locked dependencies.
+inputs:
+  scripts:
+    description: Run the dependencies' install scripts, which build native modules and download Electron.
+    default: 'false'
+  types:
+    description: Generate the declarations that type checking and type-aware lint read.
+    default: 'false'
+  sandbox:
+    description: Install bubblewrap, which the sandbox tests start.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v5.0.0
+    - uses: actions/setup-node@v7.0.0
+      with:
+        node-version: '^24.22.3'
+        package-manager-cache: false
+    - if: inputs.sandbox == 'true'
+      uses: actions/cache@v6.1.0
+      with:
+        path: ~/.cache/dsh-ci/bubblewrap
+        key: bubblewrap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/prepare-ci-bubblewrap.sh') }}
+    - shell: bash
+      env:
+        FLAGS: ${{ inputs.scripts != 'true' && '--ignore-scripts' || '' }}
+        SANDBOX: ${{ inputs.sandbox }}
+      run: |
+        npm install --global --no-audit --no-fund bun@1.5.0 &
+        bun=$!
+        if [ "$SANDBOX" = true ]; then bash scripts/prepare-ci-bubblewrap.sh; fi &
+        sandbox=$!
+        pnpm install --frozen-lockfile $FLAGS
+        wait $bun
+        wait $sandbox
+    # apps/web imports the client face of the browser worker runtime, whose declarations exist only after a build.
+    - if: inputs.types == 'true'
+      shell: bash
+      run: |
+        node --import tsx/esm scripts/generate-typert.ts
+        declarations=packages/experimental/webworker-runtime/lib/types/client
+        mkdir -p $declarations
+        echo "export * from '../../../src/client/index.ts'" > $declarations/index.d.ts

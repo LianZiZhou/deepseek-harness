@@ -1,0 +1,7 @@
+[test]
+preload = [
+  "./.github/fork-ci/preload.ts",
+  "./scripts/test-proxy-environment.ts",
+  "./scripts/test-dom-environment.ts",
+  "./scripts/test-official-listing-guard.ts",
+]
