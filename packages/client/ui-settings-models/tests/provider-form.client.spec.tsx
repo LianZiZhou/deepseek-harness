@@ -4,23 +4,22 @@ import { act, within, cleanup, fireEvent, render, screen, waitFor } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Schema from '@deepseek-ai/schemastery'
 import { Context } from '@deepseek-ai/cordis'
-import { bindSnapshotSelector, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
-import type { SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
+import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
+import type { LlmModelDefaultsRequest, SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { ModelsSection, providerCopy } from '../src/client/ModelsSection.tsx'
-import type { ModelsSectionInjected, ModelsSectionProps } from '../src/client/ModelsSection.tsx'
+import type { ProvidersView } from '../src/client/ProvidersPanel.tsx'
 import { CustomProviderCard } from '../src/client/CustomProviderCard.tsx'
 import { formatCapacity, parseCapacity } from '../src/client/DeepSeekModelsEditor.tsx'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
-import { ModelsSettingsStore, PI_AI_PROFILE_PATH, deriveKeyRef, protocolChoices, reasoningLevelChoices } from '../src/client/store.ts'
+import { deriveKeyRef } from '../src/client/key-ref.ts'
+import { ModelsSettingsStore, PI_AI_PROFILE_PATH, protocolChoices, reasoningLevelChoices } from '../src/client/store.ts'
 import { createModelsOperations } from '../src/client/operations.ts'
 import type { ModelsOperations } from '../src/client/operations.ts'
 import { en } from '../src/client/locales.ts'
+import { renderPanel, saveBarNotes, t } from './providers-host.client.tsx'
 import { settingsSchema } from './settings-schema.client.ts'
 
 afterEach(cleanup)
-
-const t: ModelsSectionInjected['t'] = key => en[key]
 
 const PROTOCOLS = ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai']
 const LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -132,6 +131,8 @@ function scriptedFace(options: {
         })),
       ))),
       discoverModels: discover,
+      describeModelDefaults: (_ns: string, { models }: LlmModelDefaultsRequest) =>
+        Promise.resolve(remoteOk(models.map(id => ({ id, reasoning: false })))),
     },
     settings: {
       describe: vi.fn(() => Promise.resolve(remoteOk({ writable: true, namespaces: [namespace] }))),
@@ -206,21 +207,18 @@ function firstMutate(mutate: ReturnType<typeof vi.fn>): MutateCall {
   return { ns, ops, ...expectedRevision === undefined ? {} : { expectedRevision } }
 }
 
-async function mountSection(options: Parameters<typeof scriptedFace>[0] = {}) {
-  const scripted = scriptedFace(options)
+/** Mount the providers page over a scripted Host, showing one of its views. */
+async function mountFace(scripted: ReturnType<typeof scriptedFace>, shown: ProvidersView = { page: 'list' }) {
   const controller = new ModelsSettingsStore(
     ctxWith(scripted.face), settingsSchema, new SettingsDescribeMirror(ctxWith(scripted.face)))
   await controller.load()
-  const injected: ModelsSectionProps = {
-    controller,
-    useSnapshot: bindSnapshotSelector(controller.store),
-    operations: operationsWith(scripted.face),
-    schema: settingsSchema,
-    t,
-    renderSlot: () => null,
-  }
-  render(<ModelsSection {...injected} />)
-  return { ...scripted, controller }
+  const { view } = renderPanel({ controller, operations: operationsWith(scripted.face), view: shown })
+  return { ...scripted, controller, view }
+}
+
+/** Mount the list of configured providers. */
+async function mountSection(options: Parameters<typeof scriptedFace>[0] = {}) {
+  return mountFace(scriptedFace(options))
 }
 
 /** Unfold every folded model row, so its fields are on the page. */
@@ -230,24 +228,17 @@ function unfoldModels(): void {
   }
 }
 
-/** Open the editor of one configured row as it first appears: advanced settings and stored model rows folded. */
+/** Open the page of one configured provider as it first appears: stored model rows folded. */
 function openRow(provider: string): void {
-  const row = screen.getByText(provider).closest('li')
+  const row = screen.getByText(provider).closest('button')
   if (row === null) throw new Error(`no row for ${provider}`)
-  fireEvent.click(within_(row, en.edit))
+  fireEvent.click(row)
 }
 
-/** Open the editor of one configured row with its advanced fold and every model row unfolded. */
+/** Open the page of one configured provider with every model row unfolded. */
 function openEditor(provider: string): void {
   openRow(provider)
-  fireEvent.click(screen.getByRole('button', { name: en.customized }))
   unfoldModels()
-}
-
-/** Open the add card from the section and switch it to the custom-API mode. */
-function openCustomMode(): void {
-  fireEvent.click(screen.getByRole('button', { name: en.add }))
-  fireEvent.click(screen.getByRole('tab', { name: en.addCustom }))
 }
 
 /** Unfold one model row, where its fields live; a row that is already unfolded stays so. */
@@ -283,24 +274,17 @@ function shownFields(): (string | null)[] {
     .map(el => el.getAttribute('aria-label'))
 }
 
-/** The notes-and-actions row holding the button `label`. */
-function footerOf(label: string): HTMLElement {
-  const footer = buttonNamed(label).closest<HTMLElement>('[class*="editorFooter"]')
-  if (footer === null) throw new Error(`"${label}" is outside a footer`)
-  return footer
+/** The button labelled `label` inside `scope`. */
+function within_(scope: HTMLElement, label: string): HTMLElement {
+  const found = [...scope.querySelectorAll('button')].find(button => button.textContent === label)
+  if (found === undefined) throw new Error(`no "${label}" button`)
+  return found
 }
 
 /** The button carrying `label`, typed so its disabled/title state is readable. */
 function buttonNamed(label: string): HTMLButtonElement {
   const found = screen.getByText(label)
   if (!(found instanceof HTMLButtonElement)) throw new Error(`"${label}" is not a button`)
-  return found
-}
-
-/** Click the button with `label` inside `scope`. */
-function within_(scope: HTMLElement, label: string): HTMLElement {
-  const found = [...scope.querySelectorAll('button')].find(button => button.textContent === label)
-  if (found === undefined) throw new Error(`no "${label}" button`)
   return found
 }
 
@@ -395,7 +379,7 @@ describe('model list editing', () => {
     expect(modelRow(2).hasAttribute('data-invalid')).toBe(true)
     expect(modelRow(1).hasAttribute('data-invalid')).toBe(false)
     expect(document.activeElement).toBe(screen.getByLabelText(`${en.modelId} 2`))
-    expect(footerOf(en.apply).querySelector('p')).toBeNull()
+    expect(saveBarNotes()).toEqual([])
     expect(mutate).not.toHaveBeenCalled()
   })
 
@@ -404,6 +388,7 @@ describe('model list editing', () => {
       providers: { openai: { baseURL: 'https://proxy.example/v1', models: [{ id: 'same' }, { id: 'same' }] } },
     })
     openRow('openai')
+    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://proxy.example/v2' } })
     const models = screen.getByRole('button', { name: en.models })
     fireEvent.click(models)
     expect(models.getAttribute('aria-expanded')).toBe('false')
@@ -607,22 +592,15 @@ describe('model list editing', () => {
     expect(screen.queryByText(en.modelsCustomized)).toBeNull()
   })
 
-  it('opens with the model list in view and the advanced settings folded', async () => {
+  it('opens with the model list in view, and keeps the list\'s actions and rows while it is folded', async () => {
     await mountSection({
       providers: { openai: { baseURL: 'https://proxy.example/v1', models: [{ id: 'kept' }] } },
     })
     openRow('openai')
 
     const models = screen.getByRole('button', { name: en.models })
-    const advanced = screen.getByRole('button', { name: en.customized })
     expect(models.getAttribute('aria-expanded')).toBe('true')
-    expect(advanced.getAttribute('aria-expanded')).toBe('false')
-    expect(shownFields()).toEqual([en.keyInput])
-    expect(screen.queryByRole('textbox', { name: en.baseUrl })).toBeNull()
-
-    fireEvent.click(advanced)
-    expect(advanced.getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl }).value).toBe('https://proxy.example/v1')
+    expect(shownFields()).toEqual([en.keyInput, en.baseUrl])
 
     // Folding the list hides its rows and keeps the heading row's actions; an
     // unfolded row is still unfolded when the list comes back.
@@ -635,7 +613,6 @@ describe('model list editing', () => {
     fireEvent.click(models)
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: `${en.modelId} 1` }).value).toBe('kept')
   })
-
 
   it('keeps expansion on the row it belongs to after an earlier one is removed', async () => {
     await mountSection({
@@ -707,11 +684,9 @@ describe('model list editing', () => {
     })
     openEditor('openai')
     expandModel(1)
-    // Switched off, the field is absent and the model keeps the installed catalog's levels.
-    const toggle = screen.getByRole('switch', { name: `${en.modelReasoning} 1` })
-    expect(toggle.getAttribute('aria-checked')).toBe('false')
-
-    fireEvent.click(toggle)
+    const group = within(screen.getByRole('group', { name: `${en.modelReasoning} 1` }))
+    expect(group.getByRole('tab', { name: en.modelReasoningAuto, selected: true })).toBeTruthy()
+    fireEvent.click(group.getByRole('tab', { name: en.modelReasoningCustom }))
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     expect(firstMutate(mutate).ops).toEqual([{
@@ -772,8 +747,8 @@ describe('endpoint interrogation', () => {
     await waitFor(() => { expect(types.getByRole<HTMLInputElement>('checkbox', { name: en.modelInputImage }).disabled).toBe(false) })
     expect(types.getByRole<HTMLInputElement>('checkbox', { name: en.modelInputImage }).checked).toBe(input?.length !== 1)
     expect(discover).toHaveBeenCalledExactlyOnceWith('llm-pi-ai', { provider: 'openai' })
-    fireEvent.click(screen.getByText(en.apply))
-    await waitFor(() => { expect(screen.queryByRole('button', { name: en.apply })).toBeNull() })
+    // The discovered input is shown, not staged.
+    expect(screen.queryByText(en.apply)).toBeNull()
     expect(mutate).not.toHaveBeenCalled()
   })
 
@@ -1215,17 +1190,7 @@ describe('provider rows', () => {
       settingsNs: 'llm-pi-ai',
       settingsPath: ['providers', 'openai'],
     }]))) as never
-    const controller = new ModelsSettingsStore(
-      ctxWith(scripted.face), settingsSchema, new SettingsDescribeMirror(ctxWith(scripted.face)))
-    await controller.load()
-    render(<ModelsSection
-      controller={controller}
-      useSnapshot={bindSnapshotSelector(controller.store)}
-      operations={operationsWith(scripted.face)}
-      schema={settingsSchema}
-      t={t}
-      renderSlot={() => null}
-    />)
+    await mountFace(scripted)
 
     // Absent is "unknown", never "shipped": an adapter that answers nothing
     // must not have its routes labelled either way.
@@ -1315,7 +1280,7 @@ describe('hand-declared providers', () => {
     fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'acme' } })
     // The two names of the route come first, then the protocol beside the
     // endpoint whose example it decides.
-    expect(shownFields()).toEqual([en.customRoute, en.customDisplayName, en.customApi, en.baseUrl, en.keyInput])
+    expect(shownFields()).toEqual([en.customDisplayName, en.customRoute, en.customApi, en.baseUrl, en.keyInput])
     cleanup()
 
     // A shipped route's models each carry their own protocol, so its editor
@@ -1332,7 +1297,7 @@ describe('hand-declared providers', () => {
       declaredRoutes: ['acme-gateway'],
     })
     openEditor('acme-gateway')
-    expect(shownFields()).toEqual([en.keyInput, en.customDisplayName, en.baseUrl, en.customApi])
+    expect(shownFields()).toEqual([en.customDisplayName, en.keyInput, en.baseUrl, en.customApi])
   })
 
   it('requires a key before a keyless declared route switches to the Gemini protocol', async () => {
@@ -1386,7 +1351,6 @@ describe('hand-declared providers', () => {
       declaredRoutes: ['acme-gateway'],
     })
     openRow('acme-gateway')
-    fireEvent.click(screen.getByRole('button', { name: en.customized }))
     fireEvent.change(screen.getByLabelText(en.customApi), { target: { value: 'google-generative-ai' } })
     expect(buttonNamed(en.apply).disabled).toBe(false)
     expect(screen.getByLabelText(`${en.modelAdvanced} 1`).getAttribute('aria-expanded')).toBe('false')
@@ -1439,8 +1403,7 @@ describe('hand-declared providers', () => {
   })
 
   it('names the provider as the refreshed directory reports it after a rename', async () => {
-    // A name can change after the card opens, so the saved status reads the
-    // refreshed directory name rather than the target captured at open.
+    // A name can change while the page is open, so its title reads the refreshed directory.
     const { face } = await mountSection({
       providers: { 'acme-gateway': { displayName: 'Acme Gateway', api: 'openai-completions' } },
       declaredRoutes: ['acme-gateway'],
@@ -1459,11 +1422,7 @@ describe('hand-declared providers', () => {
     fireEvent.change(screen.getByLabelText(en.customDisplayName), { target: { value: 'Acme 网关' } })
     fireEvent.click(screen.getByText(en.apply))
 
-    const notice = await screen.findByRole('status')
-    expect(notice.textContent).toBe(providerCopy(en.savedProvider, {
-      provider: 'acme-gateway',
-      displayName: 'Acme 网关',
-    }))
+    await waitFor(() => { expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Acme 网关') })
   })
 
   it('drops the stored name rather than storing an empty one the adapter refuses', async () => {
@@ -1531,7 +1490,7 @@ describe('hand-declared providers', () => {
   ])('refuses to save %s whose stored reasoning levels the adapter refuses', async (_label, declared) => {
     // The adapter refuses the same declarations on both kinds of route, and
     // both edit them, so a refused save unfolds the row, whose reasoning
-    // control names the fault beside the switch that repairs it.
+    // control names the fault beside the modes that repair it.
     const { mutate } = await mountSection({
       providers: {
         'acme-gateway': {
@@ -1544,6 +1503,9 @@ describe('hand-declared providers', () => {
     openRow('acme-gateway')
     const toggle = screen.getByLabelText(`${en.modelAdvanced} 1`)
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    // Without a change there is nothing to save, so another setting is edited first.
+    const url = screen.getByLabelText(en.baseUrl)
+    fireEvent.change(url, { target: { value: 'https://acme.test/v1' } })
     expect(buttonNamed(en.apply).disabled).toBe(false)
 
     fireEvent.click(screen.getByText(en.apply))
@@ -1555,8 +1517,9 @@ describe('hand-declared providers', () => {
     expect(modelRow(1).hasAttribute('data-invalid')).toBe(false)
     expect(mutate).not.toHaveBeenCalled()
 
-    // Turning the levels off repairs the row, and the same action then writes it.
-    fireEvent.click(screen.getByRole('switch', { name: `${en.modelReasoning} 1` }))
+    // Returning the levels to Automatic repairs the row, and the same action then writes it.
+    fireEvent.click(screen.getByRole('tab', { name: en.modelReasoningAuto }))
+    fireEvent.change(url, { target: { value: '' } })
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     expect(firstMutate(mutate).ops).toEqual([{
@@ -1805,7 +1768,7 @@ describe('hand-declared providers', () => {
     // The key is optional on this protocol, so it is not among them.
     expect(invalidFields()).toEqual([en.customRoute, en.baseUrl])
     expect(document.activeElement).toBe(routeField)
-    expect(footerOf(en.create).querySelector('p')).toBeNull()
+    expect(buttonNamed(en.create).closest('[class*="editorFooter"]')?.querySelector('p')).toBeNull()
     expect(mutate).not.toHaveBeenCalled()
     expect(set).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
@@ -2071,30 +2034,6 @@ describe('hand-declared providers', () => {
     expect(buttonNamed(en.create).disabled).toBe(true)
   })
 
-  it('closes the add card when an existing row is opened for editing', async () => {
-    await mountSection({ providers: { openai: { baseURL: 'https://proxy.example/v1' } } })
-
-    openCustomMode()
-    expect(screen.getByRole('textbox', { name: en.customRoute })).toBeTruthy()
-
-    // Two cards at once would each be closable by the other: whichever one is
-    // dismissed clears the shared state and discards the other's draft.
-    openEditor('openai')
-    expect(screen.queryByRole('tablist')).toBeNull()
-    expect(screen.queryByRole('textbox', { name: en.customRoute })).toBeNull()
-  })
-
-  it('reaches the custom form from the section and returns to the button on cancel', async () => {
-    await mountSection()
-
-    openCustomMode()
-    expect(screen.getByRole('textbox', { name: en.customRoute })).toBeTruthy()
-
-    fireEvent.click(screen.getByText(en.cancel))
-    await waitFor(() => { expect(screen.queryByRole('textbox', { name: en.customRoute })).toBeNull() })
-    expect(screen.getByRole('button', { name: en.add })).toBeTruthy()
-  })
-
   it('names each protocol by its product name and falls back to the identifier of an unknown one', () => {
     mountCard({ protocols: [...PROTOCOLS, 'future-protocol'] })
     const protocol = screen.getByLabelText<HTMLSelectElement>(en.customApi)
@@ -2152,7 +2091,7 @@ describe('hand-declared providers', () => {
     fireEvent.change(screen.getByLabelText(en.customApi), { target: { value: 'google-generative-ai' } })
     // The row just added is unfolded, so its reasoning control is on the page.
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
-    fireEvent.click(screen.getByRole('switch', { name: `${en.modelReasoning} 1` }))
+    fireEvent.click(screen.getByRole('tab', { name: en.modelReasoningCustom }))
 
     const level = screen.getByRole<HTMLSelectElement>('combobox', { name: `${en.modelReasoningLevel} 1` })
     expect(level.value).toBe('low')
@@ -2266,7 +2205,7 @@ describe('API key field', () => {
     expect(ops.some(op => op.op === 'unset' && op.path.includes('baseURL'))).toBe(true)
   })
 
-  /** Press Apply on a card whose key field already names a fault, and expect the save refused on that field. */
+  /** Press Apply on a page whose key field already names a fault, and expect the save refused on that field. */
   function expectKeyRefused(wire: { mutate: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> }): void {
     const key = screen.getByLabelText(en.keyInput)
     expect(key.getAttribute('aria-invalid')).toBe('true')
@@ -2285,6 +2224,9 @@ describe('API key field', () => {
     fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: '   ' } })
 
     expect(screen.getByText(en.keyBlank)).toBeTruthy()
+    // Whitespace alone is no key to store; it is refused with the page's other changes.
+    expect(screen.queryByText(en.apply)).toBeNull()
+    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://moved.example/v1' } })
     expectKeyRefused(wire)
   })
 
@@ -2344,11 +2286,10 @@ describe('API key field', () => {
     expect(lastProbe(discover)).toMatchObject({ apiKey: 'sk-abc' })
   })
 
-  it('reloads the section after creating a hand-declared provider', async () => {
-    const { controller, mutate } = await mountSection()
+  it('reads the directory again after creating a hand-declared provider', async () => {
+    const { controller, mutate } = await mountFace(scriptedFace(), { page: 'custom' })
     const load = vi.spyOn(controller, 'load')
 
-    openCustomMode()
     fireEvent.change(screen.getByRole('textbox', { name: en.customRoute }), { target: { value: 'acme' } })
     fireEvent.change(screen.getByRole('textbox', { name: en.baseUrl }), { target: { value: 'https://acme.test/v1' } })
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
@@ -2357,6 +2298,6 @@ describe('API key field', () => {
 
     await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     await waitFor(() => { expect(load).toHaveBeenCalledOnce() })
-    expect(screen.queryByRole('textbox', { name: en.customRoute })).toBeNull()
+    await waitFor(() => { expect(screen.queryByRole('textbox', { name: en.customRoute })).toBeNull() })
   })
 })

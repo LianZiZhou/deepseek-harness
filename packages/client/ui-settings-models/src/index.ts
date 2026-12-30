@@ -1,4 +1,4 @@
-/** Host Loader entry declaring the Models credential-onboarding choice; onboarding belongs to the Client. */
+/** Host Loader entry declaring the credential-onboarding choice; onboarding belongs to the Client. */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { ModelsConfig } from './types.ts'

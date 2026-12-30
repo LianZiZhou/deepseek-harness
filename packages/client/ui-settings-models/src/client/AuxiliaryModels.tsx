@@ -4,7 +4,7 @@ import { IconChevronDownOutlineRegular, Menu, type MenuEntry } from '@deepseek-a
 import type { ModelCatalog, ModelCatalogModel } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
-import type { ModelsSectionInjected } from './ModelsSection.tsx'
+import type { ModelsKey } from './locales.ts'
 import type { ModelsOperations, SettingsWriteOutcome } from './operations.ts'
 import type { AuxiliarySettings, ModelsSettingsStore } from './store.ts'
 import css from './ModelsSection.module.css'
@@ -31,7 +31,7 @@ export type AuxiliaryActions = {
 
 /**
  * Use the same revision checks for the shared default and plugin overrides.
- * @param controller - Models page and shared settings mirror.
+ * @param controller - Providers page and shared settings mirror.
  * @param operations - Host configuration writer.
  * @returns Settings schema operations, localized labels and the save action.
  */
@@ -53,7 +53,7 @@ type Props = AuxiliaryActions & {
   data: AuxiliarySettings | undefined
   readOnly: boolean
   loading: boolean
-  t: ModelsSectionInjected['t']
+  t: (key: ModelsKey) => string
 }
 
 function preference(schema: SettingsSchemaOperations, namespace: SettingsNamespaceView, task?: Task): Preference {

@@ -1,4 +1,4 @@
-/** Models section registration: slot declaration injection, the locale-following label thunk, and HMR recovery. */
+/** Providers page registration: slot declaration injection, the locale-following label thunk, and HMR recovery. */
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import Schema from '@deepseek-ai/schemastery'
@@ -16,7 +16,8 @@ import { apply, inject, refreshIfLoaded } from '@deepseek-ai/dsh-client-ui-setti
 import {
   WELCOME_NOTICE_ACK_FIELD, WELCOME_NOTICE_SETTINGS_NAMESPACE, WELCOME_NOTICE_VERSION,
 } from '../src/onboarding-copy.ts'
-import { ModelsSection } from '../src/client/ModelsSection.tsx'
+import { ProvidersPanel } from '../src/client/ProvidersPanel.tsx'
+import type { ProvidersPanelInjected } from '../src/client/ProvidersPanel.tsx'
 import { zh } from '../src/client/locales.ts'
 import { DeepSeekOnboardingDialog } from '../src/client/DeepSeekOnboardingDialog.tsx'
 import { WelcomeNotice } from '../src/client/WelcomeNotice.tsx'
@@ -38,6 +39,18 @@ async function bench(mock = RemoteMock.create().load(remoteDefaultResponses), se
   locale.setLocale('zh')
   ctx.provide('locale', locale)
   const remote = new TestRemote(ctx, {
+    authorization: {
+      list: vi.fn(() => Promise.resolve({ ok: true, value: [] })),
+      begin: vi.fn(() => Promise.resolve({ ok: true, value: { status: 'cancelled' } })),
+      answer: vi.fn(),
+      decline: vi.fn(),
+      cancel: vi.fn(),
+      signOut: vi.fn(),
+    },
+    modelCatalog: {
+      status: vi.fn(() => Promise.resolve({ ok: true, value: {} })),
+      refresh: vi.fn(),
+    },
     credentials: {
       describe: vi.fn(() => Promise.resolve({ ok: true, value: {} })),
       set: vi.fn(),
@@ -56,6 +69,7 @@ async function bench(mock = RemoteMock.create().load(remoteDefaultResponses), se
   return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, remote }
 }
 
+/** Declare the slots that the plugin's pages register in. */
 function declare(slots: SlotRegistry): () => void {
   return slots.register(
     {
@@ -63,10 +77,24 @@ function declare(slots: SlotRegistry): () => void {
       children: {
         'settings.section': { kind: 'list', scope: 'root' },
         'settings.onboarding': { kind: 'list', scope: 'root' },
+        'sidebar.panellist': { kind: 'list', scope: 'root' },
+        'main': { kind: 'keyed', scope: 'root' },
       },
     } as never,
     () => null,
   )
+}
+
+/** Let the client read settings, which the providers page waits for. */
+function allowAccess(ctx: Context): void {
+  ctx.provide('remoteAccess', {
+    whenAccess: (_action: string, callback: () => Iterable<() => void>) => { for (const _dispose of callback()); },
+  } as never)
+}
+
+/** What the plugin injects into the providers page. */
+function pageFace(slots: SlotRegistry): ProvidersPanelInjected {
+  return (slots.entries('main')[0]!.inject as unknown as () => ProvidersPanelInjected)()
 }
 
 /** The official-DeepSeek step's injected automatic-onboarding source. */
@@ -91,7 +119,6 @@ describe('ui-settings-models apply', () => {
       await plugin.await()
       expect(slots.entries('settings.onboarding').map(entry => entry.options.id)).toEqual(['welcome-notice', 'deepseek-official'])
       expect(automaticSource(slots).getSnapshot()).toBe(false)
-      expect(slots.entries('settings.section').map(entry => entry.options.id)).toEqual(['models'])
       await plugin.dispose()
       expect(slots.entries('settings.onboarding')).toEqual([])
     } finally {
@@ -135,25 +162,64 @@ describe('ui-settings-models apply', () => {
 
   it('declares the services it uses', () => {
     expect(inject).toEqual([
-      'slots', 'locale', 'remote', 'remote:credentials', 'remote:llm', 'remote:settings', 'remote:models',
+      'slots', 'locale', 'remote', 'remote:authorization', 'remote:credentials', 'remote:llm', 'remote:settings', 'remote:models',
+      'remote:modelCatalog',
       'configForms', 'settingsSchema',
     ])
   })
 
-  it('registers the models nav entry for declarations before or after apply', async () => {
+  it('offers the providers page only to a client that may read settings, and removes it with the plugin', async () => {
+    const { ctx, slots, locale } = await bench()
+    declare(slots)
+    const requested: string[] = []
+    let grant: (() => Iterable<() => void>) | undefined
+    ctx.provide('remoteAccess', {
+      whenAccess: (action: string, callback: () => Iterable<() => void>) => { requested.push(action); grant = callback },
+    } as never)
+    try {
+      const plugin = ctx.plugin({ inject: [...inject], apply }, syncedConfig({}))
+      await plugin.await()
+      expect(requested).toEqual(['settings/describe'])
+      expect(slots.entries('sidebar.panellist')).toEqual([])
+      expect(slots.entries('main')).toEqual([])
+
+      const disposers = [...grant!()]
+      const [entry] = slots.entries('sidebar.panellist')
+      expect(entry!.options.id).toBe('providers')
+      expect(resolveSlotLabel(entry!.options.label)).toBe('供应商')
+      locale.setLocale('en')
+      expect(resolveSlotLabel(entry!.options.label)).toBe('Providers')
+      const injected = pageFace(slots)
+      expect(injected.hooks.view.getSnapshot()).toEqual({ page: 'list' })
+      injected.openView({ page: 'add' })
+      expect(injected.hooks.view.getSnapshot()).toEqual({ page: 'add' })
+      // Every opened editor page starts without unsaved changes of the page before it.
+      injected.openView({ page: 'provider', provider: 'anthropic' })
+      expect(injected.hooks.view.getSnapshot()).toEqual({ page: 'provider', provider: 'anthropic', kept: { current: undefined } })
+
+      for (const dispose of disposers) dispose()
+      expect(slots.entries('sidebar.panellist')).toEqual([])
+      expect(slots.entries('main')).toEqual([])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('registers the providers page and the onboarding steps for declarations before or after apply', async () => {
     const before = await bench()
+    allowAccess(before.ctx)
     declare(before.slots)
     await before.ctx.plugin({ inject: [...inject], apply }, syncedConfig({})).await()
-    const entry = before.slots.entries('settings.section')[0]!
-    expect(entry.component).toBe(ModelsSection)
-    expect(entry.options).toMatchObject({ id: 'models', order: 10 })
-    // The section claims its two extension seats in the same registration.
+    const entry = before.slots.entries('main')[0]!
+    expect(entry.component).toBe(ProvidersPanel)
+    // Providers are configured on this page alone; Settings has no section for them.
+    expect(before.slots.entries('settings.section')).toEqual([])
+    // The page claims its extension seats in the same registration.
     expect(before.slots.spec('settings.models.provider-card')).toMatchObject({ kind: 'keyed', scope: 'root' })
+    expect(before.slots.spec('settings.models.provider-section')).toMatchObject({ kind: 'list', scope: 'root' })
     expect(before.slots.spec('settings.models.footer')).toMatchObject({ kind: 'list', scope: 'root' })
-    // The nav label is a locale-following thunk; owners resolve at read time.
-    expect(resolveSlotLabel(entry.options.label)).toBe('模型')
-    const injected = (entry.inject as unknown as () => import('../src/client/ModelsSection.tsx').ModelsSectionInjected)()
-    expect(injected.t('nav')).toBe('模型')
+    const injected = pageFace(before.slots)
+    expect(injected.t('providers')).toBe('供应商')
     expect(injected.t('deleteTitle')).toBe('删除 {provider}？')
     expect(typeof injected.controller.load).toBe('function')
     expect(injected.hooks.snapshot).toBe(injected.controller.store)
@@ -180,70 +246,71 @@ describe('ui-settings-models apply', () => {
     expect(typeof deepSeekInjected.operations.storeCredential).toBe('function')
 
     const after = await bench()
+    allowAccess(after.ctx)
     await after.ctx.plugin({ inject: [...inject], apply }, syncedConfig({})).await()
-    expect(after.slots.entries('settings.section')).toHaveLength(0)
+    expect(after.slots.entries('main')).toHaveLength(0)
     expect(after.slots.entries('settings.onboarding')).toHaveLength(0)
     declare(after.slots)
     await Promise.resolve()
-    expect(after.slots.entries('settings.section')[0]!.component).toBe(ModelsSection)
+    expect(after.slots.entries('main').map(candidate => candidate.component)).toEqual([ProvidersPanel])
     expect(after.slots.entries('settings.onboarding')).toHaveLength(2)
-    // The self-inflicted ledger notifications hit the duplicate guard.
-    expect(after.slots.entries('settings.section')).toHaveLength(1)
   })
 
-  it('the label thunk follows the active locale without re-registration', async () => {
+  it('the page copy follows the active locale without re-registration', async () => {
     const b = await bench()
+    allowAccess(b.ctx)
     declare(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({})).await()
+    const [entry] = b.slots.entries('sidebar.panellist')
     b.locale.setLocale('en')
-    expect(resolveSlotLabel(b.slots.entries('settings.section')[0]!.options.label)).toBe('Models')
-    const injected = b.slots.entries('settings.section')[0]!.inject as unknown as () => import('../src/client/ModelsSection.tsx').ModelsSectionInjected
-    expect(injected().t('deleteTitle')).toBe('Delete {provider}?')
+    expect(resolveSlotLabel(entry!.options.label)).toBe('Providers')
+    expect(pageFace(b.slots).t('deleteTitle')).toBe('Delete {provider}?')
     b.locale.setLocale('zh')
-    expect(resolveSlotLabel(b.slots.entries('settings.section')[0]!.options.label)).toBe('模型')
-    expect(injected().t('deleteTitle')).toBe('删除 {provider}？')
+    expect(resolveSlotLabel(entry!.options.label)).toBe('供应商')
+    expect(pageFace(b.slots).t('deleteTitle')).toBe('删除 {provider}？')
   })
 
-  it('locale change while the slot is undeclared stays a no-op', async () => {
+  it('locale change while the slots are undeclared stays a no-op', async () => {
     const b = await bench()
+    allowAccess(b.ctx)
     await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({})).await()
     b.locale.setLocale('en')
-    expect(b.slots.entries('settings.section')).toHaveLength(0)
+    expect(b.slots.entries('main')).toHaveLength(0)
     b.locale.setLocale('zh')
   })
 
-  it('re-registers after an HMR collapse re-declares the slot (stale disposer must not block)', async () => {
+  it('re-registers after an HMR collapse re-declares the slots', async () => {
     const b = await bench()
+    allowAccess(b.ctx)
     const redeclare = declare(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({})).await()
-    expect(b.slots.entries('settings.section')).toHaveLength(1)
-    // Declarer unload: the cascade removes our entry while our local
-    // disposer variable goes stale.
+    expect(b.slots.entries('main')).toHaveLength(1)
+    // Declarer unload: the cascade removes the plugin's entries.
     redeclare()
-    expect(b.slots.entries('settings.section')).toHaveLength(0)
+    expect(b.slots.entries('main')).toHaveLength(0)
     expect(b.slots.entries('settings.onboarding')).toHaveLength(0)
     declare(b.slots)
     await Promise.resolve()
-    expect(b.slots.entries('settings.section')[0]!.component).toBe(ModelsSection)
+    expect(b.slots.entries('main')[0]!.component).toBe(ProvidersPanel)
+    expect(b.slots.entries('sidebar.panellist')).toHaveLength(1)
     expect(b.slots.entries('settings.onboarding')).toHaveLength(2)
-    // The locale path also recovers through the same ledger re-check.
-    b.locale.setLocale('en')
-    expect(resolveSlotLabel(b.slots.entries('settings.section')[0]!.options.label)).toBe('Models')
-    b.locale.setLocale('zh')
   })
 
   it('accepts extension entries under the declared seats and cascades them with the declarer', async () => {
     const b = await bench()
+    allowAccess(b.ctx)
     declare(b.slots)
     const fiber = b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({}))
     await fiber.await()
     // A keyed card extension and a footer entry register through the ordinary
-    // ledger once the section's registration declared the seats.
+    // ledger once the page's registration declared the seats.
     const disposeCard = b.slots.register(
       { name: 'settings.models.provider-card', key: 'llm-pi-ai' } as never,
       () => null,
     )
     b.slots.register({ name: 'settings.models.footer', id: 'extra', order: 0 } as never, () => null)
+    b.slots.register({ name: 'settings.models.provider-section', id: 'extra', order: 0 } as never, () => null)
+    expect(b.slots.entries('settings.models.provider-section')).toHaveLength(1)
     expect(b.slots.entries('settings.models.provider-card')).toHaveLength(1)
     expect(b.slots.entries('settings.models.footer')).toHaveLength(1)
     // Extension-side HMR safety: its own disposer removes the entry.
@@ -252,6 +319,7 @@ describe('ui-settings-models apply', () => {
     // Declarer unload cascades whatever extension entries remain.
     await fiber.dispose()
     expect(b.slots.entries('settings.models.footer')).toHaveLength(0)
+    expect(b.slots.entries('settings.models.provider-section')).toHaveLength(0)
   })
 
   const catalog = { default: { provider: 'p', model: 'm' }, groups: [], routableProviders: [], failures: [] }
@@ -264,6 +332,7 @@ describe('ui-settings-models apply', () => {
     }))
     mock.remote.settings.describe.mockResolvedValue(ok({ writable: true, hasDocument: false, namespaces }))
     const { ctx, slots } = await bench(mock)
+    allowAccess(ctx)
     onTestFinished(() => ctx.fiber.dispose())
     const source = createSnapshotStore<ModelCatalogState>({
       status: 'loading', value: null, error: null,
@@ -278,7 +347,7 @@ describe('ui-settings-models apply', () => {
       name: 'root',
       children: {
         'plugins.bundle.settings': { kind: 'list', scope: 'root' }, 'plugins.item': { kind: 'list', scope: 'root' },
-        'settings.section': { kind: 'list', scope: 'root' },
+        'main': { kind: 'keyed', scope: 'root' },
       },
     }, ({ renderSlot }: PropsRenderSlots<'plugins.item' | 'plugins.bundle.settings'>) =>
       renderSlot('plugins.item', { view: 'summary' }))
@@ -307,13 +376,12 @@ describe('ui-settings-models apply', () => {
     expect(pickerGroups).toHaveBeenCalledWith(choices)
   })
 
-  it('recovers the shared catalog and built-in task page from Models retry', async () => {
+  it('recovers the shared catalog and built-in task page from the Providers page retry', async () => {
     const { source, slots, refreshCatalog, settings, mock } = await pluginModels()
     await settings.ensure()
     const namespace = settings.getSnapshot().view!.namespaces[0]!
     source.set({ status: 'error', value: null, error: 'offline' })
-    const entry = slots.entries('settings.section')[0]!
-    const { controller } = (entry.inject!() as object) as import('../src/client/ModelsSection.tsx').ModelsSectionInjected
+    const { controller } = pageFace(slots)
     await controller.load()
     expect(controller.store.getSnapshot().auxiliary).toMatchObject({ error: zh.loadFailed })
     expect(slots.entries('plugins.item')).toHaveLength(0)
@@ -415,14 +483,16 @@ describe('ui-settings-models apply', () => {
     expect(ids()).toEqual(occupied)
   })
 
-  it('registers the zh/en nav dictionaries and disposes everything with the fiber', async () => {
+  it('registers the zh/en dictionaries and disposes everything with the fiber', async () => {
     const b = await bench()
+    allowAccess(b.ctx)
     declare(b.slots)
     const fiber = b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({}))
     await fiber.await()
-    expect(b.locale.bind('settings.models')('nav')).toBe('模型')
+    expect(b.locale.bind('settings.models')('providers')).toBe('供应商')
     await fiber.dispose()
-    expect(b.slots.entries('settings.section')).toHaveLength(0)
+    expect(b.slots.entries('main')).toHaveLength(0)
+    expect(b.slots.entries('sidebar.panellist')).toHaveLength(0)
     expect(b.slots.entries('settings.onboarding')).toHaveLength(0)
     // The (ns, locale) seats are free again — the dictionary disposers ran.
     expect(() => b.locale.register('settings.models', 'zh', {})).not.toThrow()
@@ -457,6 +527,26 @@ describe('pushed invalidations', () => {
     refreshIfLoaded(idle as import('../src/client/store.ts').ModelsSettingsStore)
     expect(loads).toHaveLength(1)
   })
+  it('routes the pushed sign-in conversation into the page sign-in store', async () => {
+    const b = await bench()
+    allowAccess(b.ctx)
+    declare(b.slots)
+    await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({})).await()
+    const { signIn } = pageFace(b.slots)
+    const key = 'llm-pi-ai/zai'
+
+    b.remote.emit('api-authorization/notice', [{ attempt: 'a1', key, message: 'Open this page' }])
+    expect(signIn.attempt(key).notices).toHaveLength(1)
+
+    b.remote.emit('api-authorization/prompt', [{
+      attempt: 'a1', key, prompt: 'p1', kind: 'text', message: 'Paste the code',
+    }])
+    expect(signIn.attempt(key).prompt?.prompt).toBe('p1')
+
+    b.remote.emit('api-authorization/prompt-closed', [{ attempt: 'a1', prompt: 'p1' }])
+    expect(signIn.attempt(key).prompt).toBeUndefined()
+  })
+
 
   it('routes pushed credential invalidation into the shared onboarding join', async () => {
     const b = await bench()
@@ -521,14 +611,10 @@ describe('pushed invalidations', () => {
     describe.mockResolvedValue(ok(document))
     const listProviders = vi.fn(() => Promise.resolve({ ok: true as const, value: [] }))
     const b = await bench(mock, { listProviders })
+    allowAccess(b.ctx)
     declare(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({})).await()
-    const entry = b.slots.entries('settings.section')
-      .find(candidate => candidate.options.id === 'models')!
-    const injected = (
-      entry.inject as unknown as
-      () => import('../src/client/ModelsSection.tsx').ModelsSectionInjected
-    )()
+    const injected = pageFace(b.slots)
     await injected.controller.load()
     expect(injected.hooks.snapshot.getSnapshot().namespaces.get('llm-test')?.revision).toBe(1)
 

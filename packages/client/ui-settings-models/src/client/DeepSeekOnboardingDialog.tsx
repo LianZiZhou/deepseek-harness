@@ -1,6 +1,6 @@
 /**
  * Official-DeepSeek first-run step. Readiness comes from the same
- * provider/settings/credential join as the Models page: any provider the user
+ * provider/settings/credential join as the providers page: any provider the user
  * can already talk to ends the step, and only a user with none is offered the
  * official DeepSeek route. The step reuses that page's credential editor in
  * the onboarding plugin's shared modal, so the key is entered once.
@@ -25,7 +25,7 @@ export interface DeepSeekOnboardingInjected {
   /** Desktop-only event collection. */
   track?: TrackProductEvent
   hooks: {
-    /** Shared Models-page join state, bound by the slot renderer. */
+    /** Shared providers-page join state, bound by the slot renderer. */
     models: SnapshotStore<ModelsSettingsState>
     /**
      * Whether first-run setup should show automatically; the step reads it once when it mounts, so a later change
@@ -33,9 +33,9 @@ export interface DeepSeekOnboardingInjected {
      */
     automatic: ObservableSnapshot<boolean>
   }
-  /** Shared Models-page join controller. */
+  /** Shared providers-page join controller. */
   controller: ModelsSettingsStore
-  /** The Host operations the reused Models credential editor writes through. */
+  /** The Host operations the reused credential editor writes through. */
   operations: ModelsOperations
   /** Settings schema and immutable path callbacks. */
   schema: SettingsSchemaOperations
@@ -120,14 +120,12 @@ export function DeepSeekOnboardingDialog(props: DeepSeekOnboardingDialogProps): 
       <div className={styles.editor}>
         <ProviderEditor
           provider={row.entry.provider}
-          displayName={row.entry.displayName}
           namespace={namespace}
           schema={schema}
           settingsPath={row.entry.settingsPath}
           operations={operations}
           t={t}
           readOnly={false}
-          hideTitle
           credentialOnly
           onSubmitCredential={onSubmitCredential}
           credentialRequired

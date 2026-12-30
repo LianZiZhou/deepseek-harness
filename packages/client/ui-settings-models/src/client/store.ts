@@ -1,5 +1,5 @@
 /**
- * Models settings page store: one snapshot joining the configurable-provider
+ * Providers page store: one snapshot joining the configurable-provider
  * directory (`llm/listProviders` joined with `llm/listConfigurableProviders`),
  * the settings namespaces (shared settings mirror),
  * and the referenced credentials (`credentials/describe`). The host stays the
@@ -9,13 +9,16 @@
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {
-  CredentialInfo, LlmConfigurableProvider, LlmNativeAuth, LlmProviderInfo, SettingsNamespaceView,
+  CredentialInfo, LlmConfigurableProvider, LlmNativeAuth, LlmPromptCacheGroup, LlmProviderInfo, SettingsNamespaceView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
+import { deriveKeyRef } from './key-ref.ts'
+import { accountRefs, accountsOf, listedAccounts } from './provider-accounts.ts'
+import type { AccountConfig } from './provider-accounts.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 
 /** Row id of the pi-ai adapter, whose `providers` dict holds the pi-ai routes that the page adds and edits. */
@@ -66,6 +69,14 @@ export interface ProviderDirectoryEntry {
   readonly defaultBaseURL?: string
   readonly baseURLEnv?: readonly string[]
   readonly nativeAuth?: LlmNativeAuth
+  /** The vendor's name for a shipped route, whose {@link displayName} is its route key until a profile names it. */
+  readonly catalogName?: string
+  /** Prompt-cache lifetimes of the route's models, grouped by what they accept. */
+  readonly promptCache?: readonly LlmPromptCacheGroup[]
+  /** Names of the profile's compatibility switches that the route's models read. */
+  readonly compatSwitches?: readonly string[]
+  /** Ids of the models the route serves beyond the installed catalog because its profile synchronizes with models.dev. */
+  readonly syncedModels?: readonly string[]
   readonly error?: string
 }
 
@@ -91,6 +102,10 @@ export function joinProviderDirectory(
     ...entry.defaultBaseURL === undefined ? {} : { defaultBaseURL: entry.defaultBaseURL },
     ...entry.baseURLEnv === undefined ? {} : { baseURLEnv: entry.baseURLEnv },
     ...entry.nativeAuth === undefined ? {} : { nativeAuth: entry.nativeAuth },
+    ...entry.catalogName === undefined ? {} : { catalogName: entry.catalogName },
+    ...entry.promptCache === undefined ? {} : { promptCache: entry.promptCache },
+    ...entry.compatSwitches === undefined ? {} : { compatSwitches: entry.compatSwitches },
+    ...entry.syncedModels === undefined ? {} : { syncedModels: entry.syncedModels },
     ...entry.error === undefined ? {} : { error: entry.error },
   }))
   for (const provider of registered) {
@@ -133,9 +148,13 @@ export interface ProviderRow {
   derivedCredential?: CredentialInfo
   /** Redacted checks for named or native references; absent when their read failed. */
   credentialChecks?: Readonly<Record<string, CredentialInfo>>
+  /** The resolved profile's accounts, present when it lists any beside the provider's own credential. */
+  accounts?: readonly AccountConfig[]
+  /** Credential states of the references that the profile's accounts and proxies name; absent without such references. */
+  accountCredentials?: Readonly<Record<string, CredentialInfo>>
 }
 
-/** Shared preference namespace used on both the Models and Plugins pages. */
+/** Shared preference namespace used on both the Providers and Plugins pages. */
 export const AUXILIARY_NS = 'auxiliary-model'
 
 type CatalogResult = { catalog: ModelCatalog } | { error: string }
@@ -160,17 +179,6 @@ export interface ModelsSettingsState {
   auxiliary?: AuxiliarySettings
   /** Namespace views by ns, for the editor's schema/layers/secrets. */
   namespaces: ReadonlyMap<string, SettingsNamespaceView>
-}
-
-/**
- * Derive the conventional credential reference for a provider route: the v1
- * page never asks for an environment-variable name, so a typed key stores
- * under this derived reference and the profile records it as `apiKeyEnv`.
- * @param provider - provider route id (e.g. `anthropic`, `minimax-cn`).
- * @returns the derived reference name (e.g. `MINIMAX_CN_API_KEY`).
- */
-export function deriveKeyRef(provider: string): string {
-  return `${provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`
 }
 
 /**
@@ -377,6 +385,10 @@ export class ModelsSettingsStore {
     const providers = joinProviderDirectory(registered.value, declared.value)
     const views: readonly SettingsNamespaceView[] = mirrored.view.namespaces
     const namespaces = new Map(views.map(view => [view.ns, view]))
+    const profileOf = (entry: ProviderDirectoryEntry): unknown => {
+      const namespace = entry.provider === 'deepseek-account' ? undefined : namespaces.get(entry.settingsNs)
+      return namespace === undefined ? undefined : this.schema.getPath(namespace.value, entry.settingsPath)
+    }
     const rows: ProviderRow[] = providers.map((entry) => {
       const namespace = namespaces.get(entry.settingsNs)
       const configured = namespace !== undefined
@@ -392,16 +404,18 @@ export class ModelsSettingsStore {
         adapterNs: namespace === undefined ? entry.settingsNs : adapterNsOf(namespace, namespaces.get(PI_AI_ADAPTER_NS), this.schema),
         apiKeyEnv: entry.provider === 'deepseek-account' ? undefined : apiKeyEnvOf(namespace, entry.settingsPath, this.schema),
         credential: undefined,
+        ...listedAccounts(profileOf(entry)).length === 0 ? {} : { accounts: accountsOf(profileOf(entry)) },
       }
     })
     const refs = [...new Set(rows.filter(row => row.entry.provider !== 'deepseek-account').flatMap(row =>
-      row.apiKeyEnv === undefined ? [deriveKeyRef(row.entry.provider), ...row.entry.nativeAuth?.env ?? []] : [row.apiKeyEnv]))]
+      [...row.apiKeyEnv === undefined ? [deriveKeyRef(row.entry.provider), ...row.entry.nativeAuth?.env ?? []] : [row.apiKeyEnv],
+        ...accountRefs(profileOf(row.entry))]))]
     const credentials: Record<string, CredentialInfo> = {}
     let credentialError: string | null = null
     // credentials.describe accepts at most 64 references per request.
     for (let index = 0; index < refs.length; index += 64) {
       const response = await this.ctx.remote.credentials.describe(refs.slice(index, index + 64))
-      // Credential state is an enrichment for the Models page: a failure
+      // Credential state is an enrichment for the providers page: a failure
       // degrades the badge instead of failing the load. The onboarding
       // projection below retains the failure distinction.
       if (response.ok) Object.assign(credentials, response.value)
@@ -425,10 +439,15 @@ export class ModelsSettingsStore {
         if (row.entry.provider === 'deepseek-account') return row
         const named = row.apiKeyEnv === undefined ? undefined : credentials[row.apiKeyEnv]
         const derived = row.apiKeyEnv !== undefined ? undefined : credentials[deriveKeyRef(row.entry.provider)]
+        const described = accountRefs(profileOf(row.entry)).flatMap((ref) => {
+          const info = credentials[ref]
+          return info === undefined ? [] : [[ref, info] as const]
+        })
         return {
           ...row,
           ...named === undefined ? {} : { credential: named },
           ...derived === undefined ? {} : { derivedCredential: derived },
+          ...described.length === 0 ? {} : { accountCredentials: Object.fromEntries(described) },
           ...credentialError === null ? { credentialChecks: Object.fromEntries(
             (row.apiKeyEnv === undefined ? row.entry.nativeAuth?.env ?? [] : [row.apiKeyEnv])
               .flatMap((ref) => {
@@ -494,12 +513,12 @@ export type OnboardingReadiness =
 
 /**
  * Project first-run readiness from the provider/settings/credential join used
- * by the Models page. The step exists to leave the user with a model to talk
+ * by the providers page. The step exists to leave the user with a model to talk
  * to, so ANY usable provider ends it; only when none exists does the official
  * DeepSeek route — the one route the prompt can offer a key field for — decide
  * whether prompting can help. A missing official configurable-provider
- * declaration means the adapter is not repairable by navigating to Models.
- * @param state - current shared Models join snapshot.
+ * declaration means the adapter is not repairable on the providers page.
+ * @param state - current shared join snapshot.
  * @returns the onboarding state without reading a parallel fact source.
  */
 export function onboardingReadiness(state: ModelsSettingsState): OnboardingReadiness {

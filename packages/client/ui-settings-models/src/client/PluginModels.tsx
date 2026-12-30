@@ -7,11 +7,11 @@ import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { AuxiliaryModels, type AuxiliaryActions } from './AuxiliaryModels.tsx'
-import type { ModelsSectionInjected } from './ModelsSection.tsx'
+import type { ModelsKey } from './locales.ts'
 import { AUXILIARY_NS, type AuxiliarySettings } from './store.ts'
 
 type PluginModelsInjected = AuxiliaryActions & {
-  t: ModelsSectionInjected['t']
+  t: (key: ModelsKey) => string
   hooks: { catalog: ModelDirectoryResolver['catalogState']; settings: SettingsDescribeFace }
 }
 

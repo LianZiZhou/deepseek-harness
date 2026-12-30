@@ -8,7 +8,8 @@ import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/
 import { auxiliaryActions } from '../src/client/AuxiliaryModels.tsx'
 import { createModelsOperations } from '../src/client/operations.ts'
 import { settingsSchema } from './settings-schema.client.ts'
-import { adapterNsOf, deriveKeyRef, joinProviderDirectory, ModelsSettingsStore, providerUsable } from '../src/client/store.ts'
+import { deriveKeyRef } from '../src/client/key-ref.ts'
+import { adapterNsOf, joinProviderDirectory, ModelsSettingsStore, providerUsable } from '../src/client/store.ts'
 
 it.each([
   ['anthropic', 'ANTHROPIC_API_KEY'],

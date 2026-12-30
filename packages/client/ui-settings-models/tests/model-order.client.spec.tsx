@@ -26,8 +26,12 @@ function Editor(props: {
   return props.family === 'deepseek'
     ? <DeepSeekModelsEditor {...shared} defaultContextWindow={undefined} defaultMaxTokens={undefined} />
     : <ModelListEditor
-      {...shared} probe={{ settingsNs: 'llm-pi-ai' }} onBusyChange={() => {}}
-      operations={{ discoverModels: vi.fn(), storeCredential: vi.fn(), removeCredential: vi.fn(), writeSettings: vi.fn() }}
+      {...shared} probe={{ settingsNs: 'llm-pi-ai' }}
+      operations={{
+        discoverModels: vi.fn(), storeCredential: vi.fn(), removeCredential: vi.fn(), writeSettings: vi.fn(), testConnection: vi.fn(),
+        listCatalogModels: vi.fn(),
+        describeModelDefaults: (_ns, { models }) => Promise.resolve({ kind: 'described', models: models.map(id => ({ id, reasoning: false })) }),
+      }}
     />
 }
 

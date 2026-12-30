@@ -77,7 +77,7 @@ function capacityPlaceholder(
 export interface DeepSeekModelsValidationFailure {
   /** Zero-based model position. */
   index: number
-  /** Message key owned by the Models settings section. */
+  /** Message key owned by the providers page. */
   key: 'modelIdRequired' | 'modelIdDuplicate' | 'modelNameInvalid' | 'modelContextInvalid'
   | 'modelMaxTokensInvalid'
 }
@@ -151,9 +151,9 @@ export interface DeepSeekModelsEditorProps {
   /** Whether the user layer currently owns the whole array. */
   overridden: boolean
   /** Fallback context capacity used when a row omits its exact value. */
-  defaultContextWindow: number | undefined
+  defaultContextWindow?: number | undefined
   /** Fallback output cap used when a row omits its exact value. */
-  defaultMaxTokens: number | undefined
+  defaultMaxTokens?: number | undefined
   /** Section copy. */
   t: (key: keyof typeof en) => string
   /** Disable every mutation. */

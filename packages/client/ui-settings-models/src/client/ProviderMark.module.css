@@ -1,0 +1,51 @@
+.tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+}
+
+.tile[data-size='20'] {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+.tile[data-size='40'] {
+  width: 40px;
+  height: 40px;
+}
+
+.logo {
+  width: 56%;
+  height: 56%;
+  background: var(--provider-logo) center / contain no-repeat;
+}
+
+/* A one-color logo takes the page's text color, so it stays legible on the dark theme. */
+.logo[data-mono] {
+  background: currentcolor;
+  mask: var(--provider-logo) center / contain no-repeat;
+}
+
+.letter {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.tile[data-size='20'] .letter {
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.tile[data-size='40'] .letter {
+  font-size: 18px;
+  line-height: 24px;
+}

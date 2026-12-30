@@ -1,16 +1,16 @@
 /**
- * Models settings and product-onboarding plugin, browser half. It registers
- * the Models page plus the ordered preview-notice and official-DeepSeek
- * onboarding dialogs, whose UI shares this package's modal wrapper. The Host
- * settings and credential contracts stay behind their existing wire APIs.
- * Export discipline:
- * packages/client/AGENTS.md.
+ * Model providers and product-onboarding plugin, browser half. It registers
+ * the providers page of the sidebar and the ordered preview-notice and
+ * official-DeepSeek onboarding dialogs, whose UI shares this package's modal
+ * wrapper. The Host settings and credential contracts
+ * stay behind their existing wire APIs.
+ * Export discipline: packages/client/AGENTS.md.
  */
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-// Type-only: pulls the shell's SlotMap merge (the 'settings.section' entry).
+// Type-only: pulls the shell's SlotMap merge (the 'settings.onboarding' entry).
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -20,27 +20,27 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { auxiliaryActions } from './AuxiliaryModels.tsx'
 import { registerPluginModels } from './PluginModels.tsx'
-import { ModelsSection } from './ModelsSection.tsx'
-import type { ModelsSectionInjected } from './ModelsSection.tsx'
 import { DeepSeekOnboardingDialog } from './DeepSeekOnboardingDialog.tsx'
 import type { DeepSeekOnboardingInjected } from './DeepSeekOnboardingDialog.tsx'
 import { WelcomeNotice } from './WelcomeNotice.tsx'
 import type { WelcomeNoticeInjected } from './WelcomeNotice.tsx'
 import { WelcomeNoticeStore } from './welcome-store.ts'
+import { SignInStore } from './sign-in-store.ts'
 import { ModelsSettingsStore } from './store.ts'
+import { ProviderStatusStore } from './provider-status-store.ts'
+import { installProvidersPanel } from './providers-panel.ts'
 import { createModelsOperations } from './operations.ts'
 import { createSettingsSchemaOperations } from './schema-operations.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type ModelsKey } from './locales.ts'
 import { WELCOME_NOTICE_SETTINGS_NAMESPACE } from '../onboarding-copy.ts'
 import type { ModelsConfig } from '../types.ts'
 
-export type { ModelsSectionInjected, ModelsSectionProps } from './ModelsSection.tsx'
-export type { ModelsFooterOwnerProps, ProviderCardExtrasOwnerProps } from './slot-contract.ts'
+export type { ModelsFooterOwnerProps, ProviderCardExtrasOwnerProps, ProviderSectionOwnerProps } from './slot-contract.ts'
 export type { ModelsKey } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** The Models page + product-onboarding copy. */
+    /** The providers page + product-onboarding copy. */
     'settings.models': ModelsKey
   }
 }
@@ -54,10 +54,14 @@ const ABSENT_CREDENTIAL_ONBOARDING = true
 export type {
   ModelsSettingsState, ProviderDirectoryEntry, ProviderRow,
 } from './store.ts'
-export type { ModelDiscoveryOutcome, ModelsOperations, SettingsWriteOutcome } from './operations.ts'
+export type {
+  CatalogModelsOutcome, ModelDefaultsOutcome, ModelDiscoveryOutcome, ModelsOperations, SettingsWriteOutcome,
+} from './operations.ts'
+export { SignInStore } from './sign-in-store.ts'
+export type { SignInAttempt, SignInRemote, SignInState } from './sign-in-store.ts'
 
 /**
- * Refetch the page snapshot only after its first load: an unopened Models
+ * Refetch the page snapshot only after its first load: an unopened providers
  * page must not fetch on background invalidations.
  * @param controller - the page store.
  */
@@ -67,19 +71,19 @@ export function refreshIfLoaded(controller: ModelsSettingsStore): void {
 }
 
 /**
- * Required services (cordis fiber inject). The target slot is declared by
+ * Required services (cordis fiber inject). The onboarding slot is declared by
  * ui-settings' apply, whose activation order relative to this one is NOT
  * constrained; registration depends on each slot through `slots.inject()`.
  */
 export const inject = [
-  'slots', 'locale', 'remote', 'remote:credentials', 'remote:llm', 'remote:settings', 'remote:models',
-  'configForms', 'settingsSchema',
+  'slots', 'locale', 'remote', 'remote:authorization', 'remote:credentials', 'remote:llm', 'remote:settings', 'remote:models',
+  'remote:modelCatalog', 'configForms', 'settingsSchema',
 ]
 
 /**
- * Register the Models section once the `settings.section` declaration is on
- * the ledger, wire its store to the connection, and keep it fresh on every
- * pushed invalidation (settings, credentials, or provider topology).
+ * Register the providers page and the onboarding steps, wire their store to the
+ * connection, and keep it fresh on every pushed invalidation (settings,
+ * credentials, or provider topology).
  * @param ctx - client root context.
  * @param config - Host-synced credential-onboarding choice, followed live until the official-DeepSeek step mounts.
  */
@@ -97,16 +101,14 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
   // own `inject`; the cards receive callbacks and never a context.
   const operations = createModelsOperations(ctx)
   const controller = new ModelsSettingsStore(ctx, schema, ctx.configForms.describe())
-  // Registration-time text (the nav label thunk) and the inject faces share
+  // The sign-in conversation rides its own namespace and its own pushed
+  // events, so it keeps a store of its own rather than widening the page
+  // snapshot with state no provider row reads.
+  const signIn = new SignInStore(ctx.remote.authorization)
+  const status = new ProviderStatusStore(ctx.remote)
+  // Registration-time text (the sidebar label thunk) and the inject faces share
   // one bound translate; copy freshness rides the locale revision.
-  const t = ctx.locale.bind(NS) as ModelsSectionInjected['t']
-  const injected = (): ModelsSectionInjected => ({
-    controller,
-    hooks: { snapshot: controller.store },
-    operations,
-    schema,
-    t,
-  })
+  const t: (key: ModelsKey) => string = ctx.locale.bind(NS)
   ctx.inject(['modelDirectories'], (child) => {
     const settings = child.configForms.describe()
     const catalog = child.modelDirectories.catalogState
@@ -138,14 +140,28 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
   // follows its settings scope, so it needs no subscription here.
   ctx.effect(() => {
     const refreshModels = (): void => { refreshIfLoaded(controller) }
+    // A reconnect is the one moment a first read can have been lost, and a
+    // mounted or unmounted adapter is the one that changes which sign-ins exist.
+    const refreshSignIn = (): void => { void signIn.reload() }
     const disposers = [
+      ctx.remote.$on('api-authorization/notice', (notice) => { signIn.notice(notice) }),
+      ctx.remote.$on('api-authorization/prompt', (prompt) => { signIn.prompt(prompt) }),
+      ctx.remote.$on('api-authorization/prompt-closed', (closed) => { signIn.promptClosed(closed) }),
       ctx.remote.$on('settings/document-updated', () => { refreshModels() }),
       ctx.remote.$on('credentials/record-updated', refreshModels),
       ctx.remote.$on('credentials/reference-updated', refreshModels),
       ctx.remote.$on('llm/adapters-updated', refreshModels),
+      ctx.remote.$on('llm/adapters-updated', refreshSignIn),
+      ctx.remote.$on('llm/accounts-updated', () => { void status.reloadAccounts() }),
+      ctx.remote.$on('model-catalog/updated', () => {
+        void status.reloadCatalog()
+        refreshModels()
+      }),
+      ctx.on('connection/reset', () => { void status.reload() }),
       ctx.remote.$on('llm/models-updated', refreshModels),
       ctx.remote.$on('auxiliary-model/changed', refreshModels),
       ctx.on('connection/reset', refreshModels),
+      ctx.on('connection/reset', refreshSignIn),
     ]
     return () => {
       welcomeController.dispose()
@@ -153,17 +169,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
     }
   }, 'ui-settings-models: pushed invalidations')
 
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section',
-    id: 'models',
-    order: 10,
-    label: () => t('nav'),
-    inject: injected,
-    children: {
-      'settings.models.provider-card': { kind: 'keyed', scope: 'root' },
-      'settings.models.footer': { kind: 'list', scope: 'root' },
-    },
-  }, ModelsSection))
+  installProvidersPanel(ctx, { controller, signIn, status, operations, schema, t })
   if (!nativeShell) ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
     name: 'settings.onboarding',
     id: 'welcome-notice',
