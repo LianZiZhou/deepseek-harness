@@ -15,6 +15,8 @@ git fetch --no-tags https://github.com/deepseek-ai/deepseek-harness.git master
 python3 .github/fork-sync/patchqueue.py classify --base "$(git merge-base HEAD FETCH_HEAD)" --head HEAD
 ```
 
+Keep the upstream `description` in upstream packages' `package.json` files. It sits next to `version`, so a fork edit conflicts with every upstream release.
+
 A new generator output belongs in `[generated]` together with its command. Fork features stay in feature topics; only registration points that several topics share belong in `integration`.
 
 ## Resolve a blocked sync
