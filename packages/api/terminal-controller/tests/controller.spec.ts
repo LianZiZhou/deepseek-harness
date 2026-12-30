@@ -1023,6 +1023,30 @@ describe('Agent terminals', () => {
     abort.abort()
     expect(await roster.next()).toEqual({ done: true, value: undefined })
   })
+
+  it('streams the running terminals of every Session and drops the ones that end', async () => {
+    const { ctx, controller, agent } = fixture()
+    withSandbox(ctx)
+    const other = owner(ctx, 'other')
+    const abort = new AbortController()
+    const running = controller.watchRunning(abort.signal)[Symbol.asyncIterator]()
+    expect((await running.next()).value).toEqual([])
+    const waiting = running.next()
+    const first = await controller.openForAgent(agent, agentRequest, signal())
+    expect((await waiting).value).toEqual([
+      { sessionId: agent.id, id: first.id, title: agentRequest.title, cwd: '/workspace', origin: 'agent', control: 'agent' },
+    ])
+    const second = await controller.openForAgent(other, { ...agentRequest, title: 'second' }, signal())
+    expect((await running.next()).value).toEqual([
+      expect.objectContaining({ sessionId: agent.id, id: first.id }),
+      expect.objectContaining({ sessionId: other.id, id: second.id, title: 'second' }),
+    ])
+    // The fixture's terminals share one process, so closing one ends both.
+    await first.close()
+    expect((await running.next()).value).toEqual([])
+    abort.abort()
+    expect(await running.next()).toEqual({ done: true, value: undefined })
+  })
 })
 
 it('wakes a waiting roster consumer and keeps other watchers when one stops', async () => {

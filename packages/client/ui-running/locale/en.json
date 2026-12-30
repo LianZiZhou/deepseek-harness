@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Running",
+    "description": "A sidebar page that lists the running agents, subagents, commands, and terminals of every session."
+  }
+}

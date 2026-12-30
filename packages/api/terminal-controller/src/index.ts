@@ -5,6 +5,7 @@ import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import type { SubprocessTerminalHandle } from '@deepseek-ai/dsh-subprocess'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { Remote, RemoteError, TypertRemoteService, type RemoteStream } from '@deepseek-ai/dsh-typert-protocol'
@@ -12,13 +13,15 @@ import { AgentTerminalHandle, type AgentTerminal, type AgentTerminalRequest } fr
 import { discoverShells, findShell, resolveShell } from './shells.ts'
 import { BrowserTerminal } from './terminal.ts'
 import { TerminalRetention } from './retention.ts'
+import type { HandedOverTerminal, TerminalTransferRecord } from './transfer.ts'
 import type {
-  TerminalShell, TerminalInput, TerminalCreateRequest, TerminalEnvironment, TerminalFrame, TerminalHandBackOutcome,
+  RunningTerminal, TerminalShell, TerminalInput, TerminalCreateRequest, TerminalEnvironment, TerminalFrame, TerminalHandBackOutcome,
   TerminalRetentionFrame, TerminalScreenPage, TerminalScreenRequest, WebTerminalId, WebTerminalInfo,
 } from './types.ts'
 
 export type * from './types.ts'
 export { AgentTerminalError } from './agent.ts'
+export type { HandedOverTerminal, TerminalTransferRecord, TerminalTransferSink } from './transfer.ts'
 export type { AgentTerminal, AgentTerminalErrorCode, AgentTerminalRequest } from './agent.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -74,6 +77,8 @@ interface TerminalAllocation {
 }
 
 interface OwnedSession {
+  /** Whether the Session's live Agent already disposes this record; an adopted terminal can precede its Agent. */
+  bound: boolean
   readonly lifetime: AbortController
   readonly closedIds: Set<WebTerminalId>
   cleanup?: Promise<void>
@@ -127,6 +132,8 @@ export class TerminalController extends TypertRemoteService {
 
   private readonly owners = new Map<SessionId, OwnedSession>()
   private readonly rosters = new Map<SessionId, Set<() => void>>()
+  /** Listeners notified after a terminal change of any Session. */
+  private readonly runningRosters = new Set<() => void>()
   private readonly lifetime = new AbortController()
 
   /**
@@ -141,6 +148,59 @@ export class TerminalController extends TypertRemoteService {
       const errors = results.filter(result => result.status === 'rejected').map(result => result.reason as unknown)
       if (errors.length > 0) throw new AggregateError(errors, 'Browser terminal cleanup failed')
     }, 'terminal-controller.processes')
+    ctx.on('agent/created', ({ agent }) => {
+      const owner = this.owners.get(agent.id)
+      if (owner !== undefined) this.bind(agent, owner)
+      return undefined
+    })
+  }
+
+  /**
+   * Process ids of the terminals {@link handOver} would take now.
+   * @returns a fresh set.
+   */
+  transferable(): ReadonlySet<number> {
+    return new Set([...this.owners.values()].flatMap(owner => [...owner.terminals.values()])
+      .filter(terminal => terminal.transferable).map(terminal => terminal.pid))
+  }
+
+  /** Whether any terminal still runs, including those adopted from another process, which no provider here reports. */
+  get running(): boolean {
+    return [...this.owners.values()].some(owner => [...owner.terminals.values()].some(({ info }) => info.state === 'running'))
+  }
+
+  /**
+   * Remove every {@link transferable} terminal without ending it, so another process can {@link adopt} it. The caller
+   * is about to dispose this controller: windows keep their streams and are not told.
+   * @returns the running terminals.
+   */
+  handOver(): HandedOverTerminal[] {
+    return [...this.owners].flatMap(([sessionId, owner]) => [...owner.terminals]
+      .filter(([, terminal]) => terminal.transferable)
+      .map(([id, terminal]) => {
+        owner.terminals.delete(id)
+        return { sessionId, ...terminal.handOver() }
+      }))
+  }
+
+  /**
+   * Continue a terminal another process handed over, under its original id. Its Session need not be live: windows
+   * reattach by id, and the Session's Agent disposes the terminal once it exists.
+   * @param sessionId - Session whose windows show the terminal.
+   * @param record - captured state.
+   * @param handle - the running process; its output continues the captured screen.
+   * @throws Error when the Session already has a terminal with this id.
+   */
+  adopt(sessionId: SessionId, record: TerminalTransferRecord, handle: SubprocessTerminalHandle): void {
+    this.lifetime.signal.throwIfAborted()
+    const { id } = record.info
+    const owner = this.sessionOwner(sessionId)
+    if (owner.terminals.has(id)) throw new Error('Terminal identity already exists in this Session')
+    this.commit(sessionId, owner, id, new BrowserTerminal(
+      handle, record.info, this.config.scrollback, this.config.maxBufferedBytes, undefined, record.screen,
+    ))
+    const agent = this.ctx.get('agents')?.get(sessionId)
+    if (agent !== undefined) this.bind(agent, owner)
   }
 
   /**
@@ -277,19 +337,41 @@ export class TerminalController extends TypertRemoteService {
    */
   @Remote({ mode: 'stream' })
   async *watch(sessionId: SessionId, signal: AbortSignal): AsyncIterable<WebTerminalInfo[]> {
+    const listeners = this.rosters.get(sessionId) ?? new Set<() => void>()
+    this.rosters.set(sessionId, listeners)
+    try {
+      yield* this.follow(listeners, () => this.list(sessionId), signal)
+    } finally {
+      if (listeners.size === 0) this.rosters.delete(sessionId)
+    }
+  }
+
+  /**
+   * Stream the running terminals of every Session as whole sets, without resolving or activating an Agent.
+   * @param signal - stream cancellation.
+   * @returns the current set in opening order per Session, then a new set after any terminal's creation, removal or
+   *   published state change.
+   */
+  @Remote({ mode: 'stream' })
+  watchRunning(signal: AbortSignal): AsyncIterable<RunningTerminal[]> {
+    return this.follow(this.runningRosters, () => [...this.owners.keys()].flatMap(sessionId =>
+      this.list(sessionId).filter(terminal => terminal.state === 'running').map(({ id, title, cwd, origin, control }) =>
+        ({ sessionId, id, title, cwd, origin, control }))), signal)
+  }
+
+  /** Yield `read()` once, then again after each notification of `listeners`, until cancellation or disposal. */
+  private async *follow<T>(listeners: Set<() => void>, read: () => T, signal: AbortSignal): AsyncIterable<T> {
     const lifetime = AbortSignal.any([signal, this.lifetime.signal])
     let dirty = true
     let wake: (() => void) | undefined
     const listener = (): void => { dirty = true; wake?.() }
-    const listeners = this.rosters.get(sessionId) ?? new Set<() => void>()
-    this.rosters.set(sessionId, listeners)
     listeners.add(listener)
     lifetime.addEventListener('abort', listener, { once: true })
     try {
       while (!lifetime.aborted) {
         if (dirty) {
           dirty = false
-          yield this.list(sessionId)
+          yield read()
           continue
         }
         await new Promise<void>((resolve) => { wake = resolve })
@@ -298,7 +380,6 @@ export class TerminalController extends TypertRemoteService {
     } finally {
       lifetime.removeEventListener('abort', listener)
       listeners.delete(listener)
-      if (listeners.size === 0) this.rosters.delete(sessionId)
     }
   }
 
@@ -386,17 +467,28 @@ export class TerminalController extends TypertRemoteService {
   }
 
   private owner(agent: Agent): OwnedSession {
-    let owner = this.owners.get(agent.id)
+    const owner = this.sessionOwner(agent.id)
+    this.bind(agent, owner)
+    return owner
+  }
+
+  private sessionOwner(id: SessionId): OwnedSession {
+    let owner = this.owners.get(id)
     if (owner === undefined) {
       owner = {
         terminals: new Map(), pending: new Map(), allocations: new Map(), closedIds: new Set(),
-        lifetime: new AbortController(), agentPending: new Set(),
+        lifetime: new AbortController(), agentPending: new Set(), bound: false,
       }
-      this.owners.set(agent.id, owner)
-      const owned = owner
-      agent.ctx.effect(() => async () => { await this.disposeOwner(agent.id, owned) }, 'terminal-controller.owner')
+      this.owners.set(id, owner)
     }
     return owner
+  }
+
+  /** Dispose a Session's terminals with its Agent. */
+  private bind(agent: Agent, owner: OwnedSession): void {
+    if (owner.bound) return
+    owner.bound = true
+    agent.ctx.effect(() => async () => { await this.disposeOwner(agent.id, owner) }, 'terminal-controller.owner')
   }
 
   private disposeOwner(id: SessionId, owner: OwnedSession): Promise<void> {
@@ -420,6 +512,7 @@ export class TerminalController extends TypertRemoteService {
 
   private changed(sessionId: SessionId): void {
     for (const listener of this.rosters.get(sessionId) ?? []) listener()
+    for (const listener of this.runningRosters) listener()
   }
 
   private requireCapacity(owner: OwnedSession): void {
@@ -433,19 +526,24 @@ export class TerminalController extends TypertRemoteService {
     owner.pending.set(id, allocation)
     try {
       const terminal = await allocation
-      owner.terminals.set(id, terminal)
       owner.allocations.delete(id)
-      terminal.monitor(this.config, () => { owner.closedIds.add(id) }, () => {
-        owner.terminals.delete(id)
-        this.changed(agent.id)
-      }, (error) => { this.ctx.logger.error('Browser terminal cleanup failed', error) })
-      terminal.setStateListener(() => { this.changed(agent.id) })
-      this.changed(agent.id)
+      this.commit(agent.id, owner, id, terminal)
       this.requireOpen(owner, id)
       return terminal
     } finally {
       owner.pending.delete(id)
     }
+  }
+
+  /** List a running terminal under its Session and start its idle reclamation. */
+  private commit(sessionId: SessionId, owner: OwnedSession, id: WebTerminalId, terminal: BrowserTerminal): void {
+    owner.terminals.set(id, terminal)
+    terminal.monitor(this.config, () => { owner.closedIds.add(id) }, () => {
+      owner.terminals.delete(id)
+      this.changed(sessionId)
+    }, (error) => { this.ctx.logger.error('Browser terminal cleanup failed', error) })
+    terminal.setStateListener(() => { this.changed(sessionId) })
+    this.changed(sessionId)
   }
 
   private async userLaunch(agent: Agent, request: TerminalCreateRequest, signal: AbortSignal): Promise<TerminalLaunch> {
