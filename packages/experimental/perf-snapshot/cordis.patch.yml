@@ -1,0 +1,3 @@
+- insert:
+    - id: perf-snapshot
+      name: '@deepseek-ai/dsh-perf-snapshot'
