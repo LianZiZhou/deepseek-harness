@@ -74,10 +74,19 @@ describe('My Plugins workspace styles', () => {
     const back = mine.match(/^\.back\s*\{([^}]+)\}/m)?.[1]
     expect(bar).toContain('display: flex;')
     expect(bar).toContain('padding: 8px var(--plugin-market-inset, 20px);')
-    expect(back).toContain('min-height: 32px;')
+    expect(mine).toContain('--mine-back-height: 32px;')
+    expect(back).toContain('min-height: var(--mine-back-height);')
     expect(back).toContain('padding: 4px 8px;')
     expect(back).toContain('line-height: 20px;')
-    expect(mine).toContain('@media (pointer: coarse) {\n  .back {\n    min-height: 44px;')
+    expect(mine).toContain('@media (pointer: coarse) {\n  .workspace {\n    --mine-back-height: 44px;')
+  })
+
+  it('stops sticky detail content under the title bar, and under the back bar on a compact page', () => {
+    const content = mine.match(/^\.content\s*\{([^}]+)\}/m)?.[1]
+    const compact = mine.match(/^\.workspace\[data-compact\] \.content\s*\{([^}]+)\}/m)?.[1]
+    expect(content).toContain('--plugin-detail-top: var(--mine-top-offset);')
+    // The bar adds 8px above and below the button and a divider.
+    expect(compact).toContain('--plugin-detail-top: calc(var(--mine-top-offset) + var(--mine-back-height) + 17px);')
   })
 
   it('keeps symmetric sidebar insets while the scrollbar occupies the trailing inset', () => {

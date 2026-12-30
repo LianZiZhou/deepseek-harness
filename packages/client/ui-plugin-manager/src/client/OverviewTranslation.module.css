@@ -1,0 +1,86 @@
+.dialog {
+  max-height: 100%;
+}
+
+.content {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-end: 12px;
+}
+
+.form,
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.field {
+  gap: 6px;
+}
+
+.menu {
+  min-width: 0;
+}
+
+.form .actions {
+  margin-block-end: 0;
+}
+
+/* 与同一表单中的输入框等高，文字从同一位置开始；长模型名在弹窗宽度内省略，不撑宽弹窗。 */
+.choice {
+  width: 100%;
+  min-width: 0;
+  height: calc(32px + 2 * var(--dsh-hairline-width, 0.5px));
+  padding: 0 10px;
+  justify-content: space-between;
+}
+
+.choice > svg {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.instructions {
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 6px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  color: inherit;
+  font: inherit;
+}
+
+.instructions:focus-visible {
+  border-color: var(--dsw-alias-state-business-primary);
+  outline: none;
+}
+
+.hint {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+}
+
+.form [role='alert'],
+.actions [role='alert'] {
+  color: var(--dsw-alias-state-error-primary);
+}

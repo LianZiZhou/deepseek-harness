@@ -36,7 +36,7 @@ import type { PluginSectionsFace } from './section-ledger.ts'
 import { rowConfigKey, type OfficialItem, type SettingsSectionItem } from './config-ledger.ts'
 import { INSTALL_GIT_EXAMPLE, INSTALL_PATH_EXAMPLE, type PluginManagerLocaleKey } from './locales.ts'
 import {
-  bundleBusy, asksMirror, githubRecoveryRegistry, isInstallPending, offeredRegistries, rowKey, updateCandidate,
+  bundleBusy, asksMirror, githubRecoveryRegistry, isInstallPending, LEGACY_PLUGINS_KEY, offeredRegistries, rowKey, updateCandidate,
   type InstallInputError, type InstallState, type InstallSubject, type PackageRow, type PackageView,
   type PluginManagerFace, type PluginManagerState, type RegistryChoice, type VersionCheck,
 } from './manager-store.ts'
@@ -453,6 +453,41 @@ function packageStatus(pkg: PackageView): PackageStatus {
 function StatusTag({ status, t }: { readonly status: PackageStatus; readonly t: Translate }): ReactNode {
   const key = STATUS_TAG_KEYS[status]
   return key === undefined ? null : <Tag className={css.statusTag} tone="danger">{t(key)}</Tag>
+}
+
+/**
+ * The legacy plugin compatibility setting's page, on the header every bundle page has. A saved value that differs from
+ * the one the running profile started with asks for a restart.
+ */
+function LegacyPluginsDetail({ setting, t, busy, onSetEnabled }: {
+  readonly setting: NonNullable<PluginManagerState['legacyPlugins']>
+  readonly t: Translate
+  readonly busy: boolean
+  readonly onSetEnabled: (enabled: boolean) => void
+}): ReactNode {
+  const title = t('legacyPluginsTitle')
+  return (
+    <div className={unified.detail} data-plugin-setting="legacy-plugins">
+      <PluginDetailHero
+        iconSrc={undefined}
+        title={title}
+        description={t('legacyPluginsDescription')}
+        actions={(
+          <span className={css.bundleToggle}>
+            <span className={css.toggleProgress} data-checked={setting.enabled || undefined} role="status">
+              <span className={css.progressAnnouncement}>{busy ? t('applyingChange', { name: title }) : ''}</span>
+              {busy ? <StateDot state="ongoing" /> : null}
+            </span>
+            <Switch checked={setting.enabled} label={title} disabled={busy} onChange={onSetEnabled} />
+          </span>
+        )}
+        t={t}
+      />
+      {setting.enabled === setting.started
+        ? null
+        : <p className={css.settingNotice} role="status">{t('legacyPluginsRestart')}</p>}
+    </div>
+  )
 }
 
 /**
@@ -984,6 +1019,8 @@ const FAILURE_KIND_KEYS = {
 
 /** The navigation value of the page's own tab; contributed tabs use their registration ids. */
 const INSTALLED_TAB = 'installed'
+/** Sidebar entry id of the legacy plugin compatibility switch in the experimental group. */
+const LEGACY_PLUGINS_ENTRY = 'setting:legacy-plugins'
 
 /** The heading of each screen past the spec. */
 const SCREEN_TITLE_KEYS = {
@@ -1699,6 +1736,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const [activation, setActivation] = useState<string | null>(null)
   useEffect(() => { ensure() }, [ensure])
 
+  // Navigation keeps no view kind for this setting, so its selection holds only while the remembered view stays empty.
+  const [legacyPluginsSelected, setLegacyPluginsSelected] = useState(false)
   const previousMineView = useRef(rememberedView)
   useLayoutEffect(() => {
     const changed = previousMineView.current !== rememberedView
@@ -1708,13 +1747,13 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
       detailScrollRef.current = 0
       ;(pageBody.current as HTMLDivElement).scrollTop = 0
     }
-    if (rememberedView.kind === 'list' || rememberedView.kind === 'empty') {
+    if (rememberedView.kind === 'list' || (rememberedView.kind === 'empty' && !legacyPluginsSelected)) {
       setMineMobileDetail(false)
       return
     }
     if (mineCompact) mineFocus.current = 'detail'
     setMineMobileDetail(true)
-  }, [rememberedView, mineCompact])
+  }, [rememberedView, mineCompact, legacyPluginsSelected])
 
   useLayoutEffect(() => {
     const workspace = mineWorkspace.current
@@ -1798,6 +1837,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     return () => { props.actions.setDetailScrollTop(detailScrollRef.current) }
   }, [onInstalled, mineCompact, props.actions])
   const view = rememberedView
+  const openLegacyPlugins = legacyPluginsSelected && view.kind === 'empty' ? state.legacyPlugins : null
   const showPendingLanding = (state.status === 'idle' || state.status === 'loading')
     && (view.kind === 'list' || view.kind === 'empty')
 
@@ -1967,8 +2007,25 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     {
       id: 'experimental',
       label: t('extensionsTitle'),
-      initiallyVisibleIds: ordered.filter(pinnedToMainList).map(pkg => `experimental:${pkg.name}`),
-      entries: ordered.map(pkg => packageEntry(pkg, 'experimental')),
+      // A setting that is off waits behind the expander, like the official bundles the main list holds back.
+      initiallyVisibleIds: [
+        ...ordered.filter(pinnedToMainList).map(pkg => `experimental:${pkg.name}`),
+        ...state.legacyPlugins?.enabled === true ? [LEGACY_PLUGINS_ENTRY] : [],
+      ],
+      entries: [
+        ...ordered.map(pkg => packageEntry(pkg, 'experimental')),
+        ...state.legacyPlugins === null ? [] : [{
+          id: LEGACY_PLUGINS_ENTRY,
+          label: t('legacyPluginsTitle'),
+          enabled: state.legacyPlugins.enabled,
+          customToggle: {
+            checked: state.legacyPlugins.enabled,
+            label: t('legacyPluginsTitle'),
+            disabled: state.busy.includes(LEGACY_PLUGINS_KEY),
+            onChange: props.setLegacyPlugins,
+          },
+        }],
+      ],
     },
   ]
 
@@ -1976,6 +2033,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   if (openPkg !== undefined) mineSelected = `${openPkg.official ? 'experimental' : 'package'}:${openPkg.name}`
   else if (openItem !== undefined) mineSelected = `item:${openItem.id}`
   else if (openSection !== undefined) mineSelected = `section:${openSection.sectionId}:${openSection.entryId}`
+  else if (openLegacyPlugins !== null) mineSelected = LEGACY_PLUGINS_ENTRY
 
   const selectMine = useCallback((id: string, section: 'overview' | 'settings' = 'settings'): void => {
     if (id.startsWith('section:')) {
@@ -1990,6 +2048,13 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     }
     setMineMobileDetail(true)
     setActivation(null)
+    if (id === LEGACY_PLUGINS_ENTRY) {
+      setTab(INSTALLED_TAB)
+      setLegacyPluginsSelected(true)
+      setView({ kind: 'empty' })
+      return
+    }
+    setLegacyPluginsSelected(false)
     if (id.startsWith('item:')) {
       setTab(INSTALLED_TAB)
       setView({ kind: 'item', id: id.slice(5) })
@@ -2099,6 +2164,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         returnCrumb={returnTab !== undefined}
         document={{
           name: openPkg.name,
+          translation: props.translation,
+          useTranslations: props.useOverviewTranslations,
           version: openPkg.version,
           fromNpm: openPkg.availability === 'missing',
           language,
@@ -2136,6 +2203,15 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
           clearSelection: () => { setView({ kind: 'empty' }) },
         }, { entryKey: openSection.sectionId })}
       </div>
+    )
+  } else if (openLegacyPlugins !== null) {
+    workspaceDetail = (
+      <LegacyPluginsDetail
+        setting={openLegacyPlugins}
+        t={t}
+        busy={state.busy.includes(LEGACY_PLUGINS_KEY)}
+        onSetEnabled={props.setLegacyPlugins}
+      />
     )
   } else if (showEmptyNotice) {
     workspaceDetail = <p className={css.empty}>{t('empty')}</p>
@@ -2287,7 +2363,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
               <div
                 className={my.content}
                 data-empty={showPendingLanding || (loaded && openPkg === undefined && openItem === undefined
-                  && openSection === undefined && !showEmptyNotice) || undefined}
+                  && openSection === undefined && openLegacyPlugins === null && !showEmptyNotice) || undefined}
               >
                 {workspaceDetail}
                 {activated !== undefined && !state.install.open && (

@@ -7,6 +7,9 @@
   },
   "references": [
     {
+      "path": "../../mcp/mcp-manager"
+    },
+    {
       "path": "../../util/text-search"
     },
     {
@@ -20,6 +23,21 @@
     },
     {
       "path": "../../api/remotes/tsconfig.client.json"
+    },
+    {
+      "path": "../../api/session-controller/tsconfig.client.json"
+    },
+    {
+      "path": "../../api/settings-controller"
+    },
+    {
+      "path": "../file-upload/tsconfig.client.json"
+    },
+    {
+      "path": "../ui-workspace/tsconfig.client.json"
+    },
+    {
+      "path": "../../api/workspace-controller/tsconfig.client.json"
     },
     {
       "path": "../../boot/plugin-manager"
@@ -64,6 +82,9 @@
       "path": "../../util/crypto"
     },
     {
+      "path": "../../util/values"
+    },
+    {
       "path": "../ui-settings/tsconfig.client.json"
     },
     {
@@ -72,6 +93,7 @@
   ],
   "include": [
     "src/client",
+    "src/translation-settings.ts",
     "src/css-modules.d.ts"
   ]
 }

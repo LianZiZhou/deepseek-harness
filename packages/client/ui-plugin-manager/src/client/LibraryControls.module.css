@@ -1,0 +1,48 @@
+/* Controls the library pages share. */
+
+.tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.bars {
+  display: inline-flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 1px;
+  height: 16px;
+}
+
+.bar {
+  width: 2px;
+  min-height: 1px;
+  border-radius: 1px;
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.bar[data-empty] {
+  background: var(--dsw-alias-border-l2);
+}
+
+.bars[data-large] {
+  gap: 3px;
+  height: 32px;
+}
+
+.bars[data-large] .bar {
+  width: 6px;
+  border-radius: 2px;
+}

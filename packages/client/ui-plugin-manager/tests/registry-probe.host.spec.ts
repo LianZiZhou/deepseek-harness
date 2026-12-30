@@ -1,14 +1,22 @@
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { NPMMIRROR_REGISTRY, OFFICIAL_NPM_REGISTRY } from '@deepseek-ai/dsh-plugin-manager/registry'
-import PluginRegistryProbe, { type Config } from '../src/index.ts'
+import PluginRegistryProbe from '../src/index.ts'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
-async function mount(config: Partial<Config> = {}) {
+it('keeps all overview settings in one live field and validates the inline byte limit', () => {
+  const overviewTranslation = { provider: 'p', model: 'm', effort: '', language: '', instructions: 'Preserve names' }
+  const config = PluginRegistryProbe.Config({ overviewTranslation, overviewInlineBytes: 512 })
+  expect(config.overviewTranslation.get()).toEqual(overviewTranslation)
+  expect(config.overviewInlineBytes.get()).toBe(512)
+  expect(() => PluginRegistryProbe.Config({ overviewInlineBytes: 0 })).toThrow()
+})
+
+async function mount(config: Parameters<typeof PluginRegistryProbe.Config>[0] = {}) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PluginRegistryProbe, PluginRegistryProbe.Config(config))
+  await ctx.plugin(PluginRegistryProbe, config)
   return { ctx, probe: ctx.pluginRegistryProbe }
 }
 

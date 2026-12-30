@@ -16,6 +16,7 @@ import { StrictMode, type ReactNode } from 'react'
 import type { LocaleSnapshot } from '@deepseek-ai/dsh-client-locale/client'
 import { BundleDetailSection } from '../src/client/BundleDetailSection.tsx'
 import { bundleDetailKey, type BundleDetailsState } from '../src/client/detail-store.ts'
+import type { OverviewTranslationRuns } from '../src/client/translation-runs.ts'
 import { createNavigationStore } from '../src/client/navigation-store.ts'
 import { PluginManagerPage } from '../src/client/PluginManagerPage.tsx'
 import { PluginRefreshToast } from '../src/client/PluginRefreshToast.tsx'
@@ -91,6 +92,7 @@ const READY: PluginManagerState = {
   install: IDLE_INSTALL,
   versions: {},
   update: null,
+  legacyPlugins: null,
   confirm: null,
   highlight: null,
 }
@@ -131,6 +133,7 @@ function renderTab(
   const tabLedger = createSnapshotStore<readonly PluginTab[]>(tabs)
   const sectionLedger = createSnapshotStore<readonly ContributedSection[]>(sections)
   const bundleDetails = createSnapshotStore<BundleDetailsState>({})
+  const overviewTranslations = createSnapshotStore<OverviewTranslationRuns>({})
   const clientSync = createSnapshotStore<ClientEntryState>({ syncing: false, failures: [] })
   const mineCompact = createSnapshotStore(false)
   const theme = createSnapshotStore(themeSnapshot())
@@ -140,6 +143,7 @@ function renderTab(
     refresh: vi.fn(),
     openInstall: vi.fn(),
     installFrom: vi.fn(),
+    suggestInstall: vi.fn(),
     closeInstall: vi.fn(),
     editInstallSpec: vi.fn(),
     runInstall: vi.fn(),
@@ -159,6 +163,7 @@ function renderTab(
     confirm: vi.fn(),
     cancelConfirm: vi.fn(),
     setRowEnabled: vi.fn(),
+    setLegacyPlugins: vi.fn(),
     dismissNotice: vi.fn(),
     checkVersions: vi.fn(),
     ensureVersions: vi.fn(),
@@ -168,6 +173,7 @@ function renderTab(
     approveUpdateBuildsAndRetry: vi.fn(),
     closeUpdate: vi.fn(),
     toggleUpdateOutput: vi.fn(),
+    translation: { load: vi.fn(), save: vi.fn(), send: vi.fn(), show: vi.fn() },
     loadDetail: vi.fn(),
     retryDetail: vi.fn(),
     detailImage: vi.fn((name: string, document: string, destination: string, _fromNpm: boolean): string | undefined =>
@@ -205,6 +211,7 @@ function renderTab(
     usePluginTabs: bindSnapshotSelector(tabLedger),
     useSections: bindSnapshotSelector(sectionLedger),
     useBundleDetails: bindSnapshotSelector(bundleDetails),
+    useOverviewTranslations: bindSnapshotSelector(overviewTranslations),
     useLocale: bindSnapshotSelector(createSnapshotStore<LocaleSnapshot>({ active: 'en', locales: [], revision: 0 })),
     useConfigurations: bindSnapshotSelector(createSnapshotStore<SettingsMirrorSnapshot>({
       status: 'ready', error: null,
@@ -256,6 +263,7 @@ function renderTab(
     actions,
     set: (next: Partial<PluginManagerState>) => { act(() => { store.set({ ...store.getSnapshot(), ...next }) }) },
     setDetails: (next: BundleDetailsState) => { act(() => { bundleDetails.set(next) }) },
+    setTranslations: (next: OverviewTranslationRuns) => { act(() => { overviewTranslations.set(next) }) },
     setMineCompact: (next: boolean) => { act(() => { mineCompact.set(next) }) },
     setColorScheme: (colorScheme: 'light' | 'dark') => { act(() => { theme.set(themeSnapshot({ colorScheme })) }) },
     setClientSync: (next: ClientEntryState) => { act(() => { clientSync.set(next) }) },
@@ -1023,23 +1031,119 @@ describe('PluginManagerPage', () => {
     })
   })
 
+  it('translates the original overview using a compatible effort and only opens the existing chat after uncertain delivery', async () => {
+    const b = renderTab({ packages: [pkg()] })
+    const name = 'dsh-better-sidebar'
+    const markdown = '# Sidebar\n\n[Guide](./guide.md)\n'
+    act(() => { b.navigation.actions.setView({ kind: 'package', name }) })
+    const key = bundleDetailKey(name, '0.16.0', 'en')
+    b.setDetails({ [key]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'DETAIL.md', markdown } } })
+    fireEvent.click(screen.getByRole('tab', { name: en.unifiedOverview }))
+    const { load, save, send } = b.actions.translation
+    const saved = { provider: 'p', model: 'm1', effort: 'high', language: '', instructions: 'Keep API names' }
+    load.mockResolvedValue({
+      preferences: { saved, revision: 3 },
+      catalog: { default: saved, groups: [{ id: 'p', name: 'Provider', models: [
+        { id: 'm1', name: 'One', reasoning: { efforts: [{ id: 'high', name: 'High' }] } },
+        { id: 'm2', name: 'Two', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'mid', name: 'Medium' }], defaultEffort: 'mid' } },
+        { id: 'm3', name: 'Three' },
+      ] }] },
+    })
+    const button = (label: string | RegExp) => screen.getByRole('button', { name: label })
+    const choose = (label: RegExp, item: string): void => {
+      fireEvent.click(button(label))
+      fireEvent.click(screen.getByRole('menuitem', { name: item }))
+      expect(screen.queryByRole('menuitem', { name: item })).toBeNull()
+    }
+    expect(load).not.toHaveBeenCalled()
+    fireEvent.click(button(en.translateOverview))
+    await screen.findByRole('dialog')
+    expect(screen.getByText(en.translationDisclosure)).toBeTruthy()
+    expect(screen.getByText(en.translationShared)).toBeTruthy()
+    expect(screen.getByDisplayValue('Keep API names')).toBeTruthy()
+    expect(screen.getByPlaceholderText(en.translationLanguageDefault)).toBeTruthy()
+    choose(/^Model:/u, 'Two')
+    expect(button(/Reasoning effort: Medium/u)).toBeTruthy()
+    choose(/^Reasoning effort:/u, 'Low')
+    const changed = { ...saved, model: 'm2', effort: 'low' }
+    save.mockResolvedValueOnce({ saved: changed, revision: 4 }).mockResolvedValueOnce({ revision: 5 })
+    await act(async () => { fireEvent.click(button(en.translationRemember)) })
+    expect(save).toHaveBeenCalledWith(changed, 3)
+    await act(async () => { fireEvent.click(button(en.translationClear)) })
+    expect(save).toHaveBeenLastCalledWith(undefined, 4)
+    expect(screen.queryByRole('button', { name: en.translationClear })).toBeNull()
+    choose(/^Model:/u, 'Three')
+    expect(screen.queryByRole('button', { name: /^Reasoning effort:/u })).toBeNull()
+    const open = vi.fn()
+    const pending = Promise.withResolvers<{ kind: 'unknown'; open: () => void }>()
+    send.mockReturnValueOnce(pending.promise)
+    fireEvent.click(button(en.translationSend))
+    fireEvent.click(button(en.translationSend))
+    expect(send).toHaveBeenCalledOnce()
+    expect(send).toHaveBeenCalledWith(key, { ...saved, model: 'm3', effort: '', language: 'English' }, name, markdown, `Translate overview: ${name}`)
+    await act(async () => { pending.resolve({ kind: 'unknown', open }) })
+    expect(screen.getByText(en.translationUnknown)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en.translationSend })).toBeNull()
+    fireEvent.click(button(en.translationOpen))
+    expect(open).toHaveBeenCalledOnce()
+    expect(send).toHaveBeenCalledOnce()
+  })
+
+  it('streams the translation in place of the overview and switches between both versions', () => {
+    const b = renderTab({ packages: [pkg()] })
+    const name = 'dsh-better-sidebar'
+    act(() => { b.navigation.actions.setView({ kind: 'package', name }) })
+    const key = bundleDetailKey(name, '0.16.0', 'en')
+    b.setDetails({ [key]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'DETAIL.md', markdown: '# Sidebar\n' } } })
+    fireEvent.click(screen.getByRole('tab', { name: en.unifiedOverview }))
+    const heading = (label: string) => screen.queryByRole('heading', { name: label })
+    const run = { status: 'streaming', text: '', shown: true, open: vi.fn() } as const
+    b.setTranslations({ [key]: run })
+    expect(screen.getByText(en.translationRunning)).toBeTruthy()
+    expect(screen.getByRole('status', { name: en.detailLoading })).toBeTruthy()
+    expect(heading('Sidebar')).toBeNull()
+    expect(screen.queryByRole('button', { name: en.translationAgain })).toBeNull()
+    b.setTranslations({ [key]: { ...run, text: '# 侧边栏\n' } })
+    expect(heading('侧边栏')).toBeTruthy()
+    b.setTranslations({ [key]: { ...run, status: 'done', text: '# 侧边栏\n' } })
+    expect(screen.queryByText(en.translationRunning)).toBeNull()
+    expect(screen.getByRole('button', { name: en.translationAgain })).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: en.translationOriginal }))
+    expect(b.actions.translation.show).toHaveBeenCalledWith(key, false)
+    b.setTranslations({ [key]: { ...run, status: 'done', text: '# 侧边栏\n', shown: false } })
+    expect(heading('Sidebar')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: en.translationTranslated }))
+    expect(b.actions.translation.show).toHaveBeenLastCalledWith(key, true)
+    fireEvent.click(screen.getByRole('button', { name: en.translationOpen }))
+    expect(run.open).toHaveBeenCalledOnce()
+    b.setTranslations({ [key]: { ...run, status: 'incomplete' } })
+    expect(screen.getByRole('alert').textContent).toBe(en.translationIncomplete)
+    expect(heading('Sidebar')).toBeTruthy()
+    expect(screen.queryByRole('tab', { name: en.translationTranslated })).toBeNull()
+  })
+
   it('renders loading and empty states when BundleDetailSection is mounted directly', () => {
     const load = vi.fn()
     const retry = vi.fn()
     const image = vi.fn(() => undefined)
     const key = bundleDetailKey('dsh-direct', '1.0.0', 'en')
+    const translation = { load: vi.fn(), save: vi.fn(), send: vi.fn(), show: vi.fn() }
     const { rerender, container } = render(
-      <BundleDetailSection name="dsh-direct" version="1.0.0" fromNpm={false} language="en" details={{}} t={translate(en)} load={load} retry={retry} image={image} />,
+      <BundleDetailSection useTranslations={() => undefined} name="dsh-direct" version="1.0.0" fromNpm={false} language="en" details={{}}
+        translation={translation} t={translate(en)} load={load} retry={retry} image={image} />,
     )
     expect(screen.getByRole('status', { name: en.detailLoading })).toBeTruthy()
     rerender(
       <BundleDetailSection
+        useTranslations={() => undefined}
+        translation={translation}
         name="dsh-direct" version="1.0.0" fromNpm={false} language="en"
         details={{ [key]: { status: 'ready', detail: { status: 'none' } } }}
         t={translate(en)} load={load} retry={retry} image={image}
       />,
     )
     expect(container.querySelector('[data-detail-document]')).toBeNull()
+    expect(screen.queryByRole('button', { name: en.translateOverview })).toBeNull()
   })
 
   it('says where a bundle comes from: the spec that installs it, or built in, with its version', () => {
@@ -1630,6 +1734,57 @@ describe('PluginManagerPage', () => {
     expect(within(detail).getAllByRole('listitem').filter(item => item.hasAttribute('data-plugin-row'))).toHaveLength(1)
   })
 
+  it('opens the legacy plugin compatibility setting as a detail page and asks for a restart once it changes', () => {
+    const { actions, set } = renderTab({
+      legacyPlugins: { enabled: false, started: false },
+      packages: [pkg({ name: '@deepseek-ai/dsh-cua-bundle', enabled: false, optional: true, installed: false, meta: { title: 'Computer Use' } })],
+    })
+    const group = document.querySelector('[data-mine-group="experimental"]') as HTMLElement
+    fireEvent.click(within(group).getByRole('button', { name: en.mineExpandMore.replace('{count}', '1') }))
+    fireEvent.click(within(group).getByRole('switch', { name: en.legacyPluginsTitle }))
+    expect(actions.setLegacyPlugins).toHaveBeenCalledExactlyOnceWith(true)
+    fireEvent.click(within(group).getByRole('button', { name: en.legacyPluginsTitle }))
+    const detail = document.querySelector('[data-plugin-setting="legacy-plugins"]') as HTMLElement
+    expect(within(detail).getByRole('heading', { level: 3, name: en.legacyPluginsTitle })).toBeTruthy()
+    expect(within(detail).getByText(en.legacyPluginsDescription)).toBeTruthy()
+    expect(within(detail).queryByText(en.legacyPluginsRestart)).toBeNull()
+    fireEvent.click(within(detail).getByRole('switch', { name: en.legacyPluginsTitle }))
+    expect(actions.setLegacyPlugins).toHaveBeenLastCalledWith(true)
+    set({ legacyPlugins: { enabled: true, started: false } })
+    expect(within(detail).getByText(en.legacyPluginsRestart)).toBeTruthy()
+    set({ busy: ['setting:legacy-plugins'] })
+    for (const toggle of screen.getAllByRole('switch', { name: en.legacyPluginsTitle })) {
+      expect(toggle.hasAttribute('disabled')).toBe(true)
+    }
+    expect(within(detail).getByText(en.applyingChange.replace('{name}', en.legacyPluginsTitle))).toBeTruthy()
+  })
+
+  it.each([false, true])('lists the legacy plugin compatibility setting before the group expands only while it is on (%s)', (enabled) => {
+    renderTab({
+      legacyPlugins: { enabled, started: enabled },
+      packages: [
+        pkg({ name: '@deepseek-ai/dsh-cua-bundle', enabled: false, optional: true, installed: false, meta: { title: 'Computer Use' } }),
+        pkg({ name: '@deepseek-ai/dsh-experimental-plan-bundle', enabled: true, optional: true, installed: false, meta: { title: 'Plan' } }),
+      ],
+    })
+    const group = document.querySelector('[data-mine-group="experimental"]') as HTMLElement
+    expect(within(group).queryByRole('button', { name: en.legacyPluginsTitle }) !== null).toBe(enabled)
+  })
+
+  it('opens the legacy plugin compatibility setting on compact viewports and returns to its entry', () => {
+    const b = renderTab({ legacyPlugins: { enabled: true, started: true }, packages: [pkg({ name: 'dsh-first' })] })
+    b.setMineCompact(true)
+    const nav = document.querySelector('nav') as HTMLElement
+    const pane = nav.parentElement!.nextElementSibling as HTMLElement
+    fireEvent.click(within(nav).getByRole('button', { name: en.legacyPluginsTitle }))
+    expect(nav.hidden).toBe(true)
+    expect(pane.hidden).toBe(false)
+    expect(within(pane).getByRole('heading', { level: 3, name: en.legacyPluginsTitle })).toBeTruthy()
+    fireEvent.click(within(pane).getByRole('button', { name: en.mineBackToList }))
+    expect(nav.hidden).toBe(false)
+    expect(pane.hidden).toBe(true)
+    expect(document.activeElement).toBe(within(nav).getByRole('button', { name: en.legacyPluginsTitle }))
+  })
 
   it.each([
     ['@deepseek-ai/dsh-experimental-voice-input-bundle', true],

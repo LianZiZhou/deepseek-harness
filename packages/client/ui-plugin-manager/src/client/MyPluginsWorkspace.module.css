@@ -9,6 +9,7 @@
   --mine-search-padding: 14px;
   --mine-search-height: 32px;
   --mine-group-gap: 24px;
+  --mine-back-height: 32px;
   --mine-search-header-height: calc(2 * var(--mine-search-padding) + var(--mine-search-height));
   --mine-divider: var(--dsw-alias-border-l3);
   display: grid;
@@ -394,6 +395,8 @@
 }
 
 .content {
+  /* Offset at which sticky content of a detail page stops, under the bars above it. */
+  --plugin-detail-top: var(--mine-top-offset);
   min-width: 0;
   box-sizing: border-box;
   padding: 44px 40px 40px;
@@ -508,6 +511,7 @@
 
 .workspace[data-compact] .content {
   padding: 20px var(--plugin-market-inset, 20px) 40px;
+  --plugin-detail-top: calc(var(--mine-top-offset) + var(--mine-back-height) + 17px);
 }
 
 .mobileBar {
@@ -515,7 +519,7 @@
   align-items: center;
   position: sticky;
   top: var(--mine-top-offset);
-  z-index: 2;
+  z-index: 3;
   padding: 8px var(--plugin-market-inset, 20px);
   background: var(--dsw-alias-bg-base);
   border-bottom: 0.5px solid var(--mine-divider);
@@ -525,7 +529,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
+  min-height: var(--mine-back-height);
   padding: 4px 8px;
   margin-inline-start: -8px;
   border: 0;
@@ -539,8 +543,8 @@
 }
 
 @media (pointer: coarse) {
-  .back {
-    min-height: 44px;
+  .workspace {
+    --mine-back-height: 44px;
   }
 }
 
