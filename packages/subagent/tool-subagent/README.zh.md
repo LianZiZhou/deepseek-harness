@@ -59,7 +59,7 @@ kind: "package-reference"
 
 可选的 `name` 参数为子任务命名，在调用方的子级之间唯一，且不能为 `lead`；省略时依次选择 `agent-1`、`agent-2` 等。[subagent 运行时](../subagent/README.zh.md#agent-names)定义名称规则及其错误。运行时接受子任务后，每次调用都会返回 `started subagent <name>`，其中 `<name>` 是子任务从根开始的完整名称，例如 `reviewer/checker`。顶层调用在结果展示 metadata 中持久化 `{ kind: 'activation', name: <name> }`；嵌套 Code 派发将其保存在对应 `tool/ptc-dispatch` 事件的 `meta` 字段中。调用不等待子任务结果。activation 独立于已完成的工具调用拥有这项工作；运行时发送完成通知并释放执行资源。
 
-所有后端都由运行时自动递送完成通知，前提是子任务结束时调用方 Agent 仍在线。通知包含最终回答，除非子任务在结束前刚向该 Agent 发过消息。本地 Spawn 和 Fork 子任务还可以发送消息，在活跃期间通过 `send_message` 接受更多工作，或在结束后恢复。Codex、Claude Code、ACP 与 DSH SDK 后端不接受后续消息。
+所有后端都由运行时自动递送完成通知，前提是子任务结束时调用方 Agent 仍在线；以最终消息结束轮次的本地子任务只发送那条消息。通知包含最终回答，除非子任务在结束前刚向该 Agent 发过消息。本地 Spawn 和 Fork 子任务还可以发送消息，在活跃期间通过 `send_message` 接受更多工作，或在结束后恢复。Codex、Claude Code、ACP 与 DSH SDK 后端不接受后续消息。
 
 `maxDepth` 限制递归深度（`0` 禁止委派）；省略时，每次委派读取 Host 当前的 `subagent.maxDepth` 设置，初始值为 `1`。数值深度要求提供方具备 `depthLimit` 能力；`'provider-managed'` 把预算留给进程外提供方。工具在达到上限时仍然可见；每次尝试启动都会检查调用 agent 的当前深度，被拒绝时返回出错的工具结果。
 
@@ -141,7 +141,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-生成的默认 [`subagent` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-subagent) 在提供方存在时以配置的工具名公开。设置了 `modelSelection` 的实例在每个 Session 中都会增加 `provider`、`model`、`reasoning_effort`。`provider` 的说明要求仅在任务需要指定模型时才同时填写 `provider` 和 `model`。同一实例启用 `modelDiscovery` 时，它还指明 provider id 取自 `list_subagent_models`。`allowedAgentPresets` 增加 `agent_preset` 枚举及默认或继承选择的引导。上下文继承和继续执行能力决定任务与后续工作描述。Agent 限制作用于继承自 preset 的委派工具的 schema、使用指引与执行入口，恢复历史 `toolFilter` 覆盖时也相同；同级 Agent 不受影响。preset 选择提示仅依赖工具配置，因此不依赖其他 preset 的声明顺序。
+生成的默认 [`subagent` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-subagent) 在提供方存在时以配置的工具名公开。设置了 `modelSelection` 的实例在每个 Session 中都会增加 `provider`、`model`、`reasoning_effort`。`provider` 的说明要求仅在任务需要指定模型时才同时填写 `provider` 和 `model`。同一实例启用 `modelDiscovery` 时，它还指明 provider 与模型 id 取自 `list_subagent_models` 及其跨所有提供方的 `query`。`allowedAgentPresets` 增加 `agent_preset` 枚举及默认或继承选择的引导。上下文继承和继续执行能力决定任务与后续工作描述。Agent 限制作用于继承自 preset 的委派工具的 schema、使用指引与执行入口，恢复历史 `toolFilter` 覆盖时也相同；同级 Agent 不受影响。preset 选择提示仅依赖工具配置，因此不依赖其他 preset 的声明顺序。
 
 #### Token 影响
 
@@ -155,11 +155,11 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-可选的 `list_subagent_models` 定义读取当前 Host 路由设置，设置关闭或缺失时使用当前父级路由。可选的 `ctx.llm` 服务不可用时，调用会被拒绝。设置启用时，提供方模型列表取公布目录与其授权路由的交集。设置关闭时，只解析当前父级模型，即使目录未列出它。发现工具的描述列出各参数组合的返回内容；空字符串查询字段视为未提供。委派工具各自说明选择字段、默认行为和取值来源。精确模型查询允许已授权但目录未列出的 ID；未授权的提供方／模型查询会在访问适配器前失败。目录或精确模型查询失败以及取消都会使调用被拒绝。执行过程独立强制同一设置。
+可选的 `list_subagent_models` 定义读取当前 Host 路由设置，设置关闭或缺失时使用当前父级路由。可选的 `ctx.llm` 服务不可用时，调用会被拒绝。设置启用时，提供方模型列表取公布目录与其授权路由的交集。设置关闭时，只解析当前父级模型，即使目录未列出它。不带 `provider` 的 `query` 或 `all_providers: true` 会读取所有已授权且已注册的提供方，并在每个匹配项前加上其 provider id；匹配忽略大小写、空白和标点，且要求每个查询词都出现。单个提供方的目录查询失败会以注明该提供方的结果行呈现，结果末尾列出已搜索的 provider id；取消仍会使调用被拒绝。发现工具的描述列出各参数组合的返回内容；空字符串查询字段视为未提供。委派工具各自说明选择字段、默认行为和取值来源。精确模型查询允许已授权但目录未列出的 ID；未授权的提供方／模型查询会在访问适配器前失败。目录或精确模型查询失败会使单提供方或精确模型调用被拒绝，取消会使任何调用被拒绝。执行过程独立强制同一设置。
 
 #### Token 影响
 
-启用 `modelDiscovery` 的组合中存在一份固定发现 schema，不受 Host 设置或所属实例的 `modelSelection` 选项影响；随附 Web 与 Desktop preset 包含它，headless、SDK 和 ACP profile 不包含。只有模型调用工具时，路由元数据才进入 transcript。
+启用 `modelDiscovery` 的组合中存在一份固定发现 schema（含可选的 `query`、`all_providers`、`provider` 与 `model` 字段），不受 Host 设置或所属实例的 `modelSelection` 选项影响；随附 Web 与 Desktop preset 包含它，headless、SDK 和 ACP profile 不包含。只有模型调用工具时，路由元数据才进入 transcript。
 
 #### KV Cache 影响
 

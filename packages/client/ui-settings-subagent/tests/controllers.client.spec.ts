@@ -1,11 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
-import { RemoteError, stubConfigForm, type StubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { stubConfigForm, type StubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
+import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { SubagentLimitsCardController, type SubagentLimitsSettings } from '../src/client/subagent-limits-card-controller.ts'
 import { subagentCardFace, subagentCardShell } from '../src/client/subagent-card-controller.ts'
 import {
   SubagentModelSelectionCardController,
   subagentModelCandidates,
+  type SubagentModelDirectory,
+  type SubagentModelSelectionCardFace,
   type SubagentModelSelectionSettings,
 } from '../src/client/subagent-model-selection-card-controller.ts'
 
@@ -39,26 +44,35 @@ function acceptWrites<T>(host: StubConfigForm<T>): void {
   })
 }
 
-/** The card plugin's context, scripted down to the namespaces a card reaches. */
-function ctxWith(namespaces: object) {
-  return { remote: namespaces } as never
+/** The model catalog shared with the chat model menu; `show` publishes what a refresh would. */
+function sharedCatalog(options: Partial<Pick<ModelCatalog, 'groups' | 'failures'>> = {}) {
+  const value = (next: typeof options): ModelCatalog => ({
+    default: { provider: 'alpha', model: 'fast' }, routableProviders: [], groups: next.groups ?? [], failures: next.failures ?? [],
+  })
+  const store = createSnapshotStore<ModelCatalogState>({ value: value(options), status: 'ready', error: null })
+  let account = 'DeepSeek account'
+  const refreshCatalog = vi.fn(() => Promise.resolve())
+  const directory: SubagentModelDirectory = {
+    catalogState: store,
+    refreshCatalog,
+    pickerGroups: groups => groups.map(group => group.id === 'deepseek-account' ? { ...group, name: account } : group),
+    resolveText: text => typeof text === 'string' ? text : text.en,
+  }
+  return {
+    directory, refreshCatalog,
+    show: (next: typeof options) => { store.set({ value: value(next), status: 'ready', error: null }) },
+    publish: (state: Partial<ModelCatalogState>) => { store.set({ ...store.getSnapshot(), ...state }) },
+    rename: (name: string) => { account = name },
+  }
 }
 
-function modelsApi(options: {
-  groups?: readonly {
-    id: string
-    name: string
-    models: readonly { id: string; name: string }[]
-  }[]
-  failures?: readonly { id: string; name: string; message: string }[]
-  error?: string
-} = {}) {
-  const models = vi.fn(() => Promise.resolve({
-    ...(options.error === undefined
-      ? { ok: true as const, value: { groups: options.groups ?? [], failures: options.failures ?? [] } }
-      : { ok: false as const, error: new RemoteError('gateway/internal', options.error, {}) }),
-  }))
-  return { ctx: ctxWith({ models: { catalog: models } }), models }
+const ALPHA = { id: 'alpha', name: 'Alpha API', models: [{ id: 'fast', name: 'Fast' }] }
+
+/** Tick or clear one row, as the list does. */
+function toggle(face: SubagentModelSelectionCardFace, key: string): void {
+  const next = new Set(face.hooks.subagentModelSelectionCard.getSnapshot().selectedKeys)
+  if (!next.delete(key)) next.add(key)
+  face.selectModels(next)
 }
 
 function deferred<T>() {
@@ -74,19 +88,29 @@ function deferred<T>() {
 describe('SubagentModelSelectionCardController', () => {
   it('joins stored routes with the live catalog without dropping unavailable choices', () => {
     const candidates = subagentModelCandidates(
-      [{ id: 'alpha', name: 'Alpha API', models: [{ id: 'fast', name: 'Fast' }] }],
-      [{ provider: 'legacy', model: 'old' }],
-      new Set(['legacy\0old']),
+      [{ id: 'alpha', name: 'Alpha API', models: [
+        { id: 'fast', name: 'Fast' },
+        {
+          id: 'deep', name: 'Deep', description: 'Thinks longer', vendor: 'acme', inputModalities: ['text', 'image'],
+          reasoning: { efforts: [{ id: 'high', name: 'High' }] }, badge: { text: { en: 'New', zh: '新' }, tone: 'info' },
+        },
+        { id: 'plain', name: 'Plain', inputModalities: ['text'], reasoning: { efforts: [] } },
+      ] }],
+      [{ provider: 'legacy', model: 'old' }, { provider: 'alpha', model: 'fast' }],
+      text => typeof text === 'string' ? text : text.en,
     )
 
+    const listed = { provider: 'alpha', providerName: 'Alpha API', available: true, reasoning: false, images: false }
     expect(candidates).toEqual([
+      { ...listed, key: 'alpha\0fast', model: 'fast', modelName: 'Fast' },
       {
-        key: 'alpha\0fast', provider: 'alpha', model: 'fast', providerName: 'Alpha API',
-        modelName: 'Fast', available: true, selected: false,
+        ...listed, key: 'alpha\0deep', model: 'deep', modelName: 'Deep', reasoning: true, images: true,
+        vendor: 'acme', description: 'Thinks longer', badge: { text: 'New', tone: 'info' },
       },
+      { ...listed, key: 'alpha\0plain', model: 'plain', modelName: 'Plain' },
       {
         key: 'legacy\0old', provider: 'legacy', model: 'old', providerName: 'legacy',
-        modelName: 'old', available: false, selected: true,
+        modelName: 'old', available: false, reasoning: false, images: false,
       },
     ])
   })
@@ -94,10 +118,10 @@ describe('SubagentModelSelectionCardController', () => {
   it('loads adapter models and saves the switch and routes atomically', async () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
     acceptWrites(host)
-    const models = modelsApi({
+    const models = sharedCatalog({
       groups: [{ id: 'alpha', name: 'Alpha API', models: [{ id: 'fast', name: 'Fast' }] }],
     })
-    const controller = new SubagentModelSelectionCardController(host.scope, models.ctx)
+    const controller = new SubagentModelSelectionCardController(host.scope, models.directory)
     host.publish({
       status: 'ready', writable: true, revision: 3,
       value: { enabled: false, allowedModels: [] }, user: {},
@@ -109,7 +133,7 @@ describe('SubagentModelSelectionCardController', () => {
     await vi.waitFor(() => {
       expect(face.hooks.subagentModelSelectionCard.getSnapshot().candidates).toHaveLength(1)
     })
-    face.toggleModel('alpha\0fast')
+    toggle(face, 'alpha\0fast')
     face.save()
     await vi.waitFor(() => {
       expect(host.mutate).toHaveBeenCalledWith([
@@ -129,10 +153,10 @@ describe('SubagentModelSelectionCardController', () => {
   it('loads the catalog while disabled and saves or clears the default route', async () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
     acceptWrites(host)
-    const models = modelsApi({
+    const models = sharedCatalog({
       groups: [{ id: 'alpha', name: 'Alpha API', models: [{ id: 'fast', name: 'Fast' }] }],
     })
-    const controller = new SubagentModelSelectionCardController(host.scope, models.ctx)
+    const controller = new SubagentModelSelectionCardController(host.scope, models.directory)
     host.publish({
       status: 'ready', writable: true, revision: 2,
       value: { enabled: false, allowedModels: [] }, user: {},
@@ -165,9 +189,9 @@ describe('SubagentModelSelectionCardController', () => {
 
   it('settles or conflicts a default-route draft when another client changes the default', () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
-    const controller = new SubagentModelSelectionCardController(host.scope, modelsApi({
+    const controller = new SubagentModelSelectionCardController(host.scope, sharedCatalog({
       groups: [{ id: 'alpha', name: 'Alpha', models: [{ id: 'fast', name: 'Fast' }, { id: 'deep', name: 'Deep' }] }],
-    }).ctx)
+    }).directory)
     host.publish({ status: 'ready', writable: true, revision: 1, value: { enabled: false, allowedModels: [] }, user: {} })
     const face = controller.inject()
     const state = () => face.hooks.subagentModelSelectionCard.getSnapshot()
@@ -188,10 +212,10 @@ describe('SubagentModelSelectionCardController', () => {
 
   it('keeps a stored default route that no adapter advertises selectable', async () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
-    const models = modelsApi({
+    const models = sharedCatalog({
       groups: [{ id: 'alpha', name: 'Alpha API', models: [{ id: 'fast', name: 'Fast' }] }],
     })
-    const controller = new SubagentModelSelectionCardController(host.scope, models.ctx)
+    const controller = new SubagentModelSelectionCardController(host.scope, models.directory)
     host.publish({
       status: 'ready', writable: true, revision: 1,
       value: { enabled: false, allowedModels: [], defaultModel: { provider: 'legacy', model: 'old' } }, user: {},
@@ -200,9 +224,9 @@ describe('SubagentModelSelectionCardController', () => {
     const state = () => face.hooks.subagentModelSelectionCard.getSnapshot()
     await vi.waitFor(() => { expect(state().catalogStatus).toBe('ready') })
     expect(state().defaultKey).toBe('legacy\0old')
-    expect(state().defaultCandidates.map(({ key, available, selected }) => ({ key, available, selected }))).toEqual([
-      { key: 'alpha\0fast', available: true, selected: false },
-      { key: 'legacy\0old', available: false, selected: true },
+    expect(state().defaultCandidates.map(({ key, available }) => ({ key, available }))).toEqual([
+      { key: 'alpha\0fast', available: true },
+      { key: 'legacy\0old', available: false },
     ])
 
     face.selectDefault('alpha\0fast')
@@ -217,7 +241,7 @@ describe('SubagentModelSelectionCardController', () => {
 
   it('starts an empty draft when a ready test scope has no decoded value', () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
-    const controller = new SubagentModelSelectionCardController(host.scope, modelsApi().ctx)
+    const controller = new SubagentModelSelectionCardController(host.scope, sharedCatalog().directory)
     host.publish({ status: 'ready', writable: true, revision: 0, value: undefined })
     const face = controller.inject()
 
@@ -230,10 +254,10 @@ describe('SubagentModelSelectionCardController', () => {
 
   it('keeps the Host value and reports a rejected write', async () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
-    const models = modelsApi({
+    const models = sharedCatalog({
       groups: [{ id: 'alpha', name: 'Alpha API', models: [{ id: 'fast', name: 'Fast' }] }],
     })
-    const controller = new SubagentModelSelectionCardController(host.scope, models.ctx)
+    const controller = new SubagentModelSelectionCardController(host.scope, models.directory)
     host.publish({ status: 'ready', writable: true, value: { enabled: false, allowedModels: [] }, user: {} })
     const face = controller.inject()
 
@@ -241,7 +265,7 @@ describe('SubagentModelSelectionCardController', () => {
     await vi.waitFor(() => {
       expect(face.hooks.subagentModelSelectionCard.getSnapshot().candidates).toHaveLength(1)
     })
-    face.toggleModel('alpha\0fast')
+    toggle(face, 'alpha\0fast')
     face.save()
     await vi.waitFor(() => {
       expect(face.hooks.subagentModelSelectionCard.getSnapshot().failed).toBe(true)
@@ -256,11 +280,11 @@ describe('SubagentModelSelectionCardController', () => {
 
   it('loads stored routes, stages removal and disablement, and discards both', async () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
-    const models = modelsApi({
+    const models = sharedCatalog({
       groups: [{ id: 'alpha', name: 'Alpha API', models: [{ id: 'fast', name: 'Fast' }] }],
       failures: [{ id: 'beta', name: 'Beta', message: 'offline' }],
     })
-    const controller = new SubagentModelSelectionCardController(host.scope, models.ctx)
+    const controller = new SubagentModelSelectionCardController(host.scope, models.directory)
     host.publish({
       status: 'ready', writable: true, revision: 5,
       value: { enabled: true, allowedModels: [{ provider: 'alpha', model: 'fast' }] }, user: {},
@@ -268,11 +292,11 @@ describe('SubagentModelSelectionCardController', () => {
     const face = controller.inject()
     const state = () => face.hooks.subagentModelSelectionCard.getSnapshot()
     await vi.waitFor(() => { expect(state().catalogStatus).toBe('ready') })
-    expect(state().catalogPartial).toBe(true)
+    expect(state().catalogFailures).toEqual([{ id: 'beta', name: 'Beta', message: 'offline' }])
 
-    face.toggleModel('missing')
+    toggle(face, 'missing')
     expect(state().dirty).toBe(false)
-    face.toggleModel('alpha\0fast')
+    toggle(face, 'alpha\0fast')
     expect(state()).toMatchObject({ dirty: true, invalid: true })
     face.discard()
     expect(state()).toMatchObject({ dirty: false, invalid: false, enabled: true })
@@ -290,13 +314,11 @@ describe('SubagentModelSelectionCardController', () => {
       status: 'ready', writable: true, revision: 5,
       value: { enabled: true, allowedModels: [{ provider: 'alpha', model: 'fast' }] }, user: {},
     })
-    const models = modelsApi({
+    const models = sharedCatalog({
       groups: [{ id: 'alpha', name: 'Alpha API', models: [{ id: 'fast', name: 'Fast' }] }],
     })
-    const controller = new SubagentModelSelectionCardController(host.scope, models.ctx)
+    const controller = new SubagentModelSelectionCardController(host.scope, models.directory)
     const face = controller.inject()
-    await vi.waitFor(() => { expect(models.models).toHaveBeenCalledOnce() })
-
     face.toggleEnabled()
     face.save()
     await vi.waitFor(() => {
@@ -310,26 +332,28 @@ describe('SubagentModelSelectionCardController', () => {
     })
   })
 
-  it('reports a directory error and retries it', async () => {
+  it('reports a directory error, keeps the last catalog, and retries', () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
-    const models = modelsApi({ error: 'offline' })
-    const controller = new SubagentModelSelectionCardController(host.scope, models.ctx)
-    host.publish({ status: 'ready', writable: true, value: { enabled: false, allowedModels: [] }, user: {} })
+    const models = sharedCatalog({ groups: [ALPHA] })
+    const controller = new SubagentModelSelectionCardController(host.scope, models.directory)
+    host.publish({ status: 'ready', writable: true, value: { enabled: true, allowedModels: [] }, user: {} })
     const face = controller.inject()
     const state = () => face.hooks.subagentModelSelectionCard.getSnapshot()
 
-    face.toggleEnabled()
-    await vi.waitFor(() => { expect(state().catalogStatus).toBe('error') })
+    models.publish({ status: 'error', error: 'offline' })
+    expect(state()).toMatchObject({ catalogStatus: 'error', catalogLoaded: true, candidates: [{ key: 'alpha\0fast' }] })
+    models.publish({ value: null })
+    expect(state()).toMatchObject({ catalogStatus: 'error', catalogLoaded: false, candidates: [] })
     face.retryCatalog()
-    await vi.waitFor(() => { expect(models.models).toHaveBeenCalledTimes(2) })
+    expect(models.refreshCatalog).toHaveBeenCalledOnce()
   })
 
   it('rejects a draft after the Host revision changes', async () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
-    const models = modelsApi({
+    const models = sharedCatalog({
       groups: [{ id: 'alpha', name: 'Alpha API', models: [{ id: 'fast', name: 'Fast' }] }],
     })
-    const controller = new SubagentModelSelectionCardController(host.scope, models.ctx)
+    const controller = new SubagentModelSelectionCardController(host.scope, models.directory)
     host.publish({
       status: 'ready', writable: true, revision: 4,
       value: { enabled: false, allowedModels: [] }, user: {},
@@ -339,7 +363,7 @@ describe('SubagentModelSelectionCardController', () => {
     await vi.waitFor(() => {
       expect(face.hooks.subagentModelSelectionCard.getSnapshot().candidates).toHaveLength(1)
     })
-    face.toggleModel('alpha\0fast')
+    toggle(face, 'alpha\0fast')
 
     host.publish({
       revision: 5,
@@ -360,10 +384,10 @@ describe('SubagentModelSelectionCardController', () => {
 
   it('settles a draft when a newer Host revision already contains it', async () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
-    const models = modelsApi({
+    const models = sharedCatalog({
       groups: [{ id: 'alpha', name: 'Alpha', models: [{ id: 'fast', name: 'Fast' }] }],
     })
-    const controller = new SubagentModelSelectionCardController(host.scope, models.ctx)
+    const controller = new SubagentModelSelectionCardController(host.scope, models.directory)
     host.publish({
       status: 'ready', writable: true, revision: 4,
       value: { enabled: false, allowedModels: [] }, user: {},
@@ -371,7 +395,7 @@ describe('SubagentModelSelectionCardController', () => {
     const face = controller.inject()
     face.toggleEnabled()
     await vi.waitFor(() => { expect(face.hooks.subagentModelSelectionCard.getSnapshot().candidates).toHaveLength(1) })
-    face.toggleModel('alpha\0fast')
+    toggle(face, 'alpha\0fast')
 
     host.publish({
       revision: 5,
@@ -383,43 +407,30 @@ describe('SubagentModelSelectionCardController', () => {
     })
   })
 
-  it('retains unsaved routes across a catalog refresh', async () => {
+  it('follows the shared catalog and retains unsaved routes that it drops', async () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
     acceptWrites(host)
     host.publish({
       status: 'ready', writable: true, revision: 2,
       value: { enabled: false, allowedModels: [] }, user: {},
     })
-    const refreshed = deferred<never>()
-    const models = vi.fn()
-      .mockResolvedValueOnce({
-        ok: true, value: {
-          groups: [{ id: 'alpha', name: 'Alpha', models: [{ id: 'fast', name: 'Fast' }] }],
-          failures: [],
-        },
-      })
-      .mockImplementationOnce(() => refreshed.promise)
-    const controller = new SubagentModelSelectionCardController(
-      host.scope, ctxWith({ models: { catalog: models } }),
-    )
+    const models = sharedCatalog({ groups: [ALPHA] })
+    const controller = new SubagentModelSelectionCardController(host.scope, models.directory)
     const face = controller.inject()
     const state = () => face.hooks.subagentModelSelectionCard.getSnapshot()
     face.toggleEnabled()
-    await vi.waitFor(() => { expect(state().candidates).toHaveLength(1) })
-    face.toggleModel('alpha\0fast')
+    toggle(face, 'alpha\0fast')
+    const { candidates } = state()
 
-    controller.refreshCatalog()
+    models.publish({ status: 'loading' })
+    expect(state().catalogStatus).toBe('loading')
+    expect(state().candidates).toBe(candidates)
+    models.show({ groups: [{ id: 'beta', name: 'Beta', models: [{ id: 'new', name: 'New' }] }] })
     expect(state()).toMatchObject({
-      catalogStatus: 'loading',
-      candidates: [expect.objectContaining({ key: 'alpha\0fast', selected: true })],
+      catalogStatus: 'ready',
+      candidates: [{ key: 'beta\0new', available: true }, { key: 'alpha\0fast', available: false }],
     })
-    refreshed.resolve({
-      ok: true, value: { groups: [], failures: [] },
-    } as never)
-    await vi.waitFor(() => { expect(state().catalogStatus).toBe('ready') })
-    expect(state().candidates).toEqual([
-      expect.objectContaining({ key: 'alpha\0fast', available: false, selected: true }),
-    ])
+    expect([...state().selectedKeys]).toEqual(['alpha\0fast'])
 
     face.save()
     await vi.waitFor(() => {
@@ -430,20 +441,71 @@ describe('SubagentModelSelectionCardController', () => {
     })
   })
 
+  it('stages a whole selection at once and ignores keys without a candidate', () => {
+    const host = stubConfigForm<SubagentModelSelectionSettings>()
+    const models = sharedCatalog({ groups: [{ ...ALPHA, models: [...ALPHA.models, { id: 'deep', name: 'Deep' }] }] })
+    const face = new SubagentModelSelectionCardController(host.scope, models.directory).inject()
+    const state = () => face.hooks.subagentModelSelectionCard.getSnapshot()
+    host.publish({
+      status: 'ready', writable: true, revision: 1, user: {},
+      value: { enabled: true, allowedModels: [{ provider: 'legacy', model: 'old' }] },
+    })
+
+    face.selectModels(new Set(['alpha\0fast', 'alpha\0deep', 'alpha\0gone']))
+    expect([...state().selectedKeys]).toEqual(['alpha\0fast', 'alpha\0deep'])
+    expect([...state().savedKeys]).toEqual(['legacy\0old'])
+    expect(state().candidates.map(({ key }) => key)).toEqual(['alpha\0fast', 'alpha\0deep', 'legacy\0old'])
+    expect(state().dirty).toBe(true)
+    face.selectModels(new Set(['legacy\0old']))
+    expect(state().dirty).toBe(false)
+  })
+
+  it('starts a new draft generation when a draft is dropped or the stored routes change', () => {
+    const host = stubConfigForm<SubagentModelSelectionSettings>()
+    const face = new SubagentModelSelectionCardController(host.scope, sharedCatalog({ groups: [ALPHA] }).directory).inject()
+    const generation = () => face.hooks.subagentModelSelectionCard.getSnapshot().draftGeneration
+    host.publish({ status: 'ready', writable: true, revision: 1, value: { enabled: true, allowedModels: [] }, user: {} })
+    const first = generation()
+    toggle(face, 'alpha\0fast')
+    expect(generation()).toBe(first)
+    face.discard()
+    const second = generation()
+    expect(second).not.toBe(first)
+    host.publish({ revision: 1, value: { enabled: true, allowedModels: [] } })
+    expect(generation()).toBe(second)
+    host.publish({ revision: 2, value: { enabled: true, allowedModels: [{ provider: 'alpha', model: 'fast' }] } })
+    expect(generation()).not.toBe(second)
+  })
+
+  it('names providers as the chat model menu does and renames them with the language', () => {
+    const host = stubConfigForm<SubagentModelSelectionSettings>()
+    const models = sharedCatalog({
+      groups: [{ id: 'deepseek-account', name: 'deepseek-account', models: [{ id: 'chat', name: 'Chat' }] }],
+      failures: [{ id: 'beta', name: 'Beta', message: 'offline' }],
+    })
+    const controller = new SubagentModelSelectionCardController(host.scope, models.directory)
+    const state = () => controller.inject().hooks.subagentModelSelectionCard.getSnapshot()
+    expect(state().candidates[0]?.providerName).toBe('DeepSeek account')
+    models.rename('DeepSeek 账号')
+    controller.relabel()
+    expect(state().candidates[0]?.providerName).toBe('DeepSeek 账号')
+    expect(state().catalogFailures[0]?.name).toBe('Beta')
+  })
+
   it('drops a draft when the connection generation changes', async () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
-    const models = modelsApi({
+    const models = sharedCatalog({
       groups: [{ id: 'alpha', name: 'Alpha', models: [{ id: 'fast', name: 'Fast' }] }],
     })
     host.publish({
       status: 'ready', writable: true, revision: 4,
       value: { enabled: false, allowedModels: [] }, user: {},
     })
-    const controller = new SubagentModelSelectionCardController(host.scope, models.ctx)
+    const controller = new SubagentModelSelectionCardController(host.scope, models.directory)
     const face = controller.inject()
     face.toggleEnabled()
     await vi.waitFor(() => { expect(face.hooks.subagentModelSelectionCard.getSnapshot().candidates).toHaveLength(1) })
-    face.toggleModel('alpha\0fast')
+    toggle(face, 'alpha\0fast')
 
     controller.resetConnection()
     host.publish({
@@ -459,40 +521,9 @@ describe('SubagentModelSelectionCardController', () => {
     expect(host.mutate).not.toHaveBeenCalled()
   })
 
-  it('reloads the model catalog after invalidation', async () => {
-    const host = stubConfigForm<SubagentModelSelectionSettings>()
-    host.publish({
-      status: 'ready', writable: true, revision: 1,
-      value: { enabled: true, allowedModels: [] }, user: {},
-    })
-    const models = vi.fn()
-      .mockResolvedValueOnce({
-        ok: true, value: {
-          groups: [{ id: 'alpha', name: 'Alpha', models: [{ id: 'fast', name: 'Fast' }] }],
-          failures: [],
-        },
-      })
-      .mockResolvedValueOnce({
-        ok: true, value: {
-          groups: [{ id: 'beta', name: 'Beta', models: [{ id: 'new', name: 'New' }] }],
-          failures: [],
-        },
-      })
-    const controller = new SubagentModelSelectionCardController(
-      host.scope, ctxWith({ models: { catalog: models } }),
-    )
-    const state = () => controller.inject().hooks.subagentModelSelectionCard.getSnapshot()
-    await vi.waitFor(() => { expect(state().candidates[0]?.provider).toBe('alpha') })
-
-    controller.refreshCatalog()
-
-    await vi.waitFor(() => { expect(state().candidates[0]?.provider).toBe('beta') })
-    expect(models).toHaveBeenCalledTimes(2)
-  })
-
   it('suppresses duplicate actions and late save settlements', async () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
-    const catalog = modelsApi({
+    const catalog = sharedCatalog({
       groups: [{ id: 'alpha', name: 'Alpha API', models: [{ id: 'fast', name: 'Fast' }] }],
     })
     const write = deferred<undefined>()
@@ -506,21 +537,21 @@ describe('SubagentModelSelectionCardController', () => {
       } })
       return true
     })
-    const controller = new SubagentModelSelectionCardController({ ...host.scope, mutate }, catalog.ctx)
+    const controller = new SubagentModelSelectionCardController({ ...host.scope, mutate }, catalog.directory)
     const face = controller.inject()
 
     face.save()
-    face.toggleModel('alpha\0fast')
+    toggle(face, 'alpha\0fast')
     host.publish({ status: 'ready', writable: true, value: { enabled: false, allowedModels: [] }, user: {} })
     face.save()
     face.toggleEnabled()
     await vi.waitFor(() => { expect(face.hooks.subagentModelSelectionCard.getSnapshot().catalogStatus).toBe('ready') })
     face.save()
-    face.toggleModel('alpha\0fast')
+    toggle(face, 'alpha\0fast')
     face.save()
     expect(face.hooks.subagentModelSelectionCard.getSnapshot().saving).toBe(true)
     face.toggleEnabled()
-    face.toggleModel('alpha\0fast')
+    toggle(face, 'alpha\0fast')
     face.save()
     face.discard()
     controller.dispose()
@@ -529,48 +560,18 @@ describe('SubagentModelSelectionCardController', () => {
     expect(mutate).toHaveBeenCalledOnce()
   })
 
-  it('suppresses duplicate directory loads and late settlements', async () => {
-    const host = stubConfigForm<SubagentModelSelectionSettings>()
-    host.publish({ status: 'ready', writable: true, value: { enabled: false, allowedModels: [] }, user: {} })
-
-    const pending = deferred<never>()
-    const models = vi.fn(() => pending.promise)
-    const controller = new SubagentModelSelectionCardController(host.scope, ctxWith({ models: { catalog: models } }))
-    const face = controller.inject()
-    face.toggleEnabled()
-    face.retryCatalog()
-    expect(models).toHaveBeenCalledOnce()
-    controller.dispose()
-    pending.resolve({ ok: false, error: new RemoteError('gateway/internal', 'late failure', {}) } as never)
-    await pending.promise
-
-    const pendingResolve = deferred<never>()
-    const resolving = new SubagentModelSelectionCardController(
-      host.scope,
-      ctxWith({ models: { catalog: () => pendingResolve.promise } }),
-    )
-    const resolvingFace = resolving.inject()
-    resolvingFace.toggleEnabled()
-    resolving.dispose()
-    pendingResolve.resolve({
-      ok: true, value: { groups: [], failures: [] },
-    } as never)
-    await pendingResolve.promise
-  })
-
   it('ignores writes while read-only and scope notifications after disposal', () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
-    const controller = new SubagentModelSelectionCardController(host.scope, modelsApi().ctx)
+    const controller = new SubagentModelSelectionCardController(host.scope, sharedCatalog().directory)
     host.publish({ status: 'ready', writable: false, value: { enabled: false, allowedModels: [] }, user: {} })
     const face = controller.inject()
 
     face.toggleEnabled()
-    face.toggleModel('alpha\0fast')
+    toggle(face, 'alpha\0fast')
     face.save()
     expect(host.mutate).not.toHaveBeenCalled()
 
     controller.dispose()
-    controller.refreshCatalog()
     controller.resetConnection()
     face.toggleEnabled()
     face.retryCatalog()
@@ -615,7 +616,7 @@ describe('shared Subagent card actions', () => {
     const limits = stubConfigForm<SubagentLimitsSettings>()
     const models = stubConfigForm<SubagentModelSelectionSettings>()
     const limitFace = new SubagentLimitsCardController(limits.scope).inject()
-    const modelFace = new SubagentModelSelectionCardController(models.scope, modelsApi().ctx).inject()
+    const modelFace = new SubagentModelSelectionCardController(models.scope, sharedCatalog().directory).inject()
     limits.publish({
       status: 'ready', writable: true, revision: 2,
       value: { maxDepth: 3, maxActiveSubagents: 8 },

@@ -8,12 +8,13 @@ import type {
   SubagentModelSelectionCardFace,
   SubagentModelSelectionCardState,
 } from './subagent-model-selection-card-controller.ts'
+import { SubagentModelList } from './SubagentModelList.tsx'
 import css from './SubagentModelSelectionFields.module.css'
 import fieldCss from './SubagentDefaultModelField.module.css'
 
 /** Plain model state and callbacks supplied by the owning Subagent card. */
 export type SubagentModelSelectionFieldsProps = PropsLocale<'settings.subagent'>
-  & Pick<SubagentModelSelectionCardFace, 'toggleEnabled' | 'toggleModel' | 'retryCatalog' | 'selectDefault'>
+  & Pick<SubagentModelSelectionCardFace, 'toggleEnabled' | 'selectModels' | 'retryCatalog' | 'selectDefault'>
   & { state: SubagentModelSelectionCardState }
 
 /** Candidates split into advertised provider groups and stored routes no adapter advertises. */
@@ -52,7 +53,6 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
   const [open, setOpen] = useState(false)
   const disabled = !state.writable || state.saving
   if (open && disabled) setOpen(false)
-  const { groups: availableGroups, unavailable } = groupCandidates(state.candidates)
   const defaults = groupCandidates(state.defaultCandidates)
   const inherit = t('subagentDefaultModelInherit')
   const defaultKey = state.defaultKey ?? ''
@@ -79,33 +79,6 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
       if (model.key === defaultKey) defaultLabel = label
     }
   }
-  const renderCandidate = (candidate: SubagentModelCandidate) => (
-    <label key={candidate.key} className={css.model}>
-      <input
-        type="checkbox"
-        checked={candidate.selected}
-        disabled={!state.writable || state.saving}
-        onChange={() => { props.toggleModel(candidate.key) }}
-      />
-      <span>
-        <span className={css.modelName}>{candidate.modelName}</span>
-        <span className={css.route}>{`${candidate.providerName} · ${candidate.provider}/${candidate.model}`}</span>
-      </span>
-      {!candidate.available
-        ? <span className={css.unavailable}>{t('subagentModelSelectionUnavailable')}</span>
-        : null}
-    </label>
-  )
-  const catalogFeedback = (
-    <>
-      {state.catalogStatus === 'loading'
-        ? <p className={css.notice} role="status">{t('subagentModelSelectionLoading')}</p>
-        : null}
-      {state.catalogPartial
-        ? <p className={css.notice}>{t('subagentModelSelectionPartial')}</p>
-        : null}
-    </>
-  )
   const closeMenu = useCallback((): void => { setOpen(false) }, [])
   const selectDefaultRoute = useCallback((key: string): void => {
     setOpen(false)
@@ -139,7 +112,7 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
           )}
         />
       </div>
-      {!state.enabled && state.catalogPartial && catalogFeedback}
+      {!state.enabled && state.catalogFailures.length > 0 ? <p className={css.notice}>{t('subagentModelSelectionPartial')}</p> : null}
       <div className={css.permission}>
         <div className={css.toggleRow}>
           <span className={css.toggleLabel}>{t('subagentModelSelectionToggle')}</span>
@@ -154,34 +127,7 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
           {t(state.enabled ? 'subagentModelSelectionChoose' : 'subagentModelSelectionOff')}
         </p>
       </div>
-      {state.enabled && (
-        <div className={css.selection}>
-          {catalogFeedback}
-          {state.candidates.length > 0
-            ? (
-              <fieldset className={css.models}>
-                <legend>{t('subagentModelSelectionAllowed')}</legend>
-                {[...availableGroups].map(([provider, group]) => (
-                  <div key={provider} className={css.modelGroup}>
-                    <div className={css.providerName}>{group.providerName}</div>
-                    {group.candidates.map(renderCandidate)}
-                  </div>
-                ))}
-                {unavailable.length > 0 && (
-                  <div className={css.modelGroup}>
-                    <div className={css.providerName}>{t('subagentModelSelectionUnavailableGroup')}</div>
-                    {unavailable.map(renderCandidate)}
-                  </div>
-                )}
-              </fieldset>
-            )
-            : state.catalogStatus === 'ready' && <p className={css.notice}>{t('subagentModelSelectionEmpty')}</p>}
-          {state.catalogStatus === 'ready' && state.invalid ? <p className={css.invalid}>{t('subagentModelSelectionRequired')}</p> : null}
-        </div>
-      )}
-      {state.conflicted
-        ? <p className={css.conflict} role="status">{t('subagentModelSelectionConflict')}</p>
-        : null}
+      {state.enabled ? <SubagentModelList t={t} state={state} selectModels={props.selectModels} retryCatalog={props.retryCatalog} /> : null}
     </>
   )
 }

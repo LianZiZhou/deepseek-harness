@@ -30,6 +30,9 @@
       "path": "../ui-renderer"
     },
     {
+      "path": "../ui-model-selection"
+    },
+    {
       "path": "../ui-plugin-manager/tsconfig.client.json"
     },
     {
@@ -40,6 +43,9 @@
     },
     {
       "path": "../ui-slots"
+    },
+    {
+      "path": "../../util/text-search"
     }
   ]
 }

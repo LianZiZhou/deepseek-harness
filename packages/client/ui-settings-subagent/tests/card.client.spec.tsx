@@ -2,18 +2,30 @@
 /** The Subagent page as the Plugins page renders it: both sections on one page with one save. */
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SubagentCard, type SubagentCardProps } from '../src/client/SubagentCard.tsx'
 import type { SubagentLimitsCardState } from '../src/client/subagent-limits-card-controller.ts'
 import type { SettingsFieldState, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { SubagentModelSelectionCardState } from '../src/client/subagent-model-selection-card-controller.ts'
+import type { SubagentModelCandidate, SubagentModelSelectionCardState } from '../src/client/subagent-model-selection-card-controller.ts'
 import { en } from '../src/client/locales.ts'
 
+// jsdom has no layout to scroll.
+beforeAll(() => { Element.prototype.scrollIntoView = vi.fn() })
 afterEach(cleanup)
 
-const t = (key: keyof typeof en) => en[key]
+const t = ((key: keyof typeof en, params: Readonly<Record<string, string>> = {}) => (
+  en[key].replaceAll(/\{(\w+)\}/g, (_, name: string) => params[name] ?? '')
+)) as SubagentCardProps['t']
+
+/** One catalog row, listed unless a test says otherwise. */
+function candidate(provider: string, model: string, rest: Partial<SubagentModelCandidate> = {}): SubagentModelCandidate {
+  return {
+    key: `${provider}\0${model}`, provider, model, providerName: provider, modelName: model,
+    available: true, reasoning: false, images: false, ...rest,
+  }
+}
 
 const settled: SettingsFormShell = {
   available: true,
@@ -46,10 +58,14 @@ function renderSubagent(
     ...settled,
     enabled: false,
     candidates: [],
+    selectedKeys: new Set(),
+    savedKeys: new Set(),
+    draftGeneration: 0,
     defaultCandidates: [],
     defaultKey: undefined,
     catalogStatus: 'idle',
-    catalogPartial: false,
+    catalogLoaded: true,
+    catalogFailures: [],
     conflicted: false,
     ...modelState,
   })
@@ -57,7 +73,7 @@ function renderSubagent(
     editLimit: vi.fn(),
     resetLimit: vi.fn(),
     toggleEnabled: vi.fn(),
-    toggleModel: vi.fn(),
+    selectModels: vi.fn(),
     retryCatalog: vi.fn(),
     selectDefault: vi.fn(),
     save: vi.fn(),
@@ -94,14 +110,8 @@ describe('Subagent model selection fields', () => {
       catalogStatus: 'ready',
       defaultKey: 'legacy\0old',
       defaultCandidates: [
-        {
-          key: 'alpha\0fast', provider: 'alpha', model: 'fast', providerName: 'Alpha API',
-          modelName: 'Fast', available: true, selected: false,
-        },
-        {
-          key: 'legacy\0old', provider: 'legacy', model: 'old', providerName: 'legacy',
-          modelName: 'old', available: false, selected: true,
-        },
+        candidate('alpha', 'fast', { providerName: 'Alpha API', modelName: 'Fast' }),
+        candidate('legacy', 'old', { available: false }),
       ],
     })
 
@@ -138,38 +148,23 @@ describe('Subagent model selection fields', () => {
     expect(picker.getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('groups available adapter candidates by provider', () => {
+  it('stages the whole selection when a model of a provider group is ticked', () => {
     const actions = renderSubagentModelSelection({
       enabled: true,
       candidates: [
-        {
-          key: 'alpha\0fast',
-          provider: 'alpha',
-          model: 'fast',
-          providerName: 'Alpha API',
-          modelName: 'Fast',
-          available: true,
-          selected: true,
-        },
-        {
-          key: 'alpha\0deep',
-          provider: 'alpha',
-          model: 'deep',
-          providerName: 'Alpha API',
-          modelName: 'Deep',
-          available: true,
-          selected: false,
-        },
+        candidate('alpha', 'fast', { providerName: 'Alpha API', modelName: 'Fast' }),
+        candidate('alpha', 'deep', { providerName: 'Alpha API', modelName: 'Deep' }),
       ],
+      selectedKeys: new Set(['alpha\0fast']),
       catalogStatus: 'ready',
     })
 
     expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true')
-    expect(screen.getByText('Alpha API', { exact: true })).toBeTruthy()
-    fireEvent.click(screen.getByRole('checkbox', { name: /Fast/ }))
-    fireEvent.click(screen.getByRole('checkbox', { name: /Deep/ }))
-    expect(actions.toggleModel).toHaveBeenCalledWith('alpha\0fast')
-    expect(actions.toggleModel).toHaveBeenCalledWith('alpha\0deep')
+    const tree = within(screen.getByRole('tree', { name: en.subagentModelSelectionAllowed }))
+    expect(tree.getByRole('treeitem', { name: 'Alpha API, 1 of 2 selected' }).getAttribute('aria-checked')).toBe('mixed')
+    expect(tree.getByRole('treeitem', { name: /Fast/ }).getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(tree.getByRole('treeitem', { name: /Deep/ }))
+    expect(actions.selectModels).toHaveBeenCalledExactlyOnceWith(new Set(['alpha\0fast', 'alpha\0deep']))
   })
 
   it('keeps a fast catalog recovery in the open picker for the minimum spinner duration', () => {
@@ -197,49 +192,50 @@ describe('Subagent model selection fields', () => {
     }
   })
 
-  it('renders directory progress, failures, unavailable routes, and validation', () => {
-    renderSubagentModelSelection({ enabled: true, catalogStatus: 'loading', invalid: true })
-    expect(screen.getByText(en.subagentModelSelectionLoading)).toBeTruthy()
-    expect(screen.queryByText(en.subagentModelSelectionRequired)).toBeNull()
+  it('stands in for the list while the first catalog loads, when it fails, and when it is empty', () => {
+    renderSubagentModelSelection({ enabled: true, catalogStatus: 'loading', catalogLoaded: false })
+    expect(screen.getByRole('status', { name: en.subagentModelSelectionLoading })).toBeTruthy()
 
     cleanup()
-    const errorActions = renderSubagentModelSelection({ enabled: true, catalogStatus: 'error', invalid: true })
-    fireEvent.click(screen.getByLabelText(en.subagentDefaultModel))
+    const actions = renderSubagentModelSelection({ enabled: true, catalogStatus: 'error', catalogLoaded: false })
     expect(screen.getByText(en.subagentModelSelectionLoadFailed)).toBeTruthy()
-    expect(screen.queryByText(en.subagentModelSelectionRequired)).toBeNull()
-    fireEvent.click(within(screen.getByRole('menu')).getByText(en.subagentModelSelectionRetry))
-    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
-    expect(screen.queryByText(en.subagentModelSelectionLoadFailed)).toBeNull()
-    expect(errorActions.retryCatalog).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: en.subagentModelSelectionRetry }))
+    expect(actions.retryCatalog).toHaveBeenCalledOnce()
 
     cleanup()
-    renderSubagentModelSelection({
-      enabled: true,
-      catalogStatus: 'ready',
-      catalogPartial: true,
-      candidates: [{
-        key: 'legacy\0old',
-        provider: 'legacy',
-        model: 'old',
-        providerName: 'legacy',
-        modelName: 'old',
-        available: false,
-        selected: true,
-      }],
-    })
-    expect(screen.getByText(en.subagentModelSelectionPartial)).toBeTruthy()
-    expect(screen.getByText(en.subagentModelSelectionUnavailable)).toBeTruthy()
-    expect(screen.getByText(en.subagentModelSelectionUnavailableGroup)).toBeTruthy()
-
-    cleanup()
-    renderSubagentModelSelection({ enabled: true, catalogStatus: 'ready', invalid: true })
-    expect(screen.getByText(en.subagentModelSelectionRequired)).toBeTruthy()
+    renderSubagentModelSelection({ enabled: true, catalogStatus: 'ready' })
     expect(screen.getByText(en.subagentModelSelectionEmpty)).toBeTruthy()
+    expect(screen.queryByRole('tree')).toBeNull()
   })
 
-  it('shows a partial catalog notice for the default model when agent selection is off', () => {
-    renderSubagentModelSelection({ enabled: false, catalogStatus: 'ready', catalogPartial: true })
+  it('says which providers failed: in the list while agents may choose, above the switch otherwise', () => {
+    const catalogFailures = [{ id: 'relay', name: 'Company relay', message: '401 Unauthorized' }]
+    renderSubagentModelSelection({ enabled: true, catalogStatus: 'ready', catalogFailures })
+    expect(screen.queryByText(en.subagentModelSelectionPartial)).toBeNull()
+    expect(screen.getByText('Could not load: 401 Unauthorized')).toBeTruthy()
+
+    cleanup()
+    renderSubagentModelSelection({ enabled: false, catalogStatus: 'ready', catalogFailures })
     expect(screen.getByText(en.subagentModelSelectionPartial)).toBeTruthy()
+    expect(screen.queryByRole('tree')).toBeNull()
+  })
+
+  it('counts the unsaved change in the save bar and asks for one model', () => {
+    const candidates = ['one', 'two', 'three'].map(model => candidate('alpha', model))
+    const [one, two, three] = candidates.map(model => model.key) as [string, string, string]
+    const { models } = renderSubagent({ available: false }, {
+      enabled: true, dirty: true, catalogStatus: 'ready', candidates, savedKeys: new Set([one]), selectedKeys: new Set([one, two, three]),
+    })
+    expect(screen.getByText('Models added: 2')).toBeTruthy()
+    act(() => { models.set({ ...models.getSnapshot(), selectedKeys: new Set([two]) }) })
+    expect(screen.getByText('Models added: 1, removed: 1')).toBeTruthy()
+    act(() => { models.set({ ...models.getSnapshot(), savedKeys: new Set([one, two]) }) })
+    expect(screen.getByText('Models removed: 1')).toBeTruthy()
+    act(() => { models.set({ ...models.getSnapshot(), savedKeys: new Set([two]) }) })
+    expect(screen.getByText(en.unsaved)).toBeTruthy()
+    act(() => { models.set({ ...models.getSnapshot(), selectedKeys: new Set(), invalid: true }) })
+    expect(screen.getByText(en.subagentModelSelectionRequired)).toBeTruthy()
+    expect(screen.getByRole('button', { name: en.save })).toHaveProperty('disabled', true)
   })
 
   it('distinguishes a stale draft from a rejected save', () => {
@@ -356,7 +352,7 @@ describe('SubagentCard', () => {
     expect(screen.getByRole('switch')).toHaveProperty('disabled', true)
     act(() => { models.set({ ...models.getSnapshot(), saving: false, dirty: false }) })
     expect(screen.getByRole('switch')).toHaveProperty('disabled', false)
-    expect(screen.getByRole('button', { name: en.save })).toHaveProperty('disabled', true)
+    expect(screen.queryByRole('button', { name: en.save })).toBeNull()
   })
 
   it('keeps a rejected section open after the other section saves', () => {
