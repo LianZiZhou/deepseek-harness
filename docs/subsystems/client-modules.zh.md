@@ -170,8 +170,8 @@ clientPath(id: string): string | undefined
  * Serve an advertised revisioned bundle, source map, chunk, or package asset
  * without a Web server. Unknown URLs return 404, unsupported methods return
  * 405, and `HEAD` returns the same immutable headers without materializing a
- * body. Each bundle body is built once on its first `GET`; script
- * construction never reads maps. A package asset is read on every request
+ * body. Each bundle body is built on its first `GET` and shared until no
+ * body has been requested for a while; script construction never reads maps. A package asset is read on every request
  * and answers 304 without a body when `If-None-Match` equals its entity tag;
  * its body holds the file open until the caller consumes or cancels it. A
  * bundle, map, or chunk body is the held buffer itself, not a copy, so a

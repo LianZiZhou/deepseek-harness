@@ -18,7 +18,9 @@ import type {
 } from '@deepseek-ai/dsh-session-persistence'
 import SessionQueryEngine, {
   SESSION_QUERY_DEFAULT_PERSISTED_INSPECT_CONCURRENCY,
+  SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_MS,
   SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE,
+  SESSION_QUERY_MAX_PREPARED_SESSION_CACHE_MS,
   SESSION_QUERY_READ_WINDOW_MAX,
   SessionQueryError,
   assertSessionHeadersCompatible,
@@ -116,6 +118,11 @@ export interface Config extends SessionQueryConfig {
   persistedReadConcurrency?: number
   /** Maximum cold prepared-Session observations the inherited reader retains for reuse. Defaults to 5. */
   preparedSessionCacheSize?: number
+  /**
+   * Milliseconds the inherited reader retains an unused cold prepared-Session observation. 0 retains it until newer
+   * entries evict it. Defaults to 5 minutes.
+   */
+  preparedSessionCacheMs?: number
 }
 
 interface ResolvedConfig {
@@ -128,6 +135,7 @@ interface ResolvedConfig {
   readWindowMax: number
   persistedReadConcurrency: number
   preparedSessionCacheSize: number
+  preparedSessionCacheMs: number
 }
 
 interface ObservedSession {
@@ -221,6 +229,11 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
       .min(1)
       .max(Number.MAX_SAFE_INTEGER)
       .default(SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE),
+    preparedSessionCacheMs: z.number()
+      .step(1)
+      .min(0)
+      .max(SESSION_QUERY_MAX_PREPARED_SESSION_CACHE_MS)
+      .default(SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_MS),
   })
 
   /** Validated and defaulted backend configuration. */
@@ -1031,6 +1044,8 @@ function resolveConfig(config: Config): ResolvedConfig {
       ?? SESSION_QUERY_DEFAULT_PERSISTED_INSPECT_CONCURRENCY,
     preparedSessionCacheSize: config.preparedSessionCacheSize
       ?? SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE,
+    preparedSessionCacheMs: config.preparedSessionCacheMs
+      ?? SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_MS,
   }
   if (typeof resolved.path !== 'string' || resolved.path.trim().length === 0) {
     throw invalidConfig('path must not be blank')
@@ -1054,6 +1069,13 @@ function resolveConfig(config: Config): ResolvedConfig {
     || resolved.preparedSessionCacheSize < 1
   ) {
     throw invalidConfig('preparedSessionCacheSize must be a positive safe integer')
+  }
+  if (
+    !Number.isInteger(resolved.preparedSessionCacheMs)
+    || resolved.preparedSessionCacheMs < 0
+    || resolved.preparedSessionCacheMs > SESSION_QUERY_MAX_PREPARED_SESSION_CACHE_MS
+  ) {
+    throw invalidConfig(`preparedSessionCacheMs must be an integer from 0 to ${String(SESSION_QUERY_MAX_PREPARED_SESSION_CACHE_MS)}`)
   }
   if (resolved.defaultLimit > resolved.maxLimit) {
     throw invalidConfig('defaultLimit must be less than or equal to maxLimit')
