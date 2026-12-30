@@ -1,5 +1,5 @@
 ---
-description: "Choose Agent presets and the new-task default in Web, read what each mode does and what it declares. Authoring is guided to Creator mode."
+description: "Choose Agent presets and the new-task default in Web, read what each mode does and what it declares. Authoring is guided to Creator mode. Pick and edit scenario kits."
 kind: "package-reference"
 ---
 
@@ -9,11 +9,12 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Choose Agent presets and the new-task default in Web, read what each mode does and what it declares. Authoring is guided to Creator mode.
+Choose Agent presets and the new-task default in Web, read what each mode does and what it declares. Authoring is guided to Creator mode. Pick and edit scenario kits.
 
 ## Table of Contents
 
 - [Use this package](#use-this-package)
+- [Scenario kits](#scenario-kits)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
@@ -46,6 +47,21 @@ Entering Creator selects `cordis` for the receiving blank Session without changi
 On Desktop, the optional [product analytics](../product-analytics/README.md) service receives `agent_preset_switch` when a direct mode-picker choice moves to a different built-in preset: an unbound choice counts once it is staged for the next Session, and a choice for the bound Session counts once the Host applies it. The event carries the source and target categories mapped from the preset id (`cordis` is `creator`; `chat`, `ptc`, `minimal`, and `standard` keep their ids; any other id is `other`) and the Coding Tools setting known at the choice. Custom targets, refused choices, choices the Host settles on another preset, default changes and their blank-Session synchronization report nothing, and neither does a choice made while the source mode or Coding Tools setting is unknown. Custom preset ids and names are not collected.
 
 Parallel preset descriptions start at the same distance below their headings. Shorter descriptions leave spare space below, keeping the card footers aligned without vertically centering the descriptions.
+
+<a id="scenario-kits"></a>
+## Scenario kits
+
+While the Host serves [scenario kits](../../preset/scenario-kits/README.md), the new-task screen shows a kit picker before the prompt-preset switcher, and the [Library](../ui-plugin-manager/README.md#library) shows a **Scenario kits** page after **Prompt presets**. Without the `scenarioKits` Remote neither appears.
+
+The picker shows only on a blank task with at least one stored kit. It names the kit the task records, which is the project default when the Host applied one at creation. Choosing a kit applies it to that task at once; **No kit** clears it. A kit that names a mode, prompt preset, Skill, or MCP server this deployment does not supply is listed but cannot be chosen, and its row names what is missing. When the task's working directory lies in a Workspace, the menu footer makes the chosen kit the project default in this profile or shares it in the project's `.dsh/scenario-kit.json`, and clears the current default. A refused apply shows a Toast with the Host's reason.
+
+The page lists each kit with what it chooses, the kits it includes, and a warning tag that counts what the project lacks and names it on hover. Click a kit to open its page, where the result of the draft shows beside its settings. A kit sets an ordered list of included kits, a mode, prompt presets, Skills, and MCP servers. The menu that adds a kit leaves out the current one and the kits that already depend on it. Drag an entry by its handle, or focus the handle and press the up or down arrow key, to change the order. If included kits disagree on how a list changes the project, choose **Add** or **Only these** for that list.
+
+Each list of Skills or MCP servers either inherits the project's (**Inherit**), adds to it (**Add**), or replaces it (**Only these**). **Choose** opens the Library's picker for the project selected in Library: search by name or Skill description, filter by source, show selected items only, check a whole group, or invert the matching selection. The bulk actions affect only the matching rows. A name that the project does not have stays in the kit, marked, until you remove it. Selections change only the kit, not library switches or server trust.
+
+The result follows every edit without saving it, for the project selected in Library. It shows the merged parts, the order the kits apply in, duplicate sources, missing or disabled items, and project servers awaiting trust. **Save** sends the roster revision the edits started from and keeps the page open. If the kit was changed elsewhere in the meantime, the save is refused and overwrites nothing. **Cancel** and leaving the page ask before they drop edits. Remove references from the named kits before deleting a custom kit.
+
+**Export** in a kit's **⋯** menu downloads the kit and all its dependencies as YAML. The menu beside **New** has **Export all** for every kit and **Import**, which accepts pasted text, a chosen file, or a dropped one with an optional replace, and reports imported kits, skipped kits, and missing resources.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -81,6 +97,7 @@ Selection changes affect only later tasks; existing plugins and prompts remain u
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- The editor accepts Skill names and MCP `serverName`s as text. Preview checks the deployment, while the task picker also checks the current project.
 - Web creates and edits no preset: the configuration viewer is read-only, and a bundle installed through Creator mode declares a new preset or overrides a shipped one by row id, replacing its complete child list.
 
 <a id="dev-note"></a>

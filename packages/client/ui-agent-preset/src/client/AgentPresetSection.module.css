@@ -384,9 +384,8 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
-/* The conversational authoring entry, after the card grid. Dashed like the
-   Models page's add affordances: it reads as a place a preset will appear,
-   not a command. */
+/* The conversational authoring entry, after the card grid. Dashed, so it
+   reads as a place a preset will appear, not a command. */
 .creatorButton {
   box-sizing: border-box;
   align-self: stretch;

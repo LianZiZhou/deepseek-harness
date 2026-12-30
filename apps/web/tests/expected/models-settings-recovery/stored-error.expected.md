@@ -1,36 +1,19 @@
-- dialog "设置":
-  - text: 设置
-  - navigation:
-    - button "通用设置"
-    - button "模型"
-    - button "Agent 预设"
-    - button "远程连接"
-  - button "打开配置文件"
-  - button "关闭"
-  - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
+- region "供应商":
+  - heading "供应商 3" [level=1]
+  - button "添加"
   - list:
     - listitem:
-      - text: openrouter
-      - button "编辑 openrouter": 编辑
-      - button "删除 openrouter": 删除
-      - alert: "llm-pi-ai: provider \"openrouter\" cannot serve model \"111\"; the installed catalog does not list it, and this provider's models use more than one API protocol, so its protocol cannot be inferred; add the model through a custom model API instead"
-      - paragraph:
-        - link "模型配置指南":
-          - /url: https://deepseek-harness.github.io/deepseek-harness/guide/providers
+      - 'button "OpenRouter openrouter.ai ·0 个模型 llm-pi-ai: provider \"openrouter\" cannot serve model \"111\"; the installed catalog does not list it, and this provider''s models use more than one API protocol, so its protocol cannot be inferred; add the model through a custom model API instead 自动缓存 账号登录"'
     - listitem:
-      - text: zai
-      - button "编辑 zai": 编辑
-      - button "删除 zai": 删除
+      - button "Z.AI api.z.ai ·3 个模型 自动缓存"
     - listitem:
-      - text: acme-gateway 自定义
-      - button "编辑 acme-gateway": 编辑
-      - button "删除 acme-gateway": 删除
-      - alert: "llm-pi-ai: provider \"acme-gateway\" model \"custom-model\" needs an api; the installed catalog does not describe it, so set the route's api to the wire protocol its endpoint speaks"
-      - paragraph:
-        - link "模型配置指南":
-          - /url: https://deepseek-harness.github.io/deepseek-harness/guide/providers
-  - button "添加模型提供商"
+      - 'button "acme-gateway 自定义 gateway.example ·1 个模型 llm-pi-ai: provider \"acme-gateway\" model \"custom-model\" needs an api; the installed catalog does not describe it, so set the route''s api to the wire protocol its endpoint speaks 自动缓存 无密钥"'
+  - region "登录":
+    - heading "登录" [level=3]
+    - list:
+      - listitem:
+        - text: DeepSeek
+        - button "登录"
   - region "辅助模型":
     - heading "辅助模型" [level=3]
     - paragraph: 辅助模型用于生成会话标题、自动审查等任务。你可以在对应插件的设置里为某项任务单独选模型。

@@ -33,14 +33,23 @@ import { AgentPresetSection } from './AgentPresetSection.tsx'
 import type { AgentPresetSectionInjected } from './AgentPresetSection.tsx'
 import { AgentPresetSeatController, type AgentPresetStage } from './seat-store.ts'
 import { AgentPresetSectionController } from './section-store.ts'
-import { en, ja, es, fr, de, ru, pt, zh, type AgentPresetSettingsKey } from './locales.ts'
+import { en, ja, es, fr, de, presetDisplayText, ru, pt, zh, type AgentPresetSettingsKey } from './locales.ts'
 import { AGENT_PRESET_SETTINGS_NS, AgentPresetSettingsController } from './settings-store.ts'
 import { analyticsMode } from './analytics.ts'
+import { KitSeat } from './KitSeat.tsx'
+import type { KitSeatInjected } from './KitSeat.tsx'
+import { KitPageController, KitSeatController } from './kit-store.ts'
+import { KitsPage } from './KitsPage.tsx'
+import type { KitPageInjected } from './KitsPage.tsx'
+import * as kitLocales from './kit-locales.ts'
+import type { ScenarioKitKey } from './kit-locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Agent-preset surface copy. */
     'settings.agentPreset': AgentPresetSettingsKey
+    /** Scenario-kit picker and Library page copy. */
+    'settings.scenarioKit': ScenarioKitKey
   }
 }
 
@@ -49,6 +58,9 @@ export type { AgentPresetLabelInjected, AgentPresetLabelProps } from './AgentPre
 export type { AgentPresetSeatInjected, AgentPresetSeatProps } from './AgentPresetSeat.tsx'
 export type { AgentPresetSectionInjected, AgentPresetSectionProps } from './AgentPresetSection.tsx'
 export type { AgentPresetSeatState } from './seat-store.ts'
+export type { KitSeatInjected, KitSeatProps } from './KitSeat.tsx'
+export type { KitPageInjected, KitPageProps } from './KitsPage.tsx'
+export type { KitDraft, KitDraftBlocker, KitImportDraft, KitListDraft, KitNotice, KitOption, KitPageState, KitPreviewState, KitSeatState } from './kit-store.ts'
 export type { AgentPresetSectionState, PresetView } from './section-store.ts'
 export type { AgentPresetOption, AgentPresetSettingsState } from './settings-store.ts'
 export { AGENT_PRESET_SETTINGS_NS, writeDefaultPreset } from './settings-store.ts'
@@ -296,8 +308,7 @@ export function apply(ctx: ClientContext): void {
     makeDefault: (id: string) => section.makeDefault(id, captureBlankSessionSync()),
   })
 
-  // Ordered after Models: choosing a model is routine, and composing an
-  // agent is the deployment-shaping act behind it.
+  // Ordered after General: composing an agent changes how every new task starts.
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'agent-presets',
@@ -306,4 +317,124 @@ export function apply(ctx: ClientContext): void {
     locale: 'settings.agentPreset',
     inject: sectionInjected,
   }, AgentPresetSection))
+
+  applyScenarioKits(ctx)
+}
+
+/** The settings namespace whose commits move both kit surfaces. */
+const SCENARIO_KIT_SETTINGS_NS = 'scenario-kits'
+
+/**
+ * Mount the kit picker and the Scenario kits page while the Host serves kits.
+ * @param ctx - the browser plugin context.
+ */
+function applyScenarioKits(ctx: ClientContext): void {
+  const { zh, en, ja, es, fr, de, ru, pt } = kitLocales
+  ctx.effect(() => ctx.locale.register('settings.scenarioKit', { zh, en, ja, es, fr, de, ru, pt }), 'ui-agent-preset: kit dictionaries')
+
+  ctx.inject(['remote:scenarioKits'], (kits: ClientContext) => {
+    const page = new KitPageController(kits)
+    kits.effect(() => () => { page.dispose() }, 'ui-agent-preset: kit preview debounce')
+    const seats = new WeakMapWithValues<SessionBinding, KitSeatController>()
+
+    kits.effect(() => {
+      const refresh = (): void => {
+        void page.reload()
+        for (const seat of seats.values) void seat.load()
+      }
+      const disposers = [
+        kits.remote.$on('scenario-kit/changed', refresh),
+        kits.remote.$on('settings/document-updated', (ns) => { if (ns === SCENARIO_KIT_SETTINGS_NS) refresh() }),
+        kits.on('connection/reset', refresh),
+      ]
+      return () => { for (const dispose of disposers) dispose() }
+    }, 'ui-agent-preset: kit roster refresh')
+
+    // Which Skills and MCP servers exist depends on the project the Library shows.
+    kits.inject(['librarySelection'], (scope: ClientContext) => {
+      let project = scope.librarySelection.workspaceId
+      scope.effect(() => scope.librarySelection.subscribe(() => {
+        if (scope.librarySelection.workspaceId === project) return
+        project = scope.librarySelection.workspaceId
+        void page.reload()
+      }), 'ui-agent-preset: kit project')
+    })
+
+    const download = async (ids: readonly string[]): Promise<void> => {
+      const yaml = await page.exportYaml(ids)
+      if (yaml === undefined) return
+      const url = URL.createObjectURL(new Blob([yaml], { type: 'application/yaml' }))
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = ids.length === 1 ? `${ids[0] ?? 'kits'}.kit.yaml` : 'scenario-kits.yaml'
+      anchor.click()
+      URL.revokeObjectURL(url)
+    }
+
+    const pageInjected = (): KitPageInjected => ({
+      hooks: { kitPage: page.store },
+      load: () => page.load(),
+      loadResources: () => page.loadResources(),
+      beginCreate: () => { void page.beginCreate() },
+      edit: (kit) => { void page.edit(kit) },
+      patch: (patch) => { page.patch(patch) },
+      closeEditor: () => { page.close() },
+      confirmClose: () => { page.confirmClose() },
+      cancelClose: () => { page.cancelClose() },
+      discard: () => { page.discard() },
+      blocker: () => page.blocker(),
+      save: () => page.save(),
+      confirmDelete: (kit) => { page.confirmDelete(kit) },
+      remove: () => page.remove(),
+      download,
+      beginImport: () => { page.beginImport() },
+      patchImport: (patch) => { page.patchImport(patch) },
+      runImport: () => page.runImport(),
+      closeImport: () => { page.closeImport() },
+      dismissNotice: () => { page.dismissNotice() },
+      modeName: option => presetDisplayText(option, ctx.locale.bind('settings.agentPreset')).name,
+    })
+
+    kits.slots.inject('library.page', () => kits.slots.register({
+      name: 'library.page',
+      id: 'scenario-kits',
+      // After Prompt presets (20): a kit bundles the pages before it.
+      order: 30,
+      label: () => kits.locale.bind('settings.scenarioKit')('nav'),
+      locale: 'settings.scenarioKit',
+      inject: pageInjected,
+    }, KitsPage))
+
+    kits.inject(['slots', 'conversation', 'sessions'], (scope: ClientContext) => {
+      const unboundSeat = new KitSeatController(scope, () => undefined)
+      const seatFor = (binding: SessionBinding): KitSeatController => {
+        let seat = seats.get(binding)
+        if (seat !== undefined) return seat
+        seat = new KitSeatController(scope, () =>
+          scope.sessions.binding(binding.sessionId) === binding ? binding.sessionId : undefined)
+        seats.set(binding, seat)
+        binding.ctx.effect(() => () => { seats.delete(binding) }, 'ui-agent-preset: kit Provider binding')
+        return seat
+      }
+      const seatInjected = (sessionId: SessionId | undefined): KitSeatInjected => {
+        const binding = sessionId === undefined ? undefined : scope.sessions.binding(sessionId)
+        const seat = binding === undefined ? unboundSeat : seatFor(binding)
+        return {
+          hooks: { kitSeat: seat.store },
+          load: () => seat.load(),
+          select: kit => seat.select(kit),
+          setDefault: (kit, layer) => seat.setDefault(kit, layer),
+          clearError: () => { seat.clearError() },
+        }
+      }
+      return scope.slots.inject('conversation.hero.controls', () => scope.slots.register({
+        name: 'conversation.hero.controls',
+        id: 'scenario-kit',
+        // Before the prompt-template switcher (10): a kit chooses the templates that switcher then shows.
+        order: 5,
+        locale: 'settings.scenarioKit',
+        inject: seatInjected,
+      }, KitSeat))
+    })
+  })
 }

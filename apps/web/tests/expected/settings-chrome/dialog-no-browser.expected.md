@@ -2,8 +2,10 @@
   - text: Settings
   - navigation:
     - button "General"
-    - button "Models"
     - button "Agent presets"
+    - button "Context injections"
+    - button "Context compaction"
+    - button "Idle context"
     - button "Remote connection"
   - button "Open configuration file"
   - button "Close"
@@ -35,6 +37,34 @@
     - switch "Show coding view"
     - text: Performance & usage Choose how much performance and usage information to show
     - button "Detailed"
+  - region "Sidebar entries":
+    - heading "Sidebar entries" [level=3]
+    - text: Drag to reorder. Entries you turn off move to the More menu. With More off too, turn them back on here.
+    - button "Reset to default" [disabled]
+    - list "Sidebar entries":
+      - listitem:
+        - button "Reorder Plugins, 1 of 5"
+        - text: Plugins
+        - switch "Show Plugins in the sidebar" [checked]
+      - listitem:
+        - button "Reorder Library, 2 of 5"
+        - text: Library
+        - switch "Show Library in the sidebar" [checked]
+      - listitem:
+        - button "Reorder Providers, 3 of 5"
+        - text: Providers
+        - switch "Show Providers in the sidebar" [checked]
+      - listitem:
+        - button "Reorder Automation tasks, 4 of 5"
+        - text: Automation tasks
+        - switch "Show Automation tasks in the sidebar" [checked]
+      - listitem:
+        - button "Reorder Running, 5 of 5"
+        - text: Running
+        - switch "Show Running in the sidebar" [checked]
+      - listitem:
+        - text: More
+        - switch "Show More in the sidebar" [checked]
   - region "Interaction and shortcuts":
     - heading "Interaction and shortcuts" [level=3]
     - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
@@ -42,10 +72,16 @@
     - text: Keyboard shortcuts
     - paragraph: View and edit available shortcuts and input actions
     - button "Edit shortcuts"
+    - text: Question wait time How long the agent waits for your answer before continuing other work; you can still answer later. Questions that always wait for an answer are not affected.
+    - button "Question wait time": Default
+    - text: Allow Subagents to ask questions A Subagent's question goes to the agent that delegated it, which answers it directly or asks you and passes your answer back.
+    - switch "Allow Subagents to ask questions"
   - region "Data management":
     - heading "Data management" [level=3]
     - text: Upload session log when using the official model API Help improve DeepSeek models and products.
     - switch "Upload session log when using the official model API"
+    - text: Import sessions Import ZIP files downloaded with /export as sessions. You can choose several at once.
+    - button "Import"
     - text: Import DeepSeek chats Import your chats from your DeepSeek account or from a ZIP export of the DeepSeek website, and continue them in DeepSeek Harness.
     - button "Import"
   - region "Version and updates":
