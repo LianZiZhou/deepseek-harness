@@ -4,14 +4,28 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-subagent'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-workspace'
+import { installDelegation } from './delegation.ts'
+import { delegationProjection } from './projection.ts'
+
+/** 受限委派与跨会话直发分别配置，不会互相启用。 */
+export interface Config {
+  /** session-message 提供独立会话消息，workspace-delegation 仅提供组内委派和任务消息。 */
+  mode?: 'session-message' | 'workspace-delegation'
+}
+
+/** 旧配置仅注册独立会话消息工具。 */
+export const Config: z<Config> = z.object({
+  mode: z.union(['session-message', 'workspace-delegation'] as const).default('session-message'),
+})
 
 /** Cordis plugin name. */
 export const name = 'tool-session-control'
@@ -23,6 +37,7 @@ export type SessionMessageErrorCode =
   | 'SESSION_MESSAGE_SELF'
   | 'SESSION_MESSAGE_ARCHIVED'
   | 'SESSION_MESSAGE_SUBAGENT_OWNED'
+  | 'SESSION_MESSAGE_DELEGATION_REQUIRED'
 
 /** Rejection before the target inbox accepted the message; a retry repeats no accepted delivery. */
 export class SessionMessageError extends HarnessError {
@@ -56,8 +71,34 @@ async function untilAborted<Value>(operation: Promise<Value>, signal: AbortSigna
 /**
  * Register Session message delivery for a Web composition.
  * @param ctx - context providing the tool registry, Session controller, and Workspace registry.
+ * @param config - 本实例提供的工具模式。
  */
-export function apply(ctx: Context): void {
+export async function apply(ctx: Context, config: Config = {}): Promise<void> {
+  if (config.mode === 'workspace-delegation') {
+    await ctx.inject(['agents', 'sessions', 'sessionProjections'], installDelegation)
+    return
+  }
+  // 关闭委派行后，历史委派双方仍不能用直发工具绕过撤权。
+  await ctx.inject(['sessionProjections'], installDirect)
+}
+
+async function installDirect(ctx: Context): Promise<void> {
+  const links = await ctx.sessionProjections.register(delegationProjection)
+  if (ctx.fiber.uid === null) return
+  const assertDirect = (session: Session, peerId: SessionId): void => {
+    try {
+      if (ctx.fiber.uid !== null && !links.stateOf(session).receipts.some(item =>
+        item.sourceSessionId === peerId || item.targetSessionId === peerId)) return
+    } catch (cause) {
+      throw new SessionMessageError('Cannot verify delegation access. Check session availability before retrying.',
+        'SESSION_MESSAGE_DELEGATION_REQUIRED', { cause })
+    }
+    throw new SessionMessageError(
+      'Use workspace_message between the two sessions of an authorized delegation.',
+      'SESSION_MESSAGE_DELEGATION_REQUIRED',
+    )
+  }
+
   const assertUnarchived = (id: SessionId): void => {
     if (!ctx.workspaceRegistry.archivedSessionIds.includes(id)) return
     throw new SessionMessageError(
@@ -105,6 +146,7 @@ export function apply(ctx: Context): void {
       if (id === caller.id) {
         throw new SessionMessageError('session_send_message requires another session', 'SESSION_MESSAGE_SELF')
       }
+      assertDirect(caller.session, id)
       assertUnarchived(id)
       // The controller shares one restoration among its callers and owns the restored Agent.
       const found = await untilAborted(ctx.sessionController.resolveAgent(id), exec.signal)
@@ -117,6 +159,8 @@ export function apply(ctx: Context): void {
         )
       }
       exec.signal.throwIfAborted()
+      assertDirect(caller.session, id)
+      assertDirect(found.agent.session, caller.id)
       assertUnarchived(id)
       // The source is the agent-message kind dsh-subagent declares. The prefix differs from send_message,
       // whose `Agent <name>` senders resolve only inside the recipient's subagent tree.

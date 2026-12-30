@@ -29,6 +29,10 @@ kind: "package-reference"
 
 fork 保留包含截点的 `atSeq` 请求字段，并默认选择已完成轮次的截点。`session.fork` 运行 Host fork，即 `ctx.sessionController.forkSession(sessionId, plan)`，其他 Host API 域在进程内调用它：它在不恢复来源的情况下观察来源，调用 `plan` 选择截点、子 header 字段与 setup 钩子，向 `data.fork(childId, { at, meta, signal })` 传入控制器卸载时触发的取消信号，等待它返回，再用与其他激活路径相同的 Agent 选项将子数据交给 `ctx.agents.createFromData(child, { agentOptions, setup })`。[Session 子系统页](../../../docs/subsystems/session.zh.md#host-fork)定义了截点种类与钩子。子会话 log 依次包含截至截点的父事件、子会话的标记和修复事件。截点是已存储事件：冷观察的 `persistedEventCount` 同时限定默认截点和显式 `atSeq`，因此冷读取在内存中追加的中断轮次结束事件既不会被选为截点，也不会被继承，存储共享的父前缀正好截至截点。后端在共享或复制父会话的已存储前缀之前先排空父写者；父会话已存储历史短于截点时不会创建子会话。创建参数见 [fork 升级指南](../../../docs/upgrade-guide/v0.2.2-rc.3/session-fork-source/guide.zh.md)。
 
+会话移入回收站之前，Workspace 注册表派发 `workspace/session-release`。控制器等待该会话进行中的恢复；若它持有该 Agent，则以用户停止的方式取消正在运行的回合，等待 Agent 空闲，再释放它，使持久化写句柄关闭。不由本控制器持有的 Agent 交给其所有者处理。会话移入之后，控制器收到 `workspace/session-trashed` 便发布 `api-session/removed`，因此即使该会话从未处于 live 状态，所有已连接的 Client 也会移除对应的行。
+
+控制器还会在其持有的 Agent 连续 `idleAgentReleaseMs` 未被使用后释放它，因为 live Agent 会把完整的 Session 日志留在内存中。以下 Agent 会保留：其 Session 正被历史或状态流跟随；正在运行、处于维护中或有排队输入；有打开的终端（包括侧栏终端）或 live subagent；其 Session 为空白；[`dsh-idle-context`](../../compaction/idle-context/README.zh.md) 为其计划了缓存刷新或压缩；或 `workspace/session-activity` 报告它仍有工作。已存储的日志不变，Session 保留其列表行并标记 `agentAvailable: false`；下一个需要该 Agent 的请求会恢复它，若同一 Session 的释放仍在进行，则先等待释放完成。只存在于 Agent 作用域内的插件状态随释放结束，与 Host 重启时相同。没有 Session 持久化时不释放任何 Agent。没有 Agent 工作时，若曾释放 Agent，或堆自上次回收以来至少增长了 32 MiB，控制器会在最后一次 Agent 活动后 `idleCollectionMs` 执行一次完整垃圾回收；V8 自身只在继续分配内存后才会启动回收。在 Agent 再次工作或被释放之前，最多执行一次这样的回收，因为每次回收都会按存活堆的大小阻塞 Host。
+
 提示重试按首次已提交入队记录中的请求标识去重，消息被领取或删除后仍然有效。异步附件准备结束后再次检查，因此并发重试只接受一条输入。接受确认入队，不代表执行或完成。
 
 控制器通过可选服务方法 `agentPresets.presetForSession(session)` 读取 Session 已记录的预设。null 结果表示未记录预设；服务缺席表示控制器无法获知预设身份。
@@ -39,11 +43,17 @@ Client journal 在发布 follow 快照、live entry 或历史页之前验证当�
 
 每个 endpoint 都声明自己的激活策略。对冷 Session，列表只读取持久化 header 与 projection cache row，绝不调用逐 Session stat 或打开冷 Session body。已接入 Session 从其内存日志生成摘要。当前格式 cache identity 可以提供全部列表 hint；生命周期匹配的 predecessor cache 只能提供版本兼容的 title，作为可能过时的展示事实，绝不能作为权威 fold seed。搜索、历史页、日志跟随、以及 skill 发现可以在不激活 Agent 的情况下检查 persistence。取消要求 live 状态；queue 变更、模型、重命名、prompt 和文件引用操作可以解析或恢复普通 Session。提示词会在解析 Agent 或追加 Session 事件前，拒绝既没有非空白文本也没有附件的 content；queue edit 只接受非空文本 content。prompt 准入从注入的 [`fileUploads`](../../client/file-upload/README.zh.md) Host 服务取得不透明凭证，在把完整有序内容列表交给 `ctx.attachments` 前解析每个属于同一 Agent 的凭证。凭证指向一个暂存文件或一张暂存图片；图片凭证与编码图片一样要经过图片输入检查。`requestId` 已进入 queue 或日志时，prompt 重试直接返回原来的接受结果，不会重复插入消息。只有 create 与 fork 会直接创建新 Agent。该服务把同一套感知 preset 的恢复策略和由 `origin: 'subagent'` 确定的 subagent ownership fence 同时用于自身方法，以及其他 Remote namespace 使用的 Typert Agent 与 Session lookup。Queue 变更只有一个狭窄例外：当前 projection identity 为 continuable 且来自自身非 seed suffix 的在线 child，可以在两个 inbox 目标上使用普通 Edit、Remove、QueueDock Steer 与 `resumeQueue` action。`resumeQueue` 会唤醒空闲普通 Session 或在线 continuable child，按原顺序消费已有待处理 inbox 输入而不插入新消息；已在运行或 inbox 为空时幂等返回。One-shot、缺失、未知、损坏、仅含 seed identity 或冷 child 继续被拒绝，且不会恢复。skill 目录优先使用已有 live Agent 的有效工作目录与限定范围内的注册表。冷态列表使用投影中的当前目录，依次回退到记录的起始目录与配置的默认目录。它保留 preset 常驻 scope，不会激活 Agent。`session.projections` 正常读取准确基线，包括当前格式的冷日志，返回 `kind: sequenced`。只有需要迁移时才返回不带 `asOfSeq` 的 `kind: migration-required` 提示，缺少的键保持缺席。Session 不存在时返回 null。Fork 调用者可设置 `allowMigration: false`，在源历史需要迁移时收到 `session/migration-required`；省略则保持自动迁移。Client 通过 `projectionsBySession` 暴露共享值和显式读取状态，由领域选择自身的 key。Session 列表摘要携带 `agentAvailable`，通过已有摘要与状态事件更新，与持久化 projection 相互独立。有序读取与实时 projection 帧使用相同的序号排序规则；缓存读取只补充提示，不替换有序值。
 
+`editMessage` 在不改写日志的前提下修改当前历史中一条已发送的人类消息。它以 `message-edit` 通知插话，通知写明修改时间，并附上带 `[-删除-]`、`{+新增+}` 标记的逐词 diff；当改动的字符数不少于保留的字符数时，改为附上完整的新消息。运行中的回合在下一步接收它，空闲的 Session 会为它启动一个回合。通知来源记录消息 id 与完整的新文本，因此再次修改时与最近一次版本做 diff。未知消息、未变化的文本和空白文本以 `session/edit-invalid` 失败；subagent Session 与其他父级拥有的操作一样被拒绝。
+
 `session/searchStream` 默认最多返回 20 条命中。`expanded: true` 请求重新排序的前 100 条命中，不按偏移量分页。两者均受提供方上限、归档筛选和访问权限约束。`seen` 排除已返回的命中，同时保留归档筛选。
 
 每个 Remote 端点都受访问控制：principal 不是 owner 的 Peer 只有在本次调用访问的每个资源上，该 principal kind 在 [`dsh-api-remote-access`](../remote-access/README.zh.md) 中的 policy 都有某个 binding 授予列出该 action 的 role 时，才能调用该端点。控制器注入 `remoteAccess`，并经 `typert.resources` 为 `session` 资源种类登记默认 resolver。它读取具名 `sessionId` 参数，否则读取第一个对象参数的 `sessionId` 或 `address`；无关字符串参数不指明 Session。对象同时包含 `sessionId` 和 `address` 时无效，即使两者指向同一 Session。`session/events`、`session/observeEvent` 与 `session/follow` 使用该 resolver：对普通 Session 地址读 `address.sessionId`，对 subagent 地址读 `address.childSessionId`；父会话的访问权是否覆盖其子会话由 policy 决定。`session/projections`、`session/observeProjections`、`session/state`、`session/observeState` 与 `session/wait` 从 `request.sessionId` 读取会话资源，因此每次调用与订阅都只点名它可读的会话。`session/list`、`session/searchStream` 与 `session/control` 不读取资源，其调用访问 `global` 资源，需要 `global` role；对非 owner 调用方，`session/list` 只返回其 Session 被 `ctx.remoteAccess.allows()` 按同一 action 允许的行，`session/searchStream` 只返回这类 Session 的命中，`session/control` 也只返回这类 Session 的 baseline projection 与 projection 帧，因此该 action 也要列在 `session` role 中；owner 的结果不过滤。`session/prompt` 在其 Remote 方法内构造持久的 `user-rpc` 消息 source，且只为非 owner 调用方记录经 `principalOf(this.ctx.invocation)` 读取的 `principal`；不带 `principal` 的 source 属于 owner。
 
+`session/preview` 按 `sessionId` 读取单个普通会话的预览，不打开日志、不激活 Agent，也不启动迁移。未命中时返回 `null`。主机将最多 384 个 UTF-16 码元的助手回复文本保存在带版本的主机专用投影检查点中。优先读取在线会话；冷会话预览必须与持久化头的身份和当前格式匹配，内容可能落后于日志。预览不进入会话摘要或控制帧。列出会话或读取投影的权限不包含预览权限。
+
 `events` 从一个持久切点读取一页时间正序的记录，返回记录、`hasMore` 和包含末项的 `cursor`；省略 `throughSeq` 时选取观察到的日志末尾。`events`、`observeEvent` 和 `follow` 接收 Address，投影和状态操作接收 Session ID。分页读取与 Follow 开场会校验传入的 Address。纯 `observeEvent` 和 `observeProjections` 订阅既不获取 Observation，也不确认实体存在：其 `ready` 帧不携带快照游标。
+
+`search` 返回查询的内容匹配项，最佳匹配在前。不带 `sessionIds` 时覆盖所有已列出的 Session，最多返回 20 条并附 `hasMore`；带 `sessionIds` 时它必须指定 1 到 1,000 个 Session（`SESSION_SEARCH_SCOPE_MAX_SESSIONS`），否则调用以 `gateway/bad-request` 失败，此时只覆盖这些 Session，并返回其中的全部匹配项。列表摘要携带来自 Session header 的 `createdAt`。
 
 列表行在状态可用时携带 `formatStatus`，Client 无需请求其投影即可识别需要迁移的 Session。
 
@@ -53,11 +63,11 @@ Client 列表行和驻留 Session 使用当前 `sessionListMetadata` 投影纠�
 
 `session.create` 返回一个用于新对话的 Session，响应指明实际使用的 Session。请求指明的 `sessionId` 在满足以下条件时被复用：仍为空白（尚未开始任何轮次）、属于请求的目录、是请求的工作区中未归档的成员，且未被其他写者占用；活动 Session 原地复用，持久化 Session 被恢复并持续持有其写锁。被复用的 Session 运行请求的 `agentPreset`，请求未指明时运行配置的默认 preset：不解析它记录的 preset，变更在 Agent 发布前记录为 `agent-preset/selected`。指明的 Session 若已开始、不满足工作区归属，或被其他写者占用，则保持不变，改为新建 Session。没有对应已存储 Session 的 `sessionId` 成为新 Session 的标识。指明其他目录中的 Session 返回 `session/conflict`，指明由 subagent 路由拥有的 Session 返回 `session/agent-busy`；这两项检查先于 preset 解析。记录目录的符号链接写法指向同一目录。指明同一标识的创建请求按到达顺序执行，preset 解析也包含在内，每个响应报告其自身请求完成时该 Session 运行的 preset。`session.list` 根据缓存元数据列出持久化空白会话，不打开冷日志正文。
 
-Client 列表刷新保留未变化的行对象，并在顺序和值均相同时复用条目数组。每行的 `retainedBy` 包含正数的本地引用来源计数，Host 元数据刷新不能覆盖它们。缓存成员检查使用每次刷新构建的 ID 集合，因此对账成本随当前列表和保留缓存的规模线性增长。 Host 摘要更新会替换运行状态与 Agent 可用性；本地 create/fork 响应只补充已有行缺失的元数据。普通 Session 被移除后，仅在目录仍有子项时保留其投影 store。
+Client 列表刷新会复用未变化的行。成员和顺序不变时，`ids` 数组也保持不变。只有行、顺序、阶段、投影快照或打开预览发生变化时，列表才通知订阅者。每行的 `retainedBy` 包含正数的本地引用来源计数，Host 元数据刷新不能覆盖它们。投影更新沿用已建立的列表显示顺序和层级深度。行位置发生变化时，Client 按 ID 索引上一次的行，保持线性比对成本。Host 摘要更新会替换运行状态与 Agent 可用性；本地 create/fork 响应只补充已有行缺失的元数据。普通 Session 被移除后，仅在目录仍有子项时保留其投影 store。
 
 后台 job 的名册行与观测流属于 [`dsh-api-job-controller`](../job-controller/README.zh.md)；控制流只承载投影。
 
-投影读取独立于其值保留加载与失败状态。重连会取消上一连接的读取，并重新加载已请求的投影；实时成员更新通过 control stream 到达。父 Agent 可用性来自 Host 摘要，在收到对应摘要或成功的列表 baseline 前保持未知。地址查找直接解析投影中的子项，不会选择它们或创建 scope。
+投影读取独立于其值保留加载与失败状态。重连会取消上一连接的读取，并重新加载已请求的投影；实时成员更新通过 control stream 到达。实时投影 frame 会立即通知所属 Session 的单键订阅者，并重建 Session 列表。只改变累计数据（用量、计时和上下文数据）的 frame 最多每 100 ms 重建一次列表；因此多个 Session（例如 subagent）并行运行时，不会为每个持久事件重建一次列表。列表行与投影快照在值不变时保持对象标识不变。父 Agent 可用性来自 Host 摘要，在收到对应摘要或成功的列表 baseline 前保持未知。地址查找直接解析投影中的子项，不会选择它们或创建 scope。
 
 已受理的提示词与已观察到的运行，会使客户端展示转换跨列表刷新、重连及 Session 对象替换保留。Manager 按 Session id 保留这些观察；它们不证明持久历史已经产生。草稿、投影存储和侧边栏展示规则保留原有行为。
 
@@ -70,13 +80,17 @@ Session 对象还承载本地提交回显：`session.beginSubmission` 在调用�
 
 面向用户调用的 `skills/list` 元数据包含胜出提供方可选的指令文件 `path`。输入框可据此预览文件，无需加载每个 skill 的正文或激活冷态 Agent。
 
-Fork 将 `atSeq` 选定的含边界事件前缀（包括开放轮次内的截点）复制到不记录来源的独立 Session。请求不接受 `origin`；侧边对话通过 `sidechat.fork` 创建，其子会话把来源记录为 `parentSession`。列表缩进仅适用于 subagent 来源的行，side 子会话和保留父 ID 的历史普通 fork 都不缩进。工作区绑定及可选标题递增使用本次操作选定的源会话；递增时会跳过其他由 Host 列出的标题已使用的编号。子会话在合成的 fork 结果和结束事件之前记录继承标记。省略 `atSeq` 时选择最近已存储的已结束轮次及其独立尾部，在下一轮次或排队输入之前停止；不存在或未存储的事件以 `session/fork-unavailable` 拒绝。因此，最后一轮因崩溃中断、此后未以写入方式打开过的已存储 Session，默认在前一轮处 fork；该轮是唯一一轮时请求被拒绝。聊天操作选择已结束轮次。
+Fork 将 `atSeq` 选定的含边界事件前缀（包括开放轮次内的截点）复制到不记录来源的独立 Session。请求不接受 `origin`；侧边对话通过 `sidechat.fork` 创建，其子会话把来源记录为 `parentSession`。列表缩进仅适用于 subagent 来源的行，side 子会话和保留父 ID 的历史普通 fork 都不缩进。工作区绑定及可选标题递增使用本次操作选定的源会话；递增时会跳过其他由 Host 列出的标题已使用的编号。子会话在合成的 fork 结果和结束事件之前记录继承标记。每个截点都是已存储事件：冷读取在内存中追加的中断轮次结束事件既不会被选中，也不会被继承。省略 `atSeq` 时选择最近已存储的已结束轮次及其独立尾部，在下一轮次或排队输入之前停止；若此后已开启新轮次（正在运行或从未结束，包括被崩溃中断的轮次），则改为截取该轮次的实时尾部并留下尾部排队输入，因此会话随时可以 fork。该实时尾部会退回到工具请求尚无记录结果的 assistant 消息之前，因此子会话不会收到合成的工具结果。带 `snap: 'balanced'` 的请求对显式 `atSeq` 应用相同规则，并且会延伸到同一步骤中稍后记录的结果；省略 `snap` 时保持精确截点。完全没有轮次的会话、不存在或未存储的事件，或没有更早平衡截点的平衡请求会以 `session/fork-unavailable` 被拒绝。聊天操作选择任一已结束轮次的 turn/end；上下文编辑器以 `snap: 'balanced'` 发送所点击消息的 seq。
 
 恢复会话时若已有写句柄占用，返回 `session/writer-held`，并携带会话 id；其他恢复失败仍返回 `gateway/internal`。
 
-`loadThrough(seq)` 在共享目标被覆盖或加载结束前私下保留较早页面，随后把成功取得的页面按顺序作为一次前插发布。历史加载期间实时事件仍然可见。后续页面失败时保留已成功取得的部分；历史窗口被替换时丢弃被替换窗口的暂存页面。普通 `loadOlder()` 准备并消费 Host 选取的一页；传入 `{ deferConsumption: true }` 时保留这一页，直到 `consumeOlder()` 同步发布。暂存页阻止重复普通请求，但不阻止实时事件。`historyLoadStatus` 区分 `idle`、`loading`、`pendingConsumption` 和 `error`；`loadingOlder` 从 `loading` 派生，包含 Turn 跳转。失败和无进展页面允许明确重试，不伪装成历史耗尽。`historyWasPartial` 在客户端 Session 生命周期内记住可见窗口曾不完整，重连保留，但不持久化呈现状态。
+`session.rewrite` 在同一 id 下覆盖一个 Session 日志。除非设置 `interrupt`，它以 `session/agent-busy` 拒绝正在运行的 Agent；以 `session/rewrite-unavailable` 拒绝不是由本控制器启动的活跃 Agent；以 `session/rewrite-conflict` 拒绝最后 seq 与 `expectedCursor` 不同的日志。随后它停止 Agent，保留 `throughSeq` 及之前的事件，应用编辑，把未结束的尾部轮次以 `interrupted` 关闭，校验结果，通过 `SessionPersistence.replace` 替换已存储日志，删除投影缓存记录，发出 `api-session/rewritten`，并恢复该 Session；`resume: true` 还会启动一个轮次。编辑内容只能包含文本、思考、工具调用，以及指向被编辑消息中块的 `keep` 引用，因此附件只能来自现有日志。无效编辑返回 `session/rewrite-invalid`，并带有拒绝代码与 seq。收到该通知后，该 Session 的 follower 结束，客户端重新加载其投影与历史（[决策](../../../.agents/notes/implemented/architecture/2026-10-17-in-place-session-rewrite.zh.md)）。
 
-Client 的首次 `follow`、重连首屏与 `loadOlder()` 至少请求 50 条以 append 方式追加的 `user/message` 和 `assistant/message` 事件，并向前跨过至少两个 `turn/start`，其中包含已加载窗口开头尚未补齐的轮次。Host 在首次同时满足两个下限的轮次开头停止；若先达到 500 条计数消息或历史已耗尽，则立即返回。Steering 不增加轮次分界。区间内的其他事件随页返回，但不计入消息预算。分页和 follow 请求可选的 `turnWindow` 在 `maxMessages` 上限内指定这两个下限。`loadThrough()` 复用相同规则，仅将每页消息数下限设为 200；500 条上限不限制整次跳转。不带 `turnWindow` 的请求保留按消息对齐的分页方式。
+`session.context` 像 prompt 一样解析 Session，按请求顺序返回推导出的模型历史，每条消息都与产生它的事件的 seq、类型、时间、其来源 kind 及作者 origin 配对，被插件投影修改的消息会带标记，同时返回 Session 头部的 origin 与最新记录的请求头。作者 origin 在消息由子智能体 Session 写入时为 `subagent`，否则为 `main`；从其他 Session 转来的消息（例如 Agent 消息、子智能体结束通知或 Team 投递）取发送方 Session 头部的 origin，从活动注册表或持久化读取，两者都已没有该头部时省略。组合了系统提示服务时，`next` 预览下一步组装的系统提示与工具，不记录任何内容。提供方适配器仍会把这个逻辑请求映射为各自的请求格式。
+
+`loadThrough(seq)` 在共享目标被覆盖或加载结束前私下保留较早页面，随后把成功取得的页面按顺序作为一次前插发布。历史加载期间实时事件仍然可见。后续页面失败时保留已成功取得的部分；历史窗口被替换时丢弃被替换窗口的暂存页面。普通 `loadOlder()` 准备并消费 Host 选取的一页；传入 `{ deferConsumption: true }` 时保留这一页，直到 `consumeOlder()` 同步发布。暂存页阻止重复普通请求，但不阻止实时事件。`{ fill: true }` 请求与首屏同样大小的一页，用来自动补齐窗口，不视为读者的请求。补齐页带来继承的 `session/end-seed` 标记时，窗口以整体替换的方式发布，使折叠继承历史的视图可以隐藏标记之前的内容。`historyLoadStatus` 区分 `idle`、`loading`、`pendingConsumption` 和 `error`；`loadingOlder` 从 `loading` 派生，包含 Turn 跳转。失败和无进展页面允许明确重试，不伪装成历史耗尽。还有更早历史且窗口不足一个普通页（50 条消息和两个轮次起点）时提供 `historyShort`。`historyWasPartial` 在客户端 Session 生命周期内记住读者曾请求不完整窗口的更早历史，重连保留；只用于补齐首屏的页面不改变它。两者都不持久化呈现状态。
+
+首次 `follow`、重连以及离开聊天后保留的可见窗口从最近含消息的一轮开始，最多计入 12 条以 append 方式追加的 `user/message` 或 `assistant/message` 事件。其他事件随这些消息返回。上限可能截断长轮次，但会保留计数消息的来源事件。打开后以及每次补齐一页后，客户端可在空闲时将前一页预读到内存，不直接插入聊天区。预读页至少计入 6 条消息，短轮次不必逐轮请求；补齐请求直接使用这次预读。回看时优先读取缓冲记录。没有缓冲时，`loadOlder()` 至少请求 50 条消息和两个轮次起点，`loadThrough()` 每页至少请求 200 条消息，两者均在达到 500 条消息或历史开头时停止。窗口被替换后，旧窗口的预读结果失效。主机对首屏和预读页还设有 256 条事件及 512 KiB 的软上限（`turnWindow.maxEvents` 和 `turnWindow.maxBytes`，按事件 JSON 的 UTF-8 字节计量）。即使超限，仍至少保留最新消息及其来源。
 
 队列编辑仅允许用非空文本替换待处理内容。
 
@@ -102,7 +116,7 @@ Client 的首次 `follow`、重连首屏与 `loadOlder()` 至少请求 50 条以
 
 GUI 模型选择要求确切提供方／模型对出现在可用目录中；不可用的选择以 `session/model-unavailable` 拒绝。提示词准入保留已保存的路由，不按目录可用性阻断发送，由请求执行报告凭据缺失或模型不可用。可用性变化不会替换模型或改写会话选择。
 
-`selectModel` 成功返回表示会话模型选择已记录，不等待默认 profile 设置保存。循环注册该投影；变更从下一个步骤开始生效，已准备的步骤保留捕获的选择。默认设置在后台按提交顺序保存；保存失败会记录警告，并保留会话选择。尚未记录选择或请求的会话通过 `AgentOptions` 的动态访问器读取最近一次成功保存的默认值。显式选择即使与默认值相同也会记录。省略推理强度会清除显式强度，让每次请求使用适配器默认值。
+`selectModel` 成功返回表示会话模型选择已记录，不等待默认 profile 设置保存。循环注册该投影；变更从下一个步骤开始生效，已准备的步骤保留捕获的选择。传入 `saveDefault: false` 时，选择仅对本会话生效。否则，默认设置在后台按提交顺序保存；保存失败会记录警告，并保留会话选择。尚未记录选择或请求的会话通过 `AgentOptions` 的动态访问器读取最近一次成功保存的默认值。显式选择即使与默认值相同也会记录。省略推理强度会清除显式强度，让每次请求使用适配器默认值。
 
 -----
 
@@ -112,6 +126,8 @@ GUI 模型选择要求确切提供方／模型对出现在可用目录中；不�
 | 字段 | 默认值 | 含义 |
 |---|---:|---|
 | `listWorkSliceMs` | `16` | 列表工作时间片，单位为毫秒，取正整数；在完整条目之间检查 |
+| `idleAgentReleaseMs` | `1800000` | 未被跟随的空闲 Agent 在多少毫秒未使用后停止，直至下次使用；`0` 保留所有 Agent |
+| `idleCollectionMs` | `60000` | 没有 Agent 活动多少毫秒后，对已增长的堆执行一次完整垃圾回收；`0` 则交由 V8 决定 |
 | `searchExpandedLimit` | `100` | `session/searchStream` 展开续查时单次请求的最大命中数 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-api-session-controller)是所有受支持字段及其 JSDoc 的完整来源。

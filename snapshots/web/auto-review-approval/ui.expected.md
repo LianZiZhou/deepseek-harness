@@ -3,6 +3,7 @@
 - banner:
   - navigation "Session hierarchy": {{workspace}}
   - button "Session panel"
+  - button "Choose what the chat shows"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:
@@ -31,6 +32,7 @@
 - banner:
   - navigation "Session hierarchy": {{workspace}}
   - button "Session panel"
+  - button "Choose what the chat shows"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:

@@ -35,6 +35,7 @@ import { assertSessionWireEvent } from './session-wire-event.ts'
 
 export {
   SESSION_SEARCH_RESULT_LIMIT,
+  SESSION_SEARCH_SCOPE_MAX_SESSIONS,
 } from '../types.ts'
 
 /** Pagination fields bound to an already-addressed Session journal. */
@@ -190,6 +191,9 @@ export class SessionEventStream extends RemoteJournalStream<
 
   private readonly buffered: BufferedRecords
 
+  /** Whether the next page before the window comes from memory, which removes it from the buffer. */
+  protected get hasBufferedPage(): boolean { return this.buffered.records.length > 0 }
+
   /**
    * Release the start of the published window into memory; later pages before the window return it without a
    * request.
@@ -265,7 +269,7 @@ export class SessionEventStream extends RemoteJournalStream<
     const buffered = this.buffered.records
     // Only a page before the window reads the buffer; a gap repair without beforeSeq reads the Host.
     if (request.beforeSeq !== undefined && buffered.length > 0) {
-      const start = tailPageStart(buffered, request.turnWindow)
+      const start = tailPageStart(buffered, request)
       this.buffered.records = buffered.slice(0, start)
       return { records: buffered.slice(start), hasMore: start > 0 || this.buffered.hostHasMore }
     }

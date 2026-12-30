@@ -6,23 +6,13 @@ import type { SessionId, SessionOrigin } from '@deepseek-ai/dsh-session/types'
 import type { SessionProjectionSummaryValues } from '@deepseek-ai/dsh-session-projection/types'
 import type { SessionSummary } from '../../types.ts'
 
-/** Host list summary enriched with the latest Session Controller title projection. */
-export interface TitledSessionSummary extends SessionSummary {
-  title?: string
-  /**
-   * The row's summary projection values, never the full projection set. A
-   * connected Session's client store may hold more values from its
-   * control/follow baseline; those are outside the list contract and must not
-   * be read here.
-   */
-  projectionValues?: Readonly<Partial<SessionProjectionSummaryValues>>
-}
-
 /** One flattened session-list row with lineage depth. */
 export interface SessionListEntry {
   sessionId: SessionId
   title?: string
   updatedAt: number
+  /** Unix milliseconds of the Session's creation; absent on Client-side placeholder rows. */
+  createdAt?: number
   running: boolean
   /**
    * New Session presentation and reuse eligibility, reconciled with
@@ -35,33 +25,30 @@ export interface SessionListEntry {
   /** Format classification supplied by the Host list. */
   formatStatus?: SessionSummary['formatStatus']
   cwd?: string
-  /**
-   * The row's summary projection values, never the full projection set; see
-   * `TitledSessionSummary.projectionValues`.
-   */
+  /** 列表行的使用方只能读取摘要投影；已连接会话的共享存储可能还包含其他投影。 */
   projectionValues?: Readonly<Partial<SessionProjectionSummaryValues>>
   /** Lineage indent depth: root = 0; the UI just multiplies by the indent width. */
   depth: number
 }
 
-/**
- * Summaries -> flat list with lineage indentation. Root and sibling order
- * follows the established input order; this projection never re-sorts a
- * hydrated list from mutable timestamps.
- * @param summaries - the host's session.list items.
- * @returns display rows in render order.
- */
-export function flattenLineage(
-  summaries: readonly TitledSessionSummary[],
-): SessionListEntry[] {
-  const byId = new Map<SessionId, TitledSessionSummary>()
-  for (const s of summaries) byId.set(s.sessionId, s)
+interface LineageRow {
+  readonly summary: SessionSummary
+  readonly depth: number
+}
 
-  const children = new Map<SessionId, TitledSessionSummary[]>()
-  const roots: TitledSessionSummary[] = []
+/**
+ * 根会话和同级会话沿用输入顺序，时间戳变化不触发重新排序。
+ * @param summaries - Host 列表原始摘要。
+ * @returns 按显示顺序排列的原始摘要引用及其层级深度。
+ */
+export function flattenLineage(summaries: readonly SessionSummary[]): LineageRow[] {
+  const ids = new Set(summaries.map(s => s.sessionId))
+
+  const children = new Map<SessionId, SessionSummary[]>()
+  const roots: SessionSummary[] = []
   for (const s of summaries) {
     // Historical ordinary forks may retain a parent id without being subagents.
-    if (s.origin === 'subagent' && s.parentSessionId !== undefined && byId.has(s.parentSessionId)) {
+    if (s.origin === 'subagent' && s.parentSessionId !== undefined && ids.has(s.parentSessionId)) {
       const list = children.get(s.parentSessionId) ?? []
       list.push(s)
       children.set(s.parentSessionId, list)
@@ -70,19 +57,15 @@ export function flattenLineage(
     }
   }
 
-  const out: SessionListEntry[] = []
+  const out: LineageRow[] = []
   const visited = new Set<SessionId>()
-  const walk = (s: TitledSessionSummary, depth: number): void => {
+  const walk = (s: SessionSummary, depth: number): void => {
     if (visited.has(s.sessionId)) {
       console.warn(`[session-controller] lineage cycle at ${s.sessionId}; emitting as root`)
       return
     }
     visited.add(s.sessionId)
-    const { agentAvailable: _agentAvailable, ...row } = s
-    out.push({
-      ...row,
-      depth,
-    })
+    out.push({ summary: s, depth })
     const kids = children.get(s.sessionId)
     if (kids === undefined) return
     for (const kid of kids) walk(kid, depth + 1)

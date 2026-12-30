@@ -49,6 +49,7 @@ Inside the program:
 - Independent read-only calls MAY overlap under `Promise.all` (safe calls run concurrently; mutating calls run alone, in submission order). Sequence dependent work with `await`.
 - Show selected values and images with `inspect(...values)`; every other intermediate result stays out of the conversation, so extract just what you need.
 - Inspecting a tool result directly shows the text that tool call returns; for example, `inspect(await tools.read({ file_path: 'README.md' }))` prints its line-numbered content.
+- A delay or polling loop inside the program, such as `setTimeout`, blocks your turn, and the user cannot move it to the background. Run any wait longer than a few seconds as a shell job, for example `inspect(await tools.bash({ description: 'Wait for the installer', command: 'sleep 75', run_in_background: true }))`, and end the program. Check the result when the job's completion notice arrives. If a command can test the condition, loop in the shell until it holds, with a time limit, instead of using a fixed delay.
 
 Program-only SDK bindings:
 
@@ -124,6 +125,13 @@ tools.ask_user_question: (args: {
     selected: string[];
     custom?: string;
   }[];
+} | {
+  /** True when the questions went to the agent that delegated you instead of the user. */
+  forwarded: true;
+  /** Name of the agent that received the questions. */
+  to: string;
+  /** How the answers arrive and how to continue meanwhile. */
+  message: string;
 }>
 ```
 
@@ -148,6 +156,7 @@ tools.bash: (args: {
   cwd: string;
 } | {
   kind: "promoted";
+  promotionReason?: "timeout" | "turn_abort" | "user";
   cwd: string;
   jobId: string;
   timeoutMs: number;
@@ -372,10 +381,14 @@ tools.list_agents: (args: Record<string, JsonValue>) => Promise<{
 
 Available `run_code` tool `list_subagent_models`:
 
-Inspect the routes available for explicit subagent model selection. No arguments: authorized providers. `provider`: that provider's authorized models. `provider` + `model`: that model and its reasoning efforts.
+Inspect the routes available for explicit subagent model selection. Each model line is `provider/model — name`. To find a model when you do not know its provider, pass `query` without `provider`: it searches every authorized provider. No arguments: authorized providers. `all_providers: true`: every authorized model of every provider. `provider`: that provider's authorized models. `provider` + `model`: that model and its reasoning efforts.
 ```ts
 tools.list_subagent_models: (args: {
-  /** Provider id from the no-argument listing. */
+  /** Words matched against provider and model ids and names, ignoring case, spaces, and punctuation; every word must match. Searches all providers unless `provider` is set. */
+  query?: string;
+  /** List or search models of every authorized provider; cannot be combined with `provider`. */
+  all_providers?: boolean;
+  /** Provider id from the no-argument listing; limits the listing or `query` to that provider. */
   provider?: string;
   /** Exact model id; requires provider. */
   model?: string;
@@ -1529,6 +1542,8 @@ tools.send_message: (args: {
   agent: string;
   /** The message to deliver to the agent. */
   message: string;
+  /** Set to true only when this message is your finished result for the agent that delegated you. Your turn ends once it is delivered, with no further summary. Defaults to false. */
+  end_turn?: boolean;
 }) => Promise<{
   messageId: string;
 }>
@@ -1561,7 +1576,7 @@ tools.skill: (args: {
 
 Available `run_code` tool `subagent`:
 
-Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
+Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its final message or a completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
 ```ts
 tools.subagent: (args: {
   /** A short (3-5 word) description of the delegated task, for display. Use the language of the user's current request. */
@@ -1570,7 +1585,7 @@ tools.subagent: (args: {
   name?: string;
   /** The complete, self-contained task for the subagent. It does not share this conversation's context, so include everything it needs. */
   prompt: string;
-  /** LLM provider id for the subagent. Set it with `model` only when the task requires a specific model. Use a provider id listed by `list_subagent_models`. */
+  /** LLM provider id for the subagent. Set it with `model` only when the task requires a specific model. Find provider and model ids with `list_subagent_models`; its `query` searches every provider. */
   provider?: string;
   /** Model id within that provider; requires `provider`. */
   model?: string;
@@ -1584,7 +1599,7 @@ tools.subagent: (args: {
 
 Available `run_code` tool `subagent_claude_code`:
 
-Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. This backend does not accept follow-up messages.
+Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its final message or a completion notice. The notice includes the final answer unless the child sent you a message just before finishing. This backend does not accept follow-up messages.
 ```ts
 tools.subagent_claude_code: (args: {
   /** A short (3-5 word) description of the delegated task, for display. Use the language of the user's current request. */
@@ -1601,7 +1616,7 @@ tools.subagent_claude_code: (args: {
 
 Available `run_code` tool `subagent_fork`:
 
-Delegate a task to a subagent that inherits this conversation through the last completed step, including earlier tool results in this turn. Use it for follow-up analysis, review, or other work that needs this context. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
+Delegate a task to a subagent that inherits this conversation through the last completed step, including earlier tool results in this turn. Use it for follow-up analysis, review, or other work that needs this context. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its final message or a completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
 ```ts
 tools.subagent_fork: (args: {
   /** A short (3-5 word) description of the delegated task, for display. Use the language of the user's current request. */

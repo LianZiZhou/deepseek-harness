@@ -14,6 +14,7 @@ import {
   createClientTest, type ClientTestFixtures, webApp,
 } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import type {} from '@deepseek-ai/dsh-session-title/client'
+import { PACED_INTERVAL_MS } from '../src/client/sessions/notifier.ts'
 import { SessionManager } from '../src/client/sessions/manager.ts'
 import { ClientSessions } from '../src/client/sessions/service.ts'
 import type { SessionRemotes } from '../src/client/sessions/remotes.ts'
@@ -640,9 +641,9 @@ describe('list lifecycle', () => {
     onTestFinished(() => manager.dispose())
     await manager.refreshList()
     manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'title', val: 'Newest' }], seq: 4 })
-    await new Promise(resolve => setTimeout(resolve, 0))
-    // Bracket access reaches the private list notifier; projection-store notifiers stay out of the count.
-    const markDirty = vi.spyOn(manager['notifier'], 'markDirty')
+    await Promise.resolve()
+    const publish = vi.fn()
+    onTestFinished(manager.subscribe(publish))
 
     manager.handleControlFrame({
       type: 'projection', sessionId: S1, seq: 3, changes: [
@@ -650,11 +651,80 @@ describe('list lifecycle', () => {
         { key: 'sessionListMetadata', val: { blank: false, lastPromptAt: 1200 } },
       ],
     })
-    expect(markDirty).toHaveBeenCalledOnce()
-    await new Promise(resolve => setTimeout(resolve, 0))
+    await Promise.resolve()
+    expect(publish).toHaveBeenCalledOnce()
 
-    expect(manager.getListSnapshot().items[0]).toMatchObject({ sessionId: S1, title: 'Newest', blank: false })
+    const snapshot = manager.getListSnapshot()
+    expect(snapshot.items[0]).toMatchObject({ sessionId: S1, title: 'Newest', blank: false, updatedAt: 1200 })
     expect(manager.projectionValues(S1)).toMatchObject({ sessionListMetadata: { blank: false, lastPromptAt: 1200 } })
+
+    manager.handleControlFrame({
+      type: 'projection', sessionId: S1, seq: 3, changes: [
+        { key: 'title', val: 'Stale' },
+        { key: 'sessionListMetadata', val: { blank: true, lastPromptAt: null } },
+      ],
+    })
+    await Promise.resolve()
+    expect(publish).toHaveBeenCalledOnce()
+    expect(manager.getListSnapshot()).toBe(snapshot)
+
+    manager.handleControlFrame({ type: 'baseline', value: { projections: { [S1]: { asOfSeq: 5, values: {} } } } })
+    const row = manager.getListSnapshot().items[0]
+    expect(row).toMatchObject({ blank: true, updatedAt: 100 })
+    expect(row?.title).toBeUndefined()
+  })
+
+  it('publishes an empty projection store once and keeps the projection index across status changes', ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    manager.handleSessionAdded(summary(S1))
+    const before = manager.getListSnapshot()
+    manager.handleControlFrame({ type: 'projection', sessionId: S1, seq: 1, changes: [] })
+    const first = manager.getListSnapshot()
+    expect(first.projectionsBySession).not.toBe(before.projectionsBySession)
+    expect(first.projectionsBySession[S1]).toEqual({ state: 'idle', error: null, values: {} })
+    manager.handleControlFrame({ type: 'projection', sessionId: S1, seq: 2, changes: [] })
+    expect(manager.getListSnapshot()).toBe(first)
+    manager.handleSessionStatus(S1, true)
+    expect(manager.getListSnapshot().projectionsBySession).toBe(first.projectionsBySession)
+    manager.handleSessionRemoved(S1)
+    expect(manager.getListSnapshot().projectionsBySession[S1]).toBeUndefined()
+  })
+
+  it('paces list publications for running totals only, and keeps unchanged snapshots', async ({ mock, remote }) => {
+    remote.session.list.mockResolvedValue(ok({ items: [summary(S1), summary(S2)] as never[] }))
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    await manager.refreshList()
+    manager.handleControlFrame({ type: 'projection', sessionId: S2, changes: [{ key: 'title', val: 'Still' }], seq: 1 })
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    vi.advanceTimersByTime(PACED_INTERVAL_MS)
+    let publications = 0
+    manager.subscribe(() => { publications++ })
+    const still = manager.getListSnapshot().projectionsBySession[S2]
+
+    // One frame each millisecond for ten intervals.
+    for (let seq = 1; seq <= PACED_INTERVAL_MS * 10; seq++) {
+      manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'sessionStats', val: { steps: seq } }], seq })
+      await vi.advanceTimersByTimeAsync(1)
+    }
+    await vi.advanceTimersByTimeAsync(PACED_INTERVAL_MS)
+
+    expect(publications).toBeGreaterThanOrEqual(10)
+    expect(publications).toBeLessThanOrEqual(12)
+    const list = manager.getListSnapshot()
+    expect(list.projectionsBySession[S1]?.values).toMatchObject({ sessionStats: { steps: PACED_INTERVAL_MS * 10 } })
+    expect(list.projectionsBySession[S2]).toBe(still)
+
+    // A new Session decision reads `blank`, so it must not wait for the interval of a preceding total.
+    publications = 0
+    const seq = PACED_INTERVAL_MS * 10 + 1
+    manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'sessionStats', val: { steps: seq } }], seq })
+    manager.handleControlFrame({
+      type: 'projection', sessionId: S1, changes: [{ key: 'sessionListMetadata', val: { blank: false, lastPromptAt: 1200 } }], seq: seq + 1,
+    })
+    await Promise.resolve()
+    expect(publications).toBe(1)
   })
 
   it('fills cold titles from the list rows\' projections block as cached values', async ({ mock, remote }) => {
@@ -847,6 +917,26 @@ describe('subagent catalogs', () => {
     expect(mock.log.requests('session/events')).toEqual([])
   })
 
+  it('discards projections and reloads them and the open history after an in-place rewrite', async ({ mock, remote, start }) => {
+    remote.session.list.mockImplementation(() => Promise.resolve(ok({ items: [summary(S1)] as never[] })))
+    remote.session.projections
+      .mockImplementationOnce(() => Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 9, values: { title: 'Before' } })))
+      .mockImplementationOnce(() => Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 2, values: { title: 'After' } })))
+    mock.load(sessionWorld)
+    const client = await start()
+    const manager = new SessionManager(client.ctx.remote)
+    onTestFinished(() => manager.dispose())
+    await manager.refreshList()
+    await manager.refreshProjections(S1)
+    expect(manager.projectionValues(S1)?.title).toBe('Before')
+    const resync = vi.spyOn(manager.get(S1), 'resync').mockResolvedValue()
+
+    manager.handleSessionRewritten(S1)
+
+    await vi.waitFor(() => { expect(manager.projectionValues(S1)?.title).toBe('After') })
+    expect(resync).toHaveBeenCalledOnce()
+  })
+
   it('keeps a catalog-discovered child address across identity resolution and status frames', async ({ mock, remote, start }) => {
     remote.session.list.mockImplementation(() => Promise.resolve(ok({ items: [
       summary(S1),
@@ -892,8 +982,8 @@ describe('subagent catalogs', () => {
           mode: 'continuable',
         },
         activate: true, assistantStream: true,
-        maxMessages: 500,
-        turnWindow: { minMessages: 50, minTurns: 2 },
+        maxMessages: 12,
+        turnWindow: { minMessages: 1, minTurns: 1, maxEvents: 256, maxBytes: 524288 },
       },
     ])
     expect(mock.log.requests('session/events')).toEqual([])
@@ -1245,6 +1335,17 @@ describe('remaining branches', () => {
     expect(manager.getListSnapshot().items[0]).not.toHaveProperty('cwd')
   })
 
+  it.for([undefined, 'balanced'] as const)('forwards fork snap mode %s to the Remote request', async (snap, { mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    remote.session.fork.mockResolvedValueOnce(ok({ sessionId: S2 }))
+    const mode = snap === undefined ? {} : { snap }
+
+    await expect(manager.fork({ sessionId: S1, atSeq: SessionSeq(7), ...mode })).resolves.toEqual(ok({ sessionId: S2 }))
+
+    expect(remote.session.fork).toHaveBeenCalledExactlyOnceWith({ sessionId: S1, atSeq: 7, ...mode })
+  })
+
   it.for([undefined, false, true])('forwards fork migration permission %s to the Remote request', async (allowMigration, { mock, remote }) => {
     const manager = makeManager(mock, remote)
     onTestFinished(() => manager.dispose())
@@ -1323,10 +1424,20 @@ describe('remaining branches', () => {
     expect(after.items).not.toBe(before.items)
     const beforeS1 = before.items.find(e => e.sessionId === S1)
     const afterS1 = after.items.find(e => e.sessionId === S1)
-    expect(afterS1).toBe(beforeS1) // untouched entry keeps identity (entryCache)
+    expect(afterS1).toBe(beforeS1)
     // Same-order same-entries snapshot reuses the items array.
     manager.handleSessionError(S1, 'x')
     expect(manager.getListSnapshot().items).toBe(after.items)
+  })
+
+  it('updates a placeholder when a refresh supplies its creation time', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    manager.handleSessionAdded(summary(S1))
+    const placeholder = manager.getListSnapshot().items[0]
+    remote.session.list.mockResolvedValue(ok({ items: [{ ...summary(S1), createdAt: 50 }] }))
+    await manager.refreshList()
+    expect(manager.getListSnapshot().items[0]?.createdAt).toBe(50)
+    expect(placeholder?.createdAt).toBeUndefined()
   })
 
   it('reuses refreshed rows and evicts missing rows independently of Client instances', async ({ mock, remote }) => {

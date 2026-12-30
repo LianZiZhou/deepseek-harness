@@ -4,12 +4,13 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Notifier } from '../src/client/sessions/notifier.ts'
+import { Notifier, PACED_INTERVAL_MS } from '../src/client/sessions/notifier.ts'
 
 const microtask = (): Promise<void> => new Promise((resolve) => { queueMicrotask(resolve) })
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 describe('Session notifier', () => {
@@ -113,6 +114,47 @@ describe('Session notifier', () => {
     expect(notifications).toBe(0)
     await microtask()
     expect(notifications).toBe(1)
+  })
+
+  it('publishes the first paced change at once and later ones once per interval', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    let notifications = 0
+    const notifier = new Notifier(() => undefined)
+    notifier.subscribe(() => { notifications++ })
+
+    notifier.markPacedDirty()
+    notifier.markPacedDirty()
+    await microtask()
+    expect(notifications).toBe(1)
+
+    notifier.markPacedDirty()
+    notifier.markPacedDirty()
+    await microtask()
+    vi.advanceTimersByTime(PACED_INTERVAL_MS - 1)
+    expect(notifications).toBe(1)
+    vi.advanceTimersByTime(1)
+    expect(notifications).toBe(2)
+
+    vi.advanceTimersByTime(PACED_INTERVAL_MS)
+    expect(notifications).toBe(2)
+    notifier.markPacedDirty()
+    await microtask()
+    expect(notifications).toBe(3)
+  })
+
+  it('lets a structural change publish without waiting for the paced interval', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    let notifications = 0
+    const notifier = new Notifier(() => undefined)
+    notifier.subscribe(() => { notifications++ })
+    notifier.notifyNow()
+
+    notifier.markPacedDirty()
+    notifier.markDirty()
+    await microtask()
+    expect(notifications).toBe(2)
+    vi.advanceTimersByTime(PACED_INTERVAL_MS)
+    expect(notifications).toBe(2)
   })
 
   it('unsubscribed listeners stop receiving notifications', async () => {

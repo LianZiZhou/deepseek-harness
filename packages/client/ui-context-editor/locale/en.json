@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Context editor",
+    "description": "Inspect and edit the model context: edit, insert, move, and delete messages in the Context view or the chat, then rewrite the session history."
+  }
+}

@@ -14,6 +14,7 @@ export {
   createSessionControlStream,
   SessionEventStream,
   SESSION_SEARCH_RESULT_LIMIT,
+  SESSION_SEARCH_SCOPE_MAX_SESSIONS,
 } from './transport.ts'
 export type {
   ClientSessionPageRequest,
@@ -126,6 +127,7 @@ export function apply(ctx: Context): void {
   const sessions = new ClientSessions(ctx, remotes)
   ctx.remote.$on('api-session/added', (summary) => { sessions.handleSessionAdded(summary) })
   ctx.remote.$on('api-session/removed', (sessionId) => { sessions.handleSessionRemoved(sessionId) })
+  ctx.remote.$on('api-session/rewritten', (sessionId) => { sessions.handleSessionRewritten(sessionId) })
   ctx.remote.$on('api-session/status', (sessionId, running) => {
     sessions.handleSessionStatus(sessionId, running)
   })
@@ -141,7 +143,10 @@ export function apply(ctx: Context): void {
     failed: (error) => { console.error('[session-controller] control stream failed:', error) },
   })
   const connected = (): void => {
-    if (connection.generation.getSnapshot() === undefined) return
+    if (connection.generation.getSnapshot() === undefined) {
+      sessions.handleDisconnected()
+      return
+    }
     // A ready control baseline may arrive before Cordis delivers connection/reset.
     sessions.handleConnected()
     control.restart()

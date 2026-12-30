@@ -2,6 +2,7 @@
   - navigation "Session hierarchy": "@ceshi @随便写点文字 @LICENSE @doc"
   - text: Standard mode
   - button "Session panel"
+  - button "Choose what the chat shows"
   - button "More actions"
   - tablist:
     - tab "Chat" [selected]

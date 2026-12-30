@@ -56,6 +56,10 @@ Every log read and write flows through the returned `SessionHandle`; there are n
 
 `create` and `open(id, 'write')` take in-process single-writer ownership: a second write open while an owner is active rejects with `SessionAlreadyOwnedError`, `create` on an occupied id rejects with `SessionAlreadyExistsError`, and a mutation on a `read` handle rejects with `SessionReadOnlyError` — one handle type, runtime refusal. Any operation on a closed handle rejects with `SessionHandleClosedError`, and `SessionOwnershipLostError` marks a write handle whose ownership is permanently gone (close it and reopen). A created session is observable in this process from the moment `create` resolves, while the backend may defer physical materialization until the first `append` or `flush`; other processes see only materialized sessions, and a session that never materialized before a crash never existed.
 
+### Trash, restore, and purge
+
+User deletion is an explicit capability, separate from format migration. `trash(id, { trashedAt })` claims write ownership, so it refuses with `SessionAlreadyOwnedError` while any write handle is active, then hides the Session from `list`, `stat`, and `open` without removing data. `listTrash()` returns each trashed Session with its stored header and `trashedAt`; `restore(id)` makes it visible again and refuses with `SessionAlreadyExistsError` when a live Session took the id. `purge(id)` irreversibly removes a trashed Session and emits `session-persistence/purged` so derived caches drop it. A purge interrupted by a crash leaves the entry listed with `purging: true`; `restore` refuses it with `SessionPurgeInProgressError`, and calling `purge` again finishes it. Retention policy belongs to the caller (the Workspace registry); a backend that has no trash rejects all four methods with `SessionDeletionUnsupportedError`.
+
 ### Deleting a session
 
 Deletion is optional: `capabilities().delete` reports whether a backend can delete a stored session. `reserveDeletion(id)` takes and keeps the session's cross-process write lock without waiting and returns a `SessionDeletionReservation`; it rejects with `SessionAlreadyOwnedError` while any writer holds the session, and a backend without deletion support rejects with a `HarnessError` coded `SESSION_DELETE_UNSUPPORTED`. While the reservation is held, a stored session's `create` and write open are refused in every process, and an id with no stored history is refused only within the holding process, which takes no cross-process lock; reads, `stat`, and `list` keep working. `reservation.delete()` removes the stored history; afterwards `stat` returns `undefined`, `list` omits the session, and `open` throws `SessionPersistenceNotFoundError`. `reservation.release()`, or disposing the reservation, ends it without deleting. A reservation lasts only while its process lives, and deleting a fork parent leaves forks created with a copied `parentSource` intact.
@@ -90,7 +94,7 @@ The package is a seam, not a backend framework: it exports the abstract `Session
 
 ### The invariants every backend honors
 
-- **Append-only, contiguous `seq`.** Committed events are never rewritten; `append`'s first `seq` must equal the stored next-seq, and a gap rejects.
+- **Append-only, contiguous `seq`.** `append` never rewrites committed events; its first `seq` must equal the stored next-seq, and a gap rejects. Only `replace(storage)` swaps a whole log: it claims write ownership for the swap, rejects while a write handle is active, and changes the revision. The base class refuses it with `SessionReplaceUnsupportedError`.
 - **A torn physical tail never reaches a reader.** It belongs to an append that never resolved; the write path truncates it durably before its first new append.
 - **Lossless JSON data.** Batches and headers pass the shared one-pass validate-and-snapshot boundary (`materializeAppendBatch`/`materializeCreateHeader`); non-serializable payloads reject at the call site.
 - **Durability.** `append` persists best-effort; `flush` — per handle or service-wide — is the barrier that promises storage and also materializes an empty session.
@@ -157,7 +161,8 @@ These limits define where the seam's guarantees stop. They are current package c
 - **The seam guarantees write ownership only within one backend instance** — cross-process exclusion is provider-specific. The shipped JSONL provider adds a kernel-backed lease across instances and processes; another provider must document an equivalent guarantee or require deployments to prevent concurrent writers.
 - **A backend plugin reload under live sessions fails their writers loudly** — a reloaded backend cannot serve handles the old instance issued; writes fail until the sessions restart, and nothing silently re-adopts the logs.
 - **Only handle-acquired sessions persist** — a Session's data must own a backend write handle; detached construction and `session/flush` alone store nothing, and agent-loop is the production acquisition point, while tests seed storage through `create`/`append`/`close`.
-- **No retention API** — the seam deletes one session on request; age- or size-based pruning is out-of-band backend maintenance.
+- **No retention API** — the seam trashes, purges, or deletes one session on request; age- or size-based pruning belongs to the caller.
+- **Purge does not remove shared attachment objects** — attachments are content-addressed and may be referenced by other Sessions, so a purge removes the Session log and its backend records only.
 - **`list()` is unpaginated and unfiltered** — it returns every stored session's snapshot; fine for local stores, unindexed at scale.
 - **Synthetic closers are the only crash story** — resume appends `interruptedTurnClosers` through the write handle; there is no partial-turn resume that continues an interrupted turn instead of closing it.
 

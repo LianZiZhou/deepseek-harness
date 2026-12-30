@@ -596,6 +596,10 @@
           "message": {
             "type": "string",
             "description": "The message to deliver to the agent."
+          },
+          "end_turn": {
+            "type": "boolean",
+            "description": "Set to true only when this message is your finished result for the agent that delegated you. Your turn ends once it is delivered, with no further summary. Defaults to false."
           }
         },
         "required": [

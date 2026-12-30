@@ -351,13 +351,21 @@
     },
     {
       "name": "list_subagent_models",
-      "description": "Inspect the routes available for explicit subagent model selection. No arguments: authorized providers. `provider`: that provider's authorized models. `provider` + `model`: that model and its reasoning efforts.",
+      "description": "Inspect the routes available for explicit subagent model selection. Each model line is `provider/model — name`. To find a model when you do not know its provider, pass `query` without `provider`: it searches every authorized provider. No arguments: authorized providers. `all_providers: true`: every authorized model of every provider. `provider`: that provider's authorized models. `provider` + `model`: that model and its reasoning efforts.",
       "parameters": {
         "type": "object",
         "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words matched against provider and model ids and names, ignoring case, spaces, and punctuation; every word must match. Searches all providers unless `provider` is set."
+          },
+          "all_providers": {
+            "type": "boolean",
+            "description": "List or search models of every authorized provider; cannot be combined with `provider`."
+          },
           "provider": {
             "type": "string",
-            "description": "Provider id from the no-argument listing."
+            "description": "Provider id from the no-argument listing; limits the listing or `query` to that provider."
           },
           "model": {
             "type": "string",
@@ -640,6 +648,10 @@
           "message": {
             "type": "string",
             "description": "The message to deliver to the agent."
+          },
+          "end_turn": {
+            "type": "boolean",
+            "description": "Set to true only when this message is your finished result for the agent that delegated you. Your turn ends once it is delivered, with no further summary. Defaults to false."
           }
         },
         "required": [
@@ -666,7 +678,7 @@
     },
     {
       "name": "subagent",
-      "description": "Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.",
+      "description": "Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its final message or a completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -684,7 +696,7 @@
           },
           "provider": {
             "type": "string",
-            "description": "LLM provider id for the subagent. Set it with `model` only when the task requires a specific model. Use a provider id listed by `list_subagent_models`."
+            "description": "LLM provider id for the subagent. Set it with `model` only when the task requires a specific model. Find provider and model ids with `list_subagent_models`; its `query` searches every provider."
           },
           "model": {
             "type": "string",
@@ -703,7 +715,7 @@
     },
     {
       "name": "subagent_fork",
-      "description": "Delegate a task to a subagent that inherits this conversation through the last completed step, including earlier tool results in this turn. Use it for follow-up analysis, review, or other work that needs this context. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.",
+      "description": "Delegate a task to a subagent that inherits this conversation through the last completed step, including earlier tool results in this turn. Use it for follow-up analysis, review, or other work that needs this context. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its final message or a completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.",
       "parameters": {
         "type": "object",
         "properties": {

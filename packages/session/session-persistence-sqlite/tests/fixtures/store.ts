@@ -18,6 +18,16 @@ import { decodeRow, encodeRow, eventRow } from '../../src/row.ts'
 import type { EventCompression } from '../../src/row.ts'
 import { SessionWriteLease } from '../../src/lease.ts'
 import { sessionDir } from '../../src/paths.ts'
+import type { JsonlBackend } from '../../src/migration.ts'
+import { SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persistence'
+
+/** JSONL trash methods for a test backend without JSONL history: nothing is trashed there. */
+export const NO_JSONL_TRASH = {
+  trash: async (id: SessionId) => { throw new SessionPersistenceNotFoundError(id) },
+  restore: async (id: SessionId) => { throw new SessionPersistenceNotFoundError(id) },
+  listTrash: async () => [],
+  purge: async (id: SessionId) => { throw new SessionPersistenceNotFoundError(id) },
+} as const satisfies Pick<JsonlBackend, 'trash' | 'restore' | 'listTrash' | 'purge'>
 
 /** The built-in derivations, as the plugin passes them to its store. */
 const SQL = new SqlFiles()

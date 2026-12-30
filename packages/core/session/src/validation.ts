@@ -251,18 +251,37 @@ function assertSystemSectionMetadata(
       || !('name' in section) || typeof section.name !== 'string' || section.name.length === 0) {
       throw new Error(`${subject} has invalid system section attribution`)
     }
-    if (!('state' in section) || (section.state !== 'active' && section.state !== 'retired')) {
+    if (!('state' in section)
+      || (section.state !== 'active' && section.state !== 'extended' && section.state !== 'retired')) {
       throw new Error(`${subject} has invalid system section attribution`)
     }
-    if (section.state === 'active'
+    if (section.state !== 'retired'
       && (!('order' in section) || typeof section.order !== 'number' || !Number.isFinite(section.order))) {
       throw new Error(`${subject} has invalid system section attribution`)
     }
     const contentIndex = 'contentIndex' in section ? section.contentIndex : undefined
-    if (section.state === 'retired' && contentIndex !== undefined) {
+    if (section.state !== 'active' && contentIndex !== undefined) {
       throw new Error(`${subject} has invalid system section attribution`)
     }
     const references: unknown[] = section.state === 'active' ? [contentIndex] : []
+    if (section.state === 'extended') {
+      // A reset message supersedes the earlier instructions that an insertion refers to.
+      const additions = 'additions' in section ? section.additions : undefined
+      if (sourceRecord['reset'] === true || !Array.isArray(additions)) {
+        throw new Error(`${subject} has invalid system section attribution`)
+      }
+      let previousLine = -1
+      const insertions: readonly unknown[] = additions
+      for (const addition of insertions) {
+        if (typeof addition !== 'object' || addition === null || !('contentIndex' in addition)
+          || !('line' in addition) || typeof addition.line !== 'number' || !Number.isSafeInteger(addition.line)
+          || addition.line <= previousLine) {
+          throw new Error(`${subject} has invalid system section attribution`)
+        }
+        previousLine = addition.line
+        references.push(addition.contentIndex)
+      }
+    }
     const noticeIndex = 'noticeIndex' in section ? section.noticeIndex : undefined
     if (noticeIndex !== undefined) {
       if (!Array.isArray(noticeIndex)) throw new Error(`${subject} has invalid system section attribution`)

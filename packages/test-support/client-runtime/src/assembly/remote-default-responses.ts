@@ -33,6 +33,15 @@ export const remoteDefaultResponses: RemoteTable = {
     }),
     // ui-agent-preset hero chip and header label on first mount.
     'agentPresets/list': ok({ presets: [] }),
+    // ui-prompt-preset hero switcher on first mount; an empty roster renders no control.
+    'promptPresets/list': ok({
+      presets: [],
+      default: '',
+      revision: 0,
+      writable: true,
+      limits: { maxPresets: 64, maxRules: 32, maxPatternLength: 512, maxTextBytes: 16384 },
+      protectedSections: [],
+    }),
     // cordis-client-runner `ClientCordisInspectRegistry.sync` at apply and on `connection/reset`.
     'dynamicCordisRunner/syncInspectManifest': ok(null),
     // ui-cordis inventory at apply and on `connection/reset`.
@@ -76,6 +85,9 @@ export const remoteDefaultResponses: RemoteTable = {
     'remoteAccess/follow': openStream([{ type: 'baseline', owner: true }]),
     // ui-sidebar-terminal header entry `agent-terminals`: the displayed Session's terminal roster, then open.
     'terminal/watch': openStream([[]]),
+    // ui-running `apply`: the running commands and terminals of every Session, none, then open.
+    'job/watchRunning': openStream([{ type: 'running', jobs: [] }]),
+    'terminal/watchRunning': openStream([[]]),
     // ui-connector-account `apply`: the registered connector accounts, none in a default composition, then open.
     'connectorAccounts/watch': openStream([{ accounts: [] }]),
     // client-hmr browser `apply`: open without a baseline, so the page keeps the boot graph the harness composed.

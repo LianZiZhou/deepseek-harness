@@ -56,6 +56,10 @@ await ctx.sessionPersistence.flush()                           // backend-wide d
 
 `create` 与 `open(id, 'write')` 取得进程内单写者所有权：在持有者活跃期间第二次以写模式打开会以 `SessionAlreadyOwnedError` 拒绝，对已占用 id 执行 `create` 会以 `SessionAlreadyExistsError` 拒绝，在 `read` 句柄上执行修改会以 `SessionReadOnlyError` 拒绝——一种句柄类型，运行时拒绝。对已关闭句柄的任何操作会以 `SessionHandleClosedError` 拒绝，`SessionOwnershipLostError` 标记写所有权已永久丢失的写句柄（关闭并重新打开）。已创建的会话自 `create` 完成之刻起即可在本进程内被观察到，而后端可以把物理实体化推迟到第一次 `append` 或 `flush`；其他进程只能看到已实体化的会话，一个在崩溃前从未实体化的会话等于从未存在。
 
+### 回收站、恢复与清除
+
+用户删除是一项显式能力，与格式迁移无关。`trash(id, { trashedAt })` 会取得写所有权，因此只要存在活跃写句柄就以 `SessionAlreadyOwnedError` 拒绝，随后让该 Session 从 `list`、`stat` 与 `open` 中隐藏，但不删除数据。`listTrash()` 返回每个回收站中的 Session 及其已存储 header 与 `trashedAt`；`restore(id)` 让它重新可见，若已有在用 Session 占用该 id 则以 `SessionAlreadyExistsError` 拒绝。`purge(id)` 不可逆地删除回收站中的 Session，并发出 `session-persistence/purged` 让派生缓存丢弃它。因崩溃而中断的清除会让该条目以 `purging: true` 留在列表中；`restore` 以 `SessionPurgeInProgressError` 拒绝它，再次调用 `purge` 即可完成清除。保留策略属于调用方（Workspace 注册表）；没有回收站的后端对这四个方法都以 `SessionDeletionUnsupportedError` 拒绝。
+
 ### 删除会话
 
 删除是可选能力：`capabilities().delete` 报告后端能否删除已存储会话。`reserveDeletion(id)` 不等待地获取并持有该会话的跨进程写锁，返回 `SessionDeletionReservation`；只要有写入者持有该会话，它就以 `SessionAlreadyOwnedError` 拒绝，不支持删除的后端以错误码为 `SESSION_DELETE_UNSUPPORTED` 的 `HarnessError` 拒绝。持有预留期间，已存储会话在任何进程中的 `create` 与写模式打开都会被拒绝；尚无存储历史的会话只在持有预留的进程内被拒绝，因为它不取得跨进程锁。读取、`stat` 与 `list` 照常工作。`reservation.delete()` 删除已存储历史；之后 `stat` 返回 `undefined`，`list` 不再包含该会话，`open` 抛出 `SessionPersistenceNotFoundError`。`reservation.release()` 或释放（dispose）预留会结束预留而不删除。预留只在持有它的进程存活期间有效；删除 fork 父会话不影响以复制的 `parentSource` 创建的 fork。
@@ -90,7 +94,7 @@ await ctx.sessionPersistence.flush()                           // backend-wide d
 
 ### 每个后端必须遵守的不变量
 
-- **仅追加，连续 `seq`。** 已提交事件绝不重写；`append` 的第一个 `seq` 必须等于已存储 next-seq，缺口会被拒绝。
+- **仅追加，连续 `seq`。** `append` 绝不重写已提交事件；它的第一个 `seq` 必须等于已存储 next-seq，缺口会被拒绝。只有 `replace(storage)` 会替换整条日志：它在替换期间占有写所有权，存在活跃写句柄时拒绝，并改变 revision。基类以 `SessionReplaceUnsupportedError` 拒绝该操作。
 - **撕裂的物理尾部绝不到达读取方。** 它属于一次从未完成的 append；写路径在第一次新 append 之前将其持久截断。
 - **无损 JSON 数据。** 批次与 header 经过共享的单遍校验并快照边界（`materializeAppendBatch`/`materializeCreateHeader`）；无法序列化的载荷在调用处被拒绝。
 - **持久性。** `append` 尽力而为地持久化；`flush`——逐句柄或服务级——是承诺存储并同时把空会话实体化的屏障。
@@ -157,7 +161,8 @@ seam 不添加提示词或 schema。恢复会将已存储的表层事件还原�
 - **seam 只保证单个后端实例内的写所有权**——跨进程排他由具体提供方负责。随产品交付的 JSONL 提供方通过内核锁在不同实例和进程之间提供租约；其他提供方必须记录等效保证，或要求部署方阻止并发写入。
 - **在有活跃会话时重载后端插件会使其写入器明确报错**——重载后的后端无法服务旧实例签发的句柄；写入会持续失败直到会话重启，没有任何机制静默重新接管日志。
 - **只有通过句柄获取的会话才会持久化**——Session 的数据必须拥有后端写句柄；脱离 Store 的构造与 `session/flush` 本身不存储任何内容，agent-loop 是生产环境的获取点，测试通过 `create`/`append`/`close` 写入初始存储数据。
-- **无保留接口**——seam 按请求删除单个会话；按时间或大小剪枝属于带外后端维护。
+- **无保留接口**——seam 按请求移入回收站、清除或删除单个会话；按时间或大小剪枝属于调用方。
+- **清除不会删除共享附件对象**——附件按内容寻址，可能被其他 Session 引用，因此清除只删除 Session 日志及其后端记录。
 - **`list()` 无分页且无过滤**——它返回每个已存储会话的快照；适合本地存储，大规模时无索引。
 - **合成 closer 是唯一崩溃方案**——恢复通过写句柄追加 `interruptedTurnClosers`；没有继续中断轮次而不先关闭它的部分轮次恢复。
 

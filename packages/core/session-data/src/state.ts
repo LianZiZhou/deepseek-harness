@@ -140,6 +140,15 @@ function metaOf(def: ErasedStateDefinition, cell: StateCell, registered: boolean
  */
 export class SessionStateRegistry {
   private readonly entries = new Map<string, StateEntry>()
+  /**
+   * Outcome of validating a stored row for {@link decodeCheckpoint}, kept with the definition that validated it.
+   * A row validated under another definition is validated again.
+   */
+  private readonly checkpointRows = new WeakMap<object, {
+    readonly def: ErasedStateDefinition
+    /** Absent when the definition's schema rejected the row. */
+    readonly state?: { readonly value: unknown }
+  }>()
 
   /**
    * Retain one registration on `ctx`'s fiber: share the live generation of its
@@ -296,6 +305,9 @@ export class SessionStateRegistry {
    * Decode stored rows through the registration table: a row is served when
    * its key is live, its `ver` equals the generation's `stateVersion`, and its
    * `val` passes the generation's `stateSchema`; any other row is skipped.
+   * Each row object is validated once per generation, and later calls serve the
+   * same state object, so the provider must not change a row it has passed
+   * here, and callers must not mutate a served state.
    * @param rows - stored rows keyed by state key.
    * @param keys - optional key selection; omitted decodes every row.
    * @returns the decoded states with `asOfSeq` at the lowest served row, or `undefined` when no row decodes.
@@ -304,7 +316,7 @@ export class SessionStateRegistry {
     const states: Record<string, unknown> = {}
     const meta: Record<string, SessionStateMeta> = {}
     let asOfSeq: SessionSeqCursor | undefined
-    for (const { entry, state, seq } of this.decodeRows(rows, keys)) {
+    for (const { entry, state, seq } of this.decodeRows(rows, keys, true)) {
       states[entry.def.key] = state
       meta[entry.def.key] = { seq, stateVersion: entry.def.stateVersion, registered: true, error: false }
       if (asOfSeq === undefined || seq < asOfSeq) asOfSeq = seq
@@ -329,7 +341,7 @@ export class SessionStateRegistry {
   restoreFromCheckpoint(data: Session | ReadonlySessionData, rows: SessionStoredStateRows): void {
     const view = viewOf(data)
     const end = cursorBefore(view.seq)
-    for (const { entry, state, seq } of this.decodeRows(rows, undefined)) {
+    for (const { entry, state, seq } of this.decodeRows(rows, undefined, false)) {
       if (seq > end) continue
       const cell = entry.cells.get(view)
       /* v8 ignore next -- providers restore before any read or event builds a cell for the opened data. */
@@ -342,8 +354,14 @@ export class SessionStateRegistry {
     }
   }
 
-  /** The selected rows a live generation accepts, in row order; see {@link decodeCheckpoint}. */
-  private decodeRows(rows: SessionStoredStateRows, keys: SessionStateKeySelection | undefined): DecodedRow[] {
+  /**
+   * The selected rows a live generation accepts, in row order; see {@link decodeCheckpoint}.
+   * `shared` serves one validated state object per row and generation to every call; without it each call
+   * validates the row into a state of its own, which a fold may then own.
+   */
+  private decodeRows(
+    rows: SessionStoredStateRows, keys: SessionStateKeySelection | undefined, shared: boolean,
+  ): DecodedRow[] {
     const selected = selectedKeys(keys)
     const decoded: DecodedRow[] = []
     for (const [key, row] of Object.entries(rows)) {
@@ -352,13 +370,20 @@ export class SessionStateRegistry {
       if (entry === undefined || entry.refs === 0) continue
       const { stateSchema } = entry.def
       if (stateSchema === undefined || row.ver !== entry.def.stateVersion) continue
+      const known = shared ? this.checkpointRows.get(row) : undefined
+      if (known?.def === entry.def) {
+        if (known.state !== undefined) decoded.push({ entry, state: known.state.value, seq: row.seq })
+        continue
+      }
       let state: unknown
       try {
         state = stateSchema.parse(row.val)
       } catch {
         // A row the generation's schema rejects is unusable; its key folds from `init`.
+        if (shared) this.checkpointRows.set(row, { def: entry.def })
         continue
       }
+      if (shared) this.checkpointRows.set(row, { def: entry.def, state: { value: state } })
       decoded.push({ entry, state, seq: row.seq })
     }
     return decoded

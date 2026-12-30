@@ -1,5 +1,5 @@
 ---
-description: "Enable session_send_message in a Web profile so an Agent can message another ordinary Session and receive an acceptance receipt without waiting for a reply."
+description: "Delegate approved tasks between workspaces in a Web group, or separately enable direct messages to ordinary sessions."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Let an Agent in a Web profile send a message to another ordinary Session, including one in a different Workspace or directory, and continue working once the recipient accepts it. A running recipient reads the message at its next input boundary; an idle recipient starts a turn, and an inactive recipient resumes first. The recipient sees the calling Session as the sender. The tool is off by default, exists only in Web compositions, and never waits for a reply; subagent targets are unavailable to this tool.
+Web profiles can delegate a task to a new independent Session in a different Workspace in the same group. The group must enable collaboration, and the user must approve each new task. The separate direct messaging tool is off by default.
 
 ## Table of Contents
 
@@ -25,11 +25,11 @@ Let an Agent in a Web profile send a message to another ordinary Session, includ
 <a id="use-this-package"></a>
 ## Use this package
 
-Enable the disabled `tool-session-control` row of the `@deepseek-ai/dsh-web-app` bundle with a profile patch; the [user guide](../../../docs/user/session-control.md) shows the patch and how to inspect the composed row.
+For delegation, enable collaboration in the Workspace group. Leave `tool-session-control` disabled unless you also want direct messages outside delegations. The [user guide](../../../docs/user/session-control.md) shows how to enable that row with a profile patch.
 
 ### When to choose it
 
-Enable it when Agents in a Web profile must hand instructions or findings to independent Sessions. The tool applies no Workspace or directory restriction: any Agent that sees it, including a subagent, can address any ordinary Session that the Session controller resolves. Leave the row disabled when Agents must not start work in other Sessions. Members of one subagent tree message each other with `send_message` from [subagent control](../../subagent/tool-subagent-control/README.md) instead.
+Choose `workspace-delegation` to work across two projects without granting arbitrary Session access. Choose `session-message` only when Agents, including subagents, need to message other ordinary Sessions across directories. Members of one subagent tree use `send_message` from [subagent control](../../subagent/tool-subagent-control/README.md) instead.
 
 ### Minimal configuration
 
@@ -38,9 +38,17 @@ Enable it when Agents in a Web profile must hand instructions or findings to ind
   disabled: false
 ```
 
-The package declares no `Config` fields. It injects `ctx.tools`, `ctx.sessionController` from [`@deepseek-ai/dsh-api-session-controller`](../../api/session-controller/README.md), and `ctx.workspaceRegistry` from [`@deepseek-ai/dsh-workspace`](../../workspace/workspace/README.md); the dsh-web-app bundle mounts both Host services, and a composition without them registers no tool.
+The example enables direct messaging (`mode: session-message`, the default). The Web bundle loads another row, `workspace-delegation`, with `mode: workspace-delegation`. Both modes use `ctx.tools`, the [Session controller](../../api/session-controller/README.md) and [Workspace registry](../../workspace/workspace/README.md). The delegation row offers no tools without an eligible group.
 
-### Delivery and failures
+### Delegate a task
+
+Call `workspace_delegate` with `workspace_id`, `title`, `task`, a unique `request_id` and optionally `agent_preset`. The approval shows the target, resolved preset and instructions. After approval, the Host rechecks the group and directories, creates a main Session, verifies attachment and only then sends the task. A missing answerer, refusal or cancellation during approval creates nothing. Failed attachment can leave a blank Session but sends nothing.
+
+`accepted` confirms inbox insertion. The first turn ends in `completed` or `failed`. The target sends one status report with the final text on success, never reasoning or error details. If a user or a third Session also contributed to that turn, only the status returns. Use `workspace_message` with the other `session_id`, `message` and a fresh `request_id` for follow-ups or progress. These messages do not trigger another automatic report. A move, archive, removal or revoked collaboration prevents further delivery.
+
+Retry with the same key and unchanged arguments. Once the Host reserves a target, retries only check that Session after verifying access. They never approve, create or dispatch again. If the target has no receipt, delivery remains unconfirmed. Check the target before starting another task. If a final report was missed, a retry can recover the status but not the reply. Concurrent dispatches with the same key are rejected.
+
+### Direct delivery and failures
 
 Call `session_send_message({ session_id: "target-id", message: "Please review the result." })` to obtain `{ "message_id": "accepted-message-id" }`. The receipt confirms that the target inbox accepted the message as steering input; it does not mean that the recipient ran or replied. The tool resolves the target with `ctx.sessionController.resolveAgent()`: a live Agent is reused, concurrent callers share one cold restoration, and the Session controller keeps a restored Agent resident like a Session opened in the GUI.
 
@@ -51,6 +59,7 @@ Call `session_send_message({ session_id: "target-id", message: "Please review th
 | Target is the caller's own Session | `SESSION_MESSAGE_SELF` |
 | Target is archived before or after activation | `SESSION_MESSAGE_ARCHIVED`; the target stays archived |
 | Subagent routing owns the target | `SESSION_MESSAGE_SUBAGENT_OWNED`; the target is unavailable to this tool |
+| The Sessions are delegation partners or the Host cannot verify their relationship | `SESSION_MESSAGE_DELEGATION_REQUIRED`; verify access before using `workspace_message` |
 | Other Session controller failure, including an unknown Session or one without a working directory | The controller's `RemoteError` code, such as `session/not-found` or `session/writer-held` |
 
 `SESSION_MESSAGE_*` failures are `SessionMessageError` instances raised before the target inbox accepted the message. Cancellation before acceptance fails the call and stops waiting immediately; a restoration already in progress continues under the Session controller, and the tool delivers nothing after cancellation. Cancellation after acceptance can return `ABORTED` even though the message was delivered. Cancellation does not retract accepted input or prove that nothing was delivered. The tool never retries automatically.
@@ -65,11 +74,15 @@ Call `session_send_message({ session_id: "target-id", message: "Please review th
 
 The tool takes the sender from the runtime's calling Agent, so the model cannot choose a sender identity. It checks the Workspace registry's archive list, waits for the Session controller's activation while racing the caller's signal, then rechecks cancellation and the archive list. It builds the message with the `agent-message` source that `@deepseek-ai/dsh-subagent` declares, records the caller's `senderSessionId`, prefixes the text with `Session <caller session id> sent a message: `, and calls `steer()` on the target. The prefix differs from the `Agent <name> sent a message: ` prefix of `send_message`, whose names resolve only inside one subagent tree. Inbox failures propagate unchanged. The [tool pipeline](../../core/tools/README.md) applies its ordinary cancellation behavior. The Host presenter shows the target id and message text; the [Web tool card](../../client/ui-tool/README.md) derives the accepted state and message ID from the recorded result.
 
+Before creating a Session, the Host records its reserved ID in the caller’s inbox and waits for a storage checkpoint. The notice says delivery is unconfirmed until the target accepts the task. The `workspaceDelegations` projection publishes only confirmed tasks: group, Workspace and Session IDs, title and status. Directory and retry comparisons use opaque digests. Each `workspace_message` inbox insertion also records its retry key and message ID. Replay sends nothing.
+
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: the tool definition, failure codes, archive checks, and activation wait |
+| [`src/index.ts`](src/index.ts) | Mode selection and direct delivery |
+| [`src/delegation.ts`](src/delegation.ts) | Approval, authorization, dispatch and reports |
+| [`src/projection.ts`](src/projection.ts) | Receipts, turn settlement and summary |
 
 </details>
 
@@ -96,7 +109,7 @@ The [tool catalog](../../../docs/tool-catalog.md#deepseek-aidsh-tool-session-con
 
 #### Token effect
 
-The schema contributes prompt tokens whenever the tool is visible. Each call adds its arguments and a compact receipt to the caller's history.
+Schemas cost prompt tokens only while visible. Each call appends its arguments and receipt. The two group tools appear only for eligible main Sessions.
 
 #### KV Cache effect
 
@@ -106,7 +119,7 @@ Enabling or disabling the row changes the tool schema list and may invalidate re
 
 #### What the model sees
 
-The recipient receives one steering user message: a text block `Session <caller session id> sent a message: ` followed by the message text unchanged.
+Direct messages carry `Session <caller session id> sent a message: ` followed by the original text. Delegations identify the sending Session in the task, receipt, progress messages and final report. `workspace_delegate` returns `session_id` and `status`; `workspace_message` returns `message_id`.
 
 #### Token effect
 
@@ -122,10 +135,10 @@ Append-only in the recipient; the message joins at its next input boundary witho
 
 - **Web compositions only** — only the dsh-web-app bundle declares the row; the `headless`, `sdk`, `sdk-minimal`, and `acp` profiles mount no Session controller and offer no `session_send_message`.
 - **Subagent targets are unavailable** — a subagent can send to an ordinary Session, but that Session cannot reply to it with this tool. The separate `send_message` tool can address only members of the caller's own subagent tree.
-- **Automatic reply loops** — automatic replies can repeatedly wake two Sessions and consume tokens. The explicit-user-request instruction relies on the model; the runtime applies no message-rate or hop limit.
+- **Direct message loops** — `session_send_message` does not limit automatic exchanges. The one-report rule applies only to delegations.
 - **Text only, no reply wait** — messages carry text only; the tool attaches no files and does not wait for the recipient's turn or answer.
 - **Restored Agents stay resident** — a cold target restored for a message stays loaded under the Session controller, like a Session opened in the GUI.
-- **No safe retry after an unknown outcome** — acceptance is not idempotent; callers must retain known successful receipts and must not repeat a send automatically.
+- **Storage and retries** — delegation requires a Session storage checkpoint. An interruption can leave a reservation without a Session or a blank Session without a task. Message deduplication requires the recipient’s original inbox log. `session_send_message` has no retry key.
 
 <a id="dev-note"></a>
 ### Dev Note

@@ -121,6 +121,14 @@ export interface ISession {
    */
   updateQueue(itemId: MessageId, action: QueueAction): Promise<RemoteResult<{ accepted: true }>>
   /**
+   * Revise one sent human message. The Host keeps the message and steers with a
+   * notice carrying the edit time and the change; an idle Session starts a turn for it.
+   * @param messageId - durable identity of a human message on the current history.
+   * @param text - complete revised text.
+   * @returns acceptance, or `session/edit-invalid` and other business/transport errors.
+   */
+  editMessage(messageId: MessageId, text: string): Promise<RemoteResult<{ accepted: true }>>
+  /**
    * Wake an idle Agent to consume already-pending queued messages in original
    * order without inserting a new prompt.
    * @returns acceptance, or a business/transport error.
@@ -133,6 +141,12 @@ export interface ISession {
    */
   cancel(): Promise<RemoteResult<{ accepted: true }>>
   /**
+   * Resume the work the last turn left unfinished (error, stop, crash,
+   * output cap, mid-turn fork) without sending a new message.
+   * @returns acceptance, or the business error.
+   */
+  resume(): Promise<RemoteResult<{ accepted: true }>>
+  /**
    * Rename this session (explicit user title; pins it against automatic
    * regeneration).
    * @param title - raw title text (the host normalizes acceptance).
@@ -144,10 +158,11 @@ export interface ISession {
    * partial Turn at the window's beginning. Stop at 500 messages or history
    * exhaustion even when those minima cannot be met. At most one page may be
    * loading or awaiting consumption; live events remain independently visible.
-   * @param options - deferConsumption keeps the page unpublished until consumeOlder; omitted consumes before completion.
+   * @param options - deferConsumption keeps the page unpublished until consumeOlder; omitted consumes before
+   * completion. fill requests one page of the opening size instead, for a view that completes a short window by itself.
    * @returns request completion; failures and no progress set snapshot.historyLoadStatus to error.
    */
-  loadOlder(options?: { deferConsumption?: boolean }): Promise<void>
+  loadOlder(options?: { deferConsumption?: boolean; fill?: boolean }): Promise<void>
   /**
    * Publish the prepared page synchronously if its generation and starting cursor still match.
    * A terminal empty page may publish hasMore=false; an invalidated page is discarded.

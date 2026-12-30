@@ -206,6 +206,25 @@ describe('session.searchStream requests', () => {
     })
   })
 
+  it('restricts a scoped search to the named Sessions and asks for every hit past the unscoped page', async () => {
+    const ids = Array.from({ length: 25 }, (_, index) => SessionId(`s${String(index)}`))
+    const { remote, stub } = await withStub(() => [{ type: 'done', hasMore: false, complete: true }], true, ['s1', 'outside'])
+    await collect(remote.searchStream({ query: 'match', archived: 'include', sessionIds: ids }))
+    await collect(remote.searchStream({ query: 'match', archived: 'only', sessionIds: ids }))
+    expect(stub.queries.map(({ query }) => query)).toEqual([
+      { query: 'match', origins: [null, 'rewind'], requireCwd: true, limit: 25, includeSessionIds: ids },
+      { query: 'match', origins: [null, 'rewind'], requireCwd: true, limit: 25, includeSessionIds: ['s1'] },
+    ])
+  })
+
+  it('rejects an empty or oversized search scope before searching', async () => {
+    const { remote, stub } = await withStub(() => [])
+    for (const sessionIds of [[], Array.from({ length: 1001 }, (_, index) => SessionId(`s${String(index)}`))]) {
+      await expect(collect(remote.searchStream({ query: 'match', sessionIds }))).rejects.toMatchObject({ code: 'gateway/bad-request' })
+    }
+    expect(stub.queries).toEqual([])
+  })
+
   it('rejects invalid wire queries before searching', async () => {
     const { remote, stub } = await withStub(() => [])
     for (const query of ['', '   ', 'contains\0nul', 'x'.repeat(501)]) {

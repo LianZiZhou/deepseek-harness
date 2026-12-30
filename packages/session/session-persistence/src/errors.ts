@@ -36,6 +36,42 @@ export class SessionAlreadyOwnedError extends Error {
   }
 }
 
+/** The backend does not implement {@link SessionPersistence.replace}. */
+export class SessionReplaceUnsupportedError extends Error {
+  /**
+   * @param sessionId - the session whose log replacement was refused.
+   * @param backend - the backend name that refused it.
+   */
+  constructor(readonly sessionId: SessionId, backend: string) {
+    super(`session "${sessionId}": backend "${backend}" cannot replace a stored log`)
+    this.name = 'SessionReplaceUnsupportedError'
+  }
+}
+
+/** The backend does not implement the trash operations (`trash`, `restore`, `listTrash`, `purge`). */
+export class SessionDeletionUnsupportedError extends Error {
+  /**
+   * @param operation - the refused trash operation name.
+   * @param backend - the backend name that refused it.
+   */
+  constructor(readonly operation: string, backend: string) {
+    super(`backend "${backend}" cannot ${operation} stored sessions`)
+    this.name = 'SessionDeletionUnsupportedError'
+  }
+}
+
+/**
+ * A trashed Session's purge started and did not finish, so its stored log may
+ * be partly removed; `restore` refuses it and only `purge` completes it.
+ */
+export class SessionPurgeInProgressError extends Error {
+  /** @param sessionId - the trashed Session whose purge is unfinished. */
+  constructor(readonly sessionId: SessionId) {
+    super(`session "${sessionId}" is being purged; run the purge again to finish it`)
+    this.name = 'SessionPurgeInProgressError'
+  }
+}
+
 /** A mutation (`append`/`flush`) was called on a read handle. */
 export class SessionReadOnlyError extends Error {
   /**

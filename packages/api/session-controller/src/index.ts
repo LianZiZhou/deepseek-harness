@@ -6,6 +6,8 @@ import z from '@deepseek-ai/schemastery'
 import { errorChain, type MessageSource } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-client-file-upload'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-session-projection-cache'
+import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
 import { Remote, RemoteError, TypertRemoteService, principalOf } from '@deepseek-ai/dsh-typert-protocol'
 import { canonicalClientTimeZone } from '@deepseek-ai/dsh-util-time'
@@ -21,6 +23,7 @@ import { SessionControlController } from './control.ts'
 import { HistoryController } from './history/controller.ts'
 import { StateController } from './state/controller.ts'
 import { WebController } from './web/controller.ts'
+import { tailPreview } from './tail-preview.ts'
 import { ApiSessionList } from './list.ts'
 import { SessionSkillCatalog } from './skill-catalog.ts'
 import { SessionMediaReferences } from './media-references.ts'
@@ -30,6 +33,8 @@ import type {
   SessionAttachmentValue,
   SessionCancelRequest,
   SessionCancelValue,
+  SessionResumeRequest,
+  SessionResumeValue,
   SessionControlFrame,
   SessionCreateRequest,
   SessionCreateValue,
@@ -51,11 +56,22 @@ import type {
   SessionSearchStreamRequest,
   SessionSelectModelRequest,
   SessionSelectModelValue,
+  SessionPreview,
   SessionProjectionsRequest,
   SessionProjectionsValue,
   SessionUpdateQueueRequest,
+  SessionEditMessageRequest,
+  SessionEditMessageValue,
   SessionUpdateQueueValue,
+  SessionRewriteRequest,
+  SessionRewriteValue,
+  SessionContextRequest,
+  SessionContextValue,
 } from './types.ts'
+import { addressIds } from './history.ts'
+import { IdleAgentRelease } from './idle-agent-release.ts'
+import { garbageCollector, IdleCollection } from './idle-collection.ts'
+import { readSessionContext } from './context.ts'
 
 export type * from './types.ts'
 export { ApiSessionNotFound } from './agent.ts'
@@ -76,15 +92,23 @@ export interface Config {
   readonly nativeOpen?: never
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
+  /**
+   * Milliseconds after which an idle Agent whose Session nobody follows is stopped to free its memory; the next use
+   * resumes it. 0 keeps every Agent until the Host stops.
+   */
+  readonly idleAgentReleaseMs?: number
+  /**
+   * Milliseconds without Agent activity after which the Host runs a full garbage collection if its heap has grown
+   * since the previous one. 0 leaves collection to V8.
+   */
+  readonly idleCollectionMs?: number
   /** Maximum hits requested per expanded continuation window in `session/searchStream`. Defaults to 100. */
   readonly searchExpandedLimit?: number
 }
 
 /** Deployment policy after schema defaults have been applied. */
-type ResolvedConfig = Config & {
-  readonly listWorkSliceMs: number
-  readonly searchExpandedLimit: number
-}
+type ResolvedConfig = Config
+  & Required<Pick<Config, 'listWorkSliceMs' | 'idleAgentReleaseMs' | 'idleCollectionMs' | 'searchExpandedLimit'>>
 
 /** Host service backing the generated `ctx.remote.session` namespace. */
 export class SessionController extends TypertRemoteService {
@@ -106,9 +130,12 @@ export class SessionController extends TypertRemoteService {
   static Config: z<Config, ResolvedConfig> = z.object({
     nativeOpen: z.never().description('Moved to the workspace-files plugin configuration.'),
     listWorkSliceMs: z.natural().min(1).default(16),
+    idleAgentReleaseMs: z.natural().default(30 * 60_000),
+    idleCollectionMs: z.natural().default(60_000),
     searchExpandedLimit: z.natural().min(1).max(1_000).default(100),
   })
 
+  private previewReader!: ProjectionHandle<string | null>
   private historyController!: HistoryController
   private stateController!: StateController
   private webController!: WebController
@@ -117,26 +144,35 @@ export class SessionController extends TypertRemoteService {
   private commands!: SessionCommandController
   private controlState!: SessionControlController
   private listState!: ApiSessionList
+  private idleAgents!: IdleAgentRelease
   private readonly listWorkSliceMs: number
+  private readonly idleAgentReleaseMs: number
+  private readonly idleCollectionMs: number
   private readonly searchExpandedLimit: number
   private readonly promotions = new Set<Promise<void>>()
 
   /**
    * @param ctx - Host context containing the Session capability assembly.
-   * @param config - list-scheduling deployment policy.
+   * @param config - list-scheduling and idle-memory deployment policy.
    */
   constructor(ctx: Context, config: Config) {
     super(ctx, 'sessionController', { namespace: 'session' })
     const resolved = SessionController.Config(config)
     this.listWorkSliceMs = resolved.listWorkSliceMs
+    this.idleAgentReleaseMs = resolved.idleAgentReleaseMs
+    this.idleCollectionMs = resolved.idleCollectionMs
     this.searchExpandedLimit = resolved.searchExpandedLimit
   }
 
   protected async [Service.init](): Promise<void> {
     const ctx = this.ctx
     ctx.typert.resources.register('session', { resolve: resolveSessionResource })
-    this.agents = new ApiSessionAgentController(ctx)
+    this.agents = new ApiSessionAgentController(ctx, (agent) => { this.idleAgents.touch(agent) })
+    const collection = new IdleCollection(ctx, this.idleCollectionMs, garbageCollector())
+    this.idleAgents = new IdleAgentRelease(ctx, this.agents, this.idleAgentReleaseMs, () => { collection.request() })
     this.agents.initialize()
+    this.idleAgents.start()
+    collection.start()
     this.commands = new SessionCommandController(ctx, this.agents, process.cwd())
     ctx.effect(() => ctx.fileUploads.registerAgentResolver(async (sessionId) => {
       const result = await this.agents.resolveAgent(sessionId)
@@ -157,6 +193,8 @@ export class SessionController extends TypertRemoteService {
     this.listState = new ApiSessionList(ctx, this.listWorkSliceMs, this.searchExpandedLimit)
     await this.commands.initialize()
     ctx.fiber.assertActive()
+    this.previewReader = await ctx.sessionProjections.register(tailPreview)
+    ctx.fiber.assertActive()
     await this.listState.initialize()
     ctx.fiber.assertActive()
     ctx.plugin(SessionMediaReferences)
@@ -170,7 +208,13 @@ export class SessionController extends TypertRemoteService {
       ctx.emit('api-session/added', this.listState.summaryFor(session))
     })
     ctx.on('session/disposed', (session) => {
+      // An idle release keeps the row; the Agent's disposal already announced that it is offline.
+      if (this.agents.releasing(session.id)) return
       ctx.emit('api-session/removed', session.id)
+    })
+    // A stored Session without a live instance never dispatches session/disposed.
+    ctx.on('workspace/session-trashed', (sessionId) => {
+      ctx.emit('api-session/removed', sessionId)
     })
     const publishAgentAvailability = ({ agent }: { agent: Agent }): undefined => {
       if (ctx.sessions.get(agent.id) === agent.session) {
@@ -233,7 +277,7 @@ export class SessionController extends TypertRemoteService {
    * Stream ranked Session search hits as the index finds them, without resuming an Agent. A
    * non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the
    * bounded result before that filtering.
-   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
+   * @param request - search text, archived-Session choice, Session scope, and follow-up `expanded`, `seen`, and `continuation` options.
    * @param signal - cancellation owned by the Remote stream carrier.
    * @returns authorized `matches` batches followed by one `done` frame.
    */
@@ -260,8 +304,8 @@ export class SessionController extends TypertRemoteService {
   }
 
   /**
-   * Select one Session-local model after explicitly resuming the Session; save the default in the background.
-   * @param request - Session identity and requested model selection.
+   * 恢复会话并记录模型选择，除非显式关闭，否则在后台更新默认模型。
+   * @param request - 会话标识、模型选择和是否更新默认模型。
    * @returns the normalized selection installed for the Session, without waiting for default persistence.
    */
   @Remote('selectModel')
@@ -281,14 +325,40 @@ export class SessionController extends TypertRemoteService {
 
   /**
    * Fork one cold-readable exact event prefix into a new Session. An omitted
-   * boundary selects the latest completed-turn prefix; an open cut receives
-   * synthetic fork closers.
-   * @param request - source Session, optional exact inclusive event boundary, and migration preflight choice.
+   * boundary selects the latest completed-turn prefix, or the live tail of a
+   * Turn opened after it; an open cut receives synthetic fork closers.
+   * @param request - source Session, optional inclusive event boundary and its snapping mode, and migration preflight choice.
    * @returns the new Session identity.
    */
   @Remote('fork')
   fork(request: SessionForkRequest): Promise<SessionForkValue> {
     return this.commands.fork(request)
+  }
+
+  /**
+   * Read the model context the next request of one Session sends, resuming a
+   * cold Session first.
+   * @param request - Session whose context is read.
+   * @returns derived history paired with event seqs, the logged request header, and the next-step prompt preview.
+   */
+  @Remote('context')
+  async context(request: SessionContextRequest): Promise<SessionContextValue> {
+    const found = await this.agents.resolveAgent(request.sessionId)
+    if ('error' in found) throw found.error
+    return readSessionContext(this.ctx, found.agent)
+  }
+
+  /**
+   * Destructively rewrite one Session log under its own id: discard events
+   * after `throughSeq`, apply content edits to the kept prefix, and resume the
+   * Session from the result. Clients holding the Session receive
+   * `api-session/rewritten` and must reload it.
+   * @param request - Session, the caller's last read seq, cut point, edits, and interrupt/resume choices.
+   * @returns the Session identity and the last seq of the rewritten log.
+   */
+  @Remote('rewrite')
+  rewrite(request: SessionRewriteRequest): Promise<SessionRewriteValue> {
+    return this.commands.rewrite(request)
   }
 
   /**
@@ -361,6 +431,16 @@ export class SessionController extends TypertRemoteService {
   }
 
   /**
+   * Revise one sent human message through an injected revision notice.
+   * @param request - Session, revised message, and complete revised text.
+   * @returns acknowledgement that the notice entered the inbox.
+   */
+  @Remote('editMessage')
+  editMessage(request: SessionEditMessageRequest): Promise<SessionEditMessageValue> {
+    return this.commands.editMessage(request)
+  }
+
+  /**
    * Wake an idle Agent to consume its already-pending inbox in original order, resuming a cold Agent first.
    * @param request - target Session.
    * @returns acknowledgement that queue resumption was admitted.
@@ -381,6 +461,18 @@ export class SessionController extends TypertRemoteService {
   }
 
   /**
+   * Resume the work the last turn left unfinished — after an error, a stop,
+   * a crash, the output cap, or a mid-turn fork — without a new message: the
+   * model is asked again from the logged history as it stands.
+   * @param request - Session whose unfinished turn resumes.
+   * @returns acknowledgement that the resumed turn was admitted.
+   */
+  @Remote('resume')
+  resume(request: SessionResumeRequest): Promise<SessionResumeValue> {
+    return this.commands.resume(request)
+  }
+
+  /**
    * Read one cold-safe, message-aligned Session history page.
    * @param request - durable address, optional fixed cut, backward cursor, and page budget.
    * @param signal - cancellation for persistence reads.
@@ -398,8 +490,9 @@ export class SessionController extends TypertRemoteService {
    * @returns readiness and subsequent events, without a snapshot.
    */
   @Remote({ mode: 'stream' })
-  observeEvent(request: SessionObserveEventRequest, signal: AbortSignal): AsyncIterable<SessionEventFrame> {
-    return this.historyController.observeEvent(request, signal)
+  async *observeEvent(request: SessionObserveEventRequest, signal: AbortSignal): AsyncIterable<SessionEventFrame> {
+    using _hold = this.idleAgents.hold(...addressIds(request.address))
+    yield* this.historyController.observeEvent(request, signal)
   }
 
   /**
@@ -431,8 +524,9 @@ export class SessionController extends TypertRemoteService {
    * @returns complete passive state replacements.
    */
   @Remote({ mode: 'stream' })
-  observeState(request: SessionStateRequest, signal: AbortSignal): AsyncIterable<SessionState> {
-    return this.stateController.observeState(request, signal)
+  async *observeState(request: SessionStateRequest, signal: AbortSignal): AsyncIterable<SessionState> {
+    using _hold = this.idleAgents.hold(request.sessionId)
+    yield* this.stateController.observeState(request, signal)
   }
 
   /**
@@ -442,8 +536,9 @@ export class SessionController extends TypertRemoteService {
    * @returns stopping state and bounded assistant output.
    */
   @Remote
-  wait(request: SessionWaitRequest, signal: AbortSignal): Promise<SessionWaitValue> {
-    return this.stateController.wait(request, signal)
+  async wait(request: SessionWaitRequest, signal: AbortSignal): Promise<SessionWaitValue> {
+    using _hold = this.idleAgents.hold(request.sessionId)
+    return await this.stateController.wait(request, signal)
   }
 
   /**
@@ -454,8 +549,36 @@ export class SessionController extends TypertRemoteService {
    *   frames and optional cursorless assistant-stream frames.
    */
   @Remote({ mode: 'stream' })
-  follow(request: SessionFollowRequest, signal: AbortSignal): AsyncIterable<SessionFollowFrame> {
-    return this.webController.follow(request, signal)
+  async *follow(request: SessionFollowRequest, signal: AbortSignal): AsyncIterable<SessionFollowFrame> {
+    using _hold = this.idleAgents.hold(...addressIds(request.address))
+    yield* this.webController.follow(request, signal)
+  }
+
+  /**
+   * 只读取运行中会话或同一代次的已校验检查点。缺失时不读取历史正文。
+   * @param sessionId - 当前用户有权预览的会话。
+   * @param signal - 请求取消信号。
+   * @returns 有界的纯文本摘录；无匹配记录时返回空值。
+   */
+  @Remote
+  async preview(sessionId: SessionId, signal: AbortSignal): Promise<SessionPreview | null> {
+    if (sessionId.length === 0) throw new RemoteError('gateway/bad-request', 'sessionId must not be empty', {})
+    signal.throwIfAborted()
+    const ctx = this.ctx
+    const target = ctx.sessions.get(sessionId)
+    const stored = target === undefined ? await ctx.get('sessionPersistence')?.stat(sessionId, { signal }) : undefined
+    signal.throwIfAborted()
+    const live = target ?? ctx.sessions.get(sessionId)
+    const header = live?.header ?? stored?.header
+    if (header?.cwd === undefined || header.origin === 'subagent' || header.origin === 'side') return null
+    if (live !== undefined) {
+      const text = this.previewReader.stateOf(live)
+      return text === null ? null : { createdAt: header.createdAt, text }
+    }
+    if (stored?.formatStatus !== 'current') return null
+    const cached = ctx.get('sessionData')?.getStatesFromCache(header, [tailPreview.key])
+    const text = cached?.states[tailPreview.key]
+    return typeof text === 'string' ? { createdAt: header.createdAt, text } : null
   }
 
   /**

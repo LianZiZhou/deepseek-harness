@@ -76,7 +76,7 @@ async function ensureSeedOpen(page: Page): Promise<void> {
   // Search is a collapsed header action; expand it so the input is actionable.
   const searchButton = page.getByRole('button', { name: 'Search sessions' })
   if (await searchButton.getAttribute('aria-expanded') !== 'true') await searchButton.click()
-  const search = page.getByPlaceholder('Search sessions', { exact: false })
+  const search = page.getByPlaceholder('Search groups, workspaces, and sessions', { exact: false })
   if (await chat.count() === 0) {
     await search.fill('WATERFALL')
     const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
@@ -103,7 +103,7 @@ it.skipIf(MODE === 'record')('reveals more content hits by scrolling and by keyb
   await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await page.getByText('Ungrouped', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Search sessions' }).click()
-  await page.getByPlaceholder('Search sessions').fill('WATERFALL')
+  await page.getByPlaceholder('Search groups, workspaces, and sessions').fill('WATERFALL')
   const rows = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
   const seat = page.locator('[data-sidebar-list-area]').filter({ has: rows })
   const more = seat.getByRole('button', { name: 'More', exact: true })
@@ -232,11 +232,11 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
     // Search is a collapsed header action; expand it so the input is actionable.
     const searchButton = page.getByRole('button', { name: 'Search sessions' })
     if (await searchButton.getAttribute('aria-expanded') !== 'true') await searchButton.click()
-    const search = page.getByPlaceholder('Search sessions', { exact: false })
+    const search = page.getByPlaceholder('Search groups, workspaces, and sessions', { exact: false })
     // The cold row has not been opened, so only the persisted log can satisfy
     // this query. First search lazily reconciles the SQLite content index.
     await search.fill('zzzqx-no-such-session')
-    await page.getByText('No matching sessions').waitFor({ timeout: 30_000 })
+    await page.getByText('No matching groups, workspaces, or sessions').waitFor({ timeout: 30_000 })
     await expect.poll(
       () => page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem').count(),
       { timeout: 10_000 },
@@ -356,6 +356,22 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
     await expect.poll(() => code.evaluate(element => getComputedStyle(element).whiteSpace)).toBe('pre-wrap')
     expect(await code.textContent()).toBe(source)
   }, 60_000)
+
+  it.skipIf(MODE === 'record')('opens the recorded user message in the Context editor', async () => {
+    await ensureSeedOpen(page)
+    const tab = page.getByRole('tab', { name: 'Context editor', exact: true })
+    const viewport = page.viewportSize()!
+    await page.setViewportSize({ ...viewport, width: 390 })
+    await tab.waitFor({ state: 'hidden' })
+    await page.getByRole('button', { name: 'More conversation views' }).click()
+    await page.getByRole('menuitem', { name: 'Context editor', exact: true }).click()
+    await page.setViewportSize(viewport)
+    const row = page.getByRole('list', { name: 'Context messages' }).getByRole('listitem')
+      .filter({ has: page.getByText(PROMPT_TURN1, { exact: true }) })
+    await row.waitFor()
+    await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'context-editor.expected.md'),
+      [await tab.ariaSnapshot(), await row.ariaSnapshot()].join('\n'), MODE)
+  })
 
   it.skipIf(MODE === 'record')('renders the trajectory ledger and opens its local record inspector', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-navigation-trajectory'))
@@ -769,7 +785,7 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
     ])
     await assertFixtureInventory(SNAPSHOT_DIR, [
       'session.v3.jsonl', 'search-id-results.expected.md', 'search-merged-results.expected.md', 'search-results.expected.md', 'trajectory.expected.md',
-      'terminal-card.expected.md', 'timing.expected.md',
+      'context-editor.expected.md', 'terminal-card.expected.md', 'timing.expected.md',
     ])
   })
   it.skipIf(MODE === 'record')('inspects a live tool value without adding it to the Session journal', async () => {

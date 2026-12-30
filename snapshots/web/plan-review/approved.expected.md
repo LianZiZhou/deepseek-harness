@@ -2,6 +2,7 @@
   - navigation "Session hierarchy": "Plan a small change: add"
   - text: Standard mode
   - button "Session panel"
+  - button "Choose what the chat shows"
   - button "More actions"
   - tablist:
     - tab "Chat" [selected]

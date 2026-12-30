@@ -238,7 +238,8 @@ const REQUEST_TABS: readonly DetailTabItem[] = [
   { id: 'timing', labelKey: 'tab.timing' },
 ]
 
-function jsonTreeLabels(t: TrajectoryTranslate): JsonTreeLabels {
+/** Localized JsonTree copy shared by trajectory and context inspection. */
+export function jsonTreeLabels(t: TrajectoryTranslate): JsonTreeLabels {
   return {
     copyValue: t('copy.value'),
     copyJson: t('copy.json'),
@@ -1594,9 +1595,10 @@ function SystemPromptUpdate({
             {message.notices.map((notice, index) => (
               <p className={css.promptSourceNotice} key={index}>{notice}</p>
             ))}
-            {message.changes.map(change => (
+            {message.changes.map((change, index) => (
+              // Index key: a source with several insertions has one entry for each.
               <PromptSourceSection
-                key={change.name}
+                key={index}
                 name={change.name}
                 label={t(`record.systemSection.${change.change}`)}
                 notices={change.notices}

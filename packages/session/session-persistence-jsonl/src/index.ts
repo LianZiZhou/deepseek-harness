@@ -14,8 +14,8 @@ import {
   sessionFormatCatalog,
 } from '@deepseek-ai/dsh-session-format-catalog'
 import { readdirSync, type Dirent } from 'node:fs'
-import { open, mkdir, readdir, realpath, link, rm, stat, truncate } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { open, mkdir, readdir, readFile, realpath, link, rename, rm, rmdir, stat, truncate } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { scheduler } from 'node:timers/promises'
 import { createHash, randomBytes } from 'node:crypto'
@@ -24,21 +24,24 @@ import pLimit, { type LimitFunction } from 'p-limit'
 import {
   SessionPersistence, SessionFormatUnsupportedError,
   SessionPersistenceCorruptionError,
-  SessionAlreadyExistsError, SessionPersistenceNotFoundError,
-  SESSION_FORK_INHERITED_COUNT_MISMATCH, assertStoredId, checkForkSource, materializeCreateHeader, sessionFormatVersionRefusal,
-  validateStoredEvents,
+  SessionAlreadyExistsError, SessionPersistenceNotFoundError, SessionPurgeInProgressError,
+  SESSION_FORK_INHERITED_COUNT_MISMATCH, assertContiguous, assertStoredId, checkForkSource, materializeAppendBatch,
+  materializeCreateHeader, sessionFormatVersionRefusal, validateStoredEvents,
   type SessionAccess, type SessionHandle,
   type SessionHandleReadResult,
   type SessionLocation, type SessionPersistenceCreateOptions,
-  type SessionPersistenceListOptions, type SessionPersistenceOpenOptions,
+  type SessionInspection, type SessionPersistenceListOptions, type SessionPersistenceOpenOptions,
+  type SessionPersistenceReplaceOptions,
+  type SessionPersistenceTrashAccessOptions, type SessionPersistenceTrashOptions, type SessionTrashEntry,
   type SessionPersistenceSnapshot, type SessionPersistenceStatOptions,
   type SessionPersistenceRevision as PersistenceRevision,
   type SessionDeletionReservation, type SessionPersistenceCapabilities,
   type SessionPersistenceReserveDeletionOptions,
 } from '@deepseek-ai/dsh-session-persistence'
 import { JsonlBackendTracker, JsonlSessionHandle, type StorageHandleState } from './storage.ts'
-import { SessionWriteLease } from './lease.ts'
+import { LEASE_FILENAME, SessionWriteLease } from './lease.ts'
 import { isDeletionResidue, JsonlSessionDeletionReservation, type JsonlDeletionOwner } from './deletion.ts'
+import { readHeaderLines, writeHeaderLines, type HeaderLines, type IndexedHeaderLine } from './header-lines.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
@@ -52,6 +55,11 @@ import {
   compressZstdFrame, createZstdFrameDecoder, decompressZstdPrefix, scanZstdFrames,
 } from './zstd.ts'
 import { DURABLE_MKDIR_STAGING_PREFIX, ensureDurableDirectoryWin32, publishNewFileWin32 } from './win32.ts'
+import {
+  PURGING_DIRNAME, TRASH_DIRNAME, TRASH_MARKER_FILENAME,
+  decodeSegment, decodeTrashMarker, encodeTrashMarker, purgingDir, trashProjectDir,
+} from './trash.ts'
+import { ProjectNameCache } from './project-names.ts'
 import { verifyCurrentGenerationInWorker } from './migration-verifier.ts'
 import { prepareCatalogFacts } from './catalog-migration.ts'
 import {
@@ -127,6 +135,12 @@ export interface Config {
    * fingerprints). Defaults to 3.
    */
   listConcurrency?: number
+  /**
+   * Absolute path of a disposable index of header lines. With it, the first
+   * complete listing of a process opens only the logs that changed since the
+   * previous process listed them. Omission keeps no index.
+   */
+  headerIndex?: string
 }
 
 /** Logical header paired with the catalog's selected physical-generation classification. */
@@ -370,11 +384,17 @@ export class JsonlSessionPersistence extends SessionPersistence {
    */
   private readonly coldLogMemo = new Map<SessionId, StoredLog>()
   /**
-   * Replace the header cache on complete listings only. A matching path and stat revision can reuse
+   * Replaced by complete listings; `stat()` adds the headers it reads in between. A matching path and stat revision can reuse
    * the identity check because generation headers are never rewritten in place. Metadata cannot detect
    * arbitrary byte changes.
    */
   private listedHeaders = new Map<string, ListedHeader>()
+  /** Lets {@link findLog} open only the projects that have an entry for the requested Session. */
+  private readonly projectNames = new ProjectNameCache()
+  /** Lines left by an earlier process, for the first complete listing only; later listings use {@link listedHeaders}. */
+  private indexedLines: Promise<HeaderLines> | undefined
+  /** The one index write of this process, which teardown awaits. */
+  private indexWrite: Promise<void> | undefined
   /** One joinable decode/migration operation per selected historical Session file revision. */
   private readonly migrationPreparations = new Map<SessionId, MigrationPreparation>()
   /** Bookkeeping that deletion reservations update when they end. */
@@ -428,6 +448,10 @@ export class JsonlSessionPersistence extends SessionPersistence {
         error instanceof SessionFormatUnsupportedMigrationError,
     }
     this.assertUsableRoot()
+    if (config.headerIndex !== undefined) {
+      this.indexedLines = readHeaderLines(config.headerIndex, this.root)
+      ctx.effect(() => () => this.indexWrite, 'session-persistence-jsonl header index')
+    }
   }
 
   /**
@@ -622,6 +646,277 @@ export class JsonlSessionPersistence extends SessionPersistence {
   }
 
   /**
+   * Atomically replace a stored log in its current-format generation file.
+   * The previous file stays beside it as `<generation file>.rewrite-<ms>.bak`,
+   * a name no generation scan selects. Historical-format logs must be opened
+   * for write once (which migrates them) before they can be replaced.
+   * @param storage - replacement header, inherited cut, and complete events from seq 0.
+   * @param options - optional cancellation observed before publication.
+   * @returns resolution once the replacement and its directory entry are durable.
+   */
+  override async replace(storage: SessionInspection, options?: SessionPersistenceReplaceOptions): Promise<void> {
+    options?.signal?.throwIfAborted()
+    const meta = materializeCreateHeader(storage.meta)
+    const id = meta.id
+    toHeaderLine(meta, meta.isSeeded ? storage.inheritedEventCount : undefined)
+    const events = [...materializeAppendBatch(storage.events)]
+    assertContiguous(id, events, 0)
+    validateStoredEvents(meta, events, this.locate(meta))
+    await this.ensureRootEncoding()
+    this.tracker.claimWrite(id)
+    let lease: SessionWriteLease | undefined
+    try {
+      const resolved = await this.findLog(id, options?.signal)
+      if (resolved === undefined) throw new SessionPersistenceNotFoundError(id)
+      if (resolved.sourceVersion !== sessionFormatCatalog.currentVersion) {
+        throw new SessionFormatUnsupportedError(
+          `session "${id}" is stored at format v${resolved.sourceVersion}; open it for write once to migrate before replacing its log`,
+          { kind: 'jsonl', path: resolved.sourcePath },
+        )
+      }
+      lease = await this.acquireLease(id, undefined, dirname(resolved.currentPath))
+      const content = await this.encodeMaterialization(meta, storage.inheritedEventCount, events)
+      options?.signal?.throwIfAborted()
+      const finalPath = resolved.currentPath
+      await link(finalPath, `${finalPath}.rewrite-${Date.now()}.bak`)
+      const tmp = await this.writeSyncedTempFile(finalPath, content)
+      try {
+        await rename(tmp, finalPath)
+      } catch (error: unknown) {
+        await rm(tmp, { force: true })
+        throw error
+      }
+      /* v8 ignore next -- Windows rename is write-through; POSIX syncs the directory entry. */
+      if (process.platform !== 'win32') await this.syncDirPosix(dirname(finalPath))
+      this.coldLogMemo.delete(id)
+    } finally {
+      try {
+        await lease?.release()
+      } finally {
+        this.tracker.releaseClaim(id)
+      }
+    }
+  }
+
+  /**
+   * Move one stored Session to the trash: write its marker into the Session
+   * directory, then rename that directory to `<root>/.trash/<project>/<id>/`.
+   * The move holds the in-process write claim and the cross-process lock, so
+   * an active writer anywhere makes it reject. A crash before the rename
+   * leaves the Session stored with a marker that live reads ignore.
+   * @param id - stored Session to trash.
+   * @param options - recorded trash time and optional cancellation.
+   * @returns the new trash entry.
+   */
+  override async trash(id: SessionId, options: SessionPersistenceTrashOptions): Promise<SessionTrashEntry> {
+    options.signal?.throwIfAborted()
+    if (!Number.isSafeInteger(options.trashedAt) || options.trashedAt < 0) {
+      throw new TypeError('trashedAt must be a non-negative safe integer of Unix milliseconds')
+    }
+    await this.ensureRootEncoding()
+    await this.tracker.closeCompletion(id)
+    this.tracker.claimWrite(id)
+    let lease: SessionWriteLease | undefined
+    try {
+      const resolved = await this.findLog(id, options.signal)
+      if (resolved === undefined) throw new SessionPersistenceNotFoundError(id)
+      const dir = dirname(resolved.sourcePath)
+      lease = await this.acquireLease(id, undefined, dir)
+      const metadata = await this.readGenerationHeader(resolved, id, options.signal)
+      if (metadata === undefined) throw new SessionPersistenceNotFoundError(id)
+      options.signal?.throwIfAborted()
+      const markerPath = join(dir, TRASH_MARKER_FILENAME)
+      const tmp = await this.writeSyncedTempFile(markerPath, encodeTrashMarker(options.trashedAt, metadata.header))
+      await rename(tmp, markerPath)
+      const target = join(trashProjectDir(this.root, basename(dirname(dir))), basename(dir))
+      await mkdir(dirname(target), { recursive: true, mode: 0o700 })
+      await this.moveDirectory(dir, target)
+      this.coldLogMemo.delete(id)
+      return { id, header: metadata.header, trashedAt: options.trashedAt, purging: false }
+    } finally {
+      try {
+        await lease?.release()
+      } finally {
+        this.tracker.releaseClaim(id)
+      }
+    }
+  }
+
+  /**
+   * Rename one trashed Session directory back to its project directory and
+   * remove its marker. A marker left by a crash after the rename is ignored
+   * by live reads and replaced by the next trash.
+   * @param id - trashed Session to restore.
+   * @param options - optional cancellation.
+   * @returns resolution once the directory entry is durable.
+   */
+  override async restore(id: SessionId, options?: SessionPersistenceTrashAccessOptions): Promise<void> {
+    options?.signal?.throwIfAborted()
+    await this.ensureRootEncoding()
+    this.tracker.claimWrite(id)
+    try {
+      const located = await this.findTrashed(id, options?.signal)
+      if (located === undefined) throw new SessionPersistenceNotFoundError(id)
+      if (located.purging) throw new SessionPurgeInProgressError(id)
+      const live = join(this.root, located.project, basename(located.dir))
+      if (await this.findLog(id, options?.signal) !== undefined) throw new SessionAlreadyExistsError(id)
+      if (await this.directoryExists(live)) await this.removeLockOnlyDirectory(id, live)
+      options?.signal?.throwIfAborted()
+      await mkdir(dirname(live), { recursive: true, mode: 0o700 })
+      await this.moveDirectory(located.dir, live)
+      await rm(join(live, TRASH_MARKER_FILENAME), { force: true })
+      this.coldLogMemo.delete(id)
+    } finally {
+      this.tracker.releaseClaim(id)
+    }
+  }
+
+  /**
+   * List trashed Session directories under `<root>/.trash/`. An entry whose
+   * marker is unreadable reports `trashedAt` 0 and no header.
+   * @param options - optional cancellation.
+   * @returns one entry per trashed or purging Session directory.
+   */
+  override async listTrash(options?: SessionPersistenceTrashAccessOptions): Promise<readonly SessionTrashEntry[]> {
+    const signal = options?.signal
+    signal?.throwIfAborted()
+    const entries: SessionTrashEntry[] = []
+    for (const project of await this.readDirectoryNames(join(this.root, TRASH_DIRNAME))) {
+      const purging = project === PURGING_DIRNAME
+      const parent = join(this.root, TRASH_DIRNAME, project)
+      for (const name of await this.readDirectoryNames(parent)) {
+        signal?.throwIfAborted()
+        const decoded = decodeSegment(name)
+        if (decoded === undefined) continue
+        const id = brandString<SessionId>(decoded)
+        const marker = await this.readTrashMarker(join(parent, name), id)
+        entries.push({
+          id,
+          ...marker?.header === undefined ? {} : { header: marker.header },
+          trashedAt: marker?.trashedAt ?? 0,
+          purging,
+        })
+      }
+    }
+    return entries
+  }
+
+  /**
+   * Purge one trashed Session: rename its directory to
+   * `<root>/.trash/.purging/<id>/`, then remove that directory recursively.
+   * A crash after the rename leaves a `purging` entry that a later call removes.
+   * @param id - trashed Session to purge.
+   * @param options - optional cancellation observed before removal starts.
+   * @returns resolution once the removal is durable.
+   */
+  override async purge(id: SessionId, options?: SessionPersistenceTrashAccessOptions): Promise<void> {
+    options?.signal?.throwIfAborted()
+    this.tracker.claimWrite(id)
+    try {
+      const located = await this.findTrashed(id, options?.signal)
+      if (located === undefined) throw new SessionPersistenceNotFoundError(id)
+      options?.signal?.throwIfAborted()
+      const target = purgingDir(this.root, encodeSegment(id))
+      if (!located.purging) {
+        await mkdir(dirname(target), { recursive: true, mode: 0o700 })
+        await this.moveDirectory(located.dir, target)
+      }
+      await rm(target, { recursive: true, force: true })
+      /* v8 ignore next -- Windows namespace operations are write-through; POSIX syncs the directory entry. */
+      if (process.platform !== 'win32') await this.syncDirPosix(dirname(target))
+    } finally {
+      this.tracker.releaseClaim(id)
+    }
+    this.ctx.emit('session-persistence/purged', id)
+  }
+
+  /** Locate one trashed Session directory, preferring an unfinished purge. */
+  private async findTrashed(
+    id: SessionId,
+    signal?: AbortSignal,
+  ): Promise<{ readonly dir: string; readonly project: string; readonly purging: boolean } | undefined> {
+    const encoded = encodeSegment(id)
+    const purging = purgingDir(this.root, encoded)
+    if (await this.directoryExists(purging)) return { dir: purging, project: PURGING_DIRNAME, purging: true }
+    const matches: string[] = []
+    for (const project of await this.readDirectoryNames(join(this.root, TRASH_DIRNAME))) {
+      signal?.throwIfAborted()
+      if (project === PURGING_DIRNAME) continue
+      if (await this.directoryExists(join(trashProjectDir(this.root, project), encoded))) matches.push(project)
+    }
+    if (matches.length > 1) {
+      throw new Error(`duplicate trashed JSONL session id "${id}" appears in multiple project directories`)
+    }
+    const project = matches[0]
+    return project === undefined
+      ? undefined
+      : { dir: join(trashProjectDir(this.root, project), encoded), project, purging: false }
+  }
+
+  /** Read one trash marker; an absent or invalid file yields `undefined`. */
+  private async readTrashMarker(dir: string, id: SessionId): Promise<ReturnType<typeof decodeTrashMarker>> {
+    let text: string
+    try {
+      text = await readFile(join(dir, TRASH_MARKER_FILENAME), 'utf8')
+    } catch (error: unknown) {
+      if (isENOENT(error)) return undefined
+      throw error
+    }
+    return decodeTrashMarker(text, id)
+  }
+
+  /** Names of the subdirectories of `dir`; an absent directory has none. */
+  private async readDirectoryNames(dir: string): Promise<string[]> {
+    try {
+      return (await readdir(dir, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name)
+    } catch (error: unknown) {
+      if (isENOENT(error)) return []
+      throw error
+    }
+  }
+
+  /**
+   * Remove a Session directory that holds no generation, such as one a lock
+   * acquisition created after the Session moved to the trash. The lock is held
+   * while its file is removed, so an active holder makes this reject.
+   */
+  private async removeLockOnlyDirectory(id: SessionId, dir: string): Promise<void> {
+    const lease = await this.acquireLease(id, undefined, dir)
+    try {
+      await rm(join(dir, LEASE_FILENAME), { force: true })
+      try {
+        await rmdir(dir)
+      } catch (error: unknown) {
+        if (isErrnoException(error) && (error.code === 'ENOTEMPTY' || error.code === 'EEXIST')) throw new SessionAlreadyExistsError(id)
+        throw error
+      }
+    } finally {
+      await lease.release()
+    }
+  }
+
+  /** Whether a directory entry exists at `path`; only ENOENT means absent. */
+  private async directoryExists(path: string): Promise<boolean> {
+    try {
+      await stat(path)
+      return true
+    } catch (error: unknown) {
+      if (isENOENT(error)) return false
+      throw error
+    }
+  }
+
+  /** Rename one directory and make both parent entries durable. */
+  private async moveDirectory(from: string, to: string): Promise<void> {
+    await rename(from, to)
+    /* v8 ignore next 4 -- Windows namespace operations are write-through; POSIX syncs the directory entries. */
+    if (process.platform !== 'win32') {
+      await this.syncDirPosix(dirname(from))
+      await this.syncDirPosix(dirname(to))
+    }
+  }
+
+  /**
    * Free a failed operation's in-process claim no matter how the kernel-lock
    * release fares, keeping the original diagnostic: a release failure joins
    * it instead of replacing it.
@@ -684,13 +979,22 @@ export class JsonlSessionPersistence extends SessionPersistence {
     }
     const selected = await this.findLog(id, options?.signal)
     if (selected === undefined) return undefined
-    const metadata = await this.readGenerationHeader(selected, id, options?.signal)
-    if (metadata === undefined) return undefined
     try {
-      const identity = await stat(selected.sourcePath, { bigint: true })
+      let identity = await stat(selected.sourcePath, { bigint: true })
       options?.signal?.throwIfAborted()
+      const listed = this.listedHeaders.get(selected.sourcePath)
+      let metadata = listed?.revision === fileRevision(identity) && listed.metadata?.header.id === id ? listed.metadata : undefined
+      if (metadata === undefined) {
+        metadata = await this.readGenerationHeader(selected, id, options?.signal)
+        if (metadata === undefined) return undefined
+        identity = await stat(selected.sourcePath, { bigint: true })
+        options?.signal?.throwIfAborted()
+        this.listedHeaders.set(selected.sourcePath, { revision: fileRevision(identity), metadata })
+      }
       return {
-        ...metadata,
+        // Detached from the header the listing cache retains.
+        header: { ...metadata.header },
+        formatStatus: metadata.formatStatus,
         revision: selected.sourceVersion < SESSION_FORMAT_VERSION
           ? brandString<PersistenceRevision>(`${fileRevision(identity)}:${await this.historicalCorpusRevision(options?.signal)}`)
           : fileRevision(identity),
@@ -1391,6 +1695,9 @@ export class JsonlSessionPersistence extends SessionPersistence {
     const generations = await this.listCheckedGenerations(signal)
     const previous = this.listedHeaders
     const listed = new Map<string, ListedHeader>()
+    const indexed = await this.indexedLines
+    const lines = new Map<string, IndexedHeaderLine>()
+    let linesRead = 0
     const headers = await settleLimited(this.listLimit, generations, async (selected) => {
       signal?.throwIfAborted()
       let identity: JsonlPhysicalIdentity
@@ -1404,9 +1711,16 @@ export class JsonlSessionPersistence extends SessionPersistence {
       signal?.throwIfAborted()
       const revision = fileRevision(identity)
       const memo = previous.get(selected.sourcePath)
-      const metadata = memo !== undefined && memo.revision === revision
-        ? memo.metadata
-        : await this.readListedHeader(selected, signal)
+      let metadata: GenerationHeader | undefined
+      if (memo !== undefined && memo.revision === revision) metadata = memo.metadata
+      else {
+        const known = indexed?.get(selected.sourcePath)
+        metadata = await this.readListedHeader(selected, signal, known?.revision === revision ? known.line : undefined, (line) => {
+          if (indexed === undefined) return
+          lines.set(selected.sourcePath, { revision, line })
+          if (known?.line !== line || known.revision !== revision) linesRead += 1
+        })
+      }
       listed.set(selected.sourcePath, { revision, metadata })
       return { selected, revision, identity, metadata }
     })
@@ -1426,16 +1740,38 @@ export class JsonlSessionPersistence extends SessionPersistence {
     }
     signal?.throwIfAborted()
     this.listedHeaders = listed
+    if (indexed !== undefined && this.indexedLines !== undefined) {
+      this.indexedLines = undefined
+      if (linesRead > 0 || lines.size !== indexed.size) this.writeHeaderIndex(lines)
+    }
     return { artifacts, revisions }
   }
 
-  /** Read one listed generation header; an unsupported or corrupt log is not a listed Session. */
+  /** Replace the header index in the background; a failure costs the next process its saved reads. */
+  private writeHeaderIndex(lines: HeaderLines): void {
+    this.indexWrite = writeHeaderLines(this.config.headerIndex as string, this.root, lines).catch((error: unknown) => {
+      this.ctx.logger.warn(`${name}: header index was not saved: ${String(error)}`)
+    })
+  }
+
+  /**
+   * Read one listed generation header; an unsupported or corrupt log is not a listed Session.
+   * @param selected - Generation to read.
+   * @param signal - Optional cancellation.
+   * @param line - Header line already known for the log's current revision; omission reads it from the log.
+   * @param onLine - Receives the header line before it is decoded.
+   */
   private async readListedHeader(
     selected: ResolvedJsonlGeneration,
     signal?: AbortSignal,
+    line?: string,
+    onLine?: (line: string) => void,
   ): Promise<GenerationHeader | undefined> {
     try {
-      return await this.readGenerationHeader(selected, undefined, signal)
+      const first = line ?? await this.readHeaderLine(selected, signal)
+      if (first === undefined) return undefined
+      onLine?.(first)
+      return await this.decodeGenerationHeader(selected, first, undefined, signal)
     } catch (error: unknown) {
       if (error instanceof SessionFormatUnsupportedError || error instanceof SessionPersistenceCorruptionError) {
         return undefined
@@ -1450,6 +1786,12 @@ export class JsonlSessionPersistence extends SessionPersistence {
     expectedId?: SessionId,
     signal?: AbortSignal,
   ): Promise<GenerationHeader | undefined> {
+    const first = await this.readHeaderLine(selected, signal)
+    return first === undefined ? undefined : await this.decodeGenerationHeader(selected, first, expectedId, signal)
+  }
+
+  /** Read one generation's header line; an absent or empty log has none. */
+  private async readHeaderLine(selected: ResolvedJsonlGeneration, signal?: AbortSignal): Promise<string | undefined> {
     let first: string | undefined
     try {
       first = this.compression === 'zstd'
@@ -1461,7 +1803,16 @@ export class JsonlSessionPersistence extends SessionPersistence {
       throw error
     }
     signal?.throwIfAborted()
-    if (first === undefined) return undefined
+    return first
+  }
+
+  /** Validate and translate one header line against the generation it came from. */
+  private async decodeGenerationHeader(
+    selected: ResolvedJsonlGeneration,
+    first: string,
+    expectedId?: SessionId,
+    signal?: AbortSignal,
+  ): Promise<GenerationHeader | undefined> {
     let value: unknown
     try {
       value = JSON.parse(first)
@@ -1837,8 +2188,20 @@ export class JsonlSessionPersistence extends SessionPersistence {
 
   /** Find the unique authoritative generation for an id across project directories. */
   private async findLog(id: SessionId, signal?: AbortSignal): Promise<ResolvedJsonlGeneration | undefined> {
+    const projects = await this.listProjectDirs(signal)
+    const candidates = await this.projectNames.candidates(projects, id)
+    signal?.throwIfAborted()
+    const found = await this.findLogIn(candidates, id, signal)
+    // Remembered names can miss an entry, so only a look into every project reports an absent Session.
+    return found ?? (candidates.length === projects.length ? undefined : await this.findLogIn(projects, id, signal))
+  }
+
+  /** Find the unique authoritative generation for an id in the given project directories. */
+  private async findLogIn(
+    projects: readonly string[], id: SessionId, signal?: AbortSignal,
+  ): Promise<ResolvedJsonlGeneration | undefined> {
     const matches: ResolvedJsonlGeneration[] = []
-    for (const project of await this.listProjectDirs(signal)) {
+    for (const project of projects) {
       signal?.throwIfAborted()
       await this.rejectLegacyFlatArtifact(project, id, signal)
       signal?.throwIfAborted()
@@ -1938,7 +2301,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
       const entries = await readdir(this.root, { withFileTypes: true })
       signal?.throwIfAborted()
       return entries
-        .filter(e => e.isDirectory() && !e.name.startsWith(DURABLE_MKDIR_STAGING_PREFIX))
+        .filter(e => e.isDirectory() && e.name !== TRASH_DIRNAME && !e.name.startsWith(DURABLE_MKDIR_STAGING_PREFIX))
         .map(e => join(this.root, e.name))
     } catch (error) {
       // Only an absent root means no sessions; rethrow every other I/O failure.
@@ -2111,6 +2474,7 @@ export const Config: z<Config> = z.object({
   root: z.string().required(),
   compression: JsonlCompressionSchema,
   listConcurrency: z.natural().min(1).default(DEFAULT_LIST_CONCURRENCY),
+  headerIndex: z.string(),
 })
 
 /**

@@ -11,7 +11,7 @@ import { SessionAlreadyOwnedError, SessionPersistenceRevision } from '@deepseek-
 import { SqliteStore } from '../src/sqlite.ts'
 import { LegacySessionMigration } from '../src/migration.ts'
 import type { JsonlBackend } from '../src/migration.ts'
-import { STORE_DEFAULTS } from './fixtures/store.ts'
+import { NO_JSONL_TRASH, STORE_DEFAULTS } from './fixtures/store.ts'
 
 const id = SessionId('migration')
 const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false }
@@ -22,7 +22,7 @@ async function fixture() {
     reportDerivation: () => {}, reportUpgrade: () => {}, reportSetAside: () => {}, reportRecovery: () => {},
     reportArchive: () => {} })
   const jsonl: JsonlBackend = {
-    hasStoredJsonl: async () => true, list: async () => [],
+    ...NO_JSONL_TRASH, hasStoredJsonl: async () => true, list: async () => [],
     stat: async () => ({ header, revision: SessionPersistenceRevision('legacy'), eventCount: 0 }),
     prepare: async () => ({ header, inheritedEventCount: SessionLogOffset(0), events: [],
       commit: async publish => publish({ header, inheritedEventCount: SessionLogOffset(0), events: [] }) }),

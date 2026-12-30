@@ -17,7 +17,7 @@ import { mergeOrderedBaseline } from '../ordered-baseline.ts'
 import { isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { SessionListEntry, TitledSessionSummary } from './lineage.ts'
+import type { SessionListEntry } from './lineage.ts'
 import { flattenLineage } from './lineage.ts'
 // Type-only merge edge: the title domain's client-namespace outlet declares
 // the 'title' projection key this manager projects into list rows (and any
@@ -73,6 +73,17 @@ interface ProjectionInflight {
 
 type ProjectionLoad = Omit<SessionProjectionSnapshot, 'values'>
 
+const IDLE_PROJECTION_LOAD: ProjectionLoad = { state: 'idle', error: null }
+
+/**
+ * Projections of accumulated figures, which change with almost every durable event of a running Session. Parallel
+ * subagents would otherwise rebuild the whole list once per event. The list only displays these figures; every other
+ * projection, such as `sessionListMetadata`, can decide what an action does and is published without delay.
+ */
+const RUNNING_TOTAL_KEYS: ReadonlySet<string> = new Set([
+  'sessionStats', 'subagentTiming', 'tokenUsage', 'contextPressure', 'contextBreakdown',
+])
+
 type SessionListMutation =
   | { kind: 'upsert' | 'placeholder'; summary: SessionSummary }
   | { kind: 'remove'; sessionId: SessionId }
@@ -100,7 +111,7 @@ export class SessionManager {
    *  is instantiated (list rows read the 'title' key), and an instantiated Session adopts the
    *  same store so history-baseline seeding and frames converge on one row set. */
   private readonly projectionStores = new Map<SessionId, ProjectionValueStore>()
-  private summaries: SessionSummary[] = []
+  private summaries: readonly SessionSummary[] = []
   private listState: 'idle' | 'loading' | 'error' = 'idle'
   /** Arrival phase; the pending → ready edge fires on the first successful pull (see SessionListPhase). */
   private listPhase: SessionListPhase = 'pending'
@@ -114,11 +125,11 @@ export class SessionManager {
 
 
   private listSnapshotCache: SessionListSnapshot
-  /** Entry-identity cache (reference stability): list rebuilds reuse the previous entry
-   *  object when every field matches — wire refreshes mint all-new summary objects, so identity
-   *  must be recovered by value or every SessionListItem memo misses on every refresh. */
-  private entryCache = new Map<SessionId, SessionListEntry>()
+  // 摘要按数组整体替换；标题、空白状态和活动时间的投影不改变层级。
+  private lineage = { source: this.summaries, rows: flattenLineage(this.summaries) }
   private itemsCache: readonly SessionListEntry[] = []
+  /** Projection snapshots of the previous rebuild; a Session whose values and load state are unchanged keeps its object. */
+  private projectionSnapshots: Readonly<Record<SessionId, SessionProjectionSnapshot>> = {}
   private readonly notifier = new Notifier(() => {
     this.listSnapshotCache = this.buildListSnapshot()
   })
@@ -318,15 +329,17 @@ export class SessionManager {
       store = new ProjectionValueStore()
       const projections = store
       store.subscribeAny(() => {
-        // Newer history or control metadata corrects a resident Session's stale list hint.
-        if (projections.values().sessionListMetadata?.blank === false) {
-          this.sessions.get(sessionId)?.handleBlank(false)
-        }
+        this.correctBlank(sessionId, projections)
         this.notifier.markDirty()
       })
       this.projectionStores.set(sessionId, store)
     }
     return store
+  }
+
+  /** Newer history or control metadata corrects a resident Session's stale list hint. */
+  private correctBlank(sessionId: SessionId, store: ProjectionValueStore): void {
+    if (store.values().sessionListMetadata?.blank === false) this.sessions.get(sessionId)?.handleBlank(false)
   }
 
   /**
@@ -519,17 +532,18 @@ export class SessionManager {
    * preserve it or lower it after an exact cut before the first `turn/start`.
    * The child records no source. A child published before Workspace
    * attachment fails is also reconciled into the list.
-   * @param opts - source session, optional exact inclusive boundary seq, and permission to start migration.
+   * @param opts - source session, optional inclusive boundary seq and its snapping mode, and permission to start migration.
    * @returns the fork result (the child session id).
    */
   async fork(
-    opts: { sessionId: SessionId; atSeq?: SessionSeq; allowMigration?: boolean },
+    opts: { sessionId: SessionId; atSeq?: SessionSeq; allowMigration?: boolean; snap?: 'balanced' },
   ): Promise<RemoteResult<{ sessionId: SessionId }>> {
     const source = this.summaries.find(s => s.sessionId === opts.sessionId)
     const result = await this.remote.session.fork({
       sessionId: opts.sessionId,
       ...opts.atSeq === undefined ? {} : { atSeq: opts.atSeq },
       ...opts.allowMigration === undefined ? {} : { allowMigration: opts.allowMigration },
+      ...opts.snap === undefined ? {} : { snap: opts.snap },
     })
     const childId = result.ok
       ? result.value.sessionId
@@ -615,8 +629,13 @@ export class SessionManager {
     }
     const store = this.projectionStore(frame.sessionId)
     const seq = SessionSeq(frame.seq)
-    for (const change of frame.changes) store.apply(change.key, change.val, seq)
-    this.notifier.markDirty()
+    const accepted = store.applyFrame(frame.changes, seq)
+    const firstEmptyFrame = frame.changes.length === 0 && this.projectionSnapshots[frame.sessionId] === undefined
+    if (!accepted && !firstEmptyFrame) return
+    this.correctBlank(frame.sessionId, store)
+    // Per-key subscribers of the store are notified without this pacing.
+    if (frame.changes.every(change => RUNNING_TOTAL_KEYS.has(change.key))) this.notifier.markPacedDirty()
+    else this.notifier.markDirty()
   }
 
   private replaceControlBaseline(baseline: SessionControlBaseline): void {
@@ -686,6 +705,21 @@ export class SessionManager {
   }
 
   /**
+   * Discard everything held for a Session whose log was replaced in place:
+   * its projection cut, any in-flight projection read, and its open history
+   * window, then reload both from the replaced log.
+   * @param sessionId - rewritten Session identity.
+   */
+  handleSessionRewritten(sessionId: SessionId): void {
+    this.projectionInflight.get(sessionId)?.controller.abort()
+    this.projectionInflight.delete(sessionId)
+    this.projectionLoads.delete(sessionId)
+    this.projectionStores.get(sessionId)?.clear()
+    void this.refreshProjections(sessionId)
+    void this.sessions.get(sessionId)?.resync()
+  }
+
+  /**
    * Discard the projections of a removed Session unless they hold a subagent catalog, which keeps its children addressable.
    * A resident Session and its subscribers hold the store, so it is emptied in place and deleted when
    * {@link drop} releases that Session.
@@ -751,40 +785,40 @@ export class SessionManager {
   }
 
   private buildListSnapshot(): SessionListSnapshot {
-    const merged: TitledSessionSummary[] = this.summaries.map((summary) => {
-      // List rows read the generic 'title' projection key (host-computed unit
-      // value; there is no dedicated title frame).
-      const projectionStore = this.projectionStores.get(summary.sessionId)
-      const title = projectionStore?.get('title')
-      const projectionValues = projectionStore?.values()
+    if (this.lineage.source !== this.summaries) {
+      this.lineage = { source: this.summaries, rows: flattenLineage(this.summaries) }
+    }
+    let previousById: Map<SessionId, SessionListEntry> | undefined
+    const items = this.lineage.rows.map(({ summary: entry, depth }, index) => {
+      let prev = this.itemsCache[index]
+      if (prev?.sessionId !== entry.sessionId) {
+        previousById ??= new Map(this.itemsCache.map(row => [row.sessionId, row]))
+        prev = previousById.get(entry.sessionId)
+      }
+      const projectionValues = this.projectionStores.get(entry.sessionId)?.values()
       const metadata = projectionValues?.sessionListMetadata
+      const blank = this.effectiveBlank(entry) && metadata?.blank !== false
+      const updatedAt = Math.max(entry.updatedAt, metadata?.lastPromptAt ?? 0)
+      const rawTitle = projectionValues?.title
+      const title = typeof rawTitle === 'string' && rawTitle !== '' ? rawTitle : undefined
+      if (
+        prev !== undefined && prev.updatedAt === updatedAt && prev.createdAt === entry.createdAt
+        && prev.running === entry.running && prev.blank === blank
+        && prev.parentSessionId === entry.parentSessionId && prev.cwd === entry.cwd
+        && prev.origin === entry.origin && prev.title === title && prev.depth === depth
+        && prev.formatStatus === entry.formatStatus
+        && prev.projectionValues === projectionValues
+      ) return prev
+      const { agentAvailable: _agentAvailable, projections: _hints, ...row } = entry
       return {
-        ...summary,
-        // Cached list hints can precede a history opening or control update.
-        blank: this.effectiveBlank(summary) && metadata?.blank !== false,
-        updatedAt: Math.max(summary.updatedAt, metadata?.lastPromptAt ?? 0),
-        ...(typeof title === 'string' && title !== '' ? { title } : {}),
+        ...row,
+        depth,
+        blank,
+        updatedAt,
+        ...(title === undefined ? {} : { title }),
         ...(projectionValues === undefined ? {} : { projectionValues }),
       }
     })
-    const fresh = flattenLineage(merged)
-    const items = fresh.map((entry) => {
-      const prev = this.entryCache.get(entry.sessionId)
-      if (
-        prev !== undefined && prev.updatedAt === entry.updatedAt && prev.running === entry.running
-        && prev.blank === entry.blank
-        && prev.parentSessionId === entry.parentSessionId && prev.cwd === entry.cwd
-        && prev.origin === entry.origin && prev.title === entry.title && prev.depth === entry.depth
-        && prev.formatStatus === entry.formatStatus
-        && prev.projectionValues === entry.projectionValues
-      ) return prev
-      this.entryCache.set(entry.sessionId, entry)
-      return entry
-    })
-    const itemIds = new Set(items.map(entry => entry.sessionId))
-    for (const id of this.entryCache.keys()) {
-      if (!itemIds.has(id)) this.entryCache.delete(id)
-    }
     const sameOrder = items.length === this.itemsCache.length && items.every((e, i) => e === this.itemsCache[i])
     if (!sameOrder) this.itemsCache = items
     return {
@@ -792,11 +826,28 @@ export class SessionManager {
       state: this.listState,
       phase: this.listPhase,
       error: this.listError,
-      projectionsBySession: Object.fromEntries([...this.projectionStores].map(([sessionId, store]) => [
-        sessionId,
-        { values: store.values(), state: 'idle', error: null, ...this.projectionLoads.get(sessionId) },
-      ])),
+      projectionsBySession: this.buildProjectionSnapshots(),
     }
+  }
+
+  private buildProjectionSnapshots(): Readonly<Record<SessionId, SessionProjectionSnapshot>> {
+    const previous = this.projectionSnapshots
+    const next: Record<SessionId, SessionProjectionSnapshot> = {}
+    let unchanged = true
+    for (const [sessionId, store] of this.projectionStores) {
+      const values = store.values()
+      const { state, error } = this.projectionLoads.get(sessionId) ?? IDLE_PROJECTION_LOAD
+      const kept = previous[sessionId]
+      if (kept !== undefined && kept.values === values && kept.state === state && kept.error === error) {
+        next[sessionId] = kept
+      } else {
+        unchanged = false
+        next[sessionId] = { values, state, error }
+      }
+    }
+    if (unchanged && Object.keys(previous).length === this.projectionStores.size) return previous
+    this.projectionSnapshots = next
+    return next
   }
 }
 

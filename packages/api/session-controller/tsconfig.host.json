@@ -23,11 +23,17 @@
     "src/state/controller.ts",
     "src/state/listener.ts",
     "src/web/controller.ts",
+    "src/tail-preview.ts",
     "src/list.ts",
     "src/media-references.ts",
     "src/archived-session-gate.ts",
+    "src/idle-agent-release.ts",
+    "src/idle-collection.ts",
     "src/skill-catalog.ts",
-    "src/continuation.ts"
+    "src/context.ts",
+    "src/continuation.ts",
+    "src/rewrite-edits.ts",
+    "src/message-edit.ts"
   ],
   "references": [
     {
@@ -58,7 +64,13 @@
       "path": "../../core/session-data"
     },
     {
+      "path": "../../core/system-prompt"
+    },
+    {
       "path": "../../core/session-store"
+    },
+    {
+      "path": "../../core/session-data"
     },
     {
       "path": "../../attachment/attachment"
@@ -94,6 +106,9 @@
       "path": "../../session/session-projection"
     },
     {
+      "path": "../../session/session-projection-cache"
+    },
+    {
       "path": "../../session/session-title"
     },
     {
@@ -109,6 +124,9 @@
       "path": "../../subagent/subagent"
     },
     {
+      "path": "../../terminal/terminal"
+    },
+    {
       "path": "../../util/time"
     },
     {
@@ -119,6 +137,12 @@
     },
     {
       "path": "../remote-access/tsconfig.host.json"
+    },
+    {
+      "path": "../terminal-controller/tsconfig.host.json"
+    },
+    {
+      "path": "../../compaction/idle-context"
     },
     {
       "path": "../../typert/registry"

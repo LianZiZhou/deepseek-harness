@@ -346,9 +346,21 @@ checkpointRowsForHeader(header: SessionHeader, options?: CachedSnapshotOptions):
  * @returns resolution after durability and event emission.
  */
 async write(session: Session): Promise<void>
+
+/**
+ * Drop one session's stored record after its log was replaced in place.
+ * Rows record how far they folded by seq, so a replaced log with the same
+ * header would otherwise seed folds from events it no longer contains. The
+ * delete queues on the domain's write chain behind every write already
+ * queued, including the disposal checkpoint of the agent released before
+ * the replacement; call it after that release and before the next resume.
+ * @param id - the session whose record is discarded.
+ * @returns resolution once the delete is durable.
+ */
+async invalidate(id: SessionId): Promise<void>
 ```
 
-Types: [ReadonlySessionData](session.md) · [Session](session.md) · [SessionHeader](persistence.md)
+Types: [ReadonlySessionData](session.md) · [Session](session.md) · [SessionHeader](persistence.md) · [SessionId](core.md)
 
 Source: [`packages/session/session-projection-cache/src/index.ts`](../../packages/session/session-projection-cache/src/index.ts)
 

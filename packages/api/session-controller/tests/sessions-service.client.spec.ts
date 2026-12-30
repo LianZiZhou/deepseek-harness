@@ -81,6 +81,61 @@ async function feedList(b: Bench, rows: FeedRow[]): Promise<void> {
   await Promise.resolve() // manager notifier flush
 }
 
+describe('single-session opening preview', () => {
+  const id = sid('waiting')
+  async function listed(b: Bench) {
+    b.mock.remote.session.list.mockResolvedValue(ok({ items: [{
+      sessionId: id, createdAt: 12, updatedAt: 23, agentAvailable: false, running: false, blank: false, formatStatus: 'current',
+    }] }))
+    await b.svc.refresh()
+    await Promise.resolve()
+  }
+
+  it('reuses the hovered preview only until the main view acquires its history', async ({ bench }) => {
+    const b = bench()
+    await listed(b)
+    b.mock.remote.session.preview.mockResolvedValue(ok({ createdAt: 12, text: 'Recent reply' }))
+    await b.svc.refreshProjections(id, { preview: true })
+    expect(b.svc.list.getSnapshot().openingPreview).toBeUndefined()
+    expect(b.mock.log.requests(FOLLOW)).toHaveLength(0)
+    using _sidebar = b.svc.retain(id, { source: 'controllerOperation' })
+    using reference = b.svc.retain(id, { source: 'controllerOperation', preview: true })
+    expect(b.svc.list.getSnapshot().openingPreview).toEqual({ sessionId: id, text: 'Recent reply' })
+    await reference.ready
+    expect(b.svc.list.getSnapshot().openingPreview).toBeUndefined()
+    expect(b.mock.remote.session.preview).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops a pending preview across disconnect even when the reader completes late', async ({ bench }) => {
+    const b = bench()
+    await listed(b)
+    const delayed = Promise.withResolvers<Awaited<ReturnType<typeof b.mock.remote.session.preview>>>()
+    b.mock.remote.session.preview.mockReturnValueOnce(delayed.promise).mockResolvedValue(ok(null))
+    const pending = b.svc.refreshProjections(id, { preview: true })
+    b.svc.handleDisconnected()
+    delayed.resolve(ok({ createdAt: 12, text: 'Stale reply' }))
+    await pending
+    using reference = b.svc.retain(id, { source: 'controllerOperation', preview: true })
+    expect(b.svc.list.getSnapshot().openingPreview).toBeUndefined()
+    await reference.ready
+    expect(b.mock.remote.session.preview).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects a stale lifecycle and forgets the cached reply after a rewrite', async ({ bench }) => {
+    const b = bench()
+    await listed(b)
+    b.mock.remote.session.preview.mockResolvedValueOnce(ok({ createdAt: 12, text: 'Retired' }))
+      .mockResolvedValue(ok({ createdAt: 11, text: 'Wrong incarnation' }))
+    await b.svc.refreshProjections(id, { preview: true })
+    b.svc.handleSessionRewritten(id)
+    await b.svc.refreshProjections(id, { preview: true })
+    using reference = b.svc.retain(id, { source: 'controllerOperation', preview: true })
+    expect(b.svc.list.getSnapshot().openingPreview).toBeUndefined()
+    await reference.ready
+    expect(b.mock.remote.session.preview).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('list store projection', () => {
   it('reads a live directory before list publication and falls back to the original project on reset', async ({ bench }) => {
     const b = bench()
@@ -255,6 +310,84 @@ describe('list store projection', () => {
     await Promise.resolve()
 
     expect(b.svc.list.getSnapshot().byId[sid('s1')]?.projectionValues?.agentPreset).toBe('minimal')
+  })
+
+  it('keeps the row object of every Session whose values did not change', async ({ bench }) => {
+    const b = bench()
+    await feedList(b, [{ id: 's1' }, { id: 's2' }])
+    const before = b.svc.list.getSnapshot().byId
+    b.svc.handleControlFrame({ type: 'projection', sessionId: sid('s1'), changes: [{ key: 'title', val: 'Changed' }], seq: 1 })
+    await Promise.resolve()
+
+    const after = b.svc.list.getSnapshot().byId
+    expect(after[sid('s1')]?.title).toBe('Changed')
+    expect(after[sid('s2')]).toBe(before[sid('s2')])
+  })
+
+  it('preserves list order through projections and ignores replayed values', async ({ bench }) => {
+    const b = bench()
+    const id = sid('s1')
+    await feedList(b, [{ id }, { id: 's2' }])
+    const { list } = b.svc
+    const before = list.getSnapshot()
+    const update = (seq: number, val: string) => {
+      b.svc.handleControlFrame({ type: 'projection', sessionId: id, changes: [{ key: 'title', val }], seq })
+    }
+    const listener = vi.fn()
+    const stop = list.subscribe(listener)
+    try {
+      update(2, 'Latest')
+      await Promise.resolve()
+      const changed = list.getSnapshot()
+      expect(changed.byId[id]?.title).toBe('Latest')
+      expect(changed.ids).toBe(before.ids)
+      expect(listener).toHaveBeenCalledOnce()
+
+      update(1, 'Stale')
+      await Promise.resolve()
+      expect(list.getSnapshot()).toBe(changed)
+      expect(listener).toHaveBeenCalledOnce()
+
+      b.svc.handleSessionStatus(id, true)
+      await Promise.resolve()
+      const running = list.getSnapshot()
+      expect(running.byId[id]?.running).toBe(true)
+      expect(running.ids).toBe(before.ids)
+      expect(running.projectionsBySession).toBe(changed.projectionsBySession)
+      expect(listener).toHaveBeenCalledTimes(2)
+    } finally { stop() }
+  })
+
+  it('only publishes changes to the visible list state', async ({ bench }) => {
+    const b = bench()
+    const id = sid('s1')
+    await feedList(b, [{ id }])
+    const before = b.svc.list.getSnapshot()
+    b.svc.handleSessionStatus(id, false)
+    await Promise.resolve()
+    expect(b.svc.list.getSnapshot()).toBe(before)
+
+    await feedList(b, [])
+    const empty = b.svc.list.getSnapshot()
+    expect(empty.ids).toEqual([])
+    expect(empty.byId[id]).toBeUndefined()
+  })
+
+  it('restores the project name of a listed child when the parent drops its catalog entry', async ({ bench }) => {
+    const b = bench()
+    const parent = sid('parent')
+    const child = sid('child')
+    await feedList(b, [{ id: parent }, { id: child, parentId: parent, origin: 'subagent', cwd: '/work/fallback' }])
+    const setCatalog = (seq: number, label?: string) => {
+      const val = label === undefined ? [] : [{ id: child, createdAt: 1, mode: 'continuable', label }]
+      b.svc.handleControlFrame({ type: 'projection', sessionId: parent, seq, changes: [{ key: 'subagentCatalog', val }] })
+    }
+    setCatalog(1, 'From parent')
+    await Promise.resolve()
+    expect(b.svc.list.getSnapshot().byId[child]?.displayTitle).toBe('From parent')
+    setCatalog(2)
+    await Promise.resolve()
+    expect(b.svc.list.getSnapshot().byId[child]?.displayTitle).toBe('fallback')
   })
 
   it('reflects live increments (host stream via manager) into the store', async ({ bench }) => {
@@ -1130,10 +1263,10 @@ describe('fork', () => {
     })
 
     await expect(b.svc.fork({
-      sessionId: sid('source'), atSeq: 7, increaseTitle: true,
+      sessionId: sid('source'), atSeq: 7, snap: 'balanced', increaseTitle: true,
     })).resolves.toBe('child')
 
-    expect(b.mock.remote.session.fork).toHaveBeenCalledExactlyOnceWith({ sessionId: 'source', atSeq: 7 })
+    expect(b.mock.remote.session.fork).toHaveBeenCalledExactlyOnceWith({ sessionId: 'source', atSeq: 7, snap: 'balanced' })
     expect(b.mock.remote.session.rename).toHaveBeenCalledExactlyOnceWith({ sessionId: 'child', title: childTitle })
     expect(b.mock.log.requests(FOLLOW)).toHaveLength(0)
     expect(b.svc.binding(sid('child'))).toBeUndefined()

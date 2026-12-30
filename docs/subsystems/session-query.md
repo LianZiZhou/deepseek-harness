@@ -52,9 +52,31 @@ interface SessionSurfaceSnapshot {
   inheritedEventCount: SessionLogOffset
   /** Highest raw-log seq included in the observation, or `null` for an empty log. */
   capturedThroughSeq: OptionalSessionSeq
+  /** Why the newest turn ended, or `null` when the log has no turn or its newest turn is still open. */
+  latestTurnEnd: TurnEndReason | null
   /** Cloned current surface events in model-history order. */
   events: SurfaceEvent[]
 }
+```
+
+`readSurfaces` returns one ordered `SessionSurfaceObservationResult` per unique requested id from one corpus observation; a failed session does not affect the others.
+
+```ts type-equiv
+/** One ordered result from a batch surface observation. */
+type SessionSurfaceObservationResult =
+  | {
+    /** Session requested by the caller. */
+    sessionId: SessionId
+    status: 'fulfilled'
+    value: SessionSurfaceSnapshot
+  }
+  | {
+    /** Session requested by the caller. */
+    sessionId: SessionId
+    status: 'rejected'
+    /** Failure isolated to this session. */
+    reason: unknown
+  }
 ```
 
 `SessionTitleObservation` applies the same atomic-observation rule to title folding, so an authorization consumer can validate the source header that supplied the title. Batch reads return one ordered `SessionTitleObservationResult` per unique requested id: operational failures remain local to that id, while cancellation rejects the complete operation.
@@ -484,6 +506,17 @@ async filterEvents( sessionId: SessionId, filters: readonly SessionEventResultFi
  * @throws when source resolution fails or the session surface is invalid.
  */
 async readSurface(sessionId: SessionId): Promise<SessionSurfaceSnapshot>
+
+/**
+ * Read the current model surfaces of unique sessions from one cancellable corpus observation.
+ *
+ * Results preserve first-occurrence input order. Operational failures stay
+ * isolated per session, while cancellation rejects the complete operation.
+ * @param sessionIds - live or persisted session ids to read.
+ * @param signal - optional cancellation shared by all source reads.
+ * @returns one fulfilled or rejected result per unique requested id.
+ */
+async readSurfaces( sessionIds: readonly SessionId[], signal?: AbortSignal, ): Promise<SessionSurfaceObservationResult[]>
 
 /**
  * Trace known ancestry and descendants from one corpus observation.

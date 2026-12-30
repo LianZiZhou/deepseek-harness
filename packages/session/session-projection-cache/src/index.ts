@@ -18,6 +18,7 @@ import type {
 } from '@deepseek-ai/dsh-session'
 import type { ReadonlySessionData, SessionStoredStateRows } from '@deepseek-ai/dsh-session-data'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
+import type {} from '@deepseek-ai/dsh-session-persistence'
 import { projectionCacheDomainSpec } from './spec.ts'
 import type { CheckpointIdentity, CheckpointRecord } from './spec.ts'
 
@@ -221,6 +222,20 @@ export class SessionProjectionCache extends Service {
     )
   }
 
+  /**
+   * Drop one session's stored record after its log was replaced in place.
+   * Rows record how far they folded by seq, so a replaced log with the same
+   * header would otherwise seed folds from events it no longer contains. The
+   * delete queues on the domain's write chain behind every write already
+   * queued, including the disposal checkpoint of the agent released before
+   * the replacement; call it after that release and before the next resume.
+   * @param id - the session whose record is discarded.
+   * @returns resolution once the delete is durable.
+   */
+  async invalidate(id: SessionId): Promise<void> {
+    await this.requireTable().delete(id)
+  }
+
   // --- write-behind (throttle + mandatory points) ---
 
   private installWritePath(): void {
@@ -251,6 +266,13 @@ export class SessionProjectionCache extends Service {
     // on the cold list. The creation write captures the seed-derived cut.
     this.ctx.on('session/created', (session: Session) => {
       void this.flushSoft(session, 'create')
+    })
+
+    // A purged Session has no log left for its checkpoint to describe.
+    this.ctx.on('session-persistence/purged', (sessionId: SessionId) => {
+      this.invalidate(sessionId).catch((error: unknown) => {
+        this.ctx.logger.warn(`session projection cache could not drop purged session ${sessionId}: ${String(error)}`)
+      })
     })
 
     // Detach (the live-to-cold moment): the final mandatory point. After

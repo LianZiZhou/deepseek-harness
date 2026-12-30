@@ -104,6 +104,8 @@ export interface SessionSummary {
   readonly formatStatus?: 'current' | 'migration-required'
   readonly sessionId: SessionId
   readonly updatedAt: number
+  /** Unix milliseconds of the Session's creation, from its header; absent on Client-side placeholder rows. */
+  readonly createdAt?: number
   readonly running: boolean
   readonly blank: boolean
   readonly parentSessionId?: SessionId
@@ -131,6 +133,9 @@ export interface SessionSearchItem {
 /** Hits requested for the first page of a streamed Session search. */
 export const SESSION_SEARCH_RESULT_LIMIT = 20
 
+/** Maximum number of Sessions one search `sessionIds` scope may name. */
+export const SESSION_SEARCH_SCOPE_MAX_SESSIONS = 1000
+
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** A wait observation ended before a stopping state; the caller should reread. */
@@ -155,8 +160,14 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'session/attachment-invalid': { readonly reason: string }
     'session/queue-item-not-found': { readonly itemId: MessageId }
     'session/steer-unavailable': { readonly itemId: MessageId }
+    /** The edited message is not a human message on the current history, or the revision equals its text. */
+    'session/edit-invalid': { readonly messageId: MessageId; readonly reason: 'not-found' | 'unchanged' | 'empty' }
     'session/title-invalid': { readonly sessionId: SessionId }
     'session/fork-unavailable': { readonly sessionId: SessionId }
+    'session/resume-unavailable': { readonly sessionId: SessionId; readonly reason: string }
+    'session/rewrite-invalid': { readonly sessionId: SessionId; readonly code: string; readonly seq?: number }
+    'session/rewrite-conflict': { readonly sessionId: SessionId; readonly expectedCursor: number; readonly cursor: number }
+    'session/rewrite-unavailable': { readonly sessionId: SessionId; readonly reason: string }
     'session/migration-required': { readonly sessionId: SessionId }
     'subagent/not-found': {
       readonly parentSessionId: SessionId
@@ -219,6 +230,12 @@ export interface SessionSearchStreamRequest {
   readonly seen?: readonly SessionId[]
   /** Follow an existing query without starting a new discovery sweep. */
   readonly continuation?: boolean
+  /**
+   * Restrict the search to these Sessions, such as one Workspace's Sessions; between 1 and
+   * {@link SESSION_SEARCH_SCOPE_MAX_SESSIONS} ids. A page of a scoped search is as large as the scope, up to the
+   * provider's maximum; request the rest with `seen`.
+   */
+  readonly sessionIds?: readonly SessionId[]
 }
 
 /** One frame of a streamed Session search. */
@@ -266,6 +283,8 @@ export interface SessionCreateValue {
 /** Session model-selection request. */
 export interface SessionSelectModelRequest extends ModelSelection {
   readonly sessionId: SessionId
+  /** 省略或为 true 时在后台更新默认模型；false 只记录本会话的选择。 */
+  readonly saveDefault?: boolean
 }
 
 /** Accepted model selection after Host resolution. */
@@ -292,11 +311,147 @@ export interface SessionForkRequest {
   readonly atSeq?: number
   /** False asks the Host to check for required migration before forking. Defaults to true. */
   readonly allowMigration?: boolean
+  /** `balanced` moves `atSeq` to the nearest cut without unanswered tool calls; omission keeps it exact. */
+  readonly snap?: 'balanced'
 }
 
 /** Identity of a newly forked Session. */
 export interface SessionForkValue {
   readonly sessionId: SessionId
+}
+
+/**
+ * One block of edited message content. `keep` reuses block `index` of the
+ * original message unchanged, which is how images, files, and tool changes
+ * survive an edit; new content may only be text, reasoning, or tool calls.
+ */
+export type SessionEditBlock =
+  | { readonly type: 'text'; readonly text: string }
+  | { readonly type: 'reasoning'; readonly text: string }
+  | { readonly type: 'tool-call'; readonly id: string; readonly name: string; readonly arguments: string }
+  | { readonly type: 'keep'; readonly index: number }
+
+/**
+ * A message an `insert` edit adds. A system message holds only text blocks and
+ * adds no system-prompt section. An assistant message carries one result for
+ * each of its tool calls; a tool message answers an unanswered call of the step
+ * it lands in.
+ */
+export type SessionEditInsert =
+  | { readonly role: 'user'; readonly content: readonly SessionEditBlock[] }
+  | { readonly role: 'system'; readonly content: readonly SessionEditBlock[] }
+  | {
+    readonly role: 'assistant'
+    readonly content: readonly SessionEditBlock[]
+    readonly results?: readonly { readonly callId: string; readonly content: readonly SessionEditBlock[]; readonly isError?: boolean }[]
+  }
+  | { readonly role: 'tool'; readonly toolCallId: string; readonly content: readonly SessionEditBlock[]; readonly isError?: boolean }
+
+/** One edit addressed by the seqs of the log the client read. */
+export type SessionEdit =
+  | {
+    /** Replace the content of one message event, keeping its identity and role. */
+    readonly kind: 'replace-content'
+    readonly seq: number
+    readonly content: readonly SessionEditBlock[]
+    /** New failure flag of an edited tool result; omission keeps the original. */
+    readonly isError?: boolean
+  }
+  /** Remove one user, developer, assistant, or tool-result message, or one appended system message other than the first. */
+  | { readonly kind: 'delete'; readonly seq: number }
+  /** Add a user message after `afterSeq`; `keep` blocks are not accepted here. */
+  | { readonly kind: 'insert-user'; readonly afterSeq: number; readonly content: readonly SessionEditBlock[] }
+  /**
+   * Add a message of any editable role after `afterSeq`; `keep` blocks are not
+   * accepted here. An assistant message opens its own model step, so inside a
+   * step it may only follow the step's last message.
+   */
+  | { readonly kind: 'insert'; readonly afterSeq: number; readonly message: SessionEditInsert }
+  /**
+   * Place one user, developer, assistant, tool-result, or appended non-first
+   * system message immediately before or after another message; an assistant
+   * message or tool result stays next to a message of its own step.
+   */
+  | { readonly kind: 'move'; readonly seq: number; readonly targetSeq: number; readonly placement: 'before' | 'after' }
+
+/**
+ * Destructive in-place rewrite of one Session log: events after `throughSeq`
+ * are discarded and `edits` apply to the kept prefix under the same Session id.
+ */
+export interface SessionRewriteRequest {
+  readonly sessionId: SessionId
+  /** Last seq the client read; a different current last seq rejects with `session/rewrite-conflict`. */
+  readonly expectedCursor: number
+  /** Inclusive seq of the last kept event. */
+  readonly throughSeq: number
+  readonly edits: readonly SessionEdit[]
+  /** Cancel a running turn first instead of rejecting with `session/agent-busy`. */
+  readonly interrupt?: boolean
+  /** Start a turn from the rewritten history once the Session is live again. */
+  readonly resume?: boolean
+}
+
+/** Result of one committed rewrite. */
+export interface SessionRewriteValue {
+  readonly sessionId: SessionId
+  /** Last seq of the rewritten log, including restart closers. */
+  readonly cursor: number
+}
+
+/** Request for the model context of one Session. */
+export interface SessionContextRequest {
+  readonly sessionId: SessionId
+}
+
+/** One message of the derived model history, paired with the event that produced it. */
+export interface SessionContextMessage {
+  /** Seq of the producing event; the address edits use. */
+  readonly seq: number
+  /** Type of the producing event. */
+  readonly event: string
+  /** Append time of the producing event, in Unix epoch milliseconds. */
+  readonly time: number
+  readonly role: 'system' | 'developer' | 'user' | 'assistant' | 'tool'
+  /**
+   * `kind` of the message's producer source, such as `user`, `model`, `tool`,
+   * or a plugin kind like `subagent-settled`. The kind set is merge-extensible,
+   * so readers fall through kinds they do not know.
+   */
+  readonly sourceKind: string
+  /**
+   * Author of the message within its subagent tree: `subagent` when a subagent
+   * Session wrote it, `main` for the tree's main agent or a Session outside any
+   * tree. A message relayed from another Session (an Agent message, a settled
+   * child, a Team delivery) takes its sender's origin; absent when the sender's
+   * Session header can no longer be read.
+   */
+  readonly origin?: 'main' | 'subagent'
+  /** Content blocks exactly as the model receives them. */
+  readonly content: JsonValue
+  /** Call answered by a tool message; absent on other roles. */
+  readonly toolCallId?: string
+  /** Whether a tool message reports a failed call; absent on other roles. */
+  readonly isError?: boolean
+  /** A plugin message projection changed this message from its producing event. */
+  readonly projected?: true
+}
+
+/**
+ * The model context of one Session at `cursor`: the derived history the next
+ * request sends, the latest logged request header, and, when a system prompt
+ * service is composed, the system prompt and tools the next step assembles.
+ * Provider adapters still map this logical request to their wire format.
+ */
+export interface SessionContextValue {
+  /** Last seq of the log this snapshot reads; pass it as a rewrite's `expectedCursor`. */
+  readonly cursor: number
+  /** Product classification of the read Session from its header; absent for an ordinary Session. */
+  readonly origin?: SessionOrigin
+  readonly messages: readonly SessionContextMessage[]
+  /** Latest logged request header: call configuration, adapter defaults, and tool schemas. */
+  readonly request?: JsonValue
+  /** Side-effect-free assembly of the next step's system prompt and tools. */
+  readonly next?: { readonly systemPrompt: string; readonly tools: JsonValue }
 }
 
 /** Session prompt request. */
@@ -341,6 +496,24 @@ export interface SessionUpdateQueueValue {
   readonly accepted: true
 }
 
+/**
+ * Revision of one already-sent human message. The Host keeps the original
+ * message in history and injects a `message-edit` notice that tells the model
+ * when the message changed and how.
+ */
+export interface SessionEditMessageRequest {
+  readonly sessionId: SessionId
+  /** Durable identity of a human message on the Session's current history. */
+  readonly messageId: MessageId
+  /** Complete revised text; it replaces the message's text blocks and keeps its attachments. */
+  readonly text: string
+}
+
+/** Receipt after the revision notice enters the Agent inbox as steering. */
+export interface SessionEditMessageValue {
+  readonly accepted: true
+}
+
 /** Idle-queue resume request: wakes the Agent to consume existing pending inbox work in order. */
 export interface SessionResumeQueueRequest {
   readonly sessionId: SessionId
@@ -361,6 +534,15 @@ export interface SessionCancelValue {
   readonly accepted: true
 }
 
+/** Request to resume the work a Session's last turn left unfinished. */
+export interface SessionResumeRequest {
+  readonly sessionId: SessionId
+}
+
+/** Receipt after the resumed turn is admitted to the Agent. */
+export interface SessionResumeValue {
+  readonly accepted: true
+}
 /** Client-minted prompt identity used to reconcile optimistic and durable messages. */
 export type SessionRequestId = Branded<'session-request-id'>
 
@@ -386,6 +568,12 @@ export type SessionAddress =
     readonly childSessionId: SessionId
     readonly mode: 'one-shot' | 'continuable' | 'unknown'
   }
+
+/** 只供载入期间临时展示的最近回复，不表示会话已打开。 */
+export interface SessionPreview {
+  readonly createdAt: number
+  readonly text: string
+}
 
 /** One non-activating Session projection read. */
 export interface SessionProjectionsRequest {
@@ -459,6 +647,10 @@ export interface SessionPageRequest {
     readonly minMessages: number
     /** Minimum Turn starts crossed, including the partial Turn at beforeSeq. */
     readonly minTurns: number
+    /** 软上限：保留最新消息及其来源，即使单个消息组已经超限。 */
+    readonly maxEvents?: number
+    /** 按事件 JSON 的 UTF-8 字节数计量，不含传输封装。 */
+    readonly maxBytes?: number
   }
 }
 
@@ -661,11 +853,17 @@ declare module '@deepseek-ai/cordis' {
      */
     'api-session/added'(summary: SessionSummary): void
     /**
-     * A Session left the live Host registry.
+     * A Session left the live Host registry or moved to the trash. A Session that did both is reported twice.
      * @mode emit
      * @param sessionId - removed Session identity.
      */
     'api-session/removed'(sessionId: SessionId): void
+    /**
+     * A Session log was replaced in place; every held event, cursor, and projection value for it is stale.
+     * @mode emit
+     * @param sessionId - rewritten Session identity.
+     */
+    'api-session/rewritten'(sessionId: SessionId): void
     /**
      * One Agent changed running state.
      * @mode emit

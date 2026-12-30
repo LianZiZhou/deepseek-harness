@@ -26,7 +26,7 @@ describe('SQL files', () => {
   })
 
   it('names the kebab-case statement files by folder', () => {
-    const path = /^(schema\/v\d+|(upgrade\/\d+-to-\d+|store|derived|cold)\/[a-z0-9]+(-[a-z0-9]+)*)$/
+    const path = /^(schema\/v\d+|(upgrade\/\d+-to-\d+|store|derived|cold|trash)\/[a-z0-9]+(-[a-z0-9]+)*)$/
     expect(SQL_FILES.filter(name => !path.test(name))).toEqual([])
   })
 

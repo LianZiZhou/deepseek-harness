@@ -34,6 +34,8 @@ export interface SessionReference extends Disposable {
 /** Consumer identity, retained facets, and optional cancellation of one acquisition waiter. */
 export interface SessionRetainOptions {
   readonly source: SessionReferenceSource
+  /** 允许主视图在首次打开期间暂时展示经授权的历史摘要。 */
+  readonly preview?: boolean
   /**
    * Whether this reference keeps the Session's own event connection and the event window it keeps current, so a
    * return shows the data at once. Defaults to `true`; `false` keeps only the Session object and its local state,
@@ -95,6 +97,8 @@ export interface ISessions {
    * (fixture included) reports the same number.
    */
   readonly searchResultLimit: number
+  /** The most Sessions one `search` `sessionIds` scope may name, fixed by the wire schema like `searchResultLimit`. */
+  readonly searchScopeMaxSessions: number
   /**
    * Create a Session for a new conversation on the Host. The Host reuses the
    * named blank Session while it is reusable and otherwise creates another; the
@@ -118,9 +122,10 @@ export interface ISessions {
   /**
    * Read projections without starting migration; retry failed or migration-deferred reads.
    * @param sessionId - Session to inspect without opening its conversation.
+   * @param options - 主视图悬停时，同时准备一个可随时丢弃的只读摘录。
    * @returns completion of the current or newly started refresh.
    */
-  refreshProjections(sessionId: SessionId): Promise<void>
+  refreshProjections(sessionId: SessionId, options?: { preview?: boolean }): Promise<void>
 
   /**
    * Refresh the Host-authoritative Session list.
@@ -155,6 +160,8 @@ export interface ISessions {
     onCreated?: (childId: SessionId) => void
     /** False refuses source migration; omission preserves the Host default. */
     allowMigration?: boolean
+    /** `balanced` moves `atSeq` to the nearest cut without unanswered tool calls; omission keeps it exact. */
+    snap?: 'balanced'
   }): Promise<SessionId>
   /**
    * Borrow an already-retained Agent-scoped Context without extending its lifetime.

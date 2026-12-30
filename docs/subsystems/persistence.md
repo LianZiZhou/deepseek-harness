@@ -370,7 +370,7 @@ Source: [`packages/account/deepseek-chat-import/src/index.ts`](../../packages/ac
 
 Durable append-only session storage addressed through per-session handles.
 
-Storage semantics shared by every backend: events are contiguous from seq 0 and never rewritten; a torn physical tail is never returned to a reader and is truncated by the write path before its first append; reads validate current-format records only and refuse unknown vocabulary fail-closed. `append` persists best-effort; `flush` — per handle or service-wide — is the durability barrier.
+Storage semantics shared by every backend: events are contiguous from seq 0 and never rewritten by `append`; only an explicit replace swaps a whole log; a torn physical tail is never returned to a reader and is truncated by the write path before its first append; reads validate current-format records only and refuse unknown vocabulary fail-closed. `append` persists best-effort; `flush` — per handle or service-wide — is the durability barrier.
 
 Visibility: a created session is observable through `stat`/`list`/`open` in this process from the moment `create` resolves, even while a backend defers physical materialization (a pure optimization); other processes see the session only once it materializes, and a session that never materialized before a crash never existed. `SessionHandle.flush` forces materialization.
 
@@ -477,6 +477,76 @@ abstract capabilities(): SessionPersistenceCapabilities
  *   {@link capabilities} reports `delete: false`.
  */
 abstract reserveDeletion( id: SessionId, options?: SessionPersistenceReserveDeletionOptions, ): Promise<SessionDeletionReservation>
+
+/**
+ * Move one stored Session to the trash. On resolution the Session is absent
+ * from every later `stat`, `list`, and `open` of every backend instance over
+ * the same storage, and {@link listTrash} reports it; its stored log, fork
+ * lineage, and derived storage stay until {@link purge}. The backend claims
+ * write ownership for the move, so an active writer in this or another
+ * process makes it reject without a change. Read handles already open are
+ * not closed; their later reads may fail as not found.
+ * @param id - stored Session to trash.
+ * @param options - recorded trash time and optional cancellation.
+ * @returns the new trash entry.
+ * @throws {SessionDeletionUnsupportedError} from backends without trash support.
+ * @throws {SessionPersistenceNotFoundError} when no stored Session has the id, including one already trashed.
+ * @throws {SessionAlreadyOwnedError} when a write handle is active.
+ */
+trash(id: SessionId, options: SessionPersistenceTrashOptions): Promise<SessionTrashEntry>
+
+/**
+ * Return one trashed Session to the stored set unchanged: on resolution
+ * `stat`, `list`, and `open` observe it again and {@link listTrash} omits it.
+ * @param id - trashed Session to restore.
+ * @param options - optional cancellation.
+ * @returns resolution once the restored Session is durable.
+ * @throws {SessionDeletionUnsupportedError} from backends without trash support.
+ * @throws {SessionPersistenceNotFoundError} when the trash holds no such Session.
+ * @throws {SessionAlreadyExistsError} when a stored Session already uses the id.
+ * @throws {SessionPurgeInProgressError} when a purge of the entry started and did not finish.
+ */
+restore(id: SessionId, options?: SessionPersistenceTrashAccessOptions): Promise<void>
+
+/**
+ * List every Session in the trash, in no promised order, including entries
+ * whose purge was interrupted.
+ * @param options - optional cancellation.
+ * @returns one entry per trashed Session.
+ * @throws {SessionDeletionUnsupportedError} from backends without trash support.
+ */
+listTrash(options?: SessionPersistenceTrashAccessOptions): Promise<readonly SessionTrashEntry[]>
+
+/**
+ * Irreversibly remove one trashed Session's stored log and the storage only
+ * it references. Storage shared with another stored or trashed Session, such
+ * as a fork prefix a backend shares, stays. Purge is idempotent across
+ * crashes: an interrupted purge leaves the entry in the trash marked
+ * `purging`, and a later call finishes it.
+ * @param id - trashed Session to purge.
+ * @param options - optional cancellation observed before removal starts.
+ * @returns resolution once the removal is durable.
+ * @throws {SessionDeletionUnsupportedError} from backends without trash support.
+ * @throws {SessionPersistenceNotFoundError} when the trash holds no such Session.
+ */
+purge(id: SessionId, options?: SessionPersistenceTrashAccessOptions): Promise<void>
+
+/**
+ * Atomically replace one stored session's complete log and header under the
+ * same id. The caller must hold no write handle for the session; the
+ * backend claims write ownership for the duration of the swap, so a
+ * concurrent writer makes it reject instead of interleaving. On resolution
+ * every later `open`, `read`, `stat`, and `list` observes the new log and a
+ * changed `revision`; on rejection the stored log is unchanged. Backends
+ * that cannot replace a log keep this default refusal.
+ * @param storage - the replacement header, inherited cut, and complete event log from seq 0.
+ * @param options - optional cancellation observed before the replacement publishes.
+ * @returns resolution once the replacement is durable.
+ * @throws {SessionReplaceUnsupportedError} from backends without log replacement.
+ * @throws {SessionPersistenceNotFoundError} when the session does not exist.
+ * @throws {SessionAlreadyOwnedError} when a write handle is active.
+ */
+replace(storage: SessionInspection, options?: SessionPersistenceReplaceOptions): Promise<void>
 ```
 
 Types: [SessionId](core.md)
@@ -505,6 +575,28 @@ Coalesced notification that one or more Sessions' durable representations change
  * @mode emit
  */
 'session-persistence/flush'(sessionIds: readonly SessionId[]): void
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/session/session-persistence/src/index.ts`](../../packages/session/session-persistence/src/index.ts)
+
+<a id="session-persistencepurged--emit"></a>
+
+#### `session-persistence/purged` — emit
+
+A backend purged one trashed Session: its stored log is gone, so derived stores keyed by the Session id drop their records. Emitted after the removal is durable; a backend that keeps the Session's history in two storages may emit it once per storage.
+
+```ts cordis-catalog
+/**
+ * A backend purged one trashed Session: its stored log is gone, so
+ * derived stores keyed by the Session id drop their records. Emitted after
+ * the removal is durable; a backend that keeps the Session's history in
+ * two storages may emit it once per storage.
+ * @param sessionId - the purged Session.
+ * @mode emit
+ */
+'session-persistence/purged'(sessionId: SessionId): void
 ```
 
 Types: [SessionId](core.md)

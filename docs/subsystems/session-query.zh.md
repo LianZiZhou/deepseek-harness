@@ -52,9 +52,31 @@ interface SessionSurfaceSnapshot {
   inheritedEventCount: SessionLogOffset
   /** Highest raw-log seq included in the observation, or `null` for an empty log. */
   capturedThroughSeq: OptionalSessionSeq
+  /** Why the newest turn ended, or `null` when the log has no turn or its newest turn is still open. */
+  latestTurnEnd: TurnEndReason | null
   /** Cloned current surface events in model-history order. */
   events: SurfaceEvent[]
 }
+```
+
+`readSurfaces` 在一次语料库观测中按顺序为每个唯一请求 id 返回一个 `SessionSurfaceObservationResult`；一个会话失败不影响其他会话。
+
+```ts type-equiv
+/** One ordered result from a batch surface observation. */
+type SessionSurfaceObservationResult =
+  | {
+    /** Session requested by the caller. */
+    sessionId: SessionId
+    status: 'fulfilled'
+    value: SessionSurfaceSnapshot
+  }
+  | {
+    /** Session requested by the caller. */
+    sessionId: SessionId
+    status: 'rejected'
+    /** Failure isolated to this session. */
+    reason: unknown
+  }
 ```
 
 `SessionTitleObservation` 将同样的原子观测规则应用于标题折叠，使执行授权检查的消费方能够验证提供标题的源 header。批量读取会按顺序为每个唯一请求 id 返回一个 `SessionTitleObservationResult`：操作失败只影响对应 id，而取消会拒绝整个操作。
@@ -484,6 +506,17 @@ async filterEvents( sessionId: SessionId, filters: readonly SessionEventResultFi
  * @throws when source resolution fails or the session surface is invalid.
  */
 async readSurface(sessionId: SessionId): Promise<SessionSurfaceSnapshot>
+
+/**
+ * Read the current model surfaces of unique sessions from one cancellable corpus observation.
+ *
+ * Results preserve first-occurrence input order. Operational failures stay
+ * isolated per session, while cancellation rejects the complete operation.
+ * @param sessionIds - live or persisted session ids to read.
+ * @param signal - optional cancellation shared by all source reads.
+ * @returns one fulfilled or rejected result per unique requested id.
+ */
+async readSurfaces( sessionIds: readonly SessionId[], signal?: AbortSignal, ): Promise<SessionSurfaceObservationResult[]>
 
 /**
  * Trace known ancestry and descendants from one corpus observation.

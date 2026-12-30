@@ -1085,7 +1085,7 @@ interface SessionStateDefinition<K extends string, S> {
 }
 ```
 
-`fork(childId, { at, meta, signal })` 通过创建该数据的 `sessionData` 服务创建可写子数据，以本数据为父来源，以事件 `[0..at]` 为继承前缀。共享的父前缀止于 `at + 1`，即子数据的 `inheritedEventCount`。`at` 不是该数据的已存储事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝，这包括位于或超过 `persistedEventCount` 的切点：为读取而打开的数据在那里持有存储中没有的中断轮次结束事件；核心数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝它未实现的 fork，服务支撑的数据在绑定的服务已随其插件过期时以同一错误码拒绝，且不写入存储。
+`fork(childId, { at, meta, signal })` 通过创建该数据的 `sessionData` 服务创建可写子数据，以本数据为父来源，以事件 `[0..at]` 为继承前缀。共享的父前缀止于 `at + 1`，即子数据的 `inheritedEventCount`。`at` 不是该数据的已存储事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝，这包括位于或超过 `persistedEventCount` 的切点：为读取而打开的数据在那里持有存储中没有的中断轮次结束事件；核心数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝它未实现的 fork，服务支撑的数据在绑定的服务已随其插件过期时以同一错误码拒绝，且不写入存储。位于开放轮次内的 boundary 会在子会话中以与崩溃修复相同的合成结束事件收尾，最后是 `turn/end { kind: 'forked' }`。
 
 <a id="why-a-turn-ended-turnendreasonmap"></a>
 
@@ -1293,7 +1293,7 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
  * Stream ranked Session search hits as the index finds them, without resuming an Agent. A
  * non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the
  * bounded result before that filtering.
- * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
+ * @param request - search text, archived-Session choice, Session scope, and follow-up `expanded`, `seen`, and `continuation` options.
  * @param signal - cancellation owned by the Remote stream carrier.
  * @returns authorized `matches` batches followed by one `done` frame.
  */
@@ -1307,8 +1307,8 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 @Remote('create') create(request: SessionCreateRequest): Promise<SessionCreateValue>
 
 /**
- * Select one Session-local model after explicitly resuming the Session; save the default in the background.
- * @param request - Session identity and requested model selection.
+ * 恢复会话并记录模型选择，除非显式关闭，否则在后台更新默认模型。
+ * @param request - 会话标识、模型选择和是否更新默认模型。
  * @returns the normalized selection installed for the Session, without waiting for default persistence.
  */
 @Remote('selectModel') selectModel(request: SessionSelectModelRequest): Promise<SessionSelectModelValue>
@@ -1322,12 +1322,30 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 
 /**
  * Fork one cold-readable exact event prefix into a new Session. An omitted
- * boundary selects the latest completed-turn prefix; an open cut receives
- * synthetic fork closers.
- * @param request - source Session, optional exact inclusive event boundary, and migration preflight choice.
+ * boundary selects the latest completed-turn prefix, or the live tail of a
+ * Turn opened after it; an open cut receives synthetic fork closers.
+ * @param request - source Session, optional inclusive event boundary and its snapping mode, and migration preflight choice.
  * @returns the new Session identity.
  */
 @Remote('fork') fork(request: SessionForkRequest): Promise<SessionForkValue>
+
+/**
+ * Read the model context the next request of one Session sends, resuming a
+ * cold Session first.
+ * @param request - Session whose context is read.
+ * @returns derived history paired with event seqs, the logged request header, and the next-step prompt preview.
+ */
+@Remote('context') async context(request: SessionContextRequest): Promise<SessionContextValue>
+
+/**
+ * Destructively rewrite one Session log under its own id: discard events
+ * after `throughSeq`, apply content edits to the kept prefix, and resume the
+ * Session from the result. Clients holding the Session receive
+ * `api-session/rewritten` and must reload it.
+ * @param request - Session, the caller's last read seq, cut point, edits, and interrupt/resume choices.
+ * @returns the Session identity and the last seq of the rewritten log.
+ */
+@Remote('rewrite') rewrite(request: SessionRewriteRequest): Promise<SessionRewriteValue>
 
 /**
  * Fork one Session into a live child for another Host API domain: observe the
@@ -1366,6 +1384,13 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
 @Remote('updateQueue') updateQueue(request: SessionUpdateQueueRequest): Promise<SessionUpdateQueueValue>
 
 /**
+ * Revise one sent human message through an injected revision notice.
+ * @param request - Session, revised message, and complete revised text.
+ * @returns acknowledgement that the notice entered the inbox.
+ */
+@Remote('editMessage') editMessage(request: SessionEditMessageRequest): Promise<SessionEditMessageValue>
+
+/**
  * Wake an idle Agent to consume its already-pending inbox in original order, resuming a cold Agent first.
  * @param request - target Session.
  * @returns acknowledgement that queue resumption was admitted.
@@ -1378,6 +1403,15 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
  * @returns acknowledgement that cancellation was requested.
  */
 @Remote('cancel') cancel(request: SessionCancelRequest): SessionCancelValue
+
+/**
+ * Resume the work the last turn left unfinished — after an error, a stop,
+ * a crash, the output cap, or a mid-turn fork — without a new message: the
+ * model is asked again from the logged history as it stands.
+ * @param request - Session whose unfinished turn resumes.
+ * @returns acknowledgement that the resumed turn was admitted.
+ */
+@Remote('resume') resume(request: SessionResumeRequest): Promise<SessionResumeValue>
 
 /**
  * Read one cold-safe, message-aligned Session history page.
@@ -1393,7 +1427,7 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
  * @param signal - subscription cancellation.
  * @returns readiness and subsequent events, without a snapshot.
  */
-@Remote({ mode: 'stream' }) observeEvent(request: SessionObserveEventRequest, signal: AbortSignal): AsyncIterable<SessionEventFrame>
+@Remote({ mode: 'stream' }) async *observeEvent(request: SessionObserveEventRequest, signal: AbortSignal): AsyncIterable<SessionEventFrame>
 
 /**
  * Subscribe to Session projection changes.
@@ -1417,7 +1451,7 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
  * @param signal - subscription cancellation.
  * @returns complete passive state replacements.
  */
-@Remote({ mode: 'stream' }) observeState(request: SessionStateRequest, signal: AbortSignal): AsyncIterable<SessionState>
+@Remote({ mode: 'stream' }) async *observeState(request: SessionStateRequest, signal: AbortSignal): AsyncIterable<SessionState>
 
 /**
  * Wait for Session quiescence or pending input with bounded assistant output.
@@ -1425,7 +1459,7 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
  * @param signal - caller cancellation.
  * @returns stopping state and bounded assistant output.
  */
-@Remote wait(request: SessionWaitRequest, signal: AbortSignal): Promise<SessionWaitValue>
+@Remote async wait(request: SessionWaitRequest, signal: AbortSignal): Promise<SessionWaitValue>
 
 /**
  * Follow one Session log from its opening or resume cursor.
@@ -1434,7 +1468,15 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
  * @returns a complete opening snapshot followed by gap-free durable event
  *   frames and optional cursorless assistant-stream frames.
  */
-@Remote({ mode: 'stream' }) follow(request: SessionFollowRequest, signal: AbortSignal): AsyncIterable<SessionFollowFrame>
+@Remote({ mode: 'stream' }) async *follow(request: SessionFollowRequest, signal: AbortSignal): AsyncIterable<SessionFollowFrame>
+
+/**
+ * 只读取运行中会话或同一代次的已校验检查点。缺失时不读取历史正文。
+ * @param sessionId - 当前用户有权预览的会话。
+ * @param signal - 请求取消信号。
+ * @returns 有界的纯文本摘录；无匹配记录时返回空值。
+ */
+@Remote async preview(sessionId: SessionId, signal: AbortSignal): Promise<SessionPreview | null>
 
 /**
  * Read exact projections, returning cached hints only when migration is required.
@@ -1767,15 +1809,34 @@ Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/sess
 
 #### `api-session/removed` — emit
 
-A Session left the live Host registry.
+A Session left the live Host registry or moved to the trash. A Session that did both is reported twice.
 
 ```ts cordis-catalog
 /**
- * A Session left the live Host registry.
+ * A Session left the live Host registry or moved to the trash. A Session that did both is reported twice.
  * @mode emit
  * @param sessionId - removed Session identity.
  */
 'api-session/removed'(sessionId: SessionId): void
+```
+
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/session-controller/src/types.ts)
+
+<a id="api-sessionrewritten--emit"></a>
+
+#### `api-session/rewritten` — emit
+
+A Session log was replaced in place; every held event, cursor, and projection value for it is stale.
+
+```ts cordis-catalog
+/**
+ * A Session log was replaced in place; every held event, cursor, and projection value for it is stale.
+ * @mode emit
+ * @param sessionId - rewritten Session identity.
+ */
+'api-session/rewritten'(sessionId: SessionId): void
 ```
 
 Types: [SessionId](core.zh.md)

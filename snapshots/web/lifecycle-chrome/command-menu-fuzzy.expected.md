@@ -1,3 +1,3 @@
 - listbox "Trigger suggestions":
   - text: Commands
-  - option "Compact Compact older conversation history" [selected]
+  - option "Compact Compact older conversation history, with an optional note" [selected]

@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import {
-  createScope, MutableSessionEventSource, scopeOf, SESSION_SEARCH_RESULT_LIMIT,
+  createScope, MutableSessionEventSource, scopeOf, SESSION_SEARCH_RESULT_LIMIT, SESSION_SEARCH_SCOPE_MAX_SESSIONS,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
   AgentContext, ISessions, ProjectionsFace, SessionBinding, SessionFace, SessionListState,
@@ -147,6 +147,14 @@ export class FixtureSession implements SessionFace {
   }
 
   /**
+   * Fail-loud stub; supply `editMessage` on the fixture's session face to exercise it.
+   * @returns never — always throws.
+   */
+  editMessage(): never {
+    throw new Error(`test session "${this.sessionId}": editMessage is not stubbed — supply it on the fixture's session face`)
+  }
+
+  /**
    * Fail-loud stub; supply `updateQueue` on the fixture's session face to exercise it.
    * @returns never — always throws.
    */
@@ -168,6 +176,14 @@ export class FixtureSession implements SessionFace {
    */
   cancel(): never {
     throw new Error(`test session "${this.sessionId}": cancel is not stubbed — supply it on the fixture's session face`)
+  }
+
+  /**
+   * Fail-loud stub; supply `resume` on the fixture's session face to exercise it.
+   * @returns never — always throws.
+   */
+  resume(): never {
+    throw new Error(`test session "${this.sessionId}": resume is not stubbed — supply it on the fixture's session face`)
   }
 
   /**
@@ -346,6 +362,7 @@ export class TestSessions implements ISessions {
 
   /** The first `session.searchStream` page size (production parity). */
   readonly searchResultLimit = SESSION_SEARCH_RESULT_LIMIT
+  readonly searchScopeMaxSessions = SESSION_SEARCH_SCOPE_MAX_SESSIONS
 
   /** Replaceable search behavior (see {@link TestSessions.stubSearch}). */
   private searchStub: SearchStub | undefined

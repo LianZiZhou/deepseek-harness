@@ -16,7 +16,7 @@ import { EVENT_CODEC_JSON, EVENT_CODEC_ZSTD, decodeRow, encodeRow, eventRow } fr
 import type { EventRow } from '../src/row.ts'
 import type { SqliteStoreOptions } from '../src/sqlite.ts'
 import { persistenceFixture } from './fixtures/persistence.ts'
-import { headSegment, sqliteLogs, storedRows } from './fixtures/store.ts'
+import { headSegment, NO_JSONL_TRASH, sqliteLogs, storedRows } from './fixtures/store.ts'
 
 // Every real compression of JSON text shrinks it, so the fallback to text is reached by substituting one result.
 vi.mock('node:zlib', async (original) => {
@@ -170,7 +170,7 @@ describe('plugin configuration', () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
     const provider = new SqliteSessionPersistence(ctx, ctx, { root }, {
-      hasStoredJsonl: async () => false, list: async () => [], stat: async () => undefined,
+      ...NO_JSONL_TRASH, hasStoredJsonl: async () => false, list: async () => [], stat: async () => undefined,
       prepare: async () => { throw new Error('no legacy history') },
     })
     const writer = await provider.create(header)

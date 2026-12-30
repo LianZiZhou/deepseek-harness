@@ -46,6 +46,12 @@ import type {
   SessionAttachmentValue,
   SessionCancelRequest,
   SessionCancelValue,
+  SessionResumeRequest,
+  SessionRewriteRequest,
+  SessionRewriteValue,
+  SessionContextRequest,
+  SessionContextValue,
+  SessionResumeValue,
   SessionControlFrame,
   SessionCreateRequest,
   SessionCreateValue,
@@ -71,6 +77,8 @@ import type {
   SessionProjectionFrame,
   SessionUpdateQueueRequest,
   SessionUpdateQueueValue,
+  SessionEditMessageRequest,
+  SessionEditMessageValue,
 } from '../src/types.ts'
 
 /** Direct test face for the generated `ctx.remote.session` unary methods these tests exercise. */
@@ -84,8 +92,12 @@ export interface TestSessionRemote {
   prompt(request: SessionPromptRequest, signal?: AbortSignal): Promise<RemoteResult<SessionPromptValue>>
   attachment(request: SessionAttachmentRequest): Promise<RemoteResult<SessionAttachmentValue>>
   updateQueue(request: SessionUpdateQueueRequest): Promise<RemoteResult<SessionUpdateQueueValue>>
+  editMessage(request: SessionEditMessageRequest): Promise<RemoteResult<SessionEditMessageValue>>
   resumeQueue(request: SessionResumeQueueRequest): Promise<RemoteResult<SessionResumeQueueValue>>
   cancel(request: SessionCancelRequest): Promise<RemoteResult<SessionCancelValue>>
+  resume(request: SessionResumeRequest): Promise<RemoteResult<SessionResumeValue>>
+  rewrite(request: SessionRewriteRequest): Promise<RemoteResult<SessionRewriteValue>>
+  context(request: SessionContextRequest): Promise<RemoteResult<SessionContextValue>>
   events(request: SessionPageRequest, signal?: AbortSignal): Promise<RemoteResult<SessionEventsPage>>
   projections(request: SessionProjectionsRequest, signal?: AbortSignal): Promise<RemoteResult<SessionProjectionsValue>>
   follow(request: SessionFollowRequest, signal?: AbortSignal): AsyncIterable<SessionFollowFrame>
@@ -99,6 +111,8 @@ export interface TestSessionRemoteDefaults {
   readonly cwd: string
   readonly saveDefaultModelSelection?: (selection: AgentModelSelection) => void | Promise<void>
   readonly listWorkSliceMs?: number
+  /** Idle time before an unused Agent is released; the production default applies when absent. */
+  readonly idleAgentReleaseMs?: number
 }
 
 const installed = new WeakMap<Context, SessionController>()
@@ -399,6 +413,7 @@ async function installControllers(
       ctx,
       {
         ...defaults.listWorkSliceMs === undefined ? {} : { listWorkSliceMs: defaults.listWorkSliceMs },
+        ...defaults.idleAgentReleaseMs === undefined ? {} : { idleAgentReleaseMs: defaults.idleAgentReleaseMs },
       },
     )
     await controller.initialize()
@@ -458,8 +473,12 @@ export async function createSessionTestRemote(
     ),
     attachment: request => remoteResult(() => direct.attachment(request)),
     updateQueue: request => remoteResult(() => direct.updateQueue(request)),
+    editMessage: request => remoteResult(() => direct.editMessage(request)),
     resumeQueue: request => remoteResult(() => direct.resumeQueue(request)),
     cancel: request => remoteResult(() => direct.cancel(request)),
+    resume: request => remoteResult(() => direct.resume(request)),
+    rewrite: request => remoteResult(() => direct.rewrite(request)),
+    context: request => remoteResult(() => direct.context(request)),
     events: (request, signal = new AbortController().signal) => remoteResult(
       () => direct.events(request, signal),
       signal,

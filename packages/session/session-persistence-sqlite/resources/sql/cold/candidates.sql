@@ -7,4 +7,5 @@ WHERE n.session_key > ? AND max(n.last_opened_at, n.created_at) <= ? AND h.event
   AND s.parent_id IS NULL AND NOT EXISTS (SELECT 1 FROM segments WHERE parent_id = s.segment_id)
   AND NOT EXISTS (SELECT 1 FROM cold_segments WHERE segment_id = s.segment_id)
   AND NOT EXISTS (SELECT 1 FROM events WHERE segment_id = s.segment_id AND codec = 255)
+  AND NOT EXISTS (SELECT 1 FROM trashed_sessions WHERE session_id = n.session_id)
 ORDER BY n.session_key LIMIT ?;

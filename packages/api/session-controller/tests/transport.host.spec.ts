@@ -600,6 +600,8 @@ describe('Session history and Web follow', () => {
       { address, throughSeq: -1, beforeSeq: 1.5 },
       { address, throughSeq: -1, maxMessages: 0 },
       { address, throughSeq: -1, maxMessages: 1.5 },
+      { address, turnWindow: { minMessages: 1, minTurns: 1, maxEvents: 0 } },
+      { address, turnWindow: { minMessages: 1, minTurns: 1, maxBytes: 0.5 } },
       { address, throughSeq: -1, turnWindow: { minMessages: 0, minTurns: 2 } },
       { address, throughSeq: -1, turnWindow: { minMessages: 1.5, minTurns: 2 } },
       { address, throughSeq: -1, turnWindow: { minMessages: 51, minTurns: 2 } },

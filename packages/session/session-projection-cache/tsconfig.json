@@ -27,6 +27,9 @@
       "path": "../../core/session-store"
     },
     {
+      "path": "../session-persistence"
+    },
+    {
       "path": "../../storage/storage"
     },
     {

@@ -11,7 +11,7 @@ import type { SessionRecord } from '@deepseek-ai/dsh-session-query'
 import { SessionSearchError } from '@deepseek-ai/dsh-session-search'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { z } from 'zod'
-import { SESSION_SEARCH_RESULT_LIMIT } from './types.ts'
+import { SESSION_SEARCH_RESULT_LIMIT, SESSION_SEARCH_SCOPE_MAX_SESSIONS } from './types.ts'
 import type {
   SessionListMetadata, SessionProjectionHints, SessionSearchArchived, SessionSearchFrame,
   SessionSearchStreamRequest, SessionSummary,
@@ -78,6 +78,7 @@ export class ApiSessionList {
     return {
       sessionId: session.id,
       updatedAt: updatedAt(session.header, metadata),
+      createdAt: session.header.createdAt,
       agentAvailable: this.ctx.agents.get(session.id)?.session === session,
       formatStatus: 'current',
       running: this.ctx.agents.get(session.id)?.status === 'running',
@@ -99,9 +100,10 @@ export class ApiSessionList {
     const items: SessionSummary[] = []
     const cold: SessionRecord[] = []
     let yieldDeadline = performance.now() + this.workSliceMs
+    let readers = this.rowReaders()
     for (const record of records) {
       signal?.throwIfAborted()
-      const live = this.ctx.sessions.get(record.header.id)
+      const live = readers.live(record.header.id)
       if (live !== undefined) {
         items.push(this.summaryFor(live))
       } else if (record.header.cwd !== undefined) {
@@ -111,15 +113,17 @@ export class ApiSessionList {
         await scheduler.yield()
         signal?.throwIfAborted()
         yieldDeadline = performance.now() + this.workSliceMs
+        readers = this.rowReaders()
       }
     }
     for (const record of cold) {
       signal?.throwIfAborted()
-      items.push(this.summarizeCold(record))
+      items.push(this.summarizeCold(record, readers))
       if (performance.now() >= yieldDeadline) {
         await scheduler.yield()
         signal?.throwIfAborted()
         yieldDeadline = performance.now() + this.workSliceMs
+        readers = this.rowReaders()
       }
     }
     signal?.throwIfAborted()
@@ -127,12 +131,27 @@ export class ApiSessionList {
     return items
   }
 
-  private summarizeCold({ header, formatStatus }: SessionRecord): SessionSummary {
-    const projections = this.projectionsFor(header, undefined)
+  /**
+   * Resolve the service methods a list pass calls for every row. Reading a service member through `ctx` derives a
+   * scoped proxy, so a pass resolves them once per synchronous slice, within which no service can be replaced.
+   */
+  private rowReaders(): RowReaders {
+    const sessions = this.ctx.sessions
+    const projections = this.ctx.sessionProjections
+    return {
+      live: sessions.get.bind(sessions),
+      keys: projections.summaryKeys(),
+      cached: projections.getProjectionsFromCache.bind(projections),
+    }
+  }
+
+  private summarizeCold({ header, formatStatus }: SessionRecord, readers: RowReaders): SessionSummary {
+    const projections = this.projectionsFor(header, readers)
     const metadata = projections?.values.sessionListMetadata
     return {
       sessionId: header.id,
       updatedAt: updatedAt(header, metadata),
+      createdAt: header.createdAt,
       agentAvailable: false,
       ...(formatStatus === undefined ? {} : { formatStatus }),
       running: false,
@@ -148,8 +167,8 @@ export class ApiSessionList {
    * and stream ranked hits in the order the index ranks them, without activating any matching
    * Session. Subagent children, side conversations, and Sessions without a recorded working directory are not sidebar
    * rows, so the query excludes them before ranking; rewind children remain. The initial result and
-   * expanded window are both capped by the provider's `maxLimit`.
-   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
+   * expanded window are both capped by the provider's `maxLimit`; a scoped search asks for its whole scope.
+   * @param request - search text, archived-Session choice, Session scope, and follow-up `expanded`, `seen`, and `continuation` options.
    * @param signal - cancellation for the search; aborting stops reading further batches.
    * @returns `matches` batches followed by one `done` frame.
    */
@@ -159,6 +178,7 @@ export class ApiSessionList {
     if (!SESSION_SEARCH_ARCHIVED.has(choice)) {
       throw new RemoteError('gateway/bad-request', 'session search archived must be exclude, include, or only', {})
     }
+    const scope = request.sessionIds === undefined ? undefined : normalizeSearchScope(request.sessionIds)
     signal.throwIfAborted()
     const service = this.ctx.get('sessionSearch')
     if (service === undefined || !service.capabilities().enabled) {
@@ -166,7 +186,8 @@ export class ApiSessionList {
       return
     }
     const archived = this.ctx.workspaceRegistry.archivedSessionIds
-    const bound = request.expanded === true ? this.searchExpandedLimit : SESSION_SEARCH_RESULT_LIMIT
+    const bound = scope?.size ?? (request.expanded === true ? this.searchExpandedLimit : SESSION_SEARCH_RESULT_LIMIT)
+    const included = choice === 'only' ? archived.filter(id => scope?.has(id) ?? true) : scope && [...scope]
     let excluded = choice === 'exclude' ? archived : undefined
     if (request.seen?.length) excluded = [...(excluded ?? []), ...request.seen]
     const frames = service.stream({
@@ -175,7 +196,7 @@ export class ApiSessionList {
       requireCwd: true,
       limit: Math.min(bound, service.capabilities().maxLimit),
       ...excluded === undefined ? {} : { excludeSessionIds: excluded },
-      ...choice === 'only' ? { includeSessionIds: archived } : {},
+      ...included === undefined ? {} : { includeSessionIds: included },
     }, { signal, preferContentExcerpt: true, continuation: request.continuation === true })
     try {
       for await (const frame of frames) {
@@ -207,31 +228,29 @@ export class ApiSessionList {
     /* v8 ignore next -- a provider stream always ends with a done frame */
     throw new RemoteError('gateway/internal', 'session search ended without a result', {})
   }
-  private projectionsFor(
-    header: SessionHeader,
-    session: Session | undefined,
-  ): SessionProjectionHints | undefined {
+
+  /**
+   * Summary projections of one row: the live registry's block for an attached Session, the persisted states for a
+   * cold header. Both serve only the registry's summary key set, which is one stable set until the key table
+   * changes, so a list row cannot carry a unit that declares itself summary-excluded.
+   */
+  private projectionsFor(header: SessionHeader, source: Session | RowReaders): SessionProjectionHints | undefined {
     try {
-      // The registry derives the summary key set from its registrations and
-      // hands back one stable set until the key table changes; both faces below
-      // serve only those keys, so a list row cannot carry a unit that declares
-      // itself summary-excluded.
-      const keys = this.ctx.sessionProjections.summaryKeys()
-      if (session !== undefined) {
-        // The live registry computes the block for this Session: its watermark
-        // shares the sequence space of the Session's baselines and frames.
-        const snapshot = this.ctx.sessionProjections.getProjections(session, keys)
-        // A unit stopped by a failed transition drops the column as its own fold did.
-        if ('error' in snapshot) throw snapshot.error
-        return hintsOf('sequenced', snapshot)
+      if ('cached' in source) {
+        // A cold row reads the persisted states by header alone; they serve
+        // seeded and unseeded lifecycles alike because a listing never seeds a
+        // fold. The watermark is the stored record's own. A record written under
+        // an earlier Session format still lends its title.
+        return hintsOf('cached', source.cached(header, source.keys)
+          ?? source.cached(header, ['title'], { acceptLowerFormatVersion: true }))
       }
-      // A cold row reads the persisted states by header alone; they serve
-      // seeded and unseeded lifecycles alike because a listing never seeds a
-      // fold. The watermark is the stored record's own. A record written under
-      // an earlier Session format still lends its title.
+      // The live registry computes the block for this Session: its watermark
+      // shares the sequence space of the Session's baselines and frames.
       const projections = this.ctx.sessionProjections
-      return hintsOf('cached', projections.getProjectionsFromCache(header, keys)
-        ?? projections.getProjectionsFromCache(header, ['title'], { acceptLowerFormatVersion: true }))
+      const snapshot = projections.getProjections(source, projections.summaryKeys())
+      // A unit stopped by a failed transition drops the column as its own fold did.
+      if ('error' in snapshot) throw snapshot.error
+      return hintsOf('sequenced', snapshot)
     } catch (error) {
       this.ctx.logger.warn(
         `api-session.list: projection column for "${header.id}" failed; serving the row without it: ${String(error)}`,
@@ -239,6 +258,16 @@ export class ApiSessionList {
       return undefined
     }
   }
+}
+
+/** Service methods one synchronous slice of a list pass calls for every row. */
+interface RowReaders {
+  /** `ctx.sessions.get`. */
+  readonly live: (id: SessionId) => Session | undefined
+  /** `ctx.sessionProjections.summaryKeys()`. */
+  readonly keys: ReturnType<Context['sessionProjections']['summaryKeys']>
+  /** `ctx.sessionProjections.getProjectionsFromCache`. */
+  readonly cached: Context['sessionProjections']['getProjectionsFromCache']
 }
 
 /**
@@ -274,6 +303,17 @@ function normalizeSearchQuery(query: string): string {
     throw new RemoteError('gateway/bad-request', 'session search query must not contain NUL', {})
   }
   return normalized
+}
+
+function normalizeSearchScope(scope: readonly SessionId[]): ReadonlySet<SessionId> {
+  if (scope.length === 0 || scope.length > SESSION_SEARCH_SCOPE_MAX_SESSIONS) {
+    throw new RemoteError(
+      'gateway/bad-request',
+      `session search scope must name between 1 and ${String(SESSION_SEARCH_SCOPE_MAX_SESSIONS)} sessions`,
+      {},
+    )
+  }
+  return new Set(scope)
 }
 
 function updatedAt(header: SessionHeader, metadata: SessionListMetadata | undefined): number {

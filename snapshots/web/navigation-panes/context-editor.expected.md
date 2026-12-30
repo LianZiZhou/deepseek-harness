@@ -1,0 +1,8 @@
+- tab "Context editor" [selected]
+- listitem:
+  - button "Fold message" [expanded]
+  - text: "USER #3 · user/message"
+  - time: 08:00:00 AM
+  - button "Fold turn"
+  - button "Fork from here"
+  - text: "NavScenario: first run bash to print exactly NAVIGATION_OK, then read nav-a.md and nav-b.md using two read calls in ONE assistant message, then reply with the single word FIRST_DONE and stop."

@@ -1,0 +1,330 @@
+/* Context editor controls shared by the Context view and Chat editing: the
+   floating Chat edit bar, per-row action bars, the block editor and insert
+   form, staged inserts, and staged-change previews. */
+
+/* The edit bar on the transcript floor, at the start edge of the content column
+   so the back-to-bottom control keeps the end. */
+.toolbarSlot {
+  position: absolute;
+  right: 0;
+  bottom: 16px;
+  left: 0;
+  /* Same layer as the back-to-bottom control: above sticky transcript chrome,
+     below the composer seat. */
+  z-index: 8;
+  display: flex;
+  align-items: flex-end;
+  height: 0;
+  padding-inline: max(
+    calc(var(--dsh-composer-side-clearance) + 16px),
+    calc((100% - var(--dsh-chat-content-width)) / 2)
+  );
+  pointer-events: none;
+}
+
+/* The bar stays 16px above the composer while the transcript scrolls. It is
+   always shown, so it takes its own row after the last message, where a
+   zero-height slot would draw it over that message's actions. The end margin
+   equals the sticky offset, so the bar does not shift up at the scroll end. */
+.toolbarSlot:is(:global([data-conversation-scroll]) *) {
+  position: sticky;
+  bottom: calc(var(--dsh-composer-height, 152px) + 16px);
+  height: auto;
+  margin-bottom: 16px;
+}
+
+.toolbar {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 4px 8px;
+  /* Leaves the 34px back-to-bottom control and a 16px gap at the end edge. */
+  max-width: calc(100% - 50px);
+  pointer-events: auto;
+  /* One row is as tall as the back-to-bottom control. */
+  padding: 3px 4px 3px 12px;
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
+  flex-wrap: wrap;
+  border-radius: var(--dsw-radius-lg);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-floating-fill);
+  box-shadow: var(--dsw-elevation-panel);
+  font: var(--dsw-font-xs-13);
+}
+
+.toolbarLabel {
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+/* Exit ends the bar's last row when the bar wraps. */
+.exit {
+  margin-inline-start: auto;
+}
+
+.toolbarError {
+  flex: 1 1 100%;
+  min-width: 0;
+  color: var(--dsw-alias-state-error-primary);
+  overflow-wrap: anywhere;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  margin-bottom: 4px;
+  padding: 0 2px;
+  border-top: 0.5px dashed var(--dsw-alias-border-l4);
+}
+
+/* The groups wrap one below the other beside the row's checkbox and tags, so
+   every action stays inside the message column. */
+.barActions {
+  display: inline-flex;
+  flex: 1 1 140px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.actionGroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.iconAction,
+.textAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-tertiary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.iconAction {
+  width: 24px;
+}
+
+/* In the floating bar the icon actions stand between 28px buttons. */
+.toolbar .iconAction {
+  width: 28px;
+  height: 28px;
+}
+
+.textAction {
+  padding: 0 6px;
+  font: var(--dsw-font-xs-13);
+  white-space: nowrap;
+}
+
+.iconAction:disabled,
+.textAction:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .iconAction:not(:disabled):hover,
+  .textAction:not(:disabled):hover {
+    color: var(--dsw-alias-label-primary);
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.iconAction:focus-visible,
+.textAction:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+
+.deleted {
+  opacity: 0.4;
+}
+
+.editor,
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.insertForm {
+  margin-top: 12px;
+}
+
+.preview {
+  gap: 8px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--dsw-alias-state-warn-primary);
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.blockHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.blockLabel {
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xs-13);
+}
+
+/* Fields of the editors match the settings form's fields: label, height, inset, and fill. */
+.editor .blockLabel {
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.input,
+.selector,
+.textarea {
+  box-sizing: border-box;
+  width: 100%;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+}
+
+.textarea {
+  min-height: 72px;
+  max-height: 60vh;
+  padding: 8px 12px;
+  resize: vertical;
+  field-sizing: content;
+}
+
+.input,
+.selector {
+  height: 34px;
+  padding: 0 12px;
+}
+
+.selector {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.selector:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .selector:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.selectorValue {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selectorChevron {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.input:focus,
+.selector:focus-visible,
+.textarea:focus {
+  outline: none;
+  border-color: var(--dsw-alias-state-business-primary);
+}
+
+.input.code,
+.textarea.code {
+  font: 12px/18px var(--ds-font-family-code);
+}
+
+.previewText {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+}
+
+.previewText.code {
+  font: 12px/18px var(--ds-font-family-code);
+}
+
+.editorActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.formTitle {
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.inserts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A staged insert is not in the log yet: a dashed business edge marks it. */
+.inserted {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  border-left: 2px dashed var(--dsw-alias-state-business-primary);
+}
+
+.selection {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.bar[data-selected] {
+  border-top-color: var(--dsw-alias-state-business-primary);
+}
+
+/* The selection checkbox sits in the row bar without its label text. */
+.select > span:last-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
