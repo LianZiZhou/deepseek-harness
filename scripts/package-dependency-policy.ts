@@ -168,7 +168,16 @@ const PEER_REQUIRED_HOST_EXPORTS = {
     'SESSION_FORMAT_VERSION', 'SessionLogOffset',
     'MESSAGE_PROJECTION_EVENT_TYPES', 'SessionSeq', 'assertSourceEventReferences', 'checkSessionLog',
     'deriveEventMessage', 'needsInheritedSeedMarker', 'validateSessionEventData', 'validateSurfaceMetadata',
+    'buildSessionHeader', 'interruptedTurnClosers',
   ],
+  // The Session log importer restores exported logs with the installed format catalog and matches its migration error class.
+  '@deepseek-ai/dsh-session-format': [
+    'SessionFormatUnsupportedMigrationError', 'isSessionFormatJsonObject', 'parseSessionFormatLogFilename',
+  ],
+  '@deepseek-ai/dsh-session-format-catalog': [
+    'createSessionFormatCatalogWithChildren', 'historicalSessionFormatCatalog', 'sessionFormatCatalog',
+  ],
+  '@deepseek-ai/dsh-session-format-v3-to-v4': ['historicalChildCatalogSource'],
   // appendPluginRecord writes through the Session class's private log; pluginRecordOf is stateless.
   // The DeepSeek chat importer validates its seed with the installed Session log validation before storing it.
   '@deepseek-ai/dsh-session-store': ['appendPluginRecord', 'pluginRecordOf', 'validateSessionLog'],

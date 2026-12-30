@@ -5,6 +5,7 @@
     - button "Agent presets"
     - button "Context injections"
     - button "Context compaction"
+    - button "Idle context"
     - button "Remote connection"
   - button "Open configuration file"
   - button "Close"
@@ -42,21 +43,25 @@
     - button "Reset to default" [disabled]
     - list "Sidebar entries":
       - listitem:
-        - button "Reorder Plugins, 1 of 4"
+        - button "Reorder Plugins, 1 of 5"
         - text: Plugins
         - switch "Show Plugins in the sidebar" [checked]
       - listitem:
-        - button "Reorder Library, 2 of 4"
+        - button "Reorder Library, 2 of 5"
         - text: Library
         - switch "Show Library in the sidebar" [checked]
       - listitem:
-        - button "Reorder Providers, 3 of 4"
+        - button "Reorder Providers, 3 of 5"
         - text: Providers
         - switch "Show Providers in the sidebar" [checked]
       - listitem:
-        - button "Reorder Automation tasks, 4 of 4"
+        - button "Reorder Automation tasks, 4 of 5"
         - text: Automation tasks
         - switch "Show Automation tasks in the sidebar" [checked]
+      - listitem:
+        - button "Reorder Running, 5 of 5"
+        - text: Running
+        - switch "Show Running in the sidebar" [checked]
       - listitem:
         - text: More
         - switch "Show More in the sidebar" [checked]
@@ -75,6 +80,8 @@
     - heading "Data management" [level=3]
     - text: Upload session log when using the official model API Help improve DeepSeek models and products.
     - switch "Upload session log when using the official model API"
+    - text: Import sessions Import ZIP files downloaded with /export as sessions. You can choose several at once.
+    - button "Import"
     - text: Import DeepSeek chats Import your chats from your DeepSeek account or from a ZIP export of the DeepSeek website, and continue them in DeepSeek Harness.
     - button "Import"
   - region "Version and updates":

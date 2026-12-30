@@ -167,12 +167,16 @@ const MEDIA_TYPE_EXTENSIONS: Record<ImageAttachmentRef['mediaType'], string> = {
  * @param ref - the durable reference from a session log.
  * @returns the archive path.
  */
-function mediaEntryPath(ref: ImageAttachmentRef): string {
+export function mediaEntryPath(ref: ImageAttachmentRef): string {
   return `media/${String(ref.attachmentId)}.${MEDIA_TYPE_EXTENSIONS[ref.mediaType]}`
 }
 
-/** Archive path that preserves one stored file reference's digest and name. */
-function fileEntryPath(ref: FileAttachmentRef): string {
+/**
+ * Archive path that preserves one stored file reference's digest and name.
+ * @param ref - the durable reference from a session log.
+ * @returns the archive path.
+ */
+export function fileEntryPath(ref: FileAttachmentRef): string {
   const digest = String(ref.attachmentId).replace(/^sha256:/u, '')
   const name = ref.name.replace(/[\\/\u0000-\u001f\u007f]/gu, '_')
   const safeName = name === '.' || name === '..' || name === '' ? 'file' : name
@@ -271,12 +275,11 @@ function collectEventAttachmentRefs(
  * @param content - the stored artifact text.
  * @returns image and file dedupe maps.
  */
-function attachmentRefsInArtifact(content: string): {
-  readonly images: Map<string, ImageAttachmentRef>
-  readonly files: Map<string, FileAttachmentRef>
-} {
-  const images = new Map<string, ImageAttachmentRef>()
-  const files = new Map<string, FileAttachmentRef>()
+function attachmentRefsInArtifact(content: string): AttachmentRefs {
+  return attachmentRefsInEvents(parsedLines(content))
+}
+
+function* parsedLines(content: string): Generator {
   for (const line of content.split('\n')) {
     if (line === '') continue
     let event: unknown
@@ -285,8 +288,25 @@ function attachmentRefsInArtifact(content: string): {
     } catch {
       continue
     }
-    collectEventAttachmentRefs(event, images, files)
+    yield event
   }
+}
+
+/** Distinct attachment references, keyed by attachment id and, for files, stored name. */
+export interface AttachmentRefs {
+  readonly images: Map<string, ImageAttachmentRef>
+  readonly files: Map<string, FileAttachmentRef>
+}
+
+/**
+ * Collect the distinct attachment references a sequence of events names.
+ * @param events - parsed event rows.
+ * @returns image and file dedupe maps.
+ */
+export function attachmentRefsInEvents(events: Iterable<unknown>): AttachmentRefs {
+  const images = new Map<string, ImageAttachmentRef>()
+  const files = new Map<string, FileAttachmentRef>()
+  for (const event of events) collectEventAttachmentRefs(event, images, files)
   return { images, files }
 }
 

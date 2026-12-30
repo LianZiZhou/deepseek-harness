@@ -5,6 +5,7 @@
     - button "Agent 预设"
     - button "上下文注入"
     - button "上下文压缩"
+    - button "闲置上下文"
     - button "远程连接"
   - button "打开配置文件"
   - button "关闭"
@@ -42,21 +43,25 @@
     - button "恢复默认" [disabled]
     - list "侧边栏入口":
       - listitem:
-        - button "调整插件的顺序，第 1 项，共 4 项"
+        - button "调整插件的顺序，第 1 项，共 5 项"
         - text: 插件
         - switch "在侧边栏显示插件" [checked]
       - listitem:
-        - button "调整资源库的顺序，第 2 项，共 4 项"
+        - button "调整资源库的顺序，第 2 项，共 5 项"
         - text: 资源库
         - switch "在侧边栏显示资源库" [checked]
       - listitem:
-        - button "调整供应商的顺序，第 3 项，共 4 项"
+        - button "调整供应商的顺序，第 3 项，共 5 项"
         - text: 供应商
         - switch "在侧边栏显示供应商" [checked]
       - listitem:
-        - button "调整自动化任务的顺序，第 4 项，共 4 项"
+        - button "调整自动化任务的顺序，第 4 项，共 5 项"
         - text: 自动化任务
         - switch "在侧边栏显示自动化任务" [checked]
+      - listitem:
+        - button "调整正在运行的顺序，第 5 项，共 5 项"
+        - text: 正在运行
+        - switch "在侧边栏显示正在运行" [checked]
       - listitem:
         - text: 更多
         - switch "在侧边栏显示更多" [checked]
@@ -75,6 +80,8 @@
     - heading "数据管理" [level=3]
     - text: 在使用官方模型 API 时上传 Session Log 帮助改进 DeepSeek 模型与产品
     - switch "在使用官方模型 API 时上传 Session Log"
+    - text: 导入会话 把 /export 下载的 ZIP 文件导入为会话，可一次选择多个。
+    - button "导入"
     - text: 导入 DeepSeek 会话 从 DeepSeek 账号或官网导出的 ZIP 文件导入聊天记录，在 DeepSeek Harness 中继续对话
     - button "导入"
   - region "版本与更新":

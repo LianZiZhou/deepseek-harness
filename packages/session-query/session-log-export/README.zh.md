@@ -1,5 +1,5 @@
 ---
-description: "Web 会话日志 ZIP 导出与 Markdown 复制：Host 流式传输、认证路由、Session Header 操作与 /export 命令。"
+description: "Web 会话日志 ZIP 导出、把 ZIP 导入工作区与 Markdown 复制：经过认证的 Host 路由、Session Header 操作、/export 命令与导入设置行。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-session-log-export` 让 Web 界面导出会话的完整历史。Session Header 的更多操作菜单提供 `复制会话为 Markdown` 与 `下载 Session 日志`；`/export` 斜杠命令也会启动 ZIP 下载。ZIP 包含会话本身、其 subagent（`origin: 'subagent'`）与附件；侧栏对话和保留了父 id 的普通 fork 是独立的对话，不包含在内。本包拥有两条经过认证的 Host 路由、Markdown 记录格式化器以及浏览器控件和反馈。下载目标位置由浏览器选择，剪贴板由浏览器持有。设置与用法在前，随后说明实现细节。
+`dsh-session-log-export` 让 Web 界面导出会话的完整历史，并把导出的 ZIP 文件导入所选工作区。Session Header 的更多操作菜单提供 `复制会话为 Markdown` 与 `下载 Session 日志`；`/export` 也会启动 ZIP 下载。ZIP 包含会话本身、其 subagent（`origin: 'subagent'`）与附件；侧栏对话和普通 fork 不包含在内。“设置 > 通用 > 数据管理”中的 `导入会话` 行可以把一个或多个这样的 ZIP 导入为新会话。下载目标位置由浏览器选择，剪贴板由浏览器持有。
 
 ## 目录
 
@@ -41,6 +41,23 @@ kind: "package-reference"
 
 为需要面向用户的会话导出——复制可读的 Markdown 记录与下载 ZIP 归档——的 Web 部署选择它，也适用于已经持有完整已提交逻辑事件快照并需要相同 Markdown 转换的后端调用方。仅需 Host 路径写入时避免使用：浏览器操作把结果留在浏览器中，转换工具不执行 IO。日志从持久化读句柄序列化而来，因此任何已挂载后端都受支持。
 
+<a id="import-an-exported-session"></a>
+### 导入已导出的 Session
+
+通用设置“数据管理”分组中的 `导入会话` 行会打开对话框，可通过选择或拖放添加多个 `/export` ZIP 文件。用户必须选择目标工作区；当前打开的对话所属的工作区会被预先选中。浏览器逐个发送文件，某个文件被拒绝不影响其余文件，结果会写明每个被拒绝文件的原因。关闭对话框会取消正在导入的文件，并且不再开始下一个；已导入的文件保留。只有所有者能看到该行，Connection 也会拒绝其他主体访问该路由。
+
+每个 ZIP 会连同其 subagent 会话成为新的 Session，全部使用新 id，因此重复导入同一文件会产生副本。已发布的旧格式日志会被迁移，更新格式的日志会被拒绝。消息、标题、工具活动与创建时间保持导出时的内容；导出的侧栏对话或 fork 会成为没有父会话的普通对话。随后导入会让每份日志适应新的 Host：
+
+| 状态 | 导入之后 |
+|---|---|
+| 工作目录与环境 | 工作区的默认环境及其主目录，subagent 同样如此 |
+| 权限 | Host 的默认权限预设；导出的预设、沙箱模式与审批策略不再生效 |
+| Agent 预设 | Host 拥有该预设时保留，否则使用 Host 的默认预设 |
+| 排队或被中断的输入 | 取消，因此打开对话不会运行任何内容 |
+| 会话日志投递记录 | 不计入，因为没有端点收到过使用新 id 的日志 |
+
+导入不会启动 Agent，也不会发出模型请求。对话中提到的项目文件不在 ZIP 中，不会被复制。ZIP 中缺少或 Host 无法保存的附件会保留其引用，并计入结果。
+
 ### 后端转换
 
 包入口还导出 `formatSessionMarkdown(events, sourcePath?)`：面向已经持有完整已提交逻辑事件快照（按 seq 排序，包含任何继承前缀）的调用方的纯后端工具。它读取最新的 `session/title` 事件，返回以恰好一个换行结尾的 Markdown，不执行 IO、不启动插件或 Session，也不修改事件。可选的、由后端解析的 `sourcePath` 会原样写入标题后的动态围栏 `Session file:` 文本块；省略或空路径不添加该块。缺失或空白标题生成 `Untitled Session`。它只转换传入的事件；不读取子会话日志。
@@ -61,13 +78,15 @@ export function convertTranscript(events: readonly SessionEvent[], sourcePath?: 
   name: '@deepseek-ai/dsh-session-log-export'
 ```
 
-Web bundle 将本包与 Connection、`dsh-commands`、`dsh-client-ui-commands`、`dsh-client-ui-conversation`、`dsh-client-ui-context-menu` 和 `dsh-client-ui-layout` 一起挂载。conversation 包拥有 Header 入口，右键菜单服务渲染其共享菜单，layout 声明下载弹窗与复制反馈浮层使用的 `shell.overlay` 插槽。locale 与命令服务提供翻译文案和命令确认。
+Web bundle 将本包与 Connection、`dsh-commands`、`dsh-client-ui-commands`、`dsh-client-ui-conversation`、`dsh-client-ui-context-menu` 和 `dsh-client-ui-layout` 一起挂载。Session、工作区、附件与权限预设服务均已挂载时才注册导入路由，浏览器的会话列表已挂载时才注册导入行。conversation 包拥有 Header 入口，右键菜单服务渲染其共享菜单，layout 声明下载弹窗与复制反馈浮层使用的 `shell.overlay` 插槽。locale 与命令服务提供翻译文案和命令确认。
 
 ### 配置
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `compressionLevel` | `6` | 每个 ZIP 条目的 DEFLATE 级别，范围为 0 到 9。 |
+| `maxImportBytes` | `536870912`（512 MiB） | 可接受的最大导入 ZIP；Host 会把完整文件保存在内存中。 |
+| `maxImportExpandedBytes` | `2147483648`（2 GiB） | ZIP 各条目解压后大小之和的上限，在解压任何条目之前检查。 |
 
 ### 命令约定
 
@@ -98,7 +117,7 @@ Web bundle 将本包与 Connection、`dsh-commands`、`dsh-client-ui-commands`�
 
 ### 设计拆分
 
-本包分为两部分。Host 半包（[`src/index.ts`](src/index.ts)）注册 `/export` 命令，并向 Connection 贡献精确的 `GET`/`HEAD /api/session.export` 与 `/api/session.markdown` Fetch 路由；[`src/archive.ts`](src/archive.ts) 构建有界 ZIP 流，[`src/markdown.ts`](src/markdown.ts) 渲染 Markdown 记录。浏览器半包（[`src/client/index.ts`](src/client/index.ts)）提供共享下载与 Markdown 复制控制器和 UI，并观察 `command/executed`，因此只有提交命令的浏览器会启动下载。
+本包分为两部分。Host 半包（[`src/index.ts`](src/index.ts)）注册 `/export` 命令，并向 Connection 贡献精确的 `GET`/`HEAD /api/session.export` 与 `/api/session.markdown` Fetch 路由；[`src/archive.ts`](src/archive.ts) 构建有界 ZIP 流，[`src/markdown.ts`](src/markdown.ts) 渲染 Markdown 记录。[`src/import-route.ts`](src/import-route.ts) 提供 `POST /api/session.import`。浏览器半包（[`src/client/index.ts`](src/client/index.ts)）提供共享下载与 Markdown 复制控制器和 UI，并观察 `command/executed`，因此只有提交命令的浏览器会启动下载。
 
 共享右键菜单包声明被捕获的 `sessionHeader` 目标，独立于会话行及标题右键操作；conversation 包拥有其 Header 入口。本包贡献导出及可选反馈行，观察控制器、可用性与语言源。下载弹窗和复制反馈浮层挂载在根 overlay 中，独立于 Header 生命周期。
 
@@ -107,6 +126,10 @@ Web bundle 将本包与 Connection、`dsh-commands`、`dsh-client-ui-commands`�
 两条入口都会先向文档相对的 `api/session.export?...` 发出 `HEAD` 预检请求，然后把 GET 路由交给浏览器下载管理器，JavaScript 不缓冲 ZIP。一个控制器按会话持有一项进行中的下载，把并发操作折叠进该任务，并在插件释放时取消预检。根组件依据每次操作的发起顺序，从控制器按 Session 键控的快照中选择最早的未关闭条目，不维护独立弹窗队列。释放会等待所有预检结束，防止迟到响应启动浏览器保存；已经交给浏览器的下载仍由浏览器管理。
 
 Host 路由是由该功能拥有的精确 Fetch 路由贡献。Connection 应用 Host/Origin 与浏览器会话检查并桥接流式 `Response`；本包拥有查询校验、活动会话 flush、基于句柄的日志读取与附件读取、ZIP 生成和 HTTP 状态语义。
+
+### 导入流程
+
+该路由接受一个 `application/zip` 请求体与 `workspaceId` 查询参数，一次只运行一个导入，并对并发请求返回 `busy` 失败。[`src/import-archive.ts`](src/import-archive.ts) 读取日志并通过 Session 格式目录恢复，[`src/import-log.ts`](src/import-log.ts) 替换 id 与 Host 状态，[`src/importer.ts`](src/importer.ts) 保存结果。只替换保存 Session id 的字段，因此消息文本中引用的 id 保持原样。写入第一个 Session 之前，每份改写后的日志都会通过存储读取所用的校验。subagent 日志先于对话写入，工作区最后才记录该对话；失败或取消会移除已写入的 Session。插件释放会取消正在运行的导入并等待其结束。
 
 ### Markdown 复制流程
 
@@ -137,7 +160,7 @@ Header 向 Markdown 复制控制器请求被点击的 Session。点击期间，�
 
 #### 模型看到什么
 
-无。`/export` 留在用户命令平面，ZIP 下载不会进入模型历史。Markdown 复制操作同样只属于人类：它读取已提交日志、写入浏览器剪贴板，且不追加 Session 事件。
+无。`/export` 留在用户命令平面，ZIP 下载不会进入模型历史。Markdown 复制操作同样只属于人类：它读取已提交日志、写入浏览器剪贴板，且不追加 Session 事件。导入的 Session 是一份已保存的日志：只有用户继续该对话时，其历史才会到达模型，与在本 Host 上创建的 Session 完全相同。
 
 #### Token 影响
 
@@ -156,6 +179,8 @@ Header 向 Markdown 复制控制器请求被点击的 Session。点击期间，�
 
 - **浏览器下载，而非 Host 路径写入**——目标位置由浏览器选择；不会返回 Host 路径或原生文件夹操作。
 - **预检只报告流式传输前的失败**——浏览器接受 GET 后发生的子会话或附件读取失败由浏览器下载管理器报告，不通过弹窗报告。
+- **导入会把每个 ZIP 保存在内存中**——上述限制约束其大小；仅在内存充足的 Host 上调高。
+- **导入失败不会移除附件**——附件对象按内容寻址且可能被共享，因此失败的导入会留下已保存的附件。
 - **Markdown 只包含已提交历史**——未稳定的实时 token 分块没有已提交文本，因此不会出现在复制的记录中。压缩与 fork 继承遵循原始日志，而非当前模型上下文。
 - **Markdown 复制仅限选中的 Session**——子会话日志由 ZIP 下载导出，而不是 Markdown 复制。
 - **记录文本缓冲在内存中**——完整的 Markdown 字符串及其 Blob 在剪贴板接受前都会保留。浏览器剪贴板限制可能拒绝大型导出；本包不增加字节上限，也不截断请求的完整记录。
