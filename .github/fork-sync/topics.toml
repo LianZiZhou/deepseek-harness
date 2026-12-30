@@ -428,6 +428,7 @@ paths = [
   "packages/workspace/workspace/**",
   "packages/workspace/README*",
   "packages/api/workspace-controller/**",
+  "packages/session-query/README*",
   "packages/session-query/session-log-export/**",
   "packages/extensions/cordis-client-runner/tests/api-catalog.client.spec.ts",
   "docs/subsystems/workspace*",
