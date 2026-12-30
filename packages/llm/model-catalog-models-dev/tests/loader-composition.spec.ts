@@ -47,7 +47,7 @@ it('mounts from the Web bundle row and serves the bundled catalog until a refres
     '',
   ].join('\n'))
   ctx = new Context()
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   const unexpectedLoaderOperation = (): never => { throw new Error('This composition does not use Node HMR operations') }
   ctx.loader.internal = {

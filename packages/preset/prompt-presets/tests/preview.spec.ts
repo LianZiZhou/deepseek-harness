@@ -71,7 +71,7 @@ describe('previewing a preset', () => {
   it('honors the same scope-specific finalizer as the live task without attributing skipped rules', async () => {
     const bench = await harness({ presets: PRESETS })
     const agent = bench.agent()
-    await bench.ctx.plugin(Object.assign((inner: Context) => {
+    await bench.ctx.use(Object.assign((inner: Context) => {
       const scope = createScope(inner, agent)
       scope.ctx.systemPrompt.finalize(assembly => ({ ...assembly, sections: [{ name: 'scope:only', order: 0, text: 'SCOPED' }] }))
     }, { inject: ['systemPrompt'] }))

@@ -55,11 +55,11 @@ async function harness(providers: NonNullable<Options['providers']>, keys: Recor
   const dir = await mkdtemp(join(tmpdir(), 'dsh-pi-accounts-'))
   dirs.push(dir)
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-  await ctx.plugin(AuthorizationService)
+  await ctx.use(LlmRuntime)
+  await ctx.use(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
+  await ctx.use(AuthorizationService)
   for (const [ref, value] of Object.entries(keys)) await ctx.credentials.set(credentialRef(ref), value)
-  await ctx.plugin(LlmPiAi, { providers })
+  await ctx.use(LlmPiAi, { providers })
   return ctx
 }
 

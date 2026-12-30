@@ -1,6 +1,6 @@
 - banner:
   - navigation "Session hierarchy": Use web_search once with queries
-  - text: Standard mode
+  - text: Legacy mode
   - button "Session panel"
   - button "Choose what the chat shows"
   - button "More actions"

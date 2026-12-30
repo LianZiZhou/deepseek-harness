@@ -38,7 +38,7 @@ async function harness(config: ContextInjections.Config) {
   const loop = await mountAgentLoopTestHarness(ctx)
   const adapter = new RecordingAdapter()
   ctx.llm.registerAdapter(['mock'], adapter)
-  await ctx.plugin({ name: ContextInjections.name, apply: (child: Context) => { ContextInjections.apply(child, config) } })
+  await ctx.use({ name: ContextInjections.name, apply: (child: Context) => { ContextInjections.apply(child, config) } })
   const create = (id: string) => loop.create(SessionId(id), { provider: 'mock', model: 'mock' })
   return { ctx, create, requests: adapter.requests }
 }
@@ -167,7 +167,7 @@ describe('settings presentation', () => {
     const disposeConfiguration = vi.fn()
     const configure = vi.fn(() => disposeConfiguration)
     ctx.provide('settings', { configure } as never)
-    const fiber = ctx.plugin({ name: 'context-injections', apply: (child: Context) => { ContextInjections.apply(child, Config({})) } })
+    const fiber = ctx.use({ name: 'context-injections', apply: (child: Context) => { ContextInjections.apply(child, Config({})) } })
     await fiber.await()
     expect(configure).toHaveBeenCalledWith({ auto: false }, expect.anything())
     await fiber.dispose()

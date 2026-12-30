@@ -18,9 +18,9 @@ const sid = (id: string): SessionId => id as SessionId
 
 async function composed(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
   await installSessionReadTestServices(ctx)
   return ctx
 }

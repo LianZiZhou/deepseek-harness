@@ -124,7 +124,7 @@ describe('values the service cannot apply', () => {
 
   it('leaves the configuration of other plugins to them', async () => {
     const { ctx } = await harness()
-    await ctx.plugin({ name: 'other', apply(_ctx: Context, _config: { compactAt: string }) {} }, { compactAt: 'never' }).await()
+    await ctx.use({ name: 'other', apply(_ctx: Context, _config: { compactAt: string }) {} }, { compactAt: 'never' }).await()
     expect(ctx.settings.describe().map(form => [form.ns, form.autoGenerate])).toEqual([[ENTRY, false]])
   })
 })

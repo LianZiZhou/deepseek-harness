@@ -18,8 +18,8 @@ const SEATS = ['settings.section', 'settings.section.icon', 'settings.models.pro
 /** @param served - namespaces the Host describes. */
 async function bench(served: readonly string[] = ['compaction-control']) {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
-  await ctx.plugin(StaticUiResponsive).await()
+  await ctx.use(SlotRegistry).await()
+  await ctx.use(StaticUiResponsive).await()
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('zh')
   ctx.provide('locale', locale)
@@ -38,7 +38,7 @@ async function bench(served: readonly string[] = ['compaction-control']) {
     settings: { describe: describeSettings }, models: { catalog }, compactionControl: { describeProvider },
     compactionInsights: { read: readUsage, refresh: refreshUsage },
   })
-  await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
   const slots = ctx.get('slots') as SlotRegistry
   slots.register({
     name: 'root',
@@ -47,7 +47,7 @@ async function bench(served: readonly string[] = ['compaction-control']) {
       main: { kind: 'keyed', scope: 'root' },
     },
   } as never, () => null)
-  const fiber = ctx.plugin({ inject: ['slots', 'locale', 'remote', 'remote:compactionControl', 'configForms'], apply: applySettings })
+  const fiber = ctx.use({ inject: ['slots', 'locale', 'remote', 'remote:compactionControl', 'configForms'], apply: applySettings })
   await fiber.await()
   return { ctx, slots, remote, selectPanel, catalog, describeProvider, readUsage, refreshUsage, fiber }
 }

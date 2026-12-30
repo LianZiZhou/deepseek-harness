@@ -46,7 +46,7 @@ async function boot(composition: readonly string[]): Promise<Context> {
   await writeFile(join(root, 'cordis.yml'), [...composition, ''].join('\n'))
   const ctx = new Context()
   ctx.baseUrl = `${pathToFileURL(root).href}/`
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   ctx.loader.internal = {
     version: 'v2',

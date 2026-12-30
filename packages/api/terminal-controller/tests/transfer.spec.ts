@@ -217,7 +217,7 @@ describe('TerminalController.adopt', () => {
     const work = shell(41)
     const { ctx, controller } = host()
     controller.adopt(sessionId, { info, screen: '' }, work.handle)
-    const fiber = ctx.plugin(() => {})
+    const fiber = ctx.use(() => {})
     const agent = { id: sessionId, ctx: fiber.ctx, session: { id: sessionId, header: {} } } as Partial<Agent> as Agent
     ctx.emit('agent/created', { agent } as never)
     expect(work.handle.terminate).not.toHaveBeenCalled()

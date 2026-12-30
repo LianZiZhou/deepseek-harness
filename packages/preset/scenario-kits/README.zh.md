@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在运行 Agent 且组合了设置服务的位置挂载此行；它提供 `ctx.scenarioKits`。`dsh-web-app` 包以 `scenario-kits` 挂载它，并附带一个“办公”套装，该套装使用 Standard 预设并加入随包提供的 `office` Skill。
+在运行 Agent 且组合了设置服务的位置挂载此行；它提供 `ctx.scenarioKits`。`dsh-web-app` 包以 `scenario-kits` 挂载它，并附带一个“办公”套装，该套装使用智能体模式（`ptc`）并加入随包提供的 `office` Skill。
 
 ### 配置套装
 
@@ -37,7 +37,7 @@ kind: "package-reference"
       coding:
         name: Coding
         icon: code
-        agentPreset: standard
+        agentPreset: ptc
         promptTemplates: [house-style]
         skills: { mode: add, items: [git-workflow] }
       coding-frontend:

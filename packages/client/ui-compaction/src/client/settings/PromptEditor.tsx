@@ -1,8 +1,8 @@
-/** The summary prompt: the text in effect, the templates to start from, and the rules the Host always adds. */
+/** The summary prompt: the text in effect, the templates to start from, and the rules that follow a custom prompt. */
 
 import { useCallback, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { COMPACTION_RULES } from '@deepseek-ai/dsh-compaction/instruction'
+import { COMPACTION_RULES, isDefaultGuidance } from '@deepseek-ai/dsh-compaction/instruction'
 import { Button, ChoiceMenu, TextArea, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { CompactionSettingsTranslate } from './locales.ts'
 import { MAX_PROMPT_LENGTH, PROMPT_TEMPLATE_IDS, PROMPT_TEMPLATES, templateOf } from './prompt-templates.ts'
@@ -94,10 +94,12 @@ export function PromptEditor({ prompt, tooLong, disabled, t, onChange }: PromptE
           {t('prompt.count', { count: prompt.trim().length, limit: MAX_PROMPT_LENGTH })}
         </span>
       </div>
-      <figure className={css.rules}>
-        <figcaption className={css.rulesLabel}>{t('prompt.rules')}</figcaption>
-        <div className={css.rulesText}>{COMPACTION_RULES}</div>
-      </figure>
+      {isDefaultGuidance(prompt) ? null : (
+        <figure className={css.rules}>
+          <figcaption className={css.rulesLabel}>{t('prompt.rules')}</figcaption>
+          <div className={css.rulesText}>{COMPACTION_RULES}</div>
+        </figure>
+      )}
     </div>
   )
 }

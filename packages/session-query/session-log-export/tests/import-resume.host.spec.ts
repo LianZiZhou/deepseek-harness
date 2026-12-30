@@ -31,7 +31,7 @@ it('continues an imported conversation with its history and without running inpu
   const ctx = new Context()
   cleanups.push(async () => { await ctx.fiber.dispose() })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  await ctx.plugin(JsonlPersistence, { root: join(root, 'sessions'), compression: 'none' })
+  await ctx.use(JsonlPersistence, { root: join(root, 'sessions'), compression: 'none' })
   await mountAgentLoopTestHarness(ctx)
   const adapter = new MockAdapter([textResponse('You are welcome.')])
   ctx.llm.registerAdapter(['mock'], adapter)

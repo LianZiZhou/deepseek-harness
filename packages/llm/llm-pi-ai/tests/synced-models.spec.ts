@@ -179,11 +179,11 @@ async function harness(providers: NonNullable<Options['providers']>): Promise<{ 
   contexts.push(ctx)
   const updated: string[] = []
   ctx.on('llm/models-updated', (provider) => { updated.push(provider) })
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LocalCredentialProvider, { path: join(dshHome, '.credentials.yaml'), watch: false })
+  await ctx.use(LlmRuntime)
+  await ctx.use(LocalCredentialProvider, { path: join(dshHome, '.credentials.yaml'), watch: false })
   await ctx.credentials.set(credentialRef('KEY'), 'sk-test')
-  await ctx.plugin(LlmPiAi, { providers })
-  await ctx.plugin(ModelCatalog, { url: 'https://models.dev/api.json', enabled: true, refreshIntervalMs: 0, fetchTimeoutMs: 1000, maxBytes: 1_000_000, dshHome })
+  await ctx.use(LlmPiAi, { providers })
+  await ctx.use(ModelCatalog, { url: 'https://models.dev/api.json', enabled: true, refreshIntervalMs: 0, fetchTimeoutMs: 1000, maxBytes: 1_000_000, dshHome })
   return { ctx, updated, file: ctx.get('modelCatalog')?.file ?? '' }
 }
 

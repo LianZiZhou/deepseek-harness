@@ -57,6 +57,7 @@ function renderSubagent(
   const models = createSnapshotStore<SubagentModelSelectionCardState>({
     ...settled,
     enabled: false,
+    allowParentModel: true,
     candidates: [],
     selectedKeys: new Set(),
     savedKeys: new Set(),
@@ -73,6 +74,7 @@ function renderSubagent(
     editLimit: vi.fn(),
     resetLimit: vi.fn(),
     toggleEnabled: vi.fn(),
+    toggleParentModel: vi.fn(),
     selectModels: vi.fn(),
     retryCatalog: vi.fn(),
     selectDefault: vi.fn(),
@@ -100,6 +102,9 @@ describe('Subagent model selection fields', () => {
 
     const control = screen.getByRole('switch', { name: en.subagentModelSelectionToggle })
     expect(control.getAttribute('aria-checked')).toBe('false')
+    const picker = screen.getByLabelText(en.subagentDefaultModel)
+    expect(control.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByRole('checkbox')).toBeNull()
     fireEvent.click(control)
 
     expect(actions.toggleEnabled).toHaveBeenCalledOnce()
@@ -167,6 +172,32 @@ describe('Subagent model selection fields', () => {
     expect(actions.selectModels).toHaveBeenCalledExactlyOnceWith(new Set(['alpha\0fast', 'alpha\0deep']))
   })
 
+  it('lists the parent before the providers and locks whichever choice is the default', () => {
+    const fast = candidate('alpha', 'fast', { providerName: 'Alpha', modelName: 'Fast' })
+    const { actions, models } = renderSubagent({}, {
+      enabled: true, catalogStatus: 'ready', candidates: [fast, candidate('alpha', 'deep')], defaultCandidates: [fast],
+    })
+    const parent = screen.getByRole('checkbox', { name: en.subagentDefaultModelInherit })
+    const tree = within(screen.getByRole('tree', { name: en.subagentModelSelectionAllowed }))
+    const row = () => tree.getByRole('treeitem', { name: /^Fast/ })
+    expect(parent.compareDocumentPosition(row()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(parent).toHaveProperty('checked', true)
+    expect(parent).toHaveProperty('disabled', true)
+    expect(screen.getByText(en.subagentModelListDefault)).toBeTruthy()
+    expect(row().getAttribute('aria-checked')).toBe('false')
+
+    act(() => { models.set({ ...models.getSnapshot(), defaultKey: fast.key, allowParentModel: false }) })
+    expect(row().getAttribute('aria-checked')).toBe('true')
+    expect(row().getAttribute('aria-label')).toContain(en.subagentModelListDefault)
+    expect(parent).toHaveProperty('checked', false)
+    expect(parent).toHaveProperty('disabled', false)
+    fireEvent.click(parent)
+    expect(actions.toggleParentModel).toHaveBeenCalledOnce()
+    expect(actions.selectModels).not.toHaveBeenCalled()
+    act(() => { models.set({ ...models.getSnapshot(), saving: true }) })
+    expect(parent).toHaveProperty('disabled', true)
+  })
+
   it('keeps a fast catalog recovery in the open picker for the minimum spinner duration', () => {
     vi.useFakeTimers()
     try {
@@ -195,16 +226,19 @@ describe('Subagent model selection fields', () => {
   it('stands in for the list while the first catalog loads, when it fails, and when it is empty', () => {
     renderSubagentModelSelection({ enabled: true, catalogStatus: 'loading', catalogLoaded: false })
     expect(screen.getByRole('status', { name: en.subagentModelSelectionLoading })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: en.subagentDefaultModelInherit })).toHaveProperty('checked', true)
 
     cleanup()
     const actions = renderSubagentModelSelection({ enabled: true, catalogStatus: 'error', catalogLoaded: false })
     expect(screen.getByText(en.subagentModelSelectionLoadFailed)).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: en.subagentDefaultModelInherit })).toHaveProperty('checked', true)
     fireEvent.click(screen.getByRole('button', { name: en.subagentModelSelectionRetry }))
     expect(actions.retryCatalog).toHaveBeenCalledOnce()
 
     cleanup()
     renderSubagentModelSelection({ enabled: true, catalogStatus: 'ready' })
     expect(screen.getByText(en.subagentModelSelectionEmpty)).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: en.subagentDefaultModelInherit })).toHaveProperty('checked', true)
     expect(screen.queryByRole('tree')).toBeNull()
   })
 
@@ -220,7 +254,7 @@ describe('Subagent model selection fields', () => {
     expect(screen.queryByRole('tree')).toBeNull()
   })
 
-  it('counts the unsaved change in the save bar and asks for one model', () => {
+  it('counts the unsaved change in the save bar', () => {
     const candidates = ['one', 'two', 'three'].map(model => candidate('alpha', model))
     const [one, two, three] = candidates.map(model => model.key) as [string, string, string]
     const { models } = renderSubagent({ available: false }, {
@@ -233,9 +267,8 @@ describe('Subagent model selection fields', () => {
     expect(screen.getByText('Models removed: 1')).toBeTruthy()
     act(() => { models.set({ ...models.getSnapshot(), savedKeys: new Set([two]) }) })
     expect(screen.getByText(en.unsaved)).toBeTruthy()
-    act(() => { models.set({ ...models.getSnapshot(), selectedKeys: new Set(), invalid: true }) })
-    expect(screen.getByText(en.subagentModelSelectionRequired)).toBeTruthy()
-    expect(screen.getByRole('button', { name: en.save })).toHaveProperty('disabled', true)
+    act(() => { models.set({ ...models.getSnapshot(), selectedKeys: new Set() }) })
+    expect(screen.getByRole('button', { name: en.save })).toHaveProperty('disabled', false)
   })
 
   it('distinguishes a stale draft from a rejected save', () => {

@@ -104,7 +104,7 @@ ${options.preferences === true ? '- name: test-preferences' : ''}
     ['test-preferences', PreferencesStub],
   ])
   ctx.baseUrl = `${pathToFileURL(root).href}/`
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   ctx.loader.internal = { version: 'v2', import: (specifier: string) => Promise.resolve(modules.get(specifier)) } as never
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(join(root, 'cordis.yml')).href } })

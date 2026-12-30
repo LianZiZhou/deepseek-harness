@@ -19,8 +19,8 @@ const ONE = 'one' as SessionId
 
 async function bench(served: readonly string[] = ['idle-context']) {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
-  await ctx.plugin(StaticUiResponsive).await()
+  await ctx.use(SlotRegistry).await()
+  await ctx.use(StaticUiResponsive).await()
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('zh')
   ctx.provide('locale', locale)
@@ -36,12 +36,12 @@ async function bench(served: readonly string[] = ['idle-context']) {
   const remote = new TestRemote(ctx, {
     settings: { describe }, models: { catalog }, compactionControl: { describeProvider }, idleContext: { refreshNow, follow: vi.fn() },
   })
-  await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
   const slots = ctx.get('slots') as SlotRegistry
   slots.register({
     name: 'root', children: Object.fromEntries(SEATS.map(seat => [seat, { kind: 'list', scope: 'root' }])),
   } as never, () => null)
-  const fiber = ctx.plugin({ inject: ['slots', 'sessions', 'locale', 'remote', 'remote:compactionControl', 'configForms'], apply: applyIdle })
+  const fiber = ctx.use({ inject: ['slots', 'sessions', 'locale', 'remote', 'remote:compactionControl', 'configForms'], apply: applyIdle })
   await fiber.await()
   return { ctx, slots, remote, catalog, describeProvider, refreshNow, fiber }
 }

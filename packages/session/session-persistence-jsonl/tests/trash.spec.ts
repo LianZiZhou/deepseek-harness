@@ -37,7 +37,7 @@ afterEach(async () => {
 async function mount(root?: string): Promise<{ root: string; persistence: SessionPersistence }> {
   const dir = root ?? await mkdtemp(join(tmpdir(), 'dsh-jsonl-trash-'))
   const ctx = new Context()
-  const fiber = await ctx.plugin(JsonlSessionPersistence, { root: dir, compression: 'none' })
+  const fiber = await ctx.use(JsonlSessionPersistence, { root: dir, compression: 'none' })
   cleanups.push(async () => {
     await fiber.dispose()
     if (root === undefined) await fs.rm(dir, { recursive: true, force: true })
@@ -57,7 +57,7 @@ runTrashContract('jsonl-zstd', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-jsonl-trash-contract-'))
   const instance = async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
+    const fiber = await ctx.use(JsonlSessionPersistence, { root, compression: 'zstd' })
     return { context: ctx, persistence: ctx.sessionPersistence, dispose: async () => { await fiber.dispose() } }
   }
   const primary = await instance()

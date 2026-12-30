@@ -262,8 +262,7 @@ export class KitPageController {
     const generation = ++this.generation
     if (this.store.getSnapshot().status === 'idle') this.set({ status: 'loading' })
     // Prompt presets are an optional service this plugin does not inject; without it the editor offers none.
-    // `ctx.get` types nested Remote keys as `any`; the value is the `ctx.remote.promptPresets` namespace when present.
-    const promptPresets = this.ctx.get('remote:promptPresets') as ClientContext['remote']['promptPresets'] | undefined
+    const promptPresets = this.ctx.get('remote:promptPresets')
     const [roster, presets, templates] = await Promise.all([
       this.ctx.remote.scenarioKits.list(this.project()),
       this.ctx.remote.agentPresets.list(),
@@ -332,7 +331,7 @@ export class KitPageController {
    * @returns when the read has been applied; the draft and its selections stay.
    */
   async loadResources(): Promise<void> {
-    const library = this.ctx.get('remote:capabilityLibrary') as ClientContext['remote']['capabilityLibrary'] | undefined
+    const library = this.ctx.get('remote:capabilityLibrary')
     if (library === undefined) {
       this.set({ resources: { status: 'error' } })
       return

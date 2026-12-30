@@ -106,7 +106,7 @@ kind: "package-reference"
 
 - **压缩阈值**——取代该模型的 `thresholdRatio`、`thresholdCapTokens` 与 `headroomTokens`，窗口小到放不下已配置余量时也有效。折算后不足 10,000 tokens 的百分比按 10,000 计。数值会降到仍能容纳回复，以及一份 `minSummaryTokens` 摘要连同其指令和再多一个步骤的最大请求；窗口的八分之一（最多 16,384 tokens）为后两者留空。低于已配置阈值时，引用的对话和保留的尾部按同一比例减少。重复的用户消息的上限也会降低，但不低于 `min(userMessageTokens, floor(数值 × quoteRatio))`。三者都不超过该数值的一半。
 - **摘要模型**——代替已配置的摘要目标撰写每份摘要，使用所选的推理强度，输出不超过该模型默认发送的上限。回退开启时，除取消以外的任何失败都会改用会话自身的模型重做摘要；关闭时，失败即为最终结果。
-- **指引**——替换压缩指令的第一部分；末尾的两条规则保持不变（[模型体验](#model-experience)）。
+- **指引**——替换压缩指令；其后附加两条关于输出的固定规则（[模型体验](#model-experience)）。
 - **检查点重复的内容**——两个档位分别乘以上面的设置：一个乘以 `quoteRatio`、`quoteTokens` 和保留的尾部，另一个乘以重复的用户消息的比例与上限。`none` 为 0，`less` 为四分之一，`standard` 为 1，`more` 为 2。
 - **后台摘要**——关闭时不请求后台摘要，设置了 `enablePrecompute: true` 也一样。
 - **修剪旧工具结果**——关闭时，在仅靠修剪就足够的地方，因压力触发的压缩也会请求摘要。无法请求摘要时，以及切换到窗口会被工具结果占满的模型时，工具结果照样会被修剪。
@@ -307,7 +307,7 @@ This checkpoint leaves details out, and error texts, values, and commands in it 
 
 #### 模型看到的内容
 
-摘要模型接收日志中的系统头、所选对话、该路由的工具声明与 developer 更新，最后是下方的压缩指令。因为放不下而重发的请求中，长工具结果只剩头部与尾部，中间是修剪器的 `[... tool result middle pruned ...]` 标记；请求也可能从该范围最旧的消息之后开始：开头已有的检查点始终保留；保留的消息不以用户消息开头时，它们之前有一条用户消息 `[... earlier messages omitted ...]`。后续请求中的对话模型会收到新的系统头和摘要。压缩指令与摘要模型的推理仅属于辅助请求。用户撰写的指引会替换下方指令中最后两条规则之前的全部内容。`/compact` 后面的文字位于这两条规则之前，前面有一行 `The user asked for this in the current compaction:`。
+摘要模型接收日志中的系统头、所选对话、该路由的工具声明与 developer 更新，最后是下方的压缩指令。因为放不下而重发的请求中，长工具结果只剩头部与尾部，中间是修剪器的 `[... tool result middle pruned ...]` 标记；请求也可能从该范围最旧的消息之后开始：开头已有的检查点始终保留；保留的消息不以用户消息开头时，它们之前有一条用户消息 `[... earlier messages omitted ...]`。后续请求中的对话模型会收到新的系统头和摘要。压缩指令与摘要模型的推理仅属于辅助请求。用户撰写的指引会替换下方指令，其后附加两条固定规则：只输出检查点文本且不调用工具；合并更早的 `<compacted-summary>`，而不是照搬。`/compact` 后面的文字位于指令或指引之后、规则之前，前面有一行 `The user asked for this in the current compaction:`。
 
 ##### 压缩指令（最终 user 消息）
 
@@ -321,9 +321,6 @@ Include:
 - Any critical data, examples, or references needed to continue
 
 Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
-
-- Output only the checkpoint text: do not call any tool.
-- If the conversation contains an earlier <compacted-summary> block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.
 
 ```
 

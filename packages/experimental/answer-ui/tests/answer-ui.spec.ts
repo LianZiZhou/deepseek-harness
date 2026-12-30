@@ -40,15 +40,15 @@ async function fixture({ settings = {}, script = [], subagents }: Options = {}) 
   ctx.logger.exporter({ levels: { default: LoggerLevel.WARN }, export: (message) => { if (message.type === 'warn') warnings.push(message.args.join(' ')) } })
   await mountAgentLoopTestDependencies(ctx)
   await mountLocalActivations(ctx)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(AgentLoop, {})
   if (subagents !== false) {
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
+    await ctx.use(SubagentRuntime)
+    await ctx.use(SubagentSpawn, { providerName: 'spawn' })
   }
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
   ctx.provide('typert', {})
-  const plugin = ctx.plugin(AnswerUiService, settings as never)
+  const plugin = ctx.use(AnswerUiService, settings as never)
   await plugin
   const agent = async (id: string, origin?: 'subagent'): Promise<Agent> => (await ctx.agents.create({
     sessionId: brandString<SessionId>(id), agentOptions: { provider: 'mock', model: 'mock' }, meta: origin === undefined ? {} : { origin },
@@ -200,7 +200,7 @@ describe('render_ui', () => {
     const run = async (settings: NonNullable<Options['settings']>, defaultModel?: { provider: string; model: string }) => {
       const { ctx, adapter, agent, render } = await fixture({ settings, script: [textResponse(REPLY)] })
       vi.spyOn(adapter, 'resolveModel').mockImplementation(async (provider, model) => ({ provider, id: model, name: model, reasoning: { efforts } }))
-      if (defaultModel !== undefined) await ctx.plugin(SubagentModelSelectionConfig, { defaultModel })
+      if (defaultModel !== undefined) await ctx.use(SubagentModelSelectionConfig, { defaultModel })
       await render(await agent('main'))
       return adapter.requests.map(request => [request.model, request.reasoningEffort])
     }
@@ -280,11 +280,11 @@ describe('render_ui', () => {
 it('owns its form and applies saved changes by starting again', async () => {
   const { ctx, plugin, agent, prompt } = await fixture({ settings: { generator: 'agent' } })
   const withdraw = vi.fn()
-  const configure = vi.fn((_options: object, _owner: { readonly uid: number | null }) => withdraw)
+  const configure = vi.fn((_options: object, _owner: { readonly id: number }) => withdraw)
   ctx.provide('settings', { configure } as never)
   await vi.waitFor(() => { expect(configure).toHaveBeenCalledOnce() })
   expect(configure.mock.calls[0]?.[0]).toEqual({ auto: false })
-  expect(configure.mock.calls[0]?.[1].uid).toBe(plugin.uid)
+  expect(configure.mock.calls[0]?.[1].id).toBe(plugin.id)
   const errors: unknown[] = []
   ctx.logger.exporter({ levels: { default: LoggerLevel.ERROR }, export: (message) => { if (message.type === 'error') errors.push(message.args[0]) } })
   plugin.ctx.emit('loader/volatile-update' as never)

@@ -46,7 +46,7 @@ async function start(cfg: Config): Promise<{ ctx: Context; catalog: ModelCatalog
   contexts.push(ctx)
   const updates: ModelCatalogStatus[] = []
   ctx.on('model-catalog/updated', (status) => { updates.push(status) })
-  await ctx.plugin(ModelCatalog, cfg)
+  await ctx.use(ModelCatalog, cfg)
   await vi.waitFor(() => { expect(ctx.get('modelCatalog')).toBeDefined() })
   return { ctx, catalog: ctx.get('modelCatalog')!, updates }
 }

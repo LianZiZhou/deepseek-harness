@@ -26,9 +26,9 @@ async function harness(): Promise<Context> {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-auth-controller-'))
   dirs.push(dir)
   const ctx = new Context()
-  await ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-  await ctx.plugin(AuthorizationService)
-  await ctx.plugin(AuthorizationController)
+  await ctx.use(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
+  await ctx.use(AuthorizationService)
+  await ctx.use(AuthorizationController)
   return ctx
 }
 
@@ -131,13 +131,13 @@ describe('the authorization Remote namespace', () => {
 
   it('answers with an empty list while no authorization seam is mounted', async () => {
     const ctx = new Context()
-    await ctx.plugin(AuthorizationController)
+    await ctx.use(AuthorizationController)
     await expect(ctx.authorizationController.list()).resolves.toEqual([])
   })
 
   it('reports the actionable configuration error while no seam is mounted', async () => {
     const ctx = new Context()
-    await ctx.plugin(AuthorizationController)
+    await ctx.use(AuthorizationController)
     const calls: Array<() => Promise<unknown>> = [
       () => ctx.authorizationController.begin(KEY, undefined, new AbortController().signal),
       () => Promise.resolve().then(() => { ctx.authorizationController.cancel(KEY) }),

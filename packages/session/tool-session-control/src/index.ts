@@ -84,10 +84,10 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
 
 async function installDirect(ctx: Context): Promise<void> {
   const links = await ctx.sessionProjections.register(delegationProjection)
-  if (ctx.fiber.uid === null) return
+  if (ctx.fiber.isDisposed) return
   const assertDirect = (session: Session, peerId: SessionId): void => {
     try {
-      if (ctx.fiber.uid !== null && !links.stateOf(session).receipts.some(item =>
+      if (!ctx.fiber.isDisposed && !links.stateOf(session).receipts.some(item =>
         item.sourceSessionId === peerId || item.targetSessionId === peerId)) return
     } catch (cause) {
       throw new SessionMessageError('Cannot verify delegation access. Check session availability before retrying.',

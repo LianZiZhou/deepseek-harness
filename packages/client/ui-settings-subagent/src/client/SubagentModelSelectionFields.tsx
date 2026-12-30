@@ -1,7 +1,9 @@
 /** User controls for the default subagent route and model-selectable delegation in every session. */
 
 import { useCallback, useId, useState } from 'react'
-import { IconChevronDownOutlineRegular, Menu, type MenuEntry, Switch, useRetryMenu } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Checkbox, IconChevronDownOutlineRegular, Menu, type MenuEntry, Switch, Tag, useRetryMenu,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   SubagentModelCandidate,
@@ -14,15 +16,17 @@ import fieldCss from './SubagentDefaultModelField.module.css'
 
 /** Plain model state and callbacks supplied by the owning Subagent card. */
 export type SubagentModelSelectionFieldsProps = PropsLocale<'settings.subagent'>
-  & Pick<SubagentModelSelectionCardFace, 'toggleEnabled' | 'selectModels' | 'retryCatalog' | 'selectDefault'>
+  & Pick<SubagentModelSelectionCardFace, 'toggleEnabled' | 'toggleParentModel' | 'selectModels' | 'retryCatalog' | 'selectDefault'>
   & { state: SubagentModelSelectionCardState }
+
+interface ProviderGroup {
+  providerName: string
+  candidates: SubagentModelCandidate[]
+}
 
 /** Candidates split into advertised provider groups and stored routes no adapter advertises. */
 function groupCandidates(candidates: readonly SubagentModelCandidate[]) {
-  const groups = new Map<string, {
-    providerName: string
-    candidates: SubagentModelCandidate[]
-  }>()
+  const groups = new Map<string, ProviderGroup>()
   const unavailable: SubagentModelCandidate[] = []
   for (const candidate of candidates) {
     if (!candidate.available) {
@@ -43,9 +47,9 @@ function groupCandidates(candidates: readonly SubagentModelCandidate[]) {
 }
 
 /**
- * Render the default route, the default-off preference, and its exact adapter-route choices.
+ * Render the permission switch, the default route, the parent model's own grant, and the models agents may choose.
  * @param props - locale copy, the card snapshot, and its actions.
- * @returns the default model, model permission, and route choices inside the shared card.
+ * @returns The default picker in both modes and the model list when model selection is enabled.
  */
 export function SubagentModelSelectionFields(props: SubagentModelSelectionFieldsProps) {
   const { t, state, selectDefault } = props
@@ -56,6 +60,7 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
   const defaults = groupCandidates(state.defaultCandidates)
   const inherit = t('subagentDefaultModelInherit')
   const defaultKey = state.defaultKey ?? ''
+  const inheritByDefault = state.defaultKey === undefined
   const items: MenuEntry[] = [{ id: '', label: inherit }]
   let defaultLabel = inherit
   for (const [provider, group] of defaults.groups) {
@@ -91,6 +96,20 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
   })
   return (
     <>
+      <div className={css.permission}>
+        <div className={css.toggleRow}>
+          <span className={css.toggleLabel}>{t('subagentModelSelectionToggle')}</span>
+          <Switch
+            checked={state.enabled}
+            label={t('subagentModelSelectionToggle')}
+            disabled={disabled}
+            onChange={props.toggleEnabled}
+          />
+        </div>
+        <p className={css.hint}>
+          {t(state.enabled ? 'subagentModelSelectionChoose' : 'subagentModelSelectionOff')}
+        </p>
+      </div>
       <div className={css.toggleRow}>
         <div className={css.permission}>
           <label id={`${defaultId}-label`} htmlFor={defaultId}>{t('subagentDefaultModel')}</label>
@@ -113,21 +132,16 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
         />
       </div>
       {!state.enabled && state.catalogFailures.length > 0 ? <p className={css.notice}>{t('subagentModelSelectionPartial')}</p> : null}
-      <div className={css.permission}>
-        <div className={css.toggleRow}>
-          <span className={css.toggleLabel}>{t('subagentModelSelectionToggle')}</span>
-          <Switch
-            checked={state.enabled}
-            label={t('subagentModelSelectionToggle')}
-            disabled={!state.writable || state.saving}
-            onChange={props.toggleEnabled}
-          />
+      {state.enabled ? (
+        <div>
+          <div className={css.parent}>
+            <Checkbox label={inherit} checked={state.allowParentModel} disabled={disabled || inheritByDefault}
+              onChange={props.toggleParentModel} />
+            {inheritByDefault ? <Tag tone="neutral">{t('subagentModelListDefault')}</Tag> : null}
+          </div>
+          <SubagentModelList t={t} state={state} selectModels={props.selectModels} retryCatalog={props.retryCatalog} />
         </div>
-        <p className={css.hint}>
-          {t(state.enabled ? 'subagentModelSelectionChoose' : 'subagentModelSelectionOff')}
-        </p>
-      </div>
-      {state.enabled ? <SubagentModelList t={t} state={state} selectModels={props.selectModels} retryCatalog={props.retryCatalog} /> : null}
+      ) : null}
     </>
   )
 }

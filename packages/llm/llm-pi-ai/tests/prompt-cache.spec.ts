@@ -29,8 +29,8 @@ async function requestBody(
   vi.stubEnv('PI_CACHE_KEY', 'fixture-key')
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(PiAi, {
+  await ctx.use(LlmRuntime)
+  await ctx.use(PiAi, {
     providers: { [provider]: { ...profile, apiKeyEnv: 'PI_CACHE_KEY', baseURL: server.url, ...cacheRetention === undefined ? {} : { cacheRetention } } },
   })
   await assemble(ctx, {
@@ -142,10 +142,10 @@ it('groups every catalog route by lifetime, models with a choice first', () => {
 it('describes the prompt cache of a gateway by its protocol and its model names', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   const route = (api: string, ids: string[], compat?: PiAi.PiAiCompatProfile): PiAi.PiAiProviderProfile =>
     ({ api, baseURL: 'http://127.0.0.1:9/v1', models: ids.map(id => ({ id })), ...compat === undefined ? {} : { compat } })
-  await ctx.plugin(PiAi, {
+  await ctx.use(PiAi, {
     providers: {
       'relay-anthropic': route('anthropic-messages', ['claude-opus-5', 'house']),
       'relay-chat': route('openai-completions', ['gpt-5.6-sol', 'gpt-5.1', 'house']),

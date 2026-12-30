@@ -107,7 +107,7 @@ describe('shipped agent presets gate both shell tools by platform', () => {
 
   const definitions = presetRows.filter(row => row.name === '@deepseek-ai/dsh-agent-preset').map(row => row.config as import('@deepseek-ai/dsh-agent-preset-registry').PresetDefinition)
 
-  it.each(['standard', 'ptc', 'cordis'])('preset %s gates its shell tool rows by platform', (preset) => {
+  it.each(['standard', 'ptc'])('preset %s gates its shell tool rows by platform', (preset) => {
     const entries: unknown = definitions.find(row => row.id === preset)!.plugins
     if (!Array.isArray(entries)) throw new TypeError(`preset ${preset} must parse to an entry array`)
     for (const [id, win32] of [['tool-bash', true], ['tool-pwsh', false]] as const) {
@@ -190,7 +190,7 @@ describe('Windows and macOS defaults', () => {
   it.each([
     'packages/bundle/base/cordis.patch.yml',
     'packages/bundle/sdk-minimal/cordis.patch.yml',
-    ...['cua', 'presets/standard', 'presets/ptc', 'presets/cordis', 'presets/minimal'].map(file => `packages/bundle/web-app/${file}.patch.yml`),
+    ...['cua', 'presets/standard', 'presets/ptc', 'presets/minimal'].map(file => `packages/bundle/web-app/${file}.patch.yml`),
   ])('%s enables the same plugins with the same settings on both', (file) => {
     const rows = platformRows(parseEntryYaml(readFileSync(fileURLToPath(new URL(`../../../${file}`, import.meta.url)), 'utf8')))
     expect(rows.length).toBeGreaterThan(0)

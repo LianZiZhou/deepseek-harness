@@ -95,14 +95,14 @@ async function setup(options: SetupOptions = {}): Promise<World> {
   const root = options.root ?? await tempDir('project')
   await mkdir(join(root, '.git'), { recursive: true })
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SkillRegistry)
-  await ctx.plugin(Storage)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SkillRegistry)
+  await ctx.use(Storage)
   ctx.storage.backend.register('memory', new MemoryStorageBackend(options.pool ?? new MemoryMediaPool()))
   const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
   ctx.storage.mount('domain', facility)
@@ -168,7 +168,7 @@ async function setup(options: SetupOptions = {}): Promise<World> {
   if (options.approve !== undefined) ctx.provide('approval', { request: options.approve } as Pick<ApprovalService, 'request'> as ApprovalService)
   const home = await tempDir('home')
   const skillDiscovery = { enabled: true, customSkillDirs: [], watch: false, dshHome: join(home, 'dsh'), agentsHome: join(home, 'agents') }
-  await ctx.plugin(CapabilityLibrary, {
+  await ctx.use(CapabilityLibrary, {
     usageRetentionDays: 30, projectMcpIdleMs: 0, projectMcpTrustPrompt: true, skillDiscovery, ...options.config,
   })
   return { ctx, library: ctx.capabilityLibrary, workspace, root, registered, home, servers, settingsWrites, secrets }

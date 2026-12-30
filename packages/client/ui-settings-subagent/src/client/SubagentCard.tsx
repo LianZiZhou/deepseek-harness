@@ -19,7 +19,6 @@ export type SubagentCardProps = PropsRuntime<'plugins.item'>
 /** What the save bar says: why a save would not go through, else what it would change. */
 function unsavedText(t: SubagentCardProps['t'], limits: SubagentLimitsCardState, models: SubagentModelSelectionCardState): string {
   if (models.available && models.dirty && models.conflicted) return t('subagentModelSelectionConflict')
-  if (models.available && models.invalid) return t('subagentModelSelectionRequired')
   const added = String([...models.selectedKeys].filter(key => !models.savedKeys.has(key)).length)
   const removed = String([...models.savedKeys].filter(key => !models.selectedKeys.has(key)).length)
   if (limits.dirty || !models.enabled || (added === '0' && removed === '0')) return t('unsaved')
@@ -58,8 +57,8 @@ export function SubagentCard(props: SubagentCardProps) {
           <section className={css.section} aria-labelledby={`${headingId}-models`}>
             <h3 className={css.heading} id={`${headingId}-models`}>{t('subagentModelSelectionTitle')}</h3>
             <SubagentModelSelectionFields t={t} state={{ ...models, saving: state.saving }}
-              toggleEnabled={props.toggleEnabled} selectModels={props.selectModels} retryCatalog={props.retryCatalog}
-              selectDefault={props.selectDefault} />
+              toggleEnabled={props.toggleEnabled} toggleParentModel={props.toggleParentModel} selectModels={props.selectModels}
+              retryCatalog={props.retryCatalog} selectDefault={props.selectDefault} />
           </section>
         )
         : null}

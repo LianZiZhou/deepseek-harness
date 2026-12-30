@@ -34,8 +34,8 @@ async function setup() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(TypertRegistry)
-  const service = ctx.plugin(CompactionControlService)
+  await ctx.use(TypertRegistry)
+  const service = ctx.use(CompactionControlService)
   await service.await()
   const control = ctx.get('compactionControl') as CompactionControlService
   const session = await createLiveSession(ctx, { id: SessionId('compacted') })
@@ -242,7 +242,7 @@ describe('a consumer that reads slowly', () => {
 describe('release', () => {
   it('reports idle when the Session leaves before its compaction closed', async () => {
     const { ctx, control, emit, follow } = await setup()
-    const owner = ctx.plugin({ name: 'owner', inject: ['sessions', 'sessionData'], apply() {} })
+    const owner = ctx.use({ name: 'owner', inject: ['sessions', 'sessionData'], apply() {} })
     await owner.await()
     const session = await createLiveSession(owner.ctx, { id: SessionId('short-lived') })
     const own = updates('compaction-9')

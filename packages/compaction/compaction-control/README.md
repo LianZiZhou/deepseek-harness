@@ -141,7 +141,7 @@ Backends emit `compaction/progress` in their preset's realm; the service listens
 
 #### What the model sees
 
-Nothing with the shipped defaults. A `prompt` takes the place of the shipped guidance in the final user message of each summary request; the backend still appends its fixed rules on the output. The model that writes the summary is the chosen one, and the conversation's model later reads that summary as its checkpoint. Progress and the display choice never reach a model.
+Nothing with the shipped defaults. A `prompt` takes the place of the shipped guidance in the final user message of each summary request; the backend appends its fixed rules on the output. The model that writes the summary is the chosen one, and the conversation's model later reads that summary as its checkpoint. Progress and the display choice never reach a model.
 
 #### Token effect
 

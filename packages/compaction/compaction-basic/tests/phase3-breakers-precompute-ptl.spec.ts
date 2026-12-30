@@ -55,13 +55,13 @@ async function setupCompaction(
   config: ConstructorParameters<typeof BasicCompactionEngine>[1] = {},
 ) {
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(TokenMeter)
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(TokenMeter)
   ctx.llm.registerAdapter(['mock'], adapter)
-  await ctx.plugin(BasicCompactionEngine, config)
+  await ctx.use(BasicCompactionEngine, config)
   onTestFinished(() => ctx.fiber.dispose())
   return ctx
 }
@@ -69,8 +69,8 @@ async function setupCompaction(
 describe('Phase 3A (#14): circuit breakers, precomputation, and PTL trimming', () => {
   it('trips consecutive-failure breaker after 3 failures while allowing context-overflow escape hatch', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
     onTestFinished(() => ctx.fiber.dispose())
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('breaker-failures') })
     const breaker = new CompactionCircuitBreaker({ maxConsecutiveFailures: 3 })
@@ -96,8 +96,8 @@ describe('Phase 3A (#14): circuit breakers, precomputation, and PTL trimming', (
 
   it('joins the breaker with the failure limit of one route and claims one log line per pause', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
     onTestFinished(() => ctx.fiber.dispose())
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('pause') })
     const pause = new CompactionPause(new CompactionCircuitBreaker({ maxConsecutiveFailures: 3 }))
@@ -122,8 +122,8 @@ describe('Phase 3A (#14): circuit breakers, precomputation, and PTL trimming', (
 
   it('trips rapid-refill thrash breaker after 3 consecutive back-to-back compactions within < 3 turns', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
     onTestFinished(() => ctx.fiber.dispose())
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('breaker-thrash') })
     const breaker = new CompactionCircuitBreaker({ rapidRefillTurnWindow: 3, maxRapidRefills: 3 })
@@ -297,8 +297,8 @@ describe('Phase 3A (#14): circuit breakers, precomputation, and PTL trimming', (
   it('keeps the summary of a prefix while the session grows and drops it when the surface is rewritten', async () => {
     const precomputer = new CompactionPrecomputer()
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
     onTestFinished(() => ctx.fiber.dispose())
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('precompute-prefix') })
     const say = () => session.append('user/message', createUserMessage({
@@ -324,8 +324,8 @@ describe('Phase 3A (#14): circuit breakers, precomputation, and PTL trimming', (
   it('does not repeat a background summary that failed until the surface changes', async () => {
     const precomputer = new CompactionPrecomputer()
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
     onTestFinished(() => ctx.fiber.dispose())
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('precompute-failed') })
     const seq = session.append('user/message', createUserMessage({

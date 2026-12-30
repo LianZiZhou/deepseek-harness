@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the row where Agents run and a settings provider is composed; it provides `ctx.scenarioKits`. The `dsh-web-app` bundle mounts it as `scenario-kits` and ships one kit, Office, which uses the Standard preset and adds the packaged `office` Skill.
+Mount the row where Agents run and a settings provider is composed; it provides `ctx.scenarioKits`. The `dsh-web-app` bundle mounts it as `scenario-kits` and ships one kit, Office, which uses Agent Mode (`ptc`) and adds the packaged `office` Skill.
 
 ### Configure kits
 
@@ -37,7 +37,7 @@ Mount the row where Agents run and a settings provider is composed; it provides 
       coding:
         name: Coding
         icon: code
-        agentPreset: standard
+        agentPreset: ptc
         promptTemplates: [house-style]
         skills: { mode: add, items: [git-workflow] }
       coding-frontend:

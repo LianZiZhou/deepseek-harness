@@ -1,2 +1,3 @@
 - button "Choose workspace": workspace
-- button "Standard mode"
+- button "Agent Mode"
+- 'button "Scenario kit: No kit"': No kit

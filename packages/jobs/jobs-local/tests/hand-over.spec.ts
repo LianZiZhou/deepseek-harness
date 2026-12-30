@@ -22,10 +22,10 @@ afterEach(async () => {
 async function host(...owners: string[]) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(LocalJobRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(LocalJobRegistry)
   ctx.jobs.attachController('test-controller')
   const agents: Agent[] = []
   for (const owner of owners) {
@@ -37,7 +37,7 @@ async function host(...owners: string[]) {
       model: unsupportedModel(),
       inbox: unsupportedInbox(),
       status: 'idle' as const,
-      ctx: ctx.plugin(() => {}).ctx,
+      ctx: ctx.use(() => {}).ctx,
       send: () => {},
       followup: () => {},
       steer: () => ({ outcome: Promise.resolve({ status: 'rejected' as const }) }),

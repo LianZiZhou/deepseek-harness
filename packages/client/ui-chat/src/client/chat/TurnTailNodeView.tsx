@@ -90,7 +90,9 @@ export const TurnTailNodeView = memo(function TurnTailNodeView({
         // The branch action owns boundary resolution: it sends the real
         // turn/end seq it already has, and the Host cuts exactly there.
         onBranch={forkAllowed ? branchAction : undefined}
-        branchUnavailable={data.branchUnavailable}
+        // An interrupted Turn's end may exist only in the read-time view of a crashed
+        // Session, where the Host refuses the cut; a later Turn shows that it is stored.
+        branchUnavailable={data.branchUnavailable && isLatest}
         className={css.actions}
         extraActions={assistantActions}
         usageAction={detailed && data.tokenUsage !== undefined

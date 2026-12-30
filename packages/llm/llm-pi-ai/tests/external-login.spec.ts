@@ -52,8 +52,8 @@ async function harness(options: { settings?: { providers: Record<string, unknown
   const dir = await mkdtemp(join(tmpdir(), 'dsh-pi-contrib-'))
   dirs.push(dir)
   const ctx = new Context()
-  await ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-  await ctx.plugin(AuthorizationService)
+  await ctx.use(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
+  await ctx.use(AuthorizationService)
   if (options.settings !== undefined) {
     ctx.provide('settings', new SectionSettings(options.settings, options.writable ?? true) as never)
   }

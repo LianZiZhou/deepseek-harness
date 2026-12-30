@@ -35,7 +35,7 @@ async function inProcess<T>(
 ): Promise<T> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { ...config, compression: 'none' })
+  await ctx.use(JsonlSessionPersistence, { ...config, compression: 'none' })
   const result = await run(ctx.sessionPersistence, ctx)
   contexts.splice(contexts.indexOf(ctx), 1)
   await ctx.fiber.dispose()

@@ -819,7 +819,8 @@ button.item {
 .figure i[data-kind='line'] {
   width: 10px;
   height: 2px;
-  border-radius: 1px;
+  border-radius: 999px;
+  corner-shape: round;
 }
 
 .chart {

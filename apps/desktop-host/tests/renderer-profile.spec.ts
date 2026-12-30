@@ -37,7 +37,7 @@ afterEach(async () => {
 })
 
 async function profiler(): Promise<Context['desktopRendererProfiler']> {
-  await ctx.plugin(rendererProfile)
+  await ctx.use(rendererProfile)
   return ctx.get('desktopRendererProfiler')!
 }
 const reply = (message: object): void => { process.emit('message', { type: 'renderer-profile', ...message }, undefined) }

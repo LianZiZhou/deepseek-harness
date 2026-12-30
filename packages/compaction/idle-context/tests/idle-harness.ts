@@ -75,11 +75,11 @@ export async function idleHarness(settings: Partial<IdleContextSettings> = {}) {
     await ctx.fiber.dispose()
   })
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(TypertRegistry)
+  await ctx.use(TypertRegistry)
   const adapter = new CacheAdapter()
   ctx.llm.registerAdapter(['claude'], adapter)
   const loop = await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(IdleContextService, settings)
+  await ctx.use(IdleContextService, settings)
   const compacted: SessionId[] = []
   /** What the compaction backend does; without one nothing answers. */
   const backend: { reply?: () => Promise<CompactionResult | null> } = {}

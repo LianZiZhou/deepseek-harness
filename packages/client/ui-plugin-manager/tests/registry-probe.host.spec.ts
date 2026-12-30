@@ -16,7 +16,7 @@ it('keeps all overview settings in one live field and validates the inline byte 
 async function mount(config: Parameters<typeof PluginRegistryProbe.Config>[0] = {}) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PluginRegistryProbe, config)
+  await ctx.use(PluginRegistryProbe, config)
   return { ctx, probe: ctx.pluginRegistryProbe }
 }
 

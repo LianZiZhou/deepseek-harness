@@ -27,9 +27,9 @@ describe('system-prompt snapshot freezing (#18)', () => {
   it('freezes the first committed system prompt across later steps when enabled via config', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, snapshot: true })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { includeHarnessIdentity: false, snapshot: true })
 
     let dynamicText = 'initial rule v1'
     ctx.systemPrompt.section({ name: 'dynamic', order: 10, text: () => dynamicText })
@@ -50,9 +50,9 @@ describe('system-prompt snapshot freezing (#18)', () => {
   it('allows per-assembly snapshot override and preserves frozen prompt across resume', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, snapshot: false })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { includeHarnessIdentity: false, snapshot: false })
 
     let dynamicText = 'session rule v1'
     ctx.systemPrompt.section({ name: 'dynamic', order: 10, text: () => dynamicText })
@@ -78,9 +78,9 @@ describe('system-prompt snapshot freezing (#18)', () => {
   it('invalidates the frozen snapshot after compaction/summary and re-freezes the rebuilt prompt', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, snapshot: true })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { includeHarnessIdentity: false, snapshot: true })
 
     let dynamicText = 'pre-compact rule'
     ctx.systemPrompt.section({ name: 'dynamic', order: 10, text: () => dynamicText })
@@ -117,9 +117,9 @@ describe('system-prompt snapshot freezing (#18)', () => {
   it('refreshes once on invalidateSnapshot(session) and re-freezes afterward', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, snapshot: true })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { includeHarnessIdentity: false, snapshot: true })
 
     let dynamicText = 'v1'
     ctx.systemPrompt.section({ name: 'dynamic', order: 10, text: () => dynamicText })

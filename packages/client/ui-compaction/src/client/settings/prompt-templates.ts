@@ -1,6 +1,6 @@
 /**
  * Summary prompts a user can start from. Each one replaces the shipped guidance as a whole; the
- * Host appends the fixed rules after it, so no template repeats them.
+ * Host appends the fixed rules after any text but the default, so no template repeats them.
  */
 
 import { DEFAULT_COMPACTION_GUIDANCE } from '@deepseek-ai/dsh-compaction/instruction'

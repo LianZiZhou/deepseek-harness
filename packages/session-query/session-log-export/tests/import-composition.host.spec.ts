@@ -99,7 +99,7 @@ async function boot() {
   ctx.provide('attachments', attachments as never)
   ctx.provide('permissionPresets', { defaultPreset: 'ask-first', resolve: () => ({ sandbox: 'workspace-write', approval: 'ask' }) } as never)
   ctx.provide('agentPresets', { list: async () => [{ id: 'standard' }], resolve: async () => ({ id: 'standard' }) } as never)
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-session-store', SessionStore],

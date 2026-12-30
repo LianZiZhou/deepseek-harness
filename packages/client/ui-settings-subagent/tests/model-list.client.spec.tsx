@@ -41,7 +41,7 @@ const MODELS = [
 function renderList(rest: Partial<SubagentModelSelectionCardState> = {}) {
   const store = createSnapshotStore<SubagentModelSelectionCardState>({
     available: true, writable: true, dirty: false, invalid: false, saving: false, failed: false,
-    enabled: true, candidates: MODELS, selectedKeys: new Set(), savedKeys: new Set(), draftGeneration: 0,
+    enabled: true, allowParentModel: true, candidates: MODELS, selectedKeys: new Set(), savedKeys: new Set(), draftGeneration: 0,
     defaultCandidates: [], defaultKey: undefined, catalogStatus: 'ready', catalogLoaded: true, catalogFailures: [],
     conflicted: false, ...rest,
   })
@@ -86,6 +86,14 @@ const filterBy = (label: string): void => {
 }
 
 describe('model list selection', () => {
+  it('shows the default as selected without counting it as a change', () => {
+    renderList({ defaultKey: 'alpha/a1' })
+    expect(line('a1').getAttribute('aria-checked')).toBe('true')
+    expect(line('ALPHA').getAttribute('aria-label')).toBe('ALPHA, 1 of 3 selected')
+    filterBy(en.subagentModelListChanged)
+    expect(screen.getByText(en.subagentModelListNoMatch)).toBeTruthy()
+  })
+
   it('selects everything between a click and a Shift+click, and gives models back when the range shrinks', () => {
     const { selected } = renderList({ selectedKeys: new Set(['beta/b2']) })
     fireEvent.click(line('a2'))

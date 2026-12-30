@@ -208,7 +208,7 @@ describe('Loader config interpolation', () => {
     ].join('\n'))
     writeFileSync(join(dir, 'cordis.yml'), '- id: reader\n  name: ./reader.mjs\n')
     const ctx = new Context()
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     ctx.loader.builtins.include = Include
     ctx.provide('answer', 42)
     try {
@@ -354,7 +354,7 @@ describe('Loader entry disabled interpolation', () => {
       await entry?.update({ disabled: disabledTrue })
       expect(entry?.disabled).toBe(true)
       await ctx.loader.await()
-      expect(entry?.fiber?.uid).toBeNull()
+      expect(entry?.fiber?.isDisposed).toBe(true)
       await entry?.update({ disabled: disabledFalse })
       expect(entry?.disabled).toBe(false)
       expect(entry?.fiber).toBeDefined()
@@ -401,7 +401,7 @@ describe('profile reconciliation settlement', () => {
     onTestFinished(() => ctx.fiber.dispose())
     await expect(reconcileProfilePatches(ctx, [], NAME)).rejects.toThrow('profile reload requires the root Include entry')
     // A Loader without the pinned root id is no better.
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     await expect(reconcileProfilePatches(ctx, [], NAME)).rejects.toThrow('profile reload requires the root Include entry')
   })
 
@@ -447,7 +447,7 @@ describe('profile reconciliation settlement', () => {
     await entered.promise
     const stopped = Promise.withResolvers<undefined>()
     ctx.on('internal/plugin', (fiber) => {
-      if (fiber.uid === null && fiber.entry === entry) stopped.resolve(undefined)
+      if (fiber.isDisposed && fiber.entry === entry) stopped.resolve(undefined)
     })
     const removing = reconcileProfilePatches(ctx, [], NAME)
     await stopped.promise

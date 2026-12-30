@@ -172,7 +172,7 @@
 
     # The Schedule service owns the task store and delivers each due occurrence
     # as a follow-up to the task's target Session. The clock reading and the four
-    # reminder tools belong to the `standard`, `cordis`, and `ptc` presets,
+    # reminder tools belong to the `standard` and `ptc` presets,
     # which declare them in their own scope.
     - id: schedule
       name: '@deepseek-ai/dsh-schedule'
@@ -184,6 +184,10 @@
 
     - id: ui-account-notifications
       name: '@deepseek-ai/dsh-client-ui-account-notifications'
+
+    # The Host half of account notifications: it sends the list, content, and event requests with the account sign-in.
+    - id: deepseek-account-notifications
+      name: '@deepseek-ai/dsh-deepseek-account-notifications'
 
     - id: settings-controller
       name: '@deepseek-ai/dsh-api-settings-controller'
@@ -213,7 +217,7 @@
     # Scenario kits: an Agent preset, prompt templates, and Skill and MCP server
     # lists that a new task starts with, chosen on the new-task screen and
     # defaulted per project. The shipped Office kit names only what this bundle
-    # composes: the Standard preset and the packaged `office` Skill.
+    # composes: Agent Mode (`ptc`) and the packaged `office` Skill.
     - id: scenario-kits
       name: '@deepseek-ai/dsh-scenario-kits'
       config:
@@ -222,7 +226,7 @@
             name: Office
             description: Documents, spreadsheets, and slides with the packaged Office Skill.
             icon: plan
-            agentPreset: standard
+            agentPreset: ptc
             skills:
               mode: add
               items: [office]
@@ -233,8 +237,12 @@
       name: '@deepseek-ai/dsh-mcp-account'
 
     # Workspace commands and reconnect-safe projection over Typert Remote.
+    # Desktop names the directory its Windows installer replaces on every
+    # update; the controller asks before a Workspace is created inside it.
     - id: workspace-controller
       name: '@deepseek-ai/dsh-api-workspace-controller'
+      config:
+        installationDirectory: !!js "ctx.get('profileContext')?.name === 'desktop' ? process.env.DSH_DESKTOP_INSTALLATION_DIRECTORY : undefined"
 
     # Inspection registry plus the process-global Host inspect providers that
     # every preset's `tool-cordis` row reads.
@@ -805,4 +813,4 @@
 - id: agent-preset-registry
   disabled: false
   config:
-    default: standard
+    default: ptc

@@ -32,15 +32,15 @@ afterEach(async () => {
 async function harness(capable = new MockAdapter(Array.from({ length: 8 }, () => textResponse('ok')))) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentLoop, {})
   capable.systemPromptUpdate = 'in-history'
   const plain = new MockAdapter(Array.from({ length: 8 }, () => textResponse('ok')))
   ctx.llm.registerAdapter(['capable'], capable)
@@ -535,19 +535,19 @@ describe('prepared-route prompt admission', () => {
   it('replaces the system head in place when deployment:persona-prefix changes on a model switch', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, {
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, {
       includeHarnessIdentity: false,
       personaPrefix: 'You are a coding agent powered by the {{model}} model.',
       personaSuffix: '',
     })
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(AgentLoop, {})
     const adapter = new MockAdapter([textResponse('first reply'), textResponse('second reply'), textResponse('third reply')])
     adapter.systemPromptUpdate = 'in-history'
     ctx.llm.registerAdapter(['mock'], adapter)

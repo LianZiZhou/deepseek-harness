@@ -85,9 +85,7 @@ function tailData(context: ConversationNodeContext<TurnTailState>): TurnTailChat
     seq: end.event.seq,
     time: end.event.time,
     closing,
-    // Any closed Turn branches: the action sends this Turn's own turn/end seq,
-    // and the Host cuts exactly there whatever came later in the Session.
-    branchUnavailable: closing === null,
+    branchUnavailable: closing === null || end.event.data.reason.kind === 'interrupted',
     resumable: RESUMABLE_ENDINGS.has(end.event.data.reason.kind),
     ...tokenUsage === undefined ? {} : { tokenUsage },
   }

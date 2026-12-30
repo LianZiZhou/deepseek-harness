@@ -45,7 +45,7 @@ it('gives a backend in a preset realm its preferences, and followers the backend
     ['test-backend', { name: 'test-backend', apply(child: Context) { backend = child } }],
   ])
   ctx.baseUrl = `${pathToFileURL(root).href}/`
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   Object.assign(ctx.loader.builtins, { include: Include, group: Group })
   ctx.loader.internal = {
     version: 'v2',

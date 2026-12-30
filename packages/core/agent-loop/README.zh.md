@@ -101,7 +101,7 @@ loop 在发布工厂前等待必需的注册完成。它对模型选择和 inbox
 
 ### 轮次与步骤流程
 
-驱动器在其整个生命周期内拥有一个 agent，并在 `ctx.agents.withInitiator(agent, ...)` 内运行。`AgentLoop` 在服务生命周期内注册标准 `inbox` 投影，因此冷读取在没有 Agent 和所有 Agent 卸载后都可用。它还拥有 `modelSelection`，并为每个 Agent 构建 `AgentModel`，实现公开的 [Model API](../agent/README.zh.md#model-selection)。其包内部 `ReactLoopInbox` 使用该共享投影执行结构化命令与仅供 loop 使用的领取操作。在轮次边界，它先打开持久轮次，再原子领取待处理的 next-step 输入与一条排队提示词。在步骤之间则只领取 next-step 输入。
+驱动器在其整个生命周期内拥有一个 agent，并在 `ctx.agents.withInitiator(agent, ...)` 内运行。`AgentLoop` 在服务生命周期内注册标准 `inbox` 与 `admitting` 投影，因此冷读取在没有 Agent 和所有 Agent 卸载后都可用。它还拥有 `modelSelection`，并为每个 Agent 构建 `AgentModel`，实现公开的 [Model API](../agent/README.zh.md#model-selection)。其包内部 `ReactLoopInbox` 使用 `inbox` 执行结构化命令和仅限循环内部的领取。在轮次边界，它先打开持久轮次，再原子领取待处理的 next-step 输入与一条排队提示词。在步骤之间则只领取 next-step 输入。
 
 驱动器把所选根注册表的条目捕获为该步骤的 `ToolStep`，以该 `ToolStep` 组装提示词并运行 `agent/pre-step`，其默认处理函数投影已准入的运行时上下文。若 `agent/pre-step` 拒绝进入，循环会关闭轮次，不开启该步骤。首批接纳的消息为空时也会关闭轮次，除非这个轮次由 `resume()` 开启。恢复的轮次即使没有新消息，也可以依据已记录的历史发起请求。
 
@@ -123,9 +123,9 @@ loop 在发布工厂前等待必需的注册完成。它对模型选择和 inbox
 
 <a id="returned-input"></a>
 
-`inbox` 投影从同一组 splice 推导队列和已领取的消息。Host 检查点保存队列以及为尚未开启的步骤领取的消息。这些消息来自当前轮次，或来自因中断而结束的最近一个轮次。客户端视图提供队列。
+`inbox` 与 `admitting` 投影在同一组 `agent/inbox/spliced` 事件之上将队列状态与步骤准入拆开。`inbox` 保存 `next-turn` 与 `next-step` 队列以及为尚未开启的步骤保留的领取，在领取落定期间复用队列对象引用，因此 `step/start` 与 `turn/end` 不会重复发布投影线视图。`admitting`（不计入 Session 摘要）提供 `admitting`（已被步骤领取、在 `user/message`、`request/context`、`step/end`、`turn/end`、`session/end-seed` 或退回队列前保持可见的消息）与 `settled`（最近至多 16 条按时间从旧到新排列的 `committed` / `canceled` 结算记录，重新插回队列的 id 会从中移除），并在纯队列插入和原位编辑期间复用视图引用。
 
-如果轮次在 `step/start` 前因失败或保留队列的 Stop 而结束，inbox 在循环记录 `turn/end` 前把已领取的整批消息按领取顺序放回 next-turn 队首；inbox 根据自己的 `clear()` 和 `claim()` 调用做决定，循环不持有放回状态。放回的输入等待正常唤醒。步骤开始、轮次被阻止或正常结束、以及清空队列的取消都会落定领取。Session 从中断轮次恢复时，inbox 在 `agent/created` 前放回为尚未开启的步骤领取的消息；fork 保留父会话的队列，但不放回父会话轮次留下的未开启领取。每次唤醒都在步骤开始前失败的消息留在队首，直到原因修复或拥有者移除它。
+如果轮次在 `step/start` 前因失败或保留队列的 Stop 而结束，inbox 会把已领取的批次按领取顺序放回 next-turn 队首；inbox 根据自己的 `clear()` 和 `claim()` 调用做决定，循环不持有放回状态。放回的输入等待正常唤醒。步骤开始、轮次被阻止或正常结束、以及清空队列的取消都会落定领取。Session 从中断轮次恢复时，inbox 在 `agent/created` 前放回为尚未开启的步骤领取的消息；fork 保留父会话的队列，但不放回父会话留下的未开启领取。每次唤醒都在步骤开始前失败的消息留在队首，直到原因修复或拥有者移除它。
 
 如果 Goal 驱动拒绝了回到队首的轮次，本次唤醒会结束，其余输入继续排队。
 

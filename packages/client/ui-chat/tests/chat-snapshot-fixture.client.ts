@@ -504,7 +504,7 @@ export function chatSnapshotFixture(input: ChatFixtureInput = {}, previous?: Cha
       seq: endSeq,
       time: turn.end?.time ?? 0,
       closing,
-      branchUnavailable: closing === null,
+      branchUnavailable: closing === null || turn.end?.data.reason.kind === 'interrupted',
       resumable: input.resumableTurns?.has(turnNumber) ?? false,
       ...tokenUsage === undefined ? {} : { tokenUsage },
     }

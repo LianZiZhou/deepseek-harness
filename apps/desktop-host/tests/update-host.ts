@@ -73,10 +73,10 @@ export async function boot(root: string, script: Script, options: DesktopUpdateT
   onTestFinished(stop)
   const cwd = join(root, 'workspace')
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(JsonlPersistence, { root: join(root, 'sessions'), compression: 'none' })
+  await ctx.use(JsonlPersistence, { root: join(root, 'sessions'), compression: 'none' })
   if (options.goals === true) {
-    await ctx.plugin(GoalService)
-    await ctx.plugin(GoalRoundDriver)
+    await ctx.use(GoalService)
+    await ctx.use(GoalRoundDriver)
   }
   await mountAgentLoopTestHarness(ctx)
   const adapter = new MockAdapter(script)
@@ -84,24 +84,24 @@ export async function boot(root: string, script: Script, options: DesktopUpdateT
   await createSessionTestController(ctx, { cwd, defaultModelSelection: () => MODEL })
   if (options.subagents === true) {
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
-    await ctx.plugin(SubagentControl)
+    await ctx.use(SubagentRuntime)
+    await ctx.use(SubagentSpawn, { providerName: 'spawn' })
+    await ctx.use(SubagentControl)
   }
-  await ctx.plugin(Storage)
-  await ctx.plugin(StorageJson, { root: join(root, 'storage') })
-  await ctx.plugin(StorageDomain, { backend: 'json' })
+  await ctx.use(Storage)
+  await ctx.use(StorageJson, { root: join(root, 'storage') })
+  await ctx.use(StorageDomain, { backend: 'json' })
   const jobs: { id: string; status: JobStatus }[] = []
   if (options.processes === true) {
     if (options.subagents !== true) await mountWorkingDirectoryFixture(ctx)
     ctx.provide('sandboxPolicy', { defaultMode: 'danger-full-access', resolve: () => ({ mode: 'danger-full-access', workspaceRoot: cwd }) } as never)
-    await ctx.plugin(LocalJobRegistry)
-    await ctx.plugin(ToolJobs)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(ShellEnv)
-    await ctx.plugin(LocalBashExecutor, { graceMs: 200 })
-    await ctx.plugin(ToolBash)
-    await ctx.plugin(TerminalController, {
+    await ctx.use(LocalJobRegistry)
+    await ctx.use(ToolJobs)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(ShellEnv)
+    await ctx.use(LocalBashExecutor, { graceMs: 200 })
+    await ctx.use(ToolBash)
+    await ctx.use(TerminalController, {
       shell: { path: '/bin/bash', name: 'bash', args: ['--noprofile', '--norc', '-i'] }, shellCandidates: [], maxTerminals: 8,
       maxAgentTerminals: 4, maxCols: 500, maxRows: 200, scrollback: 1_000, maxBufferedBytes: 2_097_152, maxInputBytes: 65_536,
       disposeGraceMs: 200, unattendedTimeoutMs: 0, activityPollIntervalMs: 30_000, cleanupRetryMs: 60_000,

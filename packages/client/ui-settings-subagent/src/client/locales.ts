@@ -20,7 +20,7 @@ export type SubagentSettingsLocaleKey =
   | 'subagentModelSelectionLoading' | 'subagentModelSelectionLoadFailed' | 'subagentModelSelectionRetry'
   | 'subagentModelSelectionPartial'
   | 'subagentModelSelectionUnavailableGroup' | 'subagentModelSelectionEmpty'
-  | 'subagentModelSelectionRequired' | 'subagentModelSelectionConflict' | 'subagentModelSelectionOff'
+  | 'subagentModelSelectionConflict' | 'subagentModelSelectionOff'
   | 'unsaved' | 'discard' | 'subagentModelListSearch' | 'subagentModelListFilter'
   | 'subagentModelListCapabilities' | 'subagentModelListReasoning' | 'subagentModelListImages' | 'subagentModelListChanged'
   | 'subagentModelListScope' | 'subagentModelListScopeAll' | 'subagentModelListScopeSelected' | 'subagentModelListGrouping'
@@ -70,7 +70,6 @@ export const en: Record<SubagentSettingsLocaleKey, string> = {
   subagentModelSelectionPartial: 'Some model providers could not be loaded; saved choices remain removable.',
   subagentModelSelectionUnavailableGroup: 'Saved but currently unavailable',
   subagentModelSelectionEmpty: 'No model provider currently advertises a model.',
-  subagentModelSelectionRequired: 'Select at least one model before saving.',
   subagentModelSelectionConflict: 'Settings changed elsewhere. Discard your draft and try again.',
   subagentModelSelectionOff: 'Subagents use configured defaults or inherit the parent agent\'s model. Saved model choices are retained.',
   unsaved: 'Unsaved changes',
@@ -159,7 +158,6 @@ export const zh: Record<SubagentSettingsLocaleKey, string> = {
   subagentModelSelectionPartial: '部分模型提供方暂时无法加载；已保存的选择仍可移除。',
   subagentModelSelectionUnavailableGroup: '已保存但当前不可用',
   subagentModelSelectionEmpty: '当前没有模型提供方公布模型。',
-  subagentModelSelectionRequired: '保存前请至少选择一个模型。',
   subagentModelSelectionConflict: '设置已在其他位置更新。请放弃修改后重试。',
   subagentModelSelectionOff: '关闭后，子智能体使用配置的默认模型或继承父 Agent 的模型。',
   unsaved: '有未保存的更改',
@@ -257,7 +255,6 @@ export const ja = {
   'subagentModelSelectionPartial': '一部のモデルプロバイダーを読み込めませんでした。保存済みの選択肢は引き続き削除できます。',
   'subagentModelSelectionUnavailableGroup': '保存済みだが現在利用不可',
   'subagentModelSelectionEmpty': '現在、モデルを公開しているモデルプロバイダーはありません。',
-  'subagentModelSelectionRequired': '保存する前に少なくとも1つのモデルを選択してください。',
   'subagentModelSelectionConflict': '設定が別の場所で変更されました。下書きを破棄して再試行してください。',
   'subagentModelSelectionOff': 'サブエージェントは設定済みのデフォルトを使用するか、親エージェントのモデルを継承します。保存済みのモデル選択は保持されます。',
   'unsaved': '保存されていない変更があります',
@@ -346,7 +343,6 @@ export const es = {
   subagentModelSelectionPartial: 'No se pudieron cargar algunos proveedores de modelos; Las opciones guardadas siguen siendo extraíbles.',
   subagentModelSelectionUnavailableGroup: 'Guardado pero actualmente no disponible',
   subagentModelSelectionEmpty: 'Ningún proveedor de modelos anuncia actualmente un modelo.',
-  subagentModelSelectionRequired: 'Seleccione al menos un modelo antes de guardar.',
   subagentModelSelectionConflict: 'La configuración cambió en otros lugares. Descarta tu borrador y vuelve a intentarlo.',
   subagentModelSelectionOff: 'Los subagentes utilizan valores predeterminados configurados o heredan el modelo del agente principal. Las opciones de modelo guardadas se conservan.',
   unsaved: 'Cambios sin guardar',
@@ -435,7 +431,6 @@ export const fr = {
   subagentModelSelectionPartial: "Certains fournisseurs de modèles n'ont pas pu être chargés ; les choix enregistrés restent amovibles.",
   subagentModelSelectionUnavailableGroup: 'Enregistré mais actuellement indisponible',
   subagentModelSelectionEmpty: "Aucun fournisseur de modèles n'annonce actuellement un modèle.",
-  subagentModelSelectionRequired: 'Sélectionnez au moins un modèle avant de sauvegarder.',
   subagentModelSelectionConflict: 'Paramètres modifiés ailleurs. Supprimez votre brouillon et réessayez.',
   subagentModelSelectionOff: "Les sous-agents utilisent les valeurs par défaut configurées ou héritent du modèle de l'agent parent. Les choix de modèles enregistrés sont conservés.",
   unsaved: 'Modifications non enregistrées',
@@ -524,7 +519,6 @@ export const de = {
   subagentModelSelectionPartial: 'Einige Modellanbieter konnten nicht geladen werden; Gespeicherte Auswahlmöglichkeiten bleiben entfernbar.',
   subagentModelSelectionUnavailableGroup: 'Gespeichert, aber derzeit nicht verfügbar',
   subagentModelSelectionEmpty: 'Derzeit bewirbt kein Modelanbieter ein Model.',
-  subagentModelSelectionRequired: 'Wählen Sie vor dem Speichern mindestens ein Modell aus.',
   subagentModelSelectionConflict: 'Einstellungen wurden an anderer Stelle geändert. Verwerfen Sie Ihren Entwurf und versuchen Sie es erneut.',
   subagentModelSelectionOff: 'Subagenten verwenden konfigurierte Standardwerte oder erben das Modell des übergeordneten Agenten. Gespeicherte Modellauswahlen bleiben erhalten.',
   unsaved: 'Nicht gespeicherte Änderungen',
@@ -613,7 +607,6 @@ export const ru = {
   subagentModelSelectionPartial: 'Некоторых провайдеров моделей не удалось загрузить; сохраненные модели по-прежнему можно убрать из списка.',
   subagentModelSelectionUnavailableGroup: 'Сохранены, но сейчас недоступны',
   subagentModelSelectionEmpty: 'Сейчас ни один провайдер не предлагает ни одной модели.',
-  subagentModelSelectionRequired: 'Прежде чем сохранить, выберите хотя бы одну модель.',
   subagentModelSelectionConflict: 'Настройки изменены в другом месте. Отмените свои изменения и повторите попытку.',
   subagentModelSelectionOff: 'Субагенты используют настроенные значения по умолчанию или наследуют модель родительского агента. Сохраненный выбор моделей не сбрасывается.',
   unsaved: 'Есть несохранённые изменения',
@@ -702,7 +695,6 @@ export const pt = {
   subagentModelSelectionPartial: 'Alguns provedores de modelo não puderam ser carregados; as escolhas salvas permanecem removíveis.',
   subagentModelSelectionUnavailableGroup: 'Salvo, mas atualmente indisponível',
   subagentModelSelectionEmpty: 'Atualmente, nenhum fornecedor de modelos anuncia um modelo.',
-  subagentModelSelectionRequired: 'Selecione pelo menos um modelo antes de salvar.',
   subagentModelSelectionConflict: 'Configurações alteradas em outro lugar. Descarte seu rascunho e tente novamente.',
   subagentModelSelectionOff: 'Os subagentes usam padrões configurados ou herdam o modelo do agente pai. As opções de modelo salvas são mantidas.',
   unsaved: 'Alterações não salvas',

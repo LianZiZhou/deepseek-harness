@@ -80,7 +80,7 @@ async function harness(config?: Config) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'dsh-workspace-trash-')))
   roots.push(dir)
   const ctx = new Context()
-  await ctx.plugin(Storage)
+  await ctx.use(Storage)
   ctx.storage.backend.register('memory', new MemoryStorageBackend(new MemoryMediaPool()))
   const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
   ctx.storage.mount('domain', facility)
@@ -94,7 +94,7 @@ async function harness(config?: Config) {
     header('other', dir),
   ]) persistence.stored.set(meta.id, meta)
   ctx.provide('sessionPersistence', persistence.service() as never)
-  const fiber = await ctx.plugin(WorkspaceRegistry, { trashSweepIntervalMs: 3_600_000, ...config })
+  const fiber = await ctx.use(WorkspaceRegistry, { trashSweepIntervalMs: 3_600_000, ...config })
   onTestFinished(() => fiber.dispose())
   const registry = ctx.workspaceRegistry
   const workspace = await registry.create(dir)

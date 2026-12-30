@@ -134,8 +134,8 @@ describe('web e2e: settings modal and General preferences', () => {
     const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd, versionCapture)
     await compareOrRefreshGolden(DIALOG_EXPECTED, snapshot, MODE)
     // Section switch: aria-current moves (the Agent presets page itself has its own scenario file).
-    await dialog.getByRole('button', { name: 'Agent 预设', exact: true }).click()
-    await expect.poll(() => dialog.getByRole('button', { name: 'Agent 预设', exact: true }).getAttribute('aria-current'), { timeout: 5_000 }).toBe('true')
+    await dialog.getByRole('button', { name: '会话模式', exact: true }).click()
+    await expect.poll(() => dialog.getByRole('button', { name: '会话模式', exact: true }).getAttribute('aria-current'), { timeout: 5_000 }).toBe('true')
     expect(await dialog.getByRole('button', { name: '通用设置' }).getAttribute('aria-current')).toBeNull()
     // Close path 1: Escape.
     await page.keyboard.press('Escape')
@@ -157,7 +157,7 @@ describe('web e2e: settings modal and General preferences', () => {
     await openSettings(pluginsPage, 'zh')
     const dialog = pluginsPage.getByRole('dialog', { name: '设置', exact: true })
     const navigation = dialog.getByRole('navigation')
-    await navigation.getByRole('button', { name: 'Agent 预设', exact: true }).waitFor()
+    await navigation.getByRole('button', { name: '会话模式', exact: true }).waitFor()
     const sections = await navigation.getByRole('button').allTextContents()
     expect(sections).not.toContain('插件管理')
     expect(sections).not.toContain('模型')
@@ -343,11 +343,6 @@ describe('web e2e: settings modal and General preferences', () => {
 
     await dialog.getByRole('button', { name: '仅可查看' }).click()
     await page.getByRole('menuitem', { name: '完全权限' }).click()
-    const confirmation = page.getByRole('dialog', { name: '确认启用完全权限？' })
-    const enable = confirmation.getByRole('button', { name: '启用完全权限' })
-    expect(await enable.isDisabled()).toBe(true)
-    await confirmation.getByRole('checkbox').click()
-    await enable.click()
     await dialog.getByRole('button', { name: '完全权限' }).waitFor({ timeout: 10_000 })
     const confirmedDocument = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
     expect(confirmedDocument).toContain('defaultPreset: danger-full-access')
@@ -923,7 +918,7 @@ describe('web e2e: settings modal and General preferences', () => {
       await dialog.waitFor({ timeout: 10_000 })
       await dialog.getByRole('button', { name: 'English' }).waitFor({ timeout: 10_000 })
       // A locale-owned nav label proves the dictionaries resolved to en.
-      await dialog.getByRole('button', { name: 'Agent presets' }).waitFor({ timeout: 10_000 })
+      await dialog.getByRole('button', { name: 'Session modes' }).waitFor({ timeout: 10_000 })
       // The markup already ships `en`, so this alone cannot prove the sync ran
       // — the zh scenario above is the discriminating half. Asserted here too
       // so a future change that resolves en but writes the wrong tag is caught.

@@ -17,7 +17,7 @@ async function mount(broken = false) {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   ctx.provide('commands', { register: () => () => {} } as never)
-  await ctx.plugin(plugin, plugin.Config({ directory, cpuProfileMs: 0, autoCapture: false, processTree: 'host' }))
+  await ctx.use(plugin, plugin.Config({ directory, cpuProfileMs: 0, autoCapture: false, processTree: 'host' }))
   return ctx.perfSnapshot
 }
 
