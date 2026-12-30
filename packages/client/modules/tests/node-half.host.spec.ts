@@ -752,6 +752,28 @@ describe('client bundle activation', () => {
     expect((await routeRequest(route, batch.url)).body).toEqual(script.body)
   })
 
+  it('serves the same script after an idle period released its composed body, even when the file changed', async () => {
+    const packageName = '@fixture/released-body'
+    const clientPath = writePackage(packageName)
+    mkdirSync(dirname(clientPath), { recursive: true })
+    writeFileSync(clientPath, 'module.exports = { generation: 1 }\n')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { service, route } = constructWithRoute([packageName])
+      const { url } = service.graph().batches[0]!
+      const first = await routeRequest(route, url)
+      writeFileSync(clientPath, 'module.exports = { generation: 2 }\n')
+      await vi.advanceTimersByTimeAsync(30_000)
+
+      const second = await routeRequest(route, url)
+      expect(second.status).toBe(200)
+      expect(second.body).toEqual(first.body)
+      expect(second.body.toString('utf8')).toContain('generation: 1')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('retains a materialized resource when an unrelated row recomposes the graph', async () => {
     const stablePackage = '@fixture/stable-source-map'
     const rebuiltPackage = '@fixture/rebuilt-neighbor'
@@ -1442,6 +1464,23 @@ describe('package manifest refresh', () => {
     await Promise.resolve()
     expect(service.clientPath(packageName)).toBe(moved)
     expect(service.graph().entries[0]!.rev).not.toBe(before.rev)
+  })
+
+  it('leaves the graph as it is while the registry is disposed together with its entries', async () => {
+    const packageName = '@fixture/refresh-teardown'
+    writeBuiltPackage(packageName, {})
+    const scans = vi.fn()
+    const ctx = new Context()
+    contexts.push({ ctx })
+    ctx.baseUrl = pathToFileURL(root!).href + '/'
+    ctx.provide('loader', { *entries() { scans() } })
+    const registry = ctx.plugin(ClientModuleRegistry)
+    await registry
+    scans.mockClear()
+
+    emitLoaderEntryChange(ctx, packageName)
+    await registry.dispose()
+    expect(scans).not.toHaveBeenCalled()
   })
 
   it('adds or removes the row when a restarted package gains or loses its client declaration', async () => {

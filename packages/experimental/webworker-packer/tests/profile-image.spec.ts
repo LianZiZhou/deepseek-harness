@@ -50,7 +50,11 @@ describe('platform home patch', () => {
   it('keeps the composed JSONL row config and sets the plaintext compression the Worker requires', () => {
     expect(platformHomePatch(repoRoot, 'web')).toEqual([{
       id: 'session-persistence-jsonl',
-      config: { root: { __jsExpr: "dshHomePath('sessions')" }, compression: 'none' },
+      config: {
+        root: { __jsExpr: "dshHomePath('sessions')" },
+        headerIndex: { __jsExpr: "dshHomePath('cache', 'session-headers.json')" },
+        compression: 'none',
+      },
     }])
   })
 })
