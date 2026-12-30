@@ -1,10 +1,10 @@
 /**
  * Text of the summarization directive that ends every model-backed summary request.
  *
- * The directive has two parts: guidance on what a summary should keep, which a user can replace,
- * and fixed rules that the checkpoint format depends on.
+ * The directive is guidance on what a summary should keep. A user can replace it; fixed rules on the
+ * output then follow the user's text.
  *
- * This module has no Cordis dependency, so settings pages can show both parts.
+ * This module has no Cordis dependency, so settings pages can show its text.
  * @module @deepseek-ai/dsh-compaction/instruction
  */
 
@@ -27,7 +27,7 @@ export const DEFAULT_COMPACTION_GUIDANCE = [
   'Be concise, structured, and focused on helping the next LLM seamlessly continue the work.',
 ].join('\n')
 
-/** Rules appended after the guidance of every directive; a user cannot replace them. */
+/** Rules appended when the user replaced {@link DEFAULT_COMPACTION_GUIDANCE}; the user cannot change them. */
 export const COMPACTION_RULES = [
   '- Output only the checkpoint text: do not call any tool.',
   `- If the conversation contains an earlier ${SUMMARY_OPEN_TAG} block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.`,
@@ -37,8 +37,18 @@ export const COMPACTION_RULES = [
 export interface CompactionInstructionOptions {
   /** Replaces {@link DEFAULT_COMPACTION_GUIDANCE}; blank text keeps the default. */
   readonly guidance?: string | undefined
-  /** Request for this compaction only, placed between the guidance and the rules; blank text adds nothing. */
+  /** Request for this compaction only, placed after the guidance and before any rules; blank text adds nothing. */
   readonly request?: string | undefined
+}
+
+/**
+ * Whether guidance leaves the default in effect, so that no {@link COMPACTION_RULES} follow it.
+ * @param guidance - the user's text.
+ * @returns true for blank text and for the default itself.
+ */
+export function isDefaultGuidance(guidance: string): boolean {
+  const text = guidance.trim()
+  return text.length === 0 || text === DEFAULT_COMPACTION_GUIDANCE
 }
 
 /**
@@ -49,9 +59,10 @@ export interface CompactionInstructionOptions {
 export function compactionInstruction(options: CompactionInstructionOptions = {}): string {
   const guidance = options.guidance?.trim() ?? ''
   const request = options.request?.trim() ?? ''
-  return [
+  const parts = [
     guidance.length === 0 ? DEFAULT_COMPACTION_GUIDANCE : guidance,
     ...request.length === 0 ? [] : [`The user asked for this in the current compaction:\n${request}`],
-    `${COMPACTION_RULES}\n`,
-  ].join('\n\n')
+    ...isDefaultGuidance(guidance) ? [] : [COMPACTION_RULES],
+  ]
+  return `${parts.join('\n\n')}\n`
 }

@@ -84,7 +84,7 @@ it.each([false, true])('tracks the Web carrier lifetime when server-first is %s'
   contexts.push({ ctx })
   ctx.provide('loader', { entries: () => [] })
   const routes = new Set<WebRoute>()
-  const mountServer = () => ctx.plugin((serverCtx) => {
+  const mountServer = () => ctx.use((serverCtx) => {
     serverCtx.provide('webServer', {
       register: (route: WebRoute) => {
         routes.add(route)
@@ -93,7 +93,7 @@ it.each([false, true])('tracks the Web carrier lifetime when server-first is %s'
     } as WebServer)
   })
   let server = serverFirst ? await mountServer() : undefined
-  const modules = await ctx.plugin(ClientModuleRegistry)
+  const modules = await ctx.use(ClientModuleRegistry)
   const service = ctx.get('clientModules')!
   expect(service.graph().entries).toEqual([])
   expect((await service.fetchBundle(new Request('http://localhost/plugins/missing'))).status).toBe(404)
@@ -119,7 +119,7 @@ it('publishes this package version and the build commit as the Host release in e
     const ctx = new Context()
     contexts.push({ ctx })
     ctx.provide('loader', { entries: () => [] })
-    await ctx.plugin(ClientModuleRegistry)
+    await ctx.use(ClientModuleRegistry)
     vi.unstubAllEnvs()
     return ctx.get('clientModules')!.graph()
   }
@@ -1474,7 +1474,7 @@ describe('package manifest refresh', () => {
     contexts.push({ ctx })
     ctx.baseUrl = pathToFileURL(root!).href + '/'
     ctx.provide('loader', { *entries() { scans() } })
-    const registry = ctx.plugin(ClientModuleRegistry)
+    const registry = ctx.use(ClientModuleRegistry)
     await registry
     scans.mockClear()
 

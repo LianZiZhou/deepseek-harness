@@ -128,11 +128,11 @@ export async function harness(
 ): Promise<Harness> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(TokenMeter)
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(TokenMeter)
   for (const [provider, adapter] of Object.entries(adapters)) ctx.llm.registerAdapter([provider], adapter)
   const control = new ScriptedControl(ctx)
   const progress: CompactionProgressUpdate[] = []

@@ -439,7 +439,7 @@ export default class ScenarioKitStore extends TypertRemoteService {
     const id = expansion?.agentPreset
     const registry = this.selfCtx.get('agentPresets')
     if (id === undefined || registry === undefined) return 'none'
-    if (registry.presetForSession(agent.session) === id) return 'unchanged'
+    if (registry.presetForSession(agent.session) === await this.suppliedPreset(id)) return 'unchanged'
     try {
       await registry.select(agent, id)
       return 'applied'
@@ -447,6 +447,13 @@ export default class ScenarioKitStore extends TypertRemoteService {
       if (error instanceof RemoteError && error.code === 'agent-preset/locked') return 'locked'
       throw error
     }
+  }
+
+  /** The declared preset that `id` selects; the registry runs the removed built-in `cordis` as `standard`. */
+  private async suppliedPreset(id: string): Promise<string | undefined> {
+    const declared = new Set((await this.selfCtx.get('agentPresets')?.list() ?? []).map(preset => preset.id))
+    if (declared.has(id)) return id
+    return id === 'cordis' && declared.has('standard') ? 'standard' : undefined
   }
 
   private async applyTemplates(agent: Agent, previous: ScenarioKitExpansion | null, next: ScenarioKitExpansion | null): Promise<void> {
@@ -519,8 +526,7 @@ export default class ScenarioKitStore extends TypertRemoteService {
     const untrusted: string[] = []
     const workspace = workspaceId === undefined ? undefined : this.selfCtx.get('workspaceRegistry')?.get(workspaceId)
     if (expansion.agentPreset !== undefined) {
-      const presets = await this.selfCtx.get('agentPresets')?.list() ?? []
-      if (!presets.some(preset => preset.id === expansion.agentPreset)) missing.push({ kind: 'agent-preset', name: expansion.agentPreset })
+      if (await this.suppliedPreset(expansion.agentPreset) === undefined) missing.push({ kind: 'agent-preset', name: expansion.agentPreset })
     }
     if (expansion.promptTemplates.length > 0) {
       const templates = new Set(this.selfCtx.get('promptPresets')?.list().presets.map(row => row.promptPreset) ?? [])

@@ -16,8 +16,8 @@ async function harness(baseURL: string): Promise<Context> {
   vi.stubEnv('PI_PAYLOAD_KEY', 'fixture-key')
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(PiAi, { providers: { deepseek: { apiKeyEnv: 'PI_PAYLOAD_KEY', baseURL } } })
+  await ctx.use(LlmRuntime)
+  await ctx.use(PiAi, { providers: { deepseek: { apiKeyEnv: 'PI_PAYLOAD_KEY', baseURL } } })
   return ctx
 }
 

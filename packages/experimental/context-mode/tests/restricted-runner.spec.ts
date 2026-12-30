@@ -22,7 +22,7 @@ async function projects(runtime = LocalSubprocessRuntime) {
   cleanups.push(() => rm(base, { recursive: true, force: true }))
   const ctx = new Context()
   cleanups.push(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(runtime)
+  await ctx.use(runtime)
   const cwd = join(base, 'ours')
   const peer = join(base, 'peer')
   const other = join(base, 'ours-extra')

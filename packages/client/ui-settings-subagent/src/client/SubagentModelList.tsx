@@ -27,6 +27,10 @@ const PLAIN_UP_TO = 4
 const SKELETON_ROWS = 4
 const GROUPINGS: readonly ModelListGrouping[] = ['provider', 'vendor']
 
+function withDefault(keys: ReadonlySet<string>, defaultKey: string | undefined): ReadonlySet<string> {
+  return defaultKey === undefined || keys.has(defaultKey) ? keys : new Set([...keys, defaultKey])
+}
+
 /** The list's copy in the page's language. */
 function listCopy(t: SubagentModelListProps['t']): SelectionListCopy {
   return {
@@ -51,7 +55,10 @@ function listCopy(t: SubagentModelListProps['t']): SelectionListCopy {
  * @returns the list, or the state that stands in for it.
  */
 export function SubagentModelList({ state, t, selectModels: stage, retryCatalog }: SubagentModelListProps): ReactNode {
-  const { candidates, selectedKeys, savedKeys, draftGeneration } = state
+  const { candidates, defaultKey, draftGeneration } = state
+  // The default is always authorized: it shows as selected and saved, and the controller leaves its own grant alone.
+  const selectedKeys = useMemo(() => withDefault(state.selectedKeys, defaultKey), [state.selectedKeys, defaultKey])
+  const savedKeys = useMemo(() => withDefault(state.savedKeys, defaultKey), [state.savedKeys, defaultKey])
   const [conditions, setConditions] = useState<ModelListConditions>(EVERY_ITEM)
   const [grouping, setGrouping] = useState<ModelListGrouping>('provider')
   const [basis, setBasis] = useState<ModelListBasis & { readonly generation: number }>(
@@ -84,7 +91,7 @@ export function SubagentModelList({ state, t, selectModels: stage, retryCatalog 
     setGrouping(chosen === 'vendor' ? 'vendor' : 'provider')
   }, [narrow])
 
-  const { catalogStatus, defaultKey } = state
+  const { catalogStatus } = state
   const header = useCallback((group: ModelListGroup, line: SelectionLineState & { readonly folded: boolean }): ReactNode => {
     const chosen = group.items.filter(model => selectedKeys.has(model.key))
     return (

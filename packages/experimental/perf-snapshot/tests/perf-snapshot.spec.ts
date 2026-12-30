@@ -298,7 +298,7 @@ describe('/perf-snapshot', () => {
     mounted.push(ctx)
     const definitions: CommandDefinition[] = []
     ctx.provide('commands', { register: (definition: CommandDefinition) => { definitions.push(definition); return () => {} } })
-    await ctx.plugin(plugin, plugin.Config({ directory, cpuProfileMs: 0, autoCapture: false }))
+    await ctx.use(plugin, plugin.Config({ directory, cpuProfileMs: 0, autoCapture: false }))
     expect(definitions.map(definition => definition.name)).toEqual(['perf-snapshot'])
     return definitions[0]!
   }

@@ -82,11 +82,11 @@ async function fixture(
   onTestFinished(() => ctx.fiber.dispose())
   ctx.provide('attachments', { fileHostPath: () => hostPath } as never)
   ctx.provide('fs', { processPathFromHostPath: () => `/sandbox/${name}` } as never)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(PiAi, { providers: { audio: {
+  await ctx.use(LlmRuntime)
+  await ctx.use(PiAi, { providers: { audio: {
     apiKeyEnv: 'AUDIO_INPUT_KEY', api, baseURL, models: [{ id: 'm' }],
   } } })
-  const plugin = await ctx.plugin(AudioInput, { routes: [], formats: { wav: 'audio/wav', mp3: 'audio/mpeg' }, maxAudioBytes: 1024, ...config })
+  const plugin = await ctx.use(AudioInput, { routes: [], formats: { wav: 'audio/wav', mp3: 'audio/mpeg' }, maxAudioBytes: 1024, ...config })
   return { ctx, ref, handle: fileHandleText(ref, `/sandbox/${name}`), bytes, dispose: () => plugin.dispose() }
 }
 

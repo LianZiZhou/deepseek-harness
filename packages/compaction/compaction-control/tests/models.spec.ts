@@ -43,10 +43,10 @@ class ListingAdapter extends LlmAdapter {
 async function describeWith(adapter: LlmAdapter, provider = 'listed') {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(TypertRegistry)
+  await ctx.use(LlmRuntime)
+  await ctx.use(TypertRegistry)
   ctx.llm.registerAdapter(['listed'], adapter)
-  await ctx.plugin(CompactionControlService)
+  await ctx.use(CompactionControlService)
   return (ctx.get('compactionControl') as CompactionControlService).describeProvider(provider)
 }
 

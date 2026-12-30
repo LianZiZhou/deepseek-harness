@@ -22,11 +22,11 @@ async function mountTree(responses: ConstructorParameters<typeof MockAdapter>[0]
   const ctx = new Context()
   await mountLocalActivations(ctx)
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(Spawn, { providerName: 'spawn' })
-  if (control) await ctx.plugin(Control)
+  await ctx.use(SubagentRuntime)
+  await ctx.use(Spawn, { providerName: 'spawn' })
+  if (control) await ctx.use(Control)
   const seen: SubagentBeforeMessagePayload[] = []
   ctx.on('subagent/before-message', (payload, next) => {
     seen.push(payload)

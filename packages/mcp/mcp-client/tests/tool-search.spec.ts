@@ -24,11 +24,11 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(ctx => ctx.fiber.d
 async function host(): Promise<Context> {
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   return ctx
 }
 
@@ -44,7 +44,7 @@ const object = { type: 'object' }
 async function createAgent(ctx: Context): Promise<{ agent: Agent; compact: () => void }> {
   const surface = { contentGeneration: 0 }
   const agent = { session: { surface } } as Agent
-  await ctx.plugin({ inject: ['tools'], apply(inner: Context) { createScope(inner, agent) } })
+  await ctx.use({ inject: ['tools'], apply(inner: Context) { createScope(inner, agent) } })
   await ctx.serial('agent/created', { agent, source: 'fresh' } as never)
   return { agent, compact: () => { surface.contentGeneration++ } }
 }
@@ -52,7 +52,7 @@ async function createAgent(ctx: Context): Promise<{ agent: Agent; compact: () =>
 /** A tool search in its own plugin context plus one publishing server per name. */
 async function searching(ctx: Context, input: McpToolSearchConfigInput) {
   let owner!: Context
-  const fiber = ctx.plugin({ inject: ['tools'], apply(inner: Context) { owner = inner } })
+  const fiber = ctx.use({ inject: ['tools'], apply(inner: Context) { owner = inner } })
   await fiber
   const search = new McpToolSearch(owner, McpToolSearchSchema(input))
   const calls = vi.fn(async (params: { name: string; arguments?: unknown }) => ({ content: [{ type: 'text', text: `called ${params.name}` }] }))
@@ -148,7 +148,7 @@ it('leaves the tools an Agent\'s restrictions hide out of its budget, catalog, s
 
   const surface = { contentGeneration: 0 }
   const agent = { session: { surface } } as Agent
-  await ctx.plugin({ inject: ['tools'], apply(inner: Context) { createScope(inner, agent).ctx.tools.restrict({ denyPrefixes: ['mcp__mail__'] }) } })
+  await ctx.use({ inject: ['tools'], apply(inner: Context) { createScope(inner, agent).ctx.tools.restrict({ denyPrefixes: ['mcp__mail__'] }) } })
   await ctx.serial('agent/created', { agent, source: 'fresh' } as never)
   expect(names(ctx, agent)).toEqual(['mcp__github__create_issue'])
 
@@ -262,7 +262,7 @@ it('defers the automatic servers a host mounts and leaves eager ones registered'
   const ctx = await host()
   const fixture = await startHttpMcpFixture()
   onTestFinished(fixture.close)
-  await ctx.plugin(McpClientHost, { toolSearch: McpToolSearchSchema({ maxInlineTools: 0 }) })
+  await ctx.use(McpClientHost, { toolSearch: McpToolSearchSchema({ maxInlineTools: 0 }) })
   const mcpHost = ctx.get('mcpClientHost')!
   const deferred = mcpHost.mount(mcpHost.validate({ transport: 'streamable-http', serverName: 'deferred', url: fixture.url }, ['deferred']))
   const eager = mcpHost.mount(mcpHost.validate({ transport: 'streamable-http', serverName: 'eager', url: fixture.url, toolLoading: 'eager' }, ['eager']))

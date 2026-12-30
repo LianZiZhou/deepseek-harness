@@ -17,10 +17,10 @@ import * as commandContinue from '@deepseek-ai/dsh-command-continue'
 /** A root with the command registry, this plugin, and one Agent ending its turn as given. */
 async function bench(ending: TurnEndReason | undefined, agentShape: { resume?: false; status?: 'running' } = {}) {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(CommandRuntime)
-  const fiber = await ctx.plugin(commandContinue)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(CommandRuntime)
+  const fiber = await ctx.use(commandContinue)
   const session = await createLiveSession(ctx, { id: SessionId('continue-target') })
   if (ending !== undefined) {
     session.append('turn/start', { turn: 1 })

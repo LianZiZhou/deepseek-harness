@@ -27,18 +27,27 @@
   - region "自动压缩":
     - heading "自动压缩" [level=3]
     - text: 压缩阈值
-    - paragraph: 全局设置是默认，在 727K 时压缩
+    - paragraph: 全局阈值为默认，即 256K
     - 'button "压缩阈值: 跟随全局设置"': 跟随全局设置
-    - button "按模型设置" [expanded]
+    - button "各模型的阈值" [expanded]
     - list:
       - listitem:
         - text: DeepSeek-V4.1-Flash
-        - img "727K，窗口 1.05M": 727K / 1.05M
-        - 'button "DeepSeek-V4.1-Flash的压缩阈值: 跟随供应商"': 跟随供应商
+        - img "阈值 256K，窗口 1.05M": 256K / 1.05M
+        - 'button "DeepSeek-V4.1-Flash 的压缩阈值: 跟随供应商"': 跟随供应商
       - listitem:
         - text: DeepSeek-V4-Pro
-        - img "727K，窗口 1.05M": 727K / 1.05M
-        - 'button "DeepSeek-V4-Pro的压缩阈值: 跟随供应商"': 跟随供应商
+        - img "阈值 256K，窗口 1.05M": 256K / 1.05M
+        - 'button "DeepSeek-V4-Pro 的压缩阈值: 跟随供应商"': 跟随供应商
+  - region "闲置时":
+    - heading "闲置时" [level=3]
+    - text: 闲置时刷新缓存
+    - paragraph: 快过期时重发上一个请求，让缓存重新计时
+    - 'button "闲置时刷新缓存: 沿用（关）"': 沿用（关）
+    - text: 闲置后自动压缩
+    - paragraph: 闲置够久后把对话换成摘要
+    - 'button "闲置后自动压缩: 沿用（关）"': 沿用（关）
+    - paragraph: 时间、大小和单个模型的规则在“设置 → 闲置上下文”里调整
   - region "模型":
     - button "模型" [expanded]
     - textbox "模型 ID 1":

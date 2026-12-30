@@ -30,7 +30,7 @@ const ITEMS: readonly CapabilityItemView[] = [
 async function bench(allowed: boolean, page?: string) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry).await()
   new StaticRemoteAccess(ctx, () => allowed)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const value: CapabilityListValue = { items: ITEMS, installTargets: [], remoteIcons: false, autoUpdate: false }
@@ -50,7 +50,7 @@ async function bench(allowed: boolean, page?: string) {
       'sidebar.panellist': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
-  const fork = ctx.plugin({ inject: ['slots', 'locale'], apply: installLibrary })
+  const fork = ctx.use({ inject: ['slots', 'locale'], apply: installLibrary })
   await fork.await()
   if (page !== undefined) contribute(slots, page)
   return { ctx, slots, fork, list }

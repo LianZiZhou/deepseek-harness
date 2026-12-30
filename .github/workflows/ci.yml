@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_call:
 permissions:
   contents: read
@@ -171,7 +172,9 @@ jobs:
           job-index: ${{ strategy.job-index || 0 }}
 
   node-24-coverage:
-    if: *pools
+    if: &fullPools >-
+      ((github.event_name == 'pull_request' && (!github.event.pull_request.draft || github.run_attempt > 1))
+      || (github.event_name == 'push' && github.ref == 'refs/heads/master')) && github.repository == 'deepseek-harness/deepseek-harness'
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-16vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -305,10 +308,10 @@ jobs:
   # succeed. The merge converts every shard's V8 coverage to per-file reports
   # and needs several GB of heap: a 2-vCPU runner took 154s against ~30s on the
   # former 16-vCPU lane (run 44667701311), so this job uses an 8-vCPU runner.
-  # A failed shard skips this job, and the skipped result fails all-checks-passed.
+  # A failed shard skips this job. The verdict checks both the shards and the report.
   node-24-coverage-report:
     needs: node-24-coverage
-    if: *pools
+    if: *fullPools
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-8vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -450,10 +453,12 @@ jobs:
 
       - *upload-results
 
-  # The two suite phases run on separate idle runners from the shared build
+  # The three suite phases run on separate idle runners from the shared build
   # output: phase `first` holds the corpus cases that tolerate a sibling and
   # phase `last` the browser, animation-frame, and fresh-child cases that need
   # an idle runner (SERIAL_BENCH_FILES in scripts/run-bench-suite.ts).
+  # Phase `desktop` runs the transcript restyle check in the macOS and Windows
+  # layouts, which take about 200 s; phase `last` keeps its Web layout.
   node-24-bench:
     needs: node-24-build
     if: *validate
@@ -468,7 +473,9 @@ jobs:
             phase: first
           - shard: 2
             phase: last
-    name: node 24 / benchmarks ${{ matrix.shard }}/2
+          - shard: 3
+            phase: desktop
+    name: node 24 / benchmarks ${{ matrix.shard }}/3
     # Wall-clock budgets need an otherwise idle runner, so each phase runs
     # alone on its runner instead of joining a concurrent gate aggregate; the
     # first phase keeps its own two-file parallelism inside that runner. The
@@ -537,16 +544,16 @@ jobs:
             node -e 'process.dlopen({ exports: {} }, process.argv[1])' "$addon"
           fi
 
-      # Only the serial files of phase `last` drive a browser, so the CPU phase
-      # runner skips the browser install entirely. The install on this phase
-      # spent up to 13 minutes on hosted runners; the workspace install above
-      # already provides the `playwright` package itself.
+      # Only the serial files of phases `last` and `desktop` drive a browser, so
+      # the CPU phase runner skips the browser install entirely. The install on
+      # this phase spent up to 13 minutes on hosted runners; the workspace
+      # install above already provides the `playwright` package itself.
       - name: Use HTTPS for Ubuntu archives
-        if: matrix.phase == 'last'
+        if: matrix.phase != 'first'
         run: bash scripts/prepare-ci-apt-https.sh
 
       - name: Install benchmark browser and hosted dependencies
-        if: matrix.phase == 'last'
+        if: matrix.phase != 'first'
         run: pnpm --filter @deepseek-ai/dsh-benchmarks exec playwright install --with-deps chromium
 
       - name: Run performance benchmarks
@@ -556,10 +563,11 @@ jobs:
 
       # The report global teardown writes results.jsonl and environment.json
       # after the run, including after a failing budget assertion; the report
-      # job renders both phases into one report. A phase that fails before
-      # recording any timing has no results, so missing files warn.
+      # job renders the phases into one report. A phase that fails before
+      # recording any timing has no results, so missing files warn. Phase
+      # `desktop` times nothing and has none to upload.
       - name: Upload benchmark results
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.phase != 'desktop' }}
         uses: actions/upload-artifact@v7.0.1
         with:
           name: benchmark-results-${{ matrix.shard }}
@@ -572,7 +580,7 @@ jobs:
 
       - *upload-results
 
-  # Bookkeeping only: renders one scaled report from both phases, including
+  # Bookkeeping only: renders one scaled report from the timed phases, including
   # after a failing budget. The benchmark verdict comes from node-24-bench, so
   # this job stays out of all-checks-passed.
   node-24-bench-report:
@@ -933,7 +941,7 @@ jobs:
 
   node-24-web-snapshot:
     needs: node-24-build
-    if: *pools
+    if: *fullPools
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-16vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -998,15 +1006,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-
 
-      # Self-hosted runners retain their own browser cache between jobs.
-      - uses: actions/cache/restore@v6.1.0
-        if: vars.DSH_CI_FAILOVER_LINUX != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
-        with:
-          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
-          key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-playwright-
-
       # The persistent self-hosted pool keeps ~/.cache between jobs on its own
       # layout, so the archive cache follows the hosted-only pnpm store guard.
       - name: Restore verified bubblewrap archive
@@ -1036,6 +1035,24 @@ jobs:
         with:
           path: ~/.cache/dsh-ci/bubblewrap
           key: bubblewrap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/prepare-ci-bubblewrap.sh') }}
+
+      # Key on the browser revisions selected by apps/web, independent of unrelated lockfile edits.
+      - name: Read Playwright version
+        id: playwright
+        continue-on-error: true
+        if: vars.DSH_CI_FAILOVER_LINUX != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
+        working-directory: apps/web
+        run: |
+          node -p '"version=" + (require("playwright/package.json").version || "")' >> "$GITHUB_OUTPUT"
+
+      - name: Restore Playwright browsers
+        id: browsers
+        if: steps.playwright.outcome == 'success' && steps.playwright.outputs.version != ''
+        uses: actions/cache/restore@v6.1.0
+        continue-on-error: true
+        with:
+          path: &browser-path ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: &browser-key playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24-${{ steps.playwright.outputs.version }}-chromium-webkit
 
       # Ubuntu HTTP archive mirrors can stall for tens of seconds per package
       # (Blacksmith lists http://azure.archive.ubuntu.com first), so every
@@ -1091,6 +1108,17 @@ jobs:
             echo "::error::Playwright browser install failed with status $status"
             exit 1
           fi
+
+      # One master shard populates the default-branch cache before browser tests run.
+      - name: Save Playwright browsers
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/master' && matrix.shard == 1
+          && steps.browsers.outcome == 'success' && steps.browsers.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        continue-on-error: true
+        with:
+          path: *browser-path
+          key: *browser-key
 
       - name: Run web browser snapshot shard
         run: pnpm run check:ci:web-snapshot-prebuilt
@@ -1213,7 +1241,7 @@ jobs:
   # passed" instead of enumerating matrix legs whose names change as lanes and
   # node versions evolve. Every blocking job in THIS workflow must be listed in
   # `needs` or be needed by a listed job: a failed node-24-coverage shard skips
-  # node-24-coverage-report, and a skipped need fails this verdict. `needs`
+  # node-24-coverage-report, so the verdict also needs the shards directly. `needs`
   # cannot cross workflow files: native Windows jobs report
   # the separate "windows checks passed" verdict from ci-windows.yml, Python
   # jobs report "python checks passed" from ci-python.yml, and Wine plus the
@@ -1221,7 +1249,8 @@ jobs:
   # An explicit status function runs the verdict after failed/skipped needs
   # without keeping a cancelled workflow alive for an obsolete verdict.
   all-checks-passed:
-    name: all checks passed
+    # Draft runs can omit checks and must never supply the protected name.
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'draft Linux checks' || 'all checks passed' }}
     # This bookkeeping-only verdict must not depend on custom-pool
     # provisioning — and under Linux failover it follows the same selector as
     # the worker jobs it aggregates, so a standard-hosted outage cannot strand
@@ -1237,16 +1266,17 @@ jobs:
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
           || 'ubuntu-latest' }}
-    needs: [publisher-isolated, node-24, node-24-coverage-report, node-24-lint, node-24-bench, node-24-build, node-24-typecheck-cross-check, node-24-consumers, node-24-web-snapshot, node-compat]
+    needs: [publisher-isolated, node-24, node-24-coverage, node-24-coverage-report, node-24-lint, node-24-bench, node-24-build, node-24-typecheck-cross-check, node-24-consumers, node-24-web-snapshot, node-compat]
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')) }}
     steps:
+      # Re-running only failed jobs can leave the draft's deferred jobs skipped.
       - name: Fail if any needed job did not succeed
         # Forks skip the jobs pinned to the upstream organization's runner pools.
         if: >-
           contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-          || github.repository == 'deepseek-harness/deepseek-harness' && contains(needs.*.result, 'skipped')
+          || (github.repository == 'deepseek-harness/deepseek-harness' && contains(needs.*.result, 'skipped') && !(github.event_name == 'pull_request' && github.event.pull_request.draft))
         run: |
           echo "::error::Needed job results: ${{ join(needs.*.result, ', ') }}"
           exit 1
-      - name: All checks passed
-        run: echo "All needed jobs succeeded (${{ join(needs.*.result, ', ') }})"
+      - name: Report job results
+        run: echo "Job results ${{ join(needs.*.result, ', ') }}"

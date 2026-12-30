@@ -588,7 +588,7 @@ describe('web e2e: one-use QR browser login', () => {
     }
   })
 
-  it('uses the same heading typography on Remote connection as on Agent presets', async () => {
+  it('uses the same heading typography on Remote connection as on Session modes', async () => {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: ZH_BROWSER_LOCALE })
     try {
       const page = await context.newPage()
@@ -606,9 +606,9 @@ describe('web e2e: one-use QR browser login', () => {
         await page.setViewportSize(viewport)
         await page.emulateMedia({ colorScheme })
         await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(colorScheme)
-        await dialog.getByRole('button', { name: 'Agent 预设', exact: true }).click()
+        await dialog.getByRole('button', { name: '会话模式', exact: true }).click()
         await dialog.locator('[data-agent-preset-id]').first().waitFor()
-        const presets = await headingTypography(dialog.getByRole('heading', { name: 'Agent 预设', level: 2, exact: true }), 4)
+        const presets = await headingTypography(dialog.getByRole('heading', { name: '会话模式', level: 2, exact: true }), 4)
         expect(presets.title).toMatchObject({ fontSize: '16px', lineHeight: '24px', fontWeight: '500' })
         expect(presets.intro).toMatchObject({ fontSize: '14px', lineHeight: '22px' })
         const screenshots = process.env['DSH_REMOTE_CONNECTION_SCREENSHOTS']

@@ -1,6 +1,6 @@
 - banner:
   - navigation "Session hierarchy": "Using ONE run_code program: run"
-  - text: PTC mode
+  - text: Agent Mode
   - button "Session panel"
   - button "Choose what the chat shows"
   - button "More actions"

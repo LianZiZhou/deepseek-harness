@@ -45,7 +45,7 @@ function catalogOf(providers: readonly string[]) {
 /** The context, the slot registry, and every Remote call this apply makes. */
 async function bench() {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry).await()
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('zh')
   ctx.provide('locale', locale)
@@ -154,7 +154,7 @@ function declareConversation(slots: SlotRegistry): () => void {
 /** One task's binding, with its own fiber so a spec can unbind it. */
 async function bindingOf(parent: Context, id: string) {
   let inner: Context | undefined
-  const fiber = parent.plugin({ apply: (scope: Context) => { inner = scope } })
+  const fiber = parent.use({ apply: (scope: Context) => { inner = scope } })
   await fiber.await()
   return { binding: { sessionId: SessionId(id), ctx: inner! }, fiber }
 }
@@ -203,8 +203,8 @@ function sessionsDouble(ctx: Context, state: { byId: Record<string, SessionRow> 
 async function mountOver(ctx: Context, sessions: ReturnType<typeof sessionsDouble>) {
   ctx.provide('conversation', {} as never)
   ctx.provide('sessions', sessions as never)
-  await ctx.plugin(ModelDirectoryResolver).await()
-  const fiber = ctx.plugin({ inject: [...inject, 'conversation'], apply })
+  await ctx.use(ModelDirectoryResolver).await()
+  const fiber = ctx.use({ inject: [...inject, 'conversation'], apply })
   await fiber.await()
   return fiber
 }

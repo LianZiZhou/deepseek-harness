@@ -34,10 +34,10 @@ class ControlledTurnSummaryAdapter extends LlmAdapter {
 describe('Phase 3C (#17): turn-summary plugin', () => {
   it('classifies completed, needs-action, error, and aborted turns via heuristic fast-path', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(TurnSummaryService, { useLlmFallback: false })
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(TurnSummaryService, { useLlmFallback: false })
     onTestFinished(() => ctx.fiber.dispose())
 
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('ts-heuristic') })
@@ -83,11 +83,11 @@ describe('Phase 3C (#17): turn-summary plugin', () => {
   it('uses supersede sequence guard to abort stale LLM summary when a new turn starts', async () => {
     const adapter = new ControlledTurnSummaryAdapter()
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(TurnSummaryService, { useLlmFallback: true, provider: 'mock', model: 'fast' })
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(TurnSummaryService, { useLlmFallback: true, provider: 'mock', model: 'fast' })
     ctx.llm.registerAdapter(['mock'], adapter)
     onTestFinished(() => ctx.fiber.dispose())
 

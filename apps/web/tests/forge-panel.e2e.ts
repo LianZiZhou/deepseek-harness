@@ -922,9 +922,6 @@ it.skipIf(MODE === 'record')('reads local Git with full access when the sandbox 
   const permission = page.locator('button[aria-label^="访问模式"]').first()
   await permission.click()
   await page.getByRole('menuitem', { name: '完全权限', exact: true }).click()
-  const confirmation = page.getByRole('dialog', { name: '确认启用完全权限？' })
-  await confirmation.getByRole('checkbox', { name: '我已了解风险，并愿意继续' }).check()
-  await confirmation.getByRole('button', { name: '启用完全权限' }).click()
   await showSessionPanel(page)
   const local = page.locator('[data-forge-local]')
   await local.getByRole('button', { name: '本地变更 · 1 个文件，新增 1 行，删除 0 行', exact: true }).waitFor({ timeout: 20_000 })
@@ -1841,9 +1838,6 @@ it.skipIf(MODE === 'record')('creates the requested worktree for the first messa
   const { scaffold, page, project, tripwire } = await requestReleaseWorktree('web-e2e-forge-panel-access-mode')
   await page.locator('button[aria-label^="访问模式"]').first().click()
   await page.getByRole('menuitem', { name: '完全权限', exact: true }).click()
-  const confirmation = page.getByRole('dialog', { name: '确认启用完全权限？' })
-  await confirmation.getByRole('checkbox', { name: '我已了解风险，并愿意继续' }).check()
-  await confirmation.getByRole('button', { name: '启用完全权限' }).click()
   await page.locator('button[aria-label="访问模式，当前：完全权限"]').waitFor()
   // The switch queues its approval notice for the next step, which opens no turn. A hold would run as maintenance of
   // the Agent until the worktree exists, and the Session would then work in it.

@@ -75,9 +75,9 @@ describe('Phase 3C (#17): prompt-suggestion filter and service', () => {
 
     let now = 10_000
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
     ctx.llm.registerAdapter(['mock'], adapter)
     // Mount with custom clock and maxUnusedStreak = 2, backoffTurns = 2
     const service = new PromptSuggestionService(ctx, {

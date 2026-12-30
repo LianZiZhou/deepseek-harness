@@ -65,7 +65,7 @@ On the provider page, **Automatic compaction** lists each model’s window, effe
 
 By default the conversation model writes the summary and can reuse its prompt cache. If you choose another model, it may read the entire history at full input price. You can set its reasoning effort and choose whether the conversation model should retry if it fails.
 
-**Summary prompt** starts with the built-in instructions. Choose a template under **Templates**: Coding, Brief, Keep the wording, or Research and writing. **Undo** restores the prompt you replaced. The editor shows the character count and prevents saving more than 20,000 characters. The fixed rules below the editor always apply. For a single summary, type `/compact` followed by your instructions in the conversation.
+**Summary prompt** starts with the built-in instructions. Choose a template under **Templates**: Coding, Brief, Keep the wording, or Research and writing. **Undo** restores the prompt you replaced. The editor shows the character count and prevents saving more than 20,000 characters. A prompt other than the default is followed by the fixed rules shown below the editor. For a single summary, type `/compact` followed by your instructions in the conversation.
 
 Edits on the settings page wait for **Save**, and leaving the page drops them, so the link to the provider pages waits until the edits are saved or discarded. Saving keeps what another window changed meanwhile. When both changed the same setting, the first **Save** stores nothing and says so, and the next one overwrites. Sizes on a provider page and the display menu in the conversation apply at once.
 

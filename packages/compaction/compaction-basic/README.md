@@ -106,7 +106,7 @@ With [`dsh-compaction-control`](../compaction-control/README.md) mounted, this b
 
 - **Compact-at size** — replaces `thresholdRatio`, `thresholdCapTokens`, and `headroomTokens` for the model, also in a window too small for the configured headroom. A percentage that comes to less than 10,000 tokens counts as 10,000. The size is lowered to the largest request that still leaves room for the reply, and for a summary of `minSummaryTokens` with its instruction and one more step; an eighth of the window, at most 16,384 tokens, stays free for the last two. A size below the configured threshold reduces the quoted dialogue and the kept tail in the same proportion. The cap on the repeated user messages is reduced too, but not below `min(userMessageTokens, floor(size × quoteRatio))`. None of the three exceeds half of the size.
 - **Summary model** — writes every summary in place of the configured summary target, with the chosen reasoning effort and at most the output tokens the model sends by default. With the fallback on, any failure except cancellation repeats the summary on the conversation's own model; with it off, the failure is final.
-- **Guidance** — replaces the first part of the compaction instruction; the two rules at its end stay ([Model Experience](#model-experience)).
+- **Guidance** — replaces the compaction instruction; two fixed rules on the output follow it ([Model Experience](#model-experience)).
 - **What a checkpoint repeats** — two amounts multiply the settings above: one `quoteRatio`, `quoteTokens`, and a kept tail, the other the share and the cap of the repeated user messages. `none` is 0, `less` a quarter, `standard` 1, and `more` 2.
 - **Background summaries** — when off, none is requested, also with `enablePrecompute: true`.
 - **Trimming old tool results** — when off, a condensation under pressure requests a summary where trimming alone would have sufficed. Results are still trimmed when no summary can be requested, and on a switch to a model whose window they fill.
@@ -307,7 +307,7 @@ A checkpoint invalidates prefix reuse from the first replaced history token. The
 
 #### What the model sees
 
-The summarizer receives the logged system head and selected conversation with the route’s tool declarations and developer updates, followed by the compaction instruction below. A request resent because it did not fit carries long tool results as their head and tail around the pruner's `[... tool result middle pruned ...]` marker, and may start after the oldest messages of the range: an earlier checkpoint at its head is always kept, and when the kept messages do not start with a user message, the user message `[... earlier messages omitted ...]` precedes them. The conversation model receives the new system head and summary on subsequent requests. The compaction instruction and the summarizer’s reasoning stay private to the auxiliary request. Guidance written by the user replaces the instruction below up to its two final rules. Text after `/compact` stands before those rules, under the line `The user asked for this in the current compaction:`.
+The summarizer receives the logged system head and selected conversation with the route’s tool declarations and developer updates, followed by the compaction instruction below. A request resent because it did not fit carries long tool results as their head and tail around the pruner's `[... tool result middle pruned ...]` marker, and may start after the oldest messages of the range: an earlier checkpoint at its head is always kept, and when the kept messages do not start with a user message, the user message `[... earlier messages omitted ...]` precedes them. The conversation model receives the new system head and summary on subsequent requests. The compaction instruction and the summarizer’s reasoning stay private to the auxiliary request. Guidance written by the user replaces the instruction below and is followed by two fixed rules: output only the checkpoint text without calling a tool, and merge an earlier `<compacted-summary>` instead of copying it forward. Text after `/compact` stands after the instruction or guidance and before any rules, under the line `The user asked for this in the current compaction:`.
 
 ##### Compaction instruction (final user message)
 
@@ -321,9 +321,6 @@ Include:
 - Any critical data, examples, or references needed to continue
 
 Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
-
-- Output only the checkpoint text: do not call any tool.
-- If the conversation contains an earlier <compacted-summary> block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.
 
 ```
 

@@ -9,15 +9,15 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 
 async function mount(config: NonNullable<Parameters<typeof SystemPrompt.Config>[0]> = {}): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, config)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, config)
   return ctx
 }
 
 async function mintScope(ctx: Context, name: string): Promise<Scope> {
   let scope!: Scope
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, { name }) },
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, { name }) },
     { inject: ['systemPrompt'] }))
   return scope
 }

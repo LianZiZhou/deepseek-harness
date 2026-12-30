@@ -61,12 +61,12 @@ async function fixture(options: FixtureOptions = {}): Promise<Fixture> {
   const ctx = new Context(); roots.push(ctx)
   const storageDir = await tempDir('dsh-context-mode-store-')
   const directories = new Map<string, string>()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   ctx.provide('typert', {})
   ctx.provide('workingDirectory', {
     get: (session: Session) => directories.get(session.id),
@@ -80,7 +80,7 @@ async function fixture(options: FixtureOptions = {}): Promise<Fixture> {
     parameters: { command: { type: 'string', required: true } },
     async execute(args) { return [{ type: 'text', text: args.command === 'small' ? 'ok' : LOG }] },
   })))
-  const plugin = ctx.plugin(ContextModeService, {
+  const plugin = ctx.use(ContextModeService, {
     enabledByDefault: options.enabledByDefault ?? true, projectOverrides: options.projectOverrides ?? [],
     executionMaxBytes: 1024 * 1024, executionGraceMs: 500, executionTimeoutMs: 15_000,
     storageDir, tools: ['bash', 'pwsh', 'read', 'grep', 'web_fetch'], gate: true, executionTools: options.executionTools ?? true,

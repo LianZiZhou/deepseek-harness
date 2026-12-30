@@ -47,9 +47,9 @@ afterEach(async () => {
 async function host(config: Parameters<typeof resolveAdapterOptions>[0]): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(ApiKey, { baseURL: BASE, models: [{ id: 'm' }], ...config })
+  await ctx.use(LlmRuntime)
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(ApiKey, { baseURL: BASE, models: [{ id: 'm' }], ...config })
   return ctx
 }
 async function ask(ctx: Context): Promise<StreamChunk | undefined> {

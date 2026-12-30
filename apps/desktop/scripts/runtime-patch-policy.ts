@@ -10,7 +10,6 @@ export type DesktopRuntimePatch =
 export const DESKTOP_RUNTIME_PATCHES: Readonly<Record<string, DesktopRuntimePatch>> = {
   '@deepseek-ai/libreoffice-kit@0.2.5': { scope: 'shared', reason: 'Inside app.asar a missing Linux native engine must fall back to WASM, not read as present.' },
   '@botiverse/oar@0.67.0': { scope: 'workspace-only', reason: 'Patched OAR adapters are embedded in the provider bundle.' },
-  '@earendil-works/pi-ai@1.11.0': { scope: 'workspace-only', reason: 'Another workspace package pins this release and embeds its patched copy in that bundle.' },
   '@earendil-works/pi-ai@1.12.0': { scope: 'shared', reason: 'Runtime providers need Gemini tool-call signatures replayed over Chat Completions.' },
   '@electron/osx-sign@1.3.3': { scope: 'workspace-only', reason: 'Signing executes on the build host.' },
   '@fortune-sheet/core@1.0.4': { scope: 'workspace-only', reason: 'Patched spreadsheet code is embedded in the client bundle.' },

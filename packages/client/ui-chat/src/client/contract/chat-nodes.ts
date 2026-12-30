@@ -102,7 +102,7 @@ export interface TurnTailChatData {
   readonly time: number
   /** Last finalized content-bearing Assistant in this Turn. */
   readonly closing: FinalAssistantChatData | null
-  /** Whether the Turn has no closing reply to branch from. */
+  /** Whether the Turn lacks a closing reply or ended as crash-interrupted; a later Turn re-enables the interrupted one's branch action. */
   readonly branchUnavailable: boolean
   /** Whether the Turn ended short of a reply (error, stop, crash, output cap, fork), so it can be resumed. */
   readonly resumable: boolean

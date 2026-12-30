@@ -1,15 +1,18 @@
 - banner:
   - navigation "会话层级": 只回复 MESSAGES_WEB_READY，不调用
-  - text: 标准模式
+  - text: 传统模式
   - button "会话面板"
+  - button "选择对话中显示的内容"
   - button "更多操作"
   - button "打开右侧边栏"
   - tablist:
     - tab "对话" [selected]
     - tab "轨迹"
+    - tab "上下文编辑器"
   - button "更多会话视图"
 - text: 只回复 MESSAGES_WEB_READY，不调用工具。 {{clock}}
 - button "复制"
+- button "编辑消息"
 - status: 已完成
 - button "已完成，用时 {{duration}}"
 - paragraph: MESSAGES_WEB_READY

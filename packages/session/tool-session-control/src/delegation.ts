@@ -73,7 +73,7 @@ function directoryOf(ctx: Context, workspaceId: WorkspaceId): string | undefined
 
 function assertMember(ctx: Context, agent: Agent, workspaceId: WorkspaceId, path: string): void {
   const workspace = ctx.workspaceRegistry.get(workspaceId)
-  if (ctx.fiber.uid === null || ctx.agents.get(agent.id) !== agent || agent.session.header.origin === 'subagent'
+  if (ctx.fiber.isDisposed || ctx.agents.get(agent.id) !== agent || agent.session.header.origin === 'subagent'
     || !workspace || directoryOf(ctx, workspaceId) !== path || !workspace.sessionIds.includes(agent.id)
     || ctx.workspaceRegistry.archivedSessionIds.includes(agent.id)
     || !ctx.get('workspaceGroups')?.offersDelegation(agent.id)) denied()
@@ -358,7 +358,7 @@ function installReports(ctx: Context, links: Links): void {
  */
 export async function installDelegation(ctx: Context): Promise<void> {
   const links = await ctx.sessionProjections.register(delegationProjection)
-  if (ctx.fiber.uid === null) return
+  if (ctx.fiber.isDisposed) return
   installReports(ctx, links)
   const tools = [delegateTool(ctx, links), messageTool(ctx, links)]
   function available(scope?: object): boolean {

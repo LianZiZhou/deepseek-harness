@@ -26,10 +26,19 @@
   - region "自动压缩":
     - heading "自动压缩" [level=3]
     - text: 压缩阈值
-    - paragraph: 全局设置是默认，按每个模型的窗口决定
+    - paragraph: 全局阈值为默认，由各模型的窗口决定
     - 'button "压缩阈值: 跟随全局设置"': 跟随全局设置
-    - button "按模型设置" [expanded]
+    - button "各模型的阈值" [expanded]
     - paragraph: 这个供应商没有可用模型
+  - region "闲置时":
+    - heading "闲置时" [level=3]
+    - text: 闲置时刷新缓存
+    - paragraph: 快过期时重发上一个请求，让缓存重新计时
+    - 'button "闲置时刷新缓存: 沿用（关）"': 沿用（关）
+    - text: 闲置后自动压缩
+    - paragraph: 闲置够久后把对话换成摘要
+    - 'button "闲置后自动压缩: 沿用（关）"': 沿用（关）
+    - paragraph: 时间、大小和单个模型的规则在“设置 → 闲置上下文”里调整
   - region "模型":
     - button "模型" [expanded]
     - text: deepseek-flash DeepSeek-V4.1-Flash

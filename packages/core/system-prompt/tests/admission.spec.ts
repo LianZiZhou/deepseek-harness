@@ -25,9 +25,9 @@ afterEach(async () => {
 async function harness() {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false })
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { includeHarnessIdentity: false })
   const session = await createSession(ctx, SessionId('sections'))
   session.append('turn/start', { turn: 1 })
   session.append('step/start', { turn: 1, step: 1 })
@@ -52,7 +52,7 @@ function canonical(message: SystemMessage) {
 
 async function memoryContext(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   onTestFinished(() => ctx.fiber.dispose())
   return ctx
 }
@@ -402,7 +402,7 @@ describe('section admission', () => {
   it('retires through producer disposal without calling its text callback again', async () => {
     const h = await harness()
     const render = vi.fn(() => 'Plugin instructions.')
-    const producer = h.ctx.plugin(Object.assign((inner: Context) => {
+    const producer = h.ctx.use(Object.assign((inner: Context) => {
       inner.systemPrompt.section({ name: 'plugin', order: 1, text: render, retirement: 'Plugin instructions no longer apply.' })
     }, { inject: ['systemPrompt'] }))
     await producer
@@ -426,7 +426,7 @@ describe('section admission', () => {
     const plugin = Object.assign((inner: Context) => {
       inner.systemPrompt.section({ name: 'plugin', order: 1, text, retirement: 'Plugin instructions no longer apply.' })
     }, { inject: ['systemPrompt'] })
-    const producer = await h.ctx.plugin(plugin)
+    const producer = await h.ctx.use(plugin)
     expect(await h.commit()).toEqual(['Plugin instructions.'])
     const history = [...h.session.snapshotEvents()]
     const messages = h.session.deriveMessages()
@@ -435,7 +435,7 @@ describe('section admission', () => {
     expect((await h.ctx.systemPrompt.assemble({ session: h.session })).sections.find(section => section.name === 'plugin'))
       .toMatchObject({ retire: true, text: 'Plugin instructions no longer apply.' })
     if (changed) text = 'Updated plugin instructions.'
-    await h.ctx.plugin(plugin)
+    await h.ctx.use(plugin)
 
     if (changed) {
       expect(await h.commit()).toEqual(['The following replaces the earlier instructions from plugin.\n\nUpdated plugin instructions.'])
@@ -502,7 +502,7 @@ describe('section admission', () => {
     const h = await harness()
     const key = {}
     let scope!: ReturnType<typeof createScope>
-    await h.ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['systemPrompt'] }))
+    await h.ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['systemPrompt'] }))
     const parent = h.ctx.systemPrompt.section({
       name: 'shared', order: 1, text: 'Parent.', replacement: 'Parent restored.', retirement: 'Parent retired.',
     })
@@ -532,7 +532,7 @@ describe('section admission', () => {
     const h = await harness()
     const key = {}
     let scope!: ReturnType<typeof createScope>
-    await h.ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['systemPrompt'] }))
+    await h.ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['systemPrompt'] }))
     const parent = h.ctx.systemPrompt.section({ name: 'shared', order: 1, text: 'Parent.', retirement: 'Parent retired.' })
     const child = scope.ctx.systemPrompt.section({ name: 'shared', order: 1, text: 'Child.', retirement: 'Child retired.' })
     expect(await h.commit(h.session, { scope: key })).toEqual(['Child.'])
@@ -569,7 +569,7 @@ describe('section admission', () => {
     const h = await harness()
     const key = {}
     let scope!: ReturnType<typeof createScope>
-    await h.ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['systemPrompt'] }))
+    await h.ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['systemPrompt'] }))
     const other = await createSession(h.ctx, SessionId('other-scope'))
     other.append('turn/start', { turn: 1 })
     other.append('step/start', { turn: 1, step: 1 })
@@ -600,7 +600,7 @@ describe('section admission', () => {
     const h = await harness()
     const key = {}
     let scope!: ReturnType<typeof createScope>
-    await h.ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['systemPrompt'] }))
+    await h.ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['systemPrompt'] }))
     scope.ctx.systemPrompt.section({ name: 'persona', order: 1, text: 'Child persona.', retirement: 'Child persona retired.' })
     expect(await h.commit(h.session, { scope: key })).toEqual(['Child persona.'])
     const other = await createSession(h.ctx, SessionId('other-scope'))
@@ -836,10 +836,10 @@ describe('section admission', () => {
   it('waits for projection composition before exposing the service', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(SystemPrompt)
+    await ctx.use(SystemPrompt)
     expect(ctx.systemPrompt).toBeUndefined()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     const assembly = await ctx.systemPrompt.assemble()
     expect(admittedMessages(assembly)).toEqual([])
   })
@@ -847,8 +847,8 @@ describe('section admission', () => {
   it('waits for projection registration and fails activation if registration fails', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     const entered = Promise.withResolvers<undefined>()
     const resume = Promise.withResolvers<undefined>()
     const register = vi.spyOn(SessionProjectionRegistry.prototype, 'register').mockImplementationOnce(async () => {
@@ -857,7 +857,7 @@ describe('section admission', () => {
       throw new Error('Registration failed.')
     })
     try {
-      const activation = ctx.plugin(SystemPrompt)
+      const activation = ctx.use(SystemPrompt)
       await entered.promise
       expect(activation.state).toBe(FiberState.LOADING)
       resume.resolve(undefined)
@@ -1237,7 +1237,7 @@ describe('section admission', () => {
     const h = await harness()
     const key = { name: 'persona' }
     let scope!: ReturnType<typeof createScope>
-    await h.ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['systemPrompt'] }))
+    await h.ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['systemPrompt'] }))
     const dispose = scope.ctx.systemPrompt.section({
       name: 'deployment:persona-prefix', order: scope.ctx.systemPrompt.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX'), text: 'Scoped persona.',
     })
@@ -1255,10 +1255,10 @@ describe('section admission', () => {
   it('rebuilds the system head without notice when deployment:persona-prefix changes on a model or provider switch', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, personaPrefix: 'Powered by {{provider}}/{{model}}.' })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { includeHarnessIdentity: false, personaPrefix: 'Powered by {{provider}}/{{model}}.' })
     let route = { provider: 'alpha', model: 'model-a' }
     let extra = 'Initial extra.'
     ctx.systemPrompt.variable('provider', () => route.provider)
@@ -1335,10 +1335,10 @@ describe('section admission', () => {
   it('rebuilds complete-prompt changes on a model switch and stays a no-op when nothing changed', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { includeHarnessIdentity: false })
     const session = await createSession(ctx, SessionId('model-switch-complete'))
     session.append('turn/start', { turn: 1 })
     session.append('step/start', { turn: 1, step: 1 })

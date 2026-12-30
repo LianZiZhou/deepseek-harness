@@ -2,7 +2,7 @@
   - text: Settings
   - navigation:
     - button "General"
-    - button "Agent presets"
+    - button "Session modes"
     - button "Context injections"
     - button "Context compaction"
     - button "Idle context"
@@ -32,7 +32,7 @@
     - button "On completion"
     - text: Replies After Collapse Choose which assistant replies stay visible when work details collapse
     - button "All replies"
-    - text: Show coding view Shows trajectory, code diffs, and all Agent presets
+    - text: Show coding view Shows trajectory and code diffs
     - switch "Show coding view" [checked]
     - text: Performance & usage Choose how much performance and usage information to show
     - button "Detailed"

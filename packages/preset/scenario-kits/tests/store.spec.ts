@@ -274,6 +274,19 @@ describe('applying a kit', () => {
     expect(bench.library.refreshes.at(-1)?.notify).toEqual([{ kind: 'skill', name: 'git' }])
   })
 
+  it('runs a saved kit that names the removed cordis preset as standard, unless the deployment declares cordis', async () => {
+    const kits = { coding: CODING, creator: { ...CODING, agentPreset: 'cordis' } }
+    const bench = await harness({ kits }, SUPPLIED)
+    const agent = bench.agent()
+    expect((await bench.store.apply(agent, 'coding')).agentPreset).toBe('applied')
+    expect((await bench.store.apply(agent, 'creator')).agentPreset).toBe('unchanged')
+
+    const declared = await harness({ kits }, { ...SUPPLIED, agentPresets: ['standard', 'cordis'] })
+    const other = declared.agent()
+    await declared.store.apply(other, 'coding')
+    expect((await declared.store.apply(other, 'creator')).agentPreset).toBe('applied')
+  })
+
   it('refuses a kit whose referents are missing before recording anything', async () => {
     const bench = await harness({ kits: { coding: CODING } }, { ...SUPPLIED, agentPresets: [] })
     const agent = bench.agent()

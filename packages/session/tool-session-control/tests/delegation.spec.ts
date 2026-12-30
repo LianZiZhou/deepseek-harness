@@ -35,7 +35,7 @@ async function setup() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(Approval)
+  await ctx.use(Approval)
   const loop = await mountAgentLoopTestHarness(ctx)
   const storage = ctx.on('session/flush', () => undefined)
   ctx.llm.registerAdapter(['fixture'], new Reply())
@@ -77,7 +77,7 @@ async function setup() {
   })
   const resolveAgent = vi.fn(async (id: SessionId) => ({ agent: ctx.agents.get(id)! }))
   ctx.provide('sessionController', { create, resolveAgent } as never)
-  const fiber = await ctx.plugin(plugin, { mode: 'workspace-delegation' })
+  const fiber = await ctx.use(plugin, { mode: 'workspace-delegation' })
   const approve = (answer: ApprovalOutcome = 'allowed-once') => ctx.on('approval/request', async () => answer)
   const input = (fields = args, signal = new AbortController().signal) => ({ name: 'workspace_delegate', callId: ToolCallId('dispatch'), arguments: fields, agent: caller, signal })
   const call = (fields = args, signal?: AbortSignal) => executeToolFixture(ctx, input(fields, signal))
@@ -100,8 +100,8 @@ async function setup() {
 async function restartProjection() {
   const restarted = new Context()
   onTestFinished(() => restarted.fiber.dispose())
-  await restarted.plugin(MemorySessionDataService)
-  await restarted.plugin(SessionProjectionRegistry)
+  await restarted.use(MemorySessionDataService)
+  await restarted.use(SessionProjectionRegistry)
   await restarted.sessionProjections.register(delegationProjection)
   return restarted
 }
@@ -215,7 +215,7 @@ describe('workspace_delegate', () => {
 
   it('restores the reservation across plugin reload and recovers an interrupted receipt without another dispatch', async () => {
     const { ctx, caller, approve, call, create, recipient, summary, fiber, message, group } = await setup()
-    await ctx.plugin(plugin)
+    await ctx.use(plugin)
     approve()
     const durable = Promise.withResolvers<Awaited<ReturnType<typeof caller.session.readEvents>>>()
     ctx.on('session/flush', (session) => {
@@ -238,7 +238,7 @@ describe('workspace_delegate', () => {
     expect(restored.snapshot.values.workspaceDelegations).toEqual([])
     const binding = delegationProjection.stateSchema.parse(restored.checkpoint.workspaceDelegations!.val)
     expect(binding.receipts).toMatchObject([{ sourceSessionId: caller.id, targetSessionId: recipient().id }])
-    await ctx.plugin(plugin, { mode: 'workspace-delegation' })
+    await ctx.use(plugin, { mode: 'workspace-delegation' })
     group.collaboration = false
     expect((await call()).isError).toBe(true)
     group.collaboration = true
@@ -334,7 +334,7 @@ describe('workspace_delegate', () => {
 
   it('blocks unrelated peers, the old tool, and a move during activation', async () => {
     const { ctx, group, caller, call, approve, message, recipient, settled, resolveAgent } = await setup()
-    await ctx.plugin(plugin)
+    await ctx.use(plugin)
     approve()
     await call()
     await settled
@@ -424,7 +424,7 @@ describe('workspace_delegate', () => {
 
   it('fails closed before activating a direct recipient if the caller projection cannot be read', async () => {
     const { ctx, caller, resolveAgent, message } = await setup()
-    await ctx.plugin(plugin)
+    await ctx.use(plugin)
     caller.inject(createUserMessage({
       source: { kind: 'tool', callId: ToolCallId('broken'), workspaceDispatch: { key: 'invalid' } },
       content: [{ type: 'text', text: 'Delivery unconfirmed.' }],
@@ -436,7 +436,7 @@ describe('workspace_delegate', () => {
 
   it('blocks a captured direct tool after its delegation projection has been released', async () => {
     const { ctx, caller, resolveAgent } = await setup()
-    const fiber = await ctx.plugin(plugin)
+    const fiber = await ctx.use(plugin)
     const tool = ctx.tools.get('session_send_message', caller)!
     await fiber.dispose()
     const result = await executeDefinitionFixture(ctx, tool, {
@@ -449,7 +449,7 @@ describe('workspace_delegate', () => {
 
   it('keeps the separate ordinary messaging tool usable between unrelated sessions', async () => {
     const { ctx, caller, group, message, resolveAgent } = await setup()
-    await ctx.plugin(plugin)
+    await ctx.use(plugin)
     group.collaboration = false
     const unrelated = await createTestAgent(
       ctx, brandString<SessionId>('unrelated'), { provider: 'fixture', model: 'reply' }, { cwd: '/projects/other' },
@@ -461,7 +461,7 @@ describe('workspace_delegate', () => {
 
   it('withholds reply text for a mixed user turn and blocks old-tool delivery even after delegation unload', async () => {
     const { ctx, caller, recipient, fiber, approve, call, settled, message, resolveAgent } = await setup()
-    await ctx.plugin(plugin)
+    await ctx.use(plugin)
     approve()
     ctx.on('agent/pre-step', async ({ agent }, next) => {
       const decision = await next()

@@ -627,7 +627,7 @@ export class ClientModuleRegistry extends Service {
       queueMicrotask(() => {
         this.flushQueued = false
         // Application teardown disposes this service together with its entries, and no page receives another graph.
-        if (ctx.fiber.uid === null) return
+        if (ctx.fiber.isDisposed) return
         this.flush((err) => { ctx.logger.warn(err) })
       })
     })
@@ -1142,7 +1142,7 @@ export class ClientModuleRegistry extends Service {
   /** Keep composed bodies and original bundle bytes for another quiet period. */
   private retainBodies(): void {
     // Teardown cleared the timer for good.
-    if (this.ctx.fiber.uid === null) return
+    if (this.ctx.fiber.isDisposed) return
     clearTimeout(this.retention)
     this.retention = setTimeout(() => {
       this.retention = undefined

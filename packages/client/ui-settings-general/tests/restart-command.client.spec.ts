@@ -78,11 +78,11 @@ describe('invocation', () => {
     onTestFinished(async () => { await sessions.disposeScopes(); await ctx.fiber.dispose() })
     const restart = vi.fn()
     // The command waits for the command service.
-    const owner = ctx.plugin({
+    const owner = ctx.use({
       name: 'restart-owner',
       apply: (scope: Context) => { registerRestartCommand(scope, makeTranslate(dictionary), restart) },
     })
-    await ctx.plugin(CommandUiRuntime).await()
+    await ctx.use(CommandUiRuntime).await()
     await vi.waitFor(() => { expect(commandTaken(ctx.get('commandUi') as CommandUiRuntime, 'restart')).toBe(true) })
     const consumed = vi.fn((): true => true)
     const binding = sessions.retainFor(ctx, SESSION.sessionId).binding

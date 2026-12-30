@@ -137,11 +137,10 @@ function Page(props: KitPageProps): ReactNode {
  * Name an Agent preset by id.
  * @param props - the presets the Host offers and their localized names.
  * @param id - the preset id.
- * @returns its name, or the id of a preset the Host does not offer.
+ * @returns its name; a preset the Host does not offer, such as Legacy while its switch is off, keeps its built-in name or its id.
  */
 export function modeNameOf({ state, modeName }: Pick<KitPartProps, 'state' | 'modeName'>, id: string): string {
-  const option = state.agentPresets.find(preset => preset.id === id)
-  return option === undefined ? id : modeName(option)
+  return modeName(state.agentPresets.find(preset => preset.id === id) ?? { id })
 }
 
 function KitList(props: KitPartProps): ReactNode {

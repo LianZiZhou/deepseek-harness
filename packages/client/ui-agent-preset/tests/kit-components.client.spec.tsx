@@ -11,7 +11,7 @@ import type { ScenarioKitRow } from '@deepseek-ai/dsh-scenario-kits/types'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { KitSeat, kitDescription } from '../src/client/KitSeat.tsx'
 import type { KitSeatProps } from '../src/client/KitSeat.tsx'
-import { KitsPage } from '../src/client/KitsPage.tsx'
+import { KitsPage, modeNameOf } from '../src/client/KitsPage.tsx'
 import type { KitPageProps } from '../src/client/KitsPage.tsx'
 import type { KitDraft, KitPageState, KitPreviewState, KitResource, KitSeatState } from '../src/client/kit-store.ts'
 import { en, zh } from '../src/client/kit-locales.ts'
@@ -392,6 +392,12 @@ describe('the page of one Scenario kit', () => {
     cleanup()
     renderPage({ draft: draftOf({ dirty: true }), saveError: 'moved', saveConflict: true })
     expect(screen.getByRole('alert').textContent).toBe(en.saveConflict)
+  })
+
+  it('names a mode the Host no longer offers through its display text', () => {
+    const modeName = (option: { id: string; name?: string }) => option.name ?? `shipped ${option.id}`
+    expect(modeNameOf({ state: PAGE_READY, modeName }, 'standard')).toBe('Standard')
+    expect(modeNameOf({ state: { ...PAGE_READY, agentPresets: [] }, modeName }, 'standard')).toBe('shipped standard')
   })
 
   it('names the kit whose name is still empty', () => {

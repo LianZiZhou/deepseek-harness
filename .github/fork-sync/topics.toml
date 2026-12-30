@@ -236,7 +236,7 @@ paths = [
 [[topic]]
 id = "permission-full-access"
 title = "Full access without a confirmation dialog"
-paths = ["packages/client/ui-permission-presets/**"]
+paths = ["apps/web/tests/expected/access-confirmation/**", "packages/client/ui-permission-presets/**"]
 
 [[topic]]
 id = "desktop-release"
@@ -312,7 +312,7 @@ paths = [
   "packages/compaction/compaction-tool-result-pruner/{src,tests}/**",
   "packages/core/tools/src/{batch,error-codes,events,index,pipeline,streaming-batch}.ts",
   "packages/core/tools/tests/phase1-pipeline-enhancements.spec.ts",
-  "packages/experimental/auto-review/{src,tests}/**",
+  "packages/experimental/auto-review/{README.md,README.zh.md,src/**,tests/**}",
   "packages/experimental/hook-protocol/src/merge.ts",
   "packages/experimental/{hooks-claude-code,prompt-suggestion,tool-use-summary,turn-summary}/**",
   "packages/jobs/bg-supervisor/**",
@@ -398,6 +398,7 @@ id = "scenario-kits"
 title = "Scenario kits, their Library page and the settings trees without the kit and prompt pages"
 paths = [
   "packages/preset/scenario-kits/**",
+  "docs/subsystems/web{.md,.zh.md}",
   "packages/client/ui-agent-preset/**",
   "docs/upgrade-guide/*/scenario-kits/**",
   "apps/web/tests/library-kits.e2e.ts",
@@ -482,7 +483,7 @@ id = "hot-update-kept-work"
 title = "Background commands, sidebar terminals and subagents that continue across a hot update"
 paths = [
   "packages/jobs/{jobs,jobs-local,tool-jobs}/**",
-  "packages/shell/{shell,bash-local,bash-sandbox,pwsh-local,pwsh-sandbox}/**",
+  "packages/shell/{shell,shell-local,bash-local,bash-sandbox,pwsh-local,pwsh-sandbox}/**",
   "packages/sandbox/{sandbox,sandbox-local}/**",
   "packages/subagent/{subagent,tool-subagent-control}/**",
   "docs/subsystems/{jobs,shell,sandbox}*",

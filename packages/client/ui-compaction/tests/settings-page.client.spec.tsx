@@ -222,14 +222,16 @@ describe('how the summary is written', () => {
   const TEMPLATES = new RegExp(`^${en['prompt.templates']}: `)
   const template = (name: string) => new RegExp(`^${name}`)
 
-  it('shows the prompt in effect, its length, and the rules that follow it', () => {
+  it('shows the prompt in effect, its length, and the rules that follow a custom one', () => {
     renderPage()
     expect(editor().value).toBe(DEFAULT_COMPACTION_GUIDANCE)
     expect(screen.getByText(`${String(DEFAULT_COMPACTION_GUIDANCE.length)} of 20000 characters`)).toBeTruthy()
+    expect(screen.queryByText(en['prompt.rules'])).toBeNull()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en['prompt.restore'] }).disabled).toBe(true)
+    fireEvent.change(editor(), { target: { value: 'Keep every number' } })
     const rules = screen.getByText(en['prompt.rules']).closest('figure')!
     expect(rules.textContent).toContain(COMPACTION_RULES)
     expect(within(rules).queryByRole('textbox')).toBeNull()
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: en['prompt.restore'] }).disabled).toBe(true)
   })
 
   it('marks a prompt over the limit and blocks the save until it is shorter', () => {

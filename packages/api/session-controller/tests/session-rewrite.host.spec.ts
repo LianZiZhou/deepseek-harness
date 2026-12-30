@@ -72,9 +72,9 @@ interface Stored {
 /** A composed controller whose fake Agent factory resumes from an in-memory stored log. */
 async function composed(options: { status?: 'idle' | 'running'; persistence?: false } = {}) {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
   await installSessionReadTestServices(ctx)
   const stored = new Map<SessionId, Stored>()
   let revision = 0
@@ -114,7 +114,7 @@ async function composed(options: { status?: 'idle' | 'running'; persistence?: fa
     const cancel = vi.fn()
     cancels.push(cancel)
     void (async () => {
-      const fiber = await ctx.plugin({
+      const fiber = await ctx.use({
         inject: ['sessions', 'agents'],
         apply: async (inner: Context) => {
           session = mint(inner, id, {

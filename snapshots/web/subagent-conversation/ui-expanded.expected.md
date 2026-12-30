@@ -3,7 +3,7 @@
     - button "Ask a research subagent to"
     - text: /
     - 'button "Switch subagent: event-sourcing researcher"': event-sourcing researcher
-  - text: Standard mode
+  - text: Legacy mode
   - button "Session panel"
   - button "Choose what the chat shows"
   - button "More actions"

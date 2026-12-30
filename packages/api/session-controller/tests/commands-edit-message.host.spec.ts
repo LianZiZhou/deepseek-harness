@@ -26,11 +26,11 @@ async function editHarness(): Promise<{
   wake: ReturnType<typeof vi.fn>
 }> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(TypertRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(TypertRegistry)
   await installSessionReadTestServices(ctx)
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('edit-session'), meta: { cwd: '/workspace' } })
   const sent = createUserMessage({ content: [{ type: 'text', text: 'Write the report in English please' }], source: { kind: 'user' } })

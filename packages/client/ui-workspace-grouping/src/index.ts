@@ -52,7 +52,7 @@ async function available(path: string): Promise<boolean> {
 }
 
 function select(ctx: Context, config: Config, source: Source, collaborationOnly = false) {
-  if (ctx.fiber.uid === null) return undefined
+  if (ctx.fiber.isDisposed) return undefined
   const records = config.groups.get()
   if (!records.length || (collaborationOnly && !records.some(group => group.collaboration))) return undefined
   const registry = ctx.workspaceRegistry
@@ -136,7 +136,7 @@ export function apply(ctx: Context, config: Config): void {
         return membership(child, config, { kind: 'workspace', id })
       },
       async forSession(id) {
-        if (child.fiber.uid === null || !await child.workspaceRegistry.hasSession(id)) return undefined
+        if (child.fiber.isDisposed || !await child.workspaceRegistry.hasSession(id)) return undefined
         return membership(child, config, { kind: 'session', id })
       },
     }
@@ -146,7 +146,7 @@ export function apply(ctx: Context, config: Config): void {
       const { session } = agent
       if (session.header.origin === 'subagent') return sections
       const group = await membership(child, config, { kind: 'session', id: session.id }, true)
-      if (group === undefined || signal.aborted || child.fiber.uid === null) return sections
+      if (group === undefined || signal.aborted || child.fiber.isDisposed) return sections
       const text = collaborationContext(child, session, group)
       if (text === '') return sections
       return [...sections, { name: 'workspace-grouping:collaboration', text }]

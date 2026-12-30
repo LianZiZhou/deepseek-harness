@@ -12,6 +12,7 @@ export interface SubagentCardFace {
   editLimit: SubagentLimitsCardFace['edit']
   resetLimit: SubagentLimitsCardFace['resetField']
   toggleEnabled: SubagentModelSelectionCardFace['toggleEnabled']
+  toggleParentModel: SubagentModelSelectionCardFace['toggleParentModel']
   selectModels: SubagentModelSelectionCardFace['selectModels']
   selectDefault: SubagentModelSelectionCardFace['selectDefault']
   retryCatalog: SubagentModelSelectionCardFace['retryCatalog']
@@ -58,6 +59,7 @@ export function subagentCardFace(
     editLimit: limits.edit,
     resetLimit: limits.resetField,
     toggleEnabled: models.toggleEnabled,
+    toggleParentModel: models.toggleParentModel,
     selectModels: models.selectModels,
     selectDefault: models.selectDefault,
     retryCatalog: models.retryCatalog,

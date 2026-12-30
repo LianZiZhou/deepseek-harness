@@ -18,19 +18,19 @@ it('offers the Plugins form and reapplies project and tool preferences on save',
   const storageDir = join(home, 'storage')
   const ctx = new Context()
   try {
-    await ctx.plugin(Loader)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(Loader)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('typert', {})
     ctx.provide('workingDirectory', {})
     ctx.provide('profileContext', { home })
     ctx.provide('configEditor', {
       configuration: () => [...ctx.loader.entries()].map(entry => ({ entry, inherited: { storageDir }, override: {} })),
     })
-    await ctx.plugin(SettingsForms)
+    await ctx.use(SettingsForms)
     ctx.loader.builtins.contextMode = ContextModeService
     const id = await ctx.loader.create({ name: 'cordis:contextMode', config: { storageDir } })
     await ctx.loader.await()

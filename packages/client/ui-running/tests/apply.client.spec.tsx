@@ -39,7 +39,7 @@ interface Tab { readonly id: string; readonly kind: string; readonly contentId: 
 async function bench({ terminals = true, terminalKind = true } = {}) {
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry).await()
   const slots = ctx.get('slots') as SlotRegistry
   slots.register({ name: 'root', children: {
     main: { kind: 'keyed', scope: 'root' }, 'sidebar.panellist': { kind: 'list', scope: 'root' },
@@ -84,7 +84,7 @@ async function bench({ terminals = true, terminalKind = true } = {}) {
       bind: (_session: SessionId, content: string, id: string) => { bound.set(content, id) },
     } as never)
   }
-  const fiber = ctx.plugin({ inject, apply })
+  const fiber = ctx.use({ inject, apply })
   await fiber.await()
   const face = () => (slots.entries('main')[0]!.inject as () => Pick<RunningPageInjected, keyof RunningPageInjected>)()
   const listed = async (count: number): Promise<readonly RunningItem[]> => {

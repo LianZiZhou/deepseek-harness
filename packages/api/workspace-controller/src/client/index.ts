@@ -25,7 +25,8 @@ export type {
 export type {
   DirectoryResource, EnvironmentId, EnvironmentResource, EnvironmentView,
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, SessionTrashFailure,
-  WorkspaceId, WorkspaceTrashListItem, WorkspaceTrashListValue, WorkspaceTrashSessionsValue, WorkspaceTrashedSession, WorkspaceView,
+  WorkspaceCreateRequest, WorkspaceId, WorkspaceTrashListItem, WorkspaceTrashListValue, WorkspaceTrashSessionsValue,
+  WorkspaceTrashedSession, WorkspaceView,
 } from '../types.ts'
 
 type WorkspaceBaselineFrame = Extract<WorkspaceFollowFrame, { type: 'baseline' }>

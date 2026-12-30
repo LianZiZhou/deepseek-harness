@@ -46,7 +46,7 @@ async function fixture() {
   const mutate = vi.fn().mockResolvedValue(true)
   const get = vi.fn(() => ({ ...form, mutate }))
   ctx.provide('configForms', { get } as never)
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
   } } as never, () => null)
@@ -61,7 +61,7 @@ async function fixture() {
 
 it('mounts usage and settings under the same bundle key and withdraws the entry and Remote together', async () => {
   const b = await fixture()
-  const plugin = await b.ctx.plugin({ inject: [...inject], apply: ctx => mountContextMode(ctx, REMOTE) })
+  const plugin = await b.ctx.use({ inject: [...inject], apply: ctx => mountContextMode(ctx, REMOTE) })
   expect(b.get).toHaveBeenCalledExactlyOnceWith('context-mode')
   expect(b.ctx.slots.entries('plugins.bundle.config').find(entry => entry.component === ContextModeSettings))
     .toMatchObject({ options: { key: BUNDLE }, locale: 'contextMode' })
@@ -73,7 +73,7 @@ it('mounts usage and settings under the same bundle key and withdraws the entry 
 it('stages the threshold and rejects a value below the Host minimum', async () => {
   const b = await fixture()
   try {
-    await b.ctx.plugin({ inject: [...inject], apply: ctx => mountContextMode(ctx, REMOTE) })
+    await b.ctx.use({ inject: [...inject], apply: ctx => mountContextMode(ctx, REMOTE) })
     const form = b.injected() as Record<string, unknown> & ContextModeFormInjected
     expect(form.hooks.contextModeForm.getSnapshot().replaceTriggerBytes.text).toBe('4096')
     form.edit('replaceTriggerBytes', '100')
@@ -94,7 +94,7 @@ it('stages the threshold and rejects a value below the Host minimum', async () =
 it('reads the status, a report, and a purge through the mounted Remote', async () => {
   const b = await fixture()
   try {
-    await b.ctx.plugin({ inject: [...inject], apply: ctx => mountContextMode(ctx, REMOTE) })
+    await b.ctx.use({ inject: [...inject], apply: ctx => mountContextMode(ctx, REMOTE) })
     const section = b.injected() as Record<string, unknown> & ContextModeStatusInjected
     expect(section.hooks.contextModeStatus.getSnapshot()).toEqual({ phase: 'loading' })
     await section.refresh()
@@ -117,7 +117,7 @@ it('reads the status, a report, and a purge through the mounted Remote', async (
 it('keeps earlier figures when a later reading fails, and reports a first failure as one', async () => {
   const b = await fixture()
   try {
-    await b.ctx.plugin({ inject: [...inject], apply: ctx => mountContextMode(ctx, REMOTE) })
+    await b.ctx.use({ inject: [...inject], apply: ctx => mountContextMode(ctx, REMOTE) })
     const section = b.injected() as Record<string, unknown> & ContextModeStatusInjected
     const shown = () => section.hooks.contextModeStatus.getSnapshot()
     b.status.mockRejectedValueOnce(new Error('Worker gone'))

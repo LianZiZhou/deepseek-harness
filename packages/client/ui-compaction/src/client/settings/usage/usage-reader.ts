@@ -40,7 +40,7 @@ export class UsageReader {
   dispose(): void { this.generation += 1 }
 
   private async request(action: 'read' | 'refresh'): Promise<void> {
-    const remote = this.ctx.get('remote:compactionInsights') as Context['remote']['compactionInsights'] | undefined
+    const remote = this.ctx.get('remote:compactionInsights')
     if (remote === undefined) return
     const generation = ++this.generation
     this.store.set({ ...this.store.getSnapshot(), busy: true, failed: false })

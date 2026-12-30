@@ -53,11 +53,11 @@ describe('a stored document edited past the editor', () => {
 describe('mounted without a Loader', () => {
   it('addresses the entry the shipped bundles use', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(PromptPresetStore, { presets: SHOUT })
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, {})
+    await ctx.use(PromptPresetStore, { presets: SHOUT })
 
     // There is no entry to read an id from, so a write would name the default
     // row; with no settings service here either, it is refused before that.

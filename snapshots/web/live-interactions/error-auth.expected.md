@@ -1,6 +1,6 @@
 - banner:
   - navigation "Session hierarchy": Reply with a one-sentence description
-  - text: Standard mode
+  - text: Legacy mode
   - button "Session panel"
   - button "Choose what the chat shows"
   - button "More actions"
@@ -14,9 +14,7 @@
 - status: Failed
 - button "Failed" [disabled] [expanded]
 - button "Injected context"
-- status:
-  - text: This turn failedAPI key is invalid
-  - code: AUTH
+- status: This turn failedThe API key is invalid or lacks permission. Check the key and base URL in Settings → Models.
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write

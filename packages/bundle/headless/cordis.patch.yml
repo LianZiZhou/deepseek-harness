@@ -12,6 +12,12 @@
       You are a coding agent powered by the {{model}} model.
     snapshot: true
 
+- id: tool-registry-native
+  disabled: true
+
+- id: tool-registry-ptc
+  disabled: false
+
 # Session adoption reads the registry's projection. An earlier bundle may supply its default.
 - id: agent-preset-registry
   disabled: false

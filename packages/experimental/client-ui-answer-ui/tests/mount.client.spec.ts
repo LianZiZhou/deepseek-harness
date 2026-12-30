@@ -64,13 +64,13 @@ async function fixture(harnessAccess = false) {
   const unregister = vi.fn()
   const register = vi.fn(() => unregister)
   ctx.provide('uiConversation', { events: { register } } as never)
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: Object.fromEntries(SLOTS.map(name => [name, {
     kind: name === 'conversation.chat.turnTail' ? 'list' : 'keyed', scope: 'root',
   }])) } as never, () => null)
   const warn = vi.fn()
   ctx.logger.exporter({ levels: { default: LoggerLevel.WARN }, export: (message) => { if (message.type === 'warn') warn(String(message.args[0])) } })
-  const start = () => ctx.plugin({ inject: [...inject], apply: child => mountAnswerUi(child, REMOTE, () => { throw new Error('No program runs here') }) })
+  const start = () => ctx.use({ inject: [...inject], apply: child => mountAnswerUi(child, REMOTE, () => { throw new Error('No program runs here') }) })
   /** What an entry gives its component for one Session. */
   const injected = (name: (typeof SLOTS)[number]): never => {
     const inject = ctx.slots.entries(name)[0]?.inject as ((session: SessionId) => object) | undefined
