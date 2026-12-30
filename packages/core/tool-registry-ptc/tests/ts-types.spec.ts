@@ -235,6 +235,31 @@ describe('renderToolsSdk', () => {
     expect(text).not.toContain('TypeScript REPL statements')
   })
 
+  it('directs waits to a declared shell that can run in the background', () => {
+    const shell = (name: string, background: boolean): ToolSdkSchema => ({
+      ...bash,
+      name,
+      parameters: parameterSchemaSpecToJsonSchema({
+        command: { type: 'string', required: true },
+        description: { type: 'string', required: true },
+        ...background ? { run_in_background: { type: 'boolean' as const } } : {},
+      }) as unknown as Record<string, unknown>,
+    })
+    const guidance = 'Run any wait longer than a few seconds as a shell job'
+    const bashDelay = "command: 'sleep 75', run_in_background: true"
+    const pwshDelay = "command: 'Start-Sleep -Seconds 75', run_in_background: true"
+
+    expect(renderToolsSdk([shell('bash', true)])).toContain(bashDelay)
+    expect(renderToolsSdk([shell('pwsh', true)])).toContain(pwshDelay)
+    const both = renderToolsSdk([shell('pwsh', true), shell('bash', true)])
+    expect(both).toContain(bashDelay)
+    expect(both).not.toContain(pwshDelay)
+    expect(renderToolsSdk([shell('bash', false), shell('pwsh', true)])).toContain(pwshDelay)
+    for (const tools of [[], [exotic], [shell('bash', false)], [shell('pwsh', false)]]) {
+      expect(renderToolsSdk(tools)).not.toContain(guidance)
+    }
+  })
+
   it('is deterministic: same tool set, byte-identical text regardless of input order', () => {
     expect(renderToolsSdk([bash, exotic])).toBe(renderToolsSdk([exotic, bash]))
     // Equal names sort stably (the comparator's equal arm).

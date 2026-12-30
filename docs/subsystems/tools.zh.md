@@ -69,6 +69,12 @@ interface ToolDefinition extends ToolSchema {
    */
   timeoutMs?: number
   /**
+   * Declares that the body waits for a person to respond, such as a question to the user. An
+   * enclosing program run excludes the time such a nested call is in flight from its elapsed budget,
+   * so the person's own wait setting governs how long the call lasts. Never model-visible.
+   */
+  readonly awaitsUser?: true
+  /**
    * Existing system prompt guidance that `ctx.tools.register()` shows only
    * while the viewing scope's registrations resolve this definition; not for
    * new tools, which describe themselves in their schema. Registries other
@@ -122,6 +128,11 @@ interface ToolDefinition extends ToolSchema {
    * @returns Whether this call may join a parallel group.
    */
   isConcurrencySafe?(args: unknown): boolean
+  /**
+   * Whether `tools/pre-execute` listeners may rewrite this tool's input via `updatedInput`.
+   * Defaults to true; set false for sensitive tools whose inputs may only be allowed or denied.
+   */
+  readonly allowInputRewrite?: boolean
   /**
    * Optional: how to present the PENDING state of one call in a UI, derived from
    * the call's `args` (parsed arguments, `unknown` — the tool validates/narrows
@@ -237,7 +248,7 @@ type InferArgs<S> = InferProperties<S, []>
 
 ## `ToolRestriction` — 单个作用域对其继承内容的实时过滤器
 
-`ToolRestriction` 作用于该作用域继承来的工具：部署全局层，加上其链上的每个祖先作用域，包括这些作用域从其他注册表引入的条目。注册表将 readonly 名称编译为私有集合，对多个限制取交集，再叠加该作用域**自身**的注册和引入——后者不受约束，因此被委派的子 agent 会保留其回报所依赖的工具。仅 deny 的过滤器允许后续未列出的继承工具通过，而 allow 列表则排除它们。`allow` 中的名称必须是该作用域继承的工具名，包括无作用域视图已列出、但 Agent 尚未看到的工具，因此提供方可以之后在该限制下添加该工具；`deny` 接受任何名称，因此作用域可以在尚无任何来源提供某个工具时就拒绝它。
+`ToolRestriction` 作用于该作用域继承来的工具：部署全局层，加上其链上的每个祖先作用域，包括这些作用域从其他注册表引入的条目。注册表将 readonly 名称编译为私有集合，对多个限制取交集，再叠加该作用域**自身**的注册和引入——后者不受约束，因此被委派的子 agent 会保留其回报所依赖的工具。仅 deny 的过滤器允许后续未列出的继承工具通过，而 allow 列表则排除它们。`allow` 中的名称必须是该作用域继承的工具名，包括无作用域视图已列出、但 Agent 尚未看到的工具，因此提供方可以之后在该限制下添加该工具；`deny` 接受任何名称，因此作用域可以在尚无任何来源提供某个工具时就拒绝它。`denyPrefixes` 移除名称以其任一前缀开头的每个继承工具，包括限制之后才注册的工具，例如某个 MCP 服务器 `mcp__<serverName>__` 命名空间下的全部工具；空前缀和 `run_code` 的前缀会被拒绝。
 
 ```ts type-equiv
 /**
@@ -250,6 +261,8 @@ interface ToolRestriction {
   readonly allow?: readonly string[]
   /** Inherited tool names removed from visibility; a name nothing offers is accepted. */
   readonly deny?: readonly string[]
+  /** Non-empty name prefixes; every inherited tool whose name starts with one, including a later one, is removed. */
+  readonly denyPrefixes?: readonly string[]
 }
 ```
 
@@ -434,6 +447,8 @@ interface ToolExecutionInput {
   readonly parent?: ToolCallParent
   /** Required caller-owned cancellation for this invocation. */
   readonly signal: AbortSignal
+  /** Transient batch-sibling metadata supplied by the step batch scheduler. */
+  readonly siblingContext?: ToolBatchSiblingContext
 }
 ```
 
@@ -535,6 +550,18 @@ interface ToolExecution extends ToolExecutionInput {
    * observers read the same value.
    */
   readonly host?: ToolHostTarget
+  /**
+   * Original frozen model arguments before a `tools/pre-execute` hook rewrote
+   * {@link arguments}; absent when no rewrite occurred.
+   */
+  readonly originalArguments?: unknown
+  /** Optional identifier of the hook or policy that rewrote {@link arguments}. */
+  readonly rewriteSource?: string
+  /**
+   * Transient batch-sibling metadata supplied by the step batch scheduler so
+   * permission reviewers can inspect preceding calls and errors in the same turn.
+   */
+  readonly siblingContext?: ToolBatchSiblingContext
 }
 ```
 
@@ -644,14 +671,21 @@ interface ToolErrorInfo {
  * the canonical cancellation result without presenting a policy denial; `ask`
  * runs only after an approval service returns `allowed-once` and otherwise
  * denies; its `reason` is the audited approval reason and its optional
- * `displayReason` is the localized prompt text. Input rewriting is excluded because arguments are already logged and
- * presented.
+ * `displayReason` is the localized prompt text. `allow` and `ask` may carry a
+ * validated `updatedInput` rewrite, which is schema-checked, reserved-key-guarded,
+ * and re-evaluated against approval and monotonic guards before dispatch.
  */
 type PreToolDecision =
-  | { kind: 'allow' }
+  | { kind: 'allow'; updatedInput?: JsonValue; rewriteSource?: string }
   | { kind: 'deny'; reason: string; info?: ToolErrorInfo }
   | { kind: 'cancel' }
-  | { kind: 'ask'; reason?: string; displayReason?: { readonly en: string; readonly [locale: string]: string } }
+  | {
+    kind: 'ask'
+    reason?: string
+    displayReason?: { readonly en: string; readonly [locale: string]: string }
+    updatedInput?: JsonValue
+    rewriteSource?: string
+  }
 ```
 
 ```ts type-equiv
@@ -666,7 +700,7 @@ type PostToolDecision =
   | { kind: 'block'; feedback: ContentBlock[]; info?: ToolErrorInfo; additionalContexts?: UserMessage[] }
 ```
 
-调用 `next()` 获取默认决策，或直接返回一个决策以短路。前置策略可以 deny 或 ask；只有 `allowed-once` 才继续执行，而未授权、缺少审批通道或服务、或无 agent 的请求都会变为拒绝。拒绝可以附带结构化身份与用户可见详情，而不改变其模型可见原因。Guard 仍可施加最终拒绝。参数不可被改写，因为历史记录、审计、UI 和执行必须保持一致。
+调用 `next()` 采用默认决策，或直接返回决策。前置策略可以拒绝调用，也可以通过 `ask` 请求审批。只有审批结果为 `allowed-once` 时，`ask` 才允许执行。未获授权、缺少审批通道或服务、请求没有关联的 agent 时，系统均拒绝调用。拒绝时可附带结构化错误标识和用户可见的详情，不改变模型看到的原因。除非工具设置了 `allowInputRewrite: false`，否则 `allow` 和 `ask` 可通过 `updatedInput` 改写参数。系统先校验新参数，再按新参数审批和执行 Guard 检查。Guard 仍可拒绝调用。
 
 后置策略可以替换内容或值，但不能同时替换两者。替换内容会保留规范值和现有元数据；替换值会重新校验并重新计算内容/元数据；阻止会移除值，并转为包含纠正反馈的 `isError`。内容替换是展示策略，而非保密策略；需要隐藏程序化值的监听器必须阻止或替换该值。`tools/result` 在归一化后接收冻结的执行和结果；观察者无法对其进行变换，观察者的失败也会被隔离。未知工具和抛出异常的工具都会变为结构化错误（`ToolNotFoundError` 映射为 `UNKNOWN_TOOL`），调用失败但不终止当前轮次。工具主体所需的 Agent、服务或进行中的 turn 不存在时，抛出 `ToolContextUnavailableError`（`TOOL_CONTEXT_UNAVAILABLE`）。
 
@@ -920,12 +954,25 @@ include(registry: Pick<ToolRegistry, 'get' | 'getAll'>): () => void
  * must be ones an inherited registration or inclusion can offer; an
  * inclusion contributes its unscoped entries, so a tool a provider adds to
  * Agents later can be allowed in advance. `deny` accepts any name, so a
- * scope can deny a tool before anything offers it.
- * @param filter - inherited-tool mask: `allow` (keep only) and/or `deny` (remove).
+ * scope can deny a tool before anything offers it; `denyPrefixes` removes
+ * every inherited name that starts with one of its non-empty prefixes,
+ * including names registered later.
+ * @param filter - inherited-tool mask: `allow` (keep only), `deny` (remove), and/or `denyPrefixes` (remove by name prefix).
  * @returns the exact disposer that lifts this restriction.
- * @throws Error when the context is unscoped, the filter is empty, a name is `run_code`, or an `allow` name is not inherited.
+ * @throws Error when the context is unscoped, the filter is empty, a name or prefix matches `run_code`, a prefix is
+ * empty, or an `allow` name is not inherited.
  */
 restrict(filter: ToolRestriction): () => void
+
+/**
+ * Whether the restrictions across a scope's chain admit one inherited tool name, without resolving any
+ * contribution. An included registry may call it while it answers a query, so it can withhold entries, such as a
+ * catalog line, that the scope's restrictions would hide.
+ * @param name - the inherited tool name.
+ * @param scope - the viewing scope (the agent); omitted reads the unscoped view, which no restriction narrows.
+ * @returns `true` when no restriction in the scope chain removes the name.
+ */
+admits(name: string, scope?: ScopeKey): boolean
 
 /**
  * Resolve one visible registration as a scope sees it, without going through
@@ -1026,6 +1073,26 @@ setHosts(registry: ToolRegistry): () => void
 async execute(input: ToolBatchInput): Promise<ToolBatchResult>
 
 /**
+ * Open a streaming tool batch while the assistant response is still streaming,
+ * overlapping concurrency-safe tool execution with remaining model output while
+ * deferring durable log commits until `assistant/message` settles.
+ * @param options - batch ownership, model step, concurrency cap, and turn signal.
+ * @returns a {@link StreamingToolBatch} controller for `addTool`, `finish`, and `discard`.
+ */
+startStreamingBatch(options: StreamingToolBatchOptions): StreamingToolBatch
+
+/**
+ * Dispatch serial `tools/refresh` hooks so dynamic providers (such as MCP
+ * clients or late-loaded plugins) can synchronize newly available tools
+ * before the next step captures its declarations. Skips when `agent.options.freezeTools`
+ * is true, contains listener errors, and returns whether the visible tool set changed.
+ * @param agent - the agent whose tool view is refreshing, or undefined for the unscoped view.
+ * @param signal - cancellation signal bounding any asynchronous refresh work.
+ * @returns true if the visible tool definitions changed during refresh.
+ */
+async refresh(agent: Agent | undefined, signal: AbortSignal): Promise<boolean>
+
+/**
  * Register a monotonic denial in the calling scope.
  * @param guard - evaluated after extensible pre-execute policy by the shared pipeline.
  * @returns the effect disposer that removes this guard.
@@ -1040,7 +1107,7 @@ guard(guard: ToolGuard): () => void
 checkGuards(exec: ToolExecution): ToolGuardDenial | undefined
 ```
 
-Types: [ScopeKey](scope.zh.md)
+Types: [Agent](core.zh.md) · [ScopeKey](scope.zh.md)
 
 Source: [`packages/core/tools/src/index.ts`](../../packages/core/tools/src/index.ts)
 
@@ -1098,6 +1165,29 @@ Types: [Scoped](scope.zh.md)
 
 Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
 
+<a id="toolspost-batch--waterfall"></a>
+
+#### `tools/post-batch` — waterfall
+
+Inspect an entire settled tool batch once before the next model request. Listeners may attach context, stop turn continuation, or block with corrective feedback for the next step. When a tool in the batch already concluded the turn, observation still runs while `block` is discarded. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's batches.
+
+```ts cordis-catalog
+/**
+ * Inspect an entire settled tool batch once before the next model request.
+ * Listeners may attach context, stop turn continuation, or block with
+ * corrective feedback for the next step. When a tool in the batch already
+ * concluded the turn, observation still runs while `block` is discarded.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's batches.
+ * @param batch - the ordered settled entries, turn/step metadata, and signal.
+ * @mode waterfall
+ */
+'tools/post-batch'(this: Scoped<ToolsService>, batch: PostToolBatchContext, next: () => Promise<PostToolBatchDecision>): Promise<PostToolBatchDecision>
+```
+
+Types: [Scoped](scope.zh.md)
+
+Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
+
 <a id="toolspost-execute--waterfall"></a>
 
 #### `tools/post-execute` — waterfall
@@ -1127,20 +1217,44 @@ Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/even
 
 #### `tools/pre-execute` — waterfall
 
-Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow; `cancel` selects the canonical pre-dispatch cancellation result, and missing approval support turns `ask` into denial. Async gates must observe `exec.signal`; the registry rechecks cancellation after they settle but never abandons their promise. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's calls.
+Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow; `cancel` selects the canonical pre-dispatch cancellation result, and missing approval support turns `ask` into denial. Listeners returning `allow` or `ask` may include `updatedInput`, which is schema-validated, reserved-key-checked, and re-evaluated against approval and monotonic guards before dispatch. Async gates must observe `exec.signal`; the registry rechecks cancellation after they settle but never abandons their promise. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's calls.
 
 ```ts cordis-catalog
 /**
  * Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow;
  * `cancel` selects the canonical pre-dispatch cancellation result, and missing
- * approval support turns `ask` into denial. Async gates must observe
- * `exec.signal`; the registry rechecks cancellation after they settle but
- * never abandons their promise.
+ * approval support turns `ask` into denial. Listeners returning `allow` or `ask`
+ * may include `updatedInput`, which is schema-validated, reserved-key-checked,
+ * and re-evaluated against approval and monotonic guards before dispatch. Async
+ * gates must observe `exec.signal`; the registry rechecks cancellation after
+ * they settle but never abandons their promise.
  * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's calls.
  * @param exec - the pending call (name, parsed arguments, caller agent).
  * @mode waterfall
  */
 'tools/pre-execute'(this: Scoped<ToolsService>, exec: ToolExecution, next: () => Promise<PreToolDecision>): Promise<PreToolDecision>
+```
+
+Types: [Scoped](scope.zh.md)
+
+Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
+
+<a id="toolsprefetch--emit"></a>
+
+#### `tools/prefetch` — emit
+
+Announce queued follow-up calls in the current batch while an exclusive call is executing, enabling read-only speculative pre-classification (e.g. auto-review). Listeners must remain read-only, respect `payload.signal`, and never mutate session state. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's batches.
+
+```ts cordis-catalog
+/**
+ * Announce queued follow-up calls in the current batch while an exclusive call
+ * is executing, enabling read-only speculative pre-classification (e.g. auto-review).
+ * Listeners must remain read-only, respect `payload.signal`, and never mutate session state.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's batches.
+ * @param payload - the upcoming calls, agent, and batch cancellation signal.
+ * @mode emit
+ */
+'tools/prefetch'(this: Scoped<ToolsService>, payload: ToolsPrefetchPayload): void
 ```
 
 Types: [Scoped](scope.zh.md)
@@ -1173,6 +1287,28 @@ Allow a listener to replace content in the DURABLE LOG COPY of one `run_code` su
 Types: [ContentBlock](llm-streaming.zh.md) · [Scoped](scope.zh.md)
 
 Source: [`packages/core/tool-registry-ptc/src/runtime-types.ts`](../../packages/core/tool-registry-ptc/src/runtime-types.ts)
+
+<a id="toolsrefresh--serial"></a>
+
+#### `tools/refresh` — serial
+
+Refresh dynamic tool providers (such as MCP connections or late-loaded plugins) after a tool batch completes and before the next step captures its declarations. Listeners should respect `payload.signal` and avoid throwing fatal turn errors. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's refreshes.
+
+```ts cordis-catalog
+/**
+ * Refresh dynamic tool providers (such as MCP connections or late-loaded plugins)
+ * after a tool batch completes and before the next step captures its declarations.
+ * Listeners should respect `payload.signal` and avoid throwing fatal turn errors.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's refreshes.
+ * @param payload - the agent and cancellation signal for the refresh boundary.
+ * @mode serial
+ */
+'tools/refresh'(this: Scoped<ToolsService>, payload: ToolsRefreshPayload): Promise<void> | void
+```
+
+Types: [Scoped](scope.zh.md)
+
+Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
 
 <a id="toolsresult--emit"></a>
 

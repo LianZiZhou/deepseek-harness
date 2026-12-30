@@ -19,7 +19,7 @@ import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { ContentBlock, MessageId, ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { PtcImage, PtcInspectableValue } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcJsonValue, PtcOutput } from '@deepseek-ai/dsh-ptc-runtime'
-import type { PtcBindingFunction, PtcRunResult, PtcRunSandbox, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
+import type { PtcBindingFunction, PtcDeadlineHold, PtcRunResult, PtcRunSandbox, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import type {} from '@deepseek-ai/dsh-exec-host'
 import { approveEscalation, ESCALATION_SCHEMA_FIELDS, validateEscalationArgs, WIDER_MODES } from '@deepseek-ai/dsh-sandbox'
 import type { EscalationHost, EscalationRequest, SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
@@ -117,7 +117,7 @@ function controlParameters(runtime: PtcRuntime) {
   return {
     ...runtime.timeout === undefined ? {} : {
       timeoutMs: { ...RUN_CODE_CONTROLS.timeoutMs,
-        description: `Positive elapsed-time budget in milliseconds, including nested tool and approval waits. Default ${runtime.timeout.defaultMs}; capped at ${runtime.timeout.maxMs}. Zero does not disable the deadline.` },
+        description: `Positive elapsed-time budget in milliseconds, including nested tool and approval waits but not time spent waiting for the user to answer questions. Default ${runtime.timeout.defaultMs}; capped at ${runtime.timeout.maxMs}. Zero does not disable the deadline.` },
     },
     ...runtime.sandboxMode === undefined ? {} : {
       sandbox_permissions: RUN_CODE_CONTROLS.sandbox_permissions,
@@ -462,6 +462,27 @@ export function createRunCodeTransport(
 
         let toolCallAttempts = 0
         let maxSubCalls: number
+        // Nested calls whose definition awaits a person pause the program deadline while in flight.
+        let userWaits = 0
+        const holdListeners = new Set<() => void>()
+        const deadlineHold: PtcDeadlineHold = {
+          get held() { return userWaits > 0 },
+          onChange(listener) {
+            holdListeners.add(listener)
+            return () => { holdListeners.delete(listener) }
+          },
+        }
+        const notifyHold = (): void => { for (const listener of [...holdListeners]) listener() }
+        const awaitUser = async <T>(work: () => Promise<T>): Promise<T> => {
+          userWaits++
+          notifyHold()
+          try {
+            return await work()
+          } finally {
+            userWaits--
+            notifyHold()
+          }
+        }
         // Serialize preparation and commit in submission order. Only dispatch may overlap. Recheck
         // executionMode before starting a queued call. An exclusive call waits for the pool to drain
         // and blocks subsequent starts through post-execution commit.
@@ -676,7 +697,10 @@ export function createRunCodeTransport(
                 // scheduler. Only the launched body below overlaps.
                 const prepared = await executor.prepare(input)
                 if (prepared.kind === 'dispatch') {
-                  this.flight = dispatchScope.run(controller, () => executor.dispatch(prepared.exec)).then((dispatchOutcome) => {
+                  const dispatch = (): ReturnType<typeof executor.dispatch> =>
+                    dispatchScope.run(controller, () => executor.dispatch(prepared.exec))
+                  const dispatched = prepared.exec.definition?.awaitsUser === true ? awaitUser(dispatch) : dispatch()
+                  this.flight = dispatched.then((dispatchOutcome) => {
                     parked = { kind: dispatchOutcome.kind, exec: prepared.exec, result: dispatchOutcome.result }
                     this.settled = true
                   })
@@ -837,6 +861,7 @@ export function createRunCodeTransport(
               ...cwd !== undefined ? { cwd } : {},
               ...runtimePolicy !== undefined ? { sandboxPolicy: runtimePolicy } : {},
               ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
+              deadlineHold,
             })
             maxSubCalls = spec.timeoutMs === null ? Infinity
               : Math.floor(spec.timeoutMs / 60_000 * maxSubCallsPerMinute)

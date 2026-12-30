@@ -501,10 +501,17 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, O extends Valu
   readonly deferLoading?: true
   /** Optional positive cooperative timeout budget in milliseconds. */
   readonly timeoutMs?: number
+  /** Marks a body that waits for a person; see {@link ToolDefinition.awaitsUser}. */
+  readonly awaitsUser?: true
   /** How `execute` relates to the machine a call runs on; see {@link ToolDefinition.host}. */
   readonly host?: ToolHostMode
   /** Existing prompt guidance; see {@link ToolDefinition.guidance}. */
   readonly guidance?: ToolGuidance
+  /**
+   * Whether `tools/pre-execute` hooks may rewrite this tool's input arguments (#4).
+   * Defaults to `true`. Set to `false` for security-sensitive tools.
+   */
+  allowInputRewrite?: boolean
   /**
    * Pure classifier for sibling overlap.
    * @param args - typed validated arguments.
@@ -599,8 +606,10 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     },
     ...(options.deferLoading === true ? { deferLoading: options.deferLoading } : {}),
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    ...(options.awaitsUser === true ? { awaitsUser: true } : {}),
     ...(options.guidance !== undefined ? { guidance: options.guidance } : {}),
     ...(options.host !== undefined ? { host: options.host } : {}),
+    ...(options.allowInputRewrite !== undefined ? { allowInputRewrite: options.allowInputRewrite } : {}),
     async execute(args: unknown, exec: ToolRunContext): Promise<JsonValue> {
       const violations = validate(args)
       if (violations.length > 0) throw new ToolArgsError(violations)

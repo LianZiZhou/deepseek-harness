@@ -15,7 +15,7 @@ export interface Config {
    * (host functions share the process, and OS file/process access is enforced by `sandbox`).
    */
   disableNodeApi?: boolean
-  /** Default elapsed deadline, including nested tool and approval waits. */
+  /** Default elapsed deadline, including nested tool and approval waits but not caller-held user waits. */
   timeoutMs?: number
   /** Maximum numeric elapsed budget accepted by resolve. */
   maxTimeoutMs?: number

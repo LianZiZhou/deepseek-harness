@@ -1,0 +1,7 @@
+version: 1
+scenario: subagent-child-question-forwarded
+profile: headless
+composition: child-question
+recording: authored
+header:
+  class: child-question
