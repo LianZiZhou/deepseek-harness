@@ -17,6 +17,14 @@ async function boot() {
   return { subprocess: ctx.subprocess, fiber, hooked }
 }
 
+/**
+ * Wait for a target or its cleanup. On Linux each target starts through systemd-run and a runner process,
+ * which alone can exceed the 1 s default of `vi.waitFor` on a loaded CI host.
+ */
+function eventually(assertion: () => void): Promise<void> {
+  return vi.waitFor(assertion, { timeout: 20_000 })
+}
+
 function running(pid: number): boolean {
   try { process.kill(pid, 0); return true }
   catch (_noSuchProcess) { return false }
@@ -27,7 +35,7 @@ const ECHO = ['-e', "process.stdin.on('data', d => process.stdout.write('got ' +
 
 async function pidOf(handle: SubprocessHandle): Promise<number> {
   const read = (): string => handle.collected.stdout!.readFrom(0).text
-  await vi.waitFor(() => { expect(read()).toMatch(/pid \d+\n/) })
+  await eventually(() => { expect(read()).toMatch(/pid \d+\n/) })
   return Number(/pid (\d+)/.exec(read())![1])
 }
 
@@ -44,7 +52,7 @@ function terminal(subprocess: Context['subprocess']): Promise<SubprocessTerminal
   })
 }
 
-describe.skipIf(process.platform === 'win32')('outliving the local provider', () => {
+describe.skipIf(process.platform === 'win32')('outliving the local provider', { timeout: 90_000 }, () => {
   it('leaves a taken-over program running and usable, and stops the others', async () => {
     const { subprocess, fiber, hooked } = await boot()
     const [kept, dropped] = [program(subprocess), program(subprocess)]
@@ -56,10 +64,10 @@ describe.skipIf(process.platform === 'win32')('outliving the local provider', ()
     // The process still ends with this one until its caller has ended it.
     expect(hooked()).toBe(true)
     kept.stdin!.write('hello\n')
-    await vi.waitFor(() => { expect(kept.collected.stdout!.readFrom(0).text).toContain('got hello') })
+    await eventually(() => { expect(kept.collected.stdout!.readFrom(0).text).toContain('got hello') })
     kept.terminate()
     expect(await kept.done).toMatchObject({ signal: 'SIGTERM' })
-    await vi.waitFor(() => { expect(hooked()).toBe(false) })
+    await eventually(() => { expect(hooked()).toBe(false) })
     expect(running(keptPid)).toBe(false)
   })
 
@@ -74,10 +82,10 @@ describe.skipIf(process.platform === 'win32')('outliving the local provider', ()
     await fiber.dispose()
     expect(running(kept.pid)).toBe(true)
     await kept.write('echo $((40 + 2))\n')
-    await vi.waitFor(() => { expect(output).toContain('42') })
+    await eventually(() => { expect(output).toContain('42') })
     await kept.terminate()
     expect(running(kept.pid)).toBe(false)
-    await vi.waitFor(() => { expect(hooked()).toBe(false) })
+    await eventually(() => { expect(hooked()).toBe(false) })
   })
 
   it('removes its exit hook at disposal when a taken-over program ended before', async () => {
