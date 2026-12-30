@@ -1,0 +1,6 @@
+- insert:
+    - id: context-mode
+      name: '../../../packages/experimental/context-mode/src/index.ts'
+      config:
+        executionTools: false
+        storageDir: !!js dshHomePath('context-mode')
