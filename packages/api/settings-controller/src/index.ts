@@ -1,7 +1,7 @@
 /**
  * Host Remote owner for the configuration surfaces over the settings-domain
  * services. Settings owns redacted reads and writes. Its sibling controllers
- * expose credentials and the model catalog.
+ * expose credentials, sign-in authorization, and the model catalog.
  *
  * @module @deepseek-ai/dsh-api-settings-controller
  */
@@ -17,10 +17,12 @@ import type {
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
+import { AuthorizationController } from './authorization.ts'
 import { CredentialsController } from './credentials.ts'
 import { ModelController } from './models.ts'
 import type { SettingsDocumentOpenValue } from './types.ts'
 
+export { AuthorizationController } from './authorization.ts'
 export { CredentialsController } from './credentials.ts'
 export { ModelController } from './models.ts'
 export type * from './types.ts'
@@ -78,17 +80,19 @@ export class SettingsController extends TypertRemoteService {
   private readonly openTextFile: (path: string, signal: AbortSignal) => Promise<void>
 
   /**
-   * Register the settings namespace and mount the credentials and models
-   * namespaces beside it. Settings and credentials stay registered when a
-   * provider is absent so calls can return the configuration API's actionable
-   * missing-provider diagnostic; models is registered only while the LLM
-   * registry and the Agent default-model service are present.
-   * @param ctx - Host context where settings and credential providers may be mounted.
+   * Register the settings namespace and mount the credentials, authorization,
+   * and models namespaces beside it. Settings, credentials, and authorization
+   * stay registered when a provider is absent so calls can return the
+   * configuration API's actionable missing-provider diagnostic; models is
+   * registered only while the LLM registry and the Agent default-model service
+   * are present.
+   * @param ctx - Host context where settings, credential, and authorization providers may be mounted.
    */
   constructor(ctx: Context, internals: SettingsControllerInternals = {}) {
     super(ctx, 'settingsController', { namespace: 'settings' })
     this.openTextFile = internals.openTextFile ?? openNativeTextFile
     ctx.plugin(CredentialsController)
+    ctx.plugin(AuthorizationController)
     ctx.plugin(ModelController)
   }
 

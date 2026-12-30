@@ -60,7 +60,7 @@ export class DeepSeekAuthError extends HarnessError {
 
 /**
  * The diagnostic for a configured API key that cannot be sent. The key never enters the text: `reference` names where to
- * fix it. The Models page is named as the writer it usually is, not as the only one, because the same value can arrive
+ * fix it. The Providers page is named as the writer it usually is, not as the only one, because the same value can arrive
  * from a hand-edited `.env` or a shell export in a composition that mounts no credentials service.
  * @param reason - why the key cannot be sent.
  * @param owner - settings namespace or plugin name prefixed to the text.
@@ -69,10 +69,10 @@ export class DeepSeekAuthError extends HarnessError {
  */
 function unusableKey(reason: ApiKeyRejection, owner: string, reference: string): string {
   const defect: Record<ApiKeyRejection, string> = {
-    empty: `is blank; set ${reference} to the raw key (the web Models page writes it) or export it in the launching`
+    empty: `is blank; set ${reference} to the raw key (the web Providers page writes it) or export it in the launching`
       + ' environment',
-    illegalCharacters: `contains characters no HTTP header can carry; set ${reference} to the raw key alone (the web Models`
-      + ' page writes it)',
+    illegalCharacters: `contains characters no HTTP header can carry; set ${reference} to the raw key alone (the web`
+      + ' Providers page writes it)',
   }
   return `${owner}: the API key resolved from ${reference} ${defect[reason]}`
 }

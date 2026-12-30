@@ -76,7 +76,7 @@ An authorization carries `kind`, `endpoint`, and `headers` ready to send. An API
 
 | Kind | With its model route mounted | Without it |
 |---|---|---|
-| API key | The key reference and base URL of the `deepseek-official` route's settings, which the Models page edits | `DEEPSEEK_API_KEY`, sent to `https://api.deepseek.com` |
+| API key | The key reference and base URL of the `deepseek-official` route's settings, which the Providers page edits | `DEEPSEEK_API_KEY`, sent to `https://api.deepseek.com` |
 | Account sign-in | The account service's credential, sent to the origin of the `deepseek-account` route's base URL | The account service's credential, sent to the origin `DEEPSEEK_BASE_URL` names, the official API by default |
 
 A model route plugin connects the provider route it registers and its settings from within `ctx.effect()`:

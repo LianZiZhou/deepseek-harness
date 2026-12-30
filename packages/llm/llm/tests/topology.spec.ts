@@ -224,6 +224,16 @@ describe('model discovery registry', () => {
       .rejects.toThrow(/no model discovery is registered/)
   })
 
+  it('answers model defaults for the one namespace registration until it is withdrawn', async () => {
+    const ctx = await setup()
+    const defaults = [{ id: 'm', reasoning: false }]
+    const dispose = ctx.llm.registerModelDefaults('llm-example', () => defaults)
+    expect(ctx.llm.describeModelDefaults('llm-example', { models: ['m'] })).toEqual(defaults)
+    expect(() => ctx.llm.registerModelDefaults('llm-example', () => [])).toThrow(/already registered/)
+    dispose()
+    expect(() => ctx.llm.describeModelDefaults('llm-example', { models: ['m'] })).toThrow(/no model defaults are registered/)
+  })
+
   it('rejects an unnamed namespace and a second registration of the same one', async () => {
     const ctx = await setup()
     const discover = (): Promise<never[]> => Promise.resolve([])

@@ -12,11 +12,16 @@ import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type {
   GenerateOptions,
   RequestMessage,
+  LlmAccountStatus,
   LlmConfigurableProvider,
+  LlmConnectionTestResult,
   LlmDiscoveredModel,
+  LlmEndpointDraft,
   LlmFailure,
   LlmImageRequestPricing,
   LlmModelContext,
+  LlmModelDefaults,
+  LlmModelDefaultsRequest,
   LlmModelDiscoveryRequest,
   LlmModelInfo,
   LlmResolvedModelInfo,
@@ -42,6 +47,15 @@ import {
 } from './content.ts'
 import type { FileAttachmentRef, ImageAttachmentRef, ImageRequestTarget } from '@deepseek-ai/dsh-attachment'
 
+export {
+  MAIN_ACCOUNT, PROVIDER_ACCOUNT_FIELDS, ProviderAccountPool, resolveProviderAccounts, resolveProviderProxy, streamAcrossAccounts,
+} from './accounts.ts'
+export type {
+  AccountDispatch, AccountRouting, ProviderAccountConfig, ProviderAccountsConfig, ProviderProxyConfig, ProxyAddressCheck,
+  ResolvedProviderAccount, ResolvedProviderAccounts, ResolvedProxy,
+} from './accounts.ts'
+export { AccountTransports, probeEndpoint } from './account-transport.ts'
+export type { AccountTransport, EndpointProbe, ProxyConnections } from './account-transport.ts'
 export * from './attribution.ts'
 export * from './brand.ts'
 export * from './error.ts'
@@ -252,6 +266,15 @@ export abstract class LlmAdapter {
   }
 
   /**
+   * Report the accounts of one owned provider, for configuration surfaces.
+   * @param _provider - one provider route owned by this adapter.
+   * @returns one entry per configured account in order; empty when the adapter has no accounts to report.
+   */
+  accountStatuses(_provider: string): readonly LlmAccountStatus[] {
+    return []
+  }
+
+  /**
    * Resolve all metadata available for one exact model. This query is
    * independent of the advisory catalog and does not validate request routing.
    * @param provider - one provider route owned by this adapter.
@@ -347,6 +370,13 @@ export class LlmRuntime extends TypertRemoteService {
   private discoveries = new Map<
     string,
     (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>
+  >()
+
+  private modelDefaults = new Map<string, (request: LlmModelDefaultsRequest) => LlmModelDefaults[]>()
+
+  private connectionTests = new Map<
+    string,
+    (request: LlmEndpointDraft, signal?: AbortSignal) => Promise<LlmConnectionTestResult>
   >()
 
   constructor(ctx: Context) {
@@ -506,7 +536,7 @@ export class LlmRuntime extends TypertRemoteService {
           || detached.some(seen => seen.provider === entry.provider)) {
           throw new LlmError(`configurable provider "${entry.provider}" is already declared`, 'DUPLICATE_DIRECTORY')
         }
-        detached.push(detachDirectoryEntry(entry))
+        detached.push(structuredClone(entry))
       }
       for (const entry of held) this.directory.delete(entry.provider)
       for (const entry of detached) this.directory.set(entry.provider, entry)
@@ -543,7 +573,7 @@ export class LlmRuntime extends TypertRemoteService {
    */
   @Remote
   listConfigurableProviders(): LlmConfigurableProvider[] {
-    return [...this.directory.values()].map(detachDirectoryEntry)
+    return [...this.directory.values()].map(entry => structuredClone(entry))
   }
 
   /**
@@ -648,6 +678,104 @@ export class LlmRuntime extends TypertRemoteService {
         { cause: error },
       )
     }
+  }
+
+  /**
+   * Offer to state what models of one settings namespace inherit from the adapter's catalogs. Disposed with the fiber.
+   * @param settingsNs - the namespace whose profiles this answers for.
+   * @param describe - answers from installed data, without a request to the provider.
+   * @returns the disposer that withdraws the offer.
+   */
+  registerModelDefaults(
+    settingsNs: string,
+    describe: (request: LlmModelDefaultsRequest) => LlmModelDefaults[],
+  ): () => void {
+    const dispose = this.ctx.effect(function* (this: LlmRuntime) {
+      if (this.modelDefaults.has(settingsNs)) {
+        throw new LlmError(`model defaults for "${settingsNs}" are already registered`, 'DUPLICATE_DISCOVERY')
+      }
+      this.modelDefaults.set(settingsNs, describe)
+      yield () => {
+        this.modelDefaults.delete(settingsNs)
+      }
+    }.bind(this), 'llm.registerModelDefaults()')
+    return () => void dispose()
+  }
+
+  /**
+   * State what the named models inherit when their configuration entries declare nothing but an id.
+   * @param settingsNs - namespace whose registered adapter answers.
+   * @param request - the draft's route, protocol, and model ids.
+   * @returns one answer per requested id, in request order.
+   * @throws RemoteError with `llm/model-defaults-rejected` when no adapter answers for the namespace.
+   */
+  @Remote
+  describeModelDefaults(settingsNs: string, request: LlmModelDefaultsRequest): LlmModelDefaults[] {
+    const describe = this.modelDefaults.get(settingsNs)
+    if (describe === undefined) {
+      throw new RemoteError('llm/model-defaults-rejected', `no model defaults are registered for "${settingsNs}"`, { settingsNs })
+    }
+    return describe(request)
+  }
+
+  /**
+   * Offer to test the connection of provider drafts in one settings namespace, including the proxy and credential a
+   * draft names. Disposed with the fiber.
+   * @param settingsNs - the namespace whose profiles this test serves.
+   * @param test - reaches one endpoint without sending a model request; it reports an unreachable endpoint as a result.
+   * @returns the disposer that withdraws the offer.
+   */
+  registerConnectionTest(
+    settingsNs: string,
+    test: (request: LlmEndpointDraft, signal?: AbortSignal) => Promise<LlmConnectionTestResult>,
+  ): () => void {
+    const dispose = this.ctx.effect(function* (this: LlmRuntime) {
+      if (settingsNs.length === 0) {
+        throw new LlmError('a connection test needs a non-empty settings namespace', 'INVALID_DISCOVERY')
+      }
+      if (this.connectionTests.has(settingsNs)) {
+        throw new LlmError(`a connection test for "${settingsNs}" is already registered`, 'DUPLICATE_DISCOVERY')
+      }
+      this.connectionTests.set(settingsNs, test)
+      yield () => {
+        this.connectionTests.delete(settingsNs)
+      }
+    }.bind(this), 'llm.registerConnectionTest()')
+    return () => void dispose()
+  }
+
+  /**
+   * Reach the endpoint of a provider draft through its proxy, without a model request.
+   * @param settingsNs - namespace whose registered test serves this draft.
+   * @param request - the draft; it may carry a one-shot credential and proxy password.
+   * @param signal - caller cancellation supplied by the Remote carrier.
+   * @returns whether the endpoint answered, how fast, and whether it refused the credential.
+   * @throws RemoteError with `llm/connection-test-rejected` when no test is registered or the draft cannot be tested.
+   */
+  @Remote
+  async testConnection(settingsNs: string, request: LlmEndpointDraft, signal: AbortSignal): Promise<LlmConnectionTestResult> {
+    try {
+      const test = this.connectionTests.get(settingsNs)
+      if (test === undefined) throw new LlmError(`no connection test is registered for "${settingsNs}"`, 'NO_DISCOVERY')
+      return await test(request, signal)
+    } catch (error: unknown) {
+      throw new RemoteError(
+        'llm/connection-test-rejected',
+        error instanceof Error ? error.message : String(error),
+        { settingsNs },
+        { cause: error },
+      )
+    }
+  }
+
+  /**
+   * Report the accounts of every registered provider, such as which one is resting and why.
+   * @returns the entries of each provider in its configured order; a provider whose adapter reports none is absent.
+   */
+  @Remote
+  listAccountStatuses(): LlmAccountStatus[] {
+    return [...this.adapters.values()].flatMap(({ adapter, provider }) =>
+      adapter.accountStatuses(provider.id).map(status => structuredClone(status)))
   }
 
   /**
@@ -842,6 +970,7 @@ export class LlmRuntime extends TypertRemoteService {
       ...defaultMaxTokens === undefined ? {} : { defaultMaxTokens },
       ...resolved.systemPromptUpdate === undefined ? {} : { systemPromptUpdate: resolved.systemPromptUpdate },
       ...resolved.toolUpdate === undefined ? {} : { toolUpdate: resolved.toolUpdate },
+      ...resolved.promptCache === undefined ? {} : { promptCache: { ...resolved.promptCache } },
     }
     const reasoning = resolved.reasoning
     if (reasoning === undefined) return info
@@ -1206,17 +1335,6 @@ function adapterFailureChunk(error: unknown, signal?: AbortSignal): StreamChunk 
     reason: signal?.aborted || failure.code === 'ABORTED'
       ? { kind: 'aborted', failure }
       : { kind: 'error', failure },
-  }
-}
-
-/** Copy a directory entry, including its arrays, so neither side can mutate the other's copy. */
-function detachDirectoryEntry(entry: LlmConfigurableProvider): LlmConfigurableProvider {
-  const { nativeAuth } = entry
-  return {
-    ...entry,
-    settingsPath: [...entry.settingsPath],
-    ...entry.baseURLEnv === undefined ? {} : { baseURLEnv: [...entry.baseURLEnv] },
-    ...(nativeAuth === undefined ? {} : { nativeAuth: { ...nativeAuth, env: [...nativeAuth.env] } }),
   }
 }
 

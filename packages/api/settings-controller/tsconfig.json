@@ -11,6 +11,7 @@
     { "path": "../../llm/auxiliary-model" },
     { "path": "../../util/brand" },
     { "path": "../../llm/llm" },
+    { "path": "../../llm/model-catalog-models-dev" },
     { "path": "../../core/agent-default-model" },
     {
       "path": "../../../vendor/cordis"
@@ -35,6 +36,12 @@
     },
     {
       "path": "../../typert/protocol"
+    },
+    {
+      "path": "../../credentials/authorization"
+    },
+    {
+      "path": "../../util/crypto"
     }
   ]
 }

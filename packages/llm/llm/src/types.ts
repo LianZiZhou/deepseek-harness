@@ -28,6 +28,13 @@ declare module '@deepseek-ai/cordis' {
      * @param provider - route whose model catalog changed.
      */
     'llm/models-updated'(provider: string): void
+    /**
+     * An account of a provider started or stopped resting, or answered for the first time; consumers reload
+     * `listAccountStatuses()`.
+     * @mode emit
+     * @param provider - route whose accounts changed.
+     */
+    'llm/accounts-updated'(provider: string): void
   }
 }
 
@@ -290,8 +297,92 @@ export interface LlmConfigurableProvider {
   baseURLEnv?: readonly string[]
   /** Authentication the adapter performs when the profile names no credential reference; absent when it reports none. */
   nativeAuth?: LlmNativeAuth
+  /** Name the adapter's shipped catalog gives this route's vendor, for surfaces that show more than the route key. */
+  catalogName?: string
+  /**
+   * How the route's models use a prompt cache, one entry per group of models that behave the same; absent when the
+   * adapter does not describe it.
+   */
+  promptCache?: readonly LlmPromptCacheGroup[]
+  /** Profile `compat` switches that at least one of the route's models reads; absent when the adapter has none. */
+  compatSwitches?: readonly string[]
+  /** Ids of served models that a synced public catalog lists and the adapter's shipped catalog does not; absent without any. */
+  syncedModels?: readonly string[]
   /** Configuration diagnostic for repair; unaffected models may remain serviceable. */
   error?: string
+}
+
+/** One prompt-cache lifetime an endpoint accepts. */
+export interface LlmPromptCacheLifetime {
+  /** Duration as the endpoint spells it: a whole number followed by `s`, `m`, `h`, or `d`. */
+  duration: string
+  /** Price of writing a cached token, as a multiple of the input price; absent when the vendor publishes none. */
+  writeCost?: number
+}
+
+/** Models of one provider route that treat a prompt-cache preference the same way. */
+export interface LlmPromptCacheGroup {
+  /**
+   * What the models have in common: `claude` and `gpt` accept several lifetimes, `gpt-fixed` are OpenAI models with
+   * one lifetime, and `other` is every remaining model.
+   */
+  family: 'claude' | 'gpt' | 'gpt-fixed' | 'other'
+  /** Number of models in the group. */
+  models: number
+  /** Lifetime of a request that states no preference; absent when the endpoint does not publish one. */
+  standard?: LlmPromptCacheLifetime
+  /** Lifetime of a request that prefers the longest cache; absent when the models have no longer lifetime. */
+  extended?: LlmPromptCacheLifetime
+  /** Whether requests can carry a lifetime other than the two above. */
+  custom: boolean
+  /** Whether a request can turn the cache off. */
+  optional: boolean
+}
+
+/** What the running process knows about one account of a provider. */
+export interface LlmAccountStatus {
+  /** Provider route. */
+  provider: string
+  /** Account id in the provider's configuration; `main` is the provider's own credential. */
+  account: string
+  /** Epoch milliseconds until which requests pass over the account; absent while it is available. */
+  restingUntil?: number
+  /** Failure that made the account rest. */
+  failure?: { code: string; message: string }
+  /** Epoch milliseconds of the last request the account answered in this process. */
+  lastAnsweredAt?: number
+}
+
+/** The endpoint and proxy of a provider draft, which a configuration surface has not stored yet. */
+export interface LlmEndpointDraft {
+  /** Route the draft is editing, when it edits an existing one. */
+  provider?: string
+  /** Account of that route whose stored credential and proxy fill what the draft leaves out; the first one by default. */
+  account?: string
+  /** Endpoint to reach. Optional for a route whose adapter knows its endpoint. */
+  baseURL?: string
+  /** Wire protocol the endpoint speaks, when the draft names one. */
+  api?: string
+  /** Credential for this request alone; the harness never stores it. */
+  apiKey?: string
+  /** Proxy address of the draft; an empty string ignores the stored one. */
+  proxy?: string
+  /** Password of {@link proxy} for this request alone; without it the stored password of the account is used. */
+  proxyPassword?: string
+}
+
+/** The answer of one connection test. */
+export interface LlmConnectionTestResult {
+  /** Whether the endpoint answered at all, whatever its answer was. */
+  reachable: boolean
+  /** Milliseconds until the answer's headers arrived. */
+  latencyMs?: number
+  /** HTTP status of the answer. */
+  status?: number
+  /** Whether the endpoint refused the credential that the test sent. */
+  credentialRejected?: boolean
+  /** Why the endpoint was not reached; it never contains a credential. */
+  message?: string
 }
 
 /** Authentication a provider route performs without a credential reference in its profile. */
@@ -308,7 +399,7 @@ export interface LlmNativeAuth {
  * request carries the endpoint and credential directly instead of naming a
  * route: a provider being added has no route to name.
  */
-export interface LlmModelDiscoveryRequest {
+export interface LlmModelDiscoveryRequest extends LlmEndpointDraft {
   /**
    * Route the draft is editing, when it edits an existing one. A route whose
    * adapter already knows its models answers from that knowledge instead of
@@ -316,15 +407,6 @@ export interface LlmModelDiscoveryRequest {
    * it costs no network call.
    */
   provider?: string
-  /**
-   * Endpoint to interrogate. Optional because a route the adapter already
-   * describes needs none; a route it does not must supply one.
-   */
-  baseURL?: string
-  /** Wire protocol the endpoint speaks, when the draft names one. */
-  api?: string
-  /** Credential for this interrogation alone; the harness never stores it. */
-  apiKey?: string
 }
 
 /** Provider-side discovery request with operation-local cancellation attached. */
@@ -339,6 +421,14 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'llm/model-discovery-rejected': {
       readonly settingsNs: string
       readonly baseURL?: string
+    }
+    /** No adapter describes the models of a settings namespace. */
+    'llm/model-defaults-rejected': {
+      readonly settingsNs: string
+    }
+    /** No adapter can test the connection of a provider draft, or the draft is incomplete. */
+    'llm/connection-test-rejected': {
+      readonly settingsNs: string
     }
   }
 }
@@ -359,6 +449,26 @@ export interface LlmDiscoveredModel {
   maxTokens?: number
   /** Accepted input types when disclosed by the catalog or endpoint; absent means unknown. */
   inputModalities?: readonly ModelModality[]
+}
+
+/** Models of a provider draft whose inherited capabilities a configuration surface shows before anything is stored. */
+export interface LlmModelDefaultsRequest {
+  /** Route the draft is editing, when it edits an existing one. */
+  provider?: string
+  /** Wire protocol the draft names, when it names one. */
+  api?: string
+  /** Model ids as the draft spells them. */
+  models: readonly string[]
+}
+
+/** What a model inherits when its configuration entry declares nothing but its id. */
+export interface LlmModelDefaults {
+  /** Model id as the request spells it. */
+  id: string
+  /** Input types the adapter's catalogs state for the model; absent when they state none. */
+  inputModalities?: readonly ModelModality[]
+  /** Whether the model inherits reasoning levels. */
+  reasoning: boolean
 }
 
 /**
@@ -460,6 +570,24 @@ export type SystemPromptUpdate = 'in-history'
  */
 export type ToolUpdate = 'in-history' | 'addition-only'
 
+/** What happens to the prompt cache of one model's requests under its route's current configuration. */
+export type LlmModelPromptCache =
+  /** Requests are sent without a cache. */
+  | { kind: 'off' }
+  | {
+    /** The cache expires after a published time without use. */
+    kind: 'timed'
+    /** That time as the endpoint spells it: a whole number followed by `s`, `m`, `h`, or `d`. */
+    duration: string
+    /** Price of writing a cached token, as a multiple of the input price; absent when the vendor publishes none. */
+    writeCost?: number
+    /**
+     * `true` when a reasoning request carries a token budget derived from its output cap, so that the same request with
+     * another cap does not find the cache.
+     */
+    reasoningBudget?: true
+  }
+
 /** Exact-route model metadata resolved by its owning adapter. */
 export interface LlmResolvedModelInfo extends LlmModelInfo {
   /** Provider-owned context capacity when known. */
@@ -472,6 +600,8 @@ export interface LlmResolvedModelInfo extends LlmModelInfo {
   systemPromptUpdate?: SystemPromptUpdate
   /** Declared mid-conversation tool declaration handling; absent means every request declares the complete tool list. */
   toolUpdate?: ToolUpdate
+  /** Prompt cache of the model's requests; absent when the adapter knows no lifetime. */
+  promptCache?: LlmModelPromptCache
 }
 
 /**

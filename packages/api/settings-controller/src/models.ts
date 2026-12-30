@@ -4,6 +4,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-auxiliary-model'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
+import type ModelsDevCatalog from '@deepseek-ai/dsh-model-catalog-models-dev'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-settings'
@@ -14,6 +15,25 @@ import type {
 } from './types.ts'
 
 /**
+ * Prepare the lookup of a model's maker. models.dev names no maker for a model that only a provider lists; its outermost
+ * family, such as `claude`, then names the maker whose models carry it, unless several makers share it.
+ * @param known - the models.dev catalog, when it is installed.
+ * @returns the maker of a provider's model, or undefined when nothing names one.
+ */
+function makerReader(known: ModelsDevCatalog | undefined): (provider: string, model: string) => string | undefined {
+  if (known === undefined) return () => undefined
+  const makers = new Map<string, string | undefined>()
+  for (const { vendor, families } of known.hierarchy().vendors) {
+    for (const { family } of families) makers.set(family, makers.has(family) ? undefined : vendor)
+  }
+  return (provider, model) => {
+    const entry = known.lookup({ provider, model })?.entry
+    const family = entry?.familyPath[0]
+    return entry?.vendor ?? (family === undefined ? undefined : makers.get(family))
+  }
+}
+
+/**
  * Build the browser model catalog without requiring a Session.
  * @param ctx - Host context carrying the live LLM registry.
  * @returns the catalog with non-empty provider groups, isolated failures and any active auxiliary tasks.
@@ -21,6 +41,7 @@ import type {
 async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
   const defaultSelection = ctx.agentDefaultModel.currentSelection()
   const providers = ctx.llm.listProviders()
+  const makerOf = makerReader(ctx.get('modelCatalog'))
   const catalog = await Promise.all(providers.map(async (provider) => {
     try {
       const models = await ctx.llm.listModels(provider.id)
@@ -39,11 +60,14 @@ async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
               : { defaultEffort: resolved.reasoning.defaultEffort }),
           }
         }
+        const vendor = makerOf(provider.id, model.id)
         return {
           id: model.id,
           name: model.name,
           ...(model.description === undefined ? {} : { description: model.description }),
           ...(reasoning === undefined ? {} : { reasoning }),
+          ...(model.inputModalities === undefined ? {} : { inputModalities: [...model.inputModalities] }),
+          ...(vendor === undefined ? {} : { vendor }),
           ...(model.badge === undefined ? {} : { badge: model.badge }),
         }
       }))

@@ -200,6 +200,40 @@ describe('models catalog', () => {
   })
 })
 
+describe('models catalog facts', () => {
+  it('passes on input types and names each maker from models.dev', async () => {
+    const { ctx, models } = await boot()
+    const known: Readonly<Record<string, object>> = {
+      'opus': { vendor: 'anthropic', familyPath: ['claude'] },
+      'sonnet': { familyPath: ['claude', 'claude-sonnet'] },
+      'embedding': { familyPath: ['text'] },
+      'own-tune': { familyPath: [] },
+    }
+    ctx.provide('modelCatalog', {
+      hierarchy: () => ({ vendors: [
+        { vendor: 'anthropic', families: [{ family: 'claude' }] },
+        { vendor: 'openai', families: [{ family: 'gpt' }, { family: 'text' }] },
+        { vendor: 'sentence-transformers', families: [{ family: 'text' }] },
+      ] }),
+      lookup: ({ model }: { model: string }) => known[model] === undefined ? null : { entry: known[model] },
+    } as never)
+    ctx.llm.registerAdapter(['gateway'], new CatalogAdapter('Gateway', [
+      { provider: 'gateway', id: 'opus', name: 'Opus', inputModalities: ['text', 'image'] },
+      ...['sonnet', 'embedding', 'own-tune', 'unlisted'].map(id => ({ provider: 'gateway', id, name: id })),
+    ]))
+    try {
+      expect((await models.catalog()).groups[0]?.models).toEqual([
+        { id: 'opus', name: 'Opus', inputModalities: ['text', 'image'], vendor: 'anthropic' },
+        // Only the provider lists it, so its family names the maker; two makers share the family of the next one.
+        { id: 'sonnet', name: 'sonnet', vendor: 'anthropic' },
+        { id: 'embedding', name: 'embedding' },
+        { id: 'own-tune', name: 'own-tune' },
+        { id: 'unlisted', name: 'unlisted' },
+      ])
+    } finally { await ctx.fiber.dispose() }
+  })
+})
+
 describe('models initializeDefaultModel', () => {
   it('checks configured key references even for empty catalogs and skips profiles without keys', async () => {
     const describe = vi.fn(async () => ({ configured: true, writable: true }))
