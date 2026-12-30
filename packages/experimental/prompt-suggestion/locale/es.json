@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Sugerencias del siguiente mensaje",
+    "description": "Al completarse un turno, el modelo predice el mensaje que usted podría enviar a continuación, para que otros complementos lo muestren."
+  }
+}

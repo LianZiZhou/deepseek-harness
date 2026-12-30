@@ -158,7 +158,6 @@ async function harness(toolSteps: number): Promise<{ ctx: Context; compact: Repr
     thresholdRatio: 0.5,
     quoteTokens: 50,
     maxTokens: 8192,
-    minSummaryTokens: 1,
   })
   return { ctx, compact }
 }
@@ -415,6 +414,7 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
         headroomTokens: 0,
         thresholdRatio: 1,
         quoteTokens: 100,
+        userMessageTokens: 0,
         maxTokens: 64,
         maxOverflowRetries: 1,
       })

@@ -148,6 +148,18 @@ interface ResolvedSubagentStartRequest extends SubagentStartRequest {
 
 本地子代理拥有持久 Session，最多有一个在线 activation。Manager 预留身份和容量，在提供方继承父级上下文时把父级对话 fork 给子代理，并管理输入准入、冷恢复以及先子后父的释放顺序。activation 结果在资源释放和完成通知之后结算。释放操作单独报告清理失败，不会覆盖已捕获的结果。
 
+在所属进程即将被替换时，处于两个步骤之间的在线子级可以在下一个进程中继续，无需向其发送消息。`continuationOf(agent)` 返回其在树中的位置，`holdSettlements()` 在此期间让空闲子级继续驻留，`continueChild(root, childId, start, signal)` 在后续进程中恢复子级（[规则](../../packages/subagent/subagent/README.zh.md#continuing-children-in-a-later-process)）：
+
+```ts type-equiv
+/** Tree position of a live child that a later process can continue. */
+interface SubagentContinuation {
+  /** Exact live subagent tree root that owns the child. */
+  readonly root: Agent
+  /** Creation links between the root and the child; 1 for a direct child of the root. */
+  readonly depth: number
+}
+```
+
 ## Agent 名称
 
 Session id 仍是路由、授权、持久化和任务归属使用的唯一执行身份；名称是面向模型的引用。`SubagentActivation.name` 是子级的完整名称；当从根开始的每一级都有名称时，`listDescendants()` 的行以 `path` 携带该名称。`namesOf(agent)` 报告在线成员及其直接创建者的名称；根的名称为 `lead`。`resolveName(caller, name, signal)` 为 `lead` 或完整名称返回对应 Session id；树中不存在的其他文本原样作为 Session id 返回，而指向无成员的斜杠路径以 `AGENT_NAME_NOT_FOUND` 失败。调用方授权解析结果；解析本身不授予权限。[包 README](../../packages/subagent/subagent/README.zh.md#agent-names) 定义名称规则、默认值、失败和目录持久化。
@@ -159,12 +171,14 @@ interface SubagentMemberNames {
   readonly self: string
   /** The direct creator's name by the same rule; absent for the root. */
   readonly parent?: string
+  /** Present when the code that started this agent awaits its final answer, so the parent receives no result message. */
+  readonly resultAwaited?: true
 }
 ```
 
 ## 消息、中断与模型选择
 
-`sendMessage` 要求确切在线发送方和同一根树中的目标 Session id。根和可继续成员可跨分支发消息；接纳时重新校验发送方和根。运行中目标接收 Steer；只冷恢复不在线的目标，其创建祖先可以保持离线。外部执行拒绝后续输入。本地和外部执行仅向仍在线的直接创建者报告最终文本、诊断和状态；caller 投递抑制这些通知。`drainDescendants` 等待整棵树释放；activation 回执的 `dispose()` 仅释放那一次执行。
+`sendMessage` 要求确切在线发送方和同一根树中的目标 Session id。根和可继续成员可跨分支发消息；接纳时重新校验发送方和根。运行中目标接收 Steer；只冷恢复不在线的目标，其创建祖先可以保持离线。外部执行拒绝后续输入。本地和外部执行仅向仍在线的直接创建者报告最终文本、诊断和状态；caller 投递抑制这些通知，子级完成时的 `final` 消息取代其通知。`drainDescendants` 等待整棵树释放；activation 回执的 `dispose()` 仅释放那一次执行。
 
 `selectModel` 使用目标子级的 Session id，以及用户或确切在线祖先权限。选择与图片准入共用子级锁。目标不在线时，在其在线树根下以维护方式恢复：不占容量，不发布生命周期事件，不运行任务，也不产生完成通知。远程 `selectModelByUser` 操作检查目标 Session 授权，并保持用户默认值不变。[模型选择规则](../../packages/subagent/subagent/README.zh.md#child-model-choices)定义创建、步骤时序与兼容行为。
 
@@ -205,6 +219,13 @@ interface SubagentSettledMessageSource {
 interface SubagentSendMessageOptions {
   /** Caller cancellation, owning the operation only until inbox acceptance. */
   readonly signal: AbortSignal
+  /**
+   * Whether the sender finishes with this message. It must address the sender's
+   * direct parent, and it replaces the settlement notice when the sender then
+   * completes without another tool call or claimed input. The caller ends the
+   * sender's turn. Defaults to false.
+   */
+  readonly final?: boolean | undefined
 }
 ```
 
@@ -474,6 +495,35 @@ rootOf(caller: Agent): Agent
 capacityOf(caller: Agent): SubagentCapacity
 
 /**
+ * Locate a child that {@link continueChild} can continue in a later process.
+ * @param agent - live Agent.
+ * @returns the child's tree position; undefined for a root, an Agent outside every tree, a child whose caller awaits
+ *   its result, and a closing child.
+ */
+continuationOf(agent: Agent): SubagentContinuation | undefined
+
+/**
+ * Keep every idle child resident while its process hands its Sessions to a later one. A child disposed meanwhile ends
+ * without a settlement notice to its creator and without `subagent/end`, because the later process continues it.
+ * @returns releases this hold, idempotently; children that ran out of work settle once every hold is released.
+ */
+holdSettlements(): () => void
+
+/**
+ * Continue a child that stopped with an earlier process, without sending it a message. The child occupies a capacity
+ * slot like a cold resume, and `subagent/start` reports its new epoch. When it cannot be restored, its live creator
+ * receives a settlement notice that reports the failure, unless `signal` is aborted or the manager is stopping.
+ * @param root - exact live subagent tree root that owns the child.
+ * @param childId - durable continuable child Session id.
+ * @param start - queues the child's input and starts its turn. Messages for the child wait until it completes. The
+ *   child settles afterwards when it has neither a turn nor queued input.
+ * @param signal - cancellation before `start` completes.
+ * @returns false without calling `start` when the child is live already.
+ * @throws when the child cannot be restored, or what `start` throws; the restored child is disposed then.
+ */
+async continueChild( root: Agent, childId: SessionId, start: (child: Agent) => Promise<void>, signal: AbortSignal, ): Promise<boolean>
+
+/**
  * Report the model-facing names of a live tree member and its direct creator.
  * The root is `lead`; a descendant is the slash-separated path of names from
  * the root, or its Session id when it or a creator below the root has no name.
@@ -517,9 +567,9 @@ async waitForTreeWork(root: Agent): Promise<boolean>
  * @param sender - exact live root or resident continuable Agent originating the message.
  * @param targetId - another root or continuable member's durable Session id.
  * @param content - model-authored content to deliver.
- * @param options - caller cancellation before inbox acceptance.
+ * @param options - caller cancellation before inbox acceptance, and whether the message is the sender's final one.
  * @returns the accepted message's inbox id.
- * @throws when the target is outside the tree, cannot resume, or rejects input.
+ * @throws when the target is outside the tree, cannot resume, or rejects input, or when a final message is not allowed.
  */
 async sendMessage( sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions, ): Promise<MessageId>
 
@@ -655,6 +705,54 @@ Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/suba
 
 ### `subagent/*` events
 
+<a id="subagentbefore-message--waterfall"></a>
+
+#### `subagent/before-message` — waterfall
+
+Blocking delivery gate invoked before a message between agents of one subagent tree reaches its receiver: a child's initial task, a `send_message` follow-up, or a child's settlement notice to its creator. Listeners return the blocks to deliver or interrupt the message; the default delivers the original blocks. A listener failure delivers the original blocks and logs a warning. Scope-filtered dispatch keys the carrier by the subagent tree root.
+
+```ts cordis-catalog
+/**
+ * Blocking delivery gate invoked before a message between agents of one
+ * subagent tree reaches its receiver: a child's initial task, a
+ * `send_message` follow-up, or a child's settlement notice to its creator.
+ * Listeners return the blocks to deliver or interrupt the message; the
+ * default delivers the original blocks. A listener failure delivers the
+ * original blocks and logs a warning. Scope-filtered dispatch keys the
+ * carrier by the subagent tree root.
+ * @param payload - message kind, direction, endpoints, blocks, and cancellation.
+ * @mode waterfall
+ */
+'subagent/before-message'( this: Scoped<SubagentRuntime>, payload: SubagentBeforeMessagePayload, next: () => Promise<SubagentMessageDecision>, ): Promise<SubagentMessageDecision>
+```
+
+Types: [Scoped](scope.zh.md)
+
+Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/subagent/src/index.ts)
+
+<a id="subagentbefore-settle--waterfall"></a>
+
+#### `subagent/before-settle` — waterfall
+
+Blocking completion gate invoked after a local subagent's Session log has been flushed and before settlement closes the activation (#13). Listeners returning `{ kind: 'block', feedback }` bounce the child back into a follow-up turn up to MAX_SUBAGENT_SETTLE_BOUNCES times. Scope-filtered dispatch keys the carrier by the subagent tree root.
+
+```ts cordis-catalog
+/**
+ * Blocking completion gate invoked after a local subagent's Session log has
+ * been flushed and before settlement closes the activation (#13). Listeners
+ * returning `{ kind: 'block', feedback }` bounce the child back into a
+ * follow-up turn up to {@link MAX_SUBAGENT_SETTLE_BOUNCES} times.
+ * Scope-filtered dispatch keys the carrier by the subagent tree root.
+ * @param payload - run info, live child agent, candidate result, bounce counters, and signal.
+ * @mode waterfall
+ */
+'subagent/before-settle'( this: Scoped<SubagentRuntime>, payload: SubagentBeforeSettlePayload, next: () => Promise<SubagentSettleDecision>, ): Promise<SubagentSettleDecision>
+```
+
+Types: [Scoped](scope.zh.md)
+
+Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/subagent/src/index.ts)
+
 <a id="subagentend--emit"></a>
 
 #### `subagent/end` — emit
@@ -732,4 +830,31 @@ A provider established a published child. For in-process providers, `ctx.agents.
 Types: [Scoped](scope.zh.md)
 
 Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/subagent/src/index.ts)
+
+<a id="subagent-debugger-events"></a>
+
+### `subagent-debugger/*` events
+
+<a id="subagent-debuggerintercept--waterfall"></a>
+
+#### `subagent-debugger/intercept` — waterfall
+
+Hold one message between agents of a subagent tree until a browser answers, or show a read-only message the Host delivers without waiting. Return a decision to claim a held message or call `next()` to deliver the original. Scope-filtered dispatch keys the carrier by the tree root Agent.
+
+```ts cordis-catalog
+/**
+ * Hold one message between agents of a subagent tree until a browser
+ * answers, or show a read-only message the Host delivers without waiting.
+ * Return a decision to claim a held message or call `next()` to deliver
+ * the original. Scope-filtered dispatch keys the carrier by the tree root
+ * Agent.
+ * @param request - the held message and its endpoints.
+ * @mode waterfall
+ */
+'subagent-debugger/intercept'( this: Scoped<Agent>, request: SubagentDebuggerInterceptRequest, next: () => Promise<SubagentDebuggerDecision>, ): Promise<SubagentDebuggerDecision>
+```
+
+Types: [Agent](core.zh.md) · [Scoped](scope.zh.md)
+
+Source: [`packages/subagent/subagent-message-debugger/src/types.ts`](../../packages/subagent/subagent-message-debugger/src/types.ts)
 <!-- END GENERATED cordis-surface -->

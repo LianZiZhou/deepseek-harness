@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, onTestFinish
 import { Context } from '@deepseek-ai/cordis'
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
 import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
-import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
+import type { BasicCompactionConfig, CompactionPolicyConfig } from '@deepseek-ai/dsh-compaction-basic'
 import { selectCompactableRange } from '@deepseek-ai/dsh-compaction-basic/src/region.ts'
 import { answeredRouteProjectionDefinition } from '@deepseek-ai/dsh-compaction-basic/src/answered-route.ts'
 import { frameSummary, OMISSION_NOTE_TOKENS, SummaryTooLargeError } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
@@ -38,6 +38,7 @@ import { agentEvents, type Agent, type RequestFinishAction } from '@deepseek-ai/
 import ToolResultPruner, {
   codePointLength, PRUNE_MARKER, resolveConfig as resolvePruneConfig,
 } from '@deepseek-ai/dsh-compaction-tool-result-pruner'
+import type { KeptAmounts } from '../src/config.ts'
 import { checkpointRowsOf, createDetachedSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
 
@@ -236,6 +237,21 @@ async function toolConversation(ctx: Context, system?: string, isError = false):
   return session
 }
 
+/** Appends the answer that follows the newest tool results, so that they count as read. */
+function readResults(session: Session): void {
+  session.append('step/start', { turn: 2, step: 2 })
+  session.append('assistant/message', {
+    stream: [],
+    turn: 2,
+    step: 2,
+    message: createMessage({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'read' }],
+      source: { kind: 'model', provider: MODEL, model: MODEL },
+    }),
+  }, { surfaceOp: 'append' })
+}
+
 /** One closed routed tool step followed by an open turn for rewrite events. */
 async function oversizedToolResult(ctx: Context, chars = 3_000, withCompactablePrompt = false): Promise<Session> {
   const session = await createDetachedSession(ctx, { id: brandString<SessionId>(`oversized-tool-${chars}`) })
@@ -292,11 +308,6 @@ class TestCompactionEngine extends BasicCompactionEngine {
   mutateDuringSummary: (() => void) | undefined
   calls: Array<{ input: SummarizationInput; signal: AbortSignal | undefined }> = []
 
-  /** The template summary needs no output room, so the small windows of these specs keep a 1-token minimum. */
-  constructor(ctx: Context, config: BasicCompactionConfig = {}) {
-    super(ctx, { minSummaryTokens: 1, ...config })
-  }
-
   override async summarize(
     input: SummarizationInput,
     _agent: Agent,
@@ -332,11 +343,12 @@ afterEach(async () => {
   await fixtureCtx.fiber.dispose()
 })
 
+/** An engine whose checkpoints repeat no earlier user messages, so that expected prices cover the summary and the quote alone. */
 function service(
   config: BasicCompactionConfig = { auto: false },
   ctx = fixtureCtx,
 ): TestCompactionEngine {
-  return new TestCompactionEngine(ctx, { headroomTokens: 0, maxTokens: 8192, ...config })
+  return new TestCompactionEngine(ctx, { headroomTokens: 0, maxTokens: 8192, userMessageTokens: 0, ...config })
 }
 
 async function compactIfNeeded(
@@ -353,14 +365,16 @@ describe('compact configuration and defaults', () => {
     const resolved = resolveConfig({})
 
     expect(resolved).toEqual({
-      thresholdRatio: 0.9,
-      headroomTokens: 32_768,
+      thresholdRatio: 0.8,
+      thresholdCapTokens: 256_000,
       retainTail: false,
       retainRatio: 0.16,
       quoteRatio: 0.16,
       quoteTokens: 32_768,
+      userMessageRatio: 0.16,
+      userMessageTokens: 16_384,
       quoteBeforeSummary: false,
-      includeFailedToolCalls: false,
+      includeFailedToolCalls: true,
       summarizationProvider: '',
       summarizationModel: '',
       maxTokens: 65_536,
@@ -370,7 +384,16 @@ describe('compact configuration and defaults', () => {
       maxPressureFailures: 3,
       maxOverflowRetries: 1,
       modelPolicies: [],
+      userReplyTools: ['ask_user_question', 'exit_plan_mode'],
+      saveRecord: true,
       auto: true,
+      maxConsecutiveFailures: 3,
+      rapidRefillTurnWindow: 3,
+      maxRapidRefills: 3,
+      enablePrecompute: false,
+      precomputeThresholdRatio: 0.7,
+      idlePrecomputeDelayMs: 30_000,
+      cacheExpiryPrecomputeMs: 300_000,
     })
     expect(Object.isFrozen(resolved)).toBe(true)
   })
@@ -499,7 +522,7 @@ describe('compact configuration and defaults', () => {
     const prune = () => resolvePruneConfig(limits)
     if (accepted) {
       expect(load()).toEqual(limits)
-      expect(prune()).toEqual(limits)
+      expect(prune()).toMatchObject(limits)
     } else {
       expect(load).toThrow(/must be at most thresholdChars/)
       expect(prune).toThrow(/must be at most thresholdChars/)
@@ -519,7 +542,7 @@ describe('compact configuration and defaults', () => {
     })
 
     expect(resolveConfig({ quoteTokens: 70 })).toMatchObject({
-      thresholdRatio: 0.9,
+      thresholdRatio: 0.8,
       quoteRatio: 0.16,
       quoteTokens: 70,
     })
@@ -530,7 +553,7 @@ describe('compact configuration and defaults', () => {
 
     const retentionOnly = resolveConfig({ retainTail: true, retainTokens: 70 })
     expect(retentionOnly).toMatchObject({
-      thresholdRatio: 0.9,
+      thresholdRatio: 0.8,
       retainTail: true,
       retainTokens: 70,
     })
@@ -541,7 +564,6 @@ describe('compact configuration and defaults', () => {
     const config = resolveConfig({
       headroomTokens: 0,
       maxTokens: 8192,
-      minSummaryTokens: 1,
       thresholdRatio: 0.8,
       quoteRatio: 0.1,
       modelPolicies: [{
@@ -599,7 +621,6 @@ describe('compact configuration and defaults', () => {
     const config = resolveConfig({
       headroomTokens: 0,
       maxTokens: 8192,
-      minSummaryTokens: 1,
       thresholdRatio: 0.8,
       retainTail: true,
       retainRatio: 0.1,
@@ -618,9 +639,9 @@ describe('compact configuration and defaults', () => {
       retainTokens: 120,
       quoteTokens: 0,
     })
-    // The ratio scales the message budget left after the output reservation, which the trigger does not read.
+    // The ratio scales the message budget left after the output reservation.
     expect(resolveCompactSpec(otherProvider, 2_000, 500)).toMatchObject({
-      thresholdTokens: 1_600,
+      thresholdTokens: 1_500,
       retainTokens: 150,
       quoteTokens: 0,
     })
@@ -633,7 +654,6 @@ describe('compact configuration and defaults', () => {
     const ratioOverride = resolveTargetPolicy(resolveConfig({
       headroomTokens: 0,
       maxTokens: 8192,
-      minSummaryTokens: 1,
       retainTokens: 200,
       modelPolicies: [{
         provider: 'ratio-provider',
@@ -651,28 +671,82 @@ describe('compact configuration and defaults', () => {
   })
 
   it.each([
-    [1_048_576, 256_000, 943_718, 126_812],
-    [1_000_000, 0, 900_000, 160_000],
-    [1_000_000, 100_000, 900_000, 144_000],
-    [1_000_000, 256_000, 900_000, 119_040],
-    [200_000, 64_000, 167_232, 21_760],
-    [131_072, 65_536, 98_304, 10_485],
-  ])('keeps a tenth of window %i or 32K free whatever the output cap %i', (window, output, threshold, retained) => {
+    // The cap of 256,000 tokens decides, also for the kept tail, which takes 16% of a window whose 80% it is.
+    [{}, 1_048_576, 256_000, 256_000, 51_200],
+    [{}, 400_000, 0, 256_000, 51_200],
+    // The fraction of the window, a tenth of the room beside the reply, and the room for a summary decide in turn.
+    [{}, 200_000, 8_000, 160_000, 30_720],
+    [{}, 200_000, 32_000, 151_200, 26_880],
+    [{}, 128_000, 8_000, 90_154, 19_200],
+    [{}, 80_000, 8_000, 48_154, 11_520],
+    // An explicit cap replaces the shipped one; a ratio or a headroom of the deployment's own removes it.
+    [{ thresholdCapTokens: 400_000 }, 1_000_000, 0, 400_000, 80_000],
+    [{ thresholdRatio: 0.8 }, 1_000_000, 0, 800_000, 160_000],
+    [{ thresholdRatio: 0.8, thresholdCapTokens: 400_000 }, 1_000_000, 0, 400_000, 80_000],
+    [{ headroomTokens: 65_536 }, 1_000_000, 100_000, 800_000, 144_000],
+    [{ headroomTokens: 65_536 }, 1_000_000, 256_000, 678_464, 119_040],
+  ])('compacts with %j in window %i with output cap %i at %i', (config, window, output, threshold, retained) => {
     const target = { provider: MODEL, model: MODEL }
 
-    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig({}), target), window, output)).toMatchObject({
+    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig(config), target), window, output)).toMatchObject({
       contextWindow: window,
       thresholdTokens: threshold,
       retainTokens: 0,
-      quoteTokens: Math.min(32_768, Math.floor(window * 0.16)),
+      quoteTokens: Math.min(32_768, window * 0.16),
     })
-    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig({ retainTail: true }), target), window, output))
+    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig({ ...config, retainTail: true }), target), window, output))
       .toMatchObject({
         contextWindow: window,
         thresholdTokens: threshold,
         retainTokens: retained,
         quoteTokens: 0,
       })
+  })
+
+  it('takes the cap of an exact model override, and none where the override places the threshold itself', () => {
+    const target = { provider: MODEL, model: MODEL }
+    const thresholdOf = (config: BasicCompactionConfig, override: CompactionPolicyConfig) => resolveCompactSpec(
+      resolveTargetPolicy(resolveConfig({ ...config, modelPolicies: [{ ...target, ...override }] }), target), 1_000_000, 0,
+    ).thresholdTokens
+
+    expect(thresholdOf({}, { quoteTokens: 0 })).toBe(256_000)
+    expect(thresholdOf({}, { thresholdCapTokens: 100_000 })).toBe(100_000)
+    expect(thresholdOf({}, { thresholdRatio: 0.5 })).toBe(500_000)
+    expect(thresholdOf({}, { headroomTokens: 300_000 })).toBe(700_000)
+    expect(thresholdOf({ thresholdRatio: 0.5 }, { quoteTokens: 0 })).toBe(500_000)
+    expect(thresholdOf({ thresholdCapTokens: 400_000 }, { thresholdRatio: 0.5 })).toBe(400_000)
+    expect(() => resolveConfig({ thresholdCapTokens: 0 })).toThrow(/thresholdCapTokens \(0\) must be a positive integer/)
+  })
+
+  it('refuses a window without room for a reply, a summary, and the steps between them', () => {
+    const policy = resolveTargetPolicy(resolveConfig({}), { provider: MODEL, model: MODEL })
+    expect(() => resolveCompactSpec(policy, 30_000, 8_000)).toThrow(
+      'reserves 8000 completion tokens of its 30000-token context window, leaving no pressure budget; '
+      + 'reduce the effective request maxTokens, or configure',
+    )
+  })
+
+  it('scales what a checkpoint repeats by the amounts the user wants', () => {
+    const config = resolveConfig({})
+    const target = { provider: MODEL, model: MODEL }
+    const kept = (contextWindow: number, amounts?: KeptAmounts) => {
+      const { quoteTokens, userMessageTokens } = resolveCompactSpec(resolveTargetPolicy(config, target, amounts), contextWindow, 0)
+      return [quoteTokens, userMessageTokens]
+    }
+
+    expect(kept(1_000_000)).toEqual([32_768, 16_384])
+    expect(kept(1_000_000, { keepRecent: 'less', keepUserMessages: 'less' })).toEqual([8_192, 4_096])
+    expect(kept(1_000_000, { keepRecent: 'none', keepUserMessages: 'more' })).toEqual([0, 32_768])
+    // On a small window the fraction of it decides, scaled in the same way.
+    expect(kept(100_000)).toEqual([16_000, 16_000])
+    expect(kept(100_000, { keepRecent: 'less', keepUserMessages: 'more' })).toEqual([4_000, 32_000])
+
+    const tail = (options: BasicCompactionConfig) => resolveCompactSpec(
+      resolveTargetPolicy(resolveConfig({ retainTail: true, ...options }), target, { keepRecent: 'less', keepUserMessages: 'standard' }),
+      200_000, 32_000,
+    ).retainTokens
+    expect(tail({})).toBe(6_720)
+    expect(tail({ retainTokens: 20_000 })).toBe(5_000)
   })
 
   it('resolves the quote position from the defaults and the exact model override', () => {
@@ -717,76 +791,41 @@ describe('compact configuration and defaults', () => {
     expect(resolveQuoteTokens(tail, undefined)).toBe(0)
   })
 
-  it.each([1_000, 1_001])('rejects headroom %i that leaves a 1,000-token window no pressure budget', (headroomTokens) => {
+  it.each([500, 501])('rejects headroom %i that exhausts the remaining capacity', (headroomTokens) => {
     const policy = resolveTargetPolicy(resolveConfig({ headroomTokens }), { provider: MODEL, model: MODEL })
-    expect(() => resolveCompactSpec(policy, 1_000, 0))
-      .toThrow(new RegExp(`keeps ${headroomTokens} headroom tokens free.*leaving no pressure budget`))
+    expect(() => resolveCompactSpec(policy, 1_000, 500))
+      .toThrow(/headroom tokens.*leaving no pressure budget/)
   })
 
   it('accepts a dialogue budget above a headroom-limited threshold', () => {
-    const policy = resolveTargetPolicy(
-      resolveConfig({ headroomTokens: 920, minSummaryTokens: 1 }),
-      { provider: MODEL, model: MODEL },
-    )
+    const policy = resolveTargetPolicy(resolveConfig({ headroomTokens: 420 }), { provider: MODEL, model: MODEL })
     expect(resolveCompactSpec(policy, 1_000, 500)).toMatchObject({ thresholdTokens: 80, quoteTokens: 160 })
   })
 
   it('rejects a kept tail that reaches the headroom-limited threshold', () => {
     const target = { provider: MODEL, model: MODEL }
-    const ratio = resolveTargetPolicy(resolveConfig({ retainTail: true, headroomTokens: 920, minSummaryTokens: 1 }), target)
+    const ratio = resolveTargetPolicy(resolveConfig({ retainTail: true, headroomTokens: 420 }), target)
     expect(() => resolveCompactSpec(ratio, 1_000, 500))
       .toThrow(/retainTokens \(80\) must be less than threshold tokens 80/)
 
-    const absolute = { headroomTokens: 0, maxTokens: 8192, minSummaryTokens: 1, thresholdRatio: 0.5, retainTokens: 500 }
+    const absolute = { headroomTokens: 0, maxTokens: 8192, thresholdRatio: 0.5, retainTokens: 500 }
     expect(() => resolveCompactSpec(resolveTargetPolicy(resolveConfig({ retainTail: true, ...absolute }), target), 1_000, 0))
       .toThrow(/retainTokens \(500\) must be less than threshold tokens 500/)
     // The same value is unused, and therefore unchecked, while the checkpoint quotes instead.
     expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig(absolute), target), 1_000, 0).retainTokens).toBe(0)
   })
 
-  it('rejects a reserve that leaves a tail ratio no message budget or is not a count', () => {
-    const target = { provider: MODEL, model: MODEL }
-    const fits = { headroomTokens: 100, minSummaryTokens: 1 }
-    const policy = (config: BasicCompactionConfig) => resolveTargetPolicy(resolveConfig({ ...fits, ...config }), target)
-    const ratio = policy({ retainTail: true })
+  it('rejects a reserve that leaves no message budget or is not a count', () => {
+    const policy = resolveTargetPolicy(resolveConfig({}), { provider: MODEL, model: MODEL })
 
-    expect(() => resolveCompactSpec(ratio, 1_000, 1_000))
-      .toThrow(/reserves 1000 completion tokens.*leaving no message budget for retainRatio.*or set retainTokens/)
-    expect(() => resolveCompactSpec(ratio, 1_000, 1_500))
+    expect(() => resolveCompactSpec(policy, 1_000, 1_000))
+      .toThrow(/reserves 1000 completion tokens.*leaving no message budget/)
+    expect(() => resolveCompactSpec(policy, 1_000, 1_500))
       .toThrow(/leaving no message budget/)
-    // Neither an absolute tail budget nor a quoted checkpoint reads the reserve.
-    expect(resolveCompactSpec(policy({ retainTail: true, retainTokens: 50 }), 1_000, 1_500))
-      .toMatchObject({ thresholdTokens: 900, retainTokens: 50 })
-    expect(resolveCompactSpec(policy({}), 1_000, 1_500)).toMatchObject({ thresholdTokens: 900, retainTokens: 0 })
-    expect(() => resolveCompactSpec(ratio, 1_000, -1))
+    expect(() => resolveCompactSpec(policy, 1_000, -1))
       .toThrow(/reservedCompletionTokens \(-1\) must be a non-negative integer/)
-    expect(() => resolveCompactSpec(ratio, 1_000, 1.5))
+    expect(() => resolveCompactSpec(policy, 1_000, 1.5))
       .toThrow(/reservedCompletionTokens \(1.5\) must be a non-negative integer/)
-  })
-
-  it('rejects a trigger that leaves a summary less than its minimum output', () => {
-    const target = { provider: MODEL, model: MODEL }
-    const spec = (config: BasicCompactionConfig, window: number) => (
-      resolveCompactSpec(resolveTargetPolicy(resolveConfig(config), target), window, 0)
-    )
-
-    // The headroom is all the room this trigger leaves, and a quarter of the room is held back.
-    expect(() => spec({ headroomTokens: 8_192 }, 32_768)).toThrow(
-      'compacts at 24576 tokens of its 32768-token context window, which leaves a summary at most 6144 '
-      + 'output tokens, fewer than minSummaryTokens (8192); raise compaction headroomTokens, lower '
-      + 'thresholdRatio, or lower minSummaryTokens',
-    )
-    expect(spec({ headroomTokens: 8_192, minSummaryTokens: 6_144 }, 32_768))
-      .toMatchObject({ thresholdTokens: 24_576, minSummaryTokens: 6_144 })
-    expect(() => spec({ headroomTokens: 8_192, minSummaryTokens: 6_145 }, 32_768))
-      .toThrow(/fewer than minSummaryTokens \(6145\)/)
-    // A window fraction that leaves more room than the headroom fits the same minimum.
-    expect(spec({ headroomTokens: 8_192, thresholdRatio: 0.6 }, 32_768)).toMatchObject({ thresholdTokens: 19_660 })
-    // A configured summarization model has its own window.
-    expect(spec({ headroomTokens: 8_192, summarizationProvider: 'summary', summarizationModel: 'summary' }, 32_768))
-      .toMatchObject({ thresholdTokens: 24_576 })
-    // The defaults fit every window they leave a pressure budget.
-    expect(spec({}, 32_769)).toMatchObject({ thresholdTokens: 1, minSummaryTokens: 16_384 })
   })
 
   it('inherits, clears, and replaces the summarization target as a pair', () => {
@@ -847,13 +886,15 @@ describe('compact configuration and defaults', () => {
       [{ retainTokens: -1 }, /retainTokens.*non-negative integer/],
       [{ retainTokens: 0.5 }, /retainTokens.*non-negative integer/],
       [{ retainRatio: 0.2, retainTokens: 100 }, /mutually exclusive/],
-      [{ retainTail: true, retainRatio: 0.9 }, /retainRatio \(0.9\) must be less than the resolved thresholdRatio \(0.9\)/],
+      [{ retainTail: true, retainRatio: 0.9 }, /retainRatio \(0.9\) must be less than the resolved thresholdRatio \(0.8\)/],
       [{ retainTail: true, thresholdRatio: 0.1 }, /retainRatio \(0.16\) must be less than the resolved thresholdRatio \(0.1\)/],
       [{ quoteRatio: 0 }, /quoteRatio.*number in \(0, 1\]/],
       [{ quoteRatio: 1.1 }, /quoteRatio.*number in \(0, 1\]/],
       [{ quoteTokens: -1 }, /quoteTokens.*non-negative integer/],
       [{ quoteTokens: 0.5 }, /quoteTokens.*non-negative integer/],
       [{ quoteBeforeSummary: 'yes' }, /BasicCompactionConfig\.quoteBeforeSummary \(yes\) must be a boolean/],
+      [{ userReplyTools: 'ask_user_question' }, /userReplyTools must be a list of tool names/],
+      [{ userReplyTools: [''] }, /userReplyTools must be a list of tool names/],
       [{ includeFailedToolCalls: 1 }, /BasicCompactionConfig\.includeFailedToolCalls \(1\) must be a boolean/],
       [{ modelPolicies: {} }, /modelPolicies must be an array/],
       [{ modelPolicies: [1] }, /modelPolicies\[0\] must be an object/],
@@ -884,7 +925,7 @@ describe('compact configuration and defaults', () => {
       ],
       [
         { modelPolicies: [{ provider: MODEL, model: MODEL, retainTail: true, retainRatio: 0.9 }] },
-        /modelPolicies\[0\]: retainRatio \(0.9\).*thresholdRatio \(0.9\)/,
+        /modelPolicies\[0\]: retainRatio \(0.9\).*thresholdRatio \(0.8\)/,
       ],
       [{ modelPolicies: [{ provider: MODEL, model: MODEL, quoteRatio: 1.1 }] }, /modelPolicies\[0\].quoteRatio.*number in \(0, 1\]/],
       [{ modelPolicies: [{ provider: MODEL, model: MODEL, quoteTokens: -1 }] }, /modelPolicies\[0\].quoteTokens.*non-negative integer/],
@@ -1011,18 +1052,18 @@ describe('pressure measurement and retention', () => {
     compact.error = new Error('summary unavailable')
 
     await expect(step()).rejects.toThrow('summary unavailable')
-    expect(warnings).toEqual([])
     await expect(step()).rejects.toThrow('summary unavailable')
-    expect(warnings).toEqual([
-      'step compaction is paused after 2 consecutive failures until a compaction succeeds or the model changes',
-    ])
+    expect(warnings).toEqual([])
 
     // Paused: the history is still above the threshold, and no third request is sent.
     compact.error = undefined
     await expect(step()).resolves.toBeNull()
     await expect(step()).resolves.toBeNull()
     expect(compact.calls).toHaveLength(2)
-    expect(warnings).toHaveLength(1)
+    expect(warnings).toEqual([expect.stringContaining(
+      ' tokens is paused after 2 consecutive failures: steps request no summary. '
+      + 'A manual compaction or a changed compaction preference ends the pause.',
+    )])
 
     // A compaction that commits on another entry ends the pause.
     const nodes = session.surface.nodes
@@ -1039,15 +1080,14 @@ describe('pressure measurement and retention', () => {
     compact.error = error
 
     await expect(step()).rejects.toBe(error)
-    expect(warnings).toEqual([
-      'step compaction is paused because the summary request does not fit the context window '
-      + 'until a compaction succeeds or the model changes',
-    ])
     const sent = compact.calls.length
 
     compact.error = undefined
     await expect(step()).resolves.toBeNull()
     expect(compact.calls).toHaveLength(sent)
+    expect(warnings).toEqual([expect.stringContaining(
+      ' is paused because the summary request does not fit the context window: steps request no summary.',
+    )])
   })
 
   it('counts failures per routed model and starts over when the route changes', async () => {
@@ -1065,32 +1105,54 @@ describe('pressure measurement and retention', () => {
     expect(compact.calls).toHaveLength(2)
   })
 
-  it('skips the pressure check while summary requests are paused', async () => {
+  it('still prunes tool results while summary requests are paused', async () => {
     const ctx = createContext()
     onTestFinished(() => ctx.fiber.dispose())
-    new ToolResultPruner(ctx, { thresholdChars: 200, headChars: 60, tailChars: 40 })
+    new ToolResultPruner(ctx, { thresholdChars: 200, headChars: 60, tailChars: 40, keepRecentResults: 0 })
     const compact = service({ auto: false, thresholdRatio: 0.2, maxPressureFailures: 1 }, ctx)
     const session = await oversizedToolResult(ctx, 3_000, true)
     const owner = agent(session, MODEL)
     compact.error = new Error('summary unavailable')
     await expect(compact.compactIfNeeded(owner, 'pressure', SIGNAL)).rejects.toThrow('summary unavailable')
+    const callId = brandString<ToolCallId>('second')
+    session.append('step/start', { turn: 2, step: 1 })
+    session.append('assistant/message', {
+      stream: [],
+      turn: 2,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'tool-call', id: callId, name: 'bash', arguments: '{}' }],
+        source: { kind: 'model', provider: MODEL, model: MODEL },
+      }),
+    }, { surfaceOp: 'append' })
+    session.append('tool/call', { turn: 2, step: 1, callId, name: 'bash', arguments: '{}' })
+    session.append('tool/result', {
+      turn: 2,
+      step: 1,
+      message: createToolResultMessage({
+        callId,
+        content: [{ type: 'text', text: 'Y'.repeat(3_000) }],
+        isError: false,
+      }),
+    }, { surfaceOp: 'append' })
+    session.append('step/end', { turn: 2, step: 1 })
+    readResults(session)
 
-    const resolveModelInfo = vi.spyOn(ctx.llm, 'resolveModelInfo')
     await expect(compact.compactIfNeeded(owner, 'pressure', SIGNAL)).resolves.toBeNull()
 
-    expect(resolveModelInfo).not.toHaveBeenCalled()
     expect(compact.calls).toHaveLength(1)
-    expect(session.surface.replaceGeneration).toBe(0)
+    expect(session.snapshotEvents().filter(event => event.type === 'compaction/prune')).toHaveLength(2)
   })
 
   it('does not count a cancelled attempt or a pressure configuration error as a failure', async () => {
-    const { compact, session, step } = await pressured({ maxPressureFailures: 1, retainTail: true })
+    const { compact, session, step } = await pressured({ maxPressureFailures: 1 })
     const controller = new AbortController()
     compact.mutateDuringSummary = () => { controller.abort() }
     compact.error = new Error('cancelled')
     await expect(step(controller.signal)).rejects.toBeDefined()
 
-    // A request that reserves the whole 1,000-token window leaves the tail ratio nothing to scale.
+    // A request that reserves the whole 1,000-token window cannot be priced.
     session.append('request/header', {
       header: { config: { provider: MODEL, model: MODEL, maxTokens: 1_000 } },
       reason: 'change',
@@ -1106,43 +1168,42 @@ describe('pressure measurement and retention', () => {
     await expect(step()).resolves.not.toBeNull()
   })
 
-  it('does not gate pressure on the reserve the routed envelope records', async () => {
+  it('gates pressure on the reserve the routed envelope records', async () => {
+    const ctx = createContext(1_000)
+    const compact = service({ auto: false, thresholdRatio: 0.8, quoteRatio: 0.1 }, ctx)
+    const session = await conversation(ctx, 4)
+    const measured = ctx.tokenMeter.measure(session).totalTokens
+
+    // Premise: the measured pressure stays below 80% of the whole window, so the
+    // gate the reserve-free deployment uses stays closed.
+    expect(measured).toBeLessThan(800)
+    await expect(compactIfNeeded(compact, session)).resolves.toBeNull()
+
+    // The output reservation lowers the threshold below the measured history.
+    const maxTokens = 1_000 - measured + 1
+    session.append('request/header', {
+      header: { config: { provider: MODEL, model: MODEL, maxTokens } },
+      reason: 'change',
+    })
+    await expect(compactIfNeeded(compact, session)).resolves.not.toBeNull()
+  })
+
+  it('falls back to the adapter request cap when the envelope records no reserve', async () => {
     const ctx = createContext(1_000)
     const compact = service({ auto: false, thresholdRatio: 0.8, quoteRatio: 0.1 }, ctx)
     const session = await conversation(ctx, 4)
     const measured = ctx.tokenMeter.measure(session).totalTokens
     expect(measured).toBeLessThan(800)
 
-    // The history and this output reservation together exceed the window; the threshold stays at 80% of it.
-    session.append('request/header', {
-      header: { config: { provider: MODEL, model: MODEL, maxTokens: 1_000 - measured + 1 } },
-      reason: 'change',
-    })
-    await expect(compactIfNeeded(compact, session)).resolves.toBeNull()
-  })
-
-  it('reads the reserve for a tail ratio from the envelope, then from the adapter request cap', async () => {
-    const ctx = createContext(1_000)
-    const compact = service({ auto: false, thresholdRatio: 0.8, retainTail: true }, ctx)
-    const session = await conversation(ctx, 4)
-    expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(800)
-    await expect(compactIfNeeded(compact, session)).resolves.toBeNull()
-
     vi.spyOn(ctx.llm, 'resolveModelInfo').mockImplementation((provider, model) => Promise.resolve({
       provider,
       id: model,
       name: model,
       context: { contextWindow: 1_000 },
-      defaultMaxTokens: 1_000,
+      defaultMaxTokens: 1_000 - measured + 1,
     }))
-    await expect(compactIfNeeded(compact, session))
-      .rejects.toThrow(/reserves 1000 completion tokens.*leaving no message budget for retainRatio/)
 
-    session.append('request/header', {
-      header: { config: { provider: MODEL, model: MODEL, maxTokens: 400 } },
-      reason: 'change',
-    })
-    await expect(compactIfNeeded(compact, session)).resolves.toBeNull()
+    await expect(compactIfNeeded(compact, session)).resolves.not.toBeNull()
   })
 
   it('requires capacity only for proactive pressure, not provider-confirmed overflow', async () => {
@@ -1628,11 +1689,11 @@ describe('pressure measurement and retention', () => {
       return checkpointText(session)
     }
 
-    expect(await pressured({})).toContain('failed tool calls left out')
-    expect(await pressured({ includeFailedToolCalls: true })).toContain(marked)
+    expect(await pressured({ includeFailedToolCalls: false })).toContain('failed tool calls left out')
+    expect(await pressured({})).toContain(marked)
 
-    expect(await region({})).not.toContain('[Tool call]')
-    const recorded = await region({ includeFailedToolCalls: true })
+    expect(await region({ includeFailedToolCalls: false })).not.toContain('[Tool call]')
+    const recorded = await region({})
     expect(recorded).toContain(marked)
     expect(recorded).toMatch(/\[Tool call\] read\(\{\}\)\n\[Tool error\] result 3 /)
   })
@@ -1845,9 +1906,9 @@ describe('pressure measurement and retention', () => {
   })
 })
 
-describe('pressure compaction with the tool-result pruner mounted', () => {
+describe('optional model-free tool-result pruning', () => {
 
-  const pruneConfig = { thresholdChars: 100, headChars: 20, tailChars: 10 }
+  const pruneConfig = { thresholdChars: 100, headChars: 20, tailChars: 10, keepRecentResults: 0 }
 
   it('does not prune a below-pressure session opportunistically', async () => {
     const ctx = createContext(10_000)
@@ -1868,9 +1929,29 @@ describe('pressure compaction with the tool-result pruner mounted', () => {
     expect(session.surface.replaceGeneration).toBe(0)
   })
 
-  it('summarizes tool results as written when pressure qualifies', async () => {
+  it('skips LLM summarization when pruning alone clears pressure', async () => {
+    const ctx = createContext(1_000)
+    void new ToolResultPruner(ctx, pruneConfig)
+    const compact = new TestCompactionEngine(ctx, {
+      headroomTokens: 0,
+      maxTokens: 8192,
+      auto: false,
+      thresholdRatio: 0.5,
+      quoteTokens: 50,
+    })
+    const session = await oversizedToolResult(ctx)
+    readResults(session)
+
+    expect(ctx.tokenMeter.measure(session).totalTokens).toBeGreaterThanOrEqual(500)
+    expect(await compactIfNeeded(compact, session)).toBeNull()
+    expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(500)
+    expect(compact.calls).toHaveLength(0)
+    expect(session.surface.replaceGeneration).toBe(1)
+  })
+
+  it('summarizes complete tool results when pruning is insufficient', async () => {
     const ctx = createContext(4_000)
-    const prune = new ToolResultPruner(ctx, pruneConfig)
+    void new ToolResultPruner(ctx, pruneConfig)
     const compact = new TestCompactionEngine(ctx, {
       headroomTokens: 0,
       maxTokens: 8192,
@@ -1879,13 +1960,11 @@ describe('pressure compaction with the tool-result pruner mounted', () => {
       quoteTokens: 50,
     })
     const session = await toolConversation(ctx)
-    const pruneSession = vi.spyOn(prune, 'pruneSession')
 
     expect(await compactIfNeeded(compact, session)).not.toBeNull()
-    expect(pruneSession).not.toHaveBeenCalled()
     expect(compact.calls).toHaveLength(1)
     expect(summarizedText(compact.calls[0]!.input)).toContain('result 1 '.repeat(300))
-    expect(summarizedText(compact.calls[0]!.input)).not.toContain('tool result middle pruned')
+    expect(session.snapshotEvents().some(event => event.type === 'compaction/prune')).toBe(false)
   })
 
   it('retains the original compaction-basic behavior without the optional plugin', async () => {
@@ -1961,19 +2040,19 @@ describe('compaction region transaction', () => {
     const block = `\n\n<recent-messages>\n${quoted}\n</recent-messages>`
     const opening = '\n\n<compacted-summary>'
     const texts = (blocks: readonly ContentBlock[]): string[] => blocks.map(item => item.type === 'text' ? item.text : '')
-    const after = texts(frameSummary(summary, quoted, { quoteBeforeSummary: false }))
+    const after = texts(frameSummary(summary, { recentMessages: quoted }, { quoteBeforeSummary: false }))
 
-    expect(texts(frameSummary(summary, quoted))).toEqual(after)
+    expect(texts(frameSummary(summary, { recentMessages: quoted }))).toEqual(after)
     expect(after.slice(1)).toEqual(['summary body', `</compacted-summary>${block}`])
     // The preamble and the note are the same text in both positions; only the block moves.
-    expect(texts(frameSummary(summary, quoted, { quoteBeforeSummary: true }))).toEqual([
+    expect(texts(frameSummary(summary, { recentMessages: quoted }, { quoteBeforeSummary: true }))).toEqual([
       `${after[0]!.slice(0, -opening.length)}${block}${opening}`,
       'summary body',
       '</compacted-summary>',
     ])
-    expect(frameSummary(summary, undefined, { quoteBeforeSummary: true })).toEqual(frameSummary(summary))
+    expect(frameSummary(summary, {}, { quoteBeforeSummary: true })).toEqual(frameSummary(summary))
     // Recording failed tool calls changes only the note's clause about them.
-    expect(texts(frameSummary(summary, quoted, { includeFailedToolCalls: true }))).toEqual([
+    expect(texts(frameSummary(summary, { recentMessages: quoted }, { includeFailedToolCalls: true }))).toEqual([
       after[0]!.replace('failed tool calls left out', 'the result of a failed tool call marked [Tool error]'),
       ...after.slice(1),
     ])
@@ -1992,7 +2071,7 @@ describe('compaction region transaction', () => {
       { type: 'text', text: 'summary body' },
       { type: 'text', text: '</compacted-summary>' },
     ])
-    expect(frameSummary(summary, '[User] question\n\n[Assistant] answer')).toEqual([
+    expect(frameSummary(summary, { recentMessages: '[User] question\n\n[Assistant] answer' })).toEqual([
       {
         type: 'text',
         text: `${preamble} <recent-messages> records the latest messages and tool calls of that span as text, `
@@ -2020,11 +2099,11 @@ describe('compaction region transaction', () => {
     // The newest tool step fits 1,600 tokens with its result cut to 1,536 and 448 characters;
     // the 758-token user message before it does not fit the rest.
     expect(session.deriveMessages().find(message => message.source.kind === 'compact-checkpoint')?.content)
-      .toEqual(frameSummary(compact.summary, [
+      .toEqual(frameSummary(compact.summary, { recentMessages: [
         `[Assistant] ${'calling 3 '.repeat(300).trim()}`,
         '[Tool call] read({})',
         `[Tool result] ${result.slice(0, 1536)}\n[... ${result.length - 1984} characters omitted ...]\n${result.slice(-448)}`,
-      ].join('\n')))
+      ].join('\n') }, { includeFailedToolCalls: true }))
   })
 
   it('caps the recorded messages by the recorded context window and the routed model policy', async () => {
@@ -2070,7 +2149,7 @@ describe('compaction region transaction', () => {
 
     // The summary alone costs 121 of the span's 543 tokens. Half of the other 422 holds two of the six messages.
     expect(await dialogueCheckpoint(3))
-      .toEqual(frameSummary(summary, `[User] ${text} user 3\n\n[Assistant] ${text} assistant 3`))
+      .toEqual(frameSummary(summary, { recentMessages: `[User] ${text} user 3\n\n[Assistant] ${text} assistant 3` }, { includeFailedToolCalls: true }))
   })
 
   it('omits the quoted dialogue when no message fits half of the room the summary leaves', async () => {
@@ -2084,7 +2163,7 @@ describe('compaction region transaction', () => {
     expect(await dialogueCheckpoint(9, 'x')).toEqual(frameSummary(summary))
     // One more turn widens the span to 221 tokens, above that checkpoint.
     expect(await dialogueCheckpoint(10, 'x'))
-      .toEqual(frameSummary(summary, '[Assistant] x assistant 9\n\n[User] x user 10\n\n[Assistant] x assistant 10'))
+      .toEqual(frameSummary(summary, { recentMessages: '[Assistant] x assistant 9\n\n[User] x user 10\n\n[Assistant] x assistant 10' }, { includeFailedToolCalls: true }))
   })
 
   it('quotes an uploaded file as the handle text a request sends for it', async () => {
@@ -2441,7 +2520,7 @@ describe('summary request that does not fit the summary route', () => {
     onTestFinished(() => ctx.fiber.dispose())
     if (pruner) new ToolResultPruner(ctx, {})
     const compact = new RefusingCompactionEngine(ctx, {
-      headroomTokens: 0, maxTokens: 8192, auto: false, quoteTokens: 3_200, summaryToolResultLimits: LIMITS, ...config,
+      headroomTokens: 0, maxTokens: 8192, auto: false, quoteTokens: 3_200, userMessageTokens: 0, summaryToolResultLimits: LIMITS, ...config,
     })
     compact.refusals = refusals
     return { ctx, compact }
@@ -3371,18 +3450,16 @@ describe('model-switch pressure', () => {
       .toHaveLength(1)
   })
 
-  it('carries a caller-set output reservation into the destination window for its tail ratio', async () => {
+  it('carries a caller-set output reservation into the destination window with its retention policy', async () => {
     const { ctx, adapter } = harness({
-      modelPolicies: [{ provider: 'small', model: 'small', retainTail: true }],
+      modelPolicies: [{ provider: 'small', model: 'small', quoteTokens: 0 }],
     })
     const session = await conversation(fixtureCtx, 2)
-    session.append('request/header', { header: { config: { provider: MODEL, model: MODEL, maxTokens: 1_000 } }, reason: 'change' })
+    session.append('request/header', { header: { config: { provider: MODEL, model: MODEL, maxTokens: 700 } }, reason: 'change' })
     expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(500)
-    // The reservation fills the 1,000-token destination window, which leaves the ratio nothing to scale.
-    const switching = request(ctx, session, { provider: 'small', model: 'small', reasoningEffort: brandString<ReasoningEffortId>('low') })
-    await expect(switching).rejects.toMatchObject({ code: 'MODEL_SWITCH_COMPACTION_FAILED' })
-    await expect(switching).rejects.toThrow('reserves 1000 completion tokens')
-    expect(adapter.lastOptions).toBeUndefined()
+    await request(ctx, session, { provider: 'small', model: 'small', reasoningEffort: brandString<ReasoningEffortId>('low') })
+    expect(adapter.lastOptions).toBeDefined()
+    expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(300)
   })
 
   it('keeps the tail of the destination policy when a model switch compacts under tail retention', async () => {
@@ -3403,15 +3480,14 @@ describe('model-switch pressure', () => {
 
   it('drops an adapter-defaulted output reservation so the destination materializes its own', async () => {
     const { ctx, adapter } = harness({
-      modelPolicies: [{ provider: 'small', model: 'small', retainTail: true }],
+      modelPolicies: [{ provider: 'small', model: 'small', quoteTokens: 0 }],
     })
     const session = await conversation(fixtureCtx, 2)
     session.append('request/header', {
-      header: { config: { provider: MODEL, model: MODEL, maxTokens: 1_000 }, adapterDefaults: { maxTokens: true } },
+      header: { config: { provider: MODEL, model: MODEL, maxTokens: 700 }, adapterDefaults: { maxTokens: true } },
       reason: 'change',
     })
-    const selected = { provider: 'small', model: 'small' }
-    await expect(request(ctx, session, selected)).resolves.toEqual(selected)
+    await request(ctx, session, { provider: 'small', model: 'small' })
     expect(adapter.lastOptions).toBeUndefined()
   })
 
@@ -3702,11 +3778,18 @@ describe('automatic listener and loader composition', () => {
     ])
   })
 
-  it.each([1_000, 1_500])('warns once and continues when headroom %i leaves a 1,000-token window no pressure budget', async (headroomTokens) => {
+  it.each([1_000, 1_500])('warns once and continues when the output reserve is %i for a 1,000-token window', async (maxTokens) => {
     const ctx = createContext(1_000)
     const warnings: string[] = []
     ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
-    const compact = new TestCompactionEngine(ctx, { headroomTokens })
+    vi.spyOn(ctx.llm, 'resolveModelInfo').mockResolvedValue({
+      provider: MODEL,
+      id: MODEL,
+      name: MODEL,
+      context: { contextWindow: 1_000 },
+      defaultMaxTokens: maxTokens,
+    })
+    const compact = new TestCompactionEngine(ctx, {})
     const session = await conversation(ctx, 4)
     const before = session.snapshotEvents()
 
@@ -3714,9 +3797,9 @@ describe('automatic listener and loader composition', () => {
     await expect(preStep(ctx, agent(session, MODEL))).resolves.toEqual({ kind: 'enter', messages: [] })
 
     expect(warnings).toEqual([
-      expect.stringContaining(`keeps ${headroomTokens} headroom tokens free`),
+      expect.stringContaining(`reserves ${maxTokens} completion tokens`),
     ])
-    expect(warnings[0]).toContain('reduce compaction headroomTokens or configure a larger adapter model contextWindow')
+    expect(warnings[0]).toContain('configure the adapter model\'s contextWindow above the effective request maxTokens')
     expect(session.snapshotEvents()).toEqual(before)
     expect(compact.calls).toHaveLength(0)
   })

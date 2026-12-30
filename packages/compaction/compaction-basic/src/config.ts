@@ -4,9 +4,19 @@
  * @module @deepseek-ai/dsh-compaction-basic/config
  */
 
+import {
+  compactAtTokens,
+  DEFAULT_MAX_SUMMARY_TOKENS,
+  DEFAULT_MIN_SUMMARY_TOKENS,
+  DEFAULT_THRESHOLD_CAP_TOKENS,
+  DEFAULT_THRESHOLD_RATIO,
+  defaultRoomTokens,
+  KEEP_SHARES,
+  maxCompactTokens,
+} from '@deepseek-ai/dsh-compaction'
+import type { CompactAt, CompactionBalance } from '@deepseek-ai/dsh-compaction'
 import type { LlmCallConfig } from '@deepseek-ai/dsh-llm'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
-import { fittedOutputCap } from './output-cap.ts'
 import type {
   BasicCompactionConfig,
   CompactionPolicyConfig,
@@ -18,15 +28,6 @@ import type {
   ToolResultLimits,
 } from './types.ts'
 
-/** Default request-pressure fraction for every routed model. */
-const DEFAULT_THRESHOLD_RATIO = 0.9
-
-/** Default tokens of the context window the pressure trigger keeps free for every routed model. */
-const DEFAULT_HEADROOM_TOKENS = 32_768
-
-/** Default summary output cap when neither a cap nor a headroom is configured. */
-const DEFAULT_SUMMARY_TOKENS = 65_536
-
 /** Default verbatim-tail fraction for every routed model. */
 const DEFAULT_RETAIN_RATIO = 0.16
 
@@ -36,7 +37,21 @@ const DEFAULT_QUOTE_RATIO = 0.16
 /** Default absolute cap on that dialogue for every routed model. */
 const DEFAULT_QUOTE_TOKENS = 32_768
 
-const DEFAULT_MIN_SUMMARY_TOKENS = 16_384
+/** Default absolute cap on the earlier user messages a checkpoint repeats. */
+const DEFAULT_USER_MESSAGE_TOKENS = 16_384
+
+/** Stands for no cap; larger than any context window. */
+const NO_THRESHOLD_CAP = Number.MAX_SAFE_INTEGER
+
+/** What a checkpoint repeats while the user made no choice. */
+const STANDARD_AMOUNTS: KeptAmounts = { keepRecent: 'standard', keepUserMessages: 'standard' }
+
+/** The amounts of a user's balance that scale a policy. */
+export type KeptAmounts = Pick<CompactionBalance, 'keepRecent' | 'keepUserMessages'>
+
+/** Shipped tools whose result is the user's own answer. */
+const DEFAULT_USER_REPLY_TOOLS = ['ask_user_question', 'exit_plan_mode']
+
 const DEFAULT_SUMMARY_TOOL_RESULT_LIMITS = { thresholdChars: 2048, headChars: 1536, tailChars: 448 }
 
 /**
@@ -51,12 +66,14 @@ const PRUNE_MARKER_CHARS = 39
 /** Fields shared by top-level defaults and exact-target overrides. */
 const POLICY_CONFIG_KEYS = [
   'thresholdRatio',
+  'thresholdCapTokens',
   'headroomTokens',
   'retainTail',
   'retainRatio',
   'retainTokens',
   'quoteRatio',
   'quoteTokens',
+  'userMessageTokens',
   'quoteBeforeSummary',
   'includeFailedToolCalls',
   'summarizationProvider',
@@ -73,7 +90,16 @@ const POLICY_CONFIG_KEYS = [
 const BASIC_COMPACT_CONFIG_KEYS: ReadonlySet<string> = new Set([
   ...POLICY_CONFIG_KEYS,
   'modelPolicies',
+  'userReplyTools',
+  'saveRecord',
   'auto',
+  'maxConsecutiveFailures',
+  'rapidRefillTurnWindow',
+  'maxRapidRefills',
+  'enablePrecompute',
+  'precomputeThresholdRatio',
+  'idlePrecomputeDelayMs',
+  'cacheExpiryPrecomputeMs',
 ])
 
 /** Complete exact-target override key set. */
@@ -105,9 +131,42 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
   if (config.auto !== undefined && typeof config.auto !== 'boolean') {
     throw new Error('BasicCompactionConfig: auto must be a boolean')
   }
+  if (config.enablePrecompute !== undefined && typeof config.enablePrecompute !== 'boolean') {
+    throw new Error('BasicCompactionConfig: enablePrecompute must be a boolean')
+  }
+  const userReplyTools = config.userReplyTools ?? DEFAULT_USER_REPLY_TOOLS
+  if (!Array.isArray(userReplyTools) || userReplyTools.some(name => typeof name !== 'string' || name === '')) {
+    throw /* plain-error: Plugin load-time config validation matching sibling checks. */ new Error(
+      'BasicCompactionConfig: userReplyTools must be a list of tool names',
+    )
+  }
+  if (config.saveRecord !== undefined) assertBoolean('BasicCompactionConfig.saveRecord', config.saveRecord)
+  const maxConsecutiveFailures = config.maxConsecutiveFailures ?? 3
+  const rapidRefillTurnWindow = config.rapidRefillTurnWindow ?? 3
+  const maxRapidRefills = config.maxRapidRefills ?? 3
+  const precomputeThresholdRatio = config.precomputeThresholdRatio ?? 0.7
+  const idlePrecomputeDelayMs = config.idlePrecomputeDelayMs ?? 30_000
+  const cacheExpiryPrecomputeMs = config.cacheExpiryPrecomputeMs ?? 300_000
+  if (!Number.isInteger(maxConsecutiveFailures) || maxConsecutiveFailures < 0) {
+    throw new Error('BasicCompactionConfig.maxConsecutiveFailures must be a non-negative integer')
+  }
+  if (!Number.isInteger(rapidRefillTurnWindow) || rapidRefillTurnWindow < 1) {
+    throw new Error('BasicCompactionConfig.rapidRefillTurnWindow must be a positive integer')
+  }
+  if (!Number.isInteger(maxRapidRefills) || maxRapidRefills < 0) {
+    throw new Error('BasicCompactionConfig.maxRapidRefills must be a non-negative integer')
+  }
+  if (!Number.isFinite(precomputeThresholdRatio) || precomputeThresholdRatio <= 0 || precomputeThresholdRatio >= 1) {
+    throw new Error('BasicCompactionConfig.precomputeThresholdRatio must be in (0, 1)')
+  }
+  if (!Number.isInteger(idlePrecomputeDelayMs) || idlePrecomputeDelayMs < 0) {
+    throw new Error('BasicCompactionConfig.idlePrecomputeDelayMs must be a non-negative integer')
+  }
+  if (!Number.isInteger(cacheExpiryPrecomputeMs) || cacheExpiryPrecomputeMs < 0) {
+    throw new Error('BasicCompactionConfig.cacheExpiryPrecomputeMs must be a non-negative integer')
+  }
 
-  const headroomTokens = config.headroomTokens ?? DEFAULT_HEADROOM_TOKENS
-  const maxTokens = config.maxTokens ?? config.headroomTokens ?? DEFAULT_SUMMARY_TOKENS
+  const maxTokens = config.maxTokens ?? config.headroomTokens ?? DEFAULT_MAX_SUMMARY_TOKENS
   assertPositiveInteger('BasicCompactionConfig.maxTokens (explicit or from headroomTokens)', maxTokens)
   const thresholdRatio = config.thresholdRatio ?? DEFAULT_THRESHOLD_RATIO
   const retainTail = config.retainTail ?? false
@@ -120,6 +179,7 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
   assertToolResultLimitsFit('BasicCompactionConfig', summaryToolResultLimits)
   const modelPolicies = resolveModelPolicies(config.modelPolicies)
   for (const [index, policy] of modelPolicies.entries()) {
+    policy.thresholdCapTokens ??= config.thresholdCapTokens ?? defaultThresholdCap(config, policy)
     if (policy.maxTokens === undefined && config.maxTokens === undefined
       && policy.headroomTokens !== undefined) {
       policy.maxTokens = policy.headroomTokens
@@ -148,13 +208,16 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
 
   return deepFreeze({
     thresholdRatio,
-    headroomTokens,
+    thresholdCapTokens: config.thresholdCapTokens ?? defaultThresholdCap(config),
+    ...config.headroomTokens === undefined ? {} : { headroomTokens: config.headroomTokens },
     retainTail,
     ...retention,
     quoteRatio: config.quoteRatio ?? DEFAULT_QUOTE_RATIO,
+    userMessageRatio: config.quoteRatio ?? DEFAULT_QUOTE_RATIO,
     quoteTokens: config.quoteTokens ?? DEFAULT_QUOTE_TOKENS,
+    userMessageTokens: config.userMessageTokens ?? DEFAULT_USER_MESSAGE_TOKENS,
     quoteBeforeSummary: config.quoteBeforeSummary ?? false,
-    includeFailedToolCalls: config.includeFailedToolCalls ?? false,
+    includeFailedToolCalls: config.includeFailedToolCalls ?? true,
     summarizationProvider: config.summarizationProvider ?? '',
     summarizationModel: config.summarizationModel ?? '',
     maxTokens,
@@ -164,34 +227,62 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
     maxPressureFailures: config.maxPressureFailures ?? 3,
     maxOverflowRetries: config.maxOverflowRetries ?? 1,
     modelPolicies,
+    userReplyTools: [...userReplyTools],
+    saveRecord: config.saveRecord ?? true,
     auto: config.auto ?? true,
+    maxConsecutiveFailures,
+    rapidRefillTurnWindow,
+    maxRapidRefills,
+    enablePrecompute: config.enablePrecompute ?? false,
+    precomputeThresholdRatio,
+    idlePrecomputeDelayMs,
+    cacheExpiryPrecomputeMs,
   })
+}
+
+/** The shipped cap, which a deployment that places the threshold with a ratio or a headroom of its own does not get. */
+function defaultThresholdCap(...policies: readonly CompactionPolicyConfig[]): number {
+  return policies.some(policy => policy.thresholdRatio !== undefined || policy.headroomTokens !== undefined)
+    ? NO_THRESHOLD_CAP
+    : DEFAULT_THRESHOLD_CAP_TOKENS
 }
 
 /**
  * Merge the exact provider/model override over the validated default policy.
  * @param config - validated service defaults and override table.
  * @param target - exact durable provider/model route to match.
+ * @param amounts - what the user wants a checkpoint to repeat; it scales the configured budgets.
  * @returns detached immutable policy before model-capacity scaling.
  */
 export function resolveTargetPolicy(
   config: ResolvedConfig,
   target: Pick<LlmCallConfig, 'provider' | 'model'>,
+  amounts: KeptAmounts = STANDARD_AMOUNTS,
 ): ResolvedTargetPolicy {
+  const recentShare = KEEP_SHARES[amounts.keepRecent]
+  const userShare = KEEP_SHARES[amounts.keepUserMessages]
   const override = config.modelPolicies.find(policy => (
     policy.provider === target.provider && policy.model === target.model
   ))
   const inheritedRetention: ResolvedRetention = config.retainTokens === undefined
     ? { retainRatio: config.retainRatio }
     : { retainTokens: config.retainTokens }
+  const retention = resolveRetention(override ?? {}, inheritedRetention)
+  const headroomTokens = override?.headroomTokens ?? config.headroomTokens
+  const quoteRatio = override?.quoteRatio ?? config.quoteRatio
   return deepFreeze({
     target: { provider: target.provider, model: target.model },
     thresholdRatio: override?.thresholdRatio ?? config.thresholdRatio,
-    headroomTokens: override?.headroomTokens ?? config.headroomTokens,
+    thresholdCapTokens: override?.thresholdCapTokens ?? config.thresholdCapTokens,
+    ...headroomTokens === undefined ? {} : { headroomTokens },
     retainTail: override?.retainTail ?? config.retainTail,
-    ...resolveRetention(override ?? {}, inheritedRetention),
-    quoteRatio: override?.quoteRatio ?? config.quoteRatio,
-    quoteTokens: override?.quoteTokens ?? config.quoteTokens,
+    ...retention.retainTokens === undefined
+      ? { retainRatio: retention.retainRatio * recentShare }
+      : { retainTokens: Math.floor(retention.retainTokens * recentShare) },
+    quoteRatio: quoteRatio * recentShare,
+    quoteTokens: Math.floor((override?.quoteTokens ?? config.quoteTokens) * recentShare),
+    userMessageRatio: quoteRatio * userShare,
+    userMessageTokens: Math.floor((override?.userMessageTokens ?? config.userMessageTokens) * userShare),
     quoteBeforeSummary: override?.quoteBeforeSummary ?? config.quoteBeforeSummary,
     includeFailedToolCalls: override?.includeFailedToolCalls ?? config.includeFailedToolCalls,
     summarizationProvider: override?.summarizationProvider ?? config.summarizationProvider,
@@ -208,22 +299,28 @@ export function resolveTargetPolicy(
 /**
  * Scale one routed policy into concrete token budgets for its model capacity.
  *
- * Pressure is capped by both the window fraction and the window less
- * compaction headroom; the routed output reservation is not deducted. Unless a
- * summarization model is configured, the room above that trigger must give a
- * summary request `minSummaryTokens` of output. With `retainTail` a retention
- * ratio scales the window less the output reservation; without it the
- * recent-dialogue cap scales with the full window.
+ * Pressure is capped by the window fraction, by an absolute size, and by the
+ * capacity remaining after the routed output reservation plus compaction
+ * headroom; without a configured headroom, {@link defaultRoomTokens} gives that
+ * capacity. With `retainTail` retention scales the message budget before headroom is deducted;
+ * without it the recent-dialogue cap scales with the full window.
+ *
+ * A size the user chose replaces these caps, limited to the largest request
+ * that still leaves room for a reply and a summary. The kept tail and the
+ * recent dialogue then shrink with the threshold; see {@link scaleToThreshold}.
+ * What the user said keeps at least the cap that a window of the chosen size would have.
  *
  * @param policy - merged policy for the exact routed target.
  * @param contextWindow - positive adapter-owned capacity for that target.
- * @param reservedCompletionTokens - output tokens one routed request reserves; read only for a retention ratio with `retainTail`.
+ * @param reservedCompletionTokens - output tokens one routed request reserves.
+ * @param compactAt - size the user chose for this target; omitted, the policy decides.
  * @returns detached immutable pressure, retention, and recent-dialogue budgets.
  */
 export function resolveCompactSpec(
   policy: ResolvedTargetPolicy,
   contextWindow: number,
   reservedCompletionTokens: number,
+  compactAt?: CompactAt,
 ): ResolvedCompactSpec {
   const targetKey = `${policy.target.provider}/${policy.target.model}`
   if (!Number.isInteger(contextWindow) || contextWindow <= 0) {
@@ -239,48 +336,45 @@ export function resolveCompactSpec(
       + 'must be a non-negative integer',
     )
   }
-  const pressureBudgetTokens = contextWindow - policy.headroomTokens
-  if (pressureBudgetTokens <= 0) {
+  const messageBudgetTokens = contextWindow - reservedCompletionTokens
+  if (messageBudgetTokens <= 0) {
     throw new TargetPressureConfigError(
       targetKey,
-      `compaction-basic: ${targetKey} keeps ${policy.headroomTokens} headroom tokens free `
-      + `of its ${contextWindow}-token context window, leaving no pressure budget; reduce `
-      + 'compaction headroomTokens or configure a larger adapter model contextWindow',
+      `compaction-basic: ${targetKey} reserves ${reservedCompletionTokens} completion tokens `
+      + `of its ${contextWindow}-token context window, leaving no message budget; configure `
+      + "the adapter model's contextWindow above the effective request maxTokens",
     )
   }
-  const thresholdTokens = Math.floor(Math.min(
-    contextWindow * policy.thresholdRatio,
-    pressureBudgetTokens,
-  ))
-  if (policy.summarizationProvider.length === 0) {
-    const summaryTokens = fittedOutputCap(policy.maxTokens, contextWindow, thresholdTokens)
-    if (summaryTokens < policy.minSummaryTokens) {
-      throw new TargetPressureConfigError(
-        targetKey,
-        `compaction-basic: ${targetKey} compacts at ${thresholdTokens} tokens of its `
-        + `${contextWindow}-token context window, which leaves a summary at most ${summaryTokens} `
-        + `output tokens, fewer than minSummaryTokens (${policy.minSummaryTokens}); raise `
-        + 'compaction headroomTokens, lower thresholdRatio, or lower minSummaryTokens',
-      )
-    }
+  const pressureBudgetTokens = policy.headroomTokens === undefined
+    ? defaultRoomTokens(contextWindow, reservedCompletionTokens, policy.minSummaryTokens) ?? 0
+    : messageBudgetTokens - policy.headroomTokens
+  if (compactAt === undefined && pressureBudgetTokens <= 0) {
+    const [headroom, remedy] = policy.headroomTokens === undefined
+      ? ['', '']
+      : [` and ${policy.headroomTokens} headroom tokens`, ' or compaction headroomTokens']
+    throw new TargetPressureConfigError(
+      targetKey,
+      `compaction-basic: ${targetKey} reserves ${reservedCompletionTokens} completion tokens${headroom} `
+      + `of its ${contextWindow}-token context window, leaving no pressure budget; reduce the effective request `
+      + `maxTokens${remedy}, or configure a larger adapter model contextWindow`,
+    )
   }
+  const limitTokens = Math.min(contextWindow * policy.thresholdRatio, policy.thresholdCapTokens)
+  const policyThresholdTokens = Math.floor(
+    pressureBudgetTokens <= 0 ? limitTokens : Math.min(limitTokens, pressureBudgetTokens),
+  )
+  const thresholdTokens = compactAt === undefined
+    ? policyThresholdTokens
+    : chosenThresholdTokens(policy, contextWindow, reservedCompletionTokens, compactAt)
+  const scaled = (tokens: number): number => compactAt === undefined
+    ? tokens
+    : scaleToThreshold(tokens, thresholdTokens, policyThresholdTokens)
   let retainTokens = 0
   if (policy.retainTail) {
-    if (policy.retainTokens === undefined) {
-      const messageBudgetTokens = contextWindow - reservedCompletionTokens
-      if (messageBudgetTokens <= 0) {
-        throw new TargetPressureConfigError(
-          targetKey,
-          `compaction-basic: ${targetKey} reserves ${reservedCompletionTokens} completion tokens `
-          + `of its ${contextWindow}-token context window, leaving no message budget for retainRatio; `
-          + "configure the adapter model's contextWindow above the effective request maxTokens, "
-          + 'or set retainTokens',
-        )
-      }
-      retainTokens = Math.floor(messageBudgetTokens * policy.retainRatio)
-    } else {
-      retainTokens = policy.retainTokens
-    }
+    // A capped threshold belongs to a smaller window, so the kept tail takes its share of that one.
+    retainTokens = scaled(policy.retainTokens === undefined
+      ? Math.floor(Math.min(messageBudgetTokens, policy.thresholdCapTokens / policy.thresholdRatio) * policy.retainRatio)
+      : policy.retainTokens)
     if (retainTokens >= thresholdTokens) {
       throw new TargetPressureConfigError(
         targetKey,
@@ -295,8 +389,16 @@ export function resolveCompactSpec(
     retainTail: policy.retainTail,
     thresholdRatio: policy.thresholdRatio,
     thresholdTokens,
+    capped: compactAt === undefined && thresholdTokens === policy.thresholdCapTokens,
+    largestTokens: maxCompactTokens(contextWindow, reservedCompletionTokens, policy.minSummaryTokens),
     retainTokens,
-    quoteTokens: resolveQuoteTokens(policy, contextWindow),
+    quoteTokens: scaled(resolveQuoteTokens(policy, contextWindow)),
+    userMessageTokens: compactAt === undefined
+      ? resolveUserMessageTokens(policy, contextWindow)
+      : Math.max(
+        scaled(resolveUserMessageTokens(policy, contextWindow)),
+        Math.min(resolveUserMessageTokens(policy, thresholdTokens), Math.floor(thresholdTokens / 2)),
+      ),
     quoteBeforeSummary: policy.quoteBeforeSummary,
     includeFailedToolCalls: policy.includeFailedToolCalls,
     summarizationProvider: policy.summarizationProvider,
@@ -308,6 +410,108 @@ export function resolveCompactSpec(
     maxPressureFailures: policy.maxPressureFailures,
     maxOverflowRetries: policy.maxOverflowRetries,
   })
+}
+
+/**
+ * Resolve the budgets of a target whose window may have no room for them.
+ * @param args - arguments of {@link resolveCompactSpec}.
+ * @returns the budgets, or `undefined` for a {@link TargetPressureConfigError}.
+ */
+export function resolveOptionalSpec(...args: Parameters<typeof resolveCompactSpec>): ResolvedCompactSpec | undefined {
+  try {
+    return resolveCompactSpec(...args)
+  } catch (error: unknown) {
+    /* v8 ignore next -- the resolver throws nothing else; a defect in it must stay visible */
+    if (!(error instanceof TargetPressureConfigError)) throw error
+    return undefined
+  }
+}
+
+/** A size above every limit, which {@link resolveCompactSpec} lowers to the largest one that can start a compaction. */
+const LARGEST_SIZE: CompactAt = { kind: 'percent', percent: 100 }
+
+/**
+ * Size that decides whether a model can take over a history. A model without room for the default threshold compacts
+ * only on overflow, so the largest request that still leaves room for a reply and a summary decides for it.
+ * @param policy - merged policy for the exact routed target.
+ * @param contextWindow - positive adapter-owned capacity for that target.
+ * @param reservedCompletionTokens - output tokens one routed request reserves.
+ * @param compactAt - size the user chose for this target.
+ * @returns the size to resolve the budgets with; `undefined` when the configured or default threshold decides.
+ */
+export function switchCompactAt(
+  policy: ResolvedTargetPolicy,
+  contextWindow: number,
+  reservedCompletionTokens: number,
+  compactAt?: CompactAt,
+): CompactAt | undefined {
+  if (compactAt !== undefined || policy.headroomTokens !== undefined) return compactAt
+  const roomTokens = defaultRoomTokens(contextWindow, reservedCompletionTokens, policy.minSummaryTokens)
+  return roomTokens === undefined ? LARGEST_SIZE : undefined
+}
+
+/**
+ * Resolve where a model compacts while the size the user chose is paused.
+ * @param policy - merged policy for the exact routed target.
+ * @param contextWindow - positive adapter-owned capacity for that target.
+ * @param reservedCompletionTokens - output tokens one routed request reserves.
+ * @param chosenTokens - threshold of the paused size.
+ * @returns the configured threshold with its own budgets when it is larger than the paused size, else the largest size
+ *   that can start a compaction; `undefined` when that is not larger either.
+ */
+export function resolveFallbackSpec(
+  policy: ResolvedTargetPolicy,
+  contextWindow: number,
+  reservedCompletionTokens: number,
+  chosenTokens: number,
+): ResolvedCompactSpec | undefined {
+  // The configured headroom or tail may not fit the window; the largest size needs neither.
+  const configured = resolveOptionalSpec(policy, contextWindow, reservedCompletionTokens)
+  if (configured !== undefined && configured.thresholdTokens > chosenTokens) return configured
+  const largest = resolveCompactSpec(policy, contextWindow, reservedCompletionTokens, LARGEST_SIZE)
+  return largest.thresholdTokens > chosenTokens ? largest : undefined
+}
+
+/** Threshold for a size the user chose, or a failure when no size leaves room for a reply and a summary. */
+function chosenThresholdTokens(
+  policy: ResolvedTargetPolicy,
+  contextWindow: number,
+  reservedCompletionTokens: number,
+  compactAt: CompactAt,
+): number {
+  const maxThresholdTokens = maxCompactTokens(contextWindow, reservedCompletionTokens, policy.minSummaryTokens)
+  if (maxThresholdTokens > 0) return compactAtTokens(compactAt, contextWindow, maxThresholdTokens)
+  const targetKey = `${policy.target.provider}/${policy.target.model}`
+  throw new TargetPressureConfigError(
+    targetKey,
+    `compaction-basic: the ${contextWindow}-token context window of ${targetKey} has no room for a summary of `
+    + `at least ${policy.minSummaryTokens} tokens; reduce compaction minSummaryTokens, or configure `
+    + 'a larger adapter model contextWindow',
+  )
+}
+
+/**
+ * Shrink a budget of recent messages in proportion to a threshold the user
+ * lowered, so that the request after a compaction starts at about the same
+ * share of the threshold. A raised threshold keeps the budget. Half of the
+ * threshold is the most any budget takes; the summary, the system prompt, and
+ * the tool schemas need the rest.
+ */
+function scaleToThreshold(tokens: number, thresholdTokens: number, policyThresholdTokens: number): number {
+  const share = Math.min(1, thresholdTokens / policyThresholdTokens)
+  return Math.floor(Math.min(tokens * share, thresholdTokens / 2))
+}
+
+/**
+ * Request size at which a background summary starts, below the threshold it prepares for.
+ * @param config - supplies `precomputeThresholdRatio`, stated as a fraction of the window like the shipped threshold ratio.
+ * @param thresholdTokens - threshold in force.
+ * @returns the size in tokens, at most the threshold; it keeps the proportion of the two ratios wherever the threshold is.
+ */
+export function precomputeThresholdTokens(
+  config: Pick<ResolvedConfig, 'precomputeThresholdRatio'>, thresholdTokens: number,
+): number {
+  return Math.min(thresholdTokens, Math.floor(thresholdTokens * config.precomputeThresholdRatio / DEFAULT_THRESHOLD_RATIO))
 }
 
 /** Choose an explicit retention form or inherit the already-resolved fallback. */
@@ -344,9 +548,24 @@ export function resolveQuoteTokens(
   policy: Pick<ResolvedConfig, 'retainTail' | 'quoteRatio' | 'quoteTokens'>,
   contextWindow: number | undefined,
 ): number {
-  if (policy.retainTail) return 0
-  if (contextWindow === undefined) return policy.quoteTokens
-  return Math.min(policy.quoteTokens, Math.floor(contextWindow * policy.quoteRatio))
+  return policy.retainTail ? 0 : capToWindow(policy.quoteTokens, policy.quoteRatio, contextWindow)
+}
+
+/**
+ * Scale the cap on repeated user messages to one context window.
+ * @param policy - validated absolute cap and window fraction.
+ * @param contextWindow - positive capacity of the route that continues the conversation; `undefined` when unknown.
+ * @returns the smaller cap in tokens, or the absolute cap alone without a window.
+ */
+export function resolveUserMessageTokens(
+  policy: Pick<ResolvedConfig, 'userMessageRatio' | 'userMessageTokens'>,
+  contextWindow: number | undefined,
+): number {
+  return capToWindow(policy.userMessageTokens, policy.userMessageRatio, contextWindow)
+}
+
+function capToWindow(tokens: number, ratio: number, contextWindow: number | undefined): number {
+  return contextWindow === undefined ? tokens : Math.min(tokens, Math.floor(contextWindow * ratio))
 }
 
 function resolveMinSummaryTokens(name: string, configured: number | undefined, maxTokens: number): number {
@@ -398,12 +617,14 @@ function validatePolicy(
   name: string,
 ): void {
   const thresholdRatio = config.thresholdRatio
+  const thresholdCapTokens = config.thresholdCapTokens
   const headroomTokens = config.headroomTokens
   const retainTail = config.retainTail
   const retainRatio = config.retainRatio
   const retainTokens = config.retainTokens
   const quoteRatio = config.quoteRatio
   const quoteTokens = config.quoteTokens
+  const userMessageTokens = config.userMessageTokens
   const quoteBeforeSummary = config.quoteBeforeSummary
   const includeFailedToolCalls = config.includeFailedToolCalls
   const maxTokens = config.maxTokens
@@ -413,6 +634,7 @@ function validatePolicy(
   const maxPressureFailures = config.maxPressureFailures
   const maxOverflowRetries = config.maxOverflowRetries
   if (thresholdRatio !== undefined) assertRatio(`${name}.thresholdRatio`, thresholdRatio)
+  if (thresholdCapTokens !== undefined) assertPositiveInteger(`${name}.thresholdCapTokens`, thresholdCapTokens)
   if (headroomTokens !== undefined) assertNonNegativeInteger(`${name}.headroomTokens`, headroomTokens)
   if (retainTail !== undefined) assertBoolean(`${name}.retainTail`, retainTail)
   if (retainRatio !== undefined) assertRatio(`${name}.retainRatio`, retainRatio)
@@ -422,6 +644,7 @@ function validatePolicy(
   }
   if (quoteRatio !== undefined) assertRatio(`${name}.quoteRatio`, quoteRatio)
   if (quoteTokens !== undefined) assertNonNegativeInteger(`${name}.quoteTokens`, quoteTokens)
+  if (userMessageTokens !== undefined) assertNonNegativeInteger(`${name}.userMessageTokens`, userMessageTokens)
   if (quoteBeforeSummary !== undefined) assertBoolean(`${name}.quoteBeforeSummary`, quoteBeforeSummary)
   if (includeFailedToolCalls !== undefined) assertBoolean(`${name}.includeFailedToolCalls`, includeFailedToolCalls)
   if (maxTokens !== undefined) assertPositiveInteger(`${name}.maxTokens`, maxTokens)

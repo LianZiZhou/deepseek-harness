@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Resumos de chamadas de ferramentas",
+    "description": "Grava no registro da sessão um resumo de uma linha para cada lote de chamadas de ferramentas."
+  }
+}

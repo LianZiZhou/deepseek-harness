@@ -31,8 +31,9 @@ def test_plan_example_reports_truncation_and_accepts_explicit_dismissal(
         "- id: session-persistence-jsonl\n  config:\n    root: " + json.dumps(str(logs))
         + "\n    compression: none\n", encoding="utf-8",
     )
-    completion = (_Completion("PARTIAL_PLAN") if outcome == "max-tokens"
-                  else _Completion("", tool_call=("exit_plan_mode", {"plan": _PLAN})))
+    # The bundled agent loop retries a max-tokens stop three times before ending the turn.
+    completions = ([_Completion("PARTIAL_PLAN")] * 4 if outcome == "max-tokens"
+                   else [_Completion("", tool_call=("exit_plan_mode", {"plan": _PLAN}))])
     if outcome == "max-tokens":
         response = runtime_helpers._messages_response
 
@@ -46,7 +47,7 @@ def test_plan_example_reports_truncation_and_accepts_explicit_dismissal(
     monkeypatch.setenv("DSH_TOOLS_MODE", "native")
     monkeypatch.setattr(sys, "argv", [str(_EXAMPLE), "--dsh-home", str(tmp_path / "home"),
                                      "--workspace", str(workspace), "Plan a small change."])
-    with terminal_input.open(encoding="utf-8") as terminal, _ModelServer([completion]) as model:
+    with terminal_input.open(encoding="utf-8") as terminal, _ModelServer(completions) as model:
         monkeypatch.setattr(sys, "stdin", terminal)
         def configured_harness(**options: object) -> DeepSeekHarness:
             return DeepSeekHarness(
@@ -61,7 +62,7 @@ def test_plan_example_reports_truncation_and_accepts_explicit_dismissal(
                 example["main"]()
         else:
             example["main"]()
-        assert len(model.captured()) == 1
+        assert len(model.captured()) == len(completions)
     [log] = logs.rglob("session*.jsonl")
     session_id = json.loads(log.read_text(encoding="utf-8").splitlines()[0])["id"]
     events = _read_events(logs, session_id=session_id)

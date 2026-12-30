@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Résumés de l’état des tours",
+    "description": "À la fin de chaque tour, écrit dans le journal de session comment il s’est terminé, sa dernière action et si vous devez intervenir."
+  }
+}

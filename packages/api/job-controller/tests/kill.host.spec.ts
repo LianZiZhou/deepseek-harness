@@ -131,7 +131,7 @@ const NEVER = new AbortController().signal
 describe('JobController Remote Session resources', () => {
   const SESSION = { kind: 'session' } as const
 
-  it('names the Session of the request on the roster, the follow stream, and a kill', async () => {
+  it('names the Session of the request on the roster, the follow stream, a kill, and a background request', async () => {
     // The production composition mounts the Session Controller beside this
     // Service, so its default `session` resolver — not a reader on these
     // methods — is the layer that names the resource. The assertions read the
@@ -146,6 +146,8 @@ describe('JobController Remote Session resources', () => {
     expect(resourcesOf(controller, ctx.typert, 'follow', ['request'], { request, signal: NEVER }))
       .toEqual([{ kind: SESSION.kind, id: session.id }])
     expect(resourcesOf(controller, ctx.typert, 'kill', ['request'], { request }))
+      .toEqual([{ kind: SESSION.kind, id: session.id }])
+    expect(resourcesOf(controller, ctx.typert, 'background', ['request'], { request: { sessionId: session.id } }))
       .toEqual([{ kind: SESSION.kind, id: session.id }])
   })
 
@@ -249,5 +251,32 @@ describe('JobController.kill', () => {
     expect(controller.kill({ sessionId: child.id, jobId: id })).toEqual({ outcome: 'requested' })
     expect(task.cancels).toEqual(['cancelled by the user'])
     expect(ctx.jobs.get(id, childAgent.id).status).toBe('stopping')
+  })
+})
+
+describe('JobController.background', () => {
+  it('detaches only the jobs a tool call is waiting on and leaves them running', async () => {
+    const { ctx, session, agent, controller } = await harness()
+    const waited = ctx.jobs.start({ ...producer('pnpm run build').spec, owner: agent.id })
+    const free = ctx.jobs.start({ ...producer('pnpm run watch').spec, owner: agent.id })
+    const reasons: string[] = []
+    const off = ctx.jobs.onBackgroundRequested(waited, (reason) => { reasons.push(reason) })
+
+    expect(controller.background({ sessionId: session.id })).toEqual({ detached: [waited] })
+    expect(reasons).toEqual(['user'])
+    expect(ctx.jobs.get(waited, agent.id).status).toBe('running')
+    expect(ctx.jobs.get(free, agent.id).status).toBe('running')
+    off()
+    expect(controller.background({ sessionId: session.id })).toEqual({ detached: [] })
+  })
+
+  it('detaches one named job and rejects a job the session cannot see', async () => {
+    const { ctx, session, agent, controller } = await harness()
+    const id = ctx.jobs.start({ ...producer().spec, owner: agent.id })
+    ctx.jobs.onBackgroundRequested(id, () => {})
+    const other = await createLiveSession(ctx, { id: SessionId('background-foreign-session') })
+
+    expect(failureCode(() => controller.background({ sessionId: other.id, jobId: id }))).toBe('job/not-found')
+    expect(controller.background({ sessionId: session.id, jobId: id })).toEqual({ detached: [id] })
   })
 })

@@ -1,7 +1,8 @@
 /**
  * Host job Remote owner: streams the background-job roster one session can
- * see and one job's retained output to browsers over the generated `job`
- * namespace, and stops a job on a human's behalf. The streams are
+ * see, every live Session's running jobs, and one job's retained output to browsers over the generated `job`
+ * namespace, and stops a job or moves a foreground command to the
+ * background on a human's behalf. The streams are
  * projections of `ctx.jobs`; the model's consuming cursor and notice state
  * never observe them, and a human kill is not the model's own, so the
  * completion notice still reaches the owning agent.
@@ -10,11 +11,13 @@
 
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-jobs'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { observeJobOutput } from './observe.ts'
 import { streamJobRows } from './rows.ts'
-import type { JobKillRequest, JobKillValue, JobFollowFrame, JobFollowRequest, JobListFrame, JobListRequest } from './types.ts'
+import { streamRunningJobs } from './running.ts'
+import type { JobBackgroundRequest, JobBackgroundValue, JobView, JobKillRequest, JobKillValue, JobFollowFrame, JobFollowRequest, JobListFrame, JobListRequest, RunningJobsFrame } from './types.ts'
 
 export type * from './types.ts'
 
@@ -31,25 +34,35 @@ const DEFAULT_OBSERVE_FLUSH_MS = 100
 /** Default soft byte budget per output frame. */
 const DEFAULT_OBSERVE_MAX_FRAME_BYTES = 64 * 1024
 
+/** Default age at which a job a tool call still awaits is listed as running, in milliseconds. */
+const DEFAULT_RUNNING_FOREGROUND_AFTER_MS = 3_000
+
 /** Job Controller deployment policy. */
 export interface Config {
   /** Coalescing window after a registry commit before the next rows or output read, in milliseconds (default 100). */
   readonly observeFlushMs?: number
   /** Soft byte budget per observation output frame (default 65536); one larger chunk ships whole. */
   readonly observeMaxFrameBytes?: number
+  /**
+   * Age at which `job.watchRunning` lists a job a tool call still awaits, in milliseconds (default 3000); 0 lists it
+   * from its start.
+   */
+  readonly runningForegroundAfterMs?: number
 }
 
 /** Host service backing the generated `ctx.remote.job` namespace. */
 export class JobController extends TypertRemoteService {
-  static inject = ['jobs', 'typert']
+  static inject = ['agents', 'jobs', 'typert']
 
   static Config: z<Config> = z.object({
     observeFlushMs: z.natural().min(1).default(DEFAULT_OBSERVE_FLUSH_MS),
     observeMaxFrameBytes: z.natural().min(1).default(DEFAULT_OBSERVE_MAX_FRAME_BYTES),
+    runningForegroundAfterMs: z.natural().default(DEFAULT_RUNNING_FOREGROUND_AFTER_MS),
   })
 
   private readonly observeFlushMs: number
   private readonly observeMaxFrameBytes: number
+  private readonly runningForegroundAfterMs: number
 
   /**
    * @param ctx - Host context carrying the live Agent registry and the job registry.
@@ -62,6 +75,7 @@ export class JobController extends TypertRemoteService {
     const resolved = config as Required<Config>
     this.observeFlushMs = resolved.observeFlushMs
     this.observeMaxFrameBytes = resolved.observeMaxFrameBytes
+    this.runningForegroundAfterMs = resolved.runningForegroundAfterMs
   }
 
   /**
@@ -78,6 +92,22 @@ export class JobController extends TypertRemoteService {
   @Remote({ mode: 'stream' })
   list(request: JobListRequest, signal: AbortSignal): AsyncIterable<JobListFrame> {
     return streamJobRows(this.ctx.jobs, request, { flushMs: this.observeFlushMs }, signal)
+  }
+
+  /**
+   * Stream the unsettled jobs of every live Session plus the unowned ones as
+   * whole-set frames: one on open, then one after each coalesced burst of
+   * lifecycle commits that changed a listed field. A job a tool call still
+   * awaits is listed once it is `runningForegroundAfterMs` old. The stream has
+   * no natural end; the carrier closes it.
+   * @param signal - cancellation owned by the Remote stream carrier.
+   * @returns the running-jobs frames.
+   */
+  @Remote({ mode: 'stream' })
+  watchRunning(signal: AbortSignal): AsyncIterable<RunningJobsFrame> {
+    return streamRunningJobs(this.ctx.jobs, this.ctx.agents, {
+      flushMs: this.observeFlushMs, foregroundAfterMs: this.runningForegroundAfterMs,
+    }, signal)
   }
 
   /**
@@ -127,6 +157,34 @@ export class JobController extends TypertRemoteService {
     // contract (job state unchanged) instead of masquerading as job-not-found.
     const outcome = jobs.kill(request.jobId, request.sessionId, 'cancelled by the user')
     return { outcome }
+  }
+
+  /**
+   * Move foreground commands to the background on a human's behalf: each
+   * selected job keeps running, and the tool call waiting on it returns at
+   * once with the output so far, so the Agent continues its Turn. Only jobs
+   * owned by the request's Session and still awaited by a tool call are
+   * detached; others are skipped without error.
+   * @param request - Session whose job list carries the jobs, and an optional single job id.
+   * @returns the ids of the detached jobs, empty when nothing was waiting.
+   */
+  @Remote('background')
+  background(request: JobBackgroundRequest): JobBackgroundValue {
+    const jobs = this.ctx.jobs
+    let candidates: readonly JobView['id'][]
+    if (request.jobId === undefined) {
+      candidates = jobs.list(request.sessionId).filter(job => job.owner === request.sessionId).map(job => job.id)
+    } else {
+      try {
+        jobs.get(request.jobId, request.sessionId)
+      } catch (error) {
+        throw new RemoteError('job/not-found', String(error), { sessionId: request.sessionId, jobId: request.jobId })
+      }
+      candidates = [request.jobId]
+    }
+    const detached = candidates.filter(id =>
+      jobs.hasForegroundWaiter(id) && jobs.requestBackground(id, request.sessionId, 'user') === 'requested')
+    return { detached }
   }
 }
 

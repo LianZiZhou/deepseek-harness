@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Tool call summaries",
+    "description": "Writes a one-line summary of each batch of tool calls to the session log."
+  }
+}

@@ -2,8 +2,10 @@
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { AnonymousEntries, NamedEntries, ScopedLayers, scopeOf, scopeChainOf } from '@deepseek-ai/dsh-scope'
+import { AnonymousEntries, NamedEntries, ScopedLayers, scopeOf, scopeChainOf, scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { ScopeKey, ScopeLayer } from '@deepseek-ai/dsh-scope'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 import { ToolRegistryUnavailableError } from './registry.ts'
 import type { ToolRegistry, ToolBatchInput, ToolBatchResult } from './registry.ts'
@@ -16,6 +18,7 @@ import type { ToolCandidate, ToolSource } from './entries.ts'
 import type { ToolStep } from './step.ts'
 import { ToolExecutionPipeline } from './pipeline.ts'
 import { executeToolBatch } from './batch.ts'
+import { StreamingToolBatch, type StreamingToolBatchOptions } from './streaming-batch.ts'
 import './types.ts'
 
 declare module '@deepseek-ai/dsh-system-prompt' {
@@ -35,6 +38,7 @@ declare module '@deepseek-ai/cordis' {
 interface CompiledToolRestriction {
   readonly allow?: ReadonlySet<string>
   readonly deny?: ReadonlySet<string>
+  readonly denyPrefixes?: readonly string[]
 }
 
 /** Names one scope's contributions can offer before restrictions. */
@@ -66,7 +70,8 @@ class ToolLayer implements ScopeLayer {
   admits(name: string): boolean {
     for (const filter of this.restrictions.values()) {
       if ((filter.allow !== undefined && !filter.allow.has(name))
-        || (filter.deny !== undefined && filter.deny.has(name))) return false
+        || (filter.deny !== undefined && filter.deny.has(name))
+        || (filter.denyPrefixes?.some(prefix => name.startsWith(prefix)) === true)) return false
     }
     return true
   }
@@ -259,10 +264,13 @@ export class ToolsService extends Service implements ToolRegistry {
    * must be ones an inherited registration or inclusion can offer; an
    * inclusion contributes its unscoped entries, so a tool a provider adds to
    * Agents later can be allowed in advance. `deny` accepts any name, so a
-   * scope can deny a tool before anything offers it.
-   * @param filter - inherited-tool mask: `allow` (keep only) and/or `deny` (remove).
+   * scope can deny a tool before anything offers it; `denyPrefixes` removes
+   * every inherited name that starts with one of its non-empty prefixes,
+   * including names registered later.
+   * @param filter - inherited-tool mask: `allow` (keep only), `deny` (remove), and/or `denyPrefixes` (remove by name prefix).
    * @returns the exact disposer that lifts this restriction.
-   * @throws Error when the context is unscoped, the filter is empty, a name is `run_code`, or an `allow` name is not inherited.
+   * @throws Error when the context is unscoped, the filter is empty, a name or prefix matches `run_code`, a prefix is
+   * empty, or an `allow` name is not inherited.
    */
   restrict(filter: ToolRestriction): () => void {
     const scope = scopeOf(this.ctx)
@@ -271,14 +279,20 @@ export class ToolsService extends Service implements ToolRegistry {
     }
     const allow = filter.allow
     const deny = filter.deny
-    if (allow === undefined && deny === undefined) {
-      throw new Error('tools.restrict({}) is a no-op: pass `allow` and/or `deny` (an empty filter is almost always a materialized-empty-config bug)')
+    const denyPrefixes = filter.denyPrefixes
+    if (allow === undefined && deny === undefined && denyPrefixes === undefined) {
+      throw new Error('tools.restrict({}) is a no-op: pass `allow`, `deny`, and/or `denyPrefixes` (an empty filter is almost always a materialized-empty-config bug)')
+    }
+    if (denyPrefixes?.includes('') === true) {
+      throw new Error('tools.restrict() denyPrefixes cannot contain an empty prefix: it would remove every inherited tool — use `allow: []` instead')
     }
     const compiled: CompiledToolRestriction = {
       ...allow !== undefined ? { allow: new Set(allow) } : {},
       ...deny !== undefined ? { deny: new Set(deny) } : {},
+      ...denyPrefixes !== undefined ? { denyPrefixes: [...denyPrefixes] } : {},
     }
-    if ([...allow ?? [], ...deny ?? []].includes(RUN_CODE_NAME)) {
+    const prefixesRunCode = denyPrefixes?.some(prefix => RUN_CODE_NAME.startsWith(prefix)) === true
+    if ([...allow ?? [], ...deny ?? []].includes(RUN_CODE_NAME) || prefixesRunCode) {
       throw new Error(`tools.restrict() cannot name reserved PTC program entry "${RUN_CODE_NAME}"; restrict the tools programs call instead`)
     }
     const known = this.names(scope).restrictable
@@ -287,6 +301,18 @@ export class ToolsService extends Service implements ToolRegistry {
       throw new Error(`tools.restrict() names unknown inherited tool${unknown.length > 1 ? 's' : ''} ${unknown.map(n => `"${n}"`).join(', ')}; known inherited tools: ${[...known].sort().join(', ') || '(none)'}`)
     }
     return this.layers.effect(this.ctx, layer => layer.restrictions.append(compiled), { label: 'tools.restrict()' })
+  }
+
+  /**
+   * Whether the restrictions across a scope's chain admit one inherited tool name, without resolving any
+   * contribution. An included registry may call it while it answers a query, so it can withhold entries, such as a
+   * catalog line, that the scope's restrictions would hide.
+   * @param name - the inherited tool name.
+   * @param scope - the viewing scope (the agent); omitted reads the unscoped view, which no restriction narrows.
+   * @returns `true` when no restriction in the scope chain removes the name.
+   */
+  admits(name: string, scope?: ScopeKey): boolean {
+    return this.layers.chainLayers(scope).every(layer => layer.admits(name))
   }
 
   /**
@@ -530,6 +556,28 @@ export class ToolsService extends Service implements ToolRegistry {
     }.bind(this), 'tools.setHosts()')
   }
 
+  /** Build the execution pipeline bound to the Agent's selected tool root. */
+  private pipelineFor(agent: Agent | undefined): ToolExecutionPipeline {
+    const root = this.selectRoot(agent)
+    return new ToolExecutionPipeline(this.ctx, {
+      get: (name, scope, toolStep) => {
+        const entry = this.callRoot(() => root.get(name, scope))
+        return entry !== undefined && (toolStep?.declares(entry) ?? true) ? entry : undefined
+      },
+      reject: (exec) => {
+        // Only a registered tool the root does not offer directly, such as a program binding, is refused.
+        if (this.callRoot(() => root.get(exec.name, exec.agent)) !== undefined) return undefined
+        if (this.getRegistration(exec.name, exec.agent) === undefined) return undefined
+        // A step's declarations count only while the batch's root still offers them,
+        // so a root replaced during the step cannot name the refused tool.
+        const callable = exec.toolStep === undefined
+          ? this.callRoot(() => root.getAll(exec.agent))
+          : exec.toolStep.declarations.filter(entry => this.callRoot(() => root.get(entry.name, exec.agent)) === entry)
+        return new ToolNotFoundError(exec.name, [...new Set(callable.map(entry => entry.name))])
+      },
+    })
+  }
+
   /**
    * Execute a complete batch of calls to the entries of the root the Agent
    * selects, or the unscoped context's root for a standalone call. Each call runs the entry the root
@@ -551,25 +599,55 @@ export class ToolsService extends Service implements ToolRegistry {
    * @throws ToolRegistryUnavailableError when the Agent's selected root is missing or unloaded.
    */
   async execute(input: ToolBatchInput): Promise<ToolBatchResult> {
-    const root = this.selectRoot(input.agent)
-    const pipeline = new ToolExecutionPipeline(this.ctx, {
-      get: (name, scope, toolStep) => {
-        const entry = this.callRoot(() => root.get(name, scope))
-        return entry !== undefined && (toolStep?.declares(entry) ?? true) ? entry : undefined
-      },
-      reject: (exec) => {
-        // Only a registered tool the root does not offer directly, such as a program binding, is refused.
-        if (this.callRoot(() => root.get(exec.name, exec.agent)) !== undefined) return undefined
-        if (this.getRegistration(exec.name, exec.agent) === undefined) return undefined
-        // A step's declarations count only while the batch's root still offers them,
-        // so a root replaced during the step cannot name the refused tool.
-        const callable = exec.toolStep === undefined
-          ? this.callRoot(() => root.getAll(exec.agent))
-          : exec.toolStep.declarations.filter(entry => this.callRoot(() => root.get(entry.name, exec.agent)) === entry)
-        return new ToolNotFoundError(exec.name, [...new Set(callable.map(entry => entry.name))])
-      },
-    })
-    return executeToolBatch(input, pipeline)
+    return executeToolBatch(input, this.pipelineFor(input.agent))
+  }
+
+  /**
+   * Open a streaming tool batch while the assistant response is still streaming,
+   * overlapping concurrency-safe tool execution with remaining model output while
+   * deferring durable log commits until `assistant/message` settles.
+   * @param options - batch ownership, model step, concurrency cap, and turn signal.
+   * @returns a {@link StreamingToolBatch} controller for `addTool`, `finish`, and `discard`.
+   */
+  startStreamingBatch(options: StreamingToolBatchOptions): StreamingToolBatch {
+    return new StreamingToolBatch(options, this.pipelineFor(options.agent))
+  }
+
+  /**
+   * Dispatch serial `tools/refresh` hooks so dynamic providers (such as MCP
+   * clients or late-loaded plugins) can synchronize newly available tools
+   * before the next step captures its declarations. Skips when `agent.options.freezeTools`
+   * is true, contains listener errors, and returns whether the visible tool set changed.
+   * @param agent - the agent whose tool view is refreshing, or undefined for the unscoped view.
+   * @param signal - cancellation signal bounding any asynchronous refresh work.
+   * @returns true if the visible tool definitions changed during refresh.
+   */
+  async refresh(agent: Agent | undefined, signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted || agent?.options.freezeTools === true) return false
+    const snapshot = (): readonly ToolDefinition[] | undefined => {
+      try {
+        return this.getAll(agent)
+      } catch {
+        return undefined
+      }
+    }
+    const before = snapshot()
+    const payload = { ...agent === undefined ? {} : { agent }, signal }
+    try {
+      await this.ctx.serial(scopeTarget(this, agent), 'tools/refresh', payload)
+    } catch (error: unknown) {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The signal can abort while a listener runs.
+      if (!signal.aborted) {
+        this.ctx.logger.warn(`tools/refresh listener failed: ${errorMessage(error)}`)
+      }
+    }
+    const after = snapshot()
+    if (before === undefined || after === undefined) return before !== after
+    if (before.length !== after.length) return true
+    for (let i = 0; i < before.length; i++) {
+      if (before[i] !== after[i]) return true
+    }
+    return false
   }
 
   /**
@@ -609,6 +687,7 @@ export * from './registry.ts'
 export * from './schema.ts'
 export * from './json-schema.ts'
 export * from './presentation.ts'
+export type { StreamingToolBatch, StreamingToolBatchOptions } from './streaming-batch.ts'
 export type { ToolStep } from './step.ts'
 export type { AgentToolRegistry } from './agent-tools.ts'
 export type { NativeToolRegistry } from './native-registry.ts'

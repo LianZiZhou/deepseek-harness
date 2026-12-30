@@ -38,11 +38,13 @@ import type { LifecycleEmitter } from './lifecycle.ts'
 import { ROOT_AGENT_NAME, SiblingNameReservations, agentAddress, joinAgentPath, parentAgentPath } from './names.ts'
 import type { SiblingNameReservation } from './names.ts'
 import type { SubagentCatalogEntry, SubagentIdentityProjection } from './projection-types.ts'
-import type { SubagentRunId } from './types.ts'
+import { MAX_SUBAGENT_SETTLE_BOUNCES, type SubagentRunId } from './types.ts'
+import type { SubagentBeforeMessagePayload, SubagentMessageDecision, SubagentMessageSubject } from './types.ts'
 import type {
   SubagentInterruptAuthority, SubagentCapacity, SubagentProvider,
-  SubagentActivationSpec, SubagentActivation, SubagentMemberNames, SubagentStartRequest, SubagentRun,
+  SubagentActivationSpec, SubagentActivation, SubagentContinuation, SubagentMemberNames, SubagentStartRequest, SubagentRun,
   SubagentSendMessageOptions, SubagentResult, SubagentRunInfo, ResolvedSubagentStartRequest,
+  SubagentBeforeSettlePayload, SubagentSettleDecision,
 } from './types.ts'
 import type { SubagentDelivery } from './control-types.ts'
 import { ActivationPool, ChildLock, activationAgent, captureLocalResult, foldLocalResult, observeLocalFailure, requireLocalActivation } from './activation.ts'
@@ -68,6 +70,14 @@ interface SubagentHost {
   catalogOf(session: Session): readonly SubagentCatalogEntry[]
   /** Publish lifecycle events through the owning service's scoped dispatcher. */
   readonly emitLifecycle: LifecycleEmitter
+  /** Whether any `subagent/before-message` listener matches `root`. */
+  hasBeforeMessageListeners(root: Agent): boolean
+  /** Run the `subagent/before-message` delivery gate; listener failures deliver the original blocks. */
+  beforeMessage(payload: SubagentBeforeMessagePayload): Promise<SubagentMessageDecision>
+  /** Whether any `subagent/before-settle` listener matches `root`. */
+  hasBeforeSettleListeners(root: Agent): boolean
+  /** Run blocking `subagent/before-settle` completion gates before a local child settles (#13). */
+  beforeSettle(payload: SubagentBeforeSettlePayload, root: Agent): Promise<SubagentSettleDecision>
 }
 
 /** Inputs shared by fresh and resumed Activation materialization. */
@@ -154,6 +164,8 @@ export class SubagentManager {
   private readonly closingRoots = new Set<Agent>()
   /** Sibling names held by creations that have not committed their catalog entry. */
   private readonly names = new SiblingNameReservations()
+  /** Open {@link holdSettlements} calls. */
+  private settlementHolds = 0
   private draining = false
 
   /**
@@ -259,6 +271,86 @@ export class SubagentManager {
     for (const pending of this.materializations) pending.controller.abort()
     await Promise.all([...this.materializations].map(materialization => materialization.settled))
     await this.disposeRoots([...this.resident.values()], 'activation(s)')
+  }
+
+  /**
+   * Keep idle children resident while their process hands its Sessions to a later one.
+   * @returns releases this hold; a child without work settles once every hold is released.
+   */
+  holdSettlements(): () => void {
+    this.settlementHolds += 1
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      this.settlementHolds -= 1
+      if (this.settlementHolds === 0) for (const activation of this.resident.values()) this.wake(activation)
+    }
+  }
+
+  /**
+   * Locate a child that a later process can continue.
+   * @param agent - live Agent.
+   * @returns the child's tree position; undefined for a root and for a child that is closing or whose caller awaits its result.
+   */
+  continuationOf(agent: Agent): SubagentContinuation | undefined {
+    const activation = this.resident.get(agent.id)
+    if (activation?.kind !== 'local' || activation.handle.agent !== agent || activation.closing !== undefined
+      || activation.maintenance || activation.delivery === 'caller') return undefined
+    return { root: activation.root, depth: activation.ancestors.length }
+  }
+
+  /**
+   * Restore a child that stopped with an earlier process and continue it without a message.
+   * @param root - exact live subagent tree root that owns the child.
+   * @param childId - durable continuable child Session id.
+   * @param start - returns the child's input and starts its turn; the child settles when it leaves neither behind.
+   * @param signal - cancellation before `start` completes.
+   * @returns false without calling `start` when the child is live already.
+   */
+  async continueChild(
+    root: Agent, childId: SessionId, start: (child: Agent) => Promise<void>, signal: AbortSignal,
+  ): Promise<boolean> {
+    this.assertAdmitting(root)
+    try {
+      return await this.locks.run(childId, async () => {
+        if (this.resident.has(childId)) return false
+        const activation = await this.restoreTarget(root, childId, signal)
+        try {
+          await start(requireLocalActivation(activation).handle.agent)
+          if (activation.closing !== undefined) {
+            throw new SubagentError(`subagent "${childId}" is closing`, 'ACTIVATION_CLOSING')
+          }
+          this.accept(activation)
+          return true
+        } catch (error: unknown) {
+          await this.dispose(activation).catch((cleanupError: unknown) => { this.reportTeardownFailure(activation, cleanupError) })
+          throw error
+        }
+      })
+    } catch (error: unknown) {
+      // A stopping host keeps the child for its next process; otherwise its creator waits for a result that never comes.
+      if (!signal.aborted && !this.draining) this.notifyLostChild(root, childId)
+      throw error
+    }
+  }
+
+  /** Tell the live creator of a child that could not be continued that no result will follow. */
+  private notifyLostChild(root: Agent, childId: SessionId): void {
+    const members = [root, ...[...this.resident.values()].flatMap((item) => {
+      const agent = item.root === root ? activationAgent(item) : undefined
+      return agent === undefined ? [] : [agent]
+    })]
+    for (const member of members) {
+      const entry = this.host.catalogOf(member.session).find(item => item.id === childId)
+      if (entry === undefined) continue
+      const path = joinAgentPath(this.pathOf(member, root), 'name' in entry ? entry.name : undefined)
+      const message = createSettlementMessage(childId, agentAddress(path, childId), {
+        output: [], stopReason: 'error', diagnostic: 'The subagent could not be restored after the application restarted.',
+      }, true)
+      this.sendWaking(member, message, member.status === 'idle' ? 'queue' : 'steer')
+      return
+    }
   }
 
   /**
@@ -607,7 +699,11 @@ export class SubagentManager {
     const parentPath = activation.path === undefined
       ? parentId === root.id ? '' : this.resident.get(parentId)?.path
       : parentAgentPath(activation.path)
-    return { self: agentAddress(activation.path, agent.id), parent: agentAddress(parentPath, parentId) }
+    return {
+      self: agentAddress(activation.path, agent.id),
+      parent: agentAddress(parentPath, parentId),
+      ...activation.delivery === 'caller' ? { resultAwaited: true as const } : {},
+    }
   }
 
   /**
@@ -615,7 +711,7 @@ export class SubagentManager {
    * @param sender - exact live root or resident continuable Agent.
    * @param targetId - another member's durable Session id.
    * @param content - model-authored message blocks.
-   * @param options - cancellation before inbox acceptance.
+   * @param options - cancellation before inbox acceptance, and whether the message is the sender's final one.
    * @returns the accepted inbox message id.
    */
   async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId> {
@@ -623,17 +719,122 @@ export class SubagentManager {
     const root = this.rootOf(sender)
     if (sender.id === targetId) throw new SubagentError('send_message requires another agent in the subagent tree', 'UNAUTHORIZED')
     this.assertAdmitting(sender)
-    const message = createAgentMessage(sender, agentAddress(this.pathOf(sender, root), sender.id), content)
     const activation = this.resident.get(sender.id)
+    if (options.final === true && (activation === undefined || activation.delivery === 'caller' || activation.ancestors.at(-1) !== targetId)) {
+      throw new SubagentError('only a message to the agent that delegated you can end your turn; send this message without end_turn', 'FINAL_MESSAGE_NOT_ALLOWED')
+    }
+    const delivered = await this.gateRequest(root, sender, targetId, content, options.signal)
+    const message = createAgentMessage(sender, agentAddress(this.pathOf(sender, root), sender.id), delivered, options.final)
     return this.deliverToMember(root, targetId, [...message.content], {
       signal: options.signal, delivery: 'steer', source: message.source,
       authorize: () => { this.assertAdmitting(sender) },
       onAccepted: () => {
         if (activation?.kind === 'local' && activation.ancestors.at(-1) === targetId) {
-          activation.omitClosingText = true
+          activation.closingReport = options.final === true ? 'final' : 'message'
         }
       },
     })
+  }
+
+  /**
+   * Gate one model-authored follow-up through `subagent/before-message`.
+   * @param root - live tree root shared by sender and target.
+   * @param sender - exact live sending member.
+   * @param targetId - receiving member's Session id.
+   * @param content - blocks the sender wrote.
+   * @param signal - sender cancellation before inbox acceptance.
+   * @returns the blocks to deliver.
+   * @throws {@link SubagentError} `MESSAGE_INTERRUPTED` when a listener interrupts the message.
+   */
+  private async gateRequest(
+    root: Agent, sender: Agent, targetId: SessionId, content: ContentBlock[], signal: AbortSignal,
+  ): Promise<ContentBlock[]> {
+    if (!this.host.hasBeforeMessageListeners(root)) return content
+    const ancestors = sender === root ? [] : this.resident.get(sender.id)?.ancestors ?? []
+    const targetName = this.memberName(root, targetId)
+    const direction = ancestors.includes(targetId) ? 'sub-to-main' : 'main-to-sub'
+    const decision = await this.host.beforeMessage({
+      root,
+      kind: 'request',
+      direction,
+      initial: false,
+      senderSessionId: sender.id,
+      senderName: this.namesOf(sender).self,
+      targetSessionId: targetId,
+      targetName,
+      subagent: this.memberSubject(root, direction === 'sub-to-main' ? sender.id : targetId),
+      content,
+      signal,
+    })
+    signal.throwIfAborted()
+    if (decision.kind === 'interrupt') {
+      throw new SubagentError(`the message to agent ${targetName} was interrupted before delivery`, 'MESSAGE_INTERRUPTED')
+    }
+    this.assertAdmitting(sender)
+    return [...decision.content]
+  }
+
+  /** Model-facing name of a tree member: `lead` for the root, otherwise its resident path or Session id. */
+  private memberName(root: Agent, memberId: SessionId): string {
+    return memberId === root.id ? ROOT_AGENT_NAME : agentAddress(this.resident.get(memberId)?.path, memberId)
+  }
+
+  /**
+   * Describe the subagent that a new child's initial task starts.
+   * @param parent - exact live creating Agent.
+   * @param spec - requested name, task label, and backend.
+   * @param local - whether the backend runs a local Agent.
+   * @returns the subject of the initial task, before the child has an identity.
+   */
+  initialTaskSubject(
+    parent: Agent, spec: Pick<SubagentActivationSpec, 'name' | 'label' | 'provider'>, local: boolean,
+  ): SubagentMessageSubject {
+    return {
+      name: spec.name ?? spec.label,
+      label: spec.label,
+      placement: {
+        provider: spec.provider, local,
+        creatorName: this.namesOf(parent).self,
+        depth: (this.resident.get(parent.id)?.ancestors.length ?? 0) + 1,
+      },
+    }
+  }
+
+  /** Describe a non-root tree member, with its placement while it is resident. */
+  private memberSubject(root: Agent, memberId: SessionId): SubagentMessageSubject {
+    const activation = this.resident.get(memberId)
+    if (activation !== undefined) return this.activationSubject(activation)
+    const label = this.labelOf(memberId, undefined)
+    return { id: memberId, name: this.memberName(root, memberId), ...label === undefined ? {} : { label } }
+  }
+
+  /** Describe the child of one Activation. */
+  private activationSubject(activation: Activation, stopReason?: SubagentResult['stopReason']): SubagentMessageSubject {
+    const parentId = activation.ancestors.at(-1) as SessionId
+    const label = this.labelOf(activation.childId, parentId)
+    return {
+      id: activation.childId,
+      name: agentAddress(activation.path, activation.childId),
+      ...label === undefined ? {} : { label },
+      placement: {
+        provider: activation.provider,
+        local: activation.kind === 'local',
+        creatorName: this.memberName(activation.root, parentId),
+        depth: activation.ancestors.length,
+      },
+      ...stopReason === undefined ? {} : { stopReason },
+    }
+  }
+
+  /** Creation label from the live creator's catalog, else from the live child's own descriptor. */
+  private labelOf(childId: SessionId, parentId: SessionId | undefined): string | undefined {
+    const parent = parentId === undefined ? undefined : this.ctx.agents.get(parentId)
+    const entry = parent === undefined ? undefined : this.host.catalogOf(parent.session).find(item => item.id === childId)
+    if (entry?.label !== undefined) return entry.label
+    const child = this.ctx.agents.get(childId)
+    if (child === undefined) return undefined
+    const identity = this.host.identityOf(child.session)
+    return identity !== undefined && child.session.isOwnSeq(identity.seq) ? identity.label : undefined
   }
 
   /** Resolve the live owner through verified creation edges without activating ancestors. */
@@ -1095,7 +1296,7 @@ export class SubagentManager {
         workFailure: undefined,
         failureAt: undefined,
         poke: Promise.withResolvers<void>(),
-        omitClosingText: false,
+        closingReport: undefined,
       }
     }
     const childId = resource.kind === 'local' ? resource.handle.agent.id : resource.run.id
@@ -1126,7 +1327,7 @@ export class SubagentManager {
         activation.handle.agent.ctx.on('agent/inbox/claimed', () => {
           // Claimed input means the closing text may report work the child's
           // last message to its parent did not.
-          activation.omitClosingText = false
+          activation.closingReport = undefined
           wakeSettlement()
         })
         activation.handle.agent.ctx.on('agent/inbox/discarded', wakeSettlement)
@@ -1134,7 +1335,7 @@ export class SubagentManager {
         // cannot be skipped by tool policy. `send_message` is not concurrency
         // safe, so a later call in its step is logged after it executes.
         activation.handle.agent.ctx.on('session/event', (_session, event) => {
-          if (event.type === 'tool/call') activation.omitClosingText = false
+          if (event.type === 'tool/call') activation.closingReport = undefined
         })
       }
       // Listeners may read the resident Agent or drain it immediately. Publish
@@ -1194,6 +1395,7 @@ export class SubagentManager {
   /** Follow one Activation to natural settlement. */
   private watchLocalSettlement(activation: LocalActivation): void {
     void (async () => {
+      let bounceCount = 0
       while (true) {
         const idleObservation = activation.poke
         await activation.handle.agent.whenIdle()
@@ -1210,6 +1412,45 @@ export class SubagentManager {
 
         const finalSeq = activation.handle.agent.session.seq
         await this.flushFinalState(activation)
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A dispose can start during the flush.
+        if (activation.closing !== undefined) return
+
+        // Blocking completion gate (#13): only on clean non-maintenance completions below bounce cap.
+        if (
+          !activation.maintenance
+          && activation.failureAt === undefined
+          && bounceCount < MAX_SUBAGENT_SETTLE_BOUNCES
+          && this.host.hasBeforeSettleListeners(activation.root)
+        ) {
+          let candidateResult: ReturnType<typeof captureLocalResult> | undefined
+          try {
+            candidateResult = captureLocalResult(activation)
+          } catch (_captureErr: unknown) {
+            // Defer terminal capture errors to finishDisposal so the Activation rejects and releases cleanly.
+          }
+          if (candidateResult !== undefined && candidateResult.stopReason === 'completed') {
+            const gateSignal = new AbortController().signal
+            const gate = await this.host.beforeSettle({
+              ...this.runInfo(activation),
+              child: activation.handle.agent,
+              result: candidateResult,
+              bounceCount,
+              maxBounces: MAX_SUBAGENT_SETTLE_BOUNCES,
+              signal: gateSignal,
+            }, activation.root)
+            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A dispose can start while the gate runs.
+            if (activation.closing !== undefined) return
+            if (gate.kind === 'block') {
+              bounceCount += 1
+              activation.handle.agent.followup(createUserMessage({
+                content: [{ type: 'text', text: gate.feedback }],
+                source: { kind: 'subagent-settle-gate', bounce: bounceCount },
+              }))
+              continue
+            }
+          }
+        }
+
         const attempt = await this.locks.run<SettlementAttempt>(activation.childId, () => {
           const state = this.settlementState(activation, idleObservation)
           if (state !== 'ready') return Promise.resolve(state)
@@ -1255,12 +1496,16 @@ export class SubagentManager {
   ): SettlementState {
     if (activation.closing !== undefined) return 'closed'
     if (activation.poke !== observation) return 'retry'
+    if (this.settlementHolds > 0) return 'wait'
     const inbox = activation.handle.agent.inbox
     if (activation.failureAt === undefined && (inbox.nextTurn.length > 0 || inbox.nextStep.length > 0)) return 'wait'
     return 'ready'
   }
 
-  /** Stop and release one instance without affecting its creation descendants. */
+  /**
+   * Stop and release one instance without affecting its creation descendants. A child stopped while settlements are
+   * held continues in a later process, so its creator and the lifecycle observers are not told that it ended.
+   */
   private async finishDisposal(activation: Activation, stop: boolean): Promise<void> {
     this.wake(activation)
     const { childId } = activation
@@ -1327,10 +1572,11 @@ export class SubagentManager {
     this.resident.delete(childId)
     activation.releaseSlot()
     const terminal: SubagentResult = failure === undefined ? result : { output: [], stopReason: 'error' }
-    this.notifySettlement(activation, result)
+    const continues = this.settlementHolds > 0 && activation.kind === 'local'
+    if (!continues) this.notifySettlement(activation, result)
     // The sole end publication follows resource release and parent notification,
     // before result delivery.
-    if (!activation.maintenance) {
+    if (!activation.maintenance && !continues) {
       this.host.emitLifecycle('subagent/end', {
         ...this.runInfo(activation),
         stopReason: terminal.stopReason,
@@ -1345,15 +1591,86 @@ export class SubagentManager {
   /** Deliver the captured execution result to the durable direct parent after cleanup. */
   private notifySettlement(activation: Activation, terminal: SubagentResult): void {
     if (!activation.accepted || activation.delivery === 'caller') return
+    // The final message already told the parent that the child finished and what it found.
+    if (activation.kind === 'local' && activation.closingReport === 'final'
+      && terminal.stopReason === 'completed' && terminal.diagnostic === undefined) return
+    const message = createSettlementMessage(
+      activation.childId, agentAddress(activation.path, activation.childId), terminal,
+      activation.kind === 'local', activation.kind === 'local' && activation.closingReport !== undefined,
+    )
+    if (this.host.hasBeforeMessageListeners(activation.root)) {
+      void this.gateSettlement(activation, message, terminal.stopReason)
+      return
+    }
+    this.deliverSettlement(activation, message)
+  }
+
+  /** Return the durable direct parent when it is live in the activation's tree. */
+  private settlementRecipient(activation: Activation): Agent | undefined {
+    const parentId = activation.ancestors.at(-1) as SessionId
+    const parent = this.ctx.agents.get(parentId)
+    if (parent === undefined || parent.ctx.fiber.state !== FiberState.ACTIVE
+      || this.rootOf(parent) !== activation.root) return undefined
+    return parent
+  }
+
+  /**
+   * Gate a settlement notice through `subagent/before-message`, then deliver
+   * the decided blocks. Settlement does not wait for the gate; the notice
+   * reaches the parent only while it stays live, and an interrupted notice
+   * is never delivered.
+   */
+  private async gateSettlement(
+    activation: Activation, message: UserMessage, stopReason: SubagentResult['stopReason'],
+  ): Promise<void> {
     try {
-      const parentId = activation.ancestors.at(-1) as SessionId
-      const parent = this.ctx.agents.get(parentId)
-      if (parent === undefined || parent.ctx.fiber.state !== FiberState.ACTIVE
-        || this.rootOf(parent) !== activation.root) return
-      const message = createSettlementMessage(
-        activation.childId, agentAddress(activation.path, activation.childId), terminal,
-        activation.kind === 'local', activation.kind === 'local' && activation.omitClosingText,
+      const parent = this.settlementRecipient(activation)
+      if (parent === undefined) return
+      const lifetime = new AbortController()
+      let gated = false
+      const release = parent.ctx.effect(() => () => {
+        if (!gated) lifetime.abort()
+      }, 'subagents: pending settlement gate')
+      let decision: SubagentMessageDecision
+      try {
+        decision = await this.host.beforeMessage({
+          root: activation.root,
+          kind: 'response',
+          direction: 'sub-to-main',
+          initial: false,
+          senderSessionId: activation.childId,
+          senderName: agentAddress(activation.path, activation.childId),
+          targetSessionId: parent.id,
+          targetName: this.namesOf(parent).self,
+          subagent: this.activationSubject(activation, stopReason),
+          content: message.content,
+          signal: lifetime.signal,
+        })
+      } finally {
+        gated = true
+        await release()
+      }
+      if (lifetime.signal.aborted) return
+      if (decision.kind === 'interrupt') {
+        this.ctx.logger.info(`subagent "${activation.childId}" settlement notice was interrupted before delivery`)
+        return
+      }
+      this.deliverSettlement(activation, decision.content === message.content
+        ? message
+        : createUserMessage({ content: [...decision.content], source: message.source }))
+    } catch (error: unknown) {
+      this.ctx.logger.warn(
+        `subagent "${activation.childId}" settlement notice was not delivered to its parent: `
+        + errorChain(error),
       )
+    }
+  }
+
+  /** Deliver one settlement notice to the live direct parent. */
+  private deliverSettlement(activation: Activation, message: UserMessage): void {
+    try {
+      const parent = this.settlementRecipient(activation)
+      if (parent === undefined) return
       if (this.closingTeardownFor(parent) !== undefined) {
         parent.inject(message)
         return

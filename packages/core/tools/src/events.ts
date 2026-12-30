@@ -1,6 +1,9 @@
 /** Tool contribution changes and shared execution policy events. @module */
 import type { Scoped } from '@deepseek-ai/dsh-scope'
-import type { ToolExecution, ToolDispatchExecution, ToolExecutionResult, PreToolDecision, PostToolDecision } from './contracts.ts'
+import type {
+  ToolExecution, ToolDispatchExecution, ToolExecutionResult, PreToolDecision, PostToolDecision,
+  PostToolBatchContext, PostToolBatchDecision, ToolsPrefetchPayload, ToolsRefreshPayload,
+} from './contracts.ts'
 import type { ToolsService } from './index.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -8,9 +11,11 @@ declare module '@deepseek-ai/cordis' {
     /**
      * Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow;
      * `cancel` selects the canonical pre-dispatch cancellation result, and missing
-     * approval support turns `ask` into denial. Async gates must observe
-     * `exec.signal`; the registry rechecks cancellation after they settle but
-     * never abandons their promise.
+     * approval support turns `ask` into denial. Listeners returning `allow` or `ask`
+     * may include `updatedInput`, which is schema-validated, reserved-key-checked,
+     * and re-evaluated against approval and monotonic guards before dispatch. Async
+     * gates must observe `exec.signal`; the registry rechecks cancellation after
+     * they settle but never abandons their promise.
      * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's calls.
      * @param exec - the pending call (name, parsed arguments, caller agent).
      * @mode waterfall
@@ -39,6 +44,34 @@ declare module '@deepseek-ai/cordis' {
      * @mode waterfall
      */
     'tools/post-execute'(this: Scoped<ToolsService>, exec: ToolExecution, result: Readonly<ToolExecutionResult>, next: () => Promise<PostToolDecision>): Promise<PostToolDecision>
+    /**
+     * Inspect an entire settled tool batch once before the next model request.
+     * Listeners may attach context, stop turn continuation, or block with
+     * corrective feedback for the next step. When a tool in the batch already
+     * concluded the turn, observation still runs while `block` is discarded.
+     * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's batches.
+     * @param batch - the ordered settled entries, turn/step metadata, and signal.
+     * @mode waterfall
+     */
+    'tools/post-batch'(this: Scoped<ToolsService>, batch: PostToolBatchContext, next: () => Promise<PostToolBatchDecision>): Promise<PostToolBatchDecision>
+    /**
+     * Announce queued follow-up calls in the current batch while an exclusive call
+     * is executing, enabling read-only speculative pre-classification (e.g. auto-review).
+     * Listeners must remain read-only, respect `payload.signal`, and never mutate session state.
+     * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's batches.
+     * @param payload - the upcoming calls, agent, and batch cancellation signal.
+     * @mode emit
+     */
+    'tools/prefetch'(this: Scoped<ToolsService>, payload: ToolsPrefetchPayload): void
+    /**
+     * Refresh dynamic tool providers (such as MCP connections or late-loaded plugins)
+     * after a tool batch completes and before the next step captures its declarations.
+     * Listeners should respect `payload.signal` and avoid throwing fatal turn errors.
+     * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's refreshes.
+     * @param payload - the agent and cancellation signal for the refresh boundary.
+     * @mode serial
+     */
+    'tools/refresh'(this: Scoped<ToolsService>, payload: ToolsRefreshPayload): Promise<void> | void
     /**
      * Observe the frozen, lossless-JSON final outcome. Listener failures are contained.
      * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): keyed by `exec.agent`.

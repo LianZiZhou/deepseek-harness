@@ -75,10 +75,21 @@ export function renderResult(
  *   expired, and the output so far.
  * @returns the model-facing text for a promoted call.
  */
-export function renderPromoted(promoted: { jobId: string; timeoutMs: number; output: string }): string {
+export function renderPromoted(promoted: {
+  jobId: string
+  timeoutMs: number
+  output: string
+  promotionReason?: 'timeout' | 'turn_abort' | 'user'
+}): string {
   const body = promoted.output.length > 0
     ? promoted.output.endsWith('\n') ? promoted.output : `${promoted.output}\n`
     : ''
+  if (promoted.promotionReason === 'turn_abort') {
+    return `${body}[turn interrupted; command preserved in background job ${promoted.jobId}]`
+  }
+  if (promoted.promotionReason === 'user') {
+    return `${body}[moved to background job ${promoted.jobId} by user request]`
+  }
   return `${body}[still running after ${promoted.timeoutMs}ms; moved to background job ${promoted.jobId}]`
 }
 

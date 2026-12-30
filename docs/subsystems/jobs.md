@@ -178,6 +178,13 @@ interface JobHooks {
    * registry record without claiming that the work stopped.
    */
   done: Promise<JobOutcome>
+  /**
+   * Present while the work can outlive the plugins it was started from, so {@link JobRegistry.handOver} may take the
+   * job. Calling it keeps the execution resources through their disposal; the taker then owns {@link cancel}. Read
+   * when needed, because a producer that starts its work asynchronously may offer it later; the work still ends with
+   * the current Host process.
+   */
+  readonly outliveProvider?: (() => void) | undefined
 }
 ```
 
@@ -406,9 +413,96 @@ type JobEventFilter =
   | { readonly owners: 'all' | 'scope' }
 ```
 
+<a id="hand-over-between-host-processes"></a>
+
+## Hand-over between Host processes
+
+A Host that is about to be replaced can pass a live job to the next one instead of cancelling it. `canHandOver(id)` tells whether the job qualifies: its producer offers `JobHooks.outliveProvider` and no foreground call waits on it. `handOver(id)` removes the job from the registry and returns the running work; `adopt(record, run)` continues it in another registry under its id, start time, output offsets and model cursor. The Session history shows one uninterrupted job, because neither call appends a lifecycle record. The registry transports nothing between processes; its caller passes the record, later output, cancellation and the outcome, as Desktop does for [hot updates](../../apps/desktop/README.md#work-kept-by-hot-updates).
+
+`JobTransferRecord` is the plain state both sides exchange:
+
+```ts type-equiv
+/**
+ * State of one live job between the registry that hands it over and the one that adopts it. Plain data, so it can
+ * cross a process boundary.
+ */
+interface JobTransferRecord {
+  readonly id: JobId
+  /** Producer kind, carried as an open string because the adopting process may not know it. */
+  readonly kind: string
+  readonly label: string
+  readonly description?: string
+  /** Owning session; the adopting registry needs its live Agent. */
+  readonly owner?: SessionId
+  readonly toolCall?: JobToolCall
+  readonly outputLimitBytes?: number
+  /** Epoch ms of the original registration. */
+  readonly startedAt: number
+  /** Present once a kill was requested; `reason` still joins the terminal detail. */
+  readonly stopping?: { readonly reason?: string }
+  readonly progress?: string
+  readonly output: {
+    /** Retained chunks at their original offsets, oldest first. */
+    readonly chunks: readonly JobChunk[]
+    /** Offset the next chunk starts at. */
+    readonly total: number
+    /** Offset the model has consumed up to. */
+    readonly cursor: number
+    /** Complete-stream files the job's sources keep, in source order. */
+    readonly spillPaths: readonly string[]
+  }
+}
+```
+
+`HandedOverJob` is the running work in the process that keeps it:
+
+```ts type-equiv
+/** A live job after {@link JobRegistry.handOver}: its work and output continue here, and no registry lists it. */
+interface HandedOverJob {
+  /**
+   * Capture the current state, including output produced since the hand-over.
+   * @returns a fresh record.
+   */
+  record(): JobTransferRecord
+  /**
+   * Read retained output, as {@link JobRegistry.readAt} does.
+   * @param from - absolute byte offset to read from.
+   * @returns retained chunks overlapping `[from, total)`, the resume offset, and the lossy flag.
+   */
+  readFrom(from: number): JobOutputRead
+  /**
+   * Observe new output, a new progress line, or a changed spill file; read them through {@link record} or
+   * {@link readFrom}.
+   * @param listener - called synchronously after each change; it must not throw.
+   * @returns disposer that removes the listener.
+   */
+  subscribe(listener: () => void): () => void
+  /**
+   * Request termination of the work, as {@link JobHooks.cancel} does.
+   * @param reason - forwarded verbatim to the producer.
+   */
+  cancel(reason?: string): void
+  /** Resolves with the producer's outcome after the last output reached {@link readFrom}; never rejects. */
+  readonly done: Promise<JobOutcome>
+}
+```
+
+The adopting side writes output through `AdoptedJobHandle`:
+
+```ts type-equiv
+/** Producer face of an adopted job. */
+interface AdoptedJobHandle extends JobHandle {
+  /**
+   * Replace the complete-stream files reported in {@link JobView.output}; a call after settlement is dropped.
+   * @param paths - files currently kept, in source order.
+   */
+  updateSpillPaths(paths: readonly string[]): void
+}
+```
+
 ## Service behavior
 
-The abstract [`JobRegistry`](../../packages/jobs/jobs/src/index.ts) Service Definition specifies atomic `start`, caller-scoped `list`, `get`, consuming `read`, non-consuming `readAt`, `kill`, and bounded `wait`, the filtered `events` stream, and `attachController`; [`LocalJobRegistry`](../../packages/jobs/jobs-local/src/index.ts) is the process-local Service Provider. Authorization compares owner sessions; owner cleanup and admission use the live `Agent` registered under the owner session when the job starts. The local provider's positive-safe-integer `maxConcurrentJobsPerOwner` config defaults to `10` and counts `running` plus `stopping` records per exact owner, with one shared bucket for unowned jobs; terminal producer settlement releases capacity; `retainBytes` (default 262144) and `settledRetainBytes` (default 16384) bound each ring's live and settled retention, and `pumpPollMs` (default 150) is the pull cadence. See [`dsh-jobs`](../../packages/jobs/jobs/README.md) for the Service Definition contract, [`dsh-jobs-local`](../../packages/jobs/jobs-local/README.md) for the registry lifecycle and admission policy, and [`dsh-tool-jobs`](../../packages/jobs/tool-jobs/README.md) for the model-facing Consumer.
+The abstract [`JobRegistry`](../../packages/jobs/jobs/src/index.ts) Service Definition specifies atomic `start`, caller-scoped `list`, `get`, consuming `read`, non-consuming `readAt`, `kill`, bounded `wait`, and the [hand-over between processes](#hand-over-between-host-processes), the filtered `events` stream, and `attachController`; [`LocalJobRegistry`](../../packages/jobs/jobs-local/src/index.ts) is the process-local Service Provider. Authorization compares owner sessions; owner cleanup and admission use the live `Agent` registered under the owner session when the job starts. The local provider's positive-safe-integer `maxConcurrentJobsPerOwner` config defaults to `10` and counts `running` plus `stopping` records per exact owner, with one shared bucket for unowned jobs; terminal producer settlement releases capacity; `retainBytes` (default 262144) and `settledRetainBytes` (default 16384) bound each ring's live and settled retention, and `pumpPollMs` (default 150) is the pull cadence. See [`dsh-jobs`](../../packages/jobs/jobs/README.md) for the Service Definition contract, [`dsh-jobs-local`](../../packages/jobs/jobs-local/README.md) for the registry lifecycle and admission policy, and [`dsh-tool-jobs`](../../packages/jobs/tool-jobs/README.md) for the model-facing Consumer.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -439,6 +533,17 @@ Host service backing the generated `ctx.remote.job` namespace.
 @Remote({ mode: 'stream' }) list(request: JobListRequest, signal: AbortSignal): AsyncIterable<JobListFrame>
 
 /**
+ * Stream the unsettled jobs of every live Session plus the unowned ones as
+ * whole-set frames: one on open, then one after each coalesced burst of
+ * lifecycle commits that changed a listed field. A job a tool call still
+ * awaits is listed once it is `runningForegroundAfterMs` old. The stream has
+ * no natural end; the carrier closes it.
+ * @param signal - cancellation owned by the Remote stream carrier.
+ * @returns the running-jobs frames.
+ */
+@Remote({ mode: 'stream' }) watchRunning(signal: AbortSignal): AsyncIterable<RunningJobsFrame>
+
+/**
  * Stream one job's retained output from an absolute byte offset, then its
  * terminal projection once settled and drained. Non-consuming: the
  * model-facing cursor and notice state never observe these reads. The
@@ -462,6 +567,17 @@ Host service backing the generated `ctx.remote.job` namespace.
  * @returns the registry's admission of the kill request.
  */
 @Remote('kill') kill(request: JobKillRequest): JobKillValue
+
+/**
+ * Move foreground commands to the background on a human's behalf: each
+ * selected job keeps running, and the tool call waiting on it returns at
+ * once with the output so far, so the Agent continues its Turn. Only jobs
+ * owned by the request's Session and still awaited by a tool call are
+ * detached; others are skipped without error.
+ * @param request - Session whose job list carries the jobs, and an optional single job id.
+ * @returns the ids of the detached jobs, empty when nothing was waiting.
+ */
+@Remote('background') background(request: JobBackgroundRequest): JobBackgroundValue
 ```
 
 Source: [`packages/api/job-controller/src/index.ts`](../../packages/api/job-controller/src/index.ts)
@@ -576,6 +692,34 @@ abstract detach(id: JobId, caller?: SessionId): void
 abstract remove(id: JobId, caller?: SessionId): void
 
 /**
+ * Whether {@link handOver} would take a job now: it is live, no foreground call waits on it, and its producer
+ * offers {@link JobHooks.outliveProvider}. Not caller-fenced, because the Host asks for every owner.
+ * @param id - job to check.
+ * @returns false for an unknown or settled job as well, and always from a registry that cannot hand jobs over.
+ */
+canHandOver(id: JobId): boolean
+
+/**
+ * Remove a live job from this registry without cancelling it, so another process can {@link adopt} it. Nothing is
+ * announced and no settlement is recorded: the job's Session history continues with the adopting registry. The
+ * caller owns the work from here on and must cancel it or await its end.
+ * @param id - job for which {@link canHandOver} is true.
+ * @returns the running work and its state.
+ * @throws JobError `JOB_NOT_TRANSFERABLE` when {@link canHandOver} is false.
+ */
+handOver(id: JobId): HandedOverJob
+
+/**
+ * Continue a job another registry handed over, under its original id, start time, output offsets and model cursor.
+ * Announces `registered` without recording a second registration in the owner's Session. Admission limits and
+ * controller availability are not checked, because the work already runs.
+ * @param record - state captured by {@link HandedOverJob.record}.
+ * @param run - binds the running work; the returned hooks have the meaning they have in {@link JobSpec.run}.
+ * @throws JobError when the owner has no live Agent, the id is taken, or this registry cannot adopt jobs.
+ */
+adopt(record: JobTransferRecord, run: (job: AdoptedJobHandle) => JobHooks): void
+
+/**
  * Attach an effect-scoped controller that can read and stop jobs. It serves the
  * owners its registering context's scope covers, and {@link start} refuses an
  * owner no attached controller serves.
@@ -583,6 +727,34 @@ abstract remove(id: JobId, caller?: SessionId): void
  * @returns disposer that detaches this controller.
  */
 abstract attachController(name: string): () => void
+
+/**
+ * Request that any foreground waiter (such as `bash`) stop waiting on a live
+ * job and promote it to the background without cancelling or killing the
+ * underlying process. Throws for an unknown or foreign job.
+ * @param id - live job to detach into the background.
+ * @param caller - requesting session checked against the owner.
+ * @param reason - why the foreground wait is detaching (`'user'` or `'turn_abort'`).
+ * @returns `'requested'` if the job is still live, otherwise `'already-finished'`.
+ */
+requestBackground(id: JobId, caller?: SessionId, reason: JobBackgroundReason = 'user'): 'requested' | 'already-finished'
+
+/**
+ * Whether a foreground waiter subscribed through {@link onBackgroundRequested}
+ * is still waiting on the job, so {@link requestBackground} would detach it.
+ * @param id - job id.
+ * @returns true while at least one foreground waiter is subscribed.
+ */
+hasForegroundWaiter(id: JobId): boolean
+
+/**
+ * Subscribe to foreground-to-background detachment requests for one job.
+ * Waiters should dispose the returned handle once they stop waiting.
+ * @param id - job id being waited on in the foreground.
+ * @param listener - invoked when {@link requestBackground} fires for `id`.
+ * @returns disposer removing this listener.
+ */
+onBackgroundRequested(id: JobId, listener: (reason: JobBackgroundReason) => void): () => void
 ```
 
 Types: [SessionId](core.md)

@@ -148,6 +148,18 @@ Local child models use the Agent's `modelSelection` projection. Creation records
 
 A local child has a durable Session and at most one live activation. The manager reserves identity and capacity, forks the parent's conversation into the child when the provider inherits parent context, and owns input admission, cold resume, and child-first disposal. The activation result settles after resource release and completion notification. Disposal reports cleanup failure separately without replacing a captured result.
 
+When its process is about to be replaced, a live child between two steps can continue in the next process without a message to it. `continuationOf(agent)` returns its tree position, `holdSettlements()` keeps idle children resident meanwhile, and `continueChild(root, childId, start, signal)` restores the child in the later process ([rules](../../packages/subagent/subagent/README.md#continuing-children-in-a-later-process)):
+
+```ts type-equiv
+/** Tree position of a live child that a later process can continue. */
+interface SubagentContinuation {
+  /** Exact live subagent tree root that owns the child. */
+  readonly root: Agent
+  /** Creation links between the root and the child; 1 for a direct child of the root. */
+  readonly depth: number
+}
+```
+
 ## Agent names
 
 Session ids remain the only execution identity for routing, authorization, persistence, and task ownership; names are model-facing references. `SubagentActivation.name` is the child's full name, and `listDescendants()` rows carry it as `path` when every link from the root is named. `namesOf(agent)` reports the names of a live member and its direct creator; the root is `lead`. `resolveName(caller, name, signal)` returns the Session id for `lead` or a full name; any other text that names no member is returned unchanged as a Session id, while a slash-separated address that names no member fails with `AGENT_NAME_NOT_FOUND`. Callers authorize the result; resolution grants no authority. The [package README](../../packages/subagent/subagent/README.md#agent-names) defines the name rule, defaults, failures, and catalog persistence.
@@ -159,12 +171,14 @@ interface SubagentMemberNames {
   readonly self: string
   /** The direct creator's name by the same rule; absent for the root. */
   readonly parent?: string
+  /** Present when the code that started this agent awaits its final answer, so the parent receives no result message. */
+  readonly resultAwaited?: true
 }
 ```
 
 ## Messages, interruption, and model selection
 
-`sendMessage` requires the exact live sender and a target Session id in the same root tree. Root and continuable members can message across branches; admission revalidates the sender and root. Running targets receive Steer; only an absent target cold-resumes, while its creation ancestors may remain offline. External executions reject follow-ups. Local and external executions report final text, diagnostics, and status to their direct creator only while it is online; caller delivery suppresses those notices. `drainDescendants` awaits whole-tree teardown; an activation receipt’s `dispose()` releases only that execution.
+`sendMessage` requires the exact live sender and a target Session id in the same root tree. Root and continuable members can message across branches; admission revalidates the sender and root. Running targets receive Steer; only an absent target cold-resumes, while its creation ancestors may remain offline. External executions reject follow-ups. Local and external executions report final text, diagnostics, and status to their direct creator only while it is online; caller delivery suppresses those notices, and a child’s completed `final` message replaces its notice. `drainDescendants` awaits whole-tree teardown; an activation receipt’s `dispose()` releases only that execution.
 
 `selectModel` uses the target child’s Session id and user or exact-live-ancestor authority. Selection and image admission share the child lock. An absent child is restored for maintenance under its live root: it takes no capacity slot, publishes no lifecycle events, runs no task, and produces no completion notice. The remote `selectModelByUser` operation checks target Session authorization and leaves user defaults unchanged. The [model-selection rules](../../packages/subagent/subagent/README.md#child-model-choices) define creation, step timing, and compatibility.
 
@@ -205,6 +219,13 @@ interface SubagentSettledMessageSource {
 interface SubagentSendMessageOptions {
   /** Caller cancellation, owning the operation only until inbox acceptance. */
   readonly signal: AbortSignal
+  /**
+   * Whether the sender finishes with this message. It must address the sender's
+   * direct parent, and it replaces the settlement notice when the sender then
+   * completes without another tool call or claimed input. The caller ends the
+   * sender's turn. Defaults to false.
+   */
+  readonly final?: boolean | undefined
 }
 ```
 
@@ -472,6 +493,35 @@ rootOf(caller: Agent): Agent
 capacityOf(caller: Agent): SubagentCapacity
 
 /**
+ * Locate a child that {@link continueChild} can continue in a later process.
+ * @param agent - live Agent.
+ * @returns the child's tree position; undefined for a root, an Agent outside every tree, a child whose caller awaits
+ *   its result, and a closing child.
+ */
+continuationOf(agent: Agent): SubagentContinuation | undefined
+
+/**
+ * Keep every idle child resident while its process hands its Sessions to a later one. A child disposed meanwhile ends
+ * without a settlement notice to its creator and without `subagent/end`, because the later process continues it.
+ * @returns releases this hold, idempotently; children that ran out of work settle once every hold is released.
+ */
+holdSettlements(): () => void
+
+/**
+ * Continue a child that stopped with an earlier process, without sending it a message. The child occupies a capacity
+ * slot like a cold resume, and `subagent/start` reports its new epoch. When it cannot be restored, its live creator
+ * receives a settlement notice that reports the failure, unless `signal` is aborted or the manager is stopping.
+ * @param root - exact live subagent tree root that owns the child.
+ * @param childId - durable continuable child Session id.
+ * @param start - queues the child's input and starts its turn. Messages for the child wait until it completes. The
+ *   child settles afterwards when it has neither a turn nor queued input.
+ * @param signal - cancellation before `start` completes.
+ * @returns false without calling `start` when the child is live already.
+ * @throws when the child cannot be restored, or what `start` throws; the restored child is disposed then.
+ */
+async continueChild( root: Agent, childId: SessionId, start: (child: Agent) => Promise<void>, signal: AbortSignal, ): Promise<boolean>
+
+/**
  * Report the model-facing names of a live tree member and its direct creator.
  * The root is `lead`; a descendant is the slash-separated path of names from
  * the root, or its Session id when it or a creator below the root has no name.
@@ -515,9 +565,9 @@ async waitForTreeWork(root: Agent): Promise<boolean>
  * @param sender - exact live root or resident continuable Agent originating the message.
  * @param targetId - another root or continuable member's durable Session id.
  * @param content - model-authored content to deliver.
- * @param options - caller cancellation before inbox acceptance.
+ * @param options - caller cancellation before inbox acceptance, and whether the message is the sender's final one.
  * @returns the accepted message's inbox id.
- * @throws when the target is outside the tree, cannot resume, or rejects input.
+ * @throws when the target is outside the tree, cannot resume, or rejects input, or when a final message is not allowed.
  */
 async sendMessage( sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions, ): Promise<MessageId>
 
@@ -653,6 +703,54 @@ Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/suba
 
 ### `subagent/*` events
 
+<a id="subagentbefore-message--waterfall"></a>
+
+#### `subagent/before-message` — waterfall
+
+Blocking delivery gate invoked before a message between agents of one subagent tree reaches its receiver: a child's initial task, a `send_message` follow-up, or a child's settlement notice to its creator. Listeners return the blocks to deliver or interrupt the message; the default delivers the original blocks. A listener failure delivers the original blocks and logs a warning. Scope-filtered dispatch keys the carrier by the subagent tree root.
+
+```ts cordis-catalog
+/**
+ * Blocking delivery gate invoked before a message between agents of one
+ * subagent tree reaches its receiver: a child's initial task, a
+ * `send_message` follow-up, or a child's settlement notice to its creator.
+ * Listeners return the blocks to deliver or interrupt the message; the
+ * default delivers the original blocks. A listener failure delivers the
+ * original blocks and logs a warning. Scope-filtered dispatch keys the
+ * carrier by the subagent tree root.
+ * @param payload - message kind, direction, endpoints, blocks, and cancellation.
+ * @mode waterfall
+ */
+'subagent/before-message'( this: Scoped<SubagentRuntime>, payload: SubagentBeforeMessagePayload, next: () => Promise<SubagentMessageDecision>, ): Promise<SubagentMessageDecision>
+```
+
+Types: [Scoped](scope.md)
+
+Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/subagent/src/index.ts)
+
+<a id="subagentbefore-settle--waterfall"></a>
+
+#### `subagent/before-settle` — waterfall
+
+Blocking completion gate invoked after a local subagent's Session log has been flushed and before settlement closes the activation (#13). Listeners returning `{ kind: 'block', feedback }` bounce the child back into a follow-up turn up to MAX_SUBAGENT_SETTLE_BOUNCES times. Scope-filtered dispatch keys the carrier by the subagent tree root.
+
+```ts cordis-catalog
+/**
+ * Blocking completion gate invoked after a local subagent's Session log has
+ * been flushed and before settlement closes the activation (#13). Listeners
+ * returning `{ kind: 'block', feedback }` bounce the child back into a
+ * follow-up turn up to {@link MAX_SUBAGENT_SETTLE_BOUNCES} times.
+ * Scope-filtered dispatch keys the carrier by the subagent tree root.
+ * @param payload - run info, live child agent, candidate result, bounce counters, and signal.
+ * @mode waterfall
+ */
+'subagent/before-settle'( this: Scoped<SubagentRuntime>, payload: SubagentBeforeSettlePayload, next: () => Promise<SubagentSettleDecision>, ): Promise<SubagentSettleDecision>
+```
+
+Types: [Scoped](scope.md)
+
+Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/subagent/src/index.ts)
+
 <a id="subagentend--emit"></a>
 
 #### `subagent/end` — emit
@@ -730,4 +828,31 @@ A provider established a published child. For in-process providers, `ctx.agents.
 Types: [Scoped](scope.md)
 
 Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/subagent/src/index.ts)
+
+<a id="subagent-debugger-events"></a>
+
+### `subagent-debugger/*` events
+
+<a id="subagent-debuggerintercept--waterfall"></a>
+
+#### `subagent-debugger/intercept` — waterfall
+
+Hold one message between agents of a subagent tree until a browser answers, or show a read-only message the Host delivers without waiting. Return a decision to claim a held message or call `next()` to deliver the original. Scope-filtered dispatch keys the carrier by the tree root Agent.
+
+```ts cordis-catalog
+/**
+ * Hold one message between agents of a subagent tree until a browser
+ * answers, or show a read-only message the Host delivers without waiting.
+ * Return a decision to claim a held message or call `next()` to deliver
+ * the original. Scope-filtered dispatch keys the carrier by the tree root
+ * Agent.
+ * @param request - the held message and its endpoints.
+ * @mode waterfall
+ */
+'subagent-debugger/intercept'( this: Scoped<Agent>, request: SubagentDebuggerInterceptRequest, next: () => Promise<SubagentDebuggerDecision>, ): Promise<SubagentDebuggerDecision>
+```
+
+Types: [Agent](core.md) · [Scoped](scope.md)
+
+Source: [`packages/subagent/subagent-message-debugger/src/types.ts`](../../packages/subagent/subagent-message-debugger/src/types.ts)
 <!-- END GENERATED cordis-surface -->

@@ -20,6 +20,14 @@ export interface SubagentCapacity {
   readonly limit: number
 }
 
+/** Tree position of a live child that a later process can continue. */
+export interface SubagentContinuation {
+  /** Exact live subagent tree root that owns the child. */
+  readonly root: Agent
+  /** Creation links between the root and the child; 1 for a direct child of the root. */
+  readonly depth: number
+}
+
 /** Identifies one subagent residency epoch across its lifecycle event pair. */
 export type SubagentRunId = Branded<'SubagentRunId'>
 
@@ -78,6 +86,8 @@ export interface SubagentMemberNames {
   readonly self: string
   /** The direct creator's name by the same rule; absent for the root. */
   readonly parent?: string
+  /** Present when the code that started this agent awaits its final answer, so the parent receives no result message. */
+  readonly resultAwaited?: true
 }
 
 /**
@@ -93,6 +103,13 @@ export type SubagentInterruptAuthority =
 export interface SubagentSendMessageOptions {
   /** Caller cancellation, owning the operation only until inbox acceptance. */
   readonly signal: AbortSignal
+  /**
+   * Whether the sender finishes with this message. It must address the sender's
+   * direct parent, and it replaces the settlement notice when the sender then
+   * completes without another tool call or claimed input. The caller ends the
+   * sender's turn. Defaults to false.
+   */
+  readonly final?: boolean | undefined
 }
 
 /**
@@ -129,6 +146,109 @@ export interface SubagentRunEndInfo extends SubagentRunInfo {
    */
   readonly lastAssistantMessage?: readonly ContentBlock[]
 }
+
+/** Maximum consecutive times `subagent/before-settle` may bounce a local child back to work (#13). */
+export const MAX_SUBAGENT_SETTLE_BOUNCES = 8
+
+/** Decision returned by `subagent/before-settle` listeners before a local subagent settles. */
+export type SubagentSettleDecision =
+  | { readonly kind: 'allow' }
+  | { readonly kind: 'block'; readonly feedback: string }
+
+/** Payload handed to `subagent/before-settle` waterfall listeners before a local subagent closes. */
+export interface SubagentBeforeSettlePayload extends SubagentRunInfo {
+  /** The live local child agent whose Session log has already been flushed. */
+  readonly child: Agent
+  /** Candidate terminal result captured before settlement. */
+  readonly result: SubagentResult
+  /** Number of times this activation has already been bounced back by completion gates. */
+  readonly bounceCount: number
+  /** Maximum bounces permitted before settlement proceeds unconditionally. */
+  readonly maxBounces: number
+  /** Activation cancellation signal. */
+  readonly signal: AbortSignal
+}
+
+/**
+ * Which way a message travels along the creation tree: `main-to-sub` goes from
+ * a creator or another non-descendant member toward a descendant, `sub-to-main`
+ * goes from a descendant toward one of its creators.
+ */
+export type SubagentMessageDirection = 'main-to-sub' | 'sub-to-main'
+
+/**
+ * What a message does: a `request` gives an agent work (an initial task or a
+ * `send_message` follow-up), a `response` is the settlement notice a creator
+ * receives when its child ends.
+ */
+export type SubagentMessageKind = 'request' | 'response'
+
+/**
+ * The subagent a gated message concerns: the receiver of a `main-to-sub`
+ * message, which for an initial task is the child about to start, or the
+ * sender of a `sub-to-main` message. The tree root is never the subject.
+ */
+export interface SubagentMessageSubject {
+  /** The subagent's Session id; absent for an initial task, which precedes child identity. */
+  readonly id?: SessionId
+  /** Model-facing name; for an initial task, the requested name or the task label. */
+  readonly name: string
+  /** Short task label given at creation; absent when no live catalog or descriptor records one. */
+  readonly label?: string
+  /**
+   * Where the subagent runs. Absent while the subagent is not resident, such
+   * as a follow-up that restores a stopped child.
+   */
+  readonly placement?: SubagentMessagePlacement
+  /** Why the subagent ended; present only on a settlement notice. */
+  readonly stopReason?: SubagentStopReason
+}
+
+/** Backend and creation position of a resident subagent. */
+export interface SubagentMessagePlacement {
+  /** Registered backend recorded at creation. */
+  readonly provider: string
+  /** Whether the subagent runs as a local Agent rather than an external execution. */
+  readonly local: boolean
+  /** Model-facing name of the subagent's direct creator. */
+  readonly creatorName: string
+  /** Creation depth below the tree root: 1 for a child of the root. */
+  readonly depth: number
+}
+
+/** Payload handed to `subagent/before-message` waterfall listeners before a message between agents is delivered. */
+export interface SubagentBeforeMessagePayload {
+  /** Live root of the subagent tree the message stays in. */
+  readonly root: Agent
+  readonly kind: SubagentMessageKind
+  readonly direction: SubagentMessageDirection
+  /** The message is a new child's initial task; interrupting it fails the start. */
+  readonly initial: boolean
+  /** Session id of the sending agent. */
+  readonly senderSessionId: SessionId
+  /** Model-facing name of the sending agent. */
+  readonly senderName: string
+  /** Session id of the receiving agent; absent for an initial task, which precedes child identity. */
+  readonly targetSessionId?: SessionId
+  /** Model-facing name of the receiving agent; for an initial task, the requested name or the task label. */
+  readonly targetName: string
+  /** The subagent this message starts, addresses, or comes from. */
+  readonly subagent: SubagentMessageSubject
+  /** Message blocks the receiver would see, without the sender attribution the runtime prepends. */
+  readonly content: readonly ContentBlock[]
+  /** Aborts when the sender stops waiting or the receiving tree closes; the listener then returns any decision. */
+  readonly signal: AbortSignal
+}
+
+/**
+ * Decision returned by `subagent/before-message` listeners: deliver the given
+ * blocks in place of the original, or stop the message. A stopped request
+ * fails the sending call with `MESSAGE_INTERRUPTED`; a stopped response is
+ * never delivered to the creator.
+ */
+export type SubagentMessageDecision =
+  | { readonly kind: 'send'; readonly content: readonly ContentBlock[] }
+  | { readonly kind: 'interrupt' }
 
 /**
  * Start-time options supported by a registered backend. The manager checks

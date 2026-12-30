@@ -4,14 +4,15 @@
  * @module @deepseek-ai/dsh-compaction-basic/recent-messages
  */
 
-import type { ContentBlock, Message, ToolResultMessage } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, Message, MessageId, ToolResultMessage } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { ToolResultLimits } from './types.ts'
 
 /** User-role sources that carry a person's or an external task's input. */
-const DIALOGUE_SOURCE_KINDS: ReadonlySet<string> = new Set([
+export const DIALOGUE_SOURCE_KINDS: ReadonlySet<string> = new Set([
   'user',
   'user-question-reply',
+  'message-edit',
   'im',
   'agent-message',
   'team-message',
@@ -29,8 +30,13 @@ type SpokenMessage = Exclude<Message, { role: 'tool' }>
 /** Id that ties a tool result to its call. */
 type CallId = Extract<Message, { role: 'tool' }>['toolCallId']
 
-/** Text of one user message or tool result; an image leaves only its name, a file its handle text. */
-function contentText(content: readonly ContentBlock[], fileText: FileText): string {
+/**
+ * Text of one user message or tool result; an image leaves only its name, a file its handle text.
+ * @param content - blocks of the message.
+ * @param fileText - renders an uploaded file.
+ * @returns the trimmed text.
+ */
+export function contentText(content: readonly ContentBlock[], fileText: FileText): string {
   const parts: string[] = []
   for (const block of content) {
     switch (block.type) {
@@ -55,8 +61,11 @@ function contentText(content: readonly ContentBlock[], fileText: FileText): stri
 /**
  * `text` with its middle replaced by the count of omitted characters when it
  * holds more than `limits.thresholdChars` Unicode code points.
+ * @param text - text to cut.
+ * @param limits - character budgets.
+ * @returns the text, cut when it is over the budget.
  */
-function cutMiddle(text: string, limits: ToolResultLimits): string {
+export function cutMiddle(text: string, limits: ToolResultLimits): string {
   if (text.length <= limits.thresholdChars) return text
   const points = Array.from(text)
   if (points.length <= limits.thresholdChars) return text
@@ -65,26 +74,24 @@ function cutMiddle(text: string, limits: ToolResultLimits): string {
   return `${head}\n[... ${points.length - limits.headChars - limits.tailChars} characters omitted ...]\n${tail}`
 }
 
-/**
- * The recorded entries of one message; empty when it is not dialogue. An
- * assistant message lists each tool call with its result from `results`, and
- * leaves out a call whose result is an error unless `failedToolCalls`.
- */
-function messageEntries(
+/** 一条对话或一个工具步骤的引用。只有完整保留的用户消息和工具结果才能用于去重。 */
+function recordMessage(
   message: SpokenMessage,
   fileText: FileText,
   limits: ToolResultLimits,
   results: ReadonlyMap<CallId, ToolResultMessage>,
   failedToolCalls: boolean,
-): string[] {
+): { text: string; wholeIds: MessageId[] } | undefined {
   switch (message.role) {
     case 'user': {
-      if (!DIALOGUE_SOURCE_KINDS.has(message.source.kind)) return []
+      if (!DIALOGUE_SOURCE_KINDS.has(message.source.kind)) return undefined
       const text = contentText(message.content, fileText)
-      return text.length === 0 ? [] : [`[User] ${text}`]
+      if (text.length === 0) return undefined
+      return { text: `[User] ${text}`, wholeIds: [message.id] }
     }
     case 'assistant': {
       const entries: string[] = []
+      const wholeIds: MessageId[] = []
       const text = message.content
         .filter((block): block is Extract<ContentBlock, { type: 'text' }> => block.type === 'text')
         .map(block => block.text)
@@ -99,18 +106,30 @@ function messageEntries(
         entries.push(`[Tool call] ${block.name}(${cutMiddle(block.arguments, limits)})`)
         if (result !== undefined) {
           const label = failed ? '[Tool error]' : '[Tool result]'
-          entries.push(`${label} ${cutMiddle(contentText(result.content, fileText), limits)}`.trimEnd())
+          const original = contentText(result.content, fileText)
+          const quoted = cutMiddle(original, limits)
+          entries.push(`${label} ${quoted}`.trimEnd())
+          if (quoted === original) wholeIds.push(result.id)
         }
       }
-      return entries
+      if (entries.length === 0) return undefined
+      return { text: entries.join('\n'), wholeIds }
     }
     case 'system':
     case 'developer':
-      return []
+      return undefined
     /* v8 ignore next -- closed-union exhaustiveness guard */
     default:
       return assertNever(message, 'message role')
   }
+}
+
+/** Newest messages of a span as text. */
+export interface RecentMessages {
+  /** The recorded messages in conversation order. */
+  readonly text: string
+  /** 引用中完整保留的用户消息和工具结果的消息 ID。不同步骤可以复用工具调用 ID。 */
+  readonly wholeIds: ReadonlySet<MessageId>
 }
 
 /**
@@ -126,7 +145,7 @@ function messageEntries(
  * @param fileText - renders an uploaded file of a user message or tool result.
  * @param limits - character budgets of one tool argument string or tool result.
  * @param failedToolCalls - whether to record tool calls whose result is an error; left out when omitted.
- * @returns the recorded messages in conversation order, or `undefined` when none fits.
+ * @returns the recorded messages, or `undefined` when none fits.
  */
 export function recentMessages(
   messages: readonly Message[],
@@ -135,8 +154,9 @@ export function recentMessages(
   fileText: FileText,
   limits: ToolResultLimits,
   failedToolCalls = false,
-): string | undefined {
+): RecentMessages | undefined {
   const kept: string[] = []
+  const wholeIds = new Set<MessageId>()
   const results = new Map<CallId, ToolResultMessage>()
   let usedTokens = 0
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -146,15 +166,15 @@ export function recentMessages(
       results.set(message.toolCallId, message)
       continue
     }
-    const entries = messageEntries(message, fileText, limits, results, failedToolCalls)
+    const recorded = recordMessage(message, fileText, limits, results, failedToolCalls)
     // A provider may issue the same call id again in another step.
     if (message.role === 'assistant') results.clear()
-    if (entries.length === 0) continue
-    const recorded = entries.join('\n')
-    usedTokens += price({ ...message, content: [{ type: 'text', text: recorded }] })
+    if (recorded === undefined) continue
+    usedTokens += price({ ...message, content: [{ type: 'text', text: recorded.text }] })
     if (usedTokens > budgetTokens) break
-    kept.push(recorded)
+    kept.push(recorded.text)
+    for (const id of recorded.wholeIds) wholeIds.add(id)
   }
   if (kept.length === 0) return undefined
-  return kept.reverse().join('\n\n')
+  return { text: kept.reverse().join('\n\n'), wholeIds }
 }

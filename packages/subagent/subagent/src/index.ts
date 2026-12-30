@@ -30,18 +30,24 @@ import type {
   SubagentSelectModelReceipt,
   SubagentSelectModelRequest,
 } from './control-types.ts'
-import type {
-  SubagentCapabilities,
-  SubagentCapacity,
-  SubagentActivation,
-  SubagentActivationSpec,
-  SubagentInterruptAuthority,
-  SubagentMemberNames,
-  SubagentProvider,
-  SubagentRunEndInfo,
-  SubagentRunInfo,
-  SubagentSendMessageOptions,
-  SubagentStartRequest,
+import {
+  MAX_SUBAGENT_SETTLE_BOUNCES,
+  type SubagentBeforeMessagePayload,
+  type SubagentBeforeSettlePayload,
+  type SubagentCapabilities,
+  type SubagentCapacity,
+  type SubagentContinuation,
+  type SubagentActivation,
+  type SubagentActivationSpec,
+  type SubagentInterruptAuthority,
+  type SubagentMemberNames,
+  type SubagentMessageDecision,
+  type SubagentProvider,
+  type SubagentRunEndInfo,
+  type SubagentRunInfo,
+  type SubagentSendMessageOptions,
+  type SubagentSettleDecision,
+  type SubagentStartRequest,
 } from './types.ts'
 import { SubagentError } from './error.ts'
 import { assertSubagentMaxDepth } from './depth.ts'
@@ -63,6 +69,7 @@ export { ROOT_AGENT_NAME } from './names.ts'
 export type {
   SubagentCapabilities,
   SubagentCapacity,
+  SubagentContinuation,
   SubagentActivation,
   SubagentActivationSpec,
   SubagentInterruptAuthority,
@@ -102,8 +109,26 @@ export type { ChildComposition, DelegatedPolicyOverrides } from './child-agent.t
 export type { AgentMessageSource, SubagentSettledMessageSource } from './continuation-messages.ts'
 export type * from './control-types.ts'
 export type { SubagentDescendantListEntry } from './list-children.ts'
-export type { SubagentRunEndInfo, SubagentRunInfo } from './types.ts'
+export type {
+  SubagentBeforeMessagePayload,
+  SubagentBeforeSettlePayload,
+  SubagentMessageDecision,
+  SubagentMessageDirection,
+  SubagentMessageKind,
+  SubagentMessagePlacement,
+  SubagentMessageSubject,
+  SubagentRunEndInfo,
+  SubagentRunInfo,
+  SubagentSettleDecision,
+} from './types.ts'
 export type { SubagentCatalogEntry, SubagentIdentityProjection, SubagentTimingProjection } from './projection-types.ts'
+
+declare module '@deepseek-ai/dsh-llm/types' {
+  interface MessageSourceMap {
+    /** Feedback injected when `subagent/before-settle` blocks a local subagent from settling (#13). */
+    'subagent-settle-gate': { kind: 'subagent-settle-gate'; bounce: number }
+  }
+}
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -133,6 +158,36 @@ declare module '@deepseek-ai/cordis' {
      * @mode emit
      */
     'subagent/start'(this: Scoped<SubagentRuntime>, info: SubagentRunInfo): void
+    /**
+     * Blocking completion gate invoked after a local subagent's Session log has
+     * been flushed and before settlement closes the activation (#13). Listeners
+     * returning `{ kind: 'block', feedback }` bounce the child back into a
+     * follow-up turn up to {@link MAX_SUBAGENT_SETTLE_BOUNCES} times.
+     * Scope-filtered dispatch keys the carrier by the subagent tree root.
+     * @param payload - run info, live child agent, candidate result, bounce counters, and signal.
+     * @mode waterfall
+     */
+    'subagent/before-settle'(
+      this: Scoped<SubagentRuntime>,
+      payload: SubagentBeforeSettlePayload,
+      next: () => Promise<SubagentSettleDecision>,
+    ): Promise<SubagentSettleDecision>
+    /**
+     * Blocking delivery gate invoked before a message between agents of one
+     * subagent tree reaches its receiver: a child's initial task, a
+     * `send_message` follow-up, or a child's settlement notice to its creator.
+     * Listeners return the blocks to deliver or interrupt the message; the
+     * default delivers the original blocks. A listener failure delivers the
+     * original blocks and logs a warning. Scope-filtered dispatch keys the
+     * carrier by the subagent tree root.
+     * @param payload - message kind, direction, endpoints, blocks, and cancellation.
+     * @mode waterfall
+     */
+    'subagent/before-message'(
+      this: Scoped<SubagentRuntime>,
+      payload: SubagentBeforeMessagePayload,
+      next: () => Promise<SubagentMessageDecision>,
+    ): Promise<SubagentMessageDecision>
     /**
      * A published child settled. Scope-filtered dispatch uses the same subagent tree-root
      * carrier as `subagent/start`, so the lifecycle pair reaches the
@@ -199,6 +254,27 @@ export class SubagentRuntime extends TypertRemoteService {
         identityOf: session => identityProjection.stateOf(session).identity,
         catalogOf: session => subagentCatalogProjectionDefinition.wire.view(catalogProjection.stateOf(session)),
         emitLifecycle: this.emitLifecycle,
+        hasBeforeMessageListeners: root => this.hasBeforeMessageListeners(root),
+        beforeMessage: payload => this.beforeMessage(payload),
+        hasBeforeSettleListeners: root => this.ctx.events.dispatch('waterfall', [scopeTarget(this, root), 'subagent/before-settle']).length > 0,
+        beforeSettle: async (payload, root) => {
+          if (payload.signal.aborted || payload.bounceCount >= MAX_SUBAGENT_SETTLE_BOUNCES) {
+            return { kind: 'allow' }
+          }
+          try {
+            return await this.ctx.waterfall(
+              scopeTarget(this, root),
+              'subagent/before-settle',
+              payload,
+              () => Promise.resolve<SubagentSettleDecision>({ kind: 'allow' }),
+            )
+          } catch (error: unknown) {
+            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The signal can abort while a listener runs.
+            if (payload.signal.aborted) return { kind: 'allow' }
+            this.ctx.logger.warn(`subagent/before-settle listener failed: ${error instanceof Error ? error.message : String(error)}`)
+            return { kind: 'allow' }
+          }
+        },
       }, () => this.maxActiveSubagents)
       this.manager = manager
       childCtx.effect(() => () => {
@@ -206,6 +282,83 @@ export class SubagentRuntime extends TypertRemoteService {
         if (this.manager === manager) this.manager = undefined
       }, 'subagents.managerBinding()')
     })
+  }
+
+  /**
+   * Whether any `subagent/before-message` listener matches the tree.
+   * @param root - live subagent tree root.
+   * @returns true when a delivery gate must run.
+   */
+  private hasBeforeMessageListeners(root: Agent): boolean {
+    return this.ctx.events.dispatch('waterfall', [scopeTarget(this, root), 'subagent/before-message']).length > 0
+  }
+
+  /**
+   * Run the `subagent/before-message` delivery gate. Listener failures deliver the original blocks.
+   * @param payload - message to gate.
+   * @returns the listeners' decision.
+   */
+  private async beforeMessage(payload: SubagentBeforeMessagePayload): Promise<SubagentMessageDecision> {
+    const original: SubagentMessageDecision = { kind: 'send', content: payload.content }
+    try {
+      return await this.ctx.waterfall(
+        scopeTarget(this, payload.root),
+        'subagent/before-message',
+        payload,
+        () => Promise.resolve(original),
+      )
+    } catch (error: unknown) {
+      if (!payload.signal.aborted) {
+        this.ctx.logger.warn(`subagent/before-message listener failed: ${error instanceof Error ? error.message : String(error)}`)
+      }
+      return original
+    }
+  }
+
+  /**
+   * Find the tree root whose `subagent/before-message` gate applies to a new child.
+   * @param parent - creating Agent.
+   * @returns the root when a listener matches it; undefined without listeners or when the
+   * parent has no tree, so the manager reports that failure.
+   */
+  private gateRootOf(parent: Agent): Agent | undefined {
+    let root: Agent
+    try {
+      root = this.requireManager().rootOf(parent)
+    } catch {
+      // The manager rejects a parent outside every tree with its own admission error.
+      return undefined
+    }
+    return this.hasBeforeMessageListeners(root) ? root : undefined
+  }
+
+  /**
+   * Gate a new child's initial task through `subagent/before-message`.
+   * @param spec - validated activation request.
+   * @param root - live root of the parent's tree.
+   * @param local - whether the backend runs a local Agent.
+   * @returns the request carrying the task blocks to deliver.
+   * @throws {@link SubagentError} `MESSAGE_INTERRUPTED` when a listener interrupts the task.
+   */
+  private async gateInitialTask<Spec extends SubagentActivationSpec>(spec: Spec, root: Agent, local: boolean): Promise<Spec> {
+    const manager = this.requireManager()
+    const decision = await this.beforeMessage({
+      root,
+      kind: 'request',
+      direction: 'main-to-sub',
+      initial: true,
+      senderSessionId: spec.parent.id,
+      senderName: manager.namesOf(spec.parent).self,
+      targetName: spec.name ?? spec.label,
+      subagent: manager.initialTaskSubject(spec.parent, spec, local),
+      content: spec.prompt,
+      signal: spec.signal,
+    })
+    spec.signal.throwIfAborted()
+    if (decision.kind === 'interrupt') {
+      throw new SubagentError('the subagent did not start: its initial task was interrupted before delivery', 'MESSAGE_INTERRUPTED')
+    }
+    return { ...spec, prompt: [...decision.content] }
   }
 
   /** Current concurrency limit shared by all descendants in each subagent tree. */
@@ -241,10 +394,11 @@ export class SubagentRuntime extends TypertRemoteService {
   startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>
   /**
    * Establish a managed child with backend-specific execution capabilities.
-   * @param spec - task, backend, and result recipient.
+   * @param spec - task, backend, and result recipient; `subagent/before-message` may replace the task blocks.
    * @returns identities, execution result, and exact-activation disposal. A reserved
    * childId requires a local backend and guarantees an accepted messageId.
    * @throws PROVIDER_CHANGED if the selected provider is removed or replaced before dispatch.
+   * @throws MESSAGE_INTERRUPTED if a `subagent/before-message` listener interrupts the initial task.
    */
   async startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation> {
     const provider = this.expectProvider(spec.provider)
@@ -257,19 +411,23 @@ export class SubagentRuntime extends TypertRemoteService {
     if (this.ctx.get('agents')?.get(spec.parent.id) !== spec.parent) {
       throw new SubagentError('subagent creation requires the exact live parent agent', 'UNAUTHORIZED')
     }
+    // Without a gate, start without an await so the child captures the parent's policies at delegation.
+    const root = this.gateRootOf(spec.parent)
+    const admitted = root === undefined ? spec : await this.gateInitialTask(spec, root, provider.continuable === true)
     if (provider.continuable === true) {
-      return manager.startLocal(spec, () => {
+      return manager.startLocal(admitted, () => {
         this.assertProviderCurrent(provider)
         return provider
       })
     }
     // oxlint-disable-next-line typescript/no-non-null-assertion -- registerProvider requires start without the continuable declaration.
     const start = provider.start!.bind(provider)
-    return manager.startExternal(spec, (request) => {
+    return manager.startExternal(admitted, (request) => {
       this.assertProviderCurrent(provider)
       return start(request)
     })
   }
+
 
   /**
    * Resolve the root shared by an Agent and its other agents in its subagent tree.
@@ -288,6 +446,43 @@ export class SubagentRuntime extends TypertRemoteService {
    */
   capacityOf(caller: Agent): SubagentCapacity {
     return this.requireManager().capacityOf(caller)
+  }
+
+  /**
+   * Locate a child that {@link continueChild} can continue in a later process.
+   * @param agent - live Agent.
+   * @returns the child's tree position; undefined for a root, an Agent outside every tree, a child whose caller awaits
+   *   its result, and a closing child.
+   */
+  continuationOf(agent: Agent): SubagentContinuation | undefined {
+    return this.manager?.continuationOf(agent)
+  }
+
+  /**
+   * Keep every idle child resident while its process hands its Sessions to a later one. A child disposed meanwhile ends
+   * without a settlement notice to its creator and without `subagent/end`, because the later process continues it.
+   * @returns releases this hold, idempotently; children that ran out of work settle once every hold is released.
+   */
+  holdSettlements(): () => void {
+    return this.manager?.holdSettlements() ?? (() => {})
+  }
+
+  /**
+   * Continue a child that stopped with an earlier process, without sending it a message. The child occupies a capacity
+   * slot like a cold resume, and `subagent/start` reports its new epoch. When it cannot be restored, its live creator
+   * receives a settlement notice that reports the failure, unless `signal` is aborted or the manager is stopping.
+   * @param root - exact live subagent tree root that owns the child.
+   * @param childId - durable continuable child Session id.
+   * @param start - queues the child's input and starts its turn. Messages for the child wait until it completes. The
+   *   child settles afterwards when it has neither a turn nor queued input.
+   * @param signal - cancellation before `start` completes.
+   * @returns false without calling `start` when the child is live already.
+   * @throws when the child cannot be restored, or what `start` throws; the restored child is disposed then.
+   */
+  async continueChild(
+    root: Agent, childId: SessionId, start: (child: Agent) => Promise<void>, signal: AbortSignal,
+  ): Promise<boolean> {
+    return this.requireManager().continueChild(root, childId, start, signal)
   }
 
   /**
@@ -350,9 +545,9 @@ export class SubagentRuntime extends TypertRemoteService {
    * @param sender - exact live root or resident continuable Agent originating the message.
    * @param targetId - another root or continuable member's durable Session id.
    * @param content - model-authored content to deliver.
-   * @param options - caller cancellation before inbox acceptance.
+   * @param options - caller cancellation before inbox acceptance, and whether the message is the sender's final one.
    * @returns the accepted message's inbox id.
-   * @throws when the target is outside the tree, cannot resume, or rejects input.
+   * @throws when the target is outside the tree, cannot resume, or rejects input, or when a final message is not allowed.
    */
   async sendMessage(
     sender: Agent,
