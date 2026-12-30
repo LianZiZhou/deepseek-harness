@@ -6,6 +6,8 @@ Each checkpoint has the previous fork head and the integrated upstream commit as
 
 Enable Actions and Issues on the fork. The workflows run from the fork's default branch. For upstream changes to files under `.github/workflows/`, configure the `FORK_SYNC_TOKEN` Actions secret with Contents and Workflows write access to this repository. Branch rules must permit the sync identity to push the default branch and to force-push `fork-sync/patches`. Issue management and release dispatch use the workflow's built-in token.
 
+After each sync attempt, the workflow also looks for official versions to publish; see [Fork releases](../fork-release/README.md).
+
 ## Keep topics complete
 
 Every path that the fork changes must match a topic, the `[generated]` list or the `[lockfile]` list; the first matching topic wins. A pull request that adds fork files outside the existing globs also updates `topics.toml`. Check the assignment locally:

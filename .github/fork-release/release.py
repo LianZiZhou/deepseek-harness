@@ -19,6 +19,9 @@ import runtime_pack
 FORK = "LianZiZhou/deepseek-harness"
 UPSTREAM = "deepseek-ai/deepseek-harness"
 FEED = "fork-feed"
+RELEASE_WORKFLOW = "fork-desktop-release.yml"
+# The run-name of release runs without a nightly.
+RECONCILIATION_TITLE = "Fork release reconciliation"
 BASE_URL = f"https://github.com/{FORK}/releases/download"
 SHA = re.compile(r"[0-9a-f]{40}")
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*))?", re.ASCII)
@@ -275,6 +278,49 @@ def unpublished(planned, tags, releases):
         elif tag not in tags:
             raise ValueError(f"Published fork release {tag} has lost its tag")
     return pending
+
+
+def unclaimed(items, before=None):
+    """Drop the items that another active reconciliation run builds or is about to plan.
+
+    A planning run passes its own ID as `before`, so of two simultaneous runs only the older one builds.
+    """
+    runs = json.loads(output("gh", "api", f"repos/{FORK}/actions/workflows/{RELEASE_WORKFLOW}/runs?per_page=50"))
+    for run in runs["workflow_runs"]:
+        if (run["status"] == "completed" or run["display_title"] != RECONCILIATION_TITLE
+                or before is not None and run["id"] >= before):
+            continue
+        jobs = json.loads(output("gh", "api", f"repos/{FORK}/actions/runs/{run['id']}/jobs?per_page=100"))["jobs"]
+        if not any(job["name"] == "plan" and job["status"] == "completed" for job in jobs):
+            return []
+        items = [item for item in items if not any(job["name"].startswith(f"build ({item['tag']},") for job in jobs)]
+    return items
+
+
+def unreleasable(planned, publications, releases):
+    """Return published upstream versions above every fork release that no fork commit can build, newest first."""
+    known = {item["tag"] for item in planned} | {tag for tag, r in releases.items() if not r["draft"]}
+    highest = max((version_key(tag[6:]) for tag in newest_stable(known)), default=None)
+    versions = [tag[5:] for tag, r in publications.items() if tag.startswith("dsh-v") and VERSION.fullmatch(tag[5:])
+                and r.get("published_at") and not r.get("draft")]
+    return sorted((v for v in versions if highest is None or version_key(v) > highest), key=version_key, reverse=True)
+
+
+def discover():
+    """Start the missing official releases after an upstream sync and report the versions that cannot be built."""
+    planned, pending = inventory(fetch_default_branch())
+    lines = [f"- Upstream {version} is published, but no fork commit integrates its tag at that version."
+             for version in unreleasable(planned, release_list(UPSTREAM), release_list(FORK))]
+    for line in lines:
+        print(f"::warning title=Upstream release not published::{line[2:]}")
+    missing = unclaimed(pending)
+    if missing:
+        output("gh", "workflow", "run", RELEASE_WORKFLOW, "--repo", FORK, "--ref", os.environ["DEFAULT_BRANCH"])
+        lines += [f"- Requested {item['tag']} from {item['commit']}." for item in missing]
+    report = "\n".join(lines or ["- Every official version that can be released is published or being built."])
+    print(report)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
+        print("## Official releases\n\n" + report, file=stream)
 
 
 def nightly_published(sha, releases):
@@ -663,10 +709,14 @@ if __name__ == "__main__":
         sync = os.getenv("SYNC_SHA", "")
         _, pending = inventory("HEAD", sync, os.getenv("UPSTREAM_SHA", ""))
         nightly = next((item for item in pending if item["channel"] == "nightly"), None)
+        # Reconciliation runs build the official versions; a nightly run builds only its own commit.
+        pending = [item for item in pending if item is nightly] if sync else unclaimed(pending, int(os.environ["GITHUB_RUN_ID"]))
         with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
             print("releases=" + json.dumps(pending, separators=(",", ":")), file=stream)
             if nightly and current_head(sync):
                 print("nightly=" + json.dumps(nightly, separators=(",", ":")), file=stream)
+    elif mode == "discover":
+        discover()
     elif mode == "signing-digests":
         print("sha256=" + json.dumps(signing_digests(Path("fork-dist")), separators=(",", ":")))
     elif mode == "publish":

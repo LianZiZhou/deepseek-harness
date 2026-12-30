@@ -10,7 +10,6 @@ import time
 
 import release
 
-RELEASE_WORKFLOW = "fork-desktop-release.yml"
 NIGHTLY_TITLE = re.compile(r"Fork nightly ([0-9a-f]{40})")
 # Cancelling these jobs can leave a draft release or a partly replaced feed behind.
 FINISHING_JOBS = {"publish-runtime", "publish", "feeds"}
@@ -50,7 +49,7 @@ def quiet_deadline(activities, sha, now, quiet):
 
 def supersede(sha):
     """Cancel nightly builds of other commits; return True when a build of sha is already queued or running."""
-    runs = api(f"actions/workflows/{RELEASE_WORKFLOW}/runs?per_page=50")["workflow_runs"]
+    runs = api(f"actions/workflows/{release.RELEASE_WORKFLOW}/runs?per_page=50")["workflow_runs"]
     building = False
     for run in runs:
         target = nightly_target(run)
@@ -86,7 +85,7 @@ def request(branch, sha):
         return
     upstream = release.integrated(sha)
     if branch_head(branch) == sha:
-        subprocess.run(["gh", "workflow", "run", RELEASE_WORKFLOW, "--repo", release.FORK, "--ref", branch,
+        subprocess.run(["gh", "workflow", "run", release.RELEASE_WORKFLOW, "--repo", release.FORK, "--ref", branch,
                         "-f", f"sync_sha={sha}", "-f", f"upstream_sha={upstream}"], check=True)
 
 
