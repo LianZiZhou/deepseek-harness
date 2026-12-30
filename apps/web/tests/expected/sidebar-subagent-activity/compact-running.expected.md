@@ -1,6 +1,7 @@
 - banner:
   - navigation "Session hierarchy": Delegate a background job.
   - button "Session panel Subagents 1, Background jobs 1"
+  - button "Choose what the chat shows"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:

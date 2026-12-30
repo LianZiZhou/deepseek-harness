@@ -302,7 +302,7 @@ describe('Workspace Files scope lookup', () => {
         sessionId: replayId,
         roots: [{ host: { kind: 'exec-host', id: 'dev-03' }, rootDir: '/srv/replayed' }],
       })
-      expect(openSpy).toHaveBeenCalledWith(replayId, { mode: 'read' })
+      expect(openSpy).toHaveBeenCalledWith(replayId, { mode: 'read', signal: expect.any(AbortSignal) as AbortSignal })
 
       // Cached observation is reused while revision is unchanged.
       await expect(ctx.workspaceFiles.scopeOf(replayId)).resolves.toEqual(replayed)

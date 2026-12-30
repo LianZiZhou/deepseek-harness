@@ -23,7 +23,7 @@ import { bundlePatchPaths, composeEntries, initProfile, loadProfile, PROFILES_DI
  * The effective disabled state of one row on one platform: a `!!js` expression
  * evaluates with a platform-scoped `process` so both outcomes pin on any host.
  */
-function disabledOn(row: { disabled?: unknown }, platform: 'win32' | 'linux'): boolean {
+function disabledOn(row: { disabled?: unknown }, platform: 'win32' | 'darwin' | 'linux'): boolean {
   const value = row.disabled
   if (value !== null && typeof value === 'object' && '__jsExpr' in value) {
     return Boolean(evaluate({ process: { platform } }, (value as { __jsExpr: string }).__jsExpr))
@@ -152,5 +152,48 @@ describe('shipped agent presets gate both shell tools by platform', () => {
       expect(disabledOn(byId.get(id)!, 'linux'), `${id} on linux`).toBe(true)
     }
     expect(byId.get('terminal-pwsh')?.config).toMatchObject({ shellDialect: 'pwsh' })
+  })
+})
+
+interface PlatformRow { id?: string; name?: string; disabled?: unknown; config?: unknown }
+
+/** Plugins that differ by operating system, as macOS plugin name to its Windows counterpart. */
+const WINDOWS_COUNTERPARTS: Readonly<Record<string, string>> = {
+  '@deepseek-ai/dsh-bash-sandbox': '@deepseek-ai/dsh-pwsh-sandbox',
+  '@deepseek-ai/dsh-tool-bash': '@deepseek-ai/dsh-tool-pwsh',
+  '@deepseek-ai/dsh-tool-bash-persistent': '@deepseek-ai/dsh-tool-pwsh-persistent',
+  '@deepseek-ai/dsh-cua-macos': '@deepseek-ai/dsh-cua-windows',
+}
+
+/** Rows whose `disabled` expression reads the platform, including rows nested in groups and agent presets. */
+function platformRows(value: unknown): PlatformRow[] {
+  if (Array.isArray(value)) return value.flatMap(platformRows)
+  if (typeof value !== 'object' || value === null) return []
+  const row = value as PlatformRow
+  const expression = (row.disabled as { __jsExpr?: string } | undefined)?.__jsExpr
+  return [
+    ...typeof row.name === 'string' && expression?.includes('process.platform') ? [row] : [],
+    ...Object.values(value).flatMap(platformRows),
+  ]
+}
+
+/** The rows one platform enables, by macOS plugin name, without the settings that name the shell dialect. */
+function enabledOn(rows: readonly PlatformRow[], platform: 'win32' | 'darwin'): unknown[] {
+  const macosName = (name: string) => Object.entries(WINDOWS_COUNTERPARTS).find(([, windows]) => windows === name)?.[0] ?? name
+  return rows.filter(row => !disabledOn(row, platform)).map((row) => {
+    const { shellDialect: _dialect, description: _description, ...config } = (row.config ?? {}) as Record<string, unknown>
+    return { name: macosName(row.name!), config }
+  })
+}
+
+describe('Windows and macOS defaults', () => {
+  it.each([
+    'packages/bundle/base/cordis.patch.yml',
+    'packages/bundle/sdk-minimal/cordis.patch.yml',
+    ...['cua', 'presets/standard', 'presets/ptc', 'presets/cordis', 'presets/minimal'].map(file => `packages/bundle/web-app/${file}.patch.yml`),
+  ])('%s enables the same plugins with the same settings on both', (file) => {
+    const rows = platformRows(parseEntryYaml(readFileSync(fileURLToPath(new URL(`../../../${file}`, import.meta.url)), 'utf8')))
+    expect(rows.length).toBeGreaterThan(0)
+    expect(enabledOn(rows, 'win32')).toEqual(enabledOn(rows, 'darwin'))
   })
 })

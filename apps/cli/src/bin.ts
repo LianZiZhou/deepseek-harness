@@ -70,6 +70,21 @@ export async function runCli(options: RunCliOptions = {}): Promise<void> {
       await runDumpConfigSchema(invocation.profile, invocation.patches, invocation.fromDefaultProfile)
       break
     }
+    case 'bg': {
+      const { runBgCliCommand } = await import('@deepseek-ai/dsh-bg-supervisor')
+      process.exitCode = await runBgCliCommand(
+        invocation.subcommand === 'spawn'
+          ? {
+            subcommand: 'spawn',
+            profile: invocation.profile,
+            fromDefaultProfile: invocation.fromDefaultProfile,
+            patches: invocation.patches,
+            args: invocation.args,
+          }
+          : { subcommand: invocation.subcommand, args: invocation.args },
+      )
+      break
+    }
     default:
       invocation satisfies never
       throw new Error(`dsh: unhandled invocation mode ${JSON.stringify(invocation)}`)

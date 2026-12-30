@@ -525,7 +525,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Model-free tool-result pruning',
     mode: 'core',
     consumers: ['compaction-basic'],
-    note: 'Rewrites oversized current tool results through replayable single-node surface replacements before summary compaction.',
+    note: 'Rewrites older oversized tool results through replayable single-node surface replacements; compaction uses it instead of a summary when it alone frees enough, and first after a context overflow.',
   },
   {
     key: 'sessions',
@@ -548,6 +548,20 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Experimental read-aloud Remote',
     mode: 'core',
     note: 'Plans a stored reply as segments and synthesizes one segment per call, so the browser paces what is submitted.',
+  },
+  {
+    key: 'contextMode',
+    pkg: 'context-mode',
+    title: 'Experimental context-mode engine and Remote',
+    mode: 'core',
+    note: 'Runs the context-mode npm package in a Worker, replaces large tool results with search pointers, and reports its stores.',
+  },
+  {
+    key: 'answerUi',
+    pkg: 'answer-ui',
+    title: 'Experimental interactive answers',
+    mode: 'core',
+    note: 'Teaches the main model the `ui` format, and registers `render_ui`, which has a subagent write the interface.',
   },
   {
     key: 'sidechat',
@@ -599,6 +613,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Host credential-surface Remote controller',
     mode: 'core',
     note: 'Projects the credential-reference seam onto the generated Remote namespace: batch fan-out, view projection, and refusal mapping live here, not on the seam Definition.',
+  },
+  {
+    key: 'authorizationController',
+    pkg: 'api-settings-controller',
+    title: 'Host sign-in Remote controller',
+    mode: 'core',
+    note: 'Projects the authorization seam onto the generated Remote namespace: one call spans the whole conversation, and the attempt and prompt identity a stateless page needs lives here, not on the seam Definition.',
   },
   {
     key: 'modelController',
@@ -867,6 +888,27 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns the deterministic fallback, latest-title fold, and sole optional asynchronous provider registration.',
   },
   {
+    key: 'promptSuggestion',
+    pkg: 'prompt-suggestion',
+    title: 'Experimental next-prompt suggestions',
+    mode: 'service',
+    note: 'Arms one suggested next user prompt after a turn while the prompt cache is warm, with unattended, backoff and unused-streak gates.',
+  },
+  {
+    key: 'toolUseSummary',
+    pkg: 'tool-use-summary',
+    title: 'Experimental tool batch summaries',
+    mode: 'service',
+    note: 'Generates and persists a short summary after each tool batch and folds the records per Session.',
+  },
+  {
+    key: 'turnSummary',
+    pkg: 'turn-summary',
+    title: 'Experimental post-turn summaries',
+    mode: 'service',
+    note: 'Generates and persists a latest-wins summary after each turn.',
+  },
+  {
     key: 'systemPrompt',
     pkg: 'system-prompt',
     title: 'System prompt assembly registry',
@@ -903,6 +945,41 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Per-session agent composition',
     mode: 'core',
     note: 'Eagerly mounts YAML-declared preset revisions, binds Agents and cold readers to scoped contributions, and retains retired revisions until their last user releases them.',
+  },
+  {
+    key: 'promptPresets',
+    pkg: 'prompt-presets',
+    title: 'User-owned system-prompt overrides',
+    mode: 'core',
+    note: 'Keeps named rule stacks as volatile entry Config and installs the single final override of the prompt registry, so the preset a session selected decides the prompt after every other contribution and after a complete section is restored.',
+  },
+  {
+    key: 'scenarioKits',
+    pkg: 'scenario-kits',
+    title: 'Scenario kits',
+    mode: 'core',
+    note: 'Stores named kits of an Agent preset, prompt templates, and Skill and MCP server lists, and applies the selected kit when a Session starts.',
+  },
+  {
+    key: 'capabilityLibrary',
+    pkg: 'capability-library',
+    title: 'Skill and MCP server library',
+    mode: 'core',
+    note: 'Stores Skill and MCP server switches with per-project overrides, freezes the capability set of each Session, and counts calls.',
+  },
+  {
+    key: 'modelCatalog',
+    pkg: 'model-catalog-models-dev',
+    title: 'models.dev model catalog',
+    mode: 'core',
+    note: 'Serves the vendor, family, and version hierarchy of models.dev models, resolves routes to catalog entries, and refreshes the stored copy with conditional requests.',
+  },
+  {
+    key: 'workspaceGroups',
+    pkg: 'client-ui-workspace-grouping',
+    title: 'Sidebar workspace groups',
+    mode: 'service',
+    note: 'Stores the user-defined sidebar groups of Workspaces and ungrouped Sessions.',
   },
   {
     key: 'commands',
@@ -1118,6 +1195,29 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'The basic backend consumes post-step pressure and failed-request recovery events; there is no model-facing compact tool.',
   },
   {
+    key: 'compactionControl',
+    pkg: 'compaction-control',
+    title: 'Compaction settings and live progress',
+    mode: 'core',
+    consumers: ['compaction-basic'],
+    note: 'Keeps the User-level summary model, instruction, and compact-at sizes as volatile entry Config, and folds compaction/progress into one status per Session for the clients that follow it.',
+  },
+  {
+    key: 'compactionInsights',
+    pkg: 'compaction-insights',
+    title: 'Figures of the user\'s own requests',
+    mode: 'core',
+    note: 'Folds the token counts of each Session, and computes a score and the price of other compact-at sizes per model for the settings page.',
+  },
+  {
+    key: 'idleContext',
+    pkg: 'idle-context',
+    title: 'Idle Sessions',
+    mode: 'core',
+    consumers: ['compaction-basic', 'session-controller'],
+    note: 'Repeats the last request of an idle Session before its prompt cache expires, and asks the compaction backend of its preset to compact it, by the rule of its model, provider, or the global level.',
+  },
+  {
     key: 'subagents',
     pkg: 'subagent',
     title: 'Subagent provider and continuation service',
@@ -1190,8 +1290,8 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Spill storage seam',
     mode: 'seam',
     implementations: ['spill-local'],
-    consumers: ['spill-policy'],
-    note: 'The backend saves oversized tool text and returns a model-facing locator plus retrieval hint; spill-policy is the tools/post-execute consumer that decides when to spill.',
+    consumers: ['spill-policy', 'compaction-basic', 'compaction-tool-result-pruner'],
+    note: 'The backend saves text and returns a model-facing locator plus retrieval hint; spill-policy is the tools/post-execute consumer that decides when to spill, and the compaction packages save the text they remove from the conversation.',
   },
   {
     key: 'directoryPicker',
@@ -1835,6 +1935,9 @@ function listenerPackages(listeners: Set<string>, pkgsByShort: Map<string, Pkg>)
   return [...listeners].sort().map(pkg => pkgLink(pkgsByShort.get(pkg), pkg)).join(', ')
 }
 
+/** Events that only an application under `apps/` dispatches; the relation scan covers packages. */
+const applicationDispatchedEvents: ReadonlySet<string> = new Set(['agent/step-end-requested'])
+
 function assertDeclaredEventsDispatched(
   events: readonly EventEntry[],
   relations: ReadonlyMap<string, EventRelation>,
@@ -1846,7 +1949,7 @@ function assertDeclaredEventsDispatched(
   // Context merges collide), so client dispatch sites are structurally
   // invisible here; their rows stay in the table for the declarations' sake.
   const undispatched = [...events]
-    .filter(event => !event.source.startsWith('packages/client/'))
+    .filter(event => !event.source.startsWith('packages/client/') && !applicationDispatchedEvents.has(event.name))
     .filter(event => (relations.get(event.name)?.dispatchers.size ?? 0) === 0)
     .map(event => event.name)
     .sort()
@@ -1868,7 +1971,7 @@ function renderEventRelations(pkgs: Pkg[], events: readonly EventEntry[]): strin
   lines.push(
     'This matrix shows which packages dispatch each harness-owned event and which packages listen to it. Events are many-to-many, so the dense relation data is presented as a table rather than one large graph. Receiver and event-name types also cover contained dispatch sites that deliberately bypass `ctx.emit`, such as subagent lifecycle containment.',
     '',
-    'Application listeners are outside this package matrix. Desktop Host subscribes to `plugin-manager/operation` through [`installOperationDiagnostics`](../apps/desktop-host/src/operation-diagnostics.ts) and forwards bounded records to the shell.',
+    'Applications are outside this package matrix. Desktop Host dispatches `agent/step-end-requested` while it [pauses Agents for an update](../apps/desktop-host/src/safe-point.ts). It subscribes to `plugin-manager/operation` through [`installOperationDiagnostics`](../apps/desktop-host/src/operation-diagnostics.ts) and forwards bounded records to the shell.',
     '',
   )
   const rows = ['| Event | Mode | Declared in | Dispatchers | Listeners |', '| --- | --- | --- | --- | --- |']
@@ -1989,7 +2092,7 @@ function renderLifecycle(): string {
     '',
     'The `assistant/message` event records every successful provider call that no `agent/request-finish` listener retries, including content-less and `max-tokens` finishes, and embeds the exact compact timed stream. Empty content stays out of derived history. A failed, retried, cancelled, or stream-error attempt that reaches settlement without a surface message records its stream as `assistant/attempt`. Live `agent/assistant-stream` chunk frames are transient; replay reads either durable settlement, and a hard process loss before settlement leaves no durable attempt stream.',
     '',
-    '`dsh-compaction-basic` uses `agent/pre-step` for pressure before request derivation and `agent/request-finish` only for canonical context overflow. On overflow, optional tool-result pruning runs before summary selection. Recovery runs within the open step and retries only when pruning or summarization advances the surface replacement generation; otherwise the original request error remains authoritative. Each retry prepares its call and reconciles the retained rendered assembly before request derivation, without repeating assembly, pre-step, or user admission.',
+    '`dsh-compaction-basic` uses `agent/pre-step` for pressure before request derivation and `agent/request-finish` only for canonical context overflow. Under pressure, optional tool-result pruning replaces the summary when it alone frees enough; after an overflow it runs before summary selection. Recovery runs within the open step and retries only when pruning or summarization advances the surface replacement generation; otherwise the original request error remains authoritative. Each retry prepares its call and reconciles the retained rendered assembly before request derivation, without repeating assembly, pre-step, or user admission.',
     '',
     'The returned `agent/pre-step` decision is authoritative; listeners wrapping `next()` preserve downstream messages and `startsRequestSeries` unless replacement is intentional. Steering and injected context pass through the same waterfall after a later claim operation takes their next-step batch.',
     '',

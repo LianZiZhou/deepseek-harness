@@ -173,6 +173,10 @@ flowchart LR
   svc_speechController["ctx.speechController<br/>Experimental transcription Remote"]
   pkg_read_aloud["read-aloud"]
   svc_readAloud["ctx.readAloud<br/>Experimental read-aloud Remote"]
+  pkg_context_mode["context-mode"]
+  svc_contextMode["ctx.contextMode<br/>Experimental context-mode engine and Remote"]
+  pkg_answer_ui["answer-ui"]
+  svc_answerUi["ctx.answerUi<br/>Experimental interactive answers"]
   pkg_client_ui_sidechat["client-ui-sidechat"]
   svc_sidechat["ctx.sidechat<br/>Side conversation Remote and records"]
   pkg_client_ui_session_status["client-ui-session-status"]
@@ -184,6 +188,7 @@ flowchart LR
   svc_jobController["ctx.jobController<br/>Host job Remote controller"]
   pkg_api_settings_controller["api-settings-controller"]
   svc_credentialsController["ctx.credentialsController<br/>Host credential-surface Remote controller"]
+  svc_authorizationController["ctx.authorizationController<br/>Host sign-in Remote controller"]
   svc_modelController["ctx.modelController<br/>Host model catalog and default"]
   svc_settingsController["ctx.settingsController<br/>Host settings-surface Remote controller"]
   svc_workspaceFiles["ctx.workspaceFiles<br/>Host workspace file Remote service"]
@@ -261,6 +266,12 @@ flowchart LR
   svc_sessionTitle["ctx.sessionTitle<br/>Log-backed session titles"]
   pkg_session_title_first_prompt_llm["session-title-first-prompt-llm"]
   pkg_session_title_all_prompts_llm["session-title-all-prompts-llm"]
+  pkg_prompt_suggestion["prompt-suggestion"]
+  svc_promptSuggestion["ctx.promptSuggestion<br/>Experimental next-prompt suggestions"]
+  pkg_tool_use_summary["tool-use-summary"]
+  svc_toolUseSummary["ctx.toolUseSummary<br/>Experimental tool batch summaries"]
+  pkg_turn_summary["turn-summary"]
+  svc_turnSummary["ctx.turnSummary<br/>Experimental post-turn summaries"]
   pkg_system_prompt["system-prompt"]
   svc_systemPrompt["ctx.systemPrompt<br/>System prompt assembly registry"]
   pkg_tools["tools"]
@@ -276,6 +287,16 @@ flowchart LR
   svc_planMode["ctx.planMode<br/>Plan collaboration state"]
   pkg_agent_preset_registry["agent-preset-registry"]
   svc_agentPresets["ctx.agentPresets<br/>Per-session agent composition"]
+  pkg_prompt_presets["prompt-presets"]
+  svc_promptPresets["ctx.promptPresets<br/>User-owned system-prompt overrides"]
+  pkg_scenario_kits["scenario-kits"]
+  svc_scenarioKits["ctx.scenarioKits<br/>Scenario kits"]
+  pkg_capability_library["capability-library"]
+  svc_capabilityLibrary["ctx.capabilityLibrary<br/>Skill and MCP server library"]
+  pkg_model_catalog_models_dev["model-catalog-models-dev"]
+  svc_modelCatalog["ctx.modelCatalog<br/>models.dev model catalog"]
+  pkg_client_ui_workspace_grouping["client-ui-workspace-grouping"]
+  svc_workspaceGroups["ctx.workspaceGroups<br/>Sidebar workspace groups"]
   pkg_commands["commands"]
   svc_commands["ctx.commands<br/>Human command registry"]
   svc_sessionProjections["ctx.sessionProjections<br/>Session projection units"]
@@ -350,6 +371,13 @@ flowchart LR
   pkg_fs_observation_policy["fs-observation-policy"]
   pkg_compaction["compaction"]
   svc_compaction["ctx.compaction<br/>Compaction seam"]
+  pkg_compaction_control["compaction-control"]
+  svc_compactionControl["ctx.compactionControl<br/>Compaction settings and live progress"]
+  pkg_compaction_insights["compaction-insights"]
+  svc_compactionInsights["ctx.compactionInsights<br/>Figures of the user's own requests"]
+  pkg_idle_context["idle-context"]
+  svc_idleContext["ctx.idleContext<br/>Idle Sessions"]
+  pkg_session_controller["session-controller"]
   svc_subagents["ctx.subagents<br/>Subagent provider and continuation service"]
   pkg_subagent_spawn_in_process["subagent-spawn-in-process"]
   pkg_subagent_fork_in_process["subagent-fork-in-process"]
@@ -406,11 +434,13 @@ flowchart LR
   pkg_agent_loop --> svc_agentLoop
   pkg_agent_preset_registry --> svc_agentPresets
   pkg_agent_team --> svc_agentTeams
+  pkg_answer_ui --> svc_answerUi
   pkg_api_gateway --> svc_typertGateway
   pkg_api_job_controller --> svc_jobController
   pkg_api_remote_access --> svc_remoteAccess
   pkg_api_session_controller --> svc_sessionController
   pkg_api_session_controller --> svc_sessionSkillCatalog
+  pkg_api_settings_controller --> svc_authorizationController
   pkg_api_settings_controller --> svc_credentialsController
   pkg_api_settings_controller --> svc_modelController
   pkg_api_settings_controller --> svc_settingsController
@@ -428,6 +458,7 @@ flowchart LR
   pkg_bash_local --> svc_shell
   pkg_bash_sandbox --> svc_shell
   pkg_browser_use --> svc_browserUse
+  pkg_capability_library --> svc_capabilityLibrary
   pkg_cli_account --> svc_cliAccounts
   pkg_client_connection --> svc_connection
   pkg_client_connection --> svc_connection_authentication
@@ -442,14 +473,18 @@ flowchart LR
   pkg_client_ui_plugin_manager --> svc_pluginRegistryProbe
   pkg_client_ui_session_status --> svc_sessionStatus
   pkg_client_ui_sidechat --> svc_sidechat
+  pkg_client_ui_workspace_grouping --> svc_workspaceGroups
   pkg_client_ui_worktree --> svc_worktreeUi
   pkg_command_feedback --> svc_sessionFeedback
   pkg_commands --> svc_commands
   pkg_compaction --> svc_compaction
   pkg_compaction_basic --> svc_compaction
+  pkg_compaction_control --> svc_compactionControl
+  pkg_compaction_insights --> svc_compactionInsights
   pkg_compaction_tool_result_pruner --> svc_toolResultPruner
   pkg_computer_use --> svc_computerUse
   pkg_config_editor --> svc_configEditor
+  pkg_context_mode --> svc_contextMode
   pkg_cordis_host_runner --> svc_cordisInspect
   pkg_cordis_host_runner --> svc_dynamicCordisRunner
   pkg_credentials --> svc_credentials
@@ -509,6 +544,7 @@ flowchart LR
   pkg_host_directory_picker_native --> svc_directoryPicker
   pkg_host_product_telemetry_otel --> svc_productTelemetry
   pkg_host_webserver --> svc_webServer
+  pkg_idle_context --> svc_idleContext
   pkg_im --> svc_im
   pkg_im_connector --> svc_imConnector
   pkg_inspector --> svc_inspector
@@ -527,6 +563,7 @@ flowchart LR
   pkg_mcp_manager --> svc_mcpManager
   pkg_mcp_resources --> svc_mcpResources
   pkg_message_feedback --> svc_messageFeedback
+  pkg_model_catalog_models_dev --> svc_modelCatalog
   pkg_office_kit --> svc_officeKit
   pkg_otel --> svc_otel
   pkg_permission_presets --> svc_permissionPresets
@@ -535,6 +572,8 @@ flowchart LR
   pkg_plugin_market --> svc_pluginMarket
   pkg_plugin_package_inventory_deepseek --> svc_deepseekLlmApiExtensions
   pkg_plugin_recommendations --> svc_pluginRecommendations
+  pkg_prompt_presets --> svc_promptPresets
+  pkg_prompt_suggestion --> svc_promptSuggestion
   pkg_ptc_runtime --> svc_ptcRuntime
   pkg_ptc_runtime_node --> svc_ptcRuntime
   pkg_pwsh_local --> svc_shell
@@ -545,6 +584,7 @@ flowchart LR
   pkg_sandbox_policy --> svc_sandboxPolicy
   pkg_sandbox_ssh --> svc_sandbox
   pkg_sandbox_windows_acl --> svc_skills
+  pkg_scenario_kits --> svc_scenarioKits
   pkg_schedule --> svc_schedule
   pkg_session --> svc_sessions
   pkg_session_auto_resume --> svc_sessionAutoResume
@@ -599,7 +639,9 @@ flowchart LR
   pkg_text_to_speech_deepseek --> svc_textToSpeech
   pkg_token_meter --> svc_tokenMeter
   pkg_tool_subagent --> svc_subagentModelSelection
+  pkg_tool_use_summary --> svc_toolUseSummary
   pkg_tools --> svc_tools
+  pkg_turn_summary --> svc_turnSummary
   pkg_typert_registry --> svc_typert
   pkg_upstream_skills --> svc_upstreamSkills
   pkg_user_approval --> svc_approval
@@ -642,6 +684,7 @@ flowchart LR
   svc_browserUse --> pkg_experimental_browser_use_stagehand_native
   svc_clientModules --> pkg_client_hmr
   svc_compaction --> pkg_compaction_basic
+  svc_compactionControl --> pkg_compaction_basic
   svc_computerUse --> pkg_experimental_computer_use_cua_driver_mcp
   svc_computerUse --> pkg_experimental_computer_use_cua_driver_native
   svc_configEditor --> pkg_agent_default_model
@@ -691,6 +734,8 @@ flowchart LR
   svc_fs --> pkg_tool_fs
   svc_headlessStartup --> pkg_headless
   svc_hmr --> pkg_app_boot
+  svc_idleContext --> pkg_compaction_basic
+  svc_idleContext --> pkg_session_controller
   svc_im --> pkg_client_ui_im_connector
   svc_im --> pkg_im_connector
   svc_im --> pkg_im_session_commands
@@ -768,6 +813,8 @@ flowchart LR
   svc_sidechat --> pkg_client_ui_sidechat
   svc_skills --> pkg_tool_skill
   svc_speechToText --> pkg_experimental_api_speech_to_text
+  svc_spillStore --> pkg_compaction_basic
+  svc_spillStore --> pkg_compaction_tool_result_pruner
   svc_spillStore --> pkg_spill_policy
   svc_ssh --> pkg_fs_ssh
   svc_ssh --> pkg_sandbox_ssh
@@ -893,10 +940,12 @@ flowchart LR
 | `ctx.deepseekLlmApiExtensions` | `seam` | [`deepseek-llm-api-extensions`](../packages/llm/deepseek-llm-api-extensions) | [`session-log-deepseek`](../packages/session/session-log-deepseek), [`plugin-package-inventory-deepseek`](../packages/llm/plugin-package-inventory-deepseek) | [`llm-deepseek`](../packages/llm/llm-deepseek) | - | 插件准备彼此独立的顶层字段；官方适配器会合并这些字段，并在 HTTP 接受后提交其交付状态。 |
 | `ctx.piAiProviders` | `core` | [`llm-pi-ai`](../packages/llm/llm-pi-ai) | - | - | - | 该包的每个提供方条目注册一条路由；适配器在自身字典之外提供这些路由，对每条路由采用组合后条目列表中位置最靠后的声明。 |
 | `ctx.tokenMeter` | `core` | [`token-meter`](../packages/llm/token-meter) | - | [`compaction-basic`](../packages/compaction/compaction-basic) | - | 拥有按会话隔离的回放折叠区；压力消费方共享不可变且带修订版本的测量结果。 |
-| `ctx.toolResultPruner` | `core` | [`compaction-tool-result-pruner`](../packages/compaction/compaction-tool-result-pruner) | - | [`compaction-basic`](../packages/compaction/compaction-basic) | - | 在摘要压缩前，通过可回放的单节点表层替换来改写过大的当前工具结果。 |
+| `ctx.toolResultPruner` | `core` | [`compaction-tool-result-pruner`](../packages/compaction/compaction-tool-result-pruner) | - | [`compaction-basic`](../packages/compaction/compaction-basic) | - | 通过可回放的单节点表层替换来改写较旧的过大工具结果；仅靠它就能腾出足够空间时，压缩用它代替摘要，上下文溢出后则先运行它。 |
 | `ctx.sessions` | `core` | [`session`](../packages/core/session) | - | [`agent-loop`](../packages/core/agent-loop), [`agent`](../packages/core/agent), [`session-persistence`](../packages/session/session-persistence), [`session-query`](../packages/session-query/session-query), [`session-query-sqlite`](../packages/session-query/session-query-sqlite), [`subagent`](../packages/subagent/subagent), [`message-feedback`](../packages/feedback/message-feedback) | - | 拥有仅追加的 Session 实例，并发出持久的会话事件流。 |
 | `ctx.speechController` | `core` | [`experimental-api-speech-to-text`](../packages/experimental/api-speech-to-text) | - | - | - | 在 Provider 调用前校验受限的浏览器音频。 |
 | `ctx.readAloud` | `core` | [`read-aloud`](../packages/experimental/read-aloud) | - | - | - | 把已存储的回复规划为若干段，每次调用合成一段，由浏览器控制提交的节奏。 |
+| `ctx.contextMode` | `core` | [`context-mode`](../packages/experimental/context-mode) | - | - | - | 在 Worker 中运行 context-mode npm 包，把大段工具结果替换为检索指针，并报告其存储。 |
+| `ctx.answerUi` | `core` | [`answer-ui`](../packages/experimental/answer-ui) | - | - | - | 向主模型介绍 `ui` 格式，或注册 `render_ui`，并管理该工具背后的本地模型服务。 |
 | `ctx.sidechat` | `core` | [`client-ui-sidechat`](../packages/experimental/client-ui-sidechat) | - | [`client-ui-sidechat`](../packages/experimental/client-ui-sidechat) | - | 在来源的最新事件处分支出侧栏对话并取消继承的队列，把它记录在来源上并投影来源的列表；其前端部分从 `/side` 调用该 fork，并在会话面板中列出这些记录。 |
 | `ctx.sessionStatus` | `core` | [`client-ui-session-status`](../packages/client/ui-session-status) | - | [`client-ui-session-status`](../packages/client/ui-session-status) | - | 在会话历史之外保存使用者的阅读确认和手动未读标记；其前端部分通过 Remote 订阅已保存的更新、确认已加载的完成内容，并提供会话状态表。 |
 | `ctx.desktopFiles` | `service` | [`api-workspace-files`](../packages/api/workspace-files) | - | - | - | 在调用原生打开器或列出可用应用之前校验 Host 路径。 |
@@ -904,6 +953,7 @@ flowchart LR
 | `ctx.sessionSkillCatalog` | `core` | [`api-session-controller`](../packages/api/session-controller) | - | - | - | 在不激活冷 Agent 的前提下列出 Session 组合中允许用户调用的 skill。 |
 | `ctx.jobController` | `core` | [`api-job-controller`](../packages/api/job-controller) | - | - | - | 经生成的 Remote namespace 流式发送一个后台任务的观测 record；名册仍在会话控制流上。 |
 | `ctx.credentialsController` | `core` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | 把凭据引用 seam 投影到生成的 Remote namespace：批量扇出、视图投影与拒绝映射都在这里，而不在 seam Definition 上。 |
+| `ctx.authorizationController` | `core` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | 把授权 seam 投影到生成的 Remote namespace：一次调用横跨整段对话，无状态页面所需的 attempt 与 prompt 标识也在这里，而不在 seam Definition 上。 |
 | `ctx.modelController` | `service` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | 列出可用模型，并在登录后初始化账号默认模型。 |
 | `ctx.settingsController` | `core` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | 把用户设置 seam 投影到生成的 Remote namespace：读取一律脱敏，所有拒绝在这里分类，而不在 seam Definition 上。 |
 | `ctx.workspaceFiles` | `core` | [`api-workspace-files`](../packages/api/workspace-files) | - | - | - | 为会话工作区根内的文件提供 stat、分页文本、字节窗口、目录列举与变更流，经 lstat、包含关系与 stat 重检限定。 |
@@ -937,11 +987,19 @@ flowchart LR
 | `ctx.fileReferences` | `seam` | [`file-reference`](../packages/context/file-reference) | [`file-reference-local`](../packages/context/file-reference-local) | - | - | 该接口返回 Agent cwd 内仅含路径的补全候选，并自己持有 `fileReferences` Remote 命名空间；提供方因此只需负责命名空间访问与排序，既不读取文件内容，也不必额外添加传输适配器。 |
 | `ctx.sessionReferenceResolver` | `core` | [`session-reference`](../packages/context/session-reference) | - | - | - | 将当前表层中有界的对话快照投影为持久但不可信的消息上下文；Host 适配器负责提及语法。 |
 | `ctx.sessionTitle` | `seam` | [`session-title`](../packages/session/session-title) | [`session-title-first-prompt-llm`](../packages/session/session-title-first-prompt-llm), [`session-title-all-prompts-llm`](../packages/experimental/session-title-all-prompts-llm) | - | - | 负责确定性回退、最新标题折叠区，以及唯一的可选异步提供方注册。 |
+| `ctx.promptSuggestion` | `service` | [`prompt-suggestion`](../packages/experimental/prompt-suggestion) | - | - | - | 在提示缓存仍然有效时，于一轮结束后准备一条建议的下一条用户提示，受无人值守、退避和连续未使用次数限制。 |
+| `ctx.toolUseSummary` | `service` | [`tool-use-summary`](../packages/experimental/tool-use-summary) | - | - | - | 每批工具调用后生成并持久化简短摘要，并按 Session 汇总记录。 |
+| `ctx.turnSummary` | `service` | [`turn-summary`](../packages/experimental/turn-summary) | - | - | - | 每轮结束后生成并持久化一份以最新为准的摘要。 |
 | `ctx.systemPrompt` | `core` | [`system-prompt`](../packages/core/system-prompt) | - | [`agent-loop`](../packages/core/agent-loop), [`tools`](../packages/core/tools), [`tool-fs`](../packages/fs/tool-fs), [`tool-terminal`](../packages/experimental/tool-terminal), [`tool-web`](../packages/web/tool-web) | - | 为每个步骤收集提示词各部分和面向模型的工具 schema。 |
 | `ctx.tools` | `core` | [`tools`](../packages/core/tools) | - | [`agent-loop`](../packages/core/agent-loop), [`tool-ask-user`](../packages/interaction/tool-ask-user), [`tool-bash`](../packages/shell/tool-bash), [`tool-cordis`](../packages/extensions/tool-cordis), [`tool-fs`](../packages/fs/tool-fs), [`tool-terminal`](../packages/experimental/tool-terminal), [`tool-skill`](../packages/skill/tool-skill), [`tool-subagent`](../packages/subagent/tool-subagent), [`tool-todo`](../packages/todo/tool-todo), [`tool-web`](../packages/web/tool-web) | - | 注册能力，并把每个作用域看到的注册项交给该作用域选中的根注册表。原生与 PTC 根注册表提供面向模型的条目；`ctx.tools.execute()` 通过处理工具策略和分发的共享流水线运行原始调用批次。 |
 | `ctx.userQuestions` | `seam` | [`user-questions`](../packages/interaction/user-questions) | - | [`tool-ask-user`](../packages/interaction/tool-ask-user) | - | UI 前端提供当前生效的人工回答提供方；tool-ask-user 在提供方无关的 ask() promise 上暂停工具调用。 |
 | `ctx.planMode` | `core` | [`plan-mode`](../packages/plan/plan-mode) | - | - | - | 折叠已记录的计划／模式状态，在轮次边界刷新用户选择，渲染由部署方拥有的指导信息，注册 /plan，并在状态转换期间保持计划退出 schema 稳定。 |
 | `ctx.agentPresets` | `core` | [`agent-preset-registry`](../packages/preset/agent-preset-registry) | - | - | - | 立即挂载 YAML 声明的 preset 版本，把 Agent 和冷读取绑定到作用域内的贡献，并保留已替换的版本，直到最后一个使用者释放它。 |
+| `ctx.promptPresets` | `core` | [`prompt-presets`](../packages/preset/prompt-presets) | - | - | - | 以条目自身的 volatile Config 保存具名规则栈，并安装提示词注册表唯一的最终覆盖，因此会话所选的预设在所有其他贡献之后、在 complete 小节恢复之后决定提示词。 |
+| `ctx.scenarioKits` | `core` | [`scenario-kits`](../packages/preset/scenario-kits) | - | - | - | 保存具名套件（Agent 预设、提示词模板、Skill 与 MCP 服务器列表），并在 Session 启动时应用所选套件。 |
+| `ctx.capabilityLibrary` | `core` | [`capability-library`](../packages/workspace/capability-library) | - | - | - | 保存 Skill 与 MCP 服务器开关及按项目的覆盖，固定每个 Session 的能力集合，并统计调用次数。 |
+| `ctx.modelCatalog` | `core` | [`model-catalog-models-dev`](../packages/llm/model-catalog-models-dev) | - | - | - | 提供 models.dev 模型的厂商、系列与版本层级，把路由解析为目录条目，并以条件请求刷新已保存的副本。 |
+| `ctx.workspaceGroups` | `service` | [`client-ui-workspace-grouping`](../packages/client/ui-workspace-grouping) | - | - | - | 保存用户定义的侧边栏分组，包含 Workspace 与未分组的 Session。 |
 | `ctx.commands` | `core` | [`commands`](../packages/interaction/commands) | - | - | - | 插件注册直接面向人的命令，而不会把调用发送给模型。 |
 | `ctx.sessionProjections` | `core` | [`session-projection`](../packages/session/session-projection) | - | [`api-session-controller`](../packages/api/session-controller), [`tool-todo`](../packages/todo/tool-todo), [`session-title`](../packages/session/session-title) | - | 领域注册状态驱动的折叠单元，其状态在 sessionData 上；视图阶段把状态映射为客户端视图，Session 控制器提供基线并推送变化的值。 |
 | `ctx.sessionProjectionCache` | `core` | [`session-projection-cache`](../packages/session/session-projection-cache) | - | [`session-data-persisted`](../packages/session/session-data-persisted) | - | 按 Session 持久化已注册状态的 checkpoint（节流 + turn/end/detach 强制点），并提供经身份校验的行供读打开恢复、零 I/O 读取解码。 |
@@ -968,6 +1026,9 @@ flowchart LR
 | `ctx.ptcRuntime` | `seam` | [`ptc-runtime`](../packages/ptc-runtime/ptc-runtime) | [`ptc-runtime-node`](../packages/ptc-runtime/ptc-runtime-node) | [`tool-registry-ptc`](../packages/core/tool-registry-ptc) | - | 使用 Host 提供的异步绑定运行程序。PTC 工具注册表绑定 agent 可用的工具。 |
 | `ctx.fs` | `seam` | [`fs`](../packages/fs/fs) | [`fs-local`](../packages/fs/fs-local), [`fs-sandbox`](../packages/fs/fs-sandbox), [`fs-ssh`](../packages/ssh/fs-ssh) | [`tool-fs`](../packages/fs/tool-fs) | [`fs-observation-policy`](../packages/fs/fs-observation-policy) | tool-fs 通过 ctx.fs 执行读取／写入／编辑；fs-sandbox 按共享沙箱模式限制变更；fs-observation-policy 通过 fs/* 事件门禁贡献基于观测状态的检查。 |
 | `ctx.compaction` | `seam` | [`compaction`](../packages/compaction/compaction) | [`compaction-basic`](../packages/compaction/compaction-basic) | [`compaction-basic`](../packages/compaction/compaction-basic) | - | 基础后端消费步骤后的压力事件和失败请求恢复事件；不存在面向模型的压缩工具。 |
+| `ctx.compactionControl` | `core` | [`compaction-control`](../packages/compaction/compaction-control) | - | [`compaction-basic`](../packages/compaction/compaction-basic) | - | 以条目自身的 volatile Config 保存用户级的摘要模型、提示词与压缩阈值，并把 compaction/progress 折叠为每个会话一份状态，供跟踪它的客户端读取。 |
+| `ctx.compactionInsights` | `core` | [`compaction-insights`](../packages/compaction/compaction-insights) | - | - | - | 折叠每个 Session 的 token 数，并为设置页按模型计算评分和其他压缩大小的费用。 |
+| `ctx.idleContext` | `core` | [`idle-context`](../packages/compaction/idle-context) | - | [`compaction-basic`](../packages/compaction/compaction-basic), `session-controller` | - | 在提示词缓存过期前重发闲置 Session 的上一个请求，并按其模型、供应商或全局的规则，请求其预设的压缩后端压缩它。 |
 | `ctx.subagents` | `seam` | [`subagent`](../packages/subagent/subagent) | [`subagent-spawn-in-process`](../packages/subagent/subagent-spawn-in-process), [`subagent-fork-in-process`](../packages/subagent/subagent-fork-in-process), [`subagent-acp`](../packages/subagent/subagent-acp), [`subagent-codex`](../packages/subagent/subagent-codex), [`subagent-claude-code`](../packages/subagent/subagent-claude-code), [`subagent-dsh-sdk`](../packages/subagent/subagent-dsh-sdk) | [`tool-subagent`](../packages/subagent/tool-subagent), [`tool-subagent-control`](../packages/subagent/tool-subagent-control) | - | 提供方准备本地子智能体或执行外部任务，同一个 activation 管理器管理两者的生命周期。委派工具选择后端，控制工具向本地子智能体发送后续消息。 |
 | `ctx.speechToText` | `seam` | [`experimental-speech-to-text`](../packages/experimental/speech-to-text) | [`experimental-speech-to-text-sensevoice`](../packages/experimental/speech-to-text-sensevoice) | [`experimental-api-speech-to-text`](../packages/experimental/api-speech-to-text) | - | 路由显式选择的识别器；浏览器使用带认证的 Remote，并在提交前将转写保留在草稿中。 |
 | `ctx.textToSpeech` | `seam` | [`text-to-speech`](../packages/experimental/text-to-speech) | [`text-to-speech-deepseek`](../packages/experimental/text-to-speech-deepseek) | [`read-aloud`](../packages/experimental/read-aloud) | - | 把文本路由到配置的合成器并流式返回其 PCM；朗读 Remote 是使用方。 |
@@ -976,7 +1037,7 @@ flowchart LR
 | `ctx.inspector` | `core` | `inspector` | - | - | - | 负责 Worker 托管的 CDP target，以及独立于传输的 Host 和 Client observation 与 Cordis tree query API。 |
 | `ctx.jobs` | `seam` | [`jobs`](../packages/jobs/jobs) | [`jobs-local`](../packages/jobs/jobs-local) | [`tool-bash`](../packages/shell/tool-bash), [`tool-pwsh`](../packages/shell/tool-pwsh), [`tool-terminal`](../packages/experimental/tool-terminal), [`tool-jobs`](../packages/jobs/tool-jobs), [`api-job-controller`](../packages/api/job-controller) | - | 生产方（后台 bash/pwsh 与 PTY 发送）登记正在运行的工作；声明 record 的 job 还为非消费观察者流式提供原始输出；tool-jobs 是面向模型的控制器，用于读取、列出和终止这些工作；jobs-local 是进程本地注册表。 |
 | `ctx.web` | `seam` | [`web`](../packages/web/web) | [`web-search-deepseek`](../packages/web/web-search-deepseek), [`web-deepseek-api`](../packages/web/web-deepseek-api), [`web-fetch-http`](../packages/web/web-fetch-http) | [`tool-web`](../packages/web/tool-web) | - | 搜索和抓取提供方注册到同一个 ctx.web seam；tool-web 负责稳定的面向模型名称。 |
-| `ctx.spillStore` | `seam` | [`spill`](../packages/spill/spill) | [`spill-local`](../packages/spill/spill-local) | [`spill-policy`](../packages/spill/spill-policy) | - | 后端保存过大的工具文本，并返回面向模型的定位信息和取回提示；spill-policy 是 tools/post-execute 消费方，负责决定何时 spill。 |
+| `ctx.spillStore` | `seam` | [`spill`](../packages/spill/spill) | [`spill-local`](../packages/spill/spill-local) | [`spill-policy`](../packages/spill/spill-policy), [`compaction-basic`](../packages/compaction/compaction-basic), [`compaction-tool-result-pruner`](../packages/compaction/compaction-tool-result-pruner) | - | 后端保存文本，并返回面向模型的定位信息和取回提示；spill-policy 是 tools/post-execute 消费方，负责决定何时 spill；压缩相关的包保存它们从对话中移除的文本。 |
 | `ctx.directoryPicker` | `seam` | [`host-directory-picker`](../packages/host/directory-picker) | [`host-directory-picker-native`](../packages/host/directory-picker-native), [`host-directory-picker-browse`](../packages/host/directory-picker-browse) | [`api-workspace-controller`](../packages/api/workspace-controller) | - | 带判别标记的交互能力：原生后端在 Host 显示设备上打开一个操作系统选择器，浏览后端为应用内浏览器提供列表与创建原语；双端后端通过其浏览器侧填充 ui-workspace 目录流程的 slot（不通过协议发布）。 |
 | `ctx.webServer` | `core` | [`host-webserver`](../packages/host/webserver) | - | [`client-connection`](../packages/client/connection), [`client-modules`](../packages/client/modules), [`client-hmr`](../packages/client/hmr) | - | 普通的 node:http 载体：具名路由注册表、索引转换 tap，以及静态 dist 回退；Web 传输插件注册自己的路由。 |
 | `ctx.webApp` | `core` | [`web-app`](../packages/bundle/web-app) | - | [`harness-dev-context`](../packages/context/harness-dev-context) | - | web-runtime 行为其 Web GUI 公告一个 URL：配置了 publicUrl 时用它，否则用监听器 origin；DSH_WEB_URL、启动 URL 与 harness-dev-context 读取同一个值。 |

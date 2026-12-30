@@ -910,7 +910,7 @@ describe('web e2e: plugin manager', () => {
         expect(await welcome.evaluate((element, original) => element === original, welcomeNode)).toBe(true)
         expect(await artwork.evaluate((element, original) => element === original, artworkNode)).toBe(true)
         const loaded = await measureLanding()
-        expect(await basic.locator('[data-plugin-item]').count()).toBe(cuaSupported ? 5 : 4)
+        expect(await basic.locator('[data-plugin-item]').count()).toBe(cuaSupported ? 8 : 7)
         const compare = (name: string, a: typeof loading.pageHeader, b: typeof loaded.pageHeader, axes: readonly (keyof typeof a)[] = ['x', 'y', 'width', 'height']) => {
           for (const axis of axes) {
             expect(Math.abs(a[axis] - b[axis]), `${width}px ${name}.${axis}: loading=${a[axis]}, loaded=${b[axis]}`).toBeLessThanOrEqual(0.5)
@@ -1301,7 +1301,7 @@ describe('web e2e: plugin manager', () => {
       .toBe(cuaSupported ? 1 : 0)
     // Profile bundles stay in Installed; configuration pages and offered bundles have their own groups.
     expect(await panel.locator('[data-mine-group="installed"] [data-plugin-package]').count()).toBe(2)
-    expect(await panel.locator('[data-mine-group="builtin"] [data-plugin-item]').count()).toBe(cuaSupported ? 5 : 4)
+    expect(await panel.locator('[data-mine-group="builtin"] [data-plugin-item]').count()).toBe(cuaSupported ? 8 : 7)
     expect(await panel.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-inspector"]').count()).toBe(0)
     expect(await panel.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-voice-input-bundle"]').getByRole('switch').count()).toBe(0)
     expect(await panel.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-plugin-market-bundle"]').getByRole('switch').count()).toBe(0)
@@ -1353,6 +1353,10 @@ describe('web e2e: plugin manager', () => {
       ['@deepseek-ai/dsh-experimental-session-titles-bundle', 'false'],
       ['@deepseek-ai/dsh-experimental-badge-skill-bundle', 'false'],
       ['@deepseek-ai/dsh-session-auto-resume', 'false'],
+      ['@deepseek-ai/dsh-llm-audio-input', 'false'],
+      ['@deepseek-ai/dsh-context-mode-bundle', 'false'],
+      ['@deepseek-ai/dsh-answer-ui-bundle', 'false'],
+      ['@deepseek-ai/dsh-perf-snapshot', 'false'],
       ['@deepseek-ai/dsh-subagent-codex', 'false'],
       ['@deepseek-ai/dsh-subagent-claude-code', 'false'],
     ])

@@ -27,6 +27,7 @@ The jobs group is the background-work capability family: tools that run long wor
 | [`jobs`](jobs/README.md) | Defines the background-job contract: ids, ownership, lifecycle, and completion listeners | `ctx.jobs` |
 | [`jobs-local`](jobs-local/README.md) | Runs and stores jobs in this process, fenced per owner | registers on `ctx.jobs` |
 | [`tool-jobs`](tool-jobs/README.md) | Lets the model read, list, and kill jobs and delivers completion notices | registers on `ctx.tools` |
+| [`bg-supervisor`](bg-supervisor/README.md) | Runs dsh Sessions in the background and manages them from the command line | library — no ctx key |
 
 -----
 

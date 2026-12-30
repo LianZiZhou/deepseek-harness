@@ -46,6 +46,15 @@
       "path": "../../preset/agent-preset-registry"
     },
     {
+      "path": "../../preset/prompt-presets"
+    },
+    {
+      "path": "../../llm/model-catalog-models-dev"
+    },
+    {
+      "path": "../../preset/scenario-kits"
+    },
+    {
       "path": "../../extensions/cordis-host-runner"
     },
     {
@@ -67,10 +76,16 @@
       "path": "../../interaction/user-questions"
     },
     {
+      "path": "../../subagent/subagent-message-debugger"
+    },
+    {
       "path": "../session-controller/tsconfig.host.json"
     },
     {
       "path": "../workspace-files/tsconfig.host.json"
+    },
+    {
+      "path": "../settings-controller"
     },
     {
       "path": "../workspace-controller/tsconfig.host.json"

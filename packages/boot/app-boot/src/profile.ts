@@ -16,10 +16,10 @@ import type { DshBundleManifest, DshPackageManifest } from '@deepseek-ai/dsh-pac
 import {
   INSTALLATION_OWNED_PROFILE_TUPLES, PROFILE_TEMPLATES, RETIRED_BUNDLES, cordisPackageAlias,
 } from '@deepseek-ai/dsh-official-bundles'
-import { migrateCuaBundle } from './migrate-cua.ts'
+import { migrateCuaBundle, migrateSnapshotBundle } from './profile-migrations.ts'
 import { assertBundlePlatform } from './bundle-platform.ts'
 import { evaluatePluginCompatibility, pluginCompatibilityWarning } from './plugin-compatibility.ts'
-import { readProfileVersionExemptions } from './profile-compatibility.ts'
+import { readProfileCompatibility } from './profile-compatibility.ts'
 import { loadOverlayPatches } from './index.ts'
 import { realModuleDirectory } from './profile-resolution/legacy-links.ts'
 import { barePackageName } from './profile-resolution/resolver.ts'
@@ -789,12 +789,20 @@ export function loadProfileDirectory(
   installAnchor: string,
   options: { userLayer?: boolean } = {},
 ): Profile {
-  const manifest = dropRetiredBundles(dir, migrateCuaBundle(dir, readProfileManifest(binName, dir),
+  const current = dropRetiredBundles(dir, migrateCuaBundle(dir, readProfileManifest(binName, dir),
     () => resolveBundleDir(binName, '@deepseek-ai/dsh-web-app', installAnchor, dir)))
-  const bundles = manifest.dsh?.profile?.bundles ?? []
+  const patchPath = join(dir, PROFILE_PATCH_FILENAME)
+  let patches = options.userLayer !== false && existsSync(patchPath)
+    ? loadOverlayPatches(binName, patchPath)
+    : []
+  const migrated = migrateSnapshotBundle(dir, current, patches)
+  if (migrated) patches = loadOverlayPatches(binName, patchPath)
+  const bundles = (migrated ?? current).dsh?.profile?.bundles ?? []
   const layers: ProfileLayer[] = []
   const skippedBundles: SkippedBundle[] = []
-  const exemptions = bundles.length === 0 ? {} : readProfileVersionExemptions(dir)
+  const { exemptions, allowIncompatible } = bundles.length === 0
+    ? { exemptions: {}, allowIncompatible: false }
+    : readProfileCompatibility(dir)
   for (const packageName of bundles) {
     try {
       const packageDir = resolveBundleDir(binName, packageName, installAnchor, dir)
@@ -805,7 +813,7 @@ export function loadProfileDirectory(
       }
       assertBundlePlatform(bundle.platforms, process.platform)
       // A bundle is not a plugin row, so row admission never reads its own dsh requirements.
-      const issue = evaluatePluginCompatibility(bundleManifest, exemptions)
+      const issue = evaluatePluginCompatibility(bundleManifest, exemptions, undefined, allowIncompatible)
       if (issue !== undefined && !issue.exempted) throw new Error(pluginCompatibilityWarning(issue))
       const patchPaths = bundlePatchPaths(packageDir, bundle)
       const patches = patchPaths.flatMap(patchPath => loadOverlayPatches(binName, patchPath))
@@ -814,10 +822,6 @@ export function loadProfileDirectory(
       skippedBundles.push({ packageName, reason: String(error) })
     }
   }
-  const patchPath = join(dir, PROFILE_PATCH_FILENAME)
-  const patches = options.userLayer !== false && existsSync(patchPath)
-    ? loadOverlayPatches(binName, patchPath)
-    : []
   return { name: basename(dir), dir, layers, patchPath, patches, skippedBundles }
 }
 

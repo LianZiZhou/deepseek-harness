@@ -17,6 +17,8 @@ import llmRemote from '@deepseek-ai/dsh-llm/remote'
 import dynamicRemote from '@deepseek-ai/dsh-cordis-host-runner/remote'
 import pluginManagerRemote from '@deepseek-ai/dsh-plugin-manager/remote'
 import mcpManagerRemote from '@deepseek-ai/dsh-mcp-manager/remote'
+import capabilityLibraryRemote from '@deepseek-ai/dsh-capability-library/remote'
+import modelCatalogRemote from '@deepseek-ai/dsh-model-catalog-models-dev/remote'
 import toolResultsRemote from '@deepseek-ai/dsh-client-ui-trajectory/remote'
 import pluginRegistryProbeRemote from '@deepseek-ai/dsh-client-ui-plugin-manager/remote'
 import connectorAccountsRemote from '@deepseek-ai/dsh-client-ui-connector-account/remote'
@@ -26,6 +28,11 @@ import pluginRecommendationsRemote from '@deepseek-ai/dsh-plugin-recommendations
 import pluginInventoryRemote from '@deepseek-ai/dsh-host-plugin-inventory/remote'
 import messageFeedbackRemote from '@deepseek-ai/dsh-message-feedback/remote'
 import permissionPresetsRemote from '@deepseek-ai/dsh-permission-presets/remote'
+import promptPresetsRemote from '@deepseek-ai/dsh-prompt-presets/remote'
+import compactionControlRemote from '@deepseek-ai/dsh-compaction-control/remote'
+import compactionInsightsRemote from '@deepseek-ai/dsh-compaction-insights/remote'
+import idleContextRemote from '@deepseek-ai/dsh-idle-context/remote'
+import scenarioKitsRemote from '@deepseek-ai/dsh-scenario-kits/remote'
 import sessionFeedbackRemote from '@deepseek-ai/dsh-command-feedback/remote'
 import fileUploadsRemote from '@deepseek-ai/dsh-client-file-upload/remote'
 import fileReferencesRemote from '@deepseek-ai/dsh-file-reference/remote'
@@ -53,6 +60,10 @@ export type {
 export type { McpManagedServerStatus, McpManagedServerView } from '@deepseek-ai/dsh-mcp-manager/types'
 export type {} from '@deepseek-ai/dsh-plugin-manager/remote'
 export type {} from '@deepseek-ai/dsh-mcp-manager/remote'
+export type {} from '@deepseek-ai/dsh-capability-library/remote'
+export type * from '@deepseek-ai/dsh-capability-library/types'
+export type {} from '@deepseek-ai/dsh-model-catalog-models-dev/remote'
+export type * from '@deepseek-ai/dsh-model-catalog-models-dev/types'
 export type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/remote'
 export type {} from '@deepseek-ai/dsh-client-ui-connector-account/remote'
 export type {} from '@deepseek-ai/dsh-client-ui-trajectory/remote'
@@ -77,6 +88,16 @@ export type {} from '@deepseek-ai/dsh-llm/remote'
 export type {} from '@deepseek-ai/dsh-host-plugin-inventory/remote'
 export type {} from '@deepseek-ai/dsh-message-feedback/remote'
 export type {} from '@deepseek-ai/dsh-permission-presets/remote'
+export type {} from '@deepseek-ai/dsh-compaction-control/remote'
+export type * from '@deepseek-ai/dsh-compaction-control/types'
+export type {} from '@deepseek-ai/dsh-compaction-insights/remote'
+export type * from '@deepseek-ai/dsh-compaction-insights/types'
+export type {} from '@deepseek-ai/dsh-idle-context/remote'
+export type * from '@deepseek-ai/dsh-idle-context/types'
+export type {} from '@deepseek-ai/dsh-prompt-presets/remote'
+export type * from '@deepseek-ai/dsh-prompt-presets/types'
+export type {} from '@deepseek-ai/dsh-scenario-kits/remote'
+export type * from '@deepseek-ai/dsh-scenario-kits/types'
 export type {} from '@deepseek-ai/dsh-command-feedback/remote'
 export type {} from '@deepseek-ai/dsh-client-file-upload/remote'
 export type {} from '@deepseek-ai/dsh-file-reference/remote'
@@ -106,6 +127,8 @@ export type {} from '@deepseek-ai/dsh-credentials/types'
 export type {} from '@deepseek-ai/dsh-llm/types'
 export type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 export type {} from '@deepseek-ai/dsh-permission-presets/types'
+export type {} from '@deepseek-ai/dsh-prompt-presets/types'
+export type {} from '@deepseek-ai/dsh-scenario-kits/types'
 export type {} from '@deepseek-ai/dsh-settings/types'
 export type {} from '@deepseek-ai/dsh-user-approval/types'
 export type {} from '@deepseek-ai/dsh-user-questions/types'
@@ -171,8 +194,8 @@ export type {
 } from '@deepseek-ai/dsh-settings/types'
 // Provider registry and discovery vocabulary for the llm namespace.
 export type {
-  LlmConfigurableProvider, LlmDiscoveredModel,
-  LlmModelDiscoveryRequest, LlmNativeAuth, LlmProviderInfo,
+  LlmAccountStatus, LlmConfigurableProvider, LlmConnectionTestResult, LlmDiscoveredModel, LlmEndpointDraft,
+  LlmModelDefaults, LlmModelDefaultsRequest, LlmModelDiscoveryRequest, LlmNativeAuth, LlmPromptCacheGroup, LlmProviderInfo,
 } from '@deepseek-ai/dsh-llm/types'
 // Reference-discovery result vocabulary for the fileReferences and
 // sessionReferenceResolver namespaces.
@@ -209,12 +232,15 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
     for (const contribution of [
       productAnalyticsRemote, agentPresetsRemote, commandsRemote, agentTeamsRemote, settingsControllerRemote, accountRemote,
       goalsRemote, llmRemote, dynamicRemote, scheduleRemote,
-      pluginInventoryRemote, pluginManagerRemote, mcpManagerRemote, pluginMarketRemote, pluginRegistryProbeRemote,
+      pluginInventoryRemote, pluginManagerRemote, mcpManagerRemote, capabilityLibraryRemote, modelCatalogRemote,
+      pluginMarketRemote, pluginRegistryProbeRemote,
       connectorAccountsRemote,
       toolResultsRemote,
       messageFeedbackRemote, sessionFeedbackRemote,
       fileUploadsRemote, fileReferencesRemote, sessionReferencesRemote,
-      permissionPresetsRemote, subagentsRemote, sessionRemote, sessionStatusRemote, jobRemote,
+      permissionPresetsRemote, promptPresetsRemote, compactionControlRemote, compactionInsightsRemote, idleContextRemote,
+      scenarioKitsRemote,
+      subagentsRemote, sessionRemote, sessionStatusRemote, jobRemote,
       workspaceRemote, workspaceFilesRemote, terminalRemote,
       officeKitRemote, userQuestionsRemote, webRemote, actionCardsRemote, pluginRecommendationsRemote,
     ]) {

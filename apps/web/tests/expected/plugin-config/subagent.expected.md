@@ -24,4 +24,3 @@
   - text: 允许 Agent 为子智能体选择模型
   - switch "允许 Agent 为子智能体选择模型"
   - paragraph: 关闭后，子智能体使用配置的默认模型或继承父 Agent 的模型。
-- button "保存" [disabled]

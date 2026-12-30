@@ -1,6 +1,6 @@
 /** Model identity, capacity and input-type fields follow the model row's available width. */
 import type { Locator, Page } from 'playwright'
-import { expect } from 'vitest'
+import { expect, vi } from 'vitest'
 
 /**
  * Verify expanded identity fields, capacity fields and input types across viewport and row-width boundaries.
@@ -60,10 +60,13 @@ export async function assertModelInputLayout(page: Page, editor: Locator): Promi
     })
     expect(overflowing).toEqual([])
   }
+  // The shell changes its sidebar posture from a ResizeObserver after the viewport resize returns, so fields read one
+  // at a time can straddle that move. Repeat the whole set of assertions until the settled layout satisfies them.
+  const checkSettled = (): Promise<void> => vi.waitFor(check, { timeout: 5_000, interval: 50 })
   try {
     for (const viewport of [original, { width: 760, height: 1000 }, { width: 390, height: 844 }]) {
       await page.setViewportSize(viewport)
-      await check()
+      await checkSettled()
     }
     await page.setViewportSize({ width: 1680, height: 1000 })
     for (const width of [440, 441]) {
@@ -71,7 +74,7 @@ export async function assertModelInputLayout(page: Page, editor: Locator): Promi
         element.style.boxSizing = 'content-box'
         element.style.width = `${String(width)}px`
       }, width)
-      await check()
+      await checkSettled()
     }
   } finally {
     try {

@@ -17,7 +17,8 @@ import {
   WELCOME_NOTICE_ACK_FIELD, WELCOME_NOTICE_COPY, WELCOME_NOTICE_SETTINGS_NAMESPACE,
   WELCOME_NOTICE_VERSION,
 } from './scaffold.ts'
-import { credentialOnboardingStarted, openSettings, ZH_BROWSER_LOCALE, connectFreshWorkspaceZh, saveFailureShot } from './support.ts'
+import { openProvider, openProviderList, openProviders, PROVIDERS_PAGE, saveProvider } from './providers-page.ts'
+import { credentialOnboardingStarted, ZH_BROWSER_LOCALE, connectFreshWorkspaceZh, saveFailureShot } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/onboarding-deepseek-config', import.meta.url))
 const WELCOME_EXPECTED = join(SNAPSHOT_DIR, 'welcome.expected.md')
@@ -101,16 +102,11 @@ describe.skipIf(MODE === 'record')('web e2e: first-run DeepSeek credential setup
     const acknowledgedSettings = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
     expect(acknowledgedSettings).toContain(`${WELCOME_NOTICE_ACK_FIELD}: ${WELCOME_NOTICE_VERSION}`)
 
-    // The ordinary Models surface reuses the refreshed join and shows the
-    // saved key's masked preview without a reload.
-    await openSettings(page, 'zh')
-    const settings = page.getByRole('dialog', { name: '设置' })
-    await settings.waitFor({ timeout: 10_000 })
-    await settings.getByRole('button', { name: '模型', exact: true }).click()
-    const deepSeekRow = settings.getByText('DeepSeek API', { exact: true }).first()
-    await deepSeekRow.waitFor({ timeout: 10_000 })
-    await deepSeekRow.locator('xpath=ancestor::li').getByRole('button', { name: '编辑' }).click()
-    await settings.getByText(`dsh_onboa${'•'.repeat(31)}test`, { exact: true }).waitFor({ timeout: 10_000 })
+    // The Providers page reuses the refreshed join and shows the saved key's
+    // masked preview without a reload.
+    const configured = await openProviders(page)
+    await openProvider(configured, 'DeepSeek API')
+    await configured.getByText(`dsh_onboa${'•'.repeat(31)}test`, { exact: true }).waitFor({ timeout: 10_000 })
 
     const secondReloadWarnings = tripwire.warnings.length
     await page.reload({ waitUntil: 'load' })
@@ -181,10 +177,9 @@ describe.skipIf(MODE === 'record')('web e2e: first-run DeepSeek credential setup
     })
     const warningsBefore = tripwire.warnings.length
     await page.reload({ waitUntil: 'commit' })
-    // Armed after the commit, so a read from the previous document, whose Models
-    // page loaded in the first scenario, cannot satisfy it. The credential step
-    // mounts once the welcome step has decided; the next scenario opens Settings
-    // on this page without reloading it.
+    // Armed after the commit, so a read from the previous document, whose
+    // Providers page loaded in the first scenario, cannot satisfy it. The
+    // credential step mounts once the welcome step has decided.
     const credentialStep = credentialOnboardingStarted(page)
     await page.waitForSelector('[class*="frame"]', { timeout: 15_000 })
     // The app is painted and interactive while the steps are still deciding.
@@ -203,35 +198,25 @@ describe.skipIf(MODE === 'record')('web e2e: first-run DeepSeek credential setup
 
   it('configures arbitrary DeepSeek models and prompts after the selected model is removed', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-onboarding-deepseek-models'))
-    // Opened here rather than inherited: the credential test reloads the page
-    // after configuring the key, so nothing carries an open dialog across.
-    await openSettings(page, 'zh')
-    const settings = page.getByRole('dialog', { name: '设置' })
-    await settings.waitFor({ timeout: 10_000 })
-    await settings.getByRole('button', { name: '模型', exact: true }).click()
-    const deepSeek = settings.getByText('DeepSeek API', { exact: true }).first()
-    await deepSeek.waitFor({ timeout: 10_000 })
-    await deepSeek.locator('xpath=ancestor::li').getByRole('button', { name: '编辑' }).click()
+    const providers = await openProviders(page)
+    await openProvider(providers, 'DeepSeek API')
     // A folded row names its model as text; its fields exist once it is unfolded.
-    const rows = settings.locator('[data-row-key]')
+    const rows = providers.locator('[data-row-key]')
     await rows.nth(0).getByText('deepseek-flash', { exact: true }).waitFor({ timeout: 10_000 })
     await rows.nth(0).getByText('DeepSeek-V4.1-Flash', { exact: true }).waitFor({ timeout: 10_000 })
     await rows.nth(1).getByText('deepseek-v4-pro', { exact: true }).waitFor({ timeout: 10_000 })
-    expect(await settings.getByRole('textbox', { name: /^(模型 ID|显示名称) / }).count()).toBe(0)
-    expect(await settings.getByRole('button', { name: /删除模型/ }).count()).toBe(2)
-    await settings.getByRole('button', { name: '模型选项 1' }).click()
-    expect(await settings.getByLabel('模型 ID 1').inputValue()).toBe('deepseek-flash')
-    expect(await settings.getByLabel('显示名称 1').inputValue()).toBe('DeepSeek-V4.1-Flash')
-    expect(await settings.getByRole('group', { name: '输入类型 1' }).getByRole('checkbox', { name: '图片' }).isChecked()).toBe(true)
-    await assertModelInputLayout(page, settings)
-    const defaultModels = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
+    expect(await providers.getByRole('textbox', { name: /^(模型 ID|显示名称) / }).count()).toBe(0)
+    expect(await providers.getByRole('button', { name: /删除模型/ }).count()).toBe(2)
+    await providers.getByRole('button', { name: '模型选项 1' }).click()
+    expect(await providers.getByLabel('模型 ID 1').inputValue()).toBe('deepseek-flash')
+    expect(await providers.getByLabel('显示名称 1').inputValue()).toBe('DeepSeek-V4.1-Flash')
+    expect(await providers.getByRole('group', { name: '输入类型 1' }).getByRole('checkbox', { name: '图片' }).isChecked()).toBe(true)
+    await assertModelInputLayout(page, providers)
+    const defaultModels = await captureStableAria(page, PROVIDERS_PAGE, scaffold.workspaceCwd)
     await compareOrRefreshGolden(DEFAULT_MODELS_EXPECTED, defaultModels, MODE)
-    await settings.getByLabel('显示名称 1').fill('Configured Flash')
-    await settings.getByRole('group', { name: '输入类型 1' }).getByRole('checkbox', { name: '图片' }).uncheck()
-    await settings.getByRole('button', { name: '保存', exact: true }).click()
-    await settings.getByLabel('模型 ID 1').waitFor({ state: 'detached', timeout: 15_000 })
-    // The save notice settles the directory refresh before Edit clears it for the next draft.
-    await settings.getByText('已保存 DeepSeek API (deepseek-official)。', { exact: true }).waitFor({ timeout: 15_000 })
+    await providers.getByLabel('显示名称 1').fill('Configured Flash')
+    await providers.getByRole('group', { name: '输入类型 1' }).getByRole('checkbox', { name: '图片' }).uncheck()
+    await saveProvider(providers)
     const savedDefaults = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
     expect(savedDefaults).toContain('id: deepseek-flash')
     expect(savedDefaults).toContain('inputModalities:')
@@ -243,27 +228,26 @@ describe.skipIf(MODE === 'record')('web e2e: first-run DeepSeek credential setup
     await expect(scaffold.ctx.llm.resolveModelInfo('deepseek-official', 'deepseek-v4-pro')).resolves.toMatchObject({
       name: 'DeepSeek-V4-Pro', inputModalities: ['text'],
     })
-    await deepSeek.locator('xpath=ancestor::li').getByRole('button', { name: '编辑' }).click()
+    await openProviderList(providers)
+    await openProvider(providers, 'DeepSeek API')
     for (let index = 0; index < 2; index++) {
-      await settings.getByRole('button', { name: /删除模型/ }).first().click()
+      await providers.getByRole('button', { name: /删除模型/ }).first().click()
     }
-    await settings.getByRole('button', { name: '添加模型', exact: true }).click()
-    const model = settings.locator('[data-row-key]')
+    await providers.getByRole('button', { name: '添加模型', exact: true }).click()
+    const model = providers.locator('[data-row-key]')
     const customModelId = model.getByLabel('模型 ID 1')
     await customModelId.fill('private-preview')
     await model.getByLabel('显示名称 1').fill('Private Preview')
-    expect(await settings.getByRole('button', { name: '模型选项 1' }).getAttribute('aria-expanded')).toBe('true')
+    expect(await providers.getByRole('button', { name: '模型选项 1' }).getAttribute('aria-expanded')).toBe('true')
     await model.getByLabel('上下文窗口 1').fill('131072')
     await model.getByLabel('最大输出 token 数 1').fill('64K')
     // An added DeepSeek row starts with image input selected.
-    expect(await settings.getByRole('group', { name: '输入类型 1' }).getByRole('checkbox', { name: '图片' }).isChecked()).toBe(true)
+    expect(await providers.getByRole('group', { name: '输入类型 1' }).getByRole('checkbox', { name: '图片' }).isChecked()).toBe(true)
 
-    await settings.getByText(`dsh_onboa${'•'.repeat(31)}test`, { exact: true }).waitFor({ timeout: 10_000 })
-    const modelEditor = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
+    await providers.getByText(`dsh_onboa${'•'.repeat(31)}test`, { exact: true }).waitFor({ timeout: 10_000 })
+    const modelEditor = await captureStableAria(page, PROVIDERS_PAGE, scaffold.workspaceCwd)
     await compareOrRefreshGolden(MODELS_EXPECTED, modelEditor, MODE)
-    await settings.getByRole('button', { name: '保存', exact: true }).click()
-    await customModelId.waitFor({ state: 'detached', timeout: 15_000 })
-    await settings.getByText('已保存 DeepSeek API (deepseek-official)。', { exact: true }).waitFor({ timeout: 15_000 })
+    await saveProvider(providers)
 
     const document = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
     expect(document).toContain('id: private-preview')
@@ -274,12 +258,11 @@ describe.skipIf(MODE === 'record')('web e2e: first-run DeepSeek credential setup
     await expect(scaffold.ctx.llm.resolveModelInfo('deepseek-official', 'private-preview')).resolves.toMatchObject({
       inputModalities: ['text', 'image'],
     })
-    await deepSeek.locator('xpath=ancestor::li').getByRole('button', { name: '编辑' }).click()
-    await settings.getByRole('button', { name: '模型选项 1' }).click()
-    expect(await settings.getByRole('group', { name: '输入类型 1' }).getByRole('checkbox', { name: '图片' }).isChecked()).toBe(true)
-    await settings.getByRole('button', { name: '取消', exact: true }).click()
+    await openProviderList(providers)
+    await openProvider(providers, 'DeepSeek API')
+    await providers.getByRole('button', { name: '模型选项 1' }).click()
+    expect(await providers.getByRole('group', { name: '输入类型 1' }).getByRole('checkbox', { name: '图片' }).isChecked()).toBe(true)
 
-    await page.keyboard.press('Escape')
     // A connected Workspace is what puts a live composer — and its model
     // trigger — on the page; the scaffold boots without one.
     await connectFreshWorkspaceZh(page, scaffold.workspaceCwd, 'model-fallback-e2e', false)

@@ -36,6 +36,9 @@ import { installProxyFromEnvironment } from '@deepseek-ai/dsh-http-proxy'
 import { DSH_LAUNCH_ENVIRONMENT_KEY, type LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import { provideCmdline, type AppReady } from '@deepseek-ai/dsh-cmdline'
 import { createProcessShutdown, type ProcessShutdown } from './process-shutdown.ts'
+import { persistLaunchCompileCache } from './compile-cache.ts'
+
+export { enableLaunchCompileCache } from './compile-cache.ts'
 
 const NAME = 'dsh'
 
@@ -356,6 +359,8 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
       && ctx.fiber.state === FiberState.ACTIVE
       && ctx.get('loader') !== undefined) {
       appReady.commit()
+      // The profile's startup graph is loaded; a Host that is later terminated still leaves it cached.
+      persistLaunchCompileCache()
     }
     return { ctx, shutdown }
   } catch (error) {

@@ -232,16 +232,27 @@ const TOOL_PACKAGES: ToolPackage[] = [
   {
     pkg: '@deepseek-ai/dsh-tool-session-control',
     dir: 'tool-session-control',
-    source: 'packages/session/tool-session-control/src/index.ts',
-    requires: ['ctx.tools', 'ctx.sessionController', 'ctx.workspaceRegistry', 'a calling Agent'],
-    writes: ['tool/call', 'agent/inbox/spliced in the recipient', 'tool/result'],
+    source: {
+      session_send_message: 'packages/session/tool-session-control/src/index.ts',
+      workspace_delegate: 'packages/session/tool-session-control/src/delegation.ts',
+      workspace_message: 'packages/session/tool-session-control/src/delegation.ts',
+    },
+    requires: ['ctx.tools', 'ctx.sessionController', 'ctx.workspaceRegistry', 'a calling Agent', 'ctx.workspaceGroups for delegation'],
+    writes: ['tool/call', 'agent/inbox/spliced', 'approval/asked and approval/decided for delegation', 'tool/result'],
     async mount(ctx) {
-      // Schema harvest never executes a tool, so both Host services are empty stubs.
+      // 仅采集工具定义，不启动会话、不发送消息。
+      const scope = { id: brandString<SessionId>('tool-catalog-workspace'), session: { header: {} } } as Agent
+      ctx.provide('agents', { get: () => scope })
+      await ctx.plugin(SessionStore)
+      ctx.provide('workspaceGroups', { offersDelegation: () => true })
       ctx.provide('sessionController', {} as Context['sessionController'])
       ctx.provide('workspaceRegistry', {} as Context['workspaceRegistry'])
       await ctx.plugin(ToolSessionControl)
+      await ctx.plugin(ToolSessionControl, { mode: 'workspace-delegation' })
+      catalogChildScopes.set(ctx, scope)
     },
-    note: 'The dsh-web-app bundle mounts this package on a disabled row; the Web Session controller activates each target.',
+    scope: ctx => catalogChildScopes.get(ctx) as Agent,
+    note: 'Direct Session messaging is off by default. Workspace delegation is available to main Sessions in a group with collaboration enabled. Each new task requires approval. Task messages stay between the two linked Sessions.',
   },
   {
     pkg: '@deepseek-ai/dsh-plugin-manager',
@@ -824,11 +835,11 @@ export type ToolCatalog = CatalogPackage[]
  * `scanRoot` defaults to the repo root; a test may point it at a fixture tree.
  */
 export function assertManifestComplete(packages: ToolPackage[] = TOOL_PACKAGES, scanRoot: string = root): void {
-  // Native execution owns no tool definitions; PTC contributes run_code.
+  // Native execution and post-batch summary own no tool definitions; PTC contributes run_code.
   const onDisk = globSync('packages/*/tool-*', { cwd: scanRoot })
     .filter(path => basename(dirname(path)) !== 'test-support')
     .map(p => basename(p))
-    .filter(dir => dir !== 'tool-registry-native').sort()
+    .filter(dir => dir !== 'tool-registry-native' && dir !== 'tool-use-summary').sort()
   const listed = new Set(packages.map(p => p.dir))
   const missing = onDisk.filter(dir => !listed.has(dir))
   if (missing.length > 0) {

@@ -456,6 +456,15 @@ export default defineConfig({
         // The read-aloud entry imports generated Remote definitions as well; read-aloud.e2e.ts
         // exercises the built entry, while source tests cover mountReadAloud.
         'packages/experimental/client-ui-read-aloud/src/client/index.ts',
+        // The context-mode entry imports generated Remote definitions as well; source tests cover mountContextMode.
+        'packages/experimental/client-ui-context-mode/src/client/index.ts',
+        // The performance page entry imports generated Remote definitions as well; source tests cover mountPerformancePage.
+        'packages/experimental/perf-snapshot/src/client/index.ts',
+        // The interactive-answers entry imports generated Remote definitions as well; source tests cover mountAnswerUi.
+        'packages/experimental/client-ui-answer-ui/src/client/index.ts',
+        // guest.ts is sent to QuickJS as source text, and spawn.ts starts worker.ts in a browser Worker, so V8 coverage of
+        // this process cannot observe them; runtime.client.spec.ts runs the guest in the real interpreter.
+        'packages/experimental/client-ui-answer-ui/src/client/runtime/{guest,spawn,worker}.ts',
         // The permission entry binds generated Remote code; cua-permissions.e2e.ts covers
         // its built entry, while source tests exercise mountCuaPermissions and its UI.
         'packages/computer-use/cua/src/client/index.ts',

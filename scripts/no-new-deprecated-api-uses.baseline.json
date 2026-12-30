@@ -31,7 +31,10 @@
     "03abe329fed926cc46f44abfff72d2f97e52b6fcb4017df2251b711201b654f5": 1
   },
   "packages/compaction/compaction-basic/src/region.ts": {
-    "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 3
+    "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 2
+  },
+  "packages/compaction/compaction-basic/src/user-messages.ts": {
+    "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 1
   },
   "packages/compaction/compaction-image-offload/src/image-offload.ts": {
     "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 1

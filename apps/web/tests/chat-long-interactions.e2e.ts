@@ -19,7 +19,7 @@ import {
   webSnapshotMode,
   type WebScaffold,
 } from './scaffold.ts'
-import { conversationContextKey, expandOwningTurnProcess, loadEarlierChatPage, newEnglishPage, saveFailureShot } from './support.ts'
+import { conversationContextKey, expandOwningTurnProcess, loadEarlierChatPage, newEnglishPage, openingWindowFilled, saveFailureShot } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const MODE = webSnapshotMode()
@@ -84,7 +84,7 @@ async function openSeed(page: Page): Promise<void> {
   // Search collapsed into a header action; expand it before filling.
   const searchButton = page.getByRole('button', { name: 'Search sessions' })
   if (await searchButton.getAttribute('aria-expanded') !== 'true') await searchButton.click()
-  const search = page.getByRole('textbox', { name: 'Search sessions', exact: true })
+  const search = page.getByRole('textbox', { name: /^Search (session names|(groups, )?workspaces,? and sessions)$/ })
   await search.fill(FIXTURE.markers.user(1))
   const results = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
   await results.first().waitFor({ timeout: 60_000 })
@@ -93,6 +93,7 @@ async function openSeed(page: Page): Promise<void> {
   await results.click()
   await page.getByText(FIXTURE.markers.assistant(FIXTURE.turns), { exact: false })
     .last().waitFor({ timeout: 30_000 })
+  await openingWindowFilled(page)
   await nextPaint(page)
 }
 

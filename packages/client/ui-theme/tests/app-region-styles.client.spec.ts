@@ -108,6 +108,12 @@ const CHROME_ROWS: readonly ChromeRow[] = [
     markup: 'client/ui-plugin-manager/src/client/PluginManagerPage.tsx',
   },
   {
+    file: 'client/ui-plugin-manager/src/client/LibraryPanel.module.css',
+    selector: '.railHead',
+    markup: 'client/ui-plugin-manager/src/client/LibraryPanel.tsx',
+    inset: ['padding', '28px calc(var(--library-rail-inset) + 6px) 16px'],
+  },
+  {
     file: PLATFORM_OVERLAY,
     selector: '.header',
     markup: 'client/ui-settings-account/src/client/PlatformOverlay.tsx',

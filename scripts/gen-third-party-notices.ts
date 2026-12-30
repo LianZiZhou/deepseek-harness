@@ -74,6 +74,10 @@ const LIBREOFFICE_PACKAGES = new Set([
   '@deepseek-ai/libreoffice-kit-linux-x64-glibc',
 ])
 
+/** The optional context-mode bundle's engine, accepted only at its declared Elastic License 2.0 terms. */
+const CONTEXT_MODE_PACKAGE = 'context-mode'
+const CONTEXT_MODE_LICENSE = 'Elastic-2.0'
+
 /**
  * Whether a non-permissive runtime declaration has an identity-scoped owner
  * authorization. This does not reclassify its terms as permissive.
@@ -751,7 +755,8 @@ export function isPermissive(license: string): boolean {
 export function assertRuntimeLicenses(dependencies: readonly { name: string; license: string }[]): void {
   const rejected = dependencies.filter(dep => !isPermissive(dep.license)
     && !isOwnerAuthorizedRuntime(dep.name)
-    && !(LIBREOFFICE_PACKAGES.has(dep.name) && dep.license === 'MPL-2.0'))
+    && !(LIBREOFFICE_PACKAGES.has(dep.name) && dep.license === 'MPL-2.0')
+    && !(dep.name === CONTEXT_MODE_PACKAGE && dep.license === CONTEXT_MODE_LICENSE))
   if (rejected.length > 0) {
     throw new Error(`gen-third-party-notices: runtime ${rejected.map(dep => `${dep.name} (${dep.license})`).join(', ')} is not a permissive license; review the distribution terms and record the decision before regenerating.`)
   }
@@ -813,6 +818,7 @@ export async function render(): Promise<string> {
   const runtimeDeps = npm.filter(dep => dep.runtime)
   const devDeps = npm.filter(dep => !dep.runtime)
   const kitRuntime = runtimeDeps.some(dep => dep.name === LIBREOFFICE_KIT_PACKAGE)
+  const contextModeRuntime = runtimeDeps.some(dep => dep.name === CONTEXT_MODE_PACKAGE)
   const vendored = collectVendored()
   const python = collectPython()
   const bundledPython = collectBundledPythonDependencies(primaryRuntimeLock.pythonPackages)
@@ -856,6 +862,14 @@ pnpm applies local patches to the following packages at install time, so shipped
 
 ${patchedLines.join('\n')}
 
+## magpie library
+
+The [capability library](packages/workspace/capability-library/README.md) carries code and catalog data ported from [magpie](https://github.com/yetone/magpie), Copyright (c) 2026 yetone, under the MIT license: the Skill file rules, the MCP package launch rules, and the lists of featured and popular MCP servers. The package ships the [license text](packages/workspace/capability-library/data/magpie.LICENSE).
+
+## lobe-icons
+
+The Providers page of [dsh-client-ui-settings-models](packages/client/ui-settings-models/README.md) embeds provider logos from [lobe-icons](https://github.com/lobehub/lobe-icons), Copyright (c) 2023 LobeHub, under the MIT license. The package ships the [license text](packages/client/ui-settings-models/licenses/lobe-icons.LICENSE). The logos are trademarks of their owners and only identify the provider.
+
 ## Chrome DevTools frontend
 
 The optional experimental Inspector distributes a locally compiled copy of [chrome-devtools-frontend ${DEVTOOLS_NPM_VERSION}](https://www.npmjs.com/package/chrome-devtools-frontend/v/${DEVTOOLS_NPM_VERSION}), from upstream revision [${DEVTOOLS_SOURCE_REVISION}](https://chromium.googlesource.com/devtools/devtools-frontend/+/${DEVTOOLS_SOURCE_REVISION}). The build includes the Chromium [BSD-3-Clause license](packages/experimental/inspector/assets/devtools/LICENSE) and the third-party license and notice files supplied by the npm source. The Chromium root license does not replace those dependencies' licenses.
@@ -867,6 +881,10 @@ ${kitRuntime ? `
 ${[...LIBREOFFICE_PACKAGES].map(name => `\`${name}\``).join(', ')} declare MPL-2.0, which remains outside the permissive-license allowlist; the notices check accepts only these package identities at those terms. The [archived distribution decision](.agents/notes/archived/architecture/2026-09-14-independent-libreoffice-kit.md) records the source obligations.
 
 The [kit repository](https://github.com/deepseek-ai/dsh-libreoffice-kit) supplies the corresponding LibreOffice source pin, modifications, build instructions, Node API, and artifact validation. Its engine packages retain their license and third-party notices; the Node API retains its MPL-2.0 declaration and NOTICE. Recipients must have access to those corresponding sources and notices.
+` : ''}${contextModeRuntime ? `
+## context-mode engine
+
+\`${CONTEXT_MODE_PACKAGE}\` declares ${CONTEXT_MODE_LICENSE} (Elastic License 2.0), which remains outside the permissive-license allowlist; the notices check accepts only this package identity at those terms. The optional [context-mode bundle](packages/experimental/context-mode-bundle/README.md) installs the published package unmodified from npm, and the package retains its license file. The license forbids providing the software to third parties as a hosted or managed service and removing its licensing notices.
 ` : ''}
 
 ## Development-only npm dependencies

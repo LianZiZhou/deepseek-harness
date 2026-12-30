@@ -471,7 +471,10 @@ type FixturePromptPart =
 
 interface FixtureSessionApi {
   list(request: { readonly cursor?: string }): Promise<ConnectionRpcResult<unknown>>
-  searchStream(request: { readonly query: string }, signal: AbortSignal): AsyncGenerator
+  searchStream(
+    request: { readonly query: string; readonly sessionIds?: readonly SessionId[] },
+    signal: AbortSignal,
+  ): AsyncGenerator
   create(request: {
     readonly workspaceId?: WorkspaceId
     readonly cwd?: string
@@ -3248,7 +3251,10 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
     async *searchStream(request, signal) {
       signal.throwIfAborted()
       const query = searchTokenSpans(request.query).tokens.map(token => token.value)
+      const scope = request.sessionIds === undefined ? undefined : new Set(request.sessionIds)
+      const limit = scope === undefined ? FIXTURE_SESSION_SEARCH_RESULT_LIMIT : scope.size
       const matches = sessions.flatMap((summary) => {
+        if (scope !== undefined && !scope.has(summary.sessionId)) return []
         const log = logs.get(summary.sessionId) ?? []
         const best = log.flatMap((event): FixtureSearchCandidate[] => {
           if (!isAppendSurfaceEvent(event)) return []
@@ -3269,13 +3275,13 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         }).sort(compareSearchCandidates)[0]
         return best === undefined ? [] : [best]
       }).sort(compareSearchCandidates)
-      for (const match of matches.slice(0, FIXTURE_SESSION_SEARCH_RESULT_LIMIT)) {
+      for (const match of matches.slice(0, limit)) {
         yield {
           type: 'matches',
           items: [{ sessionId: match.sessionId, field: 'response', ...searchSnippet(match.text, match.matchStart, match.matchEnd) }],
         }
       }
-      yield { type: 'done', hasMore: matches.length > FIXTURE_SESSION_SEARCH_RESULT_LIMIT, available: true, complete: true }
+      yield { type: 'done', hasMore: matches.length > limit, available: true, complete: true }
     },
     create: async (request) => {
       const workspace = request.workspaceId === undefined

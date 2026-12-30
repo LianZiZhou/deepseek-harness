@@ -56,6 +56,9 @@
         - text: Close current page or window Ctrl + Alt + W
       - listitem: Find in file Ctrl + F
       - listitem:
+        - button "Edit shortcut for Run in background"
+        - text: Run in background Ctrl + Alt + Shift + B
+      - listitem:
         - button "Edit shortcut for Toggle read/unread"
         - text: Toggle read/unread Ctrl + Shift + U
   - region "Message input":

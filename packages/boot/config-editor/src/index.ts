@@ -8,7 +8,8 @@ import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@deepseek-
 import type { Entry, EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-hmr'
 import {
-  composeEntries, loadOptionalPatches, loadProfileDirectory, PROFILE_PATCH_FILENAME, readProfilePatches, reconcileProfilePatches,
+  composeEntries, loadOptionalPatches, loadProfileDirectory, PROFILE_PATCH_FILENAME, readProfilePatches,
+  reconcileProfilePatches,
 } from '@deepseek-ai/dsh-app-boot'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { isMap, isNode, isSeq, parseDocument, Scalar, visit, type Document, type YAMLSeq } from 'yaml'
@@ -53,7 +54,6 @@ interface HomeLayer {
 /** Persist complete raw configs and profile rows, and apply them through the normal Loader path. */
 export class ConfigEditor extends Service {
   static inject = ['loader', 'profileContext']
-
   constructor(private readonly ownerContext: Context) {
     super(ownerContext, 'configEditor')
   }

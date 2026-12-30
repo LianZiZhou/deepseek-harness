@@ -69,6 +69,27 @@
       "path": "../../preset/agent-preset-registry"
     },
     {
+      "path": "../../preset/prompt-presets"
+    },
+    {
+      "path": "../../compaction/compaction-control"
+    },
+    {
+      "path": "../../compaction/compaction-insights"
+    },
+    {
+      "path": "../../compaction/idle-context"
+    },
+    {
+      "path": "../../llm/model-catalog-models-dev"
+    },
+    {
+      "path": "../../preset/scenario-kits"
+    },
+    {
+      "path": "../../workspace/capability-library"
+    },
+    {
       "path": "../../settings/settings"
     },
     {
@@ -79,6 +100,9 @@
     },
     {
       "path": "../../interaction/user-questions"
+    },
+    {
+      "path": "../../subagent/subagent-message-debugger"
     },
     {
       "path": "../job-controller/tsconfig.client.json"

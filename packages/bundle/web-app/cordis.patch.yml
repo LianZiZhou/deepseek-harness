@@ -18,6 +18,7 @@
   config:
     personaPrefix: >-
       You are a coding agent powered by the {{model}} model.
+    snapshot: true
 
 # The session-query index stays closed (the base row's `openAt: never`); this
 # restatement keeps the Web values on one ephemeral in-memory index.
@@ -36,6 +37,19 @@
   config:
     packages: ['@deepseek-ai/dsh-file-reference']
 
+# models.dev model catalog: the vendor, family, version, and model hierarchy and
+# route lookup that prompt templates match on, and the model listings of the
+# pi-ai routes that sync. It downloads https://models.dev/api.json once a day
+# with If-None-Match and stores the parts it needs under $DSH_HOME/cache;
+# `enabled: false` keeps it offline on the stored or bundled copy.
+- id: model-catalog
+  config:
+    enabled: true
+    url: https://models.dev/api.json
+    refreshIntervalMs: 86400000
+    fetchTimeoutMs: 60000
+    maxBytes: 67108864
+
 # ── web-only host rows, the transport layer, and the browser roster ─────────
 
 # `dsh.client` rows are the browser roster the modules node half scans into
@@ -48,7 +62,8 @@
         scheduledDelayMillis: 30000
         timeoutMillis: 15000
         exportTimeoutMillis: 20000
-        shutdownTimeoutMillis: 2000
+        # Quitting waits this long for the last upload; events that miss it are dropped.
+        shutdownTimeoutMillis: 500
         serviceName: !!js "ctx.get('profileContext')?.name === 'web' ? 'deepseek-harness-web' : 'deepseek-harness-desktop'"
         serviceVersion: !!js "ctx.get('profileContext')?.name === 'web' ? ctx.get('profileContext').runtimeVersion : process.env.DSH_CLIENT_VERSION"
         endpoint: !!js process.env.DSH_PRODUCT_ANALYTICS_OTLP_URL
@@ -138,6 +153,12 @@
       name: '@deepseek-ai/dsh-tool-session-control'
       disabled: true
 
+    # 仅对已开启协作的同组工作区提供委派工具，不开放任意会话消息。
+    - id: workspace-delegation
+      name: '@deepseek-ai/dsh-tool-session-control'
+      config:
+        mode: workspace-delegation
+
     # One background job's observation record streamed over Typert Remote;
     # the roster rides the session control stream above.
     - id: job-controller
@@ -174,6 +195,37 @@
     - id: mcp-manager
       name: '@deepseek-ai/dsh-mcp-manager'
       inject: [credentials]
+
+    # Skill and MCP server switches, global and per project, and each Session's
+    # set: the skill tool filters its catalog by it and each Agent's MCP tools follow it.
+    # Presets own Agent Skill discovery, so the library lists user, custom, and
+    # project Skills through its own discovery, and the Skills the shipped
+    # presets add from dsh-agent-preset as bundled.
+    - id: capability-library
+      name: '@deepseek-ai/dsh-capability-library'
+      config:
+        skillDiscovery:
+          enabled: true
+          watch: true
+          customSkillDirs: []
+          bundledSkillDir: !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+
+    # Scenario kits: an Agent preset, prompt templates, and Skill and MCP server
+    # lists that a new task starts with, chosen on the new-task screen and
+    # defaulted per project. The shipped Office kit names only what this bundle
+    # composes: the Standard preset and the packaged `office` Skill.
+    - id: scenario-kits
+      name: '@deepseek-ai/dsh-scenario-kits'
+      config:
+        kits:
+          office:
+            name: Office
+            description: Documents, spreadsheets, and slides with the packaged Office Skill.
+            icon: plan
+            agentPreset: standard
+            skills:
+              mode: add
+              items: [office]
 
     # MCP connector accounts on the Plugins page; connectors register their
     # OAuth server with `ctx.mcpAccounts`.
@@ -480,6 +532,11 @@
     - id: ui-workspace
       name: '@deepseek-ai/dsh-client-ui-workspace'
 
+    # Workspace grouping: user-defined sidebar groups of Workspaces and ungrouped Sessions. The groups are this
+    # row's config, so switching the row off hides them and keeps them for the next time it is on.
+    - id: ui-workspace-grouping
+      name: '@deepseek-ai/dsh-client-ui-workspace-grouping'
+
     # Both picking surfaces register their Component Factory in every browser,
     # independent of which backend the Host mounted; directory-picker-auto's
     # browser half fills the workspace directory flows with the matching one.
@@ -528,6 +585,11 @@
     - id: ui-schedule
       name: '@deepseek-ai/dsh-client-ui-schedule'
 
+    # Running page: the sidebar entry and page of every running agent,
+    # subagent, command, and terminal across Sessions.
+    - id: ui-running
+      name: '@deepseek-ai/dsh-client-ui-running'
+
     # Session panel: the header toggle and the floating panel over the main
     # Conversation body, with the Environment section other plugins extend.
     - id: ui-session-panel
@@ -551,9 +613,27 @@
       name: '@deepseek-ai/dsh-client-ui-permission-presets'
 
     # The agent-preset row in General settings: the default preset for
-    # sessions created later. Absent a roster it renders nothing.
+    # sessions created later. Absent a roster it renders nothing. Also the
+    # Library's Scenario kits page and the kit picker on the new-task screen.
     - id: ui-agent-preset
       name: '@deepseek-ai/dsh-client-ui-agent-preset'
+
+    # Prompt presets: the Library page that edits rule stacks with a live
+    # preview, and the per-task switcher beside the mode chip.
+    - id: ui-prompt-preset
+      name: '@deepseek-ai/dsh-client-ui-prompt-preset'
+
+    # Context injections: the settings page that switches off or rewrites the
+    # notices and runtime-context sections injected into model requests. It
+    # renders only while the Host serves the `context-injections` namespace.
+    - id: ui-settings-context-injections
+      name: '@deepseek-ai/dsh-client-ui-settings-context-injections'
+
+    # Compaction: live progress on the conversation's compaction rows, the
+    # settings page for the summary model and prompt, and the compact-at
+    # section of each provider page.
+    - id: ui-compaction
+      name: '@deepseek-ai/dsh-client-ui-compaction'
 
     # Region-local More menus: pin or unpin plugin launchers and start a
     # plugin draft.
@@ -596,6 +676,18 @@
 
     - id: ui-trajectory
       name: '@deepseek-ai/dsh-client-ui-trajectory'
+
+    # The Context view and Chat editing: one store per Session stages edits that rewrite the log.
+    - id: ui-context-editor
+      name: '@deepseek-ai/dsh-client-ui-context-editor'
+
+    # Subagent message debugger: the Host half holds the messages its settings select (none by default)
+    # until the browser window sends, edits, or interrupts each one.
+    - id: subagent-message-debugger
+      name: '@deepseek-ai/dsh-subagent-message-debugger'
+
+    - id: ui-subagent-debugger
+      name: '@deepseek-ai/dsh-client-ui-subagent-debugger'
 
 # ── the agent plane moves behind agent presets ─────────────────────────────
 #

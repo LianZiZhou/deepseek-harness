@@ -268,6 +268,7 @@ describe('package dependency scope', () => {
       'SESSION_FORMAT_VERSION', 'SessionLogOffset',
       'MESSAGE_PROJECTION_EVENT_TYPES', 'SessionSeq', 'assertSourceEventReferences', 'checkSessionLog',
       'deriveEventMessage', 'needsInheritedSeedMarker', 'validateSessionEventData', 'validateSurfaceMetadata',
+      'buildSessionHeader', 'interruptedTurnClosers',
     ])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@deepseek-ai/dsh-session-store'])
       .toEqual(['appendPluginRecord', 'pluginRecordOf', 'validateSessionLog'])

@@ -88,12 +88,37 @@
     },
     {
       "doc": "docs/subsystems/llm-streaming.md",
+      "symbol": "LlmEndpointDraft",
+      "source": "packages/llm/llm/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/llm-streaming.md",
       "symbol": "LlmModelDiscoveryRequest",
       "source": "packages/llm/llm/src/types.ts"
     },
     {
       "doc": "docs/subsystems/llm-streaming.md",
       "symbol": "LlmDiscoveredModel",
+      "source": "packages/llm/llm/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/llm-streaming.md",
+      "symbol": "LlmModelDefaultsRequest",
+      "source": "packages/llm/llm/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/llm-streaming.md",
+      "symbol": "LlmModelDefaults",
+      "source": "packages/llm/llm/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/llm-streaming.md",
+      "symbol": "LlmConnectionTestResult",
+      "source": "packages/llm/llm/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/llm-streaming.md",
+      "symbol": "LlmAccountStatus",
       "source": "packages/llm/llm/src/types.ts"
     },
     {
@@ -678,6 +703,11 @@
     },
     {
       "doc": "docs/subsystems/session-query.md",
+      "symbol": "SessionSurfaceObservationResult",
+      "source": "packages/session-query/session-query/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-query.md",
       "symbol": "SessionTitleObservationResult",
       "source": "packages/session-query/session-query/src/types.ts"
     },
@@ -1198,6 +1228,21 @@
     },
     {
       "doc": "docs/subsystems/jobs.md",
+      "symbol": "JobTransferRecord",
+      "source": "packages/jobs/jobs/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/jobs.md",
+      "symbol": "HandedOverJob",
+      "source": "packages/jobs/jobs/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/jobs.md",
+      "symbol": "AdoptedJobHandle",
+      "source": "packages/jobs/jobs/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/jobs.md",
       "symbol": "JobOutcome",
       "source": "packages/jobs/jobs/src/types.ts"
     },
@@ -1565,6 +1610,56 @@
     },
     {
       "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactionSummaryRoute",
+      "source": "packages/compaction/compaction/src/control.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactionSummaryPreference",
+      "source": "packages/compaction/compaction/src/control.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactAt",
+      "source": "packages/compaction/compaction/src/compact-at.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactionBalance",
+      "source": "packages/compaction/compaction/src/control.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactionControl",
+      "source": "packages/compaction/compaction/src/control.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactionRunTrigger",
+      "source": "packages/compaction/compaction/src/progress.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactionRequestReason",
+      "source": "packages/compaction/compaction/src/progress.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "CompactionProgressUpdate",
+      "source": "packages/compaction/compaction/src/progress.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "PruneLimits",
+      "source": "packages/compaction/compaction-tool-result-pruner/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
+      "symbol": "PruneOptions",
+      "source": "packages/compaction/compaction-tool-result-pruner/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/compaction.md",
       "symbol": "PrunedEntry",
       "source": "packages/compaction/compaction-tool-result-pruner/src/types.ts"
     },
@@ -1572,6 +1667,11 @@
       "doc": "docs/subsystems/compaction.md",
       "symbol": "PruneResult",
       "source": "packages/compaction/compaction-tool-result-pruner/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/subagent.md",
+      "symbol": "SubagentContinuation",
+      "source": "packages/subagent/subagent/src/types.ts"
     },
     {
       "doc": "docs/subsystems/subagent.md",
@@ -1886,6 +1986,21 @@
     {
       "doc": "docs/subsystems/llm-streaming.md",
       "symbol": "LlmNativeAuth",
+      "source": "packages/llm/llm/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/llm-streaming.md",
+      "symbol": "LlmModelPromptCache",
+      "source": "packages/llm/llm/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/llm-streaming.md",
+      "symbol": "LlmPromptCacheGroup",
+      "source": "packages/llm/llm/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/llm-streaming.md",
+      "symbol": "LlmPromptCacheLifetime",
       "source": "packages/llm/llm/src/types.ts"
     },
     {
@@ -2498,6 +2613,86 @@
       "doc": "docs/subsystems/product-telemetry.md",
       "symbol": "ProductTelemetryRecord",
       "source": "packages/host/product-telemetry-otel/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/system-prompt.md",
+      "symbol": "PromptFinalizer",
+      "source": "packages/core/system-prompt/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptPreset",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptPresetAutoSelect",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptPresetScope",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptRule",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptPresetWarning",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptPresetRoster",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptTemplateSelector",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptTemplateToggleState",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptTemplateToggles",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptTemplateStack",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptPresetStackItem",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptPresetRow",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptPresetInput",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptPresetPreview",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptPresetPreviewSection",
+      "source": "packages/preset/prompt-presets/src/types.ts"
     },
     {
       "doc": "docs/subsystems/subagent.md",

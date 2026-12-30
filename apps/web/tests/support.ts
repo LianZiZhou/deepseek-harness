@@ -290,6 +290,22 @@ export function isOlderSessionEventsRequest(request: Request): boolean {
 }
 
 /**
+ * Wait until a reopened Session has loaded the older pages that complete its opening window:
+ * the count of mounted flow rows stays the same for 500 ms.
+ * @param page - The page that shows the Session's Chat tab.
+ */
+export async function openingWindowFilled(page: Page): Promise<void> {
+  const flowRows = page.locator('[data-chat-flow-key]')
+  // `expect.poll` works only inside a test; setup hooks call this helper too.
+  await vi.waitFor(async () => {
+    const before = await flowRows.count()
+    await page.waitForTimeout(500)
+    expect(before).toBeGreaterThan(0)
+    expect(await flowRows.count()).toBe(before)
+  }, { timeout: 30_000, interval: 0 })
+}
+
+/**
  * Request one earlier page without scrolling the transcript to its automatic pagination threshold.
  * @param page - Page showing the English Chat history control.
  */
@@ -549,7 +565,7 @@ export function conversationContextKey(kind: string, id: string): string {
  * read. The Settings onboarding coordinator mounts that step only after the
  * first Session-list pull lands and the welcome step finishes, and from then
  * on it leaves an open Settings panel in place (#9234). Arm it before the
- * navigation it observes; a page whose Models settings already loaded sends
+ * navigation it observes; a page whose provider list already loaded sends
  * no such read.
  * @param page - page about to load an application with automatic credential onboarding.
  * @returns the read request.

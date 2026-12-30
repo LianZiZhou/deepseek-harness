@@ -24,8 +24,9 @@ export { readBundlePatches, readProfilePatches, resolveTelemetryPatch, type Prof
 export { sanitizeProfile } from './profile-sanitize.ts'
 export { getDshRuntimeVersion, evaluatePluginCompatibility, pluginCompatibilityWarning, type PluginCompatibility } from './plugin-compatibility.ts'
 export {
-  PROFILE_COMPATIBILITY_FILENAME, readProfileCompatibility, readProfileVersionExemptions,
-  setProfileVersionExemption, validatePluginVersionExemption, type ProfileCompatibility,
+  PROFILE_COMPATIBILITY_FILENAME, PROFILE_LEGACY_PLUGINS_FILENAME, readProfileCompatibility, readProfileLegacyPlugins,
+  readProfileVersionExemptions, setProfileLegacyPlugins, setProfileVersionExemption, validatePluginVersionExemption,
+  type ProfileCompatibility,
 } from './profile-compatibility.ts'
 import { prepareProfilePatches } from './compatibility-preflight.ts'
 import { ProfileRuntimeResolution, type RuntimeResolution } from './profile.ts'
@@ -541,7 +542,7 @@ export function loadOptionalPatches(binName: string, file: string): PatchOptions
     if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') return undefined
     throw new Error(`${binName}: failed to read patches ${file}: ${String(error)}`)
   }
-  return parsePatchList(binName, file, content, 'patches')
+  return patchLists.read(file, content, () => parsePatchList(binName, file, content, 'patches'))
 }
 
 /**
@@ -560,8 +561,34 @@ export function loadOverlayPatches(binName: string, file: string): PatchOptions[
   } catch (error) {
     throw new Error(`${binName}: failed to read overlay ${file}: ${String(error)}`)
   }
-  return parsePatchList(binName, file, content, 'overlay')
+  return patchLists.read(file, content, () => parsePatchList(binName, file, content, 'overlay'))
 }
+
+/**
+ * Parsed patch lists of files whose text is unchanged. Starting a profile, composing its configuration, and describing
+ * its settings each load the same bundle patches; the cache keeps one list per file path it has read.
+ */
+export class PatchListCache {
+  private readonly lists = new Map<string, { content: string; patches: PatchOptions[] }>()
+
+  /**
+   * Return the patch list of `content`, parsing only when the file's text differs from the cached text.
+   * @param file - absolute path of the patch file; relative inserted plugin names resolve beside it.
+   * @param content - the file's current text.
+   * @param parse - parser called when the text changed; a throw leaves the cached list in place.
+   * @returns a copy the caller may mutate.
+   */
+  read(file: string, content: string, parse: () => PatchOptions[]): PatchOptions[] {
+    const cached = this.lists.get(file)
+    if (cached?.content === content) return structuredClone(cached.patches)
+    const patches = parse()
+    this.lists.set(file, { content, patches: structuredClone(patches) })
+    return patches
+  }
+}
+
+/** Lists shared by every load in this process. */
+const patchLists = new PatchListCache()
 
 /** Convert inserted filesystem paths to file URLs, anchoring relative paths beside the patch; keep assertion names literal. */
 function anchorInsertedPluginNames(patches: PatchOptions[], file: string): PatchOptions[] {

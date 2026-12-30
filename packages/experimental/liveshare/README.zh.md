@@ -163,6 +163,7 @@ viewer 的 prompt 以普通用户输入进入共享会话，因此扩展的是�
 - Owner、查看页和 Liveshare 服务端需要匹配版本；尚未建立跨版本兼容保证。
 - 所有者无法拒绝已准入查看者的附件上传：能读取某条会话的查看者也可以向它附加文件，与档位和分叉开关无关。这是已接受的风险。
 - 查看者的文件操作按获授根目录做路径检查，若本地进程在检查与打开之间把获授范围内的目录换成符号链接，读写可能被改指别处；目录句柄锚定留待单独变更引入。查看者工具仅限受限的读取与检索面（`read`、`read_image`、`glob`、`grep`、`present`）、无本地文件副作用的工具（`todo_write`、`skill`、`web_search`、`web_fetch`）、PTC 传输工具 `run_code`，以及 write 档下的有界 `edit` 与 `write`；不授予 `bash`、`pwsh`、`cua`、`plugin_manager`、`schedule_*` 及其他任何未列出的工具。`run_code` 程序不受分享范围约束，[会话档位](#session-tiers) 一节说明其程序可以触及什么。
+- 查看者无法读取所有者打开会话时使用的临时预览，只能通过正式历史流读取获授权的会话记录。
 - 查看页无法触及所有者的工作区文件与终端：`workspaceFiles/*` 与全部 `terminal/*` 方法在任何档位下都仅限所有者，因此读者既没有文件预览也没有 shell。它也没有 DSH 核心管理权限；所有者开放的已安装插件方法仍可改变该插件自己拥有的状态。
 - 查看页只显示 assistant 消息中以 Markdown 图片语法引用的本地图片；图片链接的悬停预览、`<img>` HTML，以及反斜杠后紧跟标点的 Windows 路径（如 `D:\repo\.github\chart.png`）都不可用。仍在流式输出的消息中的图片会在约 30 秒内重复读取，直到所在步骤提交。写档读者可以让模型引用所有者机器上任意图片路径，分享随即会提供该图片。这是已接受的风险。
 - `liveshareShares.addSessions`、`liveshareShares.removeSessions` 与 `liveshareShares.setPrimarySession` 没有分享对话框入口，查看页刷新后会回到分享的第一个源会话；其他源会话需从读者的会话列表进入。

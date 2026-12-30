@@ -4,6 +4,8 @@
   - menuitem "Mark as unread"
   - menuitem "Fork session"
   - separator
+  - menuitem "Move to group"
+  - separator
   - menuitem "Copy Session ID"
   - menuitem "Open in"
   - separator

@@ -25,6 +25,9 @@ function ringColorViolations(source: string): string[] {
       if (tokens.some(token => !allowedTokens.has(token)) || (!hasColor && !colorless)) {
         violations.push(`${rule.selectors.join(', ')} { ${property}: ${value} }`)
       }
+      if (tokens.includes(COLOR) && !tokens.includes(ACCENT)) {
+        violations.push(`${rule.selectors.join(', ')} { ${property}: ${value} } lacks the keyboard color fallback`)
+      }
       if (rule.selectors.every(selector => selector.includes(':focus-visible'))
         && tokens.includes(ACCENT) && !tokens.includes(COLOR)) {
         violations.push(`${rule.selectors.join(', ')} bypasses ${COLOR}`)
@@ -52,12 +55,13 @@ describe('focus styles', () => {
     expect(rules.flatMap(rule => rule.declarations).some(([property]) => property === 'box-shadow')).toBe(false)
   })
 
-  it('rejects a non-blue ring and a keyboard ring that bypasses pointer suppression', () => {
+  it('rejects off-theme colors, missing keyboard fallbacks and bypassed pointer suppression', () => {
     expect(ringColorViolations('.a:focus-visible { outline: 2px solid red; }')).toHaveLength(1)
     expect(ringColorViolations('.a:focus { box-shadow: 0 0 0 2px var(--dsw-alias-brand-primary); }'))
       .toHaveLength(1)
     expect(ringColorViolations('.a:focus-visible .label { outline: 2px solid var(--dsw-alias-state-business-primary); }'))
       .toHaveLength(1)
+    expect(ringColorViolations(`.a:focus-visible { outline: 2px solid var(${COLOR}); }`)).toHaveLength(1)
     expect(ringColorViolations(`.a:focus-visible::after { outline: 2px solid ${FALLBACK}; }`)).toEqual([])
   })
 

@@ -3,6 +3,7 @@
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { loadEarlierUntil } from './load-earlier.client.ts'
 import { createFixtureFaces } from './viewer-fixture.client.ts'
 import type { FixtureWorld } from './viewer-fixture.client.ts'
 import { installViewerInputFixture } from './viewer-input-fixture.client.ts'
@@ -137,14 +138,8 @@ describe('Assembled liveshare viewer page', () => {
     // Chat surface never registers one for the shared Session.
     expect(document.querySelector('[data-actions-reveal]')).not.toBeNull()
     expect(screen.queryByRole('button', { name: 'Branch into a new conversation' })).toBeNull()
-    // The assembled conversation renders the fixture history through the real presentation plugins:
-    // a user turn, an assistant turn whose Markdown became a highlighted code block, and a tool card.
-    expect(document.body.textContent).toContain('问题 51：fixture 历史消息')
+    // The assembled conversation renders the fixture history through the real presentation plugins.
     expect(document.body.textContent).toContain('Tool call')
-    const codeBlock = document.querySelector('pre.shiki')
-    expect(codeBlock).not.toBeNull()
-    expect(codeBlock?.querySelector('code')).not.toBeNull()
-    expect(document.body.textContent).toContain('echo · turn 52')
     expect(document.querySelectorAll('[data-sample="bash"]').length).toBeGreaterThan(0)
     // A delivered file the transcript declares stays readable — its name and the sidebar preview —
     // and the menu that would open the file on the owner's machine stays closed.
@@ -160,12 +155,14 @@ describe('Assembled liveshare viewer page', () => {
     )).toBeNull()
 
     // Read-only navigation reaches earlier history: the shipped control loads the previous page from
-    // the Host over the same allowlisted read the rest of the transcript uses.
-    expect(document.body.textContent).not.toContain('问题 50')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Load earlier' })) })
-    await waitFor(() => {
-      expect(document.body.textContent).toContain('问题 50')
-    }, { timeout: 15_000 })
+    // the Host over the same allowlisted read the rest of the transcript uses. The earlier pages hold
+    // a user turn, an assistant turn whose Markdown became a highlighted code block, and a tool card.
+    expect(document.body.textContent).not.toContain('问题 51：fixture 历史消息')
+    await loadEarlierUntil('Load earlier', '问题 51：fixture 历史消息')
+    const codeBlock = document.querySelector('pre.shiki')
+    expect(codeBlock).not.toBeNull()
+    expect(codeBlock?.querySelector('code')).not.toBeNull()
+    expect(document.body.textContent).toContain('echo · turn 52')
 
     // An attachment the transcript carries is readable too: the page reads the durable bytes through
     // the allowlisted attachment read and displays them the same way the owner's page does.

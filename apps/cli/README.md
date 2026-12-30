@@ -44,6 +44,10 @@ The [CLI behavior reference](reference/README.md) owns exact layer precedence, f
 
 `config/examples/` ships opt-in overlays for GitHub review webhooks, memory MCP servers, [cross-Session messages](../../docs/user/session-control.md) in Web profiles, and runtime Cordis tools. They are never part of a default profile; the [user guides](../../docs/user/guide/index.md) and [developer practice guides](../../docs/user/develop/practice/index.md) own setup and safety instructions.
 
+## Compile cache
+
+An installed launch stores V8's compiled code for the modules it loads under `$DSH_HOME/cache/compile-cache` and reuses it on later launches; the Desktop Host does the same. Node validates each entry against the module's content, so an upgraded module is compiled again, and deleting the directory only makes the next launch compile everything once more. Node's `NODE_COMPILE_CACHE` and `NODE_DISABLE_COMPILE_CACHE` variables keep their meaning. A source launch through `pnpm dsh` does not use the cache.
+
 ## Installed payload
 
 The published tarball carries the bundled runtime under `lib/`, the TypeScript under `src/`, the declaration and JavaScript maps beside the files they describe, and the documentation under `docs/`. `docs/` is build output: a complete `pnpm run build` or `pnpm run build:official` stages it once as the last artifact step, and packing publishes that staged copy; the package declares no lifecycle script.

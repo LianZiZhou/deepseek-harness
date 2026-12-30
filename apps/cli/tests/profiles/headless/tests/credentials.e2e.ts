@@ -145,7 +145,7 @@ describe('headless credential policy', { retry: 0 }, () => {
         apiKeyEnv, api: 'anthropic-messages', baseURL: server.baseURL,
         models: [{ id: 'headless-auth-model', contextWindow: 32_768, maxTokens: 1024 }],
       })
-      // What the Models page stores: the person's providers as an override of the adapter row, in the profile's own patch.
+      // What the Providers page stores: the person's providers as an override of the adapter row, in the profile's own patch.
       const profilePatch = JSON.stringify([
         { id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai', config: { providers: { 'my-gateway': gateway('MY_GATEWAY_API_KEY') } } },
         { id: 'agent-default-model', config: { provider: selected, model: 'headless-auth-model' } },

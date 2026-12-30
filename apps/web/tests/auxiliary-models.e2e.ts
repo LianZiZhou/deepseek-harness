@@ -3,9 +3,9 @@ import { fileURLToPath } from 'node:url'
 import { chromium, type Locator } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { launchWebScaffold, watchConsole, webSnapshotMode } from './scaffold.ts'
-import { openSettings, PLUGIN_TOGGLE_SETTLE_MS } from './support.ts'
+import { PLUGIN_TOGGLE_SETTLE_MS } from './support.ts'
 
-it.skipIf(webSnapshotMode() === 'record')('edits task models in Plugins and keeps only the shared default in Models', async () => {
+it.skipIf(webSnapshotMode() === 'record')('edits task models in Plugins and keeps only the shared default in Providers', async () => {
   const packages = ['auto-review', 'timeline', 'cot-translation-bundle', 'session-titles-bundle'].map(name => ({
     dir: fileURLToPath(new URL(`../../../packages/experimental/${name}`, import.meta.url)),
     enabled: name !== 'session-titles-bundle',
@@ -92,14 +92,13 @@ it.skipIf(webSnapshotMode() === 'record')('edits task models in Plugins and keep
   expect(await (await open('timeline', 'timeline-report')).getAttribute('value')).toBe('auxiliary')
   expect(await (await open('experimental-cot-translation-bundle', 'translation')).getAttribute('value')).toBe('auxiliary')
 
-  await openSettings(page, 'en')
-  const dialog = page.getByRole('dialog', { name: 'Settings' })
-  await dialog.getByRole('button', { name: 'Models', exact: true }).click()
-  const section = dialog.getByRole('region', { name: 'Auxiliary models' })
+  await page.getByRole('button', { name: 'Providers', exact: true }).click()
+  const providers = page.locator('section[aria-label="Providers"]')
+  const section = providers.getByRole('region', { name: 'Auxiliary models' })
   const defaultModel = section.getByLabel('Default auxiliary model', { exact: true })
   expect(await defaultModel.getAttribute('value')).toBe('automatic')
   expect(await section.locator('button[aria-haspopup="menu"]').count()).toBe(2)
-  expect(await dialog.locator('[data-auxiliary-slot]').count()).toBe(0)
+  expect(await providers.locator('[data-auxiliary-slot]').count()).toBe(0)
   await defaultModel.click()
   const automatic = page.getByRole('menuitem', { name: /^Automatic/ })
   expect(await automatic.textContent()).toContain('profile order')

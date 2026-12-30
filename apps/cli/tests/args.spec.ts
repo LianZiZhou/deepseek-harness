@@ -262,4 +262,32 @@ describe('parseDshArgs', () => {
     expect(stdout.mock.calls.map(([chunk]) => String(chunk)).join('')).not.toContain('help [command]')
     expect(exitCode(['-h'])).toBe(0)
   })
+
+  it('routes --bg profile spawns and fast-path background supervisor subcommands', () => {
+    expect(parse(['headless', '--bg', 'run', 'tests'])).toEqual({
+      mode: 'bg',
+      subcommand: 'spawn',
+      profile: 'headless',
+      patches: [],
+      args: ['run', 'tests'],
+    })
+    expect(parse(['--profile', 'tui', '--patch', 'a.yml', '--bg', '--resume', 'abc'])).toEqual({
+      mode: 'bg',
+      subcommand: 'spawn',
+      profile: 'tui',
+      patches: ['a.yml'],
+      args: ['--resume', 'abc'],
+    })
+    expect(exitCode(['headless', '--bg', '--dump-config'])).toBe(1)
+
+    for (const sub of ['agents', 'attach', 'logs', 'stop', 'kill', 'respawn', 'rm', '_bg-daemon'] as const) {
+      expect(parse([sub, 'abc1', '--json'])).toEqual({
+        mode: 'bg',
+        subcommand: sub,
+        args: ['abc1', '--json'],
+      })
+    }
+    // Explicit --profile still allows booting a profile with the same name.
+    expect(parse(['--profile', 'agents'])).toMatchObject({ mode: 'profile', profile: 'agents' })
+  })
 })

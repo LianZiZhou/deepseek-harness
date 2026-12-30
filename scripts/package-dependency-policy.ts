@@ -115,6 +115,10 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/cordis-plugin-loader': ['Group'],
   // Agent notifications must use the installed Agent and scope dispatch implementation.
   '@deepseek-ai/dsh-agent': ['emitAgentEvent'],
+  // Stateless; the performance snapshot command registers with the injected command service, which stays a peer.
+  '@deepseek-ai/dsh-commands': ['CommandDefinitionId'],
+  // Snapshots belong to the home that the installed Host resolved.
+  '@deepseek-ai/dsh-home-paths': ['dshPath'],
   // Task declarations and selection use the profile's installed auxiliary service.
   '@deepseek-ai/dsh-auxiliary-model': ['AuxiliaryModel'],
   // File queries and launches use the Host's installed desktop integration.
@@ -133,6 +137,10 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/dsh-error': ['HarnessError'],
   // The Remote plugin uses the injected credential service; its key helper follows that peer.
   '@deepseek-ai/dsh-credentials': ['credentialKey'],
+  // The Connectors tab's Host half converts drafts for the injected MCP manager; the form model follows that peer.
+  '@deepseek-ai/dsh-mcp-manager/server-form': [
+    'credentialRef', 'draftFromEntry', 'emptyDraft', 'entryFromDraft', 'entryRefs', 'holdsExpression', 'ownedRefs', 'validateDraft',
+  ],
   // The two login issuers share the directory's display fields and requested browser hints.
   '@deepseek-ai/dsh-device-hub/identity': ['newDeviceId', 'readBrowserDeviceDetails', 'BROWSER_DEVICE_HINTS'],
   // The controller shares the installed translator's error identity and provider migration rules.
@@ -160,7 +168,16 @@ const PEER_REQUIRED_HOST_EXPORTS = {
     'SESSION_FORMAT_VERSION', 'SessionLogOffset',
     'MESSAGE_PROJECTION_EVENT_TYPES', 'SessionSeq', 'assertSourceEventReferences', 'checkSessionLog',
     'deriveEventMessage', 'needsInheritedSeedMarker', 'validateSessionEventData', 'validateSurfaceMetadata',
+    'buildSessionHeader', 'interruptedTurnClosers',
   ],
+  // The Session log importer restores exported logs with the installed format catalog and matches its migration error class.
+  '@deepseek-ai/dsh-session-format': [
+    'SessionFormatUnsupportedMigrationError', 'isSessionFormatJsonObject', 'parseSessionFormatLogFilename',
+  ],
+  '@deepseek-ai/dsh-session-format-catalog': [
+    'createSessionFormatCatalogWithChildren', 'historicalSessionFormatCatalog', 'sessionFormatCatalog',
+  ],
+  '@deepseek-ai/dsh-session-format-v3-to-v4': ['historicalChildCatalogSource'],
   // appendPluginRecord writes through the Session class's private log; pluginRecordOf is stateless.
   // The DeepSeek chat importer validates its seed with the installed Session log validation before storing it.
   '@deepseek-ai/dsh-session-store': ['appendPluginRecord', 'pluginRecordOf', 'validateSessionLog'],

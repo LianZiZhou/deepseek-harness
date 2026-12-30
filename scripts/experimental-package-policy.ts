@@ -46,7 +46,18 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
   'packages/experimental/read-aloud-bundle': '@deepseek-ai/dsh-read-aloud-bundle',
   'packages/experimental/client-ui-sidechat': '@deepseek-ai/dsh-client-ui-sidechat',
   'packages/experimental/client-ui-slot-inspector': '@deepseek-ai/dsh-client-ui-slot-inspector',
+  'packages/experimental/llm-audio-input': '@deepseek-ai/dsh-llm-audio-input',
+  'packages/experimental/context-mode': '@deepseek-ai/dsh-context-mode',
+  'packages/experimental/client-ui-context-mode': '@deepseek-ai/dsh-client-ui-context-mode',
+  'packages/experimental/context-mode-bundle': '@deepseek-ai/dsh-context-mode-bundle',
+  'packages/experimental/answer-ui': '@deepseek-ai/dsh-answer-ui',
+  'packages/experimental/client-ui-answer-ui': '@deepseek-ai/dsh-client-ui-answer-ui',
+  'packages/experimental/answer-ui-bundle': '@deepseek-ai/dsh-answer-ui-bundle',
   'packages/experimental/llm-mock': '@deepseek-ai/dsh-llm-mock',
+  'packages/experimental/prompt-suggestion': '@deepseek-ai/dsh-prompt-suggestion',
+  'packages/experimental/tool-use-summary': '@deepseek-ai/dsh-tool-use-summary',
+  'packages/experimental/turn-summary': '@deepseek-ai/dsh-turn-summary',
+  'packages/experimental/perf-snapshot': '@deepseek-ai/dsh-perf-snapshot',
 } satisfies Record<`packages/experimental/${string}`, `@deepseek-ai/dsh-${string}`>
 
 /** Legacy npm namespace, allowed only in `LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES`. */

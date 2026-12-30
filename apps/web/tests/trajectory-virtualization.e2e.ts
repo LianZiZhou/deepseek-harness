@@ -22,7 +22,7 @@ import {
   webSnapshotMode,
   type WebScaffold,
 } from './scaffold.ts'
-import { isOlderSessionEventsRequest, newEnglishPage, saveFailureShot } from './support.ts'
+import { isOlderSessionEventsRequest, newEnglishPage, openingWindowFilled, saveFailureShot } from './support.ts'
 
 const MODE = webSnapshotMode()
 const LOAD_MORE_EXPECTED = fileURLToPath(new URL(
@@ -71,7 +71,7 @@ async function openSeed(page: Page): Promise<void> {
   // Search collapsed into a header action; expand it before filling.
   const searchButton = page.getByRole('button', { name: 'Search sessions' })
   if (await searchButton.getAttribute('aria-expanded') !== 'true') await searchButton.click()
-  const search = page.getByRole('textbox', { name: 'Search sessions', exact: true })
+  const search = page.getByRole('textbox', { name: /^Search (session names|(groups, )?workspaces,? and sessions)$/ })
   await search.fill(FIXTURE.markers.user(1))
   const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
   await expect.poll(() => result.count(), { timeout: 60_000 }).toBe(1)
@@ -80,6 +80,7 @@ async function openSeed(page: Page): Promise<void> {
   await page.getByText(FIXTURE.markers.assistant(FIXTURE.turns), { exact: false })
     .last()
     .waitFor({ timeout: 30_000 })
+  await openingWindowFilled(page)
 }
 
 async function openTrajectory(page: Page): Promise<void> {

@@ -124,7 +124,7 @@
 
     # Credential sources: managed `$DSH_HOME/.credentials.yaml`, then inherited
     # environment, project `.env`, and user `.env` fallbacks.
-    # Adapters resolve references per request; the Models page writes only the
+    # Adapters resolve references per request; the Providers page writes only the
     # managed document, which is never materialized into the process environment.
     - id: authorization
       name: '@deepseek-ai/dsh-authorization'
@@ -145,16 +145,32 @@
     # models in the picker) until a `llm-pi-ai:` settings section supplies provider
     # profiles — then those routes register live, keys resolving per request
     # through their apiKeyEnv references, and drop again when the section empties.
-    # Supplying those profiles is exactly what the web Models page does. Which
+    # Supplying those profiles is exactly what the web Providers page does. Which
     # adapters exist is composition; which providers run is the user's settings
     # document.
     - id: llm-pi-ai
       name: '@deepseek-ai/dsh-llm-pi-ai'
 
+    # models.dev model catalog. It serves the copy stored under $DSH_HOME/cache,
+    # so pi-ai routes keep the models they synced; the Web bundle turns on its
+    # downloads.
+    - id: model-catalog
+      name: '@deepseek-ai/dsh-model-catalog-models-dev'
+      config:
+        enabled: false
+
+    # The Z.AI GLM Coding Plan browser sign-in, contributed as a second login
+    # method on the pi-ai `zai` route beside the key prompt pi-ai ships. It adds
+    # a method, never a route: the picker gains no model until someone signs in
+    # and the Providers page supplies the `zai` profile.
+    - id: llm-zai-coding-plan
+      name: '@deepseek-ai/dsh-llm-zai-coding-plan'
+
     - id: session-persistence-jsonl
       name: '@deepseek-ai/dsh-session-persistence-jsonl'
       config:
         root: !!js dshHomePath('sessions')
+        headerIndex: !!js dshHomePath('cache', 'session-headers.json')
 
     # Session data for the Agent factory: in-memory Session logs stored through
     # the persistence backend above.
@@ -295,6 +311,8 @@
     - id: pwsh-sandbox
       name: '@deepseek-ai/dsh-pwsh-sandbox'
       disabled: !!js process.platform !== 'win32'
+      config:
+        timeoutMs: 60000
 
     - id: approval
       name: '@deepseek-ai/dsh-user-approval'
@@ -363,6 +381,11 @@
     - id: commands
       name: '@deepseek-ai/dsh-commands'
 
+    # Human `/continue`: resume an interrupted turn without a new message. Global,
+    # so every agent of every front door that dispatches commands gets it.
+    - id: command-continue
+      name: '@deepseek-ai/dsh-command-continue'
+
     - id: command-feedback
       name: '@deepseek-ai/dsh-command-feedback'
 
@@ -396,6 +419,9 @@
 
     - id: compaction-basic
       name: '@deepseek-ai/dsh-compaction-basic'
+      config:
+        # Summarize ahead of the blocking threshold so compaction rarely waits.
+        enablePrecompute: true
 
     # Human `/compact`: one useful reduction below the automatic threshold. Backend
     # independent, so it follows whichever compaction service this leaf mounts.
@@ -451,8 +477,13 @@
     - id: timeout-policy
       name: '@deepseek-ai/dsh-tool-call-timeout-policy'
 
+    # Checkpoints and cut tool results name these files for as long as their Session exists. They
+    # therefore stay beside the Sessions, without an age limit, until the Session is purged.
     - id: spill-local
       name: '@deepseek-ai/dsh-spill-local'
+      config:
+        root: !!js dshHomePath('spill')
+        cleanupPeriodDays: 0
 
     - id: spill-policy
       name: '@deepseek-ai/dsh-spill-policy'
@@ -463,8 +494,8 @@
     - id: session-checkpoint-policy
       name: '@deepseek-ai/dsh-session-checkpoint-policy'
 
-    # Shortens oversized tool results during context-overflow recovery, and in
-    # a summary request that does not fit its model.
+    # Cuts the middle of older oversized tool results when that alone frees enough
+    # context; compaction-basic otherwise summarizes the complete results.
     - id: tool-result-pruner
       name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
       config:
@@ -567,11 +598,62 @@
       name: '@deepseek-ai/dsh-system-prompt'
       config:
         personaPrefix: ''
+        # Keep the committed system prompt until compaction, a model change, or a prompt preset change.
+        snapshot: true
+
+    # Switches and replacement text for the context injected into model
+    # requests: notices such as the model-switch notice, and the named sections
+    # of the runtime-context snapshot. Every field is volatile and edited from
+    # the Context injections settings page. This fork sends no model-switch
+    # notice by default.
+    - id: context-injections
+      name: '@deepseek-ai/dsh-context-injections'
+      config:
+        modelSwitchEnabled: false
+
+    # Compaction preferences and live progress: the summary model and prompt,
+    # compact-at sizes per provider and model, and the progress stream behind
+    # the conversation's compaction rows. Every compaction backend reads it,
+    # so it stays on the host plane while the backends live in the presets.
+    - id: compaction-control
+      name: '@deepseek-ai/dsh-compaction-control'
+
+    # Counts the tokens of the user's own requests per Session and computes a
+    # score and the compact-at size that would have cost least. It reads no
+    # message content and sends nothing. The Context compaction page shows it.
+    - id: compaction-insights
+      name: '@deepseek-ai/dsh-compaction-insights'
+
+    # Repeats the last request of an idle Session before its prompt cache
+    # expires, and compacts Sessions that stay idle. Both are off until the
+    # user turns them on for a model, a provider, or everything on the Context
+    # compaction page.
+    - id: idle-context
+      name: '@deepseek-ai/dsh-idle-context'
+
+    # User-owned system-prompt overrides, beside the registry they override.
+    # Presets live in the user settings document; a session picks one at any
+    # point and the next step renders under it. The shipped `default` is empty,
+    # so nothing changes for anyone until a person stores a preset and picks it.
+    - id: prompt-presets
+      name: '@deepseek-ai/dsh-prompt-presets'
+      config:
+        default: ''
+        # A replacement prompt is prose, and prose in a CJK script costs three
+        # UTF-8 bytes per character, so the package default of 16384 stops at
+        # roughly 5000 characters of it. This is the bound on how much text one
+        # rule may carry, not a cost the harness pays per step.
+        maxTextBytes: 65536
 
     # Registers the Agent factory; application plugins and clients create Agents
     # through ctx.agents.
     - id: agent-loop
       name: '@deepseek-ai/dsh-agent-loop'
+      config:
+        # Start concurrency-safe tool calls while the model is still streaming.
+        enableStreamingToolExecution: true
+        # Continue a step cut off at the output-token limit up to three times.
+        maxOutputTokensRecoveryAttempts: 3
 
     # The sandboxed filesystem provider. `cwd` defaults to `process.cwd()`; an
     # overlay can pin another workspace.

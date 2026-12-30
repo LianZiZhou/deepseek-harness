@@ -41,6 +41,23 @@ async function fixture(files: Record<string, string>) {
 }
 
 describe('Loader 1.0.0-rc.9 entry options', () => {
+  it('lists the entries of nested includes after their include entry, as the trees held them at the call', async () => {
+    const { ctx, include } = await fixture({
+      'rows.yml': '- id: first\n  name: cordis:example\n- id: outer\n  name: cordis:include\n  config:\n    path: ./outer.yml\n- id: last\n  name: cordis:example\n',
+      'outer.yml': '- id: inner\n  name: cordis:include\n  config:\n    path: ./inner.yml\n- id: second\n  name: cordis:example\n',
+      'inner.yml': '- id: deep\n  name: cordis:example\n',
+    })
+    const written = (entry: { id: string }) => entry.id.split(':').at(-1)!
+    const listed: string[] = []
+    for (const entry of include!.entries()) {
+      if (listed.length === 0) include!.remove('last')
+      listed.push(written(entry))
+    }
+    expect(listed).toEqual(['first', 'outer', 'inner', 'deep', 'second', 'last'])
+    await ctx.loader.await()
+    expect([...include!.entries()].map(written)).toEqual(['first', 'outer', 'inner', 'deep', 'second'])
+  })
+
   it('rejects invalid options before a tree changes', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())

@@ -72,6 +72,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'session/observeState': 'reader-session-read', // the page follows a visible Session's passive state
   'session/state': 'reader-session-read', // the page reads a visible Session's passive state
   'session/wait': 'reader-session-read', // the page waits on a visible Session's passive state
+  'compactionControl/follow': 'reader-session-read', // the page follows the running compaction of a visible Session
+  'idleContext/follow': 'reader-session-read', // the page follows what is planned for a visible idle Session
   'toolResults/watch': 'reader-session-read', // the page inspects retained tool results of a visible Session
 
   // ── reader-workspace-read ─────────────────────────────────────────────────────────────
@@ -94,6 +96,41 @@ export const VIEWER_ENDPOINT_CLASSES = {
   // No reader role names these, so the conservative class is owner-only. A share's method policy
   // decides whether one installed plugin's method reaches its viewers; this table only decides what
   // the core share roles grant.
+  'authorization/list': 'owner-only', // provider sign-in belongs to the share owner's credentials
+  'authorization/begin': 'owner-only', // starts a sign-in that stores owner credentials
+  'authorization/answer': 'owner-only', // answers the owner's sign-in prompt
+  'authorization/decline': 'owner-only', // declines the owner's sign-in prompt
+  'authorization/cancel': 'owner-only', // cancels the owner's sign-in
+  'authorization/signOut': 'owner-only', // deletes the owner's stored sign-in
+  'compactionControl/describeProvider': 'owner-only', // sizes shown beside the owner's compaction settings
+  'compactionInsights/read': 'owner-only', // figures computed from every Session of the owner
+  'compactionInsights/refresh': 'owner-only', // reads the owner's Session logs
+  'idleContext/refreshNow': 'owner-only', // sends a request the owner pays for
+  'promptPresets/list': 'owner-only', // the owner's system-prompt presets
+  'promptPresets/create': 'owner-only', // writes an owner preset
+  'promptPresets/update': 'owner-only', // writes an owner preset
+  'promptPresets/deletePreset': 'owner-only', // deletes an owner preset
+  'promptPresets/setDefault': 'owner-only', // changes the owner's default preset
+  'promptPresets/reorder': 'owner-only', // writes the owner's template order
+  'promptPresets/select': 'owner-only', // changes the preset a Session runs
+  'promptPresets/toggle': 'owner-only', // changes the templates a Session runs
+  'promptPresets/resetToggles': 'owner-only', // changes the templates a Session runs
+  'promptPresets/preview': 'owner-only', // renders an owner preset against a Session
+  'promptPresets/previewStack': 'owner-only', // renders owner templates against a Session
+  'scenarioKits/list': 'owner-only', // the owner's scenario kits
+  'scenarioKits/get': 'owner-only', // the owner's scenario kits
+  'scenarioKits/preview': 'owner-only', // 预览含资源目录和项目授权状态
+  'scenarioKits/save': 'owner-only', // writes an owner scenario kit
+  'scenarioKits/deleteKit': 'owner-only', // deletes an owner scenario kit
+  'scenarioKits/setProjectDefault': 'owner-only', // changes a project's default scenario kit
+  'scenarioKits/exportYaml': 'owner-only', // the owner's scenario kits
+  'scenarioKits/importYaml': 'owner-only', // writes owner scenario kits
+  'scenarioKits/sessionState': 'owner-only', // the scenario kit a Session runs
+  'scenarioKits/apply': 'owner-only', // changes the scenario kit a Session runs
+  'session/preview': 'owner-only', // 缓存摘要可能早于当前分享，不向访客额外披露。
+  'session/context': 'owner-only', // may activate a cold Session to read its model context
+  'session/rewrite': 'owner-only', // destructively replaces a Session log
+  'session/resume': 'owner-only', // starts a model request on the owner's Session
   'account/cancelSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getBalance': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getProfile': 'owner-only', // owner account and sign-in; the served page never reads it
@@ -110,12 +147,15 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'account/watchExpiry': 'owner-only', // owner account and sign-in; the served page never reads it
   'commands/execute': 'owner-only', // owner executes a slash command
   'job/kill': 'owner-only', // owner background jobs
+  'job/background': 'owner-only', // owner foreground commands moved to the background
+  'job/watchRunning': 'owner-only', // running commands of every Session
   'session/create': 'owner-only', // owner creates a Session
   'models/initializeDefaultModel': 'owner-only', // owner initializes the deployment default model
   'desktopFiles/open': 'owner-only', // owner opens or reveals a Host path on the desktop
   'session/searchStream': 'owner-only', // owner searches across Sessions
   'session/selectModel': 'owner-only', // owner selects a Session model
   'session/updateQueue': 'owner-only', // owner edits queued input
+  'session/editMessage': 'owner-only', // owner revises a sent message
   'session/resumeQueue': 'owner-only', // owner resumes queued input
   'desktopFiles/applications': 'owner-only', // owner lists a Host file's desktop applications
   'sessionStatus/follow': 'owner-only', // owner reading reminders
@@ -138,19 +178,25 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'terminal/retain': 'owner-only', // owner terminals
   'terminal/shells': 'owner-only', // owner terminals
   'terminal/watch': 'owner-only', // owner terminals
+  'terminal/watchRunning': 'owner-only', // running terminals of every Session
   'directoryPicker/createDirectory': 'owner-only', // owner filesystem picker
   'directoryPicker/list': 'owner-only', // owner filesystem picker
   'directoryPicker/pick': 'owner-only', // owner filesystem picker
   'workspace/archiveSession': 'owner-only', // owner archives a Session
   'workspace/checkResources': 'owner-only', // owner asks which directories of a list exist on the Host
   'workspace/archiveAllSessions': 'owner-only', // owner archives a Workspace's Sessions
+  'workspace/archiveSessions': 'owner-only', // owner archives selected Sessions
   'workspace/create': 'owner-only', // owner creates a Workspace
   'workspace/delete': 'owner-only', // owner deletes a Workspace
   'workspace/initializeDefault': 'owner-only', // owner initializes the default Workspace
   'workspace/insertBefore': 'owner-only', // owner reorders Workspaces
   'workspace/insertSessionBefore': 'owner-only', // owner reorders Sessions
+  'workspace/listTrash': 'owner-only', // owner lists deleted Sessions
   'workspace/pinSession': 'owner-only', // owner pins a Session
+  'workspace/purgeSession': 'owner-only', // owner permanently deletes a trashed Session
   'workspace/rename': 'owner-only', // owner renames a Workspace
+  'workspace/restoreSession': 'owner-only', // owner restores a trashed Session
+  'workspace/trashSessions': 'owner-only', // owner deletes Sessions into the trash
   'workspace/unarchiveSession': 'owner-only', // owner unarchives a Session
   'workspace/unpinSession': 'owner-only', // owner unpins a Session
   'workspace/updateEnvironment': 'owner-only', // owner replaces a saved environment's resources
@@ -161,6 +207,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'workspaceFiles/search': 'owner-only', // owner Workspace file access
   'workspaceFiles/stat': 'owner-only', // absolute paths reach files outside the Workspace, so no share offers it
   'pluginManager/cancelInstall': 'owner-only', // owner plugin management
+  'pluginManager/getLegacyPlugins': 'owner-only', // owner plugin management
   'pluginManager/inspect': 'owner-only', // owner plugin management
   'pluginManager/installBundle': 'owner-only', // owner plugin management
   'pluginManager/listBundles': 'owner-only', // owner plugin management
@@ -171,6 +218,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'pluginManager/registries': 'owner-only', // owner plugin management
   'pluginManager/removeBundle': 'owner-only', // owner plugin management
   'pluginManager/setBundleEnabled': 'owner-only', // owner plugin management
+  'pluginManager/setLegacyPlugins': 'owner-only', // owner plugin management
   'pluginManager/setPluginEnabled': 'owner-only', // owner plugin management
   'pluginManager/setVersionExemption': 'owner-only', // owner plugin management
   'pluginManager/updateBundle': 'owner-only', // owner plugin management
@@ -238,9 +286,53 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'mcpManager/probe': 'owner-only', // owner MCP server management
   'mcpManager/restart': 'owner-only', // owner MCP server management
   'mcpManager/watch': 'owner-only', // owner MCP server management
+  'capabilityLibrary/agentMcp': 'owner-only', // owner MCP servers of other agents on this computer
+  'capabilityLibrary/agentSkills': 'owner-only', // owner Skill folders of other agents on this computer
+  'capabilityLibrary/callCounts': 'owner-only', // owner Skill and MCP server switches
+  'capabilityLibrary/checkProbe': 'owner-only', // reads files of a repository or folder the owner named
+  'capabilityLibrary/checkSkillUpdates': 'owner-only', // owner Skill checkouts; contacts their git remotes
+  'capabilityLibrary/configuredMcp': 'owner-only', // owner MCP server entries, with commands and endpoints
+  'capabilityLibrary/createSkill': 'owner-only', // writes a Skill folder on the Host
+  'capabilityLibrary/discoverMcp': 'owner-only', // starts an outbound catalog request from the owner's Host
+  'capabilityLibrary/discoverSkills': 'owner-only', // starts an outbound catalog request from the owner's Host
+  'capabilityLibrary/importAgentMcp': 'owner-only', // owner MCP server management, with secrets of other agents
+  'capabilityLibrary/importMcpConfig': 'owner-only', // owner MCP server management, with secrets of a pasted text
+  'capabilityLibrary/importProjectMcp': 'owner-only', // owner writes a project's .dsh/mcp.json
+  'capabilityLibrary/installSkills': 'owner-only', // writes Skill folders on the Host
+  'capabilityLibrary/list': 'owner-only', // owner Skill and MCP server switches
+  'capabilityLibrary/listSkillTrash': 'owner-only', // 含已回收的本地技能目录
+  'capabilityLibrary/mcpTools': 'owner-only', // owner MCP server tools
+  'capabilityLibrary/probeSkills': 'owner-only', // fetches a repository or reads a folder on the owner's Host
+  'capabilityLibrary/projectMcp': 'owner-only', // owner project MCP definitions, with commands and endpoints
+  'capabilityLibrary/readMcpConfig': 'owner-only', // owner MCP server entries of a pasted text
+  'capabilityLibrary/removeMcpServer': 'owner-only', // owner MCP server management
+  'capabilityLibrary/removeMcpServers': 'owner-only', // owner MCP server management
+  'capabilityLibrary/removeSkills': 'owner-only', // owner Skill and MCP server switches
+  'capabilityLibrary/restoreSkills': 'owner-only', // 还原主机上的技能目录
+  'capabilityLibrary/revokeProjectMcp': 'owner-only', // owner project MCP trust
+  'capabilityLibrary/saveMcpServer': 'owner-only', // owner MCP server management
+  'capabilityLibrary/setGlobalEnabled': 'owner-only', // owner Skill and MCP server switches
+  'capabilityLibrary/setItemIcon': 'owner-only', // owner icon of a Skill or MCP server
+  'capabilityLibrary/setMcpTools': 'owner-only', // owner Skill and MCP server switches
+  'capabilityLibrary/setProjectOverride': 'owner-only', // owner Skill and MCP server switches
+  'capabilityLibrary/setSkillAutoUpdate': 'owner-only', // lets the Host update Skills unattended
+  'capabilityLibrary/setSkillSwitch': 'owner-only', // 批量改变技能的生效范围
+  'capabilityLibrary/signInMcpServer': 'owner-only', // starts an authorization with the owner's account
+  'capabilityLibrary/skillDetail': 'owner-only', // owner Skill text and files
+  'capabilityLibrary/skillSummaries': 'owner-only', // starts outbound catalog requests from the owner's Host
+  'capabilityLibrary/trustProjectMcp': 'owner-only', // owner trusts project MCP commands to run on the Host
+  'capabilityLibrary/updateSkills': 'owner-only', // owner pulls Skill checkouts on the Host
+  'capabilityLibrary/usage': 'owner-only', // owner Skill and MCP server call counts
+  'modelCatalog/hierarchy': 'owner-only', // owner model catalog, read by the template editor
+  'modelCatalog/lookup': 'owner-only', // owner model catalog, read by the template editor
+  'modelCatalog/refresh': 'owner-only', // starts an outbound models.dev download on the owner's Host
+  'modelCatalog/status': 'owner-only', // owner model catalog, read by the template editor
   'permissionPresets/catalog': 'owner-only', // owner permission presets
   'permissionPresets/set': 'owner-only', // owner switches the sandbox and approval preset; a viewer may not call it at any tier
   'llm/discoverModels': 'owner-only', // owner discovers models
+  'llm/describeModelDefaults': 'owner-only', // owner edits a provider's models
+  'llm/listAccountStatuses': 'owner-only', // names the owner's provider accounts and their limits
+  'llm/testConnection': 'owner-only', // sends a request with the owner's provider credentials
   'web/listProviders': 'owner-only', // owner web search and fetch settings
   'agentPresets/composed': 'owner-only', // owner agent presets
   'agentPresets/list': 'owner-only', // owner agent presets

@@ -5,7 +5,7 @@
 // registered by its own browser half. Zero model calls: everything is client
 // state plus the settings document and the profile on a blank frame, so there
 // is no fixture and a stray stream would fail loud on the open llm seam.
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import type { Browser, Locator, Page } from 'playwright'
 import { chromium } from 'playwright'
@@ -92,13 +92,13 @@ describe('web e2e: plugin configuration pages', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-config-cards'))
     const panel = await openPlugins()
 
-    // Every page the shipped web composition exposes: the shell executor, the
-    // agent loop, subagent selection, and the DeepSeek search provider.
     await panel.getByRole('button', { name: '网页搜索与获取', exact: true }).waitFor({ timeout: 20_000 })
     const basic = panel.locator('[data-mine-group="builtin"]')
-    expect(await basic.locator('[data-plugin-item]').count()).toBe(cuaSupported ? 5 : 4)
-    expect(await basic.locator('[data-plugin-item]').evaluateAll(rows => rows.map(row => row.getAttribute('data-plugin-item'))))
-      .toEqual(['subagent', 'web-search', 'agent-loop', 'shell', ...cuaSupported ? ['ui-cua'] : []])
+    const configIds = await basic.locator('[data-plugin-item]').evaluateAll(rows => rows.map(row => row.getAttribute('data-plugin-item')))
+    expect(configIds.slice(0, 3)).toEqual(['subagent', 'web-search', 'agent-loop'])
+    // 这三项的注册顺序值相同，检查集合而不依赖插件异步加载顺序。
+    expect(configIds.slice(3, 6).sort()).toEqual(['context-editor', 'shell', 'workspace-grouping'])
+    expect(configIds.slice(6)).toEqual(['subagent-debugger', ...cuaSupported ? ['ui-cua'] : []])
     for (const title of ['子智能体', '网页搜索与获取', 'Agent 循环', '终端']) {
       expect(await basic.getByRole('button', { name: title, exact: true }).count()).toBe(1)
     }
@@ -140,6 +140,43 @@ describe('web e2e: plugin configuration pages', () => {
     await compareOrRefreshGolden(OFFICIAL_EXPECTED, snapshot, MODE)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
+
+  it('offers one disabled performance sampler and persists both switch directions', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-perf-snapshot'))
+    const panel = await openPlugins()
+    const name = '@deepseek-ai/dsh-perf-snapshot'
+    const row = panel.locator(`[data-plugin-package="${name}"]`)
+    const detail = panel.locator(`[data-plugin-detail="${name}"]`)
+    const toggle = detail.getByRole('switch', { name: '启用 性能快照', exact: true })
+    const state = async () => (await scaffold.ctx.pluginManager.listBundles()).find(entry => entry.name === name)?.enabled
+    const expand = panel.locator('[data-mine-group="experimental"] button[aria-expanded]')
+    if (await expand.getAttribute('aria-expanded') === 'false') await expand.click()
+    const item = row.getByRole('button', { name: '性能快照', exact: true })
+    await item.waitFor({ timeout: 10_000 })
+    expect(await row.count()).toBe(1)
+    expect(await state()).toBe(false)
+    await item.click()
+    await toggle.waitFor()
+    expect(await toggle.getAttribute('aria-checked')).toBe('false')
+    await expect.poll(() => row.locator('img').evaluateAll(images => images.every(image => image instanceof HTMLImageElement
+      && image.complete && image.naturalWidth > 0) && images.length === 1)).toBe(true)
+    for (const enabled of [true, false]) {
+      await toggle.click()
+      await expect.poll(state, { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(enabled)
+      await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(String(enabled))
+      if (MODE === 'refresh') {
+        const directory = fileURLToPath(new URL('../../../.artifacts', import.meta.url))
+        await mkdir(directory, { recursive: true })
+        const colorScheme = enabled ? 'dark' : 'light'
+        await page.emulateMedia({ colorScheme })
+        await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(enabled)
+        await item.hover()
+        await page.screenshot({ path: join(directory, `perf-snapshot-${colorScheme}.png`), animations: 'disabled' })
+      }
+    }
+    if (MODE === 'refresh') await page.emulateMedia({ colorScheme: null })
+    expect(tripwire.pageErrors).toEqual([])
+  })
 
   it('selects search and fetch providers independently and keeps each provider’s settings', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-search-api-settings'))
@@ -219,7 +256,7 @@ describe('web e2e: plugin configuration pages', () => {
     expect(await fetchSection.getByRole('button').count()).toBe(2)
     const fetchBilling = panel.locator('#plugin-config-web-fetch-billing')
     await choose(fetchBilling, 'DeepSeek API Key')
-    await fetchSection.getByText('使用「模型」页配置的 API Key，需要先配置。', { exact: true }).waitFor()
+    await fetchSection.getByText('使用「供应商」页配置的 API Key，需要先配置。', { exact: true }).waitFor()
     await save.click()
     await expect.poll(() => save.isDisabled()).toBe(true)
     await expect.poll(settingsDocument).toContain('fetchProvider: deepseek-fetch-api')
@@ -305,7 +342,8 @@ describe('web e2e: plugin configuration pages', () => {
     await depth.fill('2')
     await capacity.fill('12')
     await panel.getByRole('button', { name: '保存', exact: true }).click()
-    await expect.poll(() => panel.getByRole('button', { name: '保存', exact: true }).isDisabled()).toBe(true)
+    // The save bar, whose button reads 保存中 meanwhile, leaves once the write lands.
+    await panel.getByRole('button', { name: /^保存/ }).waitFor({ state: 'detached' })
     await expect.poll(settingsDocument).toContain('maxActiveSubagents: 12')
     await expect.poll(settingsDocument).toContain('maxDepth: 2')
     await openPlugins()
@@ -320,7 +358,7 @@ describe('web e2e: plugin configuration pages', () => {
     await panel.getByRole('button', { name: '恢复默认', exact: true }).first().click()
     await panel.getByRole('button', { name: '恢复默认', exact: true }).first().click()
     await panel.getByRole('button', { name: '保存', exact: true }).click()
-    await expect.poll(() => panel.getByRole('button', { name: '保存', exact: true }).isDisabled()).toBe(true)
+    await panel.getByRole('button', { name: /^保存/ }).waitFor({ state: 'detached' })
     await openPlugins()
     await openPage(panel, '子智能体')
     expect(await depth.inputValue()).toBe('1')
@@ -363,15 +401,14 @@ describe('web e2e: plugin configuration pages', () => {
     await panel.getByRole('button', { name: '子智能体默认模型 与父 Agent 相同' }).click()
     await page.getByRole('menuitem', { name: 'DeepSeek-V4-Flash · DeepSeek', exact: true }).click()
     await toggle.click()
-    const models = panel.getByRole('group', { name: 'Agent 可选择的模型' })
+    const models = panel.getByRole('tree', { name: 'Agent 可选择的模型' })
     await models.waitFor({ timeout: 10_000 })
-    const firstModel = models.getByRole('checkbox').first()
-    await firstModel.check()
+    await models.getByRole('treeitem', { level: 2 }).first().click()
     const save = panel.getByRole('button', { name: '保存', exact: true })
     await save.click()
 
-    // The Save label returns only after both namespace controllers settle.
-    await expect.poll(() => save.isDisabled(), { timeout: 10_000 }).toBe(true)
+    // The save bar leaves only after both namespace controllers settle.
+    await panel.getByRole('button', { name: /^保存/ }).waitFor({ state: 'detached', timeout: 10_000 })
     const saved = await settingsDocument()
     expect(saved).toContain('id: subagent-model-selection-settings')
     expect(saved).toContain('maxDepth: 2')

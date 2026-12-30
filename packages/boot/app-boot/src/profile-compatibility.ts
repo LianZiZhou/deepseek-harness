@@ -9,6 +9,9 @@ import { getDshRuntimeVersion } from './plugin-compatibility.ts'
 /** Independent profile metadata; neither package manifests nor Cordis patches carry grants. */
 export const PROFILE_COMPATIBILITY_FILENAME = 'compatibility.json'
 
+/** Profile metadata holding the legacy plugin compatibility switch, apart from the exact-version exemptions. */
+export const PROFILE_LEGACY_PLUGINS_FILENAME = 'legacy-plugins.json'
+
 /** Published and scoped npm package names, as npm accepts them in a manifest dependency key. */
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/
 
@@ -43,25 +46,36 @@ export function validatePluginVersionExemption(packageVersion: string, runtimeVe
 export interface ProfileCompatibility {
   /** Accepted exact package-name@version keys mapped to their allowed DSH versions. */
   readonly exemptions: Record<string, string[]>
-  /** Human-readable problems; empty when every record was accepted. */
+  /** Whether legacy plugin compatibility admits every plugin whose DSH requirements reject the running version. */
+  readonly allowIncompatible: boolean
+  /** Human-readable problems in either file; empty when every record was accepted. */
   readonly warnings: string[]
   /**
-   * Whether the file holds nothing this reader rejected, so a grant or revocation may rewrite it.
+   * Whether the exemption file holds nothing this reader rejected, so a grant or revocation may rewrite it.
    * A false value means writing would discard content the user must repair by hand.
    */
   readonly rewritable: boolean
 }
 
-/** Read the profile's independent compatibility file without loading plugins.
- * A missing file authorizes nothing. An unreadable or unparsable file authorizes nothing and is
+/** Read the profile's compatibility files without loading plugins.
+ * A missing exemption file authorizes nothing. An unreadable or unparsable file authorizes nothing and is
  * reported instead of failing, so a bad file can never make the profile unusable; rejected records
  * are skipped while the remaining valid ones still apply.
  * @param profileDir Absolute profile directory.
  * @returns Accepted exemptions plus every problem found; no manifest fallback is used.
  */
 export function readProfileCompatibility(profileDir: string): ProfileCompatibility {
+  const exemptions = readExemptionFile(profileDir)
+  const legacy = readProfileLegacyPlugins(profileDir)
+  return { ...exemptions, allowIncompatible: legacy.enabled, warnings: [...exemptions.warnings, ...legacy.warnings] }
+}
+
+/** The exemption file's accepted records, problems, and whether a grant may rewrite it. */
+type ExemptionFile = Omit<ProfileCompatibility, 'allowIncompatible'>
+
+function readExemptionFile(profileDir: string): ExemptionFile {
   const filename = join(profileDir, PROFILE_COMPATIBILITY_FILENAME)
-  const unreadable = (reason: string): ProfileCompatibility =>
+  const unreadable = (reason: string): ExemptionFile =>
     ({ exemptions: {}, warnings: [`${filename} ${reason}; treating the profile as having no exemptions`], rewritable: false })
   let text: string
   try { text = readFileSync(filename, 'utf8') }
@@ -92,12 +106,54 @@ export function readProfileCompatibility(profileDir: string): ProfileCompatibili
   return { exemptions, warnings, rewritable: warnings.length === 0 }
 }
 
+/** Read the profile's legacy plugin compatibility switch.
+ * A missing file leaves the switch off. An unreadable or malformed file also leaves it off and is reported, so a
+ * damaged file never admits incompatible plugins.
+ * @param profileDir Absolute profile directory.
+ * @returns Whether the switch is on, plus every problem found.
+ */
+export function readProfileLegacyPlugins(profileDir: string): { enabled: boolean; warnings: string[] } {
+  const filename = join(profileDir, PROFILE_LEGACY_PLUGINS_FILENAME)
+  const off = (reason: string): { enabled: boolean; warnings: string[] } =>
+    ({ enabled: false, warnings: [`${filename} ${reason}; legacy plugin compatibility stays off`] })
+  let text: string
+  try { text = readFileSync(filename, 'utf8') }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { enabled: false, warnings: [] }
+    return off(`cannot be read (${String(error)})`)
+  }
+  let value: unknown
+  try { value = JSON.parse(text) }
+  catch (error) { return off(`is not valid JSON (${String(error)})`) }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)
+    || typeof (value as Record<string, unknown>).allowIncompatible !== 'boolean') {
+    return off('must be an object with a boolean allowIncompatible field')
+  }
+  return { enabled: (value as { allowIncompatible: boolean }).allowIncompatible, warnings: [] }
+}
+
+/** Persist the legacy plugin compatibility switch. Running plugins are not reevaluated; startup reads it.
+ * @param profileDir Profile directory.
+ * @param enabled Whether every plugin whose DSH requirements reject the running version may load.
+ * @param acceptRisk Required true to turn the switch on, after the user accepts possible crashes or data loss.
+ * @returns After the atomic write.
+ * @throws When turning the switch on without consent.
+ */
+export async function setProfileLegacyPlugins(profileDir: string, enabled: boolean, acceptRisk: boolean): Promise<void> {
+  if (enabled && !acceptRisk) {
+    throw new Error('Incompatible plugins may cause crashes or data loss. To turn on legacy plugin compatibility, explicitly acknowledge the risk (acceptRisk: true).')
+  }
+  await mkdir(profileDir, { recursive: true })
+  const filename = join(profileDir, PROFILE_LEGACY_PLUGINS_FILENAME)
+  await writeFileAtomic(filename, JSON.stringify({ allowIncompatible: enabled }, undefined, 2) + '\n', { mode: 0o600 })
+}
+
 /** Read only the accepted exemptions of a profile.
  * @param profileDir Absolute profile directory.
  * @returns Exact package-name@version keys mapped to their allowed DSH versions.
  */
 export function readProfileVersionExemptions(profileDir: string): Record<string, string[]> {
-  return readProfileCompatibility(profileDir).exemptions
+  return readExemptionFile(profileDir).exemptions
 }
 
 /** Persist one informed grant or revocation under the compatibility file's own lock.
@@ -124,7 +180,7 @@ export async function setProfileVersionExemption(
   await mkdir(profileDir, { recursive: true })
   const filename = join(profileDir, PROFILE_COMPATIBILITY_FILENAME)
   await withFileLock(filename, async () => {
-    const current = readProfileCompatibility(profileDir)
+    const current = readExemptionFile(profileDir)
     if (!current.rewritable) {
       throw new Error(`${PROFILE_COMPATIBILITY_FILENAME} must be repaired before exemptions change:\n${current.warnings.join('\n')}`)
     }
