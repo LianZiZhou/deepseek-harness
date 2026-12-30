@@ -1,0 +1,213 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.toolbar,
+.memberToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* The height of the buttons in the Plugins page head. */
+.toolbar .newGroup {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--dsw-radius-md);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* The height of a group header, whose checkboxes stand below this one. */
+.listToolbar {
+  min-height: 44px;
+}
+
+.danger:not(:disabled) {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.error {
+  color: var(--dsw-alias-state-error-primary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.empty {
+  padding: 12px 0;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+}
+
+.group + .group {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.groupSelected .groupHeader {
+  background-color: var(--dsw-alias-interactive-bg-hover);
+}
+
+.groupHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  min-height: 44px;
+  /* The selected fill reaches past the page column, so the checkbox keeps the column's edge. */
+  margin-inline: -8px;
+  padding: 4px 8px;
+  border-radius: var(--dsw-radius-md);
+}
+
+/* The title stands beside the checkbox in the row's own button, so the label stays for screen readers only. */
+.groupCheck > span:last-child {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.groupCheck {
+  position: relative;
+  gap: 0;
+}
+
+.expand {
+  display: flex;
+  flex: 1 1 160px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-s-14);
+  text-align: start;
+  cursor: pointer;
+}
+
+.expandIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+@media (hover: hover) {
+  .expand:hover .expandIcon {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.arrow {
+  transition: transform 150ms var(--ds-ease-in-out);
+}
+
+.arrowOpen {
+  transform: rotate(90deg);
+}
+
+.groupTitle {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.groupActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.count {
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-12);
+}
+
+/* Members start under the chevron of their group. */
+.members {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0 12px 24px;
+}
+
+.member {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  min-width: 0;
+}
+
+.memberTitle {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.missing .memberTitle {
+  color: var(--dsw-alias-label-caption);
+}
+
+.memberKind {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.memberDetail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.addContent {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.addSection {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.addLabel {
+  padding-top: 8px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arrow {
+    transition: none;
+  }
+}
