@@ -33,6 +33,45 @@
   color: var(--dsw-alias-label-error);
 }
 
+/* Stays above the scroll area's bottom edge until the form ends, then rests at the form's end. */
+.bar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 8px 8px 8px 16px;
+  border: 0;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-3);
+  box-shadow: var(--dsw-elevation-panel);
+  animation: settings-save-bar 160ms ease;
+}
+
+.unsaved {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+@keyframes settings-save-bar {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar {
+    animation: none;
+  }
+}
+
 .save {
   appearance: none;
   border: 1px solid transparent;

@@ -1,10 +1,11 @@
-// SegmentedControl: a tablist of two or more equal-width segments with one
-// sliding indicator, for switching a card or panel between a few modes. The
-// owner holds the selection; `label` is required so the tablist never ships
-// without an accessible name, and every segment label is owner-localized.
-// Each tab is `<id>-<value>` and controls the panel `<id>-<value>-panel`, the
-// element the owner renders for that mode and points back at the tab with
-// `aria-labelledby`.
+// SegmentedControl: two or more equal-width segments with one sliding
+// indicator. As `tabs` it is a tablist that switches a card or panel between a
+// few modes: each tab is `<id>-<value>` and controls the panel
+// `<id>-<value>-panel`, the element the owner renders for that mode and points
+// back at the tab with `aria-labelledby`. As `radio` it is a radio group that
+// picks one value of a setting and controls no panel. The owner holds the
+// selection; `label` is required so the control never ships without an
+// accessible name, and every segment label is owner-localized.
 
 import { useEffect, useRef } from 'react'
 import type { CSSProperties, KeyboardEvent } from 'react'
@@ -17,13 +18,15 @@ export interface SegmentedControlOption<Value extends string> {
   value: Value
   /** Localized segment text. */
   label: string
+  /** Localized short note after the label, such as the mark of a default. */
+  note?: string
   /** Whether the segment refuses selection. */
   disabled?: boolean
   /** Localized hover text, typically why the segment is locked. */
   title?: string
 }
 
-/** The keys that walk the tablist, per the WAI-ARIA tabs pattern. */
+/** The keys that walk the segments, per the WAI-ARIA tabs and radio group patterns. */
 type WalkKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Home' | 'End'
 
 function isWalkKey(key: string): key is WalkKey {
@@ -61,20 +64,22 @@ function walk<Value extends string>(
  * @param props.options - the segments in display order; at least two.
  * @param props.onChange - called with the value a click or a walk key asks for,
  * never with the value already selected.
- * @param props.label - localized accessible name of the tablist.
+ * @param props.label - localized accessible name of the control.
+ * @param props.kind - `tabs` (default) switches panels; `radio` picks the value of a setting.
  * @param props.disabled - lock every segment, typically while the shown panel
  * has a write or a fetch in flight that switching would orphan.
  * @param props.className - extra class for layout placement.
- * @returns the tablist element.
+ * @returns the tablist or radio group element.
  */
 export function SegmentedControl<Value extends string>({
-  id, value, options, onChange, label, disabled = false, className,
+  id, value, options, onChange, label, kind = 'tabs', disabled = false, className,
 }: {
   id: string
   value: Value
   options: readonly SegmentedControlOption<Value>[]
   onChange: (next: Value) => void
   label: string
+  kind?: 'tabs' | 'radio'
   disabled?: boolean
   // `| undefined` so a caller can forward an optional class straight through
   // under exactOptionalPropertyTypes (a CSS-module lookup is string|undefined).
@@ -90,7 +95,7 @@ export function SegmentedControl<Value extends string>({
     /* v8 ignore next -- the ref is attached to the always-rendered root before any effect runs. */
     if (root === null) return
     if (!root.contains(document.activeElement)) return
-    root.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus()
+    root.querySelector<HTMLButtonElement>('[aria-selected="true"], [aria-checked="true"]')?.focus()
   }, [value])
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
@@ -108,7 +113,7 @@ export function SegmentedControl<Value extends string>({
   return (
     <div
       ref={list}
-      role="tablist"
+      role={kind === 'tabs' ? 'tablist' : 'radiogroup'}
       aria-label={label}
       className={clsx(css.control, className)}
       style={indicator}
@@ -121,9 +126,9 @@ export function SegmentedControl<Value extends string>({
             key={option.value}
             id={`${id}-${option.value}`}
             type="button"
-            role="tab"
-            aria-selected={active}
-            aria-controls={`${id}-${option.value}-panel`}
+            {...kind === 'tabs'
+              ? { 'role': 'tab', 'aria-selected': active, 'aria-controls': `${id}-${option.value}-panel` }
+              : { 'role': 'radio', 'aria-checked': active }}
             tabIndex={active ? 0 : -1}
             disabled={disabled || option.disabled === true}
             title={option.title}
@@ -132,6 +137,7 @@ export function SegmentedControl<Value extends string>({
             onKeyDown={onKeyDown}
           >
             {option.label}
+            {option.note === undefined ? null : <span className={css.note}>{option.note}</span>}
           </button>
         )
       })}

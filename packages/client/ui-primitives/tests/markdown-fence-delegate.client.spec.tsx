@@ -21,6 +21,13 @@ function renderFenceSpy() {
   return vi.fn((fence: MarkdownDelegateFenceInfo): ReactNode => <output data-testid="fence">{fence.lang}:{fence.code}</output>)
 }
 
+/** A Markdown text whose fences `renderCode` draws. */
+const viewWith = (renderCode: (fence: MarkdownDelegateFenceInfo) => ReactNode) => (text: string, streaming: boolean) => (
+  <MarkdownDelegateProvider renderCode={renderCode}>
+    <MarkdownText text={text} streaming={streaming} labels={markdownLabels} />
+  </MarkdownDelegateProvider>
+)
+
 describe('MarkdownDelegate.renderCode', () => {
   it('passes a final-language fence to the delegate with its lowercased language', () => {
     const renderCode = renderFenceSpy()
@@ -131,11 +138,7 @@ describe('MarkdownDelegate.renderCode', () => {
     const renderCode = vi.fn((fence: MarkdownDelegateFenceInfo): ReactNode => (
       <FenceCodeBlock lang={fence.lang} code={fence.code} streaming={fence.streaming} labels={markdownLabels.code} />
     ))
-    const view = (text: string, streaming: boolean) => (
-      <MarkdownDelegateProvider renderCode={renderCode}>
-        <MarkdownText text={text} streaming={streaming} labels={markdownLabels} />
-      </MarkdownDelegateProvider>
-    )
+    const view = viewWith(renderCode)
     const { container, rerender } = render(view('```ts\nconst a = 1\n', true))
     const block = container.querySelector('.md-code-block')
     const seat = container.querySelector('[class*="_fenceSeat_"]')
@@ -159,6 +162,23 @@ describe('MarkdownDelegate.renderCode', () => {
       </MarkdownDelegateProvider>,
     )
     expect(renderCode).toHaveBeenCalledWith({ lang: 'ts', code: 'let a', streaming: true, meta: 'title=x' })
+  })
+
+  it('gives each fence the earlier bodies of its language, also while the text grows', () => {
+    const renderCode = renderFenceSpy()
+    const view = viewWith(renderCode)
+    const parts = ['```ui\none\n```\n\ntext\n\n', '> ```ts\nother\n> ```\n\n', '```UI\ntwo\n```\n\nmore\n\nmore\n\n', '```ui\nthree\n```']
+    const seen = () => new Map(renderCode.mock.calls.map(([fence]) => [fence.code, fence.earlier]))
+    const { rerender } = render(view(parts[0] ?? '', true))
+    for (let count = 2; count <= parts.length; count += 1) rerender(view(parts.slice(0, count).join(''), true))
+    const streamed = seen()
+    renderCode.mockClear()
+    rerender(view(parts.join(''), false))
+    for (const fences of [streamed, seen()]) {
+      expect(fences.get('one')).toBeUndefined()
+      expect(fences.get('two')).toEqual(['one'])
+      expect(fences.get('three')).toEqual(['one', 'two'])
+    }
   })
 
   it('renders the built-in blocks without a delegate', () => {

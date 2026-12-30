@@ -16,19 +16,24 @@
 
 .checkbox input {
   appearance: none;
+  margin: 0;
+  cursor: inherit;
+}
+
+.checkbox input,
+.box {
   box-sizing: border-box;
   flex: 0 0 auto;
   width: 16px;
   height: 16px;
-  margin: 0;
   border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-xs);
   background: var(--dsw-alias-bg-layer-1);
-  cursor: inherit;
 }
 
 .checkbox input:checked,
-.checkbox input:indeterminate {
+.checkbox input:indeterminate,
+.box[data-checked] {
   border-color: var(--dsw-alias-button-primary-fill);
   background: var(--dsw-alias-button-primary-fill);
 }
@@ -45,7 +50,8 @@
   color: var(--dsw-alias-label-primary-foreground);
 }
 
-.checkbox input:checked:not(:indeterminate) + .mark {
+.checkbox input:checked:not(:indeterminate) + .mark,
+.box[data-checked='true'] .mark {
   visibility: visible;
 }
 
@@ -61,11 +67,20 @@
   background: var(--dsw-alias-label-primary-foreground);
 }
 
-.checkbox input:indeterminate ~ .dash {
+.checkbox input:indeterminate ~ .dash,
+.box[data-checked='mixed'] .dash {
   visibility: visible;
 }
 
 @media (forced-colors: active) {
+  .box .mark {
+    color: CanvasText;
+  }
+
+  .box .dash {
+    background: CanvasText;
+  }
+
   .checkbox input {
     appearance: auto;
   }

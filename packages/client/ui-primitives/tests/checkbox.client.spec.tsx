@@ -2,7 +2,7 @@
 /** The shared checkbox keeps native label activation and controlled state. */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { Checkbox } from '../src/client/Checkbox.tsx'
+import { Checkbox, CheckboxMark } from '../src/client/Checkbox.tsx'
 
 afterEach(cleanup)
 
@@ -48,4 +48,16 @@ it('shows the mixed state of a partly checked group until the owner clears it', 
   expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select all' }).indeterminate).toBe(true)
   view.rerender(<Checkbox label="Select all" checked onChange={() => {}} />)
   expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select all' }).indeterminate).toBe(false)
+})
+
+it('draws the box of an element that carries the checked state itself', () => {
+  const view = render(<span role="treeitem" aria-checked="mixed" aria-selected={false}><CheckboxMark checked="mixed" className="lead" /></span>)
+  const box = view.container.querySelector('.lead')!
+  expect(box.getAttribute('aria-hidden')).toBe('true')
+  expect(box.getAttribute('data-checked')).toBe('mixed')
+  view.rerender(<CheckboxMark checked />)
+  expect(view.container.querySelector('[data-checked="true"]')).not.toBeNull()
+  view.rerender(<CheckboxMark checked={false} />)
+  expect(view.container.querySelector('[data-checked]')).toBeNull()
+  expect(screen.queryByRole('checkbox')).toBeNull()
 })

@@ -34,7 +34,7 @@
                 contextWindow: 100000
                 defaultMaxTokens: 1000
               - id: deepseek-v4-pro
-                contextWindow: 7850
+                contextWindow: 8792
                 defaultMaxTokens: 1000
     - id: compaction-working-directory
       name: '../../../packages/test-support/session-snapshot/tests/fixtures/compaction-working-directory.ts'
@@ -45,3 +45,21 @@
 - id: tool-fs
   config:
     applyPatch: false
+
+# The base turns the notice off; this scenario records the notice itself.
+- id: context-injections
+  config:
+    modelSwitchEnabled: true
+
+# Keep the location of the saved messages stable across runs.
+- id: spill-local
+  name: '@deepseek-ai/dsh-spill-local'
+  config:
+    root: !!js process.env.DSH_SNAPSHOT_SPILL_ROOT ?? './.spill'
+
+- insert:
+    - id: snapshot-spill-locators
+      name: ../../../scripts/snapshot-spill-locators.ts
+      config:
+        root: !!js process.env.DSH_SNAPSHOT_SPILL_ROOT
+        locatorRoot: !!js process.env.DSH_SNAPSHOT_SPILL_LOCATOR_ROOT

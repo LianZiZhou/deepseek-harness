@@ -45,13 +45,13 @@ kind: "package-reference"
 | 导出 | 是什么 |
 |---|---|
 | `Button` | 可点击操作；`variant` 选择 `primary`、`ghost`、`outline` 或 `toolbar`。描边操作使用内侧细线。ref 指向原生按钮，供焦点控制与浮层锚定使用。 |
-| `Switch` | 36×20 的双态开关。关闭态滑块读取 `--dsw-alias-switch-thumb`，在两种主题下均保持亮色；开启态滑块与品牌色轨道形成对比。禁用控件使用半透明样式。`label` 必填，控件不可能在没有名称的情况下发布。可选的 `autoFocus` 与 `describedBy` 直接传给原生按钮。 |
-| `SegmentedControl` | 两段或更多等宽分段加一个滑动指示块的 tablist，用于在几种模式间切换一张卡片或面板；选中项由调用方持有，`label` 为列表命名。`id` 派生每个 tab 的 id（`<id>-<value>`）及其控制的面板 id（`<id>-<value>-panel`），面板由调用方渲染并用 `aria-labelledby` 指回 tab；分段可 `disabled` 并带 `title`，控件级 `disabled` 在当前面板有进行中的操作时锁住全部分段。 |
-| `Checkbox` | 带标签的原生复选框，支持受控状态、键盘交互和禁用样式；调用方提供本地化的 `label` 文本。`modalAutofocus` 将输入标记为所属 Modal 的初始焦点，本身不会移动焦点；`indeterminate` 显示部分勾选的分组开关的混合状态。 |
+| `Switch` | 36×20 的双态开关。关闭态滑块读取 `--dsw-alias-switch-thumb`，在两种主题下均保持亮色；开启态滑块与品牌色轨道形成对比。禁用控件使用半透明样式。`label` 必填，控件不可能在没有名称的情况下发布。可选的 `autoFocus` 与 `describedBy` 直接传给原生按钮。`busy` 在写入期间忽略按下操作，与 `disabled` 不同，它保留焦点。 |
+| `SegmentedControl` | 两段或更多等宽分段加一个滑动指示块；选中项由调用方持有，`label` 为控件命名。默认的 `kind="tabs"` 是 tablist，用于在几种模式间切换一张卡片或面板；`kind="radio"` 是单选组，用于选择一项设置的值，不控制面板。分段可在标签后带一段简短的 `note`，例如标出默认值。作为 tablist 时，`id` 派生每个 tab 的 id（`<id>-<value>`）及其控制的面板 id（`<id>-<value>-panel`），面板由调用方渲染并用 `aria-labelledby` 指回 tab；分段可 `disabled` 并带 `title`，控件级 `disabled` 在当前面板有进行中的操作时锁住全部分段。 |
+| `Checkbox` | 带标签的原生复选框，支持受控状态、键盘交互和禁用样式；调用方提供本地化的 `label` 文本。`modalAutofocus` 将输入标记为所属 Modal 的初始焦点，本身不会移动焦点；`indeterminate` 显示部分勾选的分组开关的混合状态。`CheckboxMark` 只绘制同样的方框，不含控件，用于自身就是控件的元素，例如带 `aria-checked` 的树项。 |
 | `Input` | 单行文本输入，用于搜索框与行内表单。ref 指向原生输入框，供焦点控制使用，并在卸载时清空。 |
 | `InlineEditor` | 自动聚焦的多行行内编辑器，用于排队消息、goal 等短草稿。它随文本和宽度增高，最多六行，之后滚动；Enter 保存，Shift+Enter 换行，输入法组合中的 Enter 不生效，Escape 取消。调用方提供本地化 `label`，并在 elevated 表面上重绑滚动条。 |
 | `ZoomControls`, `DOCUMENT_ZOOM` | 悬浮文档缩放控件，接收本地化标签、固定预设，以及可见性和交互状态回调。省略 `fit` 时不显示适配项。工具栏带 `data-document-zoom-controls`，可见时另带 `data-document-zoom-visible`。owner 的 `className` 覆盖 `bottom` 与 `max-width`，不受样式表加载顺序影响；`inset-inline-start` 和 `transform` 负责居中与进出场位移，`opacity` 负责淡入淡出，三者都由原语保留。渲染器共用导出的缩放范围。 |
-| `Menu`, `MenuItemButton` | 由 `items` 数据行、分隔线与分组标题构成的下拉菜单，支持嵌套子菜单；`children` 在同一列表中加入组件行，每行一个 `MenuItemButton`（`separatorBefore` 开启新分组）。`MenuItemButton.current` 通过 `aria-current` 标识当前页面或视图，不改变选中状态或外观。所有行共享样式、键盘走位与焦点归还；两类行的关闭都是 owner 状态的改变。打开期间 `↑`／`↓`（以及 Home、End）在列表中走位，Tab 选定聚焦行，Shift+Tab 关闭并把焦点还给锚点；Escape 先退出已打开的子菜单，再关闭根菜单。选定一行同样把键盘还给锚点——除非拥有者自己移动了焦点。只拦截位于锚点或列表内的键盘。未设置 `search` 时，`autoFocus` 会在打开时聚焦首个可聚焦的菜单项。 带 `disabledReason` 的禁用 `MenuItemButton` 仍可悬停和聚焦（`aria-disabled`），但不能激活；它在 `Tooltip` 中显示原因，并把原因作为该行的描述。 |
+| `Menu`, `MenuItemButton` | 由 `items` 数据行、分隔线与分组标题构成的下拉菜单，支持嵌套子菜单；`children` 在同一列表中加入组件行，每行一个 `MenuItemButton`（`separatorBefore` 开启新分组）。`MenuItemButton.current` 通过 `aria-current` 标识当前页面或视图，不改变选中状态或外观。`checked` 把数据行变为开关选项（`menuitemcheckbox`），开启时在行尾显示对勾；关闭时仍保留对勾的位置，因此切换不会改变菜单宽度。所有行共享样式、键盘走位与焦点归还；两类行的关闭都是 owner 状态的改变。打开期间 `↑`／`↓`（以及 Home、End）在列表中走位，Tab 选定聚焦行，Shift+Tab 关闭并把焦点还给锚点；Escape 先退出已打开的子菜单，再关闭根菜单。选定一行同样把键盘还给锚点——除非拥有者自己移动了焦点。只拦截位于锚点或列表内的键盘。未设置 `search` 时，`autoFocus` 会在打开时聚焦首个可聚焦的菜单项。 带 `disabledReason` 的禁用 `MenuItemButton` 仍可悬停和聚焦（`aria-disabled`），但不能激活；它在 `Tooltip` 中显示原因，并把原因作为该行的描述。 |
 | `MenuGroup`、`observeStickyMenuGroups` | 为自定义菜单与列表框提供本地化、可访问的分组，共用吸顶标题样式与原生交叉／尺寸观察；调用方负责观察器的生命周期。 |
 | `Pill` | 可选中的胶囊按钮，用于视图切换与筛选器；接受 `active` 与 `onClick`。 |
 | `SegmentedTabs` | 受控的等宽分段标签，支持滑动指示条及左／右方向键、Home、End 导航。调用方提供文案、标签与面板 id，以及面板内容。默认 `size="md"` 总高 42px、内边距 4px；`size="sm"` 总高 34px、内边距 2px。 |
@@ -77,11 +77,19 @@ kind: "package-reference"
 | `useRetryNotice` | 手动重试时保留提示，按钮原位转圈。再次失败时显示短暂提示。 |
 | `FailureNotice` | 灰底行内提示，可提供原位显示加载动画的重试按钮。可展开的诊断摘要单独显示在按钮上方。 |
 | `Toast` | 顶部居中的瞬时横幅，保持时长由所有者的 `holdMs` 决定。 |
-| `SettingsForm`、`SettingsValueField`、`SettingsSecretField` | 插件设置页的框架与控件：框架以 `labels` 接收文案，只在按钮点击时保存，卸载即丢弃；外层页面管理首部间距时，`flushStart` 去掉首个直接子元素的顶部内边距；值字段显示暂存文本以及已覆盖标签和重置；密文字段每次为空，请求浏览器不要自动填入已保存的密码，只报告是否已配置。 |
-| `SettingsFormModel`、`settingsNumberField`、`settingsTextField` | 这类页面背后基于设置 scope 的暂存编辑模型：草稿先暂存、保存时写入，字段是否被覆盖看用户层是否含有它，未落地的保存保留草稿。 |
+| `PageHeading`、`PageCreateButton`、`PageCrumb`、`PageSection`、`PageCard`、`PageField`、`HintMark` | 列出条目并为每个条目打开一页的页面部件：带数量和操作的标题行、新建条目的 32px 按钮（可设 `disabled`）、返回列表的链接，以及标签与控件同行的设置卡片。带 `hint` 或设置了 `group` 的 `PageField` 是带标签的分组而不是 `label`，因为信息标记本身是按钮；`stacked` 把控件放到标签下方，`compact` 让控件只占自身宽度，标签旁放不下时移到标签下方。`HintMark` 接收简短的 `label`，在悬停、聚焦或按下时显示文本；设置 `warning` 时，`label` 显示为可见的标签。 |
+| `PageRows`、`PageRow`、`PageRowsSkeleton`、`PageBlank` | 这类页面的列表：点击行内其他控件以外的位置即打开条目；`meta` 中的信息依次缩短；列表较窄时，`column` 的文本接在同一行的信息之后。骨架在列表加载时占位，`PageBlank` 居中显示空状态或失败状态及其唯一操作。 |
+| `useRowOrder`、`OrderedRow` | 可通过拖动手柄，或在手柄聚焦时按上、下方向键调整顺序的行。hook 报告被移动的行及其在新顺序中的位置，由调用方存储。`PageRow` 以 `grip` 接收同一状态。 |
+| `PageRoot` | 包裹列表和条目页面。打开条目时滚动到顶部并聚焦其标题，关闭时焦点回到对应的行；获得焦点的控件离开页面时，焦点移到标题。它不参与布局。 |
+| `PageColumns`、`PageSaveBar` | 条目的设置与其结果并排显示。容器窄于 800px 时一次只显示一半，由用户切换。保存条由调用方决定是否渲染，悬浮在设置末尾，显示已暂存的内容或无法保存的原因；保存期间，`busy` 让其按钮仍可聚焦。 |
+| `ChoiceMenu`、`ActionMenu`、`GlyphButton`、`useMenuState` | 显示当前选项并打开其他选项的按钮、打开操作菜单的图标按钮，以及带提示的普通 28px 图标按钮。后两者与 `Switch` 一样接受 `busy`。`useMenuState` 保存锚定在其他控件上的菜单的打开状态。 |
+| `TextArea` | `Input` 的多行版本：高度随文本从 `rows` 增长到 `maxRows`，之后滚动。 |
+| `SelectionList`、`SelectionListHeader`、`SelectionListRow`、`SelectionListNote`、`SelectionListMark`、`selectionLines`、`linesBetween`、`isNarrowed`、`EVERY_ITEM` | 用复选框勾选的分组条目，用于一次涉及许多条目的设置：工具栏含搜索、筛选菜单、全部与已选切换、由调用方提供的排序菜单和全部折叠，并与分组标题一起停留在视图中；一行作用于整个结果的批量操作；以及支持 Shift 连续勾选、撤销和按键的树。列表自身保存折叠状态、焦点和撤销步骤。调用方负责匹配、分组和排序条目，提供本地化的 `copy`，渲染每个标题和行，并传入 `rules`，说明一次勾选会改变什么、每一行显示什么状态，因此标题既可以代表其成员，也可以代表一个独立的对象。`locked` 保持勾选不变，搜索和折叠仍可使用；不传 `toolbar` 时列表没有条件控件。工具栏固定在 `--plugin-detail-top` 处。 |
+| `SettingsForm`、`SettingsValueField`、`SettingsTextAreaField`、`SettingsSwitchField`、`SettingsSecretField` | 插件设置页的框架与控件：框架以 `labels` 接收文案，只在按钮点击时保存，卸载即丢弃；外层页面管理首部间距时，`flushStart` 去掉首个直接子元素的顶部内边距；`saveBar` 用停留在滚动区底部的保存条取代末尾的保存按钮，只在有暂存编辑或保存被拒绝时出现；值字段与多行文本字段显示暂存文本以及已覆盖标签和重置；`unit` 把较短的值和单位放到标签行上；开关字段通过标签行上的开关暂存 `'true'` 或 `'false'`；密文字段每次为空，请求浏览器不要自动填入已保存的密码，只报告是否已配置。 |
+| `SettingsFormModel`、`settingsNumberField`、`settingsTextField`、`settingsBooleanField` | 这类页面背后基于设置 scope 的暂存编辑模型：草稿先暂存、保存时写入，字段是否被覆盖看用户层是否含有它，保存会保留其他写入方在此期间存入的值，若会替换对方对同一个值的修改，则先以 `conflict` 停下一次，未落地的保存保留草稿。 |
 | `JsonTree`、`JsonBlock` | 只读 JSON 查看。 |
-| `MarkdownText`、`MarkdownDelegateProvider`、`CodeBlock`、`FenceCodeBlock`、`FenceMathBlock` | 不可信 GFM 与 TeX 数学、owner 委托的 HTTP(S) 导航与围栏渲染，以及高亮代码。`CodeBlock` 可通过 `lineNumbers` 开启行号；复制的源码不含行号栏，`contentRef` 则向需要把稳定源码包装节点用作滚动区的 owner 提供该节点。调用方提供自己的语言与复制工具栏时，设置 `showHeader={false}`。`diff` 与 `patch` 围栏按标记列划分行，按侧边栏文件 diff 的样式给新增、删除行上色，并按文件头写明的语言分别对该文件的删除侧与新增侧做语法高亮，因此源码 diff 保留语法颜色；标记列仍保留在复制的源码里。`CodeBlock.diff` 对任意 `lang` 强制开启（`true`）或关闭（`false`）这些行。`MarkdownDelegateProvider.renderCode` 按 `MarkdownDelegateFenceInfo` `{ lang, code, streaming, meta }`（`lang` 已转小写，`meta` 在存在时为 info string 其余部分）渲染每个带语言且有内容的围栏，包括 `math` 与 `diff` 围栏；无语言或无内容的围栏保留内置块。有 `renderCode` 时，每个这样的围栏渲染在一个块级外框里，由外框承担该围栏与相邻块之间的上下间距，外框内的代码块与展示公式不带外边距；没有 `renderCode` 时，围栏不加外框。`FenceCodeBlock` 把围栏正文渲染为代码块，可选 `diff` 开关；`FenceMathBlock` 把 `math` 围栏正文渲染为展示公式；二者即文档在没有 `renderCode` 时使用的内置块。 |
-| `DetailDocument`、`detailDocumentState`、`useDetailDocumentLabels` | 用于较长 Markdown 描述（例如插件的详细介绍文档）的区块，本身不带标题：加载期间显示三行骨架屏，随后显示文档、带重试按钮的灰底错误提示，或在没有文档时不显示任何内容。文档高度超过 `min(560px, 60vh)` 时，在可通过键盘聚焦、由 owner 的标题命名的区域内滚动。文档中的原始 HTML 会被省略。相对链接保持为文本，只加载 owner 的 `images` 解析器接受的图片或绝对 HTTP(S) 地址的图片。`detailDocumentState` 把 owner 的读取结果映射为显示状态，`useDetailDocumentLabels` 根据翻译后的字符串构建引用稳定的标签。 |
+| `MarkdownText`、`MarkdownDelegateProvider`、`CodeBlock`、`FenceCodeBlock`、`FenceMathBlock` | 不可信 GFM 与 TeX 数学、owner 委托的 HTTP(S) 导航与围栏渲染，以及高亮代码。`CodeBlock` 可通过 `lineNumbers` 开启行号；复制的源码不含行号栏，`contentRef` 则向需要把稳定源码包装节点用作滚动区的 owner 提供该节点。调用方提供自己的语言与复制工具栏时，设置 `showHeader={false}`。`diff` 与 `patch` 围栏按标记列划分行，按侧边栏文件 diff 的样式给新增、删除行上色，并按文件头写明的语言分别对该文件的删除侧与新增侧做语法高亮，因此源码 diff 保留语法颜色；标记列仍保留在复制的源码里。`CodeBlock.diff` 对任意 `lang` 强制开启（`true`）或关闭（`false`）这些行。`MarkdownDelegateProvider.renderCode` 按 `MarkdownDelegateFenceInfo` `{ lang, code, streaming, meta, earlier }`（`lang` 已转小写，`meta` 在存在时为 info string 其余部分，`earlier` 在存在时为文档中位于它之前、`lang` 相同的各围栏内容）渲染每个带语言且有内容的围栏，包括 `math` 与 `diff` 围栏；无语言或无内容的围栏保留内置块。有 `renderCode` 时，每个这样的围栏渲染在一个块级外框里，由外框承担该围栏与相邻块之间的上下间距，外框内的代码块与展示公式不带外边距；没有 `renderCode` 时，围栏不加外框。`FenceCodeBlock` 把围栏正文渲染为代码块，可选 `diff` 开关；`FenceMathBlock` 把 `math` 围栏正文渲染为展示公式；二者即文档在没有 `renderCode` 时使用的内置块。 |
+| `DetailDocument`、`detailDocumentState`、`useDetailDocumentLabels` | 用于较长 Markdown 描述（例如插件的详细介绍文档）的区块，本身不带标题：加载期间显示三行骨架屏，随后显示文档、带重试按钮的灰底错误提示，或在没有文档时不显示任何内容。文档高度超过 `min(560px, 60vh)` 时，在可通过键盘聚焦、由 owner 的标题命名的区域内滚动。文档中的原始 HTML 会被省略。相对链接保持为文本，只加载 owner 的 `images` 解析器接受的图片或绝对 HTTP(S) 地址的图片。`streaming` 增量解析仍在增长的文档，相对路径图片等正文结束后再加载。`detailDocumentState` 把 owner 的读取结果映射为显示状态，`useDetailDocumentLabels` 根据翻译后的字符串构建引用稳定的标签。 |
 | `useClipboardCopy` | 复制当前文本并显示一秒成功反馈，阻止写入期间及成功反馈期间的重复操作，卸载时清除重置计时器；迟到的写入结果不会更新已卸载控件。 |
 | `UserMessageBubble` | 用户消息的背景、圆角、内容内边距、字体与纯文本换行规则。接收原生 div props；行对齐、宽度、内容和操作由调用方拥有。 |
 | `UserTextRun`、`ReferenceChip` | 行内纯文本和引用标签或按钮。浏览器标签页引用只在鼠标悬停时显示点状下划线，键盘聚焦时显示焦点框。`renderIcon` 可用传入的尺寸和类名渲染装饰性图标。 |
@@ -97,7 +105,7 @@ kind: "package-reference"
 有四组容易混淆：
 
 - **`Tag` 与 `Pill`。** 11px 胶囊尺寸的只读徽章用 `Tag`；胶囊可选中（`active` 与 `onClick`，视图切换与筛选器就是这样用的），或者必须落在 24px 文本行上时用 `Pill`——`TerminalBlock` 把退出状态渲染成静态 `Pill` 正是后一种情况。这里尺寸和是否可交互同样是判据，两者不可互换。
-- **`Pill` 与 `SegmentedControl`。** 一排 `Pill` 是一组彼此独立的 chip——每个各自开关，可以同时激活多个。`SegmentedControl` 是在几种互斥模式中选一，画成带一个指示块的 tablist，并自带 tab 键盘模式（方向键在分段间移动，只有选中项在 Tab 序列里）；模型设置页的新增卡片就用它切换两张表单。
+- **`Pill` 与 `SegmentedControl`。** 一排 `Pill` 是一组彼此独立的 chip——每个各自开关，可以同时激活多个。`SegmentedControl` 是在几种互斥模式中选一，画成带一个指示块的 tablist 或单选组，并自带对应的键盘操作（方向键在分段间移动，只有选中项在 Tab 序列里）；模型设置页的新增卡片用它切换两张表单，提示词缓存有效期也用它选择。
 - **`DisclosureRow` 与卡片。** 该行以固定 24px 把标题与内容左右排列。把名称叠在描述之上的卡片是另一种布局，属于功能包——`ui-plugin-manager` 的 `CardHead` 是先例。
 - **`FoldToggle` 与对外导出面。** 它是包内组件，未导出；输出卡片用它做头尾折叠。
 

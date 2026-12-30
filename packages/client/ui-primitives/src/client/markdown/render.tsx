@@ -239,6 +239,8 @@ export interface MarkdownRenderContext {
   readonly footnoteOrder: string[]
   /** References rendered per identifier; drives the section's back-reference count. */
   readonly footnoteCounts: Map<string, number>
+  /** Bodies of the fences rendered so far per lowercased language; each fence receives those before it. */
+  readonly fences: Map<string, readonly string[]>
 }
 
 /**
@@ -437,12 +439,16 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
       </FenceSourceContext.Provider>
     )
   }
+  const name = lang.toLowerCase()
+  const earlier = context.fences.get(name)
+  context.fences.set(name, [...earlier ?? [], node.value])
   return (
     <MarkdownFenceSeat
       key={key}
       lang={lang}
       authoredLang={language}
       meta={meta}
+      earlier={earlier}
       code={node.value}
       streaming={context.streaming}
       labels={context.labels.code}
@@ -456,10 +462,11 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
  * delegate in this Component rather than in the render pass lets cached
  * streaming elements follow a provider change.
  */
-function MarkdownFenceSeat({ lang, authoredLang, meta, code, streaming, labels }: {
+function MarkdownFenceSeat({ lang, authoredLang, meta, earlier, code, streaming, labels }: {
   readonly lang: string
   readonly authoredLang: string | undefined
   readonly meta: string | undefined
+  readonly earlier: readonly string[] | undefined
   readonly code: string
   readonly streaming: boolean
   readonly labels: MarkdownCodeLabels
@@ -478,7 +485,7 @@ function MarkdownFenceSeat({ lang, authoredLang, meta, code, streaming, labels }
     // The seat box spaces the fence among its siblings, so the delegate's blocks carry no margins of their own.
     return (
       <FenceSourceContext.Provider value={sourceMeta}>
-        <div ref={fenceRef} className={css.fenceSeat}>{renderCode({ lang: lang.toLowerCase(), code, streaming, meta })}</div>
+        <div ref={fenceRef} className={css.fenceSeat}>{renderCode({ lang: lang.toLowerCase(), code, streaming, meta, earlier })}</div>
       </FenceSourceContext.Provider>
     )
   }

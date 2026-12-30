@@ -60,6 +60,14 @@ it('blocks the save while a draft is invalid or one is in flight, and reports a 
   expect(screen.getByRole('status').textContent).toBe(labels.saveFailed)
 })
 
+it('says why a save was held back when another writer was first, if the owner has copy for it', () => {
+  const props = { state: { ...settled, dirty: true, failed: true, conflict: true }, onSave: vi.fn(), onDiscard: vi.fn() }
+  const { rerender } = render(<SettingsForm {...props} labels={{ ...labels, conflict: 'Changed elsewhere.' }}><span /></SettingsForm>)
+  expect(screen.getByRole('status').textContent).toBe('Changed elsewhere.')
+  rerender(<SettingsForm {...props} labels={labels} saveBar={{ unsaved: 'Unsaved.', discard: 'Discard' }}><span /></SettingsForm>)
+  expect(screen.getByRole('status').textContent).toBe(labels.saveFailed)
+})
+
 it('says the document is read-only over the controls', () => {
   renderForm({ writable: false })
 
@@ -77,6 +85,33 @@ it.each([true, false])('normalizes the first child inset only when requested (wr
   expect(container.firstElementChild).toBe(form)
   expect(screen.getByLabelText('Field')).toBe(input)
   expect(form?.hasAttribute('data-flush-start')).toBe(false)
+})
+
+it('shows the save bar only while there is something to save or a refused save to report', () => {
+  const props = { labels, saveBar: { unsaved: 'Unsaved.', discard: 'Discard' }, onSave: vi.fn(), onDiscard: vi.fn() }
+  const form = (state: Partial<SettingsFormShell>) => (
+    <SettingsForm {...props} state={{ ...settled, ...state }}><input aria-label="Field" /></SettingsForm>
+  )
+  const { rerender } = render(form({}))
+  expect(screen.queryByRole('button')).toBeNull()
+
+  rerender(form({ dirty: true }))
+  expect(screen.getByRole('status').textContent).toBe('Unsaved.')
+  fireEvent.click(screen.getByRole('button', { name: labels.save }))
+  expect(props.onSave).toHaveBeenCalledOnce()
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  expect(props.onDiscard).toHaveBeenCalledOnce()
+
+  rerender(form({ dirty: true, invalid: true }))
+  expect(screen.getByRole('button', { name: labels.save })).toHaveProperty('disabled', true)
+  expect(screen.getByRole('button', { name: 'Discard' })).toHaveProperty('disabled', false)
+
+  rerender(form({ dirty: true, saving: true }))
+  expect(screen.getByRole('button', { name: labels.saving })).toHaveProperty('disabled', true)
+  expect(screen.getByRole('button', { name: 'Discard' })).toHaveProperty('disabled', true)
+
+  rerender(form({ dirty: true, failed: true }))
+  expect(screen.getByRole('status').textContent).toBe(labels.saveFailed)
 })
 
 it('discards when it leaves the page, calling the latest discard it was given', () => {

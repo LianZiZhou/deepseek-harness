@@ -42,6 +42,7 @@ function renderSettled(
     targets,
     footnoteOrder: [],
     footnoteCounts: new Map(),
+    fences: new Map(),
   }
   const blocks = wrapBlockChildren(
     renderBlocks(root.children.map((node, index) => ({
@@ -69,6 +70,7 @@ class StreamingRenderer {
   private frozenTargets: ReferenceTargets = createReferenceTargets()
   private frozenFootnoteOrder: string[] = []
   private frozenFootnoteCounts = new Map<string, number>()
+  private frozenFences = new Map<string, readonly string[]>()
   private lastText: string | null = null
   private lastRendered: ReactNode[] = []
 
@@ -94,6 +96,7 @@ class StreamingRenderer {
       this.frozenTargets = createReferenceTargets()
       this.frozenFootnoteOrder = []
       this.frozenFootnoteCounts = new Map()
+      this.frozenFences = new Map()
     }
     const newlyFrozen = frozen.slice(this.frozenCount)
     collectReferenceTargets(newlyFrozen.map(block => block.node), this.frozenTargets)
@@ -115,6 +118,7 @@ class StreamingRenderer {
         targets: frameTargets,
         footnoteOrder: this.frozenFootnoteOrder,
         footnoteCounts: this.frozenFootnoteCounts,
+        fences: this.frozenFences,
       }
       // Separator newlines are cached alongside the elements so the
       // assembled children match the settled pipeline's block wrapping.
@@ -135,6 +139,7 @@ class StreamingRenderer {
       targets: frameTargets,
       footnoteOrder: [...this.frozenFootnoteOrder],
       footnoteCounts: new Map(this.frozenFootnoteCounts),
+      fences: new Map(this.frozenFences),
     }
     const children = [...this.frozenElements]
     for (const element of renderBlocks(tail, tailContext)) {

@@ -1,0 +1,67 @@
+/* Rows of a card that the user puts in order. */
+
+.row {
+  position: relative;
+}
+
+.row[data-dragging] {
+  opacity: 0.5;
+}
+
+.preview {
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+/* The landing line, centered on the hairline between two rows. */
+.row[data-drop-target]::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset-inline: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--dsw-alias-state-business-primary);
+  pointer-events: none;
+}
+
+.row[data-drop-target='before']::before {
+  inset-block-start: -1px;
+}
+
+.row[data-drop-target='after']::before {
+  inset-block-end: -1px;
+}
+
+.grip {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: grab;
+}
+
+.grip[aria-disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.grip:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .grip:not([aria-disabled]):hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-secondary);
+  }
+}

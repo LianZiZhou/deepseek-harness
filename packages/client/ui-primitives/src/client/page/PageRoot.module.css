@@ -1,0 +1,4 @@
+/* The page's parts stay direct items of the layout around it. */
+.root {
+  display: contents;
+}

@@ -34,7 +34,7 @@ export type { HoverMarquee, HoverMarqueeOptions, MarqueeTextProps } from './Marq
 export { Switch } from './Switch.tsx'
 export { SegmentedControl } from './SegmentedControl.tsx'
 export type { SegmentedControlOption } from './SegmentedControl.tsx'
-export { Checkbox } from './Checkbox.tsx'
+export { Checkbox, CheckboxMark } from './Checkbox.tsx'
 export { Input } from './Input.tsx'
 export { InlineEditor } from './InlineEditor.tsx'
 export { useRetryMenu, type MenuRetry } from './useRetryMenu.tsx'
@@ -90,13 +90,38 @@ export { useClipboardCopy } from './use-clipboard-copy.ts'
 export type { ClipboardCopyState } from './use-clipboard-copy.ts'
 export { SettingsForm } from './settings-form/SettingsForm.tsx'
 export type { SettingsFormLabels, SettingsFormProps } from './settings-form/SettingsForm.tsx'
-export { SettingsSecretField, SettingsValueField } from './settings-form/fields.tsx'
+export { SettingsSecretField, SettingsSwitchField, SettingsTextAreaField, SettingsValueField } from './settings-form/fields.tsx'
 export type { SettingsFieldProps } from './settings-form/fields.tsx'
-export { SettingsFormModel, settingsNumberField, settingsTextField } from './settings-form/form-model.ts'
+export { SettingsFormModel, settingsBooleanField, settingsNumberField, settingsTextField } from './settings-form/form-model.ts'
 export type {
   SettingsFieldSpec, SettingsFieldState, SettingsFieldWrite, SettingsFormActions, SettingsFormPathOp, SettingsFormScope,
-  SettingsFormScopeSnapshot, SettingsFormShell, SettingsSecretSpec,
+  SettingsFormScopeSnapshot, SettingsFormShell, SettingsMemberWrite, SettingsSecretSpec,
 } from './settings-form/form-model.ts'
+export { ActionMenu, ChoiceMenu, GlyphButton, useMenuState } from './page/ActionMenu.tsx'
+export type { ActionMenuProps, ChoiceMenuProps, GlyphButtonProps, MenuState } from './page/ActionMenu.tsx'
+export {
+  HintMark, PageBlank, PageCard, PageCreateButton, PageCrumb, PageField, PageHeading, PageRowsSkeleton, PageSaveBar, PageSection,
+} from './page/PageParts.tsx'
+export type {
+  PageBlankProps, PageFieldProps, PageHeadingProps, PageSaveBarProps, PageSectionProps,
+} from './page/PageParts.tsx'
+export { PageColumns } from './page/PageColumns.tsx'
+export type { PageColumnsProps } from './page/PageColumns.tsx'
+export { PageRoot } from './page/PageRoot.tsx'
+export type { PageRootProps } from './page/PageRoot.tsx'
+export { PageRow, PageRows } from './page/PageRows.tsx'
+export type { PageRowGrip, PageRowProps } from './page/PageRows.tsx'
+export { OrderedRow, useRowOrder } from './page/OrderedRows.tsx'
+export type { OrderedRowProps, RowOrder } from './page/OrderedRows.tsx'
+export { EVERY_ITEM, isNarrowed, SelectionList } from './selection-list/SelectionList.tsx'
+export type {
+  SelectionListConditions, SelectionListCopy, SelectionListProps, SelectionListScope, SelectionListToolbar,
+} from './selection-list/SelectionList.tsx'
+export { SelectionListHeader, SelectionListMark, SelectionListNote, SelectionListRow } from './selection-list/SelectionListLines.tsx'
+export type { SelectionLineState, SelectionListHeaderProps, SelectionListRowProps } from './selection-list/SelectionListLines.tsx'
+export type { SelectionListGroup, SelectionListItem, SelectionListLine, SelectionListRules, SelectionState } from './selection-list/selection-lines.ts'
+export { TextArea } from './page/TextArea.tsx'
+export type { TextAreaProps } from './page/TextArea.tsx'
 export { CODE_HIGHLIGHT_EXTENSIONS, languageForPath, useCodeHighlighter } from './code-highlighting.ts'
 export type { CodeHighlighter, HighlightSpan } from './code-highlighting.ts'
 export { relativeTime } from './relative-time.ts'
