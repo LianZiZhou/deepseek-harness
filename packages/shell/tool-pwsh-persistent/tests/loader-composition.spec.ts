@@ -134,9 +134,10 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
       '    shellDialect: pwsh',
       '    pollIntervalMs: 10',
       '    exactProbeAfterMs: 20',
-      // The silence tier keeps its product default; the case body records each
-      // send's wait reason, which pins the controlled-prompt fast path directly
-      // instead of relying on how long silence would take to settle.
+      // The case body requires every send to settle on the controlled prompt. A loaded machine can
+      // take longer than the 3 s product default to start the first command, and that silence would
+      // settle the send first. A lost prompt still fails the case: the send settles as inferred_idle.
+      '    idleSilenceMs: 60000',
       '    handoffGraceMs: 300',
       // promptTailGraceMs keeps its product default (0): the self-hosted Windows failures of
       // 2026-09-25..27 settled at the plain silence bound with the tolerance present and absent
