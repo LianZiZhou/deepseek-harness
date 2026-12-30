@@ -201,7 +201,7 @@ describe('llm-deepseek real dynamic composition', () => {
     const ids = async () => (await ctx.llm.listModels('deepseek-official')).map(model => model.id)
     expect(await ids()).toEqual(['deepseek-flash', 'deepseek-v5'])
 
-    // The Models page writes these path operations for an edited catalog and for Restore defaults.
+    // The Providers page writes these path operations for an edited catalog and for Restore defaults.
     await ctx.settings.mutate(NS, [{ op: 'set', path: ['models'], value: [{ id: 'custom' }] }])
     expect(await ids()).toEqual(['custom'])
     expect(keys).toEqual(['boot-key'])

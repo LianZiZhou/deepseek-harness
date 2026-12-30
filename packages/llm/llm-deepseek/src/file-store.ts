@@ -45,6 +45,8 @@ export interface DeepSeekFileConnection {
   headers: Readonly<Record<string, string>>
   /** Credential-only headers for file reuse. If omitted, reuse is scoped by {@link headers}. */
   credentialHeaders?: Readonly<Record<string, string>> | undefined
+  /** Sends the file requests of this connection; the store's own `fetch` by default. */
+  fetch?: typeof globalThis.fetch
 }
 
 /** Result of one file-id resolution. */
@@ -164,10 +166,11 @@ export class DeepSeekFileStore {
   }
 
   private client(connection: DeepSeekFileConnection): DeepSeekFilesClient {
+    const send = connection.fetch ?? this.fetchImpl
     return new DeepSeekFilesClient({
       baseURL: connection.baseURL,
       headers: connection.headers,
-      ...this.fetchImpl === undefined ? {} : { fetch: this.fetchImpl },
+      ...send === undefined ? {} : { fetch: send },
     })
   }
 

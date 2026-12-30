@@ -6,6 +6,15 @@
  */
 
 export {
+  DIRECT_PROXY,
+  proxyAddressIssue,
+  proxyChoiceUrl,
+  ProxyTransports,
+  runWithFetch,
+  type ProxyAddressIssue,
+  type ProxyChoice,
+} from './choice.ts'
+export {
   clearedProxyEnv,
   createRouteDispatcher,
   installProxyFromEnvironment,

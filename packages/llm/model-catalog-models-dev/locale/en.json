@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Model catalog",
+    "description": "Keeps a daily-refreshed copy of the models.dev model list for browsing and matching models by vendor, family, and version."
+  }
+}

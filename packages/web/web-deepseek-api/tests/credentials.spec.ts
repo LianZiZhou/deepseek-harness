@@ -89,7 +89,7 @@ describe('web-deepseek-api API-key resolution', () => {
       await mount(ctx, {}, {})
       await expect(ctx.web.search({ query: 'q' })).rejects.toThrow(
         'DeepSeek web credential resolution failed: DeepSeekAuthError: web-deepseek-api: the API key resolved from DEEPSEEK_API_KEY'
-        + ' contains characters no HTTP header can carry; set DEEPSEEK_API_KEY to the raw key alone (the web Models page writes it)',
+        + ' contains characters no HTTP header can carry; set DEEPSEEK_API_KEY to the raw key alone (the web Providers page writes it)',
       )
     } finally { await ctx.fiber.dispose() }
   })

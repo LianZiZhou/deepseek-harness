@@ -231,7 +231,7 @@ function credentialWithdrawnError(kind: DeepSeekAuthKind, cause: unknown): WebEr
       ? 'The DeepSeek account signed out before this web request finished. Guide the user to sign in to DeepSeek again;'
         + ' the endpoint does not need changing.'
       : 'The credential this web request carried was withdrawn before the request finished. Guide the user to check that'
-        + ' credential on the Models page.',
+        + ' credential on the Providers page.',
     'WEB_PROVIDER_ERROR',
     { cause },
   )
@@ -264,7 +264,7 @@ function searchEndpointError(
       + ` user to correct ${baseURLField} and ${apiKeyEnvField}, or to remove both so ${subject} uses the DeepSeek`
       + ' credential of the conversation.'
     : `${subject} derives this endpoint from the base URL of the DeepSeek model provider whose credential it uses. If that`
-      + ' endpoint is not intended, guide the user to check that provider\'s base URL on the Models page, or to set'
+      + ' endpoint is not intended, guide the user to check that provider\'s base URL on the Providers page, or to set'
       + ` ${baseURLField} to a trusted DeepSeek endpoint and ${apiKeyEnvField} to the credential reference of its API key.`
   return new WebError(
     `${message}\n\nThe web request used endpoint ${JSON.stringify(endpoint)}. ${recovery} Only the user should choose or`

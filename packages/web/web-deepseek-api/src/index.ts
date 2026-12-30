@@ -255,7 +255,7 @@ function misconfigured(capability: Capability, kind: DeepSeekAuthKind, error: un
   const provider = kind === 'account' ? 'DeepSeek account model provider' : 'DeepSeek API-key model provider'
   const credential = kind === 'account' ? 'the DeepSeek account sign-in' : 'that provider\'s API key'
   return unresolvedSource(capability, `${credential} to the origin of the ${provider}, and that provider's settings do not resolve`,
-    error, 'correct that provider\'s settings on the Models page or in the deployment configuration')
+    error, 'correct that provider\'s settings on the Providers page or in the deployment configuration')
 }
 
 /**
@@ -287,7 +287,7 @@ function unresolvedSource(capability: Capability, destination: string, error: un
 function missingMessage(capability: Capability, rule: Rule, keyRef: string): string {
   const { subject, prefix } = CAPABILITY[capability]
   const ref = JSON.stringify(keyRef)
-  const addKey = `add the DeepSeek API key on the Models page or export ${ref} in the launching environment`
+  const addKey = `add the DeepSeek API key on the Providers page or export ${ref} in the launching environment`
   const billing = `${name}.${prefix}Billing`
   const settings = 'on the Web search and fetch settings page'
   switch (rule) {

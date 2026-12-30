@@ -233,18 +233,19 @@ export function parseModelListing(body: unknown): ModelListing {
  * @param url - listing endpoint.
  * @param headers - client identity and authentication headers for this endpoint.
  * @param signal - cancellation and deadline of the whole exchange.
+ * @param send - the `fetch` of the route's proxy; the process-wide one by default.
  * @returns the decoded listing.
  * @throws LlmError `TIMEOUT` when a {@link LISTING_TIMEOUT} deadline elapses before a complete body, `ABORTED` for
  *   another abort, `TRANSPORT` for a network failure, `HTTP_<status>` for a non-2xx answer,
  *   and `INVALID_RESPONSE` for a body that is not a JSON listing.
  */
 export async function requestModelListing(
-  url: string, headers: Readonly<Record<string, string>>, signal: AbortSignal,
+  url: string, headers: Readonly<Record<string, string>>, signal: AbortSignal, send: typeof globalThis.fetch = fetch,
 ): Promise<ModelListing> {
   let response: Response
   let text: string
   try {
-    response = await fetch(url, {
+    response = await send(url, {
       method: 'GET', redirect: 'error', signal,
       headers: { ...attributionHeaders(), accept: 'application/json', ...headers },
     })

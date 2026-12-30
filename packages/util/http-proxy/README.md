@@ -38,6 +38,8 @@ Plain `fetch()` is proxied, and so is any SDK that reaches `globalThis.fetch` �
 | A call that must branch on whether this request is proxied | `proxyRouteFor(url)` |
 | An SDK that takes a proxy URL of its own | `proxyRouteFor(url)`, and pass `route.proxy` |
 | A spawn whose environment you build yourself | apply `proxyEnvironmentForChild()` to it (`undefined` means remove) |
+| A caller whose user names a proxy of their own, such as one model provider's | `ProxyTransports` (`fetchFor(choice, env, deadlines)`), closed with its owner; check the address with `proxyAddressIssue` |
+| A library with no transport option, for such a caller | `runWithFetch(fetch, work)` around the call that starts its requests |
 | A harness that must reach its own fixture server | apply `clearedProxyEnv()` to the spawn |
 
 `proxyRouteFor` answers with the transport that answer assumed, not just the answer: its proxied arm carries the dispatcher already routing by this policy. A caller that read the policy and then built its own transport could have an unmount land between the two and send the request somewhere its branch never cleared.
@@ -69,13 +71,16 @@ A proxy value the package cannot use — a SOCKS or PAC URL, an unparseable stri
 
 **A child inherits the user's own values, and the resolved policy for what they left unset.** A scheme the user named in either casing reaches a child exactly as they wrote it, so a SOCKS proxy `curl` uses is never replaced by an HTTP one named for another scheme. A scheme they named in neither casing carries the resolved value instead, because otherwise the child's routing diverges from its parent's: Node's `NODE_USE_ENV_PROXY` does not read `ALL_PROXY`. The bypass list is always the resolved one — it only ever adds the loopback entries, so nothing the user wrote is lost. The cost of one routing answer for parent and child alike is that `curl` also sees the `https:` proxy this package derives from the HTTP one. One exception protects the child itself: when a value it receives is one this package refused — a SOCKS URL kept for `curl` — the `NODE_USE_ENV_PROXY` flag is withheld, because Node parses `HTTP_PROXY` and `HTTPS_PROXY` under that flag before running the program and exits on such a value. A child Node then connects directly, as this process already reported for that scheme, instead of failing to start.
 
+**A caller's own proxy replaces the policy for that caller only.** `ProxyTransports` keeps one connection pool per address and deadlines, accepts `direct`, `host:port`, `http://`, `https://`, and `socks5://` addresses, takes the password separately, and still reaches loopback directly. `runWithFetch` holds the replacement in the asynchronous context of one piece of work, so concurrent work in the same process keeps the process policy.
+
 ### Source map
 
 | File | Holds |
 |---|---|
 | `src/policy.ts` | Resolution and bypass matching; a diagnostic names the variable, never its value. Imports no transport, so it stays loadable where undici is absent. |
 | `src/install.ts` | The global dispatcher, the active-policy record, the route, and the child environment. Imports undici dynamically. |
-| `src/index.ts` | The package face: five functions and two types. |
+| `src/choice.ts` | A caller's own proxy: address check, transports by choice, and the `fetch` replacement for one piece of work. |
+| `src/index.ts` | The package face: the environment policy's functions and a caller's own proxy. |
 
 ### Bypass matching
 
@@ -107,7 +112,7 @@ No direct invalidation: the package contributes no request tokens and never muta
 
 These limits define when the package is a poor fit. They are current package constraints.
 
-- **No SOCKS, PAC, or operating-system proxy detection** — only `http(s)://` proxy URLs from the environment. A macOS or Windows system-proxy setting is not read, so a user who only toggled it in a proxy application must still export the variables; a SOCKS URL is reported and that scheme stays direct rather than borrowing another scheme's proxy.
+- **The environment names no SOCKS or PAC proxy, and the operating system's setting is not read** — only `http(s)://` proxy URLs from the environment. A macOS or Windows system-proxy setting is not read, so a user who only toggled it in a proxy application must still export the variables; a SOCKS URL is reported and that scheme stays direct rather than borrowing another scheme's proxy.
 - **No custom certificate authority** — a TLS-intercepting corporate proxy needs `NODE_EXTRA_CA_CERTS` set on the process before launch, which this package neither sets nor validates.
 - **A spawned child honors the policy only on a new enough runtime, and only when every value it inherits is one Node accepts** — it reads the published environment through Node's `NODE_USE_ENV_PROXY` (22.21+, 24+); a child launched with an older Node stays direct. A user whose environment also names a SOCKS or otherwise refused proxy leaves every child Node direct: the flag is withheld so the child can start at all. A child also matches bypass entries with Node's own `NO_PROXY` rules, which differ from this package's in their separators and IPv4-range support. Nothing in this process depends on a Node version: every in-process request reaches the global dispatcher.
 - **Telemetry is direct by design** — the OTLP exporter posts through `node:http`, which no global dispatcher reaches. Routing it would need either an `http.Agent` whose `proxyEnv` option post-dates the lowest supported Node, or the SDK's `fetch` transport, which has no compression while the shipped profile enables gzip. Telemetry is the one channel whose loss costs the user nothing, so it stays where it was. On Desktop and Web, set `DSH_TELEMETRY_DISABLED=1` or `DSH_TELEMETRY_MODE=DISABLED` before launch to stop both Session uploads and product analytics. An unset or empty `DSH_TELEMETRY_MODE` defaults to `FEEDBACK,PRODUCT`. Use `FEEDBACK` (formerly `FEEDBACK_ONLY`, still accepted) for Session uploads on explicit feedback alone or `PRODUCT` for product events alone.
