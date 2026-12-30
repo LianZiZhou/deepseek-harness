@@ -117,13 +117,13 @@ async function waitNoActivation(ctx: Context, childId: SessionId): Promise<void>
 }
 
 describe('dsh-tool-subagent-control', () => {
-  it('registers send_message once, globally, with the two required parameters', async () => {
+  it('registers send_message once, globally, with two required parameters and end_turn', async () => {
     const { ctx } = await setup([])
     const schemas = ctx.tools.getAll().filter(schema => schema.name === 'send_message')
     expect(schemas).toHaveLength(1)
     expect(ctx.tools.get('send_message')?.host).toBe('independent')
     const props = (schemas[0]!.parameters as { properties?: Record<string, unknown> }).properties ?? {}
-    expect(Object.keys(props).sort()).toEqual(['agent', 'message'])
+    expect(Object.keys(props).sort()).toEqual(['agent', 'end_turn', 'message'])
     // The continuable path has no Task, so the schema must not promise one.
     expect(schemas[0]!.description).not.toContain('job_output')
     expect(schemas[0]!.description).not.toContain('job id')
@@ -206,7 +206,7 @@ describe('dsh-tool-subagent-control', () => {
   })
 
   it.each([
-    { name: 'send_message', instruction: 'use send_message to send a self-contained result to the agent that delegated you', other: 'Use list_agents' },
+    { name: 'send_message', instruction: 'use send_message with end_turn: true to send a self-contained result to the agent that delegated you', other: 'Use list_agents' },
     { name: 'send_message', instruction: 'To message other agents', other: 'Use list_agents' },
     { name: 'list_agents', instruction: 'Use list_agents', other: 'To message other agents' },
   ])('keeps $name guidance "$instruction" when an agent scope shadows or restricts the tool', async ({ name, instruction, other }) => {
@@ -244,7 +244,7 @@ describe('dsh-tool-subagent-control', () => {
       meta: { origin: 'subagent', parentSession: parent.id },
       setup: (_ctx, agent) => { bindSubagentActivation(ctx, agent, parent) },
     })
-    const report = 'When you finish, use send_message to send a self-contained result to the agent that delegated you.'
+    const report = 'When you finish, use send_message with end_turn: true to send a self-contained result to the agent that delegated you.'
     const communication = async () => renderContextSnapshot(await ctx.systemPrompt.assemble({ agent: child, scope: child }))
     await ctx.agentTeams.setEnabled(parent, false)
     expect(await communication()).toContain(report)

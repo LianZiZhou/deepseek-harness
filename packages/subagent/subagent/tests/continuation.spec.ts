@@ -4061,6 +4061,114 @@ describe('continuable settlement delivery', () => {
     )
   })
 
+  /** Script a child that sends `end_turn: true` first and answers in text afterwards. */
+  function finalMessageScript(target: 'parent' | 'lead' = 'parent') {
+    const childRequests: GenerateOptions[] = []
+    const respond = (options: GenerateOptions): StreamChunk[] => {
+      const history = JSON.stringify(options.messages)
+      if (!history.includes('You are a subagent delegated by agent')) return textResponse('parent ack')
+      childRequests.push(options)
+      if (childRequests.length > 1) return textResponse('the answer')
+      const parentName = /You are a subagent delegated by agent \\"([^\\]+)\\"/.exec(history)![1]!
+      return toolCallResponse('final', 'send_message', {
+        agent: target === 'parent' ? parentName : target, message: 'the result', end_turn: true,
+      })
+    }
+    return { childRequests, script: Array.from({ length: 6 }, () => respond) }
+  }
+
+  /** Texts of the messages that agents sent to `agent`. */
+  function agentMessages(agent: Agent): string[] {
+    return agent.session.snapshotEvents().flatMap(event => event.type === 'user/message' && event.data.source.kind === 'agent-message'
+      ? [event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')] : [])
+  }
+
+  it('ends the child turn at a final message and sends the parent no settlement notice', async () => {
+    const { childRequests, script } = finalMessageScript()
+    const { ctx, parent } = await setup(script)
+    await ctx.plugin(SubagentControl)
+    const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    await expect(started.result).resolves.toMatchObject({ stopReason: 'completed' })
+    await waitNoActivation(ctx, started.childId)
+    await parent.whenIdle()
+
+    expect(childRequests).toHaveLength(1)
+    expect(agentMessages(parent)).toEqual([`Agent ${started.name} finished with this message: the result`])
+    expect(settlementNotices(parent)).toEqual([])
+  })
+
+  it('sends a settlement notice when input keeps the child working after its final message', async () => {
+    const { childRequests, script } = finalMessageScript()
+    const { ctx, parent } = await setup(script)
+    await ctx.plugin(SubagentControl)
+    let steered = false
+    ctx.on('tools/result', (exec) => {
+      if (exec.name !== 'send_message' || steered) return
+      steered = true
+      exec.agent!.steer(createUserMessage({ content: message('one more thing'), source: { kind: 'user' } }))
+    })
+    const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    await waitNoActivation(ctx, started.childId)
+
+    expect(childRequests).toHaveLength(2)
+    await vi.waitFor(() => { expect(settlementNotices(parent)).toHaveLength(1) })
+    expect(settlementNotices(parent)[0]!.text).toContain('Its closing message:\nthe answer')
+  })
+
+  it('rejects a final message from a child whose caller awaits its answer', async () => {
+    const { childRequests, script } = finalMessageScript('lead')
+    const { ctx, parent } = await setup(script)
+    await ctx.plugin(SubagentControl)
+    const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'caller' })
+    await expect(started.result).resolves.toMatchObject({ output: [{ type: 'text', text: 'the answer' }] })
+
+    expect(childRequests).toHaveLength(2)
+    expect(JSON.stringify(childRequests[0]!.messages)).not.toContain('When you finish, use send_message')
+    expect(JSON.stringify(childRequests[1]!.messages)).toContain('send this message without end_turn')
+    expect(agentMessages(parent)).toEqual([])
+  })
+
+  it('rejects a final message from the root or to an agent other than the direct parent', async () => {
+    const release = Promise.withResolvers<undefined>()
+    const { ctx, parent } = await setupWith(new GatedAdapter([
+      { chunks: textResponse('first'), gate: release.promise },
+      { chunks: textResponse('second'), gate: release.promise },
+    ]))
+    parkParent(ctx, parent)
+    const [first, second] = [
+      await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' }),
+      await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' }),
+    ]
+    const options = { signal: testSignal, final: true }
+    await expect(ctx.subagents.sendMessage(parent, first.childId, message('x'), options))
+      .rejects.toMatchObject({ code: 'FINAL_MESSAGE_NOT_ALLOWED' })
+    await expect(ctx.subagents.sendMessage(ctx.agents.get(first.childId)!, second.childId, message('x'), options))
+      .rejects.toMatchObject({ code: 'FINAL_MESSAGE_NOT_ALLOWED' })
+    release.resolve(undefined)
+    await waitNoActivation(ctx, first.childId)
+    await waitNoActivation(ctx, second.childId)
+  })
+
+  it('sends the settlement notice when a child fails after its final message', async () => {
+    const release = Promise.withResolvers<undefined>()
+    const { ctx, parent } = await setupWith(new GatedAdapter([
+      { chunks: maxTokensResponse('cut off'), gate: release.promise },
+      { chunks: textResponse('parent ack') },
+      { chunks: textResponse('parent ack') },
+    ]))
+    const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    const child = await vi.waitFor(() => {
+      const live = ctx.agents.get(started.childId)
+      expect(live?.status).toBe('running')
+      return live!
+    })
+    await ctx.subagents.sendMessage(child, parent.id, message('the result'), { signal: testSignal, final: true })
+    release.resolve(undefined)
+    await waitNoActivation(ctx, started.childId)
+    await vi.waitFor(() => { expect(settlementNotices(parent)).toHaveLength(1) })
+    expect(settlementNotices(parent)[0]!.text).toContain('ran out of room before it finished')
+  })
+
   it('delivers the terminal reason when the child never had a chance to report', async () => {
     const { ctx, parent } = await setup([maxTokensResponse('half an ans'), textResponse('parent ack')])
     const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
@@ -5183,5 +5291,110 @@ describe('SubagentRuntime.interrupt', () => {
 
     hold.resolve(undefined)
     await drained
+  })
+})
+
+describe('children that continue in a later process', () => {
+  /** Texts of the messages that reached an Agent's queue, consumed ones included. */
+  function delivered(agent: Agent): string[] {
+    return agent.session.snapshotEvents().flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : [])
+      .map(item => item.content.map(block => block.type === 'text' ? block.text : '').join('\n'))
+  }
+
+  it('locates a child by its root and depth, except while its caller awaits the result', async () => {
+    const release = Promise.withResolvers<undefined>()
+    const { ctx, parent } = await setupWith(new GatedAdapter(Array.from({ length: 3 }, () => ({
+      chunks: textResponse('done'), gate: release.promise,
+    }))))
+    parkParent(ctx, parent)
+    const child = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    const childAgent = ctx.agents.get(child.childId)!
+    const nested = await ctx.subagents.startActivation({ ...startSpec(childAgent), delivery: 'parent' })
+    const awaited = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'caller' })
+    expect(ctx.subagents.continuationOf(parent)).toBeUndefined()
+    expect(ctx.subagents.continuationOf(childAgent)).toEqual({ root: parent, depth: 1 })
+    expect(ctx.subagents.continuationOf(ctx.agents.get(nested.childId)!)).toEqual({ root: parent, depth: 2 })
+    expect(ctx.subagents.continuationOf(ctx.agents.get(awaited.childId)!)).toBeUndefined()
+    release.resolve(undefined)
+    await awaited.result
+    await waitNoActivation(ctx, child.childId)
+    expect(ctx.subagents.continuationOf(childAgent)).toBeUndefined()
+  })
+
+  it('keeps an idle child until every settlement hold is released', async () => {
+    const { ctx, parent } = await setup([textResponse('done')])
+    parkParent(ctx, parent)
+    const ended: SubagentRunEndInfo[] = []
+    ctx.on('subagent/end', (info) => { ended.push(info) })
+    const releaseFirst = ctx.subagents.holdSettlements()
+    const releaseSecond = ctx.subagents.holdSettlements()
+    const { childId } = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    await ctx.agents.get(childId)!.whenIdle()
+    releaseFirst()
+    releaseFirst()
+    await passSettlementCheck(ctx, childId)
+    expect(ctx.agents.get(childId)).toBeDefined()
+    expect(ended).toEqual([])
+    releaseSecond()
+    await waitNoActivation(ctx, childId)
+    expect(ended).toMatchObject([{ id: childId }])
+    expect(delivered(parent)).toEqual([expect.stringContaining('done')])
+  })
+
+  it('says nothing about the end of a child that stops during a hold', async () => {
+    const { ctx, parent } = await setup([textResponse('done')])
+    parkParent(ctx, parent)
+    const ended: SubagentRunEndInfo[] = []
+    ctx.on('subagent/end', (info) => { ended.push(info) })
+    ctx.subagents.holdSettlements()
+    const { childId } = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    await ctx.agents.get(childId)!.whenIdle()
+    await drainManager(ctx)
+    expect(ctx.agents.get(childId)).toBeUndefined()
+    expect(ended).toEqual([])
+    expect(delivered(parent)).toEqual([])
+  })
+
+  it('continues a stopped child without a message and settles it when no work is left', async () => {
+    const { ctx, parent } = await setup([textResponse('first'), textResponse('second')])
+    parkParent(ctx, parent)
+    const { childId } = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    await waitNoActivation(ctx, childId)
+    const started: SubagentRunInfo[] = []
+    ctx.on('subagent/start', (info) => { started.push(info) })
+
+    const continued = await ctx.subagents.continueChild(parent, childId, (child) => {
+      child.followup(createUserMessage({ content: message('parked input'), source: { kind: 'user' } }))
+      return Promise.resolve()
+    }, testSignal)
+    expect(continued).toBe(true)
+    expect(started).toMatchObject([{ id: childId }])
+    const again = vi.fn<(child: Agent) => Promise<void>>()
+    expect(await ctx.subagents.continueChild(parent, childId, again, testSignal)).toBe(false)
+    expect(again).not.toHaveBeenCalled()
+    await waitNoActivation(ctx, childId)
+    const { events } = await loadStoredSession(ctx.sessionPersistence, childId)
+    expect(userTexts(events)).toEqual(['child task', 'parked input'])
+    expect(hasAssistantText(events, 'second')).toBe(true)
+  })
+
+  it('tells the creator when a child cannot be continued, unless the process is stopping', async () => {
+    const { ctx, parent } = await setup([textResponse('first')])
+    parkParent(ctx, parent)
+    const { childId } = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    await waitNoActivation(ctx, childId)
+    const settled = delivered(parent).length
+
+    const stopping = new AbortController()
+    await expect(ctx.subagents.continueChild(parent, childId, async () => {
+      stopping.abort()
+      throw new Error('stopped')
+    }, stopping.signal)).rejects.toThrow('stopped')
+    expect(delivered(parent)).toHaveLength(settled)
+
+    await expect(ctx.subagents.continueChild(parent, childId, () => Promise.reject(new Error('no history')), testSignal))
+      .rejects.toThrow('no history')
+    expect(ctx.agents.get(childId)).toBeUndefined()
+    expect(delivered(parent).slice(settled)).toEqual([expect.stringContaining('could not be restored after the application restarted')])
   })
 })

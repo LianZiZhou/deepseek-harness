@@ -111,6 +111,13 @@ export class SandboxPwshExecutor extends PwshLocalExecutor {
         runnerProgram: facts.argv[0],
         workdir: spec.workdir,
       })
+      const { outliveProvider } = process
+      if (outliveProvider !== undefined && facts.retain !== undefined) {
+        process.outliveProvider = () => {
+          facts.retain?.(process.done)
+          outliveProvider()
+        }
+      }
     })
     return SandboxPwshExecutor.decorateResult(ex, (result) => {
       if (confined === undefined) return { ...result, sandbox: { mode, denied: false } }

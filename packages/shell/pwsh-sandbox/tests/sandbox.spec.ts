@@ -166,6 +166,20 @@ describe('helpers (pure)', () => {
 })
 
 describe('SandboxPwshExecutor asynchronous confinement', () => {
+  it('tells the provider how long a command that outlives it still runs', async () => {
+    const retain = vi.fn<(until: Promise<unknown>) => void>()
+    const { ctx, executor } = await setup(() => ({ ...passthrough([process.execPath, '-e', 'setTimeout(() => {}, 60_000)']), retain }))
+    const running = await executor.execute({ ...executor.resolve({ command: 'Start-Sleep 60' }), onExpiry: 'none' })
+    expect(retain).not.toHaveBeenCalled()
+    running.outliveProvider!()
+    expect(retain).toHaveBeenCalledExactlyOnceWith(running.done)
+    await ctx.fiber.dispose()
+    expect(running.status).toBe('running')
+    running.kill()
+    await running.done
+    expect(running.status).toBe('killed')
+  })
+
   it('reports caller cancellation when a failed launch result is read after abort', async () => {
     const failure = Object.assign(new Error('launch refused'), { code: 'ENOENT', syscall: 'spawn node', path: 'node' })
     const { ctx, executor } = await setup(() => passthrough(['node']), throwingSubprocessRuntime(failure))

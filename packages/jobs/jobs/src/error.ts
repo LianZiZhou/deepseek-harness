@@ -11,6 +11,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
  * - `JOB_OWNER_NOT_LIVE` — the owning Agent is no longer live.
  * - `JOB_OWNER_REGISTRY_UNAVAILABLE` — a job names an owner, but the composition has no Agent registry to resolve it.
  * - `JOB_LIMIT_REACHED` — the registry's configured job limit is reached.
+ * - `JOB_NOT_TRANSFERABLE` — the job, or this registry, cannot take part in a hand-over between Host processes.
  */
 export const JOB_ERROR_CODES = [
   'JOB_CONTROLLER_UNAVAILABLE',
@@ -19,6 +20,7 @@ export const JOB_ERROR_CODES = [
   'JOB_OWNER_NOT_LIVE',
   'JOB_OWNER_REGISTRY_UNAVAILABLE',
   'JOB_LIMIT_REACHED',
+  'JOB_NOT_TRANSFERABLE',
 ] as const
 
 /** One code from {@link JOB_ERROR_CODES}. */

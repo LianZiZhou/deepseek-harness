@@ -73,6 +73,7 @@ This section explains the design decisions behind the contract and points at the
 - **Access is fenced by the owner's session id.** Ids are predictable, so authorization — not secrecy — is the boundary.
 - **Settlement is first-wins, and its event follows every released waiter.** One terminal record, released waiters, then one round of contained event delivery; the `settled` event reports whether it released a live `wait` (`awaited`), so `dsh-tool-jobs` never announces a completion a waiting caller already collected, whichever plugin was waiting.
 - **Registrations outlive producer and controller fibers.** Owner and service disposal cancel live work and await compliant producers; a throwing teardown cancel force-fails only the record.
+- **A job can move to another process's registry.** `handOver()` removes a live job without cancelling it when its producer offers `JobHooks.outliveProvider` and no foreground call waits on it; `adopt()` continues it in the next Host process under the same id, start time, output offsets and model cursor. Neither writes a Session record. The base class refuses both with `JOB_NOT_TRANSFERABLE`. The caller transports the work's output and control between the processes; Desktop does this for [hot updates](../../../apps/desktop/README.md#work-kept-by-hot-updates).
 
 ### Source map
 

@@ -101,7 +101,7 @@ The foreground deadline starts before argv preparation and retains the same sign
 
 - The `graceMs` budget must be positive, finite, and no greater than `MAX_TIMER_DELAY_MS` so Node can represent it with one timer; invalid values are refused where they are written.
 - Environment layering is fixed: terminal overrides first, then the caller's `env`, then the trusted `dshEnv` snapshot last; the subprocess service scrubs ambient credentials and inherited `DSH_*` names independently.
-- A background process belongs to the subprocess service: it survives an executor-only reload and is killed and joined when the service disposes.
+- A background process belongs to the subprocess service: it survives an executor-only reload and is killed and joined when the service disposes, unless its holder called `outliveProvider` first.
 
 </details>
 

@@ -43,6 +43,7 @@ function waitForInput(
       clearTimeout(timer)
       offInbox()
       offDisposed()
+      offStepEnd()
       signal.removeEventListener('abort', onAbort)
       lifetime.removeEventListener('abort', onUnload)
       settle()
@@ -68,6 +69,8 @@ function waitForInput(
         })
       }
     })
+    // The input this wait is for reaches a later step as well.
+    const offStepEnd = ctx.on('agent/step-end-requested', () => { finish(() => { resolve({ timedOut: true }) }) })
     signal.addEventListener('abort', onAbort, { once: true })
     lifetime.addEventListener('abort', onUnload, { once: true })
     const timer = setTimeout(() => { finish(() => { resolve({ timedOut: true }) }) }, timeoutMs)

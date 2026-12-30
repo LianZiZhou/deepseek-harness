@@ -133,6 +133,20 @@ describe('next-step input during a background result wait', () => {
     } finally { await h.dispose() }
   })
 
+  it('releases a wait, and only the wait, when the host asks Agents to finish their step', async () => {
+    const h = await setup()
+    try {
+      h.agent.followup(message('start'))
+      await h.registered.promise
+      h.ctx.emit('agent/step-end-requested')
+      await h.released.promise
+      await h.agent.whenIdle()
+      expect(h.cancel).not.toHaveBeenCalled()
+      expect(h.ctx.jobs.get(h.id, h.agent.id).status).toBe('running')
+      expect(JSON.stringify(h.adapter.requests[1]?.messages)).toContain('ready output\\n[status: running, wait ended early by the host]')
+    } finally { await h.dispose() }
+  })
+
   it('does not release a wait for next-turn queue input', async () => {
     const h = await setup(id => [
       toolCallChunks('wait', 'job_output', { job_id: id, wait: true }),

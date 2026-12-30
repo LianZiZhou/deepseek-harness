@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { type JobId, JobRegistry } from '@deepseek-ai/dsh-jobs'
@@ -105,6 +105,24 @@ describe('JobRegistry seam', () => {
     const unsubscribe = ctx.jobs.events.subscribe({ owners: 'all' }, (event) => { events.push(event) })
     unsubscribe()
     detachController()
+  })
+
+  it('lets a registry that cannot transfer live jobs leave the hand-over operations out', async () => {
+    const ctx = new Context()
+    await ctx.plugin(StubJobRegistry)
+    const id = ctx.jobs.start({
+      kind: 'bash',
+      label: 'sleep 60',
+      run: () => ({ cancel() {}, done: new Promise(() => {}), outliveProvider: () => {} }),
+    })
+    expect(ctx.jobs.canHandOver(id)).toBe(false)
+    expect(() => ctx.jobs.handOver(id)).toThrow(expect.objectContaining({ code: 'JOB_NOT_TRANSFERABLE' }))
+    const adopting = vi.fn<() => JobHooks>()
+    expect(() => {
+      ctx.jobs.adopt({ id, kind: 'bash', label: 'sleep 60', startedAt: 0, output: { chunks: [], total: 0, cursor: 0, spillPaths: [] } }, adopting)
+    }).toThrow(expect.objectContaining({ code: 'JOB_NOT_TRANSFERABLE' }))
+    expect(adopting).not.toHaveBeenCalled()
+    await ctx.fiber.dispose()
   })
 
   it('types every start the same way: one handle, pull sources optional', () => {

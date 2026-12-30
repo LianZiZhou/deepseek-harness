@@ -111,6 +111,13 @@ export class SandboxBashExecutor extends LocalBashExecutor {
         runnerProgram: facts.argv[0],
         workdir: spec.workdir,
       })
+      const { outliveProvider } = process
+      if (outliveProvider !== undefined && facts.retain !== undefined) {
+        process.outliveProvider = () => {
+          facts.retain?.(process.done)
+          outliveProvider()
+        }
+      }
     })
     return SandboxBashExecutor.decorateResult(ex, (result) => {
       if (confined === undefined) return { ...result, sandbox: { mode, denied: false } }

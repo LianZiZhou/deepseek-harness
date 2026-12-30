@@ -397,6 +397,30 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
     }
   })
 
+  it('keeps the grants of commands that outlive the provider until the last of them has settled', async () => {
+    try {
+      const { sandbox, fiber } = await setup()
+      const ws = workspaceRoot()
+      scratch.push(ws)
+      const confine = () => sandbox.confine(['true'], {
+        mode: 'workspace-write', workspaceRoot: ws, sessionId: brandString<SessionId>('outlived'),
+      })
+      const [first, second] = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()]
+      ;(await confine()).retain!(first.promise)
+      ;(await confine()).retain!(second.promise)
+      await fiber.dispose()
+      expect(mockState.grants.map(grant => grant.disposed)).toEqual([false, false])
+      first.reject(new Error('the command failed'))
+      await first.promise.catch(() => {})
+      await Promise.resolve()
+      expect(mockState.grants.map(grant => grant.disposed)).toEqual([false, false])
+      second.resolve(undefined)
+      await vi.waitFor(() => { expect(mockState.grants.map(grant => grant.disposed)).toEqual([true, true]) })
+    } finally {
+      cleanup()
+    }
+  })
+
   it('provider teardown reports grant and directory cleanup failures without aborting teardown', async () => {
     try {
       const { ctx, sandbox, fiber } = await setup()

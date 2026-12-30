@@ -58,6 +58,11 @@ export function apply(ctx: Context, config: Config = {}): void {
         required: true,
         description: 'The message to deliver to the agent.',
       },
+      end_turn: {
+        type: 'boolean',
+        description: 'Set to true only when this message is your finished result for the agent that delegated you. '
+          + 'Your turn ends once it is delivered, with no further summary. Defaults to false.',
+      },
     },
     output: {
       schema: {
@@ -79,7 +84,10 @@ export function apply(ctx: Context, config: Config = {}): void {
       }
       const message: ContentBlock[] = [{ type: 'text', text: args.message }]
       const targetId = await ctx.subagents.resolveName(sender, args.agent, exec.signal)
-      const messageId = await ctx.subagents.sendMessage(sender, targetId, message, { signal: exec.signal })
+      const messageId = await ctx.subagents.sendMessage(sender, targetId, message, {
+        signal: exec.signal, final: args.end_turn === true,
+      })
+      if (args.end_turn === true) exec.concludeTurn()
       return { messageId }
     },
   })
@@ -99,10 +107,10 @@ export function apply(ctx: Context, config: Config = {}): void {
             + `Your name is ${JSON.stringify(names.self)}.\n`
             + `The root agent of your collaboration tree is ${JSON.stringify(ROOT_AGENT_NAME)}.`
         const guidance = ['To message other agents, use send_message({ agent: "<agent-name>", message: "..." }).']
-        // Team mode coordinates results through shared tasks, so only plain delegation asks for a report.
-        if (names.parent !== undefined && ctx.get('agentTeams')?.isEnabled(agent) !== true) {
-          guidance.push('When you finish, use send_message to send a self-contained result to the agent that delegated you. '
-            + 'Message any agent as soon as a finding changes what it should do next; sending a message does not end your turn.')
+        // Team mode coordinates results through shared tasks, and an awaited result is the final answer itself.
+        if (names.parent !== undefined && names.resultAwaited !== true && ctx.get('agentTeams')?.isEnabled(agent) !== true) {
+          guidance.push('When you finish, use send_message with end_turn: true to send a self-contained result to the agent that delegated you. '
+            + 'Message any agent as soon as a finding changes what it should do next; a message without end_turn does not end your turn.')
         }
         guidance.push('Use list_agents({}) to find your collaborator agents and their names.')
         identity += '\n\n' + guidance.join('\n')
