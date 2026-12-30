@@ -41,6 +41,7 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`tool-session-query`](tool-session-query/README.md) | Workspace-authorized model session search, trace, and event reads | — |
 | [`session-search`](session-search/README.md) | Optional experimental global session search tools | — |
 | [`session-auto-resume`](session-auto-resume/README.md) | Optional resumption of the Sessions a Host restart interrupted, with a Web recovery card | `ctx.sessionAutoResume` |
+| [`perf-snapshot`](perf-snapshot/README.md) | Long recording of CPU, memory, and lag with a live page, and snapshots on sustained load or `/perf-snapshot` | — |
 | [`terminal-bundle`](terminal-bundle/README.md) | Optional global persistent terminal tools | — |
 | [`badge-skill-bundle`](badge-skill-bundle/README.md) | Optional powered-by-dsh badge skill | — |
 | [`session-titles-bundle`](session-titles-bundle/README.md) | Optional titles following human prompts in a conversation | — |
@@ -50,6 +51,7 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`webhook`](webhook/README.md) | Authenticated delivery dispatch and Workspace Session creation | `ctx.webhookRuntime` |
 | [`webhook-github`](webhook-github/README.md) | Signed GitHub webhook ingress | — |
 | [`session-title-all-prompts-llm`](session-title-all-prompts-llm/README.md) | Session titles from all human prompts | — |
+| [`llm-audio-input`](llm-audio-input/README.md) | Native audio file input for pi-ai OpenAI Responses routes | — |
 | [`llm-mock`](llm-mock/README.md) | Keyless mock model route with a fixed reply | — |
 | [`tool-terminal`](tool-terminal/README.md) | Persistent terminal tools | — |
 | [`terminal-panel`](terminal-panel/README.md) | Agent terminals in the Web sidebar and read-only user terminal tools | — |
@@ -72,6 +74,12 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`read-aloud`](read-aloud/README.md) | Segment planning and paced synthesis Remote for assistant replies | `ctx.readAloud` |
 | [`client-ui-read-aloud`](client-ui-read-aloud/README.md) | Read aloud control in the message action row | — |
 | [`read-aloud-bundle`](read-aloud-bundle/README.md) | Default-disabled optional read-aloud composition | — |
+| [`context-mode`](context-mode/README.md) | Runs the context-mode npm package in a Worker; stores large tool results and serves the `ctx_*` tools | `ctx.contextMode` |
+| [`client-ui-context-mode`](client-ui-context-mode/README.md) | Context-mode settings and per-directory statistics on the Plugins page | — |
+| [`context-mode-bundle`](context-mode-bundle/README.md) | Default-disabled optional context-mode composition | — |
+| [`answer-ui`](answer-ui/README.md) | Teaches the main model to write small interfaces in answers, or has a subagent write them | `ctx.answerUi` |
+| [`client-ui-answer-ui`](client-ui-answer-ui/README.md) | Runs interface programs in a sandbox, draws them in Chat, and edits their settings | — |
+| [`answer-ui-bundle`](answer-ui-bundle/README.md) | Default-disabled optional interactive answers composition | — |
 | [`client-ui-stats`](client-ui-stats/README.md) | Per-turn and per-step context, timing, cache, and tool cost for Web | — |
 | [`client-ui-sidechat`](client-ui-sidechat/README.md) | `/side` forks the conversation into a side conversation in the right Sidebar | — |
 | [`auto-review`](auto-review/README.md) | Explicit Web layer for same-model review before each native or PTC inner tool call | — |
@@ -99,6 +107,9 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`client-ui-im-connector`](client-ui-im-connector/README.md) | IM bot page of the IM bundle: QR-code or credential creation, access and dispatcher editing, readiness checks | `ctx.imConnectorController` |
 | [`im-bundle`](im-bundle/README.md) | Explicitly installed Feishu/Lark and QQ IM automation layer with run-time bots | — |
 | [`tool-worktree`](tool-worktree/README.md) | Optional bundle and model tool for creating and entering worktrees | `ctx.tools` |
+| [`prompt-suggestion`](prompt-suggestion/README.md) | Predicts the user's next prompt after a completed turn | `ctx.promptSuggestion` |
+| [`tool-use-summary`](tool-use-summary/README.md) | Records a one-line summary for each batch of tool calls | `ctx.toolUseSummary` |
+| [`turn-summary`](turn-summary/README.md) | Records a structured status after each turn | `ctx.turnSummary` |
 | [`webworker-packer`](webworker-packer/README.md) | Builds the gzip-compressed VFS image consumed by the browser worker preview | library and CLI — no ctx key |
 | [`webworker-runtime`](webworker-runtime/README.md) | Runs the harness plugin tree inside a dedicated browser worker | library and worker entry — no ctx key |
 | [`worktree`](worktree/README.md) | Creates Git worktrees for Sessions, starts a new Session in a requested worktree, and restores a removed one | `ctx.worktrees` |

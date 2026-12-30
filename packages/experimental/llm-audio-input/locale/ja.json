@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "音声入力",
+    "description": "音声ファイルの添付を OpenAI Responses モデルにネイティブ音声として送信します。"
+  }
+}

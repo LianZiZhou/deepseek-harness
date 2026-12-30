@@ -1,0 +1,17 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <mask id="mask0_llm_audio_input" maskUnits="userSpaceOnUse" x="0" y="0" width="36" height="36">
+    <rect width="36" height="36" fill="white" />
+    <rect x="12.25" y="19.25" width="2" height="4.5" rx="1" fill="black" />
+    <rect x="15.25" y="16.75" width="2" height="9.5" rx="1" fill="black" />
+    <rect x="18.25" y="18" width="2" height="7" rx="1" fill="black" />
+    <rect x="21.25" y="19.75" width="2" height="3.5" rx="1" fill="black" />
+  </mask>
+  <path d="M11 6.25H19.75V10.75C19.75 12.2688 20.9812 13.5 22.5 13.5H27V27.75C27 28.8546 26.1046 29.75 25 29.75H11C9.89543 29.75 9 28.8546 9 27.75V8.25C9 7.14543 9.89543 6.25 11 6.25Z" fill="url(#paint0_linear_llm_audio_input)" mask="url(#mask0_llm_audio_input)" />
+  <path d="M21.75 6.75L26.5 11.5H22.5C22.0858 11.5 21.75 11.1642 21.75 10.75V6.75Z" fill="url(#paint0_linear_llm_audio_input)" />
+  <defs>
+    <linearGradient id="paint0_linear_llm_audio_input" x1="8.24602" y1="16.4083" x2="32.5611" y2="22.9699" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67C7FE" />
+      <stop offset="1" stop-color="#3F77D8" />
+    </linearGradient>
+  </defs>
+</svg>

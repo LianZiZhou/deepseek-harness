@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Entrada de áudio",
+    "description": "Envia anexos de arquivos de áudio para modelos OpenAI Responses como áudio nativo."
+  }
+}

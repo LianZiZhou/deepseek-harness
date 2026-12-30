@@ -41,6 +41,7 @@ kind: "package-group"
 | [`tool-session-query`](tool-session-query/README.zh.md) | 按工作区授权的模型会话搜索、追踪与事件读取 | — |
 | [`session-search`](session-search/README.zh.md) | 可选实验性全局会话搜索工具 | — |
 | [`session-auto-resume`](session-auto-resume/README.zh.md) | 可选继续被 Host 重启中断的会话，并提供 Web 恢复卡片 | `ctx.sessionAutoResume` |
+| [`perf-snapshot`](perf-snapshot/README.zh.md) | 长期录制 CPU、内存和卡顿并提供实时页面，负载持续偏高或运行 `/perf-snapshot` 时写入快照 | — |
 | [`terminal-bundle`](terminal-bundle/README.zh.md) | 可选全局持久终端工具 | — |
 | [`badge-skill-bundle`](badge-skill-bundle/README.zh.md) | 可选 powered-by-dsh 徽章技能 | — |
 | [`session-titles-bundle`](session-titles-bundle/README.zh.md) | 随对话中人类提示更新的可选标题 | — |
@@ -50,6 +51,7 @@ kind: "package-group"
 | [`webhook`](webhook/README.zh.md) | 已认证投递分发与 Workspace Session 创建 | `ctx.webhookRuntime` |
 | [`webhook-github`](webhook-github/README.zh.md) | 带签名的 GitHub webhook 入口 | — |
 | [`session-title-all-prompts-llm`](session-title-all-prompts-llm/README.zh.md) | 根据所有人类提示生成会话标题 | — |
+| [`llm-audio-input`](llm-audio-input/README.zh.md) | 为 pi-ai 的 OpenAI Responses 路由提供原生音频文件输入 | — |
 | [`llm-mock`](llm-mock/README.zh.md) | 返回固定回复、无需密钥的模拟模型路由 | — |
 | [`tool-terminal`](tool-terminal/README.zh.md) | 持久终端工具 | — |
 | [`terminal-panel`](terminal-panel/README.zh.md) | Web 侧栏中的 Agent 终端与只读的用户终端工具 | — |
@@ -72,6 +74,12 @@ kind: "package-group"
 | [`read-aloud`](read-aloud/README.zh.md) | 为助手回复规划分段并控速合成的 Remote | `ctx.readAloud` |
 | [`client-ui-read-aloud`](client-ui-read-aloud/README.zh.md) | 消息操作栏中的朗读按钮 | — |
 | [`read-aloud-bundle`](read-aloud-bundle/README.zh.md) | 默认禁用的可选朗读组合 | — |
+| [`context-mode`](context-mode/README.zh.md) | 在 Worker 中运行 context-mode npm 包；存储大段工具结果并提供 `ctx_*` 工具 | `ctx.contextMode` |
+| [`client-ui-context-mode`](client-ui-context-mode/README.zh.md) | 插件页上的 context-mode 设置和按目录统计 | — |
+| [`context-mode-bundle`](context-mode-bundle/README.zh.md) | 默认禁用的可选 context-mode 组合 | — |
+| [`answer-ui`](answer-ui/README.zh.md) | 告诉主模型如何在回答中编写小界面，或由 subagent 编写 | `ctx.answerUi` |
+| [`client-ui-answer-ui`](client-ui-answer-ui/README.zh.md) | 在沙箱中运行界面程序，在对话中绘制，并编辑其设置 | — |
+| [`answer-ui-bundle`](answer-ui-bundle/README.zh.md) | 默认禁用的可选交互式回答组合 | — |
 | [`client-ui-stats`](client-ui-stats/README.zh.md) | Web 端按轮次与步骤展示上下文、耗时、缓存与工具成本 | — |
 | [`client-ui-sidechat`](client-ui-sidechat/README.zh.md) | `/side` 把对话分出为右侧栏中的侧栏对话 | — |
 | [`auto-review`](auto-review/README.zh.md) | 显式 Web 层，在每个原生或 PTC inner 工具调用前使用同一模型审查 | — |
@@ -99,6 +107,9 @@ kind: "package-group"
 | [`client-ui-im-connector`](client-ui-im-connector/README.zh.md) | IM Bundle 的机器人页面：扫码或凭据创建、编辑准入与调度会话、检查就绪 | `ctx.imConnectorController` |
 | [`im-bundle`](im-bundle/README.zh.md) | 需显式安装的飞书/Lark 与 QQ IM 自动化层，机器人在运行时创建 | — |
 | [`tool-worktree`](tool-worktree/README.zh.md) | 创建并进入工作树的可选 bundle 与模型工具 | `ctx.tools` |
+| [`prompt-suggestion`](prompt-suggestion/README.zh.md) | 在轮次完成后预测用户的下一条提示词 | `ctx.promptSuggestion` |
+| [`tool-use-summary`](tool-use-summary/README.zh.md) | 为每批工具调用记录一行摘要 | `ctx.toolUseSummary` |
+| [`turn-summary`](turn-summary/README.zh.md) | 在每个轮次后记录结构化状态 | `ctx.turnSummary` |
 | [`webworker-packer`](webworker-packer/README.zh.md) | 构建浏览器 worker 预览所消费的 gzip 压缩虚拟文件系统（VFS）镜像 | 库与 CLI（命令行界面），不使用 ctx key |
 | [`webworker-runtime`](webworker-runtime/README.zh.md) | 在专用浏览器 worker 中运行 harness 插件树 | 库与 worker 入口，不使用 ctx key |
 | [`worktree`](worktree/README.zh.md) | 为 Session 创建 Git 工作树，让新 Session 在所请求的工作树中开始，并恢复被删除的工作树 | `ctx.worktrees` |
