@@ -14,6 +14,7 @@ import type {
   SessionSeq,
   OptionalSessionSeq,
   SurfaceEvent,
+  TurnEndReason,
 } from '@deepseek-ai/dsh-session/types'
 import type { SessionTitleSnapshot } from '@deepseek-ai/dsh-session-title/types'
 import type { SessionSearchCursor } from './cursor.ts'
@@ -58,9 +59,27 @@ export interface SessionSurfaceSnapshot {
   inheritedEventCount: SessionLogOffset
   /** Highest raw-log seq included in the observation, or `null` for an empty log. */
   capturedThroughSeq: OptionalSessionSeq
+  /** Why the newest turn ended, or `null` when the log has no turn or its newest turn is still open. */
+  latestTurnEnd: TurnEndReason | null
   /** Cloned current surface events in model-history order. */
   events: SurfaceEvent[]
 }
+
+/** One ordered result from a batch surface observation. */
+export type SessionSurfaceObservationResult =
+  | {
+    /** Session requested by the caller. */
+    sessionId: SessionId
+    status: 'fulfilled'
+    value: SessionSurfaceSnapshot
+  }
+  | {
+    /** Session requested by the caller. */
+    sessionId: SessionId
+    status: 'rejected'
+    /** Failure isolated to this session. */
+    reason: unknown
+  }
 
 /** One validated detached observation of a logical session's complete raw log. */
 export interface SessionLogSnapshot {

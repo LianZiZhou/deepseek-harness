@@ -11,6 +11,12 @@ export const SESSION_QUERY_DEFAULT_PERSISTED_INSPECT_CONCURRENCY = 4
 /** Default maximum number of cold prepared-Session observations retained for reuse. */
 export const SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE = 5
 
+/** Default time an unused cold prepared-Session observation is retained, in milliseconds. */
+export const SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_MS = 5 * 60_000
+
+/** Longest delay a JavaScript timer accepts, in milliseconds. */
+export const SESSION_QUERY_MAX_PREPARED_SESSION_CACHE_MS = 2 ** 31 - 1
+
 /** Backend-independent configuration inherited by every session-query implementation. */
 export interface Config {
   /** Maximum accepted raw read context on either side. Defaults to 50. */
@@ -23,6 +29,11 @@ export interface Config {
    * against this bound until released. Defaults to 5.
    */
   preparedSessionCacheSize?: number
+  /**
+   * Milliseconds a cold prepared-Session observation without an active lease stays retained; each entry holds the
+   * complete decoded log. 0 retains it until newer entries evict it. Defaults to 5 minutes.
+   */
+  preparedSessionCacheMs?: number
 }
 
 /** Stable machine-routable failure taxonomy for session reads, traces, and search. */

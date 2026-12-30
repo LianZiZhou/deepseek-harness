@@ -37,13 +37,14 @@ Use `ctx.sessionQuery` from application code when you need to read or search ses
 | `filterSessions(filters)` | Sessions matching ANDed metadata and availability predicates |
 | `filterEvents(id, filters)` | Semantic event documents matching metadata and literal-text predicates |
 | `readTitleSnapshots(ids)` | The latest folded title per session, bound to its source header |
-| `listEvents(id)` / `readSurface(id)` | Lightweight per-event records, or the complete current model surface |
+| `listEvents(id)` / `readSurface(id)` | Lightweight per-event records, or the complete current model surface with the newest turn's end reason |
+| `readSurfaces(ids, signal?)` | The same surface for many sessions from one listing, with per-session failures |
 | `readEvent(request)` | One full event plus a bounded raw-log window around it |
 | `traceSession(id)` | The known ancestor chain and recursive descendant trees |
 | `traceEvent(request)` | One event's positional replacements and cited source-event relationships |
 | `searchSessions(request)` / `searchEvents(request)` | Full-text search pages, implemented by the mounted backend |
 
-Body-free records expose only `SessionHeader.isSeeded`. Reads that return event bodies (`readSession`, `readSurface`, `readEvent`) and retained `SessionObservation` values also carry the exact `inheritedEventCount`, so callers can distinguish inherited and owned events without inferring a cut from the log.
+Body-free records expose only `SessionHeader.isSeeded`. Reads that return event bodies (`readSession`, `readSurface`, `readSurfaces`, `readEvent`) and retained `SessionObservation` values also carry the exact `inheritedEventCount`, so callers can distinguish inherited and owned events without inferring a cut from the log.
 
 ### Filters
 
@@ -60,6 +61,7 @@ The inherited knobs are set through the mounted backend's config:
 | `readWindowMax` | `50` | Maximum `before`/`after` raw events accepted by `readEvent` |
 | `persistedReadConcurrency` | `4` | Concurrent persisted-log reads in one batch title read |
 | `preparedSessionCacheSize` | `5` | Cold data observations retained for reuse across `observeSession` reads |
+| `preparedSessionCacheMs` | `300000` | Milliseconds an unused cold data observation, which holds the complete decoded log, is retained; `0` sets no time limit |
 
 ### Failures and recovery
 
@@ -114,7 +116,7 @@ The service registers the `sessionListMetadata` projection for Session blankness
 
 ### Observation cache
 
-`observeSession` builds point observations without a listing preflight. A live observation fixes its cut as the current log length and materializes `events` on first read, so header-, cursor-, or projection-only consumers never copy the log; the log only appends, so a late first read still yields exactly that prefix. The cold path stats the stored session first and consults its own bounded cache keyed by the persistence instance and the `stat` revision: an unchanged revision reuses the opened read-only data without re-reading the log; a changed revision, or a replaced persistence instance, reopens the log through `ctx.sessionData.open(id, { mode: 'read' })` and replaces the entry. Without a mounted `sessionData` provider, a cold observation fails with `SESSION_QUERY_PERSISTENCE_FAILED`. The cache holds `preparedSessionCacheSize` entries with least-recently-used eviction, entries pinned by active observation leases are never evicted, and a session that goes live mid-read retries the live path.
+`observeSession` builds point observations without a listing preflight. A live observation fixes its cut as the current log length and materializes `events` on first read, so header-, cursor-, or projection-only consumers never copy the log; the log only appends, so a late first read still yields exactly that prefix. The cold path stats the stored session first and consults its own bounded cache keyed by the persistence instance and the `stat` revision: an unchanged revision reuses the opened read-only data without re-reading the log; a changed revision, or a replaced persistence instance, reopens the log through `ctx.sessionData.open(id, { mode: 'read' })` and replaces the entry. Without a mounted `sessionData` provider, a cold observation fails with `SESSION_QUERY_PERSISTENCE_FAILED`. The cache holds `preparedSessionCacheSize` entries with least-recently-used eviction and drops an entry `preparedSessionCacheMs` after its last lease ends, entries pinned by active observation leases are never evicted, and a session that goes live mid-read retries the live path. Concurrent cold observations of one id and revision share one log read; that read aborts only after every observer that passed a signal has cancelled, and an observer without a signal keeps it running.
 
 A cold `SessionObservation` reports `persistedEventCount` to separate the stored prefix from the in-memory interrupted-turn repairs in `events`. A fork selects its cut below that count: `ReadonlySessionData.fork` rejects a cut at or beyond it, so a child never inherits those repairs. A live observation omits the field, since a live log carries no read-time repairs.
 

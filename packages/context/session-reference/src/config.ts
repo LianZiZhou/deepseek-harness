@@ -1,7 +1,7 @@
 /** Configuration and stable diagnostics for session references. */
 
-/** Hard maximum references accepted by one message. */
-export const MAX_REFERENCES = 3
+/** Default number of sessions one message may cite before their content is replaced by titles. */
+export const DEFAULT_INLINE_REFERENCE_LIMIT = 10
 /** Default number of discovery candidates returned to a host. */
 export const DEFAULT_CANDIDATE_LIMIT = 50
 /** Minimum automatic UTF-8 budget for one rendered reference JSON object. */
@@ -9,14 +9,21 @@ export const DEFAULT_MAX_REFERENCE_BYTES = 65_536
 
 /** Session-reference service configuration. */
 export interface Config {
-  /** Maximum distinct source sessions referenced by one message, from one to three. */
+  /** Optional maximum of distinct source sessions one message may reference; absent accepts any number. */
   maxReferences?: number
+  /** Most distinct source sessions whose content one message includes; a message citing more lists only their titles. */
+  inlineReferenceLimit?: number
   /** Default host candidate-list limit. */
   candidateLimit?: number
   /** Explicit maximum rendered UTF-8 bytes per source; absent uses the model-relative budget with a 64 KiB floor. */
   maxReferenceBytes?: number
   /** Fraction of the model context window per source, estimated at four bytes per token; between zero and one. */
   referenceContextFraction?: number
+  /**
+   * Fraction of the model context window that all automatic source budgets of one message share equally; between
+   * zero and one. One source always keeps its full per-source budget. Unused with an explicit `maxReferenceBytes`.
+   */
+  totalReferenceContextFraction?: number
 }
 
 /** Stable failure codes exposed to host adapters. */

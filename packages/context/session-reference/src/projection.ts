@@ -17,13 +17,24 @@ interface ProjectedItem extends ReferencedConversationItem {
   omittedBytes: number
 }
 
-/** Snapshot data serialized inside the untrusted prompt. */
+/**
+ * How much of a source its `conversation` holds: `final-message` is the agent's last message of a completed session,
+ * `conversation` is the bounded conversation, and `title` is nothing.
+ */
+export type ReferencedContent = 'final-message' | 'conversation' | 'title'
+
+/** Captured source fields and projected conversation. */
 export interface ReferencedSessionData {
   sessionId: SessionId
   label: string
   cwd: string | null
   capturedThroughSeq: OptionalSessionSeq
   conversation: ReferencedConversationItem[]
+}
+
+/** Snapshot data serialized inside the untrusted prompt. */
+export interface ReferencedSessionPreview extends ReferencedSessionData {
+  included: ReferencedContent
 }
 
 /** Retention facts stored beside the durable context. */
@@ -65,45 +76,94 @@ function projectSessionConversation(snapshot: SessionSurfaceSnapshot): Projected
   return conversation
 }
 
+/** Choose the agent's last message when the newest turn completed with it, and the conversation otherwise. */
+function inlineContent(snapshot: SessionSurfaceSnapshot, original: readonly ProjectedItem[]): ReferencedContent {
+  return snapshot.latestTurnEnd?.kind === 'completed' && original.at(-1)?.role === 'assistant'
+    ? 'final-message'
+    : 'conversation'
+}
+
+/** The projected items one content choice starts from, before byte retention. */
+function selectItems(original: readonly ProjectedItem[], included: ReferencedContent): ProjectedItem[] {
+  switch (included) {
+    case 'title': return []
+    case 'final-message': return original.slice(-1)
+    case 'conversation': return [...original]
+    /* v8 ignore next 2 -- ReferencedContent is closed and every variant is handled above. */
+    default:
+      return assertNever(included, 'session-reference content')
+  }
+}
+
 /**
  * Fit one projected snapshot into an exact rendered JSON-object byte cap.
  * @param snapshot - current-surface source observation.
  * @param label - host-provided display label serialized with the source.
- * @param maxBytes - maximum UTF-8 bytes for the serialized data object.
+ * @param maxBytes - maximum UTF-8 bytes for the serialized data object, or `null` to include only the title.
  * @returns full projected data, retained preview and stats, or `undefined` when fixed data cannot fit.
  */
 export function retainReferencedSession(
   snapshot: SessionSurfaceSnapshot,
   label: string,
-  maxBytes: number,
-): { data: ReferencedSessionData; fullData: ReferencedSessionData; stats: ReferenceRetentionStats } | undefined {
+  maxBytes: number | null,
+): { data: ReferencedSessionPreview; fullData: ReferencedSessionData; stats: ReferenceRetentionStats } | undefined {
   const original = projectSessionConversation(snapshot)
-  const retained = original.map(item => ({ ...item }))
-  let omittedMessages = 0
-  let droppedOmittedBytes = 0
-  const data = (): ReferencedSessionData => ({
+  const included = maxBytes === null ? 'title' : inlineContent(snapshot, original)
+  const retained = selectItems(original, included)
+  const capture = {
     sessionId: snapshot.session.id,
     label,
     cwd: snapshot.session.cwd ?? null,
     capturedThroughSeq: snapshot.capturedThroughSeq === null
       ? null
       : SessionSeq(snapshot.capturedThroughSeq),
-    conversation: retained.map(({ role, text }) => ({ role, text })),
-  })
-  const fullData = data()
-  const size = (): number => Buffer.byteLength(stringifyTagSafeJson(data()), 'utf8')
+  }
+  const preview = (items: readonly ProjectedItem[]): ReferencedSessionPreview => (
+    { ...capture, included, conversation: conversationOf(items) }
+  )
+  const sizeOf = (items: readonly ProjectedItem[]): number => Buffer.byteLength(stringifyTagSafeJson(preview(items)), 'utf8')
+  if (maxBytes !== null && !fitItems(retained, maxBytes, sizeOf)) return undefined
 
+  const originalBytes = original.reduce((sum, item) => sum + Buffer.byteLength(item.originalText, 'utf8'), 0)
+  const keptBytes = retained.reduce((sum, item) => sum + Buffer.byteLength(item.originalText, 'utf8') - item.omittedBytes, 0)
+  const omittedMessages = original.length - retained.length
+  const omittedBytes = originalBytes - keptBytes
+  return {
+    data: preview(retained),
+    fullData: { ...capture, conversation: conversationOf(original) },
+    stats: {
+      compacted: original.some(item => item.checkpoint),
+      originalMessages: original.length,
+      retainedMessages: retained.length,
+      omittedMessages,
+      omittedBytes,
+      truncated: omittedMessages > 0 || omittedBytes > 0,
+    },
+  }
+}
+
+function conversationOf(items: readonly ProjectedItem[]): ReferencedConversationItem[] {
+  return items.map(({ role, text }) => ({ role, text }))
+}
+
+/**
+ * Drop older non-checkpoint items, then shorten the longest texts, until the rendered size fits.
+ * @param retained - items to reduce in place.
+ * @param maxBytes - maximum rendered size.
+ * @param sizeOf - rendered size of a candidate item list.
+ * @returns whether the items fit.
+ */
+function fitItems(
+  retained: ProjectedItem[],
+  maxBytes: number,
+  sizeOf: (items: readonly ProjectedItem[]) => number,
+): boolean {
+  const size = (): number => sizeOf(retained)
   while (size() > maxBytes) {
     const newestIndex = retained.length - 1
     const dropIndex = retained.findIndex((item, index) => !item.checkpoint && index !== newestIndex)
     if (dropIndex < 0) break
-    const removed = retained.splice(dropIndex, 1)[0]
-    /* v8 ignore next 3 -- dropIndex came from this exact array and is non-negative. */
-    if (removed === undefined) {
-      throw new Error('session-reference retention selected a missing message')
-    }
-    omittedMessages += 1
-    droppedOmittedBytes += Buffer.byteLength(removed.originalText, 'utf8')
+    retained.splice(dropIndex, 1)
   }
 
   while (size() > maxBytes) {
@@ -116,7 +176,7 @@ export function retainReferencedSession(
         longestIndex = index
       }
     }
-    if (longestIndex < 0 || longestBytes === 0) return undefined
+    if (longestIndex < 0 || longestBytes === 0) return false
     const overflow = size() - maxBytes
     const target = Math.max(0, longestBytes - overflow)
     const item = retained[longestIndex]
@@ -126,25 +186,11 @@ export function retainReferencedSession(
     }
     const shortened = truncateWithNotice(item.originalText, target)
     /* v8 ignore next -- strictly lowering the byte target must change a complete-string retention result. */
-    if (shortened.text === retained[longestIndex]?.text) return undefined
+    if (shortened.text === retained[longestIndex]?.text) return false
     retained[longestIndex] = { ...item, text: shortened.text, omittedBytes: shortened.omittedBytes }
   }
 
-  const compacted = original.some(item => item.checkpoint)
-  const retainedOmittedBytes = retained.reduce((sum, item) => sum + item.omittedBytes, 0)
-  const omittedBytes = retainedOmittedBytes + droppedOmittedBytes
-  return {
-    data: data(),
-    fullData,
-    stats: {
-      compacted,
-      originalMessages: original.length,
-      retainedMessages: retained.length,
-      omittedMessages,
-      omittedBytes,
-      truncated: omittedMessages > 0 || omittedBytes > 0,
-    },
-  }
+  return true
 }
 
 function truncateWithNotice(text: string, maxOutputBytes: number): { text: string; omittedBytes: number } {

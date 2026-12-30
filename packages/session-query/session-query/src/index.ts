@@ -36,18 +36,21 @@ import type {
   SessionSearchPage,
   SessionListMetadata,
   SessionSearchRequest,
+  SessionSurfaceObservationResult,
   SessionSurfaceSnapshot,
   SessionTitleObservation,
   SessionTitleObservationResult,
 } from './types.ts'
 import {
   SESSION_QUERY_DEFAULT_PERSISTED_INSPECT_CONCURRENCY,
+  SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_MS,
   SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE,
+  SESSION_QUERY_MAX_PREPARED_SESSION_CACHE_MS,
   SESSION_QUERY_READ_WINDOW_MAX,
   SessionQueryError,
   type Config,
 } from './config.ts'
-import { SessionCorpus } from './corpus.ts'
+import { SessionCorpus, type LogicalSessionSource } from './corpus.ts'
 import { sessionListMetadataDefinition } from './list-metadata.ts'
 import {
   SessionObservationReader,
@@ -68,7 +71,9 @@ export { SessionSearchCursor } from './cursor.ts'
 export type { Config, SessionQueryErrorCode } from './config.ts'
 export {
   SESSION_QUERY_DEFAULT_PERSISTED_INSPECT_CONCURRENCY,
+  SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_MS,
   SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE,
+  SESSION_QUERY_MAX_PREPARED_SESSION_CACHE_MS,
   SESSION_QUERY_READ_WINDOW_MAX,
   SessionQueryError,
 } from './config.ts'
@@ -132,8 +137,17 @@ export abstract class SessionQueryEngine extends Service {
         'SESSION_QUERY_INVALID_CONFIG',
       )
     }
+    const preparedSessionCacheMs = config.preparedSessionCacheMs
+      ?? SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_MS
+    if (!Number.isInteger(preparedSessionCacheMs) || preparedSessionCacheMs < 0
+      || preparedSessionCacheMs > SESSION_QUERY_MAX_PREPARED_SESSION_CACHE_MS) {
+      throw new SessionQueryError(
+        `session-query: preparedSessionCacheMs must be an integer from 0 to ${String(SESSION_QUERY_MAX_PREPARED_SESSION_CACHE_MS)}`,
+        'SESSION_QUERY_INVALID_CONFIG',
+      )
+    }
     this._corpus = new SessionCorpus(ctx, persistedReadConcurrency)
-    this._observations = new SessionObservationReader(ctx, preparedSessionCacheSize)
+    this._observations = new SessionObservationReader(ctx, preparedSessionCacheSize, preparedSessionCacheMs)
   }
 
   /** Register the Session-list metadata projection for this service's lifetime. */
@@ -329,13 +343,23 @@ export abstract class SessionQueryEngine extends Service {
    * @throws when source resolution fails or the session surface is invalid.
    */
   async readSurface(sessionId: SessionId): Promise<SessionSurfaceSnapshot> {
-    const loaded = await this._corpus.load(sessionId)
-    return {
-      session: structuredClone(loaded.header),
-      inheritedEventCount: loaded.inheritedEventCount,
-      capturedThroughSeq: loaded.events.at(-1)?.seq ?? null,
-      events: tracing.currentSurfaceEvents(sessionId, loaded.events),
-    }
+    return surfaceSnapshot(await this._corpus.load(sessionId))
+  }
+
+  /**
+   * Read the current model surfaces of unique sessions from one cancellable corpus observation.
+   *
+   * Results preserve first-occurrence input order. Operational failures stay
+   * isolated per session, while cancellation rejects the complete operation.
+   * @param sessionIds - live or persisted session ids to read.
+   * @param signal - optional cancellation shared by all source reads.
+   * @returns one fulfilled or rejected result per unique requested id.
+   */
+  async readSurfaces(
+    sessionIds: readonly SessionId[],
+    signal?: AbortSignal,
+  ): Promise<SessionSurfaceObservationResult[]> {
+    return this._corpus.projectMany(sessionIds, surfaceSnapshot, signal)
   }
 
   /**
@@ -423,6 +447,17 @@ export abstract class SessionQueryEngine extends Service {
       )
     }
     return value
+  }
+}
+
+function surfaceSnapshot(source: LogicalSessionSource): SessionSurfaceSnapshot {
+  const turnBoundary = source.events.findLast(event => event.type === 'turn/start' || event.type === 'turn/end')
+  return {
+    session: structuredClone(source.header),
+    inheritedEventCount: source.inheritedEventCount,
+    capturedThroughSeq: source.events.at(-1)?.seq ?? null,
+    latestTurnEnd: turnBoundary?.type === 'turn/end' ? structuredClone(turnBoundary.data.reason) : null,
+    events: tracing.currentSurfaceEvents(source.header.id, source.events),
   }
 }
 

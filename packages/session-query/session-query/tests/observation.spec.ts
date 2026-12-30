@@ -23,7 +23,7 @@ import type {
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { createLiveSession, prepareStoredSession } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SessionObservationReader } from '../src/observation.ts'
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
@@ -365,6 +365,31 @@ describe('SessionObservationReader cold path', () => {
 
     expect(counters).toEqual({ stat: 2, open: 1, read: 1 })
     expect(second.events).toBe(first.events)
+    await ctx.fiber.dispose()
+  })
+
+  it('shares one cold read among concurrent observers and keeps it alive past a cancelled observer', async () => {
+    const ctx = await readerContext()
+    const meta = header('cache-shared')
+    const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'shared')], revision: 'r1' }]])
+    const counters = { stat: 0, open: 0, read: 0 }
+    const gate = Promise.withResolvers<undefined>()
+    ctx.provide('sessionPersistence', stubPersistence(store, counters, { onRead: () => gate.promise }))
+    const reader = new SessionObservationReader(ctx)
+
+    const cancelled = new AbortController()
+    const abandoned = reader.read(meta.id, { projectionMode: 'none', signal: cancelled.signal })
+    const first = reader.read(meta.id, { projectionMode: 'none' })
+    const second = reader.read(meta.id, { projectionMode: 'none' })
+    await vi.waitFor(() => { expect(counters.read).toBe(1) })
+    cancelled.abort(new Error('observer left'))
+    await expect(abandoned).rejects.toMatchObject({ code: 'SESSION_QUERY_ABORTED' })
+    gate.resolve(undefined)
+
+    using one = await first
+    using two = await second
+    expect(counters).toEqual({ stat: 3, open: 1, read: 1 })
+    expect(two.events).toBe(one.events)
     await ctx.fiber.dispose()
   })
 
@@ -789,6 +814,51 @@ describe('SessionObservationReader cold path', () => {
       code: 'SESSION_QUERY_PERSISTENCE_FAILED',
       message: expect.stringContaining('disk detached') as string,
     })
+    await ctx.fiber.dispose()
+  })
+})
+
+describe('SessionObservationReader cold retention', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('drops an unpinned observation after the retention time and keeps a leased one', async () => {
+    const ctx = await readerContext()
+    const meta = header('expiring-cold')
+    const counters = { stat: 0, open: 0, read: 0 }
+    ctx.provide('sessionPersistence', stubPersistence(
+      new Map([[meta.id, { header: meta, events: interruptedLog('kept'), revision: 'r1' }]]), counters))
+    const reader = new SessionObservationReader(ctx, 5, 1_000)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    const leased = await reader.read(meta.id)
+    vi.advanceTimersByTime(5_000)
+    ;(await reader.read(meta.id))[Symbol.dispose]()
+    expect(counters.read).toBe(1)
+
+    leased[Symbol.dispose]()
+    vi.advanceTimersByTime(999)
+    ;(await reader.read(meta.id))[Symbol.dispose]()
+    vi.advanceTimersByTime(999)
+    ;(await reader.read(meta.id))[Symbol.dispose]()
+    expect(counters.read).toBe(1)
+
+    vi.advanceTimersByTime(1_000)
+    using reopened = await reader.read(meta.id)
+    expect(counters.read).toBe(2)
+    expect(reopened.events).toHaveLength(3)
+    await ctx.fiber.dispose()
+  })
+
+  it('sets no expiry when the retention time is 0', async () => {
+    const ctx = await readerContext()
+    const meta = header('unlimited-cold')
+    const counters = { stat: 0, open: 0, read: 0 }
+    ctx.provide('sessionPersistence', stubPersistence(
+      new Map([[meta.id, { header: meta, events: interruptedLog('kept'), revision: 'r1' }]]), counters))
+    const reader = new SessionObservationReader(ctx, 5, 0)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    ;(await reader.read(meta.id))[Symbol.dispose]()
+    expect(vi.getTimerCount()).toBe(0)
     await ctx.fiber.dispose()
   })
 })
