@@ -97,9 +97,10 @@ describe('Session log export Fetch route', () => {
   })
 
   it('validates the compression level', () => {
-    expect(Config({})).toEqual({ compressionLevel: 6 })
-    expect(Config({ compressionLevel: 0 })).toEqual({ compressionLevel: 0 })
-    expect(Config({ compressionLevel: 9 })).toEqual({ compressionLevel: 9 })
+    expect(Config({})).toEqual({ compressionLevel: 6, maxImportBytes: 512 * 1024 ** 2, maxImportExpandedBytes: 2 * 1024 ** 3 })
+    expect(() => Config({ maxImportBytes: 0 })).toThrow()
+    expect(Config({ compressionLevel: 0 })).toMatchObject({ compressionLevel: 0 })
+    expect(Config({ compressionLevel: 9 })).toMatchObject({ compressionLevel: 9 })
     for (const compressionLevel of [-1, 10, 1.5]) {
       expect(() => Config({ compressionLevel } as never)).toThrow()
     }

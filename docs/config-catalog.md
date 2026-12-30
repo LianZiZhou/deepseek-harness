@@ -5672,6 +5672,10 @@ export interface Config {
 export interface Config {
   /** DEFLATE level for each ZIP entry. @default 6 */
   readonly compressionLevel?: SessionLogCompressionLevel
+  /** Largest accepted import archive in bytes; the Host holds it in memory. @default 536870912 */
+  readonly maxImportBytes?: number
+  /** Largest accepted sum of an import archive's uncompressed entry sizes, in bytes. @default 2147483648 */
+  readonly maxImportExpandedBytes?: number
 }
 
 /** Valid fflate DEFLATE levels accepted by session-log export. */

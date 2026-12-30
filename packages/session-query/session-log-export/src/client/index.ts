@@ -1,4 +1,4 @@
-/** Browser plugin owning ZIP download and Markdown copy state, feedback controls, and the All sessions export action. */
+/** Browser plugin owning ZIP download, ZIP import, and Markdown copy controls, and the All sessions export action. */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -11,10 +11,15 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 // Type-only: the optional `uiWorkspace` service that receives the Session exporter.
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
+// Type-only: the optional `sessions` service and the settings slot of the import row.
+import type {} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { IconCopyOutlineRegular, IconDownloadOutlineRegular, IconPaperPlaneOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SessionLogDownloadController } from './controller.ts'
 import { SessionMarkdownCopyController } from './copy-controller.ts'
 import { SessionMarkdownCopyToast, type SessionMarkdownCopyToastInjected } from './CopyToast.tsx'
+import { importSessionArchive } from './import-request.ts'
+import { ImportSessionsRow, type SessionLogImportInjected } from './ImportSessions.tsx'
 import { SessionLogDownloadDialog, type SessionLogDownloadDialogInjected } from './Dialog.tsx'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type SessionLogDownloadKey } from './locales.ts'
 
@@ -53,6 +58,17 @@ export function apply(ctx: ClientContext): void {
       feedbackAvailable.set(true)
       return () => { feedbackAvailable.set(false) }
     }, 'session-log-download: feedback availability')
+  })
+  ctx.inject(['sessions'], (scope: ClientContext) => {
+    const injected: SessionLogImportInjected = {
+      importArchive: importSessionArchive,
+      refreshSessions: () => {
+        scope.sessions.refresh().catch((error: unknown) => { scope.logger.warn('session-log-download: session list refresh failed', error) })
+      },
+    }
+    scope.slots.inject('settings.general.group.data.item', () => scope.slots.register({
+      name: 'settings.general.group.data.item', id: 'session-log-import', order: 91, locale: NS, inject: () => injected,
+    }, ImportSessionsRow))
   })
   const t = ctx.locale.bind(NS)
   ctx.slots.inject('contextMenu.icon', function* () {

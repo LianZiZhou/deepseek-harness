@@ -224,13 +224,13 @@ async function directZipFiles(rootContent: string): Promise<Record<string, Uint8
 
 describe('session export compression config', () => {
   it('defaults to level 6 and rejects values outside the integer 0-9 range', () => {
-    expect(SessionLogExport.Config({})).toEqual({
+    expect(SessionLogExport.Config({})).toMatchObject({
       compressionLevel: 6,
     })
     expect(SessionLogExport.Config({ compressionLevel: 0 }))
-      .toEqual({ compressionLevel: 0 })
+      .toMatchObject({ compressionLevel: 0 })
     expect(SessionLogExport.Config({ compressionLevel: 9 }))
-      .toEqual({ compressionLevel: 9 })
+      .toMatchObject({ compressionLevel: 9 })
     for (const value of [-1, 10, 1.5]) {
       expect(() => SessionLogExport.Config({ compressionLevel: value } as never)).toThrow()
     }

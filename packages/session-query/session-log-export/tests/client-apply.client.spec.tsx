@@ -10,6 +10,8 @@ import { SessionMarkdownCopyToast } from '../src/client/CopyToast.tsx'
 import type { SessionMarkdownCopyToastInjected } from '../src/client/CopyToast.tsx'
 import { SessionLogDownloadDialog, type SessionLogDownloadDialogInjected } from '../src/client/Dialog.tsx'
 import { apply, inject } from '../src/client/index.ts'
+import { ImportSessionsRow } from '../src/client/ImportSessions.tsx'
+import type { SessionLogImportInjected } from '../src/client/ImportSessions.tsx'
 
 const SID = 'session-export-apply' as SessionId
 
@@ -26,6 +28,7 @@ function declare(slots: SlotRegistry): () => void {
       'conversation.session.header.utilities': { kind: 'list', scope: 'session' },
       'shell.overlay': { kind: 'list', scope: 'root' },
       'contextMenu.icon': { kind: 'keyed', scope: 'root', inline: true },
+      'settings.general.group.data.item': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
 }
@@ -91,6 +94,22 @@ describe('session-log-download browser plugin', () => {
     expect(download).toHaveBeenCalledWith(SID)
     await b.fiber.dispose()
     expect(withdraw).toHaveBeenCalledOnce()
+  })
+
+  it('offers the import settings row while the Session list is mounted and contains a failed reload', async () => {
+    const b = await bench()
+    const rows = () => b.slots.entries('settings.general.group.data.item')
+    expect(rows()).toHaveLength(0)
+    const refresh = vi.fn(() => Promise.reject(new Error('offline')))
+    const list = b.ctx.plugin((ctx) => { ctx.provide('sessions', { refresh } as never) })
+    await list.await()
+    await vi.waitFor(() => { expect(rows()).toHaveLength(1) })
+    expect(rows()[0]).toMatchObject({ component: ImportSessionsRow, options: { id: 'session-log-import', order: 91 } })
+    const warn = vi.spyOn(b.ctx.logger, 'warn').mockImplementation(() => {})
+    ;(injectedOf(rows()[0]) as SessionLogImportInjected).refreshSessions()
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalledOnce() })
+    await b.fiber.dispose()
+    expect(rows()).toHaveLength(0)
   })
 
   it('provides one controller and root overlays without contributing a Header trigger', async () => {
