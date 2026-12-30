@@ -12,7 +12,8 @@ import z from '@deepseek-ai/schemastery'
 import { parseCredentialKey } from '@deepseek-ai/dsh-credentials'
 import { McpClientHost } from '@deepseek-ai/dsh-mcp-client'
 import type { McpCloseResult, McpOAuthAuthorization, McpProbeOptions, McpProbeResult, McpServerInstance } from '@deepseek-ai/dsh-mcp-client'
-import type { Config as McpClientConfig, McpOAuthAttemptId, McpOAuthAttemptView } from '@deepseek-ai/dsh-mcp-client'
+import { McpToolSearchSchema } from '@deepseek-ai/dsh-mcp-client'
+import type { Config as McpClientConfig, McpOAuthAttemptId, McpOAuthAttemptView, McpToolSearchConfig, McpToolSearchConfigInput } from '@deepseek-ai/dsh-mcp-client'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import { ServerEntrySchema } from './entry.ts'
 import type { McpManagedServerEntry, McpServerRegistration } from './entry.ts'
@@ -28,10 +29,13 @@ export type { McpManagedServerStatus, McpManagedServerView } from './types.ts'
 export interface Config {
   /** Managed servers keyed by `serverName`. */
   servers: Volatile<Record<string, McpManagedServerEntry>>
+  /** Automatic tool search over the servers whose `toolLoading` is `auto`; a change reloads the manager. */
+  toolSearch: McpToolSearchConfig
 }
 
 interface ConfigInput {
   servers?: Record<string, McpServerRegistration & Partial<Pick<McpManagedServerEntry, 'enabled'>>>
+  toolSearch?: McpToolSearchConfigInput
 }
 
 type ResolvedEntry = VolatileSnapshot<McpManagedServerEntry>
@@ -69,6 +73,7 @@ export default class McpServerManager extends TypertRemoteService {
   /** Schema for {@link Config}; Settings exposes its volatile fields. */
   static Config = z.object({
     servers: z.dict(ServerEntrySchema).default({}).volatile(),
+    toolSearch: McpToolSearchSchema,
   }) as z<ConfigInput, Config>
 
   static inject = ['tools']
@@ -97,7 +102,7 @@ export default class McpServerManager extends TypertRemoteService {
   constructor(ctx: Context, public config: Config) {
     super(ctx, 'mcpManager')
     this.ownerContext = ctx
-    this.host = new McpClientHost(ctx)
+    this.host = new McpClientHost(ctx, { toolSearch: config.toolSearch })
     this.validateEntries(config.servers.get())
   }
 
@@ -155,6 +160,26 @@ export default class McpServerManager extends TypertRemoteService {
         ...authorization === undefined ? {} : { authorization },
       }
     })
+  }
+
+  /**
+   * Read one configured or registered entry before template expansion, for Host consumers that describe a
+   * server's origin. Not a Remote method: entries can hold arguments and endpoints a management view must not echo.
+   * @param name - the configured or registered server key.
+   * @returns the entry with `${credential:REF}` templates unexpanded, or undefined when no entry has the name.
+   */
+  entry(name: string): ResolvedEntry | undefined {
+    return this.entries()[name]
+  }
+
+  /**
+   * The Settings namespace that edits `config.servers`: the id of the profile entry that mounts this manager. Host
+   * consumers that switch or edit configured servers write through the settings service under it, so every write
+   * takes the same revision checks and validation as a Settings form edit. Not a Remote method.
+   * @returns the entry id, or undefined when no Loader entry mounts the manager.
+   */
+  settingsNamespace(): string | undefined {
+    return this.ownerContext.fiber.entry?.options.id
   }
 
   /**

@@ -5,7 +5,7 @@ import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from
 import type {} from '@deepseek-ai/dsh-client-ui-connector-account/client'
 import type { CustomServersFace } from './custom-servers-store.ts'
 import { ServerDetail } from './ServerDetail.tsx'
-import { draftFromEntry, type ServerDraft } from '../server-form.ts'
+import { draftFromEntry, type ServerDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import css from './CustomServers.module.css'
 
 /** What the custom servers detail view shows: one server row by id. */

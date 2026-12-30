@@ -14,7 +14,7 @@ import type { CustomServer, CustomServersState, ProbeState } from '../src/client
 import { en, type ConnectorsLocaleKey } from '../src/client/locales.ts'
 import { ServerDetail } from '../src/client/ServerDetail.tsx'
 import { StdioEnableConfirmation, type StdioEnableConfirmationProps } from '../src/client/StdioEnableConfirmation.tsx'
-import { emptyDraft, type ServerDraft } from '../src/server-form.ts'
+import { emptyDraft, type ServerDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { CustomServerStatus } from '../src/types.ts'
 
 afterEach(cleanup)

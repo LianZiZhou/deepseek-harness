@@ -1,8 +1,51 @@
-/** The server form's draft, and its conversion from and to an entry, a server row's config, with credential references. */
+/**
+ * The MCP server form's draft, and its conversion from and to a server entry with credential references: a
+ * `servers` entry of the manager's configuration or a server row's config, which also names the server in
+ * `serverName`. Runtime-free apart from these pure functions, so Client programs import it.
+ * @module @deepseek-ai/dsh-mcp-manager/server-form
+ */
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { DraftEntry, DraftProblem, DraftRow, ServerDraft } from './types.ts'
 
-export type { AuthKind, DraftEntry, DraftProblem, DraftRow, ServerDraft, Transport } from './types.ts'
+/** How the manager reaches the server. */
+export type Transport = 'streamable-http' | 'stdio'
+/** How a remote server authenticates. */
+export type AuthKind = 'none' | 'token' | 'oauth'
+
+/** One header or environment row; a secret row keeps its stored reference until a new value replaces it. */
+export interface DraftRow {
+  readonly key: string
+  readonly value: string
+  readonly secret: boolean
+  readonly ref?: string | undefined
+}
+
+/** Every field the form edits. */
+export interface ServerDraft {
+  readonly name: string
+  readonly transport: Transport
+  readonly url: string
+  readonly headers: readonly DraftRow[]
+  readonly command: string
+  readonly args: readonly string[]
+  readonly env: readonly DraftRow[]
+  readonly cwd: string
+  readonly auth: AuthKind
+  readonly token: string
+  readonly tokenRef?: string | undefined
+  readonly clientId: string
+  readonly scope: string
+}
+
+/** A reason the form refuses to save; each has a `problem.<kind>` dictionary entry. */
+export type DraftProblem =
+  | 'name-invalid' | 'name-taken' | 'url-invalid' | 'command-missing' | 'token-missing'
+  | 'row-key-missing' | 'row-key-duplicate' | 'row-key-reserved' | 'row-secret-missing' | 'authorization-header' | 'name-oauth'
+
+/** The entry to write, which names the server in `serverName`, and the secret values to store under the references it uses. */
+export interface DraftEntry {
+  readonly entry: Readonly<Record<string, JsonValue>>
+  readonly secrets: readonly { readonly ref: string; readonly value: string }[]
+}
 
 const SERVER_NAME = /^[A-Za-z0-9_-]{1,32}$/
 // The OAuth grant's credential key `mcp-client/<name>` accepts only this segment form.

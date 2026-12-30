@@ -2,8 +2,9 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, onTestFinished, vi, beforeEach } from 'vitest'
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
+import type { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { Context } from '@deepseek-ai/cordis'
 import AttachmentStore, { AttachmentError } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
@@ -1247,6 +1248,53 @@ describe('createTransport', () => {
     })
     const transport = createTransport(config)
     expect(transport).toBeDefined()
+  })
+})
+
+describe('stdio server termination', () => {
+  /** Start a Node server that reports readiness, and return its transport after that report. */
+  async function startServer(script: string, terminateAfterMs: number) {
+    const transport = createTransport(Config({
+      transport: 'stdio', serverName: 'srv', command: process.execPath, terminateAfterMs,
+      args: ['-e', `${script}; process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'ready' }) + '\\n')`],
+    })) as StdioClientTransport
+    const ready = new Promise<void>((resolve) => { transport.onmessage = () => { resolve() } })
+    await transport.start()
+    await ready
+    return { transport, pid: transport.pid! }
+  }
+  const IGNORES_INPUT_END = 'process.stdin.resume(); setInterval(() => {}, 1_000)'
+
+  it.skipIf(process.platform === 'win32')('asks a server that outlives the end of its input to terminate', async () => {
+    const kill = vi.spyOn(process, 'kill')
+    onTestFinished(() => { kill.mockRestore() })
+    const { transport, pid } = await startServer(IGNORES_INPUT_END, 20)
+    await transport.close()
+    expect(kill.mock.calls).toEqual([[pid, 'SIGTERM']])
+  })
+
+  it.skipIf(process.platform === 'win32')('finishes closing when the server is gone before the request', async () => {
+    const { transport, pid } = await startServer(IGNORES_INPUT_END, 20)
+    const kill = vi.spyOn(process, 'kill').mockImplementation((target, signal) => {
+      kill.mockRestore()
+      process.kill(target, signal)
+      throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
+    })
+    await transport.close()
+    expect(() => process.kill(pid, 0)).toThrow('ESRCH')
+  })
+
+  it('sends no signal to a server that exits when its input ends', async () => {
+    const kill = vi.spyOn(process, 'kill')
+    onTestFinished(() => { kill.mockRestore() })
+    const { transport } = await startServer('process.stdin.resume()', 60_000)
+    await transport.close()
+    expect(kill).not.toHaveBeenCalled()
+  })
+
+  it('closes a transport that never started a server', async () => {
+    const transport = createTransport(Config({ transport: 'stdio', serverName: 'srv', command: 'unused' }))
+    await expect(transport.close()).resolves.toBeUndefined()
   })
 })
 

@@ -110,6 +110,7 @@ describe('mcp-manager real composition', () => {
     const manager = ctx.mcpManager
     const fiber = entry.fiber
     expect(manager.list()).toHaveLength(1)
+    expect(manager.settingsNamespace()).toBe(id)
 
     await writeFile(profile.patchPath, JSON.stringify([{ id, config: {
       servers: { base: { transport: 'stdio', command: 'echo' }, added: { transport: 'stdio', command: 'echo' } },
@@ -122,6 +123,7 @@ describe('mcp-manager real composition', () => {
 
     const revision = ctx.settings.describe().find(row => row.ns === id)!.revision
     await ctx.settings.update(id, { servers: { base: { enabled: false } } }, revision)
+    expect(manager.entry('base')?.enabled).toBe(false)
     await vi.waitFor(() => { expect(ctx.tools.get('mcp__base__remote')).toBeUndefined() })
     await expect(ctx.settings.update(id, { servers: { base: { enabled: true } } }, revision)).rejects.toThrow('changed since it was read')
     await ctx.fiber.dispose()

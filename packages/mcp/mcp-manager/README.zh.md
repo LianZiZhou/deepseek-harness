@@ -71,7 +71,11 @@ profile 的 `cordis.patch.yml` 会替换条目的完整 `servers` 映射。需�
 | `url` / `headers` | — | streamable-http：端点 URL 与附加请求头 |
 | `enabled` | `true` | 持久意图：`false` 卸载实例但保留条目 |
 | `startupTimeoutMs` | `30,000` | 模板解析、协商、连接与初次工具发现的预算 |
-| `toolCallTimeoutMs` / `closeTimeoutMs` / `reconnect` / `toolLoading` | mcp-client 默认值 | 逐服务器覆盖；`toolLoading: on-demand` 让 agent [在需要时加载服务器的工具](../mcp-client/README.zh.md#on-demand-tool-loading) |
+| `toolCallTimeoutMs` / `closeTimeoutMs` / `reconnect` | mcp-client 默认值 | 逐服务器覆盖 |
+| `toolLoading` | `auto` | `auto` 允许管理器的工具搜索延后该服务器的工具；`eager` 始终注册它们；`on-demand` 让 agent [在需要时加载服务器的工具](../mcp-client/README.zh.md#on-demand-tool-loading) |
+| `toolSearch.enabled` | `true` | `auto` 服务器的工具超出预算时，把它们延后到单个 `tool_search` 工具之后（[自动工具搜索](../mcp-client/README.zh.md#automatic-tool-search)） |
+| `toolSearch.maxInlineTools` / `toolSearch.maxInlineToolTokens` | `64` / `27,500` | 内联 `auto` 工具的预算，分别按数量和按估算的定义 token 数计 |
+| `toolSearch.catalogMaxTokens` / `toolSearch.pageSize` / `toolSearch.loadLimit` | `2,000` / `10` / `3` | 被延后工具目录的估算 token 数、每页搜索匹配数，以及一次搜索加入的最佳匹配数 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-mcp-manager)是每个可接受字段的详尽出处。
 
@@ -123,6 +127,11 @@ Settings 写入经 ConfigEditor 持久化并检查 revision；Loader 更新 vola
 
 `env` 值、`headers` 值、`command`、`args`、`cwd` 与 `url` 接受 `${credential:REF}` 模板。管理器将原始字符串传给 mcp-client 并启用模板展开；配置对管理界面保持可读，因此密钥值应保存在凭据提供方中。缺失值使实例进入 `waiting-credentials`；被引用凭据更新时重试解析，解析值变化时替换连接。诊断与工具失败会把每个已解析的值替换为 `[redacted]`。提供方要求与替换顺序见[运行时模板与凭据](../mcp-client/README.zh.md#runtime-templates-and-credentials)。
 
+<a id="server-form-model"></a>
+### 服务器表单模型
+
+`@deepseek-ai/dsh-mcp-manager/server-form` 是添加或编辑服务器的表单所用的单个条目可编辑草稿：`emptyDraft()`、`draftFromEntry()` 和 `entryFromDraft()` 在草稿和条目之间转换，`validateDraft()` 对照其他服务器占用的名称报告草稿的问题，`credentialRef()`、`entryRefs()` 和 `ownedRefs()` 给出草稿中密钥所用的 `${credential:MCP_<NAME>_<FIELD>}` 引用。该模块是纯函数且可在浏览器中运行，Client 打包时直接内联；[能力库](../../workspace/capability-library/README.zh.md#configured-mcp-servers)和实验性的连接器标签页都使用它。
+
 ### 从插件注册服务器
 
 接入某个 MCP 服务的插件注册自己的服务器，而不是写入配置：
@@ -150,6 +159,8 @@ export function apply(ctx: Context): void {
 `ctx.mcpManager.list()` 返回各服务器的 `name`、`configured` 标记与实时 `status`，配置条目排在注册条目之前。已移除、但仍在清理或清理失败的条目继续列出，`configured: false`；清理失败时该行保留到宿主重启。清理状态保留首个诊断；任一实例或探测未确认关闭时，`closeConfirmed` 保持 `false`。管理器存活期间，已发布状态的变化会发出 `mcp-manager/status`，包括条目移除后的清理失败。生命周期操作不等待监听器完成；监听器同步抛错或返回的 Promise 拒绝都会被记录，其他监听器仍会收到通知。
 
 `list()` 中没有服务器处于 `connecting` 且 `attempt: 0`（一次连接的首次尝试）时，`whenSettled(signal)` 完成。之后的任何状态都算数，包括尝试失败、重连尝试，以及等待凭据或授权；等待期间加入的服务器也计入。信号中止或管理器销毁时，它返回仍处于首次尝试的服务器名称；完成时返回空列表。[SDK server](../../sdk/server/README.zh.md) 用它推迟 `initialize`，最长不超过其 `startupWaitMs`。这是宿主方法；Remote 客户端通过 `watch` 观察相同状态。
+
+`entry(name)` 返回一个配置或注册的条目，包含默认值且不展开 `${credential:REF}` 模板；名称未知时返回 `undefined`。这是宿主方法，供描述服务器来源的使用方使用，例如[能力库](../../workspace/capability-library/README.zh.md)；Remote 客户端不会收到条目的参数或端点。`settingsNamespace()` 返回挂载管理器的 profile 条目 id，即 Settings 命名空间；能力库等宿主使用方在该命名空间下写入条目的 `enabled`，与 Settings 编辑使用相同的校验。
 
 重连留在 mcp-client 内。`restart(name)` 替换实例并重置重连预算，预算耗尽后同样适用。传输关闭未确认或本地清理出错时，会阻止该服务器的替换与后续探测；需要重启宿主恢复。`probe(name, options)` 解析模板、连接、读取服务器身份与工具名，再关闭，不注册工具或预留 namespace。已停用条目也可探测；被关闭的服务器行没有加载，所以 `probe` 不认识它的服务器。对 OAuth 条目，探测可能刷新过期授权并保存新令牌。探测有独立的截止时间与取消信号，并分别报告连接/列表查询成功与关闭、清理结果。
 
@@ -194,6 +205,7 @@ export function apply(ctx: Context): void {
 | [`src/index.ts`](src/index.ts) | 服务本体：schema、校验、注册、对账、restart、probe、watch、状态注册表 |
 | [`src/entry.ts`](src/entry.ts) | 单个条目的字段，以及服务与服务器行共用的 schema |
 | [`src/server-row.ts`](src/server-row.ts) | 服务器行插件（`./server`）：一行注册一台服务器 |
+| [`src/server-form.ts`](src/server-form.ts) | 单个条目的可编辑草稿、其转换、校验与凭据引用（`./server-form`） |
 | [`src/types.ts`](src/types.ts) | 状态联合、列表视图与 `mcp-manager/status` 事件声明（`./types`） |
 
 ### 生命周期要点
@@ -220,11 +232,11 @@ export function apply(ctx: Context): void {
 <a id="model-experience"></a>
 ## 模型体验
 
-通过其挂载的 `dsh-mcp-client` 实例间接影响；进入请求的是那些实例的服务器限定工具与 schema，管理器自身不注册任何提示词或工具内容。
+通过其挂载的 `dsh-mcp-client` 实例间接影响；进入请求的是那些实例的服务器限定工具与 schema。启用 `toolSearch.enabled` 时，管理器的宿主会提供 [mcp-client README](../mcp-client/README.zh.md#model-experience) 所述的 `tool_search` 工具、被延后工具的目录以及工具变化段落。
 
 #### KV Cache 影响
 
-不会直接导致 KV Cache 失效；挂载、重建与卸载实例对工具定义的影响与 mcp-client README 所述完全一致，管理器自身不添加任何请求内容。
+不会直接导致 KV Cache 失效；挂载、重建与卸载实例对工具定义与工具搜索内容的影响与 mcp-client README 所述完全一致。
 
 ## 已知限制与延期工作
 

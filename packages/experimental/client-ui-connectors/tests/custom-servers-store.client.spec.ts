@@ -6,7 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { CustomServersController } from '../src/client/custom-servers-store.ts'
-import { emptyDraft } from '../src/server-form.ts'
+import { emptyDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { CustomServersList, CustomServerView, ServerDraft } from '../src/types.ts'
 
 type Answer<T = void> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }

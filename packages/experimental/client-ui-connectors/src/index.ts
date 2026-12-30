@@ -22,7 +22,9 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import { assertNever, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { directoriesAmong, readSources, type ImportCandidate } from './import/index.ts'
 import { serverCopy } from './server-copy.ts'
-import { credentialRef, draftFromEntry, entryFromDraft, entryRefs, holdsExpression, ownedRefs, validateDraft } from './server-form.ts'
+import {
+  credentialRef, draftFromEntry, entryFromDraft, entryRefs, holdsExpression, ownedRefs, validateDraft,
+} from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type {
   CustomServersList, CustomServerStatus, CustomServerView, ImportBlock, ImportItem, ImportOutcome, ImportPick, ImportResult,
   ImportSource, ImportSourceKind, ServerDraft,

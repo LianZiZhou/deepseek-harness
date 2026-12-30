@@ -6,7 +6,7 @@ import { Context, FiberState } from '@deepseek-ai/cordis'
 import type { ChangeResult } from '@deepseek-ai/dsh-plugin-manager'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import Connectors from '../src/index.ts'
-import { emptyDraft } from '../src/server-form.ts'
+import { emptyDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { CustomServersList, ServerDraft } from '../src/types.ts'
 
 const SERVER_ROW = '@deepseek-ai/dsh-mcp-manager/server'

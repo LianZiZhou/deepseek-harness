@@ -37,7 +37,7 @@ async function fixture(servers: Record<string, unknown> = {}) {
   })
   const grant = async () => (await world.ctx.credentials.describeRecord(parseCredentialKey('mcp-client/notion'))).configured
   const agent = async (): Promise<Agent> => {
-    const holder: { ctx?: Context } = {}
+    const holder: { ctx?: Context; session: object } = { session: { surface: { contentGeneration: 0 } } }
     const created = holder as Agent
     await world.ctx.plugin({ inject: ['tools'], apply(inner: Context) { holder.ctx = createScope(inner, created).ctx } })
     await world.ctx.serial('agent/created', { agent: created, source: 'startup' })

@@ -34,6 +34,10 @@
       "types": "./lib/types/server-row.d.ts",
       "default": "./lib/server-row.js"
     },
+    "./server-form": {
+      "types": "./lib/types/server-form.d.ts",
+      "default": "./lib/types/server-form.js"
+    },
     "./src/*": "./src/*",
     "./locale/*.json": "./locale/*.json",
     "./server/locale/*.json": "./locale/server/*.json",

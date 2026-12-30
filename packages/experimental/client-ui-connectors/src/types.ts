@@ -1,46 +1,8 @@
 /** The custom MCP server form, list, and import that cross the `connectors` Remote, and its Remote failures. */
+import type { DraftProblem } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
-/** How the manager reaches the server. */
-export type Transport = 'streamable-http' | 'stdio'
-/** How a remote server authenticates. */
-export type AuthKind = 'none' | 'token' | 'oauth'
-
-/** One header or environment row; a secret row keeps its stored reference until a new value replaces it. */
-export interface DraftRow {
-  readonly key: string
-  readonly value: string
-  readonly secret: boolean
-  readonly ref?: string | undefined
-}
-
-/** Every field the form edits. */
-export interface ServerDraft {
-  readonly name: string
-  readonly transport: Transport
-  readonly url: string
-  readonly headers: readonly DraftRow[]
-  readonly command: string
-  readonly args: readonly string[]
-  readonly env: readonly DraftRow[]
-  readonly cwd: string
-  readonly auth: AuthKind
-  readonly token: string
-  readonly tokenRef?: string | undefined
-  readonly clientId: string
-  readonly scope: string
-}
-
-/** A reason the form refuses to save; each has a `problem.<kind>` dictionary entry. */
-export type DraftProblem =
-  | 'name-invalid' | 'name-taken' | 'url-invalid' | 'command-missing' | 'token-missing'
-  | 'row-key-missing' | 'row-key-duplicate' | 'row-key-reserved' | 'row-secret-missing' | 'authorization-header' | 'name-oauth'
-
-/** The server row config to write, and the secret values to store under the references it uses. */
-export interface DraftEntry {
-  readonly entry: Readonly<Record<string, JsonValue>>
-  readonly secrets: readonly { readonly ref: string; readonly value: string }[]
-}
+export type { AuthKind, DraftEntry, DraftProblem, DraftRow, ServerDraft, Transport } from '@deepseek-ai/dsh-mcp-manager/server-form'
 
 /**
  * Whether one MCP server row runs: `on` for a row that is switched on and runs, `off` for one that is switched off, and

@@ -43,7 +43,7 @@ async function bench(
   ctx.provide('locale', locale)
   const sectionLedger = createSectionLedger()
   ctx.provide('pluginSections', sectionLedger.registry)
-  const navigation = { openBundle: vi.fn(), openList: vi.fn(), openSection: vi.fn() }
+  const navigation = { openBundle: vi.fn(), openList: vi.fn(), openInstall: vi.fn(), openSection: vi.fn() }
   ctx.provide('pluginNavigation', navigation)
   const remote = new MountingRemote(ctx, namespaces)
   const slots = ctx.get('slots') as SlotRegistry

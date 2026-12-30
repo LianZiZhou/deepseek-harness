@@ -71,7 +71,11 @@ A profile’s `cordis.patch.yml` replaces the entry’s complete `servers` map. 
 | `url` / `headers` | — | streamable-http: endpoint URL and extra request headers |
 | `enabled` | `true` | Durable intent: `false` unmounts the instance and keeps the entry |
 | `startupTimeoutMs` | `30,000` | Budget for template resolution, negotiation, connection, and initial tool discovery |
-| `toolCallTimeoutMs` / `closeTimeoutMs` / `reconnect` / `toolLoading` | mcp-client defaults | Per-server overrides; `toolLoading: on-demand` lets agents [load the server's tools when they need them](../mcp-client/README.md#on-demand-tool-loading) |
+| `toolCallTimeoutMs` / `closeTimeoutMs` / `reconnect` | mcp-client defaults | Per-server overrides |
+| `toolLoading` | `auto` | `auto` lets the manager's tool search defer the server's tools; `eager` always registers them; `on-demand` lets agents [load the server's tools when they need them](../mcp-client/README.md#on-demand-tool-loading) |
+| `toolSearch.enabled` | `true` | Defer the `auto` servers' tools behind one `tool_search` tool when they exceed the budget ([automatic tool search](../mcp-client/README.md#automatic-tool-search)) |
+| `toolSearch.maxInlineTools` / `toolSearch.maxInlineToolTokens` | `64` / `27,500` | Budget of inline `auto` tools, by count and by estimated definition tokens |
+| `toolSearch.catalogMaxTokens` / `toolSearch.pageSize` / `toolSearch.loadLimit` | `2,000` / `10` / `3` | Estimated tokens of the deferred-tool catalog, matches per search page, and best matches one search adds |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-mcp-manager) is the exhaustive source for every accepted field.
 
@@ -123,6 +127,11 @@ Settings writes persist through ConfigEditor with revision checks; Loader update
 
 `env` values, `headers` values, `command`, `args`, `cwd`, and `url` accept `${credential:REF}` templates. The manager passes raw strings to mcp-client with template expansion enabled; configuration remains readable to management surfaces, so keep secret values in the credentials provider. Missing values put that instance in `waiting-credentials`; referenced credential updates retry resolution or replace its connection when the resolved values change. Diagnostics and tool failures replace every resolved value with `[redacted]`. See [runtime templates and credentials](../mcp-client/README.md#runtime-templates-and-credentials) for provider requirements and replacement ordering.
 
+<a id="server-form-model"></a>
+### Server form model
+
+`@deepseek-ai/dsh-mcp-manager/server-form` is the editable draft of one entry for forms that add or edit servers: `emptyDraft()`, `draftFromEntry()` and `entryFromDraft()` convert between a draft and an entry, `validateDraft()` reports the draft's problems against the names other servers hold, and `credentialRef()`, `entryRefs()`, and `ownedRefs()` name the `${credential:MCP_<NAME>_<FIELD>}` references a draft's secrets use. The module is pure and browser-safe, so a Client bundle inlines it; the [capability library](../../workspace/capability-library/README.md#configured-mcp-servers) and the experimental Connectors tab both use it.
+
 ### Registering a server from a plugin
 
 A plugin that integrates an MCP service registers its server instead of writing configuration:
@@ -150,6 +159,8 @@ export function apply(ctx: Context): void {
 `ctx.mcpManager.list()` returns each server's `name`, `configured` flag, and live `status`, listing configured entries before registered ones. The list includes removed entries whose cleanup is still pending or failed, with `configured: false`; a cleanup failure retains the row until the Host restarts. Cleanup status retains the first diagnostic and reports `closeConfirmed: false` if any instance or probe could not confirm closure. Published status changes emit `mcp-manager/status` while the manager is live, including cleanup failures after an entry's removal. Lifecycle operations do not wait for listeners; synchronous throws and returned promise rejections are logged without skipping other listeners.
 
 `whenSettled(signal)` resolves once `list()` reports no server as `connecting` with `attempt: 0`, the first attempt of a connection. Every later state counts, including a failed attempt, a reconnect attempt, and waiting for credentials or authorization; servers that join during the wait are included. It returns the names still in their first attempt when the signal aborts or the manager is disposed, and an empty list once settled. The [SDK server](../../sdk/server/README.md) uses it to hold `initialize` for at most its `startupWaitMs`. It is a Host method; Remote clients observe the same states through `watch`.
+
+`entry(name)` returns one configured or registered entry with its defaults and with `${credential:REF}` templates unexpanded, or `undefined` for an unknown name. It is a Host method for consumers that describe where a server comes from, such as the [capability library](../../workspace/capability-library/README.md); Remote clients do not receive entry arguments or endpoints. `settingsNamespace()` returns the id of the profile entry that mounts the manager, the Settings namespace under which a Host consumer such as the capability library writes an entry's `enabled` with the same validation as a Settings edit.
 
 Reconnection stays inside mcp-client. `restart(name)` replaces an instance and resets its reconnect budget, including after that budget runs out. Unconfirmed transport closure or a local cleanup error blocks replacement and further probes for that server; restart the Host to recover. `probe(name, options)` resolves templates, connects, reads server identity and tool names, and closes without registering tools or reserving a namespace. Disabled entries can be probed; a switched-off server row is not loaded, so `probe` does not know its server. On an OAuth entry, a probe may refresh an expired grant and save the new tokens. The probe has its own deadline and cancellation signal, and reports connection/listing success separately from closure and cleanup results.
 
@@ -194,6 +205,7 @@ This section explains the design decisions and points at the code; the observabl
 | [`src/index.ts`](src/index.ts) | The service: schema, validation, registrations, reconcile, restart, probe, watch, status registry |
 | [`src/entry.ts`](src/entry.ts) | The fields of one entry and the schema that the service and the server row share |
 | [`src/server-row.ts`](src/server-row.ts) | The server row plugin (`./server`): one row registers one server |
+| [`src/server-form.ts`](src/server-form.ts) | The editable draft of one entry, its conversions, validation, and credential references (`./server-form`) |
 | [`src/types.ts`](src/types.ts) | The status union, list view, and the `mcp-manager/status` event declaration (`./types`) |
 
 ### Lifecycle notes
@@ -220,11 +232,11 @@ Read these pages when the package-level contract is not enough.
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the `dsh-mcp-client` instances it mounts, whose server-qualified tools and schemas enter requests; the manager itself registers no prompt or tool content.
+Indirectly, through the `dsh-mcp-client` instances it mounts, whose server-qualified tools and schemas enter requests. With `toolSearch.enabled`, the manager's host contributes the `tool_search` tool, the deferred-tool catalog, and the tool-change section that the [mcp-client README](../mcp-client/README.md#model-experience) documents.
 
 #### KV Cache effect
 
-No direct invalidation; mounting, rebuilding, and unmounting instances changes tool definitions exactly as the mcp-client README documents, and the manager adds no request content of its own.
+No direct invalidation; mounting, rebuilding, and unmounting instances changes tool definitions and tool search content exactly as the mcp-client README documents.
 
 ## Known Limitations and Deferred Work
 

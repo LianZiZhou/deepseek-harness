@@ -15,7 +15,6 @@
     "src/import/zcode.ts",
     "src/index.ts",
     "src/server-copy.ts",
-    "src/server-form.ts",
     "src/types.ts"
   ],
   "references": [

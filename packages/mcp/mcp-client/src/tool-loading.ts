@@ -17,6 +17,37 @@ import { publicToolName } from './tools.ts'
 /** Raw name of the loader tool inside the server's `mcp__<serverName>__` namespace. */
 export const LOADER_RAW_NAME = 'load_tools'
 
+/**
+ * Receives each connection generation of a server whose tools do not register directly: the on-demand loader or
+ * the host's automatic tool search.
+ */
+export interface McpToolPublisher {
+  /** Public name the server's own tools must not take, when the publisher registers a tool in the namespace. */
+  readonly name?: string
+  /** Number of tools the published generation offers. */
+  readonly size: number
+  /**
+   * Publish one generation.
+   * @param tools - the generation's tool definitions by raw name.
+   * @returns the withdrawal, which takes the generation's tools out of every tool list and catalog.
+   * @throws when a registration conflicts; nothing is published then.
+   */
+  publish(tools: ReadonlyMap<string, ToolDefinition>): () => void
+}
+
+/**
+ * Summarize a tool description for a prompt catalog: its first line with whitespace collapsed, capped at a length.
+ * @param description - the tool description.
+ * @param maxLength - maximum characters, including the `...` that marks a cut.
+ * @returns the summary, or an empty string for an empty description.
+ */
+export function catalogSummary(description: string, maxLength: number): string {
+  const [first = ''] = description.trim().split('\n', 1)
+  const line = first.replaceAll(/\s+/g, ' ').trim()
+  if (line.length <= maxLength) return line
+  return truncateWithoutSplittingSurrogatePair(line, maxLength - 3) + '...'
+}
+
 /** One agent's loaded tools from this server. */
 interface AgentLoads {
   readonly scope: Scope
@@ -31,7 +62,7 @@ interface AgentLoads {
  * loaded tools. A published generation registers the loader and re-registers
  * every agent's loaded tools that the generation still offers.
  */
-export class McpToolLoader {
+export class McpToolLoader implements McpToolPublisher {
   /** Model-facing name of this server's loader tool. */
   readonly name: string
   private readonly tool: ToolDefinition
@@ -113,7 +144,7 @@ export class McpToolLoader {
   catalog(): string {
     if (this.offered.size === 0) return ''
     const tools = [...this.offered].sort(([a], [b]) => a < b ? -1 : 1).map(([name, definition]) => {
-      const summary = this.summary(definition.description)
+      const summary = catalogSummary(definition.description, this.descriptionMaxLength)
       return summary === '' ? `- ${name}` : `- ${name}: ${summary}`
     })
     return [
@@ -121,14 +152,6 @@ export class McpToolLoader {
       `These tools are not in your tool list. Before calling one, load it with ${this.name}.`,
       tools.join('\n'),
     ].join('\n\n')
-  }
-
-  /** First description line with whitespace collapsed, capped at the configured length. */
-  private summary(description: string): string {
-    const [first = ''] = description.trim().split('\n', 1)
-    const line = first.replaceAll(/\s+/g, ' ').trim()
-    if (line.length <= this.descriptionMaxLength) return line
-    return truncateWithoutSplittingSurrogatePair(line, this.descriptionMaxLength - 3) + '...'
   }
 
   /** Validate every requested name before registering any in the agent's own scope. */

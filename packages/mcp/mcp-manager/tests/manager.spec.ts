@@ -224,6 +224,15 @@ describe('mcp-manager', () => {
     }])
   })
 
+  it('reads one entry with its defaults for Host consumers and nothing for an unknown name', async () => {
+    const { manager } = await mountWorld({
+      withSettings: false,
+      managerConfig: { servers: { base: stdioEntry() } },
+    })
+    expect(manager.entry('base')).toMatchObject({ transport: 'stdio', command: stdioEntry().command, enabled: true })
+    expect(manager.entry('missing')).toBeUndefined()
+  })
+
   it('mounts servers from the settings user layer and reports them configured', async () => {
     const { ctx, manager } = await mountWorld({
       settingsDoc: { mcp: { servers: { added: stdioEntry() } } },
@@ -251,6 +260,18 @@ describe('mcp-manager', () => {
     // Exactly one new client generation: beta was not rebuilt.
     expect(instances.length).toBe(clientsBefore + 1)
     expect(transportConfigs.at(-1)).toMatchObject({ command: 'echo', args: ['--fast'] })
+  })
+
+  it('defers automatic servers behind tool_search above the configured budget and keeps eager ones inline', async () => {
+    const { ctx, manager } = await mountWorld({
+      withSettings: false,
+      managerConfig: { toolSearch: { maxInlineTools: 0 }, servers: { auto: stdioEntry(), pinned: stdioEntry({ toolLoading: 'eager' }) } },
+    })
+    await waitForState(manager, 'auto', 'connected')
+    await waitForState(manager, 'pinned', 'connected')
+    expect(ctx.tools.get('tool_search')).toBeDefined()
+    expect(ctx.tools.get('mcp__auto__remote')).toBeUndefined()
+    expect(ctx.tools.get('mcp__pinned__remote')).toBeDefined()
   })
 
   it('passes on-demand tool loading to the managed instance', async () => {
@@ -1229,7 +1250,7 @@ describe('server row schema', () => {
 
   it('resolves the registration defaults beside the server name, without the dictionary entry\'s enabled field', () => {
     expect(McpServerRow.Config({ serverName: 'a', transport: 'stdio', command: 'echo', startupTimeoutMs: 5_000 })).toEqual({
-      serverName: 'a', transport: 'stdio', command: 'echo', args: [], env: {}, cwd: '', url: '', headers: {}, startupTimeoutMs: 5_000, toolLoading: 'eager',
+      serverName: 'a', transport: 'stdio', command: 'echo', args: [], env: {}, cwd: '', url: '', headers: {}, startupTimeoutMs: 5_000, toolLoading: 'auto',
     })
   })
 })
