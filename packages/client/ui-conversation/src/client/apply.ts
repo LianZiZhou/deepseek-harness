@@ -32,7 +32,7 @@ import type { ReferenceInsert } from './contract/draft-editor.ts'
 import { createConversationStore, readConversationViewPreference } from './stores.ts'
 import { formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
-import { ConversationController, UnsupportedImageMediaTypeError, isImageMediaType } from './service.ts'
+import { ConversationController, UnsupportedImageMediaTypeError, isAudioMediaType, isImageMediaType } from './service.ts'
 import type { IConversation } from './service.ts'
 import { ComposerBlockRegistry } from './input/blocks.ts'
 import type { ComposerBlock } from './contract/composer-blocks.ts'
@@ -355,6 +355,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
       'conversation.hero.workspace': { kind: 'single', scope: 'root' },
       'conversation.hero.workspace.mark': { kind: 'list', scope: 'session', inline: true },
       'conversation.hero.agentPreset': { kind: 'single', scope: 'session-maybe' },
+      'conversation.hero.controls': { kind: 'list', scope: 'session-maybe' },
       'conversation.hero.options': { kind: 'list', scope: 'session' },
     },
     slots: {
@@ -520,7 +521,8 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
             if (bridge === undefined && directory) return t('attachment.directoryDesktopOnly')
             const path = bridge?.pathFor(file) ?? ''
             if (directory && path === '') return t('attachment.pathUnavailable')
-            if (path === '' || (!directory && isImageMediaType(file.type))) {
+            // Images and audio upload even with a path: the stored copy is what image and native audio input send to the model.
+            if (path === '' || (!directory && (isImageMediaType(file.type) || isAudioMediaType(file.type)))) {
               uploads.push(file)
               continue
             }

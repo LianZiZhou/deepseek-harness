@@ -210,6 +210,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
   private readonly groups = new Map<string, GroupState>()
   private readonly pendingGroupStores = new Set<ConversationGroupStore<unknown>>()
   private readonly activeTargets = new Set<string>()
+  private releasedViews: Map<string, unknown> | undefined
   /** Matches of the event in dispatch, kept by index; dispatch is not reentrant and reuses both arrays. */
   private readonly matchedDefinitions: ConversationNodeDefinition[] = []
   private readonly matchedResults: ConversationMatchResult[] = []
@@ -236,6 +237,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
    * @returns the latest turn number when its start is loaded and it remains open, otherwise undefined.
    */
   openTurn(): number | undefined {
+    if (this.releasedViews !== undefined) return undefined
     const snapshot = this.locationIndex.snapshot()
     const latest = snapshot.turnOrder.at(-1)
     const turn = latest === undefined ? undefined : snapshot.turns.get(latest)
@@ -386,6 +388,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     entries: readonly SessionEventLikeEntry[] = this.sortedInputs(),
     hasMore: boolean = this.hasMore,
   ): ConversationPublication {
+    if (this.releasedViews !== undefined) this.setReleased(false)
     this.resetViewBuilders()
     return this.replaceWindow(entries, hasMore)
   }
@@ -481,6 +484,12 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
   activateTarget(target: string): boolean {
     const view = this.views.get(target)
     if (this.activeTargets.has(target)) return false
+    if (this.releasedViews !== undefined) {
+      this.activeTargets.add(target)
+      if (view === undefined) return false
+      this.releasedViews.set(target, view.definition.create().empty)
+      return true
+    }
     const published = this.flush()
     this.activeTargets.add(target)
     if (view === undefined) return published
@@ -495,6 +504,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
    * @returns target snapshot, or undefined before registration or activation.
    */
   snapshot(target: string): unknown {
+    if (this.releasedViews !== undefined) return this.releasedViews.get(target)
     return this.views.get(target)?.snapshot
   }
 
@@ -511,11 +521,83 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
   }
 
   /**
+   * 按事件序号统计组装器保留的输入，不受视图暂停影响。
+   * @returns 当前折叠持有的输入条目数。
+   */
+  loadedInputCount(): number {
+    return this.inputs.size
+  }
+
+  /**
+   * 检查能否在不重放事件的情况下复用当前组装进度。
+   * @param entries - 控制器按序提供的可见窗口。
+   * @param hasMore - 窗口之前是否还有历史。
+   * @returns 历史标记和条目数是否一致，且每个序号仍对应同一对象。
+   */
+  matchesWindow(entries: readonly SessionEventLikeEntry[], hasMore: boolean): boolean {
+    return this.hasMore === hasMore && this.inputs.size === entries.length
+      && entries.every(entry => this.inputs.get(entry.event.seq) === entry)
+  }
+
+  /** 清空对外视图和已发出的逐项订阅，保留组装进度供同一窗口恢复。 */
+  suspend(): void {
+    const empty = new Map<string, unknown>()
+    for (const target of this.activeTargets) {
+      const view = this.views.get(target)
+      if (view !== undefined) empty.set(target, view.definition.create().empty)
+    }
+    this.releasedViews = empty
+    this.setReleased(true)
+    this.locationIndex.replaceData([])
+    this.publishViews([])
+  }
+
+  /** 逐出时只释放内部数据，已经发布的空视图无需再调用插件或通知订阅者。 */
+  discardSuspended(): void {
+    for (const { store } of this.groups.values()) store.clear()
+    this.groups.clear()
+    this.pendingGroupStores.clear()
+    this.resetViewBuilders()
+    this.replaceWindow([], false)
+  }
+
+  /** 恢复已有视图，并同步发布挂起的帧和释放期间首次激活的目标。 */
+  resume(): void {
+    this.setReleased(false)
+    const entries: { owner: string; data: ConversationLocationData }[] = []
+    for (const context of this.contexts.values()) {
+      for (const scope of LOCATION_DATA_SCOPES) {
+        const data = context.locationData[scope]
+        if (data !== null) entries.push({ owner: context.key, data })
+      }
+    }
+    this.locationIndex.replaceData(entries)
+    this.flush()
+    const activated: ViewState[] = []
+    for (const target of this.activeTargets) {
+      const view = this.views.get(target)
+      if (view === undefined || view.builder !== undefined) continue
+      this.replaceView(view)
+      activated.push(view)
+    }
+    this.publishViews(activated)
+  }
+
+  private setReleased(released: boolean): void {
+    if (!released) this.releasedViews = undefined
+    for (const { store } of this.groups.values()) {
+      store.setReleased(released)
+      this.pendingGroupStores.add(store)
+    }
+  }
+
+  /**
    * Read targets whose owners classify their latest snapshot as visible activity.
    * @returns target ids contributing visible activity.
    */
   activityTargets(): ReadonlySet<string> {
     const active = new Set<string>()
+    if (this.releasedViews !== undefined) return active
     for (const target of this.activeTargets) {
       const view = this.views.get(target)
       if (view === undefined) continue
@@ -529,7 +611,6 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
   }
 
   private matchInput(input: SessionEventLikeEntry): ConversationPublication {
-    // oxlint-disable-next-line typescript/unbound-method -- dispatchInput supplies the assembler receiver
     return this.dispatchInput(input, this.acceptMatch)
   }
 
@@ -549,7 +630,6 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
   private dispatchInput(
     input: SessionEventLikeEntry,
     accept: (
-      this: ConversationNodeAssembler,
       definition: ConversationNodeDefinition,
       id: string,
       match: ConversationMatch,
@@ -615,7 +695,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
         else if (secondTarget === undefined) secondTarget = target
         else (otherTargets ??= new Set()).add(target)
       }
-      publication = maximumPublication(publication, accept.call(this, definition, result.id, matchFor(result.role)))
+      publication = maximumPublication(publication, accept(definition, result.id, matchFor(result.role)))
     }
     const fallback = this.eventDefinitions.fallbackEntry()
     const target = fallback?.target
@@ -623,7 +703,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
       && target !== firstTarget && target !== secondTarget && otherTargets?.has(target) !== true) {
       const result = fallback.match(event)
       if (result !== null) {
-        publication = maximumPublication(publication, accept.call(this, fallback, result.id, matchFor(result.role)))
+        publication = maximumPublication(publication, accept(fallback, result.id, matchFor(result.role)))
       }
     }
     return publication
@@ -653,11 +733,11 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     return context
   }
 
-  private acceptMatch(
+  private readonly acceptMatch = (
     definition: ConversationNodeDefinition,
     id: string,
     match: ConversationMatch,
-  ): ConversationPublication {
+  ): ConversationPublication => {
     const latest = this.contextsByKind.get(definition.kind)?.at(-1)
     const key = latest?.id === id ? latest.key : conversationContextKey(definition.kind, id)
     let context = this.contexts.get(key)

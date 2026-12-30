@@ -63,8 +63,10 @@ function fakeSession(): SessionFace {
     prompt: () => Promise.reject(new Error('unused fake Session operation')),
     readAttachment: () => Promise.reject(new Error('unused fake Session operation')),
     updateQueue: () => Promise.reject(new Error('unused fake Session operation')),
+    editMessage: () => Promise.reject(new Error('unused fake Session operation')),
     resumeQueue: () => Promise.reject(new Error('unused fake Session operation')),
     cancel: () => Promise.reject(new Error('unused fake Session operation')),
+    resume: () => Promise.reject(new Error('unused fake Session operation')),
     rename: () => Promise.reject(new Error('unused fake Session operation')),
     loadOlder: () => Promise.reject(new Error('unused fake Session operation')),
     consumeOlder: () => { throw new Error('unused fake Session operation') },
@@ -102,6 +104,7 @@ function fakeSessions(ctx: Context): {
   const sessions: ISessions = {
     list,
     searchResultLimit: 50,
+    searchScopeMaxSessions: 1000,
     create: () => Promise.reject(new Error('unused fake Sessions operation')),
     retain: () => reference,
     using: async (_target, _options, operation) => await operation(reference),

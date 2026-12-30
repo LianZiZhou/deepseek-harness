@@ -1,6 +1,7 @@
 /** Committed system sections and pending compaction recovery folded from the Session log. */
 
 import { z } from 'zod'
+import { extendSectionText } from '@deepseek-ai/dsh-llm/message'
 import type { SystemMessage, TextBlock } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
@@ -16,7 +17,10 @@ export interface CommittedSection {
 export interface SectionAdmissions {
   readonly sections: readonly CommittedSection[]
   readonly complete: boolean
-  /** Whether a compaction or a system message without `source.sections` still requires a full reset. */
+  /**
+   * Whether a compaction, a system message without `source.sections`, or an
+   * insertion whose earlier instructions are missing still requires a full reset.
+   */
   readonly needsRebuild: boolean
 }
 
@@ -49,17 +53,28 @@ function apply(state: SectionAdmissions, event: SessionEvent): SectionAdmissions
   if (source.sections === undefined) return { sections: [], complete: false, needsRebuild: true }
   if (!source.reset && source.sections.length === 0) return state
   const sections = new Map((source.reset ? [] : state.sections).map(section => [section.name, section]))
+  let baselineMissing = false
   for (const section of source.sections) {
-    if (section.state === 'retired') sections.delete(section.name)
-    else {
-      sections.set(section.name, { name: section.name, order: section.order, text: textAt(message, section.contentIndex) })
+    const { name } = section
+    if (section.state === 'retired') {
+      sections.delete(name)
+    } else if (section.state === 'active') {
+      sections.set(name, { name, order: section.order, text: textAt(message, section.contentIndex) })
+    } else {
+      // An edited log can lose the message that carried the earlier instructions.
+      const committed = sections.get(name)
+      const text = committed && extendSectionText(committed.text, section.additions.map(addition => ({
+        line: addition.line, text: textAt(message, addition.contentIndex),
+      })))
+      if (text === undefined) baselineMissing = true
+      else sections.set(name, { name, order: section.order, text })
     }
   }
   return {
     sections: [...sections.values()],
     complete: source.complete === true,
     // Only the reset that ends a rebuild is written while one is pending.
-    needsRebuild: source.reset ? false : state.needsRebuild,
+    needsRebuild: source.reset ? false : state.needsRebuild || baselineMissing,
   }
 }
 

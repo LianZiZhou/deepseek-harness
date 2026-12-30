@@ -1,0 +1,32 @@
+{
+  "name": "dsh-profile-web",
+  "private": true,
+  "dependencies": {
+    "@dsh-external/dsh-client-ui-skin-deep-whale-manager": "github:Small-tailqwq/dsh-deep-whale#c3ba7ddcb89bb581663cbda4e889afdc01b1b231&path:/skin-manager",
+    "@dsh-external/dsh-client-ui-skin-denia": "github:Ewnscat-ya/dsh-client-ui-skin-denia#9d445e4823af05d67504bdf4b5bef60f74d8cf07",
+    "@dsh-external/dsh-client-ui-skin-orca-link": "github:Small-tailqwq/dsh-deep-whale#c3ba7ddcb89bb581663cbda4e889afdc01b1b231&path:/orca-link",
+    "@liustack/modlens": "^3.26.5",
+    "@liustack/modsearch": "^5.10.5",
+    "dsh-better-sidebar": "^0.24.1",
+    "dsh-model-switch": "github:NOirBRight/dsh-model-switch#e4836acd5154db3d547e2b43669a79a792e03140",
+    "dsh-plugin-model-capability": "^1.4.0",
+    "dsh-skin-market": "^0.1.56",
+    "dshmarket": "^1.66.5"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app",
+        "dshmarket",
+        "dsh-better-sidebar",
+        "@liustack/modlens",
+        "@liustack/modsearch",
+        "dsh-skin-market",
+        "dsh-plugin-model-capability",
+        "@dsh-external/dsh-client-ui-skin-denia"
+      ],
+      "patchReload": "live"
+    }
+  }
+}

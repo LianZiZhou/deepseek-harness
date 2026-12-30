@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-system-prompt` assembles ordered sections, runtime facts, variables, and tool schemas. Each Session receives only new or changed system text; unchanged instructions remain in history. Cordis lifecycle determines whether a registered source is active. Same-named registrations support scoped overrides. Invalid complete-prompt combinations and unresolved variables fail assembly.
+`dsh-system-prompt` assembles ordered sections, runtime facts, variables, and tool schemas. Each Session receives only new or changed system text, and only the added lines of a section that grew; unchanged instructions remain in history. Cordis lifecycle determines whether a registered source is active. Same-named registrations support scoped overrides. Invalid complete-prompt combinations and unresolved variables fail assembly.
 
 ## Table of Contents
 
@@ -61,7 +61,7 @@ Sections have a stable `name`, static or context-resolved `text`, and finite `or
 
 Each section is trimmed after interpolation and before comparison, rendering, or logging, including literal and complete sections; interior whitespace is preserved. Whitespace-only changes send no update, and whitespace-only text follows empty-text admission rules. Replacement and retirement notices are trimmed too; retirement notices must remain nonempty.
 
-The name identifies the same contribution across updates, plugin reloads, resume, and forks. Assembly sorts by order and then code-unit name. Repository contributors use `getSectionOrder()`; runtime context uses `getContextOrder()`. A `complete: true` section remains exclusive in assembly. Entering or changing it appends a notice superseding all earlier system-prompt sections from that point onward. Leaving it appends the current ordinary sections with the same prospective scope, including unchanged sections suppressed by the override. Earlier messages keep their positions; an empty complete prompt explicitly withdraws prior guidance.
+The name identifies the same contribution across updates, plugin reloads, resume, and forks. Assembly sorts by order and then code-unit name. Repository contributors use `getSectionOrder()`; runtime context uses `getContextOrder()`. When a section's text changes only by inserted lines, the Session receives those lines with a notice that says where they belong and that the earlier text still applies; `replacement` is not sent. A removed, edited, or moved line, a changed order, or an insertion of blank lines alone sends the whole section with its replacement notice. Set `replacement: ''` when each version of the text must be read whole. A `complete: true` section remains exclusive in assembly. Entering it appends a notice superseding all earlier system-prompt sections from that point onward. A later change that only adds lines or sections, keeping all earlier text in sequence, sends just the additions; any other change sends the complete prompt again with that notice. Leaving it appends the current ordinary sections with the same prospective scope, including unchanged sections suppressed by the override. Earlier messages keep their positions; an empty complete prompt explicitly withdraws prior guidance.
 
 ```text
 ctx.systemPrompt.section({
@@ -73,11 +73,11 @@ ctx.systemPrompt.section({
 
 A tool section that must disappear while its tool is unavailable is the tool definition's `guidance`, which `ctx.tools.register()` registers with the tool and renders only while the viewing scope's registrations resolve the definition ([tools](../tools/README.md#register-a-tool)); a section registered with `section()` stays when its tool is restricted. Adding new tool guidance is discouraged: describe a tool in its schema ([rationale](../../../docs/core-guidelines/prompt.md#p1)). A provider that adds a tool to individual Agents chooses the section's per-Agent text from its own registry.
 
-Set `interpolate: false` on a section or dynamic context to preserve its text literally, including `{{…}}` groups in generated tool documentation or directory names. Other contributions interpolate variables by default.
+Set `interpolate: false` on a section or dynamic context to preserve its text literally, including `{{…}}` groups in generated tool documentation or directory names. Other contributions interpolate variables by default. `renderPromptSection(section, variables, onVariable)` uses the same renderer. Its optional callback reports the UTF-16 range and original placeholder for each non-empty expansion, never for a matching literal.
 
 `refreshContext(assembly, context)` refreshes registered runtime facts after pre-step and route preparation. It preserves accepted sections, tools, variables, and contexts contributed only by the assembly waterfall, applies current optional-context suppression, and restores missing required entries. Put changing facts in context providers; registered context text is read again before admission.
 
-The agent loop calls `assemble(context)` for each proposed step, before `agent/pre-step`, passing the Session, captured model selection (`context.modelSelection`), and the step's `ToolStep` (`context.toolStep`). The tool registry declares exactly the entries that `context.toolStep` captured, which are the definitions the step's calls execute; a program registry reads `context.toolStep` to render the step's bindings. The result fixes section text and lifecycle for that Session. Before each model attempt, the loop appends the writes returned by `assembly.systemUpdates(retry)`: ordinary deltas on the first attempt, and a rebuilt system head on the first attempt after compaction, including a retry. Retries reuse the assembly without reevaluating section callbacks. Rejection or cancellation before commit leaves committed admissions unchanged. Source changes after assembly wait for the next assembly. Presentation listeners receive sections, contexts, and variables; tools remain provider-owned.
+The agent loop calls `assemble(context)` for each proposed step, before `agent/pre-step`, passing the Session, captured model selection (`context.modelSelection`), and the step's `ToolStep` (`context.toolStep`). The tool registry declares exactly the entries that `context.toolStep` captured, which are the definitions the step's calls execute; a program registry reads `context.toolStep` to render the step's bindings. The result fixes section text and lifecycle for that Session. Before each model attempt, the loop commits the writes returned by `assembly.systemUpdates(retry)`: ordinary deltas on the first attempt, a rebuilt system head when a provider or model switch changes `deployment:persona-prefix` or a complete prompt, and a rebuilt system head on the first attempt after compaction, including a retry. Retries reuse the assembly without reevaluating section callbacks. Rejection or cancellation before commit leaves committed admissions unchanged. Source changes after assembly wait for the next assembly. Presentation listeners receive sections, contexts, and variables; tools remain provider-owned.
 
 Cordis teardown removes the exact registration, whether the returned disposer is called or the owning plugin unloads. Removing an override reveals the next live definition as an ordinary text update. Retirement occurs only when no live registration remains in the Session’s visible scope chain and that Session previously committed the name; the last disposed registration observed by the Session supplies its notice. Set `retirement` to a nonempty literal notice; omission uses `The earlier instructions from ${name} no longer apply.`. Retirement never evaluates a disposed producer’s callback. Disposing and re-registering the same name before assembly compares the new text with the committed text; identical text and order send nothing.
 
@@ -108,6 +108,19 @@ Tool-schema providers are evaluated per assembly and contribute the model-visibl
 
 `suppressRuntimeContext()` removes optional dynamic context for the calling scope without disabling the owning services. Contributions marked `required` remain visible. Multiple suppressors compose; optional context returns when none remains.
 
+### Take the last word
+
+`finalize()` runs after the assembly waterfall, complete-section restoration, and runtime-context suppression. It receives a `PromptDraft`. The registry derives system updates from the returned presentation. Return a new sections array to publish a complete replacement in that array’s order. Register at most one finalizer per layer. A scoped finalizer shadows the global one.
+
+Reserve it for a deployment-authored override that must have the last word, such as a user-controlled prompt override. Ordinary contributions register a section, which composes with every other section instead of replacing the result of all of them. A finalizer owns preserving `tools`, `contexts`, and `variables`, and owns the validity of the sections it emits: the invariant companion validates the waterfall's result, which the finalizer runs after.
+
+```text
+ctx.systemPrompt.finalize(assembly => ({
+  ...assembly,
+  sections: assembly.sections.filter(section => section.name !== 'tool:bash'),
+}))
+```
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -120,13 +133,14 @@ This section explains how the package realizes the behavior above; the observabl
 
 ### Design concept
 
-The package is a registry plus a cooperative assembly pipeline. One `assemble()` call merges the global layer with the requested scope's layer, detaches tool parameters, canonicalizes section order by number and then name, runs the scope-filtered `system-prompt/assemble` waterfall, restores an effective complete section as the sole prompt section, and applies any active runtime-context suppressor. Sections and dynamic contexts are separate inputs: sections become prompt text, while contexts become sourced user-role snapshots in model history under the loop. Tool schemas are part of the assembly by design — "what the model is told it can do" is one coherent thing, even though adapters transmit schemas as a separate wire field.
+The package is a registry plus a cooperative assembly pipeline. One `assemble()` call merges the global layer with the requested scope's layer, detaches tool parameters, canonicalizes section order by number and then name, runs the scope-filtered `system-prompt/assemble` waterfall, restores an effective complete section as the sole prompt section, applies any active runtime-context suppressor, and hands the result to the resolved final override when one is registered. Sections and dynamic contexts are separate inputs: sections become prompt text, while contexts become sourced user-role snapshots in model history under the loop. Tool schemas are part of the assembly by design — "what the model is told it can do" is one coherent thing, even though adapters transmit schemas as a separate wire field.
 
 ### Source map
 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: `SystemPrompt` service, config, assembly pipeline, `renderPrompt` |
+| [`src/additions.ts`](src/additions.ts) | Line insertions between two versions of a section |
 | [`src/admission.ts`](src/admission.ts) | Fixed append or rebuild decisions from captured sections |
 | [`src/projection.ts`](src/projection.ts) | Per-Session committed sections and pending compaction rebuilds recovered from the log |
 
@@ -136,9 +150,9 @@ In ordinary incremental assembly, omitting a previously admitted section from th
 
 Assembly captures source definitions and lifecycle state together, then resolves presentation through the waterfall. `PromptAssembly.systemUpdates()` compares the captured sections with the Session’s committed projection when called and returns `system/message` writes with their surface intents: appends for ordinary deltas, or replacements that rebuild one full prompt. Without `context.session`, it returns none. `renderPrompt()` renders the full presentation for inspection. Both paths interpolate variables unless `interpolate: false`, trim sections, and reject unknown or valueless references and malformed complete groups.
 
-Logged `source.sections` entries carry `name`, `order` and `state`. An active entry requires `contentIndex` pointing to its canonical text block, even when that text is empty; a retired entry omits it. Optional `noticeIndex` lists the source’s replacement or retirement notice blocks. All indexes refer to the containing message’s `content` array, with no repeated indexes or overlap between text and notices. Whole-system supersession notices remain unattributed. Notices do not participate in text comparison.
+Logged `source.sections` entries carry `name`, `order` and `state`. An active entry requires `contentIndex` pointing to its canonical text block, even when that text is empty; a retired entry omits it. An extended entry lists `additions` instead: each names the block with the inserted lines and the number of lines of the earlier text before them, so the log yields the complete text. Without additions, it only updates the committed `order`. An entry whose earlier text is missing from an edited log requires a rebuild. Optional `noticeIndex` lists the source’s replacement or retirement notice blocks. All indexes refer to the containing message’s `content` array, with no repeated indexes or overlap between text and notices. Whole-system supersession notices remain unattributed. Notices do not participate in text comparison.
 
-Each section and notice occupies its own trimmed text block. Adapters choose separators when rendering these blocks. `source.reset` replaces committed section state. A logged compaction summary requires a full prompt from the sections that the next attempt’s assembly captured, including uncommitted changes, without replacement or retirement notices. This requirement survives discarded assemblies and restart until the [loop commits the rebuilt head](../agent-loop/README.md#understand-the-implementation); idle inspection retains the previous instructions until then.
+Each section and notice occupies its own trimmed text block; a block of inserted lines keeps its blank edge lines. Adapters choose separators when rendering these blocks. `source.reset` replaces committed section state. A logged compaction summary requires a full prompt from the sections that the next attempt’s assembly captured, including uncommitted changes, without replacement or retirement notices. This requirement survives discarded assemblies and restart until the [loop commits the rebuilt head](../agent-loop/README.md#understand-the-implementation); idle inspection retains the previous instructions until then.
 
 The system projection retains committed sections and whether rebuilding is still required; a compaction summary or a system message without `source.sections` sets that requirement, and an attributed reset clears it. The Session surface reports the current system nodes from actual replaced positions rather than source citations. A rebuild reads the ordered system nodes, clears nonempty additions, and replaces the head last.
 
@@ -157,6 +171,7 @@ The package-level contract is enough for most consumers; read these when you nee
 
 - [System-prompt subsystem](../../../docs/subsystems/system-prompt.md) — the exact cross-package types and generated service API.
 - [tools package](../tools/README.md) — the tool registry whose schemas flow into assembly.
+- [Final override Agent Note](../../../.agents/notes/implemented/architecture/2026-09-18-prompt-final-override.md) — why one contribution may have the last word, and why it is single-owner.
 - [Core group map](../README.md) — how the core packages compose.
 
 -----
@@ -168,7 +183,7 @@ The package-level contract is enough for most consumers; read these when you nee
 
 #### What the model sees
 
-The first accepted assembly commits an initial `system/message` before user messages, including when every section is empty. Nonempty sections supply its text; an empty head remains in the log and surface but contributes no model-request message. Rejected assemblies and cancellation before commitment write no system head. Later admissions append changed text or order, with an optional `replacement` notice before new text. Omitting the notice names the replaced section; an empty notice suppresses that prefix. An explicitly empty text update uses its replacement notice, or a default retraction if none is supplied. A source sends its retirement notice only after every visible registration is disposed and only if previously committed in that Session, then leaves the committed projection. At the next accepted request after compaction, assembly evaluates active sources again and commits their current instructions at the head, including changes since the last ordinary admission. Runtime context remains a separate sourced user-role snapshot.
+The first accepted assembly commits an initial `system/message` before user messages, including when every section is empty. Nonempty sections supply its text; an empty head remains in the log and surface but contributes no model-request message. Rejected assemblies and cancellation before commitment write no system head. Later admissions append changed text or order, with an optional `replacement` notice before new text. Omitting the notice names the replaced section; an empty notice suppresses that prefix. A section that only gained lines appends those lines after a notice such as `The following is added below the line "…" in the earlier instructions from ${name}, which still apply.` An explicitly empty text update uses its replacement notice, or a default retraction if none is supplied. A source sends its retirement notice only after every visible registration is disposed and only if previously committed in that Session, then leaves the committed projection. When a provider or model switch changes `deployment:persona-prefix` or a complete prompt, the next accepted request replaces the system head directly and clears later system additions without replacement notices. At the next accepted request after compaction, assembly evaluates active sources again and commits their current instructions at the head, including changes since the last ordinary admission. Runtime context remains a separate sourced user-role snapshot. A finalizer that returns a new sections array publishes a complete replacement in that array’s order. Later changes send only added text when nothing was removed, and otherwise every section in the replacement, and ending the override restores the currently registered sections.
 
 ##### Harness identity
 
@@ -178,11 +193,11 @@ You are an AI agent powered by DeepSeek Harness.
 
 #### Token effect
 
-Ordinary updates add only a changed section and its notice. After compaction the next request receives the current system head, with notices and superseded instructions removed from the retained conversation.
+Ordinary updates add only the inserted lines of a section that grew, or else a changed section, with a notice. After compaction the next request receives the current system head, with notices and superseded instructions removed from the retained conversation.
 
 #### KV Cache effect
 
-Ordinary updates preserve earlier messages. Route changes, resume, explicit request-series starts, and tool-schema changes do not consolidate sections. Compaction replaces the selected range with a summary; the next model attempt consolidates current instructions at the head. The next ordinary admission compares source values with that committed head. Adapters choose native in-history messages, reminder messages, or a combined system field according to route support; only representations preserving the prefix can reuse its cache.
+Ordinary updates preserve earlier messages. Resume, explicit request-series starts, tool-schema changes, and route changes that leave `deployment:persona-prefix` and complete prompts unchanged do not consolidate sections. A provider or model switch that changes `deployment:persona-prefix` or a complete prompt rebuilds the system head in place without replacement notices. Compaction replaces the selected range with a summary; the next model attempt consolidates current instructions at the head. The next ordinary admission compares source values with that committed head. Adapters choose native in-history messages, reminder messages, or a combined system field according to route support; only representations preserving the prefix can reuse its cache.
 
 ### Tool schemas
 

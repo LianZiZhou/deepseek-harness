@@ -22,7 +22,8 @@ import {
 } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
-import type { InputState } from '../src/client/contract/input.ts'
+import type { ComposerRecall, InputState } from '../src/client/contract/input.ts'
+import type { DraftSnapshot } from '../src/client/contract/draft-editor.ts'
 import { zh } from '../src/client/locales.ts'
 import { QueueDock, queueDockEntry, type QueueDockInjected, type QueueDockProps } from '../src/client/queue/QueueDock.tsx'
 import type { UserTextInput } from '../src/client/index.ts'
@@ -100,7 +101,11 @@ const INPUT_STATE: InputState = { draft: '', attachmentIds: [], draftRev: 0, pha
 const t: QueueDockProps['t'] = makeTranslate(zh, commonZh)
 const usePanelInfo: GlobalStandardProps['usePanelInfo'] = selector => selector({ activePanelId: null })
 
-function kitFor(snapshot: SessionSnapshot, injected: Partial<QueueDockInjected> = {}) {
+function kitFor(
+  snapshot: SessionSnapshot,
+  injected: Partial<Omit<QueueDockInjected, 'hooks'>> = {},
+  recall = createSnapshotStore<ComposerRecall>({ revising: null, setAside: [] }),
+) {
   const renderText = createUserTextFixture()
   const renderFactorySlot: QueueDockProps['renderFactorySlot'] = (name, owner) => {
     if (name !== 'conversation.user.text') throw new Error(`Unexpected queue Factory: ${name}`)
@@ -133,6 +138,10 @@ function kitFor(snapshot: SessionSnapshot, injected: Partial<QueueDockInjected> 
     notify: vi.fn(),
     loadImage: vi.fn(() => Promise.resolve('blob:unused')),
     appendToDraft: vi.fn(() => true),
+    useRecall: bindSnapshotSelector(recall),
+    restoreSetAside: vi.fn(() => true),
+    discardSetAside: vi.fn(),
+    cancelRevision: vi.fn(),
     ...injected,
   }
 }
@@ -201,6 +210,39 @@ describe('QueueDock', () => {
     const source = liveSession(snap)
     const { container } = render(<QueueDock {...kitFor(snap)} useSession={source.useSession} useProjection={source.useProjection} />)
     expect(container.innerHTML).toBe('')
+  })
+
+  it('lists a set-aside draft with restore and delete actions', () => {
+    const snap = snapshotWith([])
+    const source = liveSession(snap)
+    const draft: DraftSnapshot = { text: 'half-written idea', references: [] }
+    const recall = createSnapshotStore<ComposerRecall>({ revising: null, setAside: [{ id: 7, draft }] })
+    const restoreSetAside = vi.fn(() => true)
+    const discardSetAside = vi.fn()
+    const view = render(<QueueDock {...kitFor(snap, { restoreSetAside, discardSetAside }, recall)}
+      useSession={source.useSession} useProjection={source.useProjection} />)
+    expect(view.getByText('half-written idea')).toBeTruthy()
+    expect(view.getByText(zh['setAside.label'])).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: zh['setAside.restore'] }))
+    expect(restoreSetAside).toHaveBeenCalledExactlyOnceWith(7)
+    fireEvent.click(view.getByRole('button', { name: zh['setAside.discard'] }))
+    expect(discardSetAside).toHaveBeenCalledExactlyOnceWith(7)
+  })
+
+  it('shows the revision in progress with a cancel action while the queue is empty', () => {
+    const snap = snapshotWith([])
+    const source = liveSession(snap)
+    const recall = createSnapshotStore<ComposerRecall>({
+      revising: { messageId: iid('sent'), original: 'sent text' }, setAside: [],
+    })
+    const cancelRevision = vi.fn()
+    const view = render(<QueueDock {...kitFor(snap, { cancelRevision }, recall)}
+      useSession={source.useSession} useProjection={source.useProjection} />)
+    expect(view.getByText(zh['revision.banner'])).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: zh['revision.cancel'] }))
+    expect(cancelRevision).toHaveBeenCalledOnce()
+    act(() => { recall.set({ revising: null, setAside: [] }) })
+    expect(view.container.innerHTML).toBe('')
   })
 
   it('renders a queued local echo in the dock and hands off by rpcId', () => {
@@ -897,7 +939,8 @@ describe('QueueDock', () => {
   it('appends an unsaved edit after the draft of its own retained Session', () => {
     const binding = { sessionId: SID }
     const requestDraftInitialization = vi.fn((_binding: unknown, _options: unknown) => 'applied')
-    const conversation = { input: { requestDraftInitialization } }
+    const recall = createSnapshotStore<ComposerRecall>({ revising: null, setAside: [] })
+    const conversation = { input: { requestDraftInitialization, for: () => ({ recall }) } }
     const sessions = {
       scope: vi.fn(() => ({ get: (name: string) => name === 'conversation' ? conversation : undefined })),
       binding: vi.fn((sessionId: SessionId) => sessionId === SID ? binding : undefined),

@@ -151,6 +151,27 @@ describe('group Definition dispatch', () => {
     expect(assembler.flush()).toBe(false)
   })
 
+  it('hides group readers while released and restores their data without repeating grouping', () => {
+    const seen: ConversationGroupInput<ConversationViewNode>[] = []
+    const { assembler } = setup(grouping(seen))
+    assembler.activateTarget('group-test')
+    const grouped = assembler.grouped('group-test')!
+    const entries = grouped.entries
+    const source = grouped.groupSource(groupKey)
+    const group = source.getSnapshot()
+    const changed = vi.fn()
+    const unsubscribe = source.subscribe(changed)
+    assembler.suspend()
+    expect(grouped.entries).toEqual([])
+    expect(source.getSnapshot()).toBeUndefined()
+    assembler.resume()
+    expect(grouped.entries).toBe(entries)
+    expect(source.getSnapshot()).toBe(group)
+    expect(changed).toHaveBeenCalledTimes(2)
+    expect(seen).toHaveLength(1)
+    unsubscribe()
+  })
+
   it('rebuilds through the same path and invalidates sources when grouping is removed', () => {
     const seen: ConversationGroupInput<ConversationViewNode>[] = []
     const { assembler, removeGroups } = setup(grouping(seen))

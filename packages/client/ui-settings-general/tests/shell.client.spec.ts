@@ -41,7 +41,7 @@ const CHILD_SPECS = {
 const CHILD_NAMES = Object.keys(CHILD_SPECS) as Array<keyof typeof CHILD_SPECS>
 
 /** Sections the signed-out web-app roster registers, in navigation order. */
-const PRODUCT_SECTIONS: readonly string[] = ['general', 'models', 'agent-presets', 'remote-connection']
+const PRODUCT_SECTIONS: readonly string[] = ['general', 'agent-presets', 'remote-connection']
 /** Onboarding steps the web-app roster registers, in coordinator order; both come from ui-settings-models. */
 const PRODUCT_ONBOARDING: readonly { id: string; order: number }[] = [
   { id: 'welcome-notice', order: -100 },
@@ -56,23 +56,23 @@ describe('ui-settings-general shell', () => {
     const subscribe = vi.fn((listener: typeof publish) => { publish = listener; return off })
     const open = vi.fn(async () => {})
     vi.stubGlobal('dshDesktop', { protocolVersion: 1, updates: { status: () => initial.promise, subscribe, open } })
-    onTestFinished(() => { vi.unstubAllGlobals(); initial.resolve({ phase: 'idle' }) })
+    onTestFinished(() => { vi.unstubAllGlobals(); initial.resolve({ core: { current: '1.0.0', phase: 'idle' } }) })
     const c = await start()
     const row = injectedOf(c)
     const badge = (c.ctx.slots.entries('sidebar.toggle.badge')[0]!.inject as () => Pick<SettingsRootInjected, 'hooks'>)()
     expect(badge.hooks.desktopUpdate).toBe(row.hooks.desktopUpdate)
     expect(subscribe).toHaveBeenCalledOnce()
-    const status = { phase: 'available' as const, version: '1.0.1' }
+    const status: DesktopUpdatePresentation = { core: { current: '1.0.0', phase: 'available', version: '1.0.1' } }
     publish!(status)
     expect(row.hooks.desktopUpdate.getSnapshot().presentation).toEqual(status)
-    row.openDesktopUpdate()
+    row.openDesktopUpdate('core')
     await c.flush()
-    expect(open).toHaveBeenCalledOnce()
+    expect(open).toHaveBeenCalledExactlyOnceWith('core')
     await c.unload(SELF)
     await c.flush()
     expect(off).toHaveBeenCalledOnce()
     expect(c.ctx.slots.entries('sidebar.toggle.badge')).toHaveLength(0)
-    publish!({ phase: 'error', version: status.version, failure: 'install' })
+    publish!({ core: { ...status.core, phase: 'error', failure: 'install' } })
     expect(row.hooks.desktopUpdate.getSnapshot().presentation).toEqual(status)
   }, COLD_BOOT_TIMEOUT_MS)
 

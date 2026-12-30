@@ -1,0 +1,91 @@
+/* 与 ui-chat StatsPills、ui-conversation ContextMeter 同一行、同一外观的操作。 */
+
+/* 先于相邻的用量读数收缩。状态文字先省略；剩余宽度小于 `.pill` 的基准时，按钮换到被裁掉的第二行，
+   不挤占相邻读数。零宽的 `::before` 占住第一行，使按钮可以换行。
+   收缩系数足够大，相邻读数分到的收缩小于一个布局单位，不会因此省略文字。 */
+.anchor {
+  --hint-line: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+
+  display: inline-flex;
+  flex: 0 100000 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  height: calc(var(--hint-line) + 2px);
+  overflow: clip;
+  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
+  line-height: var(--hint-line);
+}
+
+.anchor::before {
+  width: 0;
+  height: 100%;
+  content: '';
+}
+
+/* 键盘聚焦被裁掉的按钮时滚动到第二行；失去焦点后恢复 `clip`，滚动位置随之清除。 */
+.anchor:focus-within {
+  overflow: hidden;
+}
+
+/* 右侧栏中的侧边对话和子代理共用主对话的提示。 */
+.anchor:is(:global([data-conversation-variant='embedded']) *) {
+  display: none;
+}
+
+.pill {
+  display: inline-flex;
+  /* 图标、间距和内边距，加上 `/restart` 与两个字的状态。 */
+  flex: 1 1 calc(48px + 7em);
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: max-content;
+  padding: 1px 8px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  line-height: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* `.anchor` 裁掉按钮以外的绘制，焦点环画在按钮内侧。 */
+.pill:focus-visible {
+  outline-offset: calc(-1 * var(--dsw-focus-ring-width));
+}
+
+.pill[aria-disabled='true'] {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .pill:not([aria-disabled='true']):hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-secondary);
+  }
+}
+
+.pill svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.state {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sep {
+  flex: none;
+  color: var(--dsw-alias-separator-primary);
+}
+
+.command {
+  flex: none;
+}

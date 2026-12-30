@@ -1,0 +1,73 @@
+/* 一类更新占一个设置行：上方是版本和操作，下方是嵌套的自动处理选项。 */
+
+.track {
+  container: update-track / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 0;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 按钮文字较长的语言在窄面板中会挤压说明，改为另起一行。 */
+@container update-track (max-width: 359px) {
+  .head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+.status,
+.error {
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.error {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.action {
+  flex: none;
+}
+
+.action[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.options {
+  padding: 0 16px;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+}
+
+.option + .option {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.optionText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}

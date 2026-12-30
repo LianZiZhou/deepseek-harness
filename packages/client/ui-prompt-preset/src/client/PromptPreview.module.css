@@ -1,0 +1,322 @@
+/* The Host's answer about the open draft, in one card: warnings, then the sections or the final prompt. Beside the
+   settings the card is as tall as the window lets it be; its text scrolls, the heading and the controls stay. */
+
+.root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding-block-start: 12px;
+  overflow: hidden;
+  /* Settings card material (docs/ui-radius.md#settings-cards). */
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.root > * {
+  margin-inline: 16px;
+}
+
+.root > .panel {
+  margin-inline: 0;
+}
+
+.head,
+.toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
+}
+
+.heading {
+  flex: none;
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.task {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.refresh,
+.scope {
+  flex: none;
+  margin-inline-start: auto;
+  /* The button's padding, not its text, reaches past the card's inset. */
+  margin-inline-end: -8px;
+}
+
+.refresh[data-busy] svg {
+  animation: preview-refresh 1s linear infinite;
+}
+
+@keyframes preview-refresh {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .refresh[data-busy] svg {
+    animation: none;
+  }
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.blank {
+  margin-block: 0;
+  padding: 40px 0 56px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+  text-align: center;
+}
+
+.panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fold {
+  margin-inline-start: auto;
+}
+
+.error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.warnings {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.warningIcon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-height: 0;
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+  overflow: auto;
+}
+
+.section {
+  flex: none;
+}
+
+.section + .section {
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  padding: 7px 16px;
+  border: 0;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .row:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.row:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.chevron {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.chevron:dir(rtl) { transform: scaleX(-1); }
+
+.summary {
+  display: grid;
+  min-width: 0;
+}
+
+.controls {
+  flex: none;
+  min-height: 28px;
+}
+
+.panel > .controls {
+  margin-inline: 8px 16px;
+}
+
+.sectionHead,
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.sectionName,
+.oneLine,
+.text,
+.prompt {
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.sectionName { overflow-wrap: anywhere; }
+
+.oneLine {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.text,
+.prompt {
+  box-sizing: border-box;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  color: var(--dsw-alias-label-primary);
+}
+
+.section > .text { padding: 4px 16px 12px; }
+
+.prompt {
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px 16px;
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.detail {
+  width: min(680px, 100%);
+  max-height: 100%;
+  overflow-wrap: anywhere;
+}
+
+.detailContent {
+  min-height: 0;
+  overflow: auto;
+}
+
+.detailContent .text { margin-block-start: 12px; }
+
+.detailContent,
+.sections,
+.prompt {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.edit mark {
+  color: inherit;
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 15%, transparent);
+  border-block-end: 2px solid var(--dsw-alias-state-warn-primary);
+}
+
+.edit del,
+.edit ins {
+  unicode-bidi: isolate;
+  box-decoration-break: clone;
+}
+
+.edit del {
+  color: var(--dsw-alias-file-diff-deleted-marker);
+  background: var(--dsw-alias-code-diff-deleted);
+  text-decoration: line-through;
+}
+
+.edit ins {
+  color: color-mix(in srgb, var(--dsw-alias-file-diff-added-marker) 75%, var(--dsw-alias-label-primary));
+  background: var(--dsw-alias-code-diff-added);
+  text-decoration: none;
+}
+
+.edit del::before { content: '−'; }
+.edit ins::before { content: '+'; }
+
+.edit del::before,
+.edit ins::before {
+  padding-inline: 0.25em;
+  user-select: none;
+}
+
+.edit[data-block],
+.edit[data-block] mark,
+.edit[data-block] ins,
+.edit[data-block] del {
+  display: block;
+}
+
+.variable {
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+  cursor: help;
+}
+
+.variable:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}

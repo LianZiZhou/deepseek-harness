@@ -28,7 +28,8 @@ import type { UserTextDocumentInput, UserTextEvaluator, UserTextId, UserTextNode
 declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
   interface ContextMenuTargetMap {
     /** Session Header More menu, independent of Session-row and title context actions. */
-    sessionHeader: { readonly sessionId: SessionId }
+    /** The Session header menu; `view` is the active Conversation View, absent when none is registered. */
+    sessionHeader: { readonly sessionId: SessionId; readonly view: string | undefined }
   }
 }
 
@@ -260,7 +261,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'conversation.session.header.utilities': {
       kind: 'list'
       scope: 'session'
-      owner: ConversationHeaderActionOwnerProps
+      owner: ConversationHeaderUtilityOwnerProps
     }
     /** Global navigation before the Session title, available without a Session. */
     'conversation.header.leading': {
@@ -306,6 +307,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'conversation.hero.headline': { kind: 'hoc'; scope: 'root'; inline: true }
     /** Agent-preset control staged for a New Session. */
     'conversation.hero.agentPreset': { kind: 'single'; scope: 'session-maybe'; owner: HeroAgentPresetOwnerProps }
+    /**
+     * Further controls beside the agent-preset chip on the blank-session Hero,
+     * for what a task will run under before it starts. A list, so the chip
+     * beside it is not itself a contract change.
+     */
+    'conversation.hero.controls': { kind: 'list'; scope: 'session-maybe' }
     /**
      * Marks inside the New Session workspace control, before its folder icon: what a plugin adds to the workspace's
      * name for this Session, such as the machine its tool calls run on. Rendered only for a Session whose workspace
@@ -437,6 +444,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
         'conversation.hero.workspace': { kind: 'single'; scope: 'root' }
         'conversation.hero.workspace.mark': { kind: 'list'; scope: 'session'; inline: true }
         'conversation.hero.agentPreset': { kind: 'single'; scope: 'session-maybe' }
+        'conversation.hero.controls': { kind: 'list'; scope: 'session-maybe' }
         'conversation.hero.options': { kind: 'list'; scope: 'session' }
       }
       inject: ConversationInjected
@@ -482,6 +490,12 @@ export interface HeroAgentPresetOwnerProps {
 export interface ConversationHeaderActionOwnerProps {
   /** Marker field: entries receive no owner-specific values. */
   children?: never
+}
+
+/** What the header tells each Session utility. */
+export interface ConversationHeaderUtilityOwnerProps {
+  /** Id of the Conversation View on display, for a utility that acts on one View; absent while no View is registered. */
+  view?: string | undefined
 }
 
 /** The header corner's occupant derives its state from standard Session props. */

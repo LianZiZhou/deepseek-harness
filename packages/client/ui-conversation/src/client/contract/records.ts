@@ -203,6 +203,26 @@ export interface CompactionSummaryNode {
   shadowedItemCount: number | null
   /** Estimated token price of the replaced items, or null when the summary event is unavailable or malformed. */
   shadowedTokenCount: number | null
+  /** What the compaction achieved; absent when the loaded events do not record the context size. */
+  outcome?: CompactionOutcome
+}
+
+/** What one landed compaction achieved and used, read from its lifecycle events. */
+export interface CompactionOutcome {
+  /** Estimated size of the next model request before and after the replacement. */
+  contextTokens: { before: number; after: number }
+  /** Provider route that wrote the summary. */
+  provider: string
+  /** Model that wrote the summary. */
+  model: string
+  /** Provider-reported tokens of the summary request; absent when the provider reported none. */
+  usage?: {
+    /** All input tokens, including the cached ones. */
+    input: number
+    output: number
+  }
+  /** Milliseconds from the start of the compaction to its summary; absent while the start is outside the loaded window. */
+  durationMs?: number
 }
 
 /**

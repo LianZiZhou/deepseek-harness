@@ -3,7 +3,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { act, fireEvent, screen, within } from '@testing-library/react'
-import { afterAll, beforeAll, expect, vi } from 'vitest'
+import { afterAll, beforeAll, expect, onTestFinished, vi } from 'vitest'
+import type { DesktopUpdateBridge, DesktopUpdatePreferences, DesktopUpdatePresentation } from '../src/types.ts'
 import {
   ClientRoster, createClientTest, webApp, type TestClient,
 } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
@@ -32,6 +33,7 @@ afterAll(() => {
   else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
 })
 
+const COLD_BOOT_TIMEOUT_MS = 60_000
 const GROUP_OWNER = 'test-settings-group-owner'
 const ROW_OWNER = 'test-settings-group-rows'
 const CUSTOM_SLOT = 'settings.general.group.custom.item'
@@ -97,6 +99,45 @@ function groupsOf(client: TestClient) {
   if (face?.hooks === undefined) throw new Error('General section did not inject its group source')
   return face.hooks.groups
 }
+
+it('lists both Desktop updates with their settings and sends each choice to the shell', async ({ mock, start }) => {
+  let publish!: (state: DesktopUpdatePresentation) => void
+  const open = vi.fn<DesktopUpdateBridge['open']>(async () => {})
+  const check = vi.fn<DesktopUpdateBridge['check']>(async () => {})
+  const setPreferences = vi.fn<DesktopUpdateBridge['setPreferences']>(async () => {})
+  const updates: DesktopUpdateBridge = {
+    status: () => new Promise(() => {}), open, check, setPreferences, restart: async () => {},
+    subscribe: (listener) => { publish = listener; return () => {} },
+  }
+  vi.stubGlobal('dshDesktop', { protocolVersion: 1, updates })
+  onTestFinished(() => { vi.unstubAllGlobals() })
+  mock.remote.settings.describe.mockResolvedValue(ok({ writable: true, hasDocument: false, namespaces: [localeView('zh')] }))
+  const client = await start()
+  await client.ctx.configForms.describe().ensure()
+  expect(client.ctx.slots.entries('settings.general.group.updates.item').map(row => [row.options.id, row.options.order])).toEqual([
+    ['desktop-hot-update', 90], ['desktop-core-update', 91], ['desktop-idle-condition', 92], ['desktop-composer-hint', 93],
+    ['current-version', 101],
+  ])
+  fireEvent.click(screen.getByRole('button', { name: '账号菜单' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '设置' }))
+  const panel = within(screen.getByRole('region', { name: '版本与更新' }))
+  expect(panel.queryByRole('switch')).toBeNull()
+  const preferences: DesktopUpdatePreferences = {
+    runtimePolicy: 'automatic', corePolicy: 'manual', idle: 'quiet', awayMinutes: 10, nightStartHour: 2, nightEndHour: 6, composerHint: true,
+  }
+  act(() => { publish({ runtime: { current: '1.0.0', phase: 'idle' }, core: { current: '1.0.0', phase: 'idle' }, preferences }) })
+  expect(panel.queryByText(/当前版本：/)).toBeNull()
+  await act(async () => { fireEvent.click(within(panel.getByRole('group', { name: '热更新' })).getByRole('button', { name: '检查更新' })) })
+  expect(check).toHaveBeenCalledOnce()
+  await act(async () => { fireEvent.click(panel.getByRole('radio', { name: 'Agent 完成当前步骤后' })) })
+  await act(async () => { fireEvent.click(panel.getByRole('switch', { name: '在输入框下方提示更新' })) })
+  expect(setPreferences.mock.calls).toEqual([[{ idle: 'safe-point' }], [{ composerHint: false }]])
+  act(() => { publish({ core: { current: '1.0.0', phase: 'available', version: '1.0.1' } }) })
+  expect(panel.queryByRole('switch')).toBeNull()
+  expect(panel.queryByRole('group', { name: '热更新' })).toBeNull()
+  await act(async () => { fireEvent.click(panel.getByRole('button', { name: '下载' })) })
+  expect(open).toHaveBeenCalledExactlyOnceWith('core')
+}, COLD_BOOT_TIMEOUT_MS)
 
 it('assembles ordered localized groups, legacy and targeted rows, and restores children after owner reload', async ({ mock, start }) => {
   const welcome: SettingsNamespaceView = {
@@ -205,4 +246,4 @@ it('assembles ordered localized groups, legacy and targeted rows, and restores c
   } finally {
     off()
   }
-}, 60_000)
+}, COLD_BOOT_TIMEOUT_MS)

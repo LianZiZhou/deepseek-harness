@@ -229,7 +229,7 @@ describe('ui-settings-general apply', () => {
       subscribe: () => unsubscribe }
     const open = vi.fn(async () => {})
     vi.stubGlobal('dshDesktop', { protocolVersion: 1, updates: { channels,
-      status: async () => ({ phase: 'idle' }), open, subscribe: () => () => {} } })
+      status: async () => ({ core: { current: '1.0.0', phase: 'idle' } }), open, subscribe: () => () => {} } })
     onTestFinished(() => { vi.unstubAllGlobals() })
     const { c } = await client(mock, start)
     const versionRow = c.ctx.slots.entries('settings.general.group.updates.item').find(row => row.options.id === 'current-version')!
@@ -237,6 +237,7 @@ describe('ui-settings-general apply', () => {
     const versionHooks = versionInjected.hooks as CurrentVersionRowInjected['hooks']
     const unlock = versionInjected.unlock as CurrentVersionRowInjected['unlock']
     expect(versionHooks.channel).toBeDefined()
+    expect(versionHooks.desktopUpdate.getSnapshot().failed).toBe(false)
     expect(unlock).toBeDefined()
     await unlock!()
     expect(save).toHaveBeenCalledWith('nightly')
@@ -252,7 +253,7 @@ describe('ui-settings-general apply', () => {
     const dismiss = injected.dismiss as DesktopChannelToastInjected['dismiss']
     const openConfiguration = injected.openConfiguration as DesktopChannelToastInjected['openConfiguration']
     openConfiguration()
-    expect(open).toHaveBeenCalledOnce()
+    expect(open).toHaveBeenCalledExactlyOnceWith('core')
     expect(hooks.channel.getSnapshot().notice?.outcome).toBe('applied')
     dismiss(2)
     expect(hooks.channel.getSnapshot().notice).toBeUndefined()

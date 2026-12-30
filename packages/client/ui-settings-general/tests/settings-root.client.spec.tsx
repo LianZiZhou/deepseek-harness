@@ -62,7 +62,7 @@ function mount({
   wide = true,
   dictionary = en,
   connectionState = 'connected',
-  desktopUpdate = { failed: false, opening: false },
+  desktopUpdate = { failed: false },
   onboardingActive = true,
   mainView = true,
   rows = [
@@ -198,13 +198,12 @@ function openPanel() {
 
 describe('SettingsRoot trigger', () => {
   it('shows installation instead of expected backend reconnection and restores connection feedback after failure', () => {
-    const presentation = { phase: 'installing' as const, version: '1.0.1' }
+    const core = { current: '1.0.0', version: '1.0.1' }
     const f = mount({ dictionary: zh, connectionState: 'connecting',
-      desktopUpdate: { failed: false, opening: false, presentation } })
+      desktopUpdate: { failed: false, presentation: { core: { ...core, phase: 'installing' } } } })
     expect(screen.getByRole('button', { name: '正在准备重启…' })).toBeTruthy()
     expect(screen.queryByText('重新连接中')).toBeNull()
-    f.setDesktopUpdate({ failed: false, opening: false,
-      presentation: { phase: 'error', version: presentation.version, failure: 'install' } })
+    f.setDesktopUpdate({ failed: false, presentation: { core: { ...core, phase: 'error', failure: 'install' } } })
     expect(screen.queryByRole('button', { name: '重试更新' })).toBeNull()
     expect(screen.getByText('重新连接中')).toBeTruthy()
   })
@@ -401,7 +400,6 @@ describe('SettingsPanel navigation', () => {
     mount({
       rows: [
         { id: 'general', order: 0, label: 'General' },
-        { id: 'models', order: 10, label: 'Models' },
         { id: 'agent-presets', order: 20, label: 'Agent presets' },
         { id: 'archived-sessions', order: 40, label: 'Archived sessions' },
         { id: 'remote-connection', order: 50, label: 'Remote connection' },
@@ -410,13 +408,13 @@ describe('SettingsPanel navigation', () => {
     })
     openPanel()
     // Each product glyph names its sprite symbol id in data-icon.
-    const glyphs = ['General', 'Models', 'Agent presets', 'Archived sessions', 'Remote connection', 'Contributed']
+    const glyphs = ['General', 'Agent presets', 'Archived sessions', 'Remote connection', 'Contributed']
       .map(name => screen.getByRole('button', { name }).querySelector('svg')?.getAttribute('data-icon'))
 
     expect(glyphs.every(glyph => glyph !== undefined && glyph !== '')).toBe(true)
-    expect(new Set(glyphs.slice(0, 5)).size).toBe(5)
-    expect(glyphs[4]).toBe('dsw-icon-remote-connection-outline-medium')
-    expect(glyphs[5]).toBe(glyphs[0])
+    expect(new Set(glyphs.slice(0, 4)).size).toBe(4)
+    expect(glyphs[3]).toBe('dsw-icon-remote-connection-outline-medium')
+    expect(glyphs[4]).toBe(glyphs[0])
   })
 
   it('switches the rendered section on nav click', () => {

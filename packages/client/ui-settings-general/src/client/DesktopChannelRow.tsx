@@ -28,6 +28,8 @@ export function DesktopChannelRow({ useChannel, select, t }:
   }, [select])
   const busy = pending !== undefined || state?.changing === true
   const channel = pending ?? state?.channel
+  const channels = state?.availableChannels
+    ?? (['stable', 'develop', ...(state?.unlocked === true ? ['nightly' as const] : [])] as const)
   return <div className={css.row} role="group" aria-label={t('desktop.channel.title')}>
     <div className={css.rowText}>
       <div className={css.title}>{t('desktop.channel.title')}</div>
@@ -36,8 +38,7 @@ export function DesktopChannelRow({ useChannel, select, t }:
     </div>
     <Menu open={open} onClose={closeMenu} portal align="end"
       selectedId={channel ?? ''}
-      items={[{ id: 'stable', label: t('desktop.channel.stable') }, { id: 'develop', label: t('desktop.channel.develop') },
-        ...(state?.unlocked === true ? [{ id: 'nightly', label: t('desktop.channel.nightly') }] : [])]}
+      items={channels.map(id => ({ id, label: t(`desktop.channel.${id}`) }))}
       onSelect={selectChannel}
       anchor={<button type="button" className={css.selector} disabled={busy || state === undefined}
         aria-busy={busy} aria-label={t('desktop.channel.title')} aria-haspopup="menu" aria-expanded={open}

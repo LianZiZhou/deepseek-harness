@@ -27,12 +27,48 @@ import { ConversationGroupRegistry } from './group-registry.ts'
 import { ConversationInteractionRegistry } from './interaction-registry.ts'
 import { UserTextRegistry } from './user-text-registry.ts'
 
+const MAX_RELEASED_FOLDS = 2
+const MAX_RELEASED_ENTRIES = 512
+
+/** Session Controller 对本 binding 的持有情况：facet 是否仍被引用，事件连接是否仍在。 */
+interface ConversationRetention {
+  readonly retained: boolean
+  readonly connected: boolean
+}
+
+/** 每个服务只允许最近释放的少数 binding 暂存组装结果，逐出后立即清空。 */
+class ReleasedFolds {
+  private readonly entries = new Set<ConversationNodeAssembler>()
+  rebuildQueued = false
+
+  remember(assembler: ConversationNodeAssembler): boolean {
+    if (this.rebuildQueued || assembler.loadedInputCount() > MAX_RELEASED_ENTRIES) return false
+    this.entries.add(assembler)
+    for (const oldest of this.entries) {
+      if (this.entries.size <= MAX_RELEASED_FOLDS) break
+      this.discard(oldest)
+    }
+    return true
+  }
+
+  take(assembler: ConversationNodeAssembler): boolean {
+    return this.entries.delete(assembler)
+  }
+
+  discard(assembler: ConversationNodeAssembler): void {
+    if (this.take(assembler)) assembler.discardSuspended()
+  }
+
+  clear(): void {
+    for (const assembler of this.entries) this.discard(assembler)
+  }
+}
+
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
   interface SessionRetainFacetMap {
     /**
-     * Conversation assembly of the Session's event window. While a reference retains it, the binding folds the
-     * window and follows its changes; when the last such reference is released, the binding drops the fold and
-     * publishes the empty result, and retaining it again folds the current window once.
+     * 最后一个引用释放时，binding 取消订阅并发布空视图。服务可暂存最近释放的小窗口；
+     * 再次保留时，只有注册表、可见条目对象和更早历史状态都未改变才复用。
      */
     conversation: unknown
   }
@@ -93,12 +129,14 @@ class BoundConversation implements ConversationBinding {
   /**
    * @param feed - the Session's contiguous event window.
    * @param assembler - this binding's Node assembler.
-   * @param retained - whether any reference retains the `conversation` facet; assembly follows the feed only while true.
+   * @param retention - Controller 对 facet 与事件连接的持有情况；仅在 facet 被保留时跟随 feed。
+   * @param released - 服务实例持有的最近释放窗口。
    */
   constructor(
     private readonly feed: SessionEventSource,
     private readonly assembler: ConversationNodeAssembler,
-    private readonly retained: ObservableSnapshot<boolean>,
+    private readonly retention: ObservableSnapshot<ConversationRetention>,
+    private readonly released: ReleasedFolds,
   ) {
     this.viewStore = assembler
     this.snapshot = createSnapshotStore(this.currentSnapshot())
@@ -110,8 +148,8 @@ class BoundConversation implements ConversationBinding {
    * so subscriptions acquired before a failed initial fold still have an owner.
    */
   start(): void {
-    this.disposeRetained = this.retained.subscribe(() => { this.follow(this.retained.getSnapshot()) })
-    this.follow(this.retained.getSnapshot())
+    this.disposeRetained = this.retention.subscribe(() => { this.follow(this.retention.getSnapshot()) })
+    this.follow(this.retention.getSnapshot())
   }
 
   target<Target extends Extract<keyof ConversationViewSnapshotMap, string>>(
@@ -145,7 +183,6 @@ class BoundConversation implements ConversationBinding {
   }
 
   rebuild(): void {
-    // A binding that does not follow holds no fold; following again rebuilds against the current registry.
     if (!this.following) return
     this.publish(this.assembler.rebuildRegistry())
   }
@@ -155,21 +192,25 @@ class BoundConversation implements ConversationBinding {
     this.disposeRetained()
     this.cancelFrame()
     this.disposeFeed()
+    this.released.discard(this.assembler)
   }
 
-  /**
-   * Start or stop following the feed. Starting folds the whole current window and publishes it at once;
-   * stopping drops the fold and publishes the empty result.
-   */
-  private follow(retained: boolean): void {
+  private follow({ retained, connected }: ConversationRetention): void {
+    if (!retained && !connected) this.released.discard(this.assembler)
     if (retained === this.following) return
     this.following = retained
     this.cancelFrame()
     if (!retained) {
       this.disposeFeed()
       this.disposeFeed = () => {}
+      const keep = connected && this.folded && this.released.remember(this.assembler)
       this.folded = false
+      this.inheritedHidden = false
       this.publishing(() => {
+        if (keep) {
+          this.assembler.suspend()
+          return true
+        }
         this.assembler.rebuildRegistry([], false)
         return this.assembler.flush()
       })
@@ -183,16 +224,17 @@ class BoundConversation implements ConversationBinding {
     this.foldWindow()
   }
 
-  /** Fold the whole current window against the current registry and publish it synchronously. */
   private foldWindow(): void {
     const window = this.cut(this.feed.getSnapshot())
     this.folded = false
     this.cancelFrame()
     this.publishing(() => {
-      this.assembler.rebuildRegistry(window.entries, window.hasMore)
+      const reuse = this.released.take(this.assembler) && this.assembler.matchesWindow(window.entries, window.hasMore)
+      if (reuse) this.assembler.resume()
+      else this.assembler.rebuildRegistry(window.entries, window.hasMore)
       this.revision = window.revision
       this.folded = true
-      return this.assembler.flush()
+      return reuse || this.assembler.flush()
     })
   }
 
@@ -320,6 +362,7 @@ export class UiConversation extends Service {
   /** Plugin-owned handlers for selection and context-menu gestures. */
   readonly interactions: ConversationInteractionRegistry
   private readonly bindings = new WeakMapWithValues<SessionBinding, BindingRecord>()
+  private readonly released = new ReleasedFolds()
   private readonly images: HistoricalImageCache
 
   /**
@@ -337,12 +380,12 @@ export class UiConversation extends Service {
     const rebuild = (): void => {
       for (const record of this.bindings.values) record.binding.rebuild()
     }
-    let rebuildQueued = false
     const scheduleRebuild = (): void => {
-      if (rebuildQueued) return
-      rebuildQueued = true
+      if (this.released.rebuildQueued) return
+      this.released.rebuildQueued = true
+      this.released.clear()
       queueMicrotask(() => {
-        rebuildQueued = false
+        this.released.rebuildQueued = false
         rebuild()
       })
     }
@@ -355,6 +398,7 @@ export class UiConversation extends Service {
         disposeViews()
         disposeEvents()
         for (const record of [...this.bindings.values]) this.drop(record, true)
+        this.released.clear()
       }
     }, 'ui-conversation assembly')
   }
@@ -377,7 +421,8 @@ export class UiConversation extends Service {
     const binding = new BoundConversation(
       owner.eventSource,
       new ConversationNodeAssembler(this.events, this.views, this.groups),
-      this.retainedConversation(owner),
+      this.retentionOf(owner),
+      this.released,
     )
     const record: BindingRecord = { source: owner, binding, disposeScope: () => {} }
     this.bindings.set(owner, record)
@@ -397,14 +442,21 @@ export class UiConversation extends Service {
   }
 
   /**
-   * Whether a reference retains the `conversation` facet of this exact binding; a same-id
-   * replacement generation's counts do not apply to a binding that is no longer current.
+   * 本 binding 的 facet 与事件连接是否仍被引用；同一 id 的新一代 binding 的计数不适用于已失效的 binding。
+   * @param owner - 当前一代的 Session binding。
+   * @returns 随 Controller 持有计数变化的快照源。
    */
-  private retainedConversation(owner: SessionBinding): ObservableSnapshot<boolean> {
+  private retentionOf(owner: SessionBinding): ObservableSnapshot<ConversationRetention> {
     const info = this.sessions.retainInfo(owner.sessionId)
     return {
-      getSnapshot: () => this.sessions.binding(owner.sessionId) === owner
-        && (info.getSnapshot().retainedFacets?.conversation ?? 0) > 0,
+      getSnapshot: () => {
+        const current = this.sessions.binding(owner.sessionId) === owner
+        const snapshot = info.getSnapshot()
+        return {
+          retained: current && (snapshot.retainedFacets?.conversation ?? 0) > 0,
+          connected: current && (snapshot.connectionCount ?? 0) > 0,
+        }
+      },
       subscribe: listener => info.subscribe(listener),
     }
   }

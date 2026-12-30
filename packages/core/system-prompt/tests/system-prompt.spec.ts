@@ -5,9 +5,9 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt, {
-  AssembleContext, PromptAssembly, renderContextSections, renderContextSnapshot, renderPrompt,
+  AssembleContext, PromptAssembly, renderContextSections, renderContextSnapshot, renderPrompt, renderPromptSection,
 } from '@deepseek-ai/dsh-system-prompt'
-import type { PromptContextOrderName, PromptPresentation, PromptSectionOrderName } from '@deepseek-ai/dsh-system-prompt'
+import type { PromptContextOrderName, PromptPresentation, PromptSectionOrderName, PromptVariableSpan } from '@deepseek-ai/dsh-system-prompt'
 
 /**
  * Every assembly carries the plugin's own built-ins — `harness:identity`
@@ -626,7 +626,6 @@ describe('SystemPrompt', () => {
       ],
       contexts: [],
       tools: [],
-      systemUpdates: () => [],
       variables: { value: '  interpolated \n' },
     })
     expect(result).toBe('content  inside\n\nnext line\n\ninterpolated\n\n{{value}}')
@@ -797,6 +796,20 @@ describe('SystemPrompt', () => {
       expect(renderPrompt(await ctx.systemPrompt.assemble())).toBe(`${IDENTITY}\n\nYou run on deepseek-v4 in /work.`)
     })
 
+    it('locates expanded variables in rendered UTF-16 text, not identical literals or nested braces in values', () => {
+      const section = { name: 'example', order: 0, text: '🪶 M{{empty}}{{model}}/{{model}}{{note}}' }
+      const variables = { empty: '', model: 'M', note: '\n{{model}}' }
+      const spans: PromptVariableSpan[] = []
+      expect(renderPromptSection(section, variables, (span) => { spans.push(span) })).toBe('🪶 MM/M\n{{model}}')
+      expect(spans).toEqual([
+        { start: 4, end: 5, token: '{{model}}' }, { start: 6, end: 7, token: '{{model}}' },
+        { start: 7, end: 17, token: '{{note}}' },
+      ])
+      spans.length = 0
+      expect(renderPromptSection({ ...section, interpolate: false }, variables, (span) => { spans.push(span) })).toBe(section.text)
+      expect(spans).toEqual([])
+    })
+
     it.each([
       [false, false],
       [false, true],
@@ -843,7 +856,7 @@ describe('SystemPrompt', () => {
     })
 
     it('names "(none)" when no variables are registered at all', () => {
-      expect(() => renderPrompt({ sections: [{ name: 's', order: 0, text: '{{x}}' }], contexts: [], tools: [], systemUpdates: () => [], variables: {} }))
+      expect(() => renderPrompt({ sections: [{ name: 's', order: 0, text: '{{x}}' }], contexts: [], tools: [], variables: {} }))
         .toThrow('unknown prompt variable "{{x}}" in section "s"; registered variables: (none)')
     })
 
@@ -852,7 +865,6 @@ describe('SystemPrompt', () => {
         sections: [{ name: 'persona', order: 0, text: 'in {{cwd}}' }],
         contexts: [],
         tools: [],
-        systemUpdates: () => [],
         variables: { cwd: undefined },
       })).toThrow('prompt variable "{{cwd}}" has no value for this assembly (section "persona")')
     })
@@ -862,7 +874,6 @@ describe('SystemPrompt', () => {
         sections: [{ name: 's', order: 0, text: 'on {{ model }}' }],
         contexts: [],
         tools: [],
-        systemUpdates: () => [],
         variables: { model: 'm' },
       })).toThrow('malformed prompt variable reference "{{ model }}" in section "s"')
     })
@@ -872,7 +883,6 @@ describe('SystemPrompt', () => {
         sections: [{ name: 's', order: 0, text: 'shell ${X:-{{fallback} stays' }],
         contexts: [],
         tools: [],
-        systemUpdates: () => [],
         variables: {},
       })
       expect(text).toBe('shell ${X:-{{fallback} stays')
@@ -886,7 +896,6 @@ describe('SystemPrompt', () => {
         sections: [{ name: 's', order: 0, text }],
         contexts: [],
         tools: [],
-        systemUpdates: () => [],
         variables: { model: 'm' },
       })).toThrow('malformed prompt variable reference at')
     })
@@ -898,7 +907,6 @@ describe('SystemPrompt', () => {
         sections: [{ name: 's', order: 0, text: 'on {{constructor}}' }],
         contexts: [],
         tools: [],
-        systemUpdates: () => [],
         variables: { model: 'm' },
       })).toThrow('unknown prompt variable "{{constructor}}"')
     })
@@ -918,7 +926,6 @@ describe('SystemPrompt', () => {
         sections: [{ name: 's', order: 0, text: 'v = {{model}}!' }],
         contexts: [],
         tools: [],
-        systemUpdates: () => [],
         variables: { model: 'literal {{sneaky}} inside' },
       })
       expect(text).toBe('v = literal {{sneaky}} inside!')
