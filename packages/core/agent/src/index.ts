@@ -28,6 +28,7 @@ export { AgentModel, modelSelectionProjectionDefinition, installModelSelection }
 export type { ModelSelectionProjectionState } from './model-selection.ts'
 export type * from './projection.ts'
 export * from './consumed-work.ts'
+export * from './resume.ts'
 export { agentEvents, assembleContextFor, emitAgentEvent } from './dispatch.ts'
 export type { AgentEventDispatch, AgentSubjectEvent } from './dispatch.ts'
 
@@ -206,6 +207,17 @@ interface FactorySlot {
  */
 export class AgentRegistry extends Service {
   static inject = ['sessionProjections']
+
+  /**
+   * 判断取消轮次时是否应将运行中的前台工具转为后台作业。
+   * @param reason - 调用方传给 `AbortSignal` 的取消原因。
+   * @returns 仅当显式要求保留工具且取消原因不是 `disposed` 时返回真。
+   */
+  static isBackgroundPreservingAbort(reason: unknown): boolean {
+    if (typeof reason !== 'object' || reason === null) return false
+    const candidate = reason as { readonly kind?: unknown; readonly backgroundRunningTools?: unknown }
+    return candidate.backgroundRunningTools === true && candidate.kind !== 'disposed'
+  }
 
   private turnBoundaryProjectionHandle!: ProjectionHandle<TurnBoundaryProjection>
   private store = new Map<SessionId, AgentEntry>()

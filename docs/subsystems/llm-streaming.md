@@ -527,6 +527,17 @@ interface LlmConfigurableProvider {
   baseURLEnv?: readonly string[]
   /** Authentication the adapter performs when the profile names no credential reference; absent when it reports none. */
   nativeAuth?: LlmNativeAuth
+  /** Name the adapter's shipped catalog gives this route's vendor, for surfaces that show more than the route key. */
+  catalogName?: string
+  /**
+   * How the route's models use a prompt cache, one entry per group of models that behave the same; absent when the
+   * adapter does not describe it.
+   */
+  promptCache?: readonly LlmPromptCacheGroup[]
+  /** Profile `compat` switches that at least one of the route's models reads; absent when the adapter has none. */
+  compatSwitches?: readonly string[]
+  /** Ids of served models that a synced public catalog lists and the adapter's shipped catalog does not; absent without any. */
+  syncedModels?: readonly string[]
   /** Configuration diagnostic for repair; unaffected models may remain serviceable. */
   error?: string
 }
@@ -541,6 +552,39 @@ interface LlmNativeAuth {
   env: readonly string[]
   /** Whether a stored OAuth sign-in can authenticate the route. */
   oauth: boolean
+}
+```
+
+`promptCache` describes how the route's models cache a prompt, so a settings editor offers only lifetimes the endpoint accepts and can show what a longer one costs.
+
+```ts type-equiv
+/** Models of one provider route that treat a prompt-cache preference the same way. */
+interface LlmPromptCacheGroup {
+  /**
+   * What the models have in common: `claude` and `gpt` accept several lifetimes, `gpt-fixed` are OpenAI models with
+   * one lifetime, and `other` is every remaining model.
+   */
+  family: 'claude' | 'gpt' | 'gpt-fixed' | 'other'
+  /** Number of models in the group. */
+  models: number
+  /** Lifetime of a request that states no preference; absent when the endpoint does not publish one. */
+  standard?: LlmPromptCacheLifetime
+  /** Lifetime of a request that prefers the longest cache; absent when the models have no longer lifetime. */
+  extended?: LlmPromptCacheLifetime
+  /** Whether requests can carry a lifetime other than the two above. */
+  custom: boolean
+  /** Whether a request can turn the cache off. */
+  optional: boolean
+}
+```
+
+```ts type-equiv
+/** One prompt-cache lifetime an endpoint accepts. */
+interface LlmPromptCacheLifetime {
+  /** Duration as the endpoint spells it: a whole number followed by `s`, `m`, `h`, or `d`. */
+  duration: string
+  /** Price of writing a cached token, as a multiple of the input price; absent when the vendor publishes none. */
+  writeCost?: number
 }
 ```
 
@@ -640,7 +684,29 @@ interface LlmResolvedModelInfo extends LlmModelInfo {
   systemPromptUpdate?: SystemPromptUpdate
   /** Declared mid-conversation tool declaration handling; absent means every request declares the complete tool list. */
   toolUpdate?: ToolUpdate
+  /** Prompt cache of the model's requests; absent when the adapter knows no lifetime. */
+  promptCache?: LlmModelPromptCache
 }
+```
+
+```ts type-equiv
+/** What happens to the prompt cache of one model's requests under its route's current configuration. */
+type LlmModelPromptCache =
+  /** Requests are sent without a cache. */
+  | { kind: 'off' }
+  | {
+    /** The cache expires after a published time without use. */
+    kind: 'timed'
+    /** That time as the endpoint spells it: a whole number followed by `s`, `m`, `h`, or `d`. */
+    duration: string
+    /** Price of writing a cached token, as a multiple of the input price; absent when the vendor publishes none. */
+    writeCost?: number
+    /**
+     * `true` when a reasoning request carries a token budget derived from its output cap, so that the same request with
+     * another cap does not find the cache.
+     */
+    reasoningBudget?: true
+  }
 ```
 
 Auxiliary callers can provide user content without a durable identity or source. Existing `Message[]` histories remain valid request inputs. Session writes, Agent delivery, and recorded title requests continue to require durable messages.
@@ -768,7 +834,27 @@ interface ToolSchema {
 
 The model-facing `ToolSchema` is the wire type; the registered `ToolDefinition` that produces it (schema + `execute`) is on [tools.md](tools.md).
 
-A provider a surface is still drafting has no route and no catalog, so interrogation is described separately: the request carries the draft the user is editing, and the reply is candidates a surface may adopt rather than a catalog it must serve.
+A provider a surface is still drafting has no route and no catalog, so interrogation is described separately: the request carries the draft the user is editing, and the reply is candidates a surface may adopt rather than a catalog it must serve. A draft names an endpoint, a one-time credential, and a proxy; what it leaves out comes from the stored account that it names.
+
+```ts type-equiv
+/** The endpoint and proxy of a provider draft, which a configuration surface has not stored yet. */
+interface LlmEndpointDraft {
+  /** Route the draft is editing, when it edits an existing one. */
+  provider?: string
+  /** Account of that route whose stored credential and proxy fill what the draft leaves out; the first one by default. */
+  account?: string
+  /** Endpoint to reach. Optional for a route whose adapter knows its endpoint. */
+  baseURL?: string
+  /** Wire protocol the endpoint speaks, when the draft names one. */
+  api?: string
+  /** Credential for this request alone; the harness never stores it. */
+  apiKey?: string
+  /** Proxy address of the draft; an empty string ignores the stored one. */
+  proxy?: string
+  /** Password of {@link proxy} for this request alone; without it the stored password of the account is used. */
+  proxyPassword?: string
+}
+```
 
 ```ts type-equiv
 /**
@@ -777,7 +863,7 @@ A provider a surface is still drafting has no route and no catalog, so interroga
  * request carries the endpoint and credential directly instead of naming a
  * route: a provider being added has no route to name.
  */
-interface LlmModelDiscoveryRequest {
+interface LlmModelDiscoveryRequest extends LlmEndpointDraft {
   /**
    * Route the draft is editing, when it edits an existing one. A route whose
    * adapter already knows its models answers from that knowledge instead of
@@ -785,15 +871,6 @@ interface LlmModelDiscoveryRequest {
    * it costs no network call.
    */
   provider?: string
-  /**
-   * Endpoint to interrogate. Optional because a route the adapter already
-   * describes needs none; a route it does not must supply one.
-   */
-  baseURL?: string
-  /** Wire protocol the endpoint speaks, when the draft names one. */
-  api?: string
-  /** Credential for this interrogation alone; the harness never stores it. */
-  apiKey?: string
 }
 ```
 
@@ -814,6 +891,68 @@ interface LlmDiscoveredModel {
   maxTokens?: number
   /** Accepted input types when disclosed by the catalog or endpoint; absent means unknown. */
   inputModalities?: readonly ModelModality[]
+}
+```
+
+`ctx.llm.describeModelDefaults()` states what a model inherits when its configuration entry declares only an id, from the catalogs of the adapter that called `registerModelDefaults()` for the settings namespace. It sends no request to the provider.
+
+```ts type-equiv
+/** Models of a provider draft whose inherited capabilities a configuration surface shows before anything is stored. */
+interface LlmModelDefaultsRequest {
+  /** Route the draft is editing, when it edits an existing one. */
+  provider?: string
+  /** Wire protocol the draft names, when it names one. */
+  api?: string
+  /** Model ids as the draft spells them. */
+  models: readonly string[]
+}
+```
+
+```ts type-equiv
+/** What a model inherits when its configuration entry declares nothing but its id. */
+interface LlmModelDefaults {
+  /** Model id as the request spells it. */
+  id: string
+  /** Input types the adapter's catalogs state for the model; absent when they state none. */
+  inputModalities?: readonly ModelModality[]
+  /** Whether the model inherits reasoning levels. */
+  reasoning: boolean
+}
+```
+
+`ctx.llm.testConnection()` reaches the endpoint of the same draft through its proxy without a model request, when the adapter that owns the settings namespace registered a test with `registerConnectionTest()`. An endpoint that cannot be reached is a result, not an error.
+
+```ts type-equiv
+/** The answer of one connection test. */
+interface LlmConnectionTestResult {
+  /** Whether the endpoint answered at all, whatever its answer was. */
+  reachable: boolean
+  /** Milliseconds until the answer's headers arrived. */
+  latencyMs?: number
+  /** HTTP status of the answer. */
+  status?: number
+  /** Whether the endpoint refused the credential that the test sent. */
+  credentialRejected?: boolean
+  /** Why the endpoint was not reached; it never contains a credential. */
+  message?: string
+}
+```
+
+A route can have several accounts: API keys or sign-ins that its adapter tries in order. `ctx.llm.listAccountStatuses()` reports what the running process knows about each one, and the `llm/accounts-updated` event announces a change.
+
+```ts type-equiv
+/** What the running process knows about one account of a provider. */
+interface LlmAccountStatus {
+  /** Provider route. */
+  provider: string
+  /** Account id in the provider's configuration; `main` is the provider's own credential. */
+  account: string
+  /** Epoch milliseconds until which requests pass over the account; absent while it is available. */
+  restingUntil?: number
+  /** Failure that made the account rest. */
+  failure?: { code: string; message: string }
+  /** Epoch milliseconds of the last request the account answered in this process. */
+  lastAnsweredAt?: number
 }
 ```
 
@@ -890,6 +1029,10 @@ The [wire reference](../deepseek-llm-api-wire-extensions.md) defines the exact r
 ## Pi-ai request headers
 
 `PiAiRequestHeaderContext` contains the prepared call's provider, model, resolved model `baseURL`, and optional Session id and auxiliary purpose. It is immutable, contains no messages or authentication fields, and accompanies a request-owned `Headers` object in the synchronous `llm-pi-ai/request-headers` waterfall. The [adapter's request-header documentation](../../packages/llm/llm-pi-ai/README.md#request-headers) defines contribution ownership, attribution precedence, and failure behavior. This extension point is specific to pi-ai inference requests.
+
+## Pi-ai request payload
+
+`PiAiPayloadContext` adds the selected model's pi-ai wire API, such as `openai-responses`, to the request-header routing metadata. It accompanies pi-ai's converted request body in the asynchronous `llm-pi-ai/request-payload` waterfall, which runs once per inference attempt before the body is sent. The [adapter's request-payload documentation](../../packages/llm/llm-pi-ai/README.md#request-payload) defines listener ownership and failure behavior; the experimental [audio input plugin](../../packages/experimental/llm-audio-input/README.md) uses it to add `input_audio` parts. This extension point is specific to pi-ai inference requests.
 
 ## Pi-ai provider rows
 
@@ -975,6 +1118,13 @@ declare abstract class LlmAdapter {
    * @returns discoverable models in adapter-preferred order.
    */
   listModels(_provider: string): Promise<readonly LlmModelInfo[]>;
+  /**
+   * Report the accounts of one owned provider, for configuration surfaces.
+   * @param _provider - one provider route owned by this adapter.
+   * @returns one entry per configured account in order; empty when the adapter has no accounts to report.
+   */
+  accountStatuses(_provider: string): readonly LlmAccountStatus[];
+
   /**
    * Resolve all metadata available for one exact model. This query is
    * independent of the advisory catalog and does not validate request routing.
@@ -1171,6 +1321,48 @@ async discoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, sig
 @Remote('discoverModels') async remoteDiscoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal, ): Promise<LlmDiscoveredModel[]>
 
 /**
+ * Offer to state what models of one settings namespace inherit from the adapter's catalogs. Disposed with the fiber.
+ * @param settingsNs - the namespace whose profiles this answers for.
+ * @param describe - answers from installed data, without a request to the provider.
+ * @returns the disposer that withdraws the offer.
+ */
+registerModelDefaults( settingsNs: string, describe: (request: LlmModelDefaultsRequest) => LlmModelDefaults[], ): () => void
+
+/**
+ * State what the named models inherit when their configuration entries declare nothing but an id.
+ * @param settingsNs - namespace whose registered adapter answers.
+ * @param request - the draft's route, protocol, and model ids.
+ * @returns one answer per requested id, in request order.
+ * @throws RemoteError with `llm/model-defaults-rejected` when no adapter answers for the namespace.
+ */
+@Remote describeModelDefaults(settingsNs: string, request: LlmModelDefaultsRequest): LlmModelDefaults[]
+
+/**
+ * Offer to test the connection of provider drafts in one settings namespace, including the proxy and credential a
+ * draft names. Disposed with the fiber.
+ * @param settingsNs - the namespace whose profiles this test serves.
+ * @param test - reaches one endpoint without sending a model request; it reports an unreachable endpoint as a result.
+ * @returns the disposer that withdraws the offer.
+ */
+registerConnectionTest( settingsNs: string, test: (request: LlmEndpointDraft, signal?: AbortSignal) => Promise<LlmConnectionTestResult>, ): () => void
+
+/**
+ * Reach the endpoint of a provider draft through its proxy, without a model request.
+ * @param settingsNs - namespace whose registered test serves this draft.
+ * @param request - the draft; it may carry a one-shot credential and proxy password.
+ * @param signal - caller cancellation supplied by the Remote carrier.
+ * @returns whether the endpoint answered, how fast, and whether it refused the credential.
+ * @throws RemoteError with `llm/connection-test-rejected` when no test is registered or the draft cannot be tested.
+ */
+@Remote async testConnection(settingsNs: string, request: LlmEndpointDraft, signal: AbortSignal): Promise<LlmConnectionTestResult>
+
+/**
+ * Report the accounts of every registered provider, such as which one is resting and why.
+ * @returns the entries of each provider in its configured order; a provider whose adapter reports none is absent.
+ */
+@Remote listAccountStatuses(): LlmAccountStatus[]
+
+/**
  * Resolve the retry policy captured when one provider route was registered.
  * @param provider - registered provider route to inspect.
  * @returns the provider-owned policy, with normal defaults already resolved.
@@ -1279,6 +1471,64 @@ Types: [FileAttachmentRef](attachment.md) · [ImageAttachmentRef](attachment.md)
 
 Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
 
+<a id="ctxmodelcatalog--modelcatalog"></a>
+
+### `ctx.modelCatalog` — `ModelCatalog`
+
+Serves the models.dev model catalog and refreshes it on a schedule with conditional requests.
+
+```ts cordis-catalog
+/**
+ * Freshness and refresh state.
+ * @returns the current status.
+ */
+@Remote status(): ModelCatalogStatus
+
+/**
+ * Canonical models grouped vendor, family, version, model.
+ * @returns the immutable hierarchy of the content currently served.
+ */
+@Remote hierarchy(): ModelCatalogHierarchy
+
+/**
+ * Resolve a route to a catalog entry: the provider's exact models.dev
+ * listing, then a canonical id (`model` itself or `<provider>/<model>`),
+ * then the normalized model id (case folded, leading `vendor/` dropped,
+ * `.` read as `-`).
+ * @param route - provider and model id of a model selection.
+ * @returns the entry and how it was found, or null when nothing matches.
+ */
+@Remote lookup(route: ModelCatalogRoute): ModelCatalogMatch | null
+
+/**
+ * Keep the listings of some models.dev providers in the stored copy while the calling plugin runs. A provider whose
+ * listing is not stored yet starts a download; without network refresh it stays empty.
+ * @param providers - models.dev provider ids, such as `anthropic`.
+ * @returns the function that withdraws the request; the next download then drops listings nobody keeps.
+ */
+keepListings(providers: readonly string[]): () => void
+
+/**
+ * The models of one models.dev provider that an agent can use: each takes tools, answers in text, has both limits,
+ * and is not deprecated.
+ * @param provider - models.dev provider id, such as `anthropic`.
+ * @returns the provider's listings; empty for an unknown provider, one no plugin keeps, and before its first download.
+ */
+listings(provider: string): readonly ModelCatalogListing[]
+
+/**
+ * Download the document now, conditionally on the stored entity tag unless a kept listing is not stored. A call
+ * while a refresh runs joins it. Any failure leaves the served content unchanged.
+ * @returns whether the content was replaced or confirmed, and the status after it.
+ * @throws {RemoteError} `model-catalog/refresh-disabled`, `model-catalog/fetch-failed`, or `model-catalog/invalid-document`.
+ */
+@Remote async refresh(): Promise<ModelCatalogRefreshResult>
+```
+
+Types: [ModelCatalogHierarchy](../../packages/llm/model-catalog-models-dev/README.md#service-api) · [ModelCatalogListing](../../packages/llm/model-catalog-models-dev/README.md#service-api) · [ModelCatalogMatch](../../packages/llm/model-catalog-models-dev/README.md#service-api) · [ModelCatalogRefreshResult](../../packages/llm/model-catalog-models-dev/README.md#service-api) · [ModelCatalogRoute](../../packages/llm/model-catalog-models-dev/README.md#service-api) · [ModelCatalogStatus](../../packages/llm/model-catalog-models-dev/README.md#service-api)
+
+Source: [`packages/llm/model-catalog-models-dev/src/index.ts`](../../packages/llm/model-catalog-models-dev/src/index.ts)
+
 <a id="ctxpiaiproviders--piaiproviders"></a>
 
 ### `ctx.piAiProviders` — `PiAiProviders`
@@ -1321,6 +1571,24 @@ Source: [`packages/llm/auxiliary-model/src/types.ts`](../../packages/llm/auxilia
 <a id="llm-events"></a>
 
 ### `llm/*` events
+
+<a id="llmaccounts-updated--emit"></a>
+
+#### `llm/accounts-updated` — emit
+
+An account of a provider started or stopped resting, or answered for the first time; consumers reload `listAccountStatuses()`.
+
+```ts cordis-catalog
+/**
+ * An account of a provider started or stopped resting, or answered for the first time; consumers reload
+ * `listAccountStatuses()`.
+ * @mode emit
+ * @param provider - route whose accounts changed.
+ */
+'llm/accounts-updated'(provider: string): void
+```
+
+Source: [`packages/llm/llm/src/types.ts`](../../packages/llm/llm/src/types.ts)
 
 <a id="llmadapters-updated--emit"></a>
 
@@ -1388,6 +1656,43 @@ Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
 
 ### `llm-pi-ai/*` events
 
+<a id="llm-pi-aicollect-logins--emit"></a>
+
+#### `llm-pi-ai/collect-logins` — emit
+
+Collect the mounted login methods for one installed pi-ai route.
+
+```ts cordis-catalog
+/**
+ * Collect the mounted login methods for one installed pi-ai route.
+ * @mode emit
+ * @param provider - installed route id.
+ * @param add - receives each contribution in registration order.
+ */
+'llm-pi-ai/collect-logins'(provider: string, add: (entry: PiAiLoginContribution) => void): void
+```
+
+Types: [PiAiLoginContribution](../../packages/llm/llm-pi-ai/README.md#use-this-package)
+
+Source: [`packages/llm/llm-pi-ai/src/external-login.ts`](../../packages/llm/llm-pi-ai/src/external-login.ts)
+
+<a id="llm-pi-ailogins-changed--emit"></a>
+
+#### `llm-pi-ai/logins-changed` — emit
+
+Refresh a route's authorization flow after a login method is added or removed.
+
+```ts cordis-catalog
+/**
+ * Refresh a route's authorization flow after a login method is added or removed.
+ * @mode emit
+ * @param provider - installed route id.
+ */
+'llm-pi-ai/logins-changed'(provider: string): void
+```
+
+Source: [`packages/llm/llm-pi-ai/src/external-login.ts`](../../packages/llm/llm-pi-ai/src/external-login.ts)
+
 <a id="llm-pi-airequest-headers--waterfall"></a>
 
 #### `llm-pi-ai/request-headers` — waterfall
@@ -1412,4 +1717,54 @@ Prepare headers for one pi-ai inference call, excluding model discovery. Listene
 ```
 
 Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src/index.ts)
+
+<a id="llm-pi-airequest-payload--waterfall"></a>
+
+#### `llm-pi-ai/request-payload` — waterfall
+
+Inspect or replace the provider payload pi-ai built for one inference attempt, before it is sent. Listeners may be asynchronous, must call and await next(), and return the payload to send; `request.api` selects the payload's JSON fields. A listener that edits a payload owns keeping it valid for that API and keeping every model-visible addition reconstructable from the Session log. A thrown `LlmError` fails the call with its own code; any other failure fails it with REQUEST_EXTENSION. Messages are user-visible and must exclude secrets.
+
+```ts cordis-catalog
+/**
+ * Inspect or replace the provider payload pi-ai built for one inference
+ * attempt, before it is sent. Listeners may be asynchronous, must call and
+ * await next(), and return the payload to send; `request.api` selects the
+ * payload's JSON fields. A listener that edits a payload owns keeping it
+ * valid for that API and keeping every model-visible addition
+ * reconstructable from the Session log. A thrown `LlmError` fails the call
+ * with its own code; any other failure fails it with REQUEST_EXTENSION.
+ * Messages are user-visible and must exclude secrets.
+ * @mode waterfall
+ * @param request - immutable routing metadata from the exact prepared call, plus the model's wire API.
+ * @param payload - pi-ai's request-owned payload for that wire API.
+ * @param next - continue payload preparation through the remaining listeners.
+ * @returns the payload pi-ai sends.
+ */
+'llm-pi-ai/request-payload'(request: PiAiPayloadContext, payload: unknown, next: () => Promise<unknown>): Promise<unknown>
+```
+
+Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src/index.ts)
+
+<a id="model-catalog-events"></a>
+
+### `model-catalog/*` events
+
+<a id="model-catalogupdated--emit"></a>
+
+#### `model-catalog/updated` — emit
+
+The catalog content was replaced by a download, or by a newer download another process stored.
+
+```ts cordis-catalog
+/**
+ * The catalog content was replaced by a download, or by a newer download another process stored.
+ * @mode emit
+ * @param status - the catalog status after the replacement.
+ */
+'model-catalog/updated'(status: ModelCatalogStatus): void
+```
+
+Types: [ModelCatalogStatus](../../packages/llm/model-catalog-models-dev/README.md#service-api)
+
+Source: [`packages/llm/model-catalog-models-dev/src/types.ts`](../../packages/llm/model-catalog-models-dev/src/types.ts)
 <!-- END GENERATED cordis-surface -->
