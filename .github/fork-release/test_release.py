@@ -97,6 +97,25 @@ class ReleaseTests(unittest.TestCase):
             item, = self.select(ref=ref)
             self.assertEqual((item["commit"], item["upstreamCommit"]), (self.repair, self.master))
 
+    def test_upstream_merged_through_a_pull_request_is_a_checkpoint(self):
+        self.git("switch", "-q", "master")
+        older = self.commit_version("1.2.0-rc.1")
+        newer = self.commit_version("1.2.0")
+        self.git("switch", "-qc", "sync", "fork")
+        self.merge("master")
+        self.commit_file("sync fix", "repair on the pull request branch")
+        self.git("switch", "-q", "fork")
+        landed = self.merge("sync")
+        self.git("switch", "-qc", "feature")
+        self.commit_file("feature", "fork-only pull request")
+        self.git("switch", "-q", "fork")
+        feature = self.merge("feature")
+        tags = {"dsh-v1.2.0-rc.1": older, "dsh-v1.2.0": newer}
+        publications = dict.fromkeys(tags, self.published[self.tag])
+        for ref in (landed, feature):
+            item, = self.select(tags=tags, publications=publications, ref=ref)
+            self.assertEqual((item["tag"], item["commit"], item["upstreamCommit"]), ("fork-v1.2.0", ref, newer))
+
     def test_inventory_fetches_and_peels_an_annotated_release_tag(self):
         for repo in (release.UPSTREAM, release.FORK):
             self.git("config", "--add", f"url.{Path.cwd().as_uri()}.insteadOf", f"https://github.com/{repo}.git")

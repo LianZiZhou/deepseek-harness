@@ -100,6 +100,12 @@ def product_versions(commits):
     return {commit: versions[file] for commit, file in zip(commits, files)}
 
 
+def merged_upstream(before, fork, master):
+    """Return the newest upstream master commit that a pull request merge added to the fork, if any."""
+    commits = output("git", "rev-list", "--topo-order", f"{before}..{fork}").splitlines()
+    return next((commit for commit in commits if commit in master), None)
+
+
 def checkpoints(rows, master, activation):
     """Start capturing at CI3 installation, including a separate setup commit atop a manual sync."""
     latest = None
@@ -107,9 +113,8 @@ def checkpoints(rows, master, activation):
     active = False
     for row in reversed(rows):
         fork = row[0]
-        merged = len(row) == 3 and row[2] in master and fork not in master
-        if merged:
-            latest = row[2]
+        if len(row) == 3 and fork not in master:
+            latest = row[2] if row[2] in master else merged_upstream(row[1], fork, master) or latest
         active = active or fork == activation
         if active and latest:
             captured.append((fork, latest))
