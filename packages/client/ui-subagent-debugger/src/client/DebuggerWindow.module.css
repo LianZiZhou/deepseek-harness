@@ -1,0 +1,442 @@
+/* Fills the popup window: held messages on the left, the selected one on the right. */
+.window {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .iconButton:hover:not(:disabled),
+  .row:hover:not(.rowSelected),
+  .editor :global(.cm-panel.cm-search button:hover) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.iconButton:focus-visible,
+.row:focus-visible,
+.launcher:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(220px, 32%) 1fr;
+  min-height: 0;
+}
+
+.list {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  border-right: 0.5px solid var(--dsw-alias-border-l2);
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rowSelected {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.rowIcon {
+  grid-row: 1 / span 3;
+  margin-top: 2px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.rowTitle {
+  overflow: hidden;
+  font: var(--dsw-font-xs-13);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowRoute {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Read-only entries recede behind held ones. */
+.rowReadOnly .rowTitle {
+  font-weight: 400;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rowMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.rowMetaText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* One color per message type, shared by the row icon and the type badge. */
+.type-task {
+  --debugger-type-color: var(--dsw-alias-state-business-primary);
+}
+
+.type-message {
+  --debugger-type-color: var(--dsw-alias-state-done-primary);
+}
+
+.type-settlement {
+  --debugger-type-color: var(--dsw-alias-state-success-primary);
+}
+
+.rowIcon.type-task,
+.rowIcon.type-message,
+.rowIcon.type-settlement {
+  color: var(--debugger-type-color);
+}
+
+.type {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 0.5px solid var(--debugger-type-color);
+  border-radius: var(--dsw-radius-sm);
+  color: var(--debugger-type-color);
+  font: var(--dsw-font-xxs-12);
+  white-space: nowrap;
+}
+
+.typeIcon {
+  flex-shrink: 0;
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px;
+}
+
+.placeholder {
+  margin: auto;
+  max-width: 360px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+  text-align: center;
+}
+
+.actionBar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.route {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.routeTitle {
+  overflow: hidden;
+  font: var(--dsw-font-s-14);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routeText {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Subagent facts as a two-column grid of label and value pairs. */
+.info {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px 16px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  font: var(--dsw-font-xxs-12);
+}
+
+.infoRow {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 8px;
+  min-width: 0;
+}
+
+.infoRow dt {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.infoRow dd {
+  overflow: hidden;
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.infoMono {
+  font-family: var(--ds-font-family-code);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.editorHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.iconButton:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+
+.editorTools {
+  display: inline-flex;
+  gap: 2px;
+}
+
+/* Hosts the CodeMirror view and its search panel. */
+.editor {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.editor:focus-within {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -1px;
+}
+
+.editor :global(.cm-editor) {
+  height: 100%;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  font: var(--dsw-font-markdown-code-block);
+}
+
+.editor :global(.cm-editor.cm-focused) {
+  outline: none;
+}
+
+.editor :global(.cm-cursor) {
+  border-left-color: var(--dsw-alias-label-primary);
+}
+
+.editor :global(.cm-scroller) {
+  overflow: auto;
+  font: inherit;
+}
+
+.editor :global(.cm-content) {
+  padding: 12px 0;
+}
+
+.editor :global(.cm-gutters) {
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.editor :global(.cm-selectionBackground),
+.editor :global(.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground),
+.editor :global(.cm-searchMatch) {
+  background: var(--dsw-alias-bg-document-selection);
+}
+
+.editor :global(.cm-searchMatch-selected) {
+  outline: 1px solid var(--dsw-alias-state-business-primary);
+}
+
+/* The search and replace panel is a toolbar row above the text. */
+.editor :global(.cm-panels-top) {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.editor :global(.cm-panel.cm-search) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 12px;
+  font: var(--dsw-font-xxs-12);
+}
+
+.editor :global(.cm-panel.cm-search br) {
+  flex-basis: 100%;
+  height: 0;
+  content: '';
+}
+
+.editor :global(.cm-panel.cm-search) :is(input, button, label) {
+  margin: 0;
+  font: inherit;
+}
+
+.editor :global(.cm-panel.cm-search label) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.editor :global(.cm-panel.cm-search input[type='checkbox']) {
+  accent-color: var(--dsw-alias-state-business-primary);
+}
+
+.editor :global(.cm-panel.cm-search .cm-textfield) {
+  width: 220px;
+  padding: 4px 8px;
+  color: inherit;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+}
+
+.editor :global(.cm-panel.cm-search button) {
+  min-height: 24px;
+  padding: 2px 8px;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  background-image: none;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+}
+
+.editor :global(.cm-panel.cm-search button[name='close']) {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  border: 0;
+  font-size: 16px;
+}
+
+.editor :global(.cm-search) :is(input, button):focus-visible {
+  outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -1px;
+}
+
+.editorReadOnly {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.note {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+/* The button has no fill at rest, so its text aligns with the list's inset. */
+.clearAnswered {
+  margin-inline-start: -10px;
+}
+
+.footerStatus {
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}
+
+/* Reopens the closed window from a page without a docked composer; amber while messages wait. */
+.launcher {
+  pointer-events: auto;
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  max-width: calc(100vw - 40px);
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-panel);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+  cursor: pointer;
+}
+
+.launcherPending {
+  --dsw-elevation-stroke-color: var(--dsw-alias-state-warn-primary);
+  color: var(--dsw-alias-state-warn-primary);
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Debugger für Subagent-Nachrichten",
+    "description": "Hält Nachrichten zwischen einem Hauptagenten und seinen Subagenten an, um sie in einem eigenen Fenster zu prüfen, zu bearbeiten, zu senden oder abzubrechen."
+  }
+}

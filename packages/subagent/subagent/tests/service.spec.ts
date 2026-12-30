@@ -688,6 +688,13 @@ describe('subagent descriptors', () => {
       label: 'l',
       toolFilter: { except: ['bash'] },
     }, 'toolFilter has unknown field "except"'],
+    ['tool filter with name prefixes', {
+      version: SUBAGENT_DESCRIPTOR_VERSION,
+      mode: 'continuable',
+      provider: 'spawn',
+      label: 'l',
+      toolFilter: { deny: ['bash'], denyPrefixes: ['mcp__repo__'] },
+    }, 'toolFilter has unknown field "denyPrefixes"'],
     ['unknown filter field before invalid list items', {
       version: SUBAGENT_DESCRIPTOR_VERSION,
       mode: 'continuable',
