@@ -96,14 +96,16 @@
   display: block;
   height: 6px;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-border-l2);
 }
 
 .meterFill {
   display: block;
   height: 100%;
-  border-radius: 3px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-chart-messages);
 }
 

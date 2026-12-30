@@ -1,4 +1,11 @@
 # Test-only patch over the shipped headless profile: the context-mode row as the bundle inserts it, with its store in the run's directory.
+# Individual tools instead of run_code; ptc.patch.yml covers run_code.
+- id: tool-registry-ptc
+  disabled: true
+
+- id: tool-registry-native
+  disabled: false
+
 - id: headless-startup
   disabled: true
 

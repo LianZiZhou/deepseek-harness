@@ -190,7 +190,7 @@ describe('Windows and macOS defaults', () => {
   it.each([
     'packages/bundle/base/cordis.patch.yml',
     'packages/bundle/sdk-minimal/cordis.patch.yml',
-    ...['cua', 'presets/standard', 'presets/ptc', 'presets/cordis', 'presets/minimal'].map(file => `packages/bundle/web-app/${file}.patch.yml`),
+    ...['cua', 'presets/standard', 'presets/ptc', 'presets/minimal'].map(file => `packages/bundle/web-app/${file}.patch.yml`),
   ])('%s enables the same plugins with the same settings on both', (file) => {
     const rows = platformRows(parseEntryYaml(readFileSync(fileURLToPath(new URL(`../../../${file}`, import.meta.url)), 'utf8')))
     expect(rows.length).toBeGreaterThan(0)

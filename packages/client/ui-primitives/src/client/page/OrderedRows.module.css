@@ -19,7 +19,8 @@
   z-index: 1;
   inset-inline: 8px;
   height: 2px;
-  border-radius: 1px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-state-business-primary);
   pointer-events: none;
 }
