@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { installDesktopUpdateTaskControl } from '../../../desktop-host/lib/types/update-tasks.js'
+import { desktopActiveWork } from '../../lib/types/update-idle.js'
 import { ready } from './host-update-control.mjs'
 
 const root = process.argv[2]
@@ -21,7 +22,8 @@ const installAnchor = require.resolve('@deepseek-ai/dsh/package.json')
 const running = await runProfile({ environment: loadLayeredEnv('dsh'), profile: 'desktop',
   resolvedProfile: { profile: loadProfileDirectory('dsh', project, installAnchor), installAnchor },
   patchFiles: [], args: ['--no-open', '--port', '0'] })
-const host = { updateTasks: installDesktopUpdateTaskControl(running.ctx), dispose: () => running.shutdown.shutdown(0) }
+const control = installDesktopUpdateTaskControl(running.ctx)
+const host = { updateTasks: async action => desktopActiveWork(await control(action)), dispose: () => running.shutdown.shutdown(0) }
 const applicationUrl = running.ctx.connection.authenticatedUrl(`http://127.0.0.1:${running.ctx.webServer.port}`)
 const exchange = await fetch(applicationUrl, { redirect: 'manual' })
 const cookie = exchange.headers.get('set-cookie')?.split(';', 1)[0]

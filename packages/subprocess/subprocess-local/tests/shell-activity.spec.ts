@@ -29,7 +29,7 @@ async function shell(path: string, rc = '', envFile = '') {
   handle.output.on('data', (data: Buffer) => { output += data.toString('utf8') })
   await expect.poll(() => output).toContain(PROMPT_MARKER)
   const prompts = (): number => output.split(PROMPT_MARKER).length - 1
-  return { handle, home, prompts, output: () => output, activity: async () => (await handle.inspectActivity()).state }
+  return { ctx, handle, home, prompts, output: () => output, activity: async () => (await handle.inspectActivity()).state }
 }
 
 type Shell = Awaited<ReturnType<typeof shell>>
@@ -70,6 +70,15 @@ async function expectActivity(h: Shell, expected: SubprocessTerminalActivity['st
 }
 
 describe.skipIf(process.platform === 'win32' || !existsSync('/bin/zsh'))('Zsh terminal activity', () => {
+  it('counts a shell at an idle prompt until the shell exits, even when the terminal is retained', async () => {
+    const h = await shell('/bin/zsh')
+    await expectActivity(h, 'idle')
+    expect(h.ctx.subprocess.hasRunningTerminals?.()).toBe(true)
+    await h.handle.write('exit\r')
+    await h.handle.done
+    expect(h.ctx.subprocess.hasRunningTerminals?.()).toBe(false)
+  })
+
   it('keeps silent foreground work, builtin loops, read, and background jobs busy until a new prompt is idle', async () => {
     const h = await shell('/bin/zsh')
     await expectActivity(h, 'idle')

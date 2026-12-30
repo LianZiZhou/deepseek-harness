@@ -15,7 +15,7 @@ function render(view) {
   const confirming = confirmation !== undefined
   const failed = update.phase === 'error'
   const configurationError = failed && update.failedOperation === 'configuration'
-  const ready = update.phase === 'ready' || (failed && update.failedOperation === 'install')
+  const ready = update.phase === 'ready' || update.phase === 'waiting' || (failed && update.failedOperation === 'install')
   const downloadable = update.phase === 'available' || (failed && update.failedOperation === 'download')
   const authenticationRequired = policy.error === 'authentication-required'
   const preparationMessages = {

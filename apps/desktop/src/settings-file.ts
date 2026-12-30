@@ -2,15 +2,32 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import type { DesktopIdleCondition, DesktopUpdateKind, DesktopUpdatePolicy, DesktopUpdatePreferences } from '@deepseek-ai/dsh-client-ui-settings-general/types'
 import { z } from 'zod'
 
 /** Current generation written on startup initialization, legacy migration, and explicit UI saves. */
 export const DESKTOP_SETTINGS_VERSION = '1' as const
 
+const policySchema = z.enum(['manual', 'download', 'automatic'] as const satisfies readonly DesktopUpdatePolicy[])
+const hourSchema = z.int().min(0).max(23)
+/** 设置文件和 IPC 共用的更新偏好校验，字段范围见 {@link DesktopUpdatePreferences}。 */
+const updatePreferenceFields = {
+  runtimePolicy: policySchema,
+  corePolicy: policySchema,
+  idle: z.enum(['agents', 'quiet', 'safe-point', 'away', 'night'] as const satisfies readonly DesktopIdleCondition[]),
+  awayMinutes: z.int().min(1).max(240),
+  nightStartHour: hourSchema,
+  nightEndHour: hourSchema,
+  composerHint: z.boolean(),
+} satisfies { [K in keyof DesktopUpdatePreferences]: z.ZodType<DesktopUpdatePreferences[K]> }
+const preferencePatchSchema = z.strictObject(updatePreferenceFields).partial()
+const updateKindSchema = z.enum(['runtime', 'core'] as const satisfies readonly DesktopUpdateKind[])
+
 const preferencesSchema = z.object({
   allowTestAuthPopupWindow: z.boolean(),
   channel: z.enum(['nightly', 'stable', 'develop']),
   channelUnlocked: z.boolean(),
+  ...updatePreferenceFields,
 })
 const documentSchema = z.looseObject({
   version: z.literal(DESKTOP_SETTINGS_VERSION).optional(),
@@ -18,7 +35,7 @@ const documentSchema = z.looseObject({
 })
 
 /** Known field values before consumers supply defaults for absent fields. */
-export type DesktopUpdatePreferences = z.infer<typeof preferencesSchema>
+export type DesktopStoredUpdates = z.infer<typeof preferencesSchema>
 /** Unknown root and updates fields survive a read-modify-write operation. */
 export type DesktopSettingsDocument = z.infer<typeof documentSchema>
 /** Handling-relevant failure details; validation failures never include document contents. */
@@ -46,7 +63,7 @@ export type DesktopSettingsField<T> =
   | { kind: 'valid'; value: T }
   | { kind: 'invalid'; error: DesktopSettingsFileError }
 
-type DesktopSettingsValues = DesktopUpdatePreferences & { linuxTrayEnabled: boolean }
+type DesktopSettingsValues = DesktopStoredUpdates & { linuxTrayEnabled: boolean }
 type DesktopSettingsFields = { [K in keyof DesktopSettingsValues]: DesktopSettingsField<DesktopSettingsValues[K]> }
 
 /** File state and independent field results; a missing file is never implicitly created. */
@@ -67,10 +84,7 @@ function field<T>(schema: z.ZodType<T>, value: unknown, name: keyof DesktopSetti
 }
 
 function hasInvalidField(fields: DesktopSettingsFields): boolean {
-  return fields.linuxTrayEnabled.kind === 'invalid'
-    || fields.allowTestAuthPopupWindow.kind === 'invalid'
-    || fields.channel.kind === 'invalid'
-    || fields.channelUnlocked.kind === 'invalid'
+  return Object.values(fields).some(entry => entry.kind === 'invalid')
 }
 
 function needsInitialization(current: Extract<DesktopSettingsRead, { kind: 'ready' }>): boolean {
@@ -90,8 +104,28 @@ function migrateLegacyDocument(document: DesktopSettingsDocument): DesktopSettin
  * @param value - Untrusted input.
  * @returns Whether the input is a supported channel.
  */
-export function isDesktopUpdateChannel(value: unknown): value is DesktopUpdatePreferences['channel'] {
+export function isDesktopUpdateChannel(value: unknown): value is DesktopStoredUpdates['channel'] {
   return preferencesSchema.shape.channel.safeParse(value).success
+}
+
+/**
+ * @param value - 来自渲染进程的未验证值。
+ * @returns 是否为桌面壳支持的更新类型。
+ */
+export function isDesktopUpdateKind(value: unknown): value is DesktopUpdateKind {
+  return updateKindSchema.safeParse(value).success
+}
+
+/**
+ * 按设置文件的规则校验渲染进程要修改的更新偏好。
+ * @param value - 来自渲染进程的未验证值。
+ * @returns 仅包含已提供字段的修改；存在未知字段或任一值无效时返回 undefined。
+ */
+export function parseDesktopUpdatePreferences(value: unknown): Partial<DesktopUpdatePreferences> | undefined {
+  const result = preferencePatchSchema.safeParse(value)
+  if (!result.success) return undefined
+  // 结构化克隆会保留值为 undefined 的键，写入前须去掉，避免覆盖已保存的字段。
+  return Object.fromEntries(Object.entries(result.data).filter(([, entry]) => entry !== undefined))
 }
 
 /**
@@ -136,6 +170,13 @@ export class DesktopSettingsFile {
       channel: field(preferencesSchema.shape.channel, document.updates?.channel, 'channel', this.path),
       channelUnlocked: field(preferencesSchema.shape.channelUnlocked,
         document.updates?.channelUnlocked, 'channelUnlocked', this.path),
+      runtimePolicy: field(policySchema, document.updates?.runtimePolicy, 'runtimePolicy', this.path),
+      corePolicy: field(policySchema, document.updates?.corePolicy, 'corePolicy', this.path),
+      idle: field(updatePreferenceFields.idle, document.updates?.idle, 'idle', this.path),
+      awayMinutes: field(updatePreferenceFields.awayMinutes, document.updates?.awayMinutes, 'awayMinutes', this.path),
+      nightStartHour: field(hourSchema, document.updates?.nightStartHour, 'nightStartHour', this.path),
+      nightEndHour: field(hourSchema, document.updates?.nightEndHour, 'nightEndHour', this.path),
+      composerHint: field(updatePreferenceFields.composerHint, document.updates?.composerHint, 'composerHint', this.path),
     } }
   }
 
@@ -146,7 +187,7 @@ export class DesktopSettingsFile {
    * @param defaultChannel - Package channel to persist only when no channel is present.
    * @returns Current file state after creation or migration, or a structured failure.
    */
-  async initialize(defaultChannel: 'stable' | 'develop' = 'stable'): Promise<DesktopSettingsRead> {
+  async initialize(defaultChannel: DesktopStoredUpdates['channel'] = 'stable'): Promise<DesktopSettingsRead> {
     const current = await this.read()
     if (current.kind === 'error') return current
     if (current.kind === 'ready' && !needsInitialization(current)) {
@@ -167,12 +208,12 @@ export class DesktopSettingsFile {
    * @param updates - Typed fields to replace; other fields retain their migrated values.
    * @returns After atomic replacement and lock release; otherwise throws DesktopSettingsFileError.
    */
-  async saveUpdates(updates: Partial<DesktopUpdatePreferences>): Promise<void> {
+  async saveUpdates(updates: Partial<DesktopStoredUpdates>): Promise<void> {
     const result = await this.mutate({ kind: 'save', updates })
     if (result.kind === 'error') throw result.error
   }
 
-  private async mutate(request: { kind: 'initialize'; defaultChannel: 'stable' | 'develop' } | { kind: 'save'; updates: Partial<DesktopUpdatePreferences> }): Promise<DesktopSettingsRead> {
+  private async mutate(request: { kind: 'initialize'; defaultChannel: DesktopStoredUpdates['channel'] } | { kind: 'save'; updates: Partial<DesktopStoredUpdates> }): Promise<DesktopSettingsRead> {
     let effect: 'unchanged' | 'unknown' | 'written' = 'unchanged'
     try {
       await mkdir(dirname(this.path), { recursive: true, mode: 0o700 })

@@ -187,6 +187,26 @@ export const en = {
   updateAvailable: 'New version available: {version}',
   updateDetail: 'Once the download is complete, you can install the update and restart the app.',
   installAndRestart: 'Install and Restart',
+  updateRuntimeReadyTitle: 'Version {version} is ready',
+  updateRuntimeReadyDetail: 'Apply the update now? The workspace will reload without restarting the app.',
+  updateRuntimeActiveWarning: 'Running agents, tasks, and terminal sessions may be interrupted. You may lose unsaved work.',
+  applyRuntimeUpdate: 'Update now',
+  updateRuntimeVersion: 'Hot update {version}',
+  updateCoreVersion: 'Core update {version}',
+  updateChoose: 'New versions available',
+  updateChooseDetail: 'A hot update reloads the workspace. A core update restarts the app.',
+  restartActiveTitle: 'Work is still running',
+  restartRuntimeDetail: 'Restarting now applies hot update {version} and reloads the workspace. It interrupts:',
+  restartCoreDetail: 'Restarting now installs core update {version} and restarts the app. It interrupts:',
+  restartHostDetail: 'Restarting now reloads the workspace. It interrupts:',
+  restartActiveAgents: 'Agents: {count}',
+  restartActiveTasks: 'Background tasks: {count}',
+  restartActiveTerminals: 'Commands in terminals',
+  restartWhenIdleDetail: 'Restart when idle waits for the idle condition in Settings.',
+  restartNow: 'Restart now',
+  restartWhenIdle: 'Restart when idle',
+  restartFailedTitle: 'Restart failed',
+  restartFailed: 'Could not restart the workspace. Try again when it is ready.',
   later: 'Later',
   updateFailedTitle: 'Update Failed',
   mandatoryTitle: 'Update to continue',
@@ -413,6 +433,26 @@ export const zh = {
   updateAvailable: '发现新版本 {version}',
   updateDetail: '下载完成后，可安装并重启应用。',
   installAndRestart: '安装并重启',
+  updateRuntimeReadyTitle: '新版本 {version} 已准备就绪',
+  updateRuntimeReadyDetail: '是否立即应用更新？更新会重新加载工作区，无需重启应用。',
+  updateRuntimeActiveWarning: '正在运行的 Agent、任务和终端可能会中断，未保存的状态可能会丢失。',
+  applyRuntimeUpdate: '立即更新',
+  updateRuntimeVersion: '热更新 {version}',
+  updateCoreVersion: '核心更新 {version}',
+  updateChoose: '发现新版本',
+  updateChooseDetail: '热更新会重新加载工作区，核心更新会重启应用。',
+  restartActiveTitle: '仍有任务正在运行',
+  restartRuntimeDetail: '立即重启会应用热更新 {version} 并重新加载工作区，以下任务将会中断：',
+  restartCoreDetail: '立即重启会安装核心更新 {version} 并重启应用，以下任务将会中断：',
+  restartHostDetail: '立即重启会重新加载工作区，以下任务将会中断：',
+  restartActiveAgents: 'Agent：{count} 个',
+  restartActiveTasks: '后台任务：{count} 个',
+  restartActiveTerminals: '终端中的命令',
+  restartWhenIdleDetail: '选择“空闲后重启”，将在符合设置中的空闲条件时执行。',
+  restartNow: '立即重启',
+  restartWhenIdle: '空闲后重启',
+  restartFailedTitle: '重启失败',
+  restartFailed: '未能重启工作区，请在工作区就绪后重试。',
   later: '稍后',
   updateFailedTitle: '更新失败',
   mandatoryTitle: '请更新后继续使用',
@@ -637,6 +677,26 @@ export const ja = {
   updateAvailable: '新しいバージョンがあります: {version}',
   updateDetail: 'ダウンロードが完了したら、アップデートをインストールしてアプリを再起動できます。',
   installAndRestart: 'インストールして再起動',
+  updateRuntimeReadyTitle: 'バージョン {version} の準備ができました',
+  updateRuntimeReadyDetail: '今すぐアップデートを適用しますか？アプリを再起動せずにワークスペースを再読み込みします。',
+  updateRuntimeActiveWarning: '実行中のエージェント、タスク、ターミナルセッションが中断され、未保存の変更が失われる可能性があります。',
+  applyRuntimeUpdate: '今すぐアップデート',
+  updateRuntimeVersion: 'ホットアップデート {version}',
+  updateCoreVersion: 'コアアップデート {version}',
+  updateChoose: '新しいバージョンがあります',
+  updateChooseDetail: 'ホットアップデートはワークスペースを再読み込みし、コアアップデートはアプリを再起動します。',
+  restartActiveTitle: '実行中の作業があります',
+  restartRuntimeDetail: '今すぐ再起動すると、ホットアップデート {version} を適用してワークスペースを再読み込みします。次の作業は中断されます:',
+  restartCoreDetail: '今すぐ再起動すると、コアアップデート {version} をインストールしてアプリを再起動します。次の作業は中断されます:',
+  restartHostDetail: '今すぐ再起動すると、ワークスペースを再読み込みします。次の作業は中断されます:',
+  restartActiveAgents: 'エージェント: {count}',
+  restartActiveTasks: 'バックグラウンドタスク: {count}',
+  restartActiveTerminals: 'ターミナルのコマンド',
+  restartWhenIdleDetail: '「アイドル後に再起動」を選ぶと、設定のアイドル条件を満たしたときに実行されます。',
+  restartNow: '今すぐ再起動',
+  restartWhenIdle: 'アイドル後に再起動',
+  restartFailedTitle: '再起動に失敗しました',
+  restartFailed: 'ワークスペースを再起動できませんでした。準備ができてからもう一度お試しください。',
   later: '後で',
   updateFailedTitle: 'アップデートに失敗しました',
   mandatoryTitle: '続行するにはアップデートしてください',
@@ -861,6 +921,26 @@ export const es = {
   updateAvailable: 'Nueva versión disponible: {version}',
   updateDetail: 'Una vez que se completa la descarga, puede instalar la actualización y reiniciar la aplicación.',
   installAndRestart: 'Instalar y reiniciar',
+  updateRuntimeReadyTitle: 'La versión {version} está lista',
+  updateRuntimeReadyDetail: '¿Aplicar la actualización ahora? El espacio de trabajo se recargará sin reiniciar la aplicación.',
+  updateRuntimeActiveWarning: 'Los agentes, las tareas y las sesiones de terminal en curso podrían interrumpirse. Podrías perder los cambios sin guardar.',
+  applyRuntimeUpdate: 'Actualizar ahora',
+  updateRuntimeVersion: 'Actualización en caliente {version}',
+  updateCoreVersion: 'Actualización principal {version}',
+  updateChoose: 'Nuevas versiones disponibles',
+  updateChooseDetail: 'Una actualización en caliente recarga el espacio de trabajo. Una actualización principal reinicia la aplicación.',
+  restartActiveTitle: 'Hay trabajo en ejecución',
+  restartRuntimeDetail: 'Si reinicias ahora, se aplicará la actualización en caliente {version} y se recargará el espacio de trabajo. Se interrumpirá:',
+  restartCoreDetail: 'Si reinicias ahora, se instalará la actualización principal {version} y se reiniciará la aplicación. Se interrumpirá:',
+  restartHostDetail: 'Si reinicias ahora, se recargará el espacio de trabajo. Se interrumpirá:',
+  restartActiveAgents: 'Agentes: {count}',
+  restartActiveTasks: 'Tareas en segundo plano: {count}',
+  restartActiveTerminals: 'Comandos en terminales',
+  restartWhenIdleDetail: 'Reiniciar al estar inactivo espera a que se cumpla la condición de inactividad de Configuración.',
+  restartNow: 'Reiniciar ahora',
+  restartWhenIdle: 'Reiniciar al estar inactivo',
+  restartFailedTitle: 'Error al reiniciar',
+  restartFailed: 'No se pudo reiniciar el espacio de trabajo. Inténtalo de nuevo cuando esté listo.',
   later: 'Más tarde',
   updateFailedTitle: 'Actualización fallida',
   mandatoryTitle: 'Actualizar para continuar',
@@ -1085,6 +1165,26 @@ export const fr = {
   updateAvailable: 'Nouvelle version disponible : {version}',
   updateDetail: "Une fois le téléchargement terminé, vous pouvez installer la mise à jour et redémarrer l'application.",
   installAndRestart: 'Installer et redémarrer',
+  updateRuntimeReadyTitle: 'La version {version} est prête',
+  updateRuntimeReadyDetail: 'Appliquer la mise à jour maintenant ? L’espace de travail sera rechargé sans redémarrer l’application.',
+  updateRuntimeActiveWarning: 'Les agents, les tâches et les sessions de terminal en cours risquent d’être interrompus. Vous risquez de perdre les modifications non enregistrées.',
+  applyRuntimeUpdate: 'Mettre à jour maintenant',
+  updateRuntimeVersion: 'Mise à jour à chaud {version}',
+  updateCoreVersion: 'Mise à jour du cœur {version}',
+  updateChoose: 'Nouvelles versions disponibles',
+  updateChooseDetail: 'Une mise à jour à chaud recharge l’espace de travail. Une mise à jour du cœur redémarre l’application.',
+  restartActiveTitle: 'Des tâches sont en cours',
+  restartRuntimeDetail: 'Redémarrer maintenant applique la mise à jour à chaud {version} et recharge l’espace de travail. Seront interrompus :',
+  restartCoreDetail: 'Redémarrer maintenant installe la mise à jour du cœur {version} et redémarre l’application. Seront interrompus :',
+  restartHostDetail: 'Redémarrer maintenant recharge l’espace de travail. Seront interrompus :',
+  restartActiveAgents: 'Agents : {count}',
+  restartActiveTasks: 'Tâches en arrière-plan : {count}',
+  restartActiveTerminals: 'Commandes dans les terminaux',
+  restartWhenIdleDetail: 'Redémarrer en cas d’inactivité attend que la condition d’inactivité des paramètres soit remplie.',
+  restartNow: 'Redémarrer maintenant',
+  restartWhenIdle: 'Redémarrer en cas d’inactivité',
+  restartFailedTitle: 'Échec du redémarrage',
+  restartFailed: 'Impossible de redémarrer l’espace de travail. Réessayez lorsqu’il sera prêt.',
   later: 'Plus tard',
   updateFailedTitle: 'Échec de la mise à jour',
   mandatoryTitle: 'Mettre à jour pour continuer',
@@ -1309,6 +1409,26 @@ export const de = {
   updateAvailable: 'Neue Version verfügbar: {version}',
   updateDetail: 'Sobald der Download abgeschlossen ist, können Sie das Update installieren und die App neu starten.',
   installAndRestart: 'Installieren und neu starten',
+  updateRuntimeReadyTitle: 'Die Version {version} ist bereit',
+  updateRuntimeReadyDetail: 'Update jetzt anwenden? Der Arbeitsbereich wird neu geladen, ohne die App neu zu starten.',
+  updateRuntimeActiveWarning: 'Laufende Agenten, Aufgaben und Terminalsitzungen können unterbrochen werden. Nicht gespeicherte Änderungen können verloren gehen.',
+  applyRuntimeUpdate: 'Jetzt aktualisieren',
+  updateRuntimeVersion: 'Hot-Update {version}',
+  updateCoreVersion: 'Kern-Update {version}',
+  updateChoose: 'Neue Versionen verfügbar',
+  updateChooseDetail: 'Ein Hot-Update lädt den Arbeitsbereich neu. Ein Kern-Update startet die App neu.',
+  restartActiveTitle: 'Es wird noch gearbeitet',
+  restartRuntimeDetail: 'Ein sofortiger Neustart wendet das Hot-Update {version} an und lädt den Arbeitsbereich neu. Unterbrochen werden:',
+  restartCoreDetail: 'Ein sofortiger Neustart installiert das Kern-Update {version} und startet die App neu. Unterbrochen werden:',
+  restartHostDetail: 'Ein sofortiger Neustart lädt den Arbeitsbereich neu. Unterbrochen werden:',
+  restartActiveAgents: 'Agenten: {count}',
+  restartActiveTasks: 'Hintergrundaufgaben: {count}',
+  restartActiveTerminals: 'Befehle in Terminals',
+  restartWhenIdleDetail: 'Der Neustart im Leerlauf wartet auf die Leerlaufbedingung in den Einstellungen.',
+  restartNow: 'Jetzt neu starten',
+  restartWhenIdle: 'Im Leerlauf neu starten',
+  restartFailedTitle: 'Neustart fehlgeschlagen',
+  restartFailed: 'Der Arbeitsbereich konnte nicht neu gestartet werden. Versuchen Sie es erneut, wenn er bereit ist.',
   later: 'Später',
   updateFailedTitle: 'Aktualisierung fehlgeschlagen',
   mandatoryTitle: 'Aktualisieren, um fortzufahren',
@@ -1533,6 +1653,26 @@ export const ru = {
   updateAvailable: 'Доступна новая версия: {version}',
   updateDetail: 'После завершения загрузки вы можете установить обновление и перезапустить приложение.',
   installAndRestart: 'Установить и перезапустить',
+  updateRuntimeReadyTitle: 'Версия {version} готова',
+  updateRuntimeReadyDetail: 'Применить обновление сейчас? Рабочая область перезагрузится без перезапуска приложения.',
+  updateRuntimeActiveWarning: 'Работа агентов, выполнение задач и сеансы терминала могут прерваться. Несохранённые изменения могут быть потеряны.',
+  applyRuntimeUpdate: 'Обновить сейчас',
+  updateRuntimeVersion: 'Горячее обновление {version}',
+  updateCoreVersion: 'Обновление приложения {version}',
+  updateChoose: 'Доступны новые версии',
+  updateChooseDetail: 'Горячее обновление перезагружает рабочую область. Обновление приложения перезапускает приложение.',
+  restartActiveTitle: 'Работа ещё выполняется',
+  restartRuntimeDetail: 'Немедленный перезапуск применит горячее обновление {version} и перезагрузит рабочую область. Будут прерваны:',
+  restartCoreDetail: 'Немедленный перезапуск установит обновление приложения {version} и перезапустит приложение. Будут прерваны:',
+  restartHostDetail: 'Немедленный перезапуск перезагрузит рабочую область. Будут прерваны:',
+  restartActiveAgents: 'Агенты: {count}',
+  restartActiveTasks: 'Фоновые задачи: {count}',
+  restartActiveTerminals: 'Команды в терминалах',
+  restartWhenIdleDetail: 'Перезапуск во время простоя ожидает выполнения условия простоя из настроек.',
+  restartNow: 'Перезапустить сейчас',
+  restartWhenIdle: 'Перезапустить во время простоя',
+  restartFailedTitle: 'Не удалось перезапустить',
+  restartFailed: 'Не удалось перезапустить рабочую область. Повторите попытку, когда она будет готова.',
   later: 'Позже',
   updateFailedTitle: 'Обновление не выполнено',
   mandatoryTitle: 'Обновите приложение, чтобы продолжить',
@@ -1757,6 +1897,26 @@ export const pt = {
   updateAvailable: 'Nova versão disponível: {version}',
   updateDetail: 'Assim que o download for concluído, você pode instalar a atualização e reiniciar o aplicativo.',
   installAndRestart: 'Instalar e reiniciar',
+  updateRuntimeReadyTitle: 'A versão {version} está pronta',
+  updateRuntimeReadyDetail: 'Aplicar a atualização agora? O espaço de trabalho será recarregado sem reiniciar o aplicativo.',
+  updateRuntimeActiveWarning: 'Os agentes, as tarefas e as sessões de terminal em andamento podem ser interrompidos. Você pode perder as alterações não salvas.',
+  applyRuntimeUpdate: 'Atualizar agora',
+  updateRuntimeVersion: 'Atualização dinâmica {version}',
+  updateCoreVersion: 'Atualização do núcleo {version}',
+  updateChoose: 'Novas versões disponíveis',
+  updateChooseDetail: 'Uma atualização dinâmica recarrega o espaço de trabalho. Uma atualização do núcleo reinicia o aplicativo.',
+  restartActiveTitle: 'Ainda há trabalho em execução',
+  restartRuntimeDetail: 'Reiniciar agora aplica a atualização dinâmica {version} e recarrega o espaço de trabalho. Serão interrompidos:',
+  restartCoreDetail: 'Reiniciar agora instala a atualização do núcleo {version} e reinicia o aplicativo. Serão interrompidos:',
+  restartHostDetail: 'Reiniciar agora recarrega o espaço de trabalho. Serão interrompidos:',
+  restartActiveAgents: 'Agentes: {count}',
+  restartActiveTasks: 'Tarefas em segundo plano: {count}',
+  restartActiveTerminals: 'Comandos em terminais',
+  restartWhenIdleDetail: 'Reiniciar quando inativo aguarda a condição de inatividade definida nas configurações.',
+  restartNow: 'Reiniciar agora',
+  restartWhenIdle: 'Reiniciar quando inativo',
+  restartFailedTitle: 'Falha ao reiniciar',
+  restartFailed: 'Não foi possível reiniciar o espaço de trabalho. Tente novamente quando ele estiver pronto.',
   later: 'Mais tarde',
   updateFailedTitle: 'Falha na atualização',
   mandatoryTitle: 'Atualizar para continuar',
@@ -1836,20 +1996,67 @@ export function formatDesktopMessage(
 }
 
 /**
- * Select localized copy for an ordinary downloaded-update confirmation.
- * @param messages - Selected Desktop dictionary.
- * @param version - Prepared update version, including any prerelease suffix.
- * @param platform - Operating system presenting the confirmation.
- * @returns The versioned title and installation guidance.
+ * 生成非强制更新下载完成后的确认文案。
+ * @param messages - 桌面端当前使用的语言字典。
+ * @param version - 已下载的版本号，含预发布后缀。
+ * @param platform - 显示确认框的操作系统。
+ * @param mode - 热更新重载工作区，整包更新重启应用。
+ * @param active - 是否有活动任务，仅热更新时追加中断和未保存状态丢失的风险提示。
+ * @returns 包含版本号的标题和更新说明。
  */
 export function desktopUpdateReadyConfirmation(
   messages: DesktopMessages,
   version: string,
   platform: string,
+  mode: 'installer' | 'runtime' = 'installer',
+  active = false,
 ): { message: string; detail: string } {
+  if (mode === 'runtime') {
+    let detail = messages.updateRuntimeReadyDetail
+    if (active) detail += `\n\n${messages.updateRuntimeActiveWarning}`
+    return { message: formatDesktopMessage(messages.updateRuntimeReadyTitle, { version }), detail }
+  }
   return {
     message: formatDesktopMessage(messages.updateDownloadedTitle, { version }),
     detail: platform === 'win32' ? messages.updateDownloadedDetailWindows : messages.updateDownloadedDetail,
+  }
+}
+
+/** 重启会中断的工作。客户端程序也会编译本文件，因此在这里声明，不引用 IPC 类型。 */
+interface InterruptedWork {
+  readonly agents: number
+  readonly tasks: number
+  readonly terminals: boolean
+}
+
+/** What an explicitly requested restart replaces; `host` applies no update. */
+export type DesktopRestartSubject = { readonly mode: 'installer' | 'runtime'; readonly version: string } | { readonly mode: 'host' }
+
+/**
+ * 生成重启会中断工作时的确认文案，列出正在运行的工作。
+ * @param messages - 桌面端当前使用的语言字典。
+ * @param subject - 重启要应用的更新；`host` 只重启 Host。
+ * @param activity - Host 报告的活动，至少有一项正在运行。
+ * @param deferrable - 是否提供“空闲后重启”，提供时说明它按哪个条件执行。
+ * @returns 确认框的标题和说明，每项工作占一行。
+ */
+export function desktopRestartConfirmation(
+  messages: DesktopMessages, subject: DesktopRestartSubject, activity: InterruptedWork, deferrable: boolean,
+): { message: string; detail: string } {
+  const details = {
+    runtime: messages.restartRuntimeDetail,
+    installer: messages.restartCoreDetail,
+    host: messages.restartHostDetail,
+  }
+  const work = [
+    ...activity.agents > 0 ? [formatDesktopMessage(messages.restartActiveAgents, { count: String(activity.agents) })] : [],
+    ...activity.tasks > 0 ? [formatDesktopMessage(messages.restartActiveTasks, { count: String(activity.tasks) })] : [],
+    ...activity.terminals ? [messages.restartActiveTerminals] : [],
+  ].map(line => `• ${line}`).join('\n')
+  const detail = subject.mode === 'host' ? details.host : formatDesktopMessage(details[subject.mode], { version: subject.version })
+  return {
+    message: messages.restartActiveTitle,
+    detail: `${detail}\n${work}${deferrable ? `\n\n${messages.restartWhenIdleDetail}` : ''}`,
   }
 }
 

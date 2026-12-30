@@ -44,6 +44,8 @@
     "package:win:x64": "tsx scripts/package-target.ts win-x64",
     "package:win:x64:unsigned": "tsx scripts/package-target.ts win-x64 --unsigned",
     "package:win:x64:dir": "tsx scripts/package-target.ts win-x64 --dir",
+    "package:linux:x64:unsigned": "tsx scripts/package-target.ts linux-x64 --unsigned",
+    "package:linux:x64:dir": "tsx scripts/package-target.ts linux-x64 --unsigned --dir",
     "package:win:arm64": "tsx scripts/package-target.ts win-arm64",
     "package:win:arm64:unsigned": "tsx scripts/package-target.ts win-arm64 --unsigned",
     "package:win:arm64:dir": "tsx scripts/package-target.ts win-arm64 --dir",

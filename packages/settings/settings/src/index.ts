@@ -276,10 +276,11 @@ export class SettingsForms extends Service {
     }
   }
 
+  /** Publish changed forms once the Loader has settled, so the entries of one startup or reload share one refresh. */
   private invalidate(): void {
     if (this.scheduled || this.closed) return
     this.scheduled = true
-    queueMicrotask(() => {
+    void this.ownerContext[Context.root].loader.await().then(() => {
       this.scheduled = false
       if (this.closed || this.ownerContext.fiber.state !== FiberState.ACTIVE) return
       try { this.describe() } catch (error) { this.ownerContext.logger.error(error) }

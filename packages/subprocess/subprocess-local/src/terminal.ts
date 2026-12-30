@@ -73,6 +73,8 @@ export class LocalTerminalHandle implements SubprocessTerminalHandle {
   private activityKey = ''
   private quiescent = false
   private managedRangeEmpty = false
+  /** Assigned by the provider that owns the handle; a bare handle has no owner to outlive. */
+  outliveProvider: (() => void) | undefined
   /** The spawned shell's start identity; scans stop adopting members once the root pid no longer carries it. */
   private readonly rootIdentity: ProcessIdentity | undefined
 

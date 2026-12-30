@@ -114,6 +114,7 @@ export class DesktopUpdateProvider extends GenericProvider {
 
 /**
  * Install DesktopUpdateProvider on an AppUpdater without reading app-update.yml until an active check runs.
+ * `useMultipleRangeRequest: false` in app-update.yml makes differential downloads request one byte range at a time.
  * @param updater - Target AppUpdater whose httpExecutor is already configured.
  * @param readMetadata - Samples current channel, unlock source, and config generation per check.
  */
@@ -130,7 +131,8 @@ export function installDesktopUpdateProvider(
     return new DesktopUpdateProvider(
       configuration,
       updater,
-      owner.createProviderRuntimeOptions(),
+      // electron-updater's provider factory, which this installation bypasses, applies the same publish option.
+      { ...owner.createProviderRuntimeOptions(), isUseMultipleRangeRequest: configuration.useMultipleRangeRequest !== false },
       readMetadata,
       () => owner.stagingUserIdPromise.value,
     )

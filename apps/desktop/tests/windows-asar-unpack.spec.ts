@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path'
 import type { Stats } from 'node:fs'
 import { Arch, Packager, type BeforePackContext, type Configuration } from 'app-builder-lib'
 import { WinPackager } from 'app-builder-lib/out/winPackager.js'
+import { PublishManager } from 'app-builder-lib/out/publish/PublishManager.js'
+import { createTargets } from 'app-builder-lib/out/targets/targetFactory.js'
 import { getFileMatchers } from 'app-builder-lib/out/fileMatcher.js'
 import { readAsar } from 'app-builder-lib/out/asar/asar.js'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -221,6 +223,31 @@ it('registers external staging cleanup before a configuration rewrite fails', as
   expect(cleanups).toHaveLength(1)
   await cleanups.pop()!()
   expect(await readdir(join(input.appDir, '.desktop-build'))).toEqual([])
+})
+
+it('includes the NSIS updater config and elevation helper in the unsigned fork directory', async ({ onTestFinished }) => {
+  const input = await fixture(true)
+  const config = createElectronBuilderConfig({
+    DSH_DESKTOP_APP_ID: 'io.github.lianzizhou.dsh-desktop', DSH_DESKTOP_UNSIGNED: '1',
+    DSH_DESKTOP_AUTO_UPDATE_ENV: 'fork', DSH_DESKTOP_UPDATE_CHANNEL: 'nightly',
+  }, 'win32', 'x64', input.source)
+  Object.assign(input.config, { publish: config.publish })
+  await writeFile(join(input.root, 'elevate.exe'), 'fixture helper')
+  vi.stubEnv('ELECTRON_BUILDER_NSIS_DIR', input.root)
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  await config.beforePack(input.context)
+  await packageFixture(input)
+  await config.afterPack(input.context)
+  expect(await readFile(join(input.resources, 'elevate.exe'), 'utf8')).toBe('fixture helper')
+
+  // 仅执行 NSIS 对应的元数据钩子；按字节比较，避免 YAML 顺序或换行差异改变壳摘要。
+  const appOutDir = join(input.root, 'reference')
+  await mkdir(join(appOutDir, 'resources'), { recursive: true })
+  const { packager } = input.context
+  new PublishManager(packager.info, { publish: 'never' })
+  const targets = createTargets(new Map(), ['nsis'], input.context.outDir, packager)
+  await packager.info.emitAfterPack({ ...input.context, appOutDir, targets })
+  expect(await readFile(join(input.resources, 'app-update.yml'))).toEqual(await readFile(join(appOutDir, 'resources', 'app-update.yml')))
 })
 
 it.each([true, false])('validates the real builder hook for unsigned=%s', async (unsigned) => {

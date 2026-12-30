@@ -134,4 +134,32 @@ describe('desktop feed metadata headers', () => {
       'x-client-device-id': 'device-uuid-1',
     })
   })
+
+  it('requests single byte ranges when app-update.yml disables multi-range requests', async () => {
+    const executor = {
+      request: vi.fn(async () => 'version: 0.2.3-rc.2\nfiles:\n  - url: app.zip\n    sha512: ZmFrZQ==\n    size: 4\n'),
+    } as object as ElectronHttpExecutor
+    const providerFor = async (configuration: Record<string, unknown>): Promise<DesktopUpdateProvider> => {
+      const updater = {
+        channel: 'nightly',
+        app: { whenReady: async () => {} },
+        clientPromise: null as Promise<DesktopUpdateProvider> | null,
+        configOnDisk: { value: Promise.resolve({ provider: 'generic', url: 'https://updates.example.com/feed/', ...configuration }) },
+        stagingUserIdPromise: { value: Promise.resolve('device-uuid-1') },
+        createProviderRuntimeOptions: () => ({ isUseMultipleRangeRequest: true, platform: 'win32' as const, executor }),
+        async getUpdateInfoAndProvider() {
+          const provider = await this.clientPromise
+          if (provider === null) throw new Error('missing provider')
+          return { info: null, provider }
+        },
+      }
+      installDesktopUpdateProvider(updater as object as AppUpdater, () => ({
+        configVersion: '1', channel: 'nightly', channelSource: 'explicit', clientVersion: '0.3.0', bundledDshVersion: '0.3.0', platform: 'win32', arch: 'x64',
+      }))
+      return (await updater.getUpdateInfoAndProvider()).provider
+    }
+
+    expect((await providerFor({})).isUseMultipleRangeRequest).toBe(true)
+    expect((await providerFor({ useMultipleRangeRequest: false })).isUseMultipleRangeRequest).toBe(false)
+  })
 })

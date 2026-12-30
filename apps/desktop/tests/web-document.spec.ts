@@ -27,6 +27,19 @@ it('serves the Web entry and assets without starting or contacting a Host', asyn
   expect((await serveWebDocument(new Request('dsh-app://app/missing.js'), root)).status).toBe(404)
 })
 
+it('draws the loading page in the native theme and requests the given scripts after its own assets', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'desktop-web-'))
+  roots.push(root)
+  await writeFile(join(root, 'index.html'), '<html><head><script src="entry.js"></script></head><body><main></main></body></html>')
+  const html = await (await serveWebDocument(new Request('dsh-app://app/'), root, ['/plugins/??a/client.js,b/client.js&rev=$1', '/plugins/"c"'])).text()
+  expect(html).toContain('<link rel="preload" as="script" href="/plugins/??a/client.js,b/client.js&amp;rev=$1">')
+  expect(html).toContain('href="/plugins/&quot;c&quot;"></body>')
+  expect(html.indexOf('entry.js')).toBeLessThan(html.indexOf('rel="preload"'))
+  expect(html).toMatch(/<head><script>.*<\/script><style>.*prefers-color-scheme:dark.*<\/style><script src="entry.js">/)
+  // The first body child marks the palette, so nothing is painted in the other one.
+  expect(html).toMatch(/<body><script>[^<]*data-ds-dark-theme[^<]*<\/script><main>/)
+})
+
 it('forwards upload bytes and cancellation with Host credentials while keeping the response streaming', async () => {
   const body = new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('stream')); controller.close() } })
   const fetch = vi.fn().mockResolvedValue(new Response(body, { headers: { 'content-encoding': 'gzip', 'set-cookie': 'private' } }))

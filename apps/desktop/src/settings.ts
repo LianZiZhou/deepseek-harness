@@ -1,10 +1,11 @@
 /** Startup policy for optional Electron shell preferences, independent of the Host. */
-import { DesktopSettingsFile, type DesktopUpdatePreferences } from './settings-file.ts'
+import type { DesktopUpdateChannel } from './update-channel.ts'
+import { DesktopSettingsFile, type DesktopStoredUpdates } from './settings-file.ts'
 
 /** Startup preferences for the Linux tray and optional test-auth popup. */
 export interface DesktopSettings {
   readonly linuxTrayEnabled: boolean
-  readonly updates: Pick<DesktopUpdatePreferences, 'allowTestAuthPopupWindow'>
+  readonly updates: Pick<DesktopStoredUpdates, 'allowTestAuthPopupWindow'>
 }
 
 /**
@@ -13,7 +14,7 @@ export interface DesktopSettings {
  * @param defaultChannel - Package default for installations without a saved channel.
  * @returns Resolved startup preferences. The Linux tray defaults on and the test-auth popup defaults off.
  */
-export async function readDesktopSettings(userData: string, defaultChannel: 'stable' | 'develop' = 'stable'): Promise<DesktopSettings> {
+export async function readDesktopSettings(userData: string, defaultChannel: DesktopUpdateChannel = 'stable'): Promise<DesktopSettings> {
   const file = new DesktopSettingsFile(userData)
   const initialized = await file.initialize(defaultChannel)
   const writeError = initialized.kind === 'error' && initialized.error.problem.kind === 'write' ? initialized.error : undefined

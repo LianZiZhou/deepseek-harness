@@ -66,6 +66,17 @@ it.each([false, true])('smokes the local Linux payload after packaging with dir=
   expect(writeFileSync).not.toHaveBeenCalled()
 })
 
+it('leaves the type checks out of an unsigned build that asks for it, and keeps them in a signed one', async () => {
+  const skip = { ...environment, DSH_DESKTOP_SKIP_TYPE_CHECKS: '1' }
+  const unsigned = supervisor()
+  await packageTarget(parseDesktopPackageInvocation(['--unsigned', '--official-branding'], 'linux', 'x64'), skip, unsigned.run)
+  expect(unsigned.stages[0]).toBe('run build:artifacts --stage-dsh-docs --profile official')
+
+  const signed = supervisor()
+  await packageTarget(parseDesktopPackageInvocation([], 'linux', 'x64'), skip, signed.run)
+  expect(signed.stages[0]).toBe('run build:official')
+})
+
 it('builds the official Linux AppImage and records its selected feed after smoke', async () => {
   const { run, stages } = supervisor()
   await packageTarget(parseDesktopPackageInvocation([], 'linux', 'x64'), { ...environment, DSH_DESKTOP_UPDATE_CHANNEL: 'develop' }, run)
@@ -259,6 +270,14 @@ it.each(['preflight:windows-signing', 'run build:official', 'run build:native --
   expect(writeFileSync).not.toHaveBeenCalled()
 })
 
+it.each([false, true])('links reproducible shell addons only for unsigned fork Windows packages with dir=%s', async (directory) => {
+  const { run } = supervisor()
+  const flags = ['win-x64', '--unsigned', '--official-branding', ...(directory ? ['--dir'] : [])]
+  await packageTarget(parseDesktopPackageInvocation(flags, 'win32', 'x64'), { DSH_DESKTOP_AUTO_UPDATE_ENV: 'fork' }, run)
+  const linked = run.run.mock.calls.filter(call => call[3].env.LINK === '/Brepro').map(call => call[0])
+  expect(linked).toEqual(['run build:native --arch x64'])
+})
+
 it.each(['--unsigned', '--prepare-only'])('keeps %s hardware-free and creates no release record', async (mode) => {
   const { run, stages } = supervisor()
   await packageTarget(parseDesktopPackageInvocation(['win-x64', mode], 'win32', 'x64'), environment, run)
@@ -293,6 +312,17 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('selects branding from the
     expect(stages.some(stage => stage.startsWith('exec tsx apps/desktop/scripts/pack-local-packages.ts'))).toBe(unsigned)
     expect(stages.some(stage => stage.startsWith('run release:pack --family dsh'))).toBe(!unsigned)
   }
+})
+
+it.each(['mac-arm64', 'win-x64'] as const)('builds and packs the official profile for an unsigned %s package with official branding', async (target) => {
+  const { run, stages } = supervisor()
+  const platform = target === 'win-x64' ? 'win32' : 'darwin'
+  await packageTarget(parseDesktopPackageInvocation([target, '--unsigned', '--official-branding'], platform,
+    platform === 'darwin' ? 'arm64' : 'x64'), { ...environment, APPLE_KEYCHAIN_PROFILE: 'fixture' }, run)
+  expect(stages.find(stage => stage.startsWith('run build'))).toBe('run build --profile official')
+  expect(stages.find(stage => stage.startsWith('exec tsx apps/desktop/scripts/pack-local-packages.ts')))
+    .toMatch(/^exec tsx apps\/desktop\/scripts\/pack-local-packages\.ts --profile official --out /u)
+  expect(stages.some(stage => stage.startsWith('run release:pack --family dsh'))).toBe(false)
 })
 
 it.each([

@@ -1,5 +1,6 @@
 import { parsePluginOperationRecord } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
 import type { DesktopHostProcessOptions } from '../src/host-process.ts'
+import type { DesktopRestartRequest, DesktopRuntimeUpdatePath, DesktopUpdateAutomation, DesktopUpdateCheck } from '../src/update-coordinator.ts'
 import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -8,17 +9,23 @@ import { join } from 'node:path'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron'
-import { DESKTOP_IPC, type DesktopUpdateState } from '../src/ipc.ts'
+import { DESKTOP_IPC, type DesktopUpdateKind, type DesktopUpdatePresentation, type DesktopUpdateState } from '../src/ipc.ts'
 import { WELCOME_IPC } from '../src/welcome-api.ts'
 import { MANDATORY_IPC } from '../src/mandatory-update-ipc.ts'
-import { DesktopHostFatalError, DesktopHostUncleanExitError } from '../src/host-process.ts'
+import type { DesktopHostActivity } from '@deepseek-ai/dsh-desktop-host/types'
+import { DesktopHostFatalError, DesktopHostUncleanExitError, type DesktopOwnedChild } from '../src/host-process.ts'
 import { en, zh } from '../src/locale.ts'
 import { DesktopUpdatePreparationError } from '../src/update-error.ts'
 import { writeCrashReport } from '../src/crash-report.ts'
 import { runOperationReportJob } from '../src/operation-report-job.ts'
+import { readWorkspaceStartup, writeWorkspaceStartup } from '../src/workspace-startup.ts'
 
 type InvokeEvent = { sender?: unknown; senderFrame: { url: string } }
 type InvokeHandler = (event: InvokeEvent, ...args: unknown[]) => unknown
+
+/** Host activity with nothing running unless a field says otherwise; tasks and terminals end with the Host by default. */
+const activity = ({ tasks = 0, terminals = false, ...work }: Partial<DesktopHostActivity> = {}): DesktopHostActivity =>
+  ({ agents: 0, held: 0, tasks, terminals, ending: { tasks, terminals }, ...work })
 
 const fileDrag = vi.hoisted(() => ({ dispose: vi.fn<() => Promise<void>>(), install: vi.fn() }))
 vi.mock('../src/file-drag.ts', () => ({ installDesktopFileDrag: () => { fileDrag.install(); return fileDrag.dispose } }))
@@ -51,12 +58,15 @@ const harness = await vi.hoisted(async () => {
   }
   const windows: FakeWindow[] = []
   let windowFailure: Error | undefined
-  const powerMonitor = new EventEmitter()
+  const systemIdleTime = vi.fn(() => 0)
+  const powerMonitor = Object.assign(new EventEmitter(), { getSystemIdleTime: systemIdleTime })
   const hosts: FakeHost[] = []
   const handlers = new Map<string, InvokeHandler>()
   let pluginsEnabled = false
-  let prepareUpdate: (() => Promise<boolean>) | undefined
-  let publishUpdate: ((state: DesktopUpdateState) => DesktopUpdateState) | undefined
+  type PrepareUpdate = (mode?: 'runtime' | 'installer', authorization?: 'automatic' | 'requested') => Promise<boolean>
+  type PublishUpdate = (state: DesktopUpdateState, kind?: DesktopUpdateKind) => void
+  let prepareUpdate: PrepareUpdate | undefined
+  let publishUpdate: PublishUpdate | undefined
   let feedStateOnSwitch: {
     readonly configVersion: string
     readonly unlocked: boolean
@@ -72,6 +82,7 @@ const harness = await vi.hoisted(async () => {
   let embeddedPolicy: unknown
   let closeWindowsOnQuit = false
   let updateState: DesktopUpdateState = { phase: 'idle' }
+  let runtimeState: DesktopUpdateState = { phase: 'idle' }
   let platformDisposeDeferred: ReturnType<typeof deferred> | undefined
   // The native Platform view owns persistent browser storage; Desktop startup tests replace it so
   // each quit can control when that cleanup settles.
@@ -83,8 +94,13 @@ const harness = await vi.hoisted(async () => {
   })
   const loginShell = vi.fn((base: NodeJS.ProcessEnv, _config: unknown, _options: { signal?: AbortSignal }) => readLoginShell(base))
   const updateCheck = vi.fn(async (_manual?: boolean): Promise<DesktopUpdateState> => updateState)
-  const updateDownload = vi.fn(async (_version: string, _revision?: number): Promise<DesktopUpdateState> => updateState)
-  const updateInstall = vi.fn(async (_version: string, _revision?: number): Promise<DesktopUpdateState> => updateState)
+  const updateDownload = vi.fn(async (
+    _kind: DesktopUpdateKind, _version: string, _revision?: number,
+  ): Promise<DesktopUpdateState> => updateState)
+  const updateInstall = vi.fn(async (
+    _kind: DesktopUpdateKind, _version: string, _revision?: number, _authorization?: 'requested',
+  ): Promise<DesktopUpdateState> => updateState)
+  const updateResume = vi.fn(async () => {})
   const popup = vi.fn<(options: { window: FakeWindow; x?: number; y?: number; callback?: () => void }) => void>()
   const menuBuilder = vi.fn<(template: MenuItemConstructorOptions[]) => { popup: typeof popup }>(() => ({ popup }))
   const menu = Object.assign(menuBuilder, { buildFromTemplate: menuBuilder, setApplicationMenu: vi.fn() })
@@ -173,7 +189,9 @@ const harness = await vi.hoisted(async () => {
     }
   }
   class FakeHost {
-    readonly updateTasks = vi.fn(async (_action: 'inspect' | 'lock' | 'unlock'): Promise<'session' | 'background' | null> => null)
+    readonly updateTasks = vi.fn(async (
+      _action: 'inspect' | 'hold' | 'release' | 'lock' | 'unlock' | 'park' | 'resume',
+    ): Promise<DesktopHostActivity> => ({ agents: 0, held: 0, tasks: 0, terminals: false, ending: { tasks: 0, terminals: false } }))
     readonly inspectQuit = vi.fn(async () => ({ activeTasks: false, scheduledTasks: false }))
     url = 'http://127.0.0.1:3080/'
     fetch = vi.fn(async () => Response.json({ hasApiKey: true, writable: true, localePreference: null, themePreference: 'system' }))
@@ -181,7 +199,7 @@ const harness = await vi.hoisted(async () => {
     readonly exited = deferred()
     readonly stopping = deferred()
     readonly start = vi.fn(() => { hostStarted.resolve(); return this.ready.promise.then(() => ({ url: this.url, injections: [], authenticationCookie: 'dsh-desktop-session=test-private' })) })
-    readonly stop = vi.fn(() => {
+    readonly stop = vi.fn((..._options: [requireGraceful?: boolean, keep?: (owned: DesktopOwnedChild, units: unknown) => void]) => {
       this.stopping.resolve()
       this.ready.reject(new Error('child stopped'))
       return this.exited.promise
@@ -241,7 +259,7 @@ const harness = await vi.hoisted(async () => {
     windows, views, hosts, handlers, app, FakeWindow, FakeView, FakeHost, powerMonitor, nativeTheme, analytics,
     trays, FakeTray, backgroundNotice, shellDialog,
     menu, popup, socketHeaders: vi.fn(), connectWelcome: vi.fn(), removeLegacyHostCookies: vi.fn(async () => {}), hostCookies: {},
-    loginShell, readLoginShell, updateCheck, updateDownload, updateInstall,
+    loginShell, readLoginShell, updateCheck, updateDownload, updateInstall, updateResume,
     platformDispose,
     platformCloseAndWait,
 
@@ -259,10 +277,12 @@ const harness = await vi.hoisted(async () => {
     ipcOn: vi.fn<(channel: string, listener: (event: { sender: unknown; senderFrame: unknown }, ...args: unknown[]) => void) => void>(),
     get updateState() { return updateState },
     set updateState(value: DesktopUpdateState) { updateState = value },
+    get runtimeState() { return runtimeState },
+    set runtimeState(value: DesktopUpdateState) { runtimeState = value },
     get prepareUpdate() { return prepareUpdate! },
-    set prepareUpdate(value: () => Promise<boolean>) { prepareUpdate = value },
+    set prepareUpdate(value: PrepareUpdate) { prepareUpdate = value },
     get publishUpdate() { return publishUpdate! },
-    set publishUpdate(value: (state: DesktopUpdateState) => DesktopUpdateState) { publishUpdate = value },
+    set publishUpdate(value: PublishUpdate) { publishUpdate = value },
     get feedStateOnSwitch() { return feedStateOnSwitch },
     set feedStateOnSwitch(value: {
       readonly configVersion: string
@@ -283,6 +303,13 @@ const harness = await vi.hoisted(async () => {
     get dialogShown() { return dialogShown }, get quitCompleted() { return quitCompleted },
     get policyBlocked() { return policyBlocked },
     packageChannel: undefined as string | undefined,
+    fork: false,
+    runtime: undefined as DesktopRuntimeUpdatePath | undefined,
+    automation: undefined as DesktopUpdateAutomation | undefined,
+    currentVersion: undefined as ((kind: DesktopUpdateKind) => string) | undefined,
+    restartTarget: undefined as { kind: DesktopUpdateKind; version: string; prepared: boolean } | undefined,
+    mandatoryKind: 'core' as DesktopUpdateKind,
+    armed: new Set<DesktopUpdateKind>(),
     get embeddedPolicy() { return embeddedPolicy },
     set embeddedPolicy(value: unknown) { embeddedPolicy = value },
     nextNavigation() { navigated = deferred(); return navigated.promise },
@@ -308,6 +335,13 @@ const harness = await vi.hoisted(async () => {
       publishUpdate = undefined
       feedStateOnSwitch = undefined
       updateState = { phase: 'idle' }
+      runtimeState = { phase: 'idle' }
+      updateResume.mockReset().mockResolvedValue(undefined)
+      harness.automation = undefined
+      harness.restartTarget = undefined
+      harness.mandatoryKind = 'core'
+      harness.armed.clear()
+      systemIdleTime.mockReset().mockReturnValue(0)
       updateCheck.mockReset().mockImplementation(async () => updateState)
       loginShell.mockReset().mockImplementation(base => readLoginShell(base))
       updateDownload.mockReset().mockImplementation(async () => updateState)
@@ -318,6 +352,7 @@ const harness = await vi.hoisted(async () => {
       navigated = deferred(); dialogShown = deferred(); quitCompleted = deferred()
       policyBlocked = deferred()
       harness.packageChannel = undefined
+      harness.fork = false
       embeddedPolicy = undefined
       fileDrag.install.mockReset()
       fileDrag.dispose.mockReset().mockResolvedValue(undefined)
@@ -372,6 +407,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return { ...original, readFile: vi.fn((path: Parameters<typeof original.readFile>[0], encoding?: 'utf8') => {
     if (path === join('desktop-test-app', 'package.json')) {
       return Promise.resolve(JSON.stringify({ dshDesktopAppId: 'com.deepseek.dsh', dshMandatoryUpdatePolicy: harness.embeddedPolicy,
+        dshDesktopAutoUpdateEnv: harness.fork ? 'fork' : undefined,
         dshDesktopUpdateChannel: harness.packageChannel }))
     }
     return encoding === undefined ? original.readFile(path) : original.readFile(path, encoding)
@@ -413,17 +449,28 @@ vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class
     readonly unlocked: boolean
     readonly bundledDshVersion?: string
   }) | undefined
-  constructor(publish: (state: DesktopUpdateState) => DesktopUpdateState, beforeRestart: () => Promise<boolean>,
-    _updater: unknown, _enabled: unknown, _version: unknown, _downloadResult: unknown, channel: 'nightly' | 'stable' | 'develop',
+  readonly separate: boolean
+  readonly restarting = false
+  constructor(publish: (state: DesktopUpdateState, kind: DesktopUpdateKind) => void,
+    private readonly beforeRestart: (request: DesktopRestartRequest) => Promise<boolean>,
+    _updater: unknown, _enabled: unknown, version: (kind: DesktopUpdateKind) => string, _downloadResult: unknown,
+    channel: 'nightly' | 'stable' | 'develop',
     _discard?: unknown, feedState?: () => {
       readonly configVersion: string
       readonly unlocked: boolean
       readonly bundledDshVersion?: string
-    }) {
+    }, runtime?: DesktopRuntimeUpdatePath, private readonly automation?: DesktopUpdateAutomation) {
+    harness.runtime = runtime
+    harness.automation = automation
+    harness.currentVersion = version
+    this.separate = automation !== undefined
     this.selectedChannel = channel
     this.feedState = feedState
-    harness.prepareUpdate = beforeRestart
-    harness.publishUpdate = publish
+    harness.prepareUpdate = (mode = 'installer', authorization) => {
+      const kind = mode === 'runtime' ? 'runtime' : 'core'
+      return beforeRestart({ mode, kind, version: this.state(kind).version ?? '', authorization: authorization ?? 'confirm' })
+    }
+    harness.publishUpdate = (state, kind = 'core') => { publish(state, kind) }
   }
   async switchChannel(channel: 'nightly' | 'stable' | 'develop', persist: () => Promise<void>) {
     harness.feedStateOnSwitch = this.feedState?.()
@@ -432,6 +479,7 @@ vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class
     this.configurationFailure = undefined
     this.revision++
     harness.updateState = { phase: 'idle' }
+    harness.runtimeState = { phase: 'idle' }
     return 'applied' as const
   }
   suspendConfiguration(detail: string, reason: 'startup' | 'cleanup' = 'startup') {
@@ -439,8 +487,23 @@ vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class
     harness.updateState = { phase: 'error', failedOperation: 'configuration', message: detail }
     harness.publishUpdate(harness.updateState)
   }
-  get state() { return harness.updateState }
-  readonly check = harness.updateCheck
+  get restartTarget() { return harness.restartTarget }
+  get mandatoryKind() { return harness.mandatoryKind }
+  state(kind: DesktopUpdateKind) { return kind === 'core' ? harness.updateState : harness.runtimeState }
+  async check(manual: boolean): Promise<DesktopUpdateCheck> {
+    const state = await harness.updateCheck(manual)
+    if (state.phase === 'error') return { failure: state }
+    harness.updateState = state
+    return {}
+  }
+  arm(kind: DesktopUpdateKind) { harness.armed.add(kind) }
+  appliesWhenIdle(kind: DesktopUpdateKind) { return harness.armed.has(kind) || this.automation?.policy(kind) === 'automatic' }
+  async restartHost(start: () => Promise<void>) {
+    if (!await this.beforeRestart({ mode: 'host', authorization: 'requested' })) return false
+    await start()
+    return true
+  }
+  readonly resume = harness.updateResume
   readonly download = harness.updateDownload
   readonly install = harness.updateInstall
   readonly dispose = vi.fn()
@@ -668,7 +731,7 @@ describe('desktop main startup', () => {
         expect(await options.action!.run()).toBe(true)
         return { response: 0 }
       })
-      await invoke(DESKTOP_IPC.updatesOpen, 'app')
+      await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
       expect(harness.feedStateOnSwitch).toEqual({ configVersion: '1', unlocked: true, bundledDshVersion: '1.0.0' })
       const recovered = await invoke(DESKTOP_IPC.updatesChannelGet, 'app')
       expect(recovered).toMatchObject({ channel: 'nightly', unlocked: true, changing: false })
@@ -683,8 +746,8 @@ describe('desktop main startup', () => {
     harness.updateState = { phase: 'ready', version: '1.0.1' }
     writeFileSync(join(harness.app.getPath('userData'), 'desktop', 'settings.json'), '{broken')
     await invoke(DESKTOP_IPC.updatesChannelUnlock, 'app')
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
-    expect(harness.updateInstall).toHaveBeenCalledWith('1.0.1', 0)
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
+    expect(harness.updateInstall).toHaveBeenCalledWith('core', '1.0.1', 0)
   })
 
   it('keeps startup channel errors visible and recovers after a valid UI selection', async () => {
@@ -712,7 +775,7 @@ describe('desktop main startup', () => {
       kind: 'failed', reason: 'apply', state: { channel: 'stable', unlocked: true, error: 'cleanup' },
     })
     expect(await invoke(DESKTOP_IPC.updatesStatus, 'app')).toMatchObject({ configurationError: 'cleanup' })
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     const options = harness.dialog.showMessageBox.mock.lastCall![0] as import('../src/update-dialog.ts').UpdateDialogOptions
     expect(options.message).toBe(en.updateConfigurationCleanup)
     const path = join(harness.app.getPath('userData'), 'desktop', 'settings.json')
@@ -781,7 +844,7 @@ describe('desktop main startup', () => {
       options.keepOpenAction!.run()
       return { response: 2 }
     })
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     expect(harness.dialog.showMessageBox.mock.lastCall![0]).toMatchObject({
       message: en.updateConfigurationFormat, detail: path,
       buttons: [en.updateReloadSettings, en.updateShowSettingsFile, en.updateClose], cancelId: 2,
@@ -805,7 +868,7 @@ describe('desktop main startup', () => {
       expect(readFileSync(path, 'utf8')).toBe(repaired)
       return { response: 0 }
     })
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     const state = await invoke(DESKTOP_IPC.updatesChannelGet, 'app')
     expect(state).toMatchObject({ channel: 'stable', changing: false })
     expect(state).not.toHaveProperty('error')
@@ -816,7 +879,7 @@ describe('desktop main startup', () => {
     const path = join(harness.app.getPath('userData'), 'desktop', 'settings.json')
     writeFileSync(path, JSON.stringify({ updates: { channel: 'unknown' } }))
     await readyForUpdate()
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     expect(harness.dialog.showMessageBox.mock.lastCall![0]).toMatchObject({
       message: en.updateConfigurationChannel, detail: path,
     })
@@ -1016,7 +1079,7 @@ describe('desktop main startup', () => {
     // Editing the file cannot change the consent policy of an already running process.
     configureTestAuthPopup(true)
     harness.dialog.showMessageBox.mockResolvedValue({ response: 0 })
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     harness.powerMonitor.emit('resume')
     await vi.advanceTimersByTimeAsync(10_000)
     expect(request.mock.calls.length).toBeGreaterThan(2)
@@ -1057,7 +1120,7 @@ describe('desktop main startup', () => {
       Response.json({ error: { code: 'UNAUTHENTICATED' } }, { status: 401 }))
     vi.stubGlobal('fetch', request)
     await readyForUpdate()
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     expect(request).toHaveBeenCalledWith(expect.any(URL), expect.objectContaining({ credentials: 'omit' }))
     expect(testAuth.login).not.toHaveBeenCalled()
     expect(harness.dialog.showMessageBox.mock.calls.map(call => (call.at(-1) as { message: string }).message))
@@ -1109,12 +1172,12 @@ describe('desktop main startup', () => {
       expect(harness.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
         message: en.policyLoginRequired, buttons: [en.policyLogin, en.later], cancelId: 1,
       }))
-      checks.push(Promise.resolve(invoke(DESKTOP_IPC.updatesOpen, 'app')))
+      checks.push(Promise.resolve(invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')))
       expect(harness.dialog.showMessageBox).toHaveBeenCalledOnce()
       expect(testAuth.login).not.toHaveBeenCalled()
       explanation.resolve({ response: 0 })
       await entered.promise
-      checks.push(Promise.resolve(invoke(DESKTOP_IPC.updatesOpen, 'app')))
+      checks.push(Promise.resolve(invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')))
       expect(testAuth.focus).toHaveBeenCalled()
       expect(testAuth.login).toHaveBeenCalledOnce()
       expect(harness.dialog.showMessageBox).toHaveBeenCalledOnce()
@@ -1148,7 +1211,7 @@ describe('desktop main startup', () => {
       return outcome
     })
     harness.dialog.showMessageBox.mockResolvedValue({ response: 0 })
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     expect(testAuth.login).toHaveBeenCalledOnce()
     expect(harness.dialog.showMessageBox.mock.calls.map(call => call.at(-1) as unknown)).toContainEqual(expect.objectContaining({
       message: en.policyLoginRequired, buttons: [en.policyLogin, en.later],
@@ -1167,7 +1230,7 @@ describe('desktop main startup', () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ error: { code: 'UNAUTHENTICATED' } }, { status: 401 })))
     await readyForUpdate()
     harness.dialog.showMessageBox.mockResolvedValue({ response: 1 })
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     expect(testAuth.login).not.toHaveBeenCalled()
   })
 
@@ -1179,8 +1242,8 @@ describe('desktop main startup', () => {
     await readyForUpdate()
     await vi.advanceTimersByTimeAsync(0)
     harness.updateState = { phase: 'available', version: '1.0.1-nightly.1' }
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
-    expect(harness.updateDownload).toHaveBeenCalledWith('1.0.1-nightly.1', 0)
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
+    expect(harness.updateDownload).toHaveBeenCalledWith('core', '1.0.1-nightly.1', 0)
     expect(testAuth.login).not.toHaveBeenCalled()
   })
 
@@ -1653,7 +1716,7 @@ describe('desktop main startup', () => {
 
     policyFetch.mockResolvedValueOnce(Response.json({ code: 40005,
       data: { show_content: { title: 'Update', detail: 'Required' }, desktop_app_link: 'https://downloads.example.com/' } }))
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     await harness.policyBlocked.promise
     expect(settingsItem().enabled).toBe(false)
   })
@@ -1797,9 +1860,11 @@ describe('desktop main startup', () => {
     await readyForUpdate()
     const window = harness.windows[0]!
     const openWindow = window.webContents.setWindowOpenHandler.mock.calls[0]![0] as
-      (details: { url: string }) => { action: string }
+      (details: { url: string; frameName: string }) => { action: string }
     const source = 'https://example.com/source?q=reference'
-    expect(openWindow({ url: source })).toEqual({ action: 'deny' })
+    expect(openWindow({ url: source, frameName: '' })).toEqual({ action: 'deny' })
+    expect(openWindow({ url: 'about:blank', frameName: 'dsh-popup:subagent-debugger' })).toMatchObject({ action: 'allow' })
+    expect(openWindow({ url: 'about:blank', frameName: '' })).toEqual({ action: 'deny' })
     expect(harness.openExternal).toHaveBeenCalledWith(source)
     harness.openExternal.mockClear()
     const external = { preventDefault: vi.fn() }
@@ -1818,9 +1883,15 @@ describe('desktop main startup', () => {
     await harness.preparing.promise
     harness.prepared.resolve()
     await harness.hostStarted.promise
-    harness.hosts[0]!.ready.resolve()
+    const host = harness.hosts[0]!
+    const resumed = Promise.withResolvers<undefined>()
+    host.updateTasks.mockImplementationOnce(async () => { resumed.resolve(undefined); return activity() })
+    host.ready.resolve()
     await harness.navigated.promise
-    return harness.hosts[0]!
+    await resumed.promise
+    expect(host.updateTasks.mock.calls).toEqual([['resume']])
+    host.updateTasks.mockClear()
+    return host
   }
 
   it.each([
@@ -1871,7 +1942,8 @@ describe('desktop main startup', () => {
   /** Like readyForUpdate, but past backend readiness and the workspace reveal, so the Host answers quit inspections. */
   async function readyWorkspace() {
     const host = await readyForUpdate()
-    await Promise.resolve(invoke(DESKTOP_IPC.boot))
+    await harness.windows[0]!.shown.promise
+    await vi.advanceTimersByTimeAsync(0)
     return host
   }
 
@@ -2274,14 +2346,14 @@ describe('desktop main startup', () => {
     harness.updateDownload.mockImplementation(async () => { harness.updateState = { phase: 'ready', version: '1.0.1' }; return harness.updateState })
     window.close()
     window.visible = false
-    const opened = invoke(DESKTOP_IPC.updatesOpen, 'app') as Promise<void>
+    const opened = invoke(DESKTOP_IPC.updatesOpen, 'app', 'core') as Promise<void>
     await vi.advanceTimersByTimeAsync(0)
-    expect(harness.updateDownload).toHaveBeenCalledWith('1.0.1', 0)
+    expect(harness.updateDownload).toHaveBeenCalledWith('core', '1.0.1', 0)
     expect(harness.updateInstall).not.toHaveBeenCalled()
     window.visible = true
     window.emit('show')
     await opened
-    expect(harness.updateInstall).toHaveBeenCalledWith('1.0.1', 0)
+    expect(harness.updateInstall).toHaveBeenCalledWith('core', '1.0.1', 0)
   })
 
   it('waits for Platform view storage cleanup before an ordinary quit completes', async () => {
@@ -2378,7 +2450,7 @@ describe('desktop main startup', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(harness.updateCheck).toHaveBeenCalledTimes(2)
     harness.updateCheck.mockResolvedValue({ phase: 'idle' })
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     expect(harness.updateCheck).toHaveBeenLastCalledWith(true)
     await vi.advanceTimersByTimeAsync(1000)
     expect(harness.updateCheck).toHaveBeenCalledTimes(4)
@@ -2424,7 +2496,7 @@ describe('desktop main startup', () => {
     expect(harness.updateInstall).not.toHaveBeenCalled()
     expect(host.stop).not.toHaveBeenCalled()
     expect(harness.updateDownload).not.toHaveBeenCalled()
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
     request.mockImplementationOnce(async () => Response.json({ code: 500 }, { status: 503 }))
     await vi.advanceTimersByTimeAsync(10_000)
@@ -2462,7 +2534,7 @@ describe('desktop main startup', () => {
     expect(action?.click).toBeTypeOf('function')
     // Electron supplies menu arguments that this callback does not consume.
     Reflect.apply(action!.click!, undefined, [])
-    const prompt = Promise.resolve(invoke(DESKTOP_IPC.updatesOpen, 'app'))
+    const prompt = Promise.resolve(invoke(DESKTOP_IPC.updatesOpen, 'app', 'core'))
     const signal = await checking.promise
     await requested.promise
     expect(signal.aborted).toBe(false)
@@ -2488,7 +2560,7 @@ describe('desktop main startup', () => {
     harness.dialog.showMessageBox.mockResolvedValue({ response: 0 })
     const action = applicationMenuItems().find(item => item.label === 'Check for Updates…')
     Reflect.apply(action!.click!, undefined, [])
-    const prompt = Promise.resolve(invoke(DESKTOP_IPC.updatesOpen, 'app'))
+    const prompt = Promise.resolve(invoke(DESKTOP_IPC.updatesOpen, 'app', 'core'))
     await requested.promise
     await invoke(DESKTOP_IPC.updatesChannelUnlock, 'app')
     checked.resolve(result)
@@ -2502,7 +2574,7 @@ describe('desktop main startup', () => {
     await readyForUpdate()
     harness.updateCheck.mockResolvedValueOnce({ phase: 'error', failedOperation: 'check', message: 'Feed unavailable' })
     harness.dialog.showMessageBox.mockResolvedValue({ response: 0 })
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     expect(harness.dialog.showMessageBox).toHaveBeenCalledTimes(2)
     expect(harness.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'error',
       message: 'Could not check for updates. Please try again later.', technicalDetails: 'Feed unavailable' }))
@@ -2513,7 +2585,7 @@ describe('desktop main startup', () => {
     await readyForUpdate()
     harness.updateCheck.mockResolvedValueOnce({ phase: 'available', version: '1.0.1-nightly.1' })
     harness.updateDownload.mockRejectedValueOnce(new Error('desktop update: download confirmation is stale'))
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     expect(harness.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'error',
       message: en.updateDownloadFailed, technicalDetails: 'desktop update: download confirmation is stale' }))
   })
@@ -2527,10 +2599,10 @@ describe('desktop main startup', () => {
     await vi.advanceTimersByTimeAsync(0)
     harness.dialog.showMessageBox.mockClear()
     harness.updateCheck.mockResolvedValueOnce({ phase: 'available', version: '1.0.1-nightly.1' })
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     const messages = harness.dialog.showMessageBox.mock.calls.map(call => (call.at(-1) as { message: string }).message)
     expect(messages).not.toContain(en.mandatoryUnavailable)
-    expect(harness.updateDownload).toHaveBeenCalledExactlyOnceWith('1.0.1-nightly.1', 0)
+    expect(harness.updateDownload).toHaveBeenCalledExactlyOnceWith('core', '1.0.1-nightly.1', 0)
   })
 
   it('does not wait for a pending policy request before proceeding with an ordinary update', async () => {
@@ -2541,10 +2613,10 @@ describe('desktop main startup', () => {
     harness.updateCheck.mockResolvedValue({ phase: 'available', version: '1.0.1-nightly.1' })
     const operation = Promise.resolve().then(async () => {
       await readyForUpdate()
-      await invoke(DESKTOP_IPC.updatesOpen, 'app')
+      await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     })
     try {
-      await vi.waitFor(() => { expect(harness.updateDownload).toHaveBeenCalledWith('1.0.1-nightly.1', 0) })
+      await vi.waitFor(() => { expect(harness.updateDownload).toHaveBeenCalledWith('core', '1.0.1-nightly.1', 0) })
     } finally {
       policy.resolve(Response.json({ code: 500 }, { status: 503 }))
       await operation
@@ -2567,7 +2639,7 @@ describe('desktop main startup', () => {
     const submenu = applicationMenuItems()
     const action = submenu.find(item => item.label === 'Check for Updates…')
     Reflect.apply(action!.click!, undefined, [])
-    const operation = Promise.resolve(invoke(DESKTOP_IPC.updatesOpen, 'app'))
+    const operation = Promise.resolve(invoke(DESKTOP_IPC.updatesOpen, 'app', 'core'))
     try {
       const signal = await available.promise
       policy.resolve(Response.json({ code: 40005,
@@ -2604,7 +2676,7 @@ describe('desktop main startup', () => {
       if (message === en.policyLoginRequired) policyShown.resolve(undefined)
       return Promise.resolve({ response: 1 })
     })
-    const operation = Promise.resolve(invoke(DESKTOP_IPC.updatesOpen, 'app'))
+    const operation = Promise.resolve(invoke(DESKTOP_IPC.updatesOpen, 'app', 'core'))
     await ordinaryShown.promise
     expect(harness.dialog.showMessageBox.mock.calls.map(call => (call.at(-1) as { message: string }).message))
       .not.toContain(en.policyLoginRequired)
@@ -2622,14 +2694,14 @@ describe('desktop main startup', () => {
     harness.updateState = { phase: 'available', version: '1.0.1-nightly.1' }
     const downloading = Promise.withResolvers<DesktopUpdateState>()
     const started = Promise.withResolvers<undefined>()
-    harness.updateDownload.mockImplementationOnce(async (version) => {
+    harness.updateDownload.mockImplementationOnce(async (_kind, version) => {
       harness.updateState = { phase: 'downloading', version }
       started.resolve(undefined)
       return downloading.promise
     })
-    const action = invoke(DESKTOP_IPC.updatesOpen, 'app')
+    const action = invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     await started.promise
-    const repeated = invoke(DESKTOP_IPC.updatesOpen, 'app')
+    const repeated = invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     await repeated
     expect(harness.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
       message: en.updateDownloadInProgress, detail: en.updateDownloadDetail,
@@ -2647,11 +2719,11 @@ describe('desktop main startup', () => {
     expect(harness.shellDialog.focus).toHaveBeenCalled()
     expect(harness.dialog.showMessageBox).toHaveBeenCalledOnce()
     harness.shellDialog.isOpen = false
-    expect(harness.updateDownload).toHaveBeenCalledExactlyOnceWith('1.0.1-nightly.1', 0)
+    expect(harness.updateDownload).toHaveBeenCalledExactlyOnceWith('core', '1.0.1-nightly.1', 0)
     expect(harness.updateInstall).not.toHaveBeenCalled()
     downloading.resolve({ phase: 'ready', version: '1.0.1-nightly.1' })
     await Promise.all([action, repeated])
-    expect(harness.updateInstall).toHaveBeenCalledExactlyOnceWith('1.0.1-nightly.1', 0)
+    expect(harness.updateInstall).toHaveBeenCalledExactlyOnceWith('core', '1.0.1-nightly.1', 0)
     await harness.updateCheck()
     expect(harness.updateInstall).toHaveBeenCalledOnce()
   })
@@ -2683,7 +2755,7 @@ describe('desktop main startup', () => {
     harness.updateState = { phase, version: '1.0.1-nightly.1', percent: 21 }
     const checks = harness.updateCheck.mock.calls.length
     harness.dialog.showMessageBox.mockRejectedValueOnce(new Error('overlay unavailable'))
-    await invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
     expect(harness.dialog.showMessageBox).toHaveBeenCalledTimes(2)
     const first: unknown = harness.dialog.showMessageBox.mock.calls[0]!.at(-1)
     expect(first).toEqual(expect.objectContaining(harness.dialog.showMessageBox.mock.calls[1]!.at(-1)))
@@ -2704,7 +2776,7 @@ describe('desktop main startup', () => {
     harness.updateState = { phase: 'downloading', version: '1.0.1-nightly.1', percent: 21 }
     harness.dialog.showMessageBox.mockRejectedValueOnce(new Error('overlay unavailable'))
       .mockRejectedValueOnce(new Error('native unavailable'))
-    await expect(invoke(DESKTOP_IPC.updatesOpen, 'app')).resolves.toBeUndefined()
+    await expect(invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')).resolves.toBeUndefined()
     expect(console.error).toHaveBeenCalledWith(expect.objectContaining({ message: 'native unavailable' }))
     expect(harness.dialog.showErrorBox).not.toHaveBeenCalled()
     expect(harness.updateState.phase).toBe('downloading')
@@ -2728,7 +2800,7 @@ describe('desktop main startup', () => {
     await expect(harness.prepareUpdate()).resolves.toBe(false)
     expect(process.env.APPIMAGE).toBe('/tmp/moved.AppImage')
     harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
-    host.updateTasks.mockResolvedValueOnce(null).mockImplementationOnce(async () => {
+    host.updateTasks.mockResolvedValueOnce(activity()).mockImplementationOnce(async () => {
       move('/tmp/locked.AppImage')
       throw new Error('Host unavailable')
     })
@@ -2737,6 +2809,94 @@ describe('desktop main startup', () => {
     move('/tmp/retry.AppImage')
     await vi.advanceTimersByTimeAsync(0)
     expect(process.env.APPIMAGE).toBe('/tmp/retry.AppImage')
+  })
+
+  it('publishes only saved fork preferences and rejects invalid fields and unowned senders', async () => {
+    harness.fork = true
+    await readyForUpdate()
+    const preferences = async () => (await invoke(DESKTOP_IPC.updatesStatus, 'app') as DesktopUpdatePresentation).preferences
+    const defaults = { runtimePolicy: 'automatic', corePolicy: 'manual', idle: 'safe-point', awayMinutes: 10,
+      nightStartHour: 2, nightEndHour: 6, composerHint: true }
+    expect(await preferences()).toEqual(defaults)
+    expect(() => invoke(DESKTOP_IPC.updatesPreferencesSet, 'shell', { corePolicy: 'manual' })).toThrow('unowned renderer')
+    for (const changes of [{ runtimePolicy: 'disabled' }, { idle: 'soon' }, { awayMinutes: 0 }, { nightEndHour: 24 },
+      { composerHint: 'yes' }, { channel: 'nightly' }, 'manual', undefined, null]) {
+      expect(() => invoke(DESKTOP_IPC.updatesPreferencesSet, 'app', changes)).toThrow('unsupported update preferences')
+    }
+    await Promise.all([
+      invoke(DESKTOP_IPC.updatesPreferencesSet, 'app', { runtimePolicy: 'manual', idle: 'away' }),
+      invoke(DESKTOP_IPC.updatesPreferencesSet, 'app', { runtimePolicy: 'download', awayMinutes: 30 }),
+    ])
+    expect(await preferences()).toEqual({ ...defaults, runtimePolicy: 'download', idle: 'away', awayMinutes: 30 })
+    expect(harness.updateResume).toHaveBeenCalled()
+    const path = join(harness.app.getPath('userData'), 'desktop', 'settings.json')
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ updates: { runtimePolicy: 'download', idle: 'away', awayMinutes: 30 } })
+  })
+
+  it('defers an automatic runtime switch if activity begins during admission, without interrupting the Host', async () => {
+    harness.fork = true
+    const host = await readyForUpdate()
+    host.updateTasks.mockResolvedValueOnce(activity()).mockResolvedValueOnce(activity({ agents: 1 }))
+    await expect(harness.prepareUpdate('runtime', 'automatic')).resolves.toBe(false)
+    expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['unlock']])
+    expect(host.stop).not.toHaveBeenCalled()
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('switches an idle runtime without a confirmation or an application restart', async () => {
+    harness.fork = true
+    const host = await readyForUpdate()
+    const preparing = harness.prepareUpdate('runtime', 'automatic')
+    await host.stopping.promise
+    expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock']])
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    host.exited.resolve()
+    await expect(preparing).resolves.toBe(true)
+  })
+
+  it('recovers the previous Host if both confirming and restoring the runtime record fail', async () => {
+    harness.fork = true
+    const { DesktopRuntimeUpdates } = await import('../src/runtime-update.ts')
+    const host = await readyForUpdate()
+    const version = '1.2.4'
+    vi.spyOn(DesktopRuntimeUpdates.prototype, 'prepare').mockResolvedValue({ version, root: 'patch-runtime' })
+    const restore = vi.fn(async () => { throw new Error('restore failed') })
+    vi.spyOn(DesktopRuntimeUpdates.prototype, 'activate').mockResolvedValue(restore)
+    vi.spyOn(DesktopRuntimeUpdates.prototype, 'confirm').mockRejectedValue(new Error('commit failed'))
+    const runtime = harness.runtime!
+    await runtime.prepare({ version, index: { url: 'https://updates.example.com/patch', bytes: 1, sha512: 'test' } },
+      () => {}, new AbortController().signal)
+    const preparing = harness.prepareUpdate('runtime', 'automatic')
+    await host.stopping.promise
+    host.exited.resolve()
+    await expect(preparing).resolves.toBe(true)
+    const starting = harness.nextHostStart()
+    const activated = expect(runtime.apply(version)).rejects.toThrow('commit failed')
+    await starting
+    const replacement = harness.hosts[1]!
+    expect(replacement.runtime).toBe('patch-runtime')
+    replacement.ready.resolve()
+    await replacement.stopping.promise
+    replacement.exited.resolve()
+    await activated
+    expect(restore).toHaveBeenCalledOnce()
+    const recovering = harness.nextHostStart()
+    harness.publishUpdate({ phase: 'error', version, failedOperation: 'install', message: 'commit failed', backgroundFailure: true }, 'runtime')
+    await recovering
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(harness.hosts[2]!.runtime).toBe(host.runtime)
+    harness.hosts[2]!.ready.resolve()
+  })
+
+  it('warns before manually interrupting busy agents, tasks and terminals for a runtime patch', async () => {
+    const host = await readyForUpdate()
+    host.updateTasks.mockResolvedValue(activity({ agents: 1 }))
+    harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 1 })
+    await expect(harness.prepareUpdate('runtime')).resolves.toBe(false)
+    const prompt = harness.dialog.showMessageBox.mock.calls[0]![0] as MessageBoxOptions
+    expect(prompt.detail).toContain(en.updateRuntimeActiveWarning)
+    expect(prompt).toMatchObject({ buttons: [en.applyRuntimeUpdate, en.updateLater], cancelId: 1 })
+    expect(host.stop).not.toHaveBeenCalled()
   })
 
   it('does not lock or stop tasks when restart confirmation is dismissed', async () => {
@@ -2749,7 +2909,7 @@ describe('desktop main startup', () => {
 
   it('stops work started during restart confirmation without another prompt', async () => {
     const host = await readyForUpdate()
-    host.updateTasks.mockResolvedValueOnce(null).mockResolvedValueOnce('session')
+    host.updateTasks.mockResolvedValueOnce(activity()).mockResolvedValueOnce(activity({ agents: 1 }))
     harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
     const preparing = harness.prepareUpdate()
     await host.stopping.promise
@@ -2759,25 +2919,26 @@ describe('desktop main startup', () => {
   })
 
   it.each([
-    ['session', 'Sessions in progress', 'Interrupt sessions and update'],
-    ['background', 'Background tasks still running', 'Continue update'],
-  ] as const)('warns about %s work and waits for a graceful Host exit after approval', async (work, message, primary) => {
+    ['session', { agents: 1 }, 'Sessions in progress', 'Interrupt sessions and update'],
+    ['background', { tasks: 1 }, 'Background tasks still running', 'Continue update'],
+    ['terminal', { terminals: true }, 'Background tasks still running', 'Continue update'],
+  ] as const)('warns about %s work and waits for a graceful Host exit after approval', async (_name, work, message, primary) => {
     const host = await readyForUpdate()
-    host.updateTasks.mockResolvedValue(work)
+    host.updateTasks.mockResolvedValue(activity(work))
     harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
     const preparing = harness.prepareUpdate()
     await host.stopping.promise
     expect(harness.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
       message, buttons: [primary, 'Update later'],
     }))
-    expect(host.stop).toHaveBeenCalledWith(true)
+    expect(host.stop).toHaveBeenCalledWith(true, undefined)
     host.exited.resolve()
     await expect(preparing).resolves.toBe(true)
   })
 
   it('unlocks admission without stopping the Host when request draining fails', async () => {
     const host = await readyForUpdate()
-    host.updateTasks.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('task inspection timed out'))
+    host.updateTasks.mockResolvedValueOnce(activity()).mockRejectedValueOnce(new Error('task inspection timed out'))
     harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
     await expect(harness.prepareUpdate()).rejects.toThrow('task inspection timed out')
     expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['unlock']])
@@ -2872,7 +3033,7 @@ describe('desktop main startup', () => {
     expect(host.stop).not.toHaveBeenCalled()
     cleanup.resolve()
     await host.stopping.promise
-    expect(host.stop).toHaveBeenCalledWith(true)
+    expect(host.stop).toHaveBeenCalledWith(true, undefined)
     host.exited.resolve()
     await expect(preparing).resolves.toBe(true)
   })
@@ -2979,7 +3140,7 @@ describe('desktop main startup', () => {
     expect(fileDrag.install).toHaveBeenCalledTimes(2)
     const replacement = harness.hosts[1]!
     replacement.url = 'http://127.0.0.1:3099/?token=replacement'
-    if (mandatory) replacement.updateTasks.mockResolvedValue('session')
+    if (mandatory) replacement.updateTasks.mockResolvedValue(activity({ agents: 1 }))
     const retry = harness.prepareUpdate()
     expect(replacement.updateTasks).not.toHaveBeenCalled()
     replacement.ready.resolve()
@@ -2987,7 +3148,7 @@ describe('desktop main startup', () => {
     await expect(Promise.resolve(invoke(DESKTOP_IPC.boot))).resolves.toEqual({ injections: [], streamBaseUrl: 'http://127.0.0.1:3099' })
     if (mandatory) await answerMandatory('later')
     await expect(retry).resolves.toBe(false)
-    expect(replacement.updateTasks.mock.calls).toEqual([['inspect']])
+    expect(replacement.updateTasks.mock.calls).toEqual([['resume'], ['inspect']])
     expect(replacement.stop).not.toHaveBeenCalled()
     if (mandatory) {
       expect(harness.windows).toHaveLength(1)
@@ -3017,14 +3178,14 @@ describe('desktop main startup', () => {
     harness.publishUpdate({ phase: 'error', version: '1.0.1-nightly.1', failedOperation: 'install', message: 'Task teardown failed' })
     await restarted
     const replacement = harness.hosts[1]!
-    if (mandatory) replacement.updateTasks.mockResolvedValue('session')
+    if (mandatory) replacement.updateTasks.mockResolvedValue(activity({ agents: 1 }))
     const retry = harness.prepareUpdate()
     expect(replacement.updateTasks).not.toHaveBeenCalled()
     replacement.ready.resolve()
     await vi.waitFor(() => { expect(harness.windows[0]!.urls).toEqual(['dsh-app://app/', 'dsh-app://app/']) })
     if (mandatory) await answerMandatory('later')
     await expect(retry).resolves.toBe(false)
-    expect(replacement.updateTasks.mock.calls).toEqual([['inspect']])
+    expect(replacement.updateTasks.mock.calls).toEqual([['resume'], ['inspect']])
     expect(replacement.stop).not.toHaveBeenCalled()
     if (mandatory) {
       expect(harness.windows).toHaveLength(1)
@@ -3093,6 +3254,476 @@ describe('desktop main startup', () => {
     await harness.dialogShown.promise
     expect(harness.dialog.showMessageBox.mock.calls.some(call =>
       (call.at(-1) as MessageBoxOptions).detail?.includes('replacement page failed to load'))).toBe(true)
+  })
+
+  describe('separate hot and core updates', () => {
+    const version = '1.0.1-nightly.2'
+
+    /** Options of the last native prompt, whichever window owns it. */
+    const lastPrompt = () => harness.dialog.showMessageBox.mock.lastCall!.at(-1) as MessageBoxOptions
+    const presentations = () => harness.windows[0]!.webContents.send.mock.calls
+      .filter(([channel]) => channel === DESKTOP_IPC.updatesPresentation)
+      .map(call => (call as readonly unknown[])[1] as DesktopUpdatePresentation)
+
+    async function readyFork(preferences: Record<string, unknown> = {}) {
+      harness.fork = true
+      const directory = join(harness.app.getPath('userData'), 'desktop')
+      mkdirSync(directory, { recursive: true })
+      writeFileSync(join(directory, 'settings.json'), JSON.stringify({ version: '1', updates: { channel: 'nightly', ...preferences } }))
+      const host = await readyWorkspace()
+      harness.dialog.showMessageBox.mockClear()
+      harness.updateState = { phase: 'ready', version }
+      harness.runtimeState = { phase: 'ready', version }
+      return host
+    }
+
+    it('presents both kinds with their own version for a fork build and only the core update otherwise', async () => {
+      await readyFork()
+      harness.runtimeState = { phase: 'waiting', version }
+      expect(await invoke(DESKTOP_IPC.updatesStatus, 'app')).toMatchObject({
+        core: { current: '1.0.0', phase: 'ready', version }, runtime: { current: '1.0.0', phase: 'waiting', version },
+        preferences: { idle: 'safe-point' },
+      })
+      expect([harness.currentVersion!('core'), harness.currentVersion!('runtime')]).toEqual(['1.0.0', '1.0.0'])
+    })
+
+    it('omits the hot update and preferences from builds without fork automation', async () => {
+      await readyWorkspace()
+      const status = await invoke(DESKTOP_IPC.updatesStatus, 'app')
+      expect(status).toEqual({ core: { current: '1.0.0', phase: 'idle' } })
+      expect(harness.automation).toBeUndefined()
+      expect(() => invoke(DESKTOP_IPC.updatesPreferencesSet, 'app', { idle: 'quiet' })).toThrow('unsupported update preferences')
+      await expect(invoke(DESKTOP_IPC.updatesOpen, 'app', 'runtime')).rejects.toThrow('unsupported update kind')
+    })
+
+    it.each([undefined, null, 'shell', 'host', { kind: 'core' }])('rejects an unknown update kind %j', async (kind) => {
+      await readyFork()
+      await expect(invoke(DESKTOP_IPC.updatesOpen, 'app', kind)).rejects.toThrow('unsupported update kind')
+      expect(harness.updateInstall).not.toHaveBeenCalled()
+    })
+
+    it('accepts update requests only from the product document', async () => {
+      await readyFork()
+      for (const channel of [DESKTOP_IPC.updatesOpen, DESKTOP_IPC.updatesCheck, DESKTOP_IPC.updatesRestart]) {
+        await expect(invoke(channel, 'shell', 'core')).rejects.toThrow('unowned renderer')
+      }
+    })
+
+    it('opens the requested kind without checking or starting the other one', async () => {
+      await readyFork()
+      harness.updateState = { phase: 'available', version: '1.1.0' }
+      harness.updateCheck.mockClear()
+      await invoke(DESKTOP_IPC.updatesOpen, 'app', 'runtime')
+      expect(harness.updateInstall).toHaveBeenCalledExactlyOnceWith('runtime', version, 0)
+      await invoke(DESKTOP_IPC.updatesOpen, 'app', 'core')
+      expect(harness.updateDownload).toHaveBeenCalledExactlyOnceWith('core', '1.1.0', 0)
+      expect(harness.updateCheck).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['core', 0, '1.1.0'], ['runtime', 1, version], [undefined, 2, undefined],
+    ] as const)('lets the application menu choose between two available updates: %s', async (kind, response, target) => {
+      await readyFork()
+      harness.updateState = { phase: 'available', version: '1.1.0' }
+      harness.runtimeState = { phase: 'available', version }
+      harness.dialog.showMessageBox.mockResolvedValue({ response })
+      const checkUpdates = applicationMenuItems().find(item => item.label === en.checkUpdatesMenu)!.click as () => void
+      checkUpdates()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(harness.updateCheck).toHaveBeenLastCalledWith(true)
+      expect(lastPrompt()).toMatchObject({ message: en.updateChoose, detail: en.updateChooseDetail,
+        buttons: ['Core update 1.1.0', `Hot update ${version}`], cancelId: 2 })
+      if (kind === undefined) expect(harness.updateDownload).not.toHaveBeenCalled()
+      else expect(harness.updateDownload).toHaveBeenCalledExactlyOnceWith(kind, target, 0)
+    })
+
+    it('checks both kinds from settings without a native dialog, then continues the saved policies', async () => {
+      await readyFork()
+      harness.updateCheck.mockClear()
+      harness.updateResume.mockClear()
+      harness.updateCheck.mockResolvedValueOnce({ phase: 'error', failedOperation: 'check', message: 'offline' })
+      await invoke(DESKTOP_IPC.updatesCheck, 'app')
+      expect(harness.updateCheck).toHaveBeenCalledExactlyOnceWith(true)
+      expect(harness.updateResume).toHaveBeenCalledOnce()
+      expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    })
+
+    it('does not check while the settings file is unusable', async () => {
+      harness.fork = true
+      const directory = join(harness.app.getPath('userData'), 'desktop')
+      mkdirSync(directory, { recursive: true })
+      writeFileSync(join(directory, 'settings.json'), '{broken')
+      await readyWorkspace()
+      harness.updateCheck.mockClear()
+      await invoke(DESKTOP_IPC.updatesCheck, 'app')
+      expect(harness.updateCheck).not.toHaveBeenCalled()
+      expect(await invoke(DESKTOP_IPC.updatesStatus, 'app')).toMatchObject({ configurationError: 'format',
+        preferences: { runtimePolicy: 'manual', corePolicy: 'manual' } })
+      expect([harness.automation!.policy('core'), harness.automation!.policy('runtime')]).toEqual(['manual', 'manual'])
+    })
+
+    it('applies saved policies per kind and pauses both after an uncertain save', async () => {
+      await readyFork({ corePolicy: 'download', runtimePolicy: 'automatic' })
+      const policy = (kind: DesktopUpdateKind) => harness.automation!.policy(kind)
+      expect([policy('core'), policy('runtime')]).toEqual(['download', 'automatic'])
+      const { DesktopUpdateSettings } = await import('../src/update-settings.ts')
+      const { DesktopSettingsFileError } = await import('../src/settings-file.ts')
+      vi.spyOn(DesktopUpdateSettings.prototype, 'savePreferences').mockRejectedValueOnce(
+        new DesktopSettingsFileError({ kind: 'write', operation: 'save', effect: 'unknown' }, '/settings.json'))
+      const saving = invoke(DESKTOP_IPC.updatesPreferencesSet, 'app', { corePolicy: 'automatic' })
+      expect([policy('core'), policy('runtime')]).toEqual(['manual', 'manual'])
+      await expect(saving).rejects.toThrow()
+      expect(await invoke(DESKTOP_IPC.updatesStatus, 'app')).toMatchObject({ preferences: { runtimePolicy: 'manual', corePolicy: 'manual' } })
+      await invoke(DESKTOP_IPC.updatesPreferencesSet, 'app', { corePolicy: 'automatic' })
+      expect([policy('core'), policy('runtime')]).toEqual(['automatic', 'automatic'])
+    })
+
+    it('reports running work only while an update waits, and only when it changes', async () => {
+      const host = await readyFork({ idle: 'quiet' })
+      harness.windows[0]!.webContents.send.mockClear()
+      host.updateTasks.mockResolvedValue(activity({ agents: 1 }))
+      await expect(harness.automation!.inspect('runtime')).resolves.toBe('busy')
+      expect(presentations()).toEqual([])
+      harness.runtimeState = { phase: 'waiting', version }
+      host.updateTasks.mockResolvedValue(activity({ agents: 2, tasks: 1 }))
+      await harness.automation!.inspect('runtime')
+      await harness.automation!.inspect('runtime')
+      expect(presentations().map(state => state.activity)).toEqual([{ agents: 2, held: 0, tasks: 1, terminals: false }])
+      host.updateTasks.mockResolvedValue(activity())
+      await expect(harness.automation!.inspect('runtime')).resolves.toBe('ready')
+      expect(presentations()).toHaveLength(2)
+    })
+
+    it.each([
+      ['runtime', 0], ['runtime', 1], ['runtime', 2], ['installer', 0], ['installer', 1], ['installer', 2],
+    ] as const)('offers now, when idle, or cancel for a busy %s update: %i', async (mode, response) => {
+      const host = await readyFork()
+      const kind = mode === 'runtime' ? 'runtime' : 'core'
+      const work = activity({ agents: 2, tasks: 1, terminals: true })
+      host.updateTasks.mockResolvedValue(work)
+      harness.dialog.showMessageBox.mockResolvedValueOnce({ response })
+      const preparing = harness.prepareUpdate(mode, 'requested')
+      if (response === 0) { await host.stopping.promise; host.exited.resolve() }
+      await expect(preparing).resolves.toBe(response === 0)
+      expect(lastPrompt()).toMatchObject({ type: 'warning', message: en.restartActiveTitle,
+        buttons: [en.restartNow, en.restartWhenIdle, en.cancel], defaultId: 1, cancelId: 2 })
+      expect(lastPrompt().detail).toContain(`${mode === 'runtime' ? 'hot' : 'core'} update ${version}`)
+      expect(lastPrompt().detail).toContain('• Agents: 2\n• Background tasks: 1\n• Commands in terminals')
+      expect([...harness.armed]).toEqual(response === 1 ? [kind] : [])
+      expect(host.stop).toHaveBeenCalledTimes(response === 0 ? 1 : 0)
+    })
+
+    it.each([
+      ['another agent has not reached a safe point', { agents: 2, held: 1 }], ['a background task still runs', { agents: 1, held: 1, tasks: 1 }],
+    ])('interrupts the work without saving held agents when the user confirms while %s', async (_name, work) => {
+      const host = await readyFork({ idle: 'safe-point' })
+      host.updateTasks.mockResolvedValue(activity(work))
+      harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
+      const preparing = harness.prepareUpdate('runtime', 'requested')
+      await host.stopping.promise
+      expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock']])
+      host.exited.resolve()
+      await expect(preparing).resolves.toBe(true)
+    })
+
+    it('applies a hot update beside commands and terminals, whose old Host stays until the application quits', async () => {
+      const host = await readyFork()
+      const kept = { ending: { tasks: 0, terminals: false }, tasks: 2, terminals: true }
+      host.updateTasks.mockResolvedValue(activity({ ...kept, agents: 1, held: 1 }))
+      const preparing = harness.prepareUpdate('runtime', 'automatic')
+      await host.stopping.promise
+      expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['park']])
+      const keeper = { connected: true, send: vi.fn(() => true), kill: vi.fn(() => true) }
+      const exited = Promise.withResolvers<undefined>()
+      const keep = host.stop.mock.lastCall?.[1]
+      keep?.({ child: keeper, exited: exited.promise }, { any: 'units' })
+      host.exited.resolve()
+      await expect(preparing).resolves.toBe(true)
+      expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+      expect(keeper.send).not.toHaveBeenCalled()
+      harness.app.quit()
+      await vi.waitFor(() => { expect(keeper.send).toHaveBeenCalledWith({ type: 'shutdown' }, expect.any(Function)) })
+      const quits = harness.app.quit.mock.calls.length
+      await vi.advanceTimersByTimeAsync(0)
+      expect(harness.app.quit).toHaveBeenCalledTimes(quits)
+      exited.resolve(undefined)
+      await harness.quitCompleted.promise
+    })
+
+    it('asks before a core update ends commands that a hot update would keep', async () => {
+      const host = await readyFork()
+      host.updateTasks.mockResolvedValue(activity({ tasks: 1, ending: { tasks: 0, terminals: false } }))
+      harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
+      const preparing = harness.prepareUpdate('installer', 'requested')
+      await host.stopping.promise
+      expect(lastPrompt().detail).toContain('• Background tasks: 1')
+      expect(host.stop).toHaveBeenCalledWith(true, undefined)
+      host.exited.resolve()
+      await expect(preparing).resolves.toBe(true)
+    })
+
+    it('waits with an automatic update until the user pauses typing', async () => {
+      await readyFork()
+      harness.windows[0]!.webContents.emit('before-input-event', {}, { type: 'keyDown' })
+      await expect(harness.automation!.inspect('runtime')).resolves.toBe('busy')
+      await vi.advanceTimersByTimeAsync(5_000)
+      await expect(harness.automation!.inspect('runtime')).resolves.toBe('ready')
+    })
+
+    it.each(['runtime', 'installer'] as const)('applies a requested %s update without a question while nothing runs', async (mode) => {
+      const host = await readyFork()
+      const preparing = harness.prepareUpdate(mode, 'requested')
+      await host.stopping.promise
+      expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock']])
+      expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+      host.exited.resolve()
+      await expect(preparing).resolves.toBe(true)
+    })
+
+    it('parks every held agent between the lock and the Host stop, and continues them on the next Host', async () => {
+      const host = await readyFork({ idle: 'safe-point' })
+      host.updateTasks.mockResolvedValue(activity({ agents: 2, held: 2 }))
+      const preparing = harness.prepareUpdate('runtime', 'automatic')
+      await host.stopping.promise
+      expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['park']])
+      expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+      host.exited.resolve()
+      await expect(preparing).resolves.toBe(true)
+      const { DesktopRuntimeUpdates } = await import('../src/runtime-update.ts')
+      vi.spyOn(DesktopRuntimeUpdates.prototype, 'prepare').mockResolvedValue({ version, root: 'patch-runtime' })
+      vi.spyOn(DesktopRuntimeUpdates.prototype, 'activate').mockResolvedValue(async () => {})
+      const confirmed = Promise.withResolvers<undefined>()
+      const confirm = vi.spyOn(DesktopRuntimeUpdates.prototype, 'confirm').mockReturnValue(confirmed.promise)
+      await harness.runtime!.prepare({ version, index: { url: 'https://updates.example.com/patch', bytes: 1, sha512: 'test' } },
+        () => {}, new AbortController().signal)
+      const starting = harness.nextHostStart()
+      const applied = harness.runtime!.apply(version)
+      await starting
+      const replacement = harness.hosts[1]!
+      replacement.ready.resolve()
+      await vi.waitFor(() => { expect(confirm).toHaveBeenCalled() })
+      expect(replacement.updateTasks).not.toHaveBeenCalled()
+      confirmed.resolve(undefined)
+      await applied
+      expect(replacement.updateTasks.mock.calls).toEqual([['resume']])
+      expect([harness.currentVersion!('core'), harness.currentVersion!('runtime')]).toEqual(['1.0.0', version])
+      expect(harness.app.setAboutPanelOptions).toHaveBeenLastCalledWith(expect.objectContaining({
+        applicationVersion: '1.0.0', credits: `Hot update ${version}`,
+      }))
+      const [about] = applicationMenuItems()
+      harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
+      ;(about!.click as () => void)()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(lastPrompt().detail).toBe(`Version V1.0.0\nHot update ${version}`)
+    })
+
+    it('releases held agents when an automatic update may no longer restart', async () => {
+      const host = await readyFork({ idle: 'safe-point' })
+      host.updateTasks.mockResolvedValue(activity({ agents: 2, held: 1 }))
+      await expect(harness.prepareUpdate('runtime', 'automatic')).resolves.toBe(false)
+      expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['release']])
+      host.updateTasks.mockClear()
+      host.updateTasks.mockResolvedValueOnce(activity({ agents: 2, held: 2 }))
+      await expect(harness.prepareUpdate('runtime', 'automatic')).resolves.toBe(false)
+      expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['unlock']])
+      expect(host.stop).not.toHaveBeenCalled()
+    })
+
+    it('does not restart automatically under a manual policy unless the user chose to wait for idle', async () => {
+      const host = await readyFork()
+      await expect(harness.prepareUpdate('installer', 'automatic')).resolves.toBe(false)
+      expect(host.updateTasks.mock.calls).toEqual([['inspect']])
+      harness.armed.add('core')
+      const preparing = harness.prepareUpdate('installer', 'automatic')
+      await host.stopping.promise
+      host.exited.resolve()
+      await expect(preparing).resolves.toBe(true)
+      expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    })
+
+    it.each(['park', 'platform'] as const)('unlocks and continues held agents when preparation fails at %s', async (stage) => {
+      const host = await readyFork({ idle: 'safe-point' })
+      host.updateTasks.mockImplementation(async (action) => {
+        if (stage === 'park' && action === 'park') throw new Error('park timed out')
+        return activity({ agents: 1, held: 1 })
+      })
+      if (stage === 'platform') harness.deferPlatformClose().reject(new Error('storage cleanup failed'))
+      await expect(harness.prepareUpdate('runtime', 'automatic')).rejects.toThrow(stage === 'park' ? 'park timed out' : 'storage cleanup failed')
+      expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['park'], ['unlock'], ['resume']])
+      expect(host.stop).not.toHaveBeenCalled()
+    })
+
+    it('waits for agents that are being continued before preparing another restart', async () => {
+      const host = await readyFork()
+      const continued = Promise.withResolvers<DesktopHostActivity>()
+      host.updateTasks.mockImplementation(async (action) => {
+        if (action === 'park') throw new Error('park timed out')
+        if (action === 'resume') return continued.promise
+        return activity({ agents: 1, held: 1 })
+      })
+      harness.dialog.showMessageBox.mockResolvedValue({ response: 0 })
+      const failed = expect(harness.prepareUpdate('runtime')).rejects.toThrow('park timed out')
+      await vi.waitFor(() => { expect(host.updateTasks).toHaveBeenLastCalledWith('resume') })
+      host.updateTasks.mockClear()
+      harness.dialog.showMessageBox.mockResolvedValue({ response: 2 })
+      const next = harness.prepareUpdate('runtime')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(host.updateTasks).not.toHaveBeenCalled()
+      continued.resolve(activity())
+      await failed
+      await expect(next).resolves.toBe(false)
+      expect(host.updateTasks.mock.calls).toEqual([['inspect']])
+    })
+
+    it('leaves a stopped Host to its own restart when the other kind fails to download', async () => {
+      const host = await readyFork()
+      const preparing = harness.prepareUpdate('runtime', 'requested')
+      await host.stopping.promise
+      host.exited.resolve()
+      await expect(preparing).resolves.toBe(true)
+      harness.publishUpdate({ phase: 'error', version, failedOperation: 'download', message: 'offline', backgroundFailure: true }, 'core')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(harness.hosts).toHaveLength(1)
+      const restarted = harness.nextHostStart()
+      harness.publishUpdate({ phase: 'error', version, failedOperation: 'install', message: 'failed', backgroundFailure: true }, 'runtime')
+      await restarted
+      expect(harness.hosts).toHaveLength(2)
+    })
+  })
+
+  describe('/restart', () => {
+    const version = '1.0.1-nightly.2'
+    const restart = () => invoke(DESKTOP_IPC.updatesRestart, 'app') as Promise<void>
+    const lastPrompt = () => harness.dialog.showMessageBox.mock.lastCall!.at(-1) as MessageBoxOptions
+
+    async function readyFork() {
+      harness.fork = true
+      const host = await readyWorkspace()
+      harness.dialog.showMessageBox.mockClear()
+      return host
+    }
+
+    it.each([true, false])('restarts the Host and reloads the workspace when there is no update, fork build: %s', async (fork) => {
+      const host = fork ? await readyFork() : await readyWorkspace()
+      harness.dialog.showMessageBox.mockClear()
+      const starting = harness.nextHostStart()
+      const restarted = restart()
+      await host.stopping.promise
+      // The Host may be ended by force here: no file is replaced.
+      expect(host.stop).toHaveBeenCalledWith(false, expect.any(Function))
+      host.exited.resolve()
+      await starting
+      const replacement = harness.hosts[1]!
+      expect(replacement.runtime).toBe(host.runtime)
+      replacement.ready.resolve()
+      await restarted
+      expect(harness.windows[0]!.urls).toEqual(['dsh-app://app/', 'dsh-app://app/'])
+      await vi.waitFor(() => { expect(replacement.updateTasks.mock.calls).toEqual([['resume']]) })
+      expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+      expect(harness.updateInstall).not.toHaveBeenCalled()
+    })
+
+    it.each([true, false])('asks before a restart without an update interrupts work, confirmed: %s', async (confirmed) => {
+      const host = await readyFork()
+      host.updateTasks.mockResolvedValue(activity({ agents: 1, held: 1 }))
+      harness.dialog.showMessageBox.mockResolvedValueOnce({ response: confirmed ? 0 : 1 })
+      const starting = harness.nextHostStart()
+      const restarted = restart()
+      if (confirmed) {
+        await host.stopping.promise
+        host.exited.resolve()
+        await starting
+        harness.hosts[1]!.ready.resolve()
+      }
+      await restarted
+      expect(lastPrompt()).toMatchObject({ message: en.restartActiveTitle, buttons: [en.restartNow, en.cancel], defaultId: 1, cancelId: 1 })
+      expect(lastPrompt().detail).toBe(`${en.restartHostDetail}\n• Agents: 1`)
+      expect(host.updateTasks.mock.calls).toEqual(confirmed ? [['inspect'], ['lock'], ['park']] : [['inspect']])
+      expect(harness.hosts).toHaveLength(confirmed ? 2 : 1)
+    })
+
+    it.each(['core', 'runtime'] as const)('applies a downloaded %s update', async (kind) => {
+      await readyFork()
+      harness.restartTarget = { kind, version, prepared: true }
+      await restart()
+      expect(harness.updateInstall).toHaveBeenCalledExactlyOnceWith(kind, version, 0, 'requested')
+      expect(harness.updateDownload).not.toHaveBeenCalled()
+    })
+
+    it('downloads an available update before applying it', async () => {
+      await readyFork()
+      harness.restartTarget = { kind: 'runtime', version, prepared: false }
+      harness.updateDownload.mockResolvedValueOnce({ phase: 'ready', version })
+      await restart()
+      expect(harness.updateDownload).toHaveBeenCalledExactlyOnceWith('runtime', version, 0)
+      expect(harness.updateInstall).toHaveBeenCalledExactlyOnceWith('runtime', version, 0, 'requested')
+    })
+
+    it('reports a failed download and keeps the workspace running', async () => {
+      const host = await readyFork()
+      harness.restartTarget = { kind: 'core', version, prepared: false }
+      harness.updateDownload.mockResolvedValueOnce({ phase: 'error', failedOperation: 'download', version, message: 'offline' })
+      await restart()
+      expect(lastPrompt()).toMatchObject({ type: 'error', message: en.updateDownloadFailed })
+      expect(harness.updateInstall).not.toHaveBeenCalled()
+      expect(host.stop).not.toHaveBeenCalled()
+    })
+
+    it('reports a restart that could not begin and leaves the Host serving', async () => {
+      const host = await readyFork()
+      harness.deferPlatformClose().reject(new Error('storage cleanup failed'))
+      await restart()
+      expect(lastPrompt()).toMatchObject({ type: 'error', title: en.restartFailedTitle, message: en.restartFailed,
+        technicalDetails: 'storage cleanup failed' })
+      expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['unlock']])
+      expect(host.stop).not.toHaveBeenCalled()
+      expect(harness.hosts).toHaveLength(1)
+    })
+
+    it('opens fatal recovery instead of a restart failure when the replacement Host cannot start', async () => {
+      const host = await readyFork()
+      harness.dialog.showMessageBox.mockImplementation(() => { harness.dialogShown.resolve(); return new Promise(() => {}) })
+      const starting = harness.nextHostStart()
+      const restarted = restart()
+      await host.stopping.promise
+      host.exited.resolve()
+      await starting
+      harness.hosts[1]!.exited.resolve()
+      harness.hosts[1]!.ready.reject(new Error('replacement startup failed'))
+      await harness.dialogShown.promise
+      await restarted
+      expect(harness.dialog.showMessageBox).toHaveBeenCalledOnce()
+      expect(lastPrompt()).toMatchObject({ title: en.startupFailed, detail: expect.stringContaining('replacement startup failed') as string })
+    })
+
+    it('joins an update prompt that is already open', async () => {
+      await readyFork()
+      harness.updateState = { phase: 'ready', version }
+      const installed = Promise.withResolvers<DesktopUpdateState>()
+      harness.updateInstall.mockReturnValueOnce(installed.promise)
+      const opened = invoke(DESKTOP_IPC.updatesOpen, 'app', 'core') as Promise<void>
+      await vi.advanceTimersByTimeAsync(0)
+      const restarted = restart()
+      expect(harness.shellDialog.focus).toHaveBeenCalled()
+      installed.resolve({ phase: 'ready', version })
+      await Promise.all([opened, restarted])
+      expect(harness.updateInstall).toHaveBeenCalledOnce()
+      expect(harness.hosts).toHaveLength(1)
+    })
+  })
+
+  it('keeps the workspace usable when paused agents cannot be continued', async () => {
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    harness.prepared.resolve()
+    await harness.hostStarted.promise
+    const host = harness.hosts[0]!
+    const failure = new Error('resume timed out')
+    host.updateTasks.mockRejectedValueOnce(failure)
+    host.ready.resolve()
+    await vi.waitFor(() => { expect(console.error).toHaveBeenCalledWith('desktop update: could not continue paused agents', failure) })
+    await expect(Promise.resolve(invoke(DESKTOP_IPC.boot))).resolves.toMatchObject({ injections: [] })
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
   })
 
   it('reports a window construction failure without requiring a window', async () => {
@@ -3405,6 +4036,118 @@ describe('desktop main startup', () => {
     expect(signal?.aborted).toBe(true)
   })
 
+  describe('after a launch that opened the workspace', () => {
+    /** Start main with the last launch's record, up to the preparation that precedes the Host. */
+    async function relaunch() {
+      writeWorkspaceStartup(harness.app.getPath('userData'), { theme: 'dark' })
+      await import('../src/main.ts')
+      await harness.preparing.promise
+      return harness.windows[0]!
+    }
+    const hostIsReady = async () => {
+      harness.prepared.resolve()
+      await harness.hostStarted.promise
+      const host = harness.hosts[0]!
+      host.ready.resolve()
+      await host.updateTasks.mock.results[0]?.value
+      await vi.advanceTimersByTimeAsync(0)
+      return host
+    }
+
+    it('shows the loading page in the last theme while the Host starts, and enters the workspace in the same window', async () => {
+      const window = await relaunch()
+      expect(harness.nativeTheme.themeSource).toBe('dark')
+      expect(window.urls).toEqual(['dsh-app://app/'])
+      expect(window.show).not.toHaveBeenCalled()
+      window.emit('ready-to-show')
+      expect(window.show).toHaveBeenCalledOnce()
+      expect(harness.hosts).toHaveLength(0)
+      // The person may bring the loading window forward, or hide it; readiness does neither.
+      harness.app.emit('second-instance')
+      expect(window.focus).toHaveBeenCalledOnce()
+      window.show.mockClear()
+      window.focus.mockClear()
+      await hostIsReady()
+      expect(harness.windows).toEqual([window])
+      expect(window.show).not.toHaveBeenCalled()
+      expect(window.focus).not.toHaveBeenCalled()
+      expect(window.hide).not.toHaveBeenCalled()
+      // The Host reported its own preference, which the next launch starts from.
+      expect(harness.nativeTheme.themeSource).toBe('system')
+      expect(readWorkspaceStartup(harness.app.getPath('userData'))).toEqual({ theme: 'system' })
+    })
+
+    it('leaves the first show to the workspace when the Host is ready before the first paint', async () => {
+      const window = await relaunch()
+      await hostIsReady()
+      expect(window.show).toHaveBeenCalledOnce()
+      window.emit('ready-to-show')
+      expect(window.show).toHaveBeenCalledOnce()
+    })
+
+    it('replaces the loading window with the welcome window when no account is left', async () => {
+      const window = await relaunch()
+      window.emit('ready-to-show')
+      harness.prepared.resolve()
+      await harness.hostStarted.promise
+      const host = harness.hosts[0]!
+      host.fetch.mockImplementation(async () => Response.json({ loggedIn: false, hasApiKey: false, writable: true, localePreference: null, themePreference: 'system' }))
+      host.ready.resolve()
+      await vi.waitFor(() => { expect(harness.windows).toHaveLength(2) })
+      await vi.waitFor(() => { expect(window.hide).toHaveBeenCalled() })
+      expect(readWorkspaceStartup(harness.app.getPath('userData'))).toBeUndefined()
+    })
+
+    it('records a theme change for the next launch', async () => {
+      const window = await relaunch()
+      await hostIsReady()
+      const listener = harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.nativeThemeSet)![1]
+      listener({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, 'light')
+      expect(readWorkspaceStartup(harness.app.getPath('userData'))).toEqual({ theme: 'light' })
+    })
+  })
+
+  it('keeps the first window hidden until the Host chooses it when no earlier launch opened the workspace', async () => {
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    const window = harness.windows[0]!
+    window.emit('ready-to-show')
+    harness.app.emit('second-instance')
+    expect(window.show).not.toHaveBeenCalled()
+    harness.prepared.resolve()
+    await harness.hostStarted.promise
+    harness.hosts[0]!.ready.resolve()
+    await window.shown.promise
+    await vi.waitFor(() => { expect(readWorkspaceStartup(harness.app.getPath('userData'))).toEqual({ theme: 'system' }) })
+  })
+
+  it.each([
+    [undefined, {}],
+    ['/apps/DeepSeek.AppImage', { execPath: '/apps/DeepSeek.AppImage' }],
+  ])('starts again after quitting when it was opened meanwhile (AppImage %s)', async (appImage, options) => {
+    const host = await readyWorkspace()
+    if (appImage !== undefined) vi.stubEnv('APPIMAGE', appImage)
+    harness.app.quit()
+    await host.stopping.promise
+    harness.app.emit('second-instance')
+    expect(harness.app.relaunch).not.toHaveBeenCalled()
+    host.exited.resolve()
+    await harness.quitCompleted.promise
+    expect(harness.app.relaunch).toHaveBeenCalledExactlyOnceWith({ args: process.argv.slice(1), ...options })
+  })
+
+  it('stays closed when the session ends while it is being opened again', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    const host = await readyWorkspace()
+    harness.powerMonitor.emit('shutdown')
+    harness.app.quit()
+    await host.stopping.promise
+    harness.app.emit('second-instance')
+    host.exited.resolve()
+    await harness.quitCompleted.promise
+    expect(harness.app.relaunch).not.toHaveBeenCalled()
+  })
+
   it('prepares recovery offscreen and starts one Host before choosing the first visible window', async () => {
     await import('../src/main.ts')
     await harness.preparing.promise
@@ -3497,14 +4240,14 @@ describe('desktop main startup', () => {
     await harness.hostStarted.promise
     const host = harness.hosts[0]!
     host.fetch.mockReturnValueOnce(preferences.promise)
-    const startup = expect(Promise.resolve(invoke(DESKTOP_IPC.boot))).rejects.toThrow('Desktop Host is unavailable')
     host.ready.resolve()
     await vi.waitFor(() => { expect(host.fetch).toHaveBeenCalledOnce() })
     host.exited.resolve()
     host.options.onFailure!(new Error('backend exited during startup preferences'))
     await harness.dialogShown.promise
+    await expect(Promise.resolve(invoke(DESKTOP_IPC.boot))).rejects.toThrow('Desktop Host is unavailable')
     preferences.resolve(Response.json({ hasApiKey: true, localePreference: null }))
-    await startup
+    await vi.advanceTimersByTimeAsync(0)
     expect(harness.windows[0]!.urls).not.toContain('http://127.0.0.1:3080/')
     const failureDialog = harness.dialog.showMessageBox.mock.calls[0]![0] as { detail: string }
     expect(failureDialog.detail).toContain('backend exited during startup preferences')
@@ -3538,8 +4281,8 @@ it.each(['failed', 'expired'] as const)('focuses DSH once when browser authoriza
   harness.prepared.resolve()
   await harness.hostStarted.promise
   harness.hosts[0]!.ready.resolve()
-  await Promise.resolve(invoke(DESKTOP_IPC.boot))
   const window = harness.windows[0]!
+  await window.shown.promise
   window.focus.mockClear()
   const state: AccountView = {
     status: 'signed-out', links: { usageUrl: 'https://platform.deepseek.com/usage', topUpUrl: 'https://platform.deepseek.com/top_up' },

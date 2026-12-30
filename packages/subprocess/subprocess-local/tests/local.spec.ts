@@ -477,7 +477,9 @@ describe('LocalSubprocessRuntime', () => {
         argv: ['shell'], cwd: process.cwd(), rows: 24, cols: 80, terminalType: 'dumb', graceMs: 1,
       })
       expect((service as unknown as { terminals: Set<SubprocessTerminalHandle> }).terminals.size).toBe(1)
+      expect(service.hasRunningTerminals()).toBe(true)
       exitListener?.({ exitCode: 0 })
+      expect(service.hasRunningTerminals()).toBe(false)
       await handle.done
       await expect.poll(() => (service as unknown as { terminals: Set<SubprocessTerminalHandle> }).terminals.size).toBe(0)
       await fiber.dispose()

@@ -3,11 +3,12 @@ import { officePackageDirectories } from '../../../scripts/libreoffice-packages.
 import { sharedTextureAddonNames, verifySharedTextureAddons } from './verify-shared-texture.mjs'
 import { X509Certificate } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { dump } from 'js-yaml'
 import {
   resolveDesktopAppId,
   resolveMacOSNotarizationEnvironment,
@@ -21,14 +22,14 @@ import {
   resolveWindowsUpdatePublisher,
   scrubWindowsSigningEnvironment,
 } from './windows-sign.mjs'
-import {
-  resolveDesktopAutoUpdateConfig,
-  resolveDesktopUpdateChannel,
-} from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
+import { resolveDesktopPackageDeployment, resolveDesktopPackageFeed } from './desktop-package-feed.mjs'
+import { resolveDesktopUpdateChannel } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { resolveDesktopBuildCommit } from './desktop-build-commit.mjs'
 import { resolveDesktopBuildVersion } from './desktop-build-version.mjs'
 import { resolveDesktopPolicyEnvironment } from './desktop-policy-environment.mjs'
-import { desktopArtifactOutput, desktopTargetBuildPaths, desktopTargetPlatform, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
+import {
+  desktopArtifactOutput, desktopTargetBuildPaths, desktopTargetPlatform, LINUX_EXECUTABLE_NAME, resolveDesktopBuildTarget,
+} from './desktop-build-paths.mjs'
 import { installWindowsDirectoryInstaller } from './windows-directory-installer.mjs'
 import { preserveWindowsRuntimeSignature, signWindowsCode } from './windows-runtime-signature.mjs'
 import { prepareWindowsAsarUnpack, verifyWindowsAsarUnpack } from './windows-asar-unpack.mjs'
@@ -79,6 +80,8 @@ export function createElectronBuilderConfig(
   const receiverBase = `lib/native/${resolvedPlatform}-${resolvedArch}/frame-forwarding`
   const unpack = [`${receiverBase}.json`, '**/*.{node,dylib,dll,so,exe}', '**/*.so.*', '**/spawn-helper', '**/@deepseek-ai/node-addon-system-linux-x64/bin/landlock-run', '**/@vscode/ripgrep-*/bin/rg',
     `**/node_modules/@deepseek-ai/libreoffice-kit-${resolvedPlatform}-${resolvedArch}/**/*`,
+    // The Linux kit package name carries a libc suffix.
+    ...(resolvedPlatform === 'linux' ? [`**/node_modules/@deepseek-ai/libreoffice-kit-linux-${resolvedArch}-glibc/**/*`] : []),
     // LaunchServices needs the complete Computer Use application on disk for the selected architecture.
     '**/node_modules/@deepseek-ai/dsh-cua-macos/native/bin/**/*',
     // Windows starts the Computer Use helper from its publish directory, where the executable reads the
@@ -106,7 +109,8 @@ export function createElectronBuilderConfig(
   if (windowsSigner !== undefined) {
     installWindowsNsisBootstrapSigner({ sign: windowsSigner })
   }
-  const update = unsigned ? undefined : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
+  const deployment = resolveDesktopPackageDeployment(env)
+  const update = resolveDesktopPackageFeed(env, resolvedPlatform, resolvedArch, unsigned)
   if (preparedRuntime !== undefined) buildPaths.dsh = preparedRuntime
   // electron-builder merges extraMetadata into the packaged manifest, so a build version here reaches
   // the artifact names, the update feed, and the installed app.getVersion() the updater compares against.
@@ -119,6 +123,7 @@ export function createElectronBuilderConfig(
     extraMetadata: {
       dshDesktopAppId: appId,
       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
+      ...(deployment === 'fork' ? { dshDesktopAutoUpdateEnv: 'fork' } : {}),
       ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
       ...buildVersion === productVersion ? {} : { version: buildVersion },
       ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
@@ -219,6 +224,17 @@ export function createElectronBuilderConfig(
         await writeMacOSAppUpdateConfig(resourcesDir, resolveMacOSAppUpdateFeed(context.packager.config.publish),
           context.packager.appInfo.updaterCacheDirName)
       }
+      if (packagesWindows && unsigned && deployment === 'fork' && update !== undefined && context.targets.length === 0) {
+        // Windows 的 --dir 不走 NSIS。补齐整包写入的两个壳文件，不能在兼容性比较时忽略它们。
+        const { getAppUpdatePublishConfiguration } = await import('app-builder-lib/out/publish/PublishManager.js')
+        const { getNsisElevatePath } = await import('app-builder-lib/out/toolsets/windows.js')
+        const { packager, arch } = context
+        const feed = await getAppUpdatePublishConfiguration(packager, null, arch, false)
+        if (feed == null) throw new Error('desktop package: missing fork update configuration')
+        await writeFile(join(resourcesDir, 'app-update.yml'), dump(feed, { lineWidth: -1 }))
+        const helper = await getNsisElevatePath(packager.config.toolsets?.nsis, packager.config.nsis?.customNsisBinary)
+        await copyFile(helper, join(resourcesDir, 'elevate.exe'))
+      }
       await verifyDesktopRuntime(buildPaths.dsh, productVersion, { platform: resolvedPlatform, arch: resolvedArch })
       // Unsigned Windows builds skip electron-builder's afterSign hook.
       if (packagesWindows && unsigned) await verifyWindowsAsarUnpack(buildPaths.dsh, resourcesDir, windowsCode)
@@ -266,7 +282,8 @@ export function createElectronBuilderConfig(
     ...(resolvedPlatform === 'linux' ? { toolsets: { appimage: '1.0.3' } } : {}),
     linux: {
       syncDesktopName: true,
-      executableName: 'deepseek-harness',
+      // runtime/cli/bin/dsh launches this name beside the resources directory.
+      executableName: LINUX_EXECUTABLE_NAME,
       executableArgs: [],
       icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
       category: 'Development',
@@ -285,6 +302,7 @@ export function createElectronBuilderConfig(
       differentialPackage: true,
     },
     detectUpdateChannel: false,
-    publish: update === undefined ? null : [{ provider: 'generic', url: update.publicUrl, channel: update.channel }],
+    publish: update === undefined ? null : [{ provider: 'generic', url: update.publicUrl, channel: update.channel,
+      ...(update.useMultipleRangeRequest === false ? { useMultipleRangeRequest: false } : {}) }],
   }
 }

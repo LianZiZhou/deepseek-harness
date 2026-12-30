@@ -3,7 +3,7 @@ import * as childProcess from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError, QUIT_INSPECTION_DEADLINE_MS, type DesktopHostChannel } from '../src/host-process.ts'
+import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError, QUIT_INSPECTION_DEADLINE_MS, type DesktopHostChannel, type DesktopOwnedChild } from '../src/host-process.ts'
 import { OperationJournal } from '../src/operation-journal.ts'
 import { readOperationHistory } from '../src/operation-history.ts'
 import { renderCrashReport } from '../src/crash-report.ts'
@@ -14,6 +14,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...original, spawn: vi.fn(original.spawn) }
 })
 
+const NOTHING = { agents: 0, held: 0, tasks: 0, terminals: false, ending: { tasks: 0, terminals: false } }
 const roots: string[] = []
 const hosts: DesktopHostProcess[] = []
 
@@ -43,7 +44,7 @@ const server = createServer((request, response) => {
     return
   }
   response.setHeader('content-type', 'application/json')
-  response.end(JSON.stringify({runtime: process.argv[2], profile: process.argv[3], cwd: process.cwd(), nodePath: process.env.NODE_PATH, registry: process.env.NPM_CONFIG_REGISTRY, nodeOptions: process.env.NODE_OPTIONS, runAsNode: process.env.ELECTRON_RUN_AS_NODE, internals: process.execArgv.includes('--expose-internals'), privateAuth: authenticationReceived && /^[A-Za-z0-9_-]{43}$/.test(receivedSecret) && !JSON.stringify(process.argv).includes(receivedSecret) && !JSON.stringify(process.env).includes(receivedSecret)}))
+  response.end(JSON.stringify({runtime: process.argv[2], profile: process.argv[3], cwd: process.cwd(), nodePath: process.env.NODE_PATH, registry: process.env.NPM_CONFIG_REGISTRY, nodeOptions: process.env.NODE_OPTIONS, runAsNode: process.env.ELECTRON_RUN_AS_NODE, internals: process.execArgv.includes('--expose-internals'), semiSpace: process.execArgv.includes('--max-semi-space-size=16'), privateAuth: authenticationReceived && /^[A-Za-z0-9_-]{43}$/.test(receivedSecret) && !JSON.stringify(process.argv).includes(receivedSecret) && !JSON.stringify(process.env).includes(receivedSecret)}))
 })
 server.listen(0, '127.0.0.1', () => { listening = true; publishReady() })
 process.on('message', message => {
@@ -70,7 +71,11 @@ process.on('message', message => {
     return
   }
   if (message.type === 'update-tasks') {
-    process.send({ type: 'update-tasks', requestId: message.requestId, work: message.action === 'lock' ? 'background' : null })
+    const activity = { agents: 0, held: 0, tasks: 0, terminals: false, ending: { tasks: 0, terminals: false } }
+    // Every action except park answers; hold and resume answer with their own activity.
+    if (message.action === 'park') process.send({ type: 'update-tasks', requestId: message.requestId, activity: null, error: 'work is still running' })
+    else process.send({ type: 'update-tasks', requestId: message.requestId,
+      activity: message.action === 'hold' ? { ...activity, agents: 2, held: 1 } : { ...activity, terminals: message.action === 'lock' } })
     return
   }
   if (message.type === 'quit-inspection') {
@@ -191,7 +196,7 @@ ${HTTP_HOST}`)
       })
       hosts.push(second)
       await second.start()
-      expect(await second.updateTasks('inspect')).toBeNull()
+      expect(await second.updateTasks('inspect')).toEqual(NOTHING)
       await second.stop()
       expect(failure).not.toHaveBeenCalled()
       expect(warning).toHaveBeenCalledWith('desktop plugin operation diagnostic sink failed')
@@ -264,14 +269,77 @@ ${HTTP_HOST}`)
     await expect(refused.start()).rejects.toThrow('channel refused the Host')
   })
 
+  it('hands over a Host that keeps work and ignores its later exit', async () => {
+    const runtime = projectWithHost(`
+      process.send({ type: 'starting', runId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8' })
+      process.on('message', message => {
+        if (message.type === 'desktop-auth') process.send({ type: 'ready', url: 'http://127.0.0.1:3080/' })
+        if (message.type === 'shutdown' && message.keepWork) process.send({ type: 'shutdown-complete', units: ['a command'] })
+        else if (message.type === 'shutdown') process.exit(3)
+      })
+    `)
+    const [onFailure, onPlatformSession] = [vi.fn(), vi.fn()]
+    const host = new DesktopHostProcess(process.execPath, runtime, runtime, { onFailure, onPlatformSession })
+    hosts.push(host)
+    await host.start()
+    const keep = vi.fn<(owned: DesktopOwnedChild, units: unknown) => void>()
+    await host.stop(true, keep)
+    expect(keep).toHaveBeenCalledExactlyOnceWith(expect.anything(), ['a command'])
+    const [{ child, exited }] = keep.mock.lastCall!
+    expect(child.connected).toBe(true)
+    onPlatformSession.mockClear()
+    // Stopping the replaced Host again leaves the kept process alone.
+    await host.stop()
+    expect(child.connected).toBe(true)
+    child.send({ type: 'shutdown' })
+    await exited
+    // The next Host owns the Platform session and failure reports by now.
+    expect(onPlatformSession).not.toHaveBeenCalled()
+    expect(onFailure).not.toHaveBeenCalled()
+  })
+
+  it('awaits the exit of a Host that has no work to keep', async () => {
+    const runtime = projectWithHost()
+    const host = hostProcess(runtime)
+    await host.start()
+    const keep = vi.fn()
+    await host.stop(true, keep)
+    expect(keep).not.toHaveBeenCalled()
+    expect(existsSync(join(runtime, 'stopped'))).toBe(true)
+  })
+
   it('correlates task inspections and admission changes over private IPC', async () => {
     const host = hostProcess(projectWithHost())
     await expect(host.updateTasks('inspect')).rejects.toThrow('Host is unavailable')
     await host.start()
-    expect(await Promise.all([host.updateTasks('inspect'), host.updateTasks('lock'), host.updateTasks('unlock')]))
-      .toEqual([null, 'background', null])
+    expect(await Promise.all([host.updateTasks('inspect'), host.updateTasks('lock'), host.updateTasks('hold'), host.updateTasks('resume')]))
+      .toEqual([NOTHING, { ...NOTHING, terminals: true }, { ...NOTHING, agents: 2, held: 1 }, NOTHING])
+    // A refused action reports its reason and leaves the Host in use.
+    await expect(host.updateTasks('park')).rejects.toThrow('work is still running')
+    expect(await host.updateTasks('unlock')).toEqual(NOTHING)
     await host.stop(true)
     await expect(host.updateTasks('inspect')).rejects.toThrow('Host is unavailable')
+  })
+
+  it.each([
+    ['a negative count', { ...NOTHING, agents: -1 }],
+    ['a fractional count', { ...NOTHING, agents: 1, tasks: 0.5 }],
+    ['more held Agents than Agents', { ...NOTHING, agents: 1, held: 2 }],
+    ['a missing field', { agents: 0, held: 0, tasks: 0, terminals: false }],
+    ['more ending tasks than tasks', { ...NOTHING, tasks: 1, ending: { tasks: 2, terminals: false } }],
+    ['ending terminals without terminals', { ...NOTHING, ending: { tasks: 0, terminals: true } }],
+    ['an unknown field', { ...NOTHING, work: null }],
+    ['no activity without an error', null],
+  ])('rejects a task reply with %s and terminates the Host', async (_name, activity) => {
+    const failed = vi.fn()
+    const runtime = projectWithHost(HTTP_HOST.replace("if (message.type === 'update-tasks') {",
+      `if (message.type === 'update-tasks') {
+    process.send({ type: 'update-tasks', requestId: message.requestId, activity: ${JSON.stringify(activity)} })
+    return`))
+    const host = hostProcess(runtime, runtime, failed)
+    await host.start()
+    await expect(host.updateTasks('inspect')).rejects.toThrow('invalid IPC event')
+    expect(failed).toHaveBeenCalledOnce()
   })
 
   it('correlates quit inspections with task requests and fails an unanswered one at its own deadline', async () => {
@@ -280,7 +348,7 @@ ${HTTP_HOST}`)
     await host.start()
     // Request ids 1 and 2: the fixture answers by id parity, so both control kinds share one id space.
     expect(await Promise.all([host.inspectQuit(), host.updateTasks('inspect')]))
-      .toEqual([{ activeTasks: false, scheduledTasks: true }, null])
+      .toEqual([{ activeTasks: false, scheduledTasks: true }, NOTHING])
     const started = Date.now()
     await expect(host.inspectQuit()).rejects.toThrow('desktop quit: inspection timed out')
     expect(Date.now() - started).toBeGreaterThanOrEqual(QUIT_INSPECTION_DEADLINE_MS - 50)
@@ -463,7 +531,7 @@ process.send({ type: 'starting', runId: randomUUID() })
     })
     const { url } = await host.start()
     const response = await fetch(url)
-    expect(await response.json()).toEqual({ runtime, profile, cwd: realpathSync(profile), nodePath: '/custom', registry: 'https://registry.example.test/', nodeOptions: '--no-warnings', runAsNode: '1', internals: true, privateAuth: true })
+    expect(await response.json()).toEqual({ runtime, profile, cwd: realpathSync(profile), nodePath: '/custom', registry: 'https://registry.example.test/', nodeOptions: '--no-warnings', runAsNode: '1', internals: true, semiSpace: true, privateAuth: true })
   })
 
   it.each([

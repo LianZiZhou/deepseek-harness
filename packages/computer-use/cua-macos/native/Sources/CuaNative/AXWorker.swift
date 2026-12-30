@@ -653,7 +653,7 @@ actor AXWorker {
             guard let bounds = try ax().bounds(selected), bounds.width > 0, bounds.height > 0 else {
                 throw NativeFailure(code: "NATIVE_ERROR", message: "Element has no pointer bounds")
             }
-            let window = try WindowGeometry.resolve(owner: owner, windowID: id) { try ax().bounds(node) }
+            let window = try ax().windowGeometry((element: node, id: id), owner: owner)
             let point = WindowPoint(x: bounds.x + bounds.width / 2 - window.bounds.x, y: bounds.y + bounds.height / 2 - window.bounds.y)
             let route = WindowRoute(owner: owner, windowID: window.windowID, bounds: window.bounds)
             try WindowPointerInput.validate(point, in: route)

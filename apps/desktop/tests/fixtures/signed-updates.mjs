@@ -8,6 +8,7 @@ import { DesktopUpdateCoordinator } from '../../lib/types/update-coordinator.js'
 import { DesktopUpdateHttpExecutor } from '../../lib/types/updates/electron-updater/http-executor.js'
 import { resolveWindowsUpdatePublisher } from '../../scripts/windows-sign.mjs'
 import { artifactDigest, createArtifactUpdateServer } from './artifact-update-server.mjs'
+import { coreUpdates } from './core-updates.mjs'
 
 const root = process.env.DSH_SIGNED_UPDATE_TEST_ROOT
 assert.ok(root, 'Launcher must supply a private test root')
@@ -55,8 +56,8 @@ async function main() {
     updater.on('error', error => errors.push(error.code))
     updater.quitAndInstall = () => { installed++ }
     let authorized = false
-    const coordinator = new DesktopUpdateCoordinator(state => { states.push(state); return state },
-      async () => authorized, updater, () => true, () => '1.0.0')
+    const coordinator = coreUpdates(new DesktopUpdateCoordinator(state => { states.push(state) },
+      async () => authorized, updater, () => true, () => '1.0.0'))
     const f = { coordinator, updater, logs, errors, states, directory, authorize: () => { authorized = true } }
     fixtures.push(f)
     return f

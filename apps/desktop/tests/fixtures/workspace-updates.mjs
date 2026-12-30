@@ -12,6 +12,7 @@ import { createUpdateServer } from './update-server.mjs'
 import { fixture } from './workspace-update-adapters.mjs'
 import { DesktopUpdateHttpExecutor } from '../../lib/types/updates/electron-updater/http-executor.js'
 import { desktopUpdateReadyConfirmation, resolveDesktopLocale } from '../../lib/types/locale.js'
+import { desktopActiveWork, hasDesktopActivity } from '../../lib/types/update-idle.js'
 
 const root = process.env.DSH_WORKSPACE_UPDATE_ROOT
 assert.ok(root)
@@ -206,7 +207,7 @@ async function qualify() {
       await welcome.webContents.executeJavaScript('void window.dshWelcome.skip()')
       await waitFor(() => mainWindow.isVisible(), 'visible workspace')
     }
-    await waitFor(async () => !await fixture.host.updateTasks('inspect'), 'workspace startup API requests to settle')
+    await waitFor(async () => !hasDesktopActivity(await fixture.host.updateTasks('inspect')), 'workspace startup API requests to settle')
     console.log('workspace qualification: startup API requests settled')
     const messages = resolveDesktopLocale(app.getLocale()).messages
     await screenshot(mainWindow, 'workspace.png')
@@ -223,7 +224,7 @@ async function qualify() {
       await clickText(dialog, messages.installAndRestart)
       await waitFor(() => fixture.installations.length === 1, 'installer handoff after one approval')
       assert.equal((await installation).phase, 'installing')
-      const queries = fixture.taskQueries.slice(queryStart).map(({ action, active }) => [action, active])
+      const queries = fixture.taskQueries.slice(queryStart).map(({ action, active }) => [action, desktopActiveWork(active)])
       assert.deepEqual(queries, [['inspect', null], ['lock', 'session']])
       await writeFile(join(root, 'result.json'), JSON.stringify({ queries, handoffs: fixture.installations.length }))
       return
@@ -362,7 +363,7 @@ async function qualify() {
     cases.push('actual-host-teardown-timeout-refuses-installer')
     await clickText(failedStop, messages.updateAcknowledge)
     await waitFor(() => fixture.host !== stoppedHost && fixture.readyHosts.has(fixture.host), 'replacement Host after non-graceful shutdown')
-    await waitFor(async () => !await fixture.host.updateTasks('inspect'), 'replacement Host ready without active work')
+    await waitFor(async () => !hasDesktopActivity(await fixture.host.updateTasks('inspect')), 'replacement Host ready without active work')
     await press(mainWindow, `document.querySelector('button[data-error="true"]')`)
     const retryInstall = await dialogWith(confirmation.message)
     assert.equal(fixture.installations.length, 0)

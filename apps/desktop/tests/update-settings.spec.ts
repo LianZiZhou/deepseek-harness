@@ -3,20 +3,65 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { readDesktopSettings } from '../src/settings.ts'
-import { DesktopUpdateSettings } from '../src/update-settings.ts'
+import { DEFAULT_DESKTOP_UPDATE_PREFERENCES, DesktopUpdateSettings } from '../src/update-settings.ts'
 import { DesktopSettingsFile, DesktopSettingsFileError } from '../src/settings-file.ts'
 
-async function fixture(defaultChannel?: 'stable' | 'develop') {
+async function fixture(defaultChannel?: 'stable' | 'develop' | 'nightly', availableChannels?: readonly ('stable' | 'develop' | 'nightly')[]) {
   const root = await mkdtemp(join(tmpdir(), 'desktop-channel-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   await mkdir(join(root, 'desktop'))
-  return new DesktopUpdateSettings(root, defaultChannel)
+  return new DesktopUpdateSettings(root, defaultChannel, availableChannels)
 }
 
 it('forces stable with config version 0 for missing settings without recreating the document', async () => {
   const settings = await fixture()
   expect(await settings.load()).toEqual({ kind: 'ready', channel: 'stable', unlocked: false, configVersion: '0' })
   await expect(readFile(settings.path)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('defaults to automatic runtime updates only for absent preferences without creating a file', async () => {
+  const settings = await fixture()
+  const defaults = { preferences: {
+    runtimePolicy: 'automatic', corePolicy: 'manual', idle: 'safe-point', awayMinutes: 10, nightStartHour: 2, nightEndHour: 6, composerHint: true,
+  }, problems: [] }
+  expect(await settings.loadPreferences()).toEqual(defaults)
+  await expect(readFile(settings.path)).rejects.toMatchObject({ code: 'ENOENT' })
+  await settings.save('stable', false)
+  expect(await settings.loadPreferences()).toEqual(defaults)
+})
+
+it('pauses only the kind whose policy is corrupt until an explicit save repairs it independently of the channel', async () => {
+  const settings = await fixture()
+  await writeFile(settings.path, '{"version":"1","updates":{"runtimePolicy":null,"corePolicy":"download","channel":"develop"}}')
+  expect(await settings.load()).toMatchObject({ kind: 'ready', channel: 'develop' })
+  await settings.save('nightly', true)
+  expect(await settings.loadPreferences()).toMatchObject({
+    preferences: { runtimePolicy: 'manual', corePolicy: 'download' },
+    problems: [{ problem: { kind: 'invalid', reason: 'field', field: 'runtimePolicy' } }],
+  })
+  expect((await settings.savePreferences({ runtimePolicy: 'automatic' })).problems).toEqual([])
+  expect((await settings.loadPreferences()).preferences).toMatchObject({ runtimePolicy: 'automatic', corePolicy: 'download' })
+  expect(await settings.load()).toMatchObject({ kind: 'ready', channel: 'nightly', unlocked: true })
+})
+
+it.each(['idle', 'awayMinutes', 'nightStartHour', 'nightEndHour'] as const)('pauses both kinds while %s is corrupt and restores their policies after its repair', async (field) => {
+  const settings = await fixture()
+  await writeFile(settings.path, JSON.stringify({ version: '1', updates: { corePolicy: 'automatic', [field]: 'later' } }))
+  expect(await settings.loadPreferences()).toMatchObject({
+    preferences: { ...DEFAULT_DESKTOP_UPDATE_PREFERENCES, runtimePolicy: 'manual', corePolicy: 'manual' },
+    problems: [{ problem: { field } }],
+  })
+  expect(await settings.savePreferences({ [field]: DEFAULT_DESKTOP_UPDATE_PREFERENCES[field] })).toEqual({
+    preferences: { ...DEFAULT_DESKTOP_UPDATE_PREFERENCES, corePolicy: 'automatic' }, problems: [],
+  })
+})
+
+it('reports a corrupt composer hint without pausing updates', async () => {
+  const settings = await fixture()
+  await writeFile(settings.path, '{"version":"1","updates":{"composerHint":"yes"}}')
+  expect(await settings.loadPreferences()).toMatchObject({
+    preferences: DEFAULT_DESKTOP_UPDATE_PREFERENCES, problems: [{ problem: { field: 'composerHint' } }],
+  })
 })
 
 it('uses the develop package default only while no channel is selected', async () => {
@@ -84,6 +129,10 @@ it('refuses to replace malformed user JSON during a UI save', async () => {
   const settings = await fixture()
   await writeFile(settings.path, '{')
   await expect(settings.save('nightly', true)).rejects.toBeInstanceOf(DesktopSettingsFileError)
+  expect(await settings.loadPreferences()).toMatchObject({
+    preferences: { runtimePolicy: 'manual', corePolicy: 'manual' }, problems: [{ problem: { kind: 'invalid', reason: 'json' } }],
+  })
+  await expect(settings.savePreferences({ runtimePolicy: 'manual' })).rejects.toBeInstanceOf(DesktopSettingsFileError)
   expect(await readFile(settings.path, 'utf8')).toBe('{')
 })
 
@@ -142,4 +191,18 @@ it('does not promote legacy unlock eligibility while saving a public channel', a
   await settings.save('develop', false)
   expect(await settings.load()).toMatchObject({ channel: 'develop', unlocked: false, configVersion: '1' })
   expect(JSON.parse(await readFile(settings.path, 'utf8'))).toMatchObject({ updates: { allowTestAuthPopupWindow: 'invalid' } })
+})
+
+it('maps unsupported develop selections and exposes nightly without unlock on fork builds', async () => {
+  const stableFork = await fixture('stable', ['stable', 'nightly'])
+  expect(await stableFork.load()).toEqual({ kind: 'ready', channel: 'stable', unlocked: true, configVersion: '0' })
+  await writeFile(stableFork.path, JSON.stringify({ version: '1', updates: { channel: 'develop', channelUnlocked: false } }))
+  expect(await stableFork.load()).toEqual({ kind: 'ready', channel: 'stable', unlocked: true, configVersion: '1' })
+  await writeFile(stableFork.path, JSON.stringify({ version: '1', updates: { channel: 'nightly', channelUnlocked: false } }))
+  expect(await stableFork.load()).toEqual({ kind: 'ready', channel: 'nightly', unlocked: true, configVersion: '1' })
+
+  const nightlyFork = await fixture('nightly', ['stable', 'nightly'])
+  expect(await nightlyFork.load()).toEqual({ kind: 'ready', channel: 'nightly', unlocked: true, configVersion: '0' })
+  await writeFile(nightlyFork.path, JSON.stringify({ version: '1', updates: { channel: 'develop', channelUnlocked: false } }))
+  expect(await nightlyFork.load()).toEqual({ kind: 'ready', channel: 'nightly', unlocked: true, configVersion: '1' })
 })

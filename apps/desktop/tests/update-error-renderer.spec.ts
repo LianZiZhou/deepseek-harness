@@ -151,6 +151,14 @@ it('uses client copy and retry when optional policy fields are absent', async ()
   expect(p.element('page').hidden).toBe(true)
 })
 
+it('offers installation at once for an update that was waiting for idle', async () => {
+  const p = mandatoryPage({ phase: 'waiting', version: '1.0.1-nightly.1' })
+  const { messages } = p.initial.locale
+  await expect.poll(() => p.element('update').textContent).toBe(messages.updateRetry)
+  p.element('update').click()
+  expect(p.action).toHaveBeenCalledWith('install', '1.0.1-nightly.1', undefined)
+})
+
 it('uses the same modal for download, verification, inspected confirmation and task-aware restart', async () => {
   const p = mandatoryPage({ phase: 'available', version: '1.0.1-nightly.1' })
   await expect.poll(() => p.element('update').textContent).toBe('下载更新')

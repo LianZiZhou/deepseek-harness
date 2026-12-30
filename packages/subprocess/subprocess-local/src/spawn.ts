@@ -75,6 +75,8 @@ export interface SpawnInternals {
  * intentionally absent from the public subprocess seam.
  */
 export interface LocalSubprocessHandle extends SubprocessHandle {
+  /** Assigned by the provider that owns the handle; a bare spawn has no owner to outlive. */
+  outliveProvider?: (() => void) | undefined
   /** Force-terminate the current tree synchronously without starting timers or waits. */
   terminateForHostExit(): void
 }

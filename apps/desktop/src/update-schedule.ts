@@ -1,8 +1,7 @@
 /** Ordinary feed polling; policy queries and user-authorized transfers keep their own lifetimes. */
 
 import { resolveDurationMs } from './duration-env.ts'
-import type { DesktopUpdateCoordinator } from './update-coordinator.ts'
-import type { DesktopUpdateState } from './ipc.ts'
+import type { DesktopUpdateCheck, DesktopUpdateCoordinator } from './update-coordinator.ts'
 
 /** Validated polling delays; maxBackoffMs caps the final randomized delay. */
 export interface DesktopUpdateScheduleConfig {
@@ -29,7 +28,7 @@ export function resolveDesktopUpdateScheduleConfig(env: NodeJS.ProcessEnv): Desk
 /** One completion-based deadline shared by periodic, foreground, resume, and explicit checks. */
 export class DesktopUpdateSchedule {
   private timer: ReturnType<typeof setTimeout> | undefined
-  private pending: Promise<DesktopUpdateState> | undefined
+  private pending: Promise<DesktopUpdateCheck> | undefined
   private activeChecks = 0
   private disposed = false
   private nextCheck = -Infinity
@@ -42,7 +41,7 @@ export class DesktopUpdateSchedule {
    * @param now - Monotonic milliseconds, independent of wall-clock corrections.
    */
   constructor(
-    private readonly updates: Pick<DesktopUpdateCoordinator, 'check' | 'state'>,
+    private readonly updates: Pick<DesktopUpdateCoordinator, 'check'>,
     private readonly config: DesktopUpdateScheduleConfig,
     private readonly random: () => number = Math.random,
     private readonly now: () => number = () => performance.now(),
@@ -54,12 +53,12 @@ export class DesktopUpdateSchedule {
    * Start immediately when due; explicit requests bypass the deadline and share in-flight work.
    * @param manual - Whether a check failure must be visible, including when joining an automatic request.
    * @param force - Whether policy arrival or explicit intent bypasses the automatic deadline.
-   * @returns Current state when not due, otherwise the coordinator result. Disposal rejects new work.
+   * @returns An empty result when not due, otherwise the coordinator result. Disposal rejects new work.
    */
-  async check(manual = false, force = manual): Promise<DesktopUpdateState> {
+  async check(manual = false, force = manual): Promise<DesktopUpdateCheck> {
     if (this.disposed) throw new Error('desktop update: polling is disposed')
     if (this.pending !== undefined && !manual) return this.pending
-    if (!force && this.now() < this.nextCheck) return this.updates.state
+    if (!force && this.now() < this.nextCheck) return {}
     clearTimeout(this.timer)
     this.timer = undefined
     this.activeChecks++
@@ -67,9 +66,9 @@ export class DesktopUpdateSchedule {
       if (this.disposed) throw new Error('desktop update: polling is disposed')
       return this.updates.check(manual)
     }).then(
-      (state) => {
-        this.complete(state.phase === 'error' && state.failedOperation === 'check')
-        return state
+      (result) => {
+        this.complete(result.failure !== undefined)
+        return result
       },
       (error: unknown) => { this.complete(true); throw error },
     )
