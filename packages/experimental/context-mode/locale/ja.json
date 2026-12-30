@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "context-mode サービス",
+    "description": "context-mode パッケージをワーカーで実行し、大きなツール出力をモデルのコンテキストから外します。"
+  }
+}

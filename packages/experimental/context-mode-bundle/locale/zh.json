@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "上下文模式",
+    "description": "把大段命令、文件和网页输出留在对话之外：完整文本在本地建立索引，模型按需检索。运行 context-mode 包（Elastic License 2.0）。"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Kontextmodus",
+    "description": "Hält große Befehls-, Datei- und Webausgaben aus dem Gespräch heraus: Der volle Text wird lokal indiziert, und das Modell durchsucht ihn bei Bedarf. Führt das Paket context-mode aus (Elastic License 2.0)."
+  }
+}

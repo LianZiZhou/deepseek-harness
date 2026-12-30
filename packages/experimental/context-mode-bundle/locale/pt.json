@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Modo contexto",
+    "description": "Mantém fora da conversa as saídas grandes de comandos, arquivos e web: o texto completo é indexado localmente e o modelo o pesquisa quando precisa. Executa o pacote context-mode (Elastic License 2.0)."
+  }
+}

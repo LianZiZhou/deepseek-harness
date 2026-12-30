@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "context-mode 服务",
+    "description": "在 worker 中运行 context-mode 包，把大段工具输出留在模型上下文之外。"
+  }
+}

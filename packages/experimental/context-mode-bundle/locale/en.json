@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Context mode",
+    "description": "Keep large command, file, and web output out of the conversation: the full text is indexed locally and the model searches it on demand. Runs the context-mode package (Elastic License 2.0)."
+  }
+}

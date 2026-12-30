@@ -1,0 +1,38 @@
+- id: headless-startup
+  disabled: true
+
+- id: headless-runner
+  disabled: true
+
+- id: tool-registry-native
+  disabled: true
+
+- id: tool-registry-ptc
+  disabled: false
+
+- id: session-persistence-jsonl
+  config:
+    root: './.sessions'
+    compression: none
+
+- insert:
+    - id: context-mode
+      name: '@deepseek-ai/dsh-context-mode'
+      config:
+        storageDir: !!js process.cwd() + '/.context-mode'
+
+    - id: context-mode-ptc-llm
+      name: './ptc-llm.ts'
+
+    - id: fixture-root-agent
+      name: '../../../../test-support/loader-smoke/tests/fixtures/fixture-root-agent.ts'
+      config:
+        provider: context-mode-ptc
+        model: context-mode-ptc
+        cwd: !!js process.cwd()
+
+- id: sandbox-policy
+  inject: []
+  config:
+    mode: workspace-write
+    workspaceRoot: !!js process.cwd()

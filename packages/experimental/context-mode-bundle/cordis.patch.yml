@@ -1,0 +1,7 @@
+- insert:
+    - id: context-mode
+      name: '@deepseek-ai/dsh-context-mode'
+      config:
+        storageDir: !!js dshHomePath('context-mode')
+    - id: ui-context-mode
+      name: '@deepseek-ai/dsh-client-ui-context-mode'

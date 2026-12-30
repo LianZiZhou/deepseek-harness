@@ -2,13 +2,13 @@
 
 [English](spill.md) | 中文
 
-spill 存储[能力 seam](../glossary.zh.md#capability-seam)持久保存调用方提供的文本，并返回面向模型的定位符与检索指引。其 Service Definition 是 [dsh-spill](../../packages/spill/spill)（`ctx.spillStore`），本地 Service Provider 是 [dsh-spill-local](../../packages/spill/spill-local)。消费方包括[工具结果策略](../../packages/spill/spill-policy)与[会话引用](../../packages/context/session-reference/README.zh.md)。spill 是可选能力，不属于[智能体循环主干](core.zh.md)；预览与 spill 决策由消费方负责，存储则原样保存所提供的文本。
+spill 存储[能力 seam](../glossary.zh.md#capability-seam)持久保存调用方提供的文本，并返回面向模型的定位符与检索指引。其 Service Definition 是 [dsh-spill](../../packages/spill/spill)（`ctx.spillStore`），本地 Service Provider 是 [dsh-spill-local](../../packages/spill/spill-local)。消费方包括[工具结果策略](../../packages/spill/spill-policy)、[会话引用](../../packages/context/session-reference/README.zh.md)与[压缩](compaction.zh.md)，后者保存它从对话中移除的文本。spill 是可选能力，不属于[智能体循环主干](core.zh.md)；预览与 spill 决策由消费方负责，存储则原样保存所提供的文本。
 
 源码：[`packages/spill/spill/src/types.ts`](../../packages/spill/spill/src/types.ts)
 
 ## 保存请求
 
-`saveText` 是唯一的服务操作：原样持久保存 `content`，并返回不透明的定位符、后端提供的检索提示和精确字节数。请求携带保存时的存储命名空间（`owner`）、描述性的生产者来源信息（`source`，绝非访问控制）以及后端可用作命名提示而非路径的 `suggestedName`。工具来源标识实际工具调用；会话引用来源标识被捕获的源会话，而其归属是接收上下文的目标会话。
+`saveText` 是唯一的服务操作：原样持久保存 `content`，并返回不透明的定位符、后端提供的检索提示和精确字节数。请求携带保存时的存储命名空间（`owner`）、描述性的生产者来源信息（`source`，绝非访问控制）以及后端可用作命名提示而非路径的 `suggestedName`。工具来源标识实际工具调用；会话引用来源标识被捕获的源会话，而其归属是接收上下文的目标会话。裁剪结果来源标识结果被截短的工具调用，压缩记录来源标识保存了其所替换消息的那次压缩。
 
 ```ts type-equiv
 /** One request to persist text to a spill artifact. */
@@ -38,12 +38,13 @@ interface SpillOwner {
 }
 ```
 
-保留期清理可以连同其他旧会话产物一起使旧定位符失效；spill seam 不定义逐会话的清理策略。
+后端可以在保留期之后使旧定位符失效；spill seam 不定义清理策略。本地后端在会话被永久删除时删除该会话的文件。
 
 ```ts type-equiv
 /**
- * Producer of a spilled artifact. Tool results carry their model-issued call id;
- * session references identify the captured source session instead. Descriptive
+ * Producer of a spilled artifact. Tool results and their pruned originals carry the
+ * model-issued call id; session references identify the captured source session, and
+ * compaction records the compaction that replaced the recorded messages. Descriptive
  * source description only, never access control.
  */
 type SpillSource = {
@@ -60,6 +61,14 @@ type SpillSource = {
   sessionId: SessionId
   /** Host-provided label for the referenced session. */
   label: string
+} | {
+  kind: 'pruned-result'
+  /** The model-issued call id whose result was cut. */
+  callId: ToolCallId
+} | {
+  kind: 'compaction-record'
+  /** Compaction whose replaced messages the artifact records. */
+  compactionId: string
 }
 ```
 
@@ -91,6 +100,10 @@ type SpillLocator = Branded<'SpillLocator'>
 
 本地后端（[dsh-spill-local](../../packages/spill/spill-local)）写入 `<root>/session-<hash>/<random>-<safeName>`：根目录是已配置或延迟创建的私有（0700）目录，会话子目录采用 `sha256(sessionId)`，并通过排他且仅所有者可访问的写入（`open(path, 'wx', 0o600)`）防止预先植入的符号链接重定向写入。其 `locator` 是本地路径，`retrievalHint` 则告知模型在该路径上使用 `read` 或 `grep`。策略消费方（[dsh-spill-policy](../../packages/spill/spill-policy)）会把超过 `maxInlineTokens` 的图文结果替换为按原顺序保留的首尾内容和 spill 地址；该过程尽力而为：保存失败时保留原始内联结果，而不会把成功的调用变成 `isError`。
 
+## 实验性 context-mode
+
+可选的 [context-mode Bundle](../../packages/experimental/context-mode-bundle/README.zh.md) 不经过此 seam 处理大段工具输出。它的服务（[dsh-context-mode](../../packages/experimental/context-mode/README.zh.md)，`ctx.contextMode`）在 Worker 中运行已发布的 `context-mode` 包；其 `tools/post-execute` 监听器运行在工具结果策略之内，所以达到 `replaceTriggerBytes` 的 `bash`、`pwsh`、`read`、`grep` 或 `web_fetch` 结果会在 spill 看到之前被写入该包的本地索引，并替换为一个 `ctx_search` 指针。Remote 方法 `status`、`report` 和 `purge` 为该 Bundle 的插件页区块提供数据。
+
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -98,6 +111,39 @@ type SpillLocator = Branded<'SpillLocator'>
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxcontextmode--contextmodeservice"></a>
+
+### `ctx.contextMode` — `ContextModeService`
+
+Stores large tool results through context-mode and serves the Plugins page.
+
+```ts cordis-catalog
+/**
+ * Report the engine version and what it stored per working directory.
+ * @param signal - Client cancellation.
+ * @returns the status the Plugins page shows.
+ */
+@Remote async status(signal: AbortSignal): Promise<ContextModeStatus>
+
+/**
+ * Produce context-mode's statistics or diagnostics for one working directory.
+ * @param request - a directory the status lists and the report kind.
+ * @param signal - Client cancellation.
+ * @returns the report text as context-mode writes it.
+ */
+@Remote async report(request: ReportRequest, signal: AbortSignal): Promise<string>
+
+/**
+ * Delete everything stored for one working directory.
+ * @param request - a directory the status lists.
+ * @param signal - Client cancellation.
+ * @returns context-mode's confirmation text.
+ */
+@Remote async purge(request: WorkspaceRequest, signal: AbortSignal): Promise<string>
+```
+
+Source: [`packages/experimental/context-mode/src/index.ts`](../../packages/experimental/context-mode/src/index.ts)
 
 <a id="ctxspillstore--spillstore-abstract-seam"></a>
 

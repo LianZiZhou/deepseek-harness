@@ -1,0 +1,108 @@
+/* Bars share one ink. A bar's height is `--bar`, its share of the tallest bar. */
+
+.trend {
+  --trend-height: 112px;
+
+  display: grid;
+  gap: 8px;
+}
+
+.trend[data-compact] {
+  --trend-height: 64px;
+}
+
+.plot {
+  position: relative;
+  display: flex;
+  height: var(--trend-height);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+  /* A finger drags the readout along the bars and still scrolls the page vertically. */
+  touch-action: pan-y;
+}
+
+.plot:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 4px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+/* The slot spans the full height, so a short bar is as easy to point at as a tall one. */
+.slot {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.slot::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  width: min(24px, 100% - min(2px, 25%));
+  height: calc(var(--bar) * 100%);
+  margin-inline: auto;
+  border-radius: var(--dsw-radius-xs) var(--dsw-radius-xs) 0 0;
+  background: var(--dsw-alias-state-business-primary);
+  transition: opacity 120ms ease;
+}
+
+.plot[data-active] .slot::after {
+  opacity: 0.4;
+}
+
+.plot[data-active] .slot[data-active]::after {
+  opacity: 1;
+}
+
+/* Sliding the anchor point with the position keeps the readout inside the chart at both ends. */
+.readout {
+  position: absolute;
+  inset-inline-start: calc(var(--at) * 100%);
+  bottom: calc(100% + 6px);
+  z-index: 1;
+  padding: 3px 8px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-tooltip-bg);
+  color: var(--dsw-alias-tooltip-label);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  transform: translateX(calc(var(--at) * -100%));
+  pointer-events: none;
+}
+
+.size {
+  font-weight: 500;
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.quiet {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.spark {
+  display: flex;
+  width: 64px;
+  height: 20px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.spark .slot::after {
+  border-radius: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slot::after {
+    transition: none;
+  }
+}

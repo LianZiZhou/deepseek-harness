@@ -1,0 +1,33 @@
+# Test-only patch over the shipped headless profile: the context-mode row as the bundle inserts it, with its store in the run's directory.
+- id: headless-startup
+  disabled: true
+
+- id: headless-runner
+  disabled: true
+
+- id: session-persistence-jsonl
+  config:
+    root: './.sessions'
+    compression: none
+
+- insert:
+    - id: context-mode-mock-llm
+      name: './mock-llm.ts'
+
+    - id: context-mode
+      name: '@deepseek-ai/dsh-context-mode'
+      config:
+        storageDir: !!js process.cwd() + '/.context-mode'
+
+    - id: fixture-root-agent
+      name: '../../../../test-support/loader-smoke/tests/fixtures/fixture-root-agent.ts'
+      config:
+        provider: context-mode-mock
+        model: context-mode-mock
+        cwd: !!js process.cwd()
+
+- id: sandbox-policy
+  inject: []
+  config:
+    mode: workspace-write
+    workspaceRoot: !!js process.cwd()
