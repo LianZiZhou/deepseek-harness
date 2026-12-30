@@ -616,6 +616,27 @@ def test_notification_timeout_keeps_subscription_available_for_later_events() ->
         assert subscription.next(timeout_seconds=0).payload == {"value": 1}
 
 
+def test_workspace_reply_keeps_sender_outside_the_requester_tree() -> None:
+    fixture = Path(__file__).resolve().parents[3] / "scripts/snapshots/python-sdk-single-exe/workspace-resume.json"
+    events = json.loads(fixture.read_text(encoding="utf-8"))
+    client = HarnessClient()
+    with (
+        client.subscribe_session_notifications("requester") as requester,
+        client.subscribe_session_notifications("recipient") as recipient,
+    ):
+        for event in events:
+            client._handle_message({
+                "jsonrpc": "2.0", "method": "session.event",
+                "params": {"sessionId": "requester", "event": event},
+            })
+        private = {"sessionId": "recipient", "event": {"type": "turn/start", "data": {"turn": 1}}}
+        client._handle_message({"jsonrpc": "2.0", "method": "session.event", "params": private})
+        received: list[Notification] = []
+        requester.drain(received.append)
+        assert [notice.payload for notice in received] == [{"sessionId": "requester", "event": event} for event in events]
+        assert recipient.next(timeout_seconds=0).payload == private
+
+
 def test_session_subscription_keeps_descendant_relationships_across_subscriptions() -> None:
     client = HarnessClient()
     with client.subscribe_session_notifications("main") as first:

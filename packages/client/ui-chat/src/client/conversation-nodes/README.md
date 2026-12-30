@@ -125,6 +125,8 @@ Settings → General → Work details offers four modes for choosing how much to
 | Program call rows (`run_code`, `cua_run_code`) | Initially collapsed | Initially collapsed | Initially collapsed | Always open; the row cannot collapse |
 | Eligible completed Turn | Initially collapsed | Initially collapsed | Initially collapsed | Always open; duration/status header cannot collapse it |
 
+The [content menu](../../../README.md#content-types) in the Session header can group or separate consecutive process rows regardless of the mode, and can fold content types in every mode.
+
 ### Defaults and saving preferences
 
 Work details uses the Host setting `ui-chat.transcriptView`. The client reads it according to these rules:

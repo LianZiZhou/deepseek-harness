@@ -37,7 +37,22 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * slot.
      */
     'tool.call.images': { kind: 'single'; scope: 'session'; owner: ToolImagesOwnerProps }
+    /**
+     * Controls under a shell command while it runs, such as moving the command
+     * to the background. The call tree renders the entries in order below the
+     * toolview of every shell tool (`bash`, `pwsh`), only while the row is
+     * expanded and the call has started and not settled.
+     */
+    'tool.call.running-actions': { kind: 'list'; scope: 'session'; owner: ToolRunningActionsOwnerProps }
   }
+}
+
+/** Owner currency of the running-command controls: the call they act on. */
+export interface ToolRunningActionsOwnerProps {
+  /** Call identity of the running command. */
+  callId: string
+  /** Wire Tool name of the running command. */
+  toolName: string
 }
 
 /** Owner currency of the Tool image gallery slot: references plus the loader. */
@@ -52,7 +67,7 @@ export interface ToolImagesOwnerProps {
 
 /** Standard owner currency supplied to every atomic Tool view. */
 export interface ToolCallCommonProps {
-  /** Stable Hook; each invocation owns its open state and subscribes to enclosing-Turn resets. */
+  /** Open state that resets with the enclosing Turn; call once per row. A shell row's Hook reads its branch's state. */
   useDisclosure: UseDisclosure
   /** Call identity, stable across all stages. */
   callId: string
@@ -147,6 +162,6 @@ export type ToolHostInfoInjected = {
 
 /** Full props of the Tool call-tree renderer registered as a tool-call Chat Node. */
 export type ToolTreeProps = PropsRuntime<'conversation.chat.node', 'tool-call'>
-  & PropsRenderSlots<'tool.call.toolview'>
+  & PropsRenderSlots<'tool.call.toolview' | 'tool.call.running-actions'>
   & PropsLocale<'conversation'>
   & InjectFace<ToolHostInfoInjected & ToolFileInjected>

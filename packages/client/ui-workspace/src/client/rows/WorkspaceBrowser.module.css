@@ -444,6 +444,7 @@
 }
 
 .flatList > *,
+.groupMembers > *,
 .searchTree > [role='treeitem'] + [role='treeitem'],
 .groupSection > * {
   margin-top: 2px;
@@ -451,8 +452,28 @@
 
 /* `:where()` leaves the first child its own margin, such as `.emptyState`'s. */
 .flatList > :where(:first-child),
+.groupMembers > :where(:first-child),
 .groupSection > :where(:first-child) {
   margin-top: 0;
+}
+
+/* Separates Workspace results above from Session results below. */
+.searchDivider {
+  margin: 6px var(--dsh-sidebar-row-padding);
+  border: none;
+  border-top: 0.5px solid var(--dsw-alias-border-l4);
+}
+
+/* Names the group, Workspace, and Session sections of search results while groups are shown. */
+.searchSectionLabel {
+  padding: 8px var(--dsh-sidebar-row-padding) 4px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.searchTree + .searchSectionLabel {
+  margin-top: 4px;
 }
 
 /* The trailing skeleton never anchors scrolling. Otherwise a page inserted above it keeps the list at its bottom,
@@ -722,4 +743,9 @@
   .headerActions {
     transition: none;
   }
+}
+
+/* Drop target for taking a grouped member out of its group; adds no box of its own. */
+.ungroupDropArea {
+  display: contents;
 }

@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {
-  CommandNode, CompactionSummaryNode, ConversationMatch, ConversationNodeContext, ConversationNodeDefinition,
+  CommandNode, CompactionOutcome, CompactionSummaryNode, ConversationMatch, ConversationNodeContext, ConversationNodeDefinition,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { CompactionCheckpointSource } from '@deepseek-ai/dsh-compaction/types'
 import type {} from '@deepseek-ai/dsh-compaction/types'
@@ -24,11 +24,14 @@ const COMPACT_KIND: CompactionCheckpointSource['kind'] = 'compact-checkpoint'
 
 interface CommandState {
   readonly command: CommandNode
+  readonly started?: ConversationMatch
   readonly summary?: ConversationMatch
   readonly checkpoint?: ConversationMatch
 }
 
-interface CompactionEvidence {
+/** Lifecycle Matches that a landed compaction marker is built from. */
+export interface CompactionEvidence {
+  readonly started?: ConversationMatch
   readonly summary?: ConversationMatch
   readonly checkpoint?: ConversationMatch
 }
@@ -92,13 +95,44 @@ function compactSource(event: Parameters<ConversationNodeDefinition['match']>[0]
   }
 }
 
+function tokenCount(value: unknown): value is number {
+  return Number.isSafeInteger(value) && Number(value) >= 0
+}
+
+/**
+ * Read what the compaction achieved from its lifecycle events.
+ * @param summary - compaction/summary Match, when loaded.
+ * @param started - compaction/start Match, when loaded.
+ * @returns the outcome, or undefined when the summary event records no valid context sizes.
+ */
+function compactionOutcome(
+  summary: ConversationMatch | undefined,
+  started: ConversationMatch | undefined,
+): CompactionOutcome | undefined {
+  if (summary?.event.type !== 'compaction/summary') return undefined
+  const { contextTokens, provider, model, usage } = summary.event.data
+  if (!tokenCount(contextTokens?.before) || !tokenCount(contextTokens.after)) return undefined
+  const input = usage === undefined
+    ? undefined
+    : usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
+  const durationMs = started === undefined ? undefined : summary.event.time - started.event.time
+  return {
+    contextTokens: { before: contextTokens.before, after: contextTokens.after },
+    provider,
+    model,
+    ...tokenCount(input) && tokenCount(usage?.outputTokens) ? { usage: { input, output: usage.outputTokens } } : {},
+    ...durationMs !== undefined && durationMs >= 0 ? { durationMs } : {},
+  }
+}
+
 /**
  * Build the visible summary marker from optional lifecycle evidence.
- * @param match - compaction/summary Match, when loaded.
+ * @param evidence - loaded lifecycle Matches of the compaction.
  * @param checkpoint - replacement checkpoint Match.
  * @returns final compaction summary Node data.
  */
-function compactSummary(match: ConversationMatch | undefined, checkpoint: ConversationMatch): CompactionSummaryNode {
+function compactSummary(evidence: CompactionEvidence, checkpoint: ConversationMatch): CompactionSummaryNode {
+  const match = evidence.summary
   let shadowedItemCount: number | null = null
   let shadowedTokenCount: number | null = null
   if (match?.event.type === 'compaction/summary') {
@@ -112,6 +146,7 @@ function compactSummary(match: ConversationMatch | undefined, checkpoint: Conver
       ? data.shadowedTokenCount
       : null
   }
+  const outcome = compactionOutcome(match, evidence.started)
   return {
     kind: 'compaction',
     seq: checkpoint.event.seq,
@@ -119,12 +154,14 @@ function compactSummary(match: ConversationMatch | undefined, checkpoint: Conver
     summaryEventSeq: match?.event.seq ?? null,
     shadowedItemCount,
     shadowedTokenCount,
+    ...outcome === undefined ? {} : { outcome },
   }
 }
 
 function fallbackState(context: ConversationNodeContext<CommandState>): CommandState | undefined {
   const done = context.matches.find(match => match.event.type === 'command/done')
   const checkpoint = context.matches.find(match => compactSource(match.event) !== undefined)
+  const started = context.matches.find(match => match.event.type === 'compaction/start')
   const summary = context.matches.find(match => match.event.type === 'compaction/summary')
   if (checkpoint === undefined) return done === undefined ? undefined : { command: commandFromDone(done) }
   const source = compactSource(checkpoint.event)
@@ -143,6 +180,7 @@ function fallbackState(context: ConversationNodeContext<CommandState>): CommandS
   return {
     command: fallbackCommand,
     checkpoint,
+    ...started === undefined ? {} : { started },
     ...summary === undefined ? {} : { summary },
   }
 }
@@ -157,6 +195,7 @@ export function updateCompactionState<State extends CompactionEvidence>(
   state: State,
   match: ConversationMatch,
 ): State {
+  if (match.event.type === 'compaction/start') return { ...state, started: match }
   if (match.event.type === 'compaction/summary') return { ...state, summary: match }
   if (compactSource(match.event) !== undefined) return { ...state, checkpoint: match }
   return state
@@ -201,7 +240,7 @@ export const commandDefinition: ConversationNodeDefinition<CommandState> = {
     }
     const compaction = state.checkpoint === undefined
       ? null
-      : compactSummary(state.summary, state.checkpoint)
+      : compactSummary(state, state.checkpoint)
     const data: ManualCompactionChatData = { command: state.command, compaction }
     return chatNode(context, 'manual-compaction', compaction?.seq ?? state.command.seq, data)
   },

@@ -22,16 +22,26 @@ import type {
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { WorkspaceShortcutState } from '../shortcuts.ts'
+import type { WorkspaceGroupId, WorkspaceGroupingState } from '../grouping.ts'
 import type { StartSessionOptions } from '../navigation.ts'
 import type {} from './toast.ts'
 import type { createWorkspaceViewStore } from '../stores.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
   interface ContextMenuTargetMap {
+    /** 未分组标题不对应任何工作区。 */
+    ungrouped: Record<string, never>
     /** Registered Workspace header; path and title belong to the clicked row. */
     workspace: { readonly workspaceId: WorkspaceId; readonly path: string; readonly displayTitle: string }
+    /** Header of one Workspace group a grouping plugin provides; the title belongs to the clicked row. */
+    workspaceGroup: { readonly groupId: WorkspaceGroupId; readonly title: string }
   }
 }
+
+/** What a Workspace deletion did: removed it, or refused because its Sessions still run work. */
+export type WorkspaceDeleteOutcome =
+  | { readonly kind: 'deleted' }
+  | { readonly kind: 'active'; readonly sessions: readonly { readonly sessionId: SessionId; readonly activity: readonly SessionActivity[] }[] }
 
 /** One request for the Workspace delete dialog. */
 export type WorkspaceActionRequest = {
@@ -338,6 +348,14 @@ export type WorkspaceBrowserInjected = {
     searchRetryMaxMs: HostObservable<number | undefined>
     workspaceShortcuts: HostObservable<WorkspaceShortcutState>
     shortcuts: HostObservable<readonly ShortcutCatalogEntry[]>
+    /**
+     * Whole days a trashed Session stays restorable, read when a Workspace
+     * deletion is requested; `0` when automatic purging is disabled, `null`
+     * until the Host answered.
+     */
+    trashRetention: HostObservable<number | null>
+    /** Groups of the registered grouping provider, or null while none is registered. */
+    workspaceGrouping: HostObservable<WorkspaceGroupingState | null>
   }
   /** Open the browser search and focus its input. */
   requestSearch: () => void
@@ -356,6 +374,11 @@ export type WorkspaceBrowserInjected = {
   /** Open a real Session. */
   open: (sessionId: SessionId) => void
   /**
+   * Warm the Host read of a Session the pointer rests on, so a following open skips the cold log read.
+   * Fire-and-forget; failures are left for the open itself to report.
+   */
+  prefetch: (sessionId: SessionId) => void
+  /**
    * Stream ranked Host content-search hits for one query: `matches` batches arrive best first,
    * then one `done` frame. The Host fixes the result bound; `hasMore` means the query needs
    * narrowing. Aborting `signal` ends the stream; a failure rejects iteration.
@@ -370,8 +393,14 @@ export type WorkspaceBrowserInjected = {
   requestSessionRename: (sessionId: SessionId, currentTitle: string) => void
   /** Tell the user an archived row cannot be opened (a click on it). */
   notifyArchivedNotOpenable: () => void
-  /** Delete only a Host Workspace registration; directory and Session logs remain. */
-  deleteWorkspace: (workspaceId: WorkspaceId) => Promise<void>
+  /**
+   * Delete a Host Workspace registration; its directory remains, and its
+   * Sessions remain unless `deleteSessions` moves them to the trash.
+   * @returns `deleted`, or `active` without a change when `deleteSessions` met running work and `stopActivity` was unset.
+   */
+  deleteWorkspace: (
+    workspaceId: WorkspaceId, options?: { readonly deleteSessions?: boolean; readonly stopActivity?: boolean },
+  ) => Promise<WorkspaceDeleteOutcome>
   /**
    * Reorder a Workspace in the durable registry display order.
    * Omitted anchor appends to the end.
@@ -409,6 +438,18 @@ export type RowToast =
   /** Archiving a Workspace's Sessions failed for any other reason. */
   | { kind: 'workspaceSessionsArchiveFailed' }
   | { kind: 'readingFailed' }
+  /**
+   * A Workspace Sessions page action finished: `count` Sessions changed and
+   * `failed` stayed as they were. Export counts the downloads it started.
+   */
+  | {
+    kind: 'sessionsChanged'
+    action: 'archive' | 'unarchive' | 'trash' | 'export' | 'restore' | 'purge' | 'pin' | 'unpin'
+    count: number
+    failed: number
+    /** 恢复已提交，但列表未确认包含所有已恢复的会话。 */
+    listIncomplete?: boolean
+  }
   | { kind: 'sessionIdCopied' }
   | { kind: 'sessionIdCopyFailed' }
   | { kind: 'pinFailed' }

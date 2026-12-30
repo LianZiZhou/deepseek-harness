@@ -2,12 +2,17 @@
 
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { CollapseTiming, FoldedReplies } from './presentation-policy.ts'
+import type { CollapseTiming, FoldedReplies, ProcessRuns } from './presentation-policy.ts'
 import {
   COLLAPSE_TIMING_FIELD, DEFAULT_COLLAPSE_TIMING, DEFAULT_FOLDED_REPLIES, FOLDED_REPLIES_FIELD,
   DEFAULT_TRANSCRIPT_VIEW_MODE, LEGACY_TRANSCRIPT_VIEW_MODE, LEGACY_EXPANDED_TRANSCRIPT_VIEW_MODE, TRANSCRIPT_VIEW_FIELD,
-  type ChatSettings, type TranscriptViewMode,
+  DEFAULT_PROCESS_RUNS, FOLDED_CONTENT_FIELD, PROCESS_RUNS_FIELD,
+  type ChatContentType, type ChatSettings, type TranscriptViewMode,
 } from '../chat-settings.ts'
+
+function sameTypes(left: readonly ChatContentType[], right: readonly ChatContentType[]): boolean {
+  return left.length === right.length && left.every((type, index) => type === right[index])
+}
 
 /** Live work-details preference consumed by Chat and its Settings row. */
 export class TranscriptViewPolicy {
@@ -18,6 +23,11 @@ export class TranscriptViewPolicy {
   readonly collapseTiming: SnapshotStore<CollapseTiming> = createSnapshotStore<CollapseTiming>(DEFAULT_COLLAPSE_TIMING)
   /** Reactive folded-reply choice, keeping every reply until Host settings arrive. */
   readonly foldedReplies: SnapshotStore<FoldedReplies> = createSnapshotStore<FoldedReplies>(DEFAULT_FOLDED_REPLIES)
+
+  /** Reactive content types left out of the flow, in menu order; empty until Host settings arrive. */
+  readonly foldedContent: SnapshotStore<readonly ChatContentType[]> = createSnapshotStore<readonly ChatContentType[]>([])
+  /** Reactive display of consecutive reasoning and tool rows, following the mode until Host settings arrive. */
+  readonly processRuns: SnapshotStore<ProcessRuns> = createSnapshotStore<ProcessRuns>(DEFAULT_PROCESS_RUNS)
 
   /**
    * @param host - durable Chat settings scope.
@@ -65,6 +75,26 @@ export class TranscriptViewPolicy {
     void this.host.set(FOLDED_REPLIES_FIELD, replies)
   }
 
+  /**
+   * Publish and persist the content types left out of the flow.
+   * @param types - every folded type; an empty list shows all content.
+   */
+  setFoldedContent(types: readonly ChatContentType[]): void {
+    if (sameTypes(this.foldedContent.getSnapshot(), types)) return
+    this.foldedContent.set(types)
+    void this.host.set(FOLDED_CONTENT_FIELD, [...types])
+  }
+
+  /**
+   * Publish and persist how consecutive reasoning and tool rows are displayed.
+   * @param runs - follow the work-details mode, always group, or never group.
+   */
+  setProcessRuns(runs: ProcessRuns): void {
+    if (this.processRuns.getSnapshot() === runs) return
+    this.processRuns.set(runs)
+    void this.host.set(PROCESS_RUNS_FIELD, runs)
+  }
+
   /** Adopt the latest accepted Host section without writing it back. */
   private adopt(): void {
     const section = this.host.getSnapshot().value
@@ -77,5 +107,9 @@ export class TranscriptViewPolicy {
     if (this.collapseTiming.getSnapshot() !== timing) this.collapseTiming.set(timing)
     const replies = section.foldedReplies ?? DEFAULT_FOLDED_REPLIES
     if (this.foldedReplies.getSnapshot() !== replies) this.foldedReplies.set(replies)
+    const folded = section.foldedContent ?? []
+    if (!sameTypes(this.foldedContent.getSnapshot(), folded)) this.foldedContent.set(folded)
+    const runs = section.processRuns ?? DEFAULT_PROCESS_RUNS
+    if (this.processRuns.getSnapshot() !== runs) this.processRuns.set(runs)
   }
 }

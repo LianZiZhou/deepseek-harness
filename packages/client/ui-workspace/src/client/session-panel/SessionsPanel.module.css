@@ -1,0 +1,394 @@
+/* Workspace Sessions page, laid out like the Automations page: the whole page scrolls in one container and every
+   part shares one centered column. The head stays in view while the list scrolls under it.
+   Hover fills sit under @media (hover: hover). */
+
+.page {
+  --sessions-page-inset: clamp(24px, 4vw, 48px);
+  /* The view switch is 4px taller than the buttons of the Automations head; this keeps both titles on one line. */
+  --sessions-head-top: 26px;
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+  /* Keyboard focus never lands on a row behind the sticky head. */
+  scroll-padding-top: calc(var(--sessions-head-top) + 84px);
+  scrollbar-gutter: stable;
+  --dsh-scrollbar-width: 9px;
+  --dsh-scrollbar-thumb-border: 2px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+}
+
+/* In-frame Windows content already clears the caption, so only macOS adds the clearance. */
+:global([data-platform='darwin']) .page {
+  --sessions-head-top: calc(26px + var(--dsh-frame-top-clearance, 0px));
+}
+
+.content {
+  box-sizing: border-box;
+  max-width: calc(960px + 2 * var(--sessions-page-inset));
+  margin: 0 auto;
+  padding: 0 var(--sessions-page-inset) 48px;
+}
+
+/* The page insets belong to the head's own box, so its background also covers the focus rings of the rows below it. */
+.head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 12px;
+  margin-inline: calc(-1 * var(--sessions-page-inset));
+  padding: var(--sessions-head-top) var(--sessions-page-inset) 24px;
+  background: var(--dsw-alias-bg-base);
+}
+
+.title {
+  margin: 0;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
+}
+
+/* On its own line, so the title stays centered on the controls beside it. */
+.subtitle {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.views {
+  box-sizing: border-box;
+  width: 200px;
+  max-width: 100%;
+}
+
+.close {
+  grid-row: 1;
+  grid-column: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.close:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
+
+@media (hover: hover) {
+  .close:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.toolbar .search {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+}
+
+.toolbar .search:not(:focus-within) {
+  border-color: var(--dsw-alias-border-l3);
+}
+
+.toolbar .viewOptions {
+  flex: none;
+  width: 36px;
+  padding: 0;
+}
+
+.toolbar .viewOptions[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.selectionBar {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 12px;
+  padding: 6px 8px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.selectAll {
+  margin-inline-end: 4px;
+  font-size: 13px;
+}
+
+.selectedCount {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.bulkActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.danger:not(:disabled) {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.count {
+  margin-bottom: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.notice {
+  margin-block: 0 12px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 0 12px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.status {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.empty {
+  padding: 48px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.skeletonRow {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 52px;
+  padding: 8px;
+}
+
+.skeletonBar {
+  width: 32%;
+  height: 12px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-skeleton);
+}
+
+.skeletonBarWide {
+  width: 56%;
+}
+
+/* Rows follow the Automations list: 2px apart, with a rounded hover surface as wide as the search field. */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-block: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rowButton {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px;
+  border: none;
+  border-radius: var(--dsw-radius-lg);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+button.rowButton {
+  cursor: pointer;
+}
+
+.rowButton:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
+
+@media (hover: hover) {
+  button.rowButton:hover,
+  .rowSelecting .rowButton:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.rowSelected .rowButton {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.rowArchived .rowTitle {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* The checkbox's label covers the whole row, so a click anywhere on the row toggles it. */
+.rowCheck {
+  max-width: 100%;
+}
+
+.rowCheck::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.rowCheck > span:last-child {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rowTitle {
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snippet {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowSelecting .snippet {
+  margin-inline-start: 24px;
+}
+
+.rowMeta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.running {
+  display: inline-flex;
+}
+
+.rowActions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.more {
+  display: flex;
+  margin: 8px auto 0;
+}
+
+.activity {
+  margin-block: 0 8px;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.activity li {
+  overflow-wrap: anywhere;
+}
+
+.activity ul {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.activityTitle {
+  font-weight: 500;
+}
+
+@media (max-width: 767px) {
+  .page {
+    --sessions-page-inset: 20px;
+  }
+}
+
+/* Narrow pages move the row's times and actions under its title and the view switch under the heading. */
+@media (max-width: 599px) {
+  .page {
+    scroll-padding-top: calc(var(--sessions-head-top) + 132px);
+  }
+
+  .rowButton {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .rowMain {
+    flex-basis: 160px;
+  }
+
+  .rowMeta,
+  .rowActions {
+    flex-basis: 100%;
+    flex-wrap: wrap;
+  }
+
+  .views {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    width: 100%;
+    margin-top: 12px;
+  }
+}

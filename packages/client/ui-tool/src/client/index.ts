@@ -2,5 +2,5 @@
 export { apply, inject } from './apply.ts'
 export type {
   StartedToolCallViewProps, ToolCallCommonProps, ToolCallOwnerProps, ToolCallPhaseProps, ToolCallViewProps,
-  ToolHostInfoInjected, ToolTreeProps, UserQuestionPanels, UserQuestionRecord,
+  ToolHostInfoInjected, ToolRunningActionsOwnerProps, ToolTreeProps, UserQuestionPanels, UserQuestionRecord,
 } from './contract/slots.ts'

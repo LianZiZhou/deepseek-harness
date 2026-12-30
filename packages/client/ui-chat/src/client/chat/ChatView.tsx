@@ -15,6 +15,7 @@ import { isAtOrOutside } from '../contract/group-tree.ts'
 import type { ChatFlowHookContext, ChatViewSlotProps, OpenFileOptions } from '../contract/slots.ts'
 import type { ChatSnapshot } from '../contract/snapshot.ts'
 import { markdownLabels } from '../markdown-labels.ts'
+import { FlowLayoutAnchor } from './FlowLayoutAnchor.tsx'
 import { TurnNavigator } from './TurnNavigator.tsx'
 import { ChatAside } from './ChatAside.tsx'
 import { mergeTurnRailItems } from './turn-rail-items.ts'
@@ -65,9 +66,9 @@ const MOTION_TAIL_MS = 800
  * ordered business Node crosses the keyed renderer seat.
  */
 export function ChatView({
-  useSession, useChat, useConversation, renderSlot,
+  useSession, useChat, useConversation, useSessions, renderSlot,
   sessionId, openFile, openExternalLink, resolveFilePath, useContextMenu,
-  loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt,
+  loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt, resume,
   usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
 }: ChatViewSlotProps) {
   const { getTriggerProps } = useContextMenu()
@@ -95,6 +96,8 @@ export function ChatView({
   const hasMore = useSession(s => s.hasMore) && !inheritedFolded
   const deferCompletedTurns = usePresentation(policy => policy.collapseTiming === 'next-input')
   const transcriptView = usePresentation(policy => policy.mode)
+  const foldedContent = usePresentation(policy => policy.foldedContent)
+  const stepGrouping = usePresentation(policy => policy.stepGrouping)
   // The rail's items are accumulated in the Chat snapshot, so this selector is
   // both the data and its change signal: the array identity moves only when a
   // Turn enters, leaves, or changes its preview.
@@ -147,10 +150,12 @@ export function ChatView({
     return () => { clearTimeout(timer) }
   }, [running, deferCompletedTurns])
   const openState = useSession(s => s.openState)
+  const preview = useSessions(s => s.openingPreview?.sessionId === sessionId ? s.openingPreview.text : undefined)
   const openError = useSession(s => s.openError)
   const loadingOlder = useSession(s => s.loadingOlder)
   const historyLoadStatus = useSession(s => s.historyLoadStatus)
   const historyWasPartial = useSession(s => s.historyWasPartial)
+  const historyShort = useSession(s => s.historyShort === true)
   const [fileOpenError, setFileOpenError] = useState<{ path: string; message: string } | null>(null)
   const [fileOpenBusy, setFileOpenBusy] = useState(false)
   // Close/retry must ignore a settlement that started before the latest
@@ -231,7 +236,7 @@ export function ChatView({
     ? latestSteering.source.rpcId : latestSteering?.id ?? null
   const scroll = useChatScroll({
     isOpen: openState === 'open',
-    order, firstSeq, lastKey, running, loadingOlder, historyLoadStatus, hasMore, chatScroll,
+    order, firstSeq, lastKey, running, loadingOlder, historyLoadStatus, historyShort, hasMore, chatScroll,
     loadOlder, consumeOlder, loadThrough, deferCompletedTurns,
     lastIsUser: lastKey !== null && nodeStore.get(lastKey)?.kind === 'user',
     steeringId,
@@ -265,13 +270,20 @@ export function ChatView({
           <div ref={scroll.columnRef} className={css.column} data-chat-flow=""
             data-chat-motion={deferCompletedTurns && scroll.initialized
               && (running || motionTail || pendingInputs.length > 0) ? '' : undefined}>
-            {openState === 'loading' && <div className={css.hint}>{t('chat.loadingHistory')}</div>}
+            {openState === 'loading' && (
+              <div className={css.hint}>
+                {t('chat.loadingHistory')}
+                {preview !== undefined && order.length === 0 && !inheritedFolded && (
+                  <div data-session-preview="" dir="auto" className={css.preview}>{preview}</div>
+                )}
+              </div>
+            )}
             {openState === 'error' && openError !== null && (
               <div className={css.openError}>
                 {t('chat.loadError', { message: openError.message, code: openError.code })}
               </div>
             )}
-            {!inheritedFolded && (hasMore || historyWasPartial) && (
+            {!inheritedFolded && !scroll.historyFilling && (hasMore || historyWasPartial) && (
               <div className={css.older} ref={scroll.historyEdgeRef} data-chat-history={historyLoadStatus}>
                 <button type="button" disabled={!hasMore}
                   onClick={scroll.loadEarlier}>
@@ -302,9 +314,11 @@ export function ChatView({
             >
               {renderSlot('conversation.chat.flow', {
                 entries, pendingInputs, lastInputTurn, deferCollapse,
-                cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt, loadImage,
+                cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt, resume, loadImage,
               }, { hookContext: flowContext })}
             </MarkdownDelegateProvider>
+            <FlowLayoutAnchor foldedContent={foldedContent} stepGrouping={stepGrouping}
+              capture={scroll.captureRows} restore={scroll.restoreRows} />
             <div ref={interactionSurfaceRef} className={css.textInteraction} data-text-interaction-surface=""
               aria-hidden={textInteraction.active === null}>
               {textInteraction.active !== null && renderSlot('conversation.chat.text-interaction', {
@@ -320,6 +334,7 @@ export function ChatView({
           <div className={css.turnSpacer} data-chat-turn-spacer aria-hidden="true" />
         </div>
       </div>
+      {renderSlot('conversation.chat.overlay', {})}
       {!scroll.followingTail && (
         <div className={css.toBottomSlot}>
           <button

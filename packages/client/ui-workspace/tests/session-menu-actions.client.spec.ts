@@ -138,7 +138,7 @@ it('updates reading labels and availability while retaining the captured Session
 it('offers Copy Session ID in the Session Header menu for the captured Session', async () => {
   const b = bench()
   await b.fiber.await()
-  const open = () => b.registry.resolve({ kind: 'sessionHeader', value: { sessionId: brandString<SessionId>('header') } })
+  const open = () => b.registry.resolve({ kind: 'sessionHeader', value: { sessionId: brandString<SessionId>('header'), view: 'chat' } })
   const menu = open()
   expect(menu.source.getSnapshot().map(({ id, label, separatorBefore }) => [id, label, separatorBefore]))
     .toEqual([['session.id/copy', 'Copy Session ID', false]])

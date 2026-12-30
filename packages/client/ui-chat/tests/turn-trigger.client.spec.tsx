@@ -61,6 +61,13 @@ describe('Turn trigger notices', () => {
     expect(view.container.querySelector('time')?.dateTime).toBe('2023-11-14T22:13:20.000Z')
   })
 
+  it('titles a sent-message revision notice as an edit', () => {
+    const node = trigger({ kind: 'message-edit', form: 'notice', summary: 'Edited message: x' })
+    expect(turnTriggerDetails(node.data)).toEqual({ title: 'message.trigger.edit', icon: 'request' })
+    const view = render(<TurnTriggerNodeView node={node} t={makeTranslate(en)} />)
+    expect(view.getByRole('button').textContent).toContain('Message edited')
+  })
+
   it.each([
     [en, 'Task message received'],
     [zh, '收到任务消息'],

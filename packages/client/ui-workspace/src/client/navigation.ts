@@ -23,6 +23,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { DraftInitializationOptions } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { RowToast } from './contract/slots.ts'
+import type { WorkspaceGroupingProvider, WorkspaceGroupingState } from './grouping.ts'
 import { pinOrderAccounts, pinOrderSource } from './pin-order.ts'
 import { RecentSessionViews } from './recent-views.ts'
 import type { WorkspaceViewStoreActions } from './stores.ts'
@@ -157,7 +158,27 @@ export interface UiWorkspace {
    * @returns idempotent disposer owned by the caller's Cordis fiber.
    */
   whenAccess(workspaceId: WorkspaceId, action: RemoteEndpoint, callback: () => AccessEffect): () => void
+  /**
+   * Contribute the Export action of the All sessions page. The page offers Export while at least
+   * one exporter is registered, calls the most recent one, and awaits each Session before the next.
+   * @param exporter - downloads one Session's log; settles when that download ends.
+   * @returns idempotent disposer that withdraws `exporter`.
+   */
+  registerSessionExport(exporter: SessionExporter): () => void
+  /**
+   * Show a grouping plugin's Workspace groups in the browser until the returned disposer runs. One provider is
+   * registered at a time; without one, the browser shows no groups and the provider's stored groups stay untouched.
+   * @param provider - group records and membership writes.
+   * @returns idempotent disposer that removes the groups from the browser.
+   * @throws when another provider is registered.
+   */
+  provideGrouping(provider: WorkspaceGroupingProvider): () => void
+  /** Groups of the registered grouping provider, or null while none is registered. */
+  readonly grouping: ObservableSnapshot<WorkspaceGroupingState | null>
 }
+
+/** Download one Session's log for the All sessions page; settles when that download ends. */
+export type SessionExporter = (sessionId: SessionId) => Promise<void>
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -188,8 +209,13 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     {}, { persist: { name: 'dsh.sessions.current' } },
   )
   private mainReference: SessionReference | undefined
+  private readonly exporters: SessionExporter[] = []
+  /** The most recent exporter, or `null` while none is registered; boxed because a store treats a bare function as an updater. */
+  readonly sessionExporter = createSnapshotStore<{ readonly download: SessionExporter } | null>(null)
   private readonly recentViews: RecentSessionViews
   private restorationNavigation: AbortSignal | undefined
+  private groupingProvider: WorkspaceGroupingProvider | undefined
+  readonly grouping = createSnapshotStore<WorkspaceGroupingState | null>(null)
 
   /**
    * @param ctx - Client root Context.
@@ -226,6 +252,38 @@ class UiWorkspaceService extends Service implements UiWorkspace {
         stopRecentViews()
       }
     }, 'ui-workspace: Workspace navigation policy')
+  }
+
+  registerSessionExport(exporter: SessionExporter): () => void {
+    // A wrapper keeps the same function registered twice as two entries.
+    const entry: SessionExporter = sessionId => exporter(sessionId)
+    this.exporters.push(entry)
+    this.sessionExporter.set({ download: entry })
+    return () => {
+      const index = this.exporters.indexOf(entry)
+      if (index < 0) return
+      this.exporters.splice(index, 1)
+      const latest = this.exporters.at(-1)
+      this.sessionExporter.set(latest === undefined ? null : { download: latest })
+    }
+  }
+
+  provideGrouping(provider: WorkspaceGroupingProvider): () => void {
+    if (this.groupingProvider !== undefined) throw new Error('uiWorkspace.provideGrouping: a grouping provider is already registered')
+    this.groupingProvider = provider
+    const publish = (): void => { this.grouping.set({
+      groups: provider.groups.getSnapshot(), assign: provider.assign, orderSessions: provider.orderSessions,
+    }) }
+    publish()
+    const unsubscribe = provider.groups.subscribe(publish)
+    let disposed = false
+    return () => {
+      if (disposed) return
+      disposed = true
+      unsubscribe()
+      this.groupingProvider = undefined
+      this.grouping.set(null)
+    }
   }
 
   connectWorkspace(workspaceId: WorkspaceId, options: Pick<StartSessionOptions, 'agentPreset'> = {}): Promise<SessionId> {
@@ -614,7 +672,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     beforeOpen?: (sessionId: SessionId) => void,
   ): void {
     signal.throwIfAborted()
-    const reference = this.sessions.retain(target, { source: 'mainView', facets: { conversation: true } })
+    const reference = this.sessions.retain(target, { source: 'mainView', facets: { conversation: true }, preview: true })
     try {
       signal.throwIfAborted()
       beforeOpen?.(reference.sessionId)

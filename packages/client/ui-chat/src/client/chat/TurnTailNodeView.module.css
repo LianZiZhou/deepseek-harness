@@ -21,6 +21,10 @@
   margin-top: var(--turn-card-offset, 4px);
 }
 
+.resume {
+  align-self: flex-start;
+}
+
 .actions {
   margin-top: var(--turn-actions-offset, 4px);
   margin-left: -6px;

@@ -8,7 +8,9 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
-import type { CompactionSummaryNode } from '../contract/snapshot.ts'
+import type { CompactionOutcome, CompactionSummaryNode } from '../contract/snapshot.ts'
+import { formatDuration } from './StatsPills.tsx'
+import { formatTokens } from './token-format.ts'
 import a11yCss from './accessibility.module.css'
 import css from './MessageItem.module.css'
 
@@ -27,6 +29,39 @@ interface CompactionItemProps {
   fallbackSummary?: string | null
   /** The owning view's locale seat. */
   t: ChatViewSlotProps['t']
+}
+
+/** Durations from here on are shown in whole seconds. */
+const WHOLE_SECONDS_FROM_MS = 10_000
+
+/** Shorter durations, such as landing a summary prepared ahead of time, are not shown. */
+const SHORTEST_SHOWN_MS = 100
+
+/** Context size before and after, then the item count and the duration when the events carry them. */
+function outcomeFacts(outcome: CompactionOutcome, items: number | null, t: ChatViewSlotProps['t']): string[] {
+  const { contextTokens: { before, after }, durationMs } = outcome
+  const sizes = { before: formatTokens(before, t), after: formatTokens(after, t) }
+  const percent = before === 0 ? 0 : Math.round((1 - after / before) * 100)
+  const facts = [percent > 0
+    ? t('message.compaction.sizeSaved', { ...sizes, percent })
+    : t('message.compaction.size', sizes)]
+  if (items !== null) facts.push(t('message.compaction.items', { items }))
+  if (durationMs !== undefined && durationMs >= SHORTEST_SHOWN_MS) {
+    facts.push(formatDuration(durationMs < WHOLE_SECONDS_FROM_MS ? durationMs : Math.round(durationMs / 1_000) * 1_000, t))
+  }
+  return facts
+}
+
+/** Lines of the row's tooltip: every fact, of which a narrow row leaves some out, the summary model, and its token use. */
+function tooltipLines(facts: readonly string[], outcome: CompactionOutcome | undefined, t: ChatViewSlotProps['t']): string[] {
+  const lines = [facts.join(' · ')]
+  if (outcome === undefined) return lines
+  const { provider, model, usage } = outcome
+  lines.push(`${provider} / ${model}`)
+  if (usage !== undefined) {
+    lines.push(t('message.compaction.usage', { input: formatTokens(usage.input, t), output: formatTokens(usage.output, t) }))
+  }
+  return lines
 }
 
 /**
@@ -68,16 +103,17 @@ export const CompactionItem = memo(function CompactionItem({
       if (!controller.signal.aborted) setOpening(false)
     }
   }
-  const summary = node.shadowedItemCount !== null && node.shadowedTokenCount !== null
-    ? t('message.compaction.completed', {
-      items: node.shadowedItemCount,
-      tokens: node.shadowedTokenCount,
-    })
-    : fallbackSummary ?? t('message.compaction.landed')
+  const { outcome } = node
+  let facts = [fallbackSummary ?? t('message.compaction.landed')]
+  if (outcome !== undefined) facts = outcomeFacts(outcome, node.shadowedItemCount, t)
+  else if (node.shadowedItemCount !== null && node.shadowedTokenCount !== null) {
+    facts = [t('message.compaction.completed', { items: node.shadowedItemCount, tokens: node.shadowedTokenCount })]
+  }
+  const [summary, ...details] = facts
   const action = t('message.compaction.open')
   return (
     <div className={css.compactionRow}>
-      <Tooltip label={action} side="top" portal delayMs={200} disabled={!available}>
+      <Tooltip label={[...tooltipLines(facts, outcome, t), action].join('\n')} side="top" portal delayMs={200} disabled={!available}>
         <button
           type="button"
           className={css.compactionButton}
@@ -97,6 +133,11 @@ export const CompactionItem = memo(function CompactionItem({
           <span className={css.compactionTitle}>{title ?? t('message.compaction')}</span>
           <span className={css.compactionSep} aria-hidden />
           <span className={css.compactionSummary}>{summary}</span>
+          <span className={css.compactionDetails}>
+            {details.map((detail, index) => (
+              <span key={index} data-drops-first={index < details.length - 1 || undefined}>{` · ${detail}`}</span>
+            ))}
+          </span>
           {available && <span className={a11yCss.visuallyHidden}>{action}</span>}
         </button>
       </Tooltip>

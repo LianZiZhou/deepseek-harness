@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -13,7 +13,7 @@ import PermissionPresetService from '@deepseek-ai/dsh-permission-presets'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import ShellExecutor from '@deepseek-ai/dsh-shell'
 import { ApprovalService } from '@deepseek-ai/dsh-user-approval'
-import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionEvent, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import type { JsonRpcTransportPeer, SessionEventNotification } from '@deepseek-ai/dsh-sdk-protocol'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
@@ -300,6 +300,41 @@ describe('SDK persisted session resume', () => {
     expect(restored.snapshotEvents().slice(0, original.length)).toEqual(original)
     expect(restored.snapshotEvents().filter(event => event.type === 'turn/end')).toHaveLength(2)
     await expect(second.server.resume({ sessionId: 'saved-session' })).rejects.toThrow('already open')
+  })
+
+  it('restores saved kit expansions and a workspace reply without reopening the sender', async () => {
+    const { ctx, server, adapter } = await initialized(await storageRoot())
+    const sessionId = brandString<SessionId>('requester')
+    // 与 Python SDK 共用当前格式的测试事件，不向旧版录制添加后来才支持的事件。
+    const fixture = new URL('../../../../scripts/snapshots/python-sdk-single-exe/workspace-resume.json', import.meta.url)
+    const events = JSON.parse(await readFile(fixture, 'utf8')) as SessionEvent[]
+    const stored = await ctx.sessionPersistence.create({
+      version: SESSION_FORMAT_VERSION, id: sessionId, createdAt: 1, isSeeded: false, delegationDepth: 0,
+    })
+    try {
+      await stored.append(events)
+    } finally {
+      await stored.close()
+    }
+
+    await server.resume({ sessionId })
+    expect(ctx.agents.list().map(agent => agent.id)).toEqual([sessionId])
+    const session = ctx.agents.get(sessionId)!.session
+    expect(session.header.parentSession).toBeUndefined()
+    expect(session.header.origin).toBeUndefined()
+    expect(session.snapshotEvents().slice(0, events.length)).toEqual(events)
+    expect(adapter.requests).toHaveLength(0)
+    await server.prompt({ sessionId, contentBlocks: [{ type: 'text', text: 'Continue' }] })
+    await server.wait({ sessionId })
+    const messages = adapter.requests[0]!.messages.filter(message => message.role === 'user')
+    expect(messages).toMatchObject([
+      { content: [
+        { type: 'text', text: 'Session recipient sent a delegation message: ' },
+        { type: 'text', text: 'Checking endpoints' },
+      ] },
+      { content: [{ type: 'text', text: 'Session recipient completed API review.\nFinished review' }] },
+      { content: [{ type: 'text', text: 'Continue' }] },
+    ])
   })
 
   it('repairs an interrupted final turn before accepting new input', async () => {

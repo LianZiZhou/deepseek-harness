@@ -82,6 +82,9 @@ export interface SessionNode {
 /** Session order selected by the Workspace browser. */
 export type SessionOrderBy = 'manual' | 'updated'
 
+/** 标题行合并相同提醒，运行与未读状态可同时显示。 */
+export type HeaderSignal = SessionPendingInteractionStatus | 'running' | 'failed' | 'unread'
+
 /** One workspace group section: header row facts + visible top-level session rows. */
 export interface GroupNode {
   /** Group key: the workspace id or {@link UNGROUPED_KEY}. */
@@ -94,6 +97,7 @@ export interface GroupNode {
   label: string
   /** Total visible sessions in the group. */
   sessionCount: number
+  signals?: ReadonlySet<HeaderSignal>
   expanded: boolean
   /** The group contains the selected session (active folder tint; supplied here so the renderer never scans). */
   containsCurrent: boolean
@@ -123,6 +127,8 @@ export interface TreeView {
   expandedGroups: readonly string[]
   /** Browser-local order for Sessions without a backing Workspace account. */
   ungroupedOrder?: readonly string[]
+  /** Sessions outside every Workspace that a Workspace group lists; they leave Ungrouped. */
+  detachedSessionIds?: ReadonlySet<SessionId>
 }
 
 interface Group {
@@ -339,10 +345,11 @@ function groupByWorkspace(
   archived: ReadonlySet<SessionId>,
   archivedFilter: ArchivedFilter,
   ungroupedOrder: readonly string[] | undefined,
+  detachedSessionIds: ReadonlySet<SessionId> | undefined,
 ): Group[] {
   const current = currentRowSessionId(list)
   const groups: Group[] = []
-  const accounted = new Set<SessionId>()
+  const accounted = new Set<SessionId>(detachedSessionIds)
   for (const workspace of workspaces) {
     const members: SessionSummary[] = []
     for (const id of workspace.sessionIds) {
@@ -396,6 +403,37 @@ function runningChildCount(list: SessionListState, parentId: SessionId, statuses
   ) ?? 0
 }
 
+function sessionActivity(s: SessionSummary, list: SessionListState, statuses: SessionStatuses) {
+  const status = statuses.get(s.id)
+  const pendingInteraction = visiblePendingKind(status?.pendingInteraction?.kind)
+  return {
+    running: status?.running ?? s.running,
+    runningSubagentCount: runningChildCount(list, s.id, statuses),
+    completed: status?.completionUnread === true,
+    failed: status?.completionFailed === true,
+    ...(pendingInteraction === undefined ? {} : { pendingInteraction }),
+  }
+}
+
+/**
+ * 汇总非归档会话和运行中的子 Agent，不依赖会话行是否展开。
+ * @param sessions - 当前筛选范围内的会话。
+ * @returns 标题行需要显示的状态。
+ */
+export function headerSignals(sessions: readonly SessionNode[]): Set<HeaderSignal> {
+  const signals = new Set<HeaderSignal>()
+  for (const session of sessions) {
+    if (!session.archived && !session.blank) addSignals(signals, session)
+  }
+  return signals
+}
+
+function addSignals(signals: Set<HeaderSignal>, activity: ReturnType<typeof sessionActivity>) {
+  if (activity.pendingInteraction !== undefined) signals.add(activity.pendingInteraction)
+  if (activity.running || activity.runningSubagentCount > 0) signals.add('running')
+  if (activity.completed) signals.add(activity.failed ? 'failed' : 'unread')
+}
+
 function sessionNode(
   s: SessionSummary,
   list: SessionListState,
@@ -403,23 +441,17 @@ function sessionNode(
   pinned: ReadonlySet<SessionId>,
   archived: ReadonlySet<SessionId>,
 ): SessionNode {
-  const status = statuses.get(s.id)
-  const pendingInteraction = visiblePendingKind(status?.pendingInteraction?.kind)
   // Rows show the checkout the Session works in; grouping stays with the header's original project.
   const root = listedWorkingDirectory(list, s.id)
   return {
     id: s.id,
     title: sessionTitle(s),
     blank: s.blank,
-    running: status?.running ?? s.running,
-    runningSubagentCount: runningChildCount(list, s.id, statuses),
-    completed: status?.completionUnread === true,
-    failed: status?.completionFailed === true,
+    ...sessionActivity(s, list, statuses),
     pinned: !archived.has(s.id) && pinned.has(s.id),
     archived: archived.has(s.id),
     updatedAt: s.updatedAt,
     ...(root === undefined || root === '' ? {} : { cwd: root }),
-    ...(pendingInteraction === undefined ? {} : { pendingInteraction }),
   }
 }
 
@@ -454,8 +486,20 @@ export function deriveGroups(
     ? undefined
     : owningGroupKey(workspaces, current)
   const groups: GroupNode[] = []
-  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder)) {
+  for (const g of groupByWorkspace(
+    list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, view.detachedSessionIds,
+  )) {
     const expanded = expandedGroups.has(g.key)
+    const sessions = expanded
+      ? sectionMembers(g.sessions, pinned, archived)
+        .map(session => sessionNode(session, list, statuses, pinned, archived))
+      : []
+    const signals = headerSignals(sessions)
+    if (!expanded) {
+      for (const s of g.sessions) {
+        if (!s.blank && !archived.has(s.id)) addSignals(signals, sessionActivity(s, list, statuses))
+      }
+    }
     groups.push({
       key: g.key,
       workspaceId: g.workspaceId,
@@ -465,10 +509,8 @@ export function deriveGroups(
       sessionCount: g.sessions.length,
       expanded,
       containsCurrent: g.key === currentGroup,
-      sessions: expanded
-        ? sectionMembers(g.sessions, pinned, archived)
-          .map(session => sessionNode(session, list, statuses, pinned, archived))
-        : [],
+      sessions,
+      ...(signals.size > 0 ? { signals } : {}),
     })
   }
   return groups
@@ -706,6 +748,20 @@ export function deriveSearchResults(
     }),
     hasMore: content.hasMore || ordered.size > limit,
   }
+}
+
+/**
+ * Search index over Workspace display titles in Host group order.
+ * @param workspaces - Workspaces with display titles.
+ * @param previous - the index of an earlier list; its prepared titles are reused.
+ * @returns the index {@link TextSearchIndex.search} ranks, best match first and group order on ties.
+ */
+export function workspaceSearchIndex(
+  workspaces: readonly WorkspaceView[],
+  previous?: TextSearchIndex<WorkspaceView>,
+): TextSearchIndex<WorkspaceView> {
+  const keys = (workspace: WorkspaceView): SearchKeys => ({ fuzzy: [workspace.title] })
+  return previous === undefined ? new TextSearchIndex(workspaces, keys) : previous.update(workspaces, keys)
 }
 
 /** Normalize separators for comparison without interpreting POSIX backslashes as separators. */

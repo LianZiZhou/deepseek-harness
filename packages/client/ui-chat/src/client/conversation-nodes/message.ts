@@ -10,6 +10,8 @@ import { chatNode, contextLocation } from './common.ts'
 import { contextForm, contextProducer } from './event-projection.ts'
 
 interface ReferencedUserMessageNode extends UserMessageNode {
+  /** 最新已接收的修改正文；原始内容和附件保持不变。 */
+  readonly revisedText?: string
   /** Labels cited by the immediately following session-reference context. */
   readonly referenceLabels?: readonly string[]
   /** Skill names the same step's `skill-invocation` injections loaded. */
@@ -17,6 +19,8 @@ interface ReferencedUserMessageNode extends UserMessageNode {
 }
 
 interface ReferencedSteeringMessageNode extends SteeringMessageNode {
+  /** 最新已接收的修改正文；原始内容和附件保持不变。 */
+  readonly revisedText?: string
   /** Labels cited by the immediately following session-reference context. */
   readonly referenceLabels?: readonly string[]
   /** Skill names the same step's `skill-invocation` injections loaded. */
@@ -78,12 +82,21 @@ function followsProcessEvidence(location: ConversationLocation, reader: Conversa
   return reader.previous<ProcessEvidenceState>('process-evidence')?.state.turn === location.turn.turn
 }
 
+function revisionOf(event: Parameters<ConversationNodeDefinition['match']>[0]) {
+  if (event.type !== 'user/message' || !isAppendSurfaceEvent(event)) return undefined
+  const source = event.data.source as { kind?: unknown; messageId?: unknown; text?: unknown }
+  if (source.kind !== 'message-edit' || typeof source.messageId !== 'string' || typeof source.text !== 'string') return undefined
+  return { messageId: source.messageId, text: source.text }
+}
+
 /** User, steering, and injected-context message classification Definition. */
 export const messageDefinition: ConversationNodeDefinition<MessageNode> = {
   kind: 'input-message',
   target: 'chat',
   match: (event) => {
     if (event.type === 'user/message') {
+      const revision = revisionOf(event)
+      if (revision) return { id: revision.messageId, role: 'update' }
       return isAppendSurfaceEvent(event) && !isCompactionCheckpoint(event)
         ? { id: String(event.data.id), role: 'start' }
         : null
@@ -133,7 +146,11 @@ export const messageDefinition: ConversationNodeDefinition<MessageNode> = {
         source: event.data.source,
       }
   },
-  update: context => context.state,
+  update: ({ state }, { event }) => {
+    const revision = revisionOf(event)
+    if (!revision || state.kind === 'context' || revision.messageId !== state.messageId) return state
+    return { ...state, revisedText: revision.text }
+  },
   buildViewNode: (context) => {
     if (context.state === undefined) return null
     const location = contextLocation(context)
@@ -158,6 +175,16 @@ export const messageDefinition: ConversationNodeDefinition<MessageNode> = {
   },
 }
 
+/** 修改通知仍按自己的 ID 显示，原气泡按目标 ID 接收同一事件的更新。 */
+export const revisionNoticeDefinition: ConversationNodeDefinition<MessageNode> = {
+  ...messageDefinition,
+  kind: 'message-revision-notice',
+  match: (event) => {
+    if (event.type !== 'user/message' || !revisionOf(event)) return null
+    return { id: String(event.data.id), role: 'start' }
+  },
+}
+
 /** Developer history uses the input-message lifecycle and context presentation. */
 export const developerMessageDefinition: ConversationNodeDefinition<MessageNode> = {
   ...messageDefinition,
@@ -178,5 +205,6 @@ export const developerMessageDefinition: ConversationNodeDefinition<MessageNode>
  */
 export function registerMessageConversationNode(ctx: Context): void {
   ctx.uiConversation.events.register(messageDefinition)
+  ctx.uiConversation.events.register(revisionNoticeDefinition)
   ctx.uiConversation.events.register(developerMessageDefinition)
 }

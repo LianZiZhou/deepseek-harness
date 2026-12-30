@@ -39,6 +39,9 @@ interface ViewportElements {
   readonly spacer: HTMLElement | null
 }
 
+/** Shown rows from the reading position on, with their distance from the scrollport's top. */
+export type RowPositions = readonly { readonly row: HTMLElement; readonly offset: number }[]
+
 /** Reading policy that fold batches consult and report tail landings to. */
 export interface FoldReader {
   /** Follow intent at batch start selects the tail landing; tail landings commit it. */
@@ -657,6 +660,15 @@ export class ChatViewport {
     }
   }
 
+  /**
+   * Compare the transcript with its viewport, leaving out room that a fold reserved below it.
+   * @returns whether a laid-out transcript fits without scrolling.
+   */
+  underfilled(): boolean {
+    const metrics = this.metrics()
+    return metrics !== null && metrics.height > 0 && metrics.floor <= this.spacerHeight()
+  }
+
   private metrics(): ViewportMetrics | null {
     const scroller = this.elements?.scroller
     if (scroller === undefined) return null
@@ -792,6 +804,35 @@ export class ChatViewport {
     if (row !== null) return this.align(row, position.anchorTop, null)
     const metrics = this.metrics()
     return metrics === null ? null : this.write(position.scrollTop, metrics, null)
+  }
+
+  /**
+   * Measure the message and process rows from the reading position on, before rows are added or removed.
+   * Groups are skipped, because their own height changes with their members.
+   * @returns the rows in display order with their distance from the scrollport's top, or null when none is shown.
+   */
+  captureRows(): RowPositions | null {
+    if (this.elements === null) return null
+    const { list, scroller } = this.elements
+    const { top } = scroller.getBoundingClientRect()
+    const positions = [...list.querySelectorAll<HTMLElement>(
+      '[data-chat-flow-key]:not([data-chat-group-key]):not(:empty):not([hidden]):not([hidden] *)',
+    )].map((row) => {
+      const box = row.getBoundingClientRect()
+      return { row, offset: box.top - top, bottom: box.bottom - top }
+    })
+    const first = positions.findIndex(({ bottom }) => bottom > 0)
+    return first < 0 ? null : positions.slice(first)
+  }
+
+  /**
+   * Move the first measured row that is still shown back to its measured place.
+   * @param positions - rows measured before the change.
+   * @returns the actual landing, or null when no measured row is left.
+   */
+  restoreRows(positions: RowPositions): ViewportLanding | null {
+    const kept = positions.find(({ row }) => row.isConnected && row.closest('[hidden]') === null)
+    return kept === undefined ? null : this.align(kept.row, kept.offset, null)
   }
 
   /** Capture a manual paging anchor without consulting automatic-consumption blockers. */

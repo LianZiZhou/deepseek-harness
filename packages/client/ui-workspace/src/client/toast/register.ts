@@ -53,6 +53,19 @@ export function registerToasts(
     }, ToastEntry<PropsRuntime<'workspace.toast', 'readingFailed'>>)
 
     yield ctx.slots.register({
+      name: 'workspace.toast', key: 'sessionsChanged', locale: 'workspace',
+      inject: (): ToastDisplayInjected<'sessionsChanged'> => ({
+        display: (notice, t) => {
+          const plural = (n: number): 'one' | 'other' => n === 1 ? 'one' : 'other'
+          const done = t(`toast.sessions.${notice.action}.${plural(notice.count)}`, { n: notice.count })
+          if (!notice.failed && !notice.listIncomplete) return { text: done, tone: 'success' }
+          const result = notice.failed === 0 ? done : t(`toast.sessions.failed.${plural(notice.failed)}`, { done, n: notice.failed })
+          const text = notice.listIncomplete ? t('toast.sessions.listIncomplete', { done: result }) : result
+          return { text, tone: 'warning', holdMs: 6000 }
+        },
+      }),
+    }, ToastEntry<PropsRuntime<'workspace.toast', 'sessionsChanged'>>)
+    yield ctx.slots.register({
       name: 'workspace.toast', key: 'sessionIdCopied', locale: 'workspace',
       inject: (): ToastDisplayInjected<'sessionIdCopied'> => ({
         display: (_notice, t) => ({ text: t('toast.sessionIdCopied'), tone: 'success' }),

@@ -202,9 +202,13 @@ function normalizeDefinition(definition: CommandDefinition): RegisteredCommand {
     if ('attachments' in rawInput && rawInput.attachments !== undefined && typeof rawInput.attachments !== 'boolean') {
       throw new TypeError(`command "${definition.name}" input attachments flag must be a boolean`)
     }
+    if ('optional' in rawInput && rawInput.optional !== undefined && typeof rawInput.optional !== 'boolean') {
+      throw new TypeError(`command "${definition.name}" input optional flag must be a boolean`)
+    }
     input = Object.freeze({
       hint: rawInput.hint,
       ...('attachments' in rawInput && rawInput.attachments === true) ? { attachments: true } : {},
+      ...('optional' in rawInput && rawInput.optional === true) ? { optional: true } : {},
     })
   }
   const normalized = Object.freeze({

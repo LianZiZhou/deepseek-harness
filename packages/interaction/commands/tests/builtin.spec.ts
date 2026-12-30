@@ -10,6 +10,9 @@ const definitions = [
   ['compact', '@deepseek-ai/dsh-command-compact'],
   ['permission', '@deepseek-ai/dsh-permission-presets'],
   ['export', '@deepseek-ai/dsh-session-log-export'],
+  ['continue', '@deepseek-ai/dsh-command-continue'],
+  ['prompt-preset', '@deepseek-ai/dsh-prompt-presets'],
+  ['perf-snapshot', '@deepseek-ai/dsh-perf-snapshot'],
 ] as const
 
 describe('builtin command resolution', () => {

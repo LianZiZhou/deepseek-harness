@@ -32,6 +32,29 @@ export type FoldedReplies = typeof FOLDED_REPLIES[number]
 /** Keep every Assistant reply visible when no folded-reply preference is saved. */
 export const DEFAULT_FOLDED_REPLIES: FoldedReplies = 'all'
 
+/** Field carrying the content types left out of the Chat flow. */
+export const FOLDED_CONTENT_FIELD = 'foldedContent'
+
+/** Content types a reader can fold out of the Chat flow, in menu order. */
+export const CHAT_CONTENT_TYPES = [
+  'reasoning', 'tool', 'subagent', 'context', 'system-prompt', 'compaction', 'command', 'notice', 'retry',
+] as const
+
+/** One content type a reader can fold out of the Chat flow. */
+export type ChatContentType = typeof CHAT_CONTENT_TYPES[number]
+
+/** Field carrying how consecutive reasoning and tool rows are displayed. */
+export const PROCESS_RUNS_FIELD = 'processRuns'
+
+/** Consecutive reasoning and tool rows: as the work-details mode decides, always under one header, or always separate. */
+export const PROCESS_RUNS = ['mode', 'grouped', 'separate'] as const
+
+/** How consecutive reasoning and tool rows are displayed. */
+export type ProcessRuns = typeof PROCESS_RUNS[number]
+
+/** Follow the work-details mode when no preference is saved. */
+export const DEFAULT_PROCESS_RUNS: ProcessRuns = 'mode'
+
 /** Work-details presentation modes a user can choose. */
 export const TRANSCRIPT_VIEW_MODES = ['compact', 'standard', 'detailed', 'verbose'] as const
 
@@ -78,6 +101,10 @@ export interface ChatSettings {
   collapseTiming?: CollapseTiming
   /** Replies kept visible in a folded Turn; absence keeps every reply. */
   foldedReplies?: FoldedReplies
+  /** Content types left out of the Chat flow; absence shows every type. */
+  foldedContent?: ChatContentType[]
+  /** Display of consecutive reasoning and tool rows; absence follows the work-details mode. */
+  processRuns?: ProcessRuns
   /** Detail level for composer statistics and completed-Turn usage. */
   performanceUsage: PerformanceUsageMode
   /** Default destination for Chat HTTP(S) links. */
@@ -88,6 +115,8 @@ export interface ChatSettings {
 export const ChatSettingsFields = {
   [COLLAPSE_TIMING_FIELD]: z.union([...COLLAPSE_TIMINGS]).default(DEFAULT_COLLAPSE_TIMING),
   [FOLDED_REPLIES_FIELD]: z.union([...FOLDED_REPLIES]).default(DEFAULT_FOLDED_REPLIES),
+  [FOLDED_CONTENT_FIELD]: z.array(z.union([...CHAT_CONTENT_TYPES])).default([]),
+  [PROCESS_RUNS_FIELD]: z.union([...PROCESS_RUNS]).default(DEFAULT_PROCESS_RUNS),
   linkOpening: z.union(['sidebar', 'new-tab']).default(DEFAULT_LINK_OPENING),
   performanceUsage: z.union([...PERFORMANCE_USAGE_MODES]).default(DEFAULT_PERFORMANCE_USAGE),
   // Missing and unrecognized modes defer to the client's default.

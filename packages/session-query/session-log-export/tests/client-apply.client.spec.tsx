@@ -10,6 +10,8 @@ import { SessionMarkdownCopyToast } from '../src/client/CopyToast.tsx'
 import type { SessionMarkdownCopyToastInjected } from '../src/client/CopyToast.tsx'
 import { SessionLogDownloadDialog, type SessionLogDownloadDialogInjected } from '../src/client/Dialog.tsx'
 import { apply, inject } from '../src/client/index.ts'
+import { ImportSessionsRow } from '../src/client/ImportSessions.tsx'
+import type { SessionLogImportInjected } from '../src/client/ImportSessions.tsx'
 
 const SID = 'session-export-apply' as SessionId
 
@@ -26,6 +28,7 @@ function declare(slots: SlotRegistry): () => void {
       'conversation.session.header.utilities': { kind: 'list', scope: 'session' },
       'shell.overlay': { kind: 'list', scope: 'root' },
       'contextMenu.icon': { kind: 'keyed', scope: 'root', inline: true },
+      'settings.general.group.data.item': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
 }
@@ -49,7 +52,7 @@ async function bench() {
   const open = vi.fn((target: ContextMenuTarget) => { active.set(target) })
   const close = vi.fn(() => { active.set(null) })
   ctx.provide('contextMenus', { active, open, close, register: registry.register.bind(registry) } as never)
-  const menu = () => registry.resolve({ kind: 'sessionHeader', value: { sessionId: SID } })
+  const menu = () => registry.resolve({ kind: 'sessionHeader', value: { sessionId: SID, view: 'chat' } })
   const fiber = ctx.plugin({ inject: [...inject], apply })
   await fiber.await()
   return { ctx, slots, declaration, fiber, registry, menu, active, open, close, failed }
@@ -77,6 +80,36 @@ describe('session-log-download browser plugin', () => {
     expect(openSession).toHaveBeenCalledTimes(2)
     await b.fiber.dispose()
     expect(menu.source.getSnapshot()).toEqual([])
+  })
+
+  it('registers its download as the All sessions exporter while uiWorkspace is mounted', async () => {
+    const b = await bench()
+    const withdraw = vi.fn()
+    const registerSessionExport = vi.fn((_exporter: (sessionId: SessionId) => Promise<void>) => withdraw)
+    const workspace = b.ctx.plugin((ctx) => { ctx.provide('uiWorkspace', { registerSessionExport } as never) })
+    await workspace.await()
+    await vi.waitFor(() => { expect(registerSessionExport).toHaveBeenCalledOnce() })
+    const download = vi.spyOn(b.ctx.sessionLogDownload, 'download').mockResolvedValue(undefined)
+    await registerSessionExport.mock.calls[0]![0](SID)
+    expect(download).toHaveBeenCalledWith(SID)
+    await b.fiber.dispose()
+    expect(withdraw).toHaveBeenCalledOnce()
+  })
+
+  it('offers the import settings row while the Session list is mounted and contains a failed reload', async () => {
+    const b = await bench()
+    const rows = () => b.slots.entries('settings.general.group.data.item')
+    expect(rows()).toHaveLength(0)
+    const refresh = vi.fn(() => Promise.reject(new Error('offline')))
+    const list = b.ctx.plugin((ctx) => { ctx.provide('sessions', { refresh } as never) })
+    await list.await()
+    await vi.waitFor(() => { expect(rows()).toHaveLength(1) })
+    expect(rows()[0]).toMatchObject({ component: ImportSessionsRow, options: { id: 'session-log-import', order: 91 } })
+    const warn = vi.spyOn(b.ctx.logger, 'warn').mockImplementation(() => {})
+    ;(injectedOf(rows()[0]) as SessionLogImportInjected).refreshSessions()
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalledOnce() })
+    await b.fiber.dispose()
+    expect(rows()).toHaveLength(0)
   })
 
   it('provides one controller and root overlays without contributing a Header trigger', async () => {

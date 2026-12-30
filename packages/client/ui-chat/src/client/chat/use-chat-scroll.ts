@@ -5,7 +5,7 @@ import type { ChatSnapshot } from '../contract/snapshot.ts'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { useChatNavigation, type ChatNavigation, type ChatNavigationInput } from './use-chat-navigation.ts'
 import { useChatReading, type ChatReadingState } from './use-chat-reading.ts'
-import { useChatViewport } from './use-chat-viewport.ts'
+import { useChatViewport, type RowPositions } from './use-chat-viewport.ts'
 import type { FlowMotionRows } from './flow-motion.ts'
 
 /** Committed content and Session operations used to reconcile scroll ownership. */
@@ -30,11 +30,17 @@ interface ChatScrollState extends ChatReadingState {
   readonly listRef: RefObject<HTMLDivElement | null>
   readonly columnRef: RefObject<HTMLDivElement | null>
   readonly busyTurn: number | null
+  /** Measure the shown rows before a display choice changes them; null while the reader follows the tail. */
+  readonly captureRows: () => RowPositions | null
+  /** Keep the reader's place after that change. */
+  readonly restoreRows: (positions: RowPositions) => void
   readonly navigateToTurn: ChatNavigation['navigateToTurn']
   readonly loadEarlier: ChatNavigation['loadEarlier']
   readonly historyInputHeld: boolean
   readonly historyProcessing: boolean
   readonly historyPending: boolean
+  /** The opening window is still completing itself; the older-history control stays out until it has. */
+  readonly historyFilling: boolean
   readonly historyEdgeRef: (element: HTMLDivElement | null) => void
   readonly returnToBottom: () => void
   readonly motion: FlowMotionRows
@@ -50,7 +56,7 @@ interface ChatScrollState extends ChatReadingState {
 export function useChatScroll(input: ChatScrollInput): ChatScrollState {
   const {
     isOpen, order, firstSeq, lastKey, lastIsUser, steeringId, submissionId, submissionSteers, running,
-    deferCompletedTurns, loadedTurns, chatScroll, hasMore, loadingOlder, historyLoadStatus,
+    deferCompletedTurns, loadedTurns, chatScroll, hasMore, loadingOlder, historyLoadStatus, historyShort,
     loadOlder, consumeOlder, loadThrough, transcriptView,
   } = input
   const { viewport, listRef, columnRef } = useChatViewport()
@@ -69,9 +75,9 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     return () => { scroller?.removeAttribute('data-conversation-scroll-anchor') }
   }, [viewport, state.followingTail])
   const navigationInput = useMemo(() => ({
-    firstSeq, loadingOlder, hasMore, historyLoadStatus, isOpen, loadOlder, consumeOlder, loadThrough,
-  }), [firstSeq, loadingOlder, hasMore, historyLoadStatus, isOpen, loadOlder, consumeOlder, loadThrough])
-  const { navigation, busyTurn, historyPending, historyProcessing } = useChatNavigation(viewport, reading, navigationInput)
+    firstSeq, loadingOlder, hasMore, historyLoadStatus, historyShort, isOpen, loadOlder, consumeOlder, loadThrough,
+  }), [firstSeq, loadingOlder, hasMore, historyLoadStatus, historyShort, isOpen, loadOlder, consumeOlder, loadThrough])
+  const { navigation, busyTurn, historyPending, historyProcessing, historyFilling } = useChatNavigation(viewport, reading, navigationInput)
   const content = useRef<{ input: ChatScrollInput; applied: ChatScrollInput | null; opened: boolean }>({
     input, applied: null, opened: false,
   })
@@ -202,6 +208,12 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     })
   }, [transcriptView, viewport, reading, cancelPendingFollow])
 
+  const captureRows = useCallback(() => reading.followingTail ? null : viewport.captureRows(), [reading, viewport])
+  const restoreRows = useCallback((positions: RowPositions) => {
+    const landing = viewport.restoreRows(positions)
+    if (landing !== null) reading.preservePosition(landing)
+  }, [reading, viewport])
+
   const returnToBottom = useCallback(() => {
     cancelPendingFollow()
     navigation.cancel()
@@ -209,11 +221,12 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
   }, [navigation, reading, cancelPendingFollow])
 
   return {
-    listRef, columnRef, ...state, busyTurn, motion: viewport.motion,
+    listRef, columnRef, captureRows, restoreRows, ...state, busyTurn, motion: viewport.motion,
     navigateToTurn: navigation.navigateToTurn,
     loadEarlier: navigation.loadEarlier,
     historyPending,
     historyProcessing,
+    historyFilling,
     historyInputHeld,
     historyEdgeRef: viewport.setHistoryEdge,
     returnToBottom,

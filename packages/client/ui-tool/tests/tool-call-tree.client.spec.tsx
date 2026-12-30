@@ -31,8 +31,8 @@ function props(
 ): ToolTreeProps {
   const snapshot = {} as SessionSnapshot
   const useSession = ((selector: (value: SessionSnapshot) => unknown) => selector(snapshot)) as ToolTreeProps['useSession']
-  const renderSlot = ((_key: string, owner: ToolCallOwnerProps, options?: { fallback?: React.ReactNode }) => {
-    owners?.push(owner)
+  const renderSlot = ((key: string, owner: ToolCallOwnerProps, options?: { fallback?: React.ReactNode }) => {
+    if (key === 'tool.call.toolview') owners?.push(owner)
     return options?.fallback ?? null
   }) as unknown as ToolTreeProps['renderSlot']
   const fixture: Partial<ToolTreeProps> = {
@@ -54,6 +54,7 @@ function props(
     openFile: vi.fn(),
     inspectCall: vi.fn(),
     forkAt: vi.fn(),
+    resume: vi.fn(),
     loadImage: vi.fn(() => Promise.reject(new Error('not used'))),
     useContextMenu: contextMenuHook(),
     sessionId: 'original' as ToolTreeProps['sessionId'],
@@ -91,6 +92,53 @@ describe('ToolCallTree', () => {
     ])
     expect(input.openFile).not.toHaveBeenCalled()
     expect(view.container.querySelector('[aria-expanded="true"]')).toBeNull()
+  })
+
+  it.each([
+    ['bash', 'start', true],
+    ['pwsh', 'start', true],
+    ['pwsh', 'preparing', false],
+    ['grep', 'start', false],
+  ] as const)('offers running actions only in the open row for %s in phase %s: %s', (name, phase, offered) => {
+    const args = PartialArguments.fromText('{"command":"ls","description":"List"}')
+    const common = { callId: 'c1', name, args, turn: 1, step: 1, time: 1_000, subCalls: [] }
+    const block: ToolCallBlock = phase === 'start'
+      ? { ...common, phase, argsRaw: '{"command":"ls","description":"List"}' }
+      : { ...common, phase }
+    const input = props(block)
+    const renderSlot = vi.fn((key: string, _owner: object, options?: { fallback?: React.ReactNode }) =>
+      key === 'tool.call.running-actions' ? <button type="button">Detach</button> : options?.fallback)
+    const view = render(<ToolCallTree {...input} renderSlot={renderSlot as unknown as ToolTreeProps['renderSlot']} />)
+    const actions = () => renderSlot.mock.calls.filter(([key]) => key === 'tool.call.running-actions').map(([, owner]) => owner)
+    expect(actions()).toEqual([])
+    const header = view.container.querySelector('[aria-expanded="false"]')
+    if (header !== null) fireEvent.click(header)
+    expect(actions()).toEqual(offered ? [{ callId: 'c1', toolName: name }] : [])
+    expect(view.queryAllByRole('button', { name: 'Detach' })).toHaveLength(offered ? 1 : 0)
+    if (header === null) return
+    fireEvent.click(header)
+    expect(view.queryByRole('button', { name: 'Detach' })).toBeNull()
+  })
+
+  it('offers no running actions once a shell call settles', () => {
+    const renderSlot = vi.fn((_key: string) => null)
+    render(<ToolCallTree {...props(root('c1', { name: 'pwsh', argsRaw: '{"command":"ls"}' }))}
+      renderSlot={renderSlot as unknown as ToolTreeProps['renderSlot']} />)
+    expect(renderSlot.mock.calls.map(([key]) => key)).toEqual(['tool.call.toolview'])
+  })
+
+  it('keeps an open shell row open when its command settles', () => {
+    const argsRaw = '{"command":"ls"}'
+    const running: ToolCallBlock = {
+      callId: 'c1', name: 'pwsh', args: PartialArguments.fromText(argsRaw), argsRaw, turn: 1, step: 1, time: 1_000,
+      subCalls: [], phase: 'start',
+    }
+    const input = props(running)
+    const view = render(<ToolCallTree {...input} />)
+    fireEvent.click(view.container.querySelector('[aria-expanded="false"]')!)
+    view.rerender(<ToolCallTree {...input}
+      node={{ ...input.node, data: { root: root('c1', { name: 'pwsh', argsRaw }) } }} />)
+    expect(view.container.querySelector('[aria-expanded="true"]')).not.toBeNull()
   })
 
   it('dispatches no toolview for a collapsed program call', () => {

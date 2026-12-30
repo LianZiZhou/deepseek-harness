@@ -15,12 +15,14 @@ import { scopeOf } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, TestRemote, TestSessions } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionFixture } from '@deepseek-ai/dsh-client-test-runtime'
-import { IconGoalOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  IconGaugeOutlineRegular, IconGoalOutlineRegular, IconPersonalizationOutlineRegular, IconPlayOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ClientSessionContext, ConsumeTokenRequest, InputTriggerPick, InputTriggerSource, SubmitAttachment } from '@deepseek-ai/dsh-client-input-trigger/client'
 import type { CommandContribution, CommandDecoration, PopupSelectSpec, SelectOption } from '@deepseek-ai/dsh-client-commands/client'
 import type { CommandDescriptor } from '../src/client/directory.ts'
 import { CommandUiRuntime } from '../src/client/service.ts'
-import { en, zh, type CommandKey } from '../src/client/locales.ts'
+import { de, en, es, fr, ja, pt, ru, zh, type CommandKey } from '../src/client/locales.ts'
 
 const sid = (k: string): SessionId => k as SessionId
 
@@ -411,6 +413,35 @@ describe('candidates', () => {
       expect(rows[8]).toEqual({ name: 'deploy', description: 'third-party command', section: 'command:section.commands' })
     })
 
+    it('lists continue, prompt-preset and perf-snapshot after the other built-in commands with a localized face of their own', async () => {
+      const added: CommandDescriptor[] = [
+        { definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-continue'), name: 'continue', description: 'Resume' },
+        {
+          definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-prompt-presets'), name: 'prompt-preset',
+          description: 'Show or switch', input: { hint: '<preset>' },
+        },
+        { definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-perf-snapshot'), name: 'perf-snapshot', description: 'Write' },
+      ]
+      const { source, warm } = await bench({
+        commands: () => Promise.resolve({ commands: [...added, ...SHIPPED] }),
+        translate: (_namespace, key) => zh[key as CommandKey],
+      })
+      await warm(proj('s1'))
+      const rows = await source.candidates(proj('s1'), req(''))
+      expect(rows.map(row => row.name)).toEqual([
+        'goal', 'plan', 'feedback', 'compact', 'permission', 'export', 'continue', 'prompt-preset', 'perf-snapshot', 'deploy',
+      ])
+      expect(rows[6]).toMatchObject({ label: '继续', description: '继续中断的轮次，不发送新消息', icon: IconPlayOutlineRegular })
+      expect(rows[7]).toMatchObject({
+        label: '提示词预设', description: '查看或切换本会话的提示词预设', icon: IconPersonalizationOutlineRegular, hint: '<preset>',
+      })
+      expect(rows[8]).toMatchObject({
+        label: '性能快照', description: '记录当前的 CPU 和内存占用，供排查使用', icon: IconGaugeOutlineRegular,
+      })
+      expect(menuPick(source, 'prompt-preset', proj('s1'))).toHaveProperty('claim.token', '/提示词预设 ')
+      expect(source.matchSpace!(proj('s1'), '/prompt-preset')).toHaveProperty('claim.name', 'prompt-preset')
+    })
+
     it('a same-name override keeps its own presentation even when it copies the first-party description', async () => {
       const commands: CommandDescriptor[] = [{ name: 'goal', description: en['description.goal'], input: { hint: 'x' } }]
       const { source } = await bench({ commands: () => Promise.resolve({ commands }) })
@@ -506,6 +537,31 @@ describe('candidates', () => {
       executeCalls.length = 0
       expect(await source.matchEnter!(proj('s1'), '/压缩', new AbortController().signal, { attachments: 0 })).toBe('handled')
       await vi.waitFor(() => { expect(executeCalls).toEqual([{ sessionId: sid('s1'), line: '/compact', images: [] }]) })
+    })
+
+    it.each([
+      ['zh', zh], ['en', en], ['ja', ja], ['es', es], ['fr', fr], ['de', de], ['ru', ru], ['pt', pt],
+    ] as const)('the %s spelling of the compact command works when typed, beside its localized menu label', async (_locale, dictionary) => {
+      const compact: CommandDescriptor = {
+        definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-compact'),
+        name: 'compact', description: 'Compact', input: { hint: '[note]', optional: true },
+      }
+      const { fiber, source, warm, executeCalls } = await bench({
+        commands: () => Promise.resolve({ commands: [compact] }),
+        translate: (_namespace, key) => dictionary[key as CommandKey],
+      })
+      onTestFinished(() => fiber.dispose())
+      await warm(proj('s1'))
+      const [row] = await source.candidates(proj('s1'), req(''))
+      expect(row?.label).toBe(dictionary['label.compact'])
+      for (const spelling of [dictionary['token.compact'], '压缩']) {
+        expect(source.matchSpace!(proj('s1'), `/${spelling}`)).toHaveProperty('claim.name', 'compact')
+        const enter = await source.matchEnter!(proj('s1'), `/${spelling} keep the plan`, new AbortController().signal, { attachments: 0 })
+        if (enter === undefined || enter === 'handled' || !('claim' in enter)) throw new Error('expected the compact claim')
+        executeCalls.length = 0
+        await enter.claim.submit('keep the plan', new Context(), [])
+        expect(executeCalls).toEqual([{ sessionId: sid('s1'), line: '/compact keep the plan', images: [] }])
+      }
     })
   })
 })
@@ -609,6 +665,35 @@ describe('dispatch (menu column)', () => {
     expect(outcome.claim.token).toBe('/goal ')
     expect(outcome.claim.hint).toBe('goal text')
     expect(executeCalls).toEqual([])
+  })
+
+  it('host command with optional input: a pick runs it, and Space or typed text still claims its input', async () => {
+    const compact: CommandDescriptor = {
+      definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-compact'),
+      name: 'compact', description: 'Compact', input: { hint: '[note]', optional: true },
+    }
+    const { source, mint, warm, executeCalls } = await bench({ commands: () => Promise.resolve({ commands: [compact] }) })
+    const scope = mint('s1')
+    const consumes: ConsumeTokenRequest[] = []
+    scope.ctx.on('slash/input-consume-token', (r) => {
+      consumes.push(r)
+      return true
+    })
+    await warm(proj('s1'))
+    expect(menuPick(source, 'compact', proj('s1'), 8)).toBe('handled')
+    expect(consumes).toEqual([{ guard: { kind: 'span', span: { start: 0, end: 8, draftRev: 3 } } }])
+    await vi.waitFor(() => { expect(executeCalls).toEqual([{ sessionId: sid('s1'), line: '/compact', images: [] }]) })
+
+    const space = source.matchSpace?.(proj('s1'), '/compact')
+    if (space === undefined || space === 'handled' || !('claim' in space)) throw new Error('expected claim')
+    // The built-in command shows its localized hint instead of the catalog phrase.
+    expect(space.claim.hint).toBe('command:hint.compact')
+    await space.claim.submit('keep the plan', new Context(), [])
+    expect(executeCalls).toContainEqual({ sessionId: sid('s1'), line: '/compact keep the plan', images: [] })
+
+    // A pick away from the start of the draft still offers it, because it needs no input.
+    const rows = await source.candidates(proj('s1'), req('', 'inline'))
+    expect(rows.map(row => row.name)).toEqual(['compact'])
   })
 
   it('action decoration: a menu pick consumes the span and runs the callback without executing', async () => {

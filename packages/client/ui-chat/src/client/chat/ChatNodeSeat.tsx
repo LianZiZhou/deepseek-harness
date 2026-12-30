@@ -10,6 +10,8 @@ import { isAtOrOutside } from '../contract/group-tree.ts'
 import { turnProcessAlwaysOpen } from '../contract/turn-process.ts'
 import { turnProcessOpen } from '../stores.ts'
 import { hiddenOrCollapsing } from './flow-motion.ts'
+import shadow from './FlowShadow.module.css'
+import { useFlowClip, type FlowWindow } from './flow-window.ts'
 import { stepRunsGrouped } from './step-process.ts'
 import css from './ChatView.module.css'
 
@@ -27,6 +29,8 @@ interface ChatNodeSeatProps extends ChatNodeOwnerProps {
   readonly useChatNodeBottom: ChatFlowSlotProps['useChatNodeBottom']
   readonly deferCollapse: boolean
   readonly useGroupAction: ChatFlowSlotProps['useGroupAction']
+  /** 只有顶层行参与视口裁剪，分组内部保留独立的滚动范围。 */
+  readonly flowWindow?: FlowWindow | null
 }
 
 type RoutedChatNodeOwner = {
@@ -49,8 +53,8 @@ function turnOf(node: ChatNode | undefined): number | undefined {
  * only seats whose visibility actually changes.
  */
 export const ChatNodeSeat = memo(function ChatNodeSeat({
-  nodeKey, groupPart, useChatNode, useChatNodeProcess, usePresentation,
-  cwd, openFile, inspectCall, inspectRequest, forkAt,
+  nodeKey, groupPart, flowWindow = null, useChatNode, useChatNodeProcess, usePresentation,
+  cwd, openFile, inspectCall, inspectRequest, forkAt, resume,
   loadImage, useStore, actions, renderSlot, t, useChatNodeBottom, deferCollapse, useGroupAction,
 }: ChatNodeSeatProps) {
   const bottom = useChatNodeBottom(nodeKey)
@@ -83,6 +87,14 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
     && routedNode?.kind === 'assistant-step'
     && groupPart !== 'reasoning'
     && hasAssistantReplyContent(routedNode.data.blocks)
+  const foldedContent = usePresentation(policy => policy.foldedContent)
+  // A disclosure whose every row is folded by content type has nothing left to open.
+  const hasContent = !interleavedInput && processSpec !== undefined
+    && ((processSpec.inlineReasoning && !foldedContent.includes('reasoning'))
+      || processPresentation?.processContent.some((content) => {
+        if (content === 'reply') return !keepReplies
+        return content === 'other' || !foldedContent.includes(content)
+      }) === true)
   const processMember = routedNode !== undefined
     && processWindowReady
     && !replyRow
@@ -104,14 +116,11 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
     : {
       spec: processSpec,
       foldable,
-      hasContent: !interleavedInput && (processSpec.inlineReasoning || (keepReplies
-        ? processPresentation?.hasNonReplyProcess === true
-        : processPresentation?.hasExternalProcess === true)),
+      hasContent,
       open: processOpen,
       setOpen,
     }, [
-    foldable, interleavedInput, keepReplies, processOpen, processSpec,
-    processPresentation?.hasExternalProcess, processPresentation?.hasNonReplyProcess, setOpen,
+    foldable, hasContent, processOpen, processSpec, setOpen,
   ])
   const controllerInactive = routedNode?.kind === 'turn-process'
     && foldCompleted && !foldable
@@ -121,6 +130,8 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   }, [processMember, setOpen])
   const truncatedLabel = useCallback((total: number) => t('json.truncated', { total }), [t])
   const wrapperRef = useGroupAction(processHidden, revealProcess)
+  const flowKey = groupPart === undefined || groupPart === 'response'
+    ? routedNode?.key ?? nodeKey : JSON.stringify([routedNode?.key ?? nodeKey, groupPart])
   const [disclosureReset] = useState(() => createSnapshotStore(0))
   const turnData = turnDataOf(routedNode)
   const hookContext = useMemo<ChatNodeHookContext>(
@@ -132,9 +143,8 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       disclosureReset.set(disclosureReset.getSnapshot() + 1)
     }
   }, [processMember, processHidden, wrapperRef, disclosureReset])
-  const turnStatus = routedNode?.location.kind === 'turn' || routedNode?.location.kind === 'step'
-    ? routedNode.location.turn.status
-    : undefined
+  const location = routedNode?.location
+  const turnStatus = location?.kind === 'turn' || location?.kind === 'step' ? location.turn.status : undefined
   const stepRunsGroupedHere = usePresentation(policy =>
     stepRunsGrouped(policy.stepGrouping, turnStatus === 'open', bottom === true && deferCollapse))
   const owner = useMemo<ChatNodeOwnerProps | null>(() => node === undefined
@@ -146,13 +156,16 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       inspectCall,
       inspectRequest,
       forkAt,
+      resume,
       loadImage,
       turnProcess,
       stepRunsGrouped: stepRunsGroupedHere,
     }, [
-    node, groupPart, cwd, openFile, inspectCall, inspectRequest, forkAt,
+    node, groupPart, cwd, openFile, inspectCall, inspectRequest, forkAt, resume,
     loadImage, turnProcess, stepRunsGroupedHere,
   ])
+  const historical = turnStatus === 'closed' && !bottom && !processHidden
+  const clip = useFlowClip(historical ? flowWindow : null, wrapperRef, owner)
   if (routedNode === undefined || owner === null) return null
   // Runtime dispatch owns the correlation: every Node's discriminant is the
   // keyed-slot entry passed alongside that same Node. TypeScript does not
@@ -162,11 +175,12 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   const empty = routedNode.kind === 'turn-process' && turnStatus !== 'closed'
   // Messages of earlier exchanges show their actions on hover or focus.
   const earlierInput = (routedNode.kind === 'user' || routedNode.kind === 'steering') && bottom !== true
-  const flowKey = groupPart === undefined || groupPart === 'response' ? routedNode.key : JSON.stringify([routedNode.key, groupPart])
   return (
     <div
       ref={wrapperRef}
       className={css.flowItem}
+      onPointerDownCapture={flowWindow?.pin}
+      onFocusCapture={flowWindow?.pin}
       data-chat-anchor-key={flowKey}
       data-chat-flow-key={flowKey}
       data-chat-paging-anchor={routedNode.kind !== 'turn-process' || undefined}
@@ -180,17 +194,19 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       data-turn-process-member={processMember || undefined}
       data-turn-process-hidden={processHidden || undefined}
     >
-      {renderSlot('conversation.chat.node', routedOwner, {
-        entryKey: routedNode.kind,
-        hookContext,
-        fallback: (
-          <JsonBlock
-            label={t('message.unknownSurface', { type: routedNode.kind })}
-            payload={routedNode.data}
-            truncatedLabel={truncatedLabel}
-          />
-        ),
-      })}
+      {clip === null ? renderSlot('conversation.chat.node.frame', { node: routedNode, flowKey, groupPart }, {
+        children: renderSlot('conversation.chat.node', routedOwner, {
+          entryKey: routedNode.kind,
+          hookContext,
+          fallback: (
+            <JsonBlock
+              label={t('message.unknownSurface', { type: routedNode.kind })}
+              payload={routedNode.data}
+              truncatedLabel={truncatedLabel}
+            />
+          ),
+        }),
+      }) : <div className={shadow.shadow} style={{ height: clip.height }}>{clip.text}</div>}
     </div>
   )
 })

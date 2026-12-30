@@ -123,14 +123,16 @@ describe('MenuView', () => {
         items: [
           { name: 'plan', label: '计划', description: '进入或退出计划模式', icon: Glyph, section: '添加' },
           { name: 'file', label: 'File', section: '添加' },
+          { name: 'prompt-preset', label: 'Prompt preset', section: '添加' },
         ],
       }],
     }))
     const options = screen.getAllByRole('option')
-    expect(options.map(o => o.textContent)).toEqual(['计划plan进入或退出计划模式', 'File'])
+    expect(options.map(o => o.textContent)).toEqual(['计划plan进入或退出计划模式', 'File', 'Prompt preset'])
     expect(options[0]?.querySelector('[data-glyph="plan"]')?.getAttribute('width')).toBe('14')
-    // A label that is the name in another letter case renders no alias.
+    // A label that is the name in another letter case, or with spaces for its hyphens, renders no alias.
     expect(options[1]?.querySelectorAll('span')).toHaveLength(1)
+    expect(options[2]?.querySelectorAll('span')).toHaveLength(1)
     expect(screen.getAllByText('添加')).toHaveLength(1)
   })
 

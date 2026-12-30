@@ -1,10 +1,12 @@
 /** Ordered Chat rows, local echoes, and running status share the flow slot's parent. */
 import { memo, type ReactElement } from 'react'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
+import { unfoldedReferences } from '../contract/content-type.ts'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { ChatFlowSlotProps } from '../contract/slots.ts'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { ChatGroupSeat } from './ChatGroupSeat.tsx'
+import { useFlowWindow } from './flow-window.ts'
 import { PendingSteeringBubble, PendingSubmissionBubble } from './MessageItem.tsx'
 import { chatRenderKey } from './render-entry.ts'
 import { RunningStatus } from './RunningStatus.tsx'
@@ -27,9 +29,10 @@ export const ChatFlow = memo(function ChatFlow({
   entries, pendingInputs, lastInputTurn, deferCollapse,
   useSession, useChat, useChatNode, useChatNodeBottom, useChatNodeProcess, useChatGroup, usePresentation, useConnectionState,
   useStore, actions, renderSlot, renderFactorySlot, t, useGroupAction, useGroupHeaderAction,
-  cwd, openFile, inspectCall, inspectRequest, forkAt, loadImage,
+  cwd, openFile, inspectCall, inspectRequest, forkAt, resume, loadImage, withdrawSteering,
 }: ChatFlowSlotProps) {
   const nodeStore = useChat(snapshot => snapshot.nodes)
+  const flowWindow = useFlowWindow()
   const running = useSession(snapshot => snapshot.running)
   const disconnected = useConnectionState(state => state === 'disconnected' || state === 'connecting')
   const latestTurnAnchor = useChat(snapshot => snapshot.navigation.items().at(-1)?.anchorKey)
@@ -47,15 +50,18 @@ export const ChatFlow = memo(function ChatFlow({
   const seatProps = {
     nodeStore, useChatNode, useChatNodeBottom, useChatNodeProcess, usePresentation,
     useStore, actions, renderSlot, t, useGroupAction, deferCollapse,
-    cwd, openFile, inspectCall, inspectRequest, forkAt, loadImage,
+    cwd, openFile, inspectCall, inspectRequest, forkAt, resume, loadImage,
   }
-  const rows = entries.map((entry) => {
+  const foldedContent = usePresentation(policy => policy.foldedContent)
+  const rows = entries.filter(entry => entry.kind === 'group'
+    || unfoldedReferences([entry], nodeStore, foldedContent).length > 0).map((entry) => {
     switch (entry.kind) {
       case 'node':
-        return <ChatNodeSeat {...seatProps} key={chatRenderKey(entry)} nodeKey={entry.key}
+        return <ChatNodeSeat {...seatProps} key={chatRenderKey(entry)} nodeKey={entry.key} flowWindow={flowWindow}
           {...entry.groupPart === undefined ? {} : { groupPart: entry.groupPart }} />
       case 'group':
         return <ChatGroupSeat {...seatProps} key={chatRenderKey(entry)} groupKey={entry.key}
+          deferMembers={flowWindow !== null}
           useChatGroup={useChatGroup} useGroupHeaderAction={useGroupHeaderAction} />
       default:
         return assertNever(entry)
@@ -74,8 +80,8 @@ export const ChatFlow = memo(function ChatFlow({
     const row = isLocalSubmission(item)
       ? <PendingSubmissionBubble key={item.requestId} submission={item}
         loadImage={loadImage} renderFactorySlot={renderFactorySlot} t={t} />
-      : <PendingSteeringBubble key={item.id} content={item.content}
-        loadImage={loadImage} renderFactorySlot={renderFactorySlot} t={t} />
+      : <PendingSteeringBubble key={item.id} itemId={item.id} content={item.content}
+        loadImage={loadImage} renderFactorySlot={renderFactorySlot} withdraw={withdrawSteering} t={t} />
     if (index <= firstTranscript) leadingRows.push(row)
     else if (isTranscriptEcho(item)) openingRows.push(row)
     else pendingRows.push(row)

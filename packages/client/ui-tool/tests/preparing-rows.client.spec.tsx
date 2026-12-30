@@ -23,7 +23,7 @@ import { toolRowModel } from '../src/client/tool/models/tool-call-model.ts'
 afterEach(cleanup)
 
 type Props = Parameters<typeof GenericToolCard>[0] & Parameters<typeof TodoRow>[0]
-  & Parameters<typeof ReadImageRow>[0] & Parameters<typeof AskQuestionRow>[0]
+  & Parameters<typeof ReadImageRow>[0] & Parameters<typeof AskQuestionRow>[0] & Parameters<typeof BashRow>[0]
 
 function preparation(name: string, args = new PartialArguments()): Extract<Props, { phase: 'preparing' }> {
   return {

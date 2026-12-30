@@ -1,3 +1,4 @@
+import type { ChatContentType } from '../../chat-settings.ts'
 import type { ConversationTimelineSnapshot } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ChatConversationViewNode, ChatNodeDataMap, ChatNodeKind } from './chat-nodes.ts'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
@@ -5,7 +6,7 @@ import type { TurnProcessSpec } from './turn-process.ts'
 
 export type {
   AssistantBlock, AssistantMessageNode, AssistantProviderMetadataView, AssistantRequestConfig,
-  AssistantTiming, CommandNode, CompactionSummaryNode, ContextMessageNode, ConversationNode,
+  AssistantTiming, CommandNode, CompactionOutcome, CompactionSummaryNode, ContextMessageNode, ConversationNode,
   ModelRetryNode, PartialAssistant, PreparingToolCall, RunningToolCall, StartedToolCall, SteeringMessageNode, TodoItem,
   ToolArgs, ToolCallBlock, ToolResultNode, TurnErrorNode, TurnMaxTokensNode, UnknownSurfaceNode,
   UserMessageNode,
@@ -82,6 +83,9 @@ export interface ChatLocationNodeIndex {
   getStep(turn: number, step: number): readonly string[]
 }
 
+/** One kind of process row: a foldable content type, an Assistant reply before the final answer, or a row that never folds by type. */
+export type ProcessContent = ChatContentType | 'reply' | 'other'
+
 /** Cross-Node presentation facts derived for one Turn process. */
 export interface ChatTurnProcessPresentation {
   readonly turn: number
@@ -89,9 +93,8 @@ export interface ChatTurnProcessPresentation {
   /** Whether the loaded window contains this Turn's `turn/start`; folding is decided per Turn on this fact. */
   readonly turnStarted: boolean
   readonly turnClosed: boolean
-  readonly hasExternalProcess: boolean
-  /** Like `hasExternalProcess`, but a reply from another Step counts only through its reasoning. */
-  readonly hasNonReplyProcess: boolean
+  /** Kinds of process rows outside the final answer's Step, each once: a content type, an intermediate reply, or another row. */
+  readonly processContent: readonly ProcessContent[]
   /** A visible input after process output prevents one disclosure from hiding its surrounding groups. */
   readonly hasInterleavedInput: boolean
 }

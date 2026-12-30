@@ -156,7 +156,8 @@ describe('answeredQuestionDefinition', () => {
     const view = run.snapshot('chat') as ChatSnapshot
     const batch = view.nodes.values().find(node => node.kind === 'question-reply')!
     const presentation = view.nodes.processSource(batch.key).getSnapshot()
-    expect(presentation).toMatchObject({ turnClosed: true, hasExternalProcess: true, hasInterleavedInput: late })
+    expect(presentation).toMatchObject({ turnClosed: true, hasInterleavedInput: late })
+    expect(presentation?.processContent).not.toHaveLength(0)
     expect(batch).toMatchObject({ groupTree: late ? 'input' : 'turn', visibility: 'visible' })
     expect(isAtOrOutside(batch, 'turn')).toBe(true)
     expect(isAtOrOutside(batch, 'input')).toBe(late)

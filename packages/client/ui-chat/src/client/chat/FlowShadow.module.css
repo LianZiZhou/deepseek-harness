@@ -1,0 +1,6 @@
+/* 固定占位高度，保留可查找和可复制的文字。 */
+.shadow {
+  overflow: clip;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -9,6 +9,7 @@ import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/cli
 import type { GroupKey } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
 import type {} from '@deepseek-ai/dsh-client-input-trigger/client'
@@ -34,6 +35,7 @@ import { ApprovalCommand } from './chat/ApprovalCommand.tsx'
 import { sessionExecutionHost, sessionFilePath } from './file-path.ts'
 import { ChatView } from './chat/ChatView.tsx'
 import { ChatFlow } from './chat/ChatFlow.tsx'
+import { MessageRevisionAction, type MessageRevisionInjected } from './chat/MessageRevision.tsx'
 import { registerChatNodeRenderers } from './chat/register-node-renderers.ts'
 import { UserContent } from './chat/UserContent.tsx'
 import { ActivityPill, UsagePill } from './chat/StatsPills.tsx'
@@ -41,6 +43,7 @@ import { registerConversationNodes } from './conversation-nodes/register.ts'
 import { registerFenceLayers } from './fence/register.ts'
 import { QuotaNoticeHost } from './chat/QuotaNoticeHost.tsx'
 import { en, ja, es, fr, de, ru, pt, NS, zh } from './locale.ts'
+import { ContentMenu, type ContentMenuInjected } from './header/ContentMenu.tsx'
 import { TranscriptViewRow, type TranscriptViewRowInjected } from './settings/TranscriptViewRow.tsx'
 import { createChatStore } from './stores.ts'
 import { TranscriptViewPolicy } from './transcript-view.ts'
@@ -188,7 +191,7 @@ export function apply(ctx: Context): void {
     }, LinkOpeningRow))
   })
   const transcriptView = new TranscriptViewPolicy(chatSettings, 'dshDesktop' in globalThis ? 'standard' : DEFAULT_TRANSCRIPT_VIEW_MODE)
-  const presentation = derivePresentationPolicy(transcriptView.mode, transcriptView.collapseTiming, transcriptView.foldedReplies)
+  const presentation = derivePresentationPolicy(transcriptView)
   const performancePolicy = new PerformanceUsagePolicy(chatSettings)
   ctx.effect(() => () => { transcriptView.dispose(); performancePolicy.dispose() })
   const performanceUsage = performancePolicy.mode
@@ -226,6 +229,23 @@ export function apply(ctx: Context): void {
     }),
   }, TranscriptViewRow))
 
+  ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
+    name: 'conversation.session.header.utilities',
+    id: 'chat-content',
+    // The last utility, directly before the header's own More menu.
+    order: 10,
+    locale: NS,
+    inject: (): ContentMenuInjected => ({
+      hooks: {
+        foldedContent: transcriptView.foldedContent,
+        processRuns: transcriptView.processRuns,
+        transcriptView: transcriptView.mode,
+      },
+      setFoldedContent: (types) => { transcriptView.setFoldedContent(types) },
+      setProcessRuns: (runs) => { transcriptView.setProcessRuns(runs) },
+    }),
+  }, ContentMenu))
+
   const connectionState = (ctx.get('connection') as ConnectionHandle).state
   const nodeSources = (binding: SessionBinding): Pick<ChatViewInjected, 'keyedHooks'> => {
     const chat = chatSource(binding)
@@ -240,17 +260,57 @@ export function apply(ctx: Context): void {
     }
   }
 
+  /** The Session composer, or undefined once the Session scope is gone. */
+  const composer = (sessionId: SessionId) => {
+    const actx = ctx.sessions.scope(sessionId)
+    return actx === undefined ? undefined : actx.get('conversation')?.input.for(actx)
+  }
+  // Removal goes first: once it succeeds the turn can no longer admit the message, so the text is safe to edit.
+  const withdrawSteering = async (sessionId: SessionId, itemId: MessageId, text: string): Promise<void> => {
+    const actx = ctx.sessions.scope(sessionId)
+    const conversation = actx?.get('conversation')
+    if (actx === undefined || conversation === undefined) return
+    try {
+      await conversation.updateQueue(itemId, { kind: 'remove' })
+    } catch {
+      conversation.input.for(actx).notify('error', t('message.steering.withdrawFailed'))
+      return
+    }
+    // A sending composer refuses the text; appending keeps it rather than dropping it.
+    const input = conversation.input.for(actx)
+    if (!input.recallDraft(text)) {
+      const binding = ctx.sessions.binding(sessionId)
+      if (binding !== undefined) conversation.input.requestDraftInitialization(binding, { prompt: text, whenDraftExists: 'append' })
+    }
+  }
+
   ctx.slots.inject('conversation.chat.flow', () => ctx.slots.register({
     name: 'conversation.chat.flow', locale: NS, store: chatStore,
     children: {
       'conversation.chat.node': { kind: 'keyed', scope: 'session', inject: CHAT_NODE_INJECT },
+      'conversation.chat.node.frame': { kind: 'hoc', scope: 'session' },
     },
     inject: (sessionId: SessionId): ChatFlowDataInjected => {
       const binding = ctx.sessions.binding(sessionId)
       if (binding === undefined) throw new Error(`ui-chat: unknown session "${sessionId}"`)
-      return { ...nodeSources(binding), hooks: { presentation, connectionState } }
+      return {
+        ...nodeSources(binding),
+        hooks: { presentation, connectionState },
+        withdrawSteering: (itemId, text) => { void withdrawSteering(sessionId, itemId, text) },
+      }
     },
   }, ChatFlow))
+
+  ctx.slots.inject('conversation.chat.user-actions', () => ctx.slots.register({
+    name: 'conversation.chat.user-actions',
+    id: 'edit',
+    order: 0,
+    locale: NS,
+    inject: (sessionId: SessionId): MessageRevisionInjected => ({
+      revise: (messageId, text) => composer(sessionId)?.recallDraft(text, { messageId, original: text }) ?? false,
+      notify: (text) => { composer(sessionId)?.notify('error', text) },
+    }),
+  }, MessageRevisionAction))
 
   ctx.slots.inject('conversation.view', () => {
     const disposeView = ctx.slots.register({
@@ -264,6 +324,7 @@ export function apply(ctx: Context): void {
         'conversation.chat.text-interaction': { kind: 'keyed', scope: 'session' },
         'conversation.chat.markdown.fence': { kind: 'hoc', scope: 'session' },
         'conversation.chat.aside': { kind: 'single', scope: 'session' },
+        'conversation.chat.overlay': { kind: 'list', scope: 'session' },
       },
       store: chatStore,
       inject: (sessionId: SessionId): ChatViewInjected => {
@@ -274,7 +335,9 @@ export function apply(ctx: Context): void {
         return {
           ...nodeSources(binding),
           fileDrag: ctx.fileDrag.actions,
-          hooks: { presentation, interactionIds: ctx.uiConversation.interactions },
+          hooks: {
+            presentation, interactionIds: ctx.uiConversation.interactions,
+          },
           dispatchInteraction: gesture => ctx.uiConversation.interactions.dispatch(sessionId, gesture),
           // Resolve relative paths against the Session directory at click time. The absolute address
           // keeps the tab stable after directory changes. Pass line numbers separately so navigation
@@ -295,7 +358,7 @@ export function apply(ctx: Context): void {
               window.open(url, '_blank', 'noopener,noreferrer')
             }
           },
-          loadOlder: () => { void session.loadOlder({ deferConsumption: true }) },
+          loadOlder: (options) => { void session.loadOlder({ deferConsumption: true, ...options }) },
           consumeOlder: () => session.consumeOlder(),
           loadThrough: seq => session.loadThrough(seq),
           loadImage: Object.assign(
@@ -308,6 +371,10 @@ export function apply(ctx: Context): void {
               else chatScrollPositions.set(sessionId, position)
             },
             read: () => chatScrollPositions.get(sessionId) ?? null,
+          },
+          resume: () => {
+            // A refusal lands in the Session's promptError strip.
+            void session.resume()
           },
           forkAt: (seq) => {
             const turn = [...chat.getSnapshot().timeline.turns.values()].find(turn => turn.end?.seq === seq)

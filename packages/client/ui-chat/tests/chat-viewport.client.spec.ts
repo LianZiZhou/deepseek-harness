@@ -48,6 +48,21 @@ function fixture() {
   return { column, viewport, group, row, prepend: (height: number) => { prependedHeight += height } }
 }
 
+it('tells a transcript that fits its viewport from one that overflows or is not laid out', () => {
+  const h = fixture()
+  const size = (clientHeight: number, scrollHeight: number) => Object.defineProperties(h.column, {
+    clientHeight: { configurable: true, value: clientHeight },
+    scrollHeight: { configurable: true, value: scrollHeight },
+  })
+  expect(h.viewport.underfilled()).toBe(false)
+  size(300, 300)
+  expect(h.viewport.underfilled()).toBe(true)
+  size(300, 301)
+  expect(h.viewport.underfilled()).toBe(false)
+  size(0, 0)
+  expect(h.viewport.underfilled()).toBe(false)
+})
+
 it('updates history distance only from scrollport size observations before layout writes', () => {
   let resize: ResizeObserverCallback | undefined
   class Observer implements ResizeObserver {
@@ -718,4 +733,25 @@ it('releases a removed paging row without navigating to unrelated content', () =
   expect(h.viewport.preserve()).toBeNull()
   expect(h.viewport.preserving).toBe(false)
   expect(h.scroller.scrollTop).toBe(80)
+})
+
+it('returns the first still-shown row to its place after rows above and below it leave', () => {
+  const h = fixture()
+  const above = h.row(h.column, 'above', 0)
+  const reading = h.row(h.column, 'reading', 200)
+  const next = h.row(h.column, 'next', 260)
+  h.column.scrollTop = 220
+  const positions = h.viewport.captureRows()
+  expect(positions?.map(({ row, offset }) => [row, offset])).toEqual([[reading, -20], [next, 40]])
+  // The reading row itself is folded, and 100px of rows above the next one go with it.
+  above.remove()
+  reading.remove()
+  h.prepend(-100)
+  expect(h.viewport.restoreRows(positions!)?.position).toEqual({ anchorKey: 'next', anchorTop: 40, scrollTop: 120 })
+  expect(h.column.scrollTop).toBe(120)
+  next.hidden = true
+  expect(h.viewport.restoreRows(positions!)).toBeNull()
+  expect(h.viewport.captureRows()).toBeNull()
+  h.viewport.detach()
+  expect(h.viewport.captureRows()).toBeNull()
 })

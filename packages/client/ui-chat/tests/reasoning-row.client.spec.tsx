@@ -9,10 +9,20 @@ import { zh } from '../src/client/locale.ts'
 import { AssistantMarkdown, type AssistantMarkdownProps } from '../src/client/chat/AssistantMarkdown.tsx'
 import { useDetailedPresentation } from './presentation-fixture.client.ts'
 import type { TranscriptViewMode } from '../src/chat-settings.ts'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import type { ChatContentType, ProcessRuns } from '../src/chat-settings.ts'
 import { derivePresentationPolicy, type CollapseTiming, type FoldedReplies } from '../src/client/presentation-policy.ts'
 import { ReasoningRow } from '../src/client/chat/ReasoningRow.tsx'
 import { bindDisclosure, useDisclosure } from '../src/client/chat/use-disclosure.ts'
 import { useSearchableHidden } from '../src/client/chat/searchable-hidden.ts'
+
+/** Presentation that varies only by work-details mode. */
+function presentationOf(mode: ObservableSnapshot<TranscriptViewMode>) {
+  return derivePresentationPolicy({
+    mode, collapseTiming: createSnapshotStore<CollapseTiming>('completion'), foldedReplies: createSnapshotStore<FoldedReplies>('all'),
+    foldedContent: createSnapshotStore<readonly ChatContentType[]>([]), processRuns: createSnapshotStore<ProcessRuns>('mode'),
+  })
+}
 
 afterEach(() => {
   cleanup()
@@ -106,7 +116,7 @@ describe('AssistantMarkdown reasoning blocks', () => {
 
   it('keeps non-blank rows and their expanded bodies across modes, excluding them from the response part', () => {
     const mode = createSnapshotStore<TranscriptViewMode>('compact')
-    const usePresentation = bindSnapshotSelector(derivePresentationPolicy(mode, createSnapshotStore<CollapseTiming>('completion'), createSnapshotStore<FoldedReplies>('all')))
+    const usePresentation = bindSnapshotSelector(presentationOf(mode))
     const blocks: AssistantMarkdownProps['blocks'] = [
       { kind: 'reasoning', text: '' },
       { kind: 'reasoning', text: 'Mode thought\n\nMode body' },
@@ -176,7 +186,7 @@ describe('ReasoningRow', () => {
     const reset = createSnapshotStore(0)
     const useDisclosure = bindDisclosure(reset)
     const mode = createSnapshotStore<TranscriptViewMode>('standard')
-    const usePresentation = bindSnapshotSelector(derivePresentationPolicy(mode, createSnapshotStore<CollapseTiming>('completion'), createSnapshotStore<FoldedReplies>('all')))
+    const usePresentation = bindSnapshotSelector(presentationOf(mode))
     const view = render(<ReasoningRow renderSlot={renderSlot} useDisclosure={useDisclosure}
       text={'First line\n\nDetailed body'} running={false} usePresentation={usePresentation} t={t} />)
     const root = view.container.querySelector('[data-variant="think"]')!
@@ -204,7 +214,7 @@ describe('ReasoningRow', () => {
 
   it('keeps a running preview enabled in Compact and hides it on settlement without removing it', () => {
     const mode = createSnapshotStore<TranscriptViewMode>('compact')
-    const usePresentation = bindSnapshotSelector(derivePresentationPolicy(mode, createSnapshotStore<CollapseTiming>('completion'), createSnapshotStore<FoldedReplies>('all')))
+    const usePresentation = bindSnapshotSelector(presentationOf(mode))
     const props = { text: 'First line\n', usePresentation, t }
     const view = render(<ReasoningRow renderSlot={renderSlot} useDisclosure={useDisclosure} {...props} running />)
     const summary = view.getByText('First line')

@@ -3,7 +3,7 @@
  * right-click. Suppress hover cards while the corresponding menu is open.
  * @see [Hover cards](../../../README.md#hover-cards)
  */
-import { useCallback, useEffect, useId, useRef, type MouseEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import clsx from 'clsx'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
@@ -15,10 +15,42 @@ import {
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { abbreviateHomePath } from '@deepseek-ai/dsh-util-workspace-path'
-import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionDragType, WorkspaceBrowserProps } from '../contract/slots.ts'
-import type { GroupNode, SessionNode } from '../tree.ts'
+import type { GroupNode, HeaderSignal, SessionNode } from '../tree.ts'
 import css from './Rows.module.css'
+
+/** Pointer rest before a row warms its Session read; a pointer passing over the list warms nothing. */
+const PREFETCH_DWELL_MS = 120
+
+/**
+ * Hover intent for one row: `arm` schedules a single prefetch after the dwell, `cancel` drops it.
+ * @param id - the row's Session.
+ * @param prefetch - warm callback; runs at most once per mounted row and id.
+ * @param enabled - whether the row may warm (not the open, a blank, or an archived Session).
+ * @returns pointer-enter and pointer-leave handlers.
+ */
+function usePrefetchIntent(
+  id: SessionNode['id'], prefetch: (id: SessionNode['id']) => void, enabled: boolean,
+): { arm: () => void; cancel: () => void } {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const done = useRef<string | undefined>(undefined)
+  const cancel = useCallback((): void => {
+    if (timer.current !== undefined) clearTimeout(timer.current)
+    timer.current = undefined
+  }, [])
+  const arm = useCallback((): void => {
+    cancel()
+    if (!enabled || done.current === id) return
+    timer.current = setTimeout(() => {
+      timer.current = undefined
+      done.current = id
+      prefetch(id)
+    }, PREFETCH_DWELL_MS)
+  }, [cancel, enabled, id, prefetch])
+  useEffect(() => cancel, [cancel])
+  return { arm, cancel }
+}
 
 /** Sidebar-owned layout values needed by row copies mounted outside the sidebar. */
 const DRAG_PREVIEW_PROPERTIES = [
@@ -128,6 +160,7 @@ function rowHalf(e: { clientY: number; currentTarget: HTMLElement }): 'before' |
 /** Owner props of one Workspace header row; the access Hooks are the browser root's own standard seats. */
 type ProjectRowItemProps = {
   group: GroupNode
+  signals?: ReadonlySet<HeaderSignal> | undefined
   newShortcut?: ShortcutCatalogEntry | undefined
   containsCurrentDescendant?: boolean
   onToggle: () => void
@@ -136,6 +169,8 @@ type ProjectRowItemProps = {
   drag?: WorkspaceRowDragProps | undefined
   /** Host account home; POSIX home-rooted hover paths display as `~`. */
   home?: string | undefined
+  /** Scroll this row into view, flash it once, then acknowledge; set after a search pick. */
+  onReveal?: (() => void) | undefined
   t: RowTranslate
 } & Pick<WorkspaceBrowserProps, 'useWorkspaceAccess' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'>
 
@@ -154,11 +189,13 @@ interface ProjectRowActions {
  * Create and drag follow the Workspace access snapshot. Menu providers own
  * their access checks; the ungrouped bucket has no Workspace menu.
  * @param props.group - derived group node.
+ * @param props.signals - 工作区及其嵌套工作区的状态。
  * @param props.containsCurrentDescendant - highlight an ancestor even when its subtree is collapsed.
  * @param props.onToggle - expand/collapse the group.
  * @param props.onCreate - start a frontend Session inside the given Workspace.
  * @param props.drag - optional workspace-row drag wiring.
  * @param props.home - host account home for POSIX hover-path abbreviation.
+ * @param props.onReveal - scroll the row into view with a single highlight flash after a search pick, then acknowledge it.
  * @param props.t - the browser root's locale seat.
  * @returns the row element.
  */
@@ -186,9 +223,18 @@ function WorkspaceProjectRow({ workspaceId, ...props }: ProjectRowItemProps & { 
 }
 
 function ProjectRow({
-  group, containsCurrentDescendant = false, onToggle, drag: offeredDrag, home, newShortcut, t, actions,
-  renderFactorySlot, useContextMenuOpener, useContextMenu,
+  group, signals, containsCurrentDescendant = false, onToggle, drag: offeredDrag, home, newShortcut, t, actions,
+  renderFactorySlot, useContextMenuOpener, useContextMenu, onReveal,
 }: Omit<ProjectRowItemProps, 'onCreate'> & { actions: ProjectRowActions }) {
+  const rowRef = useRef<HTMLDivElement>(null)
+  const [flashing, setFlashing] = useState(false)
+  useEffect(() => {
+    if (onReveal === undefined) return
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    rowRef.current?.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' })
+    setFlashing(true)
+    onReveal()
+  }, [onReveal])
   const { getTriggerProps } = useContextMenu()
   const drag = actions.reorder ? offeredDrag : undefined
   const create = actions.create
@@ -201,18 +247,20 @@ function ProjectRow({
   const menuOpener = useId()
   const menuOpen = useContextMenuOpener(opener => opener === menuOpener)
   const dragPreview = useRowDragPreview(css.dragPreview as string, DRAG_PREVIEW_PROPERTIES)
-  const workspaceMenuTarget = row.workspaceId !== undefined && row.cwd !== undefined
-    ? { workspaceId: row.workspaceId, path: row.cwd } : undefined
+  const workspaceTarget = row.workspaceId !== undefined && row.cwd !== undefined
+    ? { kind: 'workspace' as const, value: { workspaceId: row.workspaceId, path: row.cwd, displayTitle: label } } : undefined
+  const menuTarget = row.workspaceId === undefined ? { kind: 'ungrouped' as const, value: {} } : workspaceTarget
   const ownRow = (
     <div
-      className={clsx(css.projectRow, menuOpen && css.menuOpen)}
+      ref={rowRef}
+      className={clsx(css.projectRow, menuOpen && css.menuOpen, flashing && css.revealFlash)}
       data-row-key={`workspace:${group.key}`}
+      data-reveal-flash={flashing ? '' : undefined}
+      onAnimationEnd={(e) => { if (e.target === e.currentTarget) setFlashing(false) }}
       role="treeitem"
       aria-expanded={row.expanded}
       onClick={onToggle}
-      {...getTriggerProps(workspaceMenuTarget === undefined
-        ? undefined
-        : { kind: 'workspace', value: { ...workspaceMenuTarget, displayTitle: label } }, undefined, menuOpener)}
+      {...getTriggerProps(menuTarget, undefined, menuOpener)}
       draggable={drag !== undefined}
       onDragStart={drag === undefined
         ? undefined
@@ -233,15 +281,14 @@ function ProjectRow({
       <span className={css.projectText}>
         <span className={css.title}>{label}</span>
       </span>
+      <HeaderStatus signals={signals} t={t} />
       <span className={css.rowActions}>
-        {workspaceMenuTarget !== undefined && (
-          renderFactorySlot('contextMenu.button', {
-            target: { kind: 'workspace', value: { ...workspaceMenuTarget, displayTitle: label } },
-            label: t('actions.workspace.aria', { name: label }),
-            size: 'row',
-            opener: menuOpener,
-          })
-        )}
+        {menuTarget !== undefined && renderFactorySlot('contextMenu.button', {
+          target: menuTarget,
+          label: t(row.workspaceId === undefined ? 'actions.ungrouped.aria' : 'actions.workspace.aria', { name: label }),
+          size: 'row',
+          opener: menuOpener,
+        })}
         {create !== undefined && (
           <Tooltip label={t('actions.newSession')} shortcutKeys={newShortcut?.keys} side="bottom" align="end" delayMs={500} portal>
             <button
@@ -282,6 +329,31 @@ function ProjectRow({
 /* v8 ignore next 3 -- closed-union backstop; only reached if the status is forged */
 function assertNever(value: never): never {
   throw new Error(`unknown pending interaction: ${String(value)}`)
+}
+
+/**
+ * 同类提醒共用一个状态点，悬停和读屏均可获取具体状态。
+ * @param props.signals - 当前标题下所有会话的状态。
+ * @param props.t - 侧栏翻译函数。
+ * @returns 按提醒、运行、未读顺序排列的状态点。
+ */
+export function HeaderStatus({ signals, t }: { signals: ReadonlySet<HeaderSignal> | undefined; t: RowTranslate }) {
+  if (!signals?.size) return null
+  const dots = new Map<StateDotState, string[]>()
+  const add = (signal: HeaderSignal, state: StateDotState, key: Parameters<RowTranslate>[0]) => {
+    if (signals.has(signal)) dots.set(state, [...(dots.get(state) ?? []), t(key)])
+  }
+  add('approval', 'warning', 'status.waitingApproval')
+  add('plan-review', 'warning', 'status.planReview')
+  add('question', 'warning', 'status.waitingAnswer')
+  add('running', 'ongoing', 'status.running')
+  add('failed', 'error', 'status.failed')
+  add('unread', 'done', 'status.unread')
+  return Array.from(dots, ([state, labels]) => (
+    <span key={state} className={css.slot} role="img" aria-label={labels.join(' ')} title={labels.join(' ')}>
+      <StateDot state={state} />
+    </span>
+  ))
 }
 
 interface SessionStatus {
@@ -414,6 +486,39 @@ export function SessionHoverContent({ node, cwd, now, renderSlot, t }: {
 }
 
 /**
+ * One Workspace search result: folder glyph and display title over the
+ * home-abbreviated directory. Picking it asks the caller to locate the
+ * Workspace row in the list.
+ * @param props.workspace - matched Workspace with its display title.
+ * @param props.onOpen - locate the Workspace row.
+ * @param props.home - host account home for POSIX path abbreviation.
+ * @returns the result row.
+ */
+export function WorkspaceSearchResultItem({ workspace, onOpen, home }: {
+  workspace: WorkspaceView
+  onOpen: (workspaceId: WorkspaceId) => void
+  home?: string | undefined
+}) {
+  return (
+    <div
+      className={css.searchResultRow}
+      role="treeitem"
+      aria-selected={false}
+      data-workspace-result={workspace.workspaceId}
+      onClick={() => { onOpen(workspace.workspaceId) }}
+    >
+      <span className={css.searchResultHeading}>
+        <span className={clsx(css.slot, css.folder)}><IconFolderCloseRegular /></span>
+        <span className={css.searchResultTitle}>{workspace.title}</span>
+      </span>
+      <span className={css.searchResultMeta}>
+        <span className={css.searchResultWorkspace}>{abbreviateHomePath(workspace.path, home)}</span>
+      </span>
+    </div>
+  )
+}
+
+/**
  * One top-level 32px session row: leading 16px cell (status dot, or the
  * leading seat while the row's primary state is idle), title, relative time or
  * compact pending label, and the row actions menu. A row that owns a state dot
@@ -441,7 +546,7 @@ export function SessionHoverContent({ node, cwd, now, renderSlot, t }: {
  * @returns the session row.
  */
 export function SessionNodeItem({
-  node, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuOpener,
+  node, currentId, now, onOpen, onPrefetch, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuOpener,
   useContextMenu, onReveal, drag, home, useSessionAccess, t,
 }: {
   useContextMenu: WorkspaceBrowserProps['useContextMenu']
@@ -451,6 +556,8 @@ export function SessionNodeItem({
   currentId: string | undefined
   now: number
   onOpen: (id: SessionNode['id']) => void
+  /** Warm the Session's Host read after the pointer rests on the row for {@link PREFETCH_DWELL_MS}. */
+  onPrefetch: (id: SessionNode['id']) => void
   /** Open the rename dialog from a title double-click (id + current title); see the function JSDoc for the press precondition. */
   onRenameRequest: (id: SessionNode['id'], currentTitle: string) => void
   /** Scroll this row into view after search navigation, then acknowledge it; the row passes itself back. */
@@ -493,6 +600,11 @@ export function SessionNodeItem({
   const renameArmed = useRef(false)
   const disarmRename = useRef(() => { renameArmed.current = false }).current
   const marquee = useHoverMarquee(titleRef, { hold: menuOpen })
+  const prefetch = usePrefetchIntent(node.id, onPrefetch, !selected && !row.blank && !row.archived)
+  const { onPointerEnter: marqueeEnter, onPointerLeave: marqueeLeave } = marquee
+  const { arm: armPrefetch, cancel: cancelPrefetch } = prefetch
+  const pointerEnter = useCallback((event: PointerEvent): void => { marqueeEnter(event); armPrefetch() }, [marqueeEnter, armPrefetch])
+  const pointerLeave = useCallback((): void => { marqueeLeave(); cancelPrefetch() }, [marqueeLeave, cancelPrefetch])
   useEffect(() => {
     if (onReveal === undefined) return
     rowRef.current?.scrollIntoView({ block: 'nearest' })
@@ -531,8 +643,8 @@ export function SessionNodeItem({
         event.preventDefault()
         onOpen(node.id)
       } }, menuOpener)}
-      onPointerEnter={marquee.onPointerEnter}
-      onPointerLeave={marquee.onPointerLeave}
+      onPointerEnter={pointerEnter}
+      onPointerLeave={pointerLeave}
       draggable={draggable}
       onDragStart={!draggable
         ? undefined

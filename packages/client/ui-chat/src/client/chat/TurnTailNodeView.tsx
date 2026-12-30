@@ -1,4 +1,5 @@
 import { memo, useCallback } from 'react'
+import { Button, IconPlayOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ChatNodeViewProps, PerformanceUsageInjected, TurnTailOwnerProps } from '../contract/slots.ts'
 import { MessageIconActions } from './MessageIconActions.tsx'
@@ -13,12 +14,11 @@ type TurnTailNodeViewProps = ChatNodeViewProps<'turn-tail'>
   & PropsRenderSlots<'conversation.chat.turnTail' | 'conversation.chat.assistant-actions'>
   & InjectFace<PerformanceUsageInjected>
 
-function lastContent(snapshot: ChatSnapshot, turn: number, skipWarning: boolean): ChatNode | undefined {
+function lastContent(snapshot: ChatSnapshot, turn: number): ChatNode | undefined {
   const keys = snapshot.locations.getTurn(turn)
   for (let index = keys.length - 1; index >= 0; index--) {
     const node = snapshot.nodes.get(keys[index] as string) as ChatNode | undefined
-    if (node === undefined || node.kind === 'turn-tail' || node.kind === 'turn-process'
-      || (skipWarning && node.kind === 'turn-max-tokens')) continue
+    if (node === undefined || node.kind === 'turn-tail' || node.kind === 'turn-process') continue
     return node
   }
   return undefined
@@ -26,16 +26,16 @@ function lastContent(snapshot: ChatSnapshot, turn: number, skipWarning: boolean)
 
 /** Turn-local actions and feature tail over the Location index, independent of Assistant placement. */
 export const TurnTailNodeView = memo(function TurnTailNodeView({
-  node, openFile, forkAt, renderSlot, t, useAccess, useChat, usePerformanceUsage,
+  node, openFile, forkAt, resume, renderSlot, t, useAccess, useChat, usePerformanceUsage,
 }: TurnTailNodeViewProps) {
   const detailed = usePerformanceUsage(mode => mode) === 'detailed'
   const forkAllowed = useAccess('session/fork')
   const data = node.data
-  const hasLaterChatNode = useChat(snapshot =>
-    (lastContent(snapshot, data.turn, true)?.anchorSeq ?? -1) > (data.closing?.finalNode.seq ?? data.seq))
+  // Only the latest Turn resumes; a resumed Turn opens after it, which retires the action.
+  const isLatest = useChat(snapshot => snapshot.timeline.turnOrder.at(-1) === data.turn)
   const endsWithResponse = useChat((snapshot) => {
     if (snapshot.timeline.turnOrder.at(-1) !== data.turn) return false
-    const last = lastContent(snapshot, data.turn, false)
+    const last = lastContent(snapshot, data.turn)
     const block = last?.kind === 'assistant-step' ? last.data.blocks.findLast(candidate =>
       (candidate.kind !== 'text' && candidate.kind !== 'reasoning') || candidate.text.trim() !== '') : undefined
     return block !== undefined && hasAssistantReplyContent([block])
@@ -48,7 +48,25 @@ export const TurnTailNodeView = memo(function TurnTailNodeView({
   const closing = data.closing
   const owner: TurnTailOwnerProps = { turn, seq: closing?.finalNode.seq ?? data.seq, openFile }
   const tail = renderSlot('conversation.chat.turnTail', owner)
-  if (closing === null) return tail === null ? null : <div className={css.root} data-turn-tail={data.turn}>{tail}</div>
+  const resumeAction = data.resumable && isLatest
+    ? (
+      <Button
+        className={css.resume}
+        size="sm"
+        variant="outline"
+        icon={<IconPlayOutlineRegular size={14} />}
+        title={t('turn.resumeHint')}
+        onClick={resume}
+      >
+        {t('turn.resume')}
+      </Button>
+    )
+    : null
+  if (closing === null) {
+    return tail === null && resumeAction === null
+      ? null
+      : <div className={css.root} data-turn-tail={data.turn}>{tail}{resumeAction}</div>
+  }
   // Interruption-frozen partials carry no messageId, so they address no
   // durable message and contribute no per-message actions.
   const messageId = closing.finalNode.messageId
@@ -62,6 +80,9 @@ export const TurnTailNodeView = memo(function TurnTailNodeView({
       data-actions-reveal={endsWithResponse ? 'always' : 'hover'}
     >
       {tail}
+      {/* Directly under the cut-off or failure notice it answers, ahead of the
+        message's own action row. */}
+      {resumeAction}
       <MessageIconActions
         text={assistantText(closing.blocks)}
         time={closing.time}
@@ -69,7 +90,7 @@ export const TurnTailNodeView = memo(function TurnTailNodeView({
         // The branch action owns boundary resolution: it sends the real
         // turn/end seq it already has, and the Host cuts exactly there.
         onBranch={forkAllowed ? branchAction : undefined}
-        branchUnavailable={data.branchUnavailable || hasLaterChatNode}
+        branchUnavailable={data.branchUnavailable}
         className={css.actions}
         extraActions={assistantActions}
         usageAction={detailed && data.tokenUsage !== undefined

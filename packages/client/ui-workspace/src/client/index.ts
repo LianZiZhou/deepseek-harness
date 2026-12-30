@@ -50,10 +50,11 @@ import { PinSessionRowButton } from './session-actions/PinSession.tsx'
 import { SessionRenameDialog } from './session-actions/RenameSession.tsx'
 import { RowActionToast } from './session-actions/RowActionToast.tsx'
 import { registerToasts } from './toast/register.ts'
+import { activeRefusal as activeTrashRefusal, registerSessionsPanel } from './session-panel/register.ts'
 import { WorkspacePicker, WorkspacePickerFactory } from './WorkspacePicker.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type WorkspaceKey } from './locales.ts'
 
-export type { StartSessionOptions, UiWorkspace } from './navigation.ts'
+export type { SessionExporter, StartSessionOptions, UiWorkspace } from './navigation.ts'
 export type {
   DirectoryFlowOwnerProps, DirectoryFlowSlotName, DirectoryPickingHooks, DirectoryPickingInjected,
   MenuOpenState, RowToast, SessionDragType, SessionRenameTarget, SessionRowOwnerProps, UseMenuOpenState, WorkspaceBrowserInjected,
@@ -62,6 +63,9 @@ export type {
   WorkspacePickerInjected, WorkspacePickerInput, WorkspacePickerProps,
 } from './contract/slots.ts'
 export type { WorkspaceKey } from './locales.ts'
+export type {
+  WorkspaceGroupId, WorkspaceGroupingProvider, WorkspaceGroupingState, WorkspaceGroupMember, WorkspaceGroupView,
+} from './grouping.ts'
 
 /** Localized follow-up text for the existing archive notice. */
 export interface ArchiveNotice {
@@ -328,11 +332,23 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     dismissToast: () => { rowToast.set(null) },
   })
   const workspaceActionRequest = createSnapshotStore<WorkspaceActionRequest | null>(null)
+  const trashRetention = createSnapshotStore<number | null>(null)
   const requestWorkspaceDelete = (workspaceId: WorkspaceId, displayTitle: string): void => {
     const workspace = workspaces.list.getSnapshot().items.find(row => row.workspaceId === workspaceId)
     if (workspace === undefined || !ctx.remoteAccess.source('workspace', workspaceId, 'workspace/delete').getSnapshot()) return
     workspaceActionRequest.set({ action: 'delete', workspaceId, displayTitle })
+    // The deletion dialog names the retention period when its Sessions go to the trash.
+    if (workspace.sessionIds.length > 0) {
+      workspaces.listTrash().then((value) => { trashRetention.set(value.retentionDays) }).catch((reason: unknown) => {
+        console.warn('workspace trash retention unavailable:', reason)
+      })
+    }
   }
+  registerSessionsPanel(ctx, {
+    sessions, workspaces, openSession, notify, exporter: uiWorkspace.sessionExporter,
+    pins: uiWorkspace, grouping: uiWorkspace.grouping,
+    searchRetryMs: config.searchRetryMs, searchRetryMaxMs: config.searchRetryMaxMs, t: key => ctx.locale.bind(NS)(key),
+  })
   const editProjectInjected = (): EditProjectDialogInjected => ({
     hooks: {
       editProjectRequest, directoryFlow: dialogsFlowSource, hostInfo,
@@ -405,11 +421,26 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     // the current Session Workspace before the recent-Workspace fallback.
     startSession: (workspaceId, options) => { uiWorkspace.startSession(workspaceId, options) },
     open: openSession,
+    prefetch: (sessionId) => {
+      // refreshProjections reads through the Host's cold-read cache, which the follow-up open reuses.
+      sessions.refreshProjections(sessionId, { preview: true }).catch((reason: unknown) => {
+        console.warn('session prefetch failed:', reason)
+      })
+    },
     searchSessions,
     searchResultLimit: sessions.searchResultLimit,
     requestSessionRename,
     notifyArchivedNotOpenable: () => { notify({ kind: 'archivedNotOpenable' }) },
-    deleteWorkspace: async (workspaceId) => { await workspaces.delete(workspaceId) },
+    deleteWorkspace: async (workspaceId, options = {}) => {
+      try {
+        await workspaces.delete(workspaceId, options)
+      } catch (reason) {
+        const active = activeTrashRefusal(reason)
+        if (active === undefined) throw reason
+        return { kind: 'active', sessions: active }
+      }
+      return { kind: 'deleted' }
+    },
     insertWorkspaceBefore: async (workspaceId, beforeWorkspaceId) => {
       await workspaces.insertBefore(workspaceId, beforeWorkspaceId)
     },
@@ -422,7 +453,8 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     hooks: { workspaceActionRequest, contextMenuOpener: ctx.contextMenus.opener, directoryFlow: browserFlowSource, hostInfo,
       headerActionCount,
       searchRetryMs: config.searchRetryMs, searchRetryMaxMs: config.searchRetryMaxMs,
-      workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog },
+      workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog, trashRetention,
+      workspaceGrouping: uiWorkspace.grouping },
   })
   const pickerInjected = (directoryFlow: HostObservable<boolean>) => (): WorkspacePickerInjected => ({
     createWorkspace: input => workspaces.create(input),

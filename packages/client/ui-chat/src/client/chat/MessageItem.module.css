@@ -7,6 +7,12 @@
   gap: 6px;
 }
 
+/* Steering the running turn has not admitted yet keeps a dashed outline until it does. */
+.userRow[data-pending-steering] [data-message-bubble] {
+  outline: 1px dashed color-mix(in srgb, var(--dsw-alias-label-primary) 45%, transparent);
+  outline-offset: -1px;
+}
+
 .userStack {
   display: flex;
   flex-direction: column;
@@ -19,6 +25,7 @@
      outside a Conversation. */
   max-width: min(var(--dsh-chat-bubble-max-width, calc(748px * 0.702)), 82%);
 }
+
 .referenceSummary {
   color: var(--dsw-alias-label-tertiary);
   font-size: var(--dsh-content-font-size-secondary, 13px);
@@ -183,7 +190,7 @@
 }
 
 .compactionSummary {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   color: inherit;
@@ -191,6 +198,32 @@
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Details that do not fit wrap into a hidden second line as a whole. The line
+   fills from its end, so the last detail stays the longest. */
+.compactionDetails {
+  display: flex;
+  flex: 1 1 0;
+  flex-flow: row-reverse wrap;
+  justify-content: flex-end;
+  min-width: 0;
+  height: calc(24px + var(--dsh-content-font-delta, 0px));
+  overflow: hidden;
+  color: inherit;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  white-space: pre;
+}
+
+/* Holds the first line, so even the last detail can wrap out of it. */
+.compactionDetails::before {
+  height: 100%;
+  content: '';
+}
+
+.compactionDetails > [data-drops-first] {
+  order: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
