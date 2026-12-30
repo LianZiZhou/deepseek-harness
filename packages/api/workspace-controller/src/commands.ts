@@ -5,11 +5,20 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { EnvironmentId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { Workspace } from '@deepseek-ai/dsh-workspace'
+// Type-only: the projection registry service and the title projection it reads from the cache.
+import type {} from '@deepseek-ai/dsh-session-projection'
+import type {} from '@deepseek-ai/dsh-session-title'
+import {
+  SessionAlreadyExistsError, SessionPersistenceNotFoundError, SessionPurgeInProgressError,
+} from '@deepseek-ai/dsh-session-persistence'
 import {
   EnvironmentResourcesInvalidError,
   EnvironmentUnknownError,
   WorkspaceActiveSessionError,
   WorkspaceActiveSessionsError,
+  WorkspaceArchiveActiveSessionsError,
+  WorkspaceSessionsActiveError,
+  WorkspaceSessionsTrashError,
   WorkspaceArchivedSessionPinError,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
@@ -27,6 +36,7 @@ import type {
   WorkspaceArchiveValue,
   WorkspaceArchiveAllSessionsRequest,
   WorkspaceArchiveAllSessionsValue,
+  WorkspaceArchiveSessionsRequest,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
@@ -36,11 +46,38 @@ import type {
   WorkspaceOrderValue,
   WorkspacePinSessionRequest,
   WorkspacePinValue,
+  WorkspacePurgeSessionValue,
   WorkspaceRenameRequest,
+  WorkspaceRestoreSessionValue,
+  WorkspaceTrashedSessionRequest,
+  WorkspaceTrashListValue,
+  WorkspaceTrashSessionsRequest,
+  WorkspaceTrashSessionsValue,
   WorkspaceUnarchiveSessionRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
 } from './types.ts'
+
+function batchOptions(request: WorkspaceArchiveSessionsRequest | WorkspaceTrashSessionsRequest) {
+  if (request.confirmedActivity !== undefined) return { confirmedActivity: request.confirmedActivity }
+  return request.stopActivity === true ? { stopActivity: true } : {}
+}
+
+/**
+ * Map a trash refusal from the registry to its stable Remote failure.
+ * @param error - the registry rejection.
+ * @returns the Remote failure, or the original error when it has none.
+ */
+function trashRemoteError(error: unknown): unknown {
+  if (error instanceof WorkspaceSessionsActiveError) {
+    return new RemoteError('session-trash/active', error.message, { sessions: error.sessions }, { cause: error })
+  }
+  if (error instanceof WorkspaceSessionsTrashError) {
+    return new RemoteError('session-trash/incomplete', error.message,
+      { workspaceId: error.workspaceId, failures: error.failures }, { cause: error })
+  }
+  return error
+}
 
 /** Implements Workspace mutations against the authoritative registry. */
 export class WorkspaceCommands {
@@ -138,17 +175,111 @@ export class WorkspaceCommands {
   }
 
   /**
-   * Delete one Workspace registration without deleting its directory or Sessions.
-   * @param request - Workspace identity to remove.
+   * Delete one Workspace registration without deleting its directory. Its
+   * Sessions stay unless `deleteSessions` moves them to the trash first;
+   * running work refuses as `session-trash/active`, and a Session that stays
+   * keeps the registration as `session-trash/incomplete`.
+   * @param request - Workspace identity to remove and whether its Sessions move to the trash.
    * @returns deletion confirmation.
    */
   delete(request: WorkspaceDeleteRequest): Promise<WorkspaceDeleteValue> {
     return this.enqueue(async () => {
-      if (!await this.ctx.workspaceRegistry.delete(brandString<WorkspaceId>(request.workspaceId))) {
-        throw workspaceNotFound(request.workspaceId)
+      let deleted: boolean
+      try {
+        deleted = await this.ctx.workspaceRegistry.delete(brandString<WorkspaceId>(request.workspaceId), {
+          ...request.deleteSessions === true ? { deleteSessions: true } : {},
+          ...request.stopActivity === true ? { stopActivity: true } : {},
+        })
+      } catch (error) {
+        throw trashRemoteError(error)
       }
+      if (!deleted) throw workspaceNotFound(request.workspaceId)
       return { deleted: true }
     })
+  }
+
+  /**
+   * Move Sessions to the trash with the Sessions they own. Running work
+   * refuses the whole request as `session-trash/active` unless `stopActivity`
+   * is set; a Session the caller may not access is reported as `not-found`.
+   * @param request - Sessions to move and whether running work is stopped.
+   * @param allows - whether the caller may address one Session.
+   * @returns the trashed Sessions and the ones that stayed.
+   */
+  async trashSessions(
+    request: WorkspaceTrashSessionsRequest,
+    allows: (sessionId: SessionId) => boolean,
+  ): Promise<WorkspaceTrashSessionsValue> {
+    const permitted = request.sessionIds.filter(allows)
+    const denied = request.sessionIds.filter(sessionId => !allows(sessionId))
+    let result: WorkspaceTrashSessionsValue
+    try {
+      result = await this.ctx.workspaceRegistry.trashSessions(permitted, batchOptions(request))
+    } catch (error) {
+      throw trashRemoteError(error)
+    }
+    return {
+      trashed: result.trashed,
+      failures: [
+        ...denied.map(sessionId => ({ sessionId, reason: 'not-found' as const, message: `session '${sessionId}' is not available` })),
+        ...result.failures,
+      ],
+    }
+  }
+
+  /**
+   * List the trashed Sessions the caller may see.
+   * @param allows - whether the caller may address one Session.
+   * @returns trashed Sessions with their retention deadlines and cached titles, and the retention period.
+   */
+  async listTrash(allows: (sessionId: SessionId) => boolean): Promise<WorkspaceTrashListValue> {
+    const projections = this.ctx.get('sessionProjections')
+    return {
+      retentionDays: this.ctx.workspaceRegistry.trashRetentionDays,
+      items: (await this.ctx.workspaceRegistry.listTrashedSessions()).filter(item => allows(item.sessionId)).map((item) => {
+        if (item.header === undefined || projections === undefined) return item
+        const title = projections.getProjectionsFromCache(item.header, ['title'], { acceptLowerFormatVersion: true })?.values.title
+        return typeof title === 'string' && title !== '' ? { ...item, title } : item
+      }),
+    }
+  }
+
+  /**
+   * Restore one trashed Session with the Sessions trashed with it.
+   * @param request - trashed Session identity.
+   * @returns restore confirmation.
+   */
+  async restoreSession(request: WorkspaceTrashedSessionRequest): Promise<WorkspaceRestoreSessionValue> {
+    try {
+      await this.ctx.workspaceRegistry.restoreSession(request.sessionId)
+    } catch (error) {
+      if (error instanceof SessionPersistenceNotFoundError) {
+        throw new RemoteError('session/not-found', error.message, { sessionId: request.sessionId }, { cause: error })
+      }
+      if (error instanceof SessionAlreadyExistsError) {
+        throw new RemoteError('session-trash/conflict', error.message, { sessionId: request.sessionId }, { cause: error })
+      }
+      if (error instanceof SessionPurgeInProgressError) {
+        throw new RemoteError('session-trash/purging', error.message, { sessionId: request.sessionId }, { cause: error })
+      }
+      throw error
+    }
+    return { restored: true }
+  }
+
+  /**
+   * Irreversibly purge one trashed Session with the Sessions trashed with it.
+   * @param request - trashed Session identity.
+   * @returns purge confirmation.
+   */
+  async purgeSession(request: WorkspaceTrashedSessionRequest): Promise<WorkspacePurgeSessionValue> {
+    try {
+      await this.ctx.workspaceRegistry.purgeSession(request.sessionId)
+    } catch (error) {
+      if (!(error instanceof WorkspaceUnknownSessionError)) throw error
+      throw new RemoteError('session/not-found', error.message, { sessionId: request.sessionId }, { cause: error })
+    }
+    return { purged: true }
   }
 
   /**
@@ -254,6 +385,35 @@ export class WorkspaceCommands {
       )
     }
     if (archived === undefined) throw workspaceNotFound(request.workspaceId)
+    return {
+      archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds],
+      newlyArchivedSessionIds: [...archived],
+    }
+  }
+
+  /**
+   * Add several known Sessions to the registry-global archive set in one
+   * write. Without `stopActivity` any running work refuses the whole request
+   * as `session-archive/active`; with it, the providers stop that work.
+   * @param request - Sessions to archive and whether to stop their work.
+   * @returns the complete resulting archive set and the Sessions this call archived.
+   */
+  async archiveSessions(request: WorkspaceArchiveSessionsRequest): Promise<WorkspaceArchiveAllSessionsValue> {
+    let archived: readonly SessionId[]
+    try {
+      archived = await this.ctx.workspaceRegistry.archiveSessions(
+        request.sessionIds,
+        batchOptions(request),
+      )
+    } catch (error) {
+      if (error instanceof WorkspaceUnknownSessionError) {
+        throw new RemoteError('session/not-found', error.message, { sessionId: error.sessionId }, { cause: error })
+      }
+      if (error instanceof WorkspaceArchiveActiveSessionsError) {
+        throw new RemoteError('session-archive/active', error.message, { sessions: error.sessions }, { cause: error })
+      }
+      throw error
+    }
     return {
       archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds],
       newlyArchivedSessionIds: [...archived],

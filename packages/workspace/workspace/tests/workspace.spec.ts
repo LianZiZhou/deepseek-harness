@@ -24,9 +24,11 @@ import WorkspaceRegistry, {
   EnvironmentResourcesInvalidError,
   EnvironmentUnknownError,
   WorkspaceActiveSessionsError,
+  WorkspaceArchiveActiveSessionsError,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
   WorkspaceSessionOwnedError,
+  WorkspaceUnknownSessionError,
 } from '../src/index.ts'
 import type { Config, DirectoryResource, WorkspaceDomainState, WorkspaceRecord } from '../src/index.ts'
 import { currentWorkspaceRecord } from '../src/entity.ts'
@@ -1252,6 +1254,21 @@ describe('registry-global session archive', () => {
     expect(result.registry.archivedSessionIds).toEqual(['gone', 'kept'])
   })
 
+  it('finds live, archived and newly stored sessions without opening their logs', async () => {
+    const live = header('live')
+    const stored = header('stored')
+    const result = await harness({ liveSessions: [live] })
+    expect(await result.registry.hasSession(live.id)).toBe(true)
+    result.setSessions([stored])
+    expect(await result.registry.hasSession(stored.id)).toBe(true)
+    await result.registry.archiveSession(stored.id)
+    expect(await result.registry.hasSession(stored.id)).toBe(true)
+    expect(await result.registry.hasSession(header('missing').id)).toBe(false)
+    result.list.mockRejectedValueOnce(new Error('storage unavailable'))
+    await expect(result.registry.hasSession(header('missing').id)).rejects.toThrow('storage unavailable')
+    expect(result.open).not.toHaveBeenCalled()
+  })
+
   it('accepts unaccounted and live sessions but rejects unknown ids without writing', async () => {
     const dir = await makeDir('archive-strays')
     const live = await makeDir('archive-live')
@@ -1829,6 +1846,73 @@ describe('archive follow-up lifecycle', () => {
       expect(storedState(result.pool).archivedSessionIds).toEqual(['cleanup-error'])
       expect(warning).toHaveBeenCalled()
     } finally { await result.ctx.fiber.dispose() }
+  })
+})
+
+describe('archiving selected sessions', () => {
+  const sid = (value: string): SessionId => brandString<SessionId>(value)
+
+  it('archives the requested Sessions across Workspaces in one write and drops their pins', async () => {
+    const dir = await makeDir('archive-many-home')
+    const other = await makeDir('archive-many-other')
+    const result = await harness({
+      sessions: [header('one', dir, 100), header('two', other, 200), header('done', dir, 300), header('kept', dir, 400)],
+    })
+    await result.registry.archiveSession(sid('done'))
+    await result.registry.pinSession(sid('two'))
+    await result.registry.pinSession(sid('kept'))
+    const writesBefore = result.changes.filter(change => change.table === '').length
+
+    await expect(result.registry.archiveSessions([sid('two'), sid('done'), sid('one'), sid('two')]))
+      .resolves.toEqual(['two', 'one'])
+    expect(result.registry.archivedSessionIds).toEqual(['done', 'two', 'one'])
+    expect(result.registry.pinnedSessionIds).toEqual(['kept'])
+    expect(result.changes.filter(change => change.table === '').length).toBe(writesBefore + 1)
+    await expect(result.registry.archiveSessions([sid('one')])).resolves.toEqual([])
+  })
+
+  it('checks the whole batch before stopping any confirmed work', async () => {
+    const dir = await makeDir('archive-many-confirmed')
+    const result = await harness({ sessions: [header('busy', dir, 100), header('quiet', dir, 200)] })
+    const ids = [sid('busy'), sid('quiet')]
+    const stopped: string[] = []
+    result.ctx.on('workspace/session-stop', ({ sessionIds }) => { stopped.push(...sessionIds) })
+    result.ctx.on('workspace/session-activity', async ({ sessionId }, next) => [
+      { kind: 'probe', items: [{ id: sessionId }] }, ...await next(),
+    ])
+    const busy = { sessionId: sid('busy'), activity: [{ kind: 'probe' as const, items: [{ id: 'busy' }] }] }
+    const quiet = { sessionId: sid('quiet'), activity: [{ kind: 'probe' as const, items: [{ id: 'quiet' }] }] }
+    await expect(result.registry.archiveSessions(ids, { confirmedActivity: [busy] }))
+      .rejects.toMatchObject({ sessions: [busy, quiet] })
+    expect(stopped).toEqual([])
+    expect(result.registry.archivedSessionIds).toEqual([])
+    await expect(result.registry.archiveSessions(ids, { confirmedActivity: [busy, quiet] })).resolves.toEqual(ids)
+    expect(stopped).toEqual(ids)
+  })
+
+  it('refuses without writing while any requested Session is active, or stops the work when asked', async () => {
+    const dir = await makeDir('archive-many-active')
+    const result = await harness({ sessions: [header('busy', dir, 100), header('quiet', dir, 200)] })
+    result.ctx.on('workspace/session-activity', async ({ sessionId }, next) =>
+      sessionId === 'busy' ? [{ kind: 'probe' }, ...await next()] : next())
+    const stopped: SessionId[] = []
+    result.ctx.on('workspace/session-stop', ({ sessionIds }) => { stopped.push(...sessionIds) })
+
+    const refusal = result.registry.archiveSessions([sid('quiet'), sid('busy')])
+    await expect(refusal).rejects.toBeInstanceOf(WorkspaceArchiveActiveSessionsError)
+    await expect(refusal).rejects.toMatchObject({ sessions: [{ sessionId: 'busy', activity: [{ kind: 'probe' }] }] })
+    expect(result.registry.archivedSessionIds).toEqual([])
+
+    await expect(result.registry.archiveSessions([sid('quiet'), sid('busy')], { stopActivity: true }))
+      .resolves.toEqual(['quiet', 'busy'])
+    expect(stopped).toEqual(['quiet', 'busy'])
+  })
+
+  it('rejects an unknown Session before writing', async () => {
+    const dir = await makeDir('archive-many-unknown')
+    const result = await harness({ sessions: [header('only', dir, 100)] })
+    await expect(result.registry.archiveSessions([sid('only'), sid('missing')])).rejects.toBeInstanceOf(WorkspaceUnknownSessionError)
+    expect(result.registry.archivedSessionIds).toEqual([])
   })
 })
 

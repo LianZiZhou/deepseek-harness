@@ -7,6 +7,11 @@
   },
   "files": [
     "src/archive.ts",
+    "src/import-archive.ts",
+    "src/import-log.ts",
+    "src/import-route.ts",
+    "src/import-types.ts",
+    "src/importer.ts",
     "src/index.ts",
     "src/markdown.ts",
     "src/routes.ts"
@@ -16,12 +21,26 @@
     { "path": "../../../vendor/schemastery" },
     { "path": "../../attachment/attachment" },
     { "path": "../../util/brand" },
+    { "path": "../../core/agent" },
     { "path": "../../core/session" },
+    { "path": "../../core/session-data" },
     { "path": "../../core/session-store" },
     { "path": "../../interaction/commands" },
+    { "path": "../../interaction/permission-presets" },
+    { "path": "../../interaction/user-approval" },
+    { "path": "../../preset/agent-preset-registry" },
+    { "path": "../../sandbox/sandbox-policy" },
+    { "path": "../../session/session-environment" },
     { "path": "../../session/session-format" },
+    { "path": "../../session/session-format-catalog" },
+    { "path": "../../session/session-format-v3-to-v4" },
+    { "path": "../../session/session-log-deepseek" },
     { "path": "../../session/session-persistence" },
+    { "path": "../../session/session-projection-cache" },
     { "path": "../../session/session-title" },
+    { "path": "../../session/working-directory" },
+    { "path": "../../util/error" },
+    { "path": "../../workspace/workspace" },
     { "path": "../session-query" }
   ]
 }

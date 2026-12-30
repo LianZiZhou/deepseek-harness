@@ -12,7 +12,8 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import pLimit, { type LimitFunction } from 'p-limit'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionDeletionReservation } from '@deepseek-ai/dsh-session-persistence'
+import { SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persistence'
+import type { SessionDeletionReservation, SessionTrashEntry } from '@deepseek-ai/dsh-session-persistence'
 import type { DomainGlobal, KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { collectDeletionSet } from './deletion.ts'
 import { currentWorkspaceRecord, WorkspaceEntity } from './entity.ts'
@@ -25,12 +26,18 @@ import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize }
 import { workspaceDomainSpec } from './spec.ts'
 import type { EnvironmentRecord, StoredWorkspaceRecord, WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
 import type {
-  Environment, EnvironmentId, EnvironmentStore, SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand,
+  BatchActivityOptions, Environment, EnvironmentId, EnvironmentStore,
+  SessionActivity, SessionTrashFailure, TrashSessionsResult, Workspace, WorkspaceId as WorkspaceIdBrand,
+  WorkspaceTrashedSession,
 } from './types.ts'
+import { ownedDescendants, trashFailure } from './trash.ts'
 
 export type {
+  BatchActivityOptions,
   DirectoryResource, Environment, EnvironmentId, EnvironmentStore, EnvironmentResource,
-  SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, Workspace,
+  SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, SessionTrashFailure,
+  SessionTrashFailureReason, TrashSessionsResult, Workspace, WorkspaceGroupId, WorkspaceGroupMembership,
+  WorkspaceGroups, WorkspaceGroupWorkspace, WorkspaceTrashedSession,
 } from './types.ts'
 export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './spec.ts'
 export type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
@@ -58,7 +65,7 @@ export class WorkspaceUnknownSessionError extends /* plain-error: Routed by clas
    * @param sessionId - The unknown session id.
    * @param verb - The registry operation that named the session.
    */
-  constructor(readonly sessionId: SessionId, verb: 'archive' | 'pin' | 'delete') {
+  constructor(readonly sessionId: SessionId, verb: 'archive' | 'pin' | 'purge' | 'delete') {
     super(`cannot ${verb} session '${sessionId}': live sessions and session persistence hold no such session`)
     this.name = 'WorkspaceUnknownSessionError'
   }
@@ -181,6 +188,20 @@ export class WorkspaceActiveSessionsError extends Error {
   }
 }
 
+/**
+ * An {@link WorkspaceRegistry.archiveSessions} request without `stopActivity`
+ * found at least one requested Session that a `workspace/session-activity`
+ * listener reported active. Nothing was written; `sessions` lists every active
+ * Session with what must stop first.
+ */
+export class WorkspaceArchiveActiveSessionsError extends Error {
+  /** @param sessions - Every active requested Session, in request order. */
+  constructor(readonly sessions: readonly ActiveWorkspaceSession[]) {
+    super(`cannot archive ${String(sessions.length)} active session(s): ${sessions.map(entry => entry.sessionId).join(', ')}`)
+    this.name = 'WorkspaceArchiveActiveSessionsError'
+  }
+}
+
 /** A workspace reorder named a source or anchor absent from the durable registry order. */
 export class WorkspaceOrderInvalidError extends Error {
   /**
@@ -192,6 +213,53 @@ export class WorkspaceOrderInvalidError extends Error {
   }
 }
 
+
+/**
+ * A trash request found running work in at least one Session it would move,
+ * so nothing moved; `sessions` names every active Session, owned subagent and
+ * side Sessions included.
+ */
+export class WorkspaceSessionsActiveError extends Error {
+  /** @param sessions - each active Session with the activity its providers reported. */
+  constructor(readonly sessions: readonly ActiveWorkspaceSession[]) {
+    super(`cannot move ${sessions.length} active session(s) to the trash: ${sessions.map(session => session.sessionId).join(', ')}`)
+    this.name = 'WorkspaceSessionsActiveError'
+  }
+}
+
+/**
+ * A Workspace deletion with `deleteSessions` could not move every Session to
+ * the trash, so the registration stays; the Sessions that did move stay in
+ * the trash and can be restored.
+ */
+export class WorkspaceSessionsTrashError extends Error {
+  /**
+   * @param workspaceId - the Workspace that was not deleted.
+   * @param failures - each Session that stayed, with its reason.
+   */
+  constructor(readonly workspaceId: WorkspaceId, readonly failures: readonly SessionTrashFailure[]) {
+    super(`workspace '${workspaceId}' was not deleted: ${failures.length} session(s) could not move to the trash`)
+    this.name = 'WorkspaceSessionsTrashError'
+  }
+}
+
+/** Caller choices for {@link WorkspaceRegistry.trashSessions}. */
+export interface TrashSessionsOptions extends BatchActivityOptions {
+  /**
+   * Stop the Sessions' running work instead of refusing the request because
+   * of it. Stops are requested before the move, then each Session's live
+   * holders are asked to release it.
+   */
+  readonly stopActivity?: boolean
+}
+
+/** Caller choices for {@link WorkspaceRegistry.delete}. */
+export interface DeleteWorkspaceOptions {
+  /** Also move every Session the Workspace accounts to the trash before the registration is removed. Defaults to false. */
+  readonly deleteSessions?: boolean
+  /** With `deleteSessions`, stop running work instead of refusing; see {@link TrashSessionsOptions.stopActivity}. */
+  readonly stopActivity?: boolean
+}
 
 /** The session an archive request is about to write into the archive set. */
 export interface SessionActivityRequest {
@@ -224,6 +292,8 @@ export interface SessionDeletionRequest {
 declare module '@deepseek-ai/cordis' {
   interface Context {
     workspaceRegistry: WorkspaceRegistry
+    /** 由分组插件提供；通过 `ctx.get('workspaceGroups')` 查询是否已启用。 */
+    workspaceGroups: import('./types.ts').WorkspaceGroups
   }
 
   interface Events {
@@ -274,6 +344,26 @@ declare module '@deepseek-ai/cordis' {
      */
     'workspace/session-unarchiving'(request: SessionActivityRequest): Promise<void> | void
     /**
+     * Release every live hold on a Session's stored log because the caller is
+     * moving it to the trash. Dispatched after the activity check passed or
+     * the stop requests went out; a provider that owns the Session's live
+     * Agent waits for it to become idle and disposes it, so its write handle
+     * closes. A Session still held when every listener settled stays where it
+     * was and is reported as `held`. A rejection is logged.
+     * @param request - the Session about to move to the trash.
+     * @mode parallel
+     */
+    'workspace/session-release'(request: SessionActivityRequest): Promise<void> | void
+    /**
+     * A Session's stored log moved to the trash, whether or not the Session
+     * was live. Dispatched for each requested Session and each owned Session
+     * that moved, before the registry drops its Workspace membership and pin.
+     * A listener failure is logged without undoing the move.
+     * @param sessionId - the Session now in the trash.
+     * @mode emit
+     */
+    'workspace/session-trashed'(sessionId: SessionId): void
+    /**
      * Announce the members of a permanent deletion that are gone from session
      * persistence and from the registry, so owners remove their data about
      * them. Dispatched once per deletion with that subset; not dispatched when
@@ -301,11 +391,25 @@ export interface Config {
    */
   readonly indexConcurrency?: number
   /**
+   * Whole days a trashed Session stays restorable before the retention sweep
+   * purges it. `0` disables automatic purging; trashed Sessions then stay
+   * until purged explicitly. Defaults to 30.
+   */
+  readonly trashRetentionDays?: number
+  /** Milliseconds between retention sweeps; the first sweep runs right after startup. Defaults to one hour. */
+  readonly trashSweepIntervalMs?: number
+  /**
    * Milliseconds a Session deletion waits for the `workspace/session-stop`
    * listeners before it fails. Defaults to 3000.
    */
   readonly deleteReleaseTimeoutMs?: number
 }
+
+/** Default whole days a trashed Session stays restorable. */
+const DEFAULT_TRASH_RETENTION_DAYS = 30
+/** Default milliseconds between trash retention sweeps. */
+const DEFAULT_TRASH_SWEEP_INTERVAL_MS = 3_600_000
+const DAY_MS = 86_400_000
 
 interface BootstrapGroup {
   /** Physical directory the group's Sessions were created in. */
@@ -348,6 +452,8 @@ export class WorkspaceRegistry extends Service {
 
   static Config: z<Config, Required<Config>> = z.object({
     indexConcurrency: z.natural().min(1).default(DEFAULT_INDEX_CONCURRENCY),
+    trashRetentionDays: z.natural().default(DEFAULT_TRASH_RETENTION_DAYS),
+    trashSweepIntervalMs: z.natural().min(1000).default(DEFAULT_TRASH_SWEEP_INTERVAL_MS),
     deleteReleaseTimeoutMs: z.natural().min(1).default(DEFAULT_DELETE_RELEASE_TIMEOUT_MS),
   })
 
@@ -361,6 +467,9 @@ export class WorkspaceRegistry extends Service {
   private readonly entities = new Map<WorkspaceId, WorkspaceEntity>()
   private readonly headers = new Map<SessionId, SessionHeader>()
   private operationTail: Promise<void> = Promise.resolve()
+  /** Retention in milliseconds; `0` disables automatic purging. */
+  private readonly trashRetentionMs: number
+  private readonly trashSweepIntervalMs: number
   /** Serializes Session deletions so their release and removal steps never interleave. */
   private deletionTail: Promise<void> = Promise.resolve()
 
@@ -397,6 +506,8 @@ export class WorkspaceRegistry extends Service {
     super(ctx, 'workspaceRegistry')
     const resolved = WorkspaceRegistry.Config(config)
     this.indexLimit = pLimit(resolved.indexConcurrency)
+    this.trashRetentionMs = resolved.trashRetentionDays * DAY_MS
+    this.trashSweepIntervalMs = resolved.trashSweepIntervalMs
     this.deleteReleaseTimeoutMs = resolved.deleteReleaseTimeoutMs
     this.environmentRecords = new Environments({
       table: () => this.requireEnvironmentTable(),
@@ -436,6 +547,7 @@ export class WorkspaceRegistry extends Service {
     this.validateStoredState(this.requireState())
     this.rebuildEntities()
     this.reportFilteredCandidates()
+    if (this.trashRetentionMs > 0) this.installTrashSweep()
   }
 
   /**
@@ -505,6 +617,15 @@ export class WorkspaceRegistry extends Service {
   }
 
   /**
+   * 在注册表操作队列内核实会话，未命中活动会话或索引时从持久化层刷新。
+   * @param id - 待核实的会话标识。
+   * @returns 会话是否存在，包含已归档会话；读取失败时拒绝。
+   */
+  hasSession(id: SessionId): Promise<boolean> {
+    return this.enqueueOperation(() => this.sessionKnown(id))
+  }
+
+  /**
    * Synchronous workspace projection in durable registry order. Every
    * entity's `sessionIds` getter is already filtered by the startup/live
    * header index; this method performs no persistence reads.
@@ -522,17 +643,154 @@ export class WorkspaceRegistry extends Service {
 
   /**
    * Delete one workspace registration and its environment while retaining
-   * every directory and every session log. A Session that followed the
+   * every directory. Without `deleteSessions` every session log is retained
+   * and its Sessions become ungrouped. A Session that followed the
    * environment keeps its own directory and the record in its log, and has
-   * no other directory from then on. The durable order is updated before
-   * the table deletion; a failed table write restores the prior order and
-   * keeps the entity published. Unknown ids are an idempotent no-op for
-   * domain callers.
+   * no other directory from then on. With `deleteSessions`, every Session the
+   * Workspace accounts, archived ones included, first moves to the trash as
+   * {@link trashSessions} moves it: running work refuses the whole call with
+   * {@link WorkspaceSessionsActiveError} unless `stopActivity` is set, and
+   * when any Session stays, the call rejects with
+   * {@link WorkspaceSessionsTrashError} and keeps the registration. The
+   * durable order is updated before the table deletion; a failed table write
+   * restores the prior order and keeps the entity published. Unknown ids are
+   * an idempotent no-op for domain callers.
    * @param id - Workspace registration to remove.
+   * @param options - whether the Workspace's Sessions move to the trash, and whether their work is stopped.
    * @returns `true` when a record was deleted, `false` when it was unknown.
    */
-  delete(id: WorkspaceId): Promise<boolean> {
-    return this.enqueueOperation(() => this.deleteKnown(id))
+  delete(id: WorkspaceId, options: DeleteWorkspaceOptions = {}): Promise<boolean> {
+    return this.enqueueOperation(async () => {
+      if (options.deleteSessions === true) {
+        const entity = this.entities.get(id)
+        if (entity === undefined) return false
+        const result = await this.trashWithin(entity.sessionIds, { stopActivity: options.stopActivity === true })
+        if (result.failures.length > 0) throw new WorkspaceSessionsTrashError(id, result.failures)
+      }
+      return this.deleteKnown(id)
+    })
+  }
+
+  /**
+   * Move Sessions to the persistence trash, each with the subagent and side
+   * Sessions it owns. Unknown ids are reported as `not-found`. Without
+   * `stopActivity` the `workspace/session-activity` waterfall is asked for
+   * every Session that would move, and any activity rejects the whole call
+   * with {@link WorkspaceSessionsActiveError} before anything moves; with it,
+   * `workspace/session-stop` is dispatched for each requested Session. Every
+   * Session that would move is then released through
+   * `workspace/session-release` and trashed. A Session the backend refuses is
+   * reported in `failures` while the others still move. Trashed Sessions leave
+   * their Workspace accounts and the pin set; archive membership stays so a
+   * restore returns the Session archived.
+   * @param sessionIds - Sessions to trash; repeated ids count once.
+   * @param options - whether running work is stopped instead of refusing.
+   * @returns the Sessions now in the trash and the ones that stayed.
+   */
+  trashSessions(sessionIds: readonly SessionId[], options: TrashSessionsOptions = {}): Promise<TrashSessionsResult> {
+    return this.enqueueOperation(() => this.trashWithin(sessionIds, options))
+  }
+
+  /**
+   * Whole days a trashed Session stays restorable before the retention sweep
+   * purges it; `0` when automatic purging is disabled.
+   * @returns the configured `trashRetentionDays`.
+   */
+  get trashRetentionDays(): number {
+    return this.trashRetentionMs / DAY_MS
+  }
+
+  /**
+   * List the trashed Sessions a caller trashed, each with the owned Sessions
+   * that moved with it, including entries whose purge was interrupted.
+   * @returns one entry per trashed Session that no other trashed Session owns.
+   */
+  async listTrashedSessions(): Promise<readonly WorkspaceTrashedSession[]> {
+    const entries = await this.ctx.sessionPersistence.listTrash()
+    const owned = new Set<SessionId>()
+    const descendants = new Map<SessionId, SessionId[]>()
+    for (const entry of entries) {
+      const members = ownedDescendants(entry.id, entries.flatMap(item => item.header === undefined ? [] : [item.header]))
+      descendants.set(entry.id, members)
+      for (const member of members) owned.add(member)
+    }
+    return entries.filter(entry => !owned.has(entry.id))
+      .map(entry => this.trashedView(entry, descendants.get(entry.id) ?? []))
+  }
+
+  /**
+   * Return one trashed Session and the owned Sessions trashed with it to the
+   * stored set, then account it to the Workspace whose main directory matches
+   * its cwd, when one exists.
+   * @param sessionId - the trashed Session to restore.
+   * @returns resolution once the Session is stored and accounted again.
+   * @throws {SessionPersistenceNotFoundError} when the trash holds no such Session.
+   * @throws {SessionAlreadyExistsError} when a stored Session already uses the id.
+   * @throws {SessionPurgeInProgressError} when its purge started.
+   */
+  restoreSession(sessionId: SessionId): Promise<void> {
+    return this.enqueueOperation(async () => {
+      const entries = await this.ctx.sessionPersistence.listTrash()
+      await this.ctx.sessionPersistence.restore(sessionId)
+      for (const member of ownedDescendants(sessionId, entries.flatMap(entry => entry.header === undefined ? [] : [entry.header]))) {
+        try {
+          await this.ctx.sessionPersistence.restore(member)
+        } catch (error: unknown) {
+          this.ctx.logger.warn(`workspace: restoring session '${member}' with its owner '${sessionId}' failed: ${String(error)}`)
+        }
+      }
+      this.indexHeaders(await this.listStoredHeaders())
+      const header = this.headers.get(sessionId)
+      const path = header === undefined ? undefined : (await this.resolveSessionPaths([header])).get(sessionId)
+      const owner = path === undefined
+        ? undefined
+        : [...this.entities.values()].find(entity => this.environments.mainDirectory(entity.defaultEnvironmentId) === path)
+      await owner?.attachSession(sessionId)
+    })
+  }
+
+  /**
+   * Irreversibly purge one trashed Session and the owned Sessions trashed
+   * with it, then drop the ids from the archive and pin sets. Derived stores
+   * observe `session-persistence/purged`.
+   * @param sessionId - the trashed Session to purge.
+   * @returns resolution once every purge is durable.
+   * @throws {WorkspaceUnknownSessionError} when the trash holds no such Session.
+   */
+  purgeSession(sessionId: SessionId): Promise<void> {
+    return this.enqueueOperation(async () => {
+      const entries = await this.ctx.sessionPersistence.listTrash()
+      if (!entries.some(entry => entry.id === sessionId)) throw new WorkspaceUnknownSessionError(sessionId, 'purge')
+      const members = ownedDescendants(sessionId, entries.flatMap(entry => entry.header === undefined ? [] : [entry.header]))
+      for (const member of members.toReversed()) await this.ctx.sessionPersistence.purge(member)
+      await this.ctx.sessionPersistence.purge(sessionId)
+      await this.forgetSessions(new Set([sessionId, ...members]))
+    })
+  }
+
+  /**
+   * Purge every trashed Session whose retention elapsed and finish every
+   * interrupted purge. A purge failure is logged and the sweep continues.
+   * @param now - Unix milliseconds the retention is measured against.
+   * @returns the ids purged by this sweep.
+   */
+  purgeExpiredSessions(now: number = Date.now()): Promise<readonly SessionId[]> {
+    return this.enqueueOperation(async () => {
+      const entries = await this.ctx.sessionPersistence.listTrash()
+      const purged = new Set<SessionId>()
+      for (const entry of entries) {
+        const expired = this.trashRetentionMs > 0 && entry.trashedAt + this.trashRetentionMs <= now
+        if (!entry.purging && !expired) continue
+        try {
+          await this.ctx.sessionPersistence.purge(entry.id)
+          purged.add(entry.id)
+        } catch (error: unknown) {
+          this.ctx.logger.warn(`workspace: purging trashed session '${entry.id}' failed and is retried at the next sweep: ${String(error)}`)
+        }
+      }
+      if (purged.size > 0) await this.forgetSessions(purged)
+      return [...purged]
+    })
   }
 
   /**
@@ -646,6 +904,42 @@ export class WorkspaceRegistry extends Service {
         archivedSessionIds: [...state.archivedSessionIds, ...candidates],
         pinnedSessionIds: state.pinnedSessionIds.filter(id => !added.has(id)),
       })
+      await Promise.all(candidates.map(sessionId => this.admitArchiveFollowUp(sessionId)))
+      return candidates
+    })
+  }
+
+  /**
+   * Archive several Sessions in one durable write that also drops their pins.
+   * Already archived ids and repeated ids count once; an id no live or stored
+   * Session has rejects with {@link WorkspaceUnknownSessionError} before
+   * anything is written. Without `stopActivity` the
+   * `workspace/session-activity` waterfall is asked once per candidate, and
+   * when any candidate is active the call rejects with
+   * {@link WorkspaceArchiveActiveSessionsError} and writes nothing. With
+   * `stopActivity` the archive is written first and each candidate's work is
+   * then stopped as {@link archiveSession} stops it.
+   * @param sessionIds - Sessions to archive, from any Workspace or none.
+   * @param options - Whether running work is stopped instead of refusing.
+   * @returns the newly archived Session ids in request order.
+   */
+  archiveSessions(sessionIds: readonly SessionId[], options: BatchActivityOptions = {}): Promise<readonly SessionId[]> {
+    return this.enqueueOperation(async () => {
+      const archived = new Set(this.requireState().archivedSessionIds)
+      const candidates = [...new Set(sessionIds)].filter(id => !archived.has(id))
+      if (candidates.length === 0) return []
+      for (const sessionId of candidates) {
+        if (!(await this.sessionKnown(sessionId))) throw new WorkspaceUnknownSessionError(sessionId, 'archive')
+      }
+      const stops = await this.batchStops(candidates, options, WorkspaceArchiveActiveSessionsError)
+      const state = this.requireState()
+      const added = new Set(candidates)
+      await this.setState({
+        ...state,
+        archivedSessionIds: [...state.archivedSessionIds, ...candidates],
+        pinnedSessionIds: state.pinnedSessionIds.filter(id => !added.has(id)),
+      })
+      for (const sessionId of stops) await this.stopSessionActivity(sessionId)
       await Promise.all(candidates.map(sessionId => this.admitArchiveFollowUp(sessionId)))
       return candidates
     })
@@ -949,6 +1243,30 @@ export class WorkspaceRegistry extends Service {
     }
   }
 
+  /** 在注册表的操作队列内核对整批工作，出现未确认的活动时整批拒绝。 */
+  private async batchStops(
+    ids: readonly SessionId[], options: BatchActivityOptions,
+    Refusal: new (sessions: readonly ActiveWorkspaceSession[]) => Error,
+  ): Promise<ReadonlySet<SessionId>> {
+    if (options.confirmedActivity === undefined && options.stopActivity === true) return new Set(ids)
+    const confirmed = new Map(options.confirmedActivity?.map(entry => [entry.sessionId, entry.activity] as const))
+    const active: ActiveWorkspaceSession[] = []
+    for (const sessionId of ids) {
+      const activity = await this.ctx.waterfall('workspace/session-activity', { sessionId }, () => Promise.resolve([]))
+      if (activity.length > 0) active.push({ sessionId, activity })
+    }
+    for (const { sessionId, activity } of active) {
+      const known = confirmed.get(sessionId)
+      const allowed = activity.every(current => known?.some((previous) => {
+        if (previous.kind !== current.kind) return false
+        if (current.items === undefined) return previous.items === undefined
+        return current.items.every(item => previous.items?.some(old => old.id === item.id))
+      }))
+      if (!allowed) throw new Refusal(active)
+    }
+    return new Set(active.map(entry => entry.sessionId))
+  }
+
   /** Request every provider's stop; a failing provider is logged, never a reason to keep the session visible. */
   private async stopSessionActivity(sessionId: SessionId): Promise<void> {
     try {
@@ -956,6 +1274,133 @@ export class WorkspaceRegistry extends Service {
     } catch (error: unknown) {
       this.logListenerFailures(error, `stopping session '${sessionId}' for archive failed`)
     }
+  }
+
+  /** Move Sessions with their owned Sessions to the trash inside the caller's operation slot. */
+  private async trashWithin(sessionIds: readonly SessionId[], options: BatchActivityOptions): Promise<TrashSessionsResult> {
+    const failures: SessionTrashFailure[] = []
+    this.indexHeaders(await this.listStoredHeaders())
+    const groups: Array<{ readonly root: SessionId; readonly members: readonly SessionId[] }> = []
+    const requested = new Set(sessionIds)
+    for (const root of requested) {
+      if (this.ctx.get('sessions')?.get(root) === undefined && !this.headers.has(root)) {
+        failures.push({ sessionId: root, reason: 'not-found', message: `session '${root}' is neither live nor stored` })
+        continue
+      }
+      groups.push({ root, members: [root, ...ownedDescendants(root, this.headers.values())] })
+    }
+    // A requested Session another requested Session owns moves with its owner.
+    for (let index = groups.length - 1; index >= 0; index--) {
+      const group = groups[index] as (typeof groups)[number]
+      if (groups.some(other => other !== group && other.members.includes(group.root))) groups.splice(index, 1)
+    }
+    const stops = await this.batchStops(groups.flatMap(group => group.members), options, WorkspaceSessionsActiveError)
+    for (const group of groups) {
+      if (group.members.some(id => stops.has(id))) await this.stopSessionActivity(group.root)
+    }
+    const trashedAt = Date.now()
+    const trashed: WorkspaceTrashedSession[] = []
+    const moved = new Set<SessionId>()
+    for (const group of groups) {
+      for (const sessionId of group.members) await this.releaseSession(sessionId)
+      let entry: SessionTrashEntry
+      try {
+        entry = await this.ctx.sessionPersistence.trash(group.root, { trashedAt })
+      } catch (error: unknown) {
+        failures.push(trashFailure(group.root, error))
+        continue
+      }
+      moved.add(group.root)
+      const descendants: SessionId[] = []
+      for (const member of group.members.slice(1)) {
+        try {
+          await this.ctx.sessionPersistence.trash(member, { trashedAt })
+          moved.add(member)
+          descendants.push(member)
+        } catch (error: unknown) {
+          // A child whose log was never stored has nothing to move.
+          if (error instanceof SessionPersistenceNotFoundError) continue
+          failures.push(trashFailure(member, error))
+        }
+      }
+      trashed.push(this.trashedView(entry, descendants))
+    }
+    // Before the membership write, so list consumers never see a trashed Session as ungrouped.
+    for (const sessionId of moved) this.announceTrashed(sessionId)
+    if (moved.size > 0) await this.dropTrashedMembership(moved)
+    return { trashed, failures }
+  }
+
+  /** Ask the live holders of one Session to release it; a failing listener is logged, and the move then reports `held`. */
+  private async releaseSession(sessionId: SessionId): Promise<void> {
+    try {
+      await this.ctx.parallel('workspace/session-release', { sessionId })
+    } catch (error: unknown) {
+      /* v8 ignore next -- the plain arm guards a rethrowing dispatcher. */
+      const failures = error instanceof AggregateError ? error.errors : [error]
+      for (const failure of failures) {
+        this.ctx.logger.warn(`workspace: releasing session '${sessionId}' for the trash failed: ${String(failure)}`)
+      }
+    }
+  }
+
+  /** Dispatch `workspace/session-trashed` for one moved Session; a listener failure is logged without undoing the move. */
+  private announceTrashed(sessionId: SessionId): void {
+    try {
+      this.ctx.emit('workspace/session-trashed', sessionId)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`workspace: announcing trashed session '${sessionId}' failed: ${String(error)}`)
+    }
+  }
+
+  /** Detach trashed Sessions from their Workspaces, drop their pins, and forget their indexed headers. */
+  private async dropTrashedMembership(moved: ReadonlySet<SessionId>): Promise<void> {
+    const accounted = [...this.entities.values()].map(entity => [entity, entity.sessionIds.filter(id => moved.has(id))] as const)
+    for (const id of moved) this.headers.delete(id)
+    for (const [entity, ids] of accounted) for (const id of ids) await entity.detachSession(id)
+    const state = this.requireState()
+    const pinnedSessionIds = state.pinnedSessionIds.filter(id => !moved.has(id))
+    if (pinnedSessionIds.length !== state.pinnedSessionIds.length) await this.setState({ ...state, pinnedSessionIds })
+  }
+
+  /** Drop purged Sessions from the archive and pin sets. */
+  private async forgetSessions(purged: ReadonlySet<SessionId>): Promise<void> {
+    const state = this.requireState()
+    const archivedSessionIds = state.archivedSessionIds.filter(id => !purged.has(id))
+    const pinnedSessionIds = state.pinnedSessionIds.filter(id => !purged.has(id))
+    if (archivedSessionIds.length === state.archivedSessionIds.length && pinnedSessionIds.length === state.pinnedSessionIds.length) return
+    await this.setState({ ...state, archivedSessionIds, pinnedSessionIds })
+  }
+
+  /** Project one persistence trash entry with the retention deadline. */
+  private trashedView(entry: SessionTrashEntry, descendantIds: readonly SessionId[]): WorkspaceTrashedSession {
+    return {
+      sessionId: entry.id,
+      ...entry.header === undefined ? {} : { header: entry.header },
+      trashedAt: entry.trashedAt,
+      ...this.trashRetentionMs > 0 ? { purgeAt: entry.trashedAt + this.trashRetentionMs } : {},
+      purging: entry.purging,
+      descendantIds,
+    }
+  }
+
+  /** Run the retention sweep now and then every configured interval for the registry lifetime. */
+  private installTrashSweep(): void {
+    const sweep = (): void => {
+      this.purgeExpiredSessions().catch((error: unknown) => {
+        this.ctx.logger.warn(`workspace: trash retention sweep failed and runs again at the next interval: ${String(error)}`)
+      })
+    }
+    this.ctx.effect(() => {
+      const first = setTimeout(sweep, 0)
+      const timer = setInterval(sweep, this.trashSweepIntervalMs)
+      first.unref()
+      timer.unref()
+      return () => {
+        clearTimeout(first)
+        clearInterval(timer)
+      }
+    }, 'workspace.trashSweep')
   }
 
   /**

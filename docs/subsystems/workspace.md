@@ -271,6 +271,8 @@ The controller's [transport types](../../packages/api/workspace-controller/src/t
 
 Archiving is a registry-global durable set, and the registry refuses to hide running work behind it. The rule is a capability seam over two Host events the package declares and dispatches ([events](#workspace-events)): `workspace/session-activity` (waterfall) asks the composed providers what still runs for a Session, and `workspace/session-stop` (parallel) asks them to stop that work and release what they hold for the Session. Each provider registers on the root like any listener, so the package knows no agent, job, or schedule vocabulary; the families are keys of a merge-extensible map.
 
+`BatchActivityOptions.confirmedActivity` limits a batch retry to previously confirmed Sessions, activity kinds, and item IDs. The registry checks all candidates before the first write or stop. If an unconfirmed activity appears, the entire batch returns the current activity list. A family without per-item identity is matched by kind.
+
 ```ts type-equiv
 /**
  * Activity families a `workspace/session-activity` listener may report. This
@@ -331,6 +333,352 @@ A Session-aware Client resolves relative paths against its current working direc
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxcapabilitylibrary--capabilitylibrary"></a>
+
+### `ctx.capabilityLibrary` — `CapabilityLibrary`
+
+The capability library service. Every write is serialized; reads see the layers as the last completed write left them. A Session's set is computed on first use and stays fixed until a write requests `applyNow`.
+
+```ts cordis-catalog
+/**
+ * The capability set one Session uses, computed from the Workspace that contains its working directory on first use
+ * and fixed afterwards. Consumers that filter Skills or MCP tools for a Session read it.
+ * @param session - the Session.
+ * @returns the Session's set.
+ * @throws RemoteError `capability-library/invalid-shared-layer` when the project's shared layer is invalid.
+ */
+async effective(session: Session): Promise<EffectiveCapabilities>
+
+/**
+ * List every Skill and MCP server the library knows with its state in one project or without a project. Skills come
+ * from the Skill registry as a Session in the project's directory would discover them; MCP servers come from the
+ * MCP manager; an item that only stored settings name is listed with `present: false`.
+ * @param request - the project, when any, and the call-count window.
+ * @returns the project, its root, and the items sorted by kind and name.
+ * @throws RemoteError for an unknown Workspace, an invalid day count, or an invalid shared layer.
+ */
+@Remote('list') async list(request: CapabilityListRequest): Promise<CapabilityListValue>
+
+/**
+ * Set the library-wide switch of several items. New Sessions use the result; with `applyNow`, every live Session
+ * whose set changes switches now and its model receives one notice before its next request.
+ * @param request - items, the switch value, and whether to apply now.
+ * @throws RemoteError `capability-library/invalid-name` before any write when an item name is invalid.
+ */
+@Remote('setGlobalEnabled') async setGlobalEnabled(request: CapabilityGlobalRequest): Promise<void>
+
+/**
+ * Write one override choice for several items of one project in the chosen layer; `inherit` removes the layer's
+ * override. The private layer is stored in DSH home; the shared layer is `<projectRoot>/.dsh/capabilities.json`,
+ * which an empty layer deletes. New Sessions of the project use the result; with `applyNow`, live Sessions of the
+ * project whose set changes switch now and their models receive one notice before their next request.
+ * @param request - Workspace, items, choice, layer, and whether to apply now.
+ * @throws RemoteError for an unknown Workspace, an invalid item name, or an invalid existing shared layer, before any write.
+ */
+@Remote('setProjectOverride') async setProjectOverride(request: CapabilityOverrideRequest): Promise<void>
+
+/**
+ * 按本次发现结果修改一个技能开关层，过滤已消失、同名、来源变化及无需写入的项。
+ * @param request - 已预览的技能和目标层。
+ * @returns 该层实际改动的名称和逐项跳过原因。
+ */
+@Remote('setSkillSwitch') async setSkillSwitch(request: CapabilitySkillSwitchRequest): Promise<CapabilitySkillSwitchValue>
+
+/**
+ * 回收可独立移动的技能。写入前重新核对工作区、同名项和磁盘上的目录。
+ * @param request - 技能名称、工作区和预览的来源。
+ * @returns 移入回收目录的名称和逐项失败原因。
+ */
+@Remote('removeSkills') async removeSkills(request: CapabilityRemoveSkillsRequest): Promise<CapabilityRemoveSkillsValue>
+
+/**
+ * 列出当前范围可恢复的技能。
+ * @param request - 用户目录及可选的项目范围。
+ * @returns 按回收时间倒序排列的记录。
+ */
+@Remote('listSkillTrash') async listSkillTrash(request: CapabilitySkillTrashRequest): Promise<CapabilitySkillTrashValue>
+
+/**
+ * 将技能恢复到原目录。同名来源或原位置已被占用时保留回收记录。
+ * @param request - 回收记录标识及工作区。
+ * @returns 已恢复的名称和逐项失败原因。
+ */
+@Remote('restoreSkills') async restoreSkills(request: CapabilityRestoreSkillsRequest): Promise<CapabilityRestoreSkillsValue>
+
+/**
+ * Check installed Skills for updates. A Skill copied from a repository, by the library or by the `skills` tool, is
+ * compared with the files of its repository's branch; the repository is fetched only when its commit differs from
+ * the installed one. A Skill that is itself a git checkout is compared with the branch it tracks, unless it has
+ * local changes. Up to `skillUpdates.concurrency` repositories are read at once.
+ * @param request - the Skill names; without them, every installed Skill.
+ * @returns one state per Skill in request order, or in listing order without names, and Skills the repositories
+ *   added; a requested name discovery does not report is `not-updatable` with `not-user-installed`.
+ * @throws RemoteError `capability-library/invalid-name` before any git command.
+ */
+@Remote('checkSkillUpdates') async checkSkillUpdates(request: CapabilitySkillUpdatesRequest): Promise<CapabilitySkillUpdatesValue>
+
+/**
+ * Update installed Skills. A copied Skill is replaced with the files of its repository, and the replaced folder goes
+ * to the recycle folder; one changed since its installation is left alone without `replaceEdited`. A checkout is
+ * pulled with `--ff-only` when it is clean, so local commits are never overwritten or merged. A Session that already
+ * loaded a Skill keeps the text it read.
+ * @param request - the Skill names.
+ * @returns updated names in request order and the names left unchanged with their state.
+ * @throws RemoteError `capability-library/invalid-name` before any git command.
+ */
+@Remote('updateSkills') async updateSkills(request: CapabilityUpdateSkillsRequest): Promise<CapabilityUpdateSkillsValue>
+
+/**
+ * Switch unattended updates, which run every `skillUpdates.autoHours` while the Host runs and never replace a Skill
+ * changed on this computer. Switching them on starts one now without waiting for it.
+ * @param request - the switch.
+ */
+@Remote('setSkillAutoUpdate') async setSkillAutoUpdate(request: SkillAutoUpdateRequest): Promise<void>
+
+/**
+ * Read the Skills of a repository or folder, so the user can choose which to install. A repository is fetched into a
+ * temporary folder that is deleted `skillInstall.probeTtlMs` after its last use; nothing in it runs.
+ * @param request - the address and the project whose Skills mark listed ones as present.
+ * @returns the source with its Skills.
+ * @throws RemoteError `capability-library/invalid-address` or `capability-library/source-unreadable`.
+ */
+@Remote('probeSkills') async probeSkills(request: SkillProbeRequest): Promise<SkillProbeValue>
+
+/**
+ * Check the files of Skills of a read source for lines a user would want to see before installing them.
+ * @param request - the source and the Skills' paths in it.
+ * @returns findings by path.
+ * @throws RemoteError `capability-library/probe-expired` or `capability-library/source-unreadable`.
+ */
+@Remote('checkProbe') async checkProbe(request: SkillProbeCheckRequest): Promise<SkillProbeCheckValue>
+
+/**
+ * Copy Skills of a read source into an install folder. Links and other Skills nested below a Skill are not copied. A
+ * folder that already holds a name is left alone, or with `replace` moved into the recycle folder.
+ * @param request - the source, the Skills' paths, and the target folder.
+ * @returns installed names and the others with their reason.
+ * @throws RemoteError `capability-library/probe-expired`, `capability-library/source-unreadable`, or
+ *   `capability-library/project-required` for a project folder without a project.
+ */
+@Remote('installSkills') async installSkills(request: SkillInstallRequest): Promise<SkillInstallValue>
+
+/**
+ * Write a new Skill folder with a `SKILL.md`.
+ * @param request - the name, description, instructions, and target folder.
+ * @throws RemoteError `capability-library/invalid-name`, `capability-library/skill-not-created`, or
+ *   `capability-library/project-required`.
+ */
+@Remote('createSkill') async createSkill(request: SkillCreateRequest): Promise<void>
+
+/**
+ * Read one listed Skill: its instructions, its files, and what a check of them finds.
+ * @param request - the Skill, its project, and the directory the caller listed.
+ * @returns the Skill's contents.
+ * @throws RemoteError `capability-library/unknown-skill` when discovery does not report it from that directory.
+ */
+@Remote('skillDetail') async skillDetail(request: SkillDetailRequest): Promise<SkillDetailValue>
+
+/**
+ * Find Skills that other agents on this computer keep in their own folders and the library does not list. They
+ * install like the Skills of a repository; the agent's folder stays as it is.
+ * @returns a source with the Skills, each naming its agent.
+ */
+@Remote('agentSkills') async agentSkills(): Promise<SkillAgentFoldersValue>
+
+/**
+ * List the MCP servers other agents on this computer have configured, with secret-looking values masked.
+ * @returns the servers and the files that could not be read.
+ */
+@Remote('agentMcp') async agentMcp(): Promise<AgentMcpValue>
+
+/**
+ * Copy other agents' MCP servers into the configured ones. Values that look like secrets are stored in the
+ * credentials service, environment variables are replaced with their current values, and a taken name gets a number.
+ * @param request - the servers and the revision of the configured list.
+ * @returns saved names, and the others with the reason.
+ */
+@Remote('importAgentMcp') async importAgentMcp(request: AgentMcpImportRequest): Promise<McpBatchValue>
+
+/**
+ * Read the MCP servers a pasted text defines, such as the JSON a README shows.
+ * @param request - the text.
+ * @returns the servers, each with the server form's draft and the values the user has to enter.
+ * @throws RemoteError `capability-library/invalid-mcp-config` when the text defines none.
+ */
+@Remote('readMcpConfig') readMcpConfig(request: McpConfigReadRequest): McpConfigValue
+
+/**
+ * Configure MCP servers of a pasted text. Values that look like secrets are stored in the credentials service,
+ * environment variables are replaced with their current values, and a taken name gets a number.
+ * @param request - the text, the servers to add, and the revision of the configured list.
+ * @returns saved names, and the others with the reason.
+ * @throws RemoteError `capability-library/invalid-mcp-config` when the text defines no server.
+ */
+@Remote('importMcpConfig') async importMcpConfig(request: McpConfigImportRequest): Promise<McpBatchValue>
+
+/**
+ * Delete several configured MCP servers that the user's Settings add, each as {@link removeMcpServer} does.
+ * @param request - the names and the revision of the configured list.
+ * @returns removed names, and the others with the reason.
+ */
+@Remote('removeMcpServers') async removeMcpServers(request: McpBatchRemoveRequest): Promise<McpBatchValue>
+
+/**
+ * List the tools a connected MCP server offers and which of them Sessions may see.
+ * @param request - the server.
+ * @returns the tools by name; empty while the server is not connected, except for tools that are switched off.
+ * @throws RemoteError `capability-library/invalid-name`.
+ */
+@Remote('mcpTools') mcpTools(request: { readonly server: string }): readonly McpToolView[]
+
+/**
+ * Switch single tools of one MCP server. New Sessions use the result; the server stays connected.
+ * @param request - the server, its tools, and the switch.
+ * @throws RemoteError `capability-library/invalid-name`.
+ */
+@Remote('setMcpTools') async setMcpTools(request: McpToolSwitchRequest): Promise<void>
+
+/**
+ * Set or clear the image views show for one item.
+ * @param request - the item and a PNG, JPEG, WebP, or GIF `data:` URL, or `null` for the default.
+ * @throws RemoteError `capability-library/invalid-name` or `capability-library/invalid-icon`.
+ */
+@Remote('setItemIcon') async setItemIcon(request: CapabilityIconRequest): Promise<void>
+
+/**
+ * Search the public Skill catalog, or list its most installed Skills.
+ * @param request - the query; empty lists popular Skills.
+ * @returns the Skills, with a message when the catalog could not be read and only cached ones are listed.
+ * @throws RemoteError `capability-library/discover-disabled`.
+ */
+@Remote('discoverSkills') async discoverSkills(request: SkillCatalogRequest): Promise<SkillCatalogValue>
+
+/**
+ * Read the descriptions of catalog Skills, which the catalog's lists leave out.
+ * @param request - the ids of listed Skills.
+ * @returns descriptions by id.
+ * @throws RemoteError `capability-library/discover-disabled`.
+ */
+@Remote('skillSummaries') async skillSummaries(request: { readonly ids: readonly string[] }): Promise<SkillCatalogSummaries>
+
+/**
+ * List featured and popular MCP servers, or search them and the official registry.
+ * @param request - the query; empty lists shipped servers without contacting the registry.
+ * @returns the servers, each naming the configured server that is already the same one.
+ * @throws RemoteError `capability-library/discover-disabled`.
+ */
+@Remote('discoverMcp') async discoverMcp(request: McpCatalogRequest): Promise<McpCatalogValue>
+
+/**
+ * Sum recorded calls per item over the last days, counting today as one day. A call is one execution of the
+ * `skill` tool naming a Skill, or of a tool in an MCP server's `mcp__<serverName>__` namespace.
+ * @param request - the day count, when not the default.
+ * @returns items with at least one call, sorted by descending count and then name.
+ * @throws RemoteError `capability-library/invalid-days` when the day count is outside 1 to `usageRetentionDays`.
+ */
+@Remote('callCounts') callCounts(request: CapabilityCallCountRequest): CapabilityCallCount[]
+
+/**
+ * Read recorded calls as hour and day series, from which a view sums any window and draws a trend.
+ * @returns one series per item with a call, and enabled configured servers known for 30 days without one.
+ */
+@Remote('usage') async usageHistory(): Promise<CapabilityUsageValue>
+
+/**
+ * List one project's MCP servers from its `.dsh/mcp.json` with their trust and runtime state, and the servers of its
+ * `.mcp.json` that an import can add. Reading starts nothing.
+ * @param request - the project.
+ * @returns the project's files and servers in file order.
+ * @throws RemoteError for an unknown Workspace or an invalid `.dsh/mcp.json`.
+ */
+@Remote('projectMcp') async projectMcp(request: ProjectMcpRequest): Promise<ProjectMcpListValue>
+
+/**
+ * Trust the reviewed definitions of servers of one project, then start those the project's active Sessions can use.
+ * A grant holds until the definition's digest changes or the grant is revoked.
+ * @param request - the project and each server's reviewed digest.
+ * @throws RemoteError for an unknown Workspace, an invalid `.dsh/mcp.json`, a server it does not define, or a digest
+ * that no longer matches the file, before any write.
+ */
+@Remote('trustProjectMcp') async trustProjectMcp(request: ProjectMcpTrustRequest): Promise<void>
+
+/**
+ * Withdraw trust from servers of one project and stop those that run. A later step of the project's Sessions asks
+ * about them again.
+ * @param request - the project and server names.
+ * @throws RemoteError for an unknown Workspace or an invalid server name, before any write.
+ */
+@Remote('revokeProjectMcp') async revokeProjectMcp(request: ProjectMcpRevokeRequest): Promise<void>
+
+/**
+ * Copy servers from a project's Claude Code `.mcp.json` into its `.dsh/mcp.json`. Imported servers start untrusted;
+ * a name `.dsh/mcp.json` already defines, an unsupported transport, and environment variable expansion are skipped
+ * with their reason.
+ * @param request - the project and, optionally, the servers to import.
+ * @returns imported and skipped names.
+ * @throws RemoteError for an unknown Workspace, an invalid file, or a requested name `.mcp.json` does not define.
+ */
+@Remote('importProjectMcp') async importProjectMcp(request: ProjectMcpImportRequest): Promise<ProjectMcpImportValue>
+
+/**
+ * List the servers of the MCP manager's `servers` dictionary with their entries for the server form. Entries come
+ * from the manager's Settings namespace with Settings secrets redacted and `${credential:REF}` templates unexpanded.
+ * @returns the servers with the revision a save or removal names, or that this Host has no settings service or
+ *   manager entry to edit them through.
+ */
+@Remote('configuredMcp') configuredMcp(): ConfiguredMcpList
+
+/**
+ * Add or replace one configured MCP server from the server form through Settings, as one serialized write: the
+ * entry, then the secret values the form entered, then the removal of secrets the entry stopped using. A new server
+ * is switched on; an edit keeps its switch. The manager starts, rebuilds, or stops the server from the written entry.
+ * @param request - the draft, the revision of the list it was made on, and whether it adds or edits.
+ * @throws RemoteError `capability-library/mcp-conflict` for a stale revision, `capability-library/invalid-mcp-server`
+ *   for a draft the form rules refuse, `capability-library/mcp-settings-unavailable`, or
+ *   `capability-library/mcp-refused` for the first refused step.
+ */
+@Remote('saveMcpServer') async saveMcpServer(request: ConfiguredMcpSaveRequest): Promise<void>
+
+/**
+ * Delete one configured MCP server that the user's Settings add, with its OAuth grant and the secrets only it uses.
+ * @param request - the server and the revision of the list the removal was made on.
+ * @throws RemoteError `capability-library/mcp-conflict`, `capability-library/mcp-settings-unavailable`, or
+ *   `capability-library/mcp-refused` for an inherited or absent server or the first refused step.
+ */
+@Remote('removeMcpServer') async removeMcpServer(request: ConfiguredMcpRemoveRequest): Promise<void>
+
+/**
+ * Start the browser sign-in of one MCP server that uses OAuth and wait until its page is known. The manager connects
+ * the server once the user finishes on that page.
+ * @param request - the server.
+ * @param signal - ends the wait; the sign-in itself continues.
+ * @returns the page to open.
+ * @throws RemoteError `capability-library/mcp-refused` when sign-in cannot start or ends before it has a page.
+ */
+@Remote('signInMcpServer') async signInMcpServer(request: { readonly name: string }, signal: AbortSignal): Promise<McpSignInValue>
+
+/**
+ * Add a per-Session layer above the project overrides, such as a scenario kit. A Session whose set is already fixed
+ * sees a provider's layer only after {@link refreshSession}.
+ * @param provider - reads one Session's layer when its set is computed.
+ * @returns the disposer that removes the provider.
+ */
+registerSessionLayer(provider: CapabilitySessionLayerProvider): () => void
+
+/**
+ * Recompute one Session's fixed set after its Session layer changed, and replace the MCP visibility masks of its
+ * Agents. A Session whose set was never computed is left alone: its first use computes the current layers.
+ * @param session - the Session.
+ * @param notify - items whose change its model is told about in one notice before its next request; empty tells nothing.
+ * @throws RemoteError `capability-library/invalid-shared-layer` when the project's shared layer is invalid.
+ */
+async refreshSession(session: Session, notify: readonly CapabilityRef[]): Promise<void>
+```
+
+Types: [Session](session.md)
+
+Source: [`packages/workspace/capability-library/src/index.ts`](../../packages/workspace/capability-library/src/index.ts)
 
 <a id="ctxdesktopfiles--desktopfiles"></a>
 
@@ -430,6 +778,29 @@ Typed Remote control of transient Session-owned terminal processes.
 
 ```ts cordis-catalog
 /**
+ * Process ids of the terminals {@link handOver} would take now.
+ * @returns a fresh set.
+ */
+transferable(): ReadonlySet<number>
+
+/**
+ * Remove every {@link transferable} terminal without ending it, so another process can {@link adopt} it. The caller
+ * is about to dispose this controller: windows keep their streams and are not told.
+ * @returns the running terminals.
+ */
+handOver(): HandedOverTerminal[]
+
+/**
+ * Continue a terminal another process handed over, under its original id. Its Session need not be live: windows
+ * reattach by id, and the Session's Agent disposes the terminal once it exists.
+ * @param sessionId - Session whose windows show the terminal.
+ * @param record - captured state.
+ * @param handle - the running process; its output continues the captured screen.
+ * @throws Error when the Session already has a terminal with this id.
+ */
+adopt(sessionId: SessionId, record: TerminalTransferRecord, handle: SubprocessTerminalHandle): void
+
+/**
  * Read the Session's current directory and terminal limits without filesystem validation or shell lookup.
  * @param agent - Session owner supplied by the Gateway.
  * @param signal - request cancellation.
@@ -501,6 +872,14 @@ inspectActivity(agent: Agent, id: WebTerminalId): Promise<'idle' | 'busy' | 'unk
 @Remote({ mode: 'stream' }) async *watch(sessionId: SessionId, signal: AbortSignal): AsyncIterable<WebTerminalInfo[]>
 
 /**
+ * Stream the running terminals of every Session as whole sets, without resolving or activating an Agent.
+ * @param signal - stream cancellation.
+ * @returns the current set in opening order per Session, then a new set after any terminal's creation, removal or
+ *   published state change.
+ */
+@Remote({ mode: 'stream' }) watchRunning(signal: AbortSignal): AsyncIterable<RunningTerminal[]>
+
+/**
  * Retain an existing terminal for a window without activating its Agent or taking input control.
  * @param sessionId - owning Session identity, including an inactive saved layout.
  * @param id - retained Host terminal identity.
@@ -547,7 +926,7 @@ inspectActivity(agent: Agent, id: WebTerminalId): Promise<'idle' | 'busy' | 'unk
 @Remote async close(agent: Agent, id: WebTerminalId): Promise<void>
 ```
 
-Types: [Agent](core.md) · [RemoteStream](typert.md) · [SessionId](core.md)
+Types: [Agent](core.md) · [RemoteStream](typert.md) · [SessionId](core.md) · [SubprocessTerminalHandle](subprocess.md)
 
 Source: [`packages/api/terminal-controller/src/index.ts`](../../packages/api/terminal-controller/src/index.ts)
 
@@ -607,8 +986,9 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 @Remote('checkResources') checkResources(request: EnvironmentResourcesCheckRequest): Promise<EnvironmentResourcesCheckValue>
 
 /**
- * Remove one Workspace registration while retaining files and Sessions.
- * @param request - Workspace identity to remove.
+ * Remove one Workspace registration while retaining its files; its
+ * Sessions stay unless `deleteSessions` moves them to the trash.
+ * @param request - Workspace identity to remove and whether its Sessions move to the trash.
  * @returns deletion confirmation.
  */
 @Remote('delete') delete(request: WorkspaceDeleteRequest): Promise<WorkspaceDeleteValue>
@@ -649,6 +1029,45 @@ Host service backing the generated `ctx.remote.workspace` namespace.
  * @returns the complete resulting archive set and the Sessions this call archived.
  */
 @Remote('archiveAllSessions') archiveAllSessions( request: WorkspaceArchiveAllSessionsRequest, ): Promise<WorkspaceArchiveAllSessionsValue>
+
+/**
+ * Hide several known Sessions, from any Workspace, from grouping surfaces in
+ * one write. Refused as `session-archive/active` without a write while any
+ * of them has running work, unless `stopActivity` is set.
+ * @param request - Sessions to archive and whether to stop their work.
+ * @returns the complete resulting archive set and the Sessions this call archived.
+ */
+@Remote('archiveSessions') archiveSessions(request: WorkspaceArchiveSessionsRequest): Promise<WorkspaceArchiveAllSessionsValue>
+
+/**
+ * Move Sessions to the trash, each with the subagent and side Sessions it
+ * owns; they stay restorable until the retention sweep or a purge removes
+ * them. Refused as `session-trash/active` without a move while any of them
+ * has running work, unless `stopActivity` is set.
+ * @param request - Sessions to move and whether running work is stopped.
+ * @returns the trashed Sessions and the ones that stayed, with reasons.
+ */
+@Remote('trashSessions') trashSessions(request: WorkspaceTrashSessionsRequest): Promise<WorkspaceTrashSessionsValue>
+
+/**
+ * List the trashed Sessions the caller may see, with retention deadlines.
+ * @returns trashed Sessions.
+ */
+@Remote('listTrash') listTrash(): Promise<WorkspaceTrashListValue>
+
+/**
+ * Restore one trashed Session with the Sessions trashed with it.
+ * @param request - trashed Session identity.
+ * @returns restore confirmation.
+ */
+@Remote('restoreSession') restoreSession(request: WorkspaceTrashedSessionRequest): Promise<WorkspaceRestoreSessionValue>
+
+/**
+ * Irreversibly purge one trashed Session with the Sessions trashed with it.
+ * @param request - trashed Session identity.
+ * @returns purge confirmation.
+ */
+@Remote('purgeSession') purgeSession(request: WorkspaceTrashedSessionRequest): Promise<WorkspacePurgeSessionValue>
 
 /**
  * Surface one known unarchived Session ahead of unpinned Sessions.
@@ -773,6 +1192,39 @@ Types: [SessionId](core.md)
 
 Source: [`packages/api/workspace-files/src/index.ts`](../../packages/api/workspace-files/src/index.ts)
 
+<a id="ctxworkspacegroups--workspacegroups"></a>
+
+### `ctx.workspaceGroups` — `WorkspaceGroups`
+
+可选的分组查询。每次操作都应重新读取，不能复用之前的授权。
+
+```ts cordis-catalog
+/**
+ * 仅用于发现委派工具，不替代执行时的成员和目录核实。
+ * @param sessionId - 当前会话。
+ * @returns 所属工作区是否开启组内协作，且组内还登记有其他工作区。
+ */
+offersDelegation(sessionId: SessionId): boolean
+
+/**
+ * 查询会话所属的可用工作区或单独加入分组的会话。
+ * @param sessionId - 发起查询的会话。
+ * @returns 当前分组；会话不存在、已归档或没有可用分组时返回 `undefined`。
+ */
+forSession(sessionId: SessionId): Promise<WorkspaceGroupMembership | undefined>
+
+/**
+ * 按工作区标识查询当前组及可用成员。
+ * @param workspaceId - 发起查询的工作区。
+ * @returns 当前分组；工作区不存在、目录不可用或未分组时返回 `undefined`。
+ */
+forWorkspace(workspaceId: WorkspaceId): Promise<WorkspaceGroupMembership | undefined>
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/workspace/workspace/src/types.ts`](../../packages/workspace/workspace/src/types.ts)
+
 <a id="ctxworkspaceregistry--workspaceregistry"></a>
 
 ### `ctx.workspaceRegistry` — `WorkspaceRegistry`
@@ -817,6 +1269,13 @@ initializeDefault(resolveDirectory: () => Promise<string>): Promise<Workspace | 
 get(id: WorkspaceId): Workspace | undefined
 
 /**
+ * 在注册表操作队列内核实会话，未命中活动会话或索引时从持久化层刷新。
+ * @param id - 待核实的会话标识。
+ * @returns 会话是否存在，包含已归档会话；读取失败时拒绝。
+ */
+hasSession(id: SessionId): Promise<boolean>
+
+/**
  * Synchronous workspace projection in durable registry order. Every
  * entity's `sessionIds` getter is already filtered by the startup/live
  * header index; this method performs no persistence reads.
@@ -826,16 +1285,78 @@ list(): Workspace[]
 
 /**
  * Delete one workspace registration and its environment while retaining
- * every directory and every session log. A Session that followed the
+ * every directory. Without `deleteSessions` every session log is retained
+ * and its Sessions become ungrouped. A Session that followed the
  * environment keeps its own directory and the record in its log, and has
- * no other directory from then on. The durable order is updated before
- * the table deletion; a failed table write restores the prior order and
- * keeps the entity published. Unknown ids are an idempotent no-op for
- * domain callers.
+ * no other directory from then on. With `deleteSessions`, every Session the
+ * Workspace accounts, archived ones included, first moves to the trash as
+ * {@link trashSessions} moves it: running work refuses the whole call with
+ * {@link WorkspaceSessionsActiveError} unless `stopActivity` is set, and
+ * when any Session stays, the call rejects with
+ * {@link WorkspaceSessionsTrashError} and keeps the registration. The
+ * durable order is updated before the table deletion; a failed table write
+ * restores the prior order and keeps the entity published. Unknown ids are
+ * an idempotent no-op for domain callers.
  * @param id - Workspace registration to remove.
+ * @param options - whether the Workspace's Sessions move to the trash, and whether their work is stopped.
  * @returns `true` when a record was deleted, `false` when it was unknown.
  */
-delete(id: WorkspaceId): Promise<boolean>
+delete(id: WorkspaceId, options: DeleteWorkspaceOptions = {}): Promise<boolean>
+
+/**
+ * Move Sessions to the persistence trash, each with the subagent and side
+ * Sessions it owns. Unknown ids are reported as `not-found`. Without
+ * `stopActivity` the `workspace/session-activity` waterfall is asked for
+ * every Session that would move, and any activity rejects the whole call
+ * with {@link WorkspaceSessionsActiveError} before anything moves; with it,
+ * `workspace/session-stop` is dispatched for each requested Session. Every
+ * Session that would move is then released through
+ * `workspace/session-release` and trashed. A Session the backend refuses is
+ * reported in `failures` while the others still move. Trashed Sessions leave
+ * their Workspace accounts and the pin set; archive membership stays so a
+ * restore returns the Session archived.
+ * @param sessionIds - Sessions to trash; repeated ids count once.
+ * @param options - whether running work is stopped instead of refusing.
+ * @returns the Sessions now in the trash and the ones that stayed.
+ */
+trashSessions(sessionIds: readonly SessionId[], options: TrashSessionsOptions = {}): Promise<TrashSessionsResult>
+
+/**
+ * List the trashed Sessions a caller trashed, each with the owned Sessions
+ * that moved with it, including entries whose purge was interrupted.
+ * @returns one entry per trashed Session that no other trashed Session owns.
+ */
+async listTrashedSessions(): Promise<readonly WorkspaceTrashedSession[]>
+
+/**
+ * Return one trashed Session and the owned Sessions trashed with it to the
+ * stored set, then account it to the Workspace whose main directory matches
+ * its cwd, when one exists.
+ * @param sessionId - the trashed Session to restore.
+ * @returns resolution once the Session is stored and accounted again.
+ * @throws {SessionPersistenceNotFoundError} when the trash holds no such Session.
+ * @throws {SessionAlreadyExistsError} when a stored Session already uses the id.
+ * @throws {SessionPurgeInProgressError} when its purge started.
+ */
+restoreSession(sessionId: SessionId): Promise<void>
+
+/**
+ * Irreversibly purge one trashed Session and the owned Sessions trashed
+ * with it, then drop the ids from the archive and pin sets. Derived stores
+ * observe `session-persistence/purged`.
+ * @param sessionId - the trashed Session to purge.
+ * @returns resolution once every purge is durable.
+ * @throws {WorkspaceUnknownSessionError} when the trash holds no such Session.
+ */
+purgeSession(sessionId: SessionId): Promise<void>
+
+/**
+ * Purge every trashed Session whose retention elapsed and finish every
+ * interrupted purge. A purge failure is logged and the sweep continues.
+ * @param now - Unix milliseconds the retention is measured against.
+ * @returns the ids purged by this sweep.
+ */
+purgeExpiredSessions(now: number = Date.now()): Promise<readonly SessionId[]>
 
 /**
  * Move one workspace within the durable display order, DOM-insertBefore-like.
@@ -879,6 +1400,22 @@ archiveSession(sessionId: SessionId, options: ArchiveSessionOptions = {}): Promi
  *   remained), or `undefined` when no Workspace has that id.
  */
 archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[] | undefined>
+
+/**
+ * Archive several Sessions in one durable write that also drops their pins.
+ * Already archived ids and repeated ids count once; an id no live or stored
+ * Session has rejects with {@link WorkspaceUnknownSessionError} before
+ * anything is written. Without `stopActivity` the
+ * `workspace/session-activity` waterfall is asked once per candidate, and
+ * when any candidate is active the call rejects with
+ * {@link WorkspaceArchiveActiveSessionsError} and writes nothing. With
+ * `stopActivity` the archive is written first and each candidate's work is
+ * then stopped as {@link archiveSession} stops it.
+ * @param sessionIds - Sessions to archive, from any Workspace or none.
+ * @param options - Whether running work is stopped instead of refusing.
+ * @returns the newly archived Session ids in request order.
+ */
+archiveSessions(sessionIds: readonly SessionId[], options: BatchActivityOptions = {}): Promise<readonly SessionId[]>
 
 /**
  * Unarchive one session durably by dropping it from the registry-global
@@ -1042,6 +1579,28 @@ Announce the members of a permanent deletion that are gone from session persiste
 
 Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
 
+<a id="workspacesession-release--parallel"></a>
+
+#### `workspace/session-release` — parallel
+
+Release every live hold on a Session's stored log because the caller is moving it to the trash. Dispatched after the activity check passed or the stop requests went out; a provider that owns the Session's live Agent waits for it to become idle and disposes it, so its write handle closes. A Session still held when every listener settled stays where it was and is reported as `held`. A rejection is logged.
+
+```ts cordis-catalog
+/**
+ * Release every live hold on a Session's stored log because the caller is
+ * moving it to the trash. Dispatched after the activity check passed or
+ * the stop requests went out; a provider that owns the Session's live
+ * Agent waits for it to become idle and disposes it, so its write handle
+ * closes. A Session still held when every listener settled stays where it
+ * was and is reported as `held`. A rejection is logged.
+ * @param request - the Session about to move to the trash.
+ * @mode parallel
+ */
+'workspace/session-release'(request: SessionActivityRequest): Promise<void> | void
+```
+
+Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
+
 <a id="workspacesession-stop--parallel"></a>
 
 #### `workspace/session-stop` — parallel
@@ -1066,6 +1625,28 @@ Stop the work of Sessions and release their holders. Dispatched for the Session 
  */
 'workspace/session-stop'(request: SessionStopRequest): Promise<void> | void
 ```
+
+Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
+
+<a id="workspacesession-trashed--emit"></a>
+
+#### `workspace/session-trashed` — emit
+
+A Session's stored log moved to the trash, whether or not the Session was live. Dispatched for each requested Session and each owned Session that moved, before the registry drops its Workspace membership and pin. A listener failure is logged without undoing the move.
+
+```ts cordis-catalog
+/**
+ * A Session's stored log moved to the trash, whether or not the Session
+ * was live. Dispatched for each requested Session and each owned Session
+ * that moved, before the registry drops its Workspace membership and pin.
+ * A listener failure is logged without undoing the move.
+ * @param sessionId - the Session now in the trash.
+ * @mode emit
+ */
+'workspace/session-trashed'(sessionId: SessionId): void
+```
+
+Types: [SessionId](core.md)
 
 Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
 

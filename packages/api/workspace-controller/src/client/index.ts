@@ -16,12 +16,16 @@ export { ClientWorkspaceModel } from './model.ts'
 export type {
   WorkspaceFollowSink, WorkspaceListPhase, WorkspaceRemote, WorkspaceSnapshot,
 } from './model.ts'
-export { WorkspaceArchiveError, WorkspaceCommandError, WorkspaceController, WorkspaceCreateError } from './service.ts'
-export type { EnvironmentSource, IWorkspaces, UnavailableDirectorySource, WorkspaceSource } from './service.ts'
+export {
+  WorkspaceArchiveError, WorkspaceCommandError, WorkspaceController, WorkspaceCreateError, WorkspaceTrashError,
+} from './service.ts'
+export type {
+  EnvironmentSource, IWorkspaces, UnavailableDirectorySource, WorkspaceDeleteOptions, WorkspaceSource,
+} from './service.ts'
 export type {
   DirectoryResource, EnvironmentId, EnvironmentResource, EnvironmentView,
-  SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap,
-  WorkspaceId, WorkspaceView,
+  SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, SessionTrashFailure,
+  WorkspaceId, WorkspaceTrashListItem, WorkspaceTrashListValue, WorkspaceTrashSessionsValue, WorkspaceTrashedSession, WorkspaceView,
 } from '../types.ts'
 
 type WorkspaceBaselineFrame = Extract<WorkspaceFollowFrame, { type: 'baseline' }>
