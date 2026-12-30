@@ -2,17 +2,19 @@ diff --git a/lib-es5/sea-assets.js b/lib-es5/sea-assets.js
 index a0cb0de8491d4eff37aba7eaaeeec5934f5a9985..64007c35530e3affb26650c4a251c46d3e77b35c 100644
 --- a/lib-es5/sea-assets.js
 +++ b/lib-es5/sea-assets.js
-@@ -69,7 +69,13 @@ function resolveCompressor(type) {
+@@ -69,7 +69,15 @@ function resolveCompressor(type) {
          case compress_type_1.CompressType.GZip:
              return zlib.gzipSync;
          case compress_type_1.CompressType.Brotli:
 -            return zlib.brotliCompressSync;
 +            // DSH patch: pkg calls brotliCompressSync without options, so every
-+            // archive is compressed at Brotli's default quality 11 -- the
-+            // slowest setting. Quality 6 keeps the archive within 12% of that
-+            // size at a fortieth of the build time.
++            // archive is compressed at Brotli's default quality 11, the slowest
++            // setting. Quality 10 measured an archive 3% larger than quality 11
++            // at about half its compression time; quality 6 was 12% larger and
++            // left the Linux runtime wheel over PyPI's 100,000,000-byte
++            // single-file limit.
 +            return (buf) => zlib.brotliCompressSync(buf, {
-+                params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 },
++                params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 10 },
 +            });
          case compress_type_1.CompressType.Zstd:
              return (0, compress_type_1.getZstdCompressSync)();

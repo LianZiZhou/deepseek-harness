@@ -28,6 +28,8 @@ vi.mock('node:fs', async (importOriginal) => {
     return actual.readFileSync(...args)
   } }
 })
+// Simulated platforms lack their sherpa-onnx packages in this checkout; native-runtime.spec covers resolution.
+vi.mock('../src/native-runtime.ts', () => ({ resolveNativeRuntime: () => 'sherpa-onnx.node' }))
 const roots: string[] = []
 afterEach(async () => {
   vi.restoreAllMocks()
