@@ -10,7 +10,9 @@ import type { SidebarRootInjected, SidebarSectionInjected, UseSectionScroller } 
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { TrackProductEvent } from '@deepseek-ai/dsh-client-product-analytics/client'
 import { HeaderLeadingControls } from '../src/client/HeaderLeadingControls.tsx'
-import { apply as hostApply } from '../src/index.ts'
+import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
+import { apply as hostApply, Config } from '../src/index.ts'
+import { layoutForm } from './layout-form.client.ts'
 
 const owners = new Set<Fiber>()
 afterEach(async () => {
@@ -39,6 +41,7 @@ async function bench(declare = true) {
   ctx.provide('layout', layout)
   ctx.provide('uiWorkspace', uiWorkspace as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
+  ctx.provide('configForms', layoutForm({}).service as never)
   const slots = ctx.get('slots') as SlotRegistry
   if (declare) {
     slots.register(
@@ -54,17 +57,23 @@ async function bench(declare = true) {
 }
 
 describe('ui-sidebar apply', () => {
-  it('keeps the host Loader entry inert', () => {
-    expect(hostApply).not.toThrow()
+  it('keeps the arrangement fields out of the generated settings form', async () => {
+    const ctx = new Context()
+    const configure = vi.fn((_options: { auto: boolean }) => () => {})
+    ctx.provide('settings', { configure } as never)
+    const fiber = ctx.plugin({ apply: hostApply }, Config({}))
+    await fiber.await()
+    await vi.waitFor(() => { expect(configure.mock.calls.map(([options]) => options)).toEqual([{ auto: false }]) })
+    await fiber.dispose()
   })
 
   it('declares only the services it uses', () => {
-    expect(inject).toEqual(['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts'])
+    expect(inject).toEqual(['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts', 'configForms'])
   })
 
   it('registers the shell and declares its child seats', async () => {
     const b = await bench()
-    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({})).await()
     expect(b.slots.entries('sidebar')).toHaveLength(1)
     expect(b.slots.spec('sidebar.brand.mark')).toEqual({ kind: 'single', scope: 'root' })
     expect(b.slots.spec('sidebar.brand.name')).toEqual({ kind: 'single', scope: 'root' })
@@ -88,7 +97,7 @@ describe('ui-sidebar apply', () => {
     const injected = (b.slots.entries('sidebar')[0]!.inject as () => SidebarRootInjected)()
     expect(Object.keys(injected)).toEqual(['startSession', 'toggleSidebar', 'selectPanel', 'setPinned', 'trackEntryClick', 'hooks'])
     expect(injected.hooks.panels.getSnapshot()).toEqual([])
-    expect(injected.hooks.entryPins.getSnapshot()).toEqual([])
+    expect(injected.hooks.panelLayout.getSnapshot()).toMatchObject({ hiddenPanels: [], showMore: true })
     expect(injected.hooks.entryActions.getSnapshot()).toBe(false)
     expect(b.slots.entries('main')).toEqual([])
     // Both arms delegate to the Workspace UI's shared New Session action.
@@ -106,7 +115,7 @@ describe('ui-sidebar apply', () => {
 
   it('forwards entry clicks to the optional product analytics service without tracking panel selection', async () => {
     const b = await bench()
-    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({})).await()
     const injected = (b.slots.entries('sidebar')[0]!.inject as () => SidebarRootInjected)()
     // Ordinary Web mounts no analytics service; reporting is then a no-op.
     expect(() => { injected.trackEntryClick({ menu_name: 'more', position: 'sidebar' }) }).not.toThrow()
@@ -127,7 +136,7 @@ describe('ui-sidebar apply', () => {
 
   it('waits for the sidebar declaration before registering', async () => {
     const b = await bench(false)
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    const fiber = b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({}))
     await fiber.await()
     expect(b.slots.entries('sidebar')).toHaveLength(0)
     expect(b.slots.spec('sidebar.panellist')).toBeUndefined()
@@ -151,7 +160,7 @@ describe('ui-sidebar apply', () => {
 
   it('projects plugin-owned panel entries and removes them with their owner', async () => {
     const b = await bench()
-    const sidebar = b.ctx.plugin({ inject: [...inject], apply })
+    const sidebar = b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({}))
     await sidebar.await()
     const injected = (b.slots.entries('sidebar')[0]!.inject as () => SidebarRootInjected)()
     const panel = b.ctx.plugin({
@@ -182,7 +191,7 @@ describe('ui-sidebar apply', () => {
 
   it('removes the entry and child declaration on teardown', async () => {
     const b = await bench()
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    const fiber = b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({}))
     await fiber.await()
     await fiber.dispose()
     expect(b.slots.entries('sidebar')).toHaveLength(0)
