@@ -116,6 +116,44 @@ class ReleaseTests(unittest.TestCase):
             item, = self.select(tags=tags, publications=publications, ref=ref)
             self.assertEqual((item["tag"], item["commit"], item["upstreamCommit"]), ("fork-v1.2.0", ref, newer))
 
+    def test_versions_built_by_another_reconciliation_run_are_not_built_twice(self):
+        items = [{"tag": "fork-v1.0.0-rc.1"}, {"tag": "fork-v1.0.0"}]
+        run = {"id": 5, "status": "in_progress", "display_title": release.RECONCILIATION_TITLE}
+        plan = {"name": "plan", "status": "completed"}
+        build = {"name": "build (fork-v1.0.0, stable, 1.0.0) / publish", "status": "queued"}
+        for name, active, jobs, before, expected in (
+                ("building one version", run, [plan, build], None, items[:1]),
+                ("not planned yet", run, [{**plan, "status": "queued"}], None, []),
+                ("older run", run, [plan, build], 6, items[:1]),
+                ("this run", run, [plan, build], 5, items),
+                ("finished", {**run, "status": "completed"}, [plan, build], None, items),
+                ("nightly", {**run, "display_title": f"Fork nightly {self.tip}"}, [plan, build], None, items)):
+            with self.subTest(name), patch.object(release, "output", side_effect=[
+                    json.dumps({"workflow_runs": [active]}), json.dumps({"jobs": jobs})]):
+                self.assertEqual(release.unclaimed(items, before), expected)
+
+    def test_discovery_requests_missing_releases_and_reports_versions_without_a_fork_commit(self):
+        published = {"published_at": "2026-12-30"}
+        publications = {"dsh-v1.1.0": published, "dsh-v1.2.0-rc.1": published, "dsh-v1.2.0": published,
+                        "dsh-v1.3.0": {**published, "draft": True}, "vendor-v9.0.0": published}
+        item = {"tag": "fork-v1.1.0", "commit": self.tip}
+        for pending in ([item], []):
+            summary = Path("summary")
+            summary.unlink(missing_ok=True)
+            with (self.subTest(pending=pending),
+                  patch.dict(release.os.environ, DEFAULT_BRANCH="main", GITHUB_STEP_SUMMARY=str(summary)),
+                  patch.object(release, "fetch_default_branch", return_value="fork"),
+                  patch.object(release, "inventory", return_value=([item], pending)),
+                  patch.object(release, "release_list", side_effect=[publications, {}]),
+                  patch.object(release, "unclaimed", side_effect=lambda items: items),
+                  patch.object(release, "output") as dispatch):
+                release.discover()
+                self.assertEqual(dispatch.call_count, len(pending))
+                report = summary.read_text()
+                self.assertLess(report.index("Upstream 1.2.0 is"), report.index("Upstream 1.2.0-rc.1 is"))
+                self.assertNotIn("1.3.0", report)
+                self.assertEqual("Requested fork-v1.1.0" in report, bool(pending))
+
     def test_inventory_fetches_and_peels_an_annotated_release_tag(self):
         for repo in (release.UPSTREAM, release.FORK):
             self.git("config", "--add", f"url.{Path.cwd().as_uri()}.insteadOf", f"https://github.com/{repo}.git")

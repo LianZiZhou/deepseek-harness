@@ -64,3 +64,25 @@ jobs:
           HEAD_SHA: ${{ steps.sync.outputs.head }}
           FORK_BRANCH: ${{ github.event.repository.default_branch }}
         run: gh workflow run fork-nightly.yml --ref "$FORK_BRANCH" -f sha="$HEAD_SHA"
+
+  # A new upstream release can need no sync, and a blocked sync must still report the versions it holds back.
+  releases:
+    needs: sync
+    if: ${{ !cancelled() && needs.sync.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          sparse-checkout: .github/fork-release
+          persist-credentials: false
+      - name: Publish the official versions that the fork now contains
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: python3 -B .github/fork-release/release.py discover
