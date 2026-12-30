@@ -82,6 +82,18 @@ describe('catalog-route model discovery', () => {
     expect(models.find(model => model.id === 'gpt-6-astra')).toMatchObject({ inputModalities: installed?.input })
   })
 
+  it('states what models inherit from the route\'s catalog, from a same-named model, or from neither', async () => {
+    const ctx = await harness()
+    const vision = getBuiltinModels('openai').find(model => model.id === 'gpt-6-astra')
+    expect(ctx.llm.describeModelDefaults('llm-pi-ai', { provider: 'openai', models: ['gpt-6-astra'] }))
+      .toEqual([{ id: 'gpt-6-astra', inputModalities: vision?.input, reasoning: vision?.reasoning }])
+    expect(ctx.llm.describeModelDefaults('llm-pi-ai', { api: 'openai-completions', models: ['anthropic/claude-opus-4.8', 'house'] }))
+      .toEqual([
+        { id: 'anthropic/claude-opus-4.8', inputModalities: ['text', 'image'], reasoning: true },
+        { id: 'house', reasoning: false },
+      ])
+  })
+
   it('answers from the installed registry, with capacities and no network call', async () => {
     const server = await listingServer({ body: JSON.stringify({ data: [{ id: 'from-the-endpoint' }] }) })
     const ctx = await harness()
@@ -298,7 +310,7 @@ describe('draft-provider model discovery', () => {
   })
 
   it('authenticates configured routes the draft cannot supply a key for', async () => {
-    // What the Models page actually sends after a key is saved: the form holds
+    // What the Providers page actually sends after a key is saved: the form holds
     // the redacted descriptor, so the draft names the route and the endpoint
     // and no credential at all. Interrogating unauthenticated would answer 401
     // and read as a wrong key.
@@ -506,7 +518,7 @@ describe('probe key format', () => {
   })
 
   it('reports a blank probe key as a credential fault too', async () => {
-    // The Models page omits `apiKey` entirely for a cleared field rather than
+    // The Providers page omits `apiKey` entirely for a cleared field rather than
     // sending '', so this pins the contract for every other caller: a supplied
     // key is judged, and only an absent one probes unauthenticated. '' means
     // "I have a key" and is answered as the empty key it is.

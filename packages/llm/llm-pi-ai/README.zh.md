@@ -94,6 +94,14 @@ kind: "package-reference"
 | `maxRequestImageBytes` | `20 MiB` | base64 图片载荷总上限，保留图片超过时请求以 `IMAGE_OFFLOAD_REQUIRED` 失败 |
 | `maxRequestImages` | `50` | 保留请求图片数量上限，保留图片超过时请求以 `IMAGE_OFFLOAD_REQUIRED` 失败。默认值取 Azure OpenAI 的 50 张上限；提供方接受更多图片的路由应调高 |
 | `imageOffloadCountQuantum` | `10`，不超过 `maxRequestImages` | 每次数量超限时省略的最老图片数 |
+| `cacheRetention` | `short` | [提示词缓存有效期](#choose-the-prompt-cache-lifetime)：`none`、`short`、`long`，或 `45m` 这样的时长 |
+| `accounts` | 路由自身的凭据 | [更多密钥与登录](#use-several-accounts-and-proxies)，按使用顺序排列 |
+| `accountRouting` | `in-order` | `in-order` 一直使用第一个可用账号；`rotate` 让每个对话从下一个账号开始 |
+| `accountRestMs` | `300,000` | 提供方未给出时长时，失败账号被跳过多久 |
+| `accountStickyMs` | `300,000` | 对话继续使用上次应答它的账号多久 |
+| `proxy` | 进程代理策略 | `direct`、`host:port`，或不带密码的 `http://`、`https://`、`socks5://` 地址 |
+| `proxyPasswordEnv` | 无 | 代理密码的凭据引用 |
+| `syncModels` | `false` | 是否由 [models.dev 补全已安装目录](#sync-models-with-modelsdev) |
 | `retryPolicy` | normal，5 次重试 | 由 `dsh-llm-retry` 执行的提供方自有重试策略 |
 
 适配器按所选提供商和模型读取 `inputLimits.images.resize`。未设置 `requestImageMaxDimension` 时，宽度和高度分别采用目录中的上限，缺少哪一项就将该项设为 2000 像素。`requestImagePixelBudget` 仍限制总像素数。
@@ -129,19 +137,84 @@ Settings 以条目 id 为每个提供方条目提供独立表单；对由 home p
 
 ### 登录提供方
 
-pi-ai 提供登录的提供方可以通过 harness 授权 seam 登录：流程提供 OAuth 或交互式密钥提示（密钥键入 pi-ai 自己的登录提示，而非设置表单），得到的凭据存储在 harness 凭据存储的 `llm-pi-ai/<provider id>` 记录中。存储的登录在其路由的 `apiKeyEnv` 覆盖之下完成认证，并在存储的跨进程锁下自行刷新；退出登录即删除存储记录。落在记录文法之外——小写连字符标识符——的手工声明路由键无法登录，因为对它的记录写入会以 `LlmError('UNSTORABLE_PROVIDER_ID')` 拒绝；这类路由改用 `apiKeyEnv` 或提供方 ambient 设置认证。
+pi-ai 提供登录的提供方可以通过 harness 授权 seam 登录：流程提供 OAuth 或交互式密钥提示（密钥键入 pi-ai 自己的登录提示，而非设置表单），得到的凭据存储在 harness 凭据存储的 `llm-pi-ai/<provider id>` 记录中。登录成功还会声明它所登录的那条路由——在 `llm-pi-ai:` settings 分节里写入一个空的 `providers.<id>` profile——因为存储的凭据并不是一条路由，而本适配器只注册该分节声明的内容；已经存在的 profile 会被原样保留。存储的登录在其路由的 `apiKeyEnv` 覆盖之下完成认证，并在存储的跨进程锁下自行刷新；退出登录会删除存储记录，但保留已声明的路由。落在记录文法之外——小写连字符标识符——的手工声明路由键无法登录，因为对它的记录写入会以 `LlmError('UNSTORABLE_PROVIDER_ID')` 拒绝；这类路由改用 `apiKeyEnv` 或提供方 ambient 设置认证。
+
+路由的每个额外登录账号都有自己的流程和 `llm-pi-ai/<provider id>--<account id>` 记录，在 `accounts` 列出它期间提供；登录其中一个不影响其他账号。
+
+<a id="use-several-accounts-and-proxies"></a>
+### 使用多个账号与代理
+
+`accounts` 列出可以应答路由请求的账号。id `main` 是路由自身的凭据，无论它来自 `apiKeyEnv`、登录还是环境；列表没有安排它的位置时排在最前。其他条目带有 `apiKeyEnv` 时是一个 API 密钥，否则是一个独立的登录：
+
+```yaml
+providers:
+  openai:
+    apiKeyEnv: OPENAI_API_KEY
+    proxy: socks5://127.0.0.1:1080
+    accounts:
+      - id: main
+      - id: work
+        name: Work
+        apiKeyEnv: OPENAI_API_KEY_WORK
+        proxy: direct
+```
+
+由哪个账号应答、何时由另一个账号接替，遵循[共享的账号规则](../llm/README.zh.md#use-this-package)。Responses 协议的加密推理只有收到它的账号能读取，因此转到另一个账号的轮次以文本发送先前的推理。账号的 `proxy` 取代路由的 `proxy`，两者都只针对该路由的模型请求、模型发现、连接测试与登录刷新取代进程策略。地址中带有密码会在配置加载时被拒绝；`proxyPasswordEnv` 指明密码的存放位置。
+
+### 贡献 pi-ai 未提供的登录
+
+pi-ai 尚未实现其登录的厂商由另一个插件添加，而不是靠改动本插件：`contributePiAiLogin(ctx, contribution)` 在本包已为某条已安装路由注册的 flow 上再加一个**方法**，贡献方交回一个密钥而不是写入记录——本包仍是每条 `llm-pi-ai/<provider id>` 记录的唯一写入方，而一次贡献无需了解 pi-ai 自己的 auth 模型。
+
+```ts
+import type { Context } from '@deepseek-ai/cordis'
+import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
+import { contributePiAiLogin } from '@deepseek-ai/dsh-llm-pi-ai'
+
+declare const ctx: Context
+declare function mintKey(session: AuthorizationSession): Promise<string>
+
+contributePiAiLogin(ctx, {
+  provider: 'zai',
+  method: { id: 'oauth', label: 'Sign in with Z.AI' },
+  run: async session => ({ apiKey: await mintKey(session) }),
+})
+```
+
+贡献与贡献方 fiber 同寿；某条路由上有贡献到来或离开时，其 flow 会重新注册，这会撤回该路由上已在运行的尝试。被贡献的方法排在 pi-ai 自己的密钥提问之前、pi-ai 自己的登录之后，因此运行 flow 首个方法的界面会抵达浏览器对话。点名 pi-ai 不提供的路由会以 `LlmError('UNKNOWN_PI_AI_ROUTE')` 拒绝，点名路由已提供的方法 id 会以 `LlmError('DUPLICATE_LOGIN_METHOD')` 拒绝；返回空密钥的运行会让尝试以 `LlmError('EMPTY_CONTRIBUTED_KEY')` 失败，而不是报告一次什么都没存下的授权。[`dsh-llm-zai-coding-plan`](../llm-zai-coding-plan/README.zh.md) 是已发布的使用方。
 
 ### 解析模型目录
 
 profile 的 `models` 列表会替换而非扩展路由的已安装目录；每个条目从同 id 已安装模型取未设置字段的默认值，因此把路由收窄到两个模型、修正一个容量或添加比已安装目录更新的模型都是一行编辑。`modelOverrides` 无需该代价即可重塑个别已安装目录模型——修正一个模型，保留其余三十七个——当它与 `models` 列表并存、位于手工声明路由上、或点名目录未描述的模型时会被拒绝，因为静默不变的模型会成为别人日后寻找的拼写错误。
 
+<a id="sync-models-with-modelsdev"></a>
+### 与 models.dev 同步模型
+
+设置 `syncModels: true` 的路由从 [models.dev 目录](../model-catalog-models-dev/README.zh.md)读取其提供方的列表，该目录只下载并保存开启同步的路由的列表。已安装的 pi-ai 目录始终优先：它自带的每个模型都保留自己的字段。models.dev 只补充 pi-ai 缺少的两类内容。没有 `models` 的路由还会提供其提供方在最新已安装模型之后发布的模型，每个模型由同系列的已安装模型以及列表中的上限、模态与推理强度描述。路由手工声明、而 pi-ai 不认识的模型，留空的上限、模态与推理等级取自 models.dev，并以 `defaultContextWindow` 与 `defaultMaxTokens` 为上界。新增的模型在模型列表中带有 models.dev 标记。没有已下载的列表或关闭 `syncModels` 时，路由只提供已安装目录。
+
+<a id="choose-the-prompt-cache-lifetime"></a>
+### 选择提示词缓存有效期
+
+`cacheRetention` 设置路由的提供方保留已缓存提示词前缀的时长。默认的 `short` 是提供方自己的默认值；`long` 是每个模型在文档中列出的最长有效期；`none` 在请求能够关闭缓存时将其关闭。时长由正整数加 `s`、`m`、`h` 或 `d` 组成，按所写内容原样发送。端点的文档没有列出该时长时会拒绝请求，因此自定义时长适用于有自己一套有效期的网关。
+
+| 模型 | `none` | `short` | `long` | 时长 |
+|---|---|---|---|---|
+| Claude，经由 Anthropic Messages、Bedrock，以及会标记缓存块的 Chat Completions 路由 | 关闭 | 5 分钟 | 1 小时 | 发送 |
+| GPT-5.6 及更新模型，经由 Responses | 关闭 | 30 分钟 | 12 小时 | 发送 |
+| 更早的 OpenAI 模型 | 24 小时 | 24 小时 | 24 小时 | 忽略 |
+| Gemini、Azure、Codex、Mistral，以及其他由提供方自行缓存的模型 | 由提供方决定 | 由提供方决定 | 由提供方决定 | 忽略 |
+| 手工声明的 OpenAI 协议网关上的未知模型 | 由网关决定 | 由网关决定 | 24 小时 | 发送 |
+
+有效期越长，写入越贵。Anthropic 对 5 分钟写入收取输入价的 1.25 倍，对 1 小时写入收取 2 倍；OpenAI 对 30 分钟收取 1.25 倍，对 12 小时收取 2.5 倍。完全不接受有效期的网关应设置 `compat.supportsLongCacheRetention: false`。
+
+可配置提供方目录以 `promptCache` 为每条路由报告同一张表，设置界面据此列出可选的有效期。
+
 ### 带推理（reasoning）与协议兼容运行
 
-`reasoningEfforts` 声明模型可选择的 thinking 等级：每个键都是选择器提供的等级，其值是分派时在协议中发送的拼写，因此 `max: ultra` 可以为拥有自有词汇的网关重命名等级。声明 `off` 表示该模型支持关闭思考；其值可以留空，此时 pi-ai 发送协议自己的指令：Responses 协议为 `reasoning.effort: "none"`，Anthropic Messages 为 `thinking: {type: disabled}`，Chat Completions 不发送任何内容，除非 `compat.thinkingFormat` 选择了厂商格式。未声明 `off` 时，Responses 协议与 Anthropic Messages 不带任何推理参数；`deepseek` 与 `openrouter` 格式同样不发送，`zai`、`qwen` 与 `qwen-chat-template` 格式仍会发送各自的关闭字段，Gemini 则发送为零的思考预算，对按等级思考的模型发送最低等级。省略该字段时保留已安装目录条目的能力；`false` 声明非推理模型。对于 pi-ai 无法识别的端点，`compat` 开关重塑请求——哪个角色携带系统提示词、哪个字段限制输出、thinking 等级如何传递——可逐路由、逐模型配置。条目与已安装目录都没有尺寸的模型，会采用路由的 `defaultContextWindow` 与 `defaultMaxTokens` 回退值。
+`reasoningEfforts` 声明模型可选择的 thinking 等级：每个键都是选择器提供的等级，其值是分派时在协议中发送的拼写，因此 `max: ultra` 可以为拥有自有词汇的网关重命名等级。声明 `off` 表示该模型支持关闭思考；其值可以留空，此时 pi-ai 发送协议自己的指令：Responses 协议为 `reasoning.effort: "none"`，Anthropic Messages 为 `thinking: {type: disabled}`，Chat Completions 不发送任何内容，除非 `compat.thinkingFormat` 选择了厂商格式。未声明 `off` 时，Responses 协议与 Anthropic Messages 不带任何推理参数；`deepseek` 与 `openrouter` 格式同样不发送，`zai`、`qwen` 与 `qwen-chat-template` 格式仍会发送各自的关闭字段，Gemini 则发送为零的思考预算，对按等级思考的模型发送最低等级。省略该字段时保留已安装目录条目的能力。路由自身目录未描述的模型——提供 `grok-4.7` 的自定义网关，或代理其他厂商模型的内置路由——会借用已安装目录中同名模型的 `reasoning` 与等级拼写：按忽略大小写、把 `.` 视作 `-` 并去掉开头 `vendor/` 的拼写匹配，因此 `claude-opus-4.8` 能找到 `claude-opus-4-8`。多个路由提供匹配模型时，模型厂商自己的路由优先（`anthropic`、`openai`、`google`、`xai` 等），即使转售路由提供了完全相同的拼写；其次是拼写完全相同的路由，再是与请求路由协议相同的路由，最后按路由 id；compat、价格与容量从不借用。输入类型以相同方式借用，来源可以是任何同名模型，并与路由的 `defaultInput` 合并；条目自己的 `input` 会取代两者。名字匹配不到推理模型的模型不推理。`false` 声明非推理模型，也是拒绝借来的推理参数的网关的退出方式。对于 pi-ai 无法识别的端点，`compat` 开关重塑请求——哪个角色携带系统提示词、哪个字段限制输出、thinking 等级如何传递——可逐路由、逐模型配置。条目与已安装目录都没有尺寸的模型，会采用路由的 `defaultContextWindow` 与 `defaultMaxTokens` 回退值。
 
 确切模型元数据将 `reasoning.efforts` 按可选强度从低到高排列。配置函数可从该列表中选择，再由 `prepareCall()` 校验具体强度。适配器只接收解析后的控制项。pi-ai 把未指定等级的请求按 `off` 执行，因此支持 `off` 的模型在 profile 未设置 `reasoning` 时以它作为 `defaultEffort`，不支持 `off` 的模型没有默认等级，其请求携带的内容即所在协议在未声明 `off` 时发送的内容。选择 `off` 不保证禁用推理：以省略推理字段表达该值的协议会沿用网关默认行为。所选等级下产生的推理 token 都计入该请求的输出上限。
 
-对于自托管 Chat Completions 端点，`thinkingTokenBudgetField` 选择推理预算参数，`vllmPriority` 在服务端启用优先级调度时设置整数调度优先级。模板参数接受 `$var: thinking.budget`。`openai-responses` 网关可设置 `supportsMaxOutputTokens: false` 来省略 `max_output_tokens`；Azure 与 Codex 传输会忽略这个共享兼容字段。这些控制均需显式启用；目录拥有的 Anthropic effort 和回退能力不是可配置开关。
+对于自托管 Chat Completions 端点，`thinkingTokenBudgetField` 选择推理预算参数，`vllmPriority` 在服务端启用优先级调度时设置整数调度优先级。模板参数接受 `$var: thinking.budget`。`openai-responses` 网关可设置 `supportsMaxOutputTokens: false` 来省略 `max_output_tokens`；Azure 与 Codex 传输会忽略这个共享兼容字段。这些控制均需显式启用；目录拥有的 Anthropic effort 和回退能力不是可配置开关。 Google 和 Vertex 路由的严格工具模式由已安装的模型目录决定。
 
 端点接受时，`anthropic-messages` 路由可以声明 `supportsMidConvoSystemMessages` 和 `supportsMidConvoToolChanges`。两者同时声明后，对话期间添加或移除工具时，请求的 `tools` 列表保持不变：路由把每次变化作为 `tool_addition` 或 `tool_removal` 块放在后续 `system` 消息中发送，并携带 `inline-tools-2026-09-15` beta。已安装目录未收录的模型在任何路由上都需要这项声明，因为它没有可继承这些能力的目录条目。只声明 `supportsMidConvoToolChanges` 不产生效果。端点不接受这些请求形式的目录路由把该字段设为 `false`，随后在 `tools` 中发送当前工具。路由自行设置 `anthropic-beta` 请求头时，必须在其中写出该 beta，因为配置的请求头会替换 pi-ai 计算出的列表。
 
@@ -188,6 +261,11 @@ Config 更新严格验证发生变化的 provider。初始加载将已存储的�
 
 该事件覆盖有无 Session id 的推理调用及辅助调用，不用于模型发现。贡献器异常或无效 HTTP 标头会在推理发送前以 `REQUEST_HEADERS` 使调用失败，不发送部分准备好的请求。失败信息包含 provider 和贡献器的顶层错误消息，该消息必须排除凭据与标头值。原生标头校验可能在 `TypeError` 中回显值，因此 TypeError 详情与非 Error 抛出值改用安全的排查提示；嵌套 cause 仍附在抛出的错误上，但不会复制到公开失败信息中。贡献不会改变消息、工具 schema 或 Session 日志。直接使用 `PiAiAdapter` 的调用方可提供等效的 `prepareHeaders` 回调。
 
+<a id="request-payload"></a>
+### 请求载荷
+
+插件可通过异步的 `llm-pi-ai/request-payload` waterfall 检查或替换每次推理尝试的提供方载荷。pi-ai 在把请求转换为所选线协议 API 之后、发送之前调用它；`PiAiPayloadContext` 在[请求头](#request-headers)的路由元数据上增加该 API 名称（`request.api`，例如 `openai-responses`）。监听器 await `next()` 并返回要发送的载荷；pi-ai 会等待该结果。修改载荷的监听器负责保证载荷对该 API 有效，并保证每项模型可见的新增内容都能从 Session 日志重建；随附示例是[音频输入插件](../../experimental/llm-audio-input/README.zh.md)。监听器抛出 `LlmError` 时，调用以该错误的代码失败；其他异常使调用以 `REQUEST_EXTENSION` 失败并注明 provider；TypeError 详情与非 Error 抛出值使用与请求头失败相同的安全排查提示。直接使用 `PiAiAdapter` 的调用方可提供等效的 `preparePayload` 回调。
+
 ### 源码地图
 
 | 文件 | 职责 |
@@ -195,10 +273,12 @@ Config 更新严格验证发生变化的 provider。初始加载将已存储的�
 | [`src/index.ts`](src/index.ts) | Config 快照、目录及路由注册 |
 | [`src/auth.ts`](src/auth.ts) | 覆盖 harness 凭据平面的凭据存储与 ambient auth context |
 | [`src/login.ts`](src/login.ts) | 面向提供登录的已安装提供方的授权流程 |
+| [`src/external-login.ts`](src/external-login.ts) | 另一个插件向某条路由添加一个登录方法所经由的贡献点 |
 | [`src/registry.ts`](src/registry.ts) | `ctx.piAiProviders`：各提供方条目添加的路由，按组合后的条目列表排序 |
 | [`src/provider-row.ts`](src/provider-row.ts) | 提供方条目插件，以 `@deepseek-ai/dsh-llm-pi-ai/provider` 导出 |
 | [`src/config.ts`](src/config.ts) | Profile schema、解析与可服务性校验 |
 | [`src/catalog.ts`](src/catalog.ts) | 已安装目录集成与漂移门禁 |
+| [`src/synced-models.ts`](src/synced-models.ts) | 已安装目录缺少的、来自 models.dev 的模型与参数 |
 | [`src/provider-data.ts`](src/provider-data.ts) | 配置界面使用的认证与端点生成数据 |
 | [`src/models.ts`](src/models.ts) | 基于 pi-ai 窄入口的 model collection、静态 provider 与 reasoning level |
 | [`src/provider.ts`](src/provider.ts) | 受支持协议表与提供方构建 |
@@ -269,7 +349,7 @@ Anthropic 可以将每个已签名 thinking 块绑定到生成它时的请求前
 
 #### KV Cache 影响
 
-传给适配器的后续系统消息不会进入初始提示词，从而保留此前的请求前缀。这不改变 Agent loop 的提示词纳入行为；它仍在不支持原生系统更新的路由上合并更新。转换保持逻辑请求顺序，图片句柄与卸载占位符则会添加模型可见文本。即使附件身份与请求字节保持稳定，执行世界路径变化也会改写历史句柄，并可能从该图片起阻止复用。更换适配器实例、提供方、模型或其他上游 token 具有相同的后缀影响。省略过期的 Anthropic thinking 发生在前缀变化之后，而该变化已在变化的消息处结束复用。第一个省略无摘要记录的 thinking 的请求会在第一条此类消息处结束复用，且仅发生一次。一次省略决策会把较早图片换成占位文本，因此复用在该消息处结束；省略永不回退，在下一次决策前前缀保持稳定。数量超限时一次省略 `imageOffloadCountQuantum` 张图片，因此饱和路由每新增这么多张图片才让复用在最老的保留图片处结束一次。 修改字节预算配置可能缩放历史请求图片并影响前缀复用；仅新增图片不会改变单图分配额度。
+`cacheRetention` 决定已缓存前缀可复用多久，而不决定哪个前缀可复用：它只改变提示词之外的请求字段。传给适配器的后续系统消息不会进入初始提示词，从而保留此前的请求前缀。这不改变 Agent loop 的提示词纳入行为；它仍在不支持原生系统更新的路由上合并更新。转换保持逻辑请求顺序，图片句柄与卸载占位符则会添加模型可见文本。即使附件身份与请求字节保持稳定，执行世界路径变化也会改写历史句柄，并可能从该图片起阻止复用。更换适配器实例、提供方、模型或其他上游 token 具有相同的后缀影响。省略过期的 Anthropic thinking 发生在前缀变化之后，而该变化已在变化的消息处结束复用。第一个省略无摘要记录的 thinking 的请求会在第一条此类消息处结束复用，且仅发生一次。一次省略决策会把较早图片换成占位文本，因此复用在该消息处结束；省略永不回退，在下一次决策前前缀保持稳定。数量超限时一次省略 `imageOffloadCountQuantum` 张图片，因此饱和路由每新增这么多张图片才让复用在最老的保留图片处结束一次。 修改字节预算配置可能缩放历史请求图片并影响前缀复用；仅新增图片不会改变单图分配额度。
 
 ### 提供方响应
 
@@ -300,7 +380,7 @@ pi-ai 事件变成 harness 的推理、文本、工具调用、用量与 finish 
 - **重置恢复继承配置**——重置下层 profile 提供的路由会恢复该路由。
 - **完整替换 Config 可以移除继承的字典条目**——字段重置则恢复其继承值。
 - **`providers` 字典无法启动时，提供方条目也随之停止**——适配器条目提供各提供方条目注册所用的注册表，因此字典中某个条目解析失败时适配器条目失败，所有提供方条目等待它，字典修复前没有任何 pi-ai 路由可用。无法启动的提供方条目只让自身失败。
-- **使用独立路由键的提供方条目不继承已安装目录**——只有与已安装 pi-ai 提供方同名的路由键才取得该提供方的端点、协议和模型。使用其他键的条目需要声明 `api`、`baseURL` 和 `models`，只按 id 列出的模型取得该路由的默认容量和文本输入。
+- **使用独立路由键的提供方条目不继承已安装目录**——只有与已安装 pi-ai 提供方同名的路由键才取得该提供方的端点、协议和模型。使用其他键的条目需要声明 `api`、`baseURL` 和 `models`，只按 id 列出的模型取得该路由的默认容量，并沿用同名内置模型的输入类型和推理能力，没有同名模型时只接受文本输入。
 - **一个路由键只服务一份 profile**——字典与提供方条目声明同一条路由时，位置最靠后的声明提供服务，另一处在其运行期间不提供任何服务；这种重叠不会被报告。
 - **不重启而移动的条目只在 profile 重新组合后重新判定**——适配器在 `app-boot/config-reload` 时重新读取各提供方条目的位置。以其他方式调整运行中条目顺序的组合，在有提供方条目注册、变更或撤回之前，共享路由仍由此前选定的声明提供服务。
 - **Models 页不区分部署方的提供方条目与用户自己的提供方**——除了没有删除控件之外，两种卡片外观相同；修改由 home patch 或 overlay 添加的条目的字段，要到保存时才被配置编辑器拒绝。输入的密钥可以保存，因为它是凭据，不是条目的字段。
@@ -310,7 +390,7 @@ pi-ai 事件变成 harness 的推理、文本、工具调用、用量与 finish 
 - **目录外模型需要明确的协议**——目录路由保留每个模型的协议，包括 `azure` 下的两种 Azure API。混合协议目录中不存在的模型需要显式设置路由级 `api`；该设置覆盖路由上的所有模型，且必须属于受支持的自定义协议。未设置时路由拒绝该模型，诊断信息指引改用自定义模型 API。Azure 部署名称应通过 `AZURE_OPENAI_DEPLOYMENT_NAME_MAP` 设置，模型 ID 保持为目录中的 ID。
 - **模态声明不受校验**——声明 `image` 而其网关不支持的模型会在提示词准入后被提供方拒绝。持久图片仍留在历史中，同一误声明模型可能再次失败；切换到纯文本模型仍然可行，因为共享 LLM 运行时会针对该请求把图片引用投影为稳定文本。
 - **未认证路由取决于其协议**——不点名凭据的路由解析为已配置但无密钥，但 pi-ai 的 OpenAI 兼容实现仍要求 API 密钥或 `Authorization` 标头，因此无密钥本地服务器需要由 `apiKeyEnv` 引用或 `headers` 中的 `Authorization` 条目提供的占位凭据。pi-ai 的 Gemini 实现会拒绝没有 API 密钥的请求，因此 `google-generative-ai` 路由始终需要 `apiKeyEnv`，其值以 `x-goog-api-key` 发送。
-- **Gemini 只接受五个推理等级**——在 `google-generative-ai` 上，pi-ai 的 Gemini 实现只发送 `minimal`、`low`、`medium`、`high` 或 `xhigh`（不区分大小写），`reasoningEfforts` 的值为其他名称时请求失败；[模型页](../../client/ui-settings-models/README.zh.md)只为 `api` 指定该协议的路由提供这些档位。按 token 预算而非等级控制思考的模型，`xhigh` 使用 `high` 的预算。不带等级的请求（包括 `off`）会发送 pi-ai 的关闭思考配置，无法关闭思考的模型（例如 Gemini 2.5 Pro）可能拒绝该请求。
+- **Gemini 只接受五个推理等级**——在 `google-generative-ai` 上，pi-ai 的 Gemini 实现只发送 `minimal`、`low`、`medium`、`high` 或 `xhigh`（不区分大小写），`reasoningEfforts` 的值为其他名称时请求失败；[供应商页](../../client/ui-settings-models/README.zh.md)只为 `api` 指定该协议的路由提供这些档位。按 token 预算而非等级控制思考的模型，`xhigh` 使用 `high` 的预算。不带等级的请求（包括 `off`）会发送 pi-ai 的关闭思考配置，无法关闭思考的模型（例如 Gemini 2.5 Pro）可能拒绝该请求。
 - **不支持 `GenerateOptions.stop`**——pi-ai 的通用流式选项无法跨提供方保证停止序列行为。
 - **对话更新支持只来自已安装的 pi-ai 目录**——原生系统与工具更新需要目录模型的对话中 compat 标志，profile 不能设置这些标志。手工声明的路由与未标记的模型会以用户角色提醒接收后续系统文本，并在每次请求开头接收完整的当前工具列表。
 - **图片只在 user 与工具结果消息中被接受**——system、developer 或 assistant 历史中的图片在两条转换路径上都会以 `UNSUPPORTED_CONTENT` 失败。

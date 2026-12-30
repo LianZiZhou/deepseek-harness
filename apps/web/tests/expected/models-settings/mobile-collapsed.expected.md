@@ -1,49 +1,102 @@
-- dialog "设置":
-  - text: 设置
-  - navigation:
-    - button "通用设置"
-    - button "模型"
-    - button "Agent 预设"
-    - button "远程连接"
-  - button "打开配置文件"
-  - button "关闭"
-  - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
-  - list:
-    - listitem:
-      - text: minimax-cn
-      - img "API 密钥已配置"
-      - button "编辑 minimax-cn": 编辑
-      - button "删除 minimax-cn": 删除
-    - listitem:
-      - text: Acme 网关 acme-gateway 自定义
-      - button "删除 Acme 网关 (acme-gateway)": 删除
-      - text: API 密钥
-      - textbox "API 密钥":
-        - /placeholder: 输入 API 密钥
-      - region "模型":
-        - button "模型" [expanded]
-        - text: 已自定义
-        - button "恢复默认"
-        - button "获取可用模型"
+- region "供应商":
+  - button "供应商"
+  - heading "Acme 网关" [level=1]:
+    - button "Acme 网关"
+  - paragraph: gateway.acme.example ·acme-gateway
+  - button "更多操作"
+  - region "连接":
+    - heading "连接" [level=3]
+    - button "测试连接"
+    - text: 显示名称
+    - textbox "显示名称":
+      - /placeholder: acme-gateway
+      - text: Acme 网关
+    - text: API 密钥
+    - textbox "API 密钥":
+      - /placeholder: 输入 API 密钥
+    - text: API 地址
+    - textbox "API 地址":
+      - /placeholder: https://gateway.acme.example/v1
+      - text: https://gateway.acme.example/v1
+    - text: API 协议
+    - combobox "API 协议":
+      - option "OpenAI Chat Completions"
+      - option "OpenAI Responses"
+      - option "Anthropic Messages" [selected]
+      - option "Gemini API"
+    - text: 代理
+    - radiogroup "代理":
+      - radio "默认" [checked]
+      - radio "直连"
+      - radio "自定义"
+  - region "提示词缓存":
+    - heading "提示词缓存" [level=3]
+    - paragraph: 有效期内重复的上下文按折扣价计费，每次命中都会续期
+    - radiogroup "缓存有效期":
+      - radio "关闭"
+      - radio "5 分钟 默认" [checked]
+      - radio "1 小时"
+      - radio "自定义"
+    - list:
+      - listitem: 3 个模型 5 分钟 写入价 1.25×
+  - region "自动压缩":
+    - heading "自动压缩" [level=3]
+    - text: 压缩阈值
+    - paragraph: 全局阈值为默认，即 256K
+    - 'button "压缩阈值: 跟随全局设置"': 跟随全局设置
+    - button "各模型的阈值" [expanded]
+    - list:
+      - listitem:
         - text: order-second
-        - button "模型选项 1"
-        - button "删除模型 1"
+        - img "阈值 256K，窗口 1M": 256K / 1M
+        - 'button "order-second 的压缩阈值: 跟随供应商"': 跟随供应商
+      - listitem:
         - text: order-third
-        - button "模型选项 2"
-        - button "删除模型 2"
+        - img "阈值 256K，窗口 1M": 256K / 1M
+        - 'button "order-third 的压缩阈值: 跟随供应商"': 跟随供应商
+      - listitem:
         - text: acme-large
-        - button "模型选项 3"
-        - button "删除模型 3"
-        - button "添加模型"
-      - region "高级设置":
-        - button "高级设置"
-      - button "取消"
-      - button "保存"
-  - button "添加模型提供商"
-  - region "辅助模型":
-    - heading "辅助模型" [level=3]
-    - paragraph: 辅助模型用于生成会话标题、自动审查等任务。你可以在对应插件的设置里为某项任务单独选模型。
-    - text: 默认辅助模型
-    - button "默认辅助模型": 自动
-    - button "默认辅助模型 · 推理等级" [disabled]: 默认
+        - img "阈值 256K，窗口 1M": 256K / 1M
+        - 'button "acme-large 的压缩阈值: 跟随供应商"': 跟随供应商
+  - region "闲置时":
+    - heading "闲置时" [level=3]
+    - text: 闲置时刷新缓存
+    - paragraph: 快过期时重发上一个请求，让缓存重新计时
+    - 'button "闲置时刷新缓存: 沿用（关）"': 沿用（关）
+    - text: 闲置后自动压缩
+    - paragraph: 闲置够久后把对话换成摘要
+    - 'button "闲置后自动压缩: 沿用（关）"': 沿用（关）
+    - paragraph: 时间、大小和单个模型的规则在“设置 → 闲置上下文”里调整
+  - region "模型":
+    - button "模型" [expanded]
+    - text: 已自定义
+    - button "恢复默认"
+    - button "获取可用模型"
+    - paragraph:
+      - status: 补全模型没填的上下文长度和输入类型
+      - button "从 models.dev 同步"
+    - text: order-second
+    - button "模型选项 1"
+    - button "删除模型 1"
+    - text: order-third
+    - button "模型选项 2"
+    - button "删除模型 2"
+    - text: acme-large
+    - button "模型选项 3"
+    - button "删除模型 3"
+    - button "添加模型"
+    - button "从 models.dev 选择"
+  - region "请求选项":
+    - heading "请求选项" [level=3]
+    - region "推理":
+      - button "推理"
+    - region "传输、超时与请求头":
+      - button "传输、超时与请求头"
+    - region "未注明参数的模型默认值":
+      - button "未注明参数的模型默认值"
+    - region "图片":
+      - button "图片"
+    - region "重试策略":
+      - button "重试策略"
+    - region "兼容开关":
+      - button "兼容开关"

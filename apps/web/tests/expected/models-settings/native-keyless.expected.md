@@ -1,76 +1,47 @@
-- dialog "设置":
-  - text: 设置
-  - navigation:
-    - button "通用设置"
-    - button "模型"
-    - button "Agent 预设"
-    - button "远程连接"
-  - button "打开配置文件"
-  - button "关闭"
-  - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
-  - list
-  - tablist "添加方式":
-    - tab "第三方模型提供商" [selected]
-    - tab "自定义模型 API"
-  - paragraph: 从内置目录中选择 OpenAI、Anthropic、Kimi 等提供商，填入其 API 密钥即可使用。
-  - tabpanel "第三方模型提供商":
-    - text: 提供商
-    - combobox "提供商":
-      - option "amazon-bedrock"
-      - option "ant-ling"
-      - option "anthropic"
-      - option "azure"
-      - option "baseten"
-      - option "cerebras"
-      - option "cloudflare-ai-gateway"
-      - option "cloudflare-workers-ai"
-      - option "deepseek"
-      - option "fireworks"
-      - option "github-copilot"
-      - option "google"
-      - option "google-vertex"
-      - option "groq"
-      - option "huggingface"
-      - option "kimi-coding"
-      - option "meta"
-      - option "minimax"
-      - option "minimax-cn"
-      - option "mistral"
-      - option "moonshotai"
-      - option "moonshotai-cn"
-      - option "nvidia"
-      - option "openai"
-      - option "openai-codex" [selected]
-      - option "opencode"
-      - option "opencode-go"
-      - option "openrouter"
-      - option "qwen-token-plan"
-      - option "qwen-token-plan-cn"
-      - option "qwen-token-plan-individual"
-      - option "qwen-token-plan-individual-cn"
-      - option "radius"
-      - option "together"
-      - option "vercel-ai-gateway"
-      - option "xai"
-      - option "xiaomi"
-      - option "xiaomi-token-plan-ams"
-      - option "xiaomi-token-plan-cn"
-      - option "xiaomi-token-plan-sgp"
-      - option "zai"
-      - option "zai-coding-cn"
-    - region "模型":
-      - button "模型" [expanded]
-      - button "获取可用模型"
-      - paragraph: 正在使用内置目录的全部模型；挑选或添加模型后，只提供列表中的模型
-      - button "添加模型"
-    - region "高级设置":
-      - button "高级设置"
-    - button "取消"
-    - button "保存"
-  - region "辅助模型":
-    - heading "辅助模型" [level=3]
-    - paragraph: 辅助模型用于生成会话标题、自动审查等任务。你可以在对应插件的设置里为某项任务单独选模型。
-    - text: 默认辅助模型
-    - button "默认辅助模型": 自动
-    - button "默认辅助模型 · 推理等级" [disabled]: 默认
+- region "供应商":
+  - button "供应商"
+  - heading "OpenAI Codex" [level=1]:
+    - button "OpenAI Codex"
+  - paragraph: chatgpt.com ·openai-codex
+  - button "更多操作"
+  - region "连接":
+    - heading "连接" [level=3]
+    - button "测试连接"
+    - list:
+      - listitem:
+        - text: 登录
+        - button "OpenAI (ChatGPT Plus/Pro)"
+    - text: API 地址
+    - textbox "API 地址":
+      - /placeholder: https://chatgpt.com/backend-api
+    - text: 代理
+    - radiogroup "代理":
+      - radio "默认" [checked]
+      - radio "直连"
+      - radio "自定义"
+  - region "提示词缓存":
+    - heading "提示词缓存" [level=3]
+    - paragraph: 供应商会自动缓存重复的上下文，没有可调的有效期
+  - region "模型":
+    - button "模型" [expanded]
+    - button "获取可用模型"
+    - paragraph: 正在使用内置目录的全部模型；挑选或添加模型后，只提供列表中的模型
+    - button "添加模型"
+    - button "从 models.dev 选择"
+  - region "请求选项":
+    - heading "请求选项" [level=3]
+    - region "推理":
+      - button "推理"
+    - region "传输、超时与请求头":
+      - button "传输、超时与请求头"
+    - region "未注明参数的模型默认值":
+      - button "未注明参数的模型默认值"
+    - region "图片":
+      - button "图片"
+    - region "重试策略":
+      - button "重试策略"
+    - region "兼容开关":
+      - button "兼容开关"
+  - status: 尚未添加
+  - button "取消"
+  - button "添加"

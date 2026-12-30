@@ -1,0 +1,18 @@
+- region "供应商":
+  - heading "供应商 1" [level=1]
+  - button "添加"
+  - list:
+    - listitem:
+      - button "DeepSeek API 2 个模型 自动缓存 未配置 API 密钥"
+  - region "登录":
+    - heading "登录" [level=3]
+    - list:
+      - listitem:
+        - text: DeepSeek
+        - button "登录"
+  - region "辅助模型":
+    - heading "辅助模型" [level=3]
+    - paragraph: 辅助模型用于生成会话标题、自动审查等任务。你可以在对应插件的设置里为某项任务单独选模型。
+    - text: 默认辅助模型
+    - button "默认辅助模型": 自动
+    - button "默认辅助模型 · 推理等级" [disabled]: 默认

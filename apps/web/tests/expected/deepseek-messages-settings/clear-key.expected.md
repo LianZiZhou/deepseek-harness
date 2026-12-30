@@ -1,38 +1,52 @@
-- dialog "设置":
-  - text: 设置
-  - navigation:
-    - button "通用设置"
-    - button "模型"
-    - button "Agent 预设"
-    - button "远程连接"
-  - button "打开配置文件"
-  - button "关闭"
-  - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
-  - list:
-    - listitem:
-      - text: DeepSeek API deepseek-official
-      - img "API 密钥已配置"
-      - text: API 密钥
-      - button "认证说明": "?"
-      - textbox "API 密钥":
-        - /placeholder: 留空使用环境认证（DEEPSEEK_API_KEY）
-      - region "模型":
-        - button "模型" [expanded]
-        - text: 已自定义
-        - button "恢复默认"
+- region "供应商":
+  - button "供应商"
+  - heading "DeepSeek API" [level=1]:
+    - button "DeepSeek API"
+  - paragraph: 127.0.0.1:<port> ·deepseek-official
+  - button "更多操作"
+  - region "连接":
+    - heading "连接" [level=3]
+    - button "测试连接"
+    - text: API 密钥
+    - button "认证说明": "?"
+    - textbox "API 密钥":
+      - /placeholder: 留空使用环境认证（DEEPSEEK_API_KEY）
+    - button "添加密钥"
+    - text: API 地址
+    - textbox "API 地址":
+      - /placeholder: https://api.deepseek.com/anthropic（默认使用环境 DEEPSEEK_BASE_URL）
+      - text: http://127.0.0.1:<port>/configured
+    - text: 请填写兼容 Anthropic Messages 协议的 API 地址。 代理
+    - radiogroup "代理":
+      - radio "默认" [checked]
+      - radio "直连"
+      - radio "自定义"
+  - region "提示词缓存":
+    - heading "提示词缓存" [level=3]
+    - paragraph: 供应商会自动缓存重复的上下文，没有可调的有效期
+  - region "自动压缩":
+    - heading "自动压缩" [level=3]
+    - text: 压缩阈值
+    - paragraph: 全局设置是默认，在 678K 时压缩
+    - 'button "压缩阈值: 跟随全局设置"': 跟随全局设置
+    - button "按模型设置" [expanded]
+    - list:
+      - listitem:
         - text: clear-model
-        - button "模型选项 1"
-        - button "删除模型 1"
-        - button "添加模型"
-      - region "高级设置":
-        - button "高级设置"
-      - button "取消"
-      - button "保存"
-  - button "添加模型提供商"
-  - region "辅助模型":
-    - heading "辅助模型" [level=3]
-    - paragraph: 辅助模型用于生成会话标题、自动审查等任务。你可以在对应插件的设置里为某项任务单独选模型。
-    - text: 默认辅助模型
-    - button "默认辅助模型": 自动
-    - button "默认辅助模型 · 推理等级" [disabled]: 默认
+        - img "678K，窗口 1M": 678K / 1M
+        - 'button "clear-model的压缩阈值: 跟随供应商"': 跟随供应商
+  - region "模型":
+    - button "模型" [expanded]
+    - text: 已自定义
+    - button "恢复默认"
+    - text: clear-model
+    - button "模型选项 1"
+    - button "删除模型 1"
+    - button "添加模型"
+  - region "请求选项":
+    - heading "请求选项" [level=3]
+    - region "重试策略":
+      - button "重试策略"
+  - status: 1 项修改未保存
+  - button "取消"
+  - button "保存"

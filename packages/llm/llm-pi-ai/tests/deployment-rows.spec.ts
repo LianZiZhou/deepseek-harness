@@ -30,7 +30,7 @@ const gateway = (baseURL: string, displayName: string, apiKeyEnv: string) => ({
   displayName, apiKeyEnv, api: 'openai-completions', baseURL, models: [{ id: 'gateway-model' }],
 })
 
-/** What the Models page stores for a person's providers: an override of the adapter row that names its plugin. */
+/** What the Providers page stores for a person's providers: an override of the adapter row that names its plugin. */
 const stored = (providers: object): PatchOptions => ({ id: NS, name: ADAPTER, config: { providers } })
 /** Id of the row a deployment writes for one route. */
 const hubId = (route: string): string => `llm-pi-ai-dsh-hub-${route}`
@@ -89,7 +89,7 @@ describe('a providers dict in the profile patch beside provider rows in the home
       mine: 'llm-pi-ai @ providers.mine', hub: 'llm-pi-ai-dsh-hub-hub @ (the row)', hub2: 'llm-pi-ai-dsh-hub-hub2 @ (the row)',
     })
 
-    // The writes the Models page makes for a person's own providers.
+    // The writes the Providers page makes for a person's own providers.
     await ctx.settings.mutate(NS, [{ op: 'set', path: ['providers', 'other'], value: gateway(server.url, 'Other', 'OTHER_KEY') }])
     await ctx.settings.mutate(NS, [{ op: 'set', path: ['providers', 'mine', 'displayName'], value: 'Mine 2' }])
     expect(routes(ctx)).toEqual(['hub2=Hub 2', 'hub=Hub', 'mine=Mine 2', 'other=Other'])

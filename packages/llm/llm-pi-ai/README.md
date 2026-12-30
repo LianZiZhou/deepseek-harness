@@ -94,6 +94,14 @@ Each profile may set a `retryPolicy`; omission uses normal mode with five retrie
 | `maxRequestImageBytes` | `20 MiB` | Aggregate base64 image-payload bound; a request whose retained images exceed it fails with `IMAGE_OFFLOAD_REQUIRED` |
 | `maxRequestImages` | `50` | Retained request-image count bound; a request whose retained images exceed it fails with `IMAGE_OFFLOAD_REQUIRED`. The default follows Azure OpenAI's 50-image limit; raise it on routes whose provider accepts more images |
 | `imageOffloadCountQuantum` | `10`, capped at `maxRequestImages` | Oldest images offloaded per count overflow |
+| `cacheRetention` | `short` | [Prompt-cache lifetime](#choose-the-prompt-cache-lifetime): `none`, `short`, `long`, or a duration such as `45m` |
+| `accounts` | the route's own credential | [Further keys and sign-ins](#use-several-accounts-and-proxies) in the order they are used |
+| `accountRouting` | `in-order` | `in-order` keeps to the first usable account; `rotate` starts each conversation on the next one |
+| `accountRestMs` | `300,000` | How long a failed account is passed over when the provider names no delay |
+| `accountStickyMs` | `300,000` | How long a conversation keeps the account that last answered it |
+| `proxy` | process proxy policy | `direct`, `host:port`, or an `http://`, `https://`, or `socks5://` address without a password |
+| `proxyPasswordEnv` | absent | Credential reference of the proxy's password |
+| `syncModels` | `false` | Whether [models.dev completes the installed catalog](#sync-models-with-modelsdev) |
 | `retryPolicy` | normal, 5 retries | Provider-owned retry policy executed by `dsh-llm-retry` |
 
 The adapter reads `inputLimits.images.resize` from the selected provider and model. Without a `requestImageMaxDimension` override, it uses the catalog width and height independently and defaults each missing limit to 2000 pixels. `requestImagePixelBudget` still limits total pixels.
@@ -107,7 +115,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 <a id="add-a-route-from-another-composition-layer"></a>
 ### Add a route from another composition layer
 
-A patch that sets `providers` replaces the whole dictionary of the layers before it, so a layer that only adds a route writes a row of the provider plugin, `@deepseek-ai/dsh-llm-pi-ai/provider`. The row's config is the route key in `provider` and the profile fields of the table above beside it. A deployment's home patch adds its providers this way and leaves the dictionary in the profile patch, which the Models page writes, as it is.
+A patch that sets `providers` replaces the whole dictionary of the layers before it, so a layer that only adds a route writes a row of the provider plugin, `@deepseek-ai/dsh-llm-pi-ai/provider`. The row's config is the route key in `provider` and the profile fields of the table above beside it. A deployment's home patch adds its providers this way and leaves the dictionary in the profile patch, which the Providers page writes, as it is.
 
 ```yaml
 - insert:
@@ -125,23 +133,88 @@ A patch that sets `providers` replaces the whole dictionary of the layers before
 
 The adapter row serves the routes of the provider rows together with its dictionary's. When several declarations name one route, the one that comes last in the composed entry list is in effect, and the dictionary takes the position of the adapter's row: a row that a home patch or a `--patch` overlay adds replaces the dictionary entry of the same route, and that entry serves again once the row is gone. A route key selects one profile, so a deployment whose provider must be offered beside a person's own provider of the same vendor gives its row a route key of its own and a `displayName`. Only a route key that names an installed pi-ai provider inherits that provider's endpoint, protocol, and models; a row under any other key declares `api`, `baseURL`, and `models`.
 
-Settings gives each provider row a form of its own under the row's id, and the configuration editor refuses a write to a row that a home patch or an overlay adds. The Models page recognizes that form as a pi-ai profile: it lists the row's route beside the dictionary's routes, offers no deletion for it, and opens it as a pi-ai card with the config the row runs with. A key typed there is stored under the credential reference the row names.
+Settings gives each provider row a form of its own under the row's id, and the configuration editor refuses a write to a row that a home patch or an overlay adds. The Providers page recognizes that form as a pi-ai profile: it lists the row's route beside the dictionary's routes, offers no deletion for it, and opens it as a pi-ai card with the config the row runs with. A key typed there is stored under the credential reference the row names.
 
 ### Sign in to a provider
 
-A provider pi-ai ships a login for can be signed into through the harness authorization seam: the flow offers OAuth or an interactive key prompt (a key is typed into pi-ai's own login prompt, not into the settings form), and the resulting credential is stored in the harness credential store at `llm-pi-ai/<provider id>`. The stored sign-in authenticates its route beneath any `apiKeyEnv` override and refreshes itself under the store's cross-process lock; signing out deletes the stored record. A hand-declared route key outside the record grammar — a lowercase hyphenated identifier — cannot be signed into, because a record write for it refuses with `LlmError('UNSTORABLE_PROVIDER_ID')`; such a route authenticates through `apiKeyEnv` or ambient provider settings instead.
+A provider pi-ai ships a login for can be signed into through the harness authorization seam: the flow offers OAuth or an interactive key prompt (a key is typed into pi-ai's own login prompt, not into the settings form), and the resulting credential is stored in the harness credential store at `llm-pi-ai/<provider id>`. A successful sign-in also declares the route it signed into — an empty `providers.<id>` profile in the `llm-pi-ai:` settings section — because a stored credential is not a route and this adapter registers only what that section declares; a profile that already exists is left exactly as it is. The stored sign-in authenticates its route beneath any `apiKeyEnv` override and refreshes itself under the store's cross-process lock; signing out deletes the stored record but leaves the route declared. A hand-declared route key outside the record grammar — a lowercase hyphenated identifier — cannot be signed into, because a record write for it refuses with `LlmError('UNSTORABLE_PROVIDER_ID')`; such a route authenticates through `apiKeyEnv` or ambient provider settings instead.
+
+Each further sign-in account of the route has a flow and a record of its own at `llm-pi-ai/<provider id>--<account id>`, offered while `accounts` lists it; signing into one changes no other.
+
+<a id="use-several-accounts-and-proxies"></a>
+### Use several accounts and proxies
+
+`accounts` lists what may answer a route's requests. The id `main` is the route's own credential, whether that is `apiKeyEnv`, a sign-in, or the ambient environment; it comes first when the list does not place it. Every other entry is an API key when it has `apiKeyEnv`, and a sign-in of its own otherwise:
+
+```yaml
+providers:
+  openai:
+    apiKeyEnv: OPENAI_API_KEY
+    proxy: socks5://127.0.0.1:1080
+    accounts:
+      - id: main
+      - id: work
+        name: Work
+        apiKeyEnv: OPENAI_API_KEY_WORK
+        proxy: direct
+```
+
+The [shared account rules](../llm/README.md#use-this-package) decide which account answers and when another one takes over. Encrypted reasoning of the Responses protocols can be read only by the account that received it, so a turn that moves to another account sends the earlier reasoning as text. An account's `proxy` replaces the route's, and either replaces the process policy for that route's model requests, model discovery, connection tests, and sign-in refreshes only. A password in either address is refused when the configuration loads; `proxyPasswordEnv` names where it is stored.
+
+### Contribute a login pi-ai does not ship
+
+A vendor whose sign-in pi-ai has not implemented is added by a separate plugin rather than by editing this one: `contributePiAiLogin(ctx, contribution)` puts one more *method* on the flow this package already registers for an installed route, and the contributor hands back a key instead of writing a record — this package stays the single writer of every `llm-pi-ai/<provider id>` record, and a contribution needs to know nothing about pi-ai's own auth model.
+
+```ts
+import type { Context } from '@deepseek-ai/cordis'
+import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
+import { contributePiAiLogin } from '@deepseek-ai/dsh-llm-pi-ai'
+
+declare const ctx: Context
+declare function mintKey(session: AuthorizationSession): Promise<string>
+
+contributePiAiLogin(ctx, {
+  provider: 'zai',
+  method: { id: 'oauth', label: 'Sign in with Z.AI' },
+  run: async session => ({ apiKey: await mintKey(session) }),
+})
+```
+
+The contribution lives as long as the contributing fiber; the route's flow is re-registered when one arrives or leaves, which withdraws an attempt already running for that route. A contributed method is offered ahead of pi-ai's own key prompt and behind pi-ai's own sign-in, so a surface running a flow's first method reaches the browser conversation. Naming a route pi-ai does not ship refuses with `LlmError('UNKNOWN_PI_AI_ROUTE')`, and a method id the route already offers refuses with `LlmError('DUPLICATE_LOGIN_METHOD')`; a run resolving with an empty key fails the attempt with `LlmError('EMPTY_CONTRIBUTED_KEY')` rather than reporting an authorization that stored nothing. [`dsh-llm-zai-coding-plan`](../llm-zai-coding-plan/README.md) is the shipped consumer.
 
 ### Resolve the model catalog
 
 A profile's `models` list replaces the route's installed catalog rather than extending it; each entry defaults its unset fields from the installed model of the same id, so narrowing a route to two models, correcting one capacity, or adding a model newer than the installed catalog are one-line edits. `modelOverrides` reshapes individual installed-catalog models without that cost — correct one model, keep the other thirty-seven — and is refused when set beside a `models` list, on a hand-declared route, or naming a model the catalog does not describe, because a silently unchanged model would be a typo someone hunts for later.
 
+<a id="sync-models-with-modelsdev"></a>
+### Sync models with models.dev
+
+A route with `syncModels: true` reads its provider's list from the [models.dev catalog](../model-catalog-models-dev/README.md), which downloads and stores the lists of only the routes that sync. The installed pi-ai catalog stays authoritative: every model it ships keeps its own fields. models.dev supplies two things that pi-ai lacks. A route without `models` also serves the models its provider released after the newest installed one, each described by an installed model of the same family and by the listed limits, modalities, and effort levels. A model the route declares by hand, which pi-ai does not know, takes the limits, modalities, and thinking levels it leaves blank from models.dev, with `defaultContextWindow` and `defaultMaxTokens` as upper bounds. Added models carry a models.dev badge in the model list. Without a downloaded list, or with `syncModels` off, the route serves the installed catalog alone.
+
+<a id="choose-the-prompt-cache-lifetime"></a>
+### Choose the prompt-cache lifetime
+
+`cacheRetention` sets how long a route's provider keeps a cached prompt prefix. `short`, the default, is the provider's own default; `long` is the longest lifetime each model documents; `none` turns the cache off where a request can. A duration, a positive whole number with `s`, `m`, `h`, or `d`, is sent exactly as written. An endpoint that does not document the duration rejects the request, so a duration suits a gateway with lifetimes of its own.
+
+| Models | `none` | `short` | `long` | Duration |
+|---|---|---|---|---|
+| Claude, on Anthropic Messages, Bedrock, and Chat Completions routes that mark cached blocks | off | 5 minutes | 1 hour | sent |
+| GPT-5.6 and later, on Responses | off | 30 minutes | 12 hours | sent |
+| Earlier OpenAI models | 24 hours | 24 hours | 24 hours | ignored |
+| Gemini, Azure, Codex, Mistral, and other models whose provider caches on its own | provider's choice | provider's choice | provider's choice | ignored |
+| Unknown models of a hand-declared OpenAI-protocol gateway | gateway's choice | gateway's choice | 24 hours | sent |
+
+Longer lifetimes cost more to write. Anthropic charges 1.25 times the input price for a 5-minute write and 2 times for a 1-hour write; OpenAI charges 1.25 times for 30 minutes and 2.5 times for 12 hours. A gateway that does not accept a lifetime at all sets `compat.supportsLongCacheRetention: false`.
+
+The configurable-provider directory reports the same table for each route as `promptCache`, so a settings surface can name the lifetimes it offers.
+
 ### Run with reasoning and wire compatibility
 
-`reasoningEfforts` declares a model's selectable thinking levels: each key is a level selectors offer, its value the spelling dispatch sends on the wire, so `max: ultra` renames a level for a gateway with its own vocabulary. Declaring `off` states that the model can turn reasoning off; its value may stay empty, and pi-ai then sends the protocol's own instruction: `reasoning.effort: "none"` on the Responses protocols, `thinking: {type: disabled}` on Anthropic Messages, and nothing on Chat Completions unless `compat.thinkingFormat` selects a vendor form. Without `off`, the Responses protocols and Anthropic Messages send no reasoning parameter; the `deepseek` and `openrouter` forms send nothing either, while the `zai`, `qwen`, and `qwen-chat-template` forms still send their off field, and Gemini sends a zero thinking budget or, for a model that takes levels, the lowest level. Omitting the field keeps the installed catalog entry's capability; `false` declares a non-reasoning model. `compat` switches reshape the request for endpoints pi-ai cannot recognize — which role carries the system prompt, which field caps output, how a thinking level travels — configurable per route and per model. A model neither the entry nor the installed catalog sizes takes the route's `defaultContextWindow` and `defaultMaxTokens` fallbacks.
+`reasoningEfforts` declares a model's selectable thinking levels: each key is a level selectors offer, its value the spelling dispatch sends on the wire, so `max: ultra` renames a level for a gateway with its own vocabulary. Declaring `off` states that the model can turn reasoning off; its value may stay empty, and pi-ai then sends the protocol's own instruction: `reasoning.effort: "none"` on the Responses protocols, `thinking: {type: disabled}` on Anthropic Messages, and nothing on Chat Completions unless `compat.thinkingFormat` selects a vendor form. Without `off`, the Responses protocols and Anthropic Messages send no reasoning parameter; the `deepseek` and `openrouter` forms send nothing either, while the `zai`, `qwen`, and `qwen-chat-template` forms still send their off field, and Gemini sends a zero thinking budget or, for a model that takes levels, the lowest level. Omitting the field keeps the installed catalog entry's capability. A model the route's own catalog does not describe — a custom gateway serving `grok-4.7`, or a built-in route proxying another maker's model — borrows `reasoning` and the level spellings of the installed model with the same name, matched by a case-folded spelling that reads `.` as `-` and drops a leading `vendor/`, so `claude-opus-4.8` finds `claude-opus-4-8`. Among routes shipping a match, the model maker's own route wins (`anthropic`, `openai`, `google`, `xai`, …) even over a reseller's exact spelling, then an exact spelling, then one speaking the requesting route's protocol, then the route id; compat, cost, and capacities are never borrowed. Input types are borrowed the same way, from any model of that name, and add to the route's `defaultInput`; the entry's own `input` replaces both. A name matching no reasoning model does not reason. `false` declares a non-reasoning model, which is also the opt-out for a gateway that rejects the borrowed reasoning parameters. `compat` switches reshape the request for endpoints pi-ai cannot recognize — which role carries the system prompt, which field caps output, how a thinking level travels — configurable per route and per model. A model neither the entry nor the installed catalog sizes takes the route's `defaultContextWindow` and `defaultMaxTokens` fallbacks.
 
 Exact-model metadata lists `reasoning.efforts` from least to greatest selectable effort. A configuration function can select from that list before `prepareCall()` validates the concrete effort. The adapter receives only the resolved controls. pi-ai runs a request that names no effort at `off`, so a model that supports `off` reports it as `defaultEffort` unless the profile sets `reasoning`, and a model without `off` reports no default; its request then carries what its protocol sends without `off`. Selecting `off` does not guarantee disabled reasoning: a protocol that expresses it by omitting the reasoning field leaves the gateway's default in effect. Reasoning tokens at any selected level count toward the request's output cap.
 
-For self-hosted Chat Completions endpoints, `thinkingTokenBudgetField` selects the reasoning-budget parameter, and `vllmPriority` sets an integer scheduler priority when the server enables priority scheduling. Template arguments accept `$var: thinking.budget`. `openai-responses` gateways can set `supportsMaxOutputTokens: false` to omit `max_output_tokens`; Azure and Codex transports ignore this shared compatibility field. These controls are opt-in; catalog-owned Anthropic effort and fallback capabilities are not configurable switches.
+For self-hosted Chat Completions endpoints, `thinkingTokenBudgetField` selects the reasoning-budget parameter, and `vllmPriority` sets an integer scheduler priority when the server enables priority scheduling. Template arguments accept `$var: thinking.budget`. `openai-responses` gateways can set `supportsMaxOutputTokens: false` to omit `max_output_tokens`; Azure and Codex transports ignore this shared compatibility field. These controls are opt-in; catalog-owned Anthropic effort and fallback capabilities are not configurable switches. On Google and Vertex routes, the installed model catalog controls strict tool schemas.
 
 An `anthropic-messages` route whose endpoint accepts them can declare `supportsMidConvoSystemMessages` and `supportsMidConvoToolChanges`. Declared together, they keep the request's `tools` list unchanged while tools are added or removed during a conversation: the route sends each change as a `tool_addition` or `tool_removal` block in a later `system` message, with the `inline-tools-2026-09-15` beta. A model the installed catalog does not list needs this declaration on every route, because it has no catalog entry to inherit the capabilities from. `supportsMidConvoToolChanges` alone has no effect. A catalog route whose endpoint does not accept these request forms sets the field to `false` and then sends the current tools in `tools`. A route that sets its own `anthropic-beta` header must name that beta there, because the configured header replaces the list pi-ai computes.
 
@@ -188,6 +261,11 @@ Plugins can contribute model-hidden transport metadata through the synchronous `
 
 This event covers inference calls with or without a Session id, including auxiliary calls, but excludes model discovery. A contributor exception or invalid HTTP header fails the call with `REQUEST_HEADERS` before inference dispatch; no partially prepared request is sent. The failure identifies the provider and includes the contributor's top-level error message, which must exclude credentials and header values. Native header validation can echo values in a `TypeError`, so TypeError details and non-Error throws receive safe guidance instead; nested causes remain attached to the thrown error but are not copied into the public failure. Contributions do not change messages, tool schemas, or the Session log. Direct `PiAiAdapter` consumers can supply the equivalent `prepareHeaders` callback.
 
+<a id="request-payload"></a>
+### Request payload
+
+Plugins can inspect or replace the provider payload of each inference attempt through the asynchronous `llm-pi-ai/request-payload` waterfall. pi-ai calls it after converting the request into the selected wire API and before sending; `PiAiPayloadContext` adds that API name (`request.api`, such as `openai-responses`) to the routing metadata of [request headers](#request-headers). Listeners await `next()` and return the payload to send; pi-ai awaits the result. A listener that edits the payload owns its validity for that API and must keep every model-visible addition reconstructable from the Session log; the [audio input plugin](../../experimental/llm-audio-input/README.md) is the shipped example. A listener that throws an `LlmError` fails the call with that error's code; any other exception fails it with `REQUEST_EXTENSION` and the provider name; TypeError details and non-Error throws receive the same safe guidance as header failures. Direct `PiAiAdapter` consumers can supply the equivalent `preparePayload` callback.
+
 ### Source map
 
 | File | Role |
@@ -195,10 +273,12 @@ This event covers inference calls with or without a Session id, including auxili
 | [`src/index.ts`](src/index.ts) | Config snapshots, directory and route registration |
 | [`src/auth.ts`](src/auth.ts) | The credential store and ambient auth context over the harness credential plane |
 | [`src/login.ts`](src/login.ts) | Authorization flows for the installed providers that ship a login |
+| [`src/external-login.ts`](src/external-login.ts) | The contribution point another plugin adds one login method to a route through |
 | [`src/registry.ts`](src/registry.ts) | `ctx.piAiProviders`: the routes that provider rows add, ordered by the composed entry list |
 | [`src/provider-row.ts`](src/provider-row.ts) | The provider row plugin, exported as `@deepseek-ai/dsh-llm-pi-ai/provider` |
 | [`src/config.ts`](src/config.ts) | Profile schema, resolution, and serviceability checks |
 | [`src/catalog.ts`](src/catalog.ts) | Installed-catalog integration and drift gates |
+| [`src/synced-models.ts`](src/synced-models.ts) | Models and parameters from models.dev that the installed catalog lacks |
 | [`src/provider-data.ts`](src/provider-data.ts) | Generated authentication and endpoint metadata for configuration surfaces |
 | [`src/models.ts`](src/models.ts) | Model collections, static providers, and reasoning levels over narrow pi-ai entry points |
 | [`src/provider.ts`](src/provider.ts) | The supported-protocol table and provider construction |
@@ -269,7 +349,7 @@ Provider tokenization governs exact input. For compaction and tool-result retent
 
 #### KV Cache effect
 
-Later system messages supplied to the adapter stay out of the initial prompt, preserving the preceding request prefix. This does not change the agent loop’s prompt admission, which consolidates updates on routes without native system-update support. Conversion preserves logical request order, while image handles and offload placeholders add model-visible text. A changed execution-world path rewrites a historical handle and can prevent reuse from that image even when attachment identity and request bytes stay stable. Changing adapter instance, provider, model, or another upstream token has the same suffix effect. Omitting stale Anthropic thinking follows a prefix change that already ended reuse at the changed message. The first request that omits thinking recorded without a digest ends reuse at the first such message once. An offload decision turns an earlier image into placeholder text, so reuse ends at that message; the omission never reverts, so the prefix stays stable until the next decision. Changing configured byte budgets can resize historical request images and end prefix reuse; merely adding an image does not change the per-image allocation. A count overflow offloads `imageOffloadCountQuantum` images at once, so a saturated route ends reuse at the oldest retained image once per that many new images.
+`cacheRetention` decides how long a cached prefix stays reusable, not which prefix is reusable: it changes request fields outside the prompt. Later system messages supplied to the adapter stay out of the initial prompt, preserving the preceding request prefix. This does not change the agent loop’s prompt admission, which consolidates updates on routes without native system-update support. Conversion preserves logical request order, while image handles and offload placeholders add model-visible text. A changed execution-world path rewrites a historical handle and can prevent reuse from that image even when attachment identity and request bytes stay stable. Changing adapter instance, provider, model, or another upstream token has the same suffix effect. Omitting stale Anthropic thinking follows a prefix change that already ended reuse at the changed message. The first request that omits thinking recorded without a digest ends reuse at the first such message once. An offload decision turns an earlier image into placeholder text, so reuse ends at that message; the omission never reverts, so the prefix stays stable until the next decision. Changing configured byte budgets can resize historical request images and end prefix reuse; merely adding an image does not change the per-image allocation. A count overflow offloads `imageOffloadCountQuantum` images at once, so a saturated route ends reuse at the oldest retained image once per that many new images.
 
 ### Provider response
 
@@ -300,17 +380,17 @@ These limits define where the adapter stops and future work begins. They are cur
 - **Reset restores inherited configuration** — resetting a route supplied by a lower profile layer restores that route.
 - **Complete Config replacement can remove inherited dictionary entries** — a field reset instead restores its inherited value.
 - **A `providers` dictionary that cannot start stops provider rows too** — the adapter row provides the registry that provider rows register with, so when an entry of the dictionary fails resolution the adapter row fails, every provider row waits for it, and no pi-ai route serves until the dictionary is repaired. A provider row that cannot start fails alone.
-- **A provider row under its own route key inherits no installed catalog** — only a route key that names an installed pi-ai provider takes that provider's endpoint, protocol, and models. A row under another key declares `api`, `baseURL`, and `models`, and a model it lists by id alone gets the route's default capacities and text input.
+- **A provider row under its own route key inherits no installed catalog** — only a route key that names an installed pi-ai provider takes that provider's endpoint, protocol, and models. A row under another key declares `api`, `baseURL`, and `models`, and a model it lists by id alone gets the route's default capacities, and the input types and reasoning of a same-named built-in model or else text input alone.
 - **One route key serves one profile** — when the dictionary and a provider row name one route, the declaration placed last serves it and the other serves nothing while that one runs; nothing reports the overlap.
 - **Rows that move without restarting are re-evaluated only after a profile reconciliation** — the adapter re-reads the places of the provider rows on `app-boot/config-reload`. A composition that reorders running rows by another means keeps serving the previous choice for a shared route until a provider row registers, changes, or is withdrawn.
-- **The Models page does not tell a deployment's provider row from a person's own provider** — apart from the missing delete control the two cards look alike, and a changed field of a row that a home patch or an overlay adds is refused by the configuration editor only when it is saved. A typed key is stored, because it is a credential and not a field of the row.
+- **The Providers page does not tell a deployment's provider row from a person's own provider** — apart from the missing delete control the two cards look alike, and a changed field of a row that a home patch or an overlay adds is refused by the configuration editor only when it is saved. A typed key is stored, because it is a credential and not a field of the row.
 - **`headers` can carry a credential the redactor never sees** — profile resolution rejects names and values Fetch cannot represent, but the dict remains plain strings; store credentials as `apiKeyEnv` references.
 - **Discovery does not change configured models** — adopt discovery results explicitly into the route configuration.
 - **Anthropic and Gemini discovery read at most 1,000 models** — the request uses the API's maximum page size but does not traverse `has_more` or `nextPageToken`; entries beyond the first page must be added by hand.
 - **Uncataloged models need an unambiguous protocol** — catalog routes preserve each model's protocol, including both Azure APIs under `azure`. A model absent from a mixed-protocol catalog needs an explicit route-level `api`, which overrides every model on the route and must be one of the supported custom protocols. Without it the route refuses the model, and the diagnostic names a custom model API as the alternative. For Azure deployment names, keep the catalog model ID and set `AZURE_OPENAI_DEPLOYMENT_NAME_MAP`.
 - **A modality declaration is not verified** — a model declaring `image` its gateway does not serve is refused by the provider after prompt admission. The durable image remains in history and the same misdeclared model can fail again; switching to a text-only model remains possible because the shared LLM runtime projects image references into stable text for that request.
 - **An unauthenticated route depends on its protocol** — a route naming no credential resolves as configured-but-keyless, but pi-ai's OpenAI-compatible implementation still requires an API key or an `Authorization` header, so a keyless local server needs a placeholder credential referenced by `apiKeyEnv` or an `Authorization` entry in `headers`. pi-ai's Gemini implementation refuses a request without an API key, so a `google-generative-ai` route always needs `apiKeyEnv`, whose value it sends as `x-goog-api-key`.
-- **Gemini accepts five reasoning levels** — on `google-generative-ai`, pi-ai's Gemini implementation sends only `minimal`, `low`, `medium`, `high`, or `xhigh`, compared without case, and fails a request whose `reasoningEfforts` value names anything else; the [Models page](../../client/ui-settings-models/README.md) offers only these levels for a route whose `api` names this protocol. A model that takes a token budget instead of a level receives the `high` budget for `xhigh`. A request without a level, including `off`, sends pi-ai's disabled-thinking configuration, which models that cannot disable thinking, such as Gemini 2.5 Pro, may reject.
+- **Gemini accepts five reasoning levels** — on `google-generative-ai`, pi-ai's Gemini implementation sends only `minimal`, `low`, `medium`, `high`, or `xhigh`, compared without case, and fails a request whose `reasoningEfforts` value names anything else; the [Providers page](../../client/ui-settings-models/README.md) offers only these levels for a route whose `api` names this protocol. A model that takes a token budget instead of a level receives the `high` budget for `xhigh`. A request without a level, including `off`, sends pi-ai's disabled-thinking configuration, which models that cannot disable thinking, such as Gemini 2.5 Pro, may reject.
 - **`GenerateOptions.stop` is unsupported** — pi-ai's common stream options cannot guarantee stop-sequence behavior across providers.
 - **Conversation update support comes only from the installed pi-ai catalog** — native system and tool updates require the catalog model’s mid-conversation compat flags, which profiles cannot set. Hand-declared routes and unflagged models receive later system text as user-role reminders and the complete current tool list at the start of each request.
 - **Images are accepted only in user and tool-result messages** — images in system, developer, or assistant history fail with `UNSUPPORTED_CONTENT` on both conversion paths.

@@ -1,22 +1,15 @@
-- dialog "设置":
-  - text: 设置
-  - navigation:
-    - button "通用设置"
-    - button "模型"
-    - button "Agent 预设"
-    - button "远程连接"
-  - button "打开配置文件"
-  - button "关闭"
-  - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
-  - status: 已保存 minimax-cn。
+- region "供应商":
+  - heading "供应商 1" [level=1]
+  - button "添加"
   - list:
     - listitem:
-      - text: minimax-cn
-      - img "API 密钥已配置"
-      - button "编辑 minimax-cn": 编辑
-      - button "删除 minimax-cn": 删除
-  - button "添加模型提供商"
+      - button "MiniMax CN gateway.minimax.example ·7 个模型 自动缓存 ••••••••••••••"
+  - region "登录":
+    - heading "登录" [level=3]
+    - list:
+      - listitem:
+        - text: DeepSeek
+        - button "登录"
   - region "辅助模型":
     - heading "辅助模型" [level=3]
     - paragraph: 辅助模型用于生成会话标题、自动审查等任务。你可以在对应插件的设置里为某项任务单独选模型。
