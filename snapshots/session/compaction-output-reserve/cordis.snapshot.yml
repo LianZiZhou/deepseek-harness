@@ -1,8 +1,6 @@
-# The trigger is 6,050 tokens: the 7,850-token window less 1,800 tokens of
-# headroom. The 1,000-token output reservation does not lower it to 5,050: the
-# history after the first tool step lies between the two and continues
-# uncompacted, and the second tool result takes it past the trigger.
-
+# The 1,000-token output reservation lowers the threshold from 1,800 to 800. The system prompt, the
+# tools, and the new input exceed it, so compaction starts where the history reaches half of it. The
+# reservation lowers that size by 500 tokens, between the full history and its condensed replacement.
 
 - id: agent-instructions
   disabled: true
@@ -21,7 +19,7 @@
   name: '@deepseek-ai/dsh-compaction-basic'
   config:
     thresholdRatio: 0.8
-    headroomTokens: 1800
+    headroomTokens: 6050
     quoteTokens: 20
     maxTokens: 32
 
@@ -43,3 +41,16 @@
 - id: tool-fs
   config:
     applyPatch: false
+
+# Keep the location of the saved messages stable across runs.
+- id: spill-local
+  name: '@deepseek-ai/dsh-spill-local'
+  config:
+    root: !!js process.env.DSH_SNAPSHOT_SPILL_ROOT ?? './.spill'
+
+- insert:
+    - id: snapshot-spill-locators
+      name: ../../../scripts/snapshot-spill-locators.ts
+      config:
+        root: !!js process.env.DSH_SNAPSHOT_SPILL_ROOT
+        locatorRoot: !!js process.env.DSH_SNAPSHOT_SPILL_LOCATOR_ROOT

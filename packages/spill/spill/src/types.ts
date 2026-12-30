@@ -39,8 +39,9 @@ export interface SpillOwner {
 }
 
 /**
- * Producer of a spilled artifact. Tool results carry their model-issued call id;
- * session references identify the captured source session instead. Descriptive
+ * Producer of a spilled artifact. Tool results and their pruned originals carry the
+ * model-issued call id; session references identify the captured source session, and
+ * compaction records the compaction that replaced the recorded messages. Descriptive
  * source description only, never access control.
  */
 export type SpillSource = {
@@ -57,6 +58,14 @@ export type SpillSource = {
   sessionId: SessionId
   /** Host-provided label for the referenced session. */
   label: string
+} | {
+  kind: 'pruned-result'
+  /** The model-issued call id whose result was cut. */
+  callId: ToolCallId
+} | {
+  kind: 'compaction-record'
+  /** Compaction whose replaced messages the artifact records. */
+  compactionId: string
 }
 
 /** One request to persist text to a spill artifact. */

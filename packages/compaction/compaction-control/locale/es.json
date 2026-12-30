@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Compactación del contexto",
+    "description": "Elige el modelo y el prompt de compactación, define un umbral por proveedor e informa del progreso en tiempo real."
+  }
+}

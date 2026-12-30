@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Résultats d'outils rationalisés",
-    "description": "Lorsque la pression contextuelle est élevée, rationalisez les sorties d’outils trop longues et conservez le premier et le dernier contenu."
+    "title": "Réduction des résultats d'outils",
+    "description": "Quand un compactage est nécessaire, raccourcit d’abord les anciennes sorties d’outils trop longues, en gardant le début et la fin."
   }
 }

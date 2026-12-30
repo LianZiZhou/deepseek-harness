@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Désinstaller les images historiques",
-    "description": "Remplacez les images historiques qui dépassent le budget de l'image du modèle par des références de pièces jointes et réessayez la demande."
+    "title": "Retrait des anciennes images du contexte",
+    "description": "Quand les images dépassent la limite du modèle, remplace les plus anciennes par des références aux pièces jointes et relance la requête."
   }
 }

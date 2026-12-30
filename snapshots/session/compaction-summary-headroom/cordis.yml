@@ -1,6 +1,4 @@
-# The trigger is 5,050 tokens, 64.34% of the 7,850-token window. The summary
-# cap follows the 1,800-token headroom, which the 2,800 tokens above the
-# trigger give a summary request in full.
+# Proactive compaction with a bounded message budget.
 
 - id: agent-instructions
   disabled: true
@@ -14,7 +12,7 @@
 
 - id: compaction-basic
   config:
-    thresholdRatio: 0.6434
+    thresholdRatio: 0.433
     headroomTokens: 1800
     quoteTokens: 20
 
@@ -26,3 +24,16 @@
 - id: tool-fs
   config:
     applyPatch: false
+
+# Keep the location of the saved messages stable across runs.
+- id: spill-local
+  name: '@deepseek-ai/dsh-spill-local'
+  config:
+    root: !!js process.env.DSH_SNAPSHOT_SPILL_ROOT ?? './.spill'
+
+- insert:
+    - id: snapshot-spill-locators
+      name: ../../../scripts/snapshot-spill-locators.ts
+      config:
+        root: !!js process.env.DSH_SNAPSHOT_SPILL_ROOT
+        locatorRoot: !!js process.env.DSH_SNAPSHOT_SPILL_LOCATOR_ROOT

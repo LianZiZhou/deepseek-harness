@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Context compaction UI",
+    "description": "Show live compaction progress in the conversation, with a settings page and a compact-at size on each provider page."
+  }
+}

@@ -7,7 +7,12 @@
   },
   "files": [
     "src/types.ts",
-    "src/brand.ts"
+    "src/brand.ts",
+    "src/progress.ts",
+    "src/control.ts",
+    "src/compact-at.ts",
+    "src/instruction.ts",
+    "src/output-cap.ts"
   ],
   "references": [
     {

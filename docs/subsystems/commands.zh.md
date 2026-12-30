@@ -8,7 +8,7 @@
 
 ## 输入元数据
 
-该服务公开一个可选的非结构化输入描述符：提示文本加附件接受标志。命令的可用性由插件组合决定：每个消费注册表的适配器都会看到全部生效定义。
+该服务公开一个可选的非结构化输入描述符：提示文本、附件接受标志，以及表示命令无需输入即可执行的标志。命令的可用性由插件组合决定：每个消费注册表的适配器都会看到全部生效定义。
 
 ```ts type-equiv
 /** Immutable metadata for a command's optional unstructured input. */
@@ -23,6 +23,12 @@ interface CommandInputDescriptor {
    * grammar decision, including rejecting sub-commands that cannot use them.
    */
   readonly attachments?: boolean
+  /**
+   * Whether the command is complete without input. A client menu then runs it
+   * at once when it is picked, and text typed after the name is still its
+   * input. Absent or false = a pick waits for the user to supply input.
+   */
+  readonly optional?: boolean
 }
 ```
 

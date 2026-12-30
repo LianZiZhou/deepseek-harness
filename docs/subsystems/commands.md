@@ -8,7 +8,7 @@ Source: [`packages/interaction/commands/src/index.ts`](../../packages/interactio
 
 ## Input metadata
 
-The service exposes one optional unstructured-input descriptor: a hint plus an attachment-acceptance flag. Command availability follows plugin composition: every adapter consuming the registry sees every effective definition.
+The service exposes one optional unstructured-input descriptor: a hint, an attachment-acceptance flag, and a flag for commands that are complete without input. Command availability follows plugin composition: every adapter consuming the registry sees every effective definition.
 
 ```ts type-equiv
 /** Immutable metadata for a command's optional unstructured input. */
@@ -23,6 +23,12 @@ interface CommandInputDescriptor {
    * grammar decision, including rejecting sub-commands that cannot use them.
    */
   readonly attachments?: boolean
+  /**
+   * Whether the command is complete without input. A client menu then runs it
+   * at once when it is picked, and text typed after the name is still its
+   * input. Absent or false = a pick waits for the user to supply input.
+   */
+  readonly optional?: boolean
 }
 ```
 

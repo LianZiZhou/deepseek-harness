@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 最小配置
 
-不带配置加载插件是安全的：文件会落在操作系统临时目录下延迟创建的私有（0700）每进程目录中。当文件必须位于已知位置时，设置 `root`。
+不带配置加载插件是安全的：文件会落在操作系统临时目录下延迟创建的私有（0700）每进程目录中。当文件必须位于已知位置，或不能随临时目录一起被清理时，设置 `root`；随附的 `dsh` 基础组合使用 DSH home 中的 `spill`，并且不设天数限制，因为只要会话还在，检查点就会指向这些文件。
 
 ```yaml
 - name: '@deepseek-ai/dsh-spill-local'
@@ -52,6 +52,11 @@ kind: "package-reference"
 ### 文件存放位置
 
 文件存放在 `<root>/session-<hash>/<random>-<safeName>`：`session-<hash>` 是所属会话 id 的短哈希（让同一会话的文件归在一起），`<random>-<safeName>` 把不可预测的十六进制前缀与清理为单个安全路径段的调用方建议名配对。相对 `root` 从进程工作目录解析。
+
+<a id="purged-sessions"></a>
+### 永久删除的会话
+
+会话持久化发出 `session-persistence/purged` 时，后端会删除其根目录下该会话的目录，不论文件存放了多久。删除失败会记入日志。分叉的会话可能指向父会话的文件；这些文件会随父会话一起删除。
 
 <a id="startup-cleanup"></a>
 ### 启动清理

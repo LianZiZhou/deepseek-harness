@@ -29,7 +29,7 @@ Mount this backend in a composition that spills text to the local filesystem. It
 
 ### Minimal configuration
 
-Loading the plugin with no config is safe: files land in a lazily-created private (0700) per-process directory under the OS temp directory. Set `root` when the files must live under a known location.
+Loading the plugin with no config is safe: files land in a lazily-created private (0700) per-process directory under the OS temp directory. Set `root` when the files must live under a known location or outlast a cleanup of the temp directory; the shipped `dsh` base uses `spill` in the DSH home, without an age limit, because checkpoints name these files for as long as their Session exists.
 
 ```yaml
 - name: '@deepseek-ai/dsh-spill-local'
@@ -52,6 +52,11 @@ Each `saveText` call writes the full text to a fresh file and returns three fiel
 ### Where files land
 
 Files are stored at `<root>/session-<hash>/<random>-<safeName>`, where `session-<hash>` is a short hash of the owning session id (so one session's files group together) and `<random>-<safeName>` pairs an unpredictable hex prefix with the caller's suggested name sanitized to one safe path segment. A relative `root` resolves from the process working directory.
+
+<a id="purged-sessions"></a>
+### Purged Sessions
+
+When session persistence emits `session-persistence/purged`, the backend deletes that Session's directory under its root, whatever its age. A failed deletion is logged. A forked Session can name files of its parent; they are deleted with the parent.
 
 <a id="startup-cleanup"></a>
 ### Startup cleanup

@@ -19,6 +19,9 @@
       "path": "../../../vendor/schemastery"
     },
     {
+      "path": "../../session/session-persistence"
+    },
+    {
       "path": "../spill"
     }
   ]

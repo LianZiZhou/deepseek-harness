@@ -354,13 +354,13 @@ describe('normalizeSessionLog', () => {
     expect(out).not.toContain(`file://${ctx.cwd}`)
   })
 
-  it('scrubs random local spill paths under the snapshot cwd', () => {
+  it.each(['.spill', '.dsh/spill', '.dsh-home/spill'])('scrubs random local spill paths under %s in the snapshot cwd', (root) => {
     const ev = JSON.stringify({
       type: 'tool/result', seq: 2, time: 5,
       data: {
         content: [{
           type: 'text',
-          text: `Full formatted result stored at: ${ctx.cwd}/.spill/session-c22bc3f1d2af/8a7b6c5d4e3f-bash.txt. Use read with offset/limit, or grep this path to search within it.`,
+          text: `Full formatted result stored at: ${ctx.cwd}/${root}/session-c22bc3f1d2af/8a7b6c5d4e3f-bash.txt. Use read with offset/limit, or grep this path to search within it.`,
         }],
       },
     })

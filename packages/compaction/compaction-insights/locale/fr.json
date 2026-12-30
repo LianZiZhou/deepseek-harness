@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Analyse du compactage",
+    "description": "Évalue l’usage que vos requêtes font de la fenêtre de contexte et compare des seuils de compactage."
+  }
+}

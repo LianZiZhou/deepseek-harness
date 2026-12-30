@@ -324,7 +324,7 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
     expect(estimateContent([{ type: 'text', text: loggedText }])).toBeLessThanOrEqual(200)
     expect(loggedText).toContain('Full formatted result stored at: /spill/huge_read.txt')
     // The artifact holds the full text under the dispatch label and sub-call id.
-    const save = spill.saves.find(entry => entry.source.label === 'dispatch')
+    const save = spill.saves.find(({ source }) => source.kind === 'tool' && source.label === 'dispatch')
     expect(save).toMatchObject({
       source: { kind: 'tool', toolName: 'huge_read', callId: 'parent-1:ptc:1', label: 'dispatch' },
     })
@@ -344,7 +344,7 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
     expect(result.isError).toBe(false)
     const settle = events.find(event => event.type === 'tool/ptc-dispatch')
     expect((settle!.data as { content: unknown[] }).content).toHaveLength(2)
-    expect(spill.saves.filter(entry => entry.source.label === 'dispatch')).toHaveLength(0)
+    expect(spill.saves.filter(({ source }) => source.kind === 'tool' && source.label === 'dispatch')).toHaveLength(0)
   })
 
   it('leaves a within-cap sub-result log untouched and saves nothing for it', async () => {
@@ -354,7 +354,7 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
     const settle = events.find(event => event.type === 'tool/ptc-dispatch')
     expect((settle!.data as { content: { type: string; text: string }[] }).content)
       .toEqual([{ type: 'text', text: 'tiny' }])
-    expect(spill.saves.filter(entry => entry.source.label === 'dispatch')).toHaveLength(0)
+    expect(spill.saves.filter(({ source }) => source.kind === 'tool' && source.label === 'dispatch')).toHaveLength(0)
   })
 
   it('a slow spill backend never delays the program value or a later dispatch slot', async () => {

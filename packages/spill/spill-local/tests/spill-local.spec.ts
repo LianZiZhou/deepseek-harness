@@ -150,6 +150,30 @@ describe('LocalSpillStore service', () => {
     expect(ref.retrievalHint).toBe('Use read with offset/limit, or grep this path to search within it.')
   })
 
+  it('deletes the files of a purged Session and keeps those of others', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LocalSpillStore, { root, cleanupPeriodDays: 0 })
+    const purged = await ctx.spillStore.saveText(request())
+    const kept = await ctx.spillStore.saveText(request({ owner: { sessionId: brandString<SessionId>('sess-2') } }))
+
+    ctx.emit('session-persistence/purged', brandString<SessionId>('sess-1'))
+
+    await vi.waitFor(() => { expect(existsSync(dirname(purged.locator))).toBe(false) })
+    expect(existsSync(kept.locator)).toBe(true)
+  })
+
+  it('warns when the files of a purged Session cannot be deleted', async () => {
+    const ctx = new Context()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
+    await ctx.plugin(LocalSpillStore, { root: `${root}\0`, cleanupPeriodDays: 0 })
+
+    ctx.emit('session-persistence/purged', brandString<SessionId>('sess-1'))
+
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('failed to delete the files of purged Session sess-1'))
+    })
+  })
+
   it('resolves a relative configured root to absolute', async () => {
     const ctx = new Context()
     await ctx.plugin(LocalSpillStore, { root: '.', cleanupPeriodDays: 0 })

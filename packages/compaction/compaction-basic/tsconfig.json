@@ -44,6 +44,12 @@
     },
     {
       "path": "../compaction-tool-result-pruner"
+    },
+    {
+      "path": "../idle-context"
+    },
+    {
+      "path": "../../spill/spill"
     }
   ]
 }

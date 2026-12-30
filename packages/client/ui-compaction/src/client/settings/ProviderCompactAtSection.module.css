@@ -1,0 +1,225 @@
+/* Automatic compaction on a provider's page, with the heading, card, and row measures of that page. */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.heading {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.card {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 0 16px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 12px 0;
+}
+
+.text {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.label {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.hint,
+.state {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.state {
+  padding: 4px 0 8px;
+}
+
+.failed {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.models {
+  padding: 10px 0;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.modelsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: -4px;
+  padding: 2px 2px 2px 4px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.toggle:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
+
+@media (hover: hover) {
+  .toggle:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.meta {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.filter {
+  margin: 6px 0;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.model {
+  display: grid;
+  box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr) 208px 152px;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 40px;
+  padding: 4px 0;
+}
+
+.modelName {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Names that share their start differ only at the end, so a long one wraps. */
+.modelTitle {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.window {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bar {
+  position: relative;
+  flex: 1 1 auto;
+  height: 4px;
+  min-width: 48px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.used {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--compact-at);
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-chart-system);
+}
+
+.tick {
+  position: absolute;
+  inset-block: -3px;
+  inset-inline-start: calc(var(--compact-at) - 1px);
+  width: 2px;
+  border-radius: 1px;
+  background: var(--dsw-alias-chart-messages);
+}
+
+.amount {
+  flex: none;
+  min-width: 88px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.at {
+  color: var(--dsw-alias-label-primary);
+}
+
+.none {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.modelControl {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+/* Name and control share the first line, and the window takes the second. */
+@container (max-width: 560px) {
+  .model {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 8px 0;
+  }
+
+  .window {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .window:empty {
+    display: none;
+  }
+}

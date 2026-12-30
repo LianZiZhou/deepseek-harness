@@ -1,0 +1,71 @@
+/* Compaction page: heading, groups, and the floating save bar. Headings, groups, and cards take the
+   measures of the other settings pages. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.heading {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.intro {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+}
+
+.group + .group {
+  margin-top: 28px;
+}
+
+/* 键盘焦点移到控件时，把它滚到保存栏上方。窄屏上保存失败的提示会换行，
+   保存栏和它下面的留白最多占 146px，其余留给焦点框。 */
+.group :is(a, button, input):focus-visible {
+  scroll-margin-bottom: 160px;
+}
+
+.groupHeading {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.groupIntro {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.card {
+  min-width: 0;
+  margin-top: 10px;
+  padding: 0 16px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.card > :where(:nth-child(n + 2)) {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}

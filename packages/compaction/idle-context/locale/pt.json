@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Contexto ocioso",
+    "description": "Renova o cache de prompts e compacta o contexto de conversas ociosas por modelo ou provedor. Desativado por padrão."
+  }
+}

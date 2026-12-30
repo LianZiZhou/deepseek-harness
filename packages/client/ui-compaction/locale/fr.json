@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Interface de compactage",
+    "description": "Affiche la progression du compactage dans la conversation, avec une page de réglages et un seuil par fournisseur."
+  }
+}

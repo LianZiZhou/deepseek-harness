@@ -1,0 +1,81 @@
+/* The compact-at menu, with the field for a size of the user's own beside it. */
+
+.choice {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.field {
+  box-sizing: border-box;
+  width: 104px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 12px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.small {
+  width: 92px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--dsw-radius-sm);
+}
+
+.small + * {
+  margin-inline-start: -4px;
+}
+
+.field::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.field:focus-visible {
+  outline: none;
+  border-color: var(--dsw-alias-state-business-primary);
+}
+
+/* A smaller size makes iOS zoom into the focused field; the wider box keeps the placeholder whole. */
+@media (pointer: coarse) {
+  .field {
+    width: 124px;
+    font-size: 16px;
+  }
+
+  .small {
+    width: 112px;
+  }
+}
+
+.field[aria-invalid='true'] {
+  border-color: var(--dsw-alias-state-error-primary);
+}
+
+.field:disabled {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.error {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary);
+  text-align: end;
+}

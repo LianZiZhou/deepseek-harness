@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Optimierte Werkzeugergebnisse",
-    "description": "Wenn der Kontextdruck hoch ist, optimieren Sie die Ausgabe zu langer Tools und behalten Sie den ersten und letzten Inhalt bei."
+    "title": "Kürzung von Werkzeugergebnissen",
+    "description": "Ist eine Komprimierung nötig, werden zuerst ältere, lange Werkzeugausgaben gekürzt. Anfang und Ende bleiben erhalten."
   }
 }

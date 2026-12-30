@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Contexto inactivo",
+    "description": "Renueva la caché de prompts y compacta el contexto de las conversaciones inactivas por modelo o proveedor. Desactivado de forma predeterminada."
+  }
+}
