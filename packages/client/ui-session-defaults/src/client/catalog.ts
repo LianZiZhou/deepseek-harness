@@ -2,7 +2,7 @@
 import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { AgentPresetSettingsState } from '@deepseek-ai/dsh-client-ui-agent-preset/client'
 import type { PermissionCatalogState, PermissionDefaultChoice, PermissionModeOption } from '@deepseek-ai/dsh-client-ui-permission-presets/client'
-import type { DefaultsScope, ModelRoute, SessionDefaultsView } from '@deepseek-ai/dsh-session-defaults/types'
+import type { DefaultsScope, DefaultsSource, ModelRoute, SessionDefaultsView } from '@deepseek-ai/dsh-session-defaults/types'
 import type { WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { Glyph } from './layers.ts'
 import type { SessionDefaultsKey } from './locales.ts'
@@ -180,10 +180,11 @@ export function modelChoices(catalog: DefaultsCatalog): readonly ChoiceGroup[] {
  * @param scope - 层。
  * @param catalog - 页面目录。
  * @param t - 文案。
- * @returns 对象的名称；默认层和全局层用固定名称。
+ * @returns 对象的名称；没有具体对象的层用固定名称。
  */
 export function layerName(scope: DefaultsScope, catalog: DefaultsCatalog, t: Copy): string {
   switch (scope.kind) {
+    case 'session':
     case 'default':
     case 'user': return t(`layer.${scope.kind}`)
     case 'group': return catalog.groups.find(({ id }) => id === scope.groupId)?.name ?? scope.groupId
@@ -202,6 +203,19 @@ export function layerName(scope: DefaultsScope, catalog: DefaultsCatalog, t: Cop
  */
 export function layerShortName(scope: DefaultsScope, catalog: DefaultsCatalog, t: Copy): string {
   return scope.kind === 'model' ? modelName(catalog, scope).short : layerName(scope, catalog, t)
+}
+
+/**
+ * 得出一个来源的名称。
+ * @param source - 来源。
+ * @param catalog - 页面目录。
+ * @param t - 文案。
+ * @param nameOf - 层的名称，默认用完整名称。
+ * @returns 层的名称；经由套装时写明是套装给出的。
+ */
+export function sourceName(source: DefaultsSource, catalog: DefaultsCatalog, t: Copy, nameOf: typeof layerName = layerName): string {
+  const layer = nameOf(source.scope, catalog, t)
+  return source.via === undefined ? layer : t('source.kit', { layer })
 }
 
 function named(text: string, usable: boolean): ValueName {

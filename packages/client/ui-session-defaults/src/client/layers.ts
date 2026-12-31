@@ -1,38 +1,46 @@
 /**
- * 层的表：每一层的图标、能设的字段，以及从整份设置里读写它的方式。
- * 页面、来源标记和层的列表都从这里取，不各自按层分支。
+ * 层的表：每一层的图标和能设的字段。页面、来源标记和层的列表都从这里取，不各自按层分支。
  */
 import type { ComponentType } from 'react'
 import {
-  IconCubeOutlineRegular, IconDataOutlineRegular, IconFolderCloseRegular, IconSettingsOutlineRegular,
-  IconUserOutlineRegular, IconWorkspaceTreeOutlineRegular,
+  IconCubeOutlineRegular, IconDataOutlineRegular, IconFolderCloseRegular, IconLayersOutlineRegular, IconSettingsOutlineRegular,
+  IconNewChatOutlineRegular, IconUserOutlineRegular, IconWorkspaceTreeOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { DEFAULTS_FIELDS } from '@deepseek-ai/dsh-session-defaults/resolve'
-import type {
-  DefaultsField, DefaultsScope, DefaultsScopeKind, RouteDefaults, SessionDefaults, SessionDefaultsSettings,
-} from '@deepseek-ai/dsh-session-defaults/types'
+import type { DefaultsField, DefaultsScope, DefaultsSource, EditableScope } from '@deepseek-ai/dsh-session-defaults/types'
 
 /** 本包使用的图标组件。 */
 export type Glyph = ComponentType<{ readonly size?: number }>
 
 /** 用户能编辑的层。 */
-export type EditableKind = Exclude<DefaultsScopeKind, 'default'>
+export type EditableKind = EditableScope['kind']
+
+/** 聊天框里的字段；套装和提示词预设不在这里编辑。 */
+export type ComposerField = Exclude<DefaultsField, 'kit' | 'promptPresets'>
+
+/** {@link ComposerField} 的全部字段，按显示次序。 */
+export const COMPOSER_FIELDS: readonly ComposerField[] = DEFAULTS_FIELDS.filter(isComposerField)
 
 /** 某一类层的表项。 */
 export interface LayerSpec {
   readonly icon: Glyph
   /** 这一层能设的字段；默认层只读，因此为空。 */
-  readonly fields: readonly DefaultsField[]
+  readonly fields: readonly ComposerField[]
 }
 
-const ROUTE_FIELDS = DEFAULTS_FIELDS.filter(field => field !== 'model')
+function isComposerField(field: DefaultsField): field is ComposerField {
+  return field !== 'kit' && field !== 'promptPresets'
+}
 
-/** 每一类层的图标和可设字段。 */
-export const LAYERS: Readonly<Record<DefaultsScopeKind, LayerSpec>> = {
+const ROUTE_FIELDS = COMPOSER_FIELDS.filter(field => field !== 'model')
+
+/** 每一类层的图标和可设字段。用户在会话里自己选的套装是单独的一类，不能在这里编辑。 */
+export const LAYERS: Readonly<Record<DefaultsScope['kind'], LayerSpec>> = {
+  session: { icon: IconNewChatOutlineRegular, fields: [] },
   default: { icon: IconSettingsOutlineRegular, fields: [] },
-  user: { icon: IconUserOutlineRegular, fields: DEFAULTS_FIELDS },
-  group: { icon: IconWorkspaceTreeOutlineRegular, fields: DEFAULTS_FIELDS },
-  workspace: { icon: IconFolderCloseRegular, fields: DEFAULTS_FIELDS },
+  user: { icon: IconUserOutlineRegular, fields: COMPOSER_FIELDS },
+  group: { icon: IconWorkspaceTreeOutlineRegular, fields: COMPOSER_FIELDS },
+  workspace: { icon: IconFolderCloseRegular, fields: COMPOSER_FIELDS },
   provider: { icon: IconDataOutlineRegular, fields: ROUTE_FIELDS },
   model: { icon: IconCubeOutlineRegular, fields: ROUTE_FIELDS },
 }
@@ -50,46 +58,35 @@ export function scopeKey(scope: DefaultsScope): string {
 }
 
 /**
- * 读出一层保存的值。
- * @param settings - 全部层。
- * @param scope - 要读的层；默认层不在设置里，总是没有值。
- * @returns 这一层的值；没有设过时为空对象。
+ * 得出一个来源的稳定标识；层自己的值与它所选套装给出的值不同。
+ * @param source - 来源。
+ * @returns 标识；没有经由套装时与 {@link scopeKey} 相同。
  */
-export function valuesAt(settings: SessionDefaultsSettings, scope: DefaultsScope): SessionDefaults {
-  switch (scope.kind) {
-    case 'default': return {}
-    case 'user': return settings.user
-    case 'group': return settings.groups[scope.groupId] ?? {}
-    case 'workspace': return settings.workspaces[scope.workspaceId] ?? {}
-    case 'provider': return settings.providers[scope.provider]?.defaults ?? {}
-    case 'model': return settings.providers[scope.provider]?.models?.[scope.model] ?? {}
-  }
+export function sourceKey(source: DefaultsSource): string {
+  return source.via === undefined ? scopeKey(source.scope) : JSON.stringify([scopeKey(source.scope), source.via])
 }
 
 /**
- * 换掉一层的值。
- * @param settings - 全部层。
- * @param scope - 要写的层；默认层不能写，设置保持不变。
- * @param values - 这一层的新值。
- * @returns 新的设置。
+ * 得出一个来源的图标。
+ * @param source - 来源。
+ * @returns 经由套装时是套装的图标，否则是层的图标。
  */
-export function withValuesAt(settings: SessionDefaultsSettings, scope: DefaultsScope, values: SessionDefaults): SessionDefaultsSettings {
-  switch (scope.kind) {
-    case 'default': return settings
-    case 'user': return { ...settings, user: values }
-    case 'group': return { ...settings, groups: { ...settings.groups, [scope.groupId]: values } }
-    case 'workspace': return { ...settings, workspaces: { ...settings.workspaces, [scope.workspaceId]: values } }
-    case 'provider':
-    case 'model': {
-      const { model: _model, ...route } = values
-      const provider = withRoute(settings.providers[scope.provider], scope, route)
-      return { ...settings, providers: { ...settings.providers, [scope.provider]: provider } }
-    }
-  }
+export function sourceIcon(source: DefaultsSource): Glyph {
+  return source.via === undefined ? LAYERS[source.scope.kind].icon : IconLayersOutlineRegular
+}
+
+/**
+ * 判断一层能否由用户编辑。
+ * @param scope - 层。
+ * @returns 默认层和会话自己的选择返回 false。
+ */
+export function isEditable(scope: DefaultsScope): scope is EditableScope {
+  return scope.kind !== 'default' && scope.kind !== 'session'
 }
 
 function idsOf(scope: DefaultsScope): readonly string[] {
   switch (scope.kind) {
+    case 'session':
     case 'default':
     case 'user': return []
     case 'group': return [scope.groupId]
@@ -97,13 +94,4 @@ function idsOf(scope: DefaultsScope): readonly string[] {
     case 'provider': return [scope.provider]
     case 'model': return [scope.provider, scope.model]
   }
-}
-
-function withRoute(
-  provider: SessionDefaultsSettings['providers'][string] | undefined,
-  scope: Extract<DefaultsScope, { kind: 'provider' | 'model' }>,
-  values: RouteDefaults,
-): SessionDefaultsSettings['providers'][string] {
-  if (scope.kind === 'provider') return { ...provider, defaults: values }
-  return { ...provider, models: { ...provider?.models, [scope.model]: values } }
 }

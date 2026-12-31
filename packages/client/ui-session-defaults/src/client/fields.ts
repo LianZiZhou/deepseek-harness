@@ -5,11 +5,11 @@
 import {
   IconAgentPresetOutlineRegular, IconCubeOutlineRegular, IconEnhanceOutlineRegular, IconGaugeOutlineRegular, IconShieldOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { DefaultsField, ModelRoute, SessionDefaults } from '@deepseek-ai/dsh-session-defaults/types'
+import type { ModelRoute, SessionDefaults } from '@deepseek-ai/dsh-session-defaults/types'
 import {
-  modelAt, modelChoices, modelName, routeId, routeOf, type ChoiceGroup, type DefaultsCatalog, type ValueName,
+  modelAt, modelChoices, modelName, routeId, routeOf, type ChoiceGroup, type DefaultsCatalog, type ProviderEntry, type ValueName,
 } from './catalog.ts'
-import type { Glyph } from './layers.ts'
+import type { ComposerField, Glyph } from './layers.ts'
 
 /** 字段在聊天框里的位置：输入框上方、工具行左侧、工具行右侧，或输入框里的文字。 */
 export type FieldPlace = 'above' | 'start' | 'end' | 'text'
@@ -24,19 +24,19 @@ export interface FieldSpec {
   /**
    * 列出可选的值。
    * @param catalog - 页面目录。
-   * @param route - 预览中会话使用的模型。
+   * @param route - 会话使用的模型；还不知道时为 undefined。
    */
-  choices(catalog: DefaultsCatalog, route: ModelRoute): readonly ChoiceGroup[]
+  choices(catalog: DefaultsCatalog, route: ModelRoute | undefined): readonly ChoiceGroup[]
   /** 读出一层的值对应的菜单项 id；没有设时为 undefined。 */
   idOf(values: SessionDefaults): string | undefined
   /** 把菜单项 id 写成这一层的值。 */
   valuesOf(id: string): SessionDefaults
   /** 得出一个值的显示方式。 */
-  nameOf(id: string, catalog: DefaultsCatalog, route: ModelRoute): ValueName
+  nameOf(id: string, catalog: DefaultsCatalog, route: ModelRoute | undefined): ValueName
 }
 
 /** 每个字段的表项。 */
-export const FIELDS: Readonly<Record<DefaultsField, FieldSpec>> = {
+export const FIELDS: Readonly<Record<ComposerField, FieldSpec>> = {
   agentPreset: {
     icon: IconAgentPresetOutlineRegular,
     place: 'above',
@@ -73,14 +73,14 @@ export const FIELDS: Readonly<Record<DefaultsField, FieldSpec>> = {
     glyph: false,
     chevron: true,
     choices: (catalog, route) => [{
-      id: 'efforts', choices: (modelAt(catalog, route)?.efforts ?? []).map(({ id, name }) => ({ id, label: name })),
+      id: 'efforts', choices: effortsOf(catalog, route).map(({ id, name }) => ({ id, label: name })),
     }],
     idOf: values => values.reasoningEffort,
     valuesOf: id => ({ reasoningEffort: id }),
     nameOf: (id, catalog, route) => {
-      const model = modelAt(catalog, route)
-      const text = model?.efforts.find(effort => effort.id === id)?.name
-      return { text: text ?? id, short: text ?? id, usable: model === undefined || text !== undefined }
+      const text = effortsOf(catalog, route).find(effort => effort.id === id)?.name
+      const known = route !== undefined && modelAt(catalog, route) !== undefined
+      return { text: text ?? id, short: text ?? id, usable: !known || text !== undefined }
     },
   },
   startText: {
@@ -93,4 +93,11 @@ export const FIELDS: Readonly<Record<DefaultsField, FieldSpec>> = {
     valuesOf: text => ({ startText: { mode: 'append', text } }),
     nameOf: text => ({ text, short: text, usable: true }),
   },
+}
+
+/** 列出一个模型的推理强度；还不知道模型时，列出全部模型有的强度，每个一次。 */
+function effortsOf(catalog: DefaultsCatalog, route: ModelRoute | undefined): ProviderEntry['models'][number]['efforts'] {
+  if (route !== undefined) return modelAt(catalog, route)?.efforts ?? []
+  const all = (catalog.providers ?? []).flatMap(({ models }) => models.flatMap(({ efforts }) => efforts))
+  return [...new Map(all.map(effort => [effort.id, effort])).values()]
 }

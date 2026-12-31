@@ -2,8 +2,8 @@
 import type { ReactNode } from 'react'
 import { GlyphButton, IconArrowBigUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DefaultsScope } from '@deepseek-ai/dsh-session-defaults/types'
-import { layerShortName, type Copy, type DefaultsCatalog } from './catalog.ts'
-import { LAYERS, scopeKey } from './layers.ts'
+import { layerShortName, sourceName, type Copy, type DefaultsCatalog } from './catalog.ts'
+import { isEditable, sourceIcon, sourceKey } from './layers.ts'
 import type { UnusedGroup } from './preview.ts'
 import { Strip } from './Strip.tsx'
 import css from './SessionDefaultsPage.module.css'
@@ -30,12 +30,13 @@ export function Unused({ unused, catalog, onPick, onRaise, t }: {
     <Strip tone="warning">
       <div className={css.stripText}>
         <span>{t('unused', { count })}</span>
-        {unused.map(({ scope, fields }) => {
-          const Icon = LAYERS[scope.kind].icon
+        {unused.map(({ source, fields }) => {
+          const { scope } = source
+          const Icon = sourceIcon(source)
           return (
-            <button key={scopeKey(scope)} type="button" className={css.jump} disabled={scope.kind === 'default'} onClick={() => { onPick(scope) }}>
+            <button key={sourceKey(source)} type="button" className={css.jump} disabled={!isEditable(scope)} onClick={() => { onPick(scope) }}>
               <Icon size={14} />
-              {layerShortName(scope, catalog, t)}
+              {sourceName(source, catalog, t, layerShortName)}
               <span className={css.jumpFields}>{fields.map(field => t(`field.${field}`)).join(t('list.separator'))}</span>
             </button>
           )

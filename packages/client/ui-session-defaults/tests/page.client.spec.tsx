@@ -67,6 +67,16 @@ describe('page states', () => {
     expect(screen.getByText(copy('missing', { model: 'gone', fallback: 'DeepSeek-Pro' }))).toBeTruthy()
   })
 
+  it('says which values the kit of a layer gives, and jumps to that layer', async () => {
+    const kits = { review: { permission: 'write', reasoningEffort: 'low', promptTemplates: [] } }
+    await renderPage(viewOf({ user: { permission: 'auto' }, groups: { [FRONT]: { kit: 'review' } } }, { kits }), { current: APP })
+    expect(within(row('Front')).getByRole('button', { name: copy('value.kit', { value: 'Permission: Write' }) })).toBeTruthy()
+    const source = button(copy('field.named', { field: 'Permission', value: copy('source.over', { layer: 'Kit · Front', layers: 'Global' }) }))
+    fireEvent.click(source)
+    pickItem(/^Kit · Front/)
+    expect(screen.getByRole('radio', { name: 'Group' })).toHaveProperty('ariaChecked', 'true')
+  })
+
   it('marks a value that is no longer available', async () => {
     await renderPage(viewOf({ user: { agentPreset: 'old', permission: 'write' }, workspaces: { [APP]: { permission: 'auto' } } }))
     expect(button(copy('field.named', { field: 'Session mode', value: copy('value.unusable', { value: 'Old' }) }))).toBeTruthy()

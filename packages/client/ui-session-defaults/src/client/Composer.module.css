@@ -359,3 +359,14 @@
     display: none;
   }
 }
+
+/* 上方多出套装和提示词预设时排成两行，预览用的模型留在第一行末尾。 */
+.above[data-rows] {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+/* 只能查看的来源标记不响应点击。 */
+.mark[data-still] {
+  cursor: default;
+}

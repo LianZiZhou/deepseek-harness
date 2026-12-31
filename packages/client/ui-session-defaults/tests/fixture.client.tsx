@@ -44,6 +44,8 @@ export function viewOf(settings: Partial<SessionDefaultsSettings> = {}, patch: P
     revision: 1,
     writable: true,
     baseline: BASELINE,
+    kits: {},
+    sharedKits: {},
     groups: [{ id: FRONT, title: 'Front', workspaceIds: [APP, SITE] }, { id: IDLE, title: 'Idle', workspaceIds: [] }],
     ...patch,
   }

@@ -242,3 +242,10 @@ button.layer:disabled {
     margin: 0;
   }
 }
+
+/* 值由这一层选择的套装给出。 */
+.kit {
+  display: inline-flex;
+  flex: none;
+  margin-inline-end: 4px;
+}
