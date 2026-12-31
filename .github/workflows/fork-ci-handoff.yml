@@ -46,7 +46,11 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - run: corepack enable
+      # checkout 只在自身步骤的临时配置中信任挂载目录，后续步骤使用容器内独立的 HOME。
+      - run: |
+          git config --global --add safe.directory "$PWD"
+          git rev-parse --verify HEAD
+          corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:artifacts
       - run: pnpm exec vitest run --config vitest.expected.config.ts apps/cli/tests/profiles/web/tests/hot-handoff.expected.e2e.ts
