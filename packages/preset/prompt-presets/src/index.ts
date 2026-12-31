@@ -43,17 +43,21 @@ import type {} from '@deepseek-ai/dsh-model-catalog-models-dev'
 import { applyTemplates, errorText } from './rules.ts'
 import type { ActiveTemplate, StackObserver } from './rules.ts'
 import {
+  explainTemplateStack,
   resolveTemplateStack,
   selectorNeedsCatalog,
   templateSelectors,
   type AutoSelectModelRoute,
   type TemplateModelFacts,
 } from './auto-select.ts'
+import { DefaultsSources, type PromptTemplateDefaultsSource } from './defaults-sources.ts'
 import type {
   PromptPreset,
   PromptPresetScope,
   PromptRule,
+  PromptTemplateDefaults,
   PromptTemplateStack,
+  PromptTemplateStackExplanation,
   PromptTemplateToggleState,
   PromptTemplateToggles,
 } from './types.ts'
@@ -87,6 +91,7 @@ import type {
 export * from './rules.ts'
 export * from './auto-select.ts'
 export * from './types.ts'
+export type { PromptTemplateDefaultsSource } from './defaults-sources.ts'
 export { PRESET_ID, PromptPresetSchema } from './schema.ts'
 export { promptPresetProjectionDefinition, promptTemplatesProjectionDefinition } from './session.ts'
 
@@ -148,6 +153,16 @@ export interface Config {
   maxTextBytes: number
 }
 
+/** {@link PromptPresetStore.explainNewSession} 的输入。 */
+export interface NewSessionTemplatesRequest {
+  /** 会话的模型。 */
+  readonly route: AutoSelectModelRoute | undefined
+  /** 新会话默认值添加的模板。 */
+  readonly defaults?: PromptTemplateDefaults | undefined
+  /** 代替或补充已保存模板的草稿，以 id 为键。 */
+  readonly drafts?: Readonly<Record<string, PromptPresetInput>> | undefined
+}
+
 /** Toggles of a session that turned nothing on or off by hand. */
 const AUTOMATIC: PromptTemplateToggles = { on: [], off: [], only: false }
 
@@ -205,6 +220,9 @@ export default class PromptPresetStore extends TypertRemoteService {
   private readonly diverged = new Set<string>()
   /** Sessions with a live Agent, which a roster or catalog change re-resolves, and that Agent. */
   private readonly liveSessions = new Map<Session, Agent>()
+
+  /** 为会话添加模板的来源。 */
+  private readonly defaultsSources = new DefaultsSources()
 
   /** Whether the missing model catalog was already reported. */
   private catalogWarned = false
@@ -294,6 +312,44 @@ export default class PromptPresetStore extends TypertRemoteService {
     // Read by clients that show one template; the registration lives as long as this service's fiber.
     await this.selfCtx.sessionProjections.register(promptPresetProjectionDefinition)
     this.templatesProjection = await this.selfCtx.sessionProjections.register(promptTemplatesProjectionDefinition)
+  }
+
+  /**
+   * 登记一个为会话添加模板的来源。已有会话在模型、模板或 {@link refreshSession} 触发下一次解析时才使用它；
+   * 注销也不重新解析，因此关闭应用时不会改写会话记录。
+   * @param source - 同步读出一个会话应当添加的模板。
+   * @returns 注销它的函数。
+   */
+  registerDefaultsSource(source: PromptTemplateDefaultsSource): () => void {
+    return this.defaultsSources.register(source)
+  }
+
+  /**
+   * 来源的结果变化后，重新解析一个会话的模板；结果不同时写入会话记录。
+   * @param session - 会话；没有运行中的 Agent 时不做任何事。
+   * @returns 解析完成时兑现。
+   */
+  async refreshSession(session: Session): Promise<void> {
+    const agent = this.liveSessions.get(session)
+    if (agent !== undefined) await this.enqueue(session, () => { this.settle(session, agent.model.current()) })
+  }
+
+  /**
+   * 解析一个假设的新顶层会话会运行的模板，不读写任何会话。
+   * @param request - 会话的模型、添加的模板，以及代替已保存内容的草稿。
+   * @returns 运行和没有运行的模板，以及各自的原因。
+   */
+  explainNewSession({ route, defaults, drafts }: NewSessionTemplatesRequest): PromptTemplateStackExplanation {
+    const stored = this.stored()
+    return explainTemplateStack({
+      presets: { ...stored.presets, ...drafts },
+      defaultTemplate: stored.default,
+      defaults,
+      manual: AUTOMATIC,
+      scope: 'main',
+      route,
+      facts: this.facts(route),
+    })
   }
 
   /**
@@ -407,8 +463,10 @@ export default class PromptPresetStore extends TypertRemoteService {
 
   /**
    * Stamp a session that has produced nothing with the templates it should run:
-   * the templates its model and agent scope match, else its delegating
-   * parent's for a subagent child, else the deployment's default.
+   * the templates its model and agent scope match, with those session defaults
+   * add to a top-level session, else its delegating parent's for a subagent
+   * child, else the deployment's default. A source that cannot answer yet
+   * leaves the session unstamped until it calls {@link refreshSession}.
    *
    * Applied and logged are the same operation here: templates reach the
    * model only through a recorded stack, so a resumed session rebuilds them
@@ -425,9 +483,12 @@ export default class PromptPresetStore extends TypertRemoteService {
       if (boundary !== undefined && (boundary.openTurnStartSeq !== null || boundary.lastTurn > 0)) return
       const route = agent.model.current()
       const stored = this.stored()
+      const defaults = this.defaultsFor(agent.session, route)
+      if (defaults === 'pending') return
       const request = {
         presets: stored.presets,
         defaultTemplate: '',
+        defaults,
         manual: AUTOMATIC,
         scope: scopeOf(agent.session),
         route,
@@ -501,9 +562,13 @@ export default class PromptPresetStore extends TypertRemoteService {
     const state = this.templatesProjection.stateOf(session)
     const derived = this.togglesOf(state, stored.presets, stored.default)
     const manual = edit === undefined ? derived : edit(derived)
+    const defaults = this.defaultsFor(session, route)
+    if (defaults === 'pending' && edit === undefined) return state
     const active = resolveTemplateStack({
       presets: stored.presets,
       defaultTemplate: stored.default,
+      // 用户的修改立即生效；来源得出结果后会再解析一次。
+      defaults: defaults === 'pending' ? undefined : defaults,
       manual,
       scope: scopeOf(session),
       route,
@@ -513,6 +578,13 @@ export default class PromptPresetStore extends TypertRemoteService {
     if (sameIds(active, state.active) && sameManual) return state
     session.append('prompt-preset/active', { active, manual })
     return { active, manual }
+  }
+
+  /** 新会话默认值为一个会话添加的模板；子代理会话只沿用父会话的模板。 */
+  private defaultsFor(
+    session: Session, route: AutoSelectModelRoute | undefined,
+  ): PromptTemplateDefaults | 'pending' | undefined {
+    return scopeOf(session) === 'subagent' ? undefined : this.defaultsSources.read(session, route)
   }
 
   /**

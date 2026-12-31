@@ -9,7 +9,16 @@
  * @module @deepseek-ai/dsh-prompt-presets/auto-select
  */
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import type { PromptPreset, PromptPresetScope, PromptTemplateSelector, PromptTemplateToggles } from './types.ts'
+import type {
+  DroppedPromptTemplate,
+  PromptPreset,
+  PromptPresetScope,
+  PromptTemplateDefaults,
+  PromptTemplateReason,
+  PromptTemplateSelector,
+  PromptTemplateStackExplanation,
+  PromptTemplateToggles,
+} from './types.ts'
 
 /** Every agent scope, in the order the editor lists them. */
 export const PROMPT_PRESET_SCOPES: readonly PromptPresetScope[] = ['main', 'subagent']
@@ -235,6 +244,8 @@ export interface TemplateStackRequest {
   readonly presets: Readonly<Record<string, PromptPreset>>
   /** The deployment default, applied when nothing else is; `''` for none. */
   readonly defaultTemplate: string
+  /** 新会话默认值添加的模板；没有时只按模型和部署默认模板选择。 */
+  readonly defaults?: PromptTemplateDefaults | undefined
   /** The session's hand-made toggles. */
   readonly manual: PromptTemplateToggles
   /** The session's agent scope. */
@@ -246,34 +257,69 @@ export interface TemplateStackRequest {
 }
 
 /**
- * Resolve the ordered templates one session runs.
- *
- * Candidates are the enabled templates that match automatically plus those
- * toggled on, minus those toggled off; with `only`, just the enabled ones
- * toggled on. Without `only`, an empty candidate set takes the enabled
- * deployment default unless it is toggled off. Candidates apply in the global
- * order, except that the first exclusive candidate in that order, when there
- * is one, applies alone. Unknown ids are dropped.
+ * Resolve the ordered templates one session runs, with the rules of {@link explainTemplateStack}.
  * @param request - the roster, toggles, and model facts.
  * @returns the template ids in application order.
  */
 export function resolveTemplateStack(request: TemplateStackRequest): string[] {
-  const { presets, manual } = request
+  return explainTemplateStack(request).active.map(({ promptPreset }) => promptPreset)
+}
+
+/**
+ * Resolve the ordered templates one session runs, and say why each one runs or does not.
+ *
+ * The base set is the enabled templates that match automatically or, when no
+ * template matches and none is toggled on, the enabled deployment default.
+ * Session defaults that replace drop the base set. Their own templates and
+ * those toggled on join it, and those toggled off leave it; with `only`, just
+ * the enabled ones toggled on remain. Candidates apply in the global order,
+ * except that the first exclusive candidate in that order, when there is one,
+ * applies alone. Unknown and disabled ids never run.
+ * @param request - the roster, toggles, and model facts.
+ * @returns the running and dropped templates with their reasons.
+ */
+export function explainTemplateStack(request: TemplateStackRequest): PromptTemplateStackExplanation {
+  const { presets, manual, defaults } = request
   const usable = (id: string): boolean => presets[id] !== undefined && presets[id].enabled !== false
-  const candidates = new Set<string>(manual.on.filter(usable))
+  const candidates = new Map<string, PromptTemplateReason[]>(manual.on.filter(usable).map(id => [id, ['toggled']]))
+  const dropped: DroppedPromptTemplate[] = []
+  const unusable: string[] = []
   if (!manual.only) {
-    if (request.route !== undefined) {
-      for (const [id, preset] of Object.entries(presets)) {
-        if (templateMatches(preset, request.route, request.scope, request.facts)) candidates.add(id)
-      }
+    const join = (id: string, reason: PromptTemplateReason): void => {
+      const reasons = candidates.get(id)
+      if (reasons === undefined) candidates.set(id, [reason])
+      else reasons.push(reason)
     }
-    for (const id of manual.off) candidates.delete(id)
-    const fallback = request.defaultTemplate
-    if (candidates.size === 0 && fallback !== '' && usable(fallback) && !manual.off.includes(fallback)) {
-      candidates.add(fallback)
+    for (const id of new Set(defaults?.templates)) {
+      if (usable(id)) join(id, 'added')
+      else unusable.push(id)
+    }
+    for (const [id, reason] of baseTemplates(request, usable)) {
+      if (defaults?.mode !== 'replace') join(id, reason)
+      else if (!candidates.has(id)) dropped.push({ promptPreset: id, reasons: [reason], cause: 'replaced' })
+    }
+    for (const id of manual.off) {
+      const reasons = candidates.get(id)
+      if (reasons !== undefined) dropped.push({ promptPreset: id, reasons, cause: 'off' })
+      candidates.delete(id)
     }
   }
-  const ordered = orderTemplates(presets, candidates)
-  const exclusive = ordered.find(id => presets[id]?.exclusive === true)
-  return exclusive === undefined ? ordered : [exclusive]
+  const entries = orderTemplates(presets, candidates.keys())
+    .map(id => ({ promptPreset: id, reasons: candidates.get(id) as PromptTemplateReason[] }))
+  const exclusive = entries.find(({ promptPreset }) => presets[promptPreset]?.exclusive === true)
+  if (exclusive === undefined) return { active: entries, dropped, unusable }
+  const others = entries.filter(entry => entry !== exclusive)
+  return { active: [exclusive], dropped: [...dropped, ...others.map(entry => ({ ...entry, cause: 'exclusive' as const }))], unusable }
+}
+
+/** 不考虑新会话默认值时的模板：按模型匹配的；一个也没有、用户也没有打开任何模板时，是部署默认模板。 */
+function baseTemplates(
+  { presets, manual, route, scope, facts, defaultTemplate }: TemplateStackRequest, usable: (id: string) => boolean,
+): readonly (readonly [string, PromptTemplateReason])[] {
+  const matched = route === undefined
+    ? []
+    : Object.entries(presets).flatMap(([id, preset]) => templateMatches(preset, route, scope, facts) ? [id] : [])
+  const base = matched.map(id => [id, 'match'] as const)
+  const chosen = [...matched, ...manual.on.filter(usable)].some(id => !manual.off.includes(id))
+  return chosen || defaultTemplate === '' || !usable(defaultTemplate) ? base : [...base, [defaultTemplate, 'default']]
 }

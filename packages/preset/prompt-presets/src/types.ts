@@ -242,6 +242,50 @@ export interface PromptTemplateStack {
   readonly manual: PromptTemplateToggles | null
 }
 
+/** 新会话默认值为一个会话添加的模板。 */
+export interface PromptTemplateDefaults {
+  /** `replace` 不再使用按模型匹配的模板和部署默认模板，`append` 在它们之外添加。 */
+  readonly mode: 'replace' | 'append'
+  /** 添加的模板 id；应用顺序仍由模板自己的 `order` 决定。 */
+  readonly templates: readonly string[]
+}
+
+/** 一个模板参与某个会话的原因。 */
+export type PromptTemplateReason =
+  /** 模板的选择条件匹配会话的模型和用途。 */
+  | 'match'
+  /** 没有其他模板匹配时使用的部署默认模板。 */
+  | 'default'
+  /** 由新会话默认值添加。 */
+  | 'added'
+  /** 由用户在会话里打开。 */
+  | 'toggled'
+
+/** 会话运行的一个模板。 */
+export interface PromptTemplateStackEntry {
+  readonly promptPreset: string
+  /** 全部原因，至少一个。 */
+  readonly reasons: readonly PromptTemplateReason[]
+}
+
+/** 本来会参与、但没有运行的一个模板。 */
+export interface DroppedPromptTemplate extends PromptTemplateStackEntry {
+  /**
+   * `exclusive`：另一个模板独占；`replaced`：新会话默认值替换了它；`off`：用户在会话里关闭了它。
+   */
+  readonly cause: 'exclusive' | 'replaced' | 'off'
+}
+
+/** 一次模板解析的完整结果。 */
+export interface PromptTemplateStackExplanation {
+  /** 会话运行的模板，按应用顺序。 */
+  readonly active: readonly PromptTemplateStackEntry[]
+  /** 没有运行的模板和原因。 */
+  readonly dropped: readonly DroppedPromptTemplate[]
+  /** 新会话默认值添加了、但没有保存或已停用的模板 id。 */
+  readonly unusable: readonly string[]
+}
+
 /** One variable expansion in a preview section, measured in UTF-16 code units. */
 export interface PromptPresetVariableSpan {
   /** Offset of the first code unit. */
