@@ -1506,7 +1506,8 @@ export default class CapabilityLibrary extends TypertRemoteService {
    * @returns 每一项的结果，与 {@link list} 的次序相同。
    * @throws RemoteError `capability-library/unknown-workspace` 或 `capability-library/invalid-shared-layer`。
    */
-  async previewSession({ workspaceId, layers }: CapabilityPreviewRequest): Promise<readonly CapabilityPreviewItem[]> {
+  async previewSession(request: CapabilityPreviewRequest): Promise<readonly CapabilityPreviewItem[]> {
+    const { workspaceId, layers } = request
     const workspace = workspaceId === undefined ? undefined : this.requireWorkspace(workspaceId)
     const { items } = await this.list(workspaceId === undefined ? {} : { workspaceId })
     const effective = await this.computeWith(workspace, layers)

@@ -667,6 +667,14 @@ async effective(session: Session): Promise<EffectiveCapabilities>
 registerSessionLayer(provider: CapabilitySessionLayerProvider): () => void
 
 /**
+ * 列出一个假设的新会话会有的全部技能和 MCP 服务器，以及各自由哪一层决定。不读写任何会话，也不启动服务器。
+ * @param request - 会话所在的工作区，以及代替已登记的会话层使用的各层，从低到高。
+ * @returns 每一项的结果，与 {@link list} 的次序相同。
+ * @throws RemoteError `capability-library/unknown-workspace` 或 `capability-library/invalid-shared-layer`。
+ */
+async previewSession(request: CapabilityPreviewRequest): Promise<readonly CapabilityPreviewItem[]>
+
+/**
  * Recompute one Session's fixed set after its Session layer changed, and replace the MCP visibility masks of its
  * Agents. A Session whose set was never computed is left alone: its first use computes the current layers.
  * @param session - the Session.

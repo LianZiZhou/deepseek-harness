@@ -924,6 +924,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the disposer that removes the provider.',
       },
       {
+        signature: 'async previewSession(request: CapabilityPreviewRequest): Promise<readonly CapabilityPreviewItem[]>',
+        description: '列出一个假设的新会话会有的全部技能和 MCP 服务器，以及各自由哪一层决定。不读写任何会话，也不启动服务器。',
+        parameters: [{ name: 'request', description: '会话所在的工作区，以及代替已登记的会话层使用的各层，从低到高。' }],
+        returns: '每一项的结果，与 {@link list} 的次序相同。',
+        throws: ['RemoteError `capability-library/unknown-workspace` 或 `capability-library/invalid-shared-layer`。'],
+      },
+      {
         signature: 'async refreshSession(session: Session, notify: readonly CapabilityRef[]): Promise<void>',
         description: 'Recompute one Session\'s fixed set after its Session layer changed, and replace the MCP visibility masks of its Agents. A Session whose set was never computed is left alone: its first use computes the current layers.',
         parameters: [{ name: 'session', description: 'the Session.' }, { name: 'notify', description: 'items whose change its model is told about in one notice before its next request; empty tells nothing.' }],
@@ -4679,6 +4686,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Store of the user\'s prompt presets, and the prompt registry\'s final override.\n\nIt owns one data set with create, read, update, delete, and selection; it neither arbitrates providers nor executes work, so `Store` is the honest role. The override it installs is global and unscoped: per-session behavior comes from reading each assembly\'s own session, which covers agents created before this plugin loaded and needs no per-agent bookkeeping.',
     methods: [
       {
+        signature: 'registerDefaultsSource(source: PromptTemplateDefaultsSource): () => void',
+        description: '登记一个为会话添加模板的来源。已有会话在模型、模板或 refreshSession 触发下一次解析时才使用它； 注销也不重新解析，因此关闭应用时不会改写会话记录。',
+        parameters: [{ name: 'source', description: '同步读出一个会话应当添加的模板。' }],
+        returns: '注销它的函数。',
+      },
+      {
+        signature: 'async refreshSession(session: Session): Promise<void>',
+        description: '来源的结果变化后，重新解析一个会话的模板；结果不同时写入会话记录。',
+        parameters: [{ name: 'session', description: '会话；没有运行中的 Agent 时不做任何事。' }],
+        returns: '解析完成时兑现。',
+      },
+      {
+        signature: 'explainNewSession(request: NewSessionTemplatesRequest): PromptTemplateStackExplanation',
+        description: '解析一个假设的新顶层会话会运行的模板，不读写任何会话。',
+        parameters: [{ name: 'request', description: '会话的模型、添加的模板，以及代替已保存内容的草稿。' }],
+        returns: '运行和没有运行的模板，以及各自的原因。',
+      },
+      {
         signature: '@Remote(\'list\') list(): PromptPresetRoster',
         description: 'Every stored preset plus the effective default and this deployment\'s bounds.',
         parameters: [],
@@ -5078,6 +5103,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Store of the user\'s scenario kits and the service that applies them to Sessions.\n\nWrites go through the settings forms into the active profile\'s patch, the way prompt presets are stored. Applying a kit is serialized per Session.',
     methods: [
       {
+        signature: 'driveDefaults(driver: DefaultKitDriver): DrivenKits',
+        description: '由另一个插件决定新会话的默认套件。登记期间本包不再为新会话应用项目的默认套件，也不向会话提供模板； 会话的模式、权限、模型和模板都由驱动方写入。各工作区在本机的默认套件改由驱动方保存。',
+        parameters: [{ name: 'driver', description: '驱动方提供的操作。' }],
+        returns: '驱动方使用的操作；调用其中的 `dispose` 收回控制。',
+        throws: ['Error 已经有驱动方时。'],
+      },
+      {
         signature: '@Remote(\'list\') async list(request: ScenarioKitListRequest): Promise<ScenarioKitRoster>',
         description: 'Every stored kit with its expansion and missing referents, and a project\'s default kit.',
         parameters: [{ name: 'request', description: 'the project, when any.' }],
@@ -5107,7 +5139,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'deleteKit\') async deleteKit(kit: string): Promise<void>',
-        description: 'Delete one user kit and clear every private project default that names it.',
+        description: 'Delete one user kit and clear every private default that names it, including those a defaults driver stores.',
         parameters: [{ name: 'kit', description: 'the kit id.' }],
         throws: ['RemoteError `scenario-kit/not-found`, `scenario-kit/read-only`, `scenario-kit/in-use`, or `scenario-kit/conflict`.'],
       },
@@ -5139,7 +5171,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'apply\') apply(agent: Agent, kit: string | null): Promise<ScenarioKitApplyResult>',
-        description: 'Apply a kit to one Session, or clear it with `null`. The Session records the kit and its expansion; a blank Session is composed under the kit\'s Agent preset; the kit\'s prompt templates are turned on in the Session and the previous kit\'s templates are handed back to model matching; the Skill and MCP server lists replace the previous kit\'s Session layer. A Session that has started keeps its Agent preset and its model is told which listed items changed.',
+        description: 'Apply a kit to one Session, or clear it with `null`. The Session records the kit and its expansion; a blank Session is composed under the kit\'s Agent preset and takes its permission, model, and reasoning effort; the kit\'s prompt templates replace the previous kit\'s beside the matched ones; the Skill and MCP server lists replace the previous kit\'s Session layer. A Session that has started keeps its Agent preset, permission, model, and effort, and its model is told which listed items changed. A model or effort the provider does not offer is skipped and reported in the result.',
         parameters: [{ name: 'agent', description: 'the Session\'s live Agent, resolved from the wire identity.' }, { name: 'kit', description: 'the kit id, or `null`.' }],
         returns: 'what was applied.',
         throws: ['RemoteError `scenario-kit/not-found`, or `scenario-kit/missing-referent` before anything is recorded.'],
@@ -5502,14 +5534,21 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote(\'read\') read(): Promise<SessionDefaultsView>',
         description: '读取设置页需要的全部 Host 数据。',
         parameters: [],
-        returns: '当前设置、版本、基线值和分组。',
+        returns: '当前设置、版本、基线值、套件和分组。',
       },
       {
         signature: '@Remote(\'save\') async save(request: SessionDefaultsSaveRequest): Promise<SessionDefaultsView>',
-        description: '用编辑后的内容替换全部层。',
+        description: '用编辑后的内容替换全部层。scenario-kits 保存的各工作区的本机默认套件随之移入这里。',
         parameters: [{ name: 'request', description: '新的设置，以及编辑所依据的版本。' }],
         returns: '保存之后的内容。',
         throws: ['RemoteError `session-defaults/invalid`、`session-defaults/conflict` 或 `session-defaults/read-only`。'],
+      },
+      {
+        signature: '@Remote(\'preview\') async preview(request: SessionDefaultsPreviewRequest): Promise<SessionDefaultsPreview>',
+        description: '得出一个新会话的完整结果，不写入任何会话或设置。请求中的草稿代替已保存的内容，按保存时的规则校验。 供应商没有及时回答时，结果中的模型暂时保持原样；得到回答后会发出 `session-defaults/changed`。',
+        parameters: [{ name: 'request', description: '新会话的位置、用户自己选的模型和套件，以及草稿。' }],
+        returns: '会话得到的值和每个值的来源、冲突、生效的套件、提示词预设，以及全部技能和 MCP 服务器。',
+        throws: ['RemoteError `session-defaults/invalid`、`session-defaults/unknown-workspace`、`scenario-kit/invalid` 或 `capability-library/invalid-shared-layer`。'],
       },
     ],
   },
@@ -8952,8 +8991,8 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'session-defaults/changed',
     mode: 'emit',
     signature: '\'session-defaults/changed\'(): void',
-    summary: 'SessionDefaultsView 中除 `revision` 以外的内容变了，使用者重新读取。',
-    description: 'SessionDefaultsView 中除 `revision` 以外的内容变了，使用者重新读取。',
+    summary: 'SessionDefaultsView 中除 `revision` 以外的内容变了，或者预览用到的模型、权限或提示词预设变了，使用者重新读取。',
+    description: 'SessionDefaultsView 中除 `revision` 以外的内容变了，或者预览用到的模型、权限或提示词预设变了，使用者重新读取。',
     parameters: [],
   },
   {
@@ -9833,6 +9872,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type AutoMergeRequest = {\n    readonly enabled: true;\n    readonly method: MergeMethod;\n    readonly headSha: string;\n} | {\n    readonly enabled: false;\n};',
   },
   {
+    name: 'AutoSelectModelRoute',
+    declaration: 'export interface AutoSelectModelRoute {\n    readonly provider: string;\n    readonly model: string;\n}',
+  },
+  {
     name: 'AuxiliarySlotDescriptor',
     declaration: 'export interface AuxiliarySlotDescriptor {\n    readonly rowId?: string;\n    readonly settingsNs: string;\n    readonly notice?: \'history\' | \'fullAccess\' | \'sessionLog\';\n    readonly id: string;\n    readonly label: LocalizedText;\n    readonly defaultModel: \'primary\' | \'auxiliary\';\n    readonly defaultEffort: \'lowest\' | \'inherit\';\n}',
   },
@@ -9933,6 +9976,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CapabilityCallCountRequest {\n    readonly days?: number;\n}',
   },
   {
+    name: 'CapabilityDecision',
+    declaration: 'export type CapabilityDecision = {\n    readonly by: \'default\' | \'project-file\' | \'library\' | CapabilityLayer;\n} | {\n    readonly by: \'session-layer\';\n    readonly index: number;\n};',
+  },
+  {
     name: 'CapabilityGlobalRequest',
     declaration: 'export interface CapabilityGlobalRequest {\n    readonly items: readonly CapabilityRef[];\n    readonly enabled: boolean;\n    readonly applyNow?: boolean;\n}',
   },
@@ -9971,6 +10018,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CapabilityOverrideRequest',
     declaration: 'export interface CapabilityOverrideRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly items: readonly CapabilityRef[];\n    readonly value: CapabilityOverrideChoice;\n    readonly layer: CapabilityLayer;\n    readonly applyNow?: boolean;\n}',
+  },
+  {
+    name: 'CapabilityPreviewItem',
+    declaration: 'export interface CapabilityPreviewItem extends CapabilityRef, Pick<CapabilityItemView, \'scope\' | \'present\' | \'mcpStatus\'> {\n    readonly enabled: boolean;\n    readonly decidedBy: CapabilityDecision;\n}',
+  },
+  {
+    name: 'CapabilityPreviewRequest',
+    declaration: 'export interface CapabilityPreviewRequest {\n    readonly workspaceId?: WorkspaceId;\n    readonly layers: readonly CapabilitySessionLayer[];\n}',
   },
   {
     name: 'CapabilityRef',
@@ -10183,6 +10238,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CheckState',
     declaration: 'export type CheckState = \'pending\' | \'success\' | \'failure\' | \'neutral\' | \'skipped\' | \'cancelled\';',
+  },
+  {
+    name: 'ChosenKit',
+    declaration: 'export interface ChosenKit {\n    readonly id: string;\n    readonly scope: DefaultsScope;\n    readonly fromSharedFile: boolean;\n}',
   },
   {
     name: 'ClaimOutcome',
@@ -10545,6 +10604,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ContextSnapshotSection {\n    readonly name: string;\n    readonly text: string;\n}',
   },
   {
+    name: 'ContributionEffect',
+    declaration: 'export type ContributionEffect = \'applied\' | \'overridden\' | \'same\' | \'unavailable\';',
+  },
+  {
     name: 'CordisDynamicPackageId',
     declaration: 'export type CordisDynamicPackageId = Branded<\'CordisDynamicPackageId\'>;',
   },
@@ -10837,12 +10900,40 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type DeepSeekLlmApiJson = null | boolean | number | string | DeepSeekLlmApiJson[] | {\n    [key: string]: DeepSeekLlmApiJson;\n};',
   },
   {
+    name: 'DefaultKitDriver',
+    declaration: 'export interface DefaultKitDriver {\n    change(agent: Agent, work: () => Promise<ScenarioKitApplyResult>): Promise<ScenarioKitApplyResult>;\n    workspaceKit(workspaceId: WorkspaceId): string | undefined;\n    setWorkspaceKit(workspaceId: WorkspaceId, kit: string | null): Promise<void>;\n    forgetKit(kit: string): Promise<void>;\n}',
+  },
+  {
     name: 'DefaultsBaseline',
     declaration: 'export interface DefaultsBaseline extends SessionDefaults {\n    readonly permission: string;\n    readonly model: ModelRoute;\n}',
   },
   {
+    name: 'DefaultsConflict',
+    declaration: 'export interface DefaultsConflict {\n    readonly field: DefaultsField;\n    readonly applied: DefaultsSource;\n    readonly overridden: readonly DefaultsSource[];\n}',
+  },
+  {
+    name: 'DefaultsContribution',
+    declaration: 'export interface DefaultsContribution<Value> extends DefaultsSource {\n    readonly value: Value;\n    readonly effect: ContributionEffect;\n}',
+  },
+  {
+    name: 'DefaultsData',
+    declaration: 'export interface DefaultsData {\n    readonly settings: SessionDefaultsSettings;\n    readonly baseline: SessionDefaults;\n    readonly kits: Readonly<Record<string, KitDefaults>>;\n    readonly sharedKits: Readonly<Record<string, string>>;\n}',
+  },
+  {
+    name: 'DefaultsField',
+    declaration: 'export type DefaultsField = keyof SessionDefaults;',
+  },
+  {
+    name: 'DefaultsScope',
+    declaration: 'export type DefaultsScope = {\n    readonly kind: \'session\';\n} | {\n    readonly kind: \'default\';\n} | {\n    readonly kind: \'user\';\n} | {\n    readonly kind: \'group\';\n    readonly groupId: WorkspaceGroupId;\n} | {\n    readonly kind: \'workspace\';\n    readonly workspaceId: WorkspaceId;\n} | {\n    readonly kind: \'provider\';\n    readonly provider: string;\n} | {\n    readonly kind: \'model\';\n    readonly provider: string;\n    readonly model: string;\n};',
+  },
+  {
     name: 'DefaultsScopeKind',
     declaration: 'export type DefaultsScopeKind = \'default\' | \'user\' | \'group\' | \'workspace\' | \'provider\' | \'model\';',
+  },
+  {
+    name: 'DefaultsSource',
+    declaration: 'export interface DefaultsSource {\n    readonly scope: DefaultsScope;\n    readonly via?: string;\n}',
   },
   {
     name: 'DeleteWorkspaceOptions',
@@ -11059,6 +11150,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DraftRow',
     declaration: 'export interface DraftRow {\n    readonly key: string;\n    readonly value: string;\n    readonly secret: boolean;\n    readonly ref?: string | undefined;\n}',
+  },
+  {
+    name: 'DrivenKits',
+    declaration: 'export interface DrivenKits {\n    readonly dispose: () => void;\n    expansions(draft?: {\n        readonly kit: string;\n        readonly document: ScenarioKit;\n    }): Readonly<Record<string, ScenarioKitExpansion>>;\n    inspect(expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined): Promise<ScenarioKitPreview>;\n    blocking(expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined): Promise<readonly ScenarioKitReferent[]>;\n    recordOf(session: Session): ScenarioKitRecord;\n    recordDefault(agent: Agent, kit: string | null, options: {\n        readonly withoutPermission: boolean;\n    }): Promise<void>;\n    sharedDefault(workspaceId: WorkspaceId): Promise<string | undefined>;\n    privateDefaults(): Readonly<Record<string, string>>;\n    suppliedDefaults(): Readonly<Record<string, string>>;\n    clearPrivateDefaults(): Promise<void>;\n    capabilityLayer(expansion: ScenarioKitExpansion): CapabilitySessionLayer;\n}',
+  },
+  {
+    name: 'DroppedPromptPreset',
+    declaration: 'export interface DroppedPromptPreset extends PreviewedPromptPreset {\n    readonly cause: \'exclusive\' | \'replaced\';\n}',
+  },
+  {
+    name: 'DroppedPromptTemplate',
+    declaration: 'export interface DroppedPromptTemplate extends PromptTemplateStackEntry {\n    readonly cause: \'exclusive\' | \'replaced\' | \'off\';\n}',
   },
   {
     name: 'DshEnvironment',
@@ -12677,6 +12780,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type JsonValue = null | boolean | number | string | JsonValue[] | {\n    [key: string]: JsonValue;\n};',
   },
   {
+    name: 'KitDefaults',
+    declaration: 'export interface KitDefaults extends Omit<SessionDefaults, \'kit\' | \'promptPresets\'> {\n    readonly promptTemplates: readonly string[];\n}',
+  },
+  {
     name: 'KnownSubagentCatalogFields',
     declaration: 'export type KnownSubagentCatalogFields = {\n    readonly mode: \'one-shot\';\n    readonly label?: string;\n} | {\n    readonly mode: \'external\';\n    readonly label?: string;\n    readonly name?: string;\n} | {\n    readonly mode: \'continuable\';\n    readonly label: string;\n    readonly name?: string;\n};',
   },
@@ -13369,6 +13476,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface NewSessionPresetRequest {\n    readonly cwd: string;\n    readonly sessionId?: SessionId;\n}',
   },
   {
+    name: 'NewSessionTemplatesRequest',
+    declaration: 'export interface NewSessionTemplatesRequest {\n    readonly route: AutoSelectModelRoute | undefined;\n    readonly defaults?: PromptTemplateDefaults | undefined;\n    readonly drafts?: Readonly<Record<string, PromptPresetInput>> | undefined;\n}',
+  },
+  {
     name: 'NormalRetryPolicyConfig',
     declaration: 'export interface NormalRetryPolicyConfig {\n    mode: \'normal\';\n    maxRetries?: number;\n    retryableCodes?: string[];\n    backoff?: BackoffConfig;\n}',
   },
@@ -13817,6 +13928,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PreToolDecision = {\n    kind: \'allow\';\n    updatedInput?: JsonValue;\n    rewriteSource?: string;\n} | {\n    kind: \'deny\';\n    reason: string;\n    info?: ToolErrorInfo;\n} | {\n    kind: \'cancel\';\n} | {\n    kind: \'ask\';\n    reason?: string;\n    displayReason?: {\n        readonly en: string;\n        readonly [locale: string]: string;\n    };\n    updatedInput?: JsonValue;\n    rewriteSource?: string;\n};',
   },
   {
+    name: 'PreviewedCapability',
+    declaration: 'export interface PreviewedCapability extends Omit<CapabilityPreviewItem, \'decidedBy\'> {\n    readonly decidedBy: PreviewedCapabilityDecision;\n}',
+  },
+  {
+    name: 'PreviewedCapabilityDecision',
+    declaration: 'export type PreviewedCapabilityDecision = {\n    readonly by: \'default\' | \'project-file\' | \'library\' | CapabilityLayer;\n} | {\n    readonly by: \'kit\';\n    readonly kit: string;\n};',
+  },
+  {
+    name: 'PreviewedKit',
+    declaration: 'export interface PreviewedKit extends ChosenKit, ScenarioKitPreview {\n}',
+  },
+  {
+    name: 'PreviewedPromptPreset',
+    declaration: 'export interface PreviewedPromptPreset {\n    readonly id: string;\n    readonly reasons: readonly PreviewedPromptPresetReason[];\n}',
+  },
+  {
+    name: 'PreviewedPromptPresetReason',
+    declaration: 'export type PreviewedPromptPresetReason = {\n    readonly kind: \'match\' | \'default\';\n} | ({\n    readonly kind: \'layer\';\n} & DefaultsSource);',
+  },
+  {
+    name: 'PreviewedSession',
+    declaration: 'export interface PreviewedSession {\n    readonly agentPreset?: string;\n    readonly permission: string;\n    readonly model: ModelRoute & {\n        readonly reasoningEffort?: string;\n    };\n    readonly startText: string;\n}',
+  },
+  {
     name: 'Principal',
     declaration: 'export type Principal = PrincipalMap[keyof PrincipalMap];',
   },
@@ -13957,6 +14092,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PromptPresetAutoSelect {\n    readonly models: readonly string[];\n    readonly scopes: readonly PromptPresetScope[];\n}',
   },
   {
+    name: 'PromptPresetDefaults',
+    declaration: 'export interface PromptPresetDefaults {\n    readonly mode: StackMode;\n    readonly items: readonly string[];\n}',
+  },
+  {
     name: 'PromptPresetInput',
     declaration: 'export interface PromptPresetInput {\n    readonly name: string;\n    readonly description?: string;\n    readonly rules: readonly PromptRule[];\n    readonly autoSelect?: PromptPresetAutoSelect;\n    readonly enabled?: boolean;\n    readonly order?: number;\n    readonly exclusive?: boolean;\n    readonly match?: readonly PromptTemplateSelector[];\n}',
   },
@@ -14061,12 +14200,32 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PromptSuggestion {\n    readonly turn: number;\n    readonly text: string;\n    readonly createdAt: number;\n}',
   },
   {
+    name: 'PromptTemplateDefaults',
+    declaration: 'export interface PromptTemplateDefaults {\n    readonly mode: \'replace\' | \'append\';\n    readonly templates: readonly string[];\n}',
+  },
+  {
+    name: 'PromptTemplateDefaultsSource',
+    declaration: 'export type PromptTemplateDefaultsSource = (session: Session, route: AutoSelectModelRoute | undefined) => PromptTemplateDefaults | \'pending\' | undefined;',
+  },
+  {
+    name: 'PromptTemplateReason',
+    declaration: 'export type PromptTemplateReason = \'match\' | \'default\' | \'added\' | \'toggled\';',
+  },
+  {
     name: 'PromptTemplateSelector',
     declaration: 'export interface PromptTemplateSelector {\n    readonly vendor?: string;\n    readonly family?: string;\n    readonly version?: string;\n    readonly model?: string;\n    readonly scopes?: readonly PromptPresetScope[];\n}',
   },
   {
     name: 'PromptTemplateStack',
     declaration: 'export interface PromptTemplateStack {\n    readonly active: readonly string[];\n    readonly manual: PromptTemplateToggles | null;\n}',
+  },
+  {
+    name: 'PromptTemplateStackEntry',
+    declaration: 'export interface PromptTemplateStackEntry {\n    readonly promptPreset: string;\n    readonly reasons: readonly PromptTemplateReason[];\n}',
+  },
+  {
+    name: 'PromptTemplateStackExplanation',
+    declaration: 'export interface PromptTemplateStackExplanation {\n    readonly active: readonly PromptTemplateStackEntry[];\n    readonly dropped: readonly DroppedPromptTemplate[];\n    readonly unusable: readonly string[];\n}',
   },
   {
     name: 'PromptTemplateToggles',
@@ -14449,6 +14608,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ResolvedCredential {\n    value: string;\n    source: string;\n}',
   },
   {
+    name: 'ResolvedDefaults',
+    declaration: 'export interface ResolvedDefaults {\n    readonly kit?: ResolvedField<string>;\n    readonly agentPreset?: ResolvedField<string>;\n    readonly permission?: ResolvedField<string>;\n    readonly model?: ResolvedField<ModelRoute>;\n    readonly reasoningEffort?: ResolvedField<string>;\n    readonly startText?: ResolvedField<string, StartText>;\n    readonly promptPresets?: ResolvedField<PromptPresetDefaults>;\n}',
+  },
+  {
+    name: 'ResolvedField',
+    declaration: 'export interface ResolvedField<Value, Given = Value> {\n    readonly value: Value;\n    readonly contributions: readonly DefaultsContribution<Given>[];\n}',
+  },
+  {
     name: 'ResolvedNormalRetryPolicy',
     declaration: 'export interface ResolvedNormalRetryPolicy extends ResolvedRetryBackoff {\n    readonly mode: \'normal\';\n    readonly maxRetries: number;\n    readonly retryableCodes: readonly string[];\n}',
   },
@@ -14574,7 +14741,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ScenarioKit',
-    declaration: 'export interface ScenarioKit {\n    readonly name: string;\n    readonly description?: string;\n    readonly icon?: ScenarioKitIcon;\n    readonly extends?: string;\n    readonly includes?: readonly string[];\n    readonly agentPreset?: string;\n    readonly promptTemplates?: readonly string[];\n    readonly skills?: ScenarioKitList;\n    readonly mcp?: ScenarioKitList;\n}',
+    declaration: 'export interface ScenarioKit {\n    readonly name: string;\n    readonly description?: string;\n    readonly icon?: ScenarioKitIcon;\n    readonly extends?: string;\n    readonly includes?: readonly string[];\n    readonly agentPreset?: string;\n    readonly permission?: string;\n    readonly model?: ScenarioKitModel;\n    readonly reasoningEffort?: string;\n    readonly startText?: ScenarioKitStartText;\n    readonly promptTemplates?: readonly string[];\n    readonly skills?: ScenarioKitList;\n    readonly mcp?: ScenarioKitList;\n}',
   },
   {
     name: 'ScenarioKitAgentPresetOutcome',
@@ -14582,7 +14749,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ScenarioKitApplyResult',
-    declaration: 'export interface ScenarioKitApplyResult {\n    readonly kit: string | null;\n    readonly expansion: ScenarioKitExpansion | null;\n    readonly agentPreset: ScenarioKitAgentPresetOutcome;\n}',
+    declaration: 'export interface ScenarioKitApplyResult {\n    readonly kit: string | null;\n    readonly expansion: ScenarioKitExpansion | null;\n    readonly agentPreset: ScenarioKitAgentPresetOutcome;\n    readonly permission: ScenarioKitFieldOutcome;\n    readonly model: ScenarioKitFieldOutcome;\n    readonly reasoningEffort: ScenarioKitFieldOutcome;\n}',
   },
   {
     name: 'ScenarioKitDefaultLayer',
@@ -14590,7 +14757,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ScenarioKitExpansion',
-    declaration: 'export interface ScenarioKitExpansion {\n    readonly chain: readonly string[];\n    readonly agentPreset?: string;\n    readonly promptTemplates: readonly string[];\n    readonly skills?: ScenarioKitList;\n    readonly mcp?: ScenarioKitList;\n}',
+    declaration: 'export interface ScenarioKitExpansion {\n    readonly chain: readonly string[];\n    readonly agentPreset?: string;\n    readonly permission?: string;\n    readonly model?: ScenarioKitModel;\n    readonly reasoningEffort?: string;\n    readonly startText?: ScenarioKitStartText;\n    readonly promptTemplates: readonly string[];\n    readonly skills?: ScenarioKitList;\n    readonly mcp?: ScenarioKitList;\n}',
+  },
+  {
+    name: 'ScenarioKitFieldOutcome',
+    declaration: 'export type ScenarioKitFieldOutcome = \'applied\' | \'unchanged\' | \'locked\' | \'unavailable\' | \'none\';',
   },
   {
     name: 'ScenarioKitIcon',
@@ -14617,8 +14788,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ScenarioKitListRequest {\n    readonly workspaceId?: WorkspaceId;\n}',
   },
   {
+    name: 'ScenarioKitModel',
+    declaration: 'export interface ScenarioKitModel {\n    readonly provider: string;\n    readonly model: string;\n}',
+  },
+  {
     name: 'ScenarioKitPreview',
-    declaration: 'export interface ScenarioKitPreview {\n    readonly expansion: ScenarioKitExpansion;\n    readonly missing: readonly ScenarioKitReferent[];\n    readonly disabled?: readonly ScenarioKitReferent[];\n    readonly untrusted?: readonly string[];\n}',
+    declaration: 'export interface ScenarioKitPreview {\n    readonly expansion: ScenarioKitExpansion;\n    readonly missing: readonly ScenarioKitReferent[];\n    readonly unavailable?: readonly ScenarioKitReferent[];\n    readonly disabled?: readonly ScenarioKitReferent[];\n    readonly untrusted?: readonly string[];\n}',
   },
   {
     name: 'ScenarioKitProjectDefault',
@@ -14629,12 +14804,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ScenarioKitProjectDefaultRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly kit: string | null;\n    readonly layer: ScenarioKitDefaultLayer;\n}',
   },
   {
+    name: 'ScenarioKitRecord',
+    declaration: 'export interface ScenarioKitRecord {\n    readonly kit: string | null;\n    readonly expansion: ScenarioKitExpansion | null;\n    readonly chosen: boolean;\n}',
+  },
+  {
     name: 'ScenarioKitReferent',
     declaration: 'export interface ScenarioKitReferent {\n    readonly kind: ScenarioKitReferentKind;\n    readonly name: string;\n}',
   },
   {
     name: 'ScenarioKitReferentKind',
-    declaration: 'export type ScenarioKitReferentKind = \'agent-preset\' | \'prompt-template\' | \'skill\' | \'mcp\';',
+    declaration: 'export type ScenarioKitReferentKind = \'agent-preset\' | \'permission\' | \'model\' | \'prompt-template\' | \'skill\' | \'mcp\';',
   },
   {
     name: 'ScenarioKitRoster',
@@ -14646,11 +14825,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ScenarioKitSessionState',
-    declaration: 'export interface ScenarioKitSessionState {\n    readonly kit: string | null;\n    readonly expansion: ScenarioKitExpansion | null;\n    readonly workspaceId?: WorkspaceId;\n    readonly projectDefault?: ScenarioKitProjectDefault;\n}',
+    declaration: 'export interface ScenarioKitSessionState {\n    readonly kit: string | null;\n    readonly expansion: ScenarioKitExpansion | null;\n    readonly chosen: boolean;\n    readonly workspaceId?: WorkspaceId;\n    readonly projectDefault?: ScenarioKitProjectDefault;\n}',
   },
   {
     name: 'ScenarioKitSource',
     declaration: 'export type ScenarioKitSource = \'deployment\' | \'user\';',
+  },
+  {
+    name: 'ScenarioKitStartText',
+    declaration: 'export interface ScenarioKitStartText {\n    readonly mode: \'replace\' | \'append\';\n    readonly text: string;\n}',
   },
   {
     name: 'ScheduleCatalogEntry',
@@ -14974,7 +15157,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionDefaults',
-    declaration: 'export interface SessionDefaults {\n    readonly agentPreset?: string;\n    readonly permission?: string;\n    readonly model?: ModelRoute;\n    readonly reasoningEffort?: string;\n    readonly startText?: StartText;\n}',
+    declaration: 'export interface SessionDefaults {\n    readonly kit?: string;\n    readonly agentPreset?: string;\n    readonly permission?: string;\n    readonly model?: ModelRoute;\n    readonly reasoningEffort?: string;\n    readonly startText?: StartText;\n    readonly promptPresets?: PromptPresetDefaults;\n}',
+  },
+  {
+    name: 'SessionDefaultsPreview',
+    declaration: 'export interface SessionDefaultsPreview {\n    readonly session: PreviewedSession;\n    readonly resolved: ResolvedDefaults;\n    readonly conflicts: readonly DefaultsConflict[];\n    readonly skipped: readonly SkippedDefault[];\n    readonly kit?: PreviewedKit;\n    readonly promptPresets?: {\n        readonly active: readonly PreviewedPromptPreset[];\n        readonly dropped: readonly DroppedPromptPreset[];\n    };\n    readonly capabilities?: readonly PreviewedCapability[];\n}',
+  },
+  {
+    name: 'SessionDefaultsPreviewRequest',
+    declaration: 'export interface SessionDefaultsPreviewRequest {\n    readonly workspaceId?: WorkspaceId;\n    readonly route?: ModelRoute;\n    readonly kit?: string | null;\n    readonly settings?: SessionDefaultsSettings;\n    readonly draftKit?: {\n        readonly id: string;\n        readonly document: ScenarioKit;\n    };\n    readonly draftPromptPreset?: {\n        readonly id: string;\n        readonly document: PromptPresetInput;\n    };\n}',
   },
   {
     name: 'SessionDefaultsSaveRequest',
@@ -14986,7 +15177,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionDefaultsView',
-    declaration: 'export interface SessionDefaultsView {\n    readonly settings: SessionDefaultsSettings;\n    readonly revision: number;\n    readonly writable: boolean;\n    readonly baseline: DefaultsBaseline;\n    readonly groups: readonly WorkspaceGroupSummary[];\n}',
+    declaration: 'export interface SessionDefaultsView extends DefaultsData {\n    readonly revision: number;\n    readonly writable: boolean;\n    readonly baseline: DefaultsBaseline;\n    readonly groups: readonly WorkspaceGroupSummary[];\n}',
   },
   {
     name: 'SessionDeletionRequest',
@@ -16135,6 +16326,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SkillViewOptions',
     declaration: 'export interface SkillViewOptions extends SkillLookupOptions {\n    readonly scope?: ScopeKey | undefined;\n}',
+  },
+  {
+    name: 'SkippedDefault',
+    declaration: 'export interface SkippedDefault {\n    readonly field: Exclude<DefaultsField, \'startText\'>;\n    readonly value: string;\n    readonly sources: readonly DefaultsSource[];\n    readonly reason: SkippedReason;\n    readonly missing?: readonly ScenarioKitReferent[];\n    readonly message: string;\n}',
+  },
+  {
+    name: 'SkippedReason',
+    declaration: 'export type SkippedReason = \'not-stored\' | \'missing-referent\' | \'unavailable\' | \'unanswered\';',
   },
   {
     name: 'SpeechAutomaticChoice',
