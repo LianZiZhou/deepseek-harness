@@ -46,6 +46,7 @@ import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-vi
 import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installationDirectoryEnvironment } from './installation-directory.ts'
+import { otherInstallationUsers, type InstallationQueryRuntime } from './installer-busy.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import { DesktopBackendController } from './backend-controller.ts'
 import {
@@ -763,6 +764,7 @@ async function main(): Promise<void> {
     return {
       get formats() { return host.formats },
       independent: runtime !== undefined,
+      runtime,
       start: async () => {
         const ready = await host.start()
         expectedFormats = undefined
@@ -1133,6 +1135,22 @@ async function main(): Promise<void> {
     return result.response === 0 && !isMandatory()
   }
   /**
+   * 随包命令 `dsh.cmd` 也运行应用主程序；它未结束时 NSIS 会放弃安装，而应用此时已经退出。
+   * @param runtime - 要保留工作的 Host 所用的安装外运行时。
+   * @throws {DesktopUpdatePreparationError} 主程序被其他进程占用，或无法确认是否被占用。
+   */
+  const requireUnusedInstallation = async (runtime: InstallationQueryRuntime): Promise<void> => {
+    let details = 'desktop update: could not determine whether another process uses the installed application'
+    try {
+      const users = await otherInstallationUsers(runtime, process.execPath, () => app.getAppMetrics().map(({ pid }) => pid))
+      if (users.length === 0) return
+      details = `desktop update: the installed application is in use by other processes (PID ${users.join(', ')})`
+    } catch (error) {
+      console.error('desktop update: installation usage check failed', error)
+    }
+    throw new DesktopUpdatePreparationError('stop-failed', locale.messages.updateStopFailed, details)
+  }
+  /**
    * 取得授权、锁定新请求并停止 Host。
    * @param request - 要应用的更新，或不含更新的 Host 重启。
    * @returns Host 是否已停止；为 false 时一切照常运行。
@@ -1171,6 +1189,11 @@ async function main(): Promise<void> {
     let parked = false
     try {
       if (launchIdentity) await appImageWork
+      if (replacesApp) {
+        // 在锁定之前检查，耗时期间仍接受新请求；任一项失败都由下方的 unlock 放行自动更新暂停的 Agent。
+        await updates.verifyInstaller()
+        if (retain && process.platform === 'win32' && host.runtime !== undefined) await requireUnusedInstallation(host.runtime)
+      }
       const locked = await host.updateTasks('lock')
       if ((automatic && !mayContinue(locked)) || (retain && replacesApp && !keepers.canPrepareInstall) || isQuitting()) {
         await host.updateTasks('unlock')

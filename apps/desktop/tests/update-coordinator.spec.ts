@@ -1,4 +1,10 @@
+import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DownloadedUpdateHelper } from 'electron-updater/out/DownloadedUpdateHelper.js'
+import { NsisUpdater } from 'electron-updater/out/NsisUpdater.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AppUpdater } from 'electron-updater'
 import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
@@ -47,13 +53,17 @@ describe('desktop release metadata', () => {
 })
 
 const coordinators: InstanceType<typeof DesktopUpdateCoordinator>[] = []
-afterEach(() => {
+const cacheRoots: string[] = []
+afterEach(async () => {
   for (const item of coordinators.splice(0)) item.dispose()
   vi.restoreAllMocks()
+  for (const root of cacheRoots.splice(0)) await rm(root, { recursive: true, force: true })
 })
 
-function fixture(channel: 'nightly' | 'stable' | 'develop' = 'nightly', version = '1.1.0-alpha.1', discard?: (updater: AppUpdater) => Promise<void>) {
-  const events = new EventEmitter()
+function fixture(
+  channel: 'nightly' | 'stable' | 'develop' = 'nightly', version = '1.1.0-alpha.1',
+  discard?: (updater: AppUpdater) => Promise<void>, events: EventEmitter = new EventEmitter(),
+) {
   const checkForUpdates = vi.fn(async () => ({
     isUpdateAvailable: true,
     updateInfo: { version: '1.1.0-rc.2' },
@@ -64,7 +74,7 @@ function fixture(channel: 'nightly' | 'stable' | 'develop' = 'nightly', version 
     events.emit('update-downloaded', { version: '1.1.0-rc.2' })
     return ['verified-package']
   })
-  const quitAndInstall = vi.fn()
+  const quitAndInstall = events instanceof NsisUpdater ? vi.spyOn(events, 'quitAndInstall') : vi.fn()
   const beforeRestart = vi.fn<(request: DesktopRestartRequest) => Promise<boolean>>(async () => true)
   const downloadResult = vi.fn()
   const states: DesktopUpdateState[] = []
@@ -75,6 +85,46 @@ function fixture(channel: 'nightly' | 'stable' | 'develop' = 'nightly', version 
   )
   coordinators.push(coordinator)
   return { coordinator, updater, events, states, checkForUpdates, downloadUpdate, quitAndInstall, beforeRestart, downloadResult }
+}
+
+async function cachedInstaller(platform: 'win32' | 'linux' | 'darwin', nsis?: NsisUpdater) {
+  const root = await mkdtemp(join(tmpdir(), 'desktop-installer-'))
+  cacheRoots.push(root)
+  vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
+  const name = { win32: 'setup.exe', linux: 'dsh.AppImage', darwin: 'signed.zip' }[platform]
+  const version = '1.1.0-rc.2'
+  const content = 'expected installer'
+  const sha512 = createHash('sha512').update(content).digest('base64')
+  const file = { url: name, sha512 }
+  const info = { version, path: name, sha512, releaseDate: '2026-01-01', files: [file], desktopHandoff: 1,
+    desktopHandoffFormats: { protocol: 1, keptWork: 1, parkedSessions: 1, sessionFormat: 4 } }
+  const resolved = { url: new URL(name, 'https://updates.example.com/'), info: file }
+  const f = fixture(undefined, undefined, undefined, nsis)
+  const path = join(root, 'pending', name)
+  await mkdir(join(root, 'pending'))
+  const cache: { installerPath?: string; downloadedUpdateHelper: DownloadedUpdateHelper | null } = Object.assign(f.events, {
+    ...platform === 'darwin' || nsis !== undefined ? {} : { installerPath: path },
+    downloadedUpdateHelper: new DownloadedUpdateHelper(root),
+  })
+  f.checkForUpdates.mockResolvedValue({ isUpdateAvailable: true, updateInfo: info })
+  const transfer = vi.fn(async () => writeFile(path, content))
+  f.downloadUpdate.mockImplementation(async () => {
+    const helper = cache.downloadedUpdateHelper ??= new DownloadedUpdateHelper(root)
+    const cached = await helper.validateDownloadedPath(path, info, resolved, { info: vi.fn(), warn: vi.fn(), error: vi.fn() })
+    if (cached === null) await transfer()
+    await helper.setDownloadedFile(path, null, info, resolved, name, true)
+    f.events.emit('update-downloaded', { ...info, downloadedFile: path })
+    return [path]
+  })
+  const stopHost = vi.fn()
+  f.beforeRestart.mockImplementation(async () => {
+    await f.coordinator.verifyInstaller()
+    stopHost()
+    return true
+  })
+  await f.coordinator.check()
+  await expect(f.coordinator.download('core', version)).resolves.toMatchObject({ phase: 'ready' })
+  return { ...f, cache, path, stopHost, transfer, version }
 }
 
 describe('desktop update coordinator', () => {
@@ -130,6 +180,82 @@ describe('desktop update coordinator', () => {
     f.beforeRestart.mockResolvedValueOnce(false)
     expect(await f.coordinator.install('core', '1.1.0-rc.2')).toEqual({ phase: 'ready', version: '1.1.0-rc.2' })
     expect(f.quitAndInstall).not.toHaveBeenCalled()
+  })
+
+  it.each(['win32', 'linux', 'darwin'] as const)('rejects changed %s bytes before stopping the Host and downloads again', async (platform) => {
+    const f = await cachedInstaller(platform)
+    await writeFile(f.path, 'replaced installer')
+    await expect(f.coordinator.install('core', f.version)).resolves.toMatchObject({
+      phase: 'error', failedOperation: 'download', version: f.version,
+    })
+    expect(f.stopHost).not.toHaveBeenCalled()
+    expect(f.quitAndInstall).not.toHaveBeenCalled()
+    expect(f.coordinator.installerHandoff).toBeUndefined()
+    await expect(f.coordinator.install('core', f.version)).rejects.toThrow('not ready')
+    await expect(f.coordinator.download('core', f.version)).resolves.toMatchObject({ phase: 'ready' })
+    expect(f.transfer).toHaveBeenCalledTimes(2)
+    await expect(f.coordinator.install('core', f.version)).resolves.toMatchObject({ phase: 'installing' })
+    expect(f.stopHost).toHaveBeenCalledOnce()
+    expect(f.quitAndInstall).toHaveBeenCalledOnce()
+  })
+
+  it.each(['missing', 'redirected', 'no-helper'] as const)('blocks a %s installation target despite matching events', async (issue) => {
+    const f = await cachedInstaller('win32')
+    if (issue === 'missing') await rm(f.path)
+    if (issue === 'redirected') {
+      f.cache.installerPath = f.path + '.exe'
+      await writeFile(f.cache.installerPath, 'expected installer')
+    }
+    if (issue === 'no-helper') f.cache.downloadedUpdateHelper = null
+    await expect(f.coordinator.install('core', f.version)).resolves.toMatchObject({ phase: 'error', failedOperation: 'download' })
+    expect(f.stopHost).not.toHaveBeenCalled()
+    expect(f.quitAndInstall).not.toHaveBeenCalled()
+  })
+
+  it('keeps the verified installer retryable when Host preparation fails', async () => {
+    const f = await cachedInstaller('win32')
+    f.beforeRestart.mockImplementationOnce(async () => {
+      await f.coordinator.verifyInstaller()
+      throw new DesktopUpdatePreparationError('stop-failed', zh.updateStopFailed)
+    })
+    await expect(f.coordinator.install('core', f.version)).resolves.toMatchObject({ phase: 'error', failedOperation: 'install' })
+    expect(f.quitAndInstall).not.toHaveBeenCalled()
+    await expect(f.coordinator.install('core', f.version)).resolves.toMatchObject({ phase: 'installing' })
+    expect(f.transfer).toHaveBeenCalledOnce()
+    expect(f.quitAndInstall).toHaveBeenCalledOnce()
+  })
+
+  it('does not reuse verification from a cancelled installation', async () => {
+    const f = await cachedInstaller('linux')
+    f.beforeRestart.mockImplementationOnce(async () => { await f.coordinator.verifyInstaller(); return false })
+    await expect(f.coordinator.install('core', f.version)).resolves.toMatchObject({ phase: 'ready' })
+    f.beforeRestart.mockResolvedValueOnce(true)
+    await expect(f.coordinator.install('core', f.version)).resolves.toMatchObject({ phase: 'error', failedOperation: 'install' })
+    expect(f.quitAndInstall).not.toHaveBeenCalled()
+  })
+
+  it('launches NSIS on the first explicit retry after an asynchronous EPERM', async () => {
+    const updater = new NsisUpdater(undefined, {
+      version: '1.0.0', name: 'test', isPackaged: true, appUpdateConfigPath: '', userDataPath: '', baseCachePath: '',
+      whenReady: async () => {}, relaunch: vi.fn(), quit: vi.fn(), onQuit: vi.fn(),
+    })
+    updater.logger = null
+    const denied = Object.assign(new Error('denied'), { code: 'EPERM' })
+    const firstLaunch = Promise.withResolvers<boolean>()
+    const spawnLog = vi.fn(async () => true).mockReturnValueOnce(firstLaunch.promise)
+    Object.assign(updater, { spawnLog })
+    const f = await cachedInstaller('win32', updater)
+    vi.useFakeTimers({ toFake: ['setImmediate'] })
+    try {
+      await expect(f.coordinator.install('core', f.version)).resolves.toMatchObject({ phase: 'installing' })
+      const failed = new Promise<void>(resolve => updater.once('error', () => { resolve() }))
+      firstLaunch.reject(denied)
+      await failed
+      expect(f.coordinator.state('core')).toMatchObject({ phase: 'error', failedOperation: 'install' })
+      expect(spawnLog).toHaveBeenCalledOnce()
+      await expect(f.coordinator.install('core', f.version)).resolves.toMatchObject({ phase: 'installing' })
+      expect(spawnLog).toHaveBeenCalledTimes(2)
+    } finally { vi.useRealTimers() }
   })
 
   it('retains an asynchronous installer failure after quitAndInstall returns', async () => {
