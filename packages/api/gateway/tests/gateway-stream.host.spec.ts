@@ -56,6 +56,7 @@ const agentId = (value: string): AgentWireId => value as AgentWireId
 
 class FeedService extends TypertRemoteService {
   readonly signals: AbortSignal[] = []
+  readonly listeners = new Set<(value: string) => void>()
   readonly peeked: unknown[] = []
   readonly peers: PeerScope[] = []
   readonly windows: RemoteInvocation['uplinkWindow'][] = []
@@ -78,6 +79,28 @@ class FeedService extends TypertRemoteService {
       })
     } finally {
       this.returns += 1
+    }
+  }
+
+  @Remote({ mode: 'stream' })
+  async *subscribed(signal: AbortSignal): AsyncIterable<string> {
+    const queue: string[] = []
+    let wake = Promise.withResolvers<undefined>()
+    const release = this.ctx.effect(() => {
+      const listener = (value: string): void => { queue.push(value); wake.resolve(undefined) }
+      this.listeners.add(listener)
+      return () => { this.listeners.delete(listener) }
+    }, 'fixture subscription')
+    signal.addEventListener('abort', () => { wake.resolve(undefined) }, { once: true })
+    try {
+      yield 'ready'
+      while (!signal.aborted) {
+        await wake.promise
+        wake = Promise.withResolvers<undefined>()
+        yield* queue.splice(0)
+      }
+    } finally {
+      void release()
     }
   }
 
@@ -487,6 +510,36 @@ describe('Typert Remote streams', () => {
       new AbortController().signal,
     )
     await expect(collect(echoed)).resolves.toEqual(['wire:a', 'wire:b'])
+  })
+
+  it('keeps a carrier stream subscribed after a plugin that wrapped the carrier entry unloads', async () => {
+    const { ctx, service } = await setup(false)
+    const plugin = ctx.use({
+      inject: ['typertGateway'],
+      apply(scope: Context) {
+        const gateway = scope.typertGateway
+        const open = Reflect.get(gateway, 'openWireStream') as (...args: unknown[]) => unknown
+        Reflect.set(gateway, 'openWireStream', (...args: unknown[]) => Reflect.apply(open, gateway, args))
+        scope.effect(() => () => { Reflect.set(gateway, 'openWireStream', open) })
+      },
+    })
+    await plugin
+    const abort = new AbortController()
+    const source = await ctx.typertGateway.wireStream.open(
+      'feed/subscribed', { args: {} }, toAsync([]), ownerPeer(ctx), abort.signal,
+    )
+    const items = source[Symbol.asyncIterator]()
+    await expect(items.next()).resolves.toEqual({ done: false, value: 'ready' })
+    const update = items.next()
+
+    await plugin.dispose()
+    expect(service.listeners.size).toBe(1)
+    for (const listener of service.listeners) listener('changed')
+    await expect(update).resolves.toEqual({ done: false, value: 'changed' })
+
+    await items.return?.()
+    abort.abort()
+    expect(service.listeners.size).toBe(0)
   })
 
   it('delivers uplink items through the in-process carrier and ends on half-close', async () => {
@@ -1754,6 +1807,7 @@ function descriptors(): InvocationDescriptor[] {
     withUplink('rereads', [], false),
     stream('context', [label], z.string()),
     { ...stream('follow', [label], z.string()), cancellation: { parameter: 'signal' } },
+    { ...stream('subscribed', [], z.string()), cancellation: { parameter: 'signal' } },
     stream('sync', [label], z.string()),
     stream('items', [], z.string()),
     stream('invalid', [], z.string()),

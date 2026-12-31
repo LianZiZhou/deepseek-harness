@@ -241,6 +241,13 @@ export class TypertGatewayService extends Service implements TypertGateway {
     failure: error => rpcError(error),
   }
 
+  /**
+   * Opens a carrier's stream on the Gateway's own Context whichever Context reached the caller: a stream's
+   * effects end with the stream, never with a plugin that wrapped the carrier entry.
+   */
+  private readonly openCarrierStream = (request: InvokeRemoteRequest, control: AbortController): Promise<AsyncIterable<unknown>> =>
+    this.openStream(request, control)
+
   private srcClaims: ReadonlySet<string> | undefined
   private remoteEvents: RegisteredRemoteEventSource | undefined
   private readonly remoteEventClients = new Map<RemoteEventClientId, RemoteEventClient>()
@@ -522,7 +529,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
       requireInteractions(peer, endpoint)
       return this.openRemoteEvents(payload, signal, peer)
     }
-    return this.openStream({ ...remoteRequest(endpoint, payload, signal, peer), uplink, uplinkWindow }, control)
+    return this.openCarrierStream({ ...remoteRequest(endpoint, payload, signal, peer), uplink, uplinkWindow }, control)
   }
 
   private async *openRemoteEvents(
