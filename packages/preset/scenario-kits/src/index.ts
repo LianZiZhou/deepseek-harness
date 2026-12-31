@@ -466,16 +466,17 @@ export default class ScenarioKitStore extends TypertRemoteService {
     await this.applyNow(agent, kit, layer === 'shared' ? withoutPermission(expansion) : expansion, 'default')
   }
 
-  /** 为空白会话记录驱动方选出的默认套件；用户已经选过、会话已经开始或记录没有变化时不写入。 */
-  private async recordDefault(agent: Agent, kit: string | null, dropPermission: boolean): Promise<void> {
+  /** 为空白会话记录驱动方选出的默认套件；用户已经选过、会话已经开始或记录没有变化时不写入，返回 false。 */
+  private async recordDefault(agent: Agent, kit: string | null, dropPermission: boolean): Promise<boolean> {
     const { session } = agent
     const previous = this.projection.stateOf(session)
-    if (previous.chosen || !this.isBlank(session)) return
+    if (previous.chosen || !this.isBlank(session)) return false
     const stored = kit === null ? null : this.kits.expand(kit)
     const expansion = stored !== null && dropPermission ? withoutPermission(stored) : stored
-    if (previous.kit === kit && isDeepStrictEqual(previous.expansion, expansion)) return
+    if (previous.kit === kit && isDeepStrictEqual(previous.expansion, expansion)) return false
     session.append('scenario-kit/applied', { kit, expansion, origin: 'default' })
     await this.selfCtx.get('capabilityLibrary')?.refreshSession(session, [])
+    return true
   }
 
   /** The capability-library layer of one Session: its own recorded kit, else its delegating parent's. */

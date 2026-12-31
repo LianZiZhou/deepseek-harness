@@ -708,12 +708,14 @@ async previewSession(request: CapabilityPreviewRequest): Promise<readonly Capabi
 
 /**
  * Recompute one Session's fixed set after its Session layer changed, and replace the MCP visibility masks of its
- * Agents. A Session whose set was never computed is left alone: its first use computes the current layers.
+ * Agents. A Session whose set was never computed is left alone: its first use computes the current layers. An equal
+ * set changes nothing.
  * @param session - the Session.
  * @param notify - items whose change its model is told about in one notice before its next request; empty tells nothing.
+ * @param stillWanted - asked once the new set is computed; `false` keeps the earlier set. Omitted, the new set always applies.
  * @throws RemoteError `capability-library/invalid-shared-layer` when the project's shared layer is invalid.
  */
-async refreshSession(session: Session, notify: readonly CapabilityRef[]): Promise<void>
+async refreshSession(session: Session, notify: readonly CapabilityRef[], stillWanted?: () => boolean): Promise<void>
 ```
 
 Types: [Session](session.zh.md)
@@ -1586,11 +1588,11 @@ Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/w
 
 #### `capability-library/changed` — emit
 
-全局开关、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。 直接编辑共享文件、技能和 MCP 服务器本身的增减都不发出此事件。
+全局开关（含单个 MCP 工具的开关）、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。 直接编辑共享文件、技能和 MCP 服务器本身的增减都不发出此事件。
 
 ```ts cordis-catalog
 /**
- * 全局开关、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。
+ * 全局开关（含单个 MCP 工具的开关）、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。
  * 直接编辑共享文件、技能和 MCP 服务器本身的增减都不发出此事件。
  * @mode emit
  */

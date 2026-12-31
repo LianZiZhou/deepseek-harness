@@ -77,9 +77,9 @@ export interface DrivenKits {
    * @param agent - 会话的 Agent。
    * @param kit - 套件 id；`null` 表示没有默认套件。
    * @param options - `withoutPermission` 从记录中去掉权限，用于只由项目文件选中的套件。
-   * @returns 记录并更新能力列表后兑现。
+   * @returns 是否写入了记录，写入之后技能和 MCP 服务器已按当前各层重新计算。
    */
-  recordDefault(agent: Agent, kit: string | null, options: { readonly withoutPermission: boolean }): Promise<void>
+  recordDefault(agent: Agent, kit: string | null, options: { readonly withoutPermission: boolean }): Promise<boolean>
   /**
    * 读取项目文件中的默认套件。
    * @param workspaceId - 工作区。

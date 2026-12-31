@@ -754,6 +754,25 @@ describe('Session layers', () => {
     expect(ctx.tools.getAll(agent).map(entry => entry.name)).toEqual(['mcp__github__issues'])
     expect(await preStep(ctx, agent)).toMatchObject({ messages: [] })
   })
+
+  it('keeps the fixed set when the refresh is no longer wanted once the new one is computed', async () => {
+    const { ctx, library, root } = await setup()
+    const agent = await agentIn(ctx, root)
+    await library.setGlobalEnabled({ items: [skill('alpha')], enabled: false })
+    await library.refreshSession(agent.session, [], () => false)
+    expect((await library.effective(agent.session)).enabled(skill('alpha'))).toBe(true)
+    await library.refreshSession(agent.session, [], () => true)
+    expect((await library.effective(agent.session)).enabled(skill('alpha'))).toBe(false)
+  })
+
+  it('drops a change the model was not told about yet when a silent refresh reverts it', async () => {
+    const { ctx, library, workspace, root } = await setup()
+    const agent = await agentIn(ctx, root)
+    await library.setGlobalEnabled({ items: [skill('alpha'), skill('beta')], enabled: false, applyNow: true })
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [skill('alpha')], value: 'on', layer: 'private' })
+    await library.refreshSession(agent.session, [])
+    expect(await preStep(ctx, agent)).toMatchObject({ messages: [{ source: { changes: [{ kind: 'skill', name: 'beta', enabled: false }] } }] })
+  })
 })
 
 describe('previewSession', () => {
@@ -1350,7 +1369,7 @@ describe('project MCP servers', () => {
 
 describe('library management', () => {
   it('hides switched-off MCP tools from new Sessions and lists them with the server\'s other tools', async () => {
-    const { ctx, library, root } = await setup({ servers: { github: {}, 'github__x': {} } })
+    const { ctx, library, root, changes } = await setup({ servers: { github: {}, 'github__x': {} } })
     for (const name of ['mcp__github__search', 'mcp__github__delete', 'mcp__github__x__other']) ctx.tools.register(tool(name))
     const before = await agentIn(ctx, root)
     await library.setMcpTools({ server: 'github', tools: ['delete', 'gone'], enabled: false })
@@ -1360,6 +1379,9 @@ describe('library management', () => {
     ])
     const names = (agent: Agent): string[] => ctx.tools.getAll(agent).map(({ name }) => name).filter(name => name.startsWith('mcp__')).sort()
     expect(names(before)).toEqual(['mcp__github__delete', 'mcp__github__search', 'mcp__github__x__other'])
+    expect(changes()).toBe(1)
+    await library.refreshSession(before.session, [])
+    expect(names(before)).toEqual(['mcp__github__search', 'mcp__github__x__other'])
     expect(names(await agentIn(ctx, root))).toEqual(['mcp__github__search', 'mcp__github__x__other'])
     await library.setMcpTools({ server: 'github', tools: ['delete', 'gone'], enabled: true })
     expect(names(await agentIn(ctx, root))).toHaveLength(3)
