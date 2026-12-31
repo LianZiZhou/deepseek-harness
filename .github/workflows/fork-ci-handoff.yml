@@ -73,6 +73,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:artifacts
       - run: pnpm --dir apps/desktop run build:native
-      - run: pnpm exec vitest run apps/desktop/tests/keeper-runtime.spec.ts apps/desktop/tests/keeper-bridge.spec.ts apps/desktop/tests/host-keepers.spec.ts apps/desktop/tests/installer-busy.spec.ts
+      - run: pnpm exec vitest run --retry=0 apps/desktop/tests/keeper-runtime.spec.ts apps/desktop/tests/keeper-bridge.spec.ts apps/desktop/tests/host-keepers.spec.ts apps/desktop/tests/installer-busy.spec.ts
       - run: pnpm exec vitest run --config vitest.e2e.config.ts --retry=0 apps/desktop/tests/platform-handoff.e2e.ts
       - run: pnpm exec vitest run --config vitest.expected.config.ts apps/cli/tests/profiles/web/tests/hot-handoff.expected.e2e.ts
