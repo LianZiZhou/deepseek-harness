@@ -588,6 +588,86 @@ describe('PiAiAdapter provider routing', () => {
     expect(server.paths).toEqual(['/chat/completions'])
   })
 
+  it('looks up a direct Token Harbor free pool only for the refused free model on its own account', async () => {
+    const provider = 'fixture'
+    const model = 'deepseek-flash:free'
+    const baseURL = 'https://tokenharbor.ai/v1'
+    const refused = () => Response.json({ error: { code: 'insufficient_quota', message: 'quota exhausted' } }, { status: 402 })
+    const send = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(refused())
+      .mockResolvedValueOnce(Response.json({
+        activated: true, exhausted: true, models_enabled: true, models: [model],
+        reset_at: new Date(Date.now() + 18_000_000).toISOString(),
+      }))
+      .mockResolvedValueOnce(refused())
+      .mockResolvedValueOnce(Response.json({ error: { code: 'insufficient_balance' } }, { status: 402 }))
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.use(LlmRuntime)
+    ctx.llm.registerAdapter([provider], new PiAiAdapter({
+      profiles: () => resolveProfiles({ [provider]: {
+        api: 'openai-completions', baseURL, models: [{ id: model }, { id: 'deepseek-flash' }], apiKeyEnv: 'PI_TEST_KEY',
+      } }),
+      resolveApiKey: () => Promise.resolve('fixture'),
+      auth: memoryAuth(),
+      accountTransport: () => Promise.resolve({ fetch: send, url: undefined }),
+    }))
+    const free = await assemble(ctx, { provider, model, messages: [] })
+    expect(free.finish).toMatchObject({ kind: 'error', failure: { code: 'QUOTA', status: 402 } })
+    if (free.finish.kind !== 'error') throw new Error('expected a free quota failure')
+    expect(free.finish.failure.providerRetryAfterMs).toBeGreaterThan(0)
+    expect(send.mock.calls[1]).toEqual(['https://tokenharbor.ai/api/cli/free-tier', expect.objectContaining({
+      headers: { authorization: 'Bearer fixture' }, redirect: 'error',
+    })])
+    const paid = await assemble(ctx, { provider, model: 'deepseek-flash', messages: [] })
+    expect(paid.finish).not.toHaveProperty('failure.providerRetryAfterMs')
+    const balance = await assemble(ctx, { provider, model, messages: [] })
+    expect(balance.finish).not.toHaveProperty('failure.providerRetryAfterMs')
+    expect(send).toHaveBeenCalledTimes(4)
+  })
+
+  it.each(['openai-completions', 'openai-responses'] as const)('matches the exact cooldown model through %s', async (api) => {
+    const model = 'fixture-model:free'
+    const server = await mockServer([model, 'fixture-model'].map(id => ({
+      status: 429, headers: { 'retry-after': '2' },
+      body: JSON.stringify({ error: { code: 'model_cooldown', model: id, reset_seconds: 123, ...id === model ? { message: 'slow down' } : {} } }),
+    })))
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.use(LlmRuntime)
+    await ctx.use(LlmPiAi, { providers: { gateway: { apiKeyEnv: 'PI_TEST_KEY', api, baseURL: server.url, models: [{ id: model }] } } })
+    const call = () => assemble(ctx, { provider: 'gateway', model, messages: [] })
+    expect((await call()).finish).toMatchObject({ kind: 'error', failure: { status: 429, code: 'RATE_LIMIT', providerRetryAfterMs: 123_000 } })
+    const mismatch = (await call()).finish
+    expect(mismatch).toMatchObject({ kind: 'error', failure: { status: 429 } })
+    expect(mismatch).not.toHaveProperty('failure.providerRetryAfterMs')
+    expect(server.requests).toHaveLength(2)
+  })
+
+  it('retains exact Codex HTTP and stream usage resets without adding requests or logging the HTTP body', async () => {
+    const error = { type: 'usage_limit_reached', resets_in_seconds: 37, message: 'fixture private detail' }
+    const server = await mockServer([
+      { status: 429, body: JSON.stringify({ error }), headers: { 'x-request-id': 'fixture-id' } },
+      { events: [JSON.stringify({ type: 'response.failed', response: { error: { ...error, resets_in_seconds: 41 } } })] },
+      { status: 429, body: JSON.stringify({ error, padding: 'x'.repeat(70_000) }) },
+    ])
+    const provider = 'openai-codex'
+    const payload = Buffer.from(JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: 'fixture-account' } })).toString('base64url')
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.use(LlmRuntime)
+    ctx.llm.registerAdapter([provider], adapterOf({ [provider]: { baseURL: server.url, apiKeyEnv: 'PI_TEST_KEY', transport: 'sse' } }, `e30.${payload}.fixture`))
+    const call = () => assemble(ctx, { provider, model: 'gpt-5.6-sol', messages: [] })
+    const first = (await call()).finish
+    expect(first).toMatchObject({ kind: 'error', failure: { status: 429, code: 'QUOTA', providerRetryAfterMs: 37_000, requestId: 'fixture-id' } })
+    expect(JSON.stringify(first)).not.toContain(error.message)
+    expect((await call()).finish).toMatchObject({ kind: 'error', failure: { code: 'QUOTA', providerRetryAfterMs: 41_000 } })
+    const oversized = (await call()).finish
+    expect(oversized).toMatchObject({ kind: 'error', failure: { status: 429 } })
+    expect(oversized).not.toHaveProperty('failure.providerRetryAfterMs')
+    expect(server.requests).toHaveLength(3)
+  })
+
   it('uses the resolved catalog context window for usage-based overflow detection', async () => {
     const model = getBuiltinModels('deepseek').find(candidate => candidate.id === 'deepseek-flash')
     if (model === undefined) throw new Error('deepseek-flash missing from pi-ai test catalog')

@@ -200,6 +200,16 @@ describe('direct Messages HTTP', () => {
     await expect(chunks(adapter({ baseURL: http.url }).stream(options()))).rejects.toMatchObject({ code: 'RATE_LIMIT', failure: { status: 429, providerRetryAfterMs: 3000 } })
   })
 
+  it('applies a structured model cooldown to the requested Messages model', async () => {
+    const http = await endpoint((response) => {
+      response.statusCode = 429
+      response.end(JSON.stringify({ error: { code: 'model_cooldown', model: MODEL, reset_seconds: 19 } }))
+    })
+    await expect(chunks(adapter({ baseURL: http.url }).stream(options()))).rejects.toMatchObject({
+      code: 'RATE_LIMIT', failure: { status: 429, providerRetryAfterMs: 19_000 },
+    })
+  })
+
   it('refuses redirects before credentials reach another origin or request extensions are accepted', async () => {
     const destination = await endpoint()
     const source = await endpoint((response) => {

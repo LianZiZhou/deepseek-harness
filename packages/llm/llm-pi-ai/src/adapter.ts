@@ -14,7 +14,6 @@ import type {
   Models,
   ModelThinkingLevel,
   MutableModels,
-  ProviderResponse,
   SimpleStreamOptions,
   ThinkingLevel,
 } from '@earendil-works/pi-ai'
@@ -57,6 +56,7 @@ import { requestImageTarget, toPiContext } from './context.ts'
 import { resolveImageRequestBudget } from './image-policy.ts'
 import { conversationUpdates, createModels, getSupportedThinkingLevels } from './models.ts'
 import { toStreamChunks } from './stream.ts'
+import { observeResponses } from './response.ts'
 import { bindThinkingToPrefix } from './prefix-binding.ts'
 import type { PrefixDigests } from './prefix-binding.ts'
 import { promptCacheInfo, promptCacheRequest, writeCacheLifetime } from './prompt-cache.ts'
@@ -658,15 +658,13 @@ export class PiAiAdapter extends LlmAdapter {
       if (apiKey === undefined && (profile.accounts.accounts.length > 1 || transport !== undefined)) {
         await this.checkSignIn(models, model, account, transport, watchdog.signal)
       }
-      // The last response decides: pi-ai reports each one, and a call it
-      // resends ends on the response to the request it sent last.
-      let lastResponse: ProviderResponse | undefined
+      const responses = observeResponses(model, watchdog.signal, Math.ceil(streamIdleTimeoutMs), transport?.fetch)
       const payloadFailure: { error?: LlmError } = {}
       const promptCache = promptCacheRequest(profile.cacheRetention, model)
       const events = models.streamSimple(model, context, {
         ...profileOptions(profile, reasoning, apiKey, promptCache),
         ...transport === undefined ? {} : proxyOptions(transport, model.api),
-        onResponse: (response) => { lastResponse = response },
+        ...responses.options,
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
         ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
@@ -676,7 +674,7 @@ export class PiAiAdapter extends LlmAdapter {
         headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
         ...payloadHook(options, model, promptCache.lifetime, this.config.preparePayload, payloadFailure),
       })
-      const chunks = toStreamChunks(events, model.contextWindow, options.signal, model.id, digest, () => lastResponse, account.id)
+      const chunks = toStreamChunks(events, model.contextWindow, options.signal, model.id, digest, responses.lastResponse, account.id)
       const iterator = chunks[Symbol.asyncIterator]()
       let exhausted = false
       try {
