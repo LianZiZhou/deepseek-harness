@@ -49,6 +49,7 @@ export function gatedScheduleBackend(
         const unit = await memory.kv.open(descriptor)
         if (descriptor.name !== scheduleDomain.name) return unit
         const backup = unit.backupRecord?.bind(unit)
+        const writeRecords = unit.writeRecords?.bind(unit)
         return {
           loadAll: () => unit.loadAll(),
           putRecord: async (table, key, value) => {
@@ -66,6 +67,7 @@ export function gatedScheduleBackend(
           setGlobal: value => unit.setGlobal(value),
           close: () => unit.close(),
           ...(backup === undefined ? {} : { backupRecord: backup }),
+          ...(writeRecords === undefined ? {} : { writeRecords }),
         }
       },
     },

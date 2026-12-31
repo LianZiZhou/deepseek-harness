@@ -75,6 +75,11 @@ export interface KvUnitDescriptor {
   readonly compatibleVersions?: readonly number[]
 }
 
+/** {@link KvUnit.writeRecords} 中对一条记录的写入：替换整条记录，或者删除它。 */
+export type KvRecordWrite =
+  | { readonly operation: 'put'; readonly table: string; readonly key: string; readonly value: unknown }
+  | { readonly operation: 'delete'; readonly table: string; readonly key: string }
+
 /**
  * One opened unit. Values are opaque JSON to this layer: no schema, no
  * events, no domain meaning. The unit does NOT serialize concurrent writes —
@@ -138,6 +143,14 @@ export interface KvUnit {
    * @returns resolution after the backend accepted the batch.
    */
   deleteRecords(table: string, keys: readonly string[]): Promise<void>
+
+  /**
+   * 在介质上用一次原子操作完成多个表的写入，按给出的次序生效。拒绝时一项也没有写入，规则与 {@link deleteRecords} 相同。
+   * 空的批次和只删除不存在的键的批次什么都不写，也不更新版本。无法原子写入多条记录的介质（每条记录一个文件的布局）没有这个成员。
+   * @param writes - 要写入的记录；同一个键出现多次时，后面的生效。
+   * @returns 全部写入持久化之后完成。
+   */
+  writeRecords?(writes: readonly KvRecordWrite[]): Promise<void>
 
   /**
    * Move one record's stored document out of the unit's readable set,

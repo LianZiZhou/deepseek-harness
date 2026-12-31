@@ -89,6 +89,50 @@ export function runKvBackendContract(label: string, create: () => Promise<KvBack
       await reopened.close()
     })
 
+    it('writeRecords applies puts and deletes of several tables durably, in order', async () => {
+      const harness = await create()
+      const unit = await harness.backend.kv!.open(DESCRIPTOR)
+      await unit.putRecord('alpha', 'k1', { n: 1 })
+      await unit.putRecord('alpha', 'k2', { n: 2 })
+      await unit.putRecord('beta', 'b1', { n: 3 })
+      await unit.writeRecords!([
+        { operation: 'put', table: 'alpha', key: 'k1', value: { n: 10 } },
+        { operation: 'delete', table: 'alpha', key: 'k2' },
+        { operation: 'delete', table: 'alpha', key: 'missing' },
+        { operation: 'delete', table: 'beta', key: 'b1' },
+        { operation: 'put', table: 'beta', key: 'b2', value: { n: 4 } },
+        { operation: 'put', table: 'beta', key: 'b2', value: { n: 5 } },
+      ])
+      await unit.writeRecords!([])
+      const expected = { alpha: { k1: { n: 10 } }, beta: { b2: { n: 5 } } }
+      expect((await unit.loadAll()).tables).toEqual(expected)
+      await harness.backend.close()
+
+      const reopened = await harness.reopen()
+      expect((await (await reopened.kv!.open(DESCRIPTOR)).loadAll()).tables).toEqual(expected)
+      await reopened.close()
+    })
+
+    it('writeRecords applies nothing when one of its records cannot be written', async () => {
+      const harness = await create()
+      const unit = await harness.backend.kv!.open(DESCRIPTOR)
+      await unit.putRecord('alpha', 'k1', { n: 1 })
+      const circular: Record<string, unknown> = {}
+      circular['self'] = circular
+      const change = { operation: 'put', table: 'alpha', key: 'k1', value: { n: 2 } } as const
+      await expect(unit.writeRecords!([change, { operation: 'put', table: 'beta', key: 'b', value: circular }])).rejects.toThrow(TypeError)
+      await expect(unit.writeRecords!([change, { operation: 'delete', table: 'gamma', key: 'g' }])).rejects.toThrow(/gamma/)
+      const expected = { alpha: { k1: { n: 1 } }, beta: {} }
+      expect((await unit.loadAll()).tables).toEqual(expected)
+
+      // A later write does not carry the refused records along.
+      await unit.putRecord('beta', 'b', { n: 3 })
+      await harness.backend.close()
+      const reopened = await harness.reopen()
+      expect((await (await reopened.kv!.open(DESCRIPTOR)).loadAll()).tables).toEqual({ ...expected, beta: { b: { n: 3 } } })
+      await reopened.close()
+    })
+
     it.each([2, 4])('rejects version %s on reopen without touching the data', async (version) => {
       const harness = await create()
       const unit = await harness.backend.kv!.open(DESCRIPTOR)
@@ -124,7 +168,7 @@ export function runKvBackendContract(label: string, create: () => Promise<KvBack
       await unchanged.close()
     })
 
-    it.each(['deleteRecord', 'deleteRecords', 'emptyBatch'] as const)('keeps the older stamp for a no-op %s', async (operation) => {
+    it.each(['deleteRecord', 'deleteRecords', 'emptyBatch', 'writeRecords'] as const)('keeps the older stamp for a no-op %s', async (operation) => {
       const harness = await create()
       const original = await harness.backend.kv!.open(DESCRIPTOR)
       await original.putRecord('alpha', 'saved', { v: 1 })
@@ -133,6 +177,7 @@ export function runKvBackendContract(label: string, create: () => Promise<KvBack
       const writer = await harness.reopen()
       const unit = await writer.kv!.open({ ...DESCRIPTOR, version: 4, compatibleVersions: [3] })
       if (operation === 'deleteRecord') await unit.deleteRecord('alpha', 'missing')
+      else if (operation === 'writeRecords') await unit.writeRecords!([{ operation: 'delete', table: 'alpha', key: 'missing' }])
       else await unit.deleteRecords('alpha', operation === 'emptyBatch' ? [] : ['missing', 'missing'])
       await writer.close()
 
@@ -162,7 +207,7 @@ export function runKvBackendContract(label: string, create: () => Promise<KvBack
       await restarted.close()
     })
 
-    it.each(['putRecord', 'deleteRecord', 'deleteRecords', 'setGlobal'] as const)('%s commits the current stamp with its data', async (operation) => {
+    it.each(['putRecord', 'deleteRecord', 'deleteRecords', 'writeRecords', 'setGlobal'] as const)('%s commits the current stamp with its data', async (operation) => {
       const harness = await create()
       const original = await harness.backend.kv!.open(DESCRIPTOR)
       await original.putRecord('alpha', 'k', { v: 1 })
@@ -190,6 +235,7 @@ export function runKvBackendContract(label: string, create: () => Promise<KvBack
       if (operation === 'putRecord') await writable.putRecord('alpha', 'k', { v: 2 })
       else if (operation === 'deleteRecord') await writable.deleteRecord('alpha', 'k')
       else if (operation === 'deleteRecords') await writable.deleteRecords('alpha', ['k', 'missing', 'k'])
+      else if (operation === 'writeRecords') await writable.writeRecords!([{ operation: 'put', table: 'alpha', key: 'k', value: { v: 2 } }])
       else await writable.setGlobal({ counter: 2 })
       await retry.close()
 
@@ -198,7 +244,7 @@ export function runKvBackendContract(label: string, create: () => Promise<KvBack
       const saved = await (await restarted.kv!.open(current)).loadAll()
       expect(saved.tables['beta']).toEqual({ untouched: { saved: true } })
       expect(saved.tables['alpha']).toEqual(
-        operation === 'deleteRecord' || operation === 'deleteRecords' ? {} : { k: { v: operation === 'putRecord' ? 2 : 1 } },
+        operation === 'deleteRecord' || operation === 'deleteRecords' ? {} : { k: { v: operation === 'putRecord' || operation === 'writeRecords' ? 2 : 1 } },
       )
       expect(saved.global).toEqual({ counter: operation === 'setGlobal' ? 2 : 1 })
       expect((await (await restarted.kv!.open(otherDescriptor)).loadAll()).tables['alpha'])
@@ -250,6 +296,7 @@ export function runKvBackendContract(label: string, create: () => Promise<KvBack
       await expect(unit.putRecord('alpha', 'k', {})).rejects.toMatchObject({ code: 'closed' })
       await expect(unit.loadAll()).rejects.toMatchObject({ code: 'closed' })
       await expect(unit.deleteRecords('alpha', ['k'])).rejects.toMatchObject({ code: 'closed' })
+      await expect(unit.writeRecords!([])).rejects.toMatchObject({ code: 'closed' })
       await backend.close()
       await backend.close()
     })
