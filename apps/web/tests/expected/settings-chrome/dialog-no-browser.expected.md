@@ -6,6 +6,7 @@
     - button "Context injections"
     - button "Context compaction"
     - button "Idle context"
+    - button "Rate limit recovery"
     - button "Remote connection"
   - button "Open configuration file"
   - button "Close"

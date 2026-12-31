@@ -14,6 +14,25 @@ export interface RateLimitRule {
   readonly model?: string
 }
 
+/** 自动继续、每次询问或不提示。 */
+export type RateLimitMode = 'auto' | 'ask' | 'off'
+
+/** 不授予自动继续权限的规则，与已保存的授权分开。 */
+export interface RateLimitException extends RateLimitRule {
+  /** 仅询问，或隐藏该范围的提示并停止等待。 */
+  readonly mode: 'ask' | 'off'
+}
+
+/** Host 与设置界面共用的限流恢复偏好。 */
+export interface RateLimitSettings {
+  /** 总开关关闭时不执行任何规则。 */
+  readonly autoResumeEnabled: boolean
+  /** 允许自动继续的模型或供应商。 */
+  readonly autoResume: RateLimitRule[]
+  /** 模型或供应商的手动例外。 */
+  readonly rateLimitExceptions: RateLimitException[]
+}
+
 /** 当前 Host 上可授权的一次限流续跑，不含错误内容、请求标识或凭据。 */
 export interface RateLimitOffer {
   readonly id: RateLimitOfferId

@@ -4,22 +4,21 @@ import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/cli
 import type { LocaleSnapshot } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { RateLimitOffer, RateLimitRule } from '@deepseek-ai/dsh-command-continue/types'
+import type { RateLimitOffer, RateLimitSettings } from '@deepseek-ai/dsh-command-continue/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { NS } from '../locale.ts'
+import { saveRateLimitSettings } from '../rate-limit-write.ts'
 import { RateLimitResume } from './RateLimitResume.tsx'
-
-type ResumeSettings = { autoResume: RateLimitRule[] }
 
 /** 只有 Host 发布的当前授权和已接受的偏好才会显示为选中。 */
 export interface RateLimitResumeInjected {
   hooks: {
     offer: ObservableSnapshot<RateLimitOffer | null>
-    resumeSettings: ObservableSnapshot<ConfigFormSnapshot<ResumeSettings>>
+    resumeSettings: ObservableSnapshot<ConfigFormSnapshot<RateLimitSettings>>
     locale: ObservableSnapshot<LocaleSnapshot>
   }
   setEnabled(id: RateLimitOffer['id'], enabled: boolean): Promise<boolean>
-  saveRules(previous: RateLimitRule[], rules: RateLimitRule[]): Promise<boolean>
+  saveRules(previous: ConfigFormSnapshot<RateLimitSettings>, next: RateLimitSettings): Promise<boolean>
 }
 
 function offerSource(ctx: Context, sessionId: SessionId): ObservableSnapshot<RateLimitOffer | null> {
@@ -79,7 +78,7 @@ function offerSource(ctx: Context, sessionId: SessionId): ObservableSnapshot<Rat
  * @param ctx - 已注入限速恢复服务的聊天上下文。
  */
 export function registerRateLimitResume(ctx: Context): void {
-  const settings = ctx.configForms.get<ResumeSettings>('command-continue')
+  const settings = ctx.configForms.get<RateLimitSettings>('command-continue')
   const offers = new WeakMap<SessionBinding, ObservableSnapshot<RateLimitOffer | null>>()
   const unavailable = createSnapshotStore<RateLimitOffer | null>(null)
   function offerFor(id: SessionId) {
@@ -93,8 +92,6 @@ export function registerRateLimitResume(ctx: Context): void {
     return source
   }
 
-  // 配置表单写入整个数组，其他会话不能用旧数组覆盖正在保存的修改。
-  let saving = false
   ctx.slots.inject('conversation.chat.rate-limit', () => ctx.slots.register({
     name: 'conversation.chat.rate-limit',
     locale: NS,
@@ -104,16 +101,7 @@ export function registerRateLimitResume(ctx: Context): void {
         const result = await ctx.remote.rateLimitResume.setEnabled(sessionId, id, enabled)
         return result.ok && result.value
       },
-      async saveRules(previous, rules) {
-        const current = settings.getSnapshot()
-        if (saving || current.status !== 'ready' || !current.writable || current.value?.autoResume !== previous) return false
-        saving = true
-        try {
-          return await settings.set('autoResume', rules)
-        } finally {
-          saving = false
-        }
-      },
+      saveRules: (previous, next) => saveRateLimitSettings(settings, previous, next),
     }),
   }, RateLimitResume))
 }

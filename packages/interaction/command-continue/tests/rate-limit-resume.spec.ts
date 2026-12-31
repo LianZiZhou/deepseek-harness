@@ -2,7 +2,7 @@
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { createVolatile, updateVolatile } from '@deepseek-ai/cosmokit'
+import Loader from '@deepseek-ai/cordis-plugin-loader'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as commandContinue from '@deepseek-ai/dsh-command-continue'
@@ -49,7 +49,10 @@ async function bench(autoResume: RateLimitRule[] = []) {
   const adapter = new Adapter()
   ctx.llm.registerAdapter(['mock', 'other'], adapter)
   const loop = await mountAgentLoopTestHarness(ctx)
-  const fiber = await ctx.use(commandContinue, { autoResume })
+  await ctx.use(Loader)
+  ctx.loader.builtins.commandContinue = commandContinue
+  const entry = ctx.loader.resolve(await ctx.loader.create({ name: 'cordis:commandContinue', config: { autoResume } }))
+  await ctx.loader.await()
   const agent = await loop.create(SessionId('target'), route)
   const remote = ctx.rateLimitResume
   const events: SessionEvent[] = []
@@ -57,7 +60,8 @@ async function bench(autoResume: RateLimitRule[] = []) {
     if (session === agent.session) events.push(event)
   })
   return {
-    ctx, agent, remote, fiber, adapter, events,
+    ctx, agent, remote, entry, adapter, events,
+    configure: (config: Partial<commandContinue.RateLimitSettings>) => entry.update({ config }),
     fail: async (failure: LlmFailure = limited, target: Agent = agent) => {
       adapter.failures.push(failure)
       target.followup(input())
@@ -76,6 +80,30 @@ async function bench(autoResume: RateLimitRule[] = []) {
 }
 
 describe('rate-limit resume', () => {
+  it('defaults to asking and rejects malformed switches, routes and exceptions', async () => {
+    const { entry } = await bench()
+    const config = commandContinue.Config({})
+    expect(config.autoResumeEnabled.get()).toBe(true)
+    expect(config.autoResume.get()).toEqual([])
+    expect(config.rateLimitExceptions.get()).toEqual([])
+    expect(() => entry.fiber!.resolveConfig({ autoResumeEnabled: 'yes' })).toThrow()
+    expect(() => entry.fiber!.resolveConfig({ autoResume: [{ provider: ' ' }] })).toThrow()
+    for (const exception of [
+      { ...route, mode: 'auto' }, route, { provider: '', mode: 'off' }, { ...route, model: ' ', mode: 'ask' },
+    ]) {
+      expect(() => entry.fiber!.resolveConfig({ rateLimitExceptions: [exception] })).toThrow()
+    }
+  })
+
+  it('never broadens a legacy null model to the whole provider', async () => {
+    const { entry, fail, current, advance, adapter } = await bench()
+    await entry.update({ config: { autoResume: [{ provider: route.provider, model: null }] } })
+    await fail()
+    expect((await current())?.enabled).toBe(false)
+    await advance()
+    expect(adapter.requests).toHaveLength(1)
+  })
+
   it('shares one opt-in across tabs and resumes the original turn without a new message', async () => {
     const { agent, remote, adapter, fail, advance, events, activity, current } = await bench()
     const a = new AbortController()
@@ -141,10 +169,9 @@ describe('rate-limit resume', () => {
   })
 
   it('uses volatile rules only for future failures and never treats :free as the paid model', async () => {
-    const { fiber, agent, adapter, current, fail, advance } = await bench()
+    const { configure, agent, adapter, current, fail, advance } = await bench()
     await fail()
-    const config = fiber.effectiveConfig as commandContinue.Config
-    updateVolatile(config.autoResume, createVolatile([route]))
+    await configure({ autoResume: [route] })
     expect((await current())?.enabled).toBe(false)
     await advance()
     expect(adapter.requests).toHaveLength(1)
@@ -167,9 +194,9 @@ describe('rate-limit resume', () => {
   })
 
   it('keeps the authorized wait when a rule is removed and rejects a different provider', async () => {
-    const { fiber, adapter, agent, current, fail, advance } = await bench([{ provider: 'mock' }])
+    const { configure, adapter, agent, current, fail, advance } = await bench([{ provider: 'mock' }])
     await fail()
-    updateVolatile((fiber.effectiveConfig as commandContinue.Config).autoResume, createVolatile([]))
+    await configure({ autoResume: [] })
     expect((await current())?.enabled).toBe(true)
     await advance()
     expect(adapter.requests).toHaveLength(2)
@@ -177,6 +204,75 @@ describe('rate-limit resume', () => {
     expect((await current())?.enabled).toBe(false)
     agent.model.select({ ...route, provider: 'other' })
     expect(await current()).toBeNull()
+  })
+
+  it('cancels every session on global disable and only schedules new failures after re-enabling', async () => {
+    const { ctx, configure, agent, remote, adapter, fail, advance, activity, current } = await bench([route])
+    const other = await ctx.agents.create({ agentOptions: { ...route, provider: 'other' } })
+    await fail()
+    await fail(limited, other.agent)
+    const stream = remote.follow(agent.id, new AbortController().signal)[Symbol.asyncIterator]()
+    const automatic = (await current())!
+    expect((await stream.next()).value).toEqual(automatic)
+    const manual = (await current(other.agent))!
+    expect(manual.enabled).toBe(false)
+    expect(remote.setEnabled(other.agent.id, manual.id, true)).toBe(true)
+
+    await configure({ autoResumeEnabled: false, autoResume: [route] })
+    expect(await current()).toBeNull()
+    expect(await current(other.agent)).toBeNull()
+    expect(await stream.next()).toEqual({ done: false, value: null })
+    await stream.return?.()
+    expect(await activity()).toEqual([])
+    expect(remote.setEnabled(agent.id, automatic.id, true)).toBe(false)
+    expect(remote.setEnabled(other.agent.id, manual.id, true)).toBe(false)
+    await fail()
+    expect(await current()).toBeNull()
+
+    await configure({ autoResumeEnabled: true, autoResume: [route] })
+    expect(await current()).toBeNull()
+    expect(await current(other.agent)).toBeNull()
+    await advance()
+    expect(adapter.requests).toHaveLength(3)
+    await fail()
+    expect((await current())?.enabled).toBe(true)
+  })
+
+  it('cancels provider waits except for an exact model that still allows resuming', async () => {
+    const provider = { provider: route.provider }
+    const { ctx, configure, fail, current, advance, adapter } = await bench([provider])
+    const paid = await ctx.agents.create({ agentOptions: { ...route, model: 'Chat' } })
+    await fail()
+    await fail(limited, paid.agent)
+    const free = await current()
+    expect((await current(paid.agent))?.enabled).toBe(true)
+    await configure({ autoResume: [route], rateLimitExceptions: [{ ...provider, mode: 'off' }] })
+    expect(await current()).toEqual(free)
+    expect(await current(paid.agent)).toBeNull()
+    await fail(limited, paid.agent)
+    expect(await current(paid.agent)).toBeNull()
+    await advance()
+    expect(adapter.requests.map(request => request.model)).toEqual(['Chat:free', 'Chat', 'Chat', 'Chat:free'])
+  })
+
+  it('asks for an exact model under an automatic provider and revokes even manual consent on off', async () => {
+    const autoResume = [{ provider: route.provider }]
+    const { configure, remote, agent, adapter, fail, current, advance } = await bench(autoResume)
+    await configure({ autoResume, rateLimitExceptions: [{ ...route, mode: 'ask' }] })
+    await fail()
+    const offer = (await current())!
+    expect(offer.enabled).toBe(false)
+    expect(remote.setEnabled(agent.id, offer.id, true)).toBe(true)
+    await configure({ autoResume, rateLimitExceptions: [{ ...route, mode: 'off' }] })
+    expect(await current()).toBeNull()
+    expect(remote.setEnabled(agent.id, offer.id, true)).toBe(false)
+    await fail()
+    expect(await current()).toBeNull()
+    agent.model.select({ ...route, model: 'Chat' })
+    await fail()
+    expect((await current())?.enabled).toBe(true)
+    await advance()
+    expect(adapter.requests).toHaveLength(4)
   })
 
   it.each(['subagent', 'side'] as const)('does not schedule a %s session', async (origin) => {
@@ -292,8 +388,8 @@ describe('rate-limit resume', () => {
     expect(adapter.requests).toHaveLength(1)
   })
 
-  it.each([true, false])('waits for maintenance and checks cancellation again (cancel: %s)', async (cancel) => {
-    const { remote, agent, fail, current, adapter } = await bench([route])
+  it.each(['none', 'manual', 'global', 'model'])('rechecks cancellation after maintenance: %s', async (cancel) => {
+    const { configure, remote, agent, fail, current, adapter } = await bench([route])
     await fail()
     const offer = (await current())!
     const release = Promise.withResolvers<boolean>()
@@ -301,13 +397,19 @@ describe('rate-limit resume', () => {
     try {
       await vi.advanceTimersByTimeAsync(limited.providerRetryAfterMs)
       expect(adapter.requests).toHaveLength(1)
-      if (cancel) expect(remote.setEnabled(agent.id, offer.id, false)).toBe(true)
+      if (cancel === 'manual') expect(remote.setEnabled(agent.id, offer.id, false)).toBe(true)
+      if (cancel === 'global') await configure({ autoResume: [route], autoResumeEnabled: false })
+      if (cancel === 'model') await configure({ rateLimitExceptions: [{ ...route, mode: 'off' }] })
+      if (cancel !== 'none') {
+        expect(await current()).toBeNull()
+        await configure({ autoResume: [route] })
+      }
     } finally {
       release.resolve(true)
       await job
     }
     await agent.whenIdle()
-    expect(adapter.requests).toHaveLength(cancel ? 1 : 2)
+    expect(adapter.requests).toHaveLength(cancel === 'none' ? 2 : 1)
     expect(await current()).toBeNull()
   })
 
@@ -326,12 +428,12 @@ describe('rate-limit resume', () => {
   })
 
   it('closes followers and drops pending work when the plugin is disposed', async () => {
-    const { ctx, fiber, remote, agent, adapter, fail, advance, activity } = await bench([route])
+    const { ctx, entry, remote, agent, adapter, fail, advance, activity } = await bench([route])
     await fail()
     const stream = remote.follow(agent.id, new AbortController().signal)[Symbol.asyncIterator]()
     expect((await stream.next()).value).toMatchObject({ enabled: true })
     const done = stream.next()
-    await fiber.dispose()
+    await entry.update({ disabled: true })
     expect((await done).done).toBe(true)
     expect(await activity()).toEqual([])
     await ctx.use(commandContinue, { autoResume: [route] })

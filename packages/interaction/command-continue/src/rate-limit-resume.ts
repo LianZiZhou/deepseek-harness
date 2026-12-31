@@ -10,6 +10,7 @@ import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { SessionActivity } from '@deepseek-ai/dsh-workspace'
 import type { Config } from './index.ts'
+import { effectiveMode, indexRateLimits } from './rules.ts'
 import type { RateLimitOffer, RateLimitOfferId } from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -36,7 +37,7 @@ type State =
     provider: string
     model: string
     resetAt: number
-    automatic: boolean
+    enabled: boolean
   }
   | Waiting
 
@@ -82,16 +83,26 @@ export class RateLimitResumeService extends TypertRemoteService {
     owner.on('workspace/session-archived', ({ sessionId }) => { this.clear(sessionId) })
     owner.on('workspace/session-release', ({ sessionId }) => { this.clear(sessionId) })
     owner.on('workspace/session-activity', async ({ sessionId }, next) => {
-      const state = this.states.get(sessionId)
-      if (state?.kind !== 'waiting' || !state.offer.enabled) return next()
-      const activity: SessionActivity = { kind: 'rate-limit-resume', items: [{ id: String(state.offer.seq) }] }
       const rest = await next()
+      const state = this.states.get(sessionId)
+      if (state?.kind !== 'waiting' || !state.offer.enabled) return rest
+      const activity: SessionActivity = { kind: 'rate-limit-resume', items: [{ id: String(state.offer.seq) }] }
       return [activity, ...rest]
     })
     owner.effect(() => () => {
       for (const id of this.states.keys()) this.clear(id)
       this.followers.clear()
     }, 'rate-limit-resume: release pending offers')
+  }
+
+  /** 撤销已关闭路由的待续跑轮次。已开始的续跑仍需防止连续自动重试。 */
+  cancelDisabled(): void {
+    const rules = this.currentRules()
+    for (const [id, state] of this.states) {
+      if (state.kind === 'resuming') continue
+      const route = state.kind === 'failed' ? state : state.offer
+      if (!rules || effectiveMode(rules, route) === 'off') this.clear(id)
+    }
   }
 
   /**
@@ -147,6 +158,14 @@ export class RateLimitResumeService extends TypertRemoteService {
     return true
   }
 
+  private currentRules(): ReturnType<typeof indexRateLimits> | undefined {
+    if (!this.config.autoResumeEnabled.get()) return
+    return indexRateLimits({
+      autoResume: this.config.autoResume.get(),
+      rateLimitExceptions: this.config.rateLimitExceptions.get(),
+    })
+  }
+
   private finished({ agent, turn, config, reason, endTime }: RequestFinishPayload): void {
     if (reason.kind !== 'error') return
     const { failure } = reason
@@ -161,9 +180,13 @@ export class RateLimitResumeService extends TypertRemoteService {
     const { provider, model } = config
     const route = agent.model.current()
     if (route?.provider !== provider || route.model !== model) return
+    const rules = this.currentRules()
+    if (!rules) return
+    const mode = effectiveMode(rules, config)
+    if (mode === 'off') return
     this.states.set(agent.id, {
       kind: 'failed', agent, turn, failure, provider, model, resetAt,
-      automatic: this.states.get(agent.id)?.kind === 'resuming',
+      enabled: mode === 'auto' && this.states.get(agent.id)?.kind !== 'resuming',
     })
   }
 
@@ -193,9 +216,7 @@ export class RateLimitResumeService extends TypertRemoteService {
     if (reason.error.code !== failure.code || reason.error.providerRetryAfterMs !== failure.providerRetryAfterMs
       || reason.error.requestId !== failure.requestId || reason.error.traceId !== failure.traceId
       || reason.error.status !== failure.status || reason.error.message !== failure.message) return
-    const { provider, model, resetAt } = state
-    const enabled = !state.automatic && this.config.autoResume.get().some(rule =>
-      rule.provider === provider && (rule.model === undefined || rule.model === model))
+    const { provider, model, resetAt, enabled } = state
     const waiting: Waiting = {
       kind: 'waiting', agent, offer: { id: brandString<RateLimitOfferId>(randomUUID()), seq: event.seq, provider, model, resetAt, enabled },
     }

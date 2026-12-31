@@ -4839,6 +4839,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: '同一会话的所有订阅共享一次授权；停止服务即放弃所有等待。',
     methods: [
       {
+        signature: 'cancelDisabled(): void',
+        description: '撤销已关闭路由的待续跑轮次。已开始的续跑仍需防止连续自动重试。',
+        parameters: [],
+      },
+      {
         signature: '@Remote({ mode: \'stream\' }) async *follow(sessionId: SessionId, signal: AbortSignal): AsyncIterable<RateLimitOffer | null>',
         description: '订阅单个会话，不加载历史会话，也不恢复上个 Host 的计时。',
         parameters: [{ name: 'sessionId', description: '目标会话。' }, { name: 'signal', description: '此订阅的取消信号，不影响其他订阅或已授权的等待。' }],

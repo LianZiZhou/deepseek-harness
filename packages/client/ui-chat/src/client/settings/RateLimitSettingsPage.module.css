@@ -1,0 +1,164 @@
+.page {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+.head,
+.rules {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.head h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+}
+
+.head p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.title {
+  margin: 0;
+  font-size: 13px;
+  line-height: 22px;
+  font-weight: 500;
+}
+
+.hint,
+.detail,
+.empty {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rules {
+  gap: 12px;
+}
+
+.bar,
+.bulk,
+.filters,
+.notice,
+.master,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.bar,
+.filters,
+.notice,
+.bulk {
+  flex-wrap: wrap;
+}
+
+.bar,
+.master,
+.row {
+  justify-content: space-between;
+}
+
+.bulk {
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.search {
+  flex: 1 1 160px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.tabs [role='radio'] {
+  min-height: 24px;
+  height: auto;
+  padding-inline: 12px;
+  white-space: normal;
+}
+
+.page .check {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.mode {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 100%;
+}
+
+.mode > span {
+  padding-inline-end: 10px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.identity {
+  min-width: 0;
+}
+
+.detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin-inline-start: 24px;
+}
+
+.empty {
+  display: flex;
+  justify-content: center;
+}
+
+.notice,
+.error {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.error {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+@container (max-width: 460px) {
+  .filters .search {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .filters {
+    justify-content: space-between;
+  }
+
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .identity {
+    flex: 1 1 132px;
+  }
+
+  .mode {
+    margin-inline-start: auto;
+  }
+}

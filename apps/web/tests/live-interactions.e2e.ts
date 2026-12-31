@@ -27,7 +27,9 @@ import {
   compareOrRefreshGolden, fixtureUserPrompts,
   launchWebScaffold, recordFixture, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { connectFreshWorkspace, newEnglishPage, pinBrowserClock, pinHostClock, saveFailureShot, writeComposerDraft } from './support.ts'
+import {
+  connectFreshWorkspace, newEnglishPage, openSettings, pinBrowserClock, pinHostClock, saveFailureShot, writeComposerDraft,
+} from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/live-interactions', import.meta.url))
 const FIXTURE = join(SNAPSHOT_DIR, 'session.v3.jsonl')
@@ -543,6 +545,67 @@ describe('web e2e: live-turn interactions (cancel / error / retry)', () => {
     expect(prompts).toMatchObject([{ content: [{ type: 'text', text: PROMPT }], source: { kind: 'user' } }])
     await page.getByText('Event sourcing is a pattern', { exact: false }).waitFor()
     await card.waitFor({ state: 'hidden' })
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
+  }, 120_000)
+
+  it.skipIf(MODE === 'record')('cancels an authorized rate limit resume when recovery is disabled in Settings', async () => {
+    const clock = pinHostClock()
+    onTestFinished(() => { clock.mockRestore() })
+    await launch(() => [
+      { kind: 'throw', chunks: [], message: 'Too many requests', code: 'RATE_LIMIT', providerRetryAfterMs: 20_000 },
+    ])
+    await pinBrowserClock(page)
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-rate-limit-settings'))
+    let requests = 0
+    scaffold!.ctx.on('llm/stream', async function* (_request, next) {
+      requests++
+      yield* next()
+    })
+    const { settled } = await sendPrompt()
+    const session = await settled
+    const card = page.locator('[data-rate-limit-resume]')
+    await card.getByRole('checkbox', { name: 'Resume automatically when the rate limit resets', exact: true }).click()
+    await card.getByRole('radio', { name: 'Just this time', exact: true, checked: true }).waitFor()
+    const resetAt = Date.parse((await card.locator('time').getAttribute('datetime'))!)
+    expect(requests).toBe(1)
+
+    const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const showRecovery = async () => {
+      await openSettings(page, 'en')
+      await dialog.getByRole('button', { name: 'Rate limit recovery', exact: true }).click()
+    }
+    const selector = '[data-rate-limit-settings]'
+    const panel = dialog.locator(selector)
+    const toggle = (checked: boolean) => panel.getByRole('switch', {
+      name: 'Enable rate limit recovery', exact: true, checked, disabled: false,
+    })
+    const failed = page.getByRole('status').filter({ hasText: 'This turn failed' })
+    await showRecovery()
+    await toggle(true).click()
+    await toggle(false).waitFor()
+    await page.keyboard.press('Escape')
+    await failed.waitFor()
+    await card.waitFor({ state: 'detached' })
+    expect(Date.now()).toBeLessThan(resetAt)
+
+    await page.reload({ waitUntil: 'load' })
+    await failed.waitFor()
+    await showRecovery()
+    await toggle(false).waitFor()
+    await panel.locator('[data-rate-provider="deepseek-official"]').waitFor()
+    const snapshot = await captureStableAria(page, selector, scaffold!.workspaceCwd)
+    await compareOrRefreshGolden(fileURLToPath(new URL('./expected/rate-limit-settings.expected.md', import.meta.url)), snapshot, MODE)
+    await page.keyboard.press('Escape')
+    await failed.waitFor()
+    expect(await card.count()).toBe(0)
+
+    await expect.poll(() => Date.now(), { interval: 250, timeout: 60_000 }).toBeGreaterThan(resetAt)
+    await failed.waitFor()
+    await scaffold!.ctx.agents.get(session)!.whenIdle()
+    expect(requests).toBe(1)
+    expect(sessionEvents.filter(event => event.type === 'turn/start')).toHaveLength(1)
+    expect(turnEndReasons(sessionEvents)).toEqual(['error'])
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
   }, 120_000)

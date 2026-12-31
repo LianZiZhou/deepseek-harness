@@ -50,6 +50,8 @@ A reply that has started is never repeated on another account. An account that r
 
 If the last attempt still fails and the provider tells you when to retry, select **Resume automatically when the rate limit resets** below the error. Leave **Just this time** selected, or remember the choice for **This model** or **This provider**. Each failure needs its own retry time. A model rule matches its full ID on that provider: `deepseek-flash:free` does not cover `deepseek-flash`, and dsh never switches to the paid model for you.
 
+In **Settings → Rate limit recovery**, turn off **Enable rate limit recovery** to hide the prompts and cancel all pending resumes. Turning it back on keeps your rules without restarting cancelled attempts. Use a row’s menu to change one provider or model. For bulk edits, select providers, switch to **Models**, add individual models and choose **Bulk edit**. **Select all results** applies only to matches in the current list. Model rules override provider rules. Select **Use provider setting** to remove a model override.
+
 ## Use a proxy
 
 **Proxy** on a provider's page applies to that provider alone. **Default** follows the [proxy of the whole app](network-proxy.md), **Direct** connects without one, and **Custom** takes an HTTP, HTTPS, or SOCKS5 address, which may include a user name and password. A key or account can have a proxy of its own: choose **Edit** in its row's menu. When an account cannot connect, only an account with a different proxy takes over.

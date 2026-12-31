@@ -170,6 +170,7 @@ paths = [
   "packages/interaction/command-continue/**",
   "packages/test-support/llm-replay/**",
   "snapshots/web/live-interactions/**",
+  "apps/web/tests/expected/rate-limit-settings.expected.md",
 ]
 
 [[topic]]

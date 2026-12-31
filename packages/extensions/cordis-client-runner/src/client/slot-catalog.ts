@@ -6754,6 +6754,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-remote-connection RemoteConnectionSettings id \'remote-connection\'',
       'client-ui-agent-preset AgentPresetSection id \'agent-presets\'',
+      'client-ui-chat RateLimitSettingsPage',
       'client-ui-compaction IdleSettingsPage',
       'client-ui-compaction CompactionSettingsPage',
       'client-ui-settings-account AccountSection id \'account\'',
@@ -6816,6 +6817,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'sidebar.settings\' (client-ui-settings-general), so it exists while that entry is mounted',
     occupants: [
+      'client-ui-chat RateLimitSettingsIcon',
       'client-ui-compaction IdleSettingsIcon',
       'client-ui-compaction CompactionSettingsIcon',
     ],

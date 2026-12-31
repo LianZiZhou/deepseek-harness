@@ -302,6 +302,7 @@
       "@deepseek-ai/dsh-upstream-skills/types": ["./packages/connector/upstream-skills/src/types.ts"],
       "@deepseek-ai/dsh-cordis-host-runner": ["./packages/extensions/cordis-host-runner/src/index.ts"],
       "@deepseek-ai/dsh-cordis-host-runner/types": ["./packages/extensions/cordis-host-runner/src/types.ts"],
+      "@deepseek-ai/dsh-command-continue/rules": ["./packages/interaction/command-continue/src/rules.ts"],
       "@deepseek-ai/dsh-command-continue/types": ["./packages/interaction/command-continue/src/types.ts"],
       "@deepseek-ai/dsh-command-feedback/types": ["./packages/feedback/command-feedback/src/types.ts"],
       "@deepseek-ai/dsh-goal/types": ["./packages/goal/goal/src/types.ts"],

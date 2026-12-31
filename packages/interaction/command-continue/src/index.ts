@@ -4,29 +4,41 @@
  */
 
 import type { Context, Volatile } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/cordis-plugin-loader'
 import z from '@deepseek-ai/schemastery'
 import { resumeDecision } from '@deepseek-ai/dsh-agent'
 import { CommandDefinitionId, type CommandInvocation, type CommandResult } from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/dsh-settings'
 import { RateLimitResumeService } from './rate-limit-resume.ts'
-import type { RateLimitRule } from './types.ts'
+import type { RateLimitException, RateLimitRule } from './types.ts'
 
 export { RateLimitResumeService }
 export type * from './types.ts'
 
-/** 记忆的授权只决定新限流提示的初始状态。 */
+/** 关闭限流续跑时撤销对应的等待；询问和自动继续只决定新提示的初始授权。 */
 export interface Config {
+  /** 默认允许提示，关闭后取消所有等待并保留规则。 */
+  autoResumeEnabled: Volatile<boolean>
   /** 允许在明确的限流重置时间自动继续的模型或供应商。默认为空。 */
   autoResume: Volatile<RateLimitRule[]>
+  /** 仅询问或不提示的路由。精确模型优先于供应商，同一范围的例外优先于授权。 */
+  rateLimitExceptions: Volatile<RateLimitException[]>
   /** 休眠或时钟跳变后重新核对到期时间的最大间隔，单位为毫秒。 */
   checkIntervalMs: number
 }
 
+const route = {
+  provider: z.string().pattern(/\S/).required(),
+  model: z.string().pattern(/\S/),
+}
+
 /** 继续命令的授权范围和时钟检查间隔。 */
 export const Config = z.object({
-  autoResume: z.array(z.object({
-    provider: z.string().pattern(/\S/).required(),
-    model: z.string().pattern(/\S/),
+  autoResumeEnabled: z.boolean().default(true).volatile(),
+  autoResume: z.array(z.object(route).required()).default([]).volatile(),
+  rateLimitExceptions: z.array(z.object({
+    ...route,
+    mode: z.union(['ask', 'off'] as const).required(),
   }).required()).default([]).volatile(),
   checkIntervalMs: z.natural().min(1).max(2_147_483_647).default(60_000),
 })
@@ -56,6 +68,7 @@ function executeContinue(invocation: CommandInvocation): CommandResult {
  */
 export function apply(ctx: Context, config: Config): void {
   ctx.use(RateLimitResumeService, config)
+  ctx.on('loader/volatile-update', () => { ctx.get('rateLimitResume')?.cancelDisabled() })
   ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
   ctx.effect(() => ctx.commands.register({
     definitionId: CommandDefinitionId('@deepseek-ai/dsh-command-continue'),
