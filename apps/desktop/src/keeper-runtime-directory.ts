@@ -40,7 +40,7 @@ const checkAcl = [
   '  if ($private -or ($rule.FileSystemRights -band (-bnot [int]$read))) { return }',
   '}',
   'if (-not $owned -or ($env:KEEPER_KIND -eq "directory" -and -not $inherited)) { return }',
-  'Write-Output "owned"',
+  '[Console]::Out.Write("owned")',
 ].join('\n')
 
 /**
@@ -58,9 +58,12 @@ export async function ownedDirectory(path: string, forbidden: number, kind: 'fil
   if (!system || !isAbsolute(system) || !/^[A-Za-z]:[\\/]/u.test(path)) return false
   if (relative(path, await realpath(path)) !== '') return false
   const shell = join(system, 'System32/WindowsPowerShell/v1.0/powershell.exe')
-  const { stdout } = await run(shell, ['-NoProfile', '-NonInteractive', '-Command', checkAcl], {
+  const check = run(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', checkAcl], {
     env: { SystemRoot: system, WINDIR: system, KEEPER_PATH: path, KEEPER_KIND: kind, KEEPER_PRIVATE: forbidden === 0o077 ? '1' : '0' },
     windowsHide: true, timeout: 15_000,
   })
+  // PowerShell 只从参数和环境读取本次检查，不能等待父进程的标准输入。
+  check.child.stdin?.end()
+  const { stdout } = await check
   return stdout.trim() === 'owned'
 }
