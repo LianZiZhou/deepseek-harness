@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { formatQuoteText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DraftSnapshot } from '../src/client/contract/draft-editor.ts'
 import {
-  createConversationStore, readConversationDraft, readConversationViewPreference, restoredViewRequest,
+  clearStoredDraft, createConversationStore, isConversationKey, listStoredDrafts, readConversationDraft,
+  readConversationViewPreference, restoredViewRequest,
 } from '../src/client/stores.ts'
+import { sameDraftContent } from '../src/client/draft.ts'
 
 const KEY = 'dsh.conversation'
 
@@ -13,6 +16,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -26,6 +30,7 @@ describe('createConversationStore', () => {
     store.actions.setView('chat')
     expect(store.store.getSnapshot()).toEqual({
       draft: 'hello',
+      draftUpdatedAt: expect.any(Number) as number,
       view: 'chat',
       viewRequest: null,
     })
@@ -101,7 +106,7 @@ describe('createConversationStore', () => {
     store.actions.setView('trajectory')
 
     expect(JSON.parse(localStorage.getItem(`${KEY}.${sessionId}`)!)).toEqual({
-      draft, view: 'trajectory', viewRequest: null,
+      draft, draftUpdatedAt: expect.any(Number) as number, view: 'trajectory', viewRequest: null,
     })
     expect(readConversationDraft(sessionId)).toEqual(draft)
     expect(createConversationStore().create(sessionId).getSnapshot().draft).toEqual(draft)
@@ -175,5 +180,75 @@ describe('createConversationStore', () => {
       expect(readConversationViewPreference(sessionId)).toBeNull()
       expect(read.mock.calls).toEqual([[`${KEY}.${sessionId}`], [`${KEY}.${sessionId}`]])
     } finally { read.mockRestore() }
+  })
+})
+
+describe('draft timestamps', () => {
+  const quoted = (text: string): DraftSnapshot => {
+    const spelling = formatQuoteText(text)
+    return { text: spelling, references: [], quotes: [{ offset: 0, length: spelling.length, text }] }
+  }
+
+  it('records an edit, ignores a rewrite of the same content, and forgets the time of an empty draft', () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const store = createConversationStore().create('timed')
+    const updatedAt = (): number | undefined => store.store.getSnapshot().draftUpdatedAt
+    store.actions.setDraft('hello')
+    expect(updatedAt()).toBe(1_000)
+    vi.setSystemTime(2_000)
+    store.actions.setDraft({ text: 'hello', references: [] })
+    expect(updatedAt()).toBe(1_000)
+    store.actions.setDraft('hello there')
+    expect(updatedAt()).toBe(2_000)
+    store.actions.setDraft('  ')
+    expect(store.store.getSnapshot()).toEqual({ draft: '  ', view: null, viewRequest: null })
+  })
+
+  it('counts a changed reference or quote under the same text as an edit', () => {
+    const reference = (offset: number, length: number, invalid?: boolean): DraftSnapshot => ({
+      text: '@a @a',
+      references: [{
+        source: 'reference', ref: '@a', label: 'a', appearance: 'file', clipboardText: '@a', offset, length,
+        ...invalid === undefined ? {} : { invalid },
+      }],
+    })
+    expect(sameDraftContent(reference(0, 2), reference(3, 2))).toBe(false)
+    expect(sameDraftContent(reference(0, 2), reference(0, 2, true))).toBe(true)
+    expect(sameDraftContent(quoted('one'), quoted('one'))).toBe(true)
+    expect(sameDraftContent(quoted('one'), quoted('one').text)).toBe(false)
+    expect(sameDraftContent({ text: 'x', references: 'broken' }, 'x')).toBe(false)
+    expect(sameDraftContent(null, 'x')).toBe(false)
+  })
+})
+
+describe('stored drafts', () => {
+  it('lists every usable draft with its time and skips the rest of the storage', () => {
+    localStorage.setItem(`${KEY}.new`, JSON.stringify({ draft: 'new', draftUpdatedAt: 7, view: 'chat' }))
+    localStorage.setItem(`${KEY}.legacy`, JSON.stringify({ draft: { text: 'legacy', references: [] } }))
+    localStorage.setItem(`${KEY}.blank`, JSON.stringify({ draft: ' \n' }))
+    localStorage.setItem(`${KEY}.broken`, '{invalid')
+    localStorage.setItem(`${KEY}.list`, '[]')
+    localStorage.setItem(`${KEY}.width`, '720')
+    localStorage.setItem('dsh.other', JSON.stringify({ draft: 'foreign' }))
+    expect([...listStoredDrafts()].sort((a, b) => a.sessionId.localeCompare(b.sessionId))).toEqual([
+      { sessionId: 'legacy', draft: { text: 'legacy', references: [] } },
+      { sessionId: 'new', draft: { text: 'new', references: [] }, updatedAt: 7 },
+    ])
+    expect(isConversationKey(`${KEY}.new`)).toBe(true)
+    expect(isConversationKey('dsh.conversations')).toBe(false)
+  })
+
+  it('lists nothing when browser storage is absent', () => {
+    vi.stubGlobal('localStorage', undefined)
+    expect(listStoredDrafts()).toEqual([])
+  })
+
+  it('clears only the draft fields of a stored record', () => {
+    const viewRequest = { view: 'trajectory', focus: { kind: 'request' } }
+    localStorage.setItem(`${KEY}.kept`, JSON.stringify({ draft: 'x', draftUpdatedAt: 7, view: 'chat', viewRequest }))
+    clearStoredDraft('kept' as SessionId)
+    expect(JSON.parse(localStorage.getItem(`${KEY}.kept`)!)).toEqual({ draft: '', view: 'chat', viewRequest })
+    clearStoredDraft('missing' as SessionId)
+    expect(localStorage.getItem(`${KEY}.missing`)).toBeNull()
   })
 })

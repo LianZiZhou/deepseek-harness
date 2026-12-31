@@ -3,7 +3,7 @@ import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-sto
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ConversationFocus, ConversationStoreState, ConversationViewRequest } from './contract/views.ts'
 import type { DraftInput, DraftSnapshot } from './contract/draft-editor.ts'
-import { parseStoredDraft } from './draft.ts'
+import { isBlankDraft, parseStoredDraft, sameDraftContent } from './draft.ts'
 
 const CONVERSATION_STORE_KEY = 'dsh.conversation'
 
@@ -24,7 +24,13 @@ export function createConversationStore(): EngineStoreHandle<ConversationStoreSt
     init: (): ConversationStoreState => ({ draft: '', view: null, viewRequest: null }),
     persist: CONVERSATION_STORE_KEY,
     actions: {
-      setDraft: (d, text: DraftInput) => { d.draft = text },
+      setDraft: (d, text: DraftInput) => {
+        // 打开 Session 会把原样的草稿再写一次，那不算编辑。
+        const changed = !sameDraftContent(d.draft, text)
+        d.draft = text
+        if (isBlankDraft(text)) delete d.draftUpdatedAt
+        else if (changed) d.draftUpdatedAt = Date.now()
+      },
       setView: (d, view: string) => { d.view = view },
       openView: (d, view: string, focus: ConversationFocus) => {
         d.view = view
@@ -69,6 +75,73 @@ export function readConversationDraft(sessionId: SessionId): DraftSnapshot {
     // Unavailable browser storage or malformed JSON has no usable saved draft.
     return empty
   }
+}
+
+/** 本设备保存的一份非空草稿。 */
+export interface StoredDraft {
+  readonly sessionId: SessionId
+  readonly draft: DraftSnapshot
+  /** 最后编辑时间（毫秒时间戳）；旧版本保存的草稿没有。 */
+  readonly updatedAt?: number
+}
+
+/** 解析一条保存的对话状态；不是对象或无法解析时返回 undefined。 */
+function parseConversationRecord(raw: string | null): Record<string, unknown> | undefined {
+  try {
+    const stored: unknown = JSON.parse(raw ?? 'null')
+    return typeof stored === 'object' && stored !== null && !Array.isArray(stored) ? { ...stored } : undefined
+  } catch (_error: unknown) {
+    // 损坏的 JSON 里没有可用的草稿。
+    return undefined
+  }
+}
+
+/**
+ * 判断一个存储键是否属于某个 Session 的对话状态。
+ * @param key - 浏览器存储键。
+ * @returns 键带有对话状态前缀时为 true；同前缀的其他偏好值不是对象，枚举时会被跳过。
+ */
+export function isConversationKey(key: string): boolean {
+  return key.startsWith(`${CONVERSATION_STORE_KEY}.`)
+}
+
+/**
+ * 枚举本设备保存的全部非空草稿。
+ * @returns 每个 Session 一份，顺序不定；存储不可用时为空。
+ */
+export function listStoredDrafts(): readonly StoredDraft[] {
+  return conversationKeys().flatMap((key): StoredDraft[] => {
+    const stored = parseConversationRecord(localStorage.getItem(key))
+    const draft = parseStoredDraft(stored?.draft)
+    if (stored === undefined || draft === undefined || isBlankDraft(draft)) return []
+    const { draftUpdatedAt } = stored
+    return [{
+      sessionId: key.slice(CONVERSATION_STORE_KEY.length + 1) as SessionId,
+      draft,
+      ...typeof draftUpdatedAt === 'number' ? { updatedAt: draftUpdatedAt } : {},
+    }]
+  })
+}
+
+function conversationKeys(): readonly string[] {
+  try {
+    return Object.keys(localStorage).filter(isConversationKey)
+  } catch (_error: unknown) {
+    // 浏览器禁用或没有存储时，访问会抛错；这时没有保存的草稿。
+    return []
+  }
+}
+
+/**
+ * 清空一个 Session 保存的草稿，保留同一条记录里的 View 选择和跳转请求。
+ * @param sessionId - 草稿所属的 Session。
+ */
+export function clearStoredDraft(sessionId: SessionId): void {
+  const key = `${CONVERSATION_STORE_KEY}.${sessionId}`
+  const stored = parseConversationRecord(localStorage.getItem(key))
+  if (stored === undefined) return
+  const { draftUpdatedAt: _updatedAt, ...rest } = stored
+  localStorage.setItem(key, JSON.stringify({ ...rest, draft: '' }))
 }
 
 /**

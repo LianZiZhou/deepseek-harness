@@ -39,6 +39,8 @@ export interface ConversationViewRequest {
 export interface ConversationStoreState {
   /** Composer draft (persisted; survives session switches and reloads). */
   draft: DraftInput
+  /** 草稿内容最后一次变化的时间（毫秒时间戳）；草稿为空，或由没有此字段的旧版本写入时缺省。 */
+  draftUpdatedAt?: number
   /** Preferred `conversation.view` entry id; null resolves to Chat when registered. */
   view: string | null
   /**

@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { formatQuoteText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InputState } from './contract/input.ts'
 import type { DraftInput, DraftQuote, DraftReference, DraftSnapshot, Occurrence } from './contract/draft-editor.ts'
 
 const referenceSchema = z.object({
@@ -92,6 +93,45 @@ export function parseStoredDraft(value: unknown): DraftSnapshot | undefined {
     })),
     ...(parsed.data.command === undefined ? {} : { command: { token: parsed.data.command.token } }),
   }
+}
+
+/**
+ * 判断一次提交是否正占用着草稿；提交结束前，编辑器和附件都不接受修改。
+ * @param phase - 输入状态机的阶段。
+ * @returns 提交进行中时为 true。
+ */
+export function isDraftFrozen(phase: InputState['phase']): boolean {
+  return phase === 'adjudicating' || phase === 'submitting' || phase === 'sending'
+}
+
+/**
+ * 判断草稿是否没有可保留的内容。
+ * @param draft - 纯文本或带引用的草稿。
+ * @returns 去掉空白后没有文本时为 true；引用和引用块都占用文本，所以不必另查。
+ */
+export function isBlankDraft(draft: DraftInput): boolean {
+  return (typeof draft === 'string' ? draft : draft.text).trim() === ''
+}
+
+/**
+ * 比较保存的草稿和新草稿里由用户写下的内容。命令标签和引用的失效标记会在恢复后重新推导，不参与比较。
+ * @param stored - 从浏览器存储恢复的值，未经校验。
+ * @param next - 将要写入的草稿。
+ * @returns 文本、引用和引用块都相同时为 true。
+ */
+export function sameDraftContent(stored: unknown, next: DraftInput): boolean {
+  const right = resolveDraftInput(next)
+  // 每次按键都会比较，文本不同就不必解析整份草稿。
+  const text = typeof stored === 'object' && stored !== null && 'text' in stored ? stored.text : stored
+  if (text !== right.text) return false
+  const left = parseStoredDraft(stored)
+  return left !== undefined && contentKey(left) === contentKey(right)
+}
+
+function contentKey({ references, quotes = [] }: DraftSnapshot): string {
+  return JSON.stringify([
+    references.map(({ source, ref, offset }) => [source, ref, offset]), quotes.map(({ offset, text }) => [offset, text]),
+  ])
 }
 
 /**
