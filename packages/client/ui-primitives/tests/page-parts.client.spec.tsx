@@ -5,19 +5,25 @@ import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@t
 import { useMemo } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  ActionMenu, ChoiceMenu, GlyphButton, HintMark, OrderedRow, PageBlank, PageColumns, PageCrumb, PageField, PageHeading, PageRoot,
-  PageRow, PageRows, PageRowsSkeleton, PageSaveBar, PageSection, useRowOrder,
+  ActionMenu, ChoiceMenu, GlyphButton, HintMark, OrderedRow, PageBlank, PageColumns, PageCrumb, PageField, PageHeading, PageNotice,
+  PageRoot, PageRow, PageRows, PageRowsSkeleton, PageSaveBar, PageSection, useRowOrder,
 } from '../src/client/index.ts'
 
 afterEach(cleanup)
 
 /** Three named rows whose order the test follows. */
-function Rows({ enabled = true, onMove }: { readonly enabled?: boolean; readonly onMove: (id: string, to: number) => void }) {
+function Rows({ enabled = true, inline = false, onMove }: {
+  readonly enabled?: boolean
+  readonly inline?: boolean
+  readonly onMove: (id: string, to: number) => void
+}) {
   const ids = useMemo(() => ['a', 'b', 'c'], [])
   const order = useRowOrder(ids, enabled, onMove)
   return (
     <ul>
-      {ids.map(id => <OrderedRow key={id} id={id} label={id} order={order} gripLabel={`Move ${id}`} gripHint="Drag">{id}</OrderedRow>)}
+      {ids.map(id => (
+        <OrderedRow key={id} id={id} label={id} order={order} inline={inline} gripLabel={`Move ${id}`} gripHint="Drag">{id}</OrderedRow>
+      ))}
     </ul>
   )
 }
@@ -26,9 +32,9 @@ const row = (id: string): HTMLElement => screen.getByRole('listitem', { name: id
 const grip = (id: string): HTMLElement => screen.getByRole('button', { name: `Move ${id}` })
 
 /** Drag events with a pointer position, which jsdom's own drag events do not carry. */
-function pointer(target: HTMLElement, kind: 'dragOver' | 'drop', clientY: number): Event {
+function pointer(target: HTMLElement, kind: 'dragOver' | 'drop', clientY: number, clientX = 0): Event {
   const event = createEvent[kind](target)
-  Object.defineProperties(event, { clientY: { value: clientY }, dataTransfer: { value: { dropEffect: '' } } })
+  Object.defineProperties(event, { clientX: { value: clientX }, clientY: { value: clientY }, dataTransfer: { value: { dropEffect: '' } } })
   fireEvent(target, event)
   return event
 }
@@ -54,6 +60,23 @@ describe('rows the user orders', () => {
     pickUp('c')
     pointer(row('b'), 'drop', 10)
     expect(onMove).toHaveBeenLastCalledWith('c', 1)
+  })
+
+  it('orders rows that follow each other in a line by the horizontal position and all arrow keys', () => {
+    const onMove = vi.fn()
+    render(<Rows inline onMove={onMove} />)
+    row('c').getBoundingClientRect = () => ({ left: 100, width: 40, top: 0, height: 20 }) as DOMRect
+    pickUp('a')
+    pointer(row('c'), 'dragOver', 19, 110)
+    expect(row('c').getAttribute('data-drop-target')).toBe('before')
+    pointer(row('c'), 'drop', 1, 130)
+    expect(onMove).toHaveBeenLastCalledWith('a', 2)
+    fireEvent.keyDown(grip('b'), { key: 'ArrowLeft' })
+    expect(onMove).toHaveBeenLastCalledWith('b', 0)
+    fireEvent.keyDown(grip('b'), { key: 'ArrowRight' })
+    expect(onMove).toHaveBeenLastCalledWith('b', 2)
+    fireEvent.keyDown(grip('b'), { key: 'ArrowUp' })
+    expect(onMove).toHaveBeenLastCalledWith('b', 0)
   })
 
   it('reports no move for a drop that changes nothing, a cancelled drag, or a foreign one', () => {
@@ -351,5 +374,17 @@ describe('keyboard focus of a page', () => {
     screen.getByRole('heading').blur()
     rerender(<Page entry="b" saveBar />)
     expect(document.activeElement).toBe(document.body)
+  })
+})
+
+describe('a notice beside the page content', () => {
+  it('announces its text, and marks a warning', () => {
+    render(<PageNotice>View only</PageNotice>)
+    expect(screen.getByRole('status').textContent).toBe('View only')
+    expect(screen.getByRole('status').getAttribute('data-tone')).toBe('info')
+    cleanup()
+    render(<PageNotice tone="warning"><button type="button">Reload</button></PageNotice>)
+    expect(screen.getByRole('status').getAttribute('data-tone')).toBe('warning')
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy()
   })
 })

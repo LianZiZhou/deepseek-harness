@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   Button, IconCloseOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular, IconWarningOutlineRegular, Menu, PageSection,
-  Tooltip, type MenuEntry,
+  Tooltip, type MenuEntry, PageNotice,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { layersUsing, valuesAt, withTarget, type TargetUse } from '@deepseek-ai/dsh-session-defaults/resolve'
@@ -10,7 +10,6 @@ import type { EditableScope, SessionDefaultsSettings, SessionDefaultsView, Stack
 import { layerName, type DefaultsCatalog } from './catalog.ts'
 import { StackModeMenu } from './ComposerParts.tsx'
 import { LAYERS, scopeKey } from './layers.ts'
-import { Strip } from './Strip.tsx'
 import { dropTarget } from './targets-store.ts'
 import { useCatalog } from './use-catalog.ts'
 import css from './Parts.module.css'
@@ -78,20 +77,20 @@ export function Targets(props: TargetsProps): ReactNode {
         </div>
       </PageSection>
       {replaced.map(({ scope, kit }) => (
-        <Strip key={scopeKey(scope)} tone="warning">
+        <PageNotice key={scopeKey(scope)} tone="warning">
           <span className={css.stripText}>{t('targets.replacesKit', { layer: layerName(scope, catalog, t), kit })}</span>
-        </Strip>
+        </PageNotice>
       ))}
       {uses.filter(({ mode }) => mode === 'replace').map(({ scope }) => (
-        <Strip key={scopeKey(scope)} tone="warning">
+        <PageNotice key={scopeKey(scope)} tone="warning">
           <span className={css.stripText}>{t('targets.replacesPrompts', { layer: layerName(scope, catalog, t) })}</span>
-        </Strip>
+        </PageNotice>
       ))}
       {problem?.kind === 'conflict' && (
-        <Strip tone="warning">
+        <PageNotice tone="warning">
           <span className={css.stripText}>{t('targets.conflict')}</span>
           <Button variant="outline" size="sm" onClick={onReload}>{t('reload')}</Button>
-        </Strip>
+        </PageNotice>
       )}
     </>
   )

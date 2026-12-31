@@ -33,6 +33,21 @@
   inset-block-end: -1px;
 }
 
+.row[data-inline][data-drop-target]::before {
+  inset-block: 0;
+  inset-inline: auto;
+  width: 2px;
+  height: auto;
+}
+
+.row[data-inline][data-drop-target='before']::before {
+  inset-inline-start: -4px;
+}
+
+.row[data-inline][data-drop-target='after']::before {
+  inset-inline-end: -4px;
+}
+
 .grip {
   position: relative;
   z-index: 1;

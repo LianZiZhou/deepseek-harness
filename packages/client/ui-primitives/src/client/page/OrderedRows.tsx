@@ -75,14 +75,20 @@ export interface OrderedRowProps {
   readonly gripHint: string
   /** Accessible name of the row. */
   readonly label?: string | undefined
+  /** Whether the rows follow each other along the line, as chips do; the left and right arrow keys then move a row too. */
+  readonly inline?: boolean
   /** Draw the row as switched off. */
   readonly off?: boolean
   readonly className?: string | undefined
   readonly children: ReactNode
 }
 
-function dropSide(event: DragEvent<HTMLElement>): DropSide {
+const STEPS: Readonly<Record<string, -1 | 1>> = { ArrowUp: -1, ArrowDown: 1 }
+const INLINE_STEPS: typeof STEPS = { ...STEPS, ArrowLeft: -1, ArrowRight: 1 }
+
+function dropSide(event: DragEvent<HTMLElement>, inline: boolean): DropSide {
   const rect = event.currentTarget.getBoundingClientRect()
+  if (inline) return event.clientX < rect.left + rect.width / 2 ? 'before' : 'after'
   return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
 }
 
@@ -91,7 +97,9 @@ function dropSide(event: DragEvent<HTMLElement>): DropSide {
  * @param props - the row's id, the list's drag state, labels, and content.
  * @returns the list item.
  */
-export function OrderedRow({ id, order, gripLabel, gripHint, label, off = false, className, children }: OrderedRowProps): ReactNode {
+export function OrderedRow(
+  { id, order, gripLabel, gripHint, label, inline = false, off = false, className, children }: OrderedRowProps,
+): ReactNode {
   const preview = useRowDragPreview(css.preview as string)
   const start = useCallback((event: DragEvent<HTMLElement>): void => {
     event.dataTransfer.effectAllowed = 'move'
@@ -104,24 +112,26 @@ export function OrderedRow({ id, order, gripLabel, gripHint, label, off = false,
     if (order === undefined || order.dragging === null) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'move'
-    order.over(id, dropSide(event))
-  }, [id, order])
+    order.over(id, dropSide(event, inline))
+  }, [id, inline, order])
   const leave = useCallback((event: DragEvent<HTMLElement>): void => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) order?.leave(id)
   }, [id, order])
   const drop = useCallback((event: DragEvent<HTMLElement>): void => {
     if (order === undefined || order.dragging === null) return
     event.preventDefault()
-    order.drop(id, dropSide(event))
-  }, [id, order])
+    order.drop(id, dropSide(event, inline))
+  }, [id, inline, order])
   const onKey = useCallback((event: KeyboardEvent<HTMLElement>): void => {
-    if (order?.enabled !== true || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+    const by = (inline ? INLINE_STEPS : STEPS)[event.key]
+    if (order?.enabled !== true || by === undefined) return
     event.preventDefault()
-    order.step(id, event.key === 'ArrowUp' ? -1 : 1)
-  }, [id, order])
+    order.step(id, by)
+  }, [id, inline, order])
   const dragging = order?.dragging === id
   return (
-    <li className={clsx(css.row, className)} aria-label={label} data-off={off || undefined} data-dragging={dragging || undefined}
+    <li className={clsx(css.row, className)} aria-label={label} data-off={off || undefined} data-inline={inline || undefined}
+      data-dragging={dragging || undefined}
       data-drop-target={dragging || order?.target?.id !== id ? undefined : order.target.side}
       onDragOver={over} onDragLeave={leave} onDrop={drop}
     >

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ActionMenu, Button, IconRefreshOutlineRegular, PageBlank, PageCard, PageHeading, PageRowsSkeleton, PageSaveBar, useRowOrder,
-  type RowOrder,
+  type RowOrder, PageNotice,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PermissionDefaults } from '@deepseek-ai/dsh-client-ui-permission-presets/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -18,7 +18,6 @@ import { LayerStack } from './LayerStack.tsx'
 import type { SaveProblem, SessionDefaultsController, SessionDefaultsPageState } from './page-store.ts'
 import { contextFor, placeOf, previewOf, rowsOf, unusedOf, type LayerRow, type PreviewContext, type PreviewInput } from './preview.ts'
 import { ScopeBar } from './ScopeBar.tsx'
-import { Strip } from './Strip.tsx'
 import { Unused } from './Unused.tsx'
 import { useCatalog, type CatalogInjected } from './use-catalog.ts'
 import css from './SessionDefaultsPage.module.css'
@@ -179,15 +178,15 @@ function Editor(props: SessionDefaultsPageProps & {
       </PageHeading>
       <ScopeBar editing={scope} catalog={catalog} context={context} route={route} onPick={pick} t={t} />
       <div ref={above} className={css.above} tabIndex={-1} data-held={dragging !== null || undefined}>
-        {!writable && <Strip><span className={css.stripText}>{t('readOnly')}</span></Strip>}
+        {!writable && <PageNotice><span className={css.stripText}>{t('readOnly')}</span></PageNotice>}
         {state.problem?.kind === 'conflict' && (
-          <Strip tone="warning">
+          <PageNotice tone="warning">
             <span className={css.stripText}>{t('conflict')}</span>
             <Button variant="outline" size="sm" onClick={revert}>{t('reload')}</Button>
-          </Strip>
+          </PageNotice>
         )}
-        {preview.missing !== undefined && <Strip tone="warning"><span className={css.stripText}>{t('missing', preview.missing)}</span></Strip>}
-        {writable && !hasDefaults(settings) && !state.dirty && <Strip><span className={css.stripText}>{t('empty')}</span></Strip>}
+        {preview.missing !== undefined && <PageNotice tone="warning"><span className={css.stripText}>{t('missing', preview.missing)}</span></PageNotice>}
+        {writable && !hasDefaults(settings) && !state.dirty && <PageNotice><span className={css.stripText}>{t('empty')}</span></PageNotice>}
         <Composer preview={preview} catalog={catalog} context={context} editing={editing}
           highlight={highlight} onHighlight={setHighlight} onJump={pick}
           onWorkspace={showWorkspace} onRoute={showRoute} t={t} />

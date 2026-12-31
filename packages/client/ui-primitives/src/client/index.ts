@@ -110,6 +110,8 @@ export type {
 } from './page/PageParts.tsx'
 export { PageColumns } from './page/PageColumns.tsx'
 export type { PageColumnsProps } from './page/PageColumns.tsx'
+export { PageNotice } from './page/PageNotice.tsx'
+export type { PageNoticeProps } from './page/PageNotice.tsx'
 export { PageRoot } from './page/PageRoot.tsx'
 export type { PageRootProps } from './page/PageRoot.tsx'
 export { PageRow, PageRows } from './page/PageRows.tsx'

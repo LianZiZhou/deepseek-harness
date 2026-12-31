@@ -1,6 +1,7 @@
 /** “最终结果”：保存以后，在所选工作区新建的会话得到的全部内容。内容全部来自 Host 的预览，这里只负责显示。 */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Button, IconLayersOutlineRegular, IconPersonalizationOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconLayersOutlineRegular, IconPersonalizationOutlineRegular, PageNotice,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { DEFAULT_ORDER, layersUsing } from '@deepseek-ai/dsh-session-defaults/resolve'
 import type { ModelRoute, SessionDefaultsPreview, SessionDefaultsView, SkippedDefault } from '@deepseek-ai/dsh-session-defaults/types'
@@ -16,7 +17,6 @@ import { ResourceRows } from './ResourceRows.tsx'
 import type { ItemNames } from './names.ts'
 import type { PreviewRequest } from './result-store.ts'
 import { SourceMark } from './SourceMark.tsx'
-import { Strip } from './Strip.tsx'
 import { renameTarget } from './targets-store.ts'
 import { useCatalog } from './use-catalog.ts'
 import composerCss from './Composer.module.css'
@@ -85,16 +85,16 @@ export function FinalResult(props: FinalResultProps): ReactNode {
           </Composer>
         )}
       {status === 'error' && (
-        <Strip tone="warning">
+        <PageNotice tone="warning">
           <span className={css.stripText}>{t('result.failed', { reason: error ?? '' })}</span>
           <Button variant="outline" size="sm" onClick={retry}>{t('retry')}</Button>
-        </Strip>
+        </PageNotice>
       )}
       {shown !== undefined && (
         <>
           <NotUsed {...shown} draft={draft} targeted={uses.length > 0} place={catalog.workspaces.find(({ id }) => id === workspaceId)?.name ?? t('place.none')} />
           {shown.value.skipped.map(skipped => (
-            <Strip key={`${skipped.field}:${skipped.value}`} tone="warning"><Skipped {...shown} skipped={skipped} /></Strip>
+            <PageNotice key={`${skipped.field}:${skipped.value}`} tone="warning"><Skipped {...shown} skipped={skipped} /></PageNotice>
           ))}
           <KitNotes {...shown} />
           <ResourceRows {...shown} />
@@ -203,7 +203,7 @@ function NotUsed({ value, catalog, names, draft, targeted, place, t }: ShownResu
     if (top === undefined) return t('notCovered.kit', { place })
     return t('notUsed', { layer: sourceName(top, catalog, t), kit: top.value === '' ? t('kit.none') : names.kits.get(top.value) ?? top.value })
   })()
-  return text === undefined ? null : <Strip tone="warning"><span className={css.stripText}>{text}</span></Strip>
+  return text === undefined ? null : <PageNotice tone="warning"><span className={css.stripText}>{text}</span></PageNotice>
 }
 
 /** 各层给出、但没有写入会话的一个值，和不能使用的原因。 */
@@ -238,9 +238,9 @@ function KitNotes({ value: { kit }, t }: ShownResult): ReactNode {
   const untrusted = kit?.untrusted ?? []
   return (
     <>
-      {disabled.length > 0 && <Strip><span className={css.stripText}>{t('kit.disabled', { names: disabled.join(t('list.separator')) })}</span></Strip>}
+      {disabled.length > 0 && <PageNotice><span className={css.stripText}>{t('kit.disabled', { names: disabled.join(t('list.separator')) })}</span></PageNotice>}
       {untrusted.length > 0 && (
-        <Strip tone="warning"><span className={css.stripText}>{t('kit.untrusted', { names: untrusted.join(t('list.separator')) })}</span></Strip>
+        <PageNotice tone="warning"><span className={css.stripText}>{t('kit.untrusted', { names: untrusted.join(t('list.separator')) })}</span></PageNotice>
       )}
     </>
   )
