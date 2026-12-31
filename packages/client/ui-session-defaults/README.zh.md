@@ -63,7 +63,7 @@ Host 一半是空的 `apply`，存在只是为了让本包持有一个 Loader �
 <a id="model-experience"></a>
 ## 模型体验
 
-间接影响。session-defaults 插件应用保存的模式、权限、模型和推理强度；开场文字只作为用户发送的消息的一部分到达模型。
+间接地，通过 session-defaults 插件，它应用保存的模式、权限、模型和推理强度；开场文字只作为用户发送的消息的一部分到达模型。
 
 #### KV Cache 影响
 

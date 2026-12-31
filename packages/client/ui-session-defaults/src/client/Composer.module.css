@@ -242,6 +242,8 @@
   padding: 4px 8px 0 14px;
   box-sizing: border-box;
   overflow-y: auto;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   border-radius: var(--dsw-radius-sm);
   font-size: 14px;
   line-height: 24px;

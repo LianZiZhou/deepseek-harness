@@ -99,7 +99,8 @@ export function previewOf(input: PreviewInput, t: Copy): ComposerPreview {
  * @param t - 文案。
  * @returns 从最高到最低的层。
  */
-export function rowsOf({ settings, context, catalog }: PreviewInput, route: ModelRoute, t: Copy): readonly LayerRow[] {
+export function rowsOf(input: PreviewInput, route: ModelRoute, t: Copy): readonly LayerRow[] {
+  const { settings, context, catalog } = input
   return [...settings.order].reverse().map((kind) => {
     const scope = scopeIn(kind, context, route)
     if (scope === undefined) return { kind, name: t(`layer.${kind}`) }
