@@ -11,6 +11,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent, AgentFactory, AgentSetup } from '@deepseek-ai/dsh-agent'
 import { createLiveSession, prepareStoredSession, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
+import type { NewSessionPresetRequest } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { buildSessionHeader, SESSION_FORMAT_VERSION, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
@@ -56,6 +57,8 @@ interface HarnessOptions {
   readonly locked?: ReadonlySet<SessionId>
   /** Declared presets whose activation failed. */
   readonly broken?: ReadonlySet<string>
+  /** 注册表为没有指定预设的新会话选出的预设；缺省时为默认预设。 */
+  readonly choose?: (request: NewSessionPresetRequest) => string | undefined
   /** Requested presets whose resolution waits for the paired promise. */
   readonly resolving?: ReadonlyMap<string, Promise<void>>
   /** Workspace placement served to `workspaceId` requests. */
@@ -100,6 +103,7 @@ async function harness(options: HarnessOptions = {}) {
       presetForSession: (session: Session) => preset.stateOf(session),
       resolve: (id?: string) => Promise.resolve(id === undefined ? undefined : options.resolving?.get(id))
         .then(() => ({ id: known(id) })),
+      resolveForNewSession: (request: NewSessionPresetRequest) => Promise.resolve({ id: options.choose?.(request) ?? known() }),
       mount: (_ctx: Context, id?: string) => Promise.resolve().then(() => ({ id: usable(id) })),
       select: async (agent: Agent, agentPreset: string) => {
         usable(agentPreset)
@@ -277,6 +281,39 @@ describe('session.create Agent preset identity', () => {
     await remote.create({ sessionId: brandString<SessionId>('s6') })
 
     expect(ctx.sessions.get(brandString<SessionId>('s6'))?.header.agentPreset).toBeUndefined()
+  })
+})
+
+describe('session.create without a named preset', () => {
+  it('asks the registry with the directory and the blank Session it reuses', async () => {
+    const asked: NewSessionPresetRequest[] = []
+    const id = brandString<SessionId>('draft')
+    const { remote, cwd, presetOf } = await harness({
+      presets: ['standard', 'minimal'],
+      choose: (request) => { asked.push(request); return 'minimal' },
+    })
+
+    await remote.create({ sessionId: id })
+    expect(presetOf(id)).toBe('minimal')
+    await remote.create({ sessionId: id, agentPreset: 'standard' })
+    expect(presetOf(id)).toBe('standard')
+    expect(await remote.create({ sessionId: id })).toMatchObject({ ok: true, value: { sessionId: 'draft', agentPreset: 'minimal' } })
+
+    expect(asked).toEqual([{ cwd }, { cwd, sessionId: 'draft' }])
+  })
+
+  it('names a stored Session only while it can be reused', async () => {
+    const asked: NewSessionPresetRequest[] = []
+    const blank = brandString<SessionId>('blank')
+    const started = brandString<SessionId>('started')
+    const { remote, ctx, cwd } = await harness({ presets: ['standard'], choose: (request) => { asked.push(request); return undefined } })
+    await storeSession(ctx, storedHeader(blank, cwd), [])
+    await storeSession(ctx, storedHeader(started, cwd), completedTurn(0))
+
+    expect(await remote.create({ sessionId: blank })).toMatchObject({ ok: true, value: { sessionId: 'blank' } })
+    expect(await remote.create({ sessionId: started })).toMatchObject({ ok: true })
+
+    expect(asked).toEqual([{ cwd, sessionId: 'blank' }, { cwd }])
   })
 })
 

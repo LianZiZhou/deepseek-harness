@@ -261,6 +261,37 @@ it('resolves the saved default over the deployment default, and drops a removed 
   expect(ctx.agentPresets.defaultId).toBe('standard')
 })
 
+describe('new sessions without a named preset', () => {
+  const request = { cwd: '/project' }
+
+  it('uses the preset a listener chooses, and the default when none answers', async () => {
+    const ctx = await setup()
+    await declare(ctx, contribution('standard'))
+    await declare(ctx, contribution('minimal'))
+    expect(await ctx.agentPresets.resolveForNewSession(request)).toEqual({ id: 'standard' })
+    const asked: unknown[] = []
+    ctx.on('agent-preset/new-session', async (event, next) => {
+      asked.push(event)
+      return await next() ?? 'minimal'
+    })
+    expect(await ctx.agentPresets.resolveForNewSession(request)).toEqual({ id: 'minimal' })
+    expect(asked).toEqual([request])
+  })
+
+  it.each([
+    ['names no declared preset', () => Promise.resolve('gone')],
+    ['names a preset that failed to load', () => Promise.resolve('broken')],
+    ['throws', () => Promise.reject(new Error('refused'))],
+    ['throws a value that is not an Error', () => Promise.reject('refused' as never as Error)],
+  ])('uses the default when the listener %s', async (_name, answer) => {
+    const ctx = await setup()
+    await declare(ctx, contribution('standard'))
+    await declare(ctx, { id: 'broken', plugins: [{ name: 'absent-package' }] })
+    ctx.on('agent-preset/new-session', answer)
+    expect(await ctx.agentPresets.resolveForNewSession(request)).toEqual({ id: 'standard' })
+  })
+})
+
 it('ignores a retired modeSelectionEnabled field in the user patch', async () => {
   const ctx = await harness({ live: true })
   contexts.push(ctx)

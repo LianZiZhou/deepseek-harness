@@ -51,6 +51,8 @@ Web and Desktop offer every shipped preset. The `list` Remote puts built-ins bef
 
 For new sessions, the registry checks the saved choice and then the deployment default. It resolves each alias before checking visibility. If all configured choices are hidden, it uses Agent Mode when offered. An unknown preferred ID returns `agent-preset/not-found`.
 
+A plugin can choose the preset of a new Session whose creator named none by listening to `agent-preset/new-session`. The event carries the requested directory and, when a blank Session is reused, its id; a listener returns a preset id or calls `next()`. `session.create` asks through `resolveForNewSession`. When no listener answers, the answer is unknown or broken, or a listener fails, the registry uses the default above and logs a warning for every case but the first. Resumed and forked Sessions keep their recorded preset and are not asked about.
+
 Picker visibility does not restrict explicit selection by id. `select`, `read`, `resolve`, mounting, session recovery and scheduled tasks all treat `cordis` as an alias for `standard` when no row declares `cordis`; the Web bundle and `sdk-preset` declare it. New selections record the resolved id. Existing logs and projections retain their recorded ids. A missing definition still fails.
 
 The registry writes no declarations. The `read` Remote renders one declaration’s child list back as entry-list YAML (`!!js` conditions included) so a client can show what a preset composes; nothing accepts YAML back. A new preset or an override of a shipped one is a bundle patch: an `insert` of a `@deepseek-ai/dsh-agent-preset` row, or a patch keyed by that row’s id, installed into the profile with `plugin_manager`. Agent Mode can author these bundles in conversation.

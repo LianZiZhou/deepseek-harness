@@ -10,7 +10,7 @@ import type { Session } from '@deepseek-ai/dsh-session'
 // Type-only: the optional `settings` service this registry keeps off the generated pages.
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-tools'
-import type { AgentPresetDocument, AgentPresetRoster } from './types.ts'
+import type { AgentPresetDocument, AgentPresetRoster, NewSessionPresetRequest } from './types.ts'
 import type { PresetDisplaySource } from './types.ts'
 import { entryListProblem, type PresetDefinition } from './definition.ts'
 import { isBuiltInPreset } from './display.ts'
@@ -299,6 +299,26 @@ export class AgentPresetRegistry extends TypertRemoteService {
       { agentPreset: wanted, available: [...this.definitions.keys()] })
     const broken = await this.diagnostic(record)
     return { id: wanted, ...(broken === undefined ? {} : { broken }) }
+  }
+
+  /**
+   * 为没有指定预设的新会话选出预设：先询问 `agent-preset/new-session`，没有可用的回答时使用默认预设。
+   * @param request - 新会话的目录，以及将被重新使用的空白会话。
+   * @returns 与 {@link resolve} 相同的结果。
+   * @throws RemoteError `agent-preset/no-default`，没有可用的回答且没有配置默认预设时。
+   */
+  async resolveForNewSession(request: NewSessionPresetRequest): Promise<AgentPreset> {
+    try {
+      const chosen = await this.owner.waterfall('agent-preset/new-session', request, () => Promise.resolve(undefined))
+      if (chosen !== undefined) {
+        const preset = await this.resolve(chosen)
+        if (preset.broken === undefined) return preset
+        this.owner.logger.warn(`agent preset ${preset.id}: chosen for a new session but unusable, using the default: ${preset.broken}`)
+      }
+    } catch (error) {
+      this.owner.logger.warn(`agent preset for a new session could not be chosen, using the default: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    return this.resolve()
   }
 
   /** Read one declaration's child plugin list as YAML, for viewing only.

@@ -51,6 +51,8 @@ Web 和桌面端提供全部随附预设。`list` Remote 将内置模式排在�
 
 新建会话时，注册表依次检查用户保存的选项和部署默认值，每次都先解析别名，再检查可见性。如果已配置的选项全部隐藏且智能体模式可选，则使用智能体模式。首选 ID 未知时返回 `agent-preset/not-found`。
 
+插件可以监听 `agent-preset/new-session`，为创建者没有指定预设的新会话选择预设。事件带有请求的目录；重新使用空白会话时还带有该会话的 ID。监听者返回预设 ID，或者调用 `next()`。`session.create` 通过 `resolveForNewSession` 询问。没有监听者回答时，注册表使用上述默认值；回答的预设不存在、无法使用，或者监听者失败时，注册表写一条警告并同样使用默认值。恢复和分叉的会话保留各自记录的预设，不会询问。
+
 选择器的显示规则不限制显式按 ID 选择。`select`、`read`、`resolve`、挂载、会话恢复和定时任务在没有任何行声明 `cordis` 时将它作为 `standard` 的别名；Web bundle 和 `sdk-preset` 都声明了 `cordis`。新选择记录解析后的 ID，已有日志和投影保留原 ID。缺少定义时仍会报错。
 
 注册表不写入任何声明。`read` Remote 把一条声明的子插件列表按 entry-list YAML 方言（含 `!!js` 条件）渲染回来，供客户端展示 preset 的组成；没有任何接口接受 YAML 写回。新建 preset 或覆盖内置 preset 都是 bundle 补丁：插入一行 `@deepseek-ai/dsh-agent-preset`，或按该行 id 写覆盖补丁，再用 `plugin_manager` 安装到 profile。智能体模式可在对话中编写这类 bundle。
