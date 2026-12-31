@@ -3,8 +3,9 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
-import electronUpdater, { type AppUpdater, type ProgressInfo, type UpdateInfo, type UpdateCheckResult } from 'electron-updater'
+import electronUpdater, { type AppUpdater, type ProgressInfo, type UpdateInfo, type UpdateCheckResult, type UpdateDownloadedEvent } from 'electron-updater'
 import { gt, gte, valid } from 'semver'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { DesktopUpdateKind, DesktopUpdatePolicy, DesktopUpdateState } from './ipc.ts'
 import { DesktopUpdateHttpExecutor } from './updates/electron-updater/http-executor.ts'
 import { installDesktopUpdateProvider } from './updates/electron-updater/provider.ts'
@@ -14,8 +15,9 @@ import type { DesktopIdleReadiness } from './update-idle.ts'
 import { desktopUpdateFailure, DesktopUpdateTrack, type DesktopUpdateCandidate, type DesktopUpdateMode } from './update-track.ts'
 import { selectUpdateChannel } from './updates/electron-updater/channel.ts'
 import { discardDesktopUpdate } from './updates/electron-updater/discard.ts'
+import { releaseFailedInstaller, verifyDesktopInstaller } from './updates/electron-updater/installer.ts'
 import type { DesktopRuntimeOffer } from './runtime-update.ts'
-import { compatibleDesktopHandoff, desktopInstallerHandoff, type DesktopHandoffFormats } from './host-handoff.ts'
+import { compatibleDesktopHandoff, desktopInstallerHandoff, type DesktopHandoffFormats, type DesktopInstallerHandoff } from './host-handoff.ts'
 
 const { autoUpdater } = electronUpdater
 
@@ -116,10 +118,14 @@ export class DesktopUpdateCoordinator {
   private cancellation: UpdateCheckResult['cancellationToken']
   private configurationError: 'startup' | 'cleanup' | undefined
   private checkOperation: Promise<FailedCheck | undefined> | undefined
-  private restart: { readonly kind: DesktopUpdateKind | 'host'; readonly operation: Promise<unknown> } | undefined
-  private checkedHandoff: ReturnType<typeof desktopInstallerHandoff>
+  private restart: {
+    readonly kind: DesktopUpdateKind | 'host'
+    readonly operation: Promise<unknown>
+    verification?: 'verified' | 'failed'
+  } | undefined
+  private checkedHandoff: DesktopInstallerHandoff | undefined
   private installer: { readonly version: string; readonly onProgress: (percent: number) => void; prepared: boolean } | undefined
-  private verifiedHandoff: DesktopHandoffFormats | undefined
+  private downloadedInstaller: (DesktopInstallerHandoff & { readonly downloadedFile: string }) | undefined
   private idleOperation: Promise<void> | undefined
   private idleAttempt: AbortController | undefined
   private idleRetry: ReturnType<typeof setTimeout> | undefined
@@ -128,28 +134,29 @@ export class DesktopUpdateCoordinator {
     if (this.installer?.prepared === false) this.installer.onProgress(progress.percent)
   }
 
-  private readonly onDownloaded = (info: UpdateInfo): void => {
+  private readonly onDownloaded = (info: UpdateDownloadedEvent): void => {
     if (info.version !== this.installer?.version || this.installer.prepared) return
     this.installer.prepared = true
     const checked = this.checkedHandoff
     const downloaded = desktopInstallerHandoff(info, process.platform)
     if (checked !== undefined && downloaded !== undefined && checked.version === downloaded.version
       && checked.sha512 === downloaded.sha512 && compatibleDesktopHandoff(checked.formats, downloaded.formats)) {
-      this.verifiedHandoff = downloaded.formats
+      this.downloadedInstaller = { ...downloaded, downloadedFile: info.downloadedFile }
     }
   }
 
   private readonly onError = (error: Error): void => {
     // Check/download promises own their failures. Installation can fail after quitAndInstall returns.
     if (this.tracks.core.state.phase !== 'installing' || !this.tracks.core.handedOff) return
+    releaseFailedInstaller(this.updater)
     this.tracks.core.fail(error, 'install')
     this.waitForIdle()
   }
 
   /**
    * @param publish - Receives the observable states of each update kind for every Desktop window.
-   * @param beforeRestart - Completes task authorization, admission locking, and owned-process shutdown; false keeps
-   *   everything running. Only `installer` lets the application quit afterwards.
+   * @param beforeRestart - 完成重启授权、锁定和停服；返回 false 时维持运行。只有整包安装才会退出应用。
+   *   安装包获授权后、停止 Host 前必须等待 verifyInstaller()，并将失败原样传回。
    * @param updater - Process-owned Electron updater, replaceable at the network/platform test boundary.
    * @param enabled - Whether this process has a packaged update source.
    * @param currentVersion - Version each kind replaces: the installed application or the running dsh runtime.
@@ -228,9 +235,9 @@ export class DesktopUpdateCoordinator {
   /** 热更新是否作为单独的更新提供。 */
   get separate(): boolean { return this.runtime !== undefined && this.automation !== undefined }
 
-  /** 仅当前已就绪安装包的交接能力，运行时补丁由候选进程独立预检。 */
+  /** 已下载整包声明的交接能力，供确认前评估；停服前还须调用 verifyInstaller 核实缓存。 */
   get installerHandoff(): DesktopHandoffFormats | undefined {
-    return this.tracks.core.prepared === 'installer' ? this.verifiedHandoff : undefined
+    return this.tracks.core.prepared === 'installer' ? this.downloadedInstaller?.formats : undefined
   }
 
   /** Whether a restart is being prepared or an installer has taken over. */
@@ -500,6 +507,28 @@ export class DesktopUpdateCoordinator {
     return this.occupyRestart(kind, () => this.replace(track, { mode, kind, version, authorization }))
   }
 
+  /**
+   * 在授权后、停服前核验本次安装，未声明交接能力的旧包沿用原安装流程。
+   * @returns 文件仍与检查及下载事件一致时完成；失败须中止重启并重新下载。
+   */
+  async verifyInstaller(): Promise<void> {
+    this.assertLive()
+    const target = this.downloadedInstaller
+    if (target === undefined) return
+    const attempt = this.restart
+    if (attempt?.kind !== 'core' || this.tracks.core.prepared !== 'installer' || this.tracks.core.version !== target.version) {
+      throw new HarnessError('desktop update: no matching installer attempt', 'DESKTOP_UPDATE_STALE_INSTALLER')
+    }
+    try {
+      await verifyDesktopInstaller(this.updater, target)
+      attempt.verification = 'verified'
+    } catch (error) {
+      attempt.verification = 'failed'
+      throw error
+    }
+    this.assertLive()
+  }
+
   private async replace(
     track: DesktopUpdateTrack, request: Extract<DesktopRestartRequest, { kind: DesktopUpdateKind }>,
   ): Promise<DesktopUpdateState> {
@@ -514,12 +543,20 @@ export class DesktopUpdateCoordinator {
         await (this.runtime as DesktopRuntimeUpdatePath).apply(request.version)
         return track.complete()
       }
+      if (this.downloadedInstaller !== undefined && this.restart?.verification !== 'verified') {
+        throw new HarnessError('desktop update: installer verification was skipped', 'DESKTOP_UPDATE_UNVERIFIED_INSTALLER')
+      }
       track.handOff()
       this.updater.quitAndInstall(true, true)
       return track.state
     } catch (error) {
       track.armed = false
+      if (this.restart?.verification === 'failed') {
+        this.downloadedInstaller = undefined
+        return track.fail(error, 'download', automatic)
+      }
       if (track.state.phase === 'error' && track.state.failedOperation === 'install') return track.state
+      if (track.handedOff) releaseFailedInstaller(this.updater)
       // 已提交的补丁不能再次安装；继续工作失败仍须单独报告。
       if (request.mode === 'runtime' && this.currentVersion(request.kind) === request.version) track.complete()
       return track.fail(error, 'install', automatic)
@@ -575,7 +612,7 @@ export class DesktopUpdateCoordinator {
     const installer = { version, onProgress, prepared: false }
     const cancellation = this.cancellation
     const cancel = (): void => { cancellation?.cancel() }
-    this.verifiedHandoff = undefined
+    this.downloadedInstaller = undefined
     this.installer = installer
     signal.addEventListener('abort', cancel, { once: true })
     try {

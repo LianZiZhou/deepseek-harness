@@ -460,7 +460,13 @@ vi.mock('../src/update-dialog.ts', () => ({ DesktopUpdateDialog: class {
   dispose() {}
 } }))
 vi.mock('../src/keeper-runtime.ts', () => ({ materializeKeeperRuntime: harness.materialize }))
+const installation = vi.hoisted(() => ({
+  verify: vi.fn(async () => {}),
+  users: vi.fn<typeof import('../src/installer-busy.ts').otherInstallationUsers>(async () => []),
+}))
+vi.mock('../src/installer-busy.ts', () => ({ otherInstallationUsers: installation.users }))
 vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class {
+  readonly verifyInstaller = installation.verify
   get installerHandoff() { return harness.installerHandoff }
   selectedChannel: 'nightly' | 'stable' | 'develop' = 'nightly'
   revision = 0
@@ -3705,6 +3711,59 @@ describe('desktop main startup', () => {
       await expect(harness.prepareUpdate('installer', 'automatic')).resolves.toBe(false)
       expect(host.stop).not.toHaveBeenCalled()
       if (reason === 'probe') expect(runtime.dispose).toHaveBeenCalledOnce()
+    })
+
+    /** 自动核心更新：Host 有一个已暂停的 Agent 和一个要保留的命令。 */
+    async function heldInstall(platform: typeof handoffPlatforms[number]) {
+      installation.users.mockClear()
+      const runtime = await enableHandoff(platform)
+      const host = await readyFork({ corePolicy: 'automatic' })
+      host.updateTasks.mockResolvedValue(activity({ agents: 1, held: 1, tasks: 1, ending: { tasks: 0, terminals: false } }))
+      return { runtime, host, install: () => harness.prepareUpdate('installer', 'automatic') }
+    }
+
+    it.each([
+      ['is in use', () => installation.users.mockResolvedValueOnce([41, 42]), 'in use by other processes (PID 41, 42)'],
+      ['cannot be checked', () => installation.users.mockRejectedValueOnce(new Error('query failed')), 'could not determine'],
+    ] as const)('keeps the working Host and releases held Agents when the Windows installation %s', async (_name, arrange, details) => {
+      const { runtime, host, install } = await heldInstall('win32')
+      Object.assign(harness.app, { getAppMetrics: () => [{ pid: 7 }, { pid: 8 }] })
+      arrange()
+      await expect(install()).rejects.toMatchObject({
+        kind: 'stop-failed', message: en.updateStopFailed, technicalDetails: expect.stringContaining(details) as string,
+      })
+      expect(installation.users).toHaveBeenCalledExactlyOnceWith(runtime, process.execPath, expect.any(Function))
+      expect(installation.users.mock.lastCall![2]()).toEqual([7, 8])
+      expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['unlock']])
+      expect(host.stop).not.toHaveBeenCalled()
+      expect(runtime.dispose).not.toHaveBeenCalled()
+      expect(harness.hosts).toHaveLength(1)
+    })
+
+    it.each(['darwin', 'linux'] as const)('does not query installation usage on %s', async (platform) => {
+      const { host, install } = await heldInstall(platform)
+      const installing = install()
+      await host.stopping.promise
+      host.exited.resolve()
+      await expect(installing).resolves.toBe(true)
+      expect(installation.users).not.toHaveBeenCalled()
+    })
+
+    it('does not query installation usage until an automatic update may be applied', async () => {
+      const { host, install } = await heldInstall('win32')
+      host.updateTasks.mockResolvedValue(activity({ agents: 1 }))
+      await expect(install()).resolves.toBe(false)
+      expect(installation.users).not.toHaveBeenCalled()
+    })
+
+    it('forwards a rejected installer file before stopping the Host', async () => {
+      const { host, install } = await heldInstall('win32')
+      const failure = new Error('installer digest mismatch')
+      installation.verify.mockRejectedValueOnce(failure)
+      await expect(install()).rejects.toBe(failure)
+      expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['unlock']])
+      expect(installation.users).not.toHaveBeenCalled()
+      expect(host.stop).not.toHaveBeenCalled()
     })
 
     it('continues parked Sessions on an installer restart without a process keeper', async () => {

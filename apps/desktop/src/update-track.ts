@@ -179,13 +179,16 @@ export class DesktopUpdateTrack {
   }
 
   /**
-   * Publish a failure while keeping the target for a retry.
+   * 保留可重试的目标；安装前重新校验下载失败时，撤销就绪状态，只允许重新下载。
    * @param error - Rejection of the operation.
    * @param operation - Operation that the user can retry.
    * @param background - Whether no user action started the operation, so no dialog opens for it.
    * @returns The published error state.
    */
   fail(error: unknown, operation: 'check' | 'download' | 'install', background = false): DesktopUpdateState {
+    if (operation === 'download' && 'mode' in this.target && this.target.mode === 'installer') {
+      this.target = { stage: 'checked', version: this.target.version, installer: true }
+    }
     return this.set({ ...desktopUpdateFailure(error, operation, this.version), ...background ? { backgroundFailure: true } : {} })
   }
 

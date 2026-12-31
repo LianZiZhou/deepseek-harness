@@ -32,6 +32,14 @@ const installer = z.object({
   files: z.tuple([z.object({ url: z.string(), sha512: z.string().regex(/^[A-Za-z0-9+/]{86}==$/u) })]),
 })
 
+/** 检查与下载事件中可相互核对的唯一安装包。 */
+export interface DesktopInstallerHandoff {
+  readonly version: string
+  readonly formats: DesktopHandoffFormats
+  readonly sha512: string
+  readonly extension: string
+}
+
 /** 各平台的 electron-updater 实际安装的文件类型。 */
 const INSTALLER_EXTENSIONS: Partial<Record<NodeJS.Platform, string>> = { darwin: '.zip', win32: '.exe', linux: '.AppImage' }
 
@@ -42,11 +50,11 @@ const INSTALLER_EXTENSIONS: Partial<Record<NodeJS.Platform, string>> = { darwin:
  */
 export function desktopInstallerHandoff(
   info: unknown, platform: NodeJS.Platform,
-): { version: string; formats: DesktopHandoffFormats; sha512: string } | undefined {
+): DesktopInstallerHandoff | undefined {
   const extension = INSTALLER_EXTENSIONS[platform]
   const parsed = installer.safeParse(info).data
   if (extension === undefined || parsed === undefined) return undefined
   const [file] = parsed.files
   if (!file.url.toLowerCase().endsWith(extension.toLowerCase())) return undefined
-  return { version: parsed.version, formats: parsed.desktopHandoffFormats, sha512: file.sha512 }
+  return { version: parsed.version, formats: parsed.desktopHandoffFormats, sha512: file.sha512, extension }
 }

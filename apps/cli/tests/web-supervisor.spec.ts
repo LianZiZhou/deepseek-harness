@@ -13,8 +13,12 @@ const fixture = fileURLToPath(new URL('./web-supervisor-fixture.ts', import.meta
 const onWindows = process.platform === 'win32'
 
 function launch(test: TestContext, platform: NodeJS.Platform, scenario: string) {
-  const child = spawn(process.execPath, ['--no-warnings', fixture, 'web', scenario, platform], {
-    env: { DSH_WEB_HOT_UPGRADE: '1' },
+  const child = spawn(process.execPath, ['--no-warnings', '--import', 'tsx/esm', fixture, 'web', scenario, platform], {
+    env: {
+      DSH_WEB_HOT_UPGRADE: '1',
+      TSX_TSCONFIG_PATH: fileURLToPath(new URL('../../../tsconfig.base.json', import.meta.url)),
+      SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR,
+    },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   const exited = once(child, 'close')
