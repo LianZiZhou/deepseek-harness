@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import AgentRegistry, { assembleContextFor } from '@deepseek-ai/dsh-agent'
 import { entryListProblem } from '../src/index.ts'
@@ -282,7 +282,7 @@ describe('new sessions without a named preset', () => {
     ['names no declared preset', () => Promise.resolve('gone')],
     ['names a preset that failed to load', () => Promise.resolve('broken')],
     ['throws', () => Promise.reject(new Error('refused'))],
-    ['throws a value that is not an Error', () => Promise.reject('refused' as never as Error)],
+    ['throws a value that is not an Error', vi.fn<() => Promise<string>>().mockRejectedValue('refused')],
   ])('uses the default when the listener %s', async (_name, answer) => {
     const ctx = await setup()
     await declare(ctx, contribution('standard'))

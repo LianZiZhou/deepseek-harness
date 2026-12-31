@@ -40,7 +40,9 @@ describe('default order', () => {
       { providers: { deepseek: { defaults: { permission: 'provider' } } } },
       { providers: { deepseek: { defaults: { permission: 'provider' }, models: { flash: { permission: 'model' } } } } },
     ]
-    const winners = layers.map((_, index) => resolve(Object.assign({}, ...layers.slice(0, index + 1))).permission?.value)
+    const upTo = (index: number): Partial<SessionDefaultsSettings> =>
+      layers.slice(0, index + 1).reduce((all, layer) => ({ ...all, ...layer }), {})
+    const winners = layers.map((_, index) => resolve(upTo(index)).permission?.value)
     expect(winners).toEqual(['user', 'group', 'workspace', 'provider', 'model'])
   })
 

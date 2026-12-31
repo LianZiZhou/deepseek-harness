@@ -123,13 +123,13 @@ export default class SessionDefaultsService extends TypertRemoteService {
     this.settings = this.stored()
     const problem = orderProblem(this.settings.order)
     if (problem !== undefined) throw new Error(`session-defaults: ${problem}`)
-    // 本插件有自己的设置页，不再生成通用表单。
-    ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
   }
 
   protected async [Service.init](): Promise<void> {
     const ctx = this.selfCtx
     this.projection = await ctx.sessionProjections.register(sessionDefaultsProjectionDefinition)
+    // 各层由专门的界面编辑，不生成通用表单。
+    ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
     ctx.on('loader/volatile-update', () => { this.reload() })
     const refresh = (): void => { this.refresh() }
     ctx.on('settings/document-updated', refresh)
