@@ -15,6 +15,7 @@ import { adoptMovedAppImage, installLinuxAppImageEntry } from './linux-appimage-
 import { fileURLToPath } from 'node:url'
 import {
   app,
+  autoUpdater,
   BrowserWindow,
   clipboard,
   dialog,
@@ -36,8 +37,11 @@ import { DesktopProjectManager } from './project-manager.ts'
 import { createDesktopSharedTextures } from './shared-texture/main.ts'
 import { createRendererProfileChannel, profileRenderer } from './renderer-profile.ts'
 import type { DesktopHostActivity } from '@deepseek-ai/dsh-desktop-host/types'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { DesktopHostKeepers } from './host-keepers.ts'
-import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
+import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError, probeDesktopHost } from './host-process.ts'
+import { compatibleDesktopHandoff, desktopHandoffFormats, type DesktopHandoffFormats } from './host-handoff.ts'
+import { collectExitedKeeperRuntimes, materializeKeeperRuntime, type KeeperRuntime } from './keeper-runtime.ts'
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
 import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
@@ -469,8 +473,9 @@ async function main(): Promise<void> {
   })
   if (activeRuntime !== undefined) resources.dsh = activeRuntime.root
   let installedVersion = activeRuntime?.version ?? app.getVersion()
-  const stagedRuntimes = new Map<string, DesktopActiveRuntime>()
-  let applyingRuntime = false
+  const stagedRuntimes = new Map<string, DesktopActiveRuntime & { formats: DesktopHandoffFormats | undefined }>()
+  let expectedFormats: DesktopHandoffFormats | undefined
+  let activating: { version: string; commit: () => Promise<void> } | undefined
   let cachedBundledDshVersion: string | undefined
   const primaryRuntime = development
     ? developmentPrimaryRuntime()
@@ -488,7 +493,7 @@ async function main(): Promise<void> {
     return result.environment
   })
   let hostEnvironment: NodeJS.ProcessEnv = process.env
-  const prepareHostEnvironment = async (): Promise<void> => { hostEnvironment = await loginShell }
+  let pendingRuntime: KeeperRuntime | undefined
   let quitting = false
   /** Whether the user opened the application again while it was quitting; the finished quit then starts a new process. */
   let openAgainAfterQuit = false
@@ -532,9 +537,39 @@ async function main(): Promise<void> {
   // NSIS passes --updated when it launches the application after installation.
   let raiseAfterUpdate = process.platform === 'win32' && process.argv.includes('--updated')
   let shellInstallerOwnsQuit = false
+  /** macOS 安装已准备好，但 Squirrel 可能仍在读取安装包；`before-quit-for-update` 之前的退出仍是普通退出。 */
+  let awaitingNativeInstall = false
   let requireCleanStop = false
   /** 更新或重启时留下的旧 Host 继续运行命令和终端，直到它们结束或应用退出。 */
-  const keepers = new DesktopHostKeepers()
+  const userDataPath = app.getPath('userData')
+  const independentHosts = !development && process.platform === 'darwin'
+  const keepers = new DesktopHostKeepers(independentHosts ? {
+    directory: join(userDataPath, 'keeper-bridge'), leaseMs: 600_000,
+    onReconnectedExit: () => collectExitedKeeperRuntimes(userDataPath),
+  } : undefined)
+  let preparedInstall = false
+  const prepareHostEnvironment = async (): Promise<void> => {
+    if (preparedInstall) {
+      await keepers.abortInstall()
+      preparedInstall = false
+    }
+    hostEnvironment = await loginShell
+    if (!independentHosts) return
+    const runtime = await materializeKeeperRuntime({
+      resourcesPath: process.resourcesPath, userDataPath, runtimeRoot: resources.dsh, version: activating?.version ?? installedVersion,
+    })
+    if (runtime === undefined) return
+    try {
+      const candidate = await probeDesktopHost(runtime.execPath, runtime.runtimeRoot)
+      if (candidate !== undefined && (expectedFormats === undefined || compatibleDesktopHandoff(expectedFormats, candidate))) {
+        pendingRuntime = runtime
+        return
+      }
+    } catch (error) {
+      console.error('desktop: independent Host unavailable, installer will not retain work', error)
+    }
+    await runtime.dispose()
+  }
   let keepWork = false
   let updateStoppedHost = false
   let updateStopFailure: DesktopHostUncleanExitError | undefined
@@ -662,7 +697,7 @@ async function main(): Promise<void> {
     }
     return mainWindow
   }
-  const textures = createDesktopSharedTextures(app.getAppPath(), () => mainWindow)
+  let textures = createDesktopSharedTextures(app.getAppPath(), () => mainWindow)
   app.on('child-process-gone', (_event, details) => {
     // A new GPU process can composite on another adapter.
     if (details.type === 'GPU') void textures.reset({ gpuProcessGone: true }).catch((error: unknown) => {
@@ -688,17 +723,22 @@ async function main(): Promise<void> {
     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'darwin',
     owner => isMandatory() || updateOverlays.input(owner).blocked)
   const backend = new DesktopBackendController((onFailure) => {
-    const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
+    const runtime = pendingRuntime
+    pendingRuntime = undefined
+    textures = createDesktopSharedTextures(app.getAppPath(), () => mainWindow, runtime?.appPath)
+    const host = new DesktopHostProcess(runtime?.execPath ?? resources.node, runtime?.runtimeRoot ?? resources.dsh, activeProject, {
+      independent: runtime !== undefined, expectedFormats, beforeActivate: activating?.commit,
       inspectPort: developmentHostInspectPort(development),
       environment: {
         ...hostEnvironment,
         DSH_CLIENT_VERSION: desktopClientVersion(),
         ...installationDirectoryEnvironment(process.platform, app.isPackaged, process.execPath),
       },
-      primaryRuntime,
-      packageManager: resources,
-      frameReceiverPath: resources.frameReceiverPath,
-      channels: [keepers.channel, textures.channel, createRendererProfileChannel(async (durationMs) => {
+      primaryRuntime: runtime?.primaryRuntime ?? primaryRuntime,
+      packageManager: runtime ?? resources,
+      frameReceiverPath: runtime?.frameReceiverPath ?? resources.frameReceiverPath,
+      keeperChannel: keepers.channel,
+      channels: [...runtime === undefined ? [] : [runtime.channel], textures.channel, createRendererProfileChannel(async (durationMs) => {
         if (mainWindow === undefined || mainWindow.isDestroyed()) throw new Error('the main window is closed')
         return profileRenderer(mainWindow.webContents.debugger, durationMs)
       })],
@@ -715,8 +755,11 @@ async function main(): Promise<void> {
       },
     })
     return {
+      get formats() { return host.formats },
+      independent: runtime !== undefined,
       start: async () => {
         const ready = await host.start()
+        expectedFormats = undefined
         const cookie = ready.authenticationCookie
         hostCookie = cookie
         hostUrl = ready.url
@@ -776,23 +819,31 @@ async function main(): Promise<void> {
       stop: async () => {
         analyticsEnabled = false
         stopAccount?.()
-        try { await host.stop(requireCleanStop, keepWork ? (owned, units) => { keepers.keep(owned, units) } : undefined) }
-        catch (error) {
+        const retention = { kept: false }
+        const release = async (): Promise<void> => {
+          await runtime?.dispose().catch((error: unknown) => { console.error('desktop: independent runtime cleanup failed', error) })
+        }
+        try {
+          await host.stop(requireCleanStop, keepWork ? (owned, units) => {
+            retention.kept = true
+            keepers.keep({ child: owned.child, exited: owned.exited.then(release) }, units, runtime !== undefined)
+          } : undefined)
+        } catch (error) {
           if (!requireCleanStop || !(error instanceof DesktopHostUncleanExitError)) throw error
-          // Installation still rejects the unsuccessful task teardown after resources are released.
           updateStopFailure = error
         } finally {
           // A cleanup failure must not replace the stop outcome.
           await textures.dispose().catch((error: unknown) => { console.error('Shared texture cleanup failed', error) })
         }
+        if (!retention.kept) await release()
       },
       updateTasks: (action: Parameters<DesktopHostProcess['updateTasks']>[0]) => host.updateTasks(action),
       inspectQuit: () => host.inspectQuit(),
       resolveDragResource: (address: string, signal?: AbortSignal) => host.resolveDragResource(address, signal),
     }
   }, (state) => {
-    // A runtime update that cannot start restores the previous runtime instead of opening fatal recovery.
-    if (state.phase === 'error' && !applyingRuntime) reportFatal(state.failure, 'host')
+    // 补丁切换由 applyRuntimeUpdate 根据写入授权状态决定能否恢复旧版本。
+    if (state.phase === 'error' && activating === undefined) reportFatal(state.failure, 'host')
     else if (!shuttingDown) backendReady = state.phase === 'ready'
   })
 
@@ -825,6 +876,7 @@ async function main(): Promise<void> {
     }
   }
   let resumingTasks: Promise<void> | undefined
+  let resumeUncertain = false
   /**
    * 在工作区可用后继续更新前停在安全点的 Agent；没有停下的 Agent 时 Host 不做任何事。
    * @returns Host 处理完请求后完成；失败只记录，会话仍可由用户继续。
@@ -832,8 +884,14 @@ async function main(): Promise<void> {
   const resumeTasks = (): Promise<void> => {
     const host = backend.host
     if (host === undefined || quitting) return Promise.resolve()
-    const operation = host.updateTasks('resume').then(() => {})
-      .catch((error: unknown) => { console.error('desktop update: could not continue paused agents', error) })
+    const operation = host.updateTasks('resume').then(() => {
+      resumeUncertain = false
+      updateJournal?.action('work-resumed')
+    }, (error: unknown) => {
+      resumeUncertain = true
+      console.error('desktop update: could not continue paused agents', error)
+      updateJournal?.action('work-resume-failed')
+    })
       .finally(() => { if (resumingTasks === operation) resumingTasks = undefined })
     resumingTasks = operation
     return operation
@@ -851,6 +909,7 @@ async function main(): Promise<void> {
     operationReportsStopping = shuttingDown
     operationReportStop = undefined
     shellInstallerOwnsQuit = false
+    awaitingNativeInstall = false
     const restoreHost = updateStoppedHost
     updateStoppedHost = false
     if (!restoreHost) return Promise.resolve(false)
@@ -879,12 +938,12 @@ async function main(): Promise<void> {
    */
   const recoverStoppedHost = async (): Promise<void> => {
     try {
-      if (await resumeAfterUpdateStop()) void resumeTasks()
+      if (await resumeAfterUpdateStop()) await resumeTasks()
     } catch (error) { reportFatal(error, 'main') }
   }
   /**
    * Switch the Host to a staged runtime after {@link prepareRestart} stopped it.
-   * On failure the previous runtime is selected again and the Host is left stopped for update recovery.
+   * 只有尚未授权写入的候选才能回退；授权后即使工作区或继续请求失败，也不能用旧代码重新打开存储。
    * @param version - Staged runtime version.
    */
   const applyRuntimeUpdate = async (version: string): Promise<void> => {
@@ -894,13 +953,20 @@ async function main(): Promise<void> {
     const previousRoot = resources.dsh
     resources.dsh = staged.root
     cachedBundledDshVersion = undefined
-    applyingRuntime = true
+    activating = { version, commit: async () => {
+      await runtimeUpdates.confirm(version)
+      installedVersion = version
+    } }
     try {
       await resumeAfterUpdateStop()
       if (backend.host === undefined) throw new Error('desktop runtime update: the updated Host did not start')
-      await runtimeUpdates.confirm()
     } catch (error) {
-      await backend.stop().catch((stopError: unknown) => { console.error('desktop runtime update: Host stop failed', stopError) })
+      if (installedVersion === version) {
+        stagedRuntimes.delete(version)
+        if (!quitting) reportFatal(error, 'host')
+        throw error
+      }
+      await backend.stop()
       resources.dsh = previousRoot
       cachedBundledDshVersion = undefined
       // 即使磁盘空间不足，仍需从内存中的旧路径恢复 Host。
@@ -908,12 +974,12 @@ async function main(): Promise<void> {
       await restore().catch((restoreError: unknown) => { console.error('desktop runtime update: cannot restore active record', restoreError) })
       throw error
     } finally {
-      applyingRuntime = false
+      activating = undefined
     }
     stagedRuntimes.delete(version)
-    installedVersion = version
     configureAboutPanel()
-    void resumeTasks()
+    await resumeTasks()
+    if (resumeUncertain) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
   }
 
   const readWelcomeState = async () => {
@@ -923,7 +989,11 @@ async function main(): Promise<void> {
   /** Stop the Host, then everything earlier Hosts keep running. */
   const closeBackend = async (): Promise<void> => {
     try { await backend.close() }
-    finally { await keepers.stop() }
+    finally {
+      if (!shellInstallerOwnsQuit) await keepers.stop()
+      await pendingRuntime?.dispose()
+      pendingRuntime = undefined
+    }
   }
   stopForRecovery = async () => {
     const reports = stopOperationReports()
@@ -936,12 +1006,21 @@ async function main(): Promise<void> {
       // The page draws its loading state and requests its scripts while the Host starts.
       const page = navigateMain(applicationUrl)
       hostReady = backend.start(async () => {
-        await Promise.all([manager.applyRelease(), prepareHostEnvironment()])
+        if (independentHosts) {
+          const { restored, lost, formats } = await keepers.restoreAfterInstall()
+          if (lost > 0) console.error('desktop update: lost retained Hosts', lost)
+          expectedFormats = desktopHandoffFormats(formats)
+          if ((restored > 0 || lost > 0 || formats !== undefined) && expectedFormats === undefined) {
+            throw new HarnessError('desktop update: missing work formats in installer handoff', 'DESKTOP_HANDOFF_FORMATS_MISSING')
+          }
+        }
+        await manager.applyRelease()
+        await prepareHostEnvironment()
       })
       await Promise.all([page, hostReady])
       if (backend.host !== undefined) await openInitialWindow()
       if (backend.host !== undefined) updateJournal?.action('workspace-ready')
-      void resumeTasks()
+      await resumeTasks()
       // The existing Web document resumes through the boot IPC response.
     })().catch((error: unknown) => {
       updateJournal?.action('workspace-failed')
@@ -976,9 +1055,23 @@ async function main(): Promise<void> {
   /** 与 Host 活动无关的自动重启条件。 */
   const mayRestartAutomatically = (): boolean => preferenceWrites === 0 && !quitting && !shuttingDown
     && !sessionEnding && !isMandatory() && !recovery.active && enteredWorkspace && !updateDialog.isOpen && resumingTasks === undefined
-    && promptOperation === undefined && ordinaryDialogs.size === 0 && backend.state.phase === 'ready'
+    && !resumeUncertain && promptOperation === undefined && ordinaryDialogs.size === 0 && backend.state.phase === 'ready'
     && performance.now() - lastTyped >= holdConfig.typingPauseMs
+  const canKeepWork = (kind: DesktopUpdateKind): boolean => {
+    const host = backend.host
+    if (kind === 'core') return host?.independent === true && keepers.canPrepareInstall
+      && compatibleDesktopHandoff(host.formats, updates.installerHandoff)
+    const version = updates.state(kind).version
+    return version !== undefined && compatibleDesktopHandoff(host?.formats, stagedRuntimes.get(version)?.formats)
+  }
+  const canParkSessions = (kind: DesktopUpdateKind): boolean => {
+    if (kind === 'runtime') return canKeepWork(kind)
+    // 不提供 keeper 的旧版安装流程仍能从磁盘恢复 Session。明确声明不兼容时不能暂停。
+    const candidate = updates.installerHandoff
+    return candidate === undefined || compatibleDesktopHandoff(backend.host?.formats, candidate)
+  }
   const updateIdle = new DesktopUpdateIdle({
+    canKeepWork, canParkSessions,
     preferences: () => updatePreferences ?? DEFAULT_DESKTOP_UPDATE_PREFERENCES,
     allowed: mayRestartAutomatically,
     tasks: action => backend.host?.updateTasks(action) ?? Promise.reject(
@@ -1036,12 +1129,19 @@ async function main(): Promise<void> {
     await workspaceRecovery
     await startup?.catch(() => undefined)
     await resumingTasks
+    if (resumeUncertain) await resumeTasks()
     const host = backend.host
-    if (host === undefined) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
+    if (host === undefined || resumeUncertain) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
+    if (request.mode === 'runtime' && !stagedRuntimes.has(request.version)) {
+      throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable,
+        'desktop update: the confirmed runtime has not passed preflight')
+    }
     const automatic = request.authorization === 'automatic'
     const mayContinue = (activity: DesktopHostActivity): boolean => mayRestartAutomatically() && backend.host === host
       && request.mode !== 'host' && updates.appliesWhenIdle(request.kind) && updateIdle.confirm(request.kind, activity)
     const replacesApp = request.mode === 'installer'
+    const retain = request.mode === 'host' || (request.mode === 'runtime'
+      ? compatibleDesktopHandoff(host.formats, stagedRuntimes.get(request.version)?.formats) : canKeepWork('core'))
     const activity = await host.updateTasks('inspect')
     if (automatic) {
       if (!mayContinue(activity)) {
@@ -1049,7 +1149,7 @@ async function main(): Promise<void> {
         return false
       }
     } else {
-      if (!await confirmRestart(request, interruptedActivity(activity, replacesApp))) return false
+      if (!await confirmRestart(request, interruptedActivity(activity, !retain))) return false
       if (request.mode !== 'host') await track('desktop_upgrade_install_restart_click', {})
     }
     if (backend.host !== host) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
@@ -1059,13 +1159,14 @@ async function main(): Promise<void> {
     try {
       if (launchIdentity) await appImageWork
       const locked = await host.updateTasks('lock')
-      if (automatic && !mayContinue(locked)) {
+      if ((automatic && !mayContinue(locked)) || (retain && replacesApp && !keepers.canPrepareInstall) || isQuitting()) {
         await host.updateTasks('unlock')
         return false
       }
       // 用户确认中断其余工作时没有完整的安全点，Host 会拒绝保存会话。
-      const interrupted = interruptedActivity(locked, replacesApp)
-      if (locked.held > 0 && locked.held === locked.agents && interrupted.tasks === 0) {
+      const interrupted = interruptedActivity(locked, !retain)
+      const parkable = retain || (replacesApp && canParkSessions('core'))
+      if (parkable && locked.held > 0 && locked.held === locked.agents && interrupted.tasks === 0 && !interrupted.terminals) {
         // 超时的请求仍可能完成，因此失败后也要求 Host 继续这些会话。
         parked = true
         await host.updateTasks('park')
@@ -1076,24 +1177,37 @@ async function main(): Promise<void> {
       await disposeFileDrag().catch((error: unknown) => { console.error(error) })
       // 只重启 Host 时没有要替换的文件，强制结束后仍可启动新的 Host。
       requireCleanStop = request.mode !== 'host'
-      keepWork = !replacesApp
+      keepWork = retain
       updateStopFailure = undefined
-      await Promise.all([backend.stop().then(() => replacesApp ? keepers.stop() : undefined), stopOperationReports()])
+      await Promise.all([backend.stop(), stopOperationReports()])
       updateStoppedHost = true
+      if (retain) expectedFormats = host.formats
+      else await keepers.stop()
       // The backend's async cleanup callback can assign this after the reset above.
       const stopFailure = updateStopFailure as DesktopHostUncleanExitError | undefined
       if (stopFailure !== undefined) throw new DesktopUpdatePreparationError('stop-failed', locale.messages.updateStopFailed, stopFailure.message)
       await operationJournal?.drain(500)
+      if (isQuitting()) throw new DesktopUpdatePreparationError('stop-failed', locale.messages.updateStopFailed)
+      if (replacesApp && retain) {
+        await keepers.prepareInstall(expectedFormats)
+        if (isQuitting()) {
+          await keepers.abortInstall()
+          throw new DesktopUpdatePreparationError('stop-failed', locale.messages.updateStopFailed)
+        }
+        preparedInstall = true
+      }
       if (request.mode === 'host') updateJournal?.action('restart-confirmed')
       else updateJournal?.action('install-confirmed', request.kind)
       // A runtime update keeps this process; only the platform installer takes over quitting.
-      shellInstallerOwnsQuit = request.mode === 'installer'
+      shellInstallerOwnsQuit = replacesApp && !independentHosts
+      awaitingNativeInstall = replacesApp && independentHosts
     } catch (error) {
       operationReportsStopping = shuttingDown
       operationReportStop = undefined
       if (!updateStoppedHost) {
-        await host.updateTasks('unlock').catch((unlockError: unknown) => { console.error(unlockError) })
-        if (parked) await resumeTasks()
+        // 恢复目标和收件箱之前不允许到期的定时任务启动新轮次。
+        try { if (parked) await resumeTasks() }
+        finally { await host.updateTasks('unlock').catch((unlockError: unknown) => { console.error(unlockError) }) }
       }
       throw error
     } finally {
@@ -1116,7 +1230,11 @@ async function main(): Promise<void> {
       delivers: info => deliversDesktopRuntime(info, app.getVersion()),
       prepare: async (offer, onProgress, signal) => {
         stagedRuntimes.clear()
-        stagedRuntimes.set(offer.version, await runtimeUpdates.prepare(offer, resources.dsh, onProgress, signal))
+        const staged = await runtimeUpdates.prepare(offer, resources.dsh, onProgress, signal)
+        signal.throwIfAborted()
+        const formats = await probeDesktopHost(resources.node, staged.root)
+        signal.throwIfAborted()
+        stagedRuntimes.set(offer.version, { ...staged, formats })
       },
       apply: applyRuntimeUpdate,
     },
@@ -2178,6 +2296,12 @@ async function main(): Promise<void> {
         }
         app.quit()
       })
+  }
+  if (independentHosts) {
+    // Squirrel 在关闭窗口之前发出此事件。用户已经选择普通退出时，保留的工作仍随应用结束。
+    autoUpdater.on('before-quit-for-update', () => {
+      if (awaitingNativeInstall && !quitting) shellInstallerOwnsQuit = true
+    })
   }
   app.on('before-quit', (event) => {
     if (shellInstallerOwnsQuit) {

@@ -232,6 +232,7 @@ jobs:
             control/fork-dist/dsh-desktop-mac-arm64.dmg
             control/fork-dist/dsh-desktop-mac-arm64.zip
             control/fork-dist/dsh-desktop-mac-arm64.zip.blockmap
+            control/fork-dist/dsh-desktop-mac-arm64-update.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 3

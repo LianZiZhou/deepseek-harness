@@ -61,6 +61,9 @@
     },
     {
       "path": "../../packages/util/values"
+    },
+    {
+      "path": "../../packages/util/error"
     }
   ],
   "exclude": [

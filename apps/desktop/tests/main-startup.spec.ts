@@ -13,7 +13,7 @@ import { DESKTOP_IPC, type DesktopUpdateKind, type DesktopUpdatePresentation, ty
 import { WELCOME_IPC } from '../src/welcome-api.ts'
 import { MANDATORY_IPC } from '../src/mandatory-update-ipc.ts'
 import type { DesktopHostActivity } from '@deepseek-ai/dsh-desktop-host/types'
-import { DesktopHostFatalError, DesktopHostUncleanExitError, type DesktopOwnedChild } from '../src/host-process.ts'
+import { DesktopHostFatalError, DesktopHostUncleanExitError, type DesktopHostChild, type DesktopOwnedChild } from '../src/host-process.ts'
 import { en, zh } from '../src/locale.ts'
 import { DesktopUpdatePreparationError } from '../src/update-error.ts'
 import { writeCrashReport } from '../src/crash-report.ts'
@@ -188,7 +188,9 @@ const harness = await vi.hoisted(async () => {
       })
     }
   }
+  const formats = { protocol: 1, keptWork: 1, parkedSessions: 1, sessionFormat: 4 }
   class FakeHost {
+    readonly formats = formats
     readonly updateTasks = vi.fn(async (
       _action: 'inspect' | 'hold' | 'release' | 'lock' | 'unlock' | 'park' | 'resume',
     ): Promise<DesktopHostActivity> => ({ agents: 0, held: 0, tasks: 0, terminals: false, ending: { tasks: 0, terminals: false } }))
@@ -198,7 +200,12 @@ const harness = await vi.hoisted(async () => {
     readonly ready = deferred()
     readonly exited = deferred()
     readonly stopping = deferred()
-    readonly start = vi.fn(() => { hostStarted.resolve(); return this.ready.promise.then(() => ({ url: this.url, injections: [], authenticationCookie: 'dsh-desktop-session=test-private' })) })
+    readonly start = vi.fn(async () => {
+      hostStarted.resolve()
+      await this.ready.promise
+      await this.options.beforeActivate?.()
+      return { url: this.url, injections: [], authenticationCookie: 'dsh-desktop-session=test-private' }
+    })
     readonly stop = vi.fn((..._options: [requireGraceful?: boolean, keep?: (owned: DesktopOwnedChild, units: unknown) => void]) => {
       this.stopping.resolve()
       this.ready.reject(new Error('child stopped'))
@@ -235,6 +242,8 @@ const harness = await vi.hoisted(async () => {
       }
     }),
   })
+  /** Squirrel.Mac 的事件源；真实 Electron 在 quitAndInstall 关闭窗口之前发出 `before-quit-for-update`。 */
+  const nativeUpdater = new EventEmitter()
   let accountListener: ((state: AccountView) => void) | undefined
   let analyticsEnabled = true
   let analyticsEnabledListener: ((enabled: boolean) => void) | undefined
@@ -304,6 +313,11 @@ const harness = await vi.hoisted(async () => {
     get policyBlocked() { return policyBlocked },
     packageChannel: undefined as string | undefined,
     fork: false,
+    formats,
+    probe: vi.fn(async () => formats),
+    installerHandoff: undefined as typeof formats | undefined,
+    nativeUpdater,
+    materialize: vi.fn<typeof import('../src/keeper-runtime.ts').materializeKeeperRuntime>(),
     runtime: undefined as DesktopRuntimeUpdatePath | undefined,
     automation: undefined as DesktopUpdateAutomation | undefined,
     currentVersion: undefined as ((kind: DesktopUpdateKind) => string) | undefined,
@@ -327,6 +341,7 @@ const harness = await vi.hoisted(async () => {
       backgroundNotice.markerPath = undefined
       shellDialog.isOpen = false
       powerMonitor.removeAllListeners()
+      nativeUpdater.removeAllListeners()
       app.isPackaged = true
       windowFailure = undefined
       pluginsEnabled = false
@@ -353,6 +368,9 @@ const harness = await vi.hoisted(async () => {
       policyBlocked = deferred()
       harness.packageChannel = undefined
       harness.fork = false
+      harness.installerHandoff = undefined
+      harness.materialize.mockReset().mockResolvedValue(undefined)
+      harness.probe.mockReset().mockResolvedValue(formats)
       embeddedPolicy = undefined
       fileDrag.install.mockReset()
       fileDrag.dispose.mockReset().mockResolvedValue(undefined)
@@ -373,6 +391,7 @@ vi.mock('../src/policy-test-auth.ts', () => ({ DesktopPolicyTestAuth: class {
 
 vi.mock('electron', () => ({
   app: harness.app,
+  autoUpdater: harness.nativeUpdater,
   BrowserWindow: harness.FakeWindow,
   WebContentsView: harness.FakeView,
   dialog: harness.dialog,
@@ -427,7 +446,7 @@ vi.mock('../src/project-manager.ts', () => ({
   },
 }))
 vi.mock('../src/host-process.ts', async importOriginal => ({
-  ...await importOriginal<typeof import('../src/host-process.ts')>(), DesktopHostProcess: harness.FakeHost,
+  ...await importOriginal<typeof import('../src/host-process.ts')>(), DesktopHostProcess: harness.FakeHost, probeDesktopHost: harness.probe,
 }))
 vi.mock('../src/update-dialog.ts', () => ({ DesktopUpdateDialog: class {
   get isOpen() { return harness.shellDialog.isOpen }
@@ -440,7 +459,9 @@ vi.mock('../src/update-dialog.ts', () => ({ DesktopUpdateDialog: class {
   readonly focus = harness.shellDialog.focus
   dispose() {}
 } }))
+vi.mock('../src/keeper-runtime.ts', () => ({ materializeKeeperRuntime: harness.materialize }))
 vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class {
+  get installerHandoff() { return harness.installerHandoff }
   selectedChannel: 'nightly' | 'stable' | 'develop' = 'nightly'
   revision = 0
   configurationFailure: 'startup' | 'cleanup' | undefined
@@ -1289,7 +1310,9 @@ describe('desktop main startup', () => {
       expect(files).toHaveLength(1)
       const contents = readFileSync(join(directory, files[0]!), 'utf8')
       const records = contents.trim().split('\n').map(line => JSON.parse(line) as { event: string })
-      expect(records.map(row => row.event)).toEqual(expect.arrayContaining(['started', 'workspace-ready', 'state', 'check-requested', 'quit-requested']))
+      const events = records.map(row => row.event)
+      expect(events).toEqual(expect.arrayContaining(['started', 'workspace-ready', 'work-resumed', 'state', 'check-requested', 'quit-requested']))
+      expect(events.indexOf('work-resumed')).toBeGreaterThan(events.indexOf('workspace-ready'))
       expect(contents).toContain('ENOSPC')
       expect(contents).not.toContain('secret-url')
     } finally {
@@ -2833,9 +2856,27 @@ describe('desktop main startup', () => {
     expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ updates: { runtimePolicy: 'download', idle: 'away', awayMinutes: 30 } })
   })
 
+  async function stagePatch(version = '1.2.4') {
+    harness.runtimeState = { phase: 'ready', version }
+    const { DesktopRuntimeUpdates } = await import('../src/runtime-update.ts')
+    vi.spyOn(DesktopRuntimeUpdates.prototype, 'prepare').mockResolvedValue({ version, root: 'patch-runtime' })
+    await harness.runtime!.prepare({ version, index: { url: 'https://updates.example.com/patch', bytes: 1, sha512: 'test' } },
+      () => {}, new AbortController().signal)
+  }
+
+  it('does not lock or stop work when preflight covered a different patch', async () => {
+    const host = await readyForUpdate()
+    await stagePatch()
+    harness.runtimeState = { phase: 'ready', version: '1.2.5' }
+    await expect(harness.prepareUpdate('runtime')).rejects.toMatchObject({ kind: 'tasks-unavailable' })
+    expect(host.updateTasks).not.toHaveBeenCalled()
+    expect(host.stop).not.toHaveBeenCalled()
+  })
+
   it('defers an automatic runtime switch if activity begins during admission, without interrupting the Host', async () => {
     harness.fork = true
     const host = await readyForUpdate()
+    await stagePatch()
     host.updateTasks.mockResolvedValueOnce(activity()).mockResolvedValueOnce(activity({ agents: 1 }))
     await expect(harness.prepareUpdate('runtime', 'automatic')).resolves.toBe(false)
     expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['unlock']])
@@ -2846,6 +2887,7 @@ describe('desktop main startup', () => {
   it('switches an idle runtime without a confirmation or an application restart', async () => {
     harness.fork = true
     const host = await readyForUpdate()
+    await stagePatch()
     const preparing = harness.prepareUpdate('runtime', 'automatic')
     await host.stopping.promise
     expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock']])
@@ -2859,13 +2901,11 @@ describe('desktop main startup', () => {
     const { DesktopRuntimeUpdates } = await import('../src/runtime-update.ts')
     const host = await readyForUpdate()
     const version = '1.2.4'
-    vi.spyOn(DesktopRuntimeUpdates.prototype, 'prepare').mockResolvedValue({ version, root: 'patch-runtime' })
+    await stagePatch(version)
     const restore = vi.fn(async () => { throw new Error('restore failed') })
     vi.spyOn(DesktopRuntimeUpdates.prototype, 'activate').mockResolvedValue(restore)
     vi.spyOn(DesktopRuntimeUpdates.prototype, 'confirm').mockRejectedValue(new Error('commit failed'))
     const runtime = harness.runtime!
-    await runtime.prepare({ version, index: { url: 'https://updates.example.com/patch', bytes: 1, sha512: 'test' } },
-      () => {}, new AbortController().signal)
     const preparing = harness.prepareUpdate('runtime', 'automatic')
     await host.stopping.promise
     host.exited.resolve()
@@ -2890,6 +2930,7 @@ describe('desktop main startup', () => {
 
   it('warns before manually interrupting busy agents, tasks and terminals for a runtime patch', async () => {
     const host = await readyForUpdate()
+    await stagePatch()
     host.updateTasks.mockResolvedValue(activity({ agents: 1 }))
     harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 1 })
     await expect(harness.prepareUpdate('runtime')).resolves.toBe(false)
@@ -3273,7 +3314,7 @@ describe('desktop main startup', () => {
       const host = await readyWorkspace()
       harness.dialog.showMessageBox.mockClear()
       harness.updateState = { phase: 'ready', version }
-      harness.runtimeState = { phase: 'ready', version }
+      await stagePatch(version)
       return host
     }
 
@@ -3450,6 +3491,189 @@ describe('desktop main startup', () => {
       await harness.quitCompleted.promise
     })
 
+    function enableMacHandoff() {
+      vi.stubGlobal('process', { ...process, platform: 'darwin', arch: 'arm64' })
+      harness.installerHandoff = harness.formats
+      const runtime = {
+        execPath: 'standalone-node', runtimeRoot: 'private-runtime', appPath: 'native-root', primaryRuntime: 'primary',
+        pnpm: 'private-pnpm', nodeBin: 'private-bin', frameReceiverPath: 'private-receiver', channel: { attach: () => () => false },
+        dispose: vi.fn(async () => {}),
+      }
+      harness.materialize.mockResolvedValue(runtime)
+      return runtime
+    }
+
+    it('uses the independent Host, parks work before installation, and withdraws handoff before recovery', async () => {
+      const runtime = enableMacHandoff()
+      const { DesktopHostKeepers } = await import('../src/host-keepers.ts')
+      const prepare = vi.spyOn(DesktopHostKeepers.prototype, 'prepareInstall').mockResolvedValue({ keepers: 1 })
+      const abort = vi.spyOn(DesktopHostKeepers.prototype, 'abortInstall')
+      const host = await readyFork({ corePolicy: 'automatic' })
+      expect(host).toMatchObject({ node: runtime.execPath, runtime: runtime.runtimeRoot, options: { independent: true,
+        primaryRuntime: runtime.primaryRuntime, frameReceiverPath: runtime.frameReceiverPath, packageManager: { pnpm: runtime.pnpm },
+      } })
+      host.updateTasks.mockResolvedValue(activity({
+        agents: 1, held: 1, tasks: 1, terminals: true, ending: { tasks: 0, terminals: false },
+      }))
+      const installing = harness.prepareUpdate('installer', 'automatic')
+      await host.stopping.promise
+      expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['park']])
+      expect(host.stop).toHaveBeenCalledWith(true, expect.any(Function))
+      expect(prepare).not.toHaveBeenCalled()
+      host.exited.resolve()
+      await expect(installing).resolves.toBe(true)
+      expect(prepare).toHaveBeenCalledWith(harness.formats)
+      expect(abort).not.toHaveBeenCalled()
+      const restarted = harness.nextHostStart()
+      harness.publishUpdate({ phase: 'error', failedOperation: 'install', version, backgroundFailure: true })
+      await restarted
+      expect(abort).toHaveBeenCalledOnce()
+      const replacement = harness.hosts[1]!
+      expect(replacement.options.expectedFormats).toEqual(harness.formats)
+      replacement.ready.resolve()
+      await vi.waitFor(() => { expect(replacement.updateTasks).toHaveBeenCalledWith('resume') })
+    })
+
+    it('restores before the first Host and preserves the old work when the installer owns quit', async () => {
+      enableMacHandoff()
+      const { DesktopHostKeepers } = await import('../src/host-keepers.ts')
+      const restore = vi.spyOn(DesktopHostKeepers.prototype, 'restoreAfterInstall')
+        .mockResolvedValue({ restored: 1, lost: 0, formats: harness.formats })
+      const stop = vi.spyOn(DesktopHostKeepers.prototype, 'stop')
+      const host = await readyFork({ corePolicy: 'automatic' })
+      expect(restore).toHaveBeenCalledBefore(host.start)
+      expect(host.options.expectedFormats).toEqual(harness.formats)
+      const installing = harness.prepareUpdate('installer', 'automatic')
+      await host.stopping.promise
+      host.exited.resolve()
+      await expect(installing).resolves.toBe(true)
+      const window = harness.windows[0]!
+      window.close()
+      expect(window.isDestroyed()).toBe(false)
+      harness.nativeUpdater.emit('before-quit-for-update')
+      window.close()
+      expect(window.isDestroyed()).toBe(true)
+      harness.app.quit()
+      await harness.quitCompleted.promise
+      expect(stop).not.toHaveBeenCalled()
+    })
+
+    /** 为安装移交一个后台命令；返回的 `sent` 记录旧 Host 收到的消息，`exit` 让它结束。 */
+    async function handOffCommand() {
+      enableMacHandoff()
+      const host = await readyFork({ corePolicy: 'automatic' })
+      host.updateTasks.mockResolvedValue(activity({ tasks: 1, ending: { tasks: 0, terminals: false } }))
+      const sent: string[] = []
+      const exited = Promise.withResolvers<undefined>()
+      const child: DesktopHostChild = {
+        connected: true,
+        kill: vi.fn(() => true),
+        send: (value, callback) => {
+          const { type, request } = value as { type: string; request?: string }
+          sent.push(type)
+          callback?.(null)
+          if (type === 'keeper-detach-prepare') receive({ type: 'keeper-detach-ready', request, id: '1'.repeat(32), token: 'a'.repeat(64) })
+          if (type === 'keeper-detach-commit') receive({ type: 'keeper-detached', request })
+          return true
+        },
+      }
+      const receive = host.options.keeperChannel!.attach(child, { fail: () => {}, stopping: () => true })
+      const installing = harness.prepareUpdate('installer', 'automatic')
+      await host.stopping.promise
+      host.stop.mock.calls[0]![1]!({ child, exited: exited.promise }, [])
+      host.exited.resolve()
+      await expect(installing).resolves.toBe(true)
+      expect(sent).toEqual(['keeper-detach-prepare', 'keeper-detach-commit'])
+      const record = join(harness.app.getPath('userData'), 'keeper-bridge', 'keepers.json')
+      expect(existsSync(record)).toBe(true)
+      return { sent, record, exit: () => { exited.resolve(undefined) } }
+    }
+
+    it('ends handed-over work when the user quits before Squirrel takes over', async () => {
+      const { sent, record, exit } = await handOffCommand()
+      const completed = vi.fn()
+      void harness.quitCompleted.promise.then(completed)
+      harness.app.quit()
+      await vi.waitFor(() => { expect(sent.slice(2)).toEqual(['keeper-detach-abort', 'shutdown']) })
+      // Squirrel 可能在普通退出等待清理时才读完安装包。
+      harness.nativeUpdater.emit('before-quit-for-update')
+      expect(completed).not.toHaveBeenCalled()
+      exit()
+      await harness.quitCompleted.promise
+      expect(existsSync(record)).toBe(false)
+    })
+
+    it('leaves handed-over work running when Squirrel quits the application', async () => {
+      const { sent, record, exit } = await handOffCommand()
+      harness.nativeUpdater.emit('before-quit-for-update')
+      harness.app.quit()
+      await harness.quitCompleted.promise
+      expect(sent).toHaveLength(2)
+      expect(existsSync(record)).toBe(true)
+      exit()
+    })
+
+    it.each(['before', 'after'] as const)('takes handed-over work back when installation fails %s Squirrel takes over', async (moment) => {
+      const { sent, record, exit } = await handOffCommand()
+      if (moment === 'after') harness.nativeUpdater.emit('before-quit-for-update')
+      const restarted = harness.nextHostStart()
+      harness.publishUpdate({ phase: 'error', failedOperation: 'install', version, backgroundFailure: true })
+      await restarted
+      expect(sent.slice(2)).toEqual(['keeper-detach-abort'])
+      expect(existsSync(record)).toBe(false)
+      const replacement = harness.hosts[1]!
+      replacement.ready.resolve()
+      await vi.waitFor(() => { expect(replacement.updateTasks).toHaveBeenCalledWith('resume') })
+      // 失败的安装不再拥有退出权，迟到的原生事件也不能取得它。
+      harness.nativeUpdater.emit('before-quit-for-update')
+      harness.app.quit()
+      await replacement.stopping.promise
+      replacement.exited.resolve()
+      await vi.waitFor(() => { expect(sent.slice(3)).toEqual(['shutdown']) })
+      exit()
+      await harness.quitCompleted.promise
+    })
+
+    it.each(['legacy', 'formats', 'probe', 'runtime'] as const)('leaves transferable work running without %s support', async (reason) => {
+      const runtime = enableMacHandoff()
+      if (reason === 'legacy') harness.installerHandoff = undefined
+      if (reason === 'formats') harness.installerHandoff = { ...harness.formats, protocol: 2 }
+      if (reason === 'probe') harness.probe.mockRejectedValueOnce(new Error('independent runtime failed'))
+      if (reason === 'runtime') harness.materialize.mockResolvedValueOnce(undefined)
+      const host = await readyFork({ corePolicy: 'automatic' })
+      host.updateTasks.mockResolvedValue(activity({ tasks: 1, ending: { tasks: 0, terminals: false } }))
+      await expect(harness.prepareUpdate('installer', 'automatic')).resolves.toBe(false)
+      expect(host.stop).not.toHaveBeenCalled()
+      if (reason === 'probe') expect(runtime.dispose).toHaveBeenCalledOnce()
+    })
+
+    it('continues parked Sessions on an installer restart without a process keeper', async () => {
+      const host = await readyFork({ corePolicy: 'automatic' })
+      host.updateTasks.mockResolvedValue(activity({ agents: 1, held: 1 }))
+      const installing = harness.prepareUpdate('installer', 'automatic')
+      await vi.waitFor(() => { expect(host.updateTasks).toHaveBeenCalledWith('park') })
+      host.exited.resolve()
+      await expect(installing).resolves.toBe(true)
+      expect(host.stop.mock.calls[0]![1]).toBeUndefined()
+    })
+
+    it('waits for active Sessions when a core update declares an incompatible format', async () => {
+      const host = await readyFork({ corePolicy: 'automatic' })
+      harness.installerHandoff = { ...harness.formats, sessionFormat: 5 }
+      host.updateTasks.mockResolvedValue(activity({ agents: 1, held: 1 }))
+      await expect(harness.prepareUpdate('installer', 'automatic')).resolves.toBe(false)
+      expect(host.stop).not.toHaveBeenCalled()
+    })
+
+    it('rejects work transfer to a staged runtime with incompatible session storage', async () => {
+      harness.probe.mockResolvedValueOnce({ ...harness.formats, sessionFormat: 5 })
+      const host = await readyFork()
+      host.updateTasks.mockResolvedValue(activity({ agents: 1, held: 1 }))
+      await expect(harness.prepareUpdate('runtime', 'automatic')).resolves.toBe(false)
+      expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['release']])
+      expect(host.stop).not.toHaveBeenCalled()
+    })
+
     it('asks before a core update ends commands that a hot update would keep', async () => {
       const host = await readyFork()
       host.updateTasks.mockResolvedValue(activity({ tasks: 1, ending: { tasks: 0, terminals: false } }))
@@ -3490,12 +3714,9 @@ describe('desktop main startup', () => {
       host.exited.resolve()
       await expect(preparing).resolves.toBe(true)
       const { DesktopRuntimeUpdates } = await import('../src/runtime-update.ts')
-      vi.spyOn(DesktopRuntimeUpdates.prototype, 'prepare').mockResolvedValue({ version, root: 'patch-runtime' })
       vi.spyOn(DesktopRuntimeUpdates.prototype, 'activate').mockResolvedValue(async () => {})
       const confirmed = Promise.withResolvers<undefined>()
       const confirm = vi.spyOn(DesktopRuntimeUpdates.prototype, 'confirm').mockReturnValue(confirmed.promise)
-      await harness.runtime!.prepare({ version, index: { url: 'https://updates.example.com/patch', bytes: 1, sha512: 'test' } },
-        () => {}, new AbortController().signal)
       const starting = harness.nextHostStart()
       const applied = harness.runtime!.apply(version)
       await starting
@@ -3515,6 +3736,35 @@ describe('desktop main startup', () => {
       ;(about!.click as () => void)()
       await vi.advanceTimersByTimeAsync(0)
       expect(lastPrompt().detail).toBe(`Version V1.0.0\nHot update ${version}`)
+    })
+
+    it('waits for resume after readiness and never reopens storage on the previous runtime after a timeout', async () => {
+      const host = await readyFork()
+      const { DesktopRuntimeUpdates } = await import('../src/runtime-update.ts')
+      const restore = vi.fn(async () => {})
+      vi.spyOn(DesktopRuntimeUpdates.prototype, 'activate').mockResolvedValue(restore)
+      vi.spyOn(DesktopRuntimeUpdates.prototype, 'confirm').mockResolvedValue(undefined)
+      const preparing = harness.prepareUpdate('runtime', 'automatic')
+      await host.stopping.promise
+      host.exited.resolve()
+      await expect(preparing).resolves.toBe(true)
+      const starting = harness.nextHostStart()
+      const applied = harness.runtime!.apply(version)
+      await starting
+      const replacement = harness.hosts[1]!
+      const resumed = Promise.withResolvers<DesktopHostActivity>()
+      replacement.updateTasks.mockImplementationOnce(() => resumed.promise)
+      replacement.ready.resolve()
+      await vi.waitFor(() => { expect(replacement.updateTasks).toHaveBeenCalledWith('resume') })
+      await expect(harness.automation!.inspect('runtime')).resolves.toBe('busy')
+      resumed.reject(new Error('resume timed out'))
+      await expect(applied).rejects.toMatchObject({ kind: 'tasks-unavailable' })
+      expect(restore).not.toHaveBeenCalled()
+      expect(replacement.stop).not.toHaveBeenCalled()
+      expect(harness.currentVersion!('runtime')).toBe(version)
+      replacement.updateTasks.mockRejectedValueOnce(new Error('outcome still unknown'))
+      await expect(harness.prepareUpdate('installer', 'requested')).rejects.toMatchObject({ kind: 'tasks-unavailable' })
+      expect(replacement.updateTasks.mock.calls).toEqual([['resume'], ['resume']])
     })
 
     it('releases held agents when an automatic update may no longer restart', async () => {
@@ -3549,7 +3799,7 @@ describe('desktop main startup', () => {
       })
       if (stage === 'platform') harness.deferPlatformClose().reject(new Error('storage cleanup failed'))
       await expect(harness.prepareUpdate('runtime', 'automatic')).rejects.toThrow(stage === 'park' ? 'park timed out' : 'storage cleanup failed')
-      expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['park'], ['unlock'], ['resume']])
+      expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['park'], ['resume'], ['unlock']])
       expect(host.stop).not.toHaveBeenCalled()
     })
 
@@ -3572,7 +3822,7 @@ describe('desktop main startup', () => {
       continued.resolve(activity())
       await failed
       await expect(next).resolves.toBe(false)
-      expect(host.updateTasks.mock.calls).toEqual([['inspect']])
+      expect(host.updateTasks.mock.calls).toEqual([['unlock'], ['inspect']])
     })
 
     it('leaves a stopped Host to its own restart when the other kind fails to download', async () => {

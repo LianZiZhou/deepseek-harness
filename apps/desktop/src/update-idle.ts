@@ -62,15 +62,15 @@ export function isNightHour(hour: number, start: number, end: number): boolean {
 }
 
 /**
- * 安装核心更新会结束整个应用；热更新和只重启 Host 时，旧进程继续运行能够移交的命令和终端。
+ * 只有旧进程存活且候选能接管时，才排除可移交的命令和终端。
  * @param activity - Host 最近一次报告的活动。
- * @param replacesApp - 是否安装核心更新。
+ * @param includeKept - 是否连可移交的工作也一起统计。
  * @returns 只包含重启会中断的后台任务和终端的活动，Agent 不变。
  */
 export function interruptedActivity(
-  { agents, held, tasks, terminals, ending }: DesktopHostActivity, replacesApp: boolean,
+  { agents, held, tasks, terminals, ending }: DesktopHostActivity, includeKept: boolean,
 ): DesktopUpdateActivity {
-  return { agents, held, ...replacesApp ? { tasks, terminals } : ending }
+  return { agents, held, ...includeKept ? { tasks, terminals } : ending }
 }
 
 /**
@@ -119,13 +119,17 @@ export interface DesktopUpdateIdleSource {
   allowed(): boolean
   /** Host 不可用时拒绝。 */
   tasks(action: 'inspect' | 'hold' | 'release'): Promise<DesktopHostActivity>
+  /** 当前下载和运行中的 Host 是否支持交接。 */
+  canKeepWork(kind: DesktopUpdateKind): boolean
+  /** 仅依赖 Session 持久化的恢复是否可用，和保留命令进程分开判断。 */
+  canParkSessions(kind: DesktopUpdateKind): boolean
   systemIdleSeconds(): number
   /** 仅在等待的活动变化时调用。 */
   changed(activity: DesktopUpdateActivity): void
 }
 
 /**
- * 保存最近一次活动，并保证同一时间只有一次安全点暂停。`agents` 和 `safe-point` 不等热更新能够保留的命令和终端；
+ * 保存最近一次活动，并保证同一时间只有一次安全点暂停。`agents` 和 `safe-point` 不等此次更新能保留的命令和终端；
  * 其他条件要求全部任务结束，因此仍等待它们。
  */
 export class DesktopUpdateIdle {
@@ -194,7 +198,7 @@ export class DesktopUpdateIdle {
 
   private observe(kind: DesktopUpdateKind, reported: DesktopHostActivity): DesktopUpdateActivity {
     const { idle } = this.source.preferences()
-    const activity = interruptedActivity(reported, kind === 'core' || !(idle === 'agents' || idle === 'safe-point'))
+    const activity = interruptedActivity(reported, !this.source.canKeepWork(kind) || !(idle === 'agents' || idle === 'safe-point'))
     const previous = this.latest
     this.latest = activity
     if (previous === undefined || previous.agents !== activity.agents || previous.held !== activity.held
@@ -205,6 +209,12 @@ export class DesktopUpdateIdle {
   private evaluate(kind: DesktopUpdateKind, reported: DesktopHostActivity): DesktopIdleReadiness {
     const activity = this.observe(kind, reported)
     if (!this.source.allowed()) return 'busy'
+    // 交接不可用时，不能在仅等待 Agent 的策略下静默结束本可移交的工作。
+    if (reported.agents > 0 && !this.source.canParkSessions(kind)) return 'busy'
+    if (!this.source.canKeepWork(kind) && (reported.tasks > reported.ending.tasks
+      || (reported.terminals && !reported.ending.terminals))) {
+      return 'busy'
+    }
     const preferences = this.source.preferences()
     return evaluateDesktopIdle(preferences, {
       activity,

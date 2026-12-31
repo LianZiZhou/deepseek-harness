@@ -39,10 +39,13 @@ export interface DesktopSharedTextures {
  * Create Main's shared textures for the product window.
  * @param appPath - Application directory holding `lib/native`; the ingress addon loads on the first Host query.
  * @param window - Current product window, or undefined while none exists.
+ * @param hostAppPath - 独立 Node 加载原生模块的目录；未指定时与 Main 共用应用目录。
  * @returns The Host channel and the cleanup operations.
  */
-export function createDesktopSharedTextures(appPath: string, window: () => BrowserWindow | undefined): DesktopSharedTextures {
-  const presenter = new DesktopSharedTexturePresenter(window, sharedTextureHopAddonPath(appPath),
+export function createDesktopSharedTextures(
+  appPath: string, window: () => BrowserWindow | undefined, hostAppPath = appPath,
+): DesktopSharedTextures {
+  const presenter = new DesktopSharedTexturePresenter(window, sharedTextureHopAddonPath(hostAppPath),
     () => loadSharedTextureIngressBindings(sharedTextureIngressAddonPath(appPath)))
   return {
     channel: createSharedTextureChannel(presenter.request.bind(presenter)),

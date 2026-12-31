@@ -7,6 +7,7 @@ import type { DesktopUpdateKind, DesktopUpdateState } from './ipc.ts'
 /** User and process milestones that connect update states across application restarts. */
 export type DesktopUpdateJournalAction = 'started' | 'workspace-ready' | 'workspace-failed'
   | 'check-requested' | 'download-requested' | 'install-confirmed' | 'restart-confirmed' | 'quit-requested'
+  | 'work-resumed' | 'work-resume-failed'
   | 'policy-login-opened' | 'policy-login-returned' | 'policy-login-cancelled' | 'policy-login-failed'
 
 const ERROR_CODES = ['ETIMEDOUT', 'ENOSPC', 'ERR_INTERNET_DISCONNECTED', 'ERR_CONNECTION_RESET',

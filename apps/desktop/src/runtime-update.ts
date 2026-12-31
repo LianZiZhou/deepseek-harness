@@ -8,6 +8,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { chmod, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
@@ -44,7 +45,7 @@ interface ActiveRecord {
   readonly directory: string
   /** Installed shell version that staged the tree; another shell discards it. */
   readonly shellVersion: string
-  /** False until a Host started from the tree reported readiness. */
+  /** 授予新 Host 写权限之前必须提交，避免写入后重启降级。 */
   readonly confirmed: boolean
 }
 
@@ -187,7 +188,7 @@ export class DesktopRuntimeUpdates {
 
   /**
    * Select the active runtime tree for startup and remove every other entry of the state directory.
-   * A record from another shell version, or one whose Host never reported readiness, is discarded.
+   * 仅保留当前应用版本已提交的运行时。
    * @returns The active tree, or undefined to use the packaged runtime.
    */
   async resolveActive(): Promise<DesktopActiveRuntime | undefined> {
@@ -320,10 +321,16 @@ export class DesktopRuntimeUpdates {
     }
   }
 
-  /** Mark the active tree as started successfully, so later launches keep it. */
-  async confirm(): Promise<void> {
+  /**
+   * 在交付启动密钥前提交同一候选，后续启动不得退回可能与存储不兼容的旧版本。
+   * @param version - 预检通过的补丁版本。
+   */
+  async confirm(version: string): Promise<void> {
     const active = await this.readActive()
-    if (active !== undefined && !active.confirmed) await this.writeActive({ ...active, confirmed: true })
+    if (active === undefined || active.shellVersion !== this.shellVersion || active.version !== version || active.directory !== version) {
+      throw new HarnessError('desktop runtime update: the active candidate changed before activation', 'DESKTOP_UPDATE_CANDIDATE_CHANGED')
+    }
+    if (!active.confirmed) await this.writeActive({ ...active, confirmed: true })
   }
 
   private async readActive(): Promise<ActiveRecord | undefined> {

@@ -28,7 +28,10 @@ VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\da-zA-Z-]+
 DESKTOP = {"linux-x64": "AppImage", "win-x64": "exe", "mac-arm64": "dmg"}
 MAC_ZIP = "dsh-desktop-mac-arm64.zip"
 APPIMAGE = "dsh-desktop-linux-x64.AppImage"
-SIGNED_MAC = {"dsh-desktop-mac-arm64.dmg", MAC_ZIP, MAC_ZIP + ".blockmap"}
+# 签名任务为 MAC_ZIP 核对过的更新元数据；支持工作交接的构建会在其中声明格式。
+MAC_UPDATE = "dsh-desktop-mac-arm64-update.json"
+SIGNED_MAC = {"dsh-desktop-mac-arm64.dmg", MAC_ZIP, MAC_ZIP + ".blockmap", MAC_UPDATE}
+HANDOFF_FIELDS = ("desktopHandoff", "desktopHandoffFormats")
 CLI = {"linux-x64": "tar.gz", "win-x64": "zip", "mac-arm64": "tar.gz"}
 # Update feed per Desktop target, and the installer the feed points to.
 FEED_PAYLOADS = (("win-x64", "dsh-desktop-win-x64.exe", ""), ("linux-x64", APPIMAGE, "-linux"), ("mac-arm64", MAC_ZIP, "-mac"))
@@ -364,6 +367,24 @@ def embedded_blockmap_size(path):
     return length
 
 
+def mac_handoff(item, path, archive):
+    """核对签名任务的元数据描述的正是此 ZIP，返回其中的交接字段；不支持交接的构建返回空字典。"""
+    data = json.loads(path.read_bytes())
+    files = data.get("files") if isinstance(data, dict) else None
+    if (not isinstance(files, list) or len(files) != 1 or data.get("version") != item["version"]
+            or files[0].get("size") != archive["size"] or files[0].get("sha512") != archive["sha512"]):
+        raise ValueError(f"{path.name} does not describe this release's {archive['name']}")
+    fields = {name: data[name] for name in HANDOFF_FIELDS if name in data}
+    if not fields:
+        return {}
+    formats = fields.get("desktopHandoffFormats")
+    if (type(fields.get("desktopHandoff")) is not int or fields["desktopHandoff"] != 1
+            or not isinstance(formats, dict) or not formats
+            or not all(type(value) is int and value > 0 for value in formats.values())):
+        raise ValueError(f"{path.name} declares unknown handoff formats")
+    return fields
+
+
 def assemble_distribution(item, directory, signed_dir, signed_digests):
     """Hash the release files in place and verify every signed input before upload."""
     if not signed_dir.is_absolute() or signed_dir.resolve().is_relative_to(directory.resolve()):
@@ -405,6 +426,9 @@ def distribution_manifest(item, paths, signed_digests):
             # AppImageUpdater reads the new blockmap from this many bytes before the file's 4-byte length trailer.
             asset["blockMapSize"] = embedded_blockmap_size(path)
         assets.append(asset)
+    if MAC_UPDATE in paths:
+        archive, = (a for a in assets if a["name"] == MAC_ZIP)
+        archive |= mac_handoff(item, paths[MAC_UPDATE], archive)
     return {"schemaVersion": 1, **item, "assets": assets, "runtime": runtime_keys(item, paths, assets)}
 
 
@@ -581,6 +605,7 @@ def update_files(release, history=(), patch=None):
         if "blockMapSize" in asset:
             entry["blockMapSize"] = asset["blockMapSize"]
         feed = {"version": release["version"], "path": url, "sha512": asset["sha512"], "files": [entry]}
+        feed |= {field: asset[field] for field in HANDOFF_FIELDS if field in asset}
         if target in runtime:
             index, = (a for a in release["assets"] if a["name"] == runtime_pack.index_name(target))
             compatible = sorted({old["version"] for old in history if old["version"] != release["version"]
